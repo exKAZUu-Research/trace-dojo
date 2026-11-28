@@ -112,8 +112,12 @@ function indexedPlace(self: Value, index: Value, ctx: NativeContext): Place {
     );
   }
   const length = sliceLength(container);
-  if ((position as bigint) >= length)
+  if ((position as bigint) >= length) {
+    const self = operandType(ctx.typeArgs[0]);
+    // `VecDeque`'s message says less than a slice's.
+    if (self.kind === 'adt' && self.def.builtin === 'VecDeque') panic(ctx, 'out of bounds access');
     panic(ctx, `index out of bounds: the len is ${length} but the index is ${position}`);
+  }
   const { base, start } = sliceBase(container);
   return new ElementPlace(base, start + Number(position as bigint));
 }
