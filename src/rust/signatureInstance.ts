@@ -178,6 +178,8 @@ export class SignatureInstance {
       edge(this.staticRegion(), actual.region);
       return;
     }
+    // An `impl Trait + 'static` result names no lifetime of the inputs, so it borrows from none of them.
+    if (t.kind === 'opaque' && t.opaque.bounds.some(({ trait }) => trait.builtin === 'Static')) return;
     if (t.kind === 'param' && this.params.has(t.param)) {
       relate(this.outlives, this.params.get(t.param) as Layout, actual, invariant);
       return;
