@@ -227,3 +227,66 @@ test('retired ordinary page rejects before creating a session', async () => {
   await expect(openPage({ ...location, problemId: 'testTurnBug' })).rejects.toThrow();
   expect(db.$client.prepare('SELECT * FROM ProblemSession').all()).toHaveLength(0);
 });
+
+test('restored snapshots resume and grade in the existing session, with dry-run and guarded retries', async () => {
+  const { restoreSessions } = await import('../../scripts/legacyExercises/restoreSessions');
+  const insert = db.$client.prepare(
+    `INSERT INTO ExerciseSession (createdAt,userId,courseId,lectureId,learningMode,problemFormat,problemId,seed,problemType,traceItemIndex) VALUES (?,?,'tuBeginner1','lecture1','challenge','bugFix','legacy','original','bugFix',0)`
+  );
+  const add = (created: number): number => Number(insert.run(created, auth.userId).lastInsertRowid);
+  const now = Date.now();
+  const ids = Array.from({ length: 9 }, () => add(now));
+  add(now + 1);
+  add(now - 1);
+  db.$client
+    .prepare("INSERT INTO ExerciseSubmission(sessionId,status,code) VALUES (?, 'incorrect', 'earlier answer')")
+    .run(ids[8]);
+  const submissions = (): Record<string, unknown>[] => db.$client.prepare('SELECT * FROM ExerciseSubmission').all();
+  const history = submissions();
+  for (const [index, change] of [
+    'completedAt=1',
+    'endedAt=1',
+    "problemFormat='regular'",
+    "learningMode='practice'",
+    "generatedProblem='preserved'",
+    "problemId='unknown'",
+  ].entries()) {
+    db.$client.prepare(`UPDATE ExerciseSession SET ${change} WHERE id=?`).run(ids[index]);
+  }
+  const model = instantiateProblem('test1', 'original')!;
+  const snapshot = {
+    version: 1 as const,
+    displayProgram: 'class Incomplete {',
+    finalBoard: model.finalBoard,
+    finalTurtles: model.finalTurtles,
+  };
+  const window = { from: now, until: now + 1 };
+  const replay = (rows: readonly { id: number; problemId: string }[]): (typeof snapshot | undefined)[] =>
+    rows.map((row) => (row.problemId === 'unknown' ? undefined : snapshot));
+  const before = (): Record<string, unknown>[] => db.$client.prepare('SELECT * FROM ExerciseSession ORDER BY id').all();
+  const original = before();
+  await restoreSessions(db.$client, window, false, replay);
+  expect(before()).toEqual(original);
+  const report = await restoreSessions(db.$client, window, true, (rows) => {
+    db.$client.prepare('UPDATE ExerciseSession SET seed=? WHERE id=?').run('changed', ids[6]);
+    return replay(rows);
+  });
+  expect(report).toContainEqual({ id: ids[6], status: 'conflict' });
+  expect(before().slice(0, 6)).toEqual(original.slice(0, 6));
+  expect(before().slice(9)).toEqual(original.slice(9));
+  expect(before()[6]).toEqual({ ...original[6], seed: 'changed', generatedProblem: null });
+  expect(before()[8]).toEqual({ ...original[8], generatedProblem: JSON.stringify(snapshot) });
+  expect(submissions()).toEqual(history);
+  const again = await restoreSessions(db.$client, window, true, replay);
+  expect(again.map((row) => row.id)).not.toContain(ids[8]);
+  const resumed = displaySchema.parse(await caller.startExercise({ ...location, problemFormat: 'bugFix' }));
+  expect(resumed).toMatchObject({ sessionId: ids[8], displayProgram: snapshot.displayProgram });
+  expect(
+    await caller.submitExercise({
+      ...location,
+      problemFormat: 'bugFix',
+      sessionId: resumed.sessionId,
+      code: model.displayProgramTemplate,
+    })
+  ).toMatchObject({ status: 'correct' });
+});
