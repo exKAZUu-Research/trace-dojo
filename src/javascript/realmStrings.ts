@@ -1,19 +1,25 @@
 import type { RealmBuilder } from './realm';
+import { hostLocales, hostOptions } from './realmDate';
+import { asRegExp, replaceWithRegExp, splitWithRegExp } from './realmRegExp';
 import type { Runtime } from './runtime';
-import { isCallable, type NativeCall, type Value } from './values';
+import {
+  isCallable,
+  JsObject,
+  type NativeCall,
+  type NativeFunction,
+  throwingHostErrors,
+  unboxed,
+  type Value,
+} from './values';
 
 /** One fixed locale, so that sorting with localeCompare gives the same order on every server. */
 const collator = new Intl.Collator('en');
 
+// code-gauge-allow functionCognitiveComplexity -- Lists the String builtins, each a small closure of its own.
+// code-gauge-allow functionNcss -- Lists the String builtins, each a small closure of its own.
 export function defineStringBuiltins(builder: RealmBuilder): void {
   const { stringPrototype } = builder.realm;
-  const stringConstructor = builder.defineClass(
-    'String',
-    1,
-    stringPrototype,
-    ({ runtime, args }) => (args.length === 0 ? '' : runtime.toString(args[0])),
-    false
-  );
+  const stringConstructor = builder.defineClass('String', 1, stringPrototype, constructString);
   builder.method(stringConstructor, 'fromCharCode', 1, ({ runtime, args }) => {
     runtime.buildString(args.length);
     // oxlint-disable-next-line unicorn/prefer-code-point -- fromCharCode is the method the program called.
@@ -21,11 +27,27 @@ export function defineStringBuiltins(builder: RealmBuilder): void {
   });
   builder.method(stringConstructor, 'fromCodePoint', 1, ({ runtime, args }) => {
     runtime.buildString(args.length * 2);
-    const codePoints = args.map((value) => runtime.toNumber(value));
-    if (codePoints.some((codePoint) => !Number.isInteger(codePoint) || codePoint < 0 || codePoint > 0x10_ff_ff)) {
-      runtime.throwError('RangeError', 'Invalid code point');
+    // Each argument is checked before the next one converts, as a later conversion may have effects.
+    return args
+      .map((value) => {
+        const codePoint = runtime.toNumber(value);
+        if (!Number.isInteger(codePoint) || codePoint < 0 || codePoint > 0x10_ff_ff)
+          runtime.throwError('RangeError', `Invalid code point ${runtime.toString(codePoint)}`);
+        return String.fromCodePoint(codePoint);
+      })
+      .join('');
+  });
+  builder.method(stringConstructor, 'raw', 1, ({ runtime, args }) => {
+    const raw = runtime.toObject(runtime.get(runtime.toObject(args[0]), 'raw'));
+    const length = Math.max(0, Math.min(Math.trunc(runtime.toNumber(runtime.get(raw, 'length'))) || 0, 2 ** 53 - 1));
+    let text = '';
+    for (let index = 0; index < length; index++) {
+      const part = runtime.toString(runtime.get(raw, String(index)));
+      const substitution = index + 1 < length && index + 1 < args.length ? runtime.toString(args[index + 1]) : '';
+      runtime.extendString(text.length + part.length + substitution.length, part.length + substitution.length);
+      text += part + substitution;
     }
-    return codePoints.map((codePoint) => String.fromCodePoint(codePoint)).join('');
+    return text;
   });
   const method = (name: string, length: number, run: (call: NativeCall, text: string) => Value): void => {
     builder.method(stringPrototype, name, length, (call) => {
@@ -38,12 +60,89 @@ export function defineStringBuiltins(builder: RealmBuilder): void {
       return run(call, text);
     });
   };
-  method('toString', 0, (_, text) => text);
-  method('valueOf', 0, (_, text) => text);
+  builder.method(stringPrototype, 'toString', 0, thisString('toString'));
+  builder.method(stringPrototype, 'valueOf', 0, thisString('valueOf'));
   defineSearches(method);
   defineExtractions(method);
   defineBuilders(method);
+  defineLocaleAndLegacy(method);
+  // trimLeft and trimRight are the same functions as trimStart and trimEnd.
+  for (const [alias, name] of [
+    ['trimLeft', 'trimStart'],
+    ['trimRight', 'trimEnd'],
+  ] as const) {
+    const property = stringPrototype.properties.get(name);
+    if (property) stringPrototype.properties.set(alias, { ...property });
+  }
 }
+
+/** The locale-aware case conversions, the well-formedness checks, and the legacy `substr` and HTML methods. */
+function defineLocaleAndLegacy(method: StringMethod): void {
+  // Node.js formats for its default locale, en-US, when no locale is given.
+  method('toLocaleUpperCase', 0, ({ runtime, args }, text) =>
+    built(
+      runtime,
+      throwingHostErrors(runtime, () =>
+        text.toLocaleUpperCase((args[0] === undefined ? 'en-US' : hostLocales(runtime, args[0])) as string)
+      )
+    )
+  );
+  method('toLocaleLowerCase', 0, ({ runtime, args }, text) =>
+    built(
+      runtime,
+      throwingHostErrors(runtime, () =>
+        text.toLocaleLowerCase((args[0] === undefined ? 'en-US' : hostLocales(runtime, args[0])) as string)
+      )
+    )
+  );
+  method('isWellFormed', 0, (_, text) => text.isWellFormed());
+  method('toWellFormed', 0, (_, text) => text.toWellFormed());
+  method('substr', 2, ({ runtime, args }, text) => {
+    const relative = integerArgument(runtime, args[0], 0);
+    const start = relative < 0 ? Math.max(text.length + relative, 0) : Math.min(relative, text.length);
+    const length = args[1] === undefined ? text.length - start : integerArgument(runtime, args[1], 0);
+    return text.slice(start, start + Math.max(0, Math.min(length, text.length - start)));
+  });
+  for (const [name, tag, attribute] of htmlMethods) {
+    method(name, attribute ? 1 : 0, ({ runtime, args }, text) =>
+      buildLegacyHtml(runtime, text, tag, attribute, args[0])
+    );
+  }
+}
+
+function buildLegacyHtml(
+  runtime: Runtime,
+  text: string,
+  tag: string,
+  attribute: string | undefined,
+  argument: Value
+): string {
+  const input = attribute ? runtime.toString(argument) : '';
+  runtime.scan(input.length);
+  let quotes = 0;
+  for (const character of input) if (character === '"') quotes++;
+  const attributeLength = attribute ? attribute.length + 4 + input.length + quotes * 5 : 0;
+  runtime.buildString(text.length + tag.length * 2 + 5 + attributeLength);
+  const value = attribute ? ` ${attribute}="${input.replaceAll('"', '&quot;')}"` : '';
+  return `<${tag}${value}>${text}</${tag}>`;
+}
+
+/** The legacy HTML methods, by name: the element each wraps the string in, and the attribute its argument sets. */
+const htmlMethods: [string, string, string | undefined][] = [
+  ['anchor', 'a', 'name'],
+  ['big', 'big', undefined],
+  ['blink', 'blink', undefined],
+  ['bold', 'b', undefined],
+  ['fixed', 'tt', undefined],
+  ['fontcolor', 'font', 'color'],
+  ['fontsize', 'font', 'size'],
+  ['italics', 'i', undefined],
+  ['link', 'a', 'href'],
+  ['small', 'small', undefined],
+  ['strike', 'strike', undefined],
+  ['sub', 'sub', undefined],
+  ['sup', 'sup', undefined],
+];
 
 type StringMethod = (name: string, length: number, run: (call: NativeCall, text: string) => Value) => void;
 
@@ -62,16 +161,24 @@ function defineSearches(method: StringMethod): void {
       args[1] === undefined ? Number.POSITIVE_INFINITY : runtime.toNumber(args[1])
     )
   );
-  method('includes', 1, ({ runtime, args }, text) =>
-    text.includes(runtime.toString(args[0]), integerArgument(runtime, args[1], 0))
-  );
-  method('startsWith', 1, ({ runtime, args }, text) =>
-    text.startsWith(runtime.toString(args[0]), integerArgument(runtime, args[1], 0))
-  );
-  method('endsWith', 1, ({ runtime, args }, text) =>
-    text.endsWith(runtime.toString(args[0]), integerArgument(runtime, args[1], text.length))
-  );
-  method('localeCompare', 1, ({ runtime, args }, text) => collator.compare(text, runtime.toString(args[0])));
+  for (const name of ['includes', 'startsWith', 'endsWith'] as const) {
+    method(name, 1, ({ runtime, args }, text) => {
+      if (args[0] instanceof JsObject && args[0].regexp) {
+        runtime.throwError('TypeError', `First argument to String.prototype.${name} must not be a regular expression`);
+      }
+      const search = runtime.toString(args[0]);
+      return name === 'endsWith'
+        ? text.endsWith(search, integerArgument(runtime, args[1], text.length))
+        : text[name](search, integerArgument(runtime, args[1], 0));
+    });
+  }
+  method('localeCompare', 1, ({ runtime, args }, text) => {
+    const that = runtime.toString(args[0]);
+    if (args[1] === undefined && args[2] === undefined) return collator.compare(text, that);
+    const locales = args[1] === undefined ? 'en' : (hostLocales(runtime, args[1]) as Intl.LocalesArgument);
+    const options = hostOptions(runtime, args[2]) as Intl.CollatorOptions;
+    return throwingHostErrors(runtime, () => text.localeCompare(that, locales, options));
+  });
 }
 
 function defineExtractions(method: StringMethod): void {
@@ -92,13 +199,41 @@ function defineExtractions(method: StringMethod): void {
   method('trim', 0, (_, text) => text.trim());
   method('trimStart', 0, (_, text) => text.trimStart());
   method('trimEnd', 0, (_, text) => text.trimEnd());
-  method('toUpperCase', 0, (_, text) => text.toUpperCase());
-  method('toLowerCase', 0, (_, text) => text.toLowerCase());
-  method('split', 2, ({ runtime, args }, text) => {
-    const limit = args[1] === undefined ? 2 ** 32 - 1 : runtime.toNumber(args[1]) >>> 0;
-    const parts = args[0] === undefined ? [text] : text.split(runtime.toString(args[0]), limit);
-    return runtime.newArray(parts);
+  // A case mapping can lengthen a string, as `ß` becomes `SS`.
+  method('toUpperCase', 0, ({ runtime }, text) => built(runtime, text.toUpperCase()));
+  method('toLowerCase', 0, ({ runtime }, text) => built(runtime, text.toLowerCase()));
+  method('normalize', 0, ({ runtime, args }, text) => {
+    const form = args[0] === undefined ? 'NFC' : runtime.toString(args[0]);
+    if (!['NFC', 'NFD', 'NFKC', 'NFKD'].includes(form)) {
+      runtime.throwError('RangeError', 'The normalization form should be one of NFC, NFD, NFKC, NFKD.');
+    }
+    return built(runtime, text.normalize(form));
   });
+  method('split', 2, ({ runtime, args }, text) => {
+    const regexp = asRegExp(args[0]);
+    if (regexp) return splitWithRegExp(runtime, text, regexp, args[1]);
+    const limit = args[1] === undefined ? 2 ** 32 - 1 : runtime.toNumber(args[1]) >>> 0;
+    // The separator converts before a zero limit returns, as its conversion can throw.
+    const separator = args[0] === undefined ? undefined : runtime.toString(args[0]);
+    if (limit === 0) return runtime.newArray([]);
+    return runtime.newArray(separator === undefined ? [text] : text.split(separator, limit));
+  });
+}
+
+function constructString({ runtime, args, newTarget }: NativeCall): Value {
+  if (args.length === 0) return runtime.primitiveOrBox('', newTarget);
+  // Called as a function, String describes a symbol instead of rejecting it.
+  if (!newTarget && typeof args[0] === 'symbol') return args[0].toString();
+  return runtime.primitiveOrBox(runtime.toString(args[0]), newTarget);
+}
+
+/** `String.prototype.toString` or `valueOf`, which give the string a primitive or a String object holds. */
+function thisString(name: string): NativeFunction {
+  return ({ runtime, thisValue }) => {
+    const primitive = unboxed(thisValue);
+    if (typeof primitive === 'string') return primitive;
+    return runtime.throwError('TypeError', `String.prototype.${name} requires that 'this' be a String`);
+  };
 }
 
 function defineBuilders(method: StringMethod): void {
@@ -120,12 +255,7 @@ function defineBuilders(method: StringMethod): void {
     ['padStart', true],
     ['padEnd', false],
   ] as const) {
-    method(name, 2, ({ runtime, args }, text) => {
-      const length = integerArgument(runtime, args[0], 0);
-      const filler = args[1] === undefined ? ' ' : runtime.toString(args[1]);
-      runtime.buildString(Math.max(length, text.length));
-      return atStart ? text.padStart(length, filler) : text.padEnd(length, filler);
-    });
+    method(name, 1, (call, text) => padText(call, text, atStart));
   }
   for (const [name, all] of [
     ['replace', false],
@@ -135,7 +265,19 @@ function defineBuilders(method: StringMethod): void {
   }
 }
 
-function replaceText({ runtime, args, callRow }: NativeCall, text: string, all: boolean): string {
+function padText({ runtime, args }: NativeCall, text: string, atStart: boolean): string {
+  const length = integerArgument(runtime, args[0], 0);
+  if (length <= text.length) return text;
+  const filler = args[1] === undefined ? ' ' : runtime.toString(args[1]);
+  if (filler.length === 0) return text;
+  runtime.buildString(length);
+  return atStart ? text.padStart(length, filler) : text.padEnd(length, filler);
+}
+
+function replaceText(call: NativeCall, text: string, all: boolean): string {
+  const { runtime, args, callRow } = call;
+  const regexp = asRegExp(args[0]);
+  if (regexp) return replaceWithRegExp(call, text, regexp, args[1], all);
   const pattern = runtime.toString(args[0]);
   const replacement = args[1];
   let result = '';
@@ -176,4 +318,10 @@ function expandReplacement(replacement: string, matched: string, position: numbe
     if (symbol === '`') return text.slice(0, position);
     return text.slice(position + matched.length);
   });
+}
+
+/** Charges for a string a host method built, which may be longer than its input. */
+function built(runtime: Runtime, text: string): string {
+  runtime.buildString(text.length);
+  return text;
 }

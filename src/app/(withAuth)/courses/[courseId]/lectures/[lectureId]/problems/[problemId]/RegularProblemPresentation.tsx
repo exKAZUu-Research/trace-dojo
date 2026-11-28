@@ -3,7 +3,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 
 import { Box, Card, Flex, Heading, HStack, Tag, VStack } from '@/infrastructures/useClient/chakra';
-import type { InstantiatedProblem } from '@/problems/instantiateProblem';
+import type { InstantiatedProblem } from '@/problems/instantiateTemplate';
 import type { TraceItemVariable } from '@/problems/trace';
 import type { ProblemType } from '@/types';
 
@@ -163,7 +163,7 @@ const getInitialVariables = (
   }
   return Object.fromEntries(
     Object.entries(current)
-      .filter(([, value]) => typeof value === 'number' || typeof value === 'string')
+      .filter(([, value]) => typeof value === 'number' || typeof value === 'bigint' || typeof value === 'string')
       .map(([key]) => {
         const first = key.slice(0, 1);
         const isGlobal = first === first.toUpperCase() && first !== first.toLowerCase();

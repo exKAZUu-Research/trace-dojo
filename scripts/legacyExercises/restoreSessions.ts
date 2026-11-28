@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
 import { z } from 'zod';
 
@@ -49,29 +49,29 @@ export async function restoreSessions(
     );
     if (snapshots.length !== rows.length) throw new Error('Incomplete legacy replay response');
     for (const [index, row] of rows.entries()) {
-      const parsed = generatedProblemSchema.safeParse(snapshots[index]);
-      let status: Outcome['status'] = 'unresolved';
-      if (parsed.success) {
-        status = 'restorable';
-        if (update)
-          status = update.run(
-            JSON.stringify(parsed.data),
-            row.id,
-            row.createdAt,
-            row.userId,
-            row.courseId,
-            row.lectureId,
-            row.problemId,
-            row.seed,
-            row.problemFormat,
-            row.problemType,
-            row.traceItemIndex
-          ).changes
-            ? 'restored'
-            : 'conflict';
-      }
-      outcomes.push({ id: row.id, status });
+      outcomes.push({ id: row.id, status: restoreRow(row, snapshots[index], update) });
     }
     cursor = rows.at(-1)!.id;
   }
+}
+
+function restoreRow(row: Row, snapshot: unknown, update: StatementSync | undefined): Outcome['status'] {
+  const parsed = generatedProblemSchema.safeParse(snapshot);
+  if (!parsed.success) return 'unresolved';
+  if (!update) return 'restorable';
+  return update.run(
+    JSON.stringify(parsed.data),
+    row.id,
+    row.createdAt,
+    row.userId,
+    row.courseId,
+    row.lectureId,
+    row.problemId,
+    row.seed,
+    row.problemFormat,
+    row.problemType,
+    row.traceItemIndex
+  ).changes
+    ? 'restored'
+    : 'conflict';
 }

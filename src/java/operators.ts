@@ -320,7 +320,7 @@ function referenceCast(objectClass: ClassInfo, from: JavaType, to: JavaType): (f
 }
 
 /** The type of `condition ? a : b`, or `undefined` when the branches have no common type. */
-// code-gauge-allow functionCognitiveComplexity 17 -- One case per rule of JLS 15.25.
+// code-gauge-allow functionCognitiveComplexity -- One case per rule of JLS 15.25.
 export function conditionalType(
   objectClass: ClassInfo,
   a: JavaType,
@@ -347,19 +347,24 @@ export function conditionalType(
   const interfaces = common.filter((parent) => !common.some((other) => other !== parent && isSubclass(other, parent)));
   if (interfaces.length === 0) return superclass.type;
   if (interfaces.length === 1 && superclass === objectClass) return interfaces[0].type;
-  return intersectionOf(superclass, interfaces, objectClass);
+  return intersectionOf(
+    superclass.type as ClassType,
+    interfaces.map((parent) => parent.type as ClassType),
+    objectClass
+  );
 }
 
 /** An intersection type such as `Object & Shape & Named`, which has the members of all its types. */
-function intersectionOf(superclass: ClassInfo, interfaces: ClassInfo[], objectClass: ClassInfo): JavaType {
-  const names = [superclass, ...interfaces].map((type) => type.name).join(' & ');
-  const cls = createClass(names, superclass === objectClass ? undefined : superclass, true);
-  cls.kind = superclass === objectClass ? 'interface' : 'class';
-  cls.interfaces = interfaces;
-  cls.supertypes = [...cls.supertypes, ...interfaces.map((parent) => parent.type as ClassType)];
+export function intersectionOf(superclass: ClassType, interfaces: ClassType[], objectClass: ClassInfo): ClassType {
+  const isObject = superclass.cls === objectClass;
+  const parts = [superclass.cls, ...interfaces.map((parent) => parent.cls)];
+  const cls = createClass(parts.map((part) => part.name).join(' & '), isObject ? undefined : superclass.cls, true);
+  cls.kind = isObject ? 'interface' : 'class';
+  cls.interfaces = interfaces.map((parent) => parent.cls);
+  cls.supertypes = isObject ? interfaces : [superclass, ...interfaces];
   cls.isAbstract = true;
-  intersectionParts.set(cls, [superclass, ...interfaces]);
-  return cls.type;
+  intersectionParts.set(cls, parts);
+  return { kind: 'class', cls };
 }
 
 /** The numeric type of `condition ? a : b`, which keeps a narrow type that an int constant on the other side fits. */

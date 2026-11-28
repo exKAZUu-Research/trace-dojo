@@ -8,8 +8,8 @@ interface Binding {
 const numericTypes = new Set(['byte', 'short', 'int', 'long', 'float', 'double', 'char']);
 
 /** Deliberately partial source facts: unresolved types never justify a pedagogical mutation. */
-// code-gauge-allow functionCognitiveComplexity 26 -- Keep the deliberately supported expression forms together; unresolved forms return no fact.
-// code-gauge-allow functionNcss 32 -- Each syntax case provides one conservative type fact.
+// code-gauge-allow functionCognitiveComplexity -- Keep the deliberately supported expression forms together; unresolved forms return no fact.
+// code-gauge-allow functionNcss -- Each syntax case provides one conservative type fact.
 export function expressionType(node: Node): string | undefined {
   if (node.type === 'identifier') return visibleBindings(node).find((b) => b.name === node.text)?.type;
   if (node.type === 'decimal_integer_literal' && /^\d+$/.test(node.text)) return 'int';

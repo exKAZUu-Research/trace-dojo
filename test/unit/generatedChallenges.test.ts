@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest';
 
+import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { collectJavaCandidates } from '../../src/problems/generation/languages/java/collectCandidates';
 import { generateJavaExercise } from '../../src/problems/generation/languages/java/generate';
 import type { Selector } from '../../src/problems/generation/types';
-import { gradeFillInBlankCode } from '../../src/problems/grading/turtleState';
+import { nodeRunner } from '../helpers/nodeProblems';
 
 const wrap = (body: string): string => `class Main { public static void main(String[] args) { ${body} } }`;
 const source = wrap('Turtle 亀 = new Turtle(); for (int i = 0; i < 3; i++) { 亀.前に進む(); }');
@@ -98,7 +99,7 @@ test('arguments use individual and comma-separated spans, and references exclude
   expect(references.map(({ start, end }) => text.slice(start, end))).toEqual(['a', 'b']);
 });
 
-test('every produced hole restores the canonical source exactly, including multiline spans', () => {
+test('every produced hole restores the canonical source exactly, including multiline spans', async () => {
   const text = wrap('Turtle t = new Turtle();\r\nint[] ns = {\r\n1, 2\r\n};\r\nt.forward(); // atomic\r\n');
   let multiline = false;
   for (let seed = 0; seed < 40; seed++) {
@@ -114,7 +115,7 @@ test('every produced hole restores the canonical source exactly, including multi
     expect(result.displayProgram.replace('【1】', result.answer!)).toBe(result.correctProgram);
     expect(result.correctProgram).toContain('int[] ns = {\r\n1, 2\r\n};');
     expect(result.correctProgram).not.toContain('// atomic');
-    expect(gradeFillInBlankCode(result, result.correctProgram)).toEqual({ status: 'correct' });
+    expect(await gradeFillInBlankCode(nodeRunner, result, result.correctProgram)).toEqual({ status: 'correct' });
   }
   expect(multiline).toBe(true);
 });
@@ -159,35 +160,38 @@ test('generation fails closed for empty policies, unavailable candidates and uns
   ).toBeUndefined();
 });
 
-test.each(['logical', 'syntax'] as const)('%s mutants fail grading while their original source passes', (bugKind) => {
-  for (let seed = 0; seed < 12; seed++) {
-    const result = generateJavaExercise({
-      source: source.replace('new Turtle()', 'new Turtle(1, 2)'),
-      selectors: [
-        'construction',
-        'for',
-        'comparisonOperator',
-        'arithmeticOperator',
-        'logicalOperator',
-        'assignmentOperator',
-        'updateOperator',
-        'call',
-        'literal',
-      ],
-      format: 'bugFix',
-      bugKind,
-      seed: String(seed),
-    });
-    expect(result).toBeDefined();
-    if (!result) throw new Error('Missing mutant');
-    expect(gradeFillInBlankCode(result, result.correctProgram)).toEqual({ status: 'correct' });
-    expect(gradeFillInBlankCode(result, result.displayProgram)).toMatchObject({
-      status: 'incorrect',
-      detail: bugKind === 'logical' ? 'The final state differs from the expected one.' : 'Compile error.',
-    });
-    expect(result.bugKind).toBe(bugKind);
+test.each(['logical', 'syntax'] as const)(
+  '%s mutants fail grading while their original source passes',
+  async (bugKind) => {
+    for (let seed = 0; seed < 12; seed++) {
+      const result = generateJavaExercise({
+        source: source.replace('new Turtle()', 'new Turtle(1, 2)'),
+        selectors: [
+          'construction',
+          'for',
+          'comparisonOperator',
+          'arithmeticOperator',
+          'logicalOperator',
+          'assignmentOperator',
+          'updateOperator',
+          'call',
+          'literal',
+        ],
+        format: 'bugFix',
+        bugKind,
+        seed: String(seed),
+      });
+      expect(result).toBeDefined();
+      if (!result) throw new Error('Missing mutant');
+      expect(await gradeFillInBlankCode(nodeRunner, result, result.correctProgram)).toEqual({ status: 'correct' });
+      expect(await gradeFillInBlankCode(nodeRunner, result, result.displayProgram)).toMatchObject({
+        status: 'incorrect',
+        detail: bugKind === 'logical' ? 'The final state differs from the expected one.' : 'Compile error.',
+      });
+      expect(result.bugKind).toBe(bugKind);
+    }
   }
-});
+);
 
 const mechanisms: { name: string; source: string; selectors: Selector[]; matches: RegExp }[] = [
   {
@@ -223,7 +227,7 @@ const mechanisms: { name: string; source: string; selectors: Selector[]; matches
   },
 ];
 
-test.each(mechanisms)('can generate a repair exercise for $name', ({ source: text, selectors, matches }) => {
+test.each(mechanisms)('can generate a repair exercise for $name', async ({ source: text, selectors, matches }) => {
   expect(matches.test(text)).toBe(false);
   let found = false;
   for (let seed = 0; seed < 40 && !found; seed++) {
@@ -235,8 +239,8 @@ test.each(mechanisms)('can generate a repair exercise for $name', ({ source: tex
       seed: String(seed),
     });
     if (!result) continue;
-    expect(gradeFillInBlankCode(result, result.correctProgram)).toEqual({ status: 'correct' });
-    expect(gradeFillInBlankCode(result, result.displayProgram)).toEqual({
+    expect(await gradeFillInBlankCode(nodeRunner, result, result.correctProgram)).toEqual({ status: 'correct' });
+    expect(await gradeFillInBlankCode(nodeRunner, result, result.displayProgram)).toEqual({
       status: 'incorrect',
       detail: 'The final state differs from the expected one.',
     });
@@ -264,7 +268,7 @@ test.each([
     selectors: ['array'] as Selector[],
     changed: 'ns[1][0]',
   },
-])('preserves $name as an observable mutation mechanism', ({ body, selectors, changed }) => {
+])('preserves $name as an observable mutation mechanism', async ({ body, selectors, changed }) => {
   let found = false;
   for (let seed = 0; seed < 80 && !found; seed++) {
     const result = generateJavaExercise({
@@ -276,8 +280,10 @@ test.each([
     });
     if (!result) continue;
     if (result.displayProgram.includes(changed)) {
-      expect(gradeFillInBlankCode(result, result.correctProgram).status).toBe('correct');
-      expect(gradeFillInBlankCode(result, result.displayProgram)).toEqual({
+      expect(await gradeFillInBlankCode(nodeRunner, result, result.correctProgram)).toMatchObject({
+        status: 'correct',
+      });
+      expect(await gradeFillInBlankCode(nodeRunner, result, result.displayProgram)).toEqual({
         status: 'incorrect',
         detail: 'The final state differs from the expected one.',
       });
@@ -346,7 +352,7 @@ test.each([
     selectors: ['if', 'logicalOperator', 'comparisonOperator'] as Selector[],
     changed: 'if(n <= 2)',
   },
-])('generates a logical $name repair', ({ source: text, selectors, changed }) => {
+])('generates a logical $name repair', async ({ source: text, selectors, changed }) => {
   expect(text).not.toContain(changed);
   let found = false;
   for (let seed = 0; seed < 80 && !found; seed++) {
@@ -358,11 +364,11 @@ test.each([
       seed: String(seed),
     });
     if (!result?.displayProgram.includes(changed)) continue;
-    expect(gradeFillInBlankCode(result, result.displayProgram)).toEqual({
+    expect(await gradeFillInBlankCode(nodeRunner, result, result.displayProgram)).toEqual({
       status: 'incorrect',
       detail: 'The final state differs from the expected one.',
     });
-    expect(gradeFillInBlankCode(result, result.correctProgram)).toEqual({ status: 'correct' });
+    expect(await gradeFillInBlankCode(nodeRunner, result, result.correctProgram)).toEqual({ status: 'correct' });
     found = true;
   }
   expect(found).toBe(true);
@@ -464,7 +470,7 @@ test('a keyword without meaningful mutations remains a hole but cannot force a b
 test.each([
   { original: '&&', changed: '||' },
   { original: '||', changed: '&&' },
-])('swapping $original produces an executable logical bug', ({ original, changed }) => {
+])('swapping $original produces an executable logical bug', async ({ original, changed }) => {
   const text = wrap(`Turtle t = new Turtle(); if (true ${original} false) t.forward();`);
   const result = generateJavaExercise({
     source: text,
@@ -476,11 +482,11 @@ test.each([
   if (!result) throw new Error('Missing logical mutant');
   expect(result.displayProgram).toBe(text.replace(original, changed));
   expect(result.bugKind).toBe('logical');
-  expect(gradeFillInBlankCode(result, result.displayProgram)).toMatchObject({
+  expect(await gradeFillInBlankCode(nodeRunner, result, result.displayProgram)).toMatchObject({
     status: 'incorrect',
     detail: 'The final state differs from the expected one.',
   });
-  expect(gradeFillInBlankCode(result, text)).toEqual({ status: 'correct' });
+  expect(await gradeFillInBlankCode(nodeRunner, result, text)).toEqual({ status: 'correct' });
 });
 
 test('arithmetic selection excludes comparison and logical tokens in nested conditions', () => {
@@ -534,7 +540,7 @@ test('numeric edits distinguish signs, concatenation, and nondecimal literals', 
     expect(candidates.find((c) => text.slice(c.start, c.end) === spelling)?.replacements).toEqual([]);
 });
 
-test('numeric declaration type confusion produces a repairable truncation error', () => {
+test('numeric declaration type confusion produces a repairable truncation error', async () => {
   const text = wrap('double n = 3; double fraction = n / 2; Turtle t = new Turtle(); if (fraction > 1) t.forward();');
   const candidates = collectJavaCandidates(text, ['variableDeclaration', 'arithmeticOperator']);
   expect(candidates.find((c) => text.slice(c.start, c.end) === 'double')?.replacements).toContain('int');
@@ -547,11 +553,11 @@ test('numeric declaration type confusion produces a repairable truncation error'
   });
   expect(generated).toBeDefined();
   if (!generated) throw new Error('Missing numeric mutation');
-  expect(gradeFillInBlankCode(generated, text.replace('double n', 'int n'))).toMatchObject({
+  expect(await gradeFillInBlankCode(nodeRunner, generated, text.replace('double n', 'int n'))).toMatchObject({
     status: 'incorrect',
     detail: 'The final state differs from the expected one.',
   });
-  expect(gradeFillInBlankCode(generated, text)).toEqual({ status: 'correct' });
+  expect(await gradeFillInBlankCode(nodeRunner, generated, text)).toEqual({ status: 'correct' });
 });
 
 test('jump swaps respect switch targets and both learned jump constructs', () => {

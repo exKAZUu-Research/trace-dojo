@@ -1,4 +1,4 @@
-import { executeProgram } from '../../../../interpreter/program';
+import { interpreter } from '../../../../interpreter/languages/java';
 import { isSameTurtleState } from '../../../fillInBlank/javaProgram';
 import { stripJavaTraceAnnotations } from '../../../fillInBlank/javaSource';
 import { generateExercise } from '../../generate';
@@ -23,7 +23,7 @@ export function generateJavaExercise(
 }
 
 function evaluate(source: string): Evaluation<ChallengeTarget> {
-  const result = executeProgram('java', source);
+  const result = interpreter.execute(source);
   if (result.kind === 'compileError') return { kind: 'compileError' };
   if (result.kind === 'limitExceeded') return { kind: result.limit === 'time' ? 'timeout' : 'invalid' };
   if (result.uncaughtException) return { kind: 'invalid' };

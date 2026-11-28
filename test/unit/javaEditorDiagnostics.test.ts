@@ -11,8 +11,7 @@ import { instantiateProblem } from '../helpers/blankProblem';
 test.each(Object.keys(fillInBlankProblemDefinitions))(
   'the untouched %s starter shows no local syntax hint for its placeholders',
   async (id) => {
-    const problem = instantiateProblem(id, 'starter-hints');
-    if (!problem) throw new Error(`Unknown problem: ${id}`);
+    const problem = await instantiateProblem(id, 'starter-hints');
     const view = new EditorView({
       parent: document.body,
       doc: `${problem.displayProgram}\nclass Probe { int value = ; }`,

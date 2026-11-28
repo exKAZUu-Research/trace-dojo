@@ -69,7 +69,7 @@ export function generateExercise<T>(
   return;
 }
 
-// code-gauge-allow functionCognitiveComplexity 16 -- Keep timeout handling and both observable verdicts in the same validation loop.
+// code-gauge-allow functionCognitiveComplexity -- Keep timeout handling and both observable verdicts in the same validation loop.
 function validMutations<T>(
   input: GenerationInput,
   adapter: GenerationAdapter<T>,

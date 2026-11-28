@@ -9,7 +9,15 @@ import {
   javaHash,
   putEntry,
 } from './builtinCollections';
-import { checkModifiable, mapViewSources, sortedValues, unmodifiableWrappers } from './builtinCollectionSupport';
+import {
+  builtinClassOf,
+  checkModifiable,
+  mapViewSources,
+  sortedValues,
+  subListChecks,
+  unmodifiableWrappers,
+  wrapUnmodifiable,
+} from './builtinCollectionSupport';
 import { createStore, NO_ENTRY } from './builtinMaps';
 import { stringify } from './builtins';
 import { addMethod, newString, type Registry } from './builtinSupport';
@@ -78,7 +86,7 @@ export function defineUtilities(
     (frame, _, [array]) => {
       const values = arrayOf(frame, array).values;
       if (values.includes(undefined)) throwBuiltin(frame, 'NullPointerException');
-      return createList(frame, collections.immutableList, [...values]);
+      return createList(frame, immutableListClass(collections, values.length), [...values]);
     }
   );
   addGenericStatic(
@@ -99,7 +107,7 @@ export function defineUtilities(
     (frame, _, [collection]) => {
       const values = itemsOf(frame, collection);
       if (values.includes(undefined)) throwBuiltin(frame, 'NullPointerException');
-      return createList(frame, collections.immutableList, [...values]);
+      return createList(frame, immutableListClass(collections, values.length), [...values]);
     }
   );
   defineMapOf(collections, objectType);
@@ -158,6 +166,17 @@ function createImmutableSet(frame: Frame, cls: ClassInfo, values: Value[]): Java
     }
   }
   return set;
+}
+
+/**
+ * An empty or one-element set (`[element]`) or map (`[key, value]`), as `Collections.emptySet`, `singleton`,
+ * `emptyMap`, and `singletonMap` make it, which may hold null.
+ */
+function createFixedStore(frame: Frame, cls: ClassInfo, entry?: [key: Value, value?: Value]): JavaObject {
+  const object = frame.runtime.allocateObject(frame, cls);
+  createStore(object);
+  if (entry) putEntry(frame, object, entry[0], false, entry[1]);
+  return object;
 }
 
 /** A map of the keys and values that alternate in `args`, as `Map.of` makes it. */
@@ -278,18 +297,45 @@ function defineCollectionViews(
   };
   generic(['T'], (t) =>
     addMethod(cls, 'emptyList', [], classOf(listClass, t), true, (frame) =>
-      createList(frame, collections.immutableList, [])
+      createList(frame, collections.emptyList, [])
     )
   );
   generic(['T'], (t) =>
     addMethod(cls, 'singletonList', [t], classOf(listClass, t), true, (frame, _, [value]) =>
-      createList(frame, collections.immutableList, [value])
+      createList(frame, collections.singletonList, [value])
     )
   );
   generic(['T'], (t) =>
-    addMethod(cls, 'unmodifiableList', [readOnly(listClass, t)], classOf(listClass, t), true, (frame, _, [list]) =>
-      wrap(createList(frame, collections.immutableList, itemsOf(frame, list)), list as JavaObject)
+    addMethod(cls, 'emptySet', [], classOf(setClass, t), true, (frame) => createFixedStore(frame, collections.emptySet))
+  );
+  generic(['T'], (t) =>
+    addMethod(cls, 'singleton', [t], classOf(setClass, t), true, (frame, _, [value]) =>
+      createFixedStore(frame, collections.singletonSet, [value])
     )
+  );
+  generic(['K', 'V'], (k, v) =>
+    addMethod(cls, 'emptyMap', [], classOf(mapClass, k, v), true, (frame) =>
+      createFixedStore(frame, collections.emptyMap)
+    )
+  );
+  generic(['K', 'V'], (k, v) =>
+    addMethod(cls, 'singletonMap', [k, v], classOf(mapClass, k, v), true, (frame, _, [key, value]) =>
+      createFixedStore(frame, collections.singletonMap, [key, value])
+    )
+  );
+  generic(['T'], (t) =>
+    addMethod(cls, 'unmodifiableList', [readOnly(listClass, t)], classOf(listClass, t), true, (frame, _, [list]) => {
+      if (!(list instanceof JavaObject)) return throwBuiltin(frame, 'NullPointerException');
+      // As the JDK's, an unmodifiable list is returned as it is rather than wrapped again.
+      const { unmodifiableList: plain, unmodifiableRandomAccessList: randomAccess } = collections;
+      if (list.cls === plain || list.cls === randomAccess) return list;
+      // Wrapping reads nothing, so a sublist whose list changed fails only when the wrapper is read.
+      const items = list.elements ?? itemsOf(frame, list);
+      return wrapUnmodifiable(
+        createList(frame, unmodifiableListClass(collections, list as JavaObject), items),
+        list as JavaObject
+      );
+    })
   );
   for (const [owner, immutable, names] of [
     [setClass, collections.immutableSet, ['T']],
@@ -302,16 +348,7 @@ function defineCollectionViews(
         [readOnly(owner, ...types)],
         classOf(owner, ...types),
         true,
-        (frame, _, [source]) => {
-          if (!(source instanceof JavaObject)) return throwBuiltin(frame, 'NullPointerException');
-          // A set without a store of its own, such as a map's key set, shares its elements, which it reads afresh.
-          const view = frame.runtime.allocateObject(frame, source.store ? immutable : collections.unmodifiableViewSet);
-          view.store = source.store;
-          // A map's view keeps its map's iterators, which traverse the entries they started with.
-          const mapSource = mapViewSources.get(source);
-          if (mapSource) mapViewSources.set(view, mapSource);
-          return wrap(view, source);
-        }
+        (frame, _, [source]) => unmodifiableSetOrMap(frame, source, owner, immutable, collections)
       )
     );
   }
@@ -327,16 +364,42 @@ function defineCollectionViews(
   ).typeParameters = [keyVariable];
 }
 
+/** `Collections.unmodifiableSet` or `unmodifiableMap` of `source`, a set or map as `owner` tells. */
+function unmodifiableSetOrMap(
+  frame: Frame,
+  source: Value,
+  owner: ClassInfo,
+  immutable: ClassInfo,
+  collections: Collections
+): JavaObject {
+  if (!(source instanceof JavaObject)) return throwBuiltin(frame, 'NullPointerException');
+  // As the JDK's, an unmodifiable set or map is returned as it is rather than wrapped again.
+  if (unmodifiableWrappers.has(source) && frame.runtime.isInstance(source, owner)) return source;
+  // Like the other builtins, a wrapper reads only the builtin collections, whose elements it can share.
+  if (!source.store && !source.elements && !mapViewSources.has(source)) itemsOf(frame, source);
+  // A set without a store of its own, such as a map's key set, shares its elements, which it reads afresh.
+  const view = frame.runtime.allocateObject(frame, source.store ? immutable : collections.unmodifiableViewSet);
+  view.store = source.store;
+  // A map's view keeps its map's iterators, which traverse the entries they started with.
+  const mapSource = mapViewSources.get(source);
+  if (mapSource) mapViewSources.set(view, mapSource);
+  return wrapUnmodifiable(view, source);
+}
+
 /**
- * Makes `view` an unmodifiable wrapper of `source`, whose elements it shares: it follows the changes made to
- * `source`, so that its iterators fail fast on them, and keeps `source` alive.
+ * The class of `Collections.unmodifiableList` of `list`, which tells the lists that implement `RandomAccess`, as every
+ * list of the JDK's here but `LinkedList` and its views do, from the others.
  */
-function wrap(view: JavaObject, source: JavaObject): JavaObject {
-  Object.defineProperty(view, 'modCount', { get: () => source.modCount, set: () => {} });
-  if (source.elements) Object.defineProperty(view, 'elements', { get: () => source.elements, set: () => {} });
-  view.retained = [source];
-  unmodifiableWrappers.add(view);
-  return view;
+function unmodifiableListClass(collections: Collections, list: JavaObject): ClassInfo {
+  const cls = builtinClassOf(list.cls);
+  return cls.name === 'LinkedList' || cls.name === 'Object' || cls === collections.sequentialSubList
+    ? collections.unmodifiableList
+    : collections.unmodifiableRandomAccessList;
+}
+
+/** The class of the list `List.of` and `List.copyOf` return, which the JDK picks by the number of elements. */
+function immutableListClass(collections: Collections, length: number): ClassInfo {
+  return length === 1 || length === 2 ? collections.pairList : collections.immutableList;
 }
 
 function createList(frame: Frame, cls: ClassInfo, elements: Value[]): JavaObject {
@@ -352,8 +415,8 @@ function arrayOf(frame: Frame, value: Value): JavaArray {
   return value;
 }
 
-// code-gauge-allow functionNcss 60 -- One registration per Arrays method and element type.
-// code-gauge-allow functionCognitiveComplexity 27 -- One registration per builtin method, each a small native.
+// code-gauge-allow functionNcss -- One registration per Arrays method and element type.
+// code-gauge-allow functionCognitiveComplexity -- One registration per builtin method, each a small native.
 function defineArrays(
   registry: Registry,
   objectClass: ClassInfo,
@@ -465,7 +528,7 @@ function fillArray(frame: Frame, array: JavaArray, value: Value, from: number, t
 }
 
 /** Orders primitive values as `Arrays.sort` does, with -0.0 before 0.0 and NaN last. */
-// code-gauge-allow functionCognitiveComplexity 23 -- Java's order puts -0.0 before 0.0 and NaN last, which takes one branch per case.
+// code-gauge-allow functionCognitiveComplexity -- Java's order puts -0.0 before 0.0 and NaN last, which takes one branch per case.
 function comparePrimitives(a: Value, b: Value): number {
   if (typeof a === 'bigint' && typeof b === 'bigint') return a < b ? -1 : a > b ? 1 : 0;
   const x = a as number;
@@ -507,18 +570,13 @@ function copyRange(frame: Frame, array: JavaArray, from: number, to: number): Ja
 
 function elementsOf(frame: Frame, value: Value): Value[] {
   if (!(value instanceof JavaObject)) return throwBuiltin(frame, 'NullPointerException');
+  subListChecks.get(value)?.();
   return value.elements ?? itemsOf(frame, value);
-}
-
-function touch(value: Value): void {
-  const object = value as JavaObject;
-  object.modCount = (object.modCount ?? 0) + 1;
 }
 
 /**
  * `Collections.rotate`, which moves each element `distance` places on, cyclically, writing only when it moves any,
- * `Collections.fill`, which sets each element in order, and `Collections.disjoint`, which asks the second collection
- * whether it contains each element of the first.
+ * `Collections.fill`, which sets each element in order, and `Collections.disjoint`.
  */
 function defineListUtilities(cls: ClassInfo, collections: Collections): void {
   const t: TypeVariable = { name: 'T', bounds: [collections.collectionClass.typeParameters[0].bounds[0] as JavaType] };
@@ -539,6 +597,7 @@ function defineListUtilities(cls: ClassInfo, collections: Collections): void {
     }
   );
   fill.typeParameters = [t];
+  defineCopy(cls, collections, t.bounds);
   addMethod(cls, 'rotate', [anyOf(collections.listClass), INT], VOID, true, (frame, _, [list, distance]) => {
     const values = elementsOf(frame, list);
     const size = values.length;
@@ -554,21 +613,62 @@ function defineListUtilities(cls: ClassInfo, collections: Collections): void {
     [anyOf(collections.collectionClass), anyOf(collections.collectionClass)],
     BOOLEAN,
     true,
-    (frame, _, [first, second]) => {
-      if (first === undefined || second === undefined) throwBuiltin(frame, 'NullPointerException');
-      return elementsOf(frame, first).every(
-        (value) => frame.runtime.invokeVirtual(frame, collections.collectionClass, 'contains', second, [value]) !== true
-      );
+    (frame, _, [first, second]) => disjoint(frame, collections, first, second)
+  );
+}
+
+/** `Collections.disjoint`, which, as the JDK's, looks up in a set or else in the larger collection and iterates the other. */
+function disjoint(frame: Frame, collections: Collections, first: Value, second: Value): boolean {
+  if (first === undefined || second === undefined) throwBuiltin(frame, 'NullPointerException');
+  const { collectionClass, setClass } = collections;
+  const sizeOf = (collection: Value): number =>
+    frame.runtime.invokeVirtual(frame, collectionClass, 'size', collection, []) as number;
+  let [iterated, searched] = [first, second];
+  if (frame.runtime.isInstance(first, setClass)) [iterated, searched] = [second, first];
+  else if (!frame.runtime.isInstance(second, setClass)) {
+    const [firstSize, secondSize] = [sizeOf(first), sizeOf(second)];
+    if (firstSize === 0 || secondSize === 0) return true;
+    if (firstSize > secondSize) [iterated, searched] = [second, first];
+  }
+  return elementsOf(frame, iterated).every(
+    (value) => frame.runtime.invokeVirtual(frame, collectionClass, 'contains', searched, [value]) !== true
+  );
+}
+
+/** `Collections.copy`, which sets the first elements of a list to another's, as many as fit. */
+function defineCopy(cls: ClassInfo, collections: Collections, bounds: JavaType[]): void {
+  const copied: TypeVariable = { name: 'T', bounds };
+  const copy = addMethod(
+    cls,
+    'copy',
+    [
+      {
+        kind: 'class',
+        cls: collections.listClass,
+        args: [{ kind: 'wildcard', bound: { kind: 'typeVar', variable: copied }, isSuper: true }],
+      },
+      readOnly(collections.listClass, { kind: 'typeVar', variable: copied }),
+    ],
+    VOID,
+    true,
+    (frame, _, [dest, src]) => {
+      const values = itemsOf(frame, src);
+      const size = frame.runtime.invokeVirtual(frame, collections.collectionClass, 'size', dest, []) as number;
+      if (values.length > size) throwBuiltin(frame, 'IndexOutOfBoundsException', 'Source does not fit in dest');
+      for (const [index, value] of values.entries()) {
+        frame.runtime.invokeVirtual(frame, collections.listClass, 'set', dest, [index, value]);
+      }
     }
   );
+  copy.typeParameters = [copied];
 }
 
 function anyOf(owner: ClassInfo): ClassType {
   return { kind: 'class', cls: owner, args: [{ kind: 'wildcard', bound: undefined, isSuper: false }] };
 }
 
-// code-gauge-allow functionCognitiveComplexity 28 -- One registration per builtin method, each a small native.
-// code-gauge-allow functionNcss 56 -- One registration per builtin method, each a small native.
+// code-gauge-allow functionCognitiveComplexity -- One registration per builtin method, each a small native.
+// code-gauge-allow functionNcss -- One registration per builtin method, each a small native.
 function defineCollectionsClass(
   registry: Registry,
   objectClass: ClassInfo,
@@ -598,14 +698,8 @@ function defineCollectionsClass(
     ['T'],
     objectType,
     (element) => ({ parameterTypes: [listOf(element)], returnType: VOID }),
-    (frame, _, [list]) => {
-      checkModifiable(frame, list, false);
-      const values = elementsOf(frame, list);
-      frame.runtime.spend(Math.ceil((values.length * Math.log2(values.length + 1)) / 16));
-      const sorted = sortedValues(values, (a, b) => compareNatural(frame, a, b));
-      values.splice(0, values.length, ...sorted);
-      touch(list);
-    }
+    // As the JDK's, it sorts through the list's own sort, which a class may override.
+    (frame, _, [list]) => frame.runtime.invokeVirtual(frame, collections.listClass, 'sort', list, [undefined])
   );
   comparableBound((sort.typeParameters as TypeVariable[])[0]);
   for (const [name, sign] of [
@@ -687,15 +781,12 @@ function defineCollectionsClass(
     ['T'],
     objectType,
     (element) => ({ parameterTypes: [listOf(element), INT, INT], returnType: VOID }),
+    // As the JDK's l.set(i, l.set(j, l.get(i))), through the list's own methods, which check the indexes and changes.
     (frame, _, [list, i, j]) => {
-      checkModifiable(frame, list, false);
-      const values = elementsOf(frame, list);
-      for (const index of [i, j] as number[]) {
-        if (index < 0 || index >= values.length) {
-          throwBuiltin(frame, 'IndexOutOfBoundsException', `Index ${index} out of bounds for length ${values.length}`);
-        }
-      }
-      [values[i as number], values[j as number]] = [values[j as number], values[i as number]];
+      const { listClass } = collections;
+      const value = frame.runtime.invokeVirtual(frame, listClass, 'get', list, [i]);
+      const replaced = frame.runtime.invokeVirtual(frame, listClass, 'set', list, [j, value]);
+      frame.runtime.invokeVirtual(frame, listClass, 'set', list, [i, replaced]);
     }
   );
   addGenericStatic(
@@ -717,7 +808,7 @@ function defineCollectionsClass(
       if ((count as number) < 0) throwBuiltin(frame, 'IllegalArgumentException', `List length = ${count as number}`);
       return createList(
         frame,
-        collections.immutableList,
+        collections.copiesList,
         Array.from({ length: count as number }, () => value)
       );
     }

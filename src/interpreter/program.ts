@@ -1,77 +1,61 @@
-import { executeJavaProgram } from '../java/execute';
-import { traceJavaProgram } from '../java/trace';
-import { findJavaScriptTraceAnnotations } from '../javascript/parse';
-import { executeJavaScriptProgram } from '../javascript/run';
-import { traceJavaScriptProgram } from '../javascript/trace';
-import { findJavaTraceAnnotations } from '../problems/fillInBlank/javaSource';
-import type { TraceItem, TraceItemVariable, TurtleTrace } from '../problems/trace';
-import type { SourceDiagnostic } from './diagnostics';
-import type { ExecutionLimitError } from './limits';
-import { atomicAnnotationsOf, removeAnnotations, type TraceAnnotation, type TraceOptions } from './traceAnnotations';
+import { type Interpreter, type ProgramExecution, type ProgramTrace, traceWith } from './interpreter';
+import { interpreter as bash } from './languages/bash';
+import { interpreter as c } from './languages/c';
+import { interpreter as cpp } from './languages/cpp';
+import { interpreter as csharp } from './languages/csharp';
+import { interpreter as dart } from './languages/dart';
+import { interpreter as go } from './languages/go';
+import { interpreter as haskell } from './languages/haskell';
+import { interpreter as java } from './languages/java';
+import { interpreter as javascript } from './languages/javascript';
+import { interpreter as kotlin } from './languages/kotlin';
+import { interpreter as php } from './languages/php';
+import { interpreter as python } from './languages/python';
+import { interpreter as ruby } from './languages/ruby';
+import { interpreter as rust } from './languages/rust';
+import { interpreter as typescript } from './languages/typescript';
+import { interpreter as zig } from './languages/zig';
+import type { ProgramInput } from './programIo';
+
+export type { ProgramExecution, ProgramRecording, ProgramRun, ProgramTrace } from './interpreter';
 
 export type ProgrammingLanguage = keyof typeof interpreters;
 
-export interface ProgramRun {
-  finalBoard: string;
-  /** The turtles that the program's variables still reach when it ends. */
-  finalTurtles: TurtleTrace[];
-  /** The description of the exception that ended the program, if one escaped it. */
-  uncaughtException: string | undefined;
-}
-
-export type ProgramExecution =
-  | { kind: 'compileError'; diagnostics: SourceDiagnostic[] }
-  | { kind: 'limitExceeded'; limit: ExecutionLimitError['limit'] }
-  | ({ kind: 'executed' } & ProgramRun);
-
-/** What an interpreter records while running a model program. */
-export interface ProgramRecording extends ProgramRun {
-  traceItems: TraceItem[];
-  /** The variables of the program's entry point when it ends. */
-  finalVars: TraceItemVariable;
-}
-
-export interface ProgramTrace extends ProgramRecording {
-  /** The program without its `// atomic` annotations, whose rows match the lines that trace items refer to. */
-  displayProgram: string;
-}
-
-interface Interpreter {
-  /** Finds the annotations in line comments, skipping look-alikes in literals and other comments. */
-  findTraceAnnotations: (source: string) => TraceAnnotation[];
-  /** Runs a model program, recording its steps outside the methods its annotations mark atomic. */
-  record: (program: string, trace: TraceOptions) => ProgramRecording;
-  /** Compiles and runs a learner's program, reporting how it ended. */
-  execute: (source: string) => ProgramExecution;
-}
-
 const interpreters = {
-  java: { findTraceAnnotations: findJavaTraceAnnotations, record: traceJavaProgram, execute: executeJavaProgram },
-  javascript: {
-    findTraceAnnotations: findJavaScriptTraceAnnotations,
-    record: traceJavaScriptProgram,
-    execute: executeJavaScriptProgram,
-  },
+  go,
+  java,
+  javascript,
+  python,
+  ruby,
+  c,
+  kotlin,
+  typescript,
+  cpp,
+  php,
+  rust,
+  zig,
+  dart,
+  haskell,
+  csharp,
+  bash,
 } satisfies Record<string, Interpreter>;
 
 /**
- * Runs a model program and records its steps outside the methods marked `// atomic`.
+ * Runs a model program and records its steps outside the methods marked `// atomic` (`# atomic` in Python, Ruby, and Bash, `-- atomic` in Haskell).
  *
  * @param program The program to run, with every blank filled in.
  * @param displayProgram The program shown to learners, whose blanks may be placeholders on the same rows.
  */
-export function traceProgram(language: ProgrammingLanguage, program: string, displayProgram: string): ProgramTrace {
-  const interpreter: Interpreter = interpreters[language];
-  return {
-    ...interpreter.record(program, {
-      atomicAnnotations: atomicAnnotationsOf(program, interpreter.findTraceAnnotations(program)),
-    }),
-    displayProgram: removeAnnotations(displayProgram, interpreter.findTraceAnnotations(displayProgram)),
-  };
+export function traceProgram(
+  language: ProgrammingLanguage,
+  program: string,
+  displayProgram: string,
+  input?: ProgramInput
+): ProgramTrace {
+  return traceWith(interpreters[language], program, displayProgram, input);
 }
 
 /** Compiles and runs a learner's program, reporting how it ended. */
-export function executeProgram(language: ProgrammingLanguage, source: string): ProgramExecution {
-  const interpreter: Interpreter = interpreters[language];
-  return interpreter.execute(source);
+export function executeProgram(language: ProgrammingLanguage, source: string, input?: ProgramInput): ProgramExecution {
+  return interpreters[language].execute(source, input);
 }

@@ -5,8 +5,8 @@ import {
   TURTLE_GRAPHICS_BOARD_ROWS as GRID_ROWS,
 } from '../../src/constants';
 import { traceProgram } from '../../src/interpreter/program';
-import { instantiateProblem } from '../../src/problems/instantiateProblem';
 import type { TraceItem, TurtleTrace } from '../../src/problems/trace';
+import { instantiateProblem } from '../helpers/nodeProblems';
 
 const defaultBoard = ('.'.repeat(GRID_COLUMNS) + '\n').repeat(GRID_ROWS).trim();
 const sx = 0;
@@ -500,9 +500,8 @@ public class Straight {
       },
     ] as TraceItemWithOptionalCallLines[],
   },
-] as const)('Trace a program', ({ expectedDisplayProgram, expectedTrace, problemId }) => {
-  const problem = instantiateProblem(problemId, '');
-  if (!problem) throw new Error('Failed to generate problem.');
+] as const)('Trace a program', async ({ expectedDisplayProgram, expectedTrace, problemId }) => {
+  const problem = await instantiateProblem(problemId, '');
 
   const { displayProgram, traceItems } = problem;
   expect(displayProgram).toEqual(expectedDisplayProgram);
@@ -793,4 +792,23 @@ test('a for statement records no step for an absent init or update', () => {
     { line: 6, vars: { i: 1, j: 0 } },
     { line: 7, vars: { i: 1, j: 1 } },
   ]);
+});
+
+test('a trace shows nested sublists whose list changed without running their checks', () => {
+  const program = `import java.util.*;
+class Main {
+  public static void main(String[] args) {
+    List<Integer> a = new ArrayList<>(List.of(1, 2, 3));
+    List<Integer> b = a.subList(0, 3).subList(1, 2).subList(0, 1);
+    a.add(4);
+    System.out.println("ok");
+  }
+}`;
+  const result = traceProgram('java', program, program);
+  expect(result.stdout).toBe('ok\n');
+  expect(result.uncaughtException).toBeUndefined();
+  expect(result.traceItems.at(-1)?.referenceVars?.b).toEqual({
+    kind: 'array',
+    entries: { 0: { kind: 'value', value: 2 } },
+  });
 });

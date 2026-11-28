@@ -9,7 +9,7 @@ import { type Emit, meaningfulChildren, rules } from './rules';
 const parser = await loadParser('@willbooster/tree-sitter-java/tree-sitter-java.wasm');
 
 /** DFS visits nested constructs even when their ancestors are disabled. Parser nodes never escape the lifetime of parseSource. */
-// code-gauge-allow functionCognitiveComplexity 20 -- The DFS stack and enabled-rule dispatch share one traversal lifetime.
+// code-gauge-allow functionCognitiveComplexity -- The DFS stack and enabled-rule dispatch share one traversal lifetime.
 export function collectJavaCandidates(source: string, selectors: readonly Selector[]): Candidate[] {
   const enabled = rules.filter((rule) => selectors.includes(rule.selector));
   return parseSource(parser, source, { identifier: '名前' }, (root) => {
@@ -28,7 +28,7 @@ export function collectJavaCandidates(source: string, selectors: readonly Select
 }
 
 /** Outer header parentheses and statement semicolons stay visible. Expression punctuation stays inside whole-expression candidates. */
-// code-gauge-allow functionCognitiveComplexity 17 -- Range normalization keeps all boundary checks adjacent to the source slice.
+// code-gauge-allow functionCognitiveComplexity -- Range normalization keeps all boundary checks adjacent to the source slice.
 function emitter(source: string, candidates: Candidate[], selectors: readonly Selector[]): Emit {
   return (original, role = 'expression', start = original?.startIndex, end = original?.endIndex) => {
     if (!original || start === undefined || end === undefined) return;

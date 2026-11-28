@@ -3,9 +3,9 @@ import { expect, test } from 'vitest';
 import { challengeBases } from '../../src/problems/catalog/java/definitions';
 import { stripJavaTraceAnnotations } from '../../src/problems/fillInBlank/javaSource';
 import { courseIdToLectureIndexToProblemIds } from '../../src/problems/problemData';
-import { instantiateRegularChallenge } from '../../src/problems/regular/instantiateChallenge';
+import { instantiateProblem } from '../helpers/nodeProblems';
 
-test('all independent regular challenges render bounded traces', () => {
+test('all independent regular challenges render bounded traces', async () => {
   expect(challengeBases).toHaveLength(160);
   for (const courseId of ['tuBeginner1', 'tuBeginner2'])
     for (let lectureIndex = 0; lectureIndex < 8; lectureIndex++)
@@ -17,7 +17,7 @@ test('all independent regular challenges render bounded traces', () => {
   for (const base of challengeBases) {
     expect(seen.has(base.id), base.id).toBe(false);
     seen.add(base.id);
-    const problem = instantiateRegularChallenge(base.id);
+    const problem = await instantiateProblem(base.id, 'regular');
     if (!problem) throw new Error(`Missing regular projection: ${base.id}`);
     expect(problem.uncaughtException, base.id).toBeUndefined();
     expect(problem.traceItems.length - 1, base.id).toBeGreaterThan(0);

@@ -1,16 +1,23 @@
 import { TURTLE_METHOD_NAMES } from '../interpreter/turtleWorld';
-import { inspect, OutputBudget } from './inspect';
+import { formatLogArguments } from './consoleFormat';
+import { formatTable } from './consoleTable';
+import { inspect, type InspectOptions, inspectValue } from './inspect';
 import type { ErrorName, RealmBuilder } from './realm';
+import { toInteger } from './realmArrays';
+import { dateValueOf, hostLocales, hostOptions } from './realmDate';
+import { defineFunction } from './realmFunctions';
+import { WELL_KNOWN_SYMBOLS } from './realmIterators';
 import { defineHidden, type Runtime } from './runtime';
 import {
-  isAccessor,
-  isCallable,
+  freeze,
   isObject,
   JsArray,
   JsFunction,
   JsObject,
   type NativeCall,
+  throwingHostErrors,
   toBoolean,
+  unboxed,
   type Value,
 } from './values';
 
@@ -19,6 +26,7 @@ export function defineGlobalBuiltins(builder: RealmBuilder): void {
   builder.global('NaN', Number.NaN, false);
   builder.global('Infinity', Number.POSITIVE_INFINITY, false);
   builder.global('globalThis', undefined, false);
+  defineUriFunctions(builder);
   defineObject(builder);
   defineFunction(builder);
   defineErrors(builder);
@@ -27,6 +35,33 @@ export function defineGlobalBuiltins(builder: RealmBuilder): void {
   defineMath(builder);
   defineConsole(builder);
   defineTurtle(builder);
+}
+
+function defineUriFunctions(builder: RealmBuilder): void {
+  for (const [name, encode] of Object.entries({
+    encodeURI,
+    encodeURIComponent,
+    decodeURI,
+    decodeURIComponent,
+    escape,
+    unescape,
+  })) {
+    builder.global(
+      name,
+      builder.function(name, 1, ({ runtime, args }) => {
+        const text = runtime.toString(args[0]);
+        runtime.scan(text.length);
+        try {
+          const result = encode(text);
+          runtime.buildString(result.length);
+          return result;
+        } catch (error) {
+          if (error instanceof URIError) return runtime.throwError('URIError', 'URI malformed');
+          throw error;
+        }
+      })
+    );
+  }
 }
 
 function defineObject(builder: RealmBuilder): void {
@@ -46,22 +81,41 @@ function defineObject(builder: RealmBuilder): void {
     ({ runtime, thisValue, args }) =>
       runtime.getOwnProperty(runtime.toObject(thisValue), runtime.toPropertyKey(args[0])) !== undefined
   );
-  builder.method(objectPrototype, 'toString', 0, ({ thisValue }) => `[object ${tagOf(thisValue)}]`);
+  builder.method(objectPrototype, 'toString', 0, ({ runtime, thisValue }) => objectToString(runtime, thisValue));
   builder.method(objectPrototype, 'valueOf', 0, ({ runtime, thisValue }) => runtime.toObject(thisValue));
+  builder.method(objectPrototype, 'toLocaleString', 0, ({ runtime, thisValue }) => {
+    if (thisValue === null || thisValue === undefined)
+      runtime.throwError('TypeError', 'Object.prototype.toLocaleString called on null or undefined');
+    return runtime.call(runtime.get(thisValue, 'toString'), thisValue, []);
+  });
+}
+
+/** The spec's `Object.prototype.toString`, which other builtins call directly rather than through the property. */
+export function objectToString(runtime: Runtime, value: Value): string {
+  const tag = value === undefined || value === null ? undefined : runtime.get(value, WELL_KNOWN_SYMBOLS.toStringTag);
+  return `[object ${typeof tag === 'string' ? tag : tagOf(value)}]`;
 }
 
 function tagOf(value: Value): string {
   if (value === undefined) return 'Undefined';
   if (value === null) return 'Null';
-  if (value instanceof JsArray) return 'Array';
-  if (value instanceof JsFunction) return 'Function';
-  if (value instanceof JsObject) return value.isError ? 'Error' : 'Object';
-  if (typeof value === 'string') return 'String';
-  return typeof value === 'number' ? 'Number' : 'Boolean';
+  if (value instanceof JsObject) return objectTagOf(value);
+  // A BigInt or symbol has no builtin tag of its own, only its prototype's Symbol.toStringTag.
+  return PRIMITIVE_TAGS[typeof value] ?? 'Object';
 }
 
-// code-gauge-allow functionCognitiveComplexity 21 -- Lists the builtin methods, each a small closure of its own.
-// code-gauge-allow functionNcss 36 -- Lists the builtin methods, each a small closure of its own.
+const PRIMITIVE_TAGS: Partial<Record<string, string>> = { string: 'String', number: 'Number', boolean: 'Boolean' };
+
+function objectTagOf(object: JsObject): string {
+  if (object instanceof JsArray) return 'Array';
+  if (object instanceof JsFunction) return 'Function';
+  if (object.isArguments) return 'Arguments';
+  if (object.primitive !== undefined) return tagOf(object.primitive);
+  if (object.regexp) return 'RegExp';
+  if (dateValueOf(object) !== undefined) return 'Date';
+  return object.isError ? 'Error' : 'Object';
+}
+
 function defineObjectStatics(builder: RealmBuilder, objectConstructor: JsFunction): void {
   builder.method(objectConstructor, 'keys', 1, ({ runtime, args }) =>
     runtime.newArray(runtime.ownEnumerableKeys(runtime.toObject(args[0])))
@@ -77,27 +131,14 @@ function defineObjectStatics(builder: RealmBuilder, objectConstructor: JsFunctio
     for (const source of args.slice(1)) {
       if (source === undefined || source === null) continue;
       const object = runtime.toObject(source);
-      for (const key of runtime.ownEnumerableKeys(object)) runtime.set(target, key, runtime.get(object, key));
+      runtime.forEachOwnEnumerable(object, (key) => runtime.set(target, key, runtime.get(object, key)));
     }
     return target;
   });
   builder.method(objectConstructor, 'getPrototypeOf', 1, ({ runtime, args }) => runtime.toObject(args[0]).proto);
-  builder.method(objectConstructor, 'create', 1, ({ runtime, args }) => {
-    const proto = args[0];
-    if (proto !== null && !isObject(proto)) {
-      return runtime.throwError('TypeError', 'Object prototype may only be an Object or null');
-    }
-    return runtime.newObject(proto);
-  });
   builder.method(objectConstructor, 'freeze', 1, ({ args }) => {
     const object = args[0];
-    if (!isObject(object)) return object;
-    if (object instanceof JsArray) object.frozen = true;
-    object.extensible = false;
-    for (const property of object.properties.values()) {
-      property.configurable = false;
-      if (!isAccessor(property)) property.writable = false;
-    }
+    if (isObject(object)) freeze(object);
     return object;
   });
 }
@@ -119,73 +160,62 @@ function collectProperties(runtime: Runtime, value: Value, entry: (key: string, 
   });
 }
 
-// code-gauge-allow functionCognitiveComplexity 18 -- Lists the builtin methods, each a small closure of its own.
-function defineFunction(builder: RealmBuilder): void {
-  const { functionPrototype } = builder.realm;
-  builder.defineClass(
-    'Function',
-    1,
-    functionPrototype,
-    ({ runtime }) => runtime.throwError('TypeError', 'Function() is not supported'),
-    false
-  );
-  builder.method(functionPrototype, 'call', 1, ({ runtime, thisValue, args, callRow }) =>
-    runtime.call(thisValue, args[0], args.slice(1), callRow)
-  );
-  builder.method(functionPrototype, 'apply', 2, ({ runtime, thisValue, args, callRow }) => {
-    const list = args[1];
-    if (list !== undefined && list !== null && !(list instanceof JsArray)) {
-      runtime.throwError('TypeError', 'The second argument of apply must be an array');
-    }
-    return runtime.call(thisValue, args[0], list instanceof JsArray ? [...runtime.iterate(list)] : [], callRow);
+const errorNames: ErrorName[] = [
+  'Error',
+  'EvalError',
+  'URIError',
+  'TypeError',
+  'RangeError',
+  'ReferenceError',
+  'SyntaxError',
+  'AggregateError',
+  'SuppressedError',
+];
+
+/** The `length` of the error constructors that take more than a message. */
+const errorArgumentCounts: Partial<Record<ErrorName, number>> = { AggregateError: 2, SuppressedError: 3 };
+
+function defineErrorStatics(builder: RealmBuilder, errorConstructor: JsFunction): void {
+  builder.method(errorConstructor, 'captureStackTrace', 2, ({ runtime, args }) => {
+    const target = args[0];
+    if (!isObject(target)) return runtime.throwError('TypeError', 'invalid_argument');
+    runtime.captureErrorStack(target);
   });
-  builder.method(functionPrototype, 'bind', 1, ({ runtime, thisValue, args }) => {
-    const target = thisValue;
-    if (!isCallable(target)) return runtime.throwError('TypeError', 'Bind must be called on a function');
-    const boundThis = args[0];
-    const boundArgs = args.slice(1);
-    runtime.allocate(boundArgs.length + 1);
-    const bound = runtime.newNativeFunction(
-      `bound ${runtime.functionName(target)}`,
-      0,
-      (call) =>
-        call.newTarget
-          ? runtime.construct(
-              target,
-              [...boundArgs, ...call.args],
-              call.newTarget === bound ? target : call.newTarget,
-              call.callRow
-            )
-          : runtime.call(target, boundThis, [...boundArgs, ...call.args], call.callRow),
-      target.isConstructor
-    );
-    bound.captured = [target, boundThis, ...boundArgs];
-    return bound;
-  });
-  builder.method(functionPrototype, 'toString', 0, ({ runtime, thisValue }) => {
-    if (!(thisValue instanceof JsFunction))
-      return runtime.throwError('TypeError', 'Function.prototype.toString requires a function');
-    const { behavior } = thisValue;
-    if (behavior.kind === 'native') return `function ${runtime.functionName(thisValue)}() { [native code] }`;
-    return behavior.node.source;
+  builder.method(errorConstructor, 'isError', 1, ({ args }) => args[0] instanceof JsObject && args[0].isError);
+  errorConstructor.properties.set('stackTraceLimit', {
+    value: 10,
+    writable: true,
+    enumerable: true,
+    configurable: true,
   });
 }
 
-const errorNames: ErrorName[] = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError'];
-
+// code-gauge-allow functionCognitiveComplexity -- Defines each error class with its own constructor behavior.
 function defineErrors(builder: RealmBuilder): void {
   const { errorPrototypes } = builder.realm;
   let errorConstructor: JsFunction | undefined;
   for (const name of errorNames) {
     const prototype = errorPrototypes[name];
-    const fn = builder.defineClass(name, 1, prototype, (call) => createError(call, prototype));
-    if (errorConstructor) fn.proto = errorConstructor;
+    const fn = builder.defineClass(name, errorArgumentCounts[name] ?? 1, prototype, (call) =>
+      name === 'AggregateError'
+        ? createAggregateError(call, prototype)
+        : name === 'SuppressedError'
+          ? createSuppressedError(call, prototype)
+          : createError(call, prototype)
+    );
+    if (errorConstructor) fn.setPrototype(errorConstructor);
     else errorConstructor = fn;
     defineHidden(prototype, 'name', name);
     defineHidden(prototype, 'message', '');
   }
+  defineErrorStatics(builder, errorConstructor as JsFunction);
   builder.method(errorPrototypes.Error, 'toString', 0, ({ runtime, thisValue }) => {
-    if (!isObject(thisValue)) return runtime.throwError('TypeError', 'Error.prototype.toString requires an object');
+    if (!isObject(thisValue)) {
+      return runtime.throwError(
+        'TypeError',
+        `Method Error.prototype.toString called on incompatible receiver ${runtime.describePlain(thisValue)}`
+      );
+    }
     const nameValue = runtime.get(thisValue, 'name');
     const messageValue = runtime.get(thisValue, 'message');
     const name = nameValue === undefined ? 'Error' : runtime.toString(nameValue);
@@ -197,7 +227,7 @@ function defineErrors(builder: RealmBuilder): void {
 
 function createError({ runtime, args, newTarget }: NativeCall, prototype: JsObject): JsObject {
   const error = runtime.newObject(runtime.prototypeFor(newTarget, prototype));
-  error.isError = true;
+  runtime.markError(error);
   const [message, options] = args;
   if (message !== undefined) defineHidden(error, 'message', runtime.toString(message));
   if (isObject(options) && runtime.hasProperty(options, 'cause'))
@@ -205,17 +235,27 @@ function createError({ runtime, args, newTarget }: NativeCall, prototype: JsObje
   return error;
 }
 
-// code-gauge-allow functionCognitiveComplexity 16 -- Lists the builtin methods, each a small closure of its own.
-// code-gauge-allow functionNcss 32 -- Lists the builtin methods, each a small closure of its own.
+/** Creates a SuppressedError, whose first two arguments are the error and the error it suppressed. */
+function createSuppressedError(call: NativeCall, prototype: JsObject): JsObject {
+  const [error, suppressed] = call.args;
+  const object = createError({ ...call, args: call.args.slice(2) }, prototype);
+  defineHidden(object, 'error', error);
+  defineHidden(object, 'suppressed', suppressed);
+  return object;
+}
+
+/** Creates an AggregateError, whose first argument is the iterable of errors it gathers. */
+function createAggregateError(call: NativeCall, prototype: JsObject): JsObject {
+  const { runtime, args } = call;
+  const error = createError({ ...call, args: args.slice(1) }, prototype);
+  defineHidden(error, 'errors', runtime.newArray(runtime.iterate(args[0])));
+  return error;
+}
+
+// code-gauge-allow functionNcss -- Lists the builtin methods, each a small closure of its own.
 function defineNumber(builder: RealmBuilder): void {
   const { numberPrototype } = builder.realm;
-  const numberConstructor = builder.defineClass(
-    'Number',
-    1,
-    numberPrototype,
-    ({ runtime, args }) => (args.length === 0 ? 0 : runtime.toNumber(args[0])),
-    false
-  );
+  const numberConstructor = builder.defineClass('Number', 1, numberPrototype, constructNumber);
   for (const [name, value] of [
     ['MAX_SAFE_INTEGER', Number.MAX_SAFE_INTEGER],
     ['MIN_SAFE_INTEGER', Number.MIN_SAFE_INTEGER],
@@ -237,12 +277,12 @@ function defineNumber(builder: RealmBuilder): void {
     builder.method(numberConstructor, name, 1, ({ args }) => test(args[0]));
   }
   const parseIntFunction = builder.method(numberConstructor, 'parseInt', 2, ({ runtime, args }) => {
-    const text = runtime.toString(args[0]);
+    const text = runtime.toNumericText(args[0]);
     runtime.scan(text.length);
     return Number.parseInt(text, args[1] === undefined ? undefined : runtime.toNumber(args[1]));
   });
   const parseFloatFunction = builder.method(numberConstructor, 'parseFloat', 1, ({ runtime, args }) => {
-    const text = runtime.toString(args[0]);
+    const text = runtime.toNumericText(args[0]);
     runtime.scan(text.length);
     return Number.parseFloat(text);
   });
@@ -257,37 +297,85 @@ function defineNumber(builder: RealmBuilder): void {
     builder.function('isFinite', 1, ({ runtime, args }) => Number.isFinite(runtime.toNumber(args[0])))
   );
   builder.method(numberPrototype, 'toString', 1, ({ runtime, thisValue, args }) => {
-    const value = thisNumber(runtime, thisValue);
-    const radix = args[0] === undefined ? 10 : runtime.toNumber(args[0]);
-    if (!Number.isInteger(radix) || radix < 2 || radix > 36)
-      runtime.throwError('RangeError', 'toString() radix must be between 2 and 36');
+    const value = thisNumber(runtime, thisValue, 'toString');
+    const radix = args[0] === undefined ? 10 : toInteger(runtime, args[0]);
+    if (radix < 2 || radix > 36) runtime.throwError('RangeError', 'toString() radix argument must be between 2 and 36');
     return value.toString(radix);
   });
   builder.method(numberPrototype, 'toFixed', 1, ({ runtime, thisValue, args }) => {
-    const value = thisNumber(runtime, thisValue);
-    const digits = args[0] === undefined ? 0 : Math.trunc(runtime.toNumber(args[0]));
+    const value = thisNumber(runtime, thisValue, 'toFixed');
+    const digits = toInteger(runtime, args[0]);
     if (!(digits >= 0 && digits <= 100))
       runtime.throwError('RangeError', 'toFixed() digits argument must be between 0 and 100');
     return value.toFixed(digits);
   });
-  builder.method(numberPrototype, 'valueOf', 0, ({ runtime, thisValue }) => thisNumber(runtime, thisValue));
+  defineNumberFormats(builder);
+  builder.method(numberPrototype, 'valueOf', 0, ({ runtime, thisValue }) => thisNumber(runtime, thisValue, 'valueOf'));
 }
 
-function thisNumber(runtime: Runtime, value: Value): number {
-  if (typeof value !== 'number') return runtime.throwError('TypeError', 'This method requires a number');
-  return value;
+// code-gauge-allow functionCognitiveComplexity -- Transcribes the specification's algorithm step by step, whose branches mirror its steps.
+function defineNumberFormats(builder: RealmBuilder): void {
+  const { numberPrototype } = builder.realm;
+  builder.method(numberPrototype, 'toPrecision', 1, ({ runtime, thisValue, args }) => {
+    const value = thisNumber(runtime, thisValue, 'toPrecision');
+    if (args[0] === undefined) return String(value);
+    const precision = Math.trunc(runtime.toNumber(args[0])) || 0;
+    if (!Number.isFinite(value)) return String(value);
+    if (!(precision >= 1 && precision <= 100))
+      runtime.throwError('RangeError', 'toPrecision() argument must be between 1 and 100');
+    return value.toPrecision(precision);
+  });
+  // Node.js formats for its default locale, en-US, when no locale is given.
+  builder.method(numberPrototype, 'toLocaleString', 0, ({ runtime, thisValue, args }) => {
+    const value = thisNumber(runtime, thisValue, 'toLocaleString');
+    const locales = (args[0] === undefined ? 'en-US' : hostLocales(runtime, args[0])) as Intl.LocalesArgument;
+    return throwingHostErrors(runtime, () =>
+      value.toLocaleString(locales, hostOptions(runtime, args[1]) as Intl.NumberFormatOptions)
+    );
+  });
+  builder.method(numberPrototype, 'toExponential', 1, ({ runtime, thisValue, args }) => {
+    const value = thisNumber(runtime, thisValue, 'toExponential');
+    const digits = Math.trunc(runtime.toNumber(args[0])) || 0;
+    if (!Number.isFinite(value)) return String(value);
+    if (!(digits >= 0 && digits <= 100))
+      runtime.throwError('RangeError', 'toExponential() argument must be between 0 and 100');
+    return args[0] === undefined ? value.toExponential() : value.toExponential(digits);
+  });
 }
 
-function thisBoolean(runtime: Runtime, value: Value): boolean {
-  if (typeof value !== 'boolean') return runtime.throwError('TypeError', 'This method requires a boolean');
-  return value;
+function constructNumber({ runtime, args, newTarget }: NativeCall): Value {
+  // Number converts a BigInt, which the implicit conversion of arithmetic rejects.
+  const numeric = args.length === 0 ? 0 : runtime.toNumeric(args[0]);
+  return runtime.primitiveOrBox(typeof numeric === 'bigint' ? Number(numeric) : numeric, newTarget);
+}
+
+function thisNumber(runtime: Runtime, value: Value, method: string): number {
+  const primitive = unboxed(value);
+  if (typeof primitive !== 'number') {
+    return runtime.throwError('TypeError', `Number.prototype.${method} requires that 'this' be a Number`);
+  }
+  return primitive;
+}
+
+function thisBoolean(runtime: Runtime, value: Value, method: string): boolean {
+  const primitive = unboxed(value);
+  if (typeof primitive !== 'boolean') {
+    return runtime.throwError('TypeError', `Boolean.prototype.${method} requires that 'this' be a Boolean`);
+  }
+  return primitive;
 }
 
 function defineBoolean(builder: RealmBuilder): void {
   const { booleanPrototype } = builder.realm;
-  builder.defineClass('Boolean', 1, booleanPrototype, ({ args }) => toBoolean(args[0]), false);
-  builder.method(booleanPrototype, 'toString', 0, ({ runtime, thisValue }) => String(thisBoolean(runtime, thisValue)));
-  builder.method(booleanPrototype, 'valueOf', 0, ({ runtime, thisValue }) => thisBoolean(runtime, thisValue));
+  builder.defineClass('Boolean', 1, booleanPrototype, ({ runtime, args, newTarget }) =>
+    runtime.primitiveOrBox(toBoolean(args[0]), newTarget)
+  );
+  builder.method(booleanPrototype, 'toString', 0, ({ runtime, thisValue }) =>
+    String(thisBoolean(runtime, thisValue, 'toString'))
+  );
+  builder.method(booleanPrototype, 'valueOf', 0, ({ runtime, thisValue }) =>
+    thisBoolean(runtime, thisValue, 'valueOf')
+  );
 }
 
 function defineMath(builder: RealmBuilder): void {
@@ -295,30 +383,42 @@ function defineMath(builder: RealmBuilder): void {
   for (const name of ['E', 'LN10', 'LN2', 'LOG10E', 'LOG2E', 'PI', 'SQRT1_2', 'SQRT2'] as const) {
     builder.constant(math, name, Math[name]);
   }
+  builder.constant(math, WELL_KNOWN_SYMBOLS.toStringTag, 'Math');
   // Math.random is left out so that a program always draws the same board.
   for (const name of [
     'abs',
     'acos',
+    'acosh',
     'asin',
+    'asinh',
     'atan',
+    'atanh',
     'cbrt',
     'ceil',
+    'clz32',
     'cos',
+    'cosh',
     'exp',
+    'expm1',
     'floor',
+    'f16round',
+    'fround',
     'log',
     'log10',
+    'log1p',
     'log2',
     'round',
     'sign',
     'sin',
+    'sinh',
     'sqrt',
     'tan',
+    'tanh',
     'trunc',
   ] as const) {
     builder.method(math, name, 1, ({ runtime, args }) => Math[name](runtime.toNumber(args[0])));
   }
-  for (const name of ['atan2', 'pow'] as const) {
+  for (const name of ['atan2', 'imul', 'pow'] as const) {
     builder.method(math, name, 2, ({ runtime, args }) =>
       Math[name](runtime.toNumber(args[0]), runtime.toNumber(args[1]))
     );
@@ -326,26 +426,149 @@ function defineMath(builder: RealmBuilder): void {
   for (const name of ['max', 'min', 'hypot'] as const) {
     builder.method(math, name, 2, ({ runtime, args }) => {
       runtime.scan(args.length);
-      let result = name === 'max' ? Number.NEGATIVE_INFINITY : name === 'min' ? Number.POSITIVE_INFINITY : 0;
-      for (const value of args) result = Math[name](result, runtime.toNumber(value));
-      return result;
+      // Every argument converts in order before the host computes, which rounds `hypot` as V8 does.
+      const values: number[] = [];
+      for (const value of args) values.push(runtime.toNumber(value));
+      return Math[name](...values);
     });
   }
 }
 
+// code-gauge-allow functionNcss -- Lists the console methods, each a small closure sharing the group indentation and counts.
 function defineConsole(builder: RealmBuilder): void {
   const console = builder.namespace('console');
-  for (const name of ['log', 'info', 'warn', 'error', 'debug']) {
+  // Grouping indents everything printed after it, on every line, as Node.js does.
+  let groupIndentation = '';
+  const write = (runtime: Runtime, stream: 'stdout' | 'stderr', text: string): void => {
+    const indented = groupIndentation ? groupIndentation + text.replaceAll('\n', `\n${groupIndentation}`) : text;
+    runtime.io[stream].write(`${indented.toWellFormed()}\n`);
+  };
+  // Node.js writes warnings and errors to standard error.
+  for (const [name, stream] of [
+    ['log', 'stdout'],
+    ['info', 'stdout'],
+    ['debug', 'stdout'],
+    ['warn', 'stderr'],
+    ['error', 'stderr'],
+  ] as const) {
     builder.method(console, name, 0, ({ runtime, args }) => {
-      const budget = new OutputBudget();
-      runtime.budget.print(`${args.map((value) => inspect(runtime, value, budget)).join(' ')}\n`);
+      write(runtime, stream, formatLogArguments(runtime, args));
       return;
     });
   }
+  defineConsoleDir(builder, console, write);
+  for (const name of ['group', 'groupCollapsed']) {
+    builder.method(console, name, 0, ({ runtime, args }) => {
+      if (args.length > 0) write(runtime, 'stdout', formatLogArguments(runtime, args));
+      groupIndentation += '  ';
+      return;
+    });
+  }
+  builder.method(console, 'groupEnd', 0, () => {
+    groupIndentation = groupIndentation.slice(2);
+    return;
+  });
+  const counts = new Map<string, number>();
+  builder.method(console, 'count', 0, ({ runtime, args }) => {
+    const label = labelOf(runtime, args[0]);
+    const count = (counts.get(label) ?? 0) + 1;
+    counts.set(label, count);
+    write(runtime, 'stdout', `${label}: ${count}`);
+    return;
+  });
+  builder.method(console, 'countReset', 0, ({ runtime, args }) => {
+    const label = labelOf(runtime, args[0]);
+    if (counts.has(label)) counts.set(label, 0);
+    else write(runtime, 'stderr', `Count for '${label}' does not exist`);
+    return;
+  });
+  defineConsoleOutputs(builder, console, write);
+  builder.method(console, 'assert', 0, ({ runtime, args }) => {
+    const [condition, ...data] = args;
+    if (toBoolean(condition)) return;
+    const message =
+      typeof data[0] === 'string' ? [`Assertion failed: ${data[0]}`, ...data.slice(1)] : ['Assertion failed', ...data];
+    write(runtime, 'stderr', formatLogArguments(runtime, message));
+    return;
+  });
+  // Node.js's console methods are enumerable properties.
+  for (const property of console.properties.values()) property.enumerable = true;
 }
 
-// code-gauge-allow functionCognitiveComplexity 22 -- Lists the builtin methods, each a small closure of its own.
-// code-gauge-allow functionNcss 39 -- Lists the builtin methods, each a small closure of its own.
+function defineConsoleDir(
+  builder: RealmBuilder,
+  console: JsObject,
+  write: (runtime: Runtime, stream: 'stdout' | 'stderr', text: string) => void
+): void {
+  builder.method(console, 'dir', 0, ({ runtime, args }) => {
+    const [value, givenOptions] = args;
+    // oxlint-disable-next-line unicorn/no-null -- Learner code can add option names to Object.prototype.
+    const options = runtime.newObject(null);
+    return runtime.hold<undefined>(options, () => {
+      if (givenOptions !== undefined && givenOptions !== null) {
+        const source = runtime.toObject(givenOptions);
+        runtime.forEachOwnEnumerable(source, (key) =>
+          runtime.createDataProperty(options, key, runtime.get(source, key))
+        );
+      }
+      const { depth, ...inspectOptions } = consoleInspectOptions(runtime, options);
+      write(runtime, 'stdout', inspectValue(runtime, value, undefined, depth, inspectOptions));
+      return;
+    });
+  });
+}
+
+function consoleInspectOptions(runtime: Runtime, options: JsObject): InspectOptions {
+  const option = (name: string): Value => runtime.get(options, name);
+  const limit = (name: string): number | undefined => {
+    if (!options.properties.has(name)) return undefined;
+    const value = option(name);
+    return value === null && name !== 'breakLength' ? Number.POSITIVE_INFINITY : runtime.toNumber(value);
+  };
+  const compact = option('compact');
+  const getters = option('getters');
+  return {
+    depth: limit('depth'),
+    breakLength: limit('breakLength'),
+    colors: toBoolean(option('colors')),
+    compact: typeof compact === 'number' ? compact : options.properties.has('compact') ? compact === true : undefined,
+    maxArrayLength: limit('maxArrayLength'),
+    maxStringLength: limit('maxStringLength'),
+    showHidden: toBoolean(option('showHidden')),
+    sorted: sortedOption(option('sorted')),
+    getters: getters === true || getters === 'get' || getters === 'set' ? getters : false,
+    numericSeparator: toBoolean(option('numericSeparator')),
+  };
+}
+
+function defineConsoleOutputs(
+  builder: RealmBuilder,
+  console: JsObject,
+  write: (runtime: Runtime, stream: 'stdout' | 'stderr', text: string) => void
+): void {
+  builder.method(console, 'table', 0, ({ runtime, args }) => {
+    write(runtime, 'stdout', formatTable(runtime, args[0], args[1]) ?? formatLogArguments(runtime, [args[0]]));
+    return;
+  });
+  builder.method(console, 'dirxml', 0, ({ runtime, args }) => {
+    write(runtime, 'stdout', formatLogArguments(runtime, args));
+    return;
+  });
+  // Clearing does nothing when the output is not a terminal, as here.
+  builder.method(console, 'clear', 0, () => {});
+  builder.method(console, 'trace', 0, ({ runtime, args }) => {
+    write(runtime, 'stderr', `Trace${args.length > 0 ? `: ${formatLogArguments(runtime, args)}` : ''}`);
+    return;
+  });
+}
+
+/** The label `console.count` counts under, `default` when none is given. */
+function labelOf(runtime: Runtime, label: Value): string {
+  return label === undefined ? 'default' : runtime.toString(label);
+}
+
+// code-gauge-allow functionCognitiveComplexity -- Lists the builtin methods, each a small closure of its own.
+// code-gauge-allow functionNcss -- Lists the builtin methods, each a small closure of its own.
 function defineTurtle(builder: RealmBuilder): void {
   const prototype = new JsObject(builder.realm.objectPrototype);
   builder.defineClass('Turtle', 0, prototype, ({ runtime, args, newTarget }) => {
@@ -406,4 +629,9 @@ function defineTurtle(builder: RealmBuilder): void {
 /** The state of a turtle the Turtle methods have checked is one. */
 function turtleStateOf(turtle: JsObject): NonNullable<JsObject['turtle']> {
   return turtle.turtle as NonNullable<JsObject['turtle']>;
+}
+
+/** `console.dir`'s `sorted` option: a comparator or other truthy value as given, which Node.js passes to its sort. */
+function sortedOption(value: Value): Value {
+  return toBoolean(value) && value !== true ? value : toBoolean(value);
 }

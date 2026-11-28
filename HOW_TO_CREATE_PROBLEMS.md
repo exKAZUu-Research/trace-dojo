@@ -12,7 +12,7 @@ Configure candidate selectors per course and lecture in `src/problems/courses/ge
 
 Do not write blank markers, starter programs, or per-problem replacement edits in the catalog. The generator derives one blank or one source-range mutation from a correct program, validates it with the interpreter, and derives the expected final turtle state. Programs that fail compilation, exceed execution limits, or terminate with an uncaught exception cannot serve as generated repair exercises. They can still serve as ordinary tracing problems when that behavior is intentional.
 
-Generated sessions persist their displayed source and judging target in `ExerciseSession.generatedProblem`. Resuming or grading uses this snapshot even after a source or policy change. Historical fixed-definition sessions without a snapshot remain in the database but are not resumed as generated exercises. Submissions remain separate from ordinary progress in `ExerciseSubmission`.
+The browser worker generates a new challenge from the offered sources. Start and Next check the session again when the browser returns the display and target. The browser grades submissions against the saved target and sends the verdict to the server. Generated sessions persist their displayed source and judging target in `ExerciseSession.generatedProblem`. Resuming or grading uses this snapshot even after a source or policy change. Historical fixed-definition sessions without a snapshot remain in the database but are not resumed as generated exercises. Submissions remain separate from ordinary progress in `ExerciseSubmission`.
 
 ## Trace annotations
 

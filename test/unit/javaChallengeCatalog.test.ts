@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
 
 import { challengeBases } from '../../src/problems/catalog/java/definitions';
+import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { instantiateGeneratedChallenge } from '../../src/problems/generation/instantiate';
-import { gradeFillInBlankCode } from '../../src/problems/grading/turtleState';
+import { nodeRunner } from '../helpers/nodeProblems';
 
 const independentCases = [
   {
@@ -41,17 +42,35 @@ const independentCases = [
   },
 ];
 
-test.each(independentCases)('grading agrees with hand-derived state: $name', ({ body, classes, board, turtles }) => {
-  const source = `class Main { public static void main(String[] args) { ${body} } } ${classes ?? ''}`;
-  expect(gradeFillInBlankCode({ finalBoard: board, finalTurtles: turtles }, source)).toEqual({ status: 'correct' });
-});
-
-test.each(['fillInBlank', 'bugFix'] as const)('every independent source generates playable %s exercises', (format) => {
-  for (const base of challengeBases) {
-    const result = instantiateGeneratedChallenge(base.id, 'catalog-coverage', format, base.courseId, base.lectureIndex);
-    expect(result, base.id).toBeDefined();
-    if (!result) continue;
-    expect(gradeFillInBlankCode(result, result.correctProgram), base.id).toEqual({ status: 'correct' });
-    expect(gradeFillInBlankCode(result, result.displayProgram).status, base.id).toBe('incorrect');
+test.each(independentCases)(
+  'grading agrees with hand-derived state: $name',
+  async ({ body, classes, board, turtles }) => {
+    const source = `class Main { public static void main(String[] args) { ${body} } } ${classes ?? ''}`;
+    expect(await gradeFillInBlankCode(nodeRunner, { finalBoard: board, finalTurtles: turtles }, source)).toEqual({
+      status: 'correct',
+    });
   }
-});
+);
+
+test.each(['fillInBlank', 'bugFix'] as const)(
+  'every independent source generates playable %s exercises',
+  async (format) => {
+    for (const base of challengeBases) {
+      const result = instantiateGeneratedChallenge(
+        base.id,
+        'catalog-coverage',
+        format,
+        base.courseId,
+        base.lectureIndex
+      );
+      expect(result, base.id).toBeDefined();
+      if (!result) continue;
+      expect(await gradeFillInBlankCode(nodeRunner, result, result.correctProgram), base.id).toEqual({
+        status: 'correct',
+      });
+      expect(await gradeFillInBlankCode(nodeRunner, result, result.displayProgram), base.id).toMatchObject({
+        status: 'incorrect',
+      });
+    }
+  }
+);

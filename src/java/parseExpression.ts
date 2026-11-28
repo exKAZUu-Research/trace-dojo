@@ -8,10 +8,11 @@ import type {
   Expression,
   LambdaParameter,
   LiteralValue,
+  MethodReference,
   TypeSyntax,
 } from './ast';
 import { parseHexFloat } from './hexFloat';
-import { convertMember } from './parseDeclarations';
+import { convertMember, convertVarargsParameter, varargsNotLastError } from './parseDeclarations';
 import {
   convertModifiers,
   convertPattern,
@@ -19,6 +20,7 @@ import {
   convertVariableType,
   countDimensions,
   field,
+  isAnnotation,
   isComment,
   modifiersOf,
   namedChildren,
@@ -126,8 +128,12 @@ function convertLambda(node: Node): Expression {
       ...span(parameter),
     }));
   } else {
-    parameters = namedChildren(parametersNode).map((parameter) => {
-      if (parameter.type !== 'formal_parameter') unsupported(parameter, 'ラムダ式の可変長引数');
+    parameters = namedChildren(parametersNode).map((parameter, index, all) => {
+      if (parameter.type === 'spread_parameter') {
+        if (index !== all.length - 1) throw varargsNotLastError(parameter);
+        const { name, type, isFinal } = convertVarargsParameter(parameter);
+        return { name, type, isFinal, ...span(parameter) };
+      }
       const typeNode = field(parameter, 'type');
       return {
         name: field(parameter, 'name').text,
@@ -156,16 +162,11 @@ const TYPE_NODES = new Set([
 ]);
 
 function convertMethodReference(node: Node): Expression {
-  const parts = node.children.filter(
-    (child): child is Node => !!child && (child.isNamed || child.type === 'new') && !isComment(child)
-  );
+  const parts = node.children.filter((child) => (child.isNamed || child.type === 'new') && !isComment(child));
   const [targetNode] = parts;
   const argumentsNode = parts.find((part) => part.type === 'type_arguments');
   const nameNode = parts.at(-1) as Node;
-  if (targetNode.type === 'super') unsupported(node, 'super のメソッド参照');
-  const target = TYPE_NODES.has(targetNode.type)
-    ? { type: convertType(targetNode) }
-    : { expression: convertExpression(targetNode) };
+  const target = convertMethodReferenceTarget(targetNode, parts);
   const typeArgs = argumentsNode && namedChildren(argumentsNode).map((arg) => convertType(arg));
   return {
     kind: 'methodRef',
@@ -174,6 +175,15 @@ function convertMethodReference(node: Node): Expression {
     ...(typeArgs && { typeArgs }),
     ...span(node),
   };
+}
+
+function convertMethodReferenceTarget(targetNode: Node, parts: Node[]): MethodReference['target'] {
+  if (targetNode.type === 'super') return { super: undefined };
+  if (parts[1]?.type === 'super')
+    return { super: expressionAsTypeSyntax(targetNode) ?? unsupported(targetNode, '修飾された super') };
+  return TYPE_NODES.has(targetNode.type)
+    ? { type: convertType(targetNode) }
+    : { expression: convertExpression(targetNode) };
 }
 
 function convertIntegerLiteral(node: Node): Expression {
@@ -246,8 +256,11 @@ function convertFieldAccess(node: Node): Expression {
     if (!qualifier) return unsupported(node, '修飾された this');
     return { kind: 'this', qualifier, ...span(node) };
   }
-  if (node.children.filter((child) => child?.type === 'super').length > (object.type === 'super' ? 1 : 0))
-    unsupported(node, '修飾された super');
+  // `Outer.super.field` writes the type where the object goes and `super` after it.
+  if (node.children.some((child) => child.type === 'super' && child.startIndex !== object.startIndex)) {
+    const superQualifier = expressionAsTypeSyntax(object) ?? unsupported(node, '修飾された super');
+    return { kind: 'fieldAccess', object: 'super', superQualifier, name: name.text, ...span(node) };
+  }
   return {
     kind: 'fieldAccess',
     object: object.type === 'super' ? 'super' : convertExpression(object),
@@ -266,28 +279,28 @@ function expressionAsTypeSyntax(node: Node): TypeSyntax | undefined {
 function convertMethodInvocation(node: Node): Expression {
   const typeArgs = node.childForFieldName('type_arguments');
   const object = node.childForFieldName('object');
-  // `Interface.super.m()` writes the interface where the object goes and `super` after it.
-  const superInterface =
-    object && node.children.some((child) => child?.type === 'super' && child.startIndex !== object.startIndex)
+  // `Type.super.m()` writes the type where the object goes and `super` after it.
+  const superQualifier =
+    object && node.children.some((child) => child.type === 'super' && child.startIndex !== object.startIndex)
       ? expressionAsTypeSyntax(object)
       : undefined;
   if (
     object &&
-    !superInterface &&
-    node.children.some((child) => child?.type === 'super' && child.startIndex !== object.startIndex)
+    !superQualifier &&
+    node.children.some((child) => child.type === 'super' && child.startIndex !== object.startIndex)
   ) {
     unsupported(node, '修飾された super');
   }
   return {
     kind: 'call',
-    object: superInterface
+    object: superQualifier
       ? 'super'
       : object
         ? object.type === 'super'
           ? 'super'
           : convertExpression(object)
         : undefined,
-    superInterface,
+    superQualifier,
     name: field(node, 'name').text,
     args: convertArguments(field(node, 'arguments')),
     typeArgs: typeArgs ? namedChildren(typeArgs).map((type) => convertType(type)) : undefined,
@@ -296,15 +309,19 @@ function convertMethodInvocation(node: Node): Expression {
 }
 
 function convertObjectCreation(node: Node): Expression {
-  if (node.childForFieldName('type_arguments')) unsupported(node, 'コンストラクタへの型引数');
+  const typeArgs = node.childForFieldName('type_arguments');
   const typeNode = field(node, 'type');
-  const parts = namedChildren(node);
-  const outerNode = parts[0]?.startIndex === typeNode.startIndex ? undefined : parts[0];
+  // Type-use annotations of the created type precede it, so only an expression first is the enclosing instance.
+  const parts = namedChildren(node).filter((child) => !isAnnotation(child));
+  const outerNode = [typeNode, typeArgs].some((child) => child?.startIndex === parts[0]?.startIndex)
+    ? undefined
+    : parts[0];
   const bodyNode = parts.find((child) => child.type === 'class_body');
   return {
     kind: 'new',
     type: convertType(typeNode),
     args: convertArguments(field(node, 'arguments')),
+    ...(typeArgs && { typeArgs: namedChildren(typeArgs).map((type) => convertType(type)) }),
     body: bodyNode ? namedChildren(bodyNode).map((member) => convertMember(member)) : undefined,
     outer: outerNode ? convertExpression(outerNode) : undefined,
     ...span(node),
@@ -316,9 +333,8 @@ function convertArrayCreation(node: Node): Expression {
   let extraDimensions = 0;
   for (const dimension of node.childrenForFieldName('dimensions')) {
     if (dimension.type === 'dimensions_expr') {
-      const expressions = namedChildren(dimension);
-      if (expressions.length !== 1) unsupported(dimension, '配列の次元へのアノテーション');
-      dimensionLengths.push(convertExpression(expressions[0]));
+      const expression = namedChildren(dimension).find((child) => !isAnnotation(child)) as Node;
+      dimensionLengths.push(convertExpression(expression));
     } else {
       extraDimensions += countDimensions(dimension);
     }
@@ -336,7 +352,7 @@ function convertArrayCreation(node: Node): Expression {
 
 function convertUpdate(node: Node): Expression {
   const operand = namedChildren(node)[0];
-  const operator = node.children.find((child) => child?.type === '++' || child?.type === '--');
+  const operator = node.children.find((child) => child.type === '++' || child.type === '--');
   if (!operator) throw new Error('An update expression without its operator');
   return {
     kind: 'update',
@@ -348,11 +364,11 @@ function convertUpdate(node: Node): Expression {
 }
 
 function convertCast(node: Node): Expression {
-  const types = node.childrenForFieldName('type');
-  if (types.length !== 1) unsupported(node, '交差型へのキャスト');
+  const [type, ...additionalBounds] = node.childrenForFieldName('type').map((child) => convertType(child));
   return {
     kind: 'cast',
-    type: convertType(types[0]),
+    type,
+    ...(additionalBounds.length > 0 && { additionalBounds }),
     value: convertExpression(field(node, 'value')),
     ...span(node),
   };
@@ -368,7 +384,7 @@ function convertInstanceOf(node: Node): Expression {
     type: pattern?.kind === 'recordPattern' ? pattern.type : convertType(field(node, 'right')),
     pattern: pattern?.kind === 'recordPattern' ? pattern : undefined,
     binding: name
-      ? { name: name.text, isFinal: node.children.some((child) => child?.type === 'final'), ...span(name) }
+      ? { name: name.text, isFinal: node.children.some((child) => child.type === 'final'), ...span(name) }
       : undefined,
     ...span(node),
   };
