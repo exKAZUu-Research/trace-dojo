@@ -1,5 +1,5 @@
 import type { PathRes, ReceiverAdjust } from './annotations';
-import type { Expr } from './ast';
+import type { Expr, Span } from './ast';
 import type { Checker } from './checker';
 import { closureSignature } from './checkerClosures';
 import { rejectStaticMutBorrow } from './checkerOperators';
@@ -80,8 +80,17 @@ function callFn(
   const iterable = fn.selfMode ? [false, ...iterableParams(fn)] : iterableParams(fn);
   checkArgs(c, expr.args, params, expectations(c, sig.ret, params, expected), iterable);
   if (fn.selfMode === 'value' && !fn.selfWrapper) c.requireTrait(params[0], 'Sized', expr.args[0].span);
+  rejectSharedDynSelf(fn, params[0], expr.span);
   expr.callee.ty = { kind: 'fn', params, ret: sig.ret };
   return sig.ret;
+}
+
+/** A method taking `self: Rc<Self>` or `Arc<Self>`, called on `Rc<dyn Trait>` by its path, as `.peek()` is refused. */
+function rejectSharedDynSelf(fn: FnDef, selfParam: Type | undefined, span: Span): void {
+  if (fn.selfWrapper !== 'Rc' && fn.selfWrapper !== 'Arc') return;
+  const pointer = selfParam && normalize(shallow(selfParam));
+  if (pointer?.kind !== 'adt' || normalize(shallow(pointer.args[0])).kind !== 'dyn') return;
+  compileError(span, `${typeToString(pointer)} のメソッド ${fn.name} は、この採点環境では使えません。`);
 }
 
 export function selfParamType(fn: FnDef, subst: Subst): Type {
