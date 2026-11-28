@@ -125,20 +125,6 @@ define({
     target.value = value;
     return old;
   },
-  'RefCell<_>::replace_with': ([self, f], ctx) => {
-    const target = cell(self);
-    requireUnborrowed(ctx, target);
-    target.borrows = -1;
-    let replacement: Value;
-    try {
-      replacement = call(ctx, f, [cellPlace(target)]);
-    } finally {
-      target.borrows = 0;
-    }
-    const old = target.value;
-    target.value = replacement;
-    return old;
-  },
   'RefCell<_>::take': ([self], ctx) => {
     const target = cell(self);
     requireUnborrowed(ctx, target);
@@ -148,16 +134,6 @@ define({
   },
   'RefCell<_>::into_inner': ([self]) => cell(self).value,
   'RefCell<_>::get_mut': ([self]) => cellPlace(cell(self)),
-  'RefCell<_>::swap': ([self, other], ctx) => {
-    const a = cell(self);
-    const b = cell(other);
-    requireUnborrowed(ctx, a);
-    requireUnborrowed(ctx, b);
-    // std borrows both cells mutably, the second of which a cell swapped with itself already is.
-    if (a === b) panic(ctx, 'RefCell already borrowed');
-    [a.value, b.value] = [b.value, a.value];
-    return UNIT_VALUE;
-  },
   'Ref<_>::clone': ([guard], ctx) => borrowCell(ctx, (deref(guard) as BorrowGuard).cell, false),
   'Cell<_>::new': ([value]) => new CellBox(value),
   'Cell<_>::get': ([self]) => copyValue(cell(self).value),

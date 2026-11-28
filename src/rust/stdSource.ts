@@ -956,11 +956,9 @@ pub mod cell {
         pub fn borrow(&self) -> Ref<T>;
         pub fn borrow_mut(&self) -> RefMut<T>;
         pub fn replace(&self, t: T) -> T;
-        pub fn replace_with<F: FnOnce(&mut T) -> T>(&self, f: F) -> T;
         pub fn take(&self) -> T where T: Default;
         pub fn into_inner(self) -> T;
         pub fn get_mut(&mut self) -> &mut T;
-        pub fn swap(&self, other: &RefCell<T>);
     }
     pub struct Ref<T>;
     impl<T> Ref<T> {
