@@ -2,6 +2,7 @@ import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations } from './annotations';
 import type { Pattern } from './ast';
 import type { Known } from './constLint';
+import { escapeDebug } from './fmt';
 import { normalize } from './infer';
 import { intMax, intMin, type IntName, shallow, type Type } from './types';
 
@@ -468,7 +469,7 @@ function describe(pattern: Pat, type: Type): string {
 
 function describeRange(pattern: Extract<Pat, { kind: 'range' }>, type: Type): string {
   const show = (value: bigint): string => {
-    if (type.kind === 'char') return `'${String.fromCodePoint(Number(value))}'`;
+    if (type.kind === 'char') return `'${escapeDebug(String.fromCodePoint(Number(value)), true)}'`;
     if (type.kind === 'int' && value === intMin(type.name)) return `${type.name}::MIN`;
     if (type.kind === 'int' && value === intMax(type.name)) return `${type.name}::MAX`;
     return `${value}_${type.kind === 'int' ? type.name : ''}`;
