@@ -94,6 +94,8 @@ export interface OpaqueType {
   id: number;
   args: Type[];
   bounds: TraitRef[];
+  /** The lifetimes its bounds write (`+ 'a`), which the hidden type outlives. */
+  outlives: string[];
   hidden: Type | undefined;
   method?: FnDef;
 }
@@ -415,7 +417,7 @@ export function callableSignature(type: Type): { params: Type[]; ret: Type } | u
 
 let nextOpaqueId = 0;
 export function newOpaque(args: Type[]): OpaqueType {
-  return { id: nextOpaqueId++, args, bounds: [], hidden: undefined };
+  return { id: nextOpaqueId++, args, bounds: [], outlives: [], hidden: undefined };
 }
 
 export function shallow(type: Type): Type {
@@ -568,6 +570,7 @@ export function substitute(type: Type, subst: Subst): Type {
         id: opaque.id,
         args,
         method: opaque.method,
+        outlives: opaque.outlives,
         get bounds() {
           return opaque.bounds.map((bound) => substituteTraitRef(bound, subst));
         },

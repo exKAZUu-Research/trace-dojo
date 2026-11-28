@@ -1411,6 +1411,10 @@ function lowerImplType(ast: Extract<TypeAst, { kind: 'impl' }>, scope: TypeScope
   if (scope.returnOf.trait) opaque.method = scope.returnOf;
   const type: Type = { kind: 'opaque', opaque };
   opaque.bounds = ast.bounds.flatMap((bound) => lowerBoundIfTrait(bound, scope, type));
+  // `'_` also stands for a `use<..>` list, which names what the type captures, not what it outlives.
+  opaque.outlives = ast.bounds.flatMap((bound) =>
+    bound.kind === 'lifetime' && bound.name !== "'_" ? [bound.name] : []
+  );
   return type;
 }
 

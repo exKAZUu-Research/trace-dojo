@@ -19,8 +19,6 @@ interface NamedRegion {
 export interface SignatureNames {
   params: { name: string; span: Span }[];
   bounds: { name: string; outlives: string[] }[];
-  /** Whether the return type is an `impl Trait + 'static`, whose hidden value must hold no shorter borrow. */
-  staticReturn: boolean;
   /** The return type as written, whose `impl Trait` parts the body's return type has as their hidden types. */
   declaredRet: Type | undefined;
   span: Span;
@@ -45,7 +43,7 @@ export function signatureLifetimeError(
       ...(index < body.receivers ? { name: 'self', span: names.span } : names.params[index - body.receivers]),
     })),
     ret: body.ret,
-    hidden: names.declaredRet ? hiddenParts(names.declaredRet, body.ret.layout) : [],
+    hidden: hiddenParts(names.declaredRet, body.ret.layout),
     refSelf: body.inputTypes.slice(0, body.receivers).some((type) => shallow(type).kind === 'ref'),
     bounds: names.bounds,
     outlives: body.outlives,
@@ -69,9 +67,11 @@ export interface SignatureRegions {
   span: Span;
 }
 
-interface HiddenPart {
+export interface HiddenPart {
   layout: Layout;
   bounds: TraitRef[];
+  /** The lifetimes its bounds write (`+ 'a`). */
+  outlives: string[];
 }
 
 /**
@@ -103,6 +103,8 @@ function checkLifetimeRelations(signature: SignatureRegions): LoanError | undefi
       if (!relation(longer.name, shorter.name)) return relationError(longer, shorter, signature.span);
     }
   }
+  const reached = (region: RVar): NamedRegion[] =>
+    reachedNamed(region, edges, byRegion, signature.staticRegion).map((each) => byRegion.get(each)!);
   // A lifetime of a hidden type that its bounds do not name is one of the lifetimes it captures, which edition 2024
   // makes every lifetime of the signature: one that each lifetime flowing into it outlives.
   const candidates = [...inputs.map(({ name }) => name), "'static"];
@@ -110,7 +112,7 @@ function checkLifetimeRelations(signature: SignatureRegions): LoanError | undefi
     .flatMap(({ layout }) => regionsOf(layout, 'structured'))
     .filter((region) => !items.some((item) => item.region === region));
   for (const member of members) {
-    const longer = reachedNamed(member, edges, byRegion, signature.staticRegion).map((region) => byRegion.get(region)!);
+    const longer = reached(member);
     if (candidates.some((name) => longer.every((each) => relation(each.name, name)))) continue;
     const [first, ...rest] = longer;
     return relationError(
@@ -119,13 +121,34 @@ function checkLifetimeRelations(signature: SignatureRegions): LoanError | undefi
       signature.span
     );
   }
+  return writtenBoundError(signature.hidden, reached, relation, signature.span);
+}
+
+/**
+ * The error when a lifetime flowing into a hidden type, through what it captures too, does not outlive a lifetime its
+ * bounds write (`impl Trait + 'a` needs the hidden type to outlive `'a`).
+ */
+function writtenBoundError(
+  parts: HiddenPart[],
+  reached: (region: RVar) => NamedRegion[],
+  relation: (longer: string, shorter: string) => boolean,
+  span: Span
+): LoanError | undefined {
+  for (const { layout, outlives } of parts) {
+    const flowing = regionsOf(layout).flatMap(reached);
+    for (const name of outlives) {
+      const longer = flowing.find((each) => !relation(each.name, name));
+      if (longer) return relationError(longer, { name, anonymous: false }, span);
+    }
+  }
   return undefined;
 }
 
 /** The parts of a return value that are the hidden types of the `impl Trait`s its declared type has. */
-function hiddenParts(declared: Type, layout: Layout): HiddenPart[] {
+export function hiddenParts(declared: Type | undefined, layout: Layout): HiddenPart[] {
+  if (!declared) return [];
   const t = shallow(declared);
-  if (t.kind === 'opaque') return [{ layout, bounds: t.opaque.bounds }];
+  if (t.kind === 'opaque') return [{ layout, bounds: t.opaque.bounds, outlives: t.opaque.outlives }];
   return typedParts(t, layout).flatMap(([type, part]) => hiddenParts(type, part));
 }
 
@@ -236,7 +259,7 @@ function reachedNamed(
   return found;
 }
 
-function relationError(longer: NamedRegion, shorter: NamedRegion, span: Span): LoanError {
+function relationError(longer: NamedRegion, shorter: Pick<NamedRegion, 'name' | 'anonymous'>, span: Span): LoanError {
   if (shorter.name === "'static") {
     return {
       span,

@@ -89,7 +89,6 @@ export class BorrowChecker {
           span: param.span,
         })),
         bounds: [...(item.generics.lifetimeBounds ?? []), ...implBounds],
-        staticReturn: declaredRet !== undefined && isStaticOpaque(declaredRet),
         declaredRet,
         span: item.span,
       },
@@ -964,11 +963,6 @@ function isReference(type: Type | undefined): boolean {
   if (!type) return false;
   const t = normalize(shallow(type));
   return t.kind === 'ref' || (t.kind === 'adt' && t.def.builtin !== 'Box');
-}
-
-function isStaticOpaque(ret: Type): boolean {
-  const t = shallow(ret);
-  return t.kind === 'opaque' && t.opaque.bounds.some(({ trait }) => trait.builtin === 'Static');
 }
 
 function diverges(ret: Type): boolean {

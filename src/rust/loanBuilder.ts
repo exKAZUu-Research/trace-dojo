@@ -6,6 +6,8 @@ import { patternBindings } from './astWalk';
 import { type ClosureSummary, relateSummaryCall, summarizeClosure } from './closureSummaries';
 import { normalize } from './infer';
 import {
+  type HiddenPart,
+  hiddenParts,
   signatureLifetimeError,
   type SignatureNames,
   staticInputError,
@@ -56,11 +58,11 @@ import {
   type RVar,
   typeAfter,
 } from './regions';
-import { relateCallThroughBound, relateOpaqueCall, SignatureInstance } from './signatureInstance';
+import { relateCallThroughBound, relateOpaqueCall, returnedClosureCall, SignatureInstance } from './signatureInstance';
 import { markExtendedTemporaries, promotable } from './temporaryScopes';
 import type { TraitSolver } from './traits';
 import { relateReturnedError } from './tryErrors';
-import { type ClosureType, type FnDef, resolve, shallow, substitute, type Type, UNIT } from './types';
+import { type ClosureType, type FnDef, resolve, shallow, substitute, type TraitRef, type Type, UNIT } from './types';
 
 /** The temporary that holds a value with borrows, or undefined for a value without any. */
 type Value = Var | undefined;
@@ -155,8 +157,8 @@ export class LoanBuilder {
     this.returnVar = this.newVar('{return}', ret);
     this.returnType = ret;
     this.makeUniversal(this.returnVar);
-    if (signature?.staticReturn)
-      for (const region of this.graph.varRegions[this.returnVar]) this.outlives(region, this.static());
+    const hidden = hiddenParts(signature?.declaredRet, this.layouts[this.returnVar]);
+    for (const region of staticHiddenRegions(hidden)) this.outlives(region, this.static());
     const receiver = this.context.locals.filter((local) => local.isSelf);
     const defs = receiver.map((local) => this.universalLocal(local));
     const parameterLocals = [
@@ -176,6 +178,7 @@ export class LoanBuilder {
     for (const [pattern, v] of destructured) this.bind(pattern, { root: v, proj: [] });
     const bodyResult = this.withinScope([], end, () => this.value(body));
     this.store(bodyResult, this.returnVar);
+    for (const { layout, bounds } of hidden) this.callReturnedClosure(layout, bounds);
     if (this.current !== undefined) this.exits.push(this.current);
     this.join(this.exits);
     this.endLocals(parameterLocals, end);
@@ -1255,6 +1258,15 @@ export class LoanBuilder {
     relateSummaryCall(closure, summary, call, regions, this.shared.errors);
   }
 
+  /** Relates a returned closure as its callers call it, by the `impl Fn` bound it is returned as. */
+  private callReturnedClosure(layout: Layout, bounds: TraitRef[]): void {
+    const sig = bounds.find((bound) => bound.fnSig)?.fnSig;
+    if (!sig) return;
+    const regions = { fresh: this.fresh, outlives: this.outlives, staticRegion: () => this.static() };
+    const { args, result, higherRanked, higherRankedResult } = returnedClosureCall(sig, regions);
+    this.applyClosure(layout, args, result, higherRanked, undefined, higherRankedResult);
+  }
+
   /** Whether this body has the variable of its own, or captures it, rather than reaching it through a closure. */
   private reaches(local: LocalVar): boolean {
     return local.owner === this.context || this.context.captures.includes(local);
@@ -1432,4 +1444,11 @@ export class LoanBuilder {
     if (!type) return true;
     return this.solver.isCopy(resolve(type, true));
   }
+}
+
+/** The regions of the hidden types of `impl Trait + 'static`s, which hold no shorter borrow. */
+function staticHiddenRegions(hidden: HiddenPart[]): RVar[] {
+  return hidden
+    .filter(({ bounds }) => bounds.some(({ trait }) => trait.builtin === 'Static'))
+    .flatMap(({ layout }) => regionsOf(layout));
 }

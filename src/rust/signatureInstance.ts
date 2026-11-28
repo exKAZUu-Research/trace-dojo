@@ -272,10 +272,9 @@ export class SignatureInstance {
   private higherRankedLifetimes(sig: { params: Type[]; ret: Type }): (name: string | undefined) => boolean {
     const declared = this.declaredLifetimes();
     if (!declared) return () => false;
-    const bound = (name: string | undefined): boolean =>
-      name === undefined || name === "'_" || (name !== "'static" && !declared.has(name));
+    const bound = (name: string | undefined): boolean => isElided(name) || (name !== "'static" && !declared.has(name));
     const elidedBound = sig.params.flatMap((type) => lifetimeNames(type)).every(bound);
-    return (name) => (name === undefined || name === "'_" ? elidedBound : bound(name));
+    return (name) => (isElided(name) ? elidedBound : bound(name));
   }
 
   /** The lifetimes the function and its impl declare, or undefined when they are not known here. */
@@ -317,6 +316,37 @@ export class SignatureInstance {
  */
 function higherRankedInputs(sig: { params: Type[]; ret: Type }): boolean[] {
   return sig.params.map((type) => type.kind === 'ref' && type.lifetime === undefined && !namesLifetime(sig.ret));
+}
+
+/**
+ * A call of a closure a function returns as `impl Fn(..) -> ..`, as its callers make it: a result's left-out lifetime
+ * is taken for every lifetime when the parameters leave out all of theirs (`impl Fn(&str) -> &str`).
+ */
+export function returnedClosureCall(
+  sig: { params: Type[]; ret: Type },
+  regions: Regions
+): { args: Layout[]; result: Layout; higherRanked: boolean[]; higherRankedResult: Set<RVar> } {
+  const subst: Subst = {
+    lifetime: (name) => (name === "'static" ? regions.staticRegion() : regions.fresh()),
+    param: () => NONE,
+  };
+  const elidedOnly = sig.params.flatMap((type) => lifetimeNames(type)).every(isElided);
+  const higherRankedResult = new Set<RVar>();
+  const lifetime = (name: string | undefined): RVar => {
+    const region = subst.lifetime(name);
+    if (elidedOnly && isElided(name)) higherRankedResult.add(region);
+    return region;
+  };
+  return {
+    args: sig.params.map((type) => instantiate(type, subst, regions.fresh)),
+    result: instantiate(sig.ret, { ...subst, lifetime }, regions.fresh),
+    higherRanked: higherRankedInputs(sig),
+    higherRankedResult,
+  };
+}
+
+function isElided(name: string | undefined): name is undefined | "'_" {
+  return name === undefined || name === "'_";
 }
 
 export function relateCallThroughBound(

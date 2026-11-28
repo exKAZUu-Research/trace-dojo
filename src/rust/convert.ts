@@ -846,7 +846,9 @@ export class Converter extends ExpressionConverter {
     };
     for (const node of nodes) visit(node);
     if (kind === 'impl') {
-      if (lifetimes.includes("'static")) bounds.push({ kind: 'static', span });
+      for (const name of new Set(lifetimes)) {
+        bounds.push(name === "'static" ? { kind: 'static', span } : { kind: 'lifetime', name, span });
+      }
       return { kind, bounds, span };
     }
     if (lifetimes.length > 1) syntaxError(span, 'dyn の型のライフタイムは 1 個だけ書いてください。');
