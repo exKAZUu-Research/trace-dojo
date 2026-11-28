@@ -307,8 +307,8 @@ function receive(ctx: NativeContext, receiver: Value): Value | undefined {
     () => channel.queue.length > 0 || channel.senders === 0,
     () => {
       while (channel.queue.length === 0) {
-        if (threads.runNext(ctx)) continue;
         if (channel.senders === 0) return;
+        if (threads.runNext(ctx)) continue;
         if (threads.belowCouldGoOn()) {
           throw new UnsupportedAtRun(
             '途中で待っているスレッドが送るのを待つ受信は、この採点環境では使えません。',
@@ -495,8 +495,8 @@ define({
     const channel = deref(receiver) as ChannelEnd;
     const { queue } = channel;
     if (queue.length > 0) return ok(ctx, queue.shift());
-    // A message may come from a thread waiting to run.
-    if (scheduler(ctx).runNext(ctx) && queue.length > 0) return ok(ctx, queue.shift());
+    // A message may come from a thread waiting to run, while a `Sender` is left.
+    if (channel.senders > 0 && scheduler(ctx).runNext(ctx) && queue.length > 0) return ok(ctx, queue.shift());
     // `Empty` while a `Sender` is left, `Disconnected` once every one has gone.
     return err(ctx, new EnumValue(tryRecvErrorDef(ctx), channel.senders > 0 ? 0 : 1, []));
   },
