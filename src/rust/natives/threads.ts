@@ -292,7 +292,7 @@ function waitOnCondvar(ctx: NativeContext, held: Value, waiting: (place: Value) 
     const relocked = (
       result.variant === 0 ? result.fields[0] : (result.fields[0] as StructValue).fields[0]
     ) as BorrowGuard;
-    if (once || !waiting(relocked.place())) return ok(ctx, relocked);
+    if (once || !waiting(relocked.place())) return result;
     relocked.release();
   }
 }
@@ -496,8 +496,19 @@ define({
     const channel = deref(receiver) as ChannelEnd;
     const { queue } = channel;
     if (queue.length > 0) return ok(ctx, queue.shift());
-    // A message may come from a thread waiting to run, while a `Sender` is left.
-    if (channel.senders > 0 && scheduler(ctx).runNext(ctx) && queue.length > 0) return ok(ctx, queue.shift());
+    // A message may come from a thread waiting to run, while a `Sender` is left. The polling thread could go on
+    // meanwhile, so a thread that then waits for what it does later is beyond this environment, as for `is_finished`.
+    const threads = scheduler(ctx);
+    if (
+      channel.senders > 0 &&
+      threads.waiting(
+        () => true,
+        () => threads.runNext(ctx)
+      ) &&
+      queue.length > 0
+    ) {
+      return ok(ctx, queue.shift());
+    }
     // `Empty` while a `Sender` is left, `Disconnected` once every one has gone.
     return err(ctx, new EnumValue(tryRecvErrorDef(ctx), channel.senders > 0 ? 0 : 1, []));
   },
