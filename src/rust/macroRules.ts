@@ -458,10 +458,11 @@ function transcribeRepetition(part: Part & { kind: 'rep' }, bindings: Map<string
   }
   const out: Token[] = [];
   for (let round = 0; round < counts[0]; round++) {
-    // rustc prints a space before a separator other than `,` and `;` (`1 || 2`, `1, 2`).
+    // rustc prints a space around a separator other than `,` and `;` (`1 || 2`, `a :: b`), and after those.
+    const spacedSeparator =
+      round > 0 && part.separator !== undefined && part.separator !== ',' && part.separator !== ';';
     if (round > 0 && part.separator !== undefined) {
-      const spaced = part.separator !== ',' && part.separator !== ';';
-      out.push({ kind: 'leaf', text: part.separator, type: part.separator, spaced });
+      out.push({ kind: 'leaf', text: part.separator, type: part.separator, spaced: spacedSeparator });
     }
     const scope = new Map(bindings);
     for (const name of names) {
@@ -469,7 +470,8 @@ function transcribeRepetition(part: Part & { kind: 'rep' }, bindings: Map<string
         scope.set(inner, binding);
       }
     }
-    out.push(...transcribe(part.parts, scope));
+    const [first, ...rest] = transcribe(part.parts, scope);
+    if (first) out.push(spacedSeparator ? { ...first, spaced: true } : first, ...rest);
   }
   return out;
 }
