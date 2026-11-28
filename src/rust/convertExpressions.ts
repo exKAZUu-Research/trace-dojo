@@ -22,6 +22,19 @@ const UNSUPPORTED_EXPRESSIONS: Record<string, string> = {
   attributed_expression: '式に付けた属性',
 };
 
+const INNER_ATTRIBUTE_PLACES = new Set([
+  'function_item',
+  'expression_statement',
+  'loop_expression',
+  'while_expression',
+  'for_expression',
+  'block',
+  'array_expression',
+  'tuple_expression',
+  'arguments',
+  'field_initializer',
+]);
+
 export abstract class ExpressionConverter extends MacroConverter {
   /** Whether the expressions being converted are in an `async` block, where `.await` may be written. */
   protected inAsync = false;
@@ -95,6 +108,21 @@ export abstract class ExpressionConverter extends MacroConverter {
   }
 
   /**
+   * rustc takes an inner attribute only in a block that is a function's or a loop's body, a statement, a block's tail,
+   * or an element of an array, a tuple, a call or a struct literal; an `if` or `else` block takes none.
+   */
+  private checkInnerAttributePlace(block: Node, attribute: Node): void {
+    let outer = block.parent;
+    if (outer && ['unsafe_block', 'const_block', 'async_block'].includes(outer.type)) outer = outer.parent;
+    if (outer?.type === 'if_expression' || outer?.type === 'else_clause') {
+      syntaxError(this.span(attribute), 'if や else のブロックには、内側の属性（#![...]）を書けません。');
+    }
+    if (!outer || !INNER_ATTRIBUTE_PLACES.has(outer.type)) {
+      syntaxError(this.span(attribute), '式に付けた属性は、不安定な機能なので使えません（E0658）。');
+    }
+  }
+
+  /**
    * The statements and items of a block, without the comments, the inner attributes, and what `#[cfg]` removes, and
    * with the other attributes read.
    */
@@ -104,6 +132,7 @@ export abstract class ExpressionConverter extends MacroConverter {
     for (const child of node.namedChildren) {
       if (isComment(child)) continue;
       if (child.type === 'inner_attribute_item') {
+        this.checkInnerAttributePlace(node, child);
         // An inner `#![cfg(..)]` that does not hold removes what the block holds.
         if (!this.attributes.readInner(child)) return [];
         continue;
