@@ -28,7 +28,7 @@ import type {
   Visibility,
 } from './ast';
 import { checkVariantNames, defaultVariant, discriminants } from './enumItems';
-import { argumentFor, lowerArrayType, lowerConstArg, withDefaultArgs } from './genericArgs';
+import { argumentFor, lowerArrayType, lowerConstArg, withDefaultArgs, withDefaults } from './genericArgs';
 import { checkImplMethods, checkImplSafety } from './implChecks';
 import { Unifier } from './infer';
 import { checkFnSugarElision } from './lifetimeElision';
@@ -1507,7 +1507,10 @@ function lowerLocalTypeName(path: PathAst, scope: TypeScope): Type | undefined {
   return undefined;
 }
 
-function lowerAliasPath(path: PathAst, binding: TypeBinding & { kind: 'alias' }, args: Type[]): Type {
+function lowerAliasPath(path: PathAst, binding: TypeBinding & { kind: 'alias' }, written: Type[]): Type {
+  // Resolving the alias lowers its parameters' defaults, which fill the arguments left out.
+  binding.resolve();
+  const args = withDefaults(binding.params, written);
   if (args.length !== binding.params.length) {
     compileError(path.span, `${path.segments.at(-1)!.name} には型引数を ${binding.params.length} 個書いてください。`);
   }

@@ -1,4 +1,5 @@
 import type { TypeAliasItem } from './ast';
+import { argumentFor } from './genericArgs';
 import { compileError, declareTypeParams, lowerType, type Module, type TypeScope } from './items';
 import type { Type, TypeParam } from './types';
 
@@ -16,6 +17,10 @@ export function typeAlias(item: TypeAliasItem, module: Module): { params: TypePa
     if (resolving) compileError(item.span, `型の別名 ${item.name} が、自分自身を使っています（E0391）。`);
     resolving = true;
     try {
+      for (const [index, param] of item.generics.params.entries()) {
+        if (param.defaultType)
+          params[index].defaultType = lowerType(argumentFor(param.defaultType, params[index]), scope);
+      }
       resolved = lowerType(item.type, scope);
     } finally {
       resolving = false;
