@@ -59,7 +59,8 @@ import {
 
 export { sliceRange } from './compilerPlaces';
 
-export type Eval = ((frame: Frame) => Value) & { valueType?: Type };
+/** `borrowed`: the value is lent (a method's autoref receiver), so what it belongs to drops it, not its reader. */
+export type Eval = ((frame: Frame) => Value) & { valueType?: Type; borrowed?: boolean };
 export type PlaceEval = (frame: Frame) => Place;
 
 export interface CompiledFn {

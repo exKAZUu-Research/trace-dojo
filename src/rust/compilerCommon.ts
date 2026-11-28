@@ -43,7 +43,7 @@ export function dropEvaluated(frame: Frame, error: unknown, evaluated: [Value, E
   const { dropper } = frame.runtime;
   if (!dropper || !(error instanceof ControlSignal || error instanceof RustPanic)) return;
   for (const [value, read] of evaluated.toReversed()) {
-    if (read.valueType) dropper.drop(value, runtimeType(read.valueType)(frame));
+    if (read.valueType && !read.borrowed) dropper.drop(value, runtimeType(read.valueType)(frame));
   }
 }
 

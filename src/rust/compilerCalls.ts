@@ -51,6 +51,7 @@ export function compileMethodCall(c: Compiler, expr: ExprOf<'methodCall'>): Eval
   if (!method) throw new Error(`Unresolved method ${expr.method}`);
   const receiver = compileReceiver(c, expr, method);
   receiver.valueType = expr.receiver.ty;
+  receiver.borrowed = method.receiver.autoref !== 'none' || method.receiver.derefs.length > 0;
   const args = [receiver, ...expr.args.map((arg) => c.value(arg))];
   return fnCall(c, method.fn, method.typeArgs, args, expr.span.row, expr.methodSpan);
 }
