@@ -361,6 +361,8 @@ export class Interpreter implements CallSupport {
   toIter(value: Value, from: Type, span: Span = NO_SPAN): Value {
     const type = this.revealType(from);
     if (!(value instanceof IterValue) && isUserIterator(type)) return this.userIterator(value, type);
+    const boxed = this.boxedUserIterator(value, type);
+    if (boxed) return boxed;
     const receiver = stripRefs(type);
     if (receiver.kind === 'adt' && receiver.def.builtin === 'Receiver') {
       const frame = this.runtime.frames.at(-1) as Frame;
@@ -368,6 +370,21 @@ export class Interpreter implements CallSupport {
       return receiverIter(ctx, value, true);
     }
     return toIterator(value, type);
+  }
+
+  /** A trait object (`Box<dyn Iterator>`, `&mut dyn Iterator`) holding the program's own iterator, iterated as that iterator. */
+  private boxedUserIterator(value: Value, type: Type): IterValue | undefined {
+    let holder: Value = value;
+    while (isPlace(holder) && !(holder.get() instanceof DynValue)) holder = holder.get();
+    const dynamic = derefAll(holder);
+    if (!(dynamic instanceof DynValue) || !isUserIterator(dynamic.type)) return undefined;
+    if (normalize(shallow(type)).kind !== 'ref') return this.userIterator(derefAll(dynamic.value), dynamic.type);
+    const outer = holder as Place;
+    const concrete = new AccessorPlace(
+      () => (outer.get() as DynValue).value,
+      (next) => outer.set(new DynValue(dynamic.type, next))
+    );
+    return this.userIterator(concrete, { kind: 'ref', mutable: true, target: dynamic.type });
   }
 
   /** The program's own iterator (or a `&mut` of one) as an iterator whose `next` calls the impl's `next`. */
