@@ -76,7 +76,7 @@
         "seedrandom": "3.0.5",
         "server-only": "0.0.1",
         "strip-ansi": "7.2.0",
-        "superjson": "2.2.6",
+        "superjson": "2.2.7",
         "supertokens-auth-react": "0.51.3",
         "supertokens-node": "24.1.0",
         "supertokens-web-js": "0.16.0",
@@ -1870,7 +1870,7 @@
 
     "super-regex": ["super-regex@1.1.0", "", { "dependencies": { "function-timeout": "^1.0.1", "make-asynchronous": "^1.0.1", "time-span": "^5.1.0" } }, "sha512-WHkws2ZflZe41zj6AolvvmaTrWds/VuyeYr9iPVv/oQeaIoVxMKaushfFWpOGDT+GuBrM/sVqF8KUCYQlSSTdQ=="],
 
-    "superjson": ["superjson@2.2.6", "", { "dependencies": { "copy-anything": "^4" } }, "sha512-H+ue8Zo4vJmV2nRjpx86P35lzwDT3nItnIsocgumgr0hHMQ+ZGq5vrERg9kJBo5AWGmxZDhzDo+WVIJqkB0cGA=="],
+    "superjson": ["superjson@2.2.7", "", { "dependencies": { "copy-anything": "^4" } }, "sha512-QK/H+tosbovdRvIuGqcWn8g3IxPZY7B8ZPowCAmWsV8bPvCk+bGMlZt90C4AxZjnzMO2WBRDacr1+0i1AOy/5g=="],
 
     "supertokens-auth-react": ["supertokens-auth-react@0.51.3", "", { "dependencies": { "@simplewebauthn/types": "^12.0.0", "intl-tel-input": "^17.0.19", "prop-types": "*", "react-qr-code": "^2.0.18", "supertokens-js-override": "^0.0.4" }, "peerDependencies": { "react": ">=16.8.0", "react-dom": ">=16.8.0", "supertokens-web-js": "^0.16.0" } }, "sha512-Gpa/CeLJAP6MKMSvTt6T1xs7SkqM5BaJBuhwPgm/s0IrI+CgCt7AMM1nfKGden2iEU9vsHkMXQVaSjbANY/Yhg=="],
 
