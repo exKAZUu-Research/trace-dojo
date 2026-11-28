@@ -107,6 +107,7 @@ function boundWithAssoc(self: Type, name: string, scope: TypeScope, span: Span):
 function assocParam(owner: TypeParam, bound: TraitRef, assoc: AssocTypeDef, assocParams: TypeParam[]): Type {
   const { name } = assoc;
   const param = newTypeParam(`${owner.name}::${name}`);
+  param.maybeUnsized = assoc.maybeUnsized;
   assocParams.push(param);
   (bound as { assoc?: Map<string, Type> }).assoc = new Map([...(bound.assoc ?? []), [name, { kind: 'param', param }]]);
   const subst = new Map<TypeParam, Type>([

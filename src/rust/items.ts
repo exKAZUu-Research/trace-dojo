@@ -526,6 +526,7 @@ export class ItemCollector {
         bounds: [],
         projection: projectionDef(def, assoc.name, module),
         params: declareTypeParams(assoc.generics, def.params),
+        maybeUnsized: assoc.bounds.some((bound) => bound.kind === 'maybeSized') || undefined,
       });
     }
     for (const constant of item.consts) {

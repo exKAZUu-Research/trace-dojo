@@ -61,9 +61,9 @@ pub mod ops {
     pub trait BitXorAssign<Rhs = Self> { fn bitxor_assign(&mut self, rhs: Rhs); }
     pub trait ShlAssign<Rhs = Self> { fn shl_assign(&mut self, rhs: Rhs); }
     pub trait ShrAssign<Rhs = Self> { fn shr_assign(&mut self, rhs: Rhs); }
-    pub trait Index<Idx> { type Output; fn index(&self, index: Idx) -> &Self::Output; }
+    pub trait Index<Idx> { type Output: ?Sized; fn index(&self, index: Idx) -> &Self::Output; }
     pub trait IndexMut<Idx>: Index<Idx> { fn index_mut(&mut self, index: Idx) -> &mut Self::Output; }
-    pub trait Deref { type Target; fn deref(&self) -> &Self::Target; }
+    pub trait Deref { type Target: ?Sized; fn deref(&self) -> &Self::Target; }
     pub trait DerefMut: Deref { fn deref_mut(&mut self) -> &mut Self::Target; }
     pub trait Drop { fn drop(&mut self); }
     pub trait Fn {}

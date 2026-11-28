@@ -249,6 +249,8 @@ export interface AssocTypeDef {
   projection: AdtDef;
   /** The type parameters of a generic associated type, whose arguments follow the trait's in a projection. */
   params: TypeParam[];
+  /** Declared `?Sized`, so a projection of it may be `str` or a slice. */
+  maybeUnsized?: boolean;
 }
 
 export interface TraitDef {
