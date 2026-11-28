@@ -168,9 +168,13 @@ function join(ctx: NativeContext, handle: Value): Value {
   const thread = deref(handle) as ThreadHandle;
   thread.joined = true;
   const threads = scheduler(ctx);
+  // The threads spawned before it run first, as the scheduler runs waiting threads in spawn order.
   threads.waiting(
     () => thread.state === 'done' || thread.state === 'panicked',
-    () => threads.run(ctx, thread),
+    () => {
+      threads.runUntilStarted(ctx, thread);
+      threads.run(ctx, thread);
+    },
     thread.id
   );
   return thread.state === 'panicked' ? err(ctx, thread.result) : ok(ctx, thread.result);
