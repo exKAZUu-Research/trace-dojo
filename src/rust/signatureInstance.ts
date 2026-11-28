@@ -241,7 +241,8 @@ export class SignatureInstance {
       return;
     }
     for (const arg of bound.args) {
-      for (const a of this.declaredRegions(arg)) for (const b of regionsOf(layout)) this.outlives(a, b);
+      const item = instantiate(arg, this.subst, this.fresh);
+      relate(this.outlives, item, collectedItem(layout, item));
     }
   }
 
@@ -431,6 +432,20 @@ export function relateOpaqueCall(
  * What flows into `target` when extending from `source`: extending from `&T` copies the `T` out, so only what the
  * reference points to flows in, not the borrow itself, and a map's pair `(&K, &V)` copies each part.
  */
+/**
+ * Where a collection keeps the items it is built from: `Vec<T>`'s `T`, or a map's key and value for a pair. Any other
+ * shape gives the whole collection, which `relate` relates to the item region by region.
+ */
+function collectedItem(collection: Layout, item: Layout): Layout {
+  if (collection.kind === 'seq') return collection.elem;
+  if (collection.kind !== 'adt') return collection;
+  if (collection.args.length === 1) return collection.args[0];
+  if (collection.args.length === 2 && item.kind === 'tuple' && item.elems.length === 2) {
+    return { kind: 'tuple', elems: collection.args };
+  }
+  return collection;
+}
+
 function copiedOut(source: Layout, target: Layout): Layout {
   if (source.kind === 'tuple' && target.kind === 'tuple' && source.elems.length === target.elems.length) {
     return { kind: 'tuple', elems: source.elems.map((elem, index) => copiedOut(elem, target.elems[index])) };
