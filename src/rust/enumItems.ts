@@ -41,7 +41,13 @@ export function discriminants(item: EnumItem, scope: TypeScope): bigint[] {
   const hasPayloadVariant = item.variants.some((variant) => variant.shape !== 'unit');
   return item.variants.map((variant) => {
     if (variant.discriminant && hasPayloadVariant) {
-      compileError(variant.discriminant.span, 'フィールドを持つ列挙型の列挙子には、値を書けません。');
+      // rustc takes them with a `#[repr]` integer type (E0732 without one), which this interpreter does not lay out.
+      compileError(
+        variant.discriminant.span,
+        item.attrs.repr
+          ? 'フィールドを持つ列挙子がある列挙型の、列挙子の値は、この採点環境では使えません。'
+          : 'フィールドを持つ列挙子がある列挙型の列挙子に値を書くには、#[repr(u8)] などで整数の型を指定してください（E0732）。'
+      );
     }
     const written = variant.discriminant;
     const discriminant = written ? constInteger(written, scope, intType(repr)) : next;
