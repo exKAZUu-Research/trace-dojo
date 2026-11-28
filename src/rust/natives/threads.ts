@@ -49,7 +49,8 @@ export class Scheduler {
   private readonly waits = new Map<number, () => boolean>();
   /** For each running thread that joins another, the one it joins: the edges of the wait graph a lock's wait reads. */
   private readonly joining = new Map<number, number>();
-  private panicked = false;
+  /** Whether a thread's panic printed the backtrace note, which a process prints once. */
+  panicked = false;
 
   /**
    * Runs `body` as the current thread waiting until `ready`, which the threads it runs meanwhile may make true;

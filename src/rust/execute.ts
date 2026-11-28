@@ -33,7 +33,7 @@ export function executeRustProgram(source: string, input?: ProgramInput): Progra
 /** The commit of Rust 1.99.1, which the paths of its standard library's sources in panic messages name. */
 const RUSTC_COMMIT = '58cf8f9c35b355199727627d07ae34a4e2846d67';
 
-export function describePanic(panic: RustPanic): string {
+export function describePanic(panic: RustPanic, notesBacktrace = true): string {
   const { row, col, displayCol } = panic.span;
   // A location in a dependency of the standard library is a full path (`/rust/deps/...`).
   const location = panic.libraryLocation?.startsWith('/')
@@ -41,7 +41,8 @@ export function describePanic(panic: RustPanic): string {
     : panic.libraryLocation
       ? `/rustc/${RUSTC_COMMIT}/library/${panic.libraryLocation}`
       : `src/main.rs:${row + 1}:${displayCol ?? col}`;
-  return `thread 'main' (1) panicked at ${location}:\n${panic.message}\nnote: run with \`RUST_BACKTRACE=1\` environment variable to display a backtrace`;
+  const note = notesBacktrace ? '\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace' : '';
+  return `thread 'main' (1) panicked at ${location}:\n${panic.message}${note}`;
 }
 
 /**
@@ -70,7 +71,7 @@ export function runProgram(
     });
     uncaughtException = describeMainResult(interp, result, mainFn.ret);
   } catch (error) {
-    uncaughtException = describeUncaught(error);
+    uncaughtException = describeUncaught(error, !runtime.scheduler?.panicked);
   } finally {
     interp.restoreOperations();
   }
@@ -98,9 +99,9 @@ function describeMainResult(interp: Interpreter, result: Value, type: Type): str
   }
 }
 
-function describeUncaught(error: unknown): string | undefined {
+function describeUncaught(error: unknown, notesBacktrace: boolean): string | undefined {
   if (error instanceof ProcessExit) return undefined;
-  if (error instanceof RustPanic) return describePanic(error);
+  if (error instanceof RustPanic) return describePanic(error, notesBacktrace);
   if (error instanceof StackOverflow || (error instanceof RangeError && /call stack/i.test(error.message))) {
     return "\nthread 'main' (1) has overflowed its stack\nfatal runtime error: stack overflow, aborting";
   }
