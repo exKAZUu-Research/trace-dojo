@@ -187,7 +187,7 @@ export function compileFor(c: Compiler, expr: ExprOf<'for'>): Eval {
             frame.runtime.spend();
             const next = iterator.next();
             if (next === DONE) {
-              iterator.release();
+              leave();
               return UNIT_VALUE;
             }
             frame.temporaries.push(bind(frame, next));
