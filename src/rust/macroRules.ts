@@ -456,24 +456,30 @@ function transcribeRepetition(part: Part & { kind: 'rep' }, bindings: Map<string
   if (counts.some((count) => count !== counts[0])) {
     throw new MacroError('マクロの繰り返しの中の変数の、繰り返す回数がそろっていません。');
   }
-  const out: Token[] = [];
+  const rounds: Token[][] = [];
   for (let round = 0; round < counts[0]; round++) {
-    // rustc prints a space around a separator other than `,` and `;` (`1 || 2`, `a :: b`), and after those.
-    const spacedSeparator =
-      round > 0 && part.separator !== undefined && part.separator !== ',' && part.separator !== ';';
-    if (round > 0 && part.separator !== undefined) {
-      out.push({ kind: 'leaf', text: part.separator, type: part.separator, spaced: spacedSeparator });
-    }
     const scope = new Map(bindings);
     for (const name of names) {
       for (const [inner, binding] of (bindings.get(name) as Binding & { kind: 'rep' }).rounds[round]) {
         scope.set(inner, binding);
       }
     }
-    const [first, ...rest] = transcribe(part.parts, scope);
-    if (first) out.push(spacedSeparator ? { ...first, spaced: true } : first, ...rest);
+    rounds.push(transcribe(part.parts, scope));
   }
-  return out;
+  return joinRounds(rounds, part.separator);
+}
+
+/** The rounds of a repetition with its separator between them. */
+function joinRounds(rounds: Token[][], separator: string | undefined): Token[] {
+  if (separator === undefined) return rounds.flat();
+  // rustc prints a space around a separator other than `,` and `;` (`1 || 2`, `a :: b`), and after those.
+  const spaced = separator !== ',' && separator !== ';';
+  return rounds.flatMap((tokens, index) => {
+    if (index === 0) return tokens;
+    const [first, ...rest] = tokens;
+    const leaf: Token = { kind: 'leaf', text: separator, type: separator, spaced };
+    return first ? [leaf, spaced ? { ...first, spaced: true } : first, ...rest] : [leaf];
+  });
 }
 
 /**
