@@ -567,8 +567,9 @@ function transcribeVar(name: string, bindings: Map<string, Binding>): Token[] {
   const binding = bindings.get(name);
   if (!binding) return [{ kind: 'leaf', text: `$${name}`, type: 'metavariable' }];
   if (binding.kind === 'rep') throw new MacroError(`マクロの変数 $${name} は、$( ... ) の中で使ってください。`);
-  // An expression is one operand where it lands, as rustc keeps it one node: `$x * 2` of `1 + 1` is 4.
-  if (binding.fragment === 'expr' || binding.fragment === 'expr_2021') {
+  // An expression or a literal is one operand where it lands, as rustc keeps it one node: `$x * 2` of `1 + 1` is 4,
+  // and `$l.abs()` of `-3.5` is 3.5.
+  if (binding.fragment === 'expr' || binding.fragment === 'expr_2021' || binding.fragment === 'literal') {
     return [{ kind: 'group', open: '(', close: ')', tokens: binding.tokens, invisible: true }];
   }
   return binding.tokens;
