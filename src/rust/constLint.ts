@@ -591,10 +591,11 @@ export class ConstLint {
     const saved = afterGuard ? new Map(this.known) : undefined;
     if (saved) this.known.clear();
     this.bind(arm.pattern, value);
-    // A guard known to fail leaves the arm's body unreached, which rustc does not lint.
-    let fails = false;
-    for (const cond of arm.guard ?? []) fails ||= this.condition(cond) === false;
-    const diverges = fails || this.branch(() => this.expr(arm.body));
+    for (const cond of arm.guard ?? []) this.condition(cond);
+    // rustc drops an arm whose guard is the literal `false` before it lints, but lints one whose guard only folds to
+    // false (`x if x > 10` with `x` known to be 5).
+    const dropped = arm.guard?.some((cond) => cond.kind === 'expr' && cond.expr.kind === 'bool' && !cond.expr.value);
+    const diverges = dropped || this.branch(() => this.expr(arm.body));
     if (saved) this.restoreKnown(saved);
     return diverges;
   }
