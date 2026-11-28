@@ -38,8 +38,8 @@ import {
   checkUnavailableStd,
   isInternalStdHelper,
   isStdMacroPath,
+  PROVIDED_STD_METHODS,
   renderTypeKey,
-  REQUIRED_STD_METHODS,
   STD_TRAITS_LEARNERS_IMPLEMENT,
   unavailableStdItem,
 } from './stdNames';
@@ -650,12 +650,12 @@ export class ItemCollector {
         }
       }
     } else {
-      for (const name of REQUIRED_STD_METHODS[trait.name] ?? []) {
-        if (!impl.methods.has(name))
-          compileError(item.span, `トレイト ${trait.name} のメソッド ${name} を実装してください。`);
-      }
       if (!STD_TRAITS_LEARNERS_IMPLEMENT.has(trait.name)) {
         compileError(item.span, `標準ライブラリのトレイト ${trait.name} の実装は、この採点環境では使えません。`);
+      }
+      for (const name of trait.methods.keys()) {
+        if (!impl.methods.has(name) && !PROVIDED_STD_METHODS.has(`${trait.name}::${name}`))
+          compileError(item.span, `トレイト ${trait.name} のメソッド ${name} を実装してください（E0046）。`);
       }
     }
   }

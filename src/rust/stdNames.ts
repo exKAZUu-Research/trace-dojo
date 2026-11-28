@@ -29,16 +29,14 @@ export const STD_TRAITS_LEARNERS_IMPLEMENT = new Set([
   'Drop',
 ]);
 
-export const REQUIRED_STD_METHODS: Record<string, string[]> = {
-  Display: ['fmt'],
-  Debug: ['fmt'],
-  Clone: ['clone'],
-  PartialEq: ['eq'],
-  PartialOrd: ['partial_cmp'],
-  Ord: ['cmp'],
-  Default: ['default'],
-  From: ['from'],
-};
+/** The methods with a default body in std, as `stdSource.ts` declares every trait method without one. */
+export const PROVIDED_STD_METHODS = new Set([
+  'Clone::clone_from',
+  'PartialEq::ne',
+  ...['lt', 'le', 'gt', 'ge'].map((name) => `PartialOrd::${name}`),
+  ...['max', 'min', 'clamp'].map((name) => `Ord::${name}`),
+  'Iterator::size_hint',
+]);
 
 /** A key for an impl's self type in the standard library, naming the natives of its methods (`Vec<_>::push`). */
 // code-gauge-allow functionCognitiveComplexity -- Follows Rust's name resolution case by case.
