@@ -361,6 +361,7 @@ export class Converter extends ExpressionConverter {
         defaultType: defaultType ? this.type(defaultType) : undefined,
       });
     }
+    rejectMisplacedDefaults(node, generics);
     this.whereClause(node, generics);
     return generics;
   }
@@ -984,4 +985,16 @@ function asyncFunction(ret: TypeAst | undefined, body: Block | undefined, span: 
     ret: future,
     body: { kind: 'block', stmts: [], tail: block, span: body.span, endRow: body.endRow, items: [] },
   };
+}
+
+/** Only a struct, an enum, a union, a type alias and a trait may give a type parameter a default. */
+function rejectMisplacedDefaults(node: Node, generics: Generics): void {
+  if (['struct_item', 'enum_item', 'union_item', 'type_item', 'trait_item'].includes(node.type)) return;
+  const param = generics.params.find((p) => p.defaultType);
+  if (param) {
+    syntaxError(
+      param.span,
+      '型引数の既定の型は、struct・enum・trait・type の型引数にだけ書けます（fn や impl には書けません）。'
+    );
+  }
 }
