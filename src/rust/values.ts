@@ -380,15 +380,9 @@ export class BorrowGuard {
   }
 }
 
-let nextAddress = 0x7f_f7_b0_00_00_00;
-
 /** A raw pointer (`*const T`, `*mut T`): the place it points to, or none for a null pointer. */
 export class RawPtr {
-  /** The address `{:?}` shows, which only tells pointers apart, as real addresses differ between runs. */
-  readonly address: number;
-  constructor(readonly place: Place | undefined) {
-    this.address = place ? (nextAddress += 16) : 0;
-  }
+  constructor(readonly place: Place | undefined) {}
 }
 
 export class IoStream {

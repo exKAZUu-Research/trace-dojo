@@ -120,8 +120,8 @@ const DEBUG_TYPES = new Set([
 ]);
 
 /**
- * Types whose `Debug` hides what they hold (`(Weak)`, `Sender { .. }`, `Poisoned(..)`, a pointer's address), so it
- * needs nothing of it.
+ * Types whose `Debug` hides what they hold (`(Weak)`, `Sender { .. }`, `Poisoned(..)`), so it needs nothing of it. A
+ * raw pointer's would show its address, which the formatter reports as unsupported whatever the pointee.
  */
 const OPAQUE_DEBUG_TYPES = new Set([
   'SendError',

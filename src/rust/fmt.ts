@@ -1,6 +1,5 @@
 // code-gauge-allow-file fileNcss -- Follows std::fmt's formatting rules case by case.
 import type { FormatPiece, FormatSpec } from './ast';
-import { stringByteLength } from './capacity';
 import { type DebugPart, emit, list, rangeText, structText, tupleText, type WriteChunk } from './debugText';
 import { debugEscapesUnicode } from './debugUnicode';
 import { floatNumber } from './floatBits';
@@ -24,11 +23,9 @@ import {
   type IterValue,
   type MapValue,
   type RangeValue,
-  type RawPtr,
   type SetValue,
   type SharedBox,
   sliceItems,
-  sliceLength,
   StructValue,
   textOf,
   type Value,
@@ -426,7 +423,8 @@ export class Formatter {
       }
       case 'ConstPtr':
       case 'MutPtr': {
-        return pointerDebug(v as RawPtr, this.concrete(t.args[0]), spec, indent, write);
+        // A pointer shows its address, which differs between machines and runs.
+        throw new UnsupportedFormat('生ポインタの {:?} による表示');
       }
       case 'Duration': {
         // The precision is the number of fraction digits, which the text already has.
@@ -683,35 +681,6 @@ function padString(text: string, spec: Spec, write?: WriteChunk): string {
 
 function integerText(value: bigint, spec: Spec): string {
   return (spec.sign === '+' && value >= 0n ? '+' : '') + value.toString();
-}
-
-/**
- * std's `Pointer` formatting: the address in hex with `0x`, which `#` pads with zeros to 16 digits; a pointer to a
- * slice or `str` is `Pointer { addr, metadata }` with its length.
- */
-function pointerDebug(
-  pointer: RawPtr,
-  pointee: Type,
-  spec: Spec,
-  indent: number | undefined,
-  write?: WriteChunk
-): string {
-  const addressSpec = spec.alternate ? { ...spec, zero: true, width: spec.width ?? 18 } : spec;
-  const address = (sink?: WriteChunk): string =>
-    padNumber(`${spec.sign === '+' ? '+' : ''}0x${pointer.address.toString(16)}`, addressSpec, 2, sink);
-  if (pointee.kind !== 'slice' && pointee.kind !== 'str') return address(write);
-  const target = pointer.place?.get();
-  const metadata = target === undefined ? 0 : pointee.kind === 'str' ? stringByteLength(target) : sliceLength(target);
-  return structText(
-    'Pointer',
-    [
-      ['addr', (_inner, sink) => address(sink)],
-      ['metadata', (_inner, sink) => padNumber(String(metadata), spec, 0, sink)],
-    ],
-    indent,
-    false,
-    write
-  );
 }
 
 /** Pads a number, with `0` padding after its sign and radix prefix. */
