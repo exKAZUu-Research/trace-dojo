@@ -1367,7 +1367,8 @@ export class Checker {
     if (stmt.init && this.annotations.paths.get(stmt.init)?.kind === 'fn') {
       this.annotations.functionInitializers.set(stmt.init, this.annotations.bindings.get(stmt.pattern));
     }
-    if (!stmt.else) this.requireIrrefutable(stmt.pattern, type, 'let');
+    // A hidden `let` binds a destructuring assignment's values.
+    if (!stmt.else) this.requireIrrefutable(stmt.pattern, type, stmt.hidden ? 'assignment' : 'let');
     return diverges;
   }
 
@@ -1377,13 +1378,13 @@ export class Checker {
     }
   }
 
-  requireIrrefutable(pattern: Pattern, type: Type, where: 'let' | 'fn' | 'for'): void {
+  requireIrrefutable(pattern: Pattern, type: Type, where: 'let' | 'assignment' | 'fn' | 'for'): void {
     if (pattern.kind === 'binding' && !pattern.sub && !this.annotations.paths.has(pattern)) return;
     if (pattern.kind === 'wild') return;
     this.deferCoverage(() => {
       const lowered = lowerPattern(pattern, this.annotations);
       if (!isIrrefutable(lowered, resolve(type, true), this.budget)) {
-        const name = where === 'let' ? 'let' : where === 'for' ? 'for' : '関数の引数';
+        const name = { let: 'let', assignment: '分割代入', for: 'for', fn: '関数の引数' }[where];
         compileError(
           pattern.span,
           `${name} のパターンは、すべての値に合うものにしてください（合わない値があるなら if let か match を使います）。`
