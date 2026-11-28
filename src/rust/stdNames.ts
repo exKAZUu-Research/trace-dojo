@@ -50,7 +50,8 @@ export function renderTypeKey(type: TypeAst, generics: Generics): string {
           const bound = useBound ? param.bounds[0] : undefined;
           return bound?.kind === 'trait' ? bound.path.segments.at(-1)!.name : '_';
         }
-        return last.args ? `${last.name}<${last.args.map((arg) => render(arg, false)).join(', ')}>` : last.name;
+        // Lifetimes are no type arguments, so `Scope<'scope>` keys as `Scope`.
+        return last.args?.length ? `${last.name}<${last.args.map((arg) => render(arg, false)).join(', ')}>` : last.name;
       }
       case 'ref': {
         return `&${t.mutable ? 'mut ' : ''}${render(t.target, useBound)}`;

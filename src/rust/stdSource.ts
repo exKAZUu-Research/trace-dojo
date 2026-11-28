@@ -1700,10 +1700,11 @@ pub mod thread {
     pub fn sleep(dur: super::time::Duration);
     pub fn yield_now();
     pub fn current() -> Thread;
-    pub fn scope<F: FnOnce(&Scope) -> T, T>(f: F) -> T;
-    pub struct Scope { inner: () }
-    impl Scope {
-        pub fn spawn<F: FnOnce() -> T + Send, T: Send>(&self, f: F) -> ScopedJoinHandle<T>;
+    pub fn scope<F: for<'scope> FnOnce(&'scope Scope<'scope>) -> T, T>(f: F) -> T;
+    // Invariant in 'scope as std's is, so that what a spawned closure borrows outlives the closure given to scope.
+    pub struct Scope<'scope> { inner: &'scope mut &'scope () }
+    impl<'scope> Scope<'scope> {
+        pub fn spawn<F: FnOnce() -> T + Send + 'scope, T: Send + 'scope>(&'scope self, f: F) -> ScopedJoinHandle<T>;
     }
     pub struct ScopedJoinHandle<T> { inner: () }
     impl<T> ScopedJoinHandle<T> {

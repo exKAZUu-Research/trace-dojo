@@ -1,3 +1,4 @@
+import type { TypeAst } from './ast';
 import { normalize } from './infer';
 import { boundsOf } from './methods';
 import {
@@ -295,18 +296,28 @@ export class SignatureInstance {
     for (const param of fn.params) {
       const layout = this.params.get(param) as Layout;
       const extra = (fn.extraBounds ?? []).filter((bound) => bound.param === param).map((bound) => bound.bound);
+      const outlived = this.lifetimeBounds(param).map((name) => this.lifetime(name));
       for (const bound of [...param.bounds, ...extra]) {
-        if (bound.trait.builtin === 'Static') {
-          for (const region of regionsOf(layout)) this.outlives(region, this.staticRegion());
-          continue;
-        }
-        if (bound.fnSig) {
+        if (bound.trait.builtin === 'Static') outlived.push(this.staticRegion());
+        else if (bound.fnSig) {
           this.relateClosureBound(bound.fnSig, this.typeArgs[fn.params.indexOf(param)], layout, applyClosure);
-          continue;
-        }
-        this.relateBoundArgs(bound, layout);
+        } else this.relateBoundArgs(bound, layout);
       }
+      for (const target of outlived) for (const region of regionsOf(layout)) this.outlives(region, target);
     }
+  }
+
+  /** The lifetimes a type parameter of the function is bounded by (`F: 'a`, `where F: 'a`). */
+  private lifetimeBounds(param: TypeParam): string[] {
+    const generics = this.fn.ast?.generics;
+    if (!generics) return [];
+    const names = (type: TypeAst): boolean =>
+      type.kind === 'path' && type.path.segments.length === 1 && type.path.segments[0].name === param.name;
+    const bounds = [
+      ...(generics.params.find((written) => written.name === param.name)?.bounds ?? []),
+      ...generics.where.filter((predicate) => names(predicate.type)).flatMap((predicate) => predicate.bounds),
+    ];
+    return bounds.flatMap((bound) => (bound.kind === 'lifetime' && bound.name !== "'_" ? [bound.name] : []));
   }
 }
 
