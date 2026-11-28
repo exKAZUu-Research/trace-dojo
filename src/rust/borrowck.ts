@@ -2,7 +2,7 @@
 import { CompileError } from '../interpreter/diagnostics';
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations, FnContext, LocalVar, MethodRes } from './annotations';
-import type { Block, Condition, Expr, FnItem, FormatArgs, Generics, Pattern, Span, Stmt } from './ast';
+import type { Block, Condition, Expr, FnItem, FormatArgs, Generics, MatchArm, Pattern, Span, Stmt } from './ast';
 import { forEachDirect, patternBindingParts, patternBindings } from './astWalk';
 import {
   checkConstDrop,
@@ -303,13 +303,7 @@ export class BorrowChecker {
     let next = afterScrutinee;
     for (const arm of expr.arms) {
       const bound = this.bindPattern(arm.pattern, expr.scrutinee, next);
-      let armState = bound;
-      let failed = BOTTOM;
-      for (const cond of arm.guard ?? []) {
-        const { matched, otherwise } = this.condition(cond, armState);
-        failed = join(failed, otherwise);
-        armState = matched;
-      }
+      const { armState, failed } = this.guard(arm, bound);
       result = join(result, this.expr(arm.body, armState, 'move'));
       if (arm.guard) {
         const passed = new Map(failed);
@@ -318,6 +312,31 @@ export class BorrowChecker {
       }
     }
     return expr.arms.length === 0 ? afterScrutinee : result;
+  }
+
+  /** The state where the arm's guard holds, and where it is false. */
+  private guard(arm: MatchArm, bound: State): { armState: State; failed: State } {
+    let armState = bound;
+    let failed = BOTTOM;
+    for (const cond of arm.guard ?? []) {
+      const { matched, otherwise } = this.condition(cond, armState);
+      for (const after of [matched, otherwise]) this.rejectGuardMove(arm.pattern, bound, after);
+      failed = join(failed, otherwise);
+      armState = matched;
+    }
+    return { armState, failed };
+  }
+
+  /** A guard sees the pattern's variables as shared borrows, so it may not move them (E0507). */
+  private rejectGuardMove(pattern: Pattern, bound: State, after: State): void {
+    for (const local of this.bindingsOf(pattern)) {
+      const { movedAt } = after.get(local) ?? {};
+      if (!movedAt || movedAt === bound.get(local)?.movedAt) continue;
+      compileError(
+        movedAt,
+        `match のガード（if）の中では、パターンの変数 ${local.name} をムーブできません（E0507）。& を付けて参照にするか、.clone() で複製してください。`
+      );
+    }
   }
 
   private loopExpr(expr: Extract<Expr, { kind: 'loop' | 'while' | 'for' }>, state: State): State {
