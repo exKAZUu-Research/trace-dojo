@@ -338,7 +338,11 @@ export class Compiler {
       const elseBlock = this.compileBlock(stmt.else, true);
       const run: Eval = (frame) => {
         frame.runtime.spend();
-        if (!bindRest(frame, init(frame))) elseBlock(frame);
+        const mark = frame.runtime.liveGuards.length;
+        const matched = bindRest(frame, init(frame));
+        // The initializer's temporaries go at the statement's end, or before `else`.
+        frame.runtime.releaseGuards(frame, mark);
+        if (!matched) elseBlock(frame);
         return UNIT_VALUE;
       };
       return this.withStep(stmt.span, run, isObjectCreation(stmt.init, this.annotations));
