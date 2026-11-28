@@ -158,7 +158,8 @@ function parseRepetition(tokens: Token[], index: number, matcher: boolean): [Par
   let cursor = index + 2;
   let separator: string | undefined;
   const after = tokens[cursor];
-  if (after?.kind === 'leaf' && !(isRepetitionOp(after) && !isRepetitionOp(tokens[cursor + 1]))) {
+  // A repetition operator right after the group is the operator: it can never be the separator.
+  if (after?.kind === 'leaf' && !['*', '+', '?'].includes(after.text)) {
     separator = after.text;
     cursor++;
   }
