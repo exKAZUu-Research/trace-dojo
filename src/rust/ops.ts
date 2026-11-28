@@ -18,6 +18,7 @@ import {
   MapValue,
   NaNValue,
   RangeValue,
+  type RawPtr,
   SetValue,
   SharedBox,
   sliceItems,
@@ -299,6 +300,10 @@ function adtEqual(t: Type & { kind: 'adt' }, x: Value, y: Value, rhs: Type): boo
     case 'Path':
     case 'PathBuf': {
       return comparePaths(textOf(x), textOf(y)) === 0;
+    }
+    case 'ConstPtr':
+    case 'MutPtr': {
+      return (x as RawPtr).pointsWhere(y as RawPtr);
     }
     case 'ParseIntError':
     case 'ParseFloatError':

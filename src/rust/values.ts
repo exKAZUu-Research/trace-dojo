@@ -383,6 +383,23 @@ export class BorrowGuard {
 /** A raw pointer (`*const T`, `*mut T`): the place it points to, or none for a null pointer. */
 export class RawPtr {
   constructor(readonly place: Place | undefined) {}
+
+  /** Whether two pointers hold one address: the same element of one array, the same variable, or the same place. */
+  pointsWhere(other: RawPtr): boolean {
+    const [a, b] = [this.place as Partial<SlotPlace> | undefined, other.place as Partial<SlotPlace> | undefined];
+    if (a === b) return true;
+    if (!a || !b) return false;
+    if (a.array !== undefined) return a.array === b.array && a.index === b.index;
+    return a.frame !== undefined && a.frame === b.frame && a.slot === b.slot;
+  }
+}
+
+/** The parts that tell an element's place (`ElementPlace`) or a variable's (`LocalPlace`) apart from others. */
+interface SlotPlace {
+  array: Value[];
+  index: number;
+  frame: object;
+  slot: number;
 }
 
 export class IoStream {

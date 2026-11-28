@@ -28,8 +28,8 @@ export function withEvaluatedValues<T>(frame: Frame, reads: Eval[], use: (values
 export class LocalPlace implements Place {
   readonly isPlace = true;
   constructor(
-    private readonly frame: Frame,
-    private readonly slot: number
+    readonly frame: Frame,
+    readonly slot: number
   ) {}
 
   get(): Value {
