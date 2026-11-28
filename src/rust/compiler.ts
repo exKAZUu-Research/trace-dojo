@@ -4,7 +4,15 @@ import type { Block, Expr, Pattern, Span, Stmt } from './ast';
 import { patternBindingParts, patternBindings } from './astWalk';
 import type { Checker } from './checker';
 import { compileCall, compileMethodCall } from './compilerCalls';
-import { construct, derefAll, evaluateValues, isPlaceExpr, isRefType, LocalPlace } from './compilerCommon';
+import {
+  construct,
+  derefAll,
+  dropEvaluated,
+  evaluateValues,
+  isPlaceExpr,
+  isRefType,
+  LocalPlace,
+} from './compilerCommon';
 import { compileFor, compileIf, compileLoop, compileMatch, compileWhile } from './compilerControl';
 import { compileMacro } from './compilerMacros';
 import { compileBinary, compileCompoundAssign, compileUnary } from './compilerOperators';
@@ -742,7 +750,16 @@ export class Compiler {
     return (frame) => {
       const result: Value[] = Array.from({ length: fields.length });
       return frame.runtime.withRoots(result, () => {
-        for (const { index, value } of values) result[index] = value(frame);
+        const evaluated: [Value, Eval][] = [];
+        try {
+          for (const { index, value } of values) {
+            result[index] = value(frame);
+            evaluated.push([result[index], value]);
+          }
+        } catch (error) {
+          dropEvaluated(frame, error, evaluated);
+          throw error;
+        }
         if (base) takeFromBase(base(frame) as StructValue, result, given, moved);
         frame.runtime.allocate(fields.length);
         return def.kind === 'enum' ? new EnumValue(def, variant, result) : new StructValue(def, result);
