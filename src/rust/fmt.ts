@@ -428,7 +428,8 @@ export class Formatter {
       }
       case 'Duration': {
         // The precision is the number of fraction digits, which the text already has.
-        return padString(durationDebug(v, spec.precision), { ...spec, precision: undefined }, write);
+        const sign = spec.sign === '+' ? '+' : '';
+        return padString(sign + durationDebug(v, spec.precision), { ...spec, precision: undefined }, write);
       }
       case 'CStr': {
         return padString(`"${(v as bigint[]).map((byte) => escapeAscii(Number(byte))).join('')}"`, spec, write);
