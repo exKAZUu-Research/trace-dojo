@@ -108,17 +108,23 @@ export function derefCoercedLayout(annotations: Annotations, expr: Expr, layout:
 }
 
 /**
- * For a reference coerced through a smart pointer or a guard (`&Rc<RefCell<T>>` to `&RefCell<T>`), a reborrow of what
- * it points to: the outer reference's region, and the pointee's layout, which holds the regions the pointer holds.
+ * For a reference coerced through an owner, a smart pointer or a guard (`&Rc<RefCell<T>>` to `&RefCell<T>`, `&&'a
+ * String` to `&'a str`), a reborrow of what it points to: the region of the last shared reference it goes through,
+ * which bounds the reborrow alone, as rustc's reborrow constraints stop at a shared reference, and the pointee's
+ * layout, which holds the regions the pointer holds.
  */
 export function reborrowedPointeeLayout(annotations: Annotations, expr: Expr, layout: Layout): Layout | undefined {
   const coercion = annotations.coercions.get(expr);
   if (coercion?.kind !== 'deref' || layout.kind !== 'ref') return undefined;
   if (coercion.derefs.every((step) => step === 'ref' || step === 'mutRef')) return undefined;
+  let { region } = layout;
   // The steps go from what the reference points to.
   let target: Layout = layout.target;
-  for (const step of coercion.derefs) target = step === 'own' ? ownedDerefLayout(target) : derefLayout(target);
-  return isNone(target) ? undefined : { kind: 'ref', region: layout.region, mutable: false, target };
+  for (const step of coercion.derefs) {
+    if (step === 'ref' && target.kind === 'ref') region = target.region;
+    target = step === 'own' ? ownedDerefLayout(target) : derefLayout(target);
+  }
+  return isNone(target) && region === layout.region ? undefined : { kind: 'ref', region, mutable: false, target };
 }
 
 /**

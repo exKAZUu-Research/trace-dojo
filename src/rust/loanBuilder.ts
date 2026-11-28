@@ -676,14 +676,17 @@ export class LoanBuilder {
     const mutable = this.annotations.reborrows.get(expr);
     if (mutable !== undefined && isMutableReference(expr.ty)) {
       const place = this.place(expr, mutable);
-      if (place) return this.borrow(project(place, '*'), mutable, expr.span, refTarget(expr.ty)).value;
+      if (place) {
+        const { value } = this.borrow(project(place, '*'), mutable, expr.span, refTarget(expr.ty));
+        return mutable ? value : this.derefCoercedValue(expr, value);
+      }
     }
     return this.derefCoercedValue(expr, this.valueInner(expr));
   }
 
   /**
-   * A value no place holds (a call's result) coerced through shared references (`&&'a str` to `&str`) is the inner
-   * reference it copies, whose region is its own, not the outer one's.
+   * A value no place holds (a call's result) or a shared reborrow, coerced through shared references (`&&'a str` or
+   * `&&'a String` to `&'a str`), is borrowed for the inner reference's region, not the outer one's.
    */
   private derefCoercedValue(expr: Expr, value: Value): Value {
     if (value === undefined) return value;
