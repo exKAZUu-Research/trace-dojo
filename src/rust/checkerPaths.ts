@@ -129,6 +129,20 @@ export function typeArgsFor(
   return args;
 }
 
+/** The type an alias stands for in an expression, with its written arguments or fresh ones that inference fills. */
+function aliasType(
+  c: Checker,
+  binding: TypeBinding & { kind: 'alias' },
+  written: TypeAst[] | undefined,
+  span: Span,
+  what: string
+): Type {
+  // Resolving the alias lowers its parameters' defaults, which `typeArgsFor` reads.
+  const template = binding.resolve();
+  const args = typeArgsFor(c, binding.params, written, span, what);
+  return substitute(template, new Map(binding.params.map((param, index) => [param, args[index]])));
+}
+
 export function applyWrittenFnArgs(
   c: Checker,
   fn: FnDef,
@@ -398,7 +412,7 @@ function resolvePrefix(
       return { kind: 'type', type: binding.type };
     }
     case 'alias': {
-      return { kind: 'type', type: binding.resolve() };
+      return { kind: 'type', type: aliasType(c, binding, last.args, span, last.name) };
     }
     case 'trait': {
       const typeArgs = typeArgsFor(c, binding.def.params, last.args, span, binding.def.name);
@@ -514,7 +528,7 @@ export function resolveStructPath(c: Checker, path: PathAst, span: Span): Struct
     };
   }
   if (binding?.kind === 'alias') {
-    const type = normalize(shallow(binding.resolve()));
+    const type = normalize(shallow(aliasType(c, binding, last.args, span, last.name)));
     if (type.kind === 'adt') return { def: type.def, variant: 0, typeArgs: type.args };
   }
   const value = names.length === 1 ? lookupValue(c.body.module, names[0], span) : undefined;
