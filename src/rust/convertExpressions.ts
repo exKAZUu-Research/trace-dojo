@@ -39,8 +39,12 @@ export abstract class ExpressionConverter extends MacroConverter {
   /** Whether the expressions being converted are in an `async` block, where `.await` may be written. */
   protected inAsync = false;
 
-  // code-gauge-allow functionNcss -- One case per kind of syntax node.
   block(node: Node): Block {
+    return this.inMacroScope(node, () => this.blockIn(node));
+  }
+
+  // code-gauge-allow functionNcss -- One case per kind of syntax node.
+  private blockIn(node: Node): Block {
     const span = this.span(node);
     const stmts: Stmt[] = [];
     const items: Item[] = [];

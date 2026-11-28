@@ -15,10 +15,30 @@ const MAX_MACRO_DEPTH = 128;
 export abstract class MacroConverter extends PatternConverter {
   /** The `macro_rules!` macros defined so far, which later code may invoke, by name. */
   private readonly userMacros = new Map<string, MacroRule[]>();
+  /** The macros `#[macro_export]` puts at the crate's root, where any later code may invoke them. */
+  private readonly exportedMacros = new Set<string>();
   private macroDepth = 0;
+
+  /**
+   * Runs the conversion of a module or a block, after which the macros defined in it are out of scope, as rustc scopes
+   * `macro_rules!` by the text that contains it; `#[macro_use]` on a module keeps them.
+   */
+  protected inMacroScope<T>(node: Node, run: () => T): T {
+    if (hasOuterAttribute(node, 'macro_use')) return run();
+    const outer = new Map(this.userMacros);
+    try {
+      return run();
+    } finally {
+      for (const name of this.userMacros.keys()) {
+        if (!this.exportedMacros.has(name)) this.userMacros.delete(name);
+      }
+      for (const [name, rules] of outer) if (!this.exportedMacros.has(name)) this.userMacros.set(name, rules);
+    }
+  }
 
   protected defineMacro(node: Node): void {
     const name = this.identifier(this.field(node, 'name'));
+    if (hasOuterAttribute(node, 'macro_export')) this.exportedMacros.add(name);
     const rules = node.namedChildren
       .filter((child) => child.type === 'macro_rule')
       .map((rule) => {
@@ -572,4 +592,13 @@ function firstExpression(root: Node): Node | undefined {
 function macroInvocationOf(statement: Node): Node | undefined {
   const inner = statement.namedChildren.find((child) => !isComment(child));
   return inner?.type === 'macro_invocation' ? inner : undefined;
+}
+
+function hasOuterAttribute(node: Node, name: string): boolean {
+  for (let sibling = node.previousNamedSibling; sibling; sibling = sibling.previousNamedSibling) {
+    if (isComment(sibling)) continue;
+    if (sibling.type !== 'attribute_item') return false;
+    if (sibling.text.replaceAll(/\s/g, '') === `#[${name}]`) return true;
+  }
+  return false;
 }

@@ -103,24 +103,7 @@ export class Converter extends ExpressionConverter {
         };
       }
       case 'mod_item': {
-        const body = node.childForFieldName('body');
-        if (!body) unavailable(span, '別のファイルのモジュール（mod 名前;）');
-        const items: Item[] = [];
-        const name = this.identifier(this.field(node, 'name'));
-        if (!this.innerCfgHolds(body)) return undefined;
-        this.modulePath.push(name);
-        for (const child of body.namedChildren) {
-          if (isComment(child) || child.type === 'inner_attribute_item') continue;
-          items.push(...this.itemsOf(child));
-        }
-        this.modulePath.pop();
-        return {
-          kind: 'mod',
-          name,
-          span,
-          vis: this.visibility(node),
-          items,
-        };
+        return this.modItem(node, span);
       }
       case 'use_declaration': {
         return this.useItem(node);
@@ -364,6 +347,23 @@ export class Converter extends ExpressionConverter {
     rejectMisplacedDefaults(node, generics);
     this.whereClause(node, generics);
     return generics;
+  }
+
+  private modItem(node: Node, span: Span): Item | undefined {
+    const body = node.childForFieldName('body');
+    if (!body) unavailable(span, '別のファイルのモジュール（mod 名前;）');
+    const name = this.identifier(this.field(node, 'name'));
+    if (!this.innerCfgHolds(body)) return undefined;
+    const items: Item[] = [];
+    this.modulePath.push(name);
+    this.inMacroScope(node, () => {
+      for (const child of body.namedChildren) {
+        if (isComment(child) || child.type === 'inner_attribute_item') continue;
+        items.push(...this.itemsOf(child));
+      }
+    });
+    this.modulePath.pop();
+    return { kind: 'mod', name, span, vis: this.visibility(node), items };
   }
 
   private whereClause(node: Node, generics: Generics): void {
