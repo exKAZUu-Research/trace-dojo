@@ -49,7 +49,6 @@ import { extreme, extremeByKey } from './extremes';
 import { layoutOf, sizeOf } from './layout';
 import { outcomeIter } from './options';
 import { rangeIterator } from './rangeIterator';
-import { countsWhatIsLeft, hidesCount, sizeHintShape, UNBOUNDED_SHAPES } from './sizeHint';
 import { lessByPartialOrd, sortSlice } from './sorting';
 import { collectString } from './stringBuilder';
 import { sumOrProduct } from './sums';
@@ -282,7 +281,7 @@ export function iteratorLowerBound(iter: IterValue, shape?: Type): bigint {
 function lowerBoundOfShape(iter: IterValue, shape: Extract<Type, { kind: 'adt' }>): bigint {
   const { name } = shape.def;
   if (name === 'RangeShape' || name === 'RangeInclusiveShape') return lengthOf(iter);
-  if (UNBOUNDED_SHAPES.has(name)) return intMax('usize');
+  if (name === 'RangeFromShape' || name === 'RepeatShape' || name === 'RepeatWithShape') return intMax('usize');
   if (name === 'CharsShape' || name === 'CharIndicesShape') {
     const bytes = iter.remainingTextBytes?.() ?? 0;
     return BigInt(Math.ceil(bytes / 4)) + BigInt(iter.peeked?.filter((item) => item !== DONE).length ?? 0);
@@ -578,18 +577,11 @@ function innerIter(ctx: NativeContext, value: Value, type: Type): IterValue {
 }
 
 define({
-  // The provided `size_hint`: std's `(0, None)` for the program's iterator that does not override it, the exact count
-  // of a std iterator (a range included) that knows how many it has left; other std iterators' bounds are not
-  // reproduced.
-  'Iterator::size_hint': ([self], ctx) => {
+  // The provided `size_hint`: std's `(0, None)` for the program's iterator that does not override it. Those of std's
+  // iterators and adapters are not reproduced.
+  'Iterator::size_hint': ([], ctx) => {
     if (isUserIterator(ctx.typeArgs[0])) return [0n, none(ctx)];
-    const shape = sizeHintShape(ctx, deref(self), ctx.typeArgs[0]);
-    if (UNBOUNDED_SHAPES.has(shape?.def.name ?? '')) return [intMax('usize'), none(ctx)];
-    if (!shape || hidesCount(shape)) unsupportedAtRun(ctx, '残りの個数が決まらない反復子を元にした反復子の size_hint');
-    const iter = iterOf(ctx.interp.toIter(deref(self), ctx.typeArgs[0]));
-    if (!countsWhatIsLeft(iter)) unsupportedAtRun(ctx, 'この反復子の size_hint');
-    const left = lengthOf(iter);
-    return [left, some(ctx, left)];
+    return unsupportedAtRun(ctx, '標準ライブラリの反復子の size_hint');
   },
   // `Iterator::next` of an iterator of std, which a type parameter or an opaque type bounded by `Iterator` reaches.
   'Iterator::next': ([self], ctx) => {
