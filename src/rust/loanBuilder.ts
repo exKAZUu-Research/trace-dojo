@@ -42,6 +42,7 @@ import { isMutableReference, reborrowedIteratorLayout, reborrowsIterator } from 
 import {
   derefLayout,
   derefSteps,
+  dropImplTypes,
   dropSlots,
   elementLayout,
   fieldIndex,
@@ -64,7 +65,17 @@ import { relateCallThroughBound, relateOpaqueCall, returnedClosureCall, Signatur
 import { markExtendedTemporaries, promotable } from './temporaryScopes';
 import type { TraitSolver } from './traits';
 import { relateReturnedError } from './tryErrors';
-import { type ClosureType, type FnDef, resolve, shallow, substitute, type TraitRef, type Type, UNIT } from './types';
+import {
+  type AdtDef,
+  type ClosureType,
+  type FnDef,
+  resolve,
+  shallow,
+  substitute,
+  type TraitRef,
+  type Type,
+  UNIT,
+} from './types';
 
 /** The temporary that holds a value with borrows, or undefined for a value without any. */
 type Value = Var | undefined;
@@ -76,6 +87,7 @@ interface LoanCheck {
 
 interface Shared extends LoanCheck {
   summaries: Map<ClosureType, ClosureSummary>;
+  dropImpls: ReadonlySet<AdtDef>;
 }
 
 interface Binding {
@@ -138,7 +150,8 @@ export class LoanBuilder {
     fn: { params: Pattern[]; body: Block; ret: Type; end: Span; signature: SignatureNames },
     check: LoanCheck
   ): void {
-    const builder = new LoanBuilder(annotations, solver, context, { ...check, summaries: new Map() });
+    const dropImpls = dropImplTypes(solver.program.impls);
+    const builder = new LoanBuilder(annotations, solver, context, { ...check, summaries: new Map(), dropImpls });
     const params = fn.params.map((pattern) => ({ pattern, type: pattern.ty }));
     builder.build(params, fn.body, fn.ret, fn.end, fn.signature);
   }
@@ -296,7 +309,7 @@ export class LoanBuilder {
     let v = this.vars.get(local);
     if (v === undefined) {
       v = this.newVar(local.name, local.type);
-      this.graph.setDrops(v, dropSlots(local.type), hasDropGlue(local.type));
+      this.graph.setDrops(v, dropSlots(local.type), hasDropGlue(local.type, this.shared.dropImpls));
       this.vars.set(local, v);
       this.locals.set(v, local);
       if (this.context.captures.includes(local)) this.makeUniversal(v);

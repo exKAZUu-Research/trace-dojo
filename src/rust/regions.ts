@@ -1,5 +1,14 @@
 import { normalize } from './infer';
-import { type AdtDef, childTypes, type ClosureType, type DerefKind, shallow, type Type, type TypeParam } from './types';
+import {
+  type AdtDef,
+  childTypes,
+  type ClosureType,
+  type DerefKind,
+  type ImplDef,
+  shallow,
+  type Type,
+  type TypeParam,
+} from './types';
 
 /** A region: the points where the borrows of a reference (or of a lifetime parameter) must stay valid. */
 export type RVar = number;
@@ -123,17 +132,31 @@ export function dropSlots(type: Type, proj: string[] = []): string[][] {
   return t.args.some((arg) => dropSlots(arg).length > 0) ? [proj] : [];
 }
 
-/** Whether a value of a type owns something its drop frees, so that rustc drops it with a `Drop` terminator. */
-export function hasDropGlue(type: Type, visited = new Set<AdtDef>()): boolean {
+/** The types a program's `Drop` impls are for. */
+export function dropImplTypes(impls: readonly ImplDef[]): Set<AdtDef> {
+  const types = new Set<AdtDef>();
+  for (const impl of impls) {
+    const self = shallow(impl.selfType);
+    if (impl.trait?.trait.builtin === 'Drop' && self.kind === 'adt') types.add(self.def);
+  }
+  return types;
+}
+
+/**
+ * Whether a value of a type owns something its drop frees or has a `Drop` impl (`dropImpls`), so that rustc drops it
+ * with a `Drop` terminator.
+ */
+export function hasDropGlue(type: Type, dropImpls: ReadonlySet<AdtDef>, visited = new Set<AdtDef>()): boolean {
   const t = normalize(shallow(type));
   if (t.kind === 'dyn' || t.kind === 'opaque') return true;
-  if (t.kind === 'tuple' || t.kind === 'array') return childTypes(t).some((child) => hasDropGlue(child, visited));
+  const inner = (part: Type): boolean => hasDropGlue(part, dropImpls, visited);
+  if (t.kind === 'tuple' || t.kind === 'array') return childTypes(t).some(inner);
   if (t.kind !== 'adt') return false;
-  if (OWNING.has(t.def.builtin ?? '')) return true;
+  if (OWNING.has(t.def.builtin ?? '') || dropImpls.has(t.def)) return true;
   if (visited.has(t.def)) return false;
   visited.add(t.def);
   const fields = t.def.builtin ? [] : t.def.variants.flatMap((variant) => variant.fields.map((field) => field.type));
-  return [...t.args, ...fields].some((part) => hasDropGlue(part, visited));
+  return [...t.args, ...fields].some(inner);
 }
 
 const OWNING = new Set([
