@@ -959,18 +959,18 @@ pub mod cell {
     pub struct RefCell<T>;
     impl<T> RefCell<T> {
         pub fn new(value: T) -> RefCell<T>;
-        pub fn borrow(&self) -> Ref<T>;
-        pub fn borrow_mut(&self) -> RefMut<T>;
+        pub fn borrow(&self) -> Ref<'_, T>;
+        pub fn borrow_mut(&self) -> RefMut<'_, T>;
         pub fn replace(&self, t: T) -> T;
         pub fn take(&self) -> T where T: Default;
         pub fn into_inner(self) -> T;
         pub fn get_mut(&mut self) -> &mut T;
     }
-    pub struct Ref<T>;
-    impl<T> Ref<T> {
-        pub fn clone(orig: &Ref<T>) -> Ref<T>;
+    pub struct Ref<'b, T>;
+    impl<'b, T> Ref<'b, T> {
+        pub fn clone(orig: &Ref<'b, T>) -> Ref<'b, T>;
     }
-    pub struct RefMut<T>;
+    pub struct RefMut<'b, T>;
     pub struct Cell<T>;
     impl<T> Cell<T> {
         pub fn new(value: T) -> Cell<T>;
@@ -1765,34 +1765,34 @@ pub mod sync {
     pub struct Mutex<T>;
     impl<T> Mutex<T> {
         pub fn new(value: T) -> Mutex<T>;
-        pub fn lock(&self) -> LockResult<MutexGuard<T>>;
-        pub fn try_lock(&self) -> Result<MutexGuard<T>, TryLockError<MutexGuard<T>>>;
+        pub fn lock(&self) -> LockResult<MutexGuard<'_, T>>;
+        pub fn try_lock(&self) -> Result<MutexGuard<'_, T>, TryLockError<MutexGuard<'_, T>>>;
         pub fn into_inner(self) -> LockResult<T>;
         pub fn get_mut(&mut self) -> LockResult<&mut T>;
         pub fn is_poisoned(&self) -> bool;
         pub fn clear_poison(&self);
     }
-    pub struct MutexGuard<T>;
+    pub struct MutexGuard<'a, T>;
     pub struct Condvar { inner: () }
     impl Condvar {
         pub fn new() -> Condvar;
-        pub fn wait<T>(&self, guard: MutexGuard<T>) -> LockResult<MutexGuard<T>>;
-        pub fn wait_while<T, F: FnMut(&mut T) -> bool>(&self, guard: MutexGuard<T>, condition: F) -> LockResult<MutexGuard<T>>;
+        pub fn wait<'a, T>(&self, guard: MutexGuard<'a, T>) -> LockResult<MutexGuard<'a, T>>;
+        pub fn wait_while<'a, T, F: FnMut(&mut T) -> bool>(&self, guard: MutexGuard<'a, T>, condition: F) -> LockResult<MutexGuard<'a, T>>;
         pub fn notify_one(&self);
         pub fn notify_all(&self);
     }
     pub struct RwLock<T>;
     impl<T> RwLock<T> {
         pub fn new(value: T) -> RwLock<T>;
-        pub fn read(&self) -> LockResult<RwLockReadGuard<T>>;
-        pub fn write(&self) -> LockResult<RwLockWriteGuard<T>>;
+        pub fn read(&self) -> LockResult<RwLockReadGuard<'_, T>>;
+        pub fn write(&self) -> LockResult<RwLockWriteGuard<'_, T>>;
         pub fn into_inner(self) -> LockResult<T>;
         pub fn get_mut(&mut self) -> LockResult<&mut T>;
         pub fn is_poisoned(&self) -> bool;
         pub fn clear_poison(&self);
     }
-    pub struct RwLockReadGuard<T>;
-    pub struct RwLockWriteGuard<T>;
+    pub struct RwLockReadGuard<'a, T>;
+    pub struct RwLockWriteGuard<'a, T>;
     pub type LockResult<G> = Result<G, PoisonError<G>>;
     pub struct PoisonError<T> { guard: T }
     impl<T> PoisonError<T> {
