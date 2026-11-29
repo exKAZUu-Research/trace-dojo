@@ -101,6 +101,7 @@ const SCRUTINEE_BLOCK_WORDS = new Set(['if', 'match', 'while', 'for', 'loop', 'u
 
 /** A `for`'s names: in its pattern and its body, not in what it iterates. */
 function forBindings(tokens: Token[], index: number): Binding[] {
+  if (implFor(tokens, index)) return [];
   const inIndex = patternEnd(tokens, index + 1, ['in']);
   // A `for` with no `in` is no loop: `impl Trait for Type`, or `for<'a>` of a bound.
   if (leafText(tokens[inIndex]) !== 'in') return [];
@@ -108,6 +109,16 @@ function forBindings(tokens: Token[], index: number): Binding[] {
   const body = nextBrace(tokens, inIndex);
   const pattern = { names, from: index + 1, to: inIndex };
   return body === undefined ? [pattern] : [pattern, { names, from: body, to: body + 1 }];
+}
+
+/** Whether a `for` is that of an `impl Trait for Type` header: an `impl` before it in the same item. */
+function implFor(tokens: Token[], index: number): boolean {
+  for (let at = index - 1; at >= 0; at--) {
+    const token = tokens[at];
+    if (leafText(token) === 'impl') return true;
+    if (leafText(token) === ';' || (token.kind === 'group' && token.open === '{')) return false;
+  }
+  return false;
 }
 
 /** A closure's parameters: in the parameter list and the body, a `{ }` block or an expression up to `,` or `;`. */
