@@ -31,6 +31,7 @@ import {
   textOf,
   TurtleValue,
   type Value,
+  WeakRef,
 } from './values';
 
 /** The cost of a node in the trace, as the C++ recorder counts it. */
@@ -160,16 +161,37 @@ function addSelf(variables: TraceVariables, value: Value, type: Type): void {
   if (node) variables.referenceVars.self = node;
 }
 
+/** What a value shows: a reference's referent, and what a smart pointer, a cell, or a lock guard holds. */
 function deref(value: Value): Value {
   let current = value;
-  while (isPlace(current)) current = current.get();
-  return current;
+  for (;;) {
+    if (isPlace(current)) current = current.get();
+    else if (current instanceof SharedBox || current instanceof CellBox) current = current.value;
+    else if (current instanceof BorrowGuard) current = current.cell.value;
+    else return current;
+  }
 }
 
+const TRANSPARENT_POINTERS = new Set([
+  'Box',
+  'Rc',
+  'Arc',
+  'Cell',
+  'RefCell',
+  'Mutex',
+  'RwLock',
+  'Ref',
+  'RefMut',
+  'MutexGuard',
+  'RwLockReadGuard',
+  'RwLockWriteGuard',
+]);
+
+/** The type of what {@link deref} gives; `Box` holds its value directly, so only its type has a layer to strip. */
 function derefType(type: Type): Type {
   let t = normalize(shallow(type));
   while (t.kind === 'ref') t = normalize(shallow(t.target));
-  if (t.kind === 'adt' && t.def.builtin === 'Box') return derefType(t.args[0]);
+  if (t.kind === 'adt' && TRANSPARENT_POINTERS.has(t.def.builtin ?? '')) return derefType(t.args[0]);
   return t;
 }
 
@@ -263,9 +285,9 @@ function displayNodeOf(value: Value, type: Type, seen: Set<unknown>): DisplayNod
   // A part moved out (`let a = s.a;`) leaves what held it.
   if (v === MOVED || t.kind === 'closure' || t.kind === 'fn') return undefined;
   if (v instanceof DynValue) return displayNodeOf(v.value, v.type, seen);
-  // An `Rc`, a cell, or a `RefCell`'s guard shows what it holds.
-  if (t.kind === 'adt' && (v instanceof SharedBox || v instanceof CellBox || v instanceof BorrowGuard)) {
-    return displayNodeOf(v instanceof BorrowGuard ? v.cell.value : v.value, t.args[0], seen);
+  // A `Weak` shows what it points to, as an `Rc` does, and null once that is gone, as Java shows a null reference.
+  if (t.kind === 'adt' && v instanceof WeakRef) {
+    return v.box && v.box.strong > 0 ? displayNodeOf(v.box.value, t.args[0], seen) : NULL_NODE;
   }
   if (v instanceof TurtleValue) {
     if (!v.state.isAlive) return undefined;
