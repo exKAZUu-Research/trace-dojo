@@ -1,10 +1,11 @@
 import type { Expr, TypeAst } from './ast';
 import { bracedExpression, constScalarValue, refuseConstInType, requiredConstInteger } from './constExpressions';
-import { compileError, lowerType, type TypeScope } from './items';
+import { compileError, lookupScalarConstant, lowerType, type TypeScope } from './items';
 import {
   type AdtDef,
   arrayOfLength,
   constValueType,
+  sameType,
   shallow,
   substitute,
   type Type,
@@ -40,9 +41,25 @@ export function lowerConstArg(ast: Extract<TypeAst, { kind: 'constArg' }>, scope
   }
   // The value has the type of the const parameter it is given to (`usize` where that is not known yet).
   const value = constScalarValue(expr, scope, expected ?? USIZE);
-  if (value === undefined)
+  if (value === undefined) {
+    const written = expected && writtenTypeName(expr, scope, shallow(expected));
+    if (written) compileError(ast.span, `型が合いません（${typeToString(expected)} が必要ですが、${written} です）。`);
     refuseConstInType(expr, scope, ast.span, '定数の型引数には、リテラルか定数の式を書いてください。');
+  }
   return constValueType(value);
+}
+
+/**
+ * The type of a const argument that is a literal or a named constant of another type than its parameter's (`T<1>` of
+ * `const B: bool`, `T<"hi">` of `const N: usize`), which is a type mismatch rather than a non-constant.
+ */
+function writtenTypeName(expr: Expr, scope: TypeScope, expected: Type): string | undefined {
+  if (expr.kind === 'str') return '&str';
+  if (expr.kind === 'float') return expr.suffix ?? 'float';
+  if (expr.kind === 'int') return expected.kind === 'int' ? undefined : (expr.suffix ?? 'integer');
+  if (expr.kind !== 'path') return undefined;
+  const constant = lookupScalarConstant(expr.path, scope);
+  return constant && !sameType(constant.def.type, expected) ? typeToString(constant.def.type) : undefined;
 }
 
 /**
