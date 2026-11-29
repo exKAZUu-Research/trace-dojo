@@ -54,7 +54,7 @@ function bindingsIn(tokens: Token[]): { bindings: Binding[]; matchBodies: Set<nu
  * (`let double = double(x);` calls the function).
  */
 function letBindings(tokens: Token[], index: number): Binding[] {
-  const patternStop = patternEnd(tokens, index + 1, ['=', ':', 'else']);
+  const patternStop = patternEnd(tokens, index + 1, ['=', ':', 'else', ';']);
   const names = patternNames(tokens.slice(index + 1, patternStop));
   const pattern = { names, from: index + 1, to: patternStop };
   if (!['if', 'while', '&&'].includes(leafText(tokens[index - 1]) ?? '')) {
@@ -101,9 +101,9 @@ const SCRUTINEE_BLOCK_WORDS = new Set(['if', 'match', 'while', 'for', 'loop', 'u
 
 /** A `for`'s names: in its pattern and its body, not in what it iterates. */
 function forBindings(tokens: Token[], index: number): Binding[] {
-  if (implFor(tokens, index)) return [];
-  const inIndex = patternEnd(tokens, index + 1, ['in']);
-  // A `for` with no `in` is no loop: `impl Trait for Type`, or `for<'a>` of a bound.
+  // A `for` is no loop in `impl Trait for Type` or the `for<'a>` of a bound.
+  if (implFor(tokens, index) || leafText(tokens[index + 1]) === '<') return [];
+  const inIndex = patternEnd(tokens, index + 1, ['in', ';']);
   if (leafText(tokens[inIndex]) !== 'in') return [];
   const names = patternNames(tokens.slice(index + 1, inIndex));
   const body = nextBrace(tokens, inIndex);
@@ -340,7 +340,7 @@ function groupContext(tokens: Token[], index: number): GroupContext | undefined 
 /**
  * Whether a `{ }` group after an uppercase name is the body of an `if`, `while`, `match` or `for` whose header ends with
  * that name (`if s == State::Done { n }`), which Rust reads as a block, not a struct; a `let` pattern before any `=`
- * (`if let State::A { x } = s`) is a struct pattern.
+ * (`if let State::A { x } = s`) and a `for` pattern before `in` (`for P { x, y } in ps`) are struct patterns.
  */
 function endsCondition(tokens: Token[], index: number): boolean {
   let scrutinee = false;
@@ -348,8 +348,8 @@ function endsCondition(tokens: Token[], index: number): boolean {
     const text = leafText(tokens[at]);
     if (text === undefined || text === ';' || text === '=>') return false;
     if (text === '=') scrutinee = true;
-    if (text === 'let' && !scrutinee) return false;
-    if (['if', 'while', 'match', 'for', 'in'].includes(text)) return true;
+    if ((text === 'let' && !scrutinee) || text === 'for') return false;
+    if (['if', 'while', 'match', 'in'].includes(text)) return true;
   }
   return false;
 }

@@ -400,12 +400,17 @@ function matchUntilStop(fragment: string, tokens: Token[], start: number, follow
 function stopsAt(tokens: Token[], start: number, index: number, stops: ReadonlySet<string>, types: boolean): boolean {
   if (!stops.has(stopText(tokens[index], index > start) ?? '')) return false;
   // A type goes on into a bracket group after `&`, `*const` or `dyn` (`&[u8]`), ending only after a complete type.
-  return !types || tokens[index].kind !== 'group' || endsType(tokens[index - 1]);
+  return !types || tokens[index].kind !== 'group' || endsType(tokens, index - 1);
 }
 
-/** Whether a type can end with this token: a name (not `dyn`, `impl`, `mut` or `const`), `>`, or a bracket group. */
-function endsType(token: Token | undefined): boolean {
+/**
+ * Whether a type can end with the token at `index`: a name (not `dyn`, `impl`, `mut` or `const`), `>`, a bracket group,
+ * or a lifetime bound after `+` (`dyn Debug + 'static`), unlike the lifetime of a reference (`&'a [u8]`).
+ */
+function endsType(tokens: Token[], index: number): boolean {
+  const token = tokens[index];
   if (token?.kind === 'group') return true;
+  if (token?.kind === 'leaf' && token.type === 'lifetime') return leafText(tokens[index - 1]) === '+';
   const text = leafText(token);
   return text === '>' || (isPathStart(text) && text !== '::' && !['dyn', 'impl', 'mut', 'const'].includes(text!));
 }
@@ -592,9 +597,11 @@ function transcribeVar(name: string, bindings: Map<string, Binding>): Token[] {
   return binding.tokens;
 }
 
+/** Whether a statement needs no `;` after it: an empty one, or one ending in `;` or a block, unlike `let x = S { .. }`. */
 function endsStatement(tokens: Token[]): boolean {
   const last = tokens.at(-1);
-  return last === undefined || leafText(last) === ';' || (last.kind === 'group' && last.open === '{');
+  if (last === undefined || leafText(last) === ';') return true;
+  return last.kind === 'group' && last.open === '{' && leafText(tokens[0]) !== 'let';
 }
 
 /**
