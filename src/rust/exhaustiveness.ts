@@ -500,6 +500,7 @@ function isPointerSized(name: string): boolean {
 const NON_EXHAUSTIVE_STD_ENUMS = new Set(['IoErrorKind', 'IntErrorKind']);
 
 function hasOnlyPublicFields(def: AdtDef): boolean {
-  const { fields } = def.variants[0];
+  // An associated type's pseudo-type has no variant: its values have no constructors to match.
+  const fields = def.variants[0]?.fields ?? [];
   return fields.length > 0 && fields.every((field) => field.visibleWithin === undefined);
 }
