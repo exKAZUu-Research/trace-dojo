@@ -499,7 +499,7 @@ function joinRounds(rounds: Token[][], separator: string | undefined): Token[] {
     if (index === 0) return tokens;
     const [first, ...rest] = tokens;
     const leaf: Token = { kind: 'leaf', text: separator, type: separator, spaced };
-    return first ? [leaf, spaced ? { ...first, spaced: true } : first, ...rest] : [leaf];
+    return first ? [leaf, { ...first, spaced: true }, ...rest] : [leaf];
   });
 }
 
