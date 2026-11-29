@@ -18,7 +18,7 @@ import {
   typeToString,
 } from './types';
 
-export function lowerAssocItemPath(path: PathAst, names: string[], owner: TypeParam, scope: TypeScope): Type {
+export function lowerAssocItemPath(path: PathAst, owner: TypeParam, scope: TypeScope): Type {
   const last = path.segments.at(-1)!;
   const args = (last.args ?? []).map((arg) => lowerType(arg, scope));
   return assocTypeOf({ kind: 'param', param: owner }, last.name, undefined, scope, path.span, args);

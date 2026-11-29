@@ -1473,7 +1473,7 @@ function lowerPathType(path: PathAst, scope: TypeScope): Type {
   const qualified = path.segments[0].qualified;
   if (qualified) return lowerQualifiedPath(path, qualified, scope);
   const owner = names.length === 2 ? scope.params.get(names[0]) : undefined;
-  if (owner) return lowerAssocItemPath(path, names, owner, scope);
+  if (owner) return lowerAssocItemPath(path, owner, scope);
   if (names.length === 2 && names[0] === 'Self' && scope.selfType) {
     const args = (last.args ?? []).map((arg) => lowerType(arg, scope));
     return assocTypeOf(scope.selfType, names[1], undefined, scope, path.span, args);
