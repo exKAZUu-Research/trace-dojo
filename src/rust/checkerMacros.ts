@@ -62,17 +62,23 @@ function writeMacro(c: Checker, macro: Extract<MacroCall, { kind: 'write' }>): T
   const written = writtenType(target);
   const isString = written.kind === 'adt' && written.def.builtin === 'String';
   const stream = outputStream(written) ?? writeTarget(inner) ?? abstractIoWriter(c, written, macro.target.span);
-  if (!isFormatter && !isString && !stream) {
-    compileError(
-      macro.target.span,
-      `write! の書き込み先は、fmt::Formatter、String、標準出力、標準エラー出力、File、BufWriter のいずれかにしてください（${typeToString(resolve(target))} です）。`
-    );
-  }
+  if (!isFormatter && !isString && !stream) rejectWriteTarget(macro.target.span, target, written);
   if (isString || stream) checkWriterTrait(c, macro.target, stream ? 'io' : 'fmt');
   const derefs = target.kind === 'ref' ? ([target.mutable ? 'mutRef' : 'ref'] as const) : [];
   requireMutablePlace(c, macro.target, 'write! で書き込む', derefs);
   if (macro.format) formatArgs(c, macro.format);
   return c.program.builtinType('Result', [UNIT, c.program.builtinType(stream ? 'IoError' : 'FmtError')]);
+}
+
+function rejectWriteTarget(span: Span, target: Type, written: Type): never {
+  // A writer known only by its trait (`dyn fmt::Write`, `W: fmt::Write`) is beyond what `write!` reaches here.
+  if (written.kind === 'dyn' || written.kind === 'param') {
+    compileError(span, `${typeToString(resolve(target))} への write! は、この採点環境では使えません。`);
+  }
+  return compileError(
+    span,
+    `write! の書き込み先は、fmt::Formatter、String、標準出力、標準エラー出力、File、BufWriter のいずれかにしてください（${typeToString(resolve(target))} です）。`
+  );
 }
 
 /** A `dyn io::Write` or a type parameter bounded by it, whose writer `write!` finds when it runs. */
