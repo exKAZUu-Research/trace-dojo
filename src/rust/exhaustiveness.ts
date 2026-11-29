@@ -4,7 +4,7 @@ import type { Pattern } from './ast';
 import type { Known } from './constLint';
 import { escapeDebug } from './fmt';
 import { normalize } from './infer';
-import { type AdtDef, intMax, intMin, type IntName, shallow, type Type } from './types';
+import { type AdtDef, intMax, intMin, type IntName, isSigned, shallow, type Type } from './types';
 
 /**
  * A pattern reduced to what decides matching: a constructor with subpatterns, or anything (a wildcard or binding).
@@ -471,7 +471,7 @@ function describe(pattern: Pat, type: Type): string {
 function describeRange(pattern: Extract<Pat, { kind: 'range' }>, type: Type): string {
   const show = (value: bigint): string => {
     if (type.kind === 'char') return `'${escapeDebug(String.fromCodePoint(Number(value)), true)}'`;
-    if (type.kind === 'int' && value === intMin(type.name)) return `${type.name}::MIN`;
+    if (type.kind === 'int' && isSigned(type.name) && value === intMin(type.name)) return `${type.name}::MIN`;
     if (type.kind === 'int' && value === intMax(type.name)) return `${type.name}::MAX`;
     return `${value}_${type.kind === 'int' ? type.name : ''}`;
   };
