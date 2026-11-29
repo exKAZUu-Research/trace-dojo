@@ -1331,21 +1331,41 @@ export class LoanBuilder {
   private summarize(paramVars: Var[], bodySpan: Span): ClosureSummary {
     const { varRegions } = this.graph;
     const captures = this.context.captures.map((local): [LocalVar, RVar[]] => [local, varRegions[this.varOf(local)]]);
-    const captureLoans = this.graph.points
+    const loans = this.graph.points
       .flatMap((point) => point.gens)
       .filter((loan) => {
         const local = this.locals.get(loan.place.root);
         return local !== undefined && this.context.captures.includes(local) && !this.borrowsThroughShared(loan.place);
-      })
-      .map((loan) => loan.region);
-    return summarizeClosure({
+      });
+    const body = {
       outlives: this.graph.outlives,
       ret: varRegions[this.returnVar],
       params: paramVars.map((v) => varRegions[v]),
       captures,
-      captureLoans,
       span: bodySpan,
-    });
+    };
+    const escaping = loans.find(
+      (loan) =>
+        this.ownsCapturedPlace(loan.place) &&
+        summarizeClosure({ ...body, captureLoans: [loan.region] }).captures.length > 0
+    );
+    if (escaping) {
+      const name = this.locals.get(escaping.place.root)?.name;
+      this.shared.errors.push({
+        span: bodySpan,
+        message: `クロージャーが持っている ${name} を借りた参照は、クロージャーの外へ返せません（呼び出しが終わると、その借用は使えなくなります）。`,
+      });
+    }
+    return summarizeClosure({ ...body, captureLoans: loans.map((loan) => loan.region) });
+  }
+
+  /** Whether the closure holds the place itself, moved in, rather than a reference to it. */
+  private ownsCapturedPlace(place: Place): boolean {
+    const local = this.locals.get(place.root);
+    const projections = (local && this.context.projectedCaptures?.get(local)) ?? [];
+    return projections.some(
+      ({ proj, mode }) => mode === 'value' && proj.every((part, index) => place.proj[index] === part)
+    );
   }
 
   /**
