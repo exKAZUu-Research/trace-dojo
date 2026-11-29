@@ -1566,6 +1566,7 @@ pub mod io {
     impl Write for Stderr {}
     impl Write for StderrLock {}
     impl Write for Vec<u8> {}
+    impl<W: Write + ?Sized> Write for &mut W {}
 }
 pub mod ffi {
     /** A C string: its bytes without the terminating NUL, which no byte inside is. */

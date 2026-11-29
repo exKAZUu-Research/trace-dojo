@@ -1,6 +1,14 @@
-import { type BuiltinAdt, outputStream } from '../types';
-import { type BufferedWriter, sliceItems, type SliceView, StructValue, UNIT_VALUE, type Value } from '../values';
-import { appendByteValues, writeTarget, writeToStream, writtenText } from './io';
+import { type BuiltinAdt, outputStream, type Type } from '../types';
+import {
+  type BufferedWriter,
+  DynValue,
+  sliceItems,
+  type SliceView,
+  StructValue,
+  UNIT_VALUE,
+  type Value,
+} from '../values';
+import { appendByteValues, writeTarget, writeToStream, writtenText, writtenType } from './io';
 import { define, deref, err, type NativeContext, ok } from './support';
 
 define({
@@ -12,7 +20,8 @@ define({
     write(ctx, bytes, target, BigInt(sliceItems(deref(bytes) as Value[] | SliceView).length)),
   'std::io::Write::write_all': ([target, bytes], ctx) => write(ctx, bytes, target, UNIT_VALUE),
   'std::io::Write::flush': ([target], ctx) => {
-    const error = writeTarget(ctx.typeArgs[0]) === 'buffered' ? (deref(target) as BufferedWriter).flush() : undefined;
+    const writer = concreteWriter(ctx.typeArgs[0], target);
+    const error = writeTarget(writer.type) === 'buffered' ? (deref(writer.value) as BufferedWriter).flush() : undefined;
     return error ? err(ctx, error) : ok(ctx, UNIT_VALUE);
   },
 });
@@ -22,10 +31,11 @@ function handle(ctx: NativeContext, type: BuiltinAdt): StructValue {
 }
 
 /** Writes bytes to a file or an output stream, giving `Ok(written)`, or the `Err` a `BufWriter` gets from its writer. */
-function write(ctx: NativeContext, input: Value, target: Value, written: Value): Value {
+function write(ctx: NativeContext, input: Value, writerValue: Value, written: Value): Value {
   const bytes = sliceItems(deref(input) as Value[] | SliceView);
   ctx.runtime.allocateString(bytes.length);
-  const kind = writeTarget(ctx.typeArgs[0]);
+  const { type, value: target } = concreteWriter(ctx.typeArgs[0], writerValue);
+  const kind = writeTarget(type);
   if (kind === 'buffered') {
     const error = (deref(target) as BufferedWriter).write(writtenText(bytes, ctx.span));
     return error ? err(ctx, error) : ok(ctx, written);
@@ -39,11 +49,17 @@ function write(ctx: NativeContext, input: Value, target: Value, written: Value):
     appendByteValues(target, bytes);
     return ok(ctx, written);
   }
-  const stream = outputStream(ctx.typeArgs[0]);
+  const stream = outputStream(type);
   if (!stream) throw new Error('Expected an output stream');
   ctx.runtime.writeBytes(
     stream,
     Uint8Array.from(bytes, (byte) => Number(byte as bigint))
   );
   return ok(ctx, written);
+}
+
+/** The writer a `Write` method writes into: the one a `dyn Write` holds when it runs (`&mut dyn Write` as `W`). */
+function concreteWriter(type: Type, value: Value): { type: Type; value: Value } {
+  const held = writtenType(type).kind === 'dyn' ? deref(value) : undefined;
+  return held instanceof DynValue ? { type: held.type, value: held.value } : { type, value };
 }
