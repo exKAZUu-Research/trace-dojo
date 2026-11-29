@@ -15,6 +15,7 @@ import { STD_SOURCE } from './stdSource';
 import { arrayTryFrom, intoConversion } from './traitConversions';
 import { RANGE_TYPES, TraitSolver } from './traits';
 import {
+  adt,
   allSupertraits,
   F64,
   hasVars,
@@ -108,8 +109,13 @@ function projectionType(solver: TraitSolver, type: Type & { kind: 'adt' }): Type
     return operator ? operatorOutput(trait.builtin as string, self, traitArgs) : undefined;
   }
   const bounds = boundsOf(self);
-  if (bounds) return boundAssocType(bounds, self, trait, name);
-  if (name === 'Item' && (trait.builtin === 'Iterator' || trait.builtin === 'IntoIterator')) {
+  const iteration = name === 'Item' && (trait.builtin === 'Iterator' || trait.builtin === 'IntoIterator');
+  if (bounds) {
+    // An iterator parameter whose bound leaves its item open has the item `IntoItem<I>`, as its adapters name it.
+    const set = boundAssocType(bounds, self, trait, name);
+    return set ?? (iteration ? adt(solver.program.adtDef('IntoItem'), [self]) : undefined);
+  }
+  if (iteration) {
     const item = intoIterItem(self);
     if (item) return item;
   }
