@@ -43,11 +43,7 @@ export function constInteger(expr: Expr, scope: TypeScope, expected = USIZE): bi
   return typeof value === 'bigint' ? value : undefined;
 }
 
-/**
- * A constant integer a program requires (an array's length, a discriminant), refused with the unsupported diagnostic
- * when it, or a constant it names, calls a function or a method other than `len` or holds a block, an `if` or a `match`, which this environment
- * does not evaluate in a type, or with `message` otherwise.
- */
+/** A constant integer a program requires (an array's length, a discriminant), refused with `message` otherwise. */
 export function requiredConstInteger(
   expr: Expr,
   scope: TypeScope,
@@ -57,6 +53,15 @@ export function requiredConstInteger(
 ): bigint {
   const value = constScalarValue(expr, scope, expected);
   if (typeof value === 'bigint') return value;
+  return refuseConstInType(expr, scope, span, message);
+}
+
+/**
+ * Refuses a constant in a type that did not evaluate: with the unsupported diagnostic when it, or a constant it names,
+ * calls a function or a method other than `len` or holds a block, an `if` or a `match`, which this environment does
+ * not evaluate in a type, or with `message` otherwise.
+ */
+export function refuseConstInType(expr: Expr, scope: TypeScope, span: Span, message: string): never {
   if (holdsUnevaluated(expr, scope, new Set())) {
     compileError(span, '関数やメソッドの呼び出し、ブロックを型の中の定数に使うことは、この採点環境では使えません。');
   }

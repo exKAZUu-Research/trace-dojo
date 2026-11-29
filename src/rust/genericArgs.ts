@@ -1,5 +1,5 @@
 import type { Expr, TypeAst } from './ast';
-import { constScalarValue, requiredConstInteger } from './constExpressions';
+import { constScalarValue, refuseConstInType, requiredConstInteger } from './constExpressions';
 import { compileError, lowerType, type TypeScope } from './items';
 import {
   type AdtDef,
@@ -42,7 +42,8 @@ export function lowerConstArg(ast: Extract<TypeAst, { kind: 'constArg' }>, scope
   }
   // The value has the type of the const parameter it is given to (`usize` where that is not known yet).
   const value = constScalarValue(expr, scope, expected ?? USIZE);
-  if (value === undefined) compileError(ast.span, '定数の型引数には、リテラルか定数の式を書いてください。');
+  if (value === undefined)
+    refuseConstInType(expr, scope, ast.span, '定数の型引数には、リテラルか定数の式を書いてください。');
   return constValueType(value);
 }
 
