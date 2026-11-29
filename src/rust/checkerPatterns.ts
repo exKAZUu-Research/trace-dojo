@@ -1,6 +1,6 @@
 import type { LocalVar, PathRes } from './annotations';
 import type { Expr, Pattern, Span } from './ast';
-import { patternBindings } from './astWalk';
+import { patternBindingParts, patternBindings } from './astWalk';
 import type { Checker } from './checker';
 import { checkConstPattern, pathPattern, patternBindingRes } from './checkerConstPatterns';
 import { resolveStructPath, resolveValuePath } from './checkerPaths';
@@ -415,7 +415,9 @@ function refPattern(
   const target = t.target;
   checkPatternPart(c, pattern.pattern, target, 'move');
   c.deferredChecks.push(() => {
-    for (const local of patternBindings(pattern.pattern, c.annotations)) {
+    // A `ref` or `ref mut` binding borrows what it matches, which moves nothing out of the reference.
+    const moved = patternBindingParts(pattern.pattern, c.annotations).filter((part) => !part.throughRef);
+    for (const { local } of moved) {
       if (local.mode !== 'move' || c.solver.isCopy(resolve(local.type, true))) continue;
       c.patternMoves.push({
         span: local.span,
