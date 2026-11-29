@@ -101,7 +101,9 @@ function unfollowedSyntax(expr: Expr, scope: TypeScope, seen: Set<FnItem>): Refu
   const fn = expr.kind === 'call' ? constFnOf(expr, scope) : undefined;
   if (fn && !seen.has(fn.ast)) {
     seen.add(fn.ast);
-    if (unfollowedSyntax(fn.ast.body!, fn.scope, seen)) return { fn: fn.ast.name };
+    // The const fn that holds the construct is named, through the calls that reach it.
+    const inBody = unfollowedSyntax(fn.ast.body!, fn.scope, seen);
+    if (inBody) return { fn: inBody.fn ?? fn.ast.name };
   }
   let found: Refusal | undefined;
   forEachDirect(expr, (child) => {
