@@ -9,6 +9,7 @@ import { doubleEndedSearcher, iteratorCapability } from './traitIterators';
 import type { Answer, TraitSolver } from './traits';
 import {
   childTypes,
+  constValueType,
   freshVar,
   isBuiltin,
   isIteratorShape,
@@ -689,8 +690,15 @@ function sequenceEquality(solver: TraitSolver, ref: TraitRef, left: Type, right:
   const a = sequenceSide(left);
   const b = sequenceSide(right);
   if (!a || !b || !SEQUENCE_EQ.has(`${a.kind}=${b.kind}`)) return undefined;
-  if (a.len !== undefined && b.len !== undefined && a.len !== b.len) return 'no';
+  const lengths = a.len !== undefined && b.len !== undefined ? sameLength(a.len, b.len) : 'yes';
+  if (lengths !== 'yes') return lengths;
   return solver.implements(a.elem, { trait: ref.trait, args: [b.elem] });
+}
+
+/** Lengths of arrays, a const parameter (`N`) matching only itself, and one not inferred yet matching any. */
+function sameLength(a: Type, b: Type): Answer {
+  if (sameType(a, b)) return 'yes';
+  return shallow(a).kind === 'var' || shallow(b).kind === 'var' ? 'unknown' : 'no';
 }
 
 /** The pairs of sequence kinds std implements `PartialEq` between, with `&` for a shared or mutable reference. */
@@ -715,11 +723,12 @@ const SEQUENCE_EQ = new Set([
   'VecDeque=&array',
 ]);
 
-function sequenceSide(type: Type): { kind: string; elem: Type; len?: number } | undefined {
+function sequenceSide(type: Type): { kind: string; elem: Type; len?: Type } | undefined {
   const isRef = type.kind === 'ref';
   const t = isRef ? normalize(shallow(type.target)) : type;
   const prefix = isRef ? '&' : '';
-  if (t.kind === 'array') return { kind: `${prefix}array`, elem: t.elem, len: isRef ? undefined : t.len };
+  if (t.kind === 'array')
+    return { kind: `${prefix}array`, elem: t.elem, len: isRef ? undefined : (t.lenType ?? constValueType(t.len)) };
   if (t.kind === 'slice') return { kind: `${prefix}slice`, elem: t.elem };
   if (isRef || t.kind !== 'adt') return undefined;
   if (t.def.builtin === 'Vec' || t.def.builtin === 'VecDeque') return { kind: t.def.builtin, elem: t.args[0] };
@@ -813,6 +822,8 @@ function defaultValue(goal: Goal): Answer {
   if (t.kind === 'tuple') return all(t.elems);
   // std implements `Default` for arrays of up to 32 elements, and for empty `&str` and slices.
   if (t.kind === 'array') {
+    // A length that is a const parameter (`[T; N]`) is not one of those, while one not inferred yet may be.
+    if (t.lenType) return shallow(t.lenType).kind === 'var' ? 'unknown' : 'no';
     if (t.len === 0) return 'yes';
     return t.len <= 32 ? all([t.elem]) : 'no';
   }
