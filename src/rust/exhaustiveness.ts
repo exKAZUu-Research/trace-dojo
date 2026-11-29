@@ -198,16 +198,28 @@ function constructorsOf(type: Type): { ctor: string; types: Type[] }[] | undefin
         t.def.kind === 'enum' ? NON_EXHAUSTIVE_STD_ENUMS.has(t.def.builtin ?? '') : !hasOnlyPublicFields(t.def);
       if (t.def.builtin && opaque) return undefined;
       const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
-      return t.def.variants.map((variant) => ({
+      const variants = t.def.variants.map((variant) => ({
         ctor: `v${variant.index}`,
         types: variant.fields.map((field) => substituteParams(field.type, subst)),
       }));
+      // A variant with a field of no value (`Err` of `Result<u32, Infallible>`) has no value either, which rustc's
+      // exhaustiveness leaves out; a type being checked further out is taken as having values.
+      if (emptinessChecks.has(t.def)) return variants;
+      emptinessChecks.add(t.def);
+      try {
+        return variants.filter(({ types }) => !types.some(isEmptyType));
+      } finally {
+        emptinessChecks.delete(t.def);
+      }
     }
     default: {
       return undefined;
     }
   }
 }
+
+/** The definitions whose variants are being checked for a field of no value, which a recursive type reaches again. */
+const emptinessChecks = new Set<AdtDef>();
 
 function substituteParams(type: Type, subst: Map<unknown, Type>): Type {
   const t = shallow(type);
