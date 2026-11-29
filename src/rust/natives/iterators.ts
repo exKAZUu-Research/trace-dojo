@@ -579,7 +579,7 @@ function innerIter(ctx: NativeContext, value: Value, type: Type): IterValue {
 define({
   // The provided `size_hint`: std's `(0, None)` for the program's iterator that does not override it. Those of std's
   // iterators and adapters are not reproduced.
-  'Iterator::size_hint': ([], ctx) => {
+  'Iterator::size_hint': (_args, ctx) => {
     if (isUserIterator(ctx.typeArgs[0])) return [0n, none(ctx)];
     return unsupportedAtRun(ctx, '標準ライブラリの反復子の size_hint');
   },
