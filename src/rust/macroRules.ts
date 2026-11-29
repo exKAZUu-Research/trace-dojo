@@ -447,7 +447,7 @@ function closureParamsEnd(tokens: Token[], index: number): number {
 
 function transcribe(parts: Part[], bindings: Map<string, Binding>): Token[] {
   const out: Token[] = [];
-  for (const part of parts) {
+  for (const [index, part] of parts.entries()) {
     switch (part.kind) {
       case 'token': {
         out.push({ ...part.token, fromRule: true });
@@ -459,7 +459,7 @@ function transcribe(parts: Part[], bindings: Map<string, Binding>): Token[] {
         break;
       }
       case 'var': {
-        out.push(...transcribeVar(part.name, bindings));
+        out.push(...transcribeVar(part.name, bindings, isRangeBound(parts, index)));
         break;
       }
       case 'rep': {
@@ -583,14 +583,22 @@ const SPACED_BEFORE_PARENS = new Set(
   )
 );
 
-function transcribeVar(name: string, bindings: Map<string, Binding>): Token[] {
+/** Whether the variable at `index` is a bound of a range (`$lo..=$hi`), whose pattern takes no parentheses. */
+function isRangeBound(parts: Part[], index: number): boolean {
+  const range = (part: Part | undefined): boolean =>
+    part?.kind === 'token' && ['..', '..=', '...'].includes(part.token.text);
+  return range(parts[index - 1]) || range(parts[index + 1]);
+}
+
+function transcribeVar(name: string, bindings: Map<string, Binding>, rangeBound: boolean): Token[] {
   if (name === 'crate') return [{ kind: 'leaf', text: 'crate', type: 'crate' }];
   const binding = bindings.get(name);
   if (!binding) return [{ kind: 'leaf', text: `$${name}`, type: 'metavariable' }];
   if (binding.kind === 'rep') throw new MacroError(`マクロの変数 $${name} は、$( ... ) の中で使ってください。`);
   // An expression or a literal is one operand where it lands, as rustc keeps it one node: `$x * 2` of `1 + 1` is 4,
-  // and `$l.abs()` of `-3.5` is 3.5.
-  if (binding.fragment === 'expr' || binding.fragment === 'expr_2021' || binding.fragment === 'literal') {
+  // and `$l.abs()` of `-3.5` is 3.5. A literal as a range's bound stays bare, as a range pattern takes no parentheses.
+  const literal = binding.fragment === 'literal' && !rangeBound;
+  if (binding.fragment === 'expr' || binding.fragment === 'expr_2021' || literal) {
     return [{ kind: 'group', open: '(', close: ')', tokens: binding.tokens, invisible: true }];
   }
   // A statement stays one statement whatever follows it, as rustc keeps it one node: `$a $b` of `let x = 5` and `x`.
