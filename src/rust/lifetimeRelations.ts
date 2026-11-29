@@ -107,9 +107,11 @@ function checkLifetimeRelations(signature: SignatureRegions): LoanError | undefi
   // A lifetime of a hidden type that its bounds do not name is one of the lifetimes it captures, which edition 2024
   // makes every lifetime of the signature: one that each lifetime flowing into it outlives.
   const candidates = [...inputs.map(({ name }) => name), "'static"];
+  // An iterator's one region holds the borrows of all its sources, which rustc keeps apart (`a.iter().zip(b.iter())`).
+  const iterated = new Set(signature.hidden.flatMap(({ layout }) => iteratorRegions(layout)));
   const members = signature.hidden
     .flatMap(({ layout }) => regionsOf(layout, 'structured'))
-    .filter((region) => !items.some((item) => item.region === region));
+    .filter((region) => !items.some((item) => item.region === region) && !iterated.has(region));
   for (const member of members) {
     const longer = reached(member);
     if (candidates.some((name) => longer.every((each) => relation(each.name, name)))) continue;
@@ -121,6 +123,17 @@ function checkLifetimeRelations(signature: SignatureRegions): LoanError | undefi
     );
   }
   return writtenBoundError(signature.hidden, reached, relation, signature.span);
+}
+
+/** The regions of the iterators in a layout. */
+function iteratorRegions(layout: Layout): RVar[] {
+  if (layout.kind === 'adt') {
+    return [...(layout.def.builtin === 'Iter' ? layout.own : []), ...layout.args.flatMap(iteratorRegions)];
+  }
+  if (layout.kind === 'ref' || layout.kind === 'seq')
+    return iteratorRegions(layout.kind === 'ref' ? layout.target : layout.elem);
+  if (layout.kind === 'tuple') return layout.elems.flatMap(iteratorRegions);
+  return [];
 }
 
 /**
