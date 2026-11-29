@@ -141,10 +141,9 @@ export class Scheduler {
   }
 
   private panicText(error: RustPanic, id: number): string {
-    const { row, col, displayCol } = error.span;
     const note = this.panicked ? '' : '\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace';
     this.panicked = true;
-    return `\nthread '<unnamed>' (${id}) panicked at src/main.rs:${row + 1}:${displayCol ?? col}:\n${error.message}${note}\n`;
+    return `\nthread '<unnamed>' (${id}) panicked at ${error.location()}:\n${error.message}${note}\n`;
   }
 }
 

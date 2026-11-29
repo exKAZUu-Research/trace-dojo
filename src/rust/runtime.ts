@@ -109,6 +109,9 @@ export class Frame implements TracedFrame {
   }
 }
 
+/** The commit of Rust 1.99.1, which the paths of its standard library's sources in panic messages name. */
+const RUSTC_COMMIT = '58cf8f9c35b355199727627d07ae34a4e2846d67';
+
 export class RustPanic {
   constructor(
     readonly message: string,
@@ -116,6 +119,15 @@ export class RustPanic {
     /** Where in the standard library the panic is, for functions without `#[track_caller]` (`core/src/...:L:C`). */
     readonly libraryLocation?: string
   ) {}
+
+  /** Where rustc says it panicked: the program's line, or the standard library's file for a library location. */
+  location(): string {
+    const { row, col, displayCol } = this.span;
+    // A location in a dependency of the standard library is a full path (`/rust/deps/...`).
+    if (this.libraryLocation?.startsWith('/')) return this.libraryLocation;
+    if (this.libraryLocation) return `/rustc/${RUSTC_COMMIT}/library/${this.libraryLocation}`;
+    return `src/main.rs:${row + 1}:${displayCol ?? col}`;
+  }
 }
 
 /** A use of what the interpreter does not support, found while running, which ends the whole program, not a thread. */
