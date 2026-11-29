@@ -9,6 +9,8 @@ import { RustPanic } from '../runtime';
 import { REF_STR, shallow, type Type } from '../types';
 import { decodeUtf8, utf8Length as byteLength, utf8Reader } from '../utf8';
 import {
+  AccessorPlace,
+  DynValue,
   FnValue,
   isPlace,
   type IterValue,
@@ -775,9 +777,26 @@ export function isStrType(type: Type): boolean {
 
 export { charIndex, isPlace };
 
-/** The place of the `String` a `fmt::Write` method writes into, through the `&mut` references it is reached by. */
+/**
+ * The place of the `String` a `fmt::Write` method writes into, through the `&mut` references and the `&mut dyn Write`
+ * it is reached by.
+ */
 function writtenString(self: Value): Place {
   let place = placeOf(self);
-  for (let held = place.get(); isPlace(held); held = place.get()) place = held;
-  return place;
+  for (;;) {
+    const held = place.get();
+    if (isPlace(held)) place = held;
+    else if (held instanceof DynValue && isPlace(held.value)) place = held.value;
+    else if (held instanceof DynValue) return dynHeld(place);
+    else return place;
+  }
+}
+
+/** The place of what a `&mut dyn Write`'s place holds, which writes back through it. */
+function dynHeld(place: Place): Place {
+  return new AccessorPlace(
+    () => (place.get() as DynValue).value,
+    (value) => place.set(value),
+    place
+  );
 }
