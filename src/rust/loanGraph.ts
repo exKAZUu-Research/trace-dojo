@@ -33,6 +33,8 @@ export interface Loan {
   point: number;
   /** For a two-phase borrow, the point that activates it, before which it only reserves the place. */
   activation?: number;
+  /** A borrow a closure takes of what it captures. */
+  captured?: boolean;
 }
 
 export interface Point {
@@ -264,12 +266,36 @@ export class LoanGraph {
     return liveIn;
   }
 
+  /** Whether a region must contain one that spans the whole function (`'static`, a parameter's or the result's). */
+  private outlivesFunction(region: RVar): boolean {
+    const seen = new Set([region]);
+    const pending = [region];
+    for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
+      if (this.universal.has(current)) return true;
+      for (const [sup, sub] of this.outlives) {
+        if (sup === current && !seen.has(sub)) {
+          seen.add(sub);
+          pending.push(sub);
+        }
+      }
+    }
+    return false;
+  }
+
   private conflictError(loan: Loan, access: Access): LoanError {
     const label = this.names[loan.place.root];
     const name = label === '{temp}' ? 'この値' : label;
     const row = loan.span.row + 1;
     switch (access.kind) {
       case 'storageDead': {
+        // A closure that must outlive the function (`thread::spawn`'s, one returned or boxed as `dyn Fn`) borrows what it
+        // captures, which rustc reports as E0373 or E0597 with the advice to move it in.
+        if (loan.captured && this.outlivesFunction(loan.region)) {
+          return {
+            span: loan.span,
+            message: `${name} は ${access.span.row + 1} 行目でスコープの外に出てなくなりますが、それを借りたクロージャはもっと長く使われることがあります。|| の前に move を付けて、${name} をクロージャに移してください。`,
+          };
+        }
         return {
           span: loan.span,
           message:

@@ -1319,7 +1319,7 @@ export class LoanBuilder {
           continue;
         }
         const mutable = mode === 'mut';
-        gens.push({ place, mutable, region: closureRegion, span: expr.span, point: -1 });
+        gens.push({ place, mutable, region: closureRegion, span: expr.span, point: -1, captured: true });
         accesses.push({ place, kind: mutable ? 'deep' : 'read', span: expr.span });
       }
     }
