@@ -19,11 +19,7 @@ export function compileIf(c: Compiler, expr: ExprOf<'if'>, asStatement: boolean)
     frame.runtime.spend();
     let result: Value = UNIT_VALUE;
     const matched = cond(frame, () => {
-      try {
-        result = then(frame);
-      } finally {
-        frame.endScope(condLocals);
-      }
+      result = frame.withinScope(condLocals, () => then(frame));
     });
     if (matched) return result;
     return otherwise ? otherwise(frame) : UNIT_VALUE;
@@ -70,21 +66,13 @@ function compileArm(
     const run = (): Value => {
       moveOut();
       takeAll?.(frame);
-      try {
-        return body(frame);
-      } finally {
-        frame.endScope(slots);
-      }
+      return frame.withinScope(slots, () => body(frame));
     };
     if (!guard) return run();
     let result: Value = UNIT_VALUE;
     // The guard's `let` bindings live through the arm's body, which runs once every condition holds.
     const ran = guard.holds(frame, () => {
-      try {
-        result = run();
-      } finally {
-        frame.endScope(guard.slots);
-      }
+      result = frame.withinScope(guard.slots, run);
     });
     if (ran) return result;
     frame.endScope(slots, false);
@@ -145,12 +133,10 @@ export function compileWhile(c: Compiler, expr: ExprOf<'while'>): Eval {
       frame.runtime.spend();
       let breaks = false;
       const matched = cond(frame, () => {
-        try {
+        breaks = frame.withinScope(condLocals, () => {
           stepBinding(frame, row, answered);
-          breaks = !!runBody(body, frame, label);
-        } finally {
-          frame.endScope(condLocals);
-        }
+          return !!runBody(body, frame, label);
+        });
       });
       if (!matched || breaks) return UNIT_VALUE;
     }
@@ -193,11 +179,12 @@ export function compileFor(c: Compiler, expr: ExprOf<'for'>): Eval {
             frame.temporaries.push(bind(frame, next));
             let broke = false;
             try {
-              stepBinding(frame, row, answered);
-              broke = !!runBody(body, frame, label);
+              broke = frame.withinScope(patternSlots, () => {
+                stepBinding(frame, row, answered);
+                return !!runBody(body, frame, label);
+              });
             } finally {
               frame.temporaries.pop();
-              frame.endScope(patternSlots);
             }
             if (broke) {
               leave();

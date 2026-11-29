@@ -326,8 +326,7 @@ export class Compiler {
         before?.(frame, result);
         return result;
       } catch (error) {
-        // A guard the statement holds goes as the panic unwinds, which poisons its lock.
-        if (error instanceof RustPanic) frame.runtime.unwinding = true;
+        frame.runtime.noteLeaving(error);
         throw error;
       } finally {
         frame.runtime.releaseGuards(frame, mark);
@@ -1133,8 +1132,7 @@ function scoped(run: Eval, declared: number[]): Eval {
       result = run(frame);
       return result;
     } catch (error) {
-      // The block's variables go as the panic unwinds, which poisons a lock one of them holds.
-      if (error instanceof RustPanic) frame.runtime.unwinding = true;
+      frame.runtime.noteLeaving(error);
       // A `break` value's temporaries go before the variables, as a tail's do.
       if (error instanceof ControlSignal) result = error.value;
       throw error;

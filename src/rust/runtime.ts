@@ -81,7 +81,7 @@ export class Frame implements TracedFrame {
    * `drops` false, as when a match guard fails, the values stay with the value matched, which the bindings never took.
    */
   endScope(slots: readonly number[], drops = true): void {
-    if (drops) this.runtime.dropper?.dropSlots(this, slots);
+    if (drops && !this.runtime.exiting) this.runtime.dropper?.dropSlots(this, slots);
     for (const slot of slots) {
       this.locals[slot] = UNASSIGNED;
       this.referents.delete(slot);
@@ -92,6 +92,18 @@ export class Frame implements TracedFrame {
       this.referents.delete(slot);
     }
   }
+  /** Runs `body` in the scope of variables, which ends however `body` leaves it. */
+  withinScope<T>(slots: readonly number[], body: () => T): T {
+    try {
+      return body();
+    } catch (error) {
+      this.runtime.noteLeaving(error);
+      throw error;
+    } finally {
+      this.endScope(slots);
+    }
+  }
+
   /** Values in use that no variable holds, such as the value a `for` loop iterates, for garbage collection. */
   readonly temporaries: Value[] = [];
 
@@ -292,6 +304,14 @@ export class Runtime implements TracedRuntime<Frame> {
    */
   readonly liveGuards: { release(): void }[] = [];
   unwinding = false;
+  /** Whether `process::exit` is ending the process, which drops no value of any scope it leaves. */
+  exiting = false;
+
+  /** Notes what leaves a scope: a panic unwinds it, which poisons a lock its guards hold, and an exit drops nothing. */
+  noteLeaving(error: unknown): void {
+    if (error instanceof RustPanic) this.unwinding = true;
+    else if (error instanceof ProcessExit) this.exiting = true;
+  }
 
   /**
    * Ends the borrows of the guards made since `mark` that no variable of the frame holds (and that `kept` is not),

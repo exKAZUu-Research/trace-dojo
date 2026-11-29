@@ -69,15 +69,13 @@ function matchesMacro(c: Compiler, macro: Macro<'matches'>): Eval {
   const takeAll = takesWhole(c, macro.value, macro.pattern);
   return (frame) => {
     const { value, place } = input(frame);
-    return frame.runtime.withRoots([place], () => {
-      try {
+    return frame.runtime.withRoots([place], () =>
+      frame.withinScope(slots, () => {
         const matched = matcher(frame, value, () => place);
         if (matched) takeAll?.(frame);
         return matched;
-      } finally {
-        frame.endScope(slots);
-      }
-    });
+      })
+    );
   };
 }
 
