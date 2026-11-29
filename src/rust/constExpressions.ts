@@ -686,7 +686,7 @@ function constScalarPath(path: PathAst, scope: TypeScope, state: ConstEvaluation
 /** The constant a path names: `<T as Trait>::NAME` names the one of that impl. */
 function scalarConstant(path: PathAst, scope: TypeScope): { def: ConstDef; selfType: Type | undefined } | undefined {
   const qualified = path.segments[0].qualified;
-  if (!qualified) return lookupScalarConstant(path, scope);
+  if (!qualified) return lookupScalarConstant(path, scope) ?? traitDefaultConstant(path, scope);
   if (path.segments.length !== 2) return;
   const selfType = lowerType(qualified.self, scope);
   const name = path.segments[1].name;
@@ -701,6 +701,23 @@ function scalarConstant(path: PathAst, scope: TypeScope): { def: ConstDef; selfT
   );
   const def = impl?.consts.get(name) ?? (impl && trait.consts.get(name));
   return def && { def, selfType };
+}
+
+/** The default a trait gives a constant that `Type::NAME` names, where the type's impl of the trait leaves it out. */
+function traitDefaultConstant(
+  path: PathAst,
+  scope: TypeScope
+): { def: ConstDef; selfType: Type | undefined } | undefined {
+  if (path.segments.length !== 2 || /^[\p{Ll}]/u.test(path.segments[0].name)) return;
+  const owner: TypeAst = { kind: 'path', path: { ...path, segments: [path.segments[0]] }, span: path.span };
+  const selfType = lowerType(owner, scope);
+  const name = path.segments[1].name;
+  const solver = new TraitSolver(scope.module.program, new Unifier());
+  for (const impl of scope.module.program.impls) {
+    const def = impl.trait?.trait.consts.get(name);
+    if (def?.ast.value && solver.matchImpl(impl, selfType)) return { def, selfType };
+  }
+  return undefined;
 }
 
 function declaredScalarType(def: ConstDef): Type | undefined {
