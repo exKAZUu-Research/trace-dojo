@@ -576,7 +576,7 @@ function comparePaths(x: string, y: string): number {
   for (let index = 0; index < Math.min(a.length, b.length); index++) {
     const order = componentRank(a[index]) - componentRank(b[index]);
     if (order !== 0) return Math.sign(order);
-    if (a[index] !== b[index]) return a[index] < b[index] ? -1 : 1;
+    if (a[index] !== b[index]) return compareStrings(a[index], b[index]);
   }
   return Math.sign(a.length - b.length);
 }
