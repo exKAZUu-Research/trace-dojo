@@ -466,16 +466,17 @@ function builtinAutoTrait(solver: TraitSolver, t: AdtType, name: string, all: Go
 const autoTraitGoals: { trait: string; t: AdtType }[] = [];
 
 /**
- * How deep one definition may nest in its own fields with ever new arguments (`W<T>` holding a `W<Vec<T>>`); a type
- * inside the outermost goal's (`W<W<F>>` inside `W<W<W<F>>>`) is finite and is decided at any depth.
+ * How deep one definition may nest in its own fields before the answer is no, as rustc gives up on a type that keeps
+ * growing (`W<T>` holding a `W<Vec<T>>`, E0275); a type inside the outermost goal's (`W<W<F>>` inside `W<W<W<F>>>`)
+ * is finite and is decided at any depth.
  */
-const MAX_AUTO_TRAIT_NESTING = 8;
+const MAX_AUTO_TRAIT_NESTING = 64;
 
 /** A program's struct or enum implements an auto trait when every field of every variant does. */
 function programAdtAutoTrait(t: AdtType, trait: string, all: (types: Type[]) => Answer): Answer {
   const same = autoTraitGoals.filter((goal) => goal.trait === trait && goal.t.def === t.def);
   if (same.some((goal) => sameType(resolve(goal.t), resolve(t)))) return 'yes';
-  if (same.length >= MAX_AUTO_TRAIT_NESTING && !containsType(resolve(same[0].t), resolve(t))) return 'yes';
+  if (same.length >= MAX_AUTO_TRAIT_NESTING && !containsType(resolve(same[0].t), resolve(t))) return 'no';
   autoTraitGoals.push({ trait, t });
   try {
     const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
