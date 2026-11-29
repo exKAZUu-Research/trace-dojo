@@ -641,6 +641,10 @@ export function fieldTypes(def: AdtDef, args: Type[], variant: number): Type[] {
 
 function unwrapDyn(receiver: Value, mutable: boolean): { type: Type; receiver: Value } {
   if (receiver instanceof DynValue) {
+    // A reference as the trait object's value (`&mut s` in a `Box<dyn Trait>`) is what the method's `self` points to.
+    if (shallow(receiver.type).kind === 'ref') {
+      return { type: receiver.type, receiver: mutable ? new CellPlace(receiver.value) : receiver.value };
+    }
     return { type: receiver.type, receiver: mutable ? receiver.value : derefAll(receiver.value) };
   }
   if (isPlace(receiver)) {
