@@ -31,7 +31,10 @@ export function extreme(
   });
 }
 
-/** `max_by_key` and `min_by_key`: each key once, in order, compared as `extreme` compares the elements. */
+/**
+ * `max_by_key` and `min_by_key`: each key once, in order, compared as `extreme` compares the elements. As std pairs
+ * each element with its key, a losing pair goes at once, key first, and the winner's key goes on return.
+ */
 export function extremeByKey(ctx: NativeContext, iter: IterValue, f: Value, keyType: Type, sign: 1 | -1): Value {
   const first = nextOf(iter);
   if (first === DONE) return none(ctx);
@@ -43,21 +46,18 @@ export function extremeByKey(ctx: NativeContext, iter: IterValue, f: Value, keyT
     for (;;) {
       ctx.runtime.spend();
       const item = nextOf(rest);
-      if (item === DONE) return some(ctx, best);
-      const keep = ctx.runtime.withRoots([item], () => {
-        const key = call(ctx, f, [item]);
-        return ctx.runtime.withRoots([key], () => {
-          if (keepsBest(compareValues(keyType, bestKey, key) ?? 0, sign)) return true;
-          bestKey = key;
-          return false;
-        });
-      });
-      // The element that loses goes at once.
-      const [winner, loser] = keep ? [best, item] : [item, best];
-      dropItem(ctx, loser);
-      best = winner;
+      if (item === DONE) {
+        ctx.interp.dropper.drop(bestKey, keyType);
+        return some(ctx, best);
+      }
+      const key = ctx.runtime.withRoots([item], () => call(ctx, f, [item]));
+      const keep = ctx.runtime.withRoots([item, key], () => keepsBest(compareValues(keyType, bestKey, key) ?? 0, sign));
+      const [loser, loserKey] = keep ? [item, key] : [best, bestKey];
+      if (!keep) [best, bestKey] = [item, key];
       retained[0] = best;
       retained[1] = bestKey;
+      ctx.interp.dropper.drop(loserKey, keyType);
+      dropItem(ctx, loser);
     }
   });
 }
