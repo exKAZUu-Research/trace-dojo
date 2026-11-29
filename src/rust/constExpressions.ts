@@ -71,6 +71,7 @@ export function refuseConstInType(expr: Expr, scope: TypeScope, span: Span, mess
 const UNEVALUATED_KINDS = new Set(['call', 'block', 'if', 'match', 'loop', 'while', 'for']);
 
 function holdsUnevaluated(expr: Expr, scope: TypeScope, seen: Set<ConstDef>): boolean {
+  if (bracedExpression(expr) !== expr) return holdsUnevaluated(bracedExpression(expr), scope, seen);
   if (UNEVALUATED_KINDS.has(expr.kind)) return true;
   if (expr.kind === 'methodCall' && (expr.method !== 'len' || expr.args.length > 0)) return true;
   if (expr.kind === 'path') {
@@ -85,6 +86,13 @@ function holdsUnevaluated(expr: Expr, scope: TypeScope, seen: Set<ConstDef>): bo
     found ||= holdsUnevaluated(child, scope, seen);
   });
   return found;
+}
+
+/** The expression inside braces with nothing else (`{ W + 1 }`), as a constant is written in a type, or `expr` itself. */
+export function bracedExpression(expr: Expr): Expr {
+  if (expr.kind !== 'block' || expr.stmts.length > 0 || expr.items.length > 0 || expr.isUnsafe || !expr.tail)
+    return expr;
+  return bracedExpression(expr.tail);
 }
 
 export function constScalarValue(expr: Expr, scope: TypeScope, expected: Type): bigint | boolean | string | undefined {
@@ -169,6 +177,10 @@ function constScalar(
     case 'field':
     case 'index': {
       return projectedScalar(expr, scope, state, expected, evaluate);
+    }
+    case 'block': {
+      const inner = bracedExpression(expr);
+      return inner === expr ? undefined : constScalar(inner, scope, state, expected, evaluate);
     }
     case 'methodCall': {
       if (expr.method !== 'len' || expr.args.length > 0 || expr.turbofish) return;

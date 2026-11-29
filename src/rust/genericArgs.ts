@@ -1,5 +1,5 @@
 import type { Expr, TypeAst } from './ast';
-import { constScalarValue, refuseConstInType, requiredConstInteger } from './constExpressions';
+import { bracedExpression, constScalarValue, refuseConstInType, requiredConstInteger } from './constExpressions';
 import { compileError, lowerType, type TypeScope } from './items';
 import {
   type AdtDef,
@@ -30,9 +30,7 @@ export function lowerArrayType(ast: Extract<TypeAst, { kind: 'array' }>, scope: 
 export function lowerConstArg(ast: Extract<TypeAst, { kind: 'constArg' }>, scope: TypeScope): Type {
   const param = constParamOf(ast.value, scope);
   if (param) return { kind: 'param', param };
-  // `{ 2 + 1 }` is the constant expression inside its braces.
-  const expr =
-    ast.value.kind === 'block' && ast.value.stmts.length === 0 && ast.value.tail ? ast.value.tail : ast.value;
+  const expr = bracedExpression(ast.value);
   const expected = ast.type ? lowerType(ast.type, scope) : undefined;
   if (expr.kind === 'bool' || expr.kind === 'char') {
     if (expected && shallow(expected).kind !== expr.kind) {
@@ -79,8 +77,8 @@ export function withDefaults(params: TypeParam[], written: Type[]): Type[] {
 }
 
 export function constParamOf(expr: Expr, scope: Pick<TypeScope, 'params'>): TypeParam | undefined {
-  const inner = expr.kind === 'block' && expr.stmts.length === 0 ? expr.tail : expr;
-  if (inner?.kind !== 'path' || inner.path.segments.length !== 1) return undefined;
+  const inner = bracedExpression(expr);
+  if (inner.kind !== 'path' || inner.path.segments.length !== 1) return undefined;
   const param = scope.params.get(inner.path.segments[0].name);
   return param?.constType ? param : undefined;
 }
