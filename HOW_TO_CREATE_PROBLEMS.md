@@ -4,7 +4,7 @@ Define ordinary Java source templates in `src/problems/catalog/java/regular.ts`.
 
 A `<1-4>` placeholder selects an integer from 1 through 3 using the problem seed; the upper bound is exclusive. The Java interpreter under `src/java/` executes the instantiated source to produce its trace. Source programs do not need a trailing `.trim()` call.
 
-The independent regular challenge bank lives in `src/problems/catalog/java/tuBeginner1/` and `tuBeginner2/`. Each lecture file defines correct programs with an ID, title, course, lecture index, and Java source. Regular challenge mode uses this bank for the curriculum courses. Generated blank and bug challenges can use both ordinary lecture programs and the independent bank.
+The challenge bank for the two Java beginner courses lives in `src/problems/catalog/java/tuBeginner1/` and `tuBeginner2/`. Each lecture file defines correct programs with an ID, title, course, lecture index, and Java source. All three challenge formats draw exclusively from the corresponding lecture's bank.
 
 ## Generated exercises
 
