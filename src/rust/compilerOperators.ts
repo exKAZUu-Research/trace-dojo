@@ -4,7 +4,7 @@ import type { Compiler, Eval } from './compiler';
 import { fnCall } from './compilerCalls';
 import { derefAll, evaluateValues, isStringType, stringish, stripRefs, withEvaluatedValues } from './compilerCommon';
 import { pointee, userDerefCall, withoutPin } from './compilerPlaces';
-import { dropsBorrowedTemporary } from './compilerTemporaries';
+import { borrowedOperand, dropsBorrowedTemporary } from './compilerTemporaries';
 import { floatNumber, negateFloat } from './floatBits';
 import { derefOnce } from './methods';
 import { btreeSetOp, hashSetMembers, type SetOp } from './natives/setOps';
@@ -89,7 +89,8 @@ export function compileBinary(c: Compiler, expr: ExprOf<'binary'>): Eval {
     c.annotations.coercions.has(expr.left) || (!comparing && op === '+' && isStringType(expr.left.ty!));
   const left = leftAsValue ? c.value(expr.left) : c.read(expr.left);
   const right = c.annotations.coercions.has(expr.right) ? c.value(expr.right) : c.read(expr.right);
-  if (comparing) return comparison(expr, left, right);
+  // A comparison borrows its operands, as `PartialEq::eq(&a, &b)` does.
+  if (comparing) return comparison(expr, borrowedOperand(c, expr.left, left), borrowedOperand(c, expr.right, right));
   return arithmetic(expr, left, right);
 }
 

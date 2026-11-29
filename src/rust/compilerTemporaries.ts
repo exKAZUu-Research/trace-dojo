@@ -22,6 +22,18 @@ export function dropsBorrowedTemporary(c: Compiler, operand: Expr, read: Eval): 
   };
 }
 
+/**
+ * An operand an operation only borrows (a format argument, a comparison's side): its owner drops it, or for a
+ * temporary its statement's end, not the operation when a later operand leaves it early.
+ */
+export function borrowedOperand(c: Compiler, operand: Expr, read: Eval): Eval {
+  const held = dropsBorrowedTemporary(c, operand, read);
+  const borrowed: Eval = (frame) => held(frame);
+  borrowed.valueType = read.valueType;
+  borrowed.borrowed = true;
+  return borrowed;
+}
+
 /** Keeps a temporary until its statement ends, or until the variable in `slot` goes. */
 export function holdTemporary(frame: Frame, value: Value, type: Type, slot?: number): void {
   const { dropper } = frame.runtime;

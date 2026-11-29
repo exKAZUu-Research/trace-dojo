@@ -3,7 +3,7 @@ import { stringByteLength, stringCapacity, StringGrowth } from './capacity';
 import type { Compiler, Eval } from './compiler';
 import { derefAll, evaluateValues, stringish, withEvaluatedValues } from './compilerCommon';
 import { compilePatternInput, takesWhole } from './compilerPatterns';
-import { dropsBorrowedTemporary } from './compilerTemporaries';
+import { borrowedOperand } from './compilerTemporaries';
 import type { WriteChunk } from './debugText';
 import { type Spec, UnsupportedFormat } from './fmt';
 import { normalize } from './infer';
@@ -270,8 +270,8 @@ function assertMacro(c: Compiler, macro: Macro<'assert'>, span: Span): Eval {
 }
 
 function assertEqMacro(c: Compiler, macro: Macro<'assertEq'>, span: Span): Eval {
-  const left = c.read(macro.left);
-  const right = c.read(macro.right);
+  const left = borrowedOperand(c, macro.left, c.read(macro.left));
+  const right = borrowedOperand(c, macro.right, c.read(macro.right));
   const leftStatic = resolve(macro.left.ty!, true);
   const leftType = runtimeType(leftStatic);
   const rightType = runtimeType(macro.right.ty!);
@@ -399,7 +399,7 @@ function plainPlaceholder(part: Exclude<FormatPiece, string>, arg: Expr): string
 
 function compileFormat(c: Compiler, format: FormatArgs, pieces = foldFormatPieces(format)): FormatEval {
   // A formatting macro borrows its arguments, so one no variable holds is a temporary that goes with the statement.
-  const args = format.args.map((arg) => dropsBorrowedTemporary(c, arg, c.read(arg)));
+  const args = format.args.map((arg) => borrowedOperand(c, arg, c.read(arg)));
   const types = format.args.map((arg) => runtimeType(arg.ty!));
   return (frame, write) =>
     withEvaluatedValues(frame, args, (values) => {
