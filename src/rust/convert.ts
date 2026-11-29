@@ -34,6 +34,11 @@ export { type Reparse, syntaxError, unavailable } from './convertSyntax';
 
 /** Converts tree-sitter's concrete syntax tree to the AST, rejecting syntax this interpreter does not support. */
 export class Converter extends ExpressionConverter {
+  /** The generics of the impl or trait whose members are being converted, which their `impl Trait` results capture. */
+  private enclosingGenerics: string[] = [];
+  /** The `use<..>` lists of the return type being converted, which is the one place they may be written. */
+  private captureLists: { names: string[]; span: Span }[] | undefined;
+
   convertCrate(root: Node): Crate {
     const items: Item[] = [];
     // An inner `#![cfg(..)]` at the top that does not hold removes the whole program.
@@ -225,6 +230,7 @@ export class Converter extends ExpressionConverter {
         unavailable(span, `関数の修飾子（${text}）`);
       }
     }
+    const enclosingGenerics = this.enclosingGenerics;
     const parametersNode = this.field(node, 'parameters');
     let selfParam: SelfParam | undefined;
     const params: Param[] = [];
@@ -246,8 +252,12 @@ export class Converter extends ExpressionConverter {
     const bodyNode = node.childForFieldName('body');
     if (!bodyNode && !allowMissingBody) syntaxError(span, '関数の本体（{ ... }）が足りません。');
     const ret = node.childForFieldName('return_type');
+    this.enclosingGenerics = [];
     const body = bodyNode ? this.inContext(isAsync, () => this.block(bodyNode)) : undefined;
-    const retType = ret ? this.returnType(ret) : undefined;
+    this.enclosingGenerics = enclosingGenerics;
+    const generics = this.generics(node);
+    const inScope = [...enclosingGenerics, ...genericNames(generics)];
+    const retType = ret ? this.capturingReturnType(ret, inScope, elidesLifetime(parametersNode)) : undefined;
     return {
       ...(isAsync ? asyncFunction(retType, body, span) : { ret: retType, body }),
       isAsync,
@@ -257,12 +267,29 @@ export class Converter extends ExpressionConverter {
       name: this.identifier(this.field(node, 'name')),
       span,
       vis: this.visibility(node),
-      generics: this.generics(node),
+      generics,
       selfParam,
       params,
       endRow: node.endPosition.row,
       headerEndRow: bodyNode ? bodyNode.startPosition.row : node.endPosition.row,
     };
+  }
+
+  /**
+   * A function's return type, whose `use<..>` lists must name every generic in scope, as edition 2024 captures them
+   * without a list; a list capturing fewer is not supported, as the borrow checker has every lifetime captured.
+   */
+  private capturingReturnType(node: Node, inScope: string[], elided: boolean): TypeAst {
+    this.captureLists = [];
+    const type = this.returnType(node);
+    const lists = this.captureLists;
+    this.captureLists = undefined;
+    for (const { names, span } of lists) {
+      if (inScope.some((name) => !names.includes(name)) || (elided && !names.includes("'_"))) {
+        unavailable(span, '一部のライフタイムや型引数だけを捕まえる use<...> の境界');
+      }
+    }
+    return type;
   }
 
   /** A function's return type, which may be `!`, the one place stable Rust lets it be written. */
@@ -437,7 +464,11 @@ export class Converter extends ExpressionConverter {
         return this.bound(this.field(node, 'type'));
       }
       case 'use_bounds': {
-        // `use<'a, T>` names what an `impl Trait` captures; edition 2024 captures everything in scope already.
+        if (!this.captureLists) return unavailable(span, '戻り値の型の外の use<...> の境界');
+        this.captureLists.push({
+          names: node.namedChildren.filter((child) => !isComment(child)).map(({ text }) => text),
+          span,
+        });
         return { kind: 'lifetime', name: "'_", span };
       }
       default: {
@@ -580,7 +611,8 @@ export class Converter extends ExpressionConverter {
         else this.unsupportedAssociatedItem(child);
       }
     };
-    members(this.field(node, 'body'));
+    const generics = this.generics(node);
+    this.withEnclosingGenerics(generics, () => members(this.field(node, 'body')));
     const bounds = node.childForFieldName('bounds');
     return {
       kind: 'trait',
@@ -588,7 +620,7 @@ export class Converter extends ExpressionConverter {
       name: this.identifier(this.field(node, 'name')),
       span,
       vis: this.visibility(node),
-      generics: this.generics(node),
+      generics,
       supertraits: bounds ? this.bounds(bounds) : [],
       methods,
       assocTypes,
@@ -636,18 +668,26 @@ export class Converter extends ExpressionConverter {
         else this.unsupportedAssociatedItem(child);
       }
     };
-    members(node.childForFieldName('body'));
+    const generics = this.generics(node);
+    this.withEnclosingGenerics(generics, () => members(node.childForFieldName('body')));
     return {
       kind: 'impl',
       isUnsafe: node.children.some((child) => child.type === 'unsafe'),
       span,
-      generics: this.generics(node),
+      generics,
       trait: trait ? this.typePath(trait) : undefined,
       selfType: this.type(this.field(node, 'type')),
       methods,
       consts,
       assocTypes,
     };
+  }
+
+  private withEnclosingGenerics(generics: Generics, convert: () => void): void {
+    const outer = this.enclosingGenerics;
+    this.enclosingGenerics = genericNames(generics);
+    convert();
+    this.enclosingGenerics = outer;
   }
 
   private unsupportedAssociatedItem(node: Node): never {
@@ -993,4 +1033,21 @@ function rejectMisplacedDefaults(node: Node, generics: Generics): void {
       '型引数の既定の型は、struct・enum・trait・type の型引数にだけ書けます（fn や impl には書けません）。'
     );
   }
+}
+
+function genericNames(generics: Generics): string[] {
+  return [...generics.lifetimes, ...generics.params.map(({ name }) => name)];
+}
+
+/** Whether a function's parameters leave a lifetime out (`&str`, `&self`, `'_`), which only `'_` names in `use<..>`. */
+function elidesLifetime(parameters: Node): boolean {
+  return (
+    parameters.descendantsOfType('reference_type').some(unnamed) ||
+    parameters.descendantsOfType('self_parameter').some((self) => self.text.startsWith('&') && unnamed(self)) ||
+    parameters.descendantsOfType('lifetime').some(({ text }) => text === "'_")
+  );
+}
+
+function unnamed(node: Node): boolean {
+  return !node.namedChildren.some((child) => child.type === 'lifetime');
 }
