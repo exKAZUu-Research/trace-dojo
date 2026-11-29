@@ -366,6 +366,8 @@ export function checkMethodCall(
   checkTraitInScope(c, found.fn, stripped, expr.methodSpan, `メソッド ${expr.method}`);
   const { fn } = found;
   applyWrittenFnArgs(c, fn, found.typeArgs, expr.turbofish, expr.methodSpan);
+  // rustc refuses `d.drop()` (E0040) before it checks the receiver's mutability.
+  rejectDropCall(fn, expr.methodSpan);
   checkReceiverAdjust(c, expr, found.adjust, fn.selfMode);
   const throughReference = found.adjust.derefs.some((step) => step === 'ref' || step === 'mutRef');
   if (found.adjust.autoref !== 'none' && !throughReference) rejectStaticMutBorrow(c, expr.receiver, expr.receiver.span);
@@ -378,7 +380,6 @@ export function checkMethodCall(
   }
   checkArgs(c, expr.args, sig.params, expectations(c, sig.ret, sig.params, expected), iterableParams(fn));
   if (fn.ast?.isUnsafe) c.requireUnsafe(expr.span, 'unsafe fn を呼ぶこと');
-  rejectDropCall(fn, expr.methodSpan);
   c.annotations.methods.set(expr, { fn, typeArgs: found.typeArgs, receiver: found.adjust });
   const adjusted = typeAfter(receiverType, found.adjust.derefs) ?? found.selfType;
   if (fn.selfMode === 'value') checkSelfMove(c, expr, fn, found, receiverType);
