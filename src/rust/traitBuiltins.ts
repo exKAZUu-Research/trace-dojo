@@ -729,8 +729,18 @@ function stringKind(t: Type): 'String' | 'str' | '&str' | undefined {
 /** std types this environment does not compare (`Path`, `PathBuf`, `CStr`): comparing them is reported as unsupported. */
 export const UNCOMPARED_STD_TYPES: ReadonlySet<string> = new Set(['Path', 'PathBuf', 'CStr']);
 
-/** For a comparison trait a type this environment does not compare must meet, the unsupported diagnostic. */
-export function uncomparedHint(type: Type, trait: string): string | undefined {
+/**
+ * The unsupported diagnostic for a trait a std type has but this environment does not give it: comparing a `Path`,
+ * `PathBuf` or `CStr`, or `{:?}` of an `fs::Metadata`, whose std form shows platform fields.
+ */
+export function unsupportedStdHint(type: Type, trait: string): string | undefined {
+  if (trait === 'Debug') {
+    const t = normalize(shallow(type));
+    const inner = t.kind === 'ref' ? normalize(shallow(t.target)) : t;
+    return inner.kind === 'adt' && inner.def.builtin === 'Metadata'
+      ? 'Metadata の {:?} は、この採点環境では使えません。'
+      : undefined;
+  }
   const name = ['PartialEq', 'Eq', 'PartialOrd', 'Ord'].includes(trait) ? uncomparedStdType(type) : undefined;
   return name && `${name} を比べることは、この採点環境では使えません。`;
 }

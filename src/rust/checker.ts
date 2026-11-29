@@ -25,7 +25,7 @@ import { checkElidedReturnLifetime, checkFieldLifetimes, checkFnTypeElision } fr
 import { autoderefSteps, derefOnce } from './methods';
 import { orderHint } from './orderingDiagnostics';
 import { CELLS, pointerCoercion, unsizesCellArray } from './pointerCoercions';
-import { uncomparedHint } from './traitBuiltins';
+import { unsupportedStdHint } from './traitBuiltins';
 import { TraitSolver } from './traits';
 import {
   type AdtDef,
@@ -478,7 +478,8 @@ export class Checker {
       if (this.solver.implements(substitute(field.type, subst), { trait, args: [] }) !== 'no') continue;
       compileError(
         name === 'Copy' ? def.span : field.span,
-        `${typeToString(field.type)} が ${name} を実装していないので、フィールド ${field.name} を持つ ${def.name} に #[derive(${name})] を付けられません。`
+        unsupportedStdHint(field.type, name) ??
+          `${typeToString(field.type)} が ${name} を実装していないので、フィールド ${field.name} を持つ ${def.name} に #[derive(${name})] を付けられません。`
       );
     }
   }
@@ -882,7 +883,7 @@ export class Checker {
     };
     compileError(
       obligation.span,
-      uncomparedHint(obligation.type, name) ?? hints[name] ?? `${type} にトレイト ${trait} が実装されていません。`
+      unsupportedStdHint(obligation.type, name) ?? hints[name] ?? `${type} にトレイト ${trait} が実装されていません。`
     );
   }
 
