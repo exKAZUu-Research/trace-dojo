@@ -13,6 +13,15 @@ export abstract class PatternConverter extends SyntaxConverter {
     return grouped ? elems[0] : { kind: 'tuple', elems, span };
   }
 
+  /** The pattern of a `let` or a parameter, with the `mut` written before it (`let mut x`), which only a name takes. */
+  protected withOuterMut(node: Node, pattern: Pattern, span: Span): Pattern {
+    if (!node.namedChildren.some((child) => child.type === 'mutable_specifier')) return pattern;
+    if (pattern.kind !== 'binding') syntaxError(span, 'mut は名前の前に書いてください。');
+    // `let mut ref x` is a mutable by-reference binding, which rustc does not allow yet.
+    if (pattern.byRef) syntaxError(span, 'mut と ref は、一緒には書けません（E0658）。');
+    return { ...pattern, mutable: true };
+  }
+
   private mutableBinding(node: Node, span: Span): Pattern {
     const inner = node.namedChildren.find((child) => child.type !== 'mutable_specifier' && !isComment(child));
     const pattern = inner && this.pattern(inner);

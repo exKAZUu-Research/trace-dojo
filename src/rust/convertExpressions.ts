@@ -176,11 +176,7 @@ export abstract class ExpressionConverter extends MacroConverter {
 
   private letStmt(node: Node): Stmt {
     const span = this.span(node);
-    let pattern = this.pattern(this.field(node, 'pattern'));
-    if (node.namedChildren.some((child) => child.type === 'mutable_specifier')) {
-      if (pattern.kind !== 'binding') syntaxError(span, 'mut は名前の前に書いてください。');
-      pattern = { ...pattern, mutable: true };
-    }
+    const pattern = this.withOuterMut(node, this.pattern(this.field(node, 'pattern')), span);
     const type = node.childForFieldName('type');
     const value = node.childForFieldName('value');
     const alternative = node.childForFieldName('alternative');
@@ -836,7 +832,6 @@ export abstract class ExpressionConverter extends MacroConverter {
     return { kind: 'match', scrutinee: this.expr(this.field(node, 'value')), arms, endRow: node.endPosition.row, span };
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- One case per kind of syntax node.
   private closure(node: Node): Expr {
     const span = this.span(node);
     if (/^\s*static\b/.test(node.text))
@@ -848,10 +843,7 @@ export abstract class ExpressionConverter extends MacroConverter {
     for (const child of this.field(node, 'parameters').children) {
       if (isComment(child) || (!child.isNamed && child.type !== '_')) continue;
       if (child.type === 'parameter') {
-        let pattern = this.pattern(this.field(child, 'pattern'));
-        if (child.namedChildren.some((c) => c.type === 'mutable_specifier') && pattern.kind === 'binding') {
-          pattern = { ...pattern, mutable: true };
-        }
+        const pattern = this.withOuterMut(child, this.pattern(this.field(child, 'pattern')), this.span(child));
         params.push({ pattern, type: this.type(this.field(child, 'type')), span: this.span(child) });
       } else {
         params.push({ pattern: this.closureParam(child), type: undefined, span: this.span(child) });

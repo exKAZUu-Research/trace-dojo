@@ -299,11 +299,7 @@ export class Converter extends ExpressionConverter {
   private param(node: Node): Param {
     const span = this.span(node);
     const patternNode = this.field(node, 'pattern');
-    let pattern = this.pattern(patternNode);
-    if (node.namedChildren.some((child) => child.type === 'mutable_specifier')) {
-      if (pattern.kind !== 'binding') syntaxError(span, 'mut は名前の前に書いてください。');
-      pattern = { ...pattern, mutable: true };
-    }
+    const pattern = this.withOuterMut(node, this.pattern(patternNode), span);
     return { pattern, type: this.type(this.field(node, 'type')), span };
   }
 
