@@ -282,7 +282,7 @@ export class TraitSolver {
     const inferArgs = ref.args.some(hasVars);
     let match: TraitRef | undefined;
     for (const bound of allSupertraits(bounds, self)) {
-      const matches = this.matchBound(bound, ref);
+      const matches = this.matchBound(bound, ref, self);
       if (matches && !inferArgs) return 'yes';
       this.unifier.rollback(snapshot);
       if (!matches) continue;
@@ -290,11 +290,11 @@ export class TraitSolver {
       match = bound;
     }
     if (!match) return 'no';
-    this.matchBound(match, ref);
+    this.matchBound(match, ref, self);
     return 'yes';
   }
 
-  private matchBound(bound: TraitRef, ref: TraitRef): boolean {
+  private matchBound(bound: TraitRef, ref: TraitRef, self?: Type): boolean {
     if (ref.fnSig && bound.fnSig && closureKindAtLeast(bound.trait.name, ref.trait.name)) {
       return this.unifier.unify({ kind: 'fn', ...bound.fnSig }, { kind: 'fn', ...ref.fnSig });
     }
@@ -303,7 +303,7 @@ export class TraitSolver {
       bound.args.every((arg, i) => ref.args[i] === undefined || this.unifier.unify(arg, ref.args[i])) &&
       this.itemsMatch(bound, ref) &&
       [...(ref.assoc ?? [])].every(([name, type]) => {
-        const set = bound.assoc?.get(name);
+        const set = bound.assoc?.get(name) ?? (self && projectionOfBound(bound, name, self));
         return set !== undefined && this.unifier.unify(set, type);
       })
     );
@@ -473,4 +473,10 @@ function assumes(bound: TraitRef, ref: TraitRef): boolean {
     bound.args.length === ref.args.length &&
     bound.args.every((arg, i) => sameType(arg, ref.args[i]))
   );
+}
+
+/** `<Self as Trait>::Name` of a bound that sets no type for it, which a requirement naming the type then gets. */
+function projectionOfBound(bound: TraitRef, name: string, self: Type): Type | undefined {
+  const assoc = bound.trait.assocTypes.get(name);
+  return assoc && adt(assoc.projection, [self, ...bound.args]);
 }
