@@ -27,6 +27,7 @@ import type {
   UseItem,
   Visibility,
 } from './ast';
+import { derivedTraits } from './derives';
 import { checkVariantNames, defaultVariant, discriminants } from './enumItems';
 import { argumentFor, lowerArrayType, lowerConstArg, withDefaultArgs, withDefaults } from './genericArgs';
 import { checkImplMethods, checkImplSafety } from './implChecks';
@@ -77,16 +78,6 @@ import {
   type VariantDef,
 } from './types';
 import { lowerGenericBounds, lowerInAnyOrder, typeParamBoundSteps, wherePredicateSteps } from './whereClauses';
-
-/** The traits a type derives, rejecting one derived twice as rustc does (E0119). */
-function derivedTraits(derives: readonly { name: string; span: Span }[]): Set<string> {
-  const names = new Set<string>();
-  for (const { name, span } of derives) {
-    if (names.has(name)) compileError(span, `${name} を2回 derive しています。`);
-    names.add(name);
-  }
-  return names;
-}
 
 /**
  * The type parameters a generics list declares. A name may be declared once, in the list and in the item around it
@@ -381,7 +372,7 @@ export class ItemCollector {
       params: declareTypeParams(item.generics),
       variants: [],
       writtenFields: item.fields,
-      derives: derivedTraits(item.attrs.derives),
+      derives: derivedTraits(item.attrs.derives, item.isUnion),
       span: item.span,
       lifetimeParams: item.generics.lifetimes,
       module,
