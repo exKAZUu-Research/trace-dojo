@@ -8,6 +8,7 @@ import { arrayTryFrom, conversionExists, inferNumericSource, intoConversion } fr
 import { doubleEndedSearcher, iteratorCapability } from './traitIterators';
 import type { Answer, TraitSolver } from './traits';
 import {
+  childTypes,
   freshVar,
   isBuiltin,
   isIteratorShape,
@@ -734,11 +735,16 @@ export function uncomparedHint(type: Type, trait: string): string | undefined {
   return name && `${name} を比べることは、この採点環境では使えません。`;
 }
 
-/** The std type of `type`, through references, that this environment does not compare, if it is one. */
+/** The std type in `type`, at any depth, that this environment does not compare, if it holds one. */
 export function uncomparedStdType(type: Type): string | undefined {
   const t = normalize(shallow(type));
-  if (t.kind === 'ref') return uncomparedStdType(t.target);
-  return t.kind === 'adt' && UNCOMPARED_STD_TYPES.has(t.def.builtin ?? '') ? t.def.name : undefined;
+  if (t.kind === 'adt' && UNCOMPARED_STD_TYPES.has(t.def.builtin ?? '')) return t.def.name;
+  // One held in what compares its parts (`Vec<PathBuf>`, `[&CStr; 1]`) is not compared either.
+  for (const part of childTypes(t)) {
+    const name = uncomparedStdType(part);
+    if (name) return name;
+  }
+  return undefined;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Each standard collection has its own comparison trait bounds.
