@@ -113,6 +113,8 @@ export function dropSlots(type: Type, proj: string[] = []): string[][] {
     return t.elems.flatMap((elem, index) => dropSlots(elem, [...proj, String(index)]));
   }
   if (t.kind === 'array' && t.len > 0 && dropSlots(t.elem).length > 0) return [proj];
+  // An `impl Trait` value may have drop glue, so rustc counts its drop as a use of what it borrows.
+  if (t.kind === 'opaque') return [proj];
   if (t.kind !== 'adt') return [];
   if (t.def.builtin === 'Box') {
     const target = normalize(shallow(t.args[0]));
