@@ -130,8 +130,7 @@ function borrowedIteratorSelf(self: Eval): Eval {
  */
 function derefedSelf(c: Compiler, receiver: Expr, derefs: ReceiverAdjust['derefs'], read: Eval): Eval {
   const adjusted = runtimeType(derefedType(c, receiver, derefs));
-  const owner =
-    derefs.every((step) => step === 'own') && c.ownedPlace(receiver) ? placeThrough(c, receiver, derefs) : undefined;
+  const owner = derefs.every((step) => step === 'own') ? placeThrough(c, receiver, derefs) : undefined;
   return (frame) => {
     const self = adjusted(frame);
     if (c.isCopy(self)) return needsCopy(self) ? copyValue(read(frame)) : read(frame);
