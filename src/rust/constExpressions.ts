@@ -45,7 +45,7 @@ export function constInteger(expr: Expr, scope: TypeScope, expected = USIZE): bi
 
 /**
  * A constant integer a program requires (an array's length, a discriminant), refused with the unsupported diagnostic
- * when it, or a constant it names, calls a function or holds a block, an `if` or a `match`, which this environment
+ * when it, or a constant it names, calls a function or a method other than `len` or holds a block, an `if` or a `match`, which this environment
  * does not evaluate in a type, or with `message` otherwise.
  */
 export function requiredConstInteger(
@@ -58,7 +58,7 @@ export function requiredConstInteger(
   const value = constScalarValue(expr, scope, expected);
   if (typeof value === 'bigint') return value;
   if (holdsUnevaluated(expr, scope, new Set())) {
-    compileError(span, 'const fn の呼び出しやブロックを型の中の定数に使うことは、この採点環境では使えません。');
+    compileError(span, '関数やメソッドの呼び出し、ブロックを型の中の定数に使うことは、この採点環境では使えません。');
   }
   return compileError(span, message);
 }
@@ -67,6 +67,7 @@ const UNEVALUATED_KINDS = new Set(['call', 'block', 'if', 'match', 'loop', 'whil
 
 function holdsUnevaluated(expr: Expr, scope: TypeScope, seen: Set<ConstDef>): boolean {
   if (UNEVALUATED_KINDS.has(expr.kind)) return true;
+  if (expr.kind === 'methodCall' && (expr.method !== 'len' || expr.args.length > 0)) return true;
   if (expr.kind === 'path') {
     const found = scalarConstant(expr.path, scope);
     if (found?.def.ast.value && !seen.has(found.def)) {
