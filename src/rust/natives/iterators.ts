@@ -792,9 +792,8 @@ define({
       },
       remaining: () => (state.done ? 0 : lengthOf(src)),
     })),
-  // `&mut I` iterates as `I` does, so the adapters after `by_ref` advance the same iterator; they only borrow it, so
-  // dropping them leaves what it has left to its owner.
-  'IterImpl<_, _>::by_ref': ([self]) => borrowedView(deref(self) as IterValue),
+  // `by_ref` lends the iterator as `&mut`, through which the adapters after it advance the same iterator.
+  'IterImpl<_, _>::by_ref': ([self]) => self,
   'IterImpl<_, _>::into_iter': ([self]) => iterOf(self),
   'IterImpl<_, PeekableShape<_, _>>::peek': ([self], ctx) => {
     const iter = peekSource(self);
@@ -1468,6 +1467,11 @@ export function borrowedView(iter: IterValue): IterValue {
   view.sizeHintLower = iter.sizeHintLower && (() => iter.sizeHintLower!());
   view.nth = iter.nth && ((n) => iter.nth!(n));
   view.nthBack = iter.nthBack && ((n) => iter.nthBack!(n));
+  // What `{:?}` and `as_str` read of the iterator, which the view shows as its own.
+  view.rest = iter.rest && (() => iter.rest!());
+  view.debug = iter.debug && ((show, item) => iter.debug!(show, item));
+  view.frontIndex = iter.frontIndex && (() => iter.frontIndex!());
+  view.remainingTextBytes = iter.remainingTextBytes && (() => iter.remainingTextBytes!());
   return view;
 }
 

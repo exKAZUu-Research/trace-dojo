@@ -1161,7 +1161,7 @@ pub mod iter {
         pub fn inspect<F: FnMut(&T)>(self, f: F) -> IterImpl<T, InspectShape<S, F>>;
         pub fn cycle(self) -> IterImpl<T, CycleShape<S>> where S: Clone;
         pub fn scan<St, B, F: FnMut(&mut St, T) -> Option<B>>(self, initial_state: St, f: F) -> IterImpl<B, ScanShape<S, St, F>>;
-        pub fn by_ref(&mut self) -> IterImpl<T, ByRefShape<S>>;
+        pub fn by_ref(&mut self) -> &mut Self;
         pub fn collect<B: FromIterator<T>>(self) -> B;
         pub fn sum<Out: Sum<T>>(self) -> Out;
         pub fn product<Out: Product<T>>(self) -> Out;
