@@ -58,7 +58,8 @@ export class SignatureInstance {
     private readonly typeArgs: readonly Type[],
     readonly fresh: () => RVar,
     readonly outlives: Outlives,
-    readonly staticRegion: () => RVar
+    readonly staticRegion: () => RVar,
+    private readonly itemBound: Outlives = () => {}
   ) {
     for (const [index, param] of fn.params.entries())
       this.params.set(param, layoutOf(typeArgs[index], fresh, staticRegion));
@@ -71,21 +72,23 @@ export class SignatureInstance {
   }
 
   /**
-   * A parameter that stands for an associated type of another (`I::Item` in `fn first<I: Iterator>(it: I)`) holds
-   * what that parameter holds, as a projection does (`bindProjection`).
+   * What a bound gives as an associated type of a parameter (`I::Item` in `fn first<I: Iterator>(it: I)`, or
+   * `Item = &'a T`) holds what that parameter holds, as a projection does (`bindProjection`). A `'static` it names
+   * borrows nothing of it, since the parameter's own borrows need not be `'static`.
    */
   private relateAssocParams(): void {
+    const subst: Subst = {
+      ...this.subst,
+      lifetime: (name) => (name === "'static" ? this.fresh() : this.subst.lifetime(name)),
+    };
     for (const [owner, ownerLayout] of this.params) {
       const assocTypes = owner.bounds.flatMap((bound) => [bound.item, ...(bound.assoc?.values() ?? [])]);
-      for (const layout of assocTypes.map((type) => this.paramLayout(type))) {
-        if (layout) for (const a of regionsOf(ownerLayout)) for (const b of regionsOf(layout)) this.outlives(a, b);
+      for (const type of assocTypes) {
+        if (!type) continue;
+        const layout = instantiate(type, subst, this.fresh);
+        for (const a of regionsOf(ownerLayout)) for (const b of regionsOf(layout)) this.outlives(a, b);
       }
     }
-  }
-
-  private paramLayout(type: Type | undefined): Layout | undefined {
-    const t = type && shallow(type);
-    return t?.kind === 'param' ? this.params.get(t.param) : undefined;
   }
 
   private lifetime(name: string): RVar {
@@ -213,6 +216,7 @@ export class SignatureInstance {
     }
     // An `impl Trait + 'static` result names no lifetime of the inputs, so it borrows from none of them.
     if (t.kind === 'opaque' && t.opaque.bounds.some(({ trait }) => trait.builtin === 'Static')) return;
+    if (t.kind === 'opaque') this.bindItemBounds(t.opaque.outlives, actual, elided);
     if (t.kind === 'param' && this.params.has(t.param)) {
       relate(this.outlives, this.params.get(t.param) as Layout, actual, invariant);
       return;
@@ -229,6 +233,13 @@ export class SignatureInstance {
     if ((t.kind === 'dyn' && t.lifetime) || forEachPart(t, actual, invariant, recurse)) return;
     // An `impl Trait` result: it may borrow from any input.
     for (const a of inputRegions) for (const b of regionsOf(actual)) edge(a, b);
+  }
+
+  /** An `impl Trait + 'a` result outlives `'a` by its bound, whatever it captures. */
+  private bindItemBounds(written: readonly string[], actual: Layout, elided: string | undefined): void {
+    for (const name of written.flatMap((each) => (each === "'_" ? (elided ?? []) : each))) {
+      for (const region of regionsOf(actual)) this.itemBound(region, this.lifetime(name));
+    }
   }
 
   /**

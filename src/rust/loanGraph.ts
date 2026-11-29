@@ -67,6 +67,11 @@ export class LoanGraph {
   readonly universal = new Set<RVar>();
   /** `[sup, sub]`: region `sup` contains region `sub`. */
   readonly outlives: [RVar, RVar][] = [];
+  /**
+   * `[sup, sub]`: region `sup` of a call's `impl Trait + 'a` result outlives `sub`, the callee's `'a`, by that bound,
+   * though the result also holds the borrows of every input.
+   */
+  readonly itemBounds: [RVar, RVar][] = [];
 
   constructor(private readonly budget: ExecutionBudget) {}
 

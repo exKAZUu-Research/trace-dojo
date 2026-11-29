@@ -31,6 +31,7 @@ export function signatureLifetimeError(
     receivers: number;
     ret: { layout: Layout; type: Type };
     outlives: readonly (readonly [RVar, RVar])[];
+    itemBounds: readonly (readonly [RVar, RVar])[];
     staticRegion: RVar | undefined;
     body: Expr;
   }
@@ -46,6 +47,7 @@ export function signatureLifetimeError(
     refSelf: body.inputTypes.slice(0, body.receivers).some((type) => shallow(type).kind === 'ref'),
     bounds: names.bounds,
     outlives: body.outlives,
+    itemBounds: body.itemBounds,
     staticRegion: body.staticRegion,
     span: bodyResultSpan(body.body),
   });
@@ -62,6 +64,8 @@ export interface SignatureRegions {
   /** The bounds the generics declare (`'b: 'a`), of the function and of its impl. */
   bounds: { name: string; outlives: string[] }[];
   outlives: readonly (readonly [RVar, RVar])[];
+  /** `[sup, sub]`: a call's `impl Trait + 'a` result `sup` outlives the callee's `'a`, `sub`, by that bound. */
+  itemBounds: readonly (readonly [RVar, RVar])[];
   staticRegion: RVar | undefined;
   span: Span;
 }
@@ -122,7 +126,23 @@ function checkLifetimeRelations(signature: SignatureRegions): LoanError | undefi
       signature.span
     );
   }
-  return writtenBoundError(signature.hidden, reached, relation, signature.span, elided);
+  const bounded = boundedReached(signature, edges, byRegion);
+  return writtenBoundError(signature.hidden, bounded, relation, signature.span, elided);
+}
+
+/**
+ * The named regions a region must outlive for the written bounds of a hidden type: a call's `impl Trait + 'a` result
+ * those its `'a` can be, whatever else it captures.
+ */
+function boundedReached(
+  signature: SignatureRegions,
+  edges: Map<RVar, RVar[]>,
+  byRegion: Map<RVar, NamedRegion>
+): (region: RVar) => NamedRegion[] {
+  const bounded = new Map(edges);
+  for (const [result] of signature.itemBounds) bounded.set(result, []);
+  for (const [result, bound] of signature.itemBounds) bounded.get(result)?.push(bound);
+  return (region) => reachedNamed(region, bounded, byRegion, signature.staticRegion).map((each) => byRegion.get(each)!);
 }
 
 /** The regions of the iterators in a layout. */

@@ -207,6 +207,7 @@ export class LoanBuilder {
         receivers: receiver.length,
         ret: { layout: this.layouts[this.returnVar], type: ret },
         outlives: this.graph.outlives,
+        itemBounds: this.graph.itemBounds,
         staticRegion: this.staticRegion,
         body,
       });
@@ -1233,7 +1234,14 @@ export class LoanBuilder {
    * parameter stands for regions of its own, which the inputs outlive and which outlive the result.
    */
   private relateCall(fn: FnDef, typeArgs: readonly Type[], inputs: Layout[], result: Layout): void {
-    const signature = new SignatureInstance(fn, typeArgs, this.fresh, this.outlives, () => this.static());
+    const signature = new SignatureInstance(
+      fn,
+      typeArgs,
+      this.fresh,
+      this.outlives,
+      () => this.static(),
+      (sup, sub) => this.graph.itemBounds.push([sup, sub])
+    );
     signature.bindInputs(inputs);
     signature.bindOutput(result, inputs);
     relateArrayBorrow(
@@ -1359,7 +1367,7 @@ export class LoanBuilder {
     };
     const escaping = loans.find(
       (loan) =>
-        this.ownsCapturedPlace(loan.place) &&
+        this.holdsCapturedPlace(loan.place) &&
         summarizeClosure({ ...body, captureLoans: [loan.region] }).captures.length > 0
     );
     if (escaping) {
@@ -1372,12 +1380,15 @@ export class LoanBuilder {
     return summarizeClosure({ ...body, captureLoans: loans.map((loan) => loan.region) });
   }
 
-  /** Whether the closure holds the place itself, moved in, rather than a reference to it. */
-  private ownsCapturedPlace(place: Place): boolean {
+  /**
+   * Whether the closure holds the place itself, moved in, or a mutable borrow of it, which a reference the body
+   * returns cannot outlive (rustc's "captured variable cannot escape `FnMut` closure body"), unlike a shared borrow.
+   */
+  private holdsCapturedPlace(place: Place): boolean {
     const local = this.locals.get(place.root);
     const projections = (local && this.context.projectedCaptures?.get(local)) ?? [];
     return projections.some(
-      ({ proj, mode }) => mode === 'value' && proj.every((part, index) => place.proj[index] === part)
+      ({ proj, mode }) => mode !== 'ref' && proj.every((part, index) => place.proj[index] === part)
     );
   }
 
