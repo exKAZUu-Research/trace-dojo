@@ -133,12 +133,20 @@ function mapEntryNatives(): Record<string, Native> {
     },
     entry: ([self, k], ctx) => {
       const m = map(self);
-      return new EntryValue(m, entryKey(ctx, m.entries, k), k);
+      const lookup = entryKey(ctx, m.entries, k);
+      const existing = m.entries.get(lookup);
+      if (!existing) return new EntryValue(m, lookup, k);
+      // An occupied entry keeps the map's key, so the key given goes now, as std's does.
+      discard(ctx, k, ctx.typeArgs[0]);
+      return new EntryValue(m, lookup, existing[0]);
     },
     len: ([self]) => BigInt(map(self).entries.size),
     is_empty: ([self]) => map(self).entries.size === 0,
-    clear: ([self]) => {
-      map(self).entries.clear();
+    clear: ([self], ctx) => {
+      const { entries } = map(self);
+      const removed = entries.snapshot();
+      entries.clear();
+      discardAll(ctx, removed, { kind: 'tuple', elems: ctx.typeArgs });
       return UNIT_VALUE;
     },
   };
@@ -325,8 +333,11 @@ function setNatives(sorted: boolean): Record<string, (args: Value[], ctx: Native
     },
     len: ([self]) => BigInt(set(self).entries.size),
     is_empty: ([self]) => set(self).entries.size === 0,
-    clear: ([self]) => {
-      set(self).entries.clear();
+    clear: ([self], ctx) => {
+      const { entries } = set(self);
+      const removed = entries.snapshot();
+      entries.clear();
+      discardAll(ctx, removed, ctx.typeArgs[0]);
       return UNIT_VALUE;
     },
     iter: ([self], ctx) => setIter(set(self), keyType(ctx)),
@@ -452,8 +463,7 @@ function entryValue(entry: Value): EntryValue {
 function orInsertWith(ctx: NativeContext, entry: EntryValue, make: () => Value, given?: Value): Value {
   let existing = entry.map.entries.get(entry.lookup);
   if (existing) {
-    // An occupied entry keeps the map's key and value, so the key it was made with and a value given go now.
-    discard(ctx, entry.key, ctx.typeArgs[0]);
+    // An occupied entry keeps the map's value, so a value given goes now.
     if (given !== undefined) discard(ctx, given, ctx.typeArgs[1]);
   } else {
     ctx.runtime.allocate(2);
@@ -477,14 +487,11 @@ const entryNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
     if (existing) call(ctx, f, [new ElementPlace(existing, 1)]);
     return entry;
   },
-  key: ([self]) => {
-    const entry = entryValue(self);
-    return entry.map.entries.get(entry.lookup)?.[0] ?? entry.key;
-  },
+  key: ([self]) => entryValue(self).key,
 };
 
 const occupiedNatives: Record<string, Native> = {
-  key: ([self]) => entryValue(self).key,
+  key: entryNatives.key,
   get: ([self]) => occupiedValue(self)[1],
   get_mut: ([self]) => new ElementPlace(occupiedValue(self), 1),
   into_mut: ([self]) => new ElementPlace(occupiedValue(self), 1),
@@ -563,6 +570,10 @@ natives['&HashSet<_>::into_iter'] = ([self], ctx) => setIter(set(self), keyType(
 natives['&BTreeSet<_>::into_iter'] = ([self], ctx) => setIter(set(self), keyType(ctx));
 void cloneValue;
 define(natives);
+
+function discardAll(ctx: NativeContext, values: readonly Value[], type: Type | undefined): void {
+  for (const value of values) discard(ctx, value, type);
+}
 
 /** Drops a value a native was given and does not keep, as std drops it. */
 function discard(ctx: NativeContext, value: Value, type: Type | undefined): void {

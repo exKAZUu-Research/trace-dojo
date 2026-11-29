@@ -681,10 +681,7 @@ const dequeNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
   get_mut: ([self, index], ctx) => sliceNatives.get_mut([self, index], ctx),
   len: ([self]) => BigInt(vec(self).length),
   is_empty: ([self]) => vec(self).length === 0,
-  clear: ([self]) => {
-    vec(self).length = 0;
-    return UNIT_VALUE;
-  },
+  clear: ([self], ctx) => vecNatives.clear([self], ctx),
   contains: ([self, x], ctx) => sliceNatives.contains([self, x], ctx),
   iter: ([self], ctx) => dequeIterator(vec(self), elemType(ctx), 'ref'),
   range: ([self, range], ctx) => {
@@ -783,10 +780,7 @@ const heapNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> 
   peek: ([self], ctx) => option(ctx, vec(self)[0], vec(self).length > 0),
   len: ([self]) => BigInt(vec(self).length),
   is_empty: ([self]) => vec(self).length === 0,
-  clear: ([self]) => {
-    vec(self).length = 0;
-    return UNIT_VALUE;
-  },
+  clear: ([self], ctx) => vecNatives.clear([self], ctx),
   iter: ([self]) => sliceIter(vec(self), false),
   into_vec: ([self]) => vec(self),
   into_sorted_vec: ([self], ctx) => {
