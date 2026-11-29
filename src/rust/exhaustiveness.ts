@@ -1,4 +1,4 @@
-import type { ExecutionBudget } from '../interpreter/limits';
+import { type ExecutionBudget, ExecutionLimitError } from '../interpreter/limits';
 import type { Annotations } from './annotations';
 import type { Pattern } from './ast';
 import type { Known } from './constLint';
@@ -20,6 +20,7 @@ type Pat =
   | { kind: 'slice'; prefix: Pat[]; suffix: Pat[]; variable: boolean };
 
 const ANY: Pat = { kind: 'any' };
+const MAX_SEARCH_DEPTH = 1000;
 const EMPTY_RANGE: Pat = { kind: 'ctor', ctor: 'empty', args: [] };
 
 /** Lowers a checked pattern, using the paths the checker resolved to tell variants from bindings. */
@@ -228,10 +229,18 @@ function expandRow(row: Pat[]): Pat[][] {
 // code-gauge-allow functionCognitiveComplexity -- One case per kind of pattern or type.
 // code-gauge-allow functionNcss -- One case per kind of pattern or type.
 function useful(rows: Pat[][], vector: Pat[], types: Type[], budget: ExecutionBudget, depth = 0): Pat[] | undefined {
-  if (depth > 64) return undefined;
+  // Each column (such as each element of an array) nests one call, so a search too deep to finish on the stack stops
+  // the compile at its limits instead of passing a match it has not checked.
+  if (depth > MAX_SEARCH_DEPTH) throw new ExecutionLimitError('operations');
   // Or-patterns in several positions multiply the cases to try, so the search counts against the compile limits.
   budget.spend();
   if (vector.length === 0) return rows.length === 0 ? [] : undefined;
+  const ignored = ignoredColumns(rows, vector, types);
+  if (ignored > 0) {
+    const rowsAfter = rows.map((row) => row.slice(ignored));
+    const witness = useful(rowsAfter, vector.slice(ignored), types.slice(ignored), budget, depth + 1);
+    return witness && [...types.slice(0, ignored).map(wildcardWitness), ...witness];
+  }
   const expanded = rows.flatMap(expandRow);
   const [head, ...rest] = vector;
   const [type, ...restTypes] = types;
@@ -269,6 +278,46 @@ function useful(rows: Pat[][], vector: Pat[], types: Type[], budget: ExecutionBu
   if (!witness) return undefined;
   const missing = ctors?.find((c) => !heads.has(c.ctor));
   return [missing ? { kind: 'ctor', ctor: missing.ctor, args: missing.types.map(() => ANY) } : ANY, ...witness];
+}
+
+/**
+ * How many leading columns are wildcards in the vector and every row, over types with values: they decide nothing, so
+ * they are dropped at once rather than one nested call each (an array's elements are a column each).
+ */
+function ignoredColumns(rows: Pat[][], vector: Pat[], types: Type[]): number {
+  let count = 0;
+  while (
+    count < vector.length &&
+    vector[count].kind === 'any' &&
+    rows.every((row) => row[count]?.kind === 'any') &&
+    !isEmptyType(types[count])
+  )
+    count++;
+  return count;
+}
+
+/** Whether a type has no values, which `useful` finds when a wildcard column has nothing left to match. */
+function isEmptyType(type: Type): boolean {
+  if (rangeDomain(type)) return false;
+  const elem = sliceElementType(type);
+  if (elem) {
+    const length = arrayLength(type);
+    return length !== undefined && length > 0 && isEmptyType(elem);
+  }
+  return constructorsOf(type)?.length === 0;
+}
+
+/** The witness `useful` gives for a wildcard column that no row constrains. */
+function wildcardWitness(type: Type): Pat {
+  if (rangeDomain(type)) return ANY;
+  const elem = sliceElementType(type);
+  if (elem) {
+    const length = arrayLength(type);
+    if (length === undefined) return { kind: 'slice', prefix: [], suffix: [], variable: true };
+    return { kind: 'slice', prefix: Array.from({ length }, () => wildcardWitness(elem)), suffix: [], variable: false };
+  }
+  const first = constructorsOf(type)?.[0];
+  return first ? { kind: 'ctor', ctor: first.ctor, args: first.types.map(() => ANY) } : ANY;
 }
 
 /** Whether a wildcard is useful under one of the constructors, all of which the rows' heads cover. */
