@@ -14,7 +14,12 @@ import {
 import type { Place } from './values';
 
 export function canReachTurtle(type: Type, bindings?: ReadonlyMap<TypeParam, Type>): boolean {
-  return visit(bindings ? concreteType(type, bindings) : type, new Set());
+  return visit(bindings ? concreteType(type, bindings) : type, TURTLE_HOLDERS, new Set());
+}
+
+/** Whether a value of the type can hold a guard of a `RefCell` borrow or a lock, however deep. */
+export function canHoldGuard(type: Type, bindings?: ReadonlyMap<TypeParam, Type>): boolean {
+  return visit(bindings ? concreteType(type, bindings) : type, GUARD_HOLDERS, new Set());
 }
 
 export function trackCollectionStorage(read: Eval, type: Type): Eval {
@@ -70,21 +75,29 @@ export function nativeArgumentTypes(def: FnDef, args: Type[]): Type[] {
   return types.map((type) => substitute(type, bindings));
 }
 
-function visit(type: Type, seen: Set<AdtDef>): boolean {
+const TURTLE_HOLDERS: ReadonlySet<string> = new Set(['Turtle', 'Iter', 'Entry', 'OccupiedEntry']);
+const GUARD_HOLDERS: ReadonlySet<string> = new Set([
+  'Ref',
+  'RefMut',
+  'MutexGuard',
+  'RwLockReadGuard',
+  'RwLockWriteGuard',
+  // An iterator reaches what it iterates, which its type arguments need not name.
+  'Iter',
+]);
+
+/** Whether a value of the type can reach a value of one of the `holders` builtins, or of a type unknown here. */
+function visit(type: Type, holders: ReadonlySet<string>, seen: Set<AdtDef>): boolean {
   const t = normalize(shallow(type));
   if (t.kind === 'var' || t.kind === 'param' || t.kind === 'dyn' || t.kind === 'opaque' || t.kind === 'closure')
     return true;
-  if (t.kind !== 'adt') return childTypes(t).some((child) => visit(child, seen));
-  if (t.def.builtin) {
-    return (
-      ['Turtle', 'Iter', 'Entry', 'OccupiedEntry'].includes(t.def.builtin) || t.args.some((arg) => visit(arg, seen))
-    );
-  }
-  if (seen.has(t.def)) return t.args.some((arg) => visit(arg, seen));
+  if (t.kind !== 'adt') return childTypes(t).some((child) => visit(child, holders, seen));
+  if (t.def.builtin) return holders.has(t.def.builtin) || t.args.some((arg) => visit(arg, holders, seen));
+  if (seen.has(t.def)) return t.args.some((arg) => visit(arg, holders, seen));
   seen.add(t.def);
   const bindings = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
   const relevant = t.def.variants.some((variant) =>
-    variant.fields.some((field) => visit(substitute(field.type, bindings), seen))
+    variant.fields.some((field) => visit(substitute(field.type, bindings), holders, seen))
   );
   seen.delete(t.def);
   return relevant;

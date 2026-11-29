@@ -6,7 +6,7 @@ import { TurtleWorld } from '../interpreter/turtleWorld';
 import type { Span } from './ast';
 import type { Dropper } from './drops';
 import type { Scheduler } from './natives/threads';
-import { canReachTurtle, turtleCaptureRoots } from './turtleTypes';
+import { canHoldGuard, canReachTurtle, turtleCaptureRoots } from './turtleTypes';
 import { shallow, type Type, type TypeParam } from './types';
 import { utf8Reader } from './utf8';
 import {
@@ -68,6 +68,7 @@ export class Frame implements TracedFrame {
   readonly extendedTemporaries = new Map<number, (() => void)[]>();
   /** What each pattern parameter does not bind, by the parameter's index, which goes after the variables it binds. */
   readonly paramLeftovers = new Map<number, () => void>();
+  private guardSlots: number[] | undefined;
 
   holdUntilDropped(slot: number, release: () => void): void {
     const held = this.extendedTemporaries.get(slot);
@@ -93,6 +94,15 @@ export class Frame implements TracedFrame {
   }
   /** Values in use that no variable holds, such as the value a `for` loop iterates, for garbage collection. */
   readonly temporaries: Value[] = [];
+
+  /** The values of the variables that can hold a guard, which a statement's guards stay with. */
+  guardHolders(): unknown[] {
+    this.guardSlots ??= Array.from({ length: this.info.slotCount }, (_, slot) => slot).filter((slot) => {
+      const infos = this.info.locals.filter((local) => local.slot === slot);
+      return infos.length === 0 || infos.some(({ type }) => canHoldGuard(type, this.typeArgs));
+    });
+    return this.guardSlots.map((slot) => this.locals[slot]);
+  }
 
   constructor(
     readonly runtime: Runtime,
@@ -289,21 +299,22 @@ export class Runtime implements TracedRuntime<Frame> {
    */
   releaseGuards(frame: Frame, mark: number, kept?: Value): void {
     if (this.liveGuards.length <= mark) return;
+    const made = this.liveGuards.splice(mark);
+    const held = reachedAmong(frame.guardHolders(), made);
+    // A guard in the value given back (`fn guard(&self) -> RefMut<..>`) is a temporary of the caller's statement.
+    const returned = reachedAmong([kept], made);
     // Rust drops a statement's temporaries in the reverse order of their making.
-    const returned: { release(): void }[] = [];
-    for (const guard of this.liveGuards.splice(mark).toReversed()) {
-      if (frame.locals.some((value) => holds(value, guard))) continue;
-      // A guard in the value given back (`fn guard(&self) -> RefMut<..>`) is a temporary of the caller's statement.
-      if (holds(kept, guard)) returned.unshift(guard);
-      else guard.release();
+    for (const guard of made.toReversed()) {
+      if (!held.has(guard) && !returned.has(guard)) guard.release();
     }
-    this.liveGuards.push(...returned);
+    this.liveGuards.push(...made.filter((guard) => !held.has(guard) && returned.has(guard)));
   }
 
   keepGuardsOf(value: Value): void {
-    for (let index = this.liveGuards.length - 1; index >= 0; index--) {
-      if (holds(value, this.liveGuards[index])) this.liveGuards.splice(index, 1);
-    }
+    const kept = reachedAmong([value], this.liveGuards);
+    if (kept.size === 0) return;
+    const others = this.liveGuards.filter((guard) => !kept.has(guard));
+    this.liveGuards.splice(0, this.liveGuards.length, ...others);
   }
 
   pushFrame(frame: Frame): void {
@@ -345,21 +356,23 @@ export class Runtime implements TracedRuntime<Frame> {
 }
 
 /**
- * Whether a value is a guard or holds it, however deep: in a struct, an enum, a tuple, an array, a collection, a
+ * The `targets` that the values are or hold, however deep: in a struct, an enum, a tuple, an array, a collection, a
  * pointer, or the place a reference refers to (`v: &mut Vec<RefMut<..>>`), as the garbage collector reaches values.
  */
-function holds(value: unknown, guard: { release(): void }): boolean {
+function reachedAmong<T extends object>(values: unknown[], targets: readonly T[]): Set<T> {
+  const wanted = new Set<unknown>(targets);
+  const reached = new Set<T>();
   const seen = new Set<unknown>();
-  const stack = [value];
-  while (stack.length > 0) {
+  const stack = [...values];
+  while (stack.length > 0 && reached.size < wanted.size) {
     const item = stack.pop();
-    if (item === guard) return true;
     if (typeof item !== 'object' || item === null || seen.has(item)) continue;
     seen.add(item);
+    if (wanted.has(item)) reached.add(item as T);
     if (isPlace(item as Value)) stack.push((item as Place).get());
     else pushChildren(item, stack);
   }
-  return false;
+  return reached;
 }
 
 export class StackOverflow {}
