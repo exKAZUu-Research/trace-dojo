@@ -1,6 +1,6 @@
 import type { BuiltinAdt, FnDef } from '../types';
 import { CellPlace, EnumValue, FutureValue, PENDING, StructValue, UNIT_VALUE, type Value } from '../values';
-import { call, define, deref, type NativeContext, panic, placeOf } from './support';
+import { call, define, deref, libraryPanic, type NativeContext, placeOf } from './support';
 
 const identity = ([value]: Value[]): Value => value;
 
@@ -16,7 +16,7 @@ define({
   'std::future::ready': ([value], ctx) => {
     let taken = false;
     return new FutureValue(() => {
-      if (taken) panic(ctx, '`Ready` polled after completion');
+      if (taken) libraryPanic(ctx, '`Ready` polled after completion', 'core/src/future/ready.rs:23:35');
       taken = true;
       return value;
     });
