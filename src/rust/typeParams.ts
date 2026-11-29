@@ -1,6 +1,6 @@
 import type { Generics, TypeAst } from './ast';
 import { compileError } from './items';
-import { INT_NAMES, newTypeParam, type TypeParam } from './types';
+import { newTypeParam, type TypeParam } from './types';
 
 /**
  * The type parameters a generics list declares. A name may be declared once, in the list and in the item around it
@@ -26,9 +26,14 @@ export function declareTypeParams(generics: Generics, enclosing: readonly TypePa
   });
 }
 
-/** Whether a const parameter's type is one stable Rust allows: an integer, `bool` or `char`. */
+/**
+ * Whether a const parameter's written type may be one stable Rust allows (an integer, `bool` or `char`): a path, which
+ * an alias or `std::primitive::usize` may name, without generic arguments and other than a float, `str` or `String`.
+ */
 function isConstParamType(type: TypeAst): boolean {
-  const segments = type.kind === 'path' ? type.path.segments : [];
-  const name = segments.length === 1 && !segments[0].args ? segments[0].name : undefined;
-  return name !== undefined && ((INT_NAMES as readonly string[]).includes(name) || name === 'bool' || name === 'char');
+  if (type.kind !== 'path') return false;
+  const last = type.path.segments.at(-1)!;
+  return !last.args && !NON_CONST_PARAM_TYPES.has(last.name);
 }
+
+const NON_CONST_PARAM_TYPES = new Set(['f32', 'f64', 'str', 'String']);
