@@ -1039,7 +1039,6 @@ function genericNames(generics: Generics): string[] {
   return [...generics.lifetimes, ...generics.params.map(({ name }) => name)];
 }
 
-/** Whether a function's parameters leave a lifetime out (`&str`, `&self`, `'_`), which only `'_` names in `use<..>`. */
 /**
  * Whether a parameter may elide a lifetime: a reference or `'_`, or a named type, which may have lifetime parameters
  * the syntax does not show (`x: Foo` of `struct Foo<'a>`); only the function's own generics surely have none.
