@@ -168,6 +168,8 @@ export function assocItem(param: TypeParam, scope: TypeScope): Type | undefined 
   const paramType: Type = { kind: 'param', param };
   const bound = iterationBound(paramType);
   if (!bound) return undefined;
+  const set = boundItem(param.bounds, paramType);
+  if (set) return set;
   // Only a bound the parameter itself has (not a supertrait's, made afresh) is checked at a call, which settles it.
   if (!bound.item && scope.assocParams && param.bounds.includes(bound)) {
     const item = newTypeParam(`${param.name}::Item`);
@@ -175,6 +177,22 @@ export function assocItem(param: TypeParam, scope: TypeScope): Type | undefined 
     bound.item = { kind: 'param', param: item };
   }
   return bound.item ?? intoIterItem(paramType);
+}
+
+/**
+ * The `Item` that a bound sets on an iteration trait or on a subtrait of one, which the first iteration bound need not
+ * carry (`I: DoubleEndedIterator + ExactSizeIterator<Item = u8>`, `T: Mine<Item = u8>` where `Mine: Iterator`).
+ */
+function boundItem(bounds: TraitRef[], self: Type): Type | undefined {
+  for (const ref of allSupertraits(bounds, self)) {
+    if (ITERATION_TRAITS.has(ref.trait.builtin ?? '')) {
+      if (ref.item) return ref.item;
+    } else if (!ref.trait.assocTypes.has('Item')) {
+      const set = ref.assoc?.get('Item');
+      if (set) return set;
+    }
+  }
+  return undefined;
 }
 
 function sameBound(a: TraitRef, b: TraitRef): boolean {
