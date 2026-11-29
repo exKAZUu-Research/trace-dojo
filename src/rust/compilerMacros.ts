@@ -9,7 +9,7 @@ import { type Spec, UnsupportedFormat } from './fmt';
 import { normalize } from './infer';
 import type { Program } from './items';
 import { allocVecElements } from './natives/capacityNatives';
-import { writeTarget, writeToStream } from './natives/io';
+import { writeTarget, writeToStream, writtenType } from './natives/io';
 import { sizeOf } from './natives/layout';
 import { cloneValue, valuesEqual } from './ops';
 import { FmtFailure, type Frame, RustPanic, UnsupportedAtRun, writtenText } from './runtime';
@@ -112,14 +112,15 @@ function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
   const newline = macro.newline ? '\n' : '';
   const targetType = normalize(shallow(macro.target.ty!));
   const inner = targetType.kind === 'ref' ? normalize(shallow(targetType.target)) : targetType;
-  if (inner.kind === 'adt' && inner.def.builtin === 'String') {
+  const written = writtenType(targetType);
+  if (written.kind === 'adt' && written.def.builtin === 'String') {
     const throughRef = targetType.kind === 'ref' && macro.target.kind !== 'ref';
     return writeString(c, macro.target, target, throughRef, format, newline);
   }
   const stream = outputStream(inner);
   if (stream) return writeStream(c, macro, target, format, stream, newline);
-  const written = writeTarget(inner);
-  if (written) return writeFile(c.program, target, format, newline, written === 'buffered', macro.target.span);
+  const file = writeTarget(inner);
+  if (file) return writeFile(c.program, target, format, newline, file === 'buffered', macro.target.span);
   const { program } = c;
   return (frame) => {
     let formatter = target(frame);
@@ -208,7 +209,7 @@ function writeString(
   const place = c.place(targetExpr.kind === 'ref' ? targetExpr.operand : targetExpr);
   const { program } = c;
   return (frame) => {
-    const p = throughRef ? (target(frame) as Place) : place(frame);
+    const p = stringPlace(throughRef ? (target(frame) as Place) : place(frame));
     const before = textOf(p);
     const growth = new StringGrowth(stringCapacity(p), stringByteLength(p));
     const { text, failed } = formatPartly(format, frame, (chunk) => growth.write(chunk));
@@ -219,6 +220,17 @@ function writeString(
     growth.store(p, before + written);
     return writeResult(program, failed);
   };
+}
+
+/** The place of the `String` a `write!` target holds, through a reference to it or a lock's or a `RefCell`'s guard. */
+function stringPlace(target: Place): Place {
+  let place = target;
+  for (;;) {
+    const value = place.get();
+    if (value instanceof BorrowGuard) place = value.place();
+    else if (isPlace(value)) place = value;
+    else return place;
+  }
 }
 
 function writeResult(program: Program, failed: boolean): Value {
