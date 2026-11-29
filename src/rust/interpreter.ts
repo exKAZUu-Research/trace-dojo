@@ -407,6 +407,8 @@ export class Interpreter implements CallSupport {
     );
     // An iterator taken by value is the loop's, which drops it when the loop ends however it ends.
     if (!borrowed) {
+      // `cycle` and an adapter's `clone` copy the iterator through its own `Clone` impl.
+      iter.fork = () => this.userIterator(cloneValue(self, place.get()), self);
       iter.releases = [
         () => {
           const owned = place.get();
