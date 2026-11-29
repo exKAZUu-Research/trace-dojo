@@ -415,24 +415,6 @@ define({
     ctx.interp.dropper.activate();
     return new SharedBox(exactCapacity([...(deref(items) as Value[])]));
   },
-  'Arc<_>::new': ([value], ctx) => {
-    ctx.interp.dropper.activate();
-    return new SharedBox(value);
-  },
-  'Arc<_>::strong_count': ([arc]) => BigInt((deref(arc) as SharedBox).strong),
-  'Arc<_>::ptr_eq': ([a, b]) => deref(a) === deref(b),
-  'Arc<_>::as_ref': ([arc]) => (deref(arc) as SharedBox).value,
-  'Arc<_>::try_unwrap': ([arc], ctx) => {
-    const box = deref(arc) as SharedBox;
-    if (box.strong !== 1) return err(ctx, box);
-    box.strong = 0;
-    return ok(ctx, box.value);
-  },
-  'Arc<_>::into_inner': ([arc], ctx) => {
-    const box = deref(arc) as SharedBox;
-    box.strong--;
-    return box.strong === 0 ? some(ctx, box.value) : none(ctx);
-  },
   'Mutex<_>::new': ([value], ctx) => {
     ctx.interp.dropper.activate();
     return new CellBox(value);

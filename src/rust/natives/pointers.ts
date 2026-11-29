@@ -4,7 +4,7 @@ import { cloneValue, copyValue } from '../ops';
 import { shallow, type Type } from '../types';
 import { BorrowGuard, CellBox, type Place, SharedBox, textOf, UNIT_VALUE, type Value, WeakRef } from '../values';
 import { defaultValue } from './core';
-import { call, define, deref, err, type NativeContext, none, ok, panic, placeOf, some } from './support';
+import { call, define, deref, err, type Native, type NativeContext, none, ok, panic, placeOf, some } from './support';
 
 function shared(value: Value): SharedBox {
   return deref(value) as SharedBox;
@@ -37,16 +37,8 @@ function dropValue(ctx: NativeContext, value: Value, type: Type): void {
   ctx.interp.dropper.drop(value, type);
 }
 
-define({
-  'Rc<str>::from': ([text], ctx) => {
-    ctx.interp.dropper.activate();
-    return new SharedBox(textOf(deref(text)));
-  },
-  // The slice a `Vec` holds, without its spare capacity, as `Rc<[T]>`'s.
-  'Rc<[_]>::from': ([items], ctx) => {
-    ctx.interp.dropper.activate();
-    return new SharedBox(exactCapacity([...(deref(items) as Value[])]));
-  },
+/** `Rc`'s functions, which `Arc`'s share: both hold a `SharedBox`, as threads here run one at a time. */
+const SHARED_POINTER_NATIVES: Record<string, Native> = {
   'Rc<_>::new': ([value], ctx) => {
     ctx.interp.dropper.activate();
     return new SharedBox(value);
@@ -98,6 +90,25 @@ define({
       place.set(box);
     }
     return valuePlace(box);
+  },
+};
+
+define(Object.fromEntries(
+  Object.entries(SHARED_POINTER_NATIVES).flatMap(([key, native]) => [
+    [key, native],
+    [key.replace(/^Rc</, 'Arc<'), native],
+  ])
+));
+
+define({
+  'Rc<str>::from': ([text], ctx) => {
+    ctx.interp.dropper.activate();
+    return new SharedBox(textOf(deref(text)));
+  },
+  // The slice a `Vec` holds, without its spare capacity, as `Rc<[T]>`'s.
+  'Rc<[_]>::from': ([items], ctx) => {
+    ctx.interp.dropper.activate();
+    return new SharedBox(exactCapacity([...(deref(items) as Value[])]));
   },
   'Weak<_>::new': () => new WeakRef(undefined),
   'Weak<_>::upgrade': ([weak], ctx) => {

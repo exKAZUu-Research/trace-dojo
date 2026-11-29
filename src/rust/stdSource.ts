@@ -1725,10 +1725,23 @@ pub mod sync {
     impl<T> Arc<T> {
         pub fn new(value: T) -> Arc<T>;
         pub fn strong_count(this: &Arc<T>) -> usize;
+        pub fn weak_count(this: &Arc<T>) -> usize;
+        pub fn downgrade(this: &Arc<T>) -> Weak<T>;
         pub fn ptr_eq(this: &Arc<T>, other: &Arc<T>) -> bool;
         pub fn try_unwrap(this: Arc<T>) -> Result<T, Arc<T>>;
         pub fn into_inner(this: Arc<T>) -> Option<T>;
+        pub fn get_mut(this: &mut Arc<T>) -> Option<&mut T>;
+        pub fn make_mut(this: &mut Arc<T>) -> &mut T where T: Clone;
+        pub fn unwrap_or_clone(this: Arc<T>) -> T where T: Clone;
         pub fn as_ref(&self) -> &T;
+    }
+    pub struct Weak<T>;
+    impl<T> Weak<T> {
+        pub fn new() -> Weak<T>;
+        pub fn upgrade(&self) -> Option<Arc<T>>;
+        pub fn strong_count(&self) -> usize;
+        pub fn weak_count(&self) -> usize;
+        pub fn ptr_eq(&self, other: &Weak<T>) -> bool;
     }
     impl<'a> From<&'a str> for Arc<str> { fn from(text: &str) -> Arc<str>; }
     impl From<String> for Arc<str> { fn from(text: String) -> Arc<str>; }

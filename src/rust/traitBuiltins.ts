@@ -1,6 +1,7 @@
 // code-gauge-allow-file fileNcss -- One rule per trait of the standard library.
 import { collectionKeyAnswer } from './collectionBounds';
 import { isPseudo, normalize } from './infer';
+import type { Module } from './items';
 import { debugOperands, supportsDebug } from './iterDebug';
 import { dynIteratorTarget, intoIterItem, isUserIterator } from './iterTypes';
 import { arrayTryFrom, conversionExists, inferNumericSource, intoConversion } from './traitConversions';
@@ -439,10 +440,11 @@ function autoTrait({ solver, t, name, all }: Goal): Answer {
 
 function builtinAutoTrait(solver: TraitSolver, t: AdtType, name: string, all: Goal['all']): Answer {
   const builtin = t.def.builtin ?? '';
+  // `Arc<T>` and its `Weak<T>` share `T` between threads, which needs it both `Send` and `Sync`.
+  const syncWeak = builtin === 'Weak' && (t.def.module as Module | undefined)?.path === 'std::sync';
+  if (builtin === 'Arc' || syncWeak) return implementsAll(solver, t.args[0], ['Send', 'Sync']);
   // `Rc` shares its count between threads unsynchronized, and `Cell`, `RefCell`, and their guards may not be shared.
   if (['Rc', 'Weak', 'ConstPtr', 'MutPtr'].includes(builtin)) return 'no';
-  // `Arc<T>` shares `T` between threads, which needs it both `Send` and `Sync`.
-  if (builtin === 'Arc') return implementsAll(solver, t.args[0], ['Send', 'Sync']);
   if (builtin === 'Mutex' || builtin === 'RwLock') {
     // `RwLock<T>` lends `&T` to several threads at once, so sharing it also needs `T: Sync`.
     const bounds = name === 'Sync' && builtin === 'RwLock' ? ['Send', 'Sync'] : ['Send'];
