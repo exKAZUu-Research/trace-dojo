@@ -1882,9 +1882,12 @@ pub mod path {
         pub fn push<P: AsPath>(&mut self, path: P);
         pub fn as_path(&self) -> &Path;
         pub fn exists(&self) -> bool;
+        pub fn is_file(&self) -> bool;
+        pub fn is_dir(&self) -> bool;
         pub fn to_str(&self) -> Option<&str>;
         pub fn display(&self) -> Display<'_>;
         pub fn join<P: AsPath>(&self, path: P) -> PathBuf;
+        pub fn to_path_buf(&self) -> PathBuf;
     }
 }
 pub mod process {
