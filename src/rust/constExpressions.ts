@@ -1,4 +1,5 @@
 // code-gauge-allow-file fileNcss -- Evaluates typed Rust constants with shared projection and cycle state.
+import { ExecutionBudget } from '../interpreter/limits';
 import type { Block, Expr, PathAst, TypeAst } from './ast';
 import { FLOAT_LIMITS, floatConstant } from './floatLimits';
 import { Unifier } from './infer';
@@ -50,6 +51,7 @@ export function constScalarValue(expr: Expr, scope: TypeScope, expected: Type): 
         projections: new Set(),
         locals: new WeakMap(),
         calls: 0,
+        budget: new ExecutionBudget(),
       },
       expected
     );
@@ -77,6 +79,8 @@ interface ConstEvaluation {
   /** The variables a `const fn` body or a block binds, by the scope that sees them. */
   locals: WeakMap<TypeScope, Map<string, ConstScalar>>;
   calls: number;
+  /** What evaluating `const fn` calls may spend, as rustc stops a constant that takes too long. */
+  budget: ExecutionBudget;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Each scalar expression has its own constant evaluation rule.
@@ -166,6 +170,7 @@ function constFnCall(
     locals.set(pattern.name, value);
   }
   state.locals.set(body, locals);
+  state.budget.spend();
   state.calls++;
   try {
     const ret = lowerType(fn.ret, body);
