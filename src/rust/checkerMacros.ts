@@ -61,7 +61,7 @@ function writeMacro(c: Checker, macro: Extract<MacroCall, { kind: 'write' }>): T
   const isFormatter = inner.kind === 'adt' && inner.def.builtin === 'Formatter';
   const written = writtenType(target);
   const isString = written.kind === 'adt' && written.def.builtin === 'String';
-  const stream = outputStream(inner) ?? writeTarget(inner);
+  const stream = outputStream(written) ?? writeTarget(inner);
   if (!isFormatter && !isString && !stream) {
     compileError(
       macro.target.span,

@@ -117,7 +117,7 @@ function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
     const throughRef = targetType.kind === 'ref' && macro.target.kind !== 'ref';
     return writeString(c, macro.target, target, throughRef, format, newline);
   }
-  const stream = outputStream(inner);
+  const stream = outputStream(written);
   if (stream) return writeStream(c, macro, target, format, stream, newline);
   const file = writeTarget(inner);
   if (file) return writeFile(c.program, target, format, newline, file === 'buffered', macro.target.span);
