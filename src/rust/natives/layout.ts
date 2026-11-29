@@ -51,6 +51,14 @@ const OPAQUE_LAYOUTS: Partial<Record<string, Layout>> = {
   Sender: { size: 16, align: 8, niche: { size: 8, available: 2n ** 64n - 3n } },
   Receiver: { size: 16, align: 8, niche: { size: 8, available: 2n ** 64n - 3n } },
   Thread: { size: 8, align: 8, niche: { size: 8, available: 1n } },
+  // A lazily allocated condition variable and the address of its mutex.
+  Condvar: { size: 16, align: 8 },
+  // Two pointers: the value and its borrow count or lock.
+  Ref: FAT_POINTER,
+  RefMut: FAT_POINTER,
+  MutexGuard: FAT_POINTER,
+  RwLockReadGuard: FAT_POINTER,
+  RwLockWriteGuard: FAT_POINTER,
   Instant: { size: 16, align: 8 },
 };
 
@@ -109,6 +117,11 @@ function builtinLayout(builtin: string | undefined, args: Type[]): Layout | unde
     return { size, align };
   }
   if (builtin === 'RefCell') return structLayout([scalar(8), layoutOf(args[0])]);
+  // A `Mutex` or `RwLock` is its lock word, its poison flag and its value, none of which has a niche, as macOS has them.
+  if (builtin === 'Mutex' || builtin === 'RwLock') {
+    const { size, align } = layoutOf(args[0]);
+    return structLayout([scalar(8), scalar(1), { size, align }]);
+  }
   const opaque = OPAQUE_LAYOUTS[builtin as string];
   if (opaque) return opaque;
   // std's holds `start`, `end`, and `exhausted: bool`.
