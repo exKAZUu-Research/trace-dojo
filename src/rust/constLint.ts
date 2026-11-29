@@ -831,7 +831,7 @@ export function checkConstDrop(
   moved: ReadonlySet<string>,
   span: Expr['span'],
   budget: ExecutionBudget,
-  dropImpls: ReadonlySet<AdtDef> = new Set()
+  dropImpls: ReadonlySet<AdtDef>
 ): void {
   if (type && needsConstDrop(type, value, { moved, budget, dropImpls }, '', 0)) {
     compileError(span, 'この値の破棄は定数の初期化中にはできません。');

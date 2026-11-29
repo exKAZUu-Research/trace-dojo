@@ -19,9 +19,9 @@ import { LoanBuilder } from './loanBuilder';
 import { captureStoragePlaces } from './loanCaptures';
 import type { LoanError } from './loanGraph';
 import { receiverReborrow } from './receiverReborrow';
-import { typeAfter } from './regions';
+import { dropImplTypes, typeAfter } from './regions';
 import type { TraitSolver } from './traits';
-import { resolve, shallow, substitute as substituteType, type Type } from './types';
+import { type AdtDef, resolve, shallow, substitute as substituteType, type Type } from './types';
 
 /** Whether a variable holds a value at a point: certainly, certainly not (never assigned or moved), or maybe. */
 interface VarState {
@@ -52,13 +52,17 @@ export class BorrowChecker {
   private loopStack: { label: string | undefined; isBlock: boolean; breaks: State[]; continues: State[] }[] = [];
   /** The captures that the closure being checked moves out, which it owns. */
   private ownedCaptures: readonly LocalVar[] = [];
+  /** The program's types with a `Drop` impl, whose values a constant's initializer cannot drop. */
+  private readonly dropImpls: ReadonlySet<AdtDef>;
 
   constructor(
     private readonly annotations: Annotations,
     private readonly solver: TraitSolver,
     private readonly budget: ExecutionBudget,
     private readonly constContext = false
-  ) {}
+  ) {
+    this.dropImpls = dropImplTypes(solver.program.impls);
+  }
 
   checkConst(expr: Expr, context: FnContext): void {
     this.expr(
@@ -131,7 +135,7 @@ export class BorrowChecker {
       for (const local of this.bindingsOf(stmt.pattern)) {
         const current = state.get(local);
         if (!current || current.init === 'no') continue;
-        checkConstDrop(local.type, current.known, current.partial, local.span, this.budget);
+        checkConstDrop(local.type, current.known, current.partial, local.span, this.budget, this.dropImpls);
       }
     }
   }
@@ -269,7 +273,7 @@ export class BorrowChecker {
   }
 
   private checkTemporaryDrop(expr: Expr, state: State): void {
-    checkConstDrop(expr.ty, this.constantValue(expr, state), new Set(), expr.span, this.budget);
+    checkConstDrop(expr.ty, this.constantValue(expr, state), new Set(), expr.span, this.budget, this.dropImpls);
   }
 
   private arrayRepeat(expr: Extract<Expr, { kind: 'arrayRepeat' }>, state: State): State {
@@ -466,7 +470,8 @@ export class BorrowChecker {
     const moved = this.movedParts(pattern);
     const known = this.constantValue(scrutinee, state);
     const bindings = this.constContext ? ConstLint.bindingsOf(pattern, known, this.annotations) : undefined;
-    if (this.constContext && !place) checkConstDrop(scrutinee.ty, known, new Set(moved), scrutinee.span, this.budget);
+    if (this.constContext && !place)
+      checkConstDrop(scrutinee.ty, known, new Set(moved), scrutinee.span, this.budget, this.dropImpls);
     if (place?.indirect && moved.length > 0 && !this.ownsCapture(scrutinee)) this.cannotMoveOut(scrutinee, '');
     if (place && !place.indirect) {
       const varState = state.get(place.root);
@@ -802,11 +807,11 @@ export class BorrowChecker {
     known: Known | undefined
   ): void {
     if (this.annotations.paths.get(target)?.kind === 'discard') {
-      checkConstDrop(value.ty, known, new Set(), target.span, this.budget);
+      checkConstDrop(value.ty, known, new Set(), target.span, this.budget, this.dropImpls);
       return;
     }
     if (!place || place.indirect) {
-      checkConstDrop(target.ty, undefined, new Set(), target.span, this.budget);
+      checkConstDrop(target.ty, undefined, new Set(), target.span, this.budget, this.dropImpls);
       return;
     }
     const previous = state.get(place.root);
@@ -835,7 +840,7 @@ export class BorrowChecker {
     const moved = new Set(
       moves.filter((move) => !path || move.startsWith(`${path}.`)).map((move) => move.slice(path.length))
     );
-    checkConstDrop(target.ty, value, moved, target.span, this.budget);
+    checkConstDrop(target.ty, value, moved, target.span, this.budget, this.dropImpls);
   }
 
   /** The place an expression denotes, rooted in a variable of the function, or undefined for other expressions. */
