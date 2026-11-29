@@ -111,12 +111,12 @@ function builtinLayout(builtin: string | undefined, args: Type[]): Layout | unde
   const collection = COLLECTION_LAYOUTS[builtin as string];
   if (collection) return collection;
   if (builtin === 'Box' || builtin === 'Rc' || builtin === 'Arc' || builtin === 'Weak') return pointerTo(args[0]);
-  // A `Cell` is its value without the value's niche, a `RefCell` its borrow count (an `isize`) and then the value.
-  if (builtin === 'Cell') {
+  // A `Cell` is its value without the value's niche, a `RefCell` its borrow count (an `isize`) and then the value,
+  // whose niche it hides too.
+  if (builtin === 'Cell' || builtin === 'RefCell') {
     const { size, align } = layoutOf(args[0]);
-    return { size, align };
+    return builtin === 'Cell' ? { size, align } : structLayout([scalar(8), { size, align }]);
   }
-  if (builtin === 'RefCell') return structLayout([scalar(8), layoutOf(args[0])]);
   // A `Mutex` or `RwLock` is its lock word, its poison flag and its value, none of which has a niche, as macOS has them.
   if (builtin === 'Mutex' || builtin === 'RwLock') {
     const { size, align } = layoutOf(args[0]);
