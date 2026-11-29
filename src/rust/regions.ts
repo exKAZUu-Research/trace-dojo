@@ -136,17 +136,20 @@ export function dropSlots(type: Type, dropImpls: ReadonlySet<AdtDef>, proj: stri
   return runsDrop || t.args.some((arg) => slots(arg).length > 0) ? [proj] : [];
 }
 
-/** Whether dropping a program's ADT runs a `Drop` impl of the program: its own or a field's. */
+/** Whether dropping a program's ADT runs a `Drop` impl of the program: its own or one its fields hold, however deep. */
 function runsDropImpl(t: Type & { kind: 'adt' }, dropImpls: ReadonlySet<AdtDef>, visited: Set<AdtDef>): boolean {
   if (dropImpls.has(t.def)) return true;
   if (visited.has(t.def)) return false;
   visited.add(t.def);
-  return t.def.variants.some((variant) =>
-    variant.fields.some(({ type }) => {
-      const field = normalize(shallow(type));
-      return field.kind === 'adt' && !field.def.builtin && runsDropImpl(field, dropImpls, visited);
-    })
-  );
+  return t.def.variants.some((variant) => variant.fields.some(({ type }) => holdsDropImpl(type, dropImpls, visited)));
+}
+
+/** Whether a field's type holds a value that runs a `Drop` impl of the program, through std's types (`Vec<D>`). */
+function holdsDropImpl(type: Type, dropImpls: ReadonlySet<AdtDef>, visited: Set<AdtDef>): boolean {
+  const t = normalize(shallow(type));
+  if (t.kind === 'ref') return false;
+  if (t.kind === 'adt' && !t.def.builtin) return runsDropImpl(t, dropImpls, visited);
+  return childTypes(t).some((child) => holdsDropImpl(child, dropImpls, visited));
 }
 
 /** The types a program's `Drop` impls are for. */
