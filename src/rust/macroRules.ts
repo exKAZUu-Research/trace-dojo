@@ -386,7 +386,7 @@ function matchUntilStop(fragment: string, tokens: Token[], start: number, follow
   const types = fragment === 'ty' || fragment === 'path';
   let depth = 0;
   let end = start;
-  while (end < tokens.length && !(depth === 0 && stops.has(stopText(tokens[end], end > start) ?? ''))) {
+  while (end < tokens.length && !(depth === 0 && stopsAt(tokens, start, end, stops, types))) {
     if (EXPRESSIONS.has(fragment) && opensClosure(tokens, start, end)) {
       end = closureParamsEnd(tokens, end);
       continue;
@@ -395,6 +395,19 @@ function matchUntilStop(fragment: string, tokens: Token[], start: number, follow
     end++;
   }
   return end > start ? end : -1;
+}
+
+function stopsAt(tokens: Token[], start: number, index: number, stops: ReadonlySet<string>, types: boolean): boolean {
+  if (!stops.has(stopText(tokens[index], index > start) ?? '')) return false;
+  // A type goes on into a bracket group after `&`, `*const` or `dyn` (`&[u8]`), ending only after a complete type.
+  return !types || tokens[index].kind !== 'group' || endsType(tokens[index - 1]);
+}
+
+/** Whether a type can end with this token: a name (not `dyn`, `impl`, `mut` or `const`), `>`, or a bracket group. */
+function endsType(token: Token | undefined): boolean {
+  if (token?.kind === 'group') return true;
+  const text = leafText(token);
+  return text === '>' || (isPathStart(text) && text !== '::' && !['dyn', 'impl', 'mut', 'const'].includes(text!));
 }
 
 /** A visibility: `pub`, `pub(..)`, or nothing, which a `vis` fragment may also match. */
