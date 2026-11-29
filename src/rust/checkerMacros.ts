@@ -111,6 +111,8 @@ function assertEqMacro(c: Checker, macro: Extract<MacroCall, { kind: 'assertEq' 
   );
   c.requireTrait(left, 'Debug', macro.left.span);
   c.requireTrait(right, 'Debug', macro.right.span);
+  // `assert_eq!` compares its operands by reference, as a format argument is read.
+  for (const operand of [macro.left, macro.right]) rejectStaticMutBorrow(c, operand, operand.span);
   if (macro.format) formatArgs(c, macro.format);
   return UNIT;
 }
