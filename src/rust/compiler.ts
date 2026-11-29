@@ -37,7 +37,17 @@ import { ControlSignal, type Frame, type FunctionInfo, MOVED, RustPanic, UNASSIG
 import { concreteType, runtimeType } from './runtimeTypes';
 import { markExtendedTemporaries } from './temporaryScopes';
 import { trackCollectionStorage } from './turtleTypes';
-import { constArgValue, type ConstDef, type FnDef, isUnit, resolve, shallow, substitute, type Type } from './types';
+import {
+  constArgValue,
+  type ConstDef,
+  type FnDef,
+  isUnit,
+  resolve,
+  shallow,
+  substitute,
+  type Type,
+  type TypeParam,
+} from './types';
 import {
   AccessorPlace,
   type CellBox,
@@ -743,11 +753,8 @@ export class Compiler {
       index: fields.findIndex((f) => f.name === field.name),
       value: this.value(field.value),
     }));
-    // The base gives up the fields it moves, and copies the `Copy` ones.
-    const base = expr.base ? this.read(expr.base) : undefined;
-    const given = new Set(values.map((v) => v.index));
     const subst = new Map(def.params.map((param, index) => [param, res.typeArgs[index]]));
-    const moved = fields.map((field, index) => !given.has(index) && !this.isCopy(substitute(field.type, subst)));
+    const base = expr.base && this.structBase(expr.base, fields, new Set(values.map((v) => v.index)), subst);
     return (frame) => {
       const result: Value[] = Array.from({ length: fields.length });
       return frame.runtime.withRoots(result, () => {
@@ -757,14 +764,36 @@ export class Compiler {
             result[index] = value(frame);
             evaluated.push([result[index], value]);
           }
+          base?.(frame, result);
         } catch (error) {
           dropEvaluated(frame, error, evaluated);
           throw error;
         }
-        if (base) takeFromBase(base(frame) as StructValue, result, given, moved);
         frame.runtime.allocate(fields.length);
         return def.kind === 'enum' ? new EnumValue(def, variant, result) : new StructValue(def, result);
       });
+    };
+  }
+
+  /**
+   * A struct update's base, which gives up the fields it moves and copies the `Copy` ones. A temporary base keeps the
+   * fields the literal gives until its statement ends, when they drop.
+   */
+  private structBase(
+    baseExpr: Expr,
+    fields: { type: Type }[],
+    given: ReadonlySet<number>,
+    subst: Map<TypeParam, Type>
+  ): (frame: Frame, result: Value[]) => void {
+    const read = this.read(baseExpr);
+    const moved = fields.map((field, index) => !given.has(index) && !this.isCopy(substitute(field.type, subst)));
+    const left = isPlaceExpr(baseExpr, this.annotations)
+      ? []
+      : [...given].map((index) => [index, runtimeType(substitute(fields[index].type, subst))] as const);
+    return (frame, result) => {
+      const source = read(frame) as StructValue;
+      takeFromBase(source, result, given, moved);
+      for (const [index, type] of left) holdTemporary(frame, source.fields[index], type(frame));
     };
   }
 
