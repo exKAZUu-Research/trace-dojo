@@ -12,7 +12,7 @@ import { copyValue, needsCopy } from './ops';
 import { type Frame, MOVED } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { type FnDef, shallow, type Type } from './types';
-import { CellPlace, DynValue, FnValue, IterValue, type Place } from './values';
+import { CellPlace, DynValue, FnValue, isPlace, IterValue, type Place } from './values';
 
 type ExprOf<K extends Expr['kind']> = Extract<Expr, { kind: K }>;
 
@@ -33,15 +33,18 @@ export function compileCall(c: Compiler, expr: ExprOf<'call'>): Eval {
   const once = c.annotations.callKinds.get(expr) === 'FnOnce';
   // A closure no variable holds (`(move |x| ..)(5)`) is a temporary, which goes when the statement ends.
   const calleeValue = once ? c.value(callee) : dropsBorrowedTemporary(c, callee, c.read(callee));
-  const operands: Eval[] = [(frame) => derefAll(calleeValue(frame)), ...args];
+  const calleeType = once ? runtimeType(callee.ty!) : undefined;
   return (frame) => {
-    const [fn, ...values] = evaluateValues(frame, operands);
+    const value = calleeValue(frame);
+    // A closure reached through a reference (`F` of `&f`) stays its owner's.
+    const owned = calleeType !== undefined && !isPlace(value) && shallow(calleeType(frame)).kind !== 'ref';
+    const [fn, ...values] = evaluateValues(frame, [() => derefAll(value), ...args]);
     const closure = fn instanceof DynValue ? fn.value : fn;
     try {
       return c.support.callValue(closure, values, callRow);
     } finally {
       // A call that takes the closure by value consumes it, and what its body did not take goes when it ends.
-      if (once && closure instanceof FnValue) closure.dropCaptures?.();
+      if (owned && closure instanceof FnValue) closure.dropCaptures?.();
     }
   };
 }
