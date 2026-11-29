@@ -123,6 +123,34 @@ export function dropSlots(type: Type, proj: string[] = []): string[][] {
   return t.args.some((arg) => dropSlots(arg).length > 0) ? [proj] : [];
 }
 
+/** Whether a value of a type owns something its drop frees, so that rustc drops it with a `Drop` terminator. */
+export function hasDropGlue(type: Type, visited = new Set<AdtDef>()): boolean {
+  const t = normalize(shallow(type));
+  if (t.kind === 'dyn' || t.kind === 'opaque') return true;
+  if (t.kind === 'tuple' || t.kind === 'array') return childTypes(t).some((child) => hasDropGlue(child, visited));
+  if (t.kind !== 'adt') return false;
+  if (OWNING.has(t.def.builtin ?? '')) return true;
+  if (visited.has(t.def)) return false;
+  visited.add(t.def);
+  const fields = t.def.builtin ? [] : t.def.variants.flatMap((variant) => variant.fields.map((field) => field.type));
+  return [...t.args, ...fields].some((part) => hasDropGlue(part, visited));
+}
+
+const OWNING = new Set([
+  'String',
+  'Vec',
+  'HashMap',
+  'HashSet',
+  'BTreeMap',
+  'BTreeSet',
+  'VecDeque',
+  'BinaryHeap',
+  'Box',
+  'Rc',
+  'Arc',
+  'Weak',
+]);
+
 /**
  * The regions of a layout. `borrowed` leaves out a trait object's lifetime that is neither written nor a reference's
  * (`Arc<dyn Job>` inside a closure's `&Arc<dyn Job>`), which may be `'static` itself, so a parameter does not borrow

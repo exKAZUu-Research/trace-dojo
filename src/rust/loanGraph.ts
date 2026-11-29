@@ -59,6 +59,8 @@ export class LoanGraph {
   /** The regions of the references in each variable's type, which contain the points where the variable is live. */
   readonly varRegions: RVar[][] = [];
   readonly dropLive = new Map<Var, string[][]>();
+  /** Variables whose scope end runs a destructor, not only ends their storage. */
+  readonly dropGlue = new Set<Var>();
   readonly dropStores: { point: number; place: Place; regions: RVar[] }[] = [];
   regionCount = 0;
   /** Regions that contain the whole function: those of parameters, captures, the return value, and `'static`. */
@@ -73,6 +75,12 @@ export class LoanGraph {
     this.names.push(name);
     this.varRegions.push([]);
     return this.names.length - 1;
+  }
+
+  /** Records the parts of a variable whose drop uses their regions, and whether its scope end runs a destructor. */
+  setDrops(v: Var, slots: string[][], glue: boolean): void {
+    if (slots.length > 0) this.dropLive.set(v, slots);
+    if (glue) this.dropGlue.add(v);
   }
 
   newRegion(): RVar {
@@ -190,30 +198,72 @@ export class LoanGraph {
     return regions;
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- The backwards transfer must preserve loans needed by later destructors.
+  /**
+   * The points where a value stored at a point may still be dropped. On top of its own drops while initialized, rustc's
+   * cleanup path after each destructor run in its scope drops it again even after a move, so a holder moved out
+   * (`it.count()`) still keeps its borrows live at the drop of an owner with drop glue, but not at the plain
+   * `StorageDead` of an `i32`.
+   */
   private dropLiveness(place: Place, definition: number, preds: number[][], reachable: boolean[]): Set<number> {
-    const { definitions, deinitializes, drops } = this.dropEvents(place, reachable);
-    const pending = [...this.points[definition].succ];
-    const initialized = new Set<number>();
-    while (pending.length > 0) {
-      this.budget.spend();
-      const index = pending.pop()!;
-      if (initialized.has(index)) continue;
-      initialized.add(index);
-      if (!definitions.has(index) && !deinitializes.has(index)) pending.push(...this.points[index].succ);
-    }
-    for (const drop of drops) if (initialized.has(drop)) pending.push(drop);
-    const live = new Set<number>();
-    while (pending.length > 0) {
-      this.budget.spend();
-      const index = pending.pop()!;
-      if (live.has(index)) continue;
+    const { definitions, moves, ends, drops } = this.dropEvents(place, reachable);
+    const initialized = this.forward(
+      definition,
+      (index) => !definitions.has(index) && !moves.has(index) && !ends.has(index)
+    );
+    const stored = this.forward(definition, (index) => !definitions.has(index) && !ends.has(index));
+    const live = this.backward(
+      [...drops].filter((drop) => initialized.has(drop)),
+      preds,
+      (pred) => initialized.has(pred) && !definitions.has(pred) && !moves.has(pred) && !ends.has(pred)
+    );
+    const unwinds = [...stored].filter((index) => !ends.has(index) && this.dropsOwner(index, place.root));
+    for (const index of this.backward(
+      unwinds,
+      preds,
+      (pred) => stored.has(pred) && !definitions.has(pred) && !ends.has(pred)
+    )) {
       live.add(index);
-      for (const pred of preds[index]) {
-        if (initialized.has(pred) && !definitions.has(pred) && !deinitializes.has(pred)) pending.push(pred);
-      }
     }
     return live;
+  }
+
+  /** The points reached from a point's successors, going on past those that `through` lets pass. */
+  private forward(from: number, through: (index: number) => boolean): Set<number> {
+    const pending = [...this.points[from].succ];
+    const reached = new Set<number>();
+    while (pending.length > 0) {
+      this.budget.spend();
+      const index = pending.pop()!;
+      if (reached.has(index)) continue;
+      reached.add(index);
+      if (through(index)) pending.push(...this.points[index].succ);
+    }
+    return reached;
+  }
+
+  /** The points from which one of `starts` is reached through predecessors that `through` lets pass. */
+  private backward(starts: number[], preds: number[][], through: (index: number) => boolean): Set<number> {
+    const pending = [...starts];
+    const reached = new Set<number>();
+    while (pending.length > 0) {
+      this.budget.spend();
+      const index = pending.pop()!;
+      if (reached.has(index)) continue;
+      reached.add(index);
+      for (const pred of preds[index]) if (through(pred)) pending.push(pred);
+    }
+    return reached;
+  }
+
+  /** Whether a point runs the destructor of a variable other than `holder`. */
+  private dropsOwner(index: number, holder: Var): boolean {
+    return this.points[index].accesses.some(
+      (access) =>
+        access.kind === 'storageDead' &&
+        access.place.root !== holder &&
+        access.place.proj.length === 0 &&
+        this.dropGlue.has(access.place.root)
+    );
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Move, overwrite, and scope exit each change destruction liveness.
@@ -222,11 +272,13 @@ export class LoanGraph {
     reachable: boolean[]
   ): {
     definitions: Set<number>;
-    deinitializes: Set<number>;
+    moves: Set<number>;
+    ends: Set<number>;
     drops: Set<number>;
   } {
     const definitions = new Set<number>();
-    const deinitializes = new Set<number>();
+    const moves = new Set<number>();
+    const ends = new Set<number>();
     const drops = new Set<number>();
     this.budget.spend(this.points.length);
     for (const [index, point] of this.points.entries()) {
@@ -236,11 +288,12 @@ export class LoanGraph {
       for (const access of point.accesses) {
         if (access.place.root !== place.root || !isPrefix(access.place.proj, place.proj)) continue;
         if (access.kind === 'storageDead' || access.kind === 'write') drops.add(index);
-        if (access.kind === 'storageDead' || access.kind === 'move') deinitializes.add(index);
+        if (access.kind === 'storageDead') ends.add(index);
+        if (access.kind === 'move') moves.add(index);
         if (access.kind === 'write') definitions.add(index);
       }
     }
-    return { definitions, deinitializes, drops };
+    return { definitions, moves, ends, drops };
   }
 
   private liveness(): BitSet[] {

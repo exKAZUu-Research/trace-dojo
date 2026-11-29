@@ -46,6 +46,7 @@ import {
   elementLayout,
   fieldIndex,
   fieldLayout,
+  hasDropGlue,
   isNone,
   type Layout,
   layoutOf,
@@ -295,8 +296,7 @@ export class LoanBuilder {
     let v = this.vars.get(local);
     if (v === undefined) {
       v = this.newVar(local.name, local.type);
-      const slots = dropSlots(local.type);
-      if (slots.length > 0) this.graph.dropLive.set(v, slots);
+      this.graph.setDrops(v, dropSlots(local.type), hasDropGlue(local.type));
       this.vars.set(local, v);
       this.locals.set(v, local);
       if (this.context.captures.includes(local)) this.makeUniversal(v);
