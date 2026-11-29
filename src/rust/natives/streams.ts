@@ -1,6 +1,6 @@
 import { type BuiltinAdt, outputStream } from '../types';
 import { type BufferedWriter, sliceItems, type SliceView, StructValue, UNIT_VALUE, type Value } from '../values';
-import { writeTarget, writeToStream, writtenText } from './io';
+import { appendByteValues, writeTarget, writeToStream, writtenText } from './io';
 import { define, deref, err, type NativeContext, ok } from './support';
 
 define({
@@ -35,9 +35,8 @@ function write(ctx: NativeContext, input: Value, target: Value, written: Value):
     return ok(ctx, written);
   }
   if (kind === 'bytes') {
-    const items = deref(target) as Value[];
     ctx.runtime.allocate(bytes.length);
-    for (const byte of bytes) items.push(byte);
+    appendByteValues(target, bytes);
     return ok(ctx, written);
   }
   const stream = outputStream(ctx.typeArgs[0]);
