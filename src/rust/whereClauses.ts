@@ -2,6 +2,7 @@ import { CompileError } from '../interpreter/diagnostics';
 import type { Generics } from './ast';
 import { compileError, lowerBoundIfTrait, lowerType, type TypeScope } from './items';
 import { checkFnSugarBounds } from './lifetimeElision';
+import { checkConstParamType } from './typeParams';
 import type { TraitRef, Type, TypeParam } from './types';
 
 type LoweringStep = () => void;
@@ -35,6 +36,7 @@ export function lowerInAnyOrder(steps: LoweringStep[]): void {
 export function typeParamBoundSteps(params: TypeParam[], generics: Generics, scope: TypeScope): LoweringStep[] {
   return generics.params.map((param, index) => () => {
     const target = params[index];
+    checkConstParamType(param, scope);
     target.bounds = param.bounds.flatMap((bound) => lowerBoundIfTrait(bound, scope, { kind: 'param', param: target }));
     checkFnSugarBounds(target.bounds, param.span);
   });

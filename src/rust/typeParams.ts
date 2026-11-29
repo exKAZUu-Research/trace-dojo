@@ -1,6 +1,6 @@
-import type { Generics, TypeAst } from './ast';
-import { compileError } from './items';
-import { newTypeParam, type TypeParam } from './types';
+import type { Generics } from './ast';
+import { compileError, lowerType, type TypeScope } from './items';
+import { newTypeParam, shallow, type TypeParam } from './types';
 
 /**
  * The type parameters a generics list declares. A name may be declared once, in the list and in the item around it
@@ -13,9 +13,6 @@ export function declareTypeParams(generics: Generics, enclosing: readonly TypePa
       compileError(param.span, `型引数 ${param.name} は、impl の型引数と同じ名前です。`);
     }
     if (names.has(param.name)) compileError(param.span, `型引数 ${param.name} が2回宣言されています。`);
-    if (param.constType && !isConstParamType(param.constType)) {
-      compileError(param.span, `const の型引数 ${param.name} の型には、整数・bool・char だけを書けます（E0741）。`);
-    }
     names.add(param.name);
   }
   return generics.params.map((param) => {
@@ -26,14 +23,11 @@ export function declareTypeParams(generics: Generics, enclosing: readonly TypePa
   });
 }
 
-/**
- * Whether a const parameter's written type may be one stable Rust allows (an integer, `bool` or `char`): a path, which
- * an alias or `std::primitive::usize` may name, without generic arguments and other than a float, `str` or `String`.
- */
-function isConstParamType(type: TypeAst): boolean {
-  if (type.kind !== 'path') return false;
-  const last = type.path.segments.at(-1)!;
-  return !last.args && !NON_CONST_PARAM_TYPES.has(last.name);
+/** Rejects a const parameter whose type is not one stable Rust allows: an integer, `bool` or `char` (E0741). */
+export function checkConstParamType(param: Generics['params'][number], scope: TypeScope): void {
+  if (!param.constType) return;
+  const type = shallow(lowerType(param.constType, scope));
+  if (type.kind !== 'int' && type.kind !== 'bool' && type.kind !== 'char') {
+    compileError(param.span, `const の型引数 ${param.name} の型には、整数・bool・char だけを書けます（E0741）。`);
+  }
 }
-
-const NON_CONST_PARAM_TYPES = new Set(['f32', 'f64', 'str', 'String']);

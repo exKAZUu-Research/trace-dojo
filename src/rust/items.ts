@@ -46,7 +46,7 @@ import {
 } from './stdNames';
 import { TraitSolver } from './traits';
 import { typeAlias } from './typeAliases';
-import { declareTypeParams } from './typeParams';
+import { checkConstParamType, declareTypeParams } from './typeParams';
 import {
   adt,
   type AdtDef,
@@ -704,6 +704,7 @@ export class ItemCollector {
     const scope: TypeScope = { module, params, selfType, assocParams, ownParams: own, implTrait: impl?.trait };
     lowerInAnyOrder([
       ...item.generics.params.map((param, index) => () => {
+        checkConstParamType(param, scope);
         own[index].bounds = param.bounds.flatMap((bound) =>
           lowerBoundIfTrait(bound, scope, { kind: 'param', param: own[index] })
         );
