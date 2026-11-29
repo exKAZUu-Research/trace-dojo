@@ -70,6 +70,7 @@ import {
   STR,
   type Subst,
   substitute,
+  substituteTraitRef,
   type TraitDef,
   type TraitRef,
   type Type,
@@ -912,27 +913,35 @@ export function lookupScalarConstant(
   return found && { def: found.def, selfType };
 }
 
+/**
+ * The constant `Type::NAME` names: an inherent impl's, else the one trait impl of the type that gives it, by its own
+ * constant or its trait's default (`trait` set then); two traits giving it are ambiguous, as rustc reports (E0034).
+ */
 export function lookupAssociatedConst(
   solver: TraitSolver,
   module: Module,
   selfType: Type,
   name: string,
   span: Span
-): { def: ConstDef; subst: Subst } | undefined {
-  for (const impl of module.program.impls) {
-    const def = impl.consts.get(name);
-    if (!def) continue;
-    const subst = solver.matchImpl(impl, selfType);
-    if (!subst) continue;
-    if (
-      !def.module.isStd &&
-      !visibleFrom(visibilityScope(def.ast.vis, def.module.namedModule, def.ast.span), module.namedModule)
-    ) {
+): { def: ConstDef; subst: Subst; trait?: TraitRef } | undefined {
+  const found = module.program.impls.flatMap((impl) => {
+    const def =
+      impl.consts.get(name) ??
+      (impl.trait?.trait.consts.get(name)?.ast.value ? impl.trait.trait.consts.get(name) : undefined);
+    const subst = def && solver.matchImpl(impl, selfType);
+    if (!subst) return [];
+    return [{ def, subst, trait: impl.trait && substituteTraitRef(impl.trait, subst) }];
+  });
+  const inherent = found.find((each) => !each.trait);
+  if (!inherent && found.length > 1) compileError(span, `定数 ${name} が、複数のトレイトにあります（E0034）。`);
+  const chosen = inherent ?? found[0];
+  if (chosen?.def.impl && !chosen.def.module.isStd) {
+    const { ast, module: owner } = chosen.def;
+    if (!visibleFrom(visibilityScope(ast.vis, owner.namedModule, ast.span), module.namedModule)) {
       compileError(span, `${name} は非公開です（pub が付いていません）。`);
     }
-    return { def, subst };
   }
-  return undefined;
+  return chosen && (chosen.def.impl ? { def: chosen.def, subst: chosen.subst } : chosen);
 }
 
 /** Resolves every import of a module and the modules in it, reporting imports that name nothing, as rustc does. */

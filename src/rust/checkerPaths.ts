@@ -29,6 +29,7 @@ import {
   type AdtDef,
   allSupertraits,
   CHAR,
+  type ConstDef,
   type FnDef,
   freshVar,
   intType,
@@ -340,6 +341,7 @@ function associatedConst(c: Checker, t: Type, name: string, span: Span): PathRes
   const found = lookupAssociatedConst(c.solver, c.body.module, t, name, span);
   if (!found) return traitConst(c, t, name);
   const { def, subst } = found;
+  if (found.trait) return traitDefault(def, found.trait, t);
   return {
     kind: 'const',
     def,
@@ -359,8 +361,11 @@ function traitConst(c: Checker, t: Type, name: string): PathRes | undefined {
         return subst ? [substituteTraitRef(impl.trait, subst)] : [];
       });
   const ref = refs.find((candidate) => candidate.trait.consts.has(name));
-  if (!ref) return undefined;
-  const def = ref.trait.consts.get(name)!;
+  return ref && traitDefault(ref.trait.consts.get(name)!, ref, t);
+}
+
+/** A trait's constant, of the trait reference `ref` on `t`. */
+function traitDefault(def: ConstDef, ref: TraitRef, t: Type): PathRes {
   const subst = new Map([
     [ref.trait.self, t],
     ...ref.trait.params.map((param, index): [TypeParam, Type] => [param, ref.args[index]]),

@@ -10,7 +10,6 @@ import {
   lookupValue,
   lowerType,
   resolveTraitPath,
-  resolveTypePath,
   type TypeScope,
 } from './items';
 import { castValue, floatArith, intArith, wrap } from './ops';
@@ -687,7 +686,7 @@ function constScalarPath(path: PathAst, scope: TypeScope, state: ConstEvaluation
 /** The constant a path names: `<T as Trait>::NAME` names the one of that impl. */
 function scalarConstant(path: PathAst, scope: TypeScope): { def: ConstDef; selfType: Type | undefined } | undefined {
   const qualified = path.segments[0].qualified;
-  if (!qualified) return lookupScalarConstant(path, scope) ?? traitDefaultConstant(path, scope);
+  if (!qualified) return lookupScalarConstant(path, scope);
   if (path.segments.length !== 2) return;
   const selfType = lowerType(qualified.self, scope);
   const name = path.segments[1].name;
@@ -702,40 +701,6 @@ function scalarConstant(path: PathAst, scope: TypeScope): { def: ConstDef; selfT
   );
   const def = impl?.consts.get(name) ?? (impl && trait.consts.get(name));
   return def && { def, selfType };
-}
-
-/**
- * The default a trait gives a constant that `Type::NAME` names, where the type's impl of the trait leaves it out; two
- * traits giving one are ambiguous, as rustc reports (E0034).
- */
-function traitDefaultConstant(
-  path: PathAst,
-  scope: TypeScope
-): { def: ConstDef; selfType: Type | undefined } | undefined {
-  const selfType = ownerType(path, scope);
-  if (!selfType) return;
-  const name = path.segments.at(-1)!.name;
-  const solver = new TraitSolver(scope.module.program, new Unifier());
-  const defaults = scope.module.program.impls.flatMap((impl) => {
-    const def = impl.trait?.trait.consts.get(name);
-    return def?.ast.value && solver.matchImpl(impl, selfType) ? [def] : [];
-  });
-  if (defaults.length > 1) compileError(path.span, `定数 ${name} が、複数のトレイトにあります（E0034）。`);
-  return defaults[0] && { def: defaults[0], selfType };
-}
-
-/** The type a path's segments before its last name (`m::Q` of `m::Q::K`, `Self`, `i32`), if they name one. */
-function ownerType(path: PathAst, scope: TypeScope): Type | undefined {
-  const prefix = path.segments.slice(0, -1);
-  if (prefix.length === 0) return;
-  if (prefix.length === 1 && prefix[0].name === 'Self') return scope.selfType;
-  const owner = resolveTypePath(
-    prefix.map((segment) => segment.name),
-    scope.module,
-    path.span
-  );
-  if (owner.kind === 'mod') return;
-  return lowerType({ kind: 'path', path: { ...path, segments: prefix }, span: path.span }, scope);
 }
 
 function declaredScalarType(def: ConstDef): Type | undefined {
