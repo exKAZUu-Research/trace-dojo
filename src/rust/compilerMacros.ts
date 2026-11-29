@@ -1,6 +1,6 @@
 import type { Expr, FormatArgs, FormatPiece, MacroCall, Span } from './ast';
 import { stringByteLength, stringCapacity, StringGrowth } from './capacity';
-import type { Compiler, Eval } from './compiler';
+import type { Compiler, Eval, PlaceEval } from './compiler';
 import { derefAll, evaluateValues, stringish, withEvaluatedValues } from './compilerCommon';
 import { compilePatternInput, takesWhole } from './compilerPatterns';
 import { borrowedOperand } from './compilerTemporaries';
@@ -17,6 +17,7 @@ import { runtimeType } from './runtimeTypes';
 import { outputStream, resolve, shallow, type Type, typeToString } from './types';
 import { utf8Length } from './utf8';
 import {
+  AccessorPlace,
   BorrowGuard,
   type BufferedWriter,
   DynValue,
@@ -123,7 +124,8 @@ function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
   const file = writeTarget(inner);
   if (file) return writeFile(c.program, target, format, newline, file, macro.target.span);
   if (written.kind === 'dyn' || written.kind === 'param') {
-    return writeAbstract(c, target, written, { format, newline, span: macro.target.span });
+    const place = c.place(macro.target.kind === 'ref' ? macro.target.operand : macro.target);
+    return writeAbstract(c, target, place, written, { format, newline, span: macro.target.span });
   }
   return writeFormatter(c.program, target, format, newline);
 }
@@ -184,7 +186,7 @@ function writeToFile(
 }
 
 /** `write!` to a `dyn Write` or a `W: Write`, which writes as the writer it holds when it runs does. */
-function writeAbstract(c: Compiler, target: Eval, writer: Type, text: WrittenText): Eval {
+function writeAbstract(c: Compiler, target: Eval, place: PlaceEval, writer: Type, text: WrittenText): Eval {
   const { program } = c;
   const { format, newline, span } = text;
   const declared = writer.kind === 'dyn' ? undefined : runtimeType(writer);
@@ -193,6 +195,9 @@ function writeAbstract(c: Compiler, target: Eval, writer: Type, text: WrittenTex
     let type = declared?.(frame);
     if (value instanceof DynValue) [type, value] = [value.type, writerOf(value.value)];
     const t = writtenType(type!);
+    if (t.kind === 'adt' && t.def.builtin === 'String') {
+      return writeIntoString(program, stringPlace(place(frame)), format, frame, newline);
+    }
     const stream = outputStream(t);
     if (stream) {
       writeFormattedStream(frame, format, stream, newline, span);
@@ -260,29 +265,46 @@ function writeString(
 ): Eval {
   const place = c.place(targetExpr.kind === 'ref' ? targetExpr.operand : targetExpr);
   const { program } = c;
-  return (frame) => {
-    const p = stringPlace(throughRef ? (target(frame) as Place) : place(frame));
-    const before = textOf(p);
-    const growth = new StringGrowth(stringCapacity(p), stringByteLength(p));
-    const { text, failed } = formatPartly(format, frame, (chunk) => growth.write(chunk));
-    const suffix = failed ? '' : newline;
-    growth.write(suffix);
-    const written = text + suffix;
-    frame.runtime.allocateString(before.length + written.length, written.length);
-    growth.store(p, before + written);
-    return writeResult(program, failed);
-  };
+  return (frame) =>
+    writeIntoString(program, stringPlace(throughRef ? (target(frame) as Place) : place(frame)), format, frame, newline);
 }
 
-/** The place of the `String` a `write!` target holds, through a reference to it or a lock's or a `RefCell`'s guard. */
+/** Appends a `write!`'s text to the `String` at a place, growing its capacity as `String` does. */
+function writeIntoString(program: Program, p: Place, format: FormatEval, frame: Frame, newline: string): Value {
+  const before = textOf(p);
+  const growth = new StringGrowth(stringCapacity(p), stringByteLength(p));
+  const { text, failed } = formatPartly(format, frame, (chunk) => growth.write(chunk));
+  const suffix = failed ? '' : newline;
+  growth.write(suffix);
+  const written = text + suffix;
+  frame.runtime.allocateString(before.length + written.length, written.length);
+  growth.store(p, before + written);
+  return writeResult(program, failed);
+}
+
+/**
+ * The place of the `String` a `write!` target holds, through a reference to it, a `dyn Write` or a lock's or a
+ * `RefCell`'s guard.
+ */
 function stringPlace(target: Place): Place {
   let place = target;
   for (;;) {
     const value = place.get();
     if (value instanceof BorrowGuard) place = value.place();
     else if (isPlace(value)) place = value;
+    else if (value instanceof DynValue && isPlace(value.value)) place = value.value;
+    else if (value instanceof DynValue) return dynHeld(place);
     else return place;
   }
+}
+
+/** The place of what a `&mut dyn Write`'s place holds, which writes back through it. */
+function dynHeld(place: Place): Place {
+  return new AccessorPlace(
+    () => (place.get() as DynValue).value,
+    (value) => place.set(value),
+    place
+  );
 }
 
 function writeResult(program: Program, failed: boolean): Value {

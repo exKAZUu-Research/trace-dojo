@@ -60,18 +60,24 @@ function writeMacro(c: Checker, macro: Extract<MacroCall, { kind: 'write' }>): T
   const inner = target.kind === 'ref' ? normalize(shallow(target.target)) : target;
   const isFormatter = inner.kind === 'adt' && inner.def.builtin === 'Formatter';
   const written = writtenType(target);
-  const isString = written.kind === 'adt' && written.def.builtin === 'String';
-  const stream = outputStream(written) ?? writeTarget(inner) ?? abstractIoWriter(c, written, macro.target.span);
-  if (!isFormatter && !isString && !stream) rejectWriteTarget(macro.target.span, target, written);
-  if (isString || stream) checkWriterTrait(c, macro.target, stream ? 'io' : 'fmt');
+  const writer = writerTrait(c, inner, written, macro.target.span);
+  if (!isFormatter && !writer) rejectWriteTarget(macro.target.span, target, written);
+  if (writer) checkWriterTrait(c, macro.target, writer);
   const derefs = target.kind === 'ref' ? ([target.mutable ? 'mutRef' : 'ref'] as const) : [];
   requireMutablePlace(c, macro.target, 'write! で書き込む', derefs);
   if (macro.format) formatArgs(c, macro.format);
-  return c.program.builtinType('Result', [UNIT, c.program.builtinType(stream ? 'IoError' : 'FmtError')]);
+  return c.program.builtinType('Result', [UNIT, c.program.builtinType(writer === 'io' ? 'IoError' : 'FmtError')]);
+}
+
+/** The `Write` trait a `write!` writes by into a target other than a `Formatter`: `fmt` for a `String`, `io` for I/O. */
+function writerTrait(c: Checker, inner: Type, written: Type, span: Span): 'io' | 'fmt' | undefined {
+  if (written.kind === 'adt' && written.def.builtin === 'String') return 'fmt';
+  if (outputStream(written) ?? writeTarget(inner)) return 'io';
+  return abstractWriter(c, written, span);
 }
 
 function rejectWriteTarget(span: Span, target: Type, written: Type): never {
-  // A writer known only by its trait (`dyn fmt::Write`, `W: fmt::Write`), or a `BufWriter` over a writer other than a
+  // A writer known only by a trait other than `io::Write` or `fmt::Write`, or a `BufWriter` over a writer other than a
   // file or a standard stream, is beyond what `write!` reaches here.
   const bufWriter = written.kind === 'adt' && written.def.builtin === 'BufWriter';
   if (written.kind === 'dyn' || written.kind === 'param' || bufWriter) {
@@ -83,13 +89,18 @@ function rejectWriteTarget(span: Span, target: Type, written: Type): never {
   );
 }
 
-/** A `dyn io::Write` or a type parameter bounded by it, whose writer `write!` finds when it runs. */
-function abstractIoWriter(c: Checker, written: Type, span: Span): 'io' | undefined {
-  const write = resolveTypePath(['io', 'Write'], c.program.std, span);
-  if (write.kind !== 'trait') return undefined;
-  if (written.kind === 'dyn') return written.trait.trait === write.def ? 'io' : undefined;
-  if (written.kind !== 'param') return undefined;
-  return c.solver.implements(written, { trait: write.def, args: [] }) === 'yes' ? 'io' : undefined;
+/**
+ * The `Write` trait a `dyn Write` or a type parameter bounded by one writes by (`io` or `fmt`), whose writer `write!`
+ * finds when it runs.
+ */
+function abstractWriter(c: Checker, written: Type, span: Span): 'io' | 'fmt' | undefined {
+  if (written.kind !== 'dyn' && written.kind !== 'param') return undefined;
+  return (['io', 'fmt'] as const).find((module) => {
+    const write = resolveTypePath([module, 'Write'], c.program.std, span);
+    if (write.kind !== 'trait') return false;
+    if (written.kind === 'dyn') return written.trait.trait === write.def;
+    return c.solver.implements(written, { trait: write.def, args: [] }) === 'yes';
+  });
 }
 
 function checkWriterTrait(
