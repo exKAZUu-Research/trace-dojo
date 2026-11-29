@@ -51,6 +51,18 @@ export class Scheduler {
   private readonly joining = new Map<number, number>();
   /** Whether a thread's panic printed the backtrace note, which a process prints once. */
   panicked = false;
+  /** The locks a thread has taken, of which those with holders are held. */
+  readonly locks = new Set<CellBox>();
+
+  /** Whether the running thread holds a lock, which a thread it started on top of it could only wait for. */
+  holdsLock(): boolean {
+    const current = this.running.at(-1) ?? 1;
+    for (const cell of this.locks) {
+      if (cell.holders.length === 0) this.locks.delete(cell);
+      else if (cell.holders.includes(current)) return true;
+    }
+    return false;
+  }
 
   /**
    * Runs `body` as the current thread waiting until `ready`, which the threads it runs meanwhile may make true;
@@ -252,6 +264,7 @@ function lock(ctx: NativeContext, target: CellBox, mutable: boolean): Value {
   }
   target.borrows = mutable ? -1 : target.borrows + 1;
   target.holders.push(current);
+  threads.locks.add(target);
   const { runtime } = ctx;
   const guard = new BorrowGuard(target, mutable, () => runtime.unwinding, current);
   runtime.liveGuards.push(guard);
@@ -390,8 +403,10 @@ define({
   },
   'std::thread::scope': ([f], ctx) => threadScope(ctx, f),
   'std::thread::sleep': (_args, ctx) => {
-    // A sleeping thread could go on at any time, which a thread it runs on top of may be waiting for.
+    // A sleeping thread could go on at any time, which a thread it runs on top of may be waiting for. While it holds a
+    // lock, the others start later, as one that took the lock would wait until it lets go.
     const threads = scheduler(ctx);
+    if (threads.holdsLock()) return UNIT_VALUE;
     threads.waiting(
       () => true,
       () => threads.runAll(ctx)
@@ -399,7 +414,8 @@ define({
     return UNIT_VALUE;
   },
   'std::thread::yield_now': (_args, ctx) => {
-    scheduler(ctx).runAll(ctx);
+    const threads = scheduler(ctx);
+    if (!threads.holdsLock()) threads.runAll(ctx);
     return UNIT_VALUE;
   },
   'std::thread::current': (_args, ctx) => scheduler(ctx).running.at(-1) ?? 1,
