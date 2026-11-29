@@ -39,13 +39,13 @@ export function tokenText(tokens: Node[], spacedOperators = false): string {
 }
 
 /**
- * Whether rustc keeps a space between two tokens: never inside brackets, around `.`, or before `,` and `;`. Its token
- * printing (`stringify!`) keeps the source's space before `[` and before the `(` of a keyword; its expression printing
- * (`assert!`'s message) drops it before a call's `(` and an index's `[`.
+ * Whether rustc keeps a space between two tokens: never inside brackets or an empty brace group, around `.`, or before
+ * `,` and `;`. Its token printing (`stringify!`) keeps the source's space before `[` and before the `(` of a keyword;
+ * its expression printing (`assert!`'s message) drops it before a call's `(` and an index's `[`.
  */
 function joinsAfter(previous: string, next: string, expression: boolean): boolean {
   if ([' ', '(', '[', '.'].includes(previous)) return false;
-  if ([',', ';', ')', ']', '.'].includes(next)) return false;
+  if ([',', ';', ')', ']', '.'].includes(next) || (previous === '{' && next === '}')) return false;
   if (!expression) return next !== '(' || spacedBeforeParen(previous);
   if (next === '(' || next === '[') return !/^[\p{L}\p{N}_)\]]/u.test(previous.at(-1) ?? '');
   return true;
