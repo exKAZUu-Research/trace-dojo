@@ -60,3 +60,12 @@ export interface GenerationAdapter<T> {
   evaluate: (source: string) => Evaluation<T>;
   equals: (left: T, right: T) => boolean;
 }
+
+export interface MainGenerationInput {
+  kind: 'main';
+  language: 'java' | 'javascript';
+  programTemplate: string;
+  format: ChallengeFormat;
+  selectors: readonly Selector[];
+  seed: string;
+}

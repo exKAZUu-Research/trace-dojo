@@ -20,7 +20,12 @@ const ChallengePage: MyAuthorizedNextPageOrLayout<
   const formats = isManifestCourse(params.courseId)
     ? availableFormats(params.courseId, params.lectureId, 'challenge')
     : undefined;
-  if (formats && (formats.length === 0 || (initialFormat && !formats.includes(initialFormat)))) notFound();
+  if (
+    formats &&
+    (formats.length === 0 ||
+      (searchParams.format !== undefined && (!initialFormat || !formats.includes(initialFormat))))
+  )
+    notFound();
   return (
     <ChallengePageOnClient
       formats={formats}

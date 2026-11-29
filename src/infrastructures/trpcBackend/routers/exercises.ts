@@ -13,7 +13,7 @@ import { GRADING_STAGE } from '@/problems/fillInBlank/gradingStage';
 import { MAX_JAVA_PROGRAM_LENGTH } from '@/problems/fillInBlank/javaProgram';
 import { type Confirmation, confirmationSchema, type GenerationOffer } from '@/problems/generation/offer';
 import { generatedProblemSchema } from '@/problems/generation/snapshot';
-import type { ChallengeFormat as JavaChallengeFormat } from '@/problems/generation/types';
+import type { ChallengeFormat } from '@/problems/generation/types';
 import { practiceIdToDefinition } from '@/problems/practice/definitions';
 import { type CourseId, courseIdToLectureIds, getProblemProgram, isManifestCourse } from '@/problems/problemData';
 import type { RegularExerciseDisplay, RegularExerciseState } from '@/problems/regular/exerciseProblem';
@@ -23,10 +23,9 @@ import { db } from '../../database';
 import { authorize } from '../middlewares';
 import { procedure } from '../trpc';
 
-type ProblemFormat = JavaChallengeFormat | 'regular';
+type ProblemFormat = ChallengeFormat | 'regular';
 type LearningMode = 'challenge' | 'practice';
 const learningModeSchema = z.enum(['challenge', 'practice']).default('challenge');
-const challengeModeSchema = z.literal('challenge').default('challenge');
 const locationSchema = z.object({ courseId: z.string(), lectureId: z.string() });
 /**
  * Set by a page that traces the returned template itself. Optional only to tell a page opened before the browser
@@ -43,7 +42,7 @@ const startSchema = z.union([
     .strict(),
   locationSchema.extend({
     problemFormat: z.enum(['fillInBlank', 'bugFix']).optional(),
-    learningMode: challengeModeSchema,
+    learningMode: learningModeSchema,
     confirmation: confirmationSchema.optional(),
   }),
 ]);
@@ -59,19 +58,19 @@ const nextSchema = z.union([
   locationSchema.extend({
     sessionId: z.number().int().positive(),
     problemFormat: z.enum(['fillInBlank', 'bugFix']).optional(),
-    learningMode: challengeModeSchema,
+    learningMode: learningModeSchema,
     confirmation: confirmationSchema.optional(),
   }),
 ]);
 const submissionSchema = locationSchema.extend({
   problemFormat: z.enum(['fillInBlank', 'bugFix']).optional(),
-  learningMode: challengeModeSchema,
+  learningMode: learningModeSchema,
   sessionId: z.number().int().positive(),
   code: z.string().min(1).max(MAX_JAVA_PROGRAM_LENGTH),
   // Optional only to tell a page opened before the browser graded to reload: see `assertSentByCurrentPage`.
   status: z.enum(['correct', 'incorrect']).optional(),
 });
-type JavaSubmission = z.infer<typeof submissionSchema> & { status: 'correct' | 'incorrect' };
+type CodeSubmission = z.infer<typeof submissionSchema> & { status: 'correct' | 'incorrect' };
 const regularSubmissionSchema = locationSchema
   .extend({
     sessionId: z.number().int().positive(),
@@ -91,22 +90,13 @@ const regularSubmissionSchema = locationSchema
 const switchSchema = locationSchema
   .extend({ sessionId: z.number().int().positive(), learningMode: learningModeSchema })
   .strict();
-const endSchema = z.union([
-  locationSchema
-    .extend({
-      sessionId: z.number().int().positive(),
-      problemFormat: z.literal('regular'),
-      learningMode: learningModeSchema,
-    })
-    .strict(),
-  locationSchema
-    .extend({
-      sessionId: z.number().int().positive(),
-      problemFormat: z.enum(['fillInBlank', 'bugFix']),
-      learningMode: challengeModeSchema,
-    })
-    .strict(),
-]);
+const endSchema = locationSchema
+  .extend({
+    sessionId: z.number().int().positive(),
+    problemFormat: z.enum(['regular', 'fillInBlank', 'bugFix']),
+    learningMode: learningModeSchema,
+  })
+  .strict();
 // Outstanding generation offers expire when this server restarts. Persisted sessions need no ticket.
 const ticketKey = randomBytes(32);
 const queues = new Map<string, Promise<unknown>>();
@@ -117,7 +107,7 @@ export const exerciseProcedures = {
     .use(authorize)
     .input(startSchema)
     .mutation(async ({ ctx, input }) => {
-      checkedLecture(input.courseId, input.lectureId);
+      checkAccess(input);
       const format = input.problemFormat ?? 'fillInBlank';
       if (input.problemFormat === 'regular') assertSentByCurrentPage(input.tracesInBrowser);
       const userId = ctx.session.superTokensUserId;
@@ -132,7 +122,7 @@ export const exerciseProcedures = {
     .use(authorize)
     .input(endSchema)
     .mutation(async ({ ctx, input }) => {
-      checkedLecture(input.courseId, input.lectureId);
+      checkAccess(input);
       const userId = ctx.session.superTokensUserId;
       const { learningMode, problemFormat } = input;
       ownedSession(input.sessionId, userId, input.courseId, input.lectureId, problemFormat, learningMode);
@@ -157,7 +147,7 @@ export const exerciseProcedures = {
     .use(authorize)
     .input(nextSchema)
     .mutation(async ({ ctx, input }) => {
-      checkedLecture(input.courseId, input.lectureId);
+      checkAccess(input);
       const format = input.problemFormat ?? 'fillInBlank';
       const userId = ctx.session.superTokensUserId;
       const mode = input.learningMode;
@@ -193,11 +183,11 @@ export const exerciseProcedures = {
     .input(submissionSchema)
     .mutation(async ({ ctx, input }) => {
       const receivedAt = new Date();
-      checkedLecture(input.courseId, input.lectureId);
+      checkAccess(input);
       const userId = ctx.session.superTokensUserId;
       const format = input.problemFormat ?? 'fillInBlank';
       assertNotEnded(
-        ownedSession(input.sessionId, userId, input.courseId, input.lectureId, format, 'challenge', receivedAt),
+        ownedSession(input.sessionId, userId, input.courseId, input.lectureId, format, input.learningMode, receivedAt),
         receivedAt
       );
       // A request repeated while its first copy is being saved must not store the submission twice.
@@ -207,7 +197,7 @@ export const exerciseProcedures = {
       const { status } = input;
       assertSentByCurrentPage(status);
       const saving = enqueue(input.sessionId, () =>
-        saveJavaSubmission(userId, { ...input, status }, receivedAt, format)
+        saveCodeSubmission(userId, { ...input, status }, receivedAt, format)
       );
       savingSubmissions.set(key, saving);
       try {
@@ -220,7 +210,7 @@ export const exerciseProcedures = {
     .use(authorize)
     .input(regularSubmissionSchema)
     .mutation(async ({ ctx, input }) => {
-      checkedLecture(input.courseId, input.lectureId);
+      checkAccess({ ...input, problemFormat: 'regular' });
       const userId = ctx.session.superTokensUserId;
       assertNotEnded(
         ownedSession(input.sessionId, userId, input.courseId, input.lectureId, 'regular', input.learningMode)
@@ -233,7 +223,7 @@ export const exerciseProcedures = {
     .use(authorize)
     .input(switchSchema)
     .mutation(async ({ ctx, input }) => {
-      checkedLecture(input.courseId, input.lectureId);
+      checkAccess({ ...input, problemFormat: 'regular' });
       const userId = ctx.session.superTokensUserId;
       return await enqueue(input.sessionId, () =>
         db.transaction((tx) => {
@@ -287,12 +277,24 @@ const serialize = async <T>(key: string, action: () => T | Promise<T>): Promise<
     if (queues.get(key) === queued) queues.delete(key);
   }
 };
-const checkedLecture = (courseId: string, lectureId: string): void => {
+const checkAccess = ({
+  courseId,
+  lectureId,
+  problemFormat,
+  learningMode,
+}: {
+  courseId: string;
+  lectureId: string;
+  problemFormat?: ProblemFormat;
+  learningMode: LearningMode;
+}): void => {
   if (
     !Object.hasOwn(courseIdToLectureIds, courseId) ||
     !courseIdToLectureIds[courseId as CourseId]?.includes(lectureId)
   )
     throw new TRPCError({ code: 'NOT_FOUND' });
+  if (learningMode === 'practice' && problemFormat !== 'regular' && !isManifestCourse(courseId))
+    throw new TRPCError({ code: 'BAD_REQUEST' });
 };
 const periodStart = (at = new Date()): Date | undefined => getLearningPeriodFilter(at).createdAt?.gte;
 const validateRegularState = (session: ExerciseSession): void => {
@@ -344,9 +346,10 @@ const resumableProblem = (
   format: ProblemFormat,
   mode: LearningMode
 ): ((row: ExerciseSession) => boolean) => {
-  if (format !== 'regular' && !isManifestCourse(courseId)) return (row) => row.generatedProblem !== null;
-  // Regular exercise banks resume only their current problems, except for the checking course.
-  if (courseId === 'test' && mode === 'challenge') return () => true;
+  if (!isManifestCourse(courseId) && mode === 'challenge') {
+    if (format !== 'regular') return (row) => row.generatedProblem !== null;
+    if (courseId === 'test') return () => true;
+  }
   const candidates = new Set(getExerciseCandidates(courseId, lectureId, mode, format));
   return (row) => candidates.has(row.problemId) && (format === 'regular' || row.generatedProblem !== null);
 };
@@ -386,7 +389,7 @@ const createFromCandidates = (
   const candidates = configured.length > 1 ? configured.filter((id) => id !== previous?.problemId) : configured;
   const seed = confirmation?.seed ?? randomUUID();
   const ticket = createHmac('sha256', ticketKey)
-    .update(JSON.stringify([userId, courseId, lectureId, format, predecessor, periodStart()?.getTime(), seed]))
+    .update(JSON.stringify([userId, courseId, lectureId, mode, format, predecessor, periodStart()?.getTime(), seed]))
     .digest('hex');
   if (format !== 'regular' && !confirmation) {
     return {
@@ -531,13 +534,13 @@ const saveRegularVerdict = (
     if (!updated) throw new TRPCError({ code: 'CONFLICT' });
     return toRegularState(updated);
   });
-const saveJavaSubmission = (
+const saveCodeSubmission = (
   userId: string,
-  { sessionId, courseId, lectureId, code, status }: JavaSubmission,
+  { sessionId, courseId, lectureId, code, status, learningMode }: CodeSubmission,
   receivedAt: Date,
-  format: JavaChallengeFormat
+  format: ChallengeFormat
 ): void => {
-  const session = ownedSession(sessionId, userId, courseId, lectureId, format, 'challenge', receivedAt);
+  const session = ownedSession(sessionId, userId, courseId, lectureId, format, learningMode, receivedAt);
   assertNotEnded(session, receivedAt);
   savedChallenge(session);
   db.transaction((tx) => {

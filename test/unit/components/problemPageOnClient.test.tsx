@@ -16,16 +16,23 @@ import {
 
 const infrastructure = vi.hoisted(() => ({
   isAdmin: false,
+  courseId: 'test',
+  lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
+  admit: vi.fn(),
   problemId: 'test3',
   save: vi.fn(),
   update: vi.fn(),
   start: vi.fn(),
 }));
+vi.mock(import('../../../src/problems/courses/registeredCourses'), async (original) => {
+  const { manifestSessionCourse } = await import('../../helpers/manifestSessionCourse');
+  return { ...(await original()), courseManifests: [manifestSessionCourse] };
+});
 vi.mock('next/navigation', () => ({
   notFound: vi.fn(),
   useParams: () => ({
-    courseId: 'test',
-    lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
+    courseId: infrastructure.courseId,
+    lectureId: infrastructure.lectureId,
     problemId: infrastructure.problemId,
   }),
   useRouter: () => ({ push: vi.fn() }),
@@ -44,6 +51,7 @@ vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
     submitRegularExercise: { useMutation: () => ({ mutateAsync: vi.fn() }) },
     switchRegularExerciseToStep: { useMutation: () => ({ mutateAsync: vi.fn() }) },
     countIncorrectSubmissions: { useQuery: () => ({ refetch: vi.fn() }) },
+    admitGeneratedProblem: { useMutation: () => ({ mutateAsync: infrastructure.admit }) },
     createProblemSubmission: { useMutation: () => ({ mutateAsync: vi.fn() }) },
     createFillInBlankSubmission: { useMutation: () => ({ mutateAsync: infrastructure.save }) },
     updateProblemSession: { useMutation: () => ({ mutate: vi.fn(), mutateAsync: infrastructure.update }) },
@@ -53,6 +61,10 @@ vi.mock('../../../src/problems/browserProblemRunner', async () => {
   const { nodeRunner } = await import('../../helpers/nodeProblems');
   return { getBrowserProblemRunner: () => nodeRunner };
 });
+vi.mock(import('../../../src/problems/generation/generateInBrowser'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  generateMainInBrowser: vi.fn(),
+}));
 vi.mock(import('../../../src/problems/fillInBlank/grade'), async (importOriginal) => {
   const original = await importOriginal();
   return { ...original, gradeFillInBlankCode: vi.fn(original.gradeFillInBlankCode) };
@@ -63,9 +75,12 @@ import { ProblemPageOnClient } from '../../../src/app/(withAuth)/courses/[course
 import { challengeBases } from '../../../src/problems/catalog/java/definitions';
 import { selectorsFor } from '../../../src/problems/courses/generationPolicies';
 import { gradeFillInBlankCode } from '../../../src/problems/fillInBlank/grade';
+import { generateMainInBrowser } from '../../../src/problems/generation/generateInBrowser';
+import { instantiateMainExercise } from '../../../src/problems/generation/instantiate';
 import { generateJavaExercise } from '../../../src/problems/generation/languages/java/generate';
-import { getProblemProgram } from '../../../src/problems/problemData';
+import { getMainEntry, getProblemProgram } from '../../../src/problems/problemData';
 import { blankPrograms } from '../../fixtures/blankPrograms';
+import { manifestSessionCourse } from '../../helpers/manifestSessionCourse';
 import { waitForProblemPreparation } from '../../helpers/problemPreparation';
 
 const grade = vi.mocked(gradeFillInBlankCode);
@@ -73,6 +88,8 @@ const grade = vi.mocked(gradeFillInBlankCode);
 beforeEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+  infrastructure.courseId = 'test';
+  infrastructure.lectureId = '8d692b48-8c19-4679-8d8f-3f27a051d44d';
   infrastructure.isAdmin = false;
   infrastructure.problemId = 'test3';
   grade.mockReset();
@@ -142,6 +159,96 @@ const renderPage = async (
   await waitForProblemPreparation();
   return rendered;
 };
+
+test('an unadmitted Java exercise reopens with its session seed after the authored seed changes', async () => {
+  infrastructure.courseId = manifestSessionCourse.id;
+  infrastructure.lectureId = 'movement';
+  infrastructure.problemId = 'drawingFixture-corner-fillInBlank';
+  const entry = getMainEntry(infrastructure.courseId, infrastructure.lectureId, infrastructure.problemId)!;
+  const seed = 'opened-before-authoring-change';
+  const input = {
+    kind: 'main' as const,
+    language: entry.language,
+    programTemplate: entry.program,
+    seed,
+    selectors: entry.selectors,
+    format: 'fillInBlank' as const,
+  };
+  const original = instantiateMainExercise(input)!;
+  const laterSeed = Array.from({ length: 32 }, (_, i) => String(i)).find(
+    (seed) => instantiateMainExercise({ ...input, seed })?.displayProgram !== original.displayProgram
+  );
+  expect(laterSeed).toBeDefined();
+  vi.mocked(generateMainInBrowser)
+    .mockRejectedValueOnce(new Error('Worker unavailable'))
+    .mockImplementation((request) => Promise.resolve(instantiateMainExercise(request)));
+  infrastructure.admit.mockImplementation(({ snapshot }) => Promise.resolve(snapshot));
+  const session = {
+    id: 51,
+    problemId: entry.id,
+    problemType: 'fillInBlank',
+    problemVariablesSeed: seed,
+  } as never;
+  const open = (authoredSeed: string): ReturnType<typeof render> =>
+    render(
+      <ChakraProvider>
+        <ProblemPageOnClient
+          initialProblemSession={session}
+          mainEntry={{ ...entry, seed: authoredSeed }}
+          userId="user-1"
+        />
+      </ChakraProvider>
+    );
+  const first = open(seed);
+  await screen.findByRole('button', { name: 'ページを再読み込み' });
+  first.unmount();
+  open(laterSeed!);
+  const editor = await screen.findByRole('textbox', { name: 'Javaコード' });
+  expectJavaSource(editor, original.displayProgram);
+});
+
+test('a resumed repair restores submitted code and grades against the admitted target', async () => {
+  infrastructure.courseId = manifestSessionCourse.id;
+  infrastructure.lectureId = 'movement';
+  infrastructure.problemId = 'drawingFixture-corner-bugFix';
+  const entry = getMainEntry(infrastructure.courseId, infrastructure.lectureId, infrastructure.problemId)!;
+  const snapshot = instantiateMainExercise({
+    kind: 'main',
+    language: entry.language,
+    programTemplate: entry.program,
+    seed: entry.seed,
+    selectors: entry.selectors,
+    format: 'bugFix',
+  })!;
+  const lastSubmittedCode = 'class Main { public static void main(String[] args) {} }';
+  const session = {
+    id: 52,
+    problemId: entry.id,
+    problemType: entry.format,
+    problemVariablesSeed: entry.seed,
+    generatedProblem: JSON.stringify(snapshot),
+  } as never;
+  vi.mocked(generateMainInBrowser).mockClear();
+  render(
+    <ChakraProvider>
+      <ProblemPageOnClient
+        initialProblemSession={session}
+        mainEntry={entry}
+        lastSubmittedCode={lastSubmittedCode}
+        userId="user-1"
+      />
+    </ChakraProvider>
+  );
+  const editor = await screen.findByRole('textbox', { name: 'Javaコード' });
+  expectJavaSource(editor, lastSubmittedCode);
+  await replaceJavaSource(editor, entry.program.trim());
+  await userEvent.setup().click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('正解です');
+  expect(infrastructure.save).toHaveBeenCalledWith(
+    expect.objectContaining({ sessionId: 52, problemId: entry.id, problemFormat: 'bugFix', isCorrect: true })
+  );
+  expect(generateMainInBrowser).not.toHaveBeenCalled();
+});
 
 test('ordinary full-source editing submits exact multiline code only on explicit Submit and hides expected variables', async () => {
   infrastructure.problemId = 'fillInBlank2';

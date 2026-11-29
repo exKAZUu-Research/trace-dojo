@@ -57,7 +57,7 @@ test('published entry links keep their source and seed across reordering and an 
   const { availableFormats } =
     await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/exerciseFormats');
   expect(availableFormats('fixture', 'lines', 'challenge')).toEqual(['bugFix']);
-  expect(availableFormats('fixture', 'lines', 'practice')).toEqual(['regular']);
+  expect(availableFormats('fixture', 'lines', 'practice')).toEqual(['regular', 'fillInBlank']);
 });
 
 test('rejects duplicate entry identities before they become ambiguous links', async () => {
