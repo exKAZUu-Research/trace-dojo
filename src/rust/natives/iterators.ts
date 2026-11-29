@@ -790,6 +790,9 @@ define({
     })),
   // `by_ref` lends the iterator as `&mut`, through which the adapters after it advance the same iterator.
   'IterImpl<_, _>::by_ref': ([self]) => self,
+  'Range<_>::by_ref': ([self]) => self,
+  'RangeInclusive<_>::by_ref': ([self]) => self,
+  'RangeFrom<_>::by_ref': ([self]) => self,
   'IterImpl<_, _>::into_iter': ([self]) => iterOf(self),
   'IterImpl<_, PeekableShape<_, _>>::peek': ([self], ctx) => {
     const iter = peekSource(self);

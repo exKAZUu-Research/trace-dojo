@@ -854,6 +854,8 @@ natives['&[_]::into_iter'] = ([self]) => sliceIter(deref(self), false);
 natives['&mut [_]::into_iter'] = ([self]) => sliceIter(deref(self), true);
 natives['&Vec<_>::into_iter'] = ([self]) => sliceIter(deref(self), false);
 natives['&mut Vec<_>::into_iter'] = ([self]) => sliceIter(deref(self), true);
+natives['&Box<[_]>::into_iter'] = natives['&[_]::into_iter'];
+natives['&mut Box<[_]>::into_iter'] = natives['&mut [_]::into_iter'];
 natives['&VecDeque<_>::into_iter'] = ([self], ctx) => dequeIterator(vec(self), elemType(ctx), 'ref');
 natives['&mut VecDeque<_>::into_iter'] = ([self], ctx) => dequeIterator(vec(self), elemType(ctx), 'mut');
 natives['&BinaryHeap<_>::into_iter'] = ([self]) => sliceIter(deref(self), false);

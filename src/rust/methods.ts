@@ -121,16 +121,27 @@ export function lookupMethod(
     // A range is its own iterator: its `Iterator` methods come at each autoref with its other trait methods.
     const asIter = isRangeIterator(stepType) ? rangeAsIter(program, stepType) : undefined;
     for (const autoref of ['none', 'ref', 'mut'] as const) {
-      const found = probe(program, solver, stepType, autoref, name, inScope);
+      const lent = autoref === 'none' && step.derefs.at(-1) === 'mutRef';
+      const found = probe(program, solver, lent ? lentIterator(program, stepType) : stepType, autoref, name, inScope);
       if (found) return { ...found, adjust: { derefs: step.derefs, autoref, asIter: false } };
       const dynamic = probeDynamicIterator(program, solver, step, name, autoref);
       if (dynamic) return dynamic;
-      const iterFound = asIter && probe(program, solver, asIter, autoref, name);
+      const iterFound = asIter && probe(program, solver, lent ? lentIterator(program, asIter) : asIter, autoref, name);
       if (iterFound) return { ...iterFound, adjust: { derefs: step.derefs, autoref, asIter: true } };
     }
     if (stepType.kind === 'var') return 'ambiguous';
   }
   return probeIteratorMethods(program, solver, steps, name);
+}
+
+/**
+ * A std iterator that a by-value method reaches through `&mut` is the `&mut` itself (`impl Iterator for &mut I`),
+ * whose shape is `ByRefShape`: not `TrustedRandomAccess`, so `zip` and `skip` advance it as rustc does.
+ */
+function lentIterator(program: Program, type: Type): Type {
+  const t = normalize(shallow(type));
+  if (t.kind !== 'adt' || t.def.builtin !== 'Iter') return type;
+  return program.iterType(t.args[0], program.shapeType('ByRefShape', [t.args[1]]));
 }
 
 /** The methods of `Iter` that an iterator the receiver derefs to has: a bounded parameter's, the program's, or a char iterator's. */

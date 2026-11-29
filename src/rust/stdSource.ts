@@ -84,10 +84,15 @@ pub mod ops {
     impl<Idx> Range<Idx> {
         pub fn contains(&self, item: &Idx) -> bool where Idx: PartialOrd;
         pub fn is_empty(&self) -> bool where Idx: PartialOrd;
+        pub fn by_ref(&mut self) -> &mut Self;
     }
     impl<Idx> RangeInclusive<Idx> {
         pub fn contains(&self, item: &Idx) -> bool where Idx: PartialOrd;
         pub fn is_empty(&self) -> bool where Idx: PartialOrd;
+        pub fn by_ref(&mut self) -> &mut Self;
+    }
+    impl<Idx> RangeFrom<Idx> {
+        pub fn by_ref(&mut self) -> &mut Self;
     }
 }
 pub mod cmp {
@@ -990,6 +995,12 @@ pub mod boxed {
     impl<T> Box<[T]> {
         pub fn into_vec(self) -> Vec<T>;
         pub fn into_iter(self) -> IterImpl<T, ArrayIntoIterShape<T>>;
+    }
+    impl<T> &Box<[T]> {
+        pub fn into_iter(self) -> IterImpl<&T, SliceIterShape>;
+    }
+    impl<T> &mut Box<[T]> {
+        pub fn into_iter(self) -> IterImpl<&mut T, SliceIterMutShape>;
     }
     impl Box<str> {
         pub fn into_string(self) -> String;
