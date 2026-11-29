@@ -1,6 +1,7 @@
 import type { TypeAliasItem } from './ast';
 import { argumentFor } from './genericArgs';
-import { compileError, declareTypeParams, lowerType, type Module, type TypeScope } from './items';
+import { compileError, lowerType, type Module, type TypeScope } from './items';
+import { declareTypeParams } from './typeParams';
 import type { Type, TypeParam } from './types';
 
 /**

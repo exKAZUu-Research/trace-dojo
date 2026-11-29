@@ -46,6 +46,7 @@ import {
 } from './stdNames';
 import { TraitSolver } from './traits';
 import { typeAlias } from './typeAliases';
+import { declareTypeParams } from './typeParams';
 import {
   adt,
   type AdtDef,
@@ -92,27 +93,6 @@ function assocTypeDef(assoc: TraitItem['assocTypes'][number], trait: TraitDef, m
       bound.kind === 'static' ? ["'static"] : bound.kind === 'lifetime' ? [bound.name] : []
     ),
   };
-}
-
-/**
- * The type parameters a generics list declares. A name may be declared once, in the list and in the item around it
- * (E0403): a later one would hide the earlier one from the lookup by name.
- */
-export function declareTypeParams(generics: Generics, enclosing: readonly TypeParam[] = []): TypeParam[] {
-  const names = new Set<string>();
-  for (const param of generics.params) {
-    if (enclosing.some((outer) => outer.name === param.name)) {
-      compileError(param.span, `型引数 ${param.name} は、impl の型引数と同じ名前です。`);
-    }
-    if (names.has(param.name)) compileError(param.span, `型引数 ${param.name} が2回宣言されています。`);
-    names.add(param.name);
-  }
-  return generics.params.map((param) => {
-    const declared = newTypeParam(param.name);
-    if (param.constType) declared.constType = param.constType;
-    if (param.bounds.some((bound) => bound.kind === 'maybeSized')) declared.maybeUnsized = true;
-    return declared;
-  });
 }
 
 export function compileError(span: Span, message: string): never {
