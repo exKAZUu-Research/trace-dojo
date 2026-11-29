@@ -3,7 +3,7 @@ import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations, FnContext, LocalVar, MethodRes } from './annotations';
 import type { Block, Condition, Expr, FormatArgs, Pattern, Span, Stmt } from './ast';
 import { patternBindingParts, patternBindings } from './astWalk';
-import { type ClosureSummary, relateSummaryCall, summarizeClosure } from './closureSummaries';
+import { annotatedHigherRanked, type ClosureSummary, relateSummaryCall, summarizeClosure } from './closureSummaries';
 import { isPlaceExpr } from './compilerCommon';
 import { normalize } from './infer';
 import {
@@ -1319,7 +1319,7 @@ export class LoanBuilder {
     const params = expr.params.map((param, index) => ({ pattern: param.pattern, type: type.closure.params[index] }));
     const end = expr.body.kind === 'block' ? { row: expr.body.endRow, col: 0 } : expr.body.span;
     const paramVars = body.build(params, expr.body, type.closure.ret, end);
-    this.shared.summaries.set(type.closure, body.summarize(paramVars, expr.body.span));
+    this.shared.summaries.set(type.closure, body.summarize(paramVars, expr));
     const temp = this.newVar('{closure}', type);
     const closureRegion = (this.layouts[temp] as Layout & { kind: 'opaque' }).region;
     const uses: Var[] = [];
@@ -1353,7 +1353,7 @@ export class LoanBuilder {
     return temp;
   }
 
-  private summarize(paramVars: Var[], bodySpan: Span): ClosureSummary {
+  private summarize(paramVars: Var[], closure: Extract<Expr, { kind: 'closure' }>): ClosureSummary {
     const { varRegions } = this.graph;
     const captures = this.context.captures.map((local): [LocalVar, RVar[]] => [local, varRegions[this.varOf(local)]]);
     const loans = this.graph.points
@@ -1367,7 +1367,8 @@ export class LoanBuilder {
       ret: varRegions[this.returnVar],
       params: paramVars.map((v) => varRegions[v]),
       captures,
-      span: bodySpan,
+      span: closure.body.span,
+      higherRanked: annotatedHigherRanked(closure.params),
     };
     const escaping = loans.find(
       (loan) =>
@@ -1377,7 +1378,7 @@ export class LoanBuilder {
     if (escaping) {
       const name = this.locals.get(escaping.place.root)?.name;
       this.shared.errors.push({
-        span: bodySpan,
+        span: body.span,
         message: `クロージャーが持っている ${name} を借りた参照は、クロージャーの外へ返せません（呼び出しが終わると、その借用は使えなくなります）。`,
       });
     }

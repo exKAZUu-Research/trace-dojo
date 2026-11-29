@@ -1,5 +1,5 @@
 import type { LocalVar } from './annotations';
-import type { Span } from './ast';
+import type { Span, TypeAst } from './ast';
 import type { LoanError } from './loanGraph';
 import { type Layout, layoutOf, NONE, regionsOf, relate, type RVar } from './regions';
 import type { Regions } from './signatureInstance';
@@ -16,6 +16,8 @@ export interface ClosureSummary {
   captures: number[];
   /** The closure's body, where rustc reports a result that outlives its parameters' borrows. */
   body: Span;
+  /** Which parameters are references taken for every lifetime when the closure is called directly. */
+  higherRanked: boolean[];
 }
 
 export interface ClosureBody {
@@ -25,6 +27,7 @@ export interface ClosureBody {
   captures: [LocalVar, RVar[]][];
   captureLoans: RVar[];
   span: Span;
+  higherRanked: boolean[];
 }
 
 export interface SummaryCall {
@@ -39,7 +42,13 @@ export interface SummaryCall {
 
 export function summarizeClosure(body: ClosureBody): ClosureSummary {
   const reached = reachedResultRegions(body.outlives, body.ret);
-  const summary: ClosureSummary = { edges: [], capturedRegions: [], captures: [], body: body.span };
+  const summary: ClosureSummary = {
+    edges: [],
+    capturedRegions: [],
+    captures: [],
+    body: body.span,
+    higherRanked: body.higherRanked,
+  };
   for (const [param, regions] of body.params.entries()) {
     for (const [index, region] of regions.entries()) {
       for (const retRegion of reached([region])) summary.edges.push([param, index, retRegion]);
@@ -52,6 +61,14 @@ export function summarizeClosure(body: ClosureBody): ClosureSummary {
   }
   summary.captures = reached(body.captureLoans);
   return summary;
+}
+
+/**
+ * Which closure parameters are written as a reference without a lifetime (`|v: &Vec<String>|`). Without an expected
+ * signature to take its result from, rustc takes such a reference for every lifetime, which the result cannot name.
+ */
+export function annotatedHigherRanked(params: readonly { type: TypeAst | undefined }[]): boolean[] {
+  return params.map(({ type }) => type?.kind === 'ref' && (type.lifetime === undefined || type.lifetime === "'_"));
 }
 
 /** The indexes of the regions of a result that the given regions reach through the outlives relations. */
@@ -95,9 +112,11 @@ export function relateSummaryCall(
   for (const [index, arg] of call.args.entries()) relate(regions.outlives, arg, params[index] ?? NONE);
   relate(regions.outlives, ret, call.result);
   const retRegions = regionsOf(ret);
+  // A call through no bound (`higherRanked` is empty) takes the parameters as the closure's own annotations say.
+  const higherRanked = call.higherRanked.length > 0 ? call.higherRanked : summary.higherRanked;
   for (const [param, region, retRegion] of summary.edges) {
     // A bound `F: FnMut(&T) -> K` takes every lifetime of its reference, which `K` cannot name.
-    if (call.higherRanked[param] && region === 0) {
+    if (higherRanked[param] && region === 0) {
       errors.push({
         span: summary.body,
         message:
