@@ -8,35 +8,49 @@ import { MdCode, MdEditNote } from '@/infrastructures/useClient/icons';
 
 export type ChallengeProblemFormat = 'regular' | 'fillInBlank' | 'bugFix';
 interface Props {
+  formats?: ChallengeProblemFormat[];
   isPending: boolean;
   onSelect: (format: ChallengeProblemFormat) => void | Promise<void>;
   regularButtonRef?: Ref<HTMLButtonElement>;
 }
 
-export const ChallengeSelection: React.FC<Props> = ({ isPending, onSelect, regularButtonRef }) => (
+export const ChallengeSelection: React.FC<Props> = ({
+  formats = ['regular', 'fillInBlank', 'bugFix'],
+  isPending,
+  onSelect,
+  regularButtonRef,
+}) => (
   <SimpleGrid columns={{ base: 1, md: 3 }} gap={5}>
-    <Choice
-      disabled={isPending}
-      title="通常問題"
-      description="盤面や変数の実行結果を作る問題です。"
-      icon={MdCode}
-      onClick={() => onSelect('regular')}
-      buttonRef={regularButtonRef}
-    />
-    <Choice
-      disabled={isPending}
-      title="穴埋め問題"
-      description="プログラムの空欄を埋める問題です。"
-      icon={MdEditNote}
-      onClick={() => onSelect('fillInBlank')}
-    />
-    <Choice
-      disabled={isPending}
-      title="バグ修正"
-      description="プログラムの誤りを見つけて直す問題です。"
-      icon={MdCode}
-      onClick={() => onSelect('bugFix')}
-    />
+    {formats.includes('regular') && (
+      <Choice
+        disabled={isPending}
+        title="通常問題"
+        description="盤面や変数の実行結果を作る問題です。"
+        icon={MdCode}
+        onClick={() => onSelect('regular')}
+        buttonRef={regularButtonRef}
+      />
+    )}
+    {formats.includes('fillInBlank') && (
+      <Choice
+        buttonRef={formats[0] === 'fillInBlank' ? regularButtonRef : undefined}
+        disabled={isPending}
+        title="穴埋め問題"
+        description="プログラムの空欄を埋める問題です。"
+        icon={MdEditNote}
+        onClick={() => onSelect('fillInBlank')}
+      />
+    )}
+    {formats.includes('bugFix') && (
+      <Choice
+        buttonRef={formats[0] === 'bugFix' ? regularButtonRef : undefined}
+        disabled={isPending}
+        title="バグ修正"
+        description="プログラムの誤りを見つけて直す問題です。"
+        icon={MdCode}
+        onClick={() => onSelect('bugFix')}
+      />
+    )}
   </SimpleGrid>
 );
 

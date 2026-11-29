@@ -15,6 +15,7 @@ import {
 import { type ChallengeProblemFormat, ChallengeSelection } from './ChallengeSelection';
 
 interface ChallengeSelectionModalProps {
+  formats?: ChallengeProblemFormat[];
   isOpen: boolean;
   isPending: boolean;
   message?: string;
@@ -25,6 +26,7 @@ interface ChallengeSelectionModalProps {
 
 export const ChallengeSelectionModal: React.FC<ChallengeSelectionModalProps> = ({
   isOpen,
+  formats,
   isPending,
   message,
   messageRole = 'alert',
@@ -45,7 +47,12 @@ export const ChallengeSelectionModal: React.FC<ChallengeSelectionModalProps> = (
               {message}
             </Text>
           )}
-          <ChallengeSelection isPending={isPending} onSelect={onSelect} regularButtonRef={initialFocusRef} />
+          <ChallengeSelection
+            formats={formats}
+            isPending={isPending}
+            onSelect={onSelect}
+            regularButtonRef={initialFocusRef}
+          />
         </ModalBody>
       </ModalContent>
     </Modal>

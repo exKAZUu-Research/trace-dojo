@@ -29,11 +29,17 @@ import {
   VStack,
 } from '@/infrastructures/useClient/chakra';
 import type { CourseId } from '@/problems/problemData';
-import { courseIdToLectureIndexToProblemIds, courseIdToName, problemIdToName } from '@/problems/problemData';
+import {
+  courseIdToLectureIndexToProblemIds,
+  courseIdToName,
+  getLectureTitle,
+  problemIdToName,
+} from '@/problems/problemData';
 import { getLectureStorageKey } from '@/utils/lectureStorage';
 
 import type { ProblemSession, ProblemSubmission } from '../../../../../../../db/schema';
 import { ChallengeModeButton } from './ChallengeModeButton';
+import { availableFormats } from './exerciseFormats';
 
 interface Props {
   learningPeriodStart?: string;
@@ -51,6 +57,8 @@ export const Lecture: React.FC<Props> = (props) => {
   );
 
   const lectureProblemIds = courseIdToLectureIndexToProblemIds[params.courseId][props.lectureIndex];
+  const practiceFormats = availableFormats(params.courseId, params.lectureId, 'practice');
+  const challengeFormats = availableFormats(params.courseId, params.lectureId, 'challenge');
   const completedProblemCount = lectureProblemIds.filter((problemId) => completedProblemIdSet.has(problemId)).length;
   const isLessonCompleted = completedProblemCount >= lectureProblemIds.length;
 
@@ -80,7 +88,9 @@ export const Lecture: React.FC<Props> = (props) => {
               fontSize="3xl"
               mx="-0.125em"
             />
-            <Heading size="md">第{props.lectureIndex + 1}回</Heading>
+            <Heading size="md">
+              {getLectureTitle(params.courseId, params.lectureId) ?? `第${props.lectureIndex + 1}回`}
+            </Heading>
           </CardHeader>
 
           <CardBody align="stretch" as={VStack} pb={2}>
@@ -92,14 +102,16 @@ export const Lecture: React.FC<Props> = (props) => {
               value={completedProblemCount}
             />
 
-            <Button
-              alignSelf="start"
-              as={NextLinkWithoutPrefetch}
-              colorScheme="brand"
-              href={`/courses/${params.courseId}/lectures/${params.lectureId}/practice`}
-            >
-              練習する（成績に影響しません）
-            </Button>
+            {practiceFormats.length > 0 && (
+              <Button
+                alignSelf="start"
+                as={NextLinkWithoutPrefetch}
+                colorScheme="brand"
+                href={`/courses/${params.courseId}/lectures/${params.lectureId}/practice`}
+              >
+                練習する（成績に影響しません）
+              </Button>
+            )}
             <Table
               mx={-5}
               sx={{
@@ -151,7 +163,10 @@ export const Lecture: React.FC<Props> = (props) => {
                                 挑戦中
                               </Tag>
                             ))}
-                          <Link as={NextLinkWithoutPrefetch} href={`${params.lectureId}/problems/${problemId}`}>
+                          <Link
+                            as={NextLinkWithoutPrefetch}
+                            href={`${encodeURIComponent(params.lectureId)}/problems/${encodeURIComponent(problemId)}`}
+                          >
                             {problemIdToName[problemId]}
                           </Link>
                         </VStack>
@@ -171,7 +186,9 @@ export const Lecture: React.FC<Props> = (props) => {
               </Tbody>
             </Table>
 
-            <ChallengeModeButton courseId={params.courseId} lectureId={params.lectureId} />
+            {challengeFormats.length > 0 && (
+              <ChallengeModeButton formats={challengeFormats} courseId={params.courseId} lectureId={params.lectureId} />
+            )}
           </CardBody>
         </Card>
       </SimpleGrid>

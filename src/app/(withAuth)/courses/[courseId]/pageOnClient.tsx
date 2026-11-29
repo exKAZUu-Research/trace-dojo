@@ -28,6 +28,8 @@ import {
   courseIdToLectureIds,
   courseIdToLectureIndexToProblemIds,
   courseIdToName,
+  getLectureTitle,
+  isManifestCourse,
 } from '../../../../problems/problemData';
 
 interface Props {
@@ -86,7 +88,10 @@ const LectureCard: React.FC<LectureCardProps> = ({
     getLectureStorageKey(courseId, lectureIndex, currentUserId, learningPeriodStart),
     false
   );
-  const isDisabled = !isOpened && problemIds.every((problemId) => !currentUserStartedProblemIdSet.has(problemId));
+  const isDisabled =
+    !isManifestCourse(courseId) &&
+    !isOpened &&
+    problemIds.every((problemId) => !currentUserStartedProblemIdSet.has(problemId));
   const url = isDisabled ? '#' : `${courseId}/lectures/${courseIdToLectureIds[courseId][lectureIndex]}`;
 
   return (
@@ -98,7 +103,9 @@ const LectureCard: React.FC<LectureCardProps> = ({
           fontSize="3xl"
           mx="-0.125em"
         />
-        <Heading size="md">第{lectureIndex + 1}回</Heading>
+        <Heading size="md">
+          {getLectureTitle(courseId, courseIdToLectureIds[courseId][lectureIndex]) ?? `第${lectureIndex + 1}回`}
+        </Heading>
         <Spacer />
         <Link href={url}>
           <Button colorScheme="brand" isDisabled={isDisabled} mt={4}>

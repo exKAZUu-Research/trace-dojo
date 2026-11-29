@@ -1,8 +1,10 @@
 import { notFound } from 'next/navigation';
 
 import { type MyAuthorizedNextPageOrLayout, withAuthorizationOnServer } from '@/app/utils/withAuth';
+import { isManifestCourse } from '@/problems/courses/mainEntries';
 import { type CourseId, courseIdToLectureIds } from '@/problems/problemData';
 
+import { availableFormats } from '../exerciseFormats';
 import { ChallengePageOnClient } from './pageOnClient';
 
 const ChallengePage: MyAuthorizedNextPageOrLayout<
@@ -15,7 +17,17 @@ const ChallengePage: MyAuthorizedNextPageOrLayout<
     searchParams.format === 'regular' || searchParams.format === 'fillInBlank' || searchParams.format === 'bugFix'
       ? searchParams.format
       : undefined;
-  return <ChallengePageOnClient key={`${params.courseId}:${params.lectureId}`} initialFormat={initialFormat} />;
+  const formats = isManifestCourse(params.courseId)
+    ? availableFormats(params.courseId, params.lectureId, 'challenge')
+    : undefined;
+  if (formats && (formats.length === 0 || (initialFormat && !formats.includes(initialFormat)))) notFound();
+  return (
+    <ChallengePageOnClient
+      formats={formats}
+      key={`${params.courseId}:${params.lectureId}`}
+      initialFormat={initialFormat}
+    />
+  );
 };
 
 export default withAuthorizationOnServer(ChallengePage);

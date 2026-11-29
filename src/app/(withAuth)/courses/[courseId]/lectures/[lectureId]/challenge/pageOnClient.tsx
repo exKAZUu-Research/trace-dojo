@@ -32,9 +32,10 @@ import { RegularChallengeBody } from './RegularChallengeBody';
 type Display = ExerciseDisplay | RegularExerciseDisplay;
 interface Props {
   initialFormat?: ChallengeProblemFormat;
+  formats?: ChallengeProblemFormat[];
 }
 
-export const ChallengePageOnClient: React.FC<Props> = ({ initialFormat }) => {
+export const ChallengePageOnClient: React.FC<Props> = ({ initialFormat, formats }) => {
   const { courseId, lectureId } = useParams<{ courseId: CourseId; lectureId: string }>();
   const userId = useAuthContextSelector((context) => context.currentUserId);
   if (!userId)
@@ -47,6 +48,7 @@ export const ChallengePageOnClient: React.FC<Props> = ({ initialFormat }) => {
     <ChallengeAttempt
       key={JSON.stringify([userId, courseId, lectureId])}
       initialFormat={initialFormat}
+      formats={formats}
       userId={userId}
       courseId={courseId}
       lectureId={lectureId}
@@ -56,6 +58,7 @@ export const ChallengePageOnClient: React.FC<Props> = ({ initialFormat }) => {
 
 const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; lectureId: string }> = ({
   initialFormat,
+  formats,
   userId,
   courseId,
   lectureId,
@@ -278,6 +281,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
   return (
     <VStack align="stretch" spacing={5}>
       <ChallengeSelectionModal
+        formats={formats}
         isOpen={isModalOpen}
         isPending={isPending}
         message={message?.text}

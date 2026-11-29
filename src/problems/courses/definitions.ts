@@ -1,11 +1,12 @@
 import { challengeBases } from '../catalog/java/definitions';
+import { mainEntriesById, manifestLectureEntries, sourcesById } from './mainEntries';
+import { courseManifests, legacyCourseNames, type ManifestCourseId } from './registeredCourses';
 
-export const courseIdToName = {
-  tuBeginner1: '初級プログラミングⅠ',
-  tuBeginner2: '初級プログラミングⅡ',
-  test: '動作確認用',
-} as const;
-export type CourseId = keyof typeof courseIdToName;
+export type CourseId = keyof typeof legacyCourseNames | ManifestCourseId;
+export const courseIdToName: Record<string, string> = {
+  ...legacyCourseNames,
+  ...Object.fromEntries(courseManifests.map(({ id, title }) => [id, title])),
+};
 export const courseIds = Object.keys(courseIdToName) as CourseId[];
 
 const legacyProblemIdToName = {
@@ -189,10 +190,13 @@ const legacyProblemIdToName = {
 export type ProblemId = string;
 export const problemIdToName: Record<string, string> = {
   ...legacyProblemIdToName,
+  ...Object.fromEntries([...sourcesById].map(([id, source]) => [id, source.title])),
+  ...Object.fromEntries([...mainEntriesById.values()].map(({ id, title }) => [id, title])),
   ...Object.fromEntries(challengeBases.map(({ id, title }) => [id, title])),
 };
 
-export const courseIdToLectureIndexToProblemIds: Record<CourseId, ProblemId[][]> = {
+export const courseIdToLectureIndexToProblemIds: Record<string, ProblemId[][]> = {
+  ...manifestLectureEntries,
   tuBeginner1: [
     [
       'straight',
@@ -344,7 +348,7 @@ export const courseIdToLectureIndexToExerciseProblemIds: Record<string, string[]
   ])
 );
 
-export const courseIdToLectureIds = JSON.parse(process.env.NEXT_PUBLIC_COURSE_ID_TO_LECTURE_IDS_JSON ?? '{}') as Record<
-  CourseId,
-  string[]
->;
+export const courseIdToLectureIds: Record<CourseId, string[]> = {
+  ...JSON.parse(process.env.NEXT_PUBLIC_COURSE_ID_TO_LECTURE_IDS_JSON ?? '{}'),
+  ...Object.fromEntries(courseManifests.map(({ id, lectures }) => [id, lectures.map((lecture) => lecture.id)])),
+};

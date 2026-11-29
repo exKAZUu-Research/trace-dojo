@@ -5,7 +5,7 @@ import { beginner2PracticeDefinitions } from './beginner2';
 import { testPracticeDefinitions } from './test';
 import type { PracticeDefinition } from './types';
 
-const courseDefinitions: Record<CourseId, PracticeDefinition[]> = {
+const courseDefinitions: Partial<Record<CourseId, PracticeDefinition[]>> = {
   tuBeginner1: beginner1PracticeDefinitions,
   tuBeginner2: beginner2PracticeDefinitions,
   test: testPracticeDefinitions,
@@ -19,7 +19,9 @@ export function getPracticeProblemIds(courseId: string, lectureId: string): stri
   if (!Object.hasOwn(courseDefinitions, courseId) || !Object.hasOwn(courseIdToLectureIds, courseId)) return [];
   const lectureIndex = courseIdToLectureIds[courseId as CourseId].indexOf(lectureId);
   if (lectureIndex === -1) return [];
-  const definitions = courseDefinitions[courseId as CourseId].filter((item) => item.lectureIndex === lectureIndex);
+  const definitions = (courseDefinitions[courseId as CourseId] ?? []).filter(
+    (item) => item.lectureIndex === lectureIndex
+  );
   for (const definition of definitions) {
     if (extractBlanks(definition.program).answers.length > 0) {
       throw new Error(`Practice definition contains blanks: ${definition.id}`);

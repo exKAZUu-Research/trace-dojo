@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { getLearningPeriodFilter } from '@/learningPeriod';
 import { challengeBases } from '@/problems/catalog/java/definitions';
+import { getExerciseCandidates } from '@/problems/courses/exerciseCandidates';
 import { extractBlanks } from '@/problems/fillInBlank/blanks';
 import type { ExerciseDisplay, JavaProblemPresentation } from '@/problems/fillInBlank/exerciseProblem';
 import { GRADING_STAGE } from '@/problems/fillInBlank/gradingStage';
@@ -13,14 +14,8 @@ import { MAX_JAVA_PROGRAM_LENGTH } from '@/problems/fillInBlank/javaProgram';
 import { type Confirmation, confirmationSchema, type GenerationOffer } from '@/problems/generation/offer';
 import { generatedProblemSchema } from '@/problems/generation/snapshot';
 import type { ChallengeFormat as JavaChallengeFormat } from '@/problems/generation/types';
-import { getPracticeProblemIds, practiceIdToDefinition } from '@/problems/practice/definitions';
-import {
-  type CourseId,
-  courseIdToLectureIds,
-  courseIdToLectureIndexToExerciseProblemIds,
-  courseIdToLectureIndexToProblemIds,
-  getProblemProgram,
-} from '@/problems/problemData';
+import { practiceIdToDefinition } from '@/problems/practice/definitions';
+import { type CourseId, courseIdToLectureIds, getProblemProgram, isManifestCourse } from '@/problems/problemData';
 import type { RegularExerciseDisplay, RegularExerciseState } from '@/problems/regular/exerciseProblem';
 
 import { type ExerciseSession, exerciseSessions, exerciseSubmissions } from '../../../../db/schema';
@@ -331,30 +326,17 @@ const ownedSession = (
   )
     throw new TRPCError({ code: 'UNAUTHORIZED' });
   // CONFLICT makes an open page reload, and Start then replaces the session with a current problem.
-  if (mode === 'practice' && !getPracticeProblemIds(courseId, lectureId).includes(session.problemId))
-    throw new TRPCError({ code: 'CONFLICT', message: 'Session problem is outside its practice bank' });
+  if (
+    (mode === 'practice' || isManifestCourse(courseId)) &&
+    !getExerciseCandidates(courseId, lectureId, mode, format).includes(session.problemId)
+  )
+    throw new TRPCError({ code: 'CONFLICT', message: 'Session problem is outside its configured bank' });
   if (format === 'regular') {
     validateRegularState(session);
     // Fails closed when the stored problem does not belong to the session's mode, e.g. a practice ID in a challenge.
-    regularProgramTemplate(session.problemId, mode);
+    regularProgramTemplate(session.problemId, mode, courseId);
   }
   return session;
-};
-const candidatesFor = (courseId: string, lectureId: string, format: ProblemFormat, mode: LearningMode): string[] => {
-  if (mode === 'practice') return getPracticeProblemIds(courseId, lectureId);
-  const lectureIndex = courseIdToLectureIds[courseId as CourseId].indexOf(lectureId);
-  if (format === 'regular' && (courseId === 'tuBeginner1' || courseId === 'tuBeginner2'))
-    return challengeBases
-      .filter((base) => base.courseId === courseId && base.lectureIndex === lectureIndex)
-      .map((base) => base.id);
-  const configured = (
-    format === 'regular' ? courseIdToLectureIndexToProblemIds : courseIdToLectureIndexToExerciseProblemIds
-  )[courseId as CourseId]?.[lectureIndex];
-  if (!configured) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Missing challenge configuration' });
-  for (const id of configured)
-    if (!getProblemProgram(id) && !challengeBases.some((base) => base.id === id))
-      throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: `Unknown challenge source: ${id}` });
-  return configured;
 };
 const resumableProblem = (
   courseId: string,
@@ -362,11 +344,11 @@ const resumableProblem = (
   format: ProblemFormat,
   mode: LearningMode
 ): ((row: ExerciseSession) => boolean) => {
-  if (format !== 'regular') return (row) => row.generatedProblem !== null;
+  if (format !== 'regular' && !isManifestCourse(courseId)) return (row) => row.generatedProblem !== null;
   // Regular exercise banks resume only their current problems, except for the checking course.
   if (courseId === 'test' && mode === 'challenge') return () => true;
-  const candidates = new Set(candidatesFor(courseId, lectureId, format, mode));
-  return (row) => candidates.has(row.problemId);
+  const candidates = new Set(getExerciseCandidates(courseId, lectureId, mode, format));
+  return (row) => candidates.has(row.problemId) && (format === 'regular' || row.generatedProblem !== null);
 };
 interface SessionScope {
   userId: string;
@@ -399,7 +381,7 @@ const createFromCandidates = (
 ): DisplayResult => {
   const { userId, courseId, lectureId, format, mode } = scope;
   const predecessor = previous?.id ?? 0;
-  const configured = candidatesFor(courseId, lectureId, format, mode);
+  const configured = getExerciseCandidates(courseId, lectureId, mode, format);
   if (configured.length === 0) return { status: 'noProblems' as const };
   const candidates = configured.length > 1 ? configured.filter((id) => id !== previous?.problemId) : configured;
   const seed = confirmation?.seed ?? randomUUID();
@@ -427,7 +409,7 @@ const createFromCandidates = (
     throw new TRPCError({ code: 'CONFLICT' });
   const problemId = confirmation?.problemId ?? candidates[Math.floor(Math.random() * candidates.length)];
   // Look up before inserting: a session whose problem does not exist would be resumed and fail forever.
-  if (format === 'regular') regularProgramTemplate(problemId, mode);
+  if (format === 'regular') regularProgramTemplate(problemId, mode, courseId);
 
   const row = db
     .insert(exerciseSessions)
@@ -447,9 +429,9 @@ const createFromCandidates = (
     .get();
   return toDisplay(row, format);
 };
-const regularProgramTemplate = (problemId: string, mode: LearningMode): string => {
+const regularProgramTemplate = (problemId: string, mode: LearningMode, courseId: string): string => {
   const template =
-    mode === 'practice'
+    mode === 'practice' && !isManifestCourse(courseId)
       ? Object.hasOwn(practiceIdToDefinition, problemId)
         ? practiceIdToDefinition[problemId].program
         : undefined
@@ -480,7 +462,7 @@ const toDisplay = (row: ExerciseSession, format: ProblemFormat): ExerciseDisplay
     validateRegularState(row);
     return {
       ...toRegularState(row),
-      programTemplate: regularProgramTemplate(row.problemId, row.learningMode as LearningMode),
+      programTemplate: regularProgramTemplate(row.problemId, row.learningMode as LearningMode, row.courseId),
     };
   }
   return {
