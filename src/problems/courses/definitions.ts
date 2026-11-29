@@ -336,7 +336,7 @@ export const courseIdToLectureIndexToExerciseProblemIds: Record<string, string[]
   Object.entries(courseIdToLectureIndexToProblemIds).map(([courseId, lectures]) => [
     courseId,
     lectures.map((ids, lectureIndex) => [
-      ...ids,
+      ...(courseId === 'tuBeginner1' || courseId === 'tuBeginner2' ? [] : ids),
       ...challengeBases
         .filter((base) => base.courseId === courseId && base.lectureIndex === lectureIndex)
         .map((base) => base.id),
