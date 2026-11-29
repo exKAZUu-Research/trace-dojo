@@ -12,6 +12,7 @@ import { type Frame, MOVED } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { resolve, shallow, type Type } from './types';
 import {
+  AccessorPlace,
   CellPlace,
   ElementPlace,
   type EnumValue,
@@ -334,11 +335,23 @@ function ctorMatcher(c: Compiler, pattern: PatternOf<'tupleStruct' | 'struct' | 
     if (isEnum && (target as EnumValue).variant !== variant) return false;
     const fields = fieldsOf(target, names);
     for (const [index, sub] of subs) {
-      const fieldPlace = place || isPlace(value) ? () => new ElementPlace(fields, index) : undefined;
+      const fieldPlace = place || isPlace(value) ? () => fieldPlaceOf(target, fields, names[index], index) : undefined;
       if (!sub(frame, fields[index], fieldPlace, bindings)) return false;
     }
     return true;
   };
+}
+
+/** The place of a struct's or variant's field; a std range's field writes into the range, which holds it by name. */
+function fieldPlaceOf(target: Value, fields: Value[], name: string, index: number): Place {
+  if (!(target instanceof RangeValue)) return new ElementPlace(fields, index);
+  const key = name as 'start' | 'end';
+  return new AccessorPlace(
+    () => target[key],
+    (value) => {
+      target[key] = value;
+    }
+  );
 }
 
 /** A struct's or variant's fields; a std range (`Range { start, end }`) holds them by name. */
