@@ -46,9 +46,9 @@ const OPAQUE_LAYOUTS: Partial<Record<string, Layout>> = {
   Duration: { size: 16, align: 8, niche: { size: 4, available: 2n ** 32n - 1_000_000_000n } },
   PathBuf: { size: 24, align: 8, niche: CAPACITY_NICHE },
   File: { size: 4, align: 4, niche: { size: 4, available: 1n } },
-  JoinHandle: { size: 24, align: 8 },
-  Sender: { size: 16, align: 8 },
-  Receiver: { size: 16, align: 8 },
+  JoinHandle: { size: 24, align: 8, niche: { size: 8, available: 1n } },
+  Sender: { size: 16, align: 8, niche: { size: 8, available: 1n } },
+  Receiver: { size: 16, align: 8, niche: { size: 8, available: 1n } },
   Thread: { size: 8, align: 8, niche: { size: 8, available: 1n } },
   Instant: { size: 16, align: 8 },
 };
