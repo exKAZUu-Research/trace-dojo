@@ -317,11 +317,10 @@ function waitOnCondvar(ctx: NativeContext, held: Value, waiting: (place: Value) 
       deadlock(ctx, 'デッドロックしました（通知するスレッドがないまま、Condvar を待っています）。');
     }
     const result = lock(ctx, guard.cell, true) as EnumValue;
-    // A poisoned lock still gives its guard, inside the `PoisonError`.
-    const relocked = (
-      result.variant === 0 ? result.fields[0] : (result.fields[0] as StructValue).fields[0]
-    ) as BorrowGuard;
-    if (once || !waiting(relocked.place())) return result;
+    // A poisoned relock ends `wait_while` with its `Err` whatever the condition, as std's `self.wait(guard)?` does.
+    if (once || result.variant !== 0) return result;
+    const relocked = result.fields[0] as BorrowGuard;
+    if (!waiting(relocked.place())) return result;
     relocked.release();
   }
 }
