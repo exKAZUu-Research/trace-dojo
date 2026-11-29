@@ -203,7 +203,17 @@ function namedRegions(layout: Layout, type: Type, anonymous: () => string, withi
   if (layout.kind === 'seq' && (t.kind === 'array' || t.kind === 'slice')) {
     return namedRegions(layout.elem, t.elem, anonymous, within);
   }
-  return [];
+  return namedObjectRegion(layout, t, named);
+}
+
+/** The region of a trait object whose lifetime the signature names (`dyn Fn() + 'a`), not `'static`, `'_` or a reference's. */
+function namedObjectRegion(
+  layout: Layout,
+  t: Type,
+  named: (region: RVar, lifetime: string) => NamedRegion
+): NamedRegion[] {
+  if (layout.kind !== 'opaque' || t.kind !== 'dyn' || t.objectLifetime === 'reference') return [];
+  return t.lifetime && t.lifetime !== "'_" && t.lifetime !== "'static" ? [named(layout.region, t.lifetime)] : [];
 }
 
 /**
