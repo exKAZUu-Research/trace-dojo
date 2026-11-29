@@ -332,7 +332,13 @@ function groupContext(tokens: Token[], index: number): GroupContext | undefined 
   const group = tokens[index] as Token & { kind: 'group' };
   const before = leafText(tokens[index - 1]);
   const name = leafText(tokens[before === '>' ? turbofishStart(tokens, index - 1) - 1 : index - 1]);
-  if (group.open === '{' && name !== undefined && /^[\p{Lu}]/u.test(name) && !endsCondition(tokens, index)) {
+  if (
+    group.open === '{' &&
+    name !== undefined &&
+    /^[\p{Lu}]/u.test(name) &&
+    !endsCondition(tokens, index) &&
+    !endsReturnType(tokens, index)
+  ) {
     return 'struct';
   }
   if (before === '!') return FORMAT_MACROS.get(leafText(tokens[index - 2]) ?? '');
@@ -352,6 +358,33 @@ function endsCondition(tokens: Token[], index: number): boolean {
     if (text === '=') scrutinee = true;
     if ((text === 'let' && !scrutinee) || text === 'for') return false;
     if (['if', 'while', 'match', 'in'].includes(text)) return true;
+  }
+  return false;
+}
+
+const ANGLE_DEPTHS = new Map([
+  ['>', 1],
+  ['>>', 2],
+  ['<', -1],
+]);
+
+/** The tokens that end an expression before any return type could begin. */
+const RETURN_TYPE_STOPS = new Set([';', '=', '=>', ',', '|', '||', 'let']);
+
+/**
+ * Whether a `{ }` group follows the return type of a function or closure (`-> W { x }`, `-> Vec<W> { v }`), which makes
+ * it a body, not a struct; the type is read back to its `->` across generic arguments and `( )`/`[ ]` groups.
+ */
+function endsReturnType(tokens: Token[], index: number): boolean {
+  let depth = 0;
+  for (let at = index - 1; at >= 0; at--) {
+    const token = tokens[at];
+    if (token.kind === 'group' && token.open === '{') return false;
+    const text = leafText(token) ?? '';
+    depth += ANGLE_DEPTHS.get(text) ?? 0;
+    if (depth > 0) continue;
+    if (text === '->') return true;
+    if (RETURN_TYPE_STOPS.has(text)) return false;
   }
   return false;
 }
