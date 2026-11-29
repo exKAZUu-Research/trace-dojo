@@ -2896,6 +2896,16 @@ test.each([
   ],
   ['available-in-Rust deque append', 'let mut a = std::collections::VecDeque::from([1]); a.append(&mut a.clone());'],
   ['atomics (stage D)', '    let n = std::sync::atomic::AtomicUsize::new(0);'],
+  [
+    'a receive found while running that only a waiting thread could send to',
+    `    let (tx1, rx1) = std::sync::mpsc::channel();
+    let (tx2, rx2) = std::sync::mpsc::channel();
+    tx1.send(0).unwrap();
+    let h = std::thread::spawn(move || for v in rx1 { tx2.send(v).unwrap(); });
+    rx2.recv().unwrap();
+    drop(tx1);
+    h.join().unwrap();`,
+  ],
 ])('%s are unavailable', (_name, body, items = '') => {
   const execution = executeProgram('rust', rustMain(body, items));
   expect(execution.kind).toBe('compileError');

@@ -130,7 +130,10 @@ export class RustPanic {
   }
 }
 
-/** A use of what the interpreter does not support, found while running, which ends the whole program, not a thread. */
+/**
+ * A use of what the interpreter does not support, found while running: it ends the whole program, not a thread, and
+ * the run gives its diagnostic as a compile error does.
+ */
 export class UnsupportedAtRun extends RustPanic {}
 
 /** A wait that nothing can end, which stops the whole program: a thread it happens in does not end alone. */

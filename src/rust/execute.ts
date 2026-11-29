@@ -5,7 +5,7 @@ import type { ProgramInput } from '../interpreter/programIo';
 import { buildProgram, type BuiltProgram } from './build';
 import { DEFAULT_SPEC } from './fmt';
 import { Interpreter } from './interpreter';
-import { type Module } from './items';
+import { compileError, type Module } from './items';
 import {
   ControlSignal,
   FmtFailure,
@@ -15,6 +15,7 @@ import {
   Runtime,
   RustPanic,
   StackOverflow,
+  UnsupportedAtRun,
 } from './runtime';
 import { resolve, shallow, type Type } from './types';
 import { EnumValue, type Value } from './values';
@@ -91,6 +92,7 @@ function describeMainResult(interp: Interpreter, result: Value, type: Type): str
 
 function describeUncaught(error: unknown, notesBacktrace: boolean): string | undefined {
   if (error instanceof ProcessExit) return undefined;
+  if (error instanceof UnsupportedAtRun) compileError(error.span, error.message);
   if (error instanceof RustPanic) return describePanic(error, notesBacktrace);
   if (error instanceof StackOverflow || (error instanceof RangeError && /call stack/i.test(error.message))) {
     return "\nthread 'main' (1) has overflowed its stack\nfatal runtime error: stack overflow, aborting";
