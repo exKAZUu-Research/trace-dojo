@@ -55,7 +55,7 @@ export function checkCompoundAssign(c: Checker, expr: Extract<Expr, { kind: 'com
 /** `a <<= b` and `a >>= b`: integers of any types on both sides. */
 function checkShiftCompound(expr: Extract<Expr, { kind: 'compoundAssign' }>, target: Type, value: Type): void {
   if (!isIntegral(normalize(shallow(resolve(target)))) || !isIntegral(numericOperand(value)))
-    compileError(expr.span, `${typeToString(resolve(target))} に ${expr.op}= は使えません。`);
+    compileError(expr.span, missingAssignTrait(expr, target));
 }
 
 /** `a += b` of a target known only once the program's types are: `String += &str`, an operator impl, or numbers. */
@@ -72,7 +72,7 @@ function deferredCompound(
   else {
     numericCompound(c, expr, target, value);
     if (['&', '|', '^'].includes(expr.op) && normalize(shallow(resolve(target, true))).kind === 'float') {
-      compileError(expr.span, `${typeToString(resolve(target))} に ${expr.op}= は使えません。`);
+      compileError(expr.span, missingAssignTrait(expr, target));
     }
   }
 }
@@ -91,10 +91,7 @@ function numericCompound(
   const boolOp = t.kind === 'bool' && bitwise;
   if ((!numeric && !boolOp) || !c.unifier.tryUnify(t, v)) {
     if (t.kind === 'adt' || t.kind === 'param') {
-      compileError(
-        expr.span,
-        `${typeToString(resolve(targetType))} に演算子 ${expr.op}= は使えません（${BINARY_TRAITS[expr.op]?.[0] ?? ''}Assign が実装されていません）。`
-      );
+      compileError(expr.span, missingAssignTrait(expr, targetType));
     }
     compileError(
       expr.span,
@@ -104,8 +101,14 @@ function numericCompound(
   if (bitwise) {
     c.deferredChecks.push(() => {
       if (normalize(shallow(resolve(targetType, true))).kind === 'float') {
-        compileError(expr.span, `${typeToString(resolve(targetType))} に ${expr.op}= は使えません。`);
+        compileError(expr.span, missingAssignTrait(expr, targetType));
       }
     });
   }
+}
+
+/** E0368: the target's type has no `<Op>Assign` for the operator. */
+function missingAssignTrait(expr: Extract<Expr, { kind: 'compoundAssign' }>, target: Type): string {
+  const trait = `${BINARY_TRAITS[expr.op]?.[0] ?? ''}Assign`;
+  return `${typeToString(resolve(target))} に演算子 ${expr.op}= は使えません（${trait} が実装されていません）。`;
 }
