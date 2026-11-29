@@ -30,7 +30,10 @@ export function requireMutablePlace(c: Checker, place: Expr, purpose: string, de
   const root = throughDerefs(c, place, derefs);
   if (root.kind === 'temporary') return;
   if (root.kind === 'sharedRef') {
-    compileError(place.span, `& の参照の先は書き換えられません（${purpose}には &mut の参照が要ります）。`);
+    compileError(
+      place.span,
+      root.message ?? `& の参照の先は書き換えられません（${purpose}には &mut の参照が要ります）。`
+    );
   }
   if (root.kind === 'mutRef') return;
   const { local } = root;
@@ -53,7 +56,8 @@ export function requireMutablePlace(c: Checker, place: Expr, purpose: string, de
 type PlaceRoot =
   | { kind: 'local'; local: LocalVar }
   | { kind: 'mutRef' }
-  | { kind: 'sharedRef' }
+  /** A place only read through, with `message` saying why when it is not a `&` reference. */
+  | { kind: 'sharedRef'; message?: string }
   | { kind: 'temporary' };
 
 // code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.
@@ -63,7 +67,12 @@ function placeRoot(c: Checker, place: Expr): PlaceRoot {
       const res = c.annotations.paths.get(place);
       if (res?.kind === 'local' || res?.kind === 'capture') return { kind: 'local', local: res.local };
       if (res?.kind === 'const' && res.def.ast.isStatic)
-        return res.def.ast.isMutable ? { kind: 'mutRef' } : { kind: 'sharedRef' };
+        return res.def.ast.isMutable
+          ? { kind: 'mutRef' }
+          : {
+              kind: 'sharedRef',
+              message: `static ${res.def.name} は mut ではないので、書き換えられません（static mut と宣言してください）。`,
+            };
       return { kind: 'temporary' };
     }
     case 'field': {
@@ -108,7 +117,8 @@ function throughDerefs(c: Checker, operand: Expr, derefs: readonly DerefKind[]):
   for (const step of derefs) {
     // The program's `Deref` gives a place to write to only through its `DerefMut`.
     if (step === 'user' && c.solver.implements(type, { trait: c.program.traitDef('DerefMut'), args: [] }) === 'no') {
-      return { kind: 'sharedRef' };
+      const message = `${typeToString(type)} は DerefMut を実装していないので、参照の先を書き換えられません。`;
+      return { kind: 'sharedRef', message };
     }
     type = derefOnce(c.program, type)?.type ?? type;
   }
