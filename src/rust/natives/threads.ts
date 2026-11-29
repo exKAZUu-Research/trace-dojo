@@ -333,15 +333,48 @@ function receive(ctx: NativeContext, receiver: Value): Value | undefined {
         }
         deadlock(ctx, 'デッドロックしました（送信側が残ったまま、送るスレッドがないチャンネルを待っています）。');
       }
-      return channel.queue.shift();
+      return channel.take();
     }
   );
 }
 
+/**
+ * `SyncSender::send`: while the channel holds its bound, the threads waiting run, as one of them would receive; a
+ * rendezvous (`sync_channel(0)`) waits until its message is taken. With no thread to run, the wait would never end.
+ */
+function syncSend(ctx: NativeContext, channel: ChannelEnd, message: Value): Value {
+  if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
+  const bound = channel.bound ?? 0;
+  const roomy = (): boolean => channel.receiverDropped || channel.queue.length < Math.max(bound, 1);
+  waitForReceiver(ctx, roomy);
+  if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
+  channel.queue.push(message);
+  if (bound === 0) {
+    const position = channel.received + channel.queue.length;
+    waitForReceiver(ctx, () => channel.receiverDropped || channel.received >= position);
+  }
+  return ok(ctx, UNIT_VALUE);
+}
+
+/**
+ * Lets the waiting threads run until `ready`. A thread running on top of one that could receive cannot pause until it
+ * does, so it goes on as if the channel had room: what is received, and in which order, stays as in Rust.
+ */
+function waitForReceiver(ctx: NativeContext, ready: () => boolean): void {
+  const threads = scheduler(ctx);
+  threads.waiting(ready, () => {
+    while (!ready()) {
+      if (threads.runNext(ctx)) continue;
+      if (threads.belowCouldGoOn()) return;
+      deadlock(ctx, 'デッドロックしました（受け取るスレッドがないまま、いっぱいのチャンネルに送ろうとしています）。');
+    }
+  });
+}
+
 export function receiverIter(ctx: NativeContext, receiver: Value, waits: boolean): IterValue {
   return new IterValue(() => {
-    const { queue } = deref(receiver) as ChannelEnd;
-    if (!waits) return queue.length > 0 ? (queue.shift() as Value) : DONE;
+    const channel = deref(receiver) as ChannelEnd;
+    if (!waits) return channel.queue.length > 0 ? channel.take() : DONE;
     const message = receive(ctx, receiver);
     return message ?? DONE;
   });
@@ -482,6 +515,12 @@ define({
     const channel = new ChannelEnd([]);
     return [channel, channel];
   },
+  'std::sync::mpsc::sync_channel': ([bound], ctx) => {
+    ctx.interp.dropper.activate();
+    const channel = new ChannelEnd([], Number(deref(bound) as bigint));
+    return [channel, channel];
+  },
+  'SyncSender<_>::send': ([sender, message], ctx) => syncSend(ctx, deref(sender) as ChannelEnd, message),
   'Sender<_>::send': ([sender, message], ctx) => {
     const channel = deref(sender) as ChannelEnd;
     if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
@@ -495,7 +534,7 @@ define({
   'Receiver<_>::try_recv': ([receiver], ctx) => {
     const channel = deref(receiver) as ChannelEnd;
     const { queue } = channel;
-    if (queue.length > 0) return ok(ctx, queue.shift());
+    if (queue.length > 0) return ok(ctx, channel.take());
     // A message may come from a thread waiting to run, while a `Sender` is left. The polling thread could go on
     // meanwhile, so a thread that then waits for what it does later is beyond this environment, as for `is_finished`.
     const threads = scheduler(ctx);
@@ -507,7 +546,7 @@ define({
       ) &&
       queue.length > 0
     ) {
-      return ok(ctx, queue.shift());
+      return ok(ctx, channel.take());
     }
     // `Empty` while a `Sender` is left, `Disconnected` once every one has gone.
     return err(ctx, new EnumValue(tryRecvErrorDef(ctx), channel.senders > 0 ? 0 : 1, []));

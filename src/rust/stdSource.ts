@@ -1799,6 +1799,9 @@ pub mod sync {
     }
     pub enum TryLockError<T> { Poisoned(PoisonError<T>), WouldBlock }
     pub mod mpsc {
+        pub struct SyncSender<T>;
+        impl<T> SyncSender<T> { pub fn send(&self, t: T) -> Result<(), SendError<T>>; }
+        pub fn sync_channel<T>(bound: usize) -> (SyncSender<T>, Receiver<T>);
         pub struct Sender<T>;
         impl<T> Sender<T> { pub fn send(&self, t: T) -> Result<(), SendError<T>>; }
         pub struct Receiver<T>;

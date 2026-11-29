@@ -471,7 +471,7 @@ export class Formatter {
       case 'PoisonError':
       case 'Receiver':
       case 'JoinHandle': {
-        return emit(`${def.builtin} { .. }`, write);
+        return emit(`${def.name} { .. }`, write);
       }
       case 'Ref':
       case 'RefMut': {

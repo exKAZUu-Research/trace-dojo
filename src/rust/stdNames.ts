@@ -132,6 +132,8 @@ export const BUILTIN_STRUCTS: Record<string, BuiltinAdt> = {
   RwLockReadGuard: 'RwLockReadGuard',
   RwLockWriteGuard: 'RwLockWriteGuard',
   Sender: 'Sender',
+  // A `SyncSender` is a `Sender` whose channel has a bound, which its `send` reads.
+  SyncSender: 'Sender',
   SendError: 'SendError',
   RecvError: 'RecvError',
   PoisonError: 'PoisonError',

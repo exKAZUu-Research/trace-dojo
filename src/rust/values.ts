@@ -447,7 +447,19 @@ export class ChannelEnd {
   receiverDropped = false;
   /** The `Sender`s that have not gone, while one of which a receive with nothing to receive waits. */
   senders = 1;
-  constructor(readonly queue: Value[]) {}
+  /** The messages received so far, by which a rendezvous send (`sync_channel(0)`) knows its message was taken. */
+  received = 0;
+  constructor(
+    readonly queue: Value[],
+    /** For a `sync_channel`, how many messages the channel holds before a send waits. */
+    readonly bound?: number
+  ) {}
+
+  /** The next message, taken. */
+  take(): Value {
+    this.received++;
+    return this.queue.shift();
+  }
 }
 
 export class ThreadHandle {
