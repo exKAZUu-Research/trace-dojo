@@ -307,7 +307,8 @@ export abstract class ExpressionConverter extends MacroConverter {
       }
       if (expr.kind === 'for') check(expr.iterable, inLoop);
       if (expr.kind === 'while') check(expr.cond.kind === 'expr' ? expr.cond.expr : expr.cond.value, inLoop);
-      walkBlock(expr.body, (child) => check(child, true));
+      // A loop of the same label shadows the block's, so the `continue`s in it are the loop's.
+      if (expr.label !== label) walkBlock(expr.body, (child) => check(child, true));
     };
     check(block);
     const exit: Expr = { kind: 'break', label, value: block, span };
