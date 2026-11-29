@@ -1,5 +1,6 @@
-import { normalize } from './infer';
+import { normalize, Unifier } from './infer';
 import type { Module, Program } from './items';
+import { TraitSolver } from './traits';
 import {
   adt,
   allSupertraits,
@@ -9,6 +10,7 @@ import {
   sameType,
   shallow,
   substitute,
+  substituteTraitRef,
   type TraitRef,
   type Type,
   type TypeParam,
@@ -77,10 +79,7 @@ export function intoIterItem(type: Type): Type | undefined {
     case 'Range':
     case 'RangeInclusive':
     case 'RangeFrom': {
-      // A range iterates by `Step`, which integers and `char`s have and floats do not.
-      const idx = normalize(shallow(t.args[0]));
-      const steps = idx.kind === 'int' || idx.kind === 'char' || (idx.kind === 'var' && idx.v.literal !== 'float');
-      return steps ? t.args[0] : undefined;
+      return rangeItem(t);
     }
     default: {
       return undefined;
@@ -97,8 +96,15 @@ function borrowedIterItem(type: Extract<Type, { kind: 'ref' }>): Type | undefine
   if (target.kind === 'array' || target.kind === 'slice') return ref(target.elem, type.mutable);
   if (target.kind !== 'adt') return undefined;
   // A range is an iterator, so a `&mut` of one is too.
-  if (type.mutable && RANGE_SHAPES[target.def.builtin as string]) return target.args[0];
+  if (RANGE_SHAPES[target.def.builtin as string]) return type.mutable ? rangeItem(target) : undefined;
   return borrowedCollectionItem(target, type.mutable);
+}
+
+function rangeItem(range: Extract<Type, { kind: 'adt' }>): Type | undefined {
+  // A range iterates by `Step`, which integers and `char`s have and floats do not.
+  const idx = normalize(shallow(range.args[0]));
+  const steps = idx.kind === 'int' || idx.kind === 'char' || (idx.kind === 'var' && idx.v.literal !== 'float');
+  return steps ? range.args[0] : undefined;
 }
 
 function borrowedCollectionItem(target: Extract<Type, { kind: 'adt' }>, mutable: boolean): Type | undefined {
@@ -193,9 +199,20 @@ export function userIteratorImpl(type: Type): { impl: ImplDef; subst: Map<TypePa
       subst.set(a.param, t.args[index]);
       return true;
     });
-    if (matches) return { impl, subst };
+    if (matches && !surelyUnbounded(program as Program, impl, subst)) return { impl, subst };
   }
   return undefined;
+}
+
+/** Whether a type argument surely lacks a trait the impl's bounds require of it, so the impl does not apply. */
+function surelyUnbounded(program: Program, impl: ImplDef, subst: Map<TypeParam, Type>): boolean {
+  const solver = new TraitSolver(program, new Unifier());
+  return impl.params.some((param) =>
+    param.bounds.some((bound) => {
+      const arg = subst.get(param);
+      return arg !== undefined && solver.implements(arg, substituteTraitRef(bound, subst)) === 'no';
+    })
+  );
 }
 
 function userIteratorItem(type: Type): Type | undefined {
