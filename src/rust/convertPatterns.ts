@@ -16,17 +16,12 @@ export abstract class PatternConverter extends SyntaxConverter {
   /** The pattern of a `let` or a parameter, with the `mut` written before it (`let mut x`), which only a name takes. */
   protected withOuterMut(node: Node, pattern: Pattern, span: Span): Pattern {
     if (!node.namedChildren.some((child) => child.type === 'mutable_specifier')) return pattern;
-    if (pattern.kind !== 'binding') syntaxError(span, 'mut は名前の前に書いてください。');
-    // `let mut ref x` is a mutable by-reference binding, which rustc does not allow yet.
-    if (pattern.byRef) syntaxError(span, 'mut と ref は、一緒には書けません（E0658）。');
-    return { ...pattern, mutable: true };
+    return { ...mutableBindingOf(pattern, span), span: pattern.span };
   }
 
   private mutableBinding(node: Node, span: Span): Pattern {
     const inner = node.namedChildren.find((child) => child.type !== 'mutable_specifier' && !isComment(child));
-    const pattern = inner && this.pattern(inner);
-    if (pattern?.kind !== 'binding' || pattern.byRef) syntaxError(span, 'mut は名前の前に書いてください。');
-    return { ...pattern, mutable: true, span };
+    return mutableBindingOf(inner && this.pattern(inner), span);
   }
 
   private refBinding(node: Node, span: Span): Pattern {
@@ -224,4 +219,11 @@ export abstract class PatternConverter extends SyntaxConverter {
   private subpatterns(node: Node): Node[] {
     return node.children.filter((child) => (child.isNamed || child.type === '_') && !isComment(child));
   }
+}
+
+function mutableBindingOf(pattern: Pattern | undefined, span: Span): Pattern {
+  if (pattern?.kind !== 'binding') syntaxError(span, 'mut は名前の前に書いてください。');
+  // `mut ref x` is a mutable by-reference binding, which rustc does not allow yet.
+  if (pattern.byRef) syntaxError(span, 'mut と ref は、一緒には書けません（E0658）。');
+  return { ...pattern, mutable: true, span };
 }
