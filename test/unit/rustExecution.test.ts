@@ -8469,7 +8469,10 @@ test('an error that ? returns as it is may not borrow a local', () => {
   expect(executeProgram('rust', dangling)).toMatchObject({
     kind: 'compileError',
     diagnostics: [
-      { message: 'text は 5 行目でスコープの外に出てなくなりますが、3 行目で借りた参照がその後も使われます。' },
+      {
+        message:
+          'text は 5 行目でスコープの外に出てなくなりますが、3 行目で借りた参照は、それより長く使われるもの（スレッドに渡すクロージャや関数の戻り値など）に渡されています。',
+      },
     ],
   });
 

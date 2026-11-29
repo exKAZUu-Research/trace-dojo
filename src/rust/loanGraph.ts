@@ -282,20 +282,32 @@ export class LoanGraph {
     return false;
   }
 
+  /**
+   * A borrow that must last the whole function (into `thread::spawn`'s closure, a returned or boxed `dyn Fn`), which
+   * rustc reports as E0373 or E0597: no later use keeps it, but where it goes outlives the variable.
+   */
+  private outlivingBorrowError(loan: Loan, access: Access, name: string): LoanError {
+    const scopeEnd = access.span.row + 1;
+    // A closure's own capture is fixed by moving the variable in.
+    if (loan.captured) {
+      return {
+        span: loan.span,
+        message: `${name} は ${scopeEnd} 行目でスコープの外に出てなくなりますが、それを借りたクロージャはもっと長く使われることがあります。|| の前に move を付けて、${name} をクロージャに移してください。`,
+      };
+    }
+    return {
+      span: loan.span,
+      message: `${name} は ${scopeEnd} 行目でスコープの外に出てなくなりますが、${loan.span.row + 1} 行目で借りた参照は、それより長く使われるもの（スレッドに渡すクロージャや関数の戻り値など）に渡されています。`,
+    };
+  }
+
   private conflictError(loan: Loan, access: Access): LoanError {
     const label = this.names[loan.place.root];
     const name = label === '{temp}' ? 'この値' : label;
     const row = loan.span.row + 1;
     switch (access.kind) {
       case 'storageDead': {
-        // A closure that must outlive the function (`thread::spawn`'s, one returned or boxed as `dyn Fn`) borrows what it
-        // captures, which rustc reports as E0373 or E0597 with the advice to move it in.
-        if (loan.captured && this.outlivesFunction(loan.region)) {
-          return {
-            span: loan.span,
-            message: `${name} は ${access.span.row + 1} 行目でスコープの外に出てなくなりますが、それを借りたクロージャはもっと長く使われることがあります。|| の前に move を付けて、${name} をクロージャに移してください。`,
-          };
-        }
+        if (this.outlivesFunction(loan.region)) return this.outlivingBorrowError(loan, access, name);
         return {
           span: loan.span,
           message:
