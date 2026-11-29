@@ -1,9 +1,9 @@
 import type { MethodRes, ReceiverAdjust } from './annotations';
 import type { Expr, Span } from './ast';
 import type { Compiler, Eval } from './compiler';
-import { construct, derefAll, evaluateValues, stripRefs } from './compilerCommon';
+import { construct, derefAll, evaluateValues, isPlaceExpr, stripRefs } from './compilerCommon';
 import { placeThrough, valueThrough } from './compilerPlaces';
-import { dropsBorrowedTemporary } from './compilerTemporaries';
+import { dropsBorrowedTemporary, holdTemporary } from './compilerTemporaries';
 import { normalize } from './infer';
 import { isUserIterator } from './iterTypes';
 import { derefOnce } from './methods';
@@ -50,8 +50,11 @@ export function compileMethodCall(c: Compiler, expr: ExprOf<'methodCall'>): Eval
   const method = c.annotations.methods.get(expr);
   if (!method) throw new Error(`Unresolved method ${expr.method}`);
   const receiver = compileReceiver(c, expr, method);
-  receiver.valueType = expr.receiver.ty;
-  receiver.borrowed = method.receiver.autoref !== 'none' || method.receiver.derefs.length > 0;
+  const { autoref, derefs } = method.receiver;
+  // A `self` taken by value through owners (a `Box`) moves out what they own: the call owns it, not the owner.
+  const movesOut = autoref === 'none' && method.fn.selfMode === 'value' && derefs.every((step) => step === 'own');
+  receiver.valueType = movesOut ? derefedType(c, expr.receiver, derefs) : expr.receiver.ty;
+  receiver.borrowed = !movesOut && (autoref !== 'none' || derefs.length > 0);
   const args = [receiver, ...expr.args.map((arg) => c.value(arg))];
   return fnCall(c, method.fn, method.typeArgs, args, expr.span.row, expr.methodSpan);
 }
@@ -85,11 +88,7 @@ function borrowedIterator(c: Compiler, place: (frame: Frame) => Place, iterFrom:
 function compileReceiver(c: Compiler, expr: ExprOf<'methodCall'>, method: MethodRes): Eval {
   const adjust: ReceiverAdjust = method.receiver;
   const iterFrom = adjust.asIter ? runtimeType(stripRefs(expr.receiver.ty!)) : undefined;
-  if (adjust.autoref === 'mut') {
-    const place = placeThrough(c, expr.receiver, adjust.derefs);
-    if (iterFrom) return borrowedIterator(c, place, iterFrom);
-    return adjust.derefs.length > 0 ? place : dropsBorrowedTemporary(c, expr.receiver, place);
-  }
+  if (adjust.autoref === 'mut') return mutReceiver(c, expr.receiver, adjust.derefs, iterFrom);
   const byValue = adjust.autoref === 'none' && method.fn.selfMode === 'value' && adjust.derefs.length === 0;
   // rustc reborrows a `&mut` receiver rather than moving it out of its variable.
   const reborrowed = byValue && isMutReference(expr.receiver.ty);
@@ -102,6 +101,19 @@ function compileReceiver(c: Compiler, expr: ExprOf<'methodCall'>, method: Method
     return adjust.derefs.includes('mutRef') ? borrowedIteratorSelf(self) : self;
   }
   return read;
+}
+
+/** A receiver lent as `&mut self`, whose temporary owner, if any, drops when its statement ends. */
+function mutReceiver(
+  c: Compiler,
+  receiver: Expr,
+  derefs: ReceiverAdjust['derefs'],
+  iterFrom: ((frame: Frame) => Type) | undefined
+): Eval {
+  const place = placeThrough(c, receiver, derefs);
+  if (iterFrom) return borrowedIterator(c, place, iterFrom);
+  if (derefs.length === 0) return dropsBorrowedTemporary(c, receiver, place);
+  return derefs.every((step) => step === 'own') ? dropsOwnedTemporary(c, receiver, derefs, place) : place;
 }
 
 /** An iterator a `&mut` reaches (`(&mut it).take(2)`), which the adapter or consumer it is given to only borrows. */
@@ -117,9 +129,7 @@ function borrowedIteratorSelf(self: Eval): Eval {
  * `Copy` moves out of the place that owns it.
  */
 function derefedSelf(c: Compiler, receiver: Expr, derefs: ReceiverAdjust['derefs'], read: Eval): Eval {
-  let type = receiver.ty!;
-  for (let index = 0; index < derefs.length; index++) type = derefOnce(c.program, type)?.type ?? type;
-  const adjusted = runtimeType(type);
+  const adjusted = runtimeType(derefedType(c, receiver, derefs));
   const owner =
     derefs.every((step) => step === 'own') && c.ownedPlace(receiver) ? placeThrough(c, receiver, derefs) : undefined;
   return (frame) => {
@@ -130,6 +140,24 @@ function derefedSelf(c: Compiler, receiver: Expr, derefs: ReceiverAdjust['derefs
     const value = place.get();
     place.set(MOVED);
     return value;
+  };
+}
+
+function derefedType(c: Compiler, receiver: Expr, derefs: ReceiverAdjust['derefs']): Type {
+  let type = receiver.ty!;
+  for (let index = 0; index < derefs.length; index++) type = derefOnce(c.program, type)?.type ?? type;
+  return type;
+}
+
+/** A temporary owner (`Box::new(..)`) lent through to a `&mut self` method, whose value drops when its statement ends. */
+function dropsOwnedTemporary(c: Compiler, receiver: Expr, derefs: ReceiverAdjust['derefs'], place: Eval): Eval {
+  if (isPlaceExpr(receiver, c.annotations)) return place;
+  const dropped = c.droppedType(derefedType(c, receiver, derefs));
+  if (!dropped) return place;
+  return (frame) => {
+    const target = place(frame);
+    holdTemporary(frame, target, dropped(frame));
+    return target;
   };
 }
 
