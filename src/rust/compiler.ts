@@ -1096,7 +1096,16 @@ function dynCoercion(
   if (throughCell) return (frame) => cellDyn(derefAll(read(frame)), type(frame), shared === true);
   // An `Rc` or `Arc` of a trait object is the same allocation and counts, whose value shows as the trait object.
   if (shared) return (frame) => dynView(derefAll(read(frame)) as SharedBox, type(frame));
-  if (!mutable) return (frame) => new DynValue(type(frame), derefAll(read(frame)));
+  if (!mutable) {
+    return (frame) => {
+      const concrete = type(frame);
+      // A reference as the trait object's value (`Box<dyn Write>` of `&mut s`) keeps the place it refers to.
+      return new DynValue(
+        concrete,
+        shallow(concrete).kind === 'ref' ? referredPlace(read(frame)) : derefAll(read(frame))
+      );
+    };
+  }
   return (frame) => {
     const target = read(frame) as Place;
     const concrete = type(frame);
@@ -1106,6 +1115,13 @@ function dynCoercion(
       target
     );
   };
+}
+
+/** The innermost place a value reaches through places, which a reference's value is. */
+function referredPlace(value: Value): Value {
+  let current = value;
+  while (isPlace(current) && isPlace(current.get())) current = current.get();
+  return current;
 }
 
 function fieldRoot(expr: Expr): Expr {
