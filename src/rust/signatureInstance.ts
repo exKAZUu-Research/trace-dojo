@@ -1,5 +1,7 @@
 import type { TypeAst } from './ast';
+import { wrapSelf } from './checkerCalls';
 import { normalize } from './infer';
+import type { Module } from './items';
 import { boundsOf } from './methods';
 import {
   instantiate,
@@ -36,7 +38,10 @@ export type ClosureApplier = (
   higherRankedResult: ReadonlySet<RVar>
 ) => void;
 
-type Signature = Pick<FnDef, 'params' | 'paramTypes' | 'ret' | 'selfMode' | 'trait' | 'impl' | 'ast' | 'extraBounds'>;
+type Signature = Pick<
+  FnDef,
+  'params' | 'paramTypes' | 'ret' | 'selfMode' | 'selfWrapper' | 'module' | 'trait' | 'impl' | 'ast' | 'extraBounds'
+>;
 
 /** A callee's signature for one call: fresh regions for its lifetimes, and layouts for its type arguments. */
 export class SignatureInstance {
@@ -92,7 +97,7 @@ export class SignatureInstance {
     if (fn.selfMode && selfType) {
       declared.push(
         fn.selfMode === 'value'
-          ? selfType
+          ? wrapSelf((fn.module as Module).program, fn.selfWrapper, selfType)
           : { kind: 'ref', mutable: fn.selfMode === 'mutRef', target: selfType, lifetime: this.selfLifetime }
       );
     }
@@ -157,6 +162,16 @@ export class SignatureInstance {
     );
   }
 
+  bindCaptured(callee: Layout, sig: { params: Type[]; ret: Type }): void {
+    const inputs = new Set(sig.params.flatMap((type) => lifetimeNames(type)));
+    const captured = lifetimeNames(sig.ret).filter(
+      (name): name is string => !isElided(name) && name !== "'static" && !inputs.has(name)
+    );
+    let called = callee;
+    while (called.kind === 'ref') called = called.target;
+    for (const name of captured) for (const region of regionsOf(called)) this.outlives(region, this.lifetime(name));
+  }
+
   // code-gauge-allow functionCognitiveComplexity -- Applies the lifetime elision rules.
   // code-gauge-allow functionNcss -- One case per kind of region layout.
   private bindOutputPart(
@@ -168,8 +183,7 @@ export class SignatureInstance {
   ): void {
     if (isNone(actual)) return;
     const t = this.indexedElement(shallow(declared));
-    // An associated type borrows nothing from the inputs: what it holds comes with the type it stands for.
-    if (t.kind === 'adt' && t.def.projection) return;
+    if (this.bindProjection(t, actual)) return;
     const edge = (a: RVar, b: RVar, fixed = false): void => {
       this.outlives(a, b);
       if (invariant || fixed) this.outlives(b, a);
@@ -196,6 +210,16 @@ export class SignatureInstance {
     if ((t.kind === 'dyn' && t.lifetime) || forEachPart(t, actual, invariant, recurse)) return;
     // An `impl Trait` result: it may borrow from any input.
     for (const a of inputRegions) for (const b of regionsOf(actual)) edge(a, b);
+  }
+
+  /**
+   * An associated type (`Self::Item`) holds what the type it belongs to holds (`impl Iterator<Item = &'a T>`'s items
+   * borrow what the iterator borrows), not the borrow the call makes to reach it. Returns whether `t` is one.
+   */
+  private bindProjection(t: Type, actual: Layout): boolean {
+    if (t.kind !== 'adt' || !t.def.projection) return false;
+    for (const a of this.declaredRegions(t.args[0])) for (const b of regionsOf(actual)) this.outlives(a, b);
+    return true;
   }
 
   /** What indexing a slice gives (`Indexed<I, T>`), as the type it stands for: `T`, or `[T]` for a range of indexes. */
@@ -262,7 +286,7 @@ export class SignatureInstance {
     };
     const ret = instantiate(sig.ret, { ...this.subst, lifetime }, this.fresh);
     const own = boundSignatureOf(callee);
-    if (own) relateBoundCall(own, args, ret, this);
+    if (own) relateBoundCall(own, layout, args, ret, this);
     else applyClosure(layout, args, ret, higherRankedInputs(sig), higherRankedResult);
   }
 
@@ -360,13 +384,14 @@ function isElided(name: string | undefined): name is undefined | "'_" {
 }
 
 export function relateCallThroughBound(
-  callee: Type | undefined,
+  calleeType: Type | undefined,
+  callee: Layout,
   args: Layout[],
   result: Layout,
   regions: Regions
 ): boolean {
-  const sig = boundSignatureOf(callee);
-  if (sig) relateBoundCall(sig, args, result, regions);
+  const sig = boundSignatureOf(calleeType);
+  if (sig) relateBoundCall(sig, callee, args, result, regions);
   return sig !== undefined;
 }
 
@@ -381,11 +406,25 @@ function boundSignatureOf(type: Type | undefined): { params: Type[]; ret: Type }
 /**
  * Relates a call through a closure bound as the bound's own signature says, like a call of a function with that
  * signature: a result can borrow only through the type parameters and the lifetimes the signature names, so neither
- * from a reference the callee takes for every lifetime nor from the borrow of the callee that the call makes.
+ * from a reference the callee takes for every lifetime nor from the borrow of the callee that the call makes. A
+ * lifetime that only the result names (`impl Fn() -> &'a T`) is one of what the callee holds.
  */
-function relateBoundCall(sig: { params: Type[]; ret: Type }, args: Layout[], result: Layout, regions: Regions): void {
+function relateBoundCall(
+  sig: { params: Type[]; ret: Type },
+  callee: Layout,
+  args: Layout[],
+  result: Layout,
+  regions: Regions
+): void {
   const params = [...typeParamsIn([...sig.params, sig.ret])];
-  const signature = { params, paramTypes: sig.params, ret: sig.ret, selfMode: undefined, trait: undefined };
+  const signature = {
+    params,
+    paramTypes: sig.params,
+    ret: sig.ret,
+    selfMode: undefined,
+    trait: undefined,
+    module: undefined,
+  };
   const instance = new SignatureInstance(
     { ...signature, impl: undefined, ast: undefined },
     params.map((param): Type => ({ kind: 'param', param })),
@@ -395,6 +434,7 @@ function relateBoundCall(sig: { params: Type[]; ret: Type }, args: Layout[], res
   );
   instance.bindInputs(args);
   instance.bindOutput(result, args);
+  instance.bindCaptured(callee, sig);
 }
 
 function typeParamsIn(types: Type[], found = new Set<TypeParam>()): Set<TypeParam> {

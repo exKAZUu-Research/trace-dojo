@@ -1178,13 +1178,14 @@ export class LoanBuilder {
     const { receiver } = expr;
     if (!method) return { receiver: this.value(receiver) };
     const { derefs, autoref } = method.receiver;
+    const targetType = typeAfter(receiver.ty, derefs);
+    const iteratorReborrow = method.fn.selfMode === 'value' && reborrowsIterator(derefs, targetType);
     const stored = this.place(receiver, method.fn.selfMode === 'mutRef');
-    if (!stored && autoref === 'none' && method.fn.selfMode !== 'mutRef') {
+    if (!stored && autoref === 'none' && method.fn.selfMode !== 'mutRef' && !iteratorReborrow) {
       return { receiver: this.value(receiver) };
     }
     const place = stored ?? this.valuePlace(this.value(receiver));
     const target: Place = { root: place.root, proj: [...place.proj, ...derefSteps(derefs)] };
-    const targetType = typeAfter(receiver.ty, derefs);
     if (autoref !== 'none') {
       if (!stored && !target.proj.includes('*')) this.trackTemporary(place, receiver, autoref === 'mut');
       // A method of the type itself borrows it in two phases; one reached through `Deref` (a slice's) does not.
@@ -1192,7 +1193,7 @@ export class LoanBuilder {
       const { value, loan } = this.borrow(target, autoref === 'mut', receiver.span, targetType, twoPhase);
       return { receiver: value, activation: twoPhase ? loan : undefined, target };
     }
-    if (method.fn.selfMode === 'value' && reborrowsIterator(derefs, targetType)) {
+    if (iteratorReborrow) {
       return { receiver: this.iteratorReborrow(target, receiver.span, targetType), target };
     }
     if ((method.fn.selfMode === 'mutRef' || method.fn.selfMode === 'value') && isMutableReference(targetType)) {
@@ -1236,7 +1237,7 @@ export class LoanBuilder {
   ): void {
     // A callee known only by a closure bound relates them as the bound says.
     const regions = { fresh: this.fresh, outlives: this.outlives, staticRegion: () => this.static() };
-    if (relateCallThroughBound(calleeType, args, result, regions)) return;
+    if (relateCallThroughBound(calleeType, callee, args, result, regions)) return;
     const closure = callee.kind === 'opaque' ? callee.closure : undefined;
     const summary = closure && this.shared.summaries.get(closure);
     if (!closure || !summary || callee.kind !== 'opaque') {
