@@ -67,6 +67,25 @@ export class SignatureInstance {
       param: (param) => this.params.get(param),
     };
     this.selfLifetime = fn.ast?.selfParam?.lifetime ?? "'self";
+    this.relateAssocParams();
+  }
+
+  /**
+   * A parameter that stands for an associated type of another (`I::Item` in `fn first<I: Iterator>(it: I)`) holds
+   * what that parameter holds, as a projection does (`bindProjection`).
+   */
+  private relateAssocParams(): void {
+    for (const [owner, ownerLayout] of this.params) {
+      const assocTypes = owner.bounds.flatMap((bound) => [bound.item, ...(bound.assoc?.values() ?? [])]);
+      for (const layout of assocTypes.map((type) => this.paramLayout(type))) {
+        if (layout) for (const a of regionsOf(ownerLayout)) for (const b of regionsOf(layout)) this.outlives(a, b);
+      }
+    }
+  }
+
+  private paramLayout(type: Type | undefined): Layout | undefined {
+    const t = type && shallow(type);
+    return t?.kind === 'param' ? this.params.get(t.param) : undefined;
   }
 
   private lifetime(name: string): RVar {

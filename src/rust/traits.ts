@@ -133,6 +133,7 @@ export class TraitSolver {
 
   private pseudoImplements(type: Type & { kind: 'adt' }, ref: TraitRef): Answer {
     if (type.def.projection) return this.projectionImplements(type, ref);
+    if (type.def.builtin === 'IntoItem') return this.openItemImplements(type, ref);
     if (type.def.builtin === 'TryFromError') {
       if (ref.trait.builtin === 'Sized') return 'yes';
       return hasVars(type) ? 'unknown' : 'no';
@@ -160,6 +161,13 @@ export class TraitSolver {
     const bounds = (trait.assocTypes.get(name)?.bounds ?? []).map((bound) => substituteTraitRef(bound, subst));
     const answer = this.boundAnswer(bounds, ref, type);
     return answer === 'no' ? this.builtinOnly(type, ref) : answer;
+  }
+
+  /** The item an iterator parameter's bound leaves open, like an unbounded associated type, is only `Sized`. */
+  private openItemImplements(type: Type & { kind: 'adt' }, ref: TraitRef): Answer {
+    const iterator = normalize(shallow(type.args[0]));
+    if (iterator.kind !== 'param' && iterator.kind !== 'opaque') return 'unknown';
+    return ref.trait.builtin === 'Sized' ? 'yes' : this.builtinOnly(type, ref);
   }
 
   private varImplements(t: Type & { kind: 'var' }, ref: TraitRef): Answer {
