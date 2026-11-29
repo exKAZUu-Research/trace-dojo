@@ -175,7 +175,10 @@ export class Dropper {
         (target as BorrowGuard).release();
         return;
       }
-      case 'Receiver':
+      case 'Receiver': {
+        this.dropReceiver(target as ChannelEnd, t.args[0]);
+        return;
+      }
       case 'Sender':
       case 'BufWriter': {
         dropHandle(target, t.def.builtin);
@@ -250,6 +253,12 @@ export class Dropper {
     this.drop(value, type);
   }
 
+  /** The messages a channel holds and no one received go with its `Receiver`, in the order sent. */
+  private dropReceiver(channel: ChannelEnd, messageType: Type): void {
+    channel.receiverDropped = true;
+    for (const message of channel.queue.splice(0)) this.drop(message, messageType);
+  }
+
   private implFor(t: Type & { kind: 'adt' }): ImplDef | undefined {
     return this.impls.find((impl) => {
       const self = normalize(shallow(impl.selfType));
@@ -258,10 +267,9 @@ export class Dropper {
   }
 }
 
-/** The end of a channel, or a `BufWriter`, going: which passes on what the buffer holds, ignoring a failure as std. */
-function dropHandle(target: Value, builtin: 'Receiver' | 'Sender' | 'BufWriter'): void {
-  if (builtin === 'Receiver') (target as ChannelEnd).receiverDropped = true;
-  else if (builtin === 'Sender') (target as ChannelEnd).senders--;
+/** A `Sender`, or a `BufWriter`, going: which passes on what the buffer holds, ignoring a failure as std. */
+function dropHandle(target: Value, builtin: 'Sender' | 'BufWriter'): void {
+  if (builtin === 'Sender') (target as ChannelEnd).senders--;
   else (target as BufferedWriter).flush();
 }
 
