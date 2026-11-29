@@ -11,6 +11,7 @@ import { normalize } from './infer';
 import { compileError } from './items';
 import { castValue, floatArith, wrap } from './ops';
 import {
+  type AdtDef,
   type ConstDef,
   integerConst,
   intMax,
@@ -806,11 +807,22 @@ const RUNTIME_DROP_TYPES = new Set([
   'BTreeSet',
 ]);
 
-export function constantNeedsDrop(def: ConstDef, annotations: Annotations, budget: ExecutionBudget): boolean {
-  const moved = new Set<string>();
-  if (!needsConstDrop(def.type, undefined, moved, '', 0, budget)) return false;
+interface ConstDropContext {
+  moved: ReadonlySet<string>;
+  budget: ExecutionBudget;
+  dropImpls: ReadonlySet<AdtDef>;
+}
+
+export function constantNeedsDrop(
+  def: ConstDef,
+  annotations: Annotations,
+  budget: ExecutionBudget,
+  dropImpls: ReadonlySet<AdtDef>
+): boolean {
+  const context = { moved: new Set<string>(), budget, dropImpls };
+  if (!needsConstDrop(def.type, undefined, context, '', 0)) return false;
   const value = def.ast.value && ConstLint.valueOf(def.ast.value, annotations, []);
-  return needsConstDrop(def.type, value, moved, '', 0, budget);
+  return needsConstDrop(def.type, value, context, '', 0);
 }
 
 export function checkConstDrop(
@@ -818,9 +830,10 @@ export function checkConstDrop(
   value: Known | undefined,
   moved: ReadonlySet<string>,
   span: Expr['span'],
-  budget: ExecutionBudget
+  budget: ExecutionBudget,
+  dropImpls: ReadonlySet<AdtDef> = new Set()
 ): void {
-  if (type && needsConstDrop(type, value, moved, '', 0, budget)) {
+  if (type && needsConstDrop(type, value, { moved, budget, dropImpls }, '', 0)) {
     compileError(span, 'この値の破棄は定数の初期化中にはできません。');
   }
 }
@@ -829,16 +842,15 @@ export function checkConstDrop(
 function needsConstDrop(
   type: Type,
   value: Known | undefined,
-  moved: ReadonlySet<string>,
+  context: ConstDropContext,
   path: string,
-  depth: number,
-  budget: ExecutionBudget
+  depth: number
 ): boolean {
-  budget.spend();
-  if (depth >= 64 || moved.has(path)) return false;
+  context.budget.spend();
+  if (depth >= 64 || context.moved.has(path)) return false;
   const t = normalize(shallow(type));
   const fieldNeedsDrop = (name: string, field: Type): boolean =>
-    needsConstDrop(field, knownField(value, name), moved, `${path}.${name}`, depth + 1, budget);
+    needsConstDrop(field, knownField(value, name), context, `${path}.${name}`, depth + 1);
   if (t.kind === 'tuple') return t.elems.some((elem, index) => fieldNeedsDrop(String(index), elem));
   if (t.kind === 'array') {
     if (t.len === 0) return false;
@@ -847,7 +859,7 @@ function needsConstDrop(
     return value.fields.size < t.len && fieldNeedsDrop('[]', t.elem);
   }
   if (t.kind !== 'adt') return false;
-  if (t.def.builtin && RUNTIME_DROP_TYPES.has(t.def.builtin)) return true;
+  if ((t.def.builtin && RUNTIME_DROP_TYPES.has(t.def.builtin)) || context.dropImpls.has(t.def)) return true;
   const tag = typeof value === 'object' ? value.ctor : undefined;
   const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
   return t.def.variants.some(

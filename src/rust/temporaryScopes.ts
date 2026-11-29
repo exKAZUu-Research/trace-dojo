@@ -75,7 +75,12 @@ export function promotable(
   // A value with a destructor is never promoted, as the Rust Reference's rule for constant promotion says; what holds
   // one is decided by its parts, as `None` of an `Option<D>` has none.
   const type = expr.ty && normalize(shallow(expr.ty));
-  if ((expr.kind === 'struct' || expr.kind === 'call') && type?.kind === 'adt' && dropImpls.has(type.def)) return false;
+  if (
+    (expr.kind === 'struct' || expr.kind === 'call' || expr.kind === 'path') &&
+    type?.kind === 'adt' &&
+    dropImpls.has(type.def)
+  )
+    return false;
   switch (expr.kind) {
     case 'int':
     case 'float':
@@ -125,7 +130,7 @@ export function promotable(
     case 'path': {
       const resolved = annotations.paths.get(expr);
       if (resolved?.kind === 'ctor' || resolved?.kind === 'builtinConst') return true;
-      return resolved?.kind === 'const' && !constantNeedsDrop(resolved.def, annotations, budget);
+      return resolved?.kind === 'const' && !constantNeedsDrop(resolved.def, annotations, budget, dropImpls);
     }
     default: {
       return false;
