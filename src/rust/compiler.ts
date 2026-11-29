@@ -740,8 +740,8 @@ export class Compiler {
     }
   }
 
-  place(expr: Expr): PlaceEval {
-    return compilePlace(this, expr);
+  place(expr: Expr, mutable = true): PlaceEval {
+    return compilePlace(this, expr, mutable);
   }
 
   struct(expr: Extract<Expr, { kind: 'struct' }>): Eval {
@@ -1124,7 +1124,7 @@ function fieldRoot(expr: Expr): Expr {
 
 function readRef(c: Compiler, expr: ExprOf<'ref'>): Eval {
   if (expr.raw) {
-    const place = c.place(expr.operand);
+    const place = c.place(expr.operand, expr.mutable);
     return (frame) => new RawPtr(place(frame));
   }
   if (expr.mutable) return dropsBorrowedTemporary(c, expr.operand, c.place(expr.operand));
@@ -1158,7 +1158,7 @@ function scoped(run: Eval, declared: number[]): Eval {
  */
 function rawPointer(c: Compiler, expr: Expr, read: Eval): Eval {
   if (expr.kind === 'ref' && !expr.raw) {
-    const place = c.place(expr.operand);
+    const place = c.place(expr.operand, expr.mutable);
     return (frame) => new RawPtr(place(frame));
   }
   return (frame) => {

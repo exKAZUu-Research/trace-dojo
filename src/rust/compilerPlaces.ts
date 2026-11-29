@@ -15,6 +15,7 @@ import {
   AccessorPlace,
   CellPlace,
   ElementPlace,
+  isPlace,
   type MapValue,
   type Place,
   type RangeValue,
@@ -31,26 +32,30 @@ import {
 type ExprOf<K extends Expr['kind']> = Extract<Expr, { kind: K }>;
 type Derefs = DerefKind[];
 
-export function compilePlace(c: Compiler, expr: Expr): PlaceEval {
-  const place = directPlace(c, expr);
+/**
+ * The place `expr` is. A place only read (`mutable` false, as a shared borrow made into a raw pointer is) goes through
+ * the program's `Deref` and `Index` rather than `DerefMut` and `IndexMut`, which a type may not have.
+ */
+export function compilePlace(c: Compiler, expr: Expr, mutable = true): PlaceEval {
+  const place = directPlace(c, expr, mutable);
   if (place) return place;
   const value = c.value(expr);
   return (frame) => new CellPlace(value(frame));
 }
 
-function directPlace(c: Compiler, expr: Expr): PlaceEval | undefined {
+function directPlace(c: Compiler, expr: Expr, mutable: boolean): PlaceEval | undefined {
   switch (expr.kind) {
     case 'path': {
       return pathPlace(c, expr);
     }
     case 'field': {
-      return fieldPlace(c, expr);
+      return fieldPlace(c, expr, mutable);
     }
     case 'index': {
-      return indexPlace(c, expr);
+      return indexPlace(c, expr, mutable);
     }
     case 'unary': {
-      return expr.op === '*' ? derefPlace(c, expr) : undefined;
+      return expr.op === '*' ? derefPlace(c, expr, mutable) : undefined;
     }
     default: {
       return undefined;
@@ -78,10 +83,10 @@ function pathPlace(c: Compiler, expr: ExprOf<'path'>): PlaceEval | undefined {
   return undefined;
 }
 
-function fieldPlace(c: Compiler, expr: ExprOf<'field'>): PlaceEval | undefined {
+function fieldPlace(c: Compiler, expr: ExprOf<'field'>, mutable: boolean): PlaceEval | undefined {
   const field = c.annotations.fields.get(expr);
   if (!field) return undefined;
-  const through = placeThrough(c, expr.operand, field.derefs);
+  const through = placeThrough(c, expr.operand, field.derefs, mutable);
   // A temporary the field is taken from (`make().0`, or `boxed().0` through its `Box`, which is its value) goes when the
   // statement ends, with what is left of it.
   const owned = field.derefs.every((step) => step === 'own');
@@ -127,13 +132,17 @@ function rangeEndpoint(name: string): 'start' | 'end' {
   throw new Error(`Unknown range endpoint ${name}`);
 }
 
-function derefPlace(c: Compiler, expr: ExprOf<'unary'>): PlaceEval {
+function derefPlace(c: Compiler, expr: ExprOf<'unary'>, mutable: boolean): PlaceEval {
   const operandType = withoutPin(expr.operand.ty!);
   if (operandType.kind === 'adt' && (operandType.def.builtin === 'ConstPtr' || operandType.def.builtin === 'MutPtr')) {
     const operand = c.value(expr.operand);
     return (frame) => pointee(derefAll(operand(frame)) as RawPtr, expr.span);
   }
   if (derefOnce(c.program, operandType)?.kind === 'user') {
+    if (!mutable) {
+      const read = c.read(expr);
+      return (frame) => asPlace(read(frame));
+    }
     // A smart pointer a call gives (`*c.borrow()`) goes when the statement ends, or with the variable a `let` extends
     // it to.
     const base = dropsBorrowedTemporary(c, expr.operand, compilePlace(c, expr.operand)) as PlaceEval;
@@ -149,13 +158,17 @@ function derefPlace(c: Compiler, expr: ExprOf<'unary'>): PlaceEval {
     return (frame) => readOnlyPlace(operand(frame));
   }
   // A Box is its value; one a call gives (`*boxed()`) goes when the statement ends, with what is not moved out of it.
-  return dropsBorrowedTemporary(c, expr.operand, compilePlace(c, expr.operand)) as PlaceEval;
+  return dropsBorrowedTemporary(c, expr.operand, compilePlace(c, expr.operand, mutable)) as PlaceEval;
 }
 
-function indexPlace(c: Compiler, expr: ExprOf<'index'>): PlaceEval {
+function indexPlace(c: Compiler, expr: ExprOf<'index'>, mutable: boolean): PlaceEval {
   const res = c.annotations.indexes.get(expr);
   if (!res) throw new Error('Unresolved index');
-  const base = placeThrough(c, expr.operand, res.derefs);
+  if (res.container === 'user' && !mutable) {
+    const read = compileIndex(c, expr);
+    return (frame) => asPlace(read(frame));
+  }
+  const base = placeThrough(c, expr.operand, res.derefs, mutable);
   const index = c.value(expr.index);
   const span = res.overloaded || res.range ? expr.bracketSpan : expr.span;
   if (res.container === 'user') return userIndexCall(c, expr, res, 'IndexMut', 'index_mut', base) as PlaceEval;
@@ -212,13 +225,13 @@ function temporaryOwner(place: Place): CellPlace | ElementPlace | undefined {
 }
 
 /** The place an operand reaches through derefs: through `&mut` references and owners (`Box`, `Vec`, `String`). */
-export function placeThrough(c: Compiler, operand: Expr, derefs: Derefs): PlaceEval {
-  if (derefs.some((step) => step === 'ref')) {
-    // Through a shared reference only reads happen, so a place over the value serves.
+export function placeThrough(c: Compiler, operand: Expr, derefs: Derefs, mutable = true): PlaceEval {
+  if (derefs.includes('ref') || (!mutable && derefs.includes('user'))) {
+    // Through a shared reference, or a `Deref` only read, only reads happen, so a place over the value serves.
     const read = valueThrough(c, operand, derefs);
     return (frame) => readOnlyPlace(read(frame));
   }
-  const base = compilePlace(c, operand);
+  const base = compilePlace(c, operand, mutable);
   if (!derefs.includes('mutRef') && !derefs.includes('user')) return base;
   const calls = userDerefs(c, operand, derefs, true);
   return (frame) => {
@@ -271,6 +284,11 @@ export function userDerefCall(
 /** A place over what `read` gives, for code that only reads it. */
 export function readPlace(read: Eval): PlaceEval {
   return (frame) => readOnlyPlace(read(frame));
+}
+
+/** What a `deref` or `index` call gives: a place for `&mut`, and for `&` the value, read only through its place. */
+function asPlace(value: Value): Place {
+  return isPlace(value) ? value : readOnlyPlace(value);
 }
 
 function readOnlyPlace(value: Value): Place {
