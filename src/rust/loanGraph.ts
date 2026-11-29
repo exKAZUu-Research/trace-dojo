@@ -221,7 +221,12 @@ export class LoanGraph {
       preds,
       (pred) => initialized.has(pred) && !definitions.has(pred) && !moves.has(pred) && !ends.has(pred)
     );
-    const unwinds = [...stored].filter((index) => !ends.has(index) && this.dropsOwner(index, place.root));
+    // rustc drops an overwritten value in a `Drop` terminator before the assignment, where the value is no longer live,
+    // so its borrows end there unless the new value holds them.
+    for (const drop of drops) if (!ends.has(drop)) live.delete(drop);
+    // What the value moves into holds it from then on, so its own drop is not another owner's.
+    const receivers = new Set([place.root, ...[...moves].flatMap((index) => this.points[index].defs)]);
+    const unwinds = [...stored].filter((index) => !ends.has(index) && this.dropsOwner(index, receivers));
     for (const index of this.backward(
       unwinds,
       preds,
@@ -260,12 +265,12 @@ export class LoanGraph {
     return reached;
   }
 
-  /** Whether a point runs the destructor of a variable other than `holder`. */
-  private dropsOwner(index: number, holder: Var): boolean {
+  /** Whether a point runs the destructor of a variable other than the holder and what it moves into (`holders`). */
+  private dropsOwner(index: number, holders: ReadonlySet<Var>): boolean {
     return this.points[index].accesses.some(
       (access) =>
         access.kind === 'storageDead' &&
-        access.place.root !== holder &&
+        !holders.has(access.place.root) &&
         access.place.proj.length === 0 &&
         this.dropGlue.has(access.place.root)
     );
