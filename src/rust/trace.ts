@@ -350,8 +350,8 @@ function fieldEntries(
 ): Record<string, DisplayNode> {
   const entries: Record<string, DisplayNode> = {};
   for (const [index, field] of fields.entries()) {
-    const node = displayNodeOf(values[index], types[index], seen);
-    if (node) entries[field.name] = node;
+    // A field shows as an element does: a moved-out one goes, and one not shown (a cycle's back link) is null.
+    if (values[index] !== MOVED) entries[field.name] = displayNodeOf(values[index], types[index], seen) ?? NULL_NODE;
   }
   return entries;
 }
