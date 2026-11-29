@@ -25,6 +25,7 @@ import { checkElidedReturnLifetime, checkFieldLifetimes, checkFnTypeElision } fr
 import { autoderefSteps, derefOnce } from './methods';
 import { orderHint } from './orderingDiagnostics';
 import { CELLS, pointerCoercion, unsizesCellArray } from './pointerCoercions';
+import { uncomparedHint } from './traitBuiltins';
 import { TraitSolver } from './traits';
 import {
   type AdtDef,
@@ -879,7 +880,10 @@ export class Checker {
       PartialOrd: `${type} どうしは大小を比べられません（#[derive(PartialOrd)] を付けてください）。`,
       Ord: `${type} は Ord ではありません。${orderHint(obligation.type, this.solver)}`,
     };
-    compileError(obligation.span, hints[name] ?? `${type} にトレイト ${trait} が実装されていません。`);
+    compileError(
+      obligation.span,
+      uncomparedHint(obligation.type, name) ?? hints[name] ?? `${type} にトレイト ${trait} が実装されていません。`
+    );
   }
 
   /**

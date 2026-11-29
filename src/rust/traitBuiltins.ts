@@ -725,30 +725,48 @@ function stringKind(t: Type): 'String' | 'str' | '&str' | undefined {
   return undefined;
 }
 
+/** std types this environment does not compare (`Path`, `PathBuf`, `CStr`): comparing them is reported as unsupported. */
+export const UNCOMPARED_STD_TYPES: ReadonlySet<string> = new Set(['Path', 'PathBuf', 'CStr']);
+
+/** For a comparison trait a type this environment does not compare must meet, the unsupported diagnostic. */
+export function uncomparedHint(type: Type, trait: string): string | undefined {
+  const name = ['PartialEq', 'Eq', 'PartialOrd', 'Ord'].includes(trait) ? uncomparedStdType(type) : undefined;
+  return name && `${name} を比べることは、この採点環境では使えません。`;
+}
+
+/** The std type of `type`, through references, that this environment does not compare, if it is one. */
+export function uncomparedStdType(type: Type): string | undefined {
+  const t = normalize(shallow(type));
+  if (t.kind === 'ref') return uncomparedStdType(t.target);
+  return t.kind === 'adt' && UNCOMPARED_STD_TYPES.has(t.def.builtin ?? '') ? t.def.name : undefined;
+}
+
 // code-gauge-allow functionCognitiveComplexity -- Each standard collection has its own comparison trait bounds.
 function comparisonAdt(goal: Goal, t: AdtType): Answer {
-  const { name, all, solver } = goal;
+  const { name, all } = goal;
   const d = derived(goal);
   if (d) return d;
   const builtin = t.def.builtin as string;
   const equality = name === 'PartialEq' || name === 'Eq';
-  if (['String', 'Ordering', 'ConstPtr', 'MutPtr', 'Path', 'PathBuf'].includes(builtin)) return 'yes';
+  if (['String', 'Ordering', 'ConstPtr', 'MutPtr', 'Duration'].includes(builtin)) return 'yes';
+  if (UNCOMPARED_STD_TYPES.has(builtin)) return name === 'Hash' ? 'yes' : 'no';
   if (ERROR_TYPES.has(builtin)) return equality ? 'yes' : 'no';
-  if (builtin === 'HashMap' || builtin === 'HashSet') {
-    if (!equality) return 'no';
-    const keys = collectionKeyAnswer(solver, t);
-    const values = all(t.args.slice(1));
-    if (keys === 'yes') return values;
-    return values === 'no' ? 'no' : keys;
-  }
+  if (builtin === 'HashMap' || builtin === 'HashSet') return equality ? hashCollectionEquality(goal, t) : 'no';
   if (builtin === 'BTreeMap' || builtin === 'BTreeSet') return all(t.args);
-  if (builtin === 'Duration' || builtin === 'CStr') return 'yes';
   if (['Vec', 'VecDeque', 'Box', 'Option', 'Result', 'Reverse', 'Rc', 'RefCell', 'Arc'].includes(builtin)) {
     return name === 'Hash' && builtin === 'RefCell' ? 'no' : all(t.args);
   }
   if (builtin === 'Cell') return cellComparison(goal, t);
   if (RANGE_TYPES.has(builtin)) return equality || name === 'Hash' ? all(t.args) : 'no';
   return 'no';
+}
+
+/** A `HashMap` or `HashSet` compares for equality by its keys, which must hash, and its values. */
+function hashCollectionEquality({ solver, all }: Goal, t: AdtType): Answer {
+  const keys = collectionKeyAnswer(solver, t);
+  const values = all(t.args.slice(1));
+  if (keys === 'yes') return values;
+  return values === 'no' ? 'no' : keys;
 }
 
 /** `Cell<T>` compares the values it holds, which it copies out, so `T` must be `Copy`. */

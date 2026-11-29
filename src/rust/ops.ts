@@ -297,10 +297,6 @@ function adtEqual(t: Type & { kind: 'adt' }, x: Value, y: Value, rhs: Type): boo
     case 'String': {
       return textOf(x) === textOf(y);
     }
-    case 'Path':
-    case 'PathBuf': {
-      return comparePaths(textOf(x), textOf(y)) === 0;
-    }
     case 'ConstPtr':
     case 'MutPtr': {
       return (x as RawPtr).pointsWhere(y as RawPtr);
@@ -321,11 +317,6 @@ function adtEqual(t: Type & { kind: 'adt' }, x: Value, y: Value, rhs: Type): boo
     case 'RefCell':
     case 'Cell': {
       return valuesEqual(t.args[0], pointee(x), pointee(y));
-    }
-    case 'CStr': {
-      const a = x as bigint[];
-      const b = y as bigint[];
-      return a.length === b.length && a.every((byte, index) => byte === b[index]);
     }
     case 'Duration': {
       return (x as DurationValue).nanos === (y as DurationValue).nanos;
@@ -502,7 +493,6 @@ export function comparePartialValues(type: Type, a: Value, b: Value, rhs = type)
   return compareValues(type, a, b, true, rhs);
 }
 
-// code-gauge-allow functionNcss -- One case per kind of type.
 function compareAdt(t: Type & { kind: 'adt' }, x: Value, y: Value, partial: boolean): number | undefined {
   const { def } = t;
   switch (def.builtin) {
@@ -521,13 +511,6 @@ function compareAdt(t: Type & { kind: 'adt' }, x: Value, y: Value, partial: bool
     case 'RefCell':
     case 'Cell': {
       return compareValues(t.args[0], pointee(x), pointee(y), partial);
-    }
-    case 'CStr': {
-      return compareBytes(x as bigint[], y as bigint[]);
-    }
-    case 'Path':
-    case 'PathBuf': {
-      return comparePaths(textOf(x), textOf(y));
     }
     case 'Duration': {
       const a = (x as DurationValue).nanos;
@@ -568,34 +551,6 @@ function compareFields(t: Type & { kind: 'adt' }, x: Value, y: Value, partial: b
     if (order !== 0) return order;
   }
   return 0;
-}
-
-/** Paths compare by their components, as std's do (`a/b` before `a/c`, and `a` before `a/b`). */
-function comparePaths(x: string, y: string): number {
-  const [a, b] = [pathComponents(x), pathComponents(y)];
-  for (let index = 0; index < Math.min(a.length, b.length); index++) {
-    const order = componentRank(a[index]) - componentRank(b[index]);
-    if (order !== 0) return Math.sign(order);
-    if (a[index] !== b[index]) return compareStrings(a[index], b[index]);
-  }
-  return Math.sign(a.length - b.length);
-}
-
-/**
- * A path's components as std's `components` gives them: the root `/` if it starts with one, then its parts between
- * `/`, of which a `.` counts only at the start; the empty path has none.
- */
-function pathComponents(path: string): string[] {
-  const root = path.startsWith('/') ? ['/'] : [];
-  const parts = path.split('/').filter((part, index) => part !== '' && (part !== '.' || index === 0));
-  return [...root, ...parts];
-}
-
-/** The order of std's `Component` variants: the root, `.`, `..`, then names, which compare by their text. */
-function componentRank(component: string): number {
-  if (component === '/') return 0;
-  if (component === '.') return 1;
-  return component === '..' ? 2 : 3;
 }
 
 function compareOrderedEntries(
@@ -923,11 +878,4 @@ function derefAll(value: Value): Value {
   let current = value;
   while (isPlace(current)) current = current.get();
   return current;
-}
-
-function compareBytes(a: bigint[], b: bigint[]): number {
-  for (let index = 0; index < Math.min(a.length, b.length); index++) {
-    if (a[index] !== b[index]) return a[index] < b[index] ? -1 : 1;
-  }
-  return Math.sign(a.length - b.length);
 }
