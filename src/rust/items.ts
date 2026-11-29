@@ -79,6 +79,20 @@ import {
 } from './types';
 import { lowerGenericBounds, lowerInAnyOrder, typeParamBoundSteps, wherePredicateSteps } from './whereClauses';
 
+/** A trait's associated type as declared, before its bounds are lowered. */
+function assocTypeDef(assoc: TraitItem['assocTypes'][number], trait: TraitDef, module: Module): AssocTypeDef {
+  return {
+    name: assoc.name,
+    bounds: [],
+    projection: projectionDef(trait, assoc.name, module),
+    params: declareTypeParams(assoc.generics, trait.params),
+    maybeUnsized: assoc.bounds.some((bound) => bound.kind === 'maybeSized') || undefined,
+    outlives: assoc.bounds.flatMap((bound) =>
+      bound.kind === 'static' ? ["'static"] : bound.kind === 'lifetime' ? [bound.name] : []
+    ),
+  };
+}
+
 /**
  * The type parameters a generics list declares. A name may be declared once, in the list and in the item around it
  * (E0403): a later one would hide the earlier one from the lookup by name.
@@ -512,13 +526,7 @@ export class ItemCollector {
     }
     for (const assoc of item.assocTypes) {
       if (def.assocTypes.has(assoc.name)) compileError(assoc.span, `関連型 ${assoc.name} が2回宣言されています。`);
-      def.assocTypes.set(assoc.name, {
-        name: assoc.name,
-        bounds: [],
-        projection: projectionDef(def, assoc.name, module),
-        params: declareTypeParams(assoc.generics, def.params),
-        maybeUnsized: assoc.bounds.some((bound) => bound.kind === 'maybeSized') || undefined,
-      });
+      def.assocTypes.set(assoc.name, assocTypeDef(assoc, def, module));
     }
     for (const constant of item.consts) {
       if (def.consts.has(constant.name) || def.methods.has(constant.name)) {
@@ -531,8 +539,8 @@ export class ItemCollector {
     const scope: TypeScope = { module, params, selfType };
     for (const assoc of item.assocTypes) {
       this.lowering.push(() => {
-        // A `'static` bound would give a signature's `T::R` the `'static` region, while `t.get()` of type
-        // `<T as Trait>::R` holds what `T` holds (`bindProjection`), so `fn run<T: Trait>(t: &T) -> T::R` would fail.
+        // A `'static` bound is kept in `outlives`: as a bound it would give a signature's `T::R` the `'static` region,
+        // while `t.get()` of type `<T as Trait>::R` holds what `T` holds (`bindProjection`).
         (def.assocTypes.get(assoc.name) as AssocTypeDef).bounds = assoc.bounds.flatMap((bound) =>
           bound.kind === 'static' ? [] : lowerBoundIfTrait(bound, scope, projectionOf(def, assoc.name, selfType))
         );

@@ -340,11 +340,13 @@ export class SignatureInstance {
       const layout = this.params.get(param) as Layout;
       const extra = (fn.extraBounds ?? []).filter((bound) => bound.param === param).map((bound) => bound.bound);
       const outlived = this.lifetimeBounds(param).map((name) => this.lifetime(name));
-      for (const bound of [...param.bounds, ...extra]) {
-        if (bound.trait.builtin === 'Static') outlived.push(this.staticRegion());
-        else if (bound.fnSig) {
-          this.relateClosureBound(bound.fnSig, this.typeArgs[fn.params.indexOf(param)], layout, applyClosure);
-        } else this.relateBoundArgs(bound, layout);
+      const bounds = [...param.bounds, ...extra];
+      const typeArg = this.typeArgs[fn.params.indexOf(param)];
+      const isStatic = bounds.some((bound) => bound.trait.builtin === 'Static');
+      if (isStatic && !declaredStatic(typeArg)) outlived.push(this.staticRegion());
+      for (const bound of bounds.filter(({ trait }) => trait.builtin !== 'Static')) {
+        if (bound.fnSig) this.relateClosureBound(bound.fnSig, typeArg, layout, applyClosure);
+        else this.relateBoundArgs(bound, layout);
       }
       for (const target of outlived) for (const region of regionsOf(layout)) this.outlives(region, target);
     }
@@ -575,4 +577,12 @@ function namesLifetime(type: Type): boolean {
   if (type.kind === 'tuple') return type.elems.some(namesLifetime);
   if (type.kind === 'array' || type.kind === 'slice') return namesLifetime(type.elem);
   return false;
+}
+
+/** Whether a type argument is `'static` by an associated type's declaration (`type R: 'static;`) that it projects. */
+function declaredStatic(type: Type | undefined): boolean {
+  const t = type && shallow(type);
+  if (t?.kind === 'param') return t.param.outlivesStatic === true;
+  const projection = t?.kind === 'adt' ? t.def.projection : undefined;
+  return projection?.trait.assocTypes.get(projection.name)?.outlives.includes("'static") === true;
 }

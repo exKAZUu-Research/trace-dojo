@@ -64,6 +64,11 @@ export interface TypeParam {
   /** For a const parameter (`const N: usize`), its type as written, which makes it a value in expressions. */
   constType?: TypeAst;
   maybeUnsized?: boolean;
+  /**
+   * The `'static` an associated type's declaration bounds it by, for the parameter a signature's `T::R` stands as:
+   * the trait solver takes it as `'static`, while its region stays its own, which `t.get()` of type `T::R` shares.
+   */
+  outlivesStatic?: true;
 }
 
 export interface ClosureType {
@@ -251,6 +256,8 @@ export interface AssocTypeDef {
   params: TypeParam[];
   /** Declared `?Sized`, so a projection of it may be `str` or a slice. */
   maybeUnsized?: boolean;
+  /** The lifetimes its declaration bounds it by (`type R: 'static;`), which every projection of it outlives. */
+  outlives: string[];
 }
 
 export interface TraitDef {

@@ -73,7 +73,7 @@ export class TraitSolver {
     if (t.kind === 'var') return this.varImplements(t, ref);
     // Type parameters are `Sized` unless they opt out with `?Sized`.
     if (t.kind === 'param') {
-      if (trait.builtin === 'Sized') return 'yes';
+      if (trait.builtin === 'Sized' || (trait.builtin === 'Static' && t.param.outlivesStatic)) return 'yes';
       const answer = this.boundAnswer(t.param.bounds, ref, t);
       if (answer !== 'no') return answer;
       const implementation = this.implAnswer(trait, t, ref.args);
