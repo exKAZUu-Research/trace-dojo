@@ -268,11 +268,11 @@ export class Interpreter implements CallSupport {
       result = error.value;
     } finally {
       try {
-        // The temporaries of the body's tail or `return` value go first (edition 2024), then the body's variables,
-        // then the parameters; `process::exit` drops nothing.
+        // `onEnd` sees the variables as the body left them. Then the temporaries of the body's tail or `return` value
+        // go first (edition 2024), then the body's variables, then the parameters; `process::exit` drops nothing.
+        onEnd?.(frame, result);
         runtime.releaseGuards(frame, guards, result);
         if (!exiting && runtime.dropper) dropFrameLocals(runtime.dropper, frame, compiled);
-        onEnd?.(frame, result);
       } finally {
         runtime.popFrame();
         if (compiled.info.isAtomic) runtime.steps.completeAtomicCall();
