@@ -224,9 +224,14 @@ function constBlock(
   evaluate: boolean
 ): ConstScalar | undefined {
   if (!block.tail || block.items.length > 0 || block.isUnsafe) return;
+  // `{ let v = 2; v }` gives `v` the block's type, as rustc infers an untyped literal from where it goes.
+  const tail =
+    block.tail.kind === 'path' && block.tail.path.segments.length === 1 ? block.tail.path.segments[0].name : undefined;
   let current: TypeScope | undefined = scope;
   for (const stmt of block.stmts) {
-    if (stmt.kind !== 'empty') current = current && constLet(stmt, current, state, evaluate);
+    if (stmt.kind === 'empty' || !current) continue;
+    const flowsOut = stmt.kind === 'let' && stmt.pattern.kind === 'binding' && stmt.pattern.name === tail;
+    current = constLet(stmt, current, state, flowsOut ? expected : undefined, evaluate);
   }
   return current && constScalar(block.tail, current, state, expected, evaluate);
 }
@@ -236,12 +241,13 @@ function constLet(
   stmt: Exclude<Block['stmts'][number], { kind: 'empty' }>,
   scope: TypeScope,
   state: ConstEvaluation,
+  inferred: Type | undefined,
   evaluate: boolean
 ): TypeScope | undefined {
   if (stmt.kind !== 'let' || !stmt.init || stmt.else) return;
   const { pattern } = stmt;
   if (pattern.kind !== 'binding' || pattern.sub || pattern.byRef) return;
-  const declared = stmt.type && lowerType(stmt.type, scope);
+  const declared = stmt.type ? lowerType(stmt.type, scope) : inferred;
   const value = constScalar(stmt.init, scope, state, declared, evaluate);
   if (!value || (declared && !sameType(declared, value.type))) return;
   const next = { ...scope };
