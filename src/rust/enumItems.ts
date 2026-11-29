@@ -1,5 +1,5 @@
 import type { EnumItem } from './ast';
-import { constInteger } from './constExpressions';
+import { requiredConstInteger } from './constExpressions';
 import { compileError, type TypeScope } from './items';
 import { intMax, intMin, intType } from './types';
 
@@ -50,10 +50,8 @@ export function discriminants(item: EnumItem, scope: TypeScope): bigint[] {
       );
     }
     const written = variant.discriminant;
-    const discriminant = written ? constInteger(written, scope, intType(repr)) : next;
-    if (discriminant === undefined) {
-      return compileError(written!.span, `列挙子の値には、${repr} の定数の式を書いてください。`);
-    }
+    const message = `列挙子の値には、${repr} の定数の式を書いてください。`;
+    const discriminant = written ? requiredConstInteger(written, scope, written.span, message, intType(repr)) : next;
     if (discriminant < intMin(repr) || discriminant > intMax(repr)) {
       compileError(variant.discriminant?.span ?? variant.span, `列挙子 ${variant.name} の値が ${repr} の範囲外です。`);
     }

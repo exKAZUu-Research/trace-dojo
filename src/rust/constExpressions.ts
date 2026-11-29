@@ -44,22 +44,36 @@ export function constInteger(expr: Expr, scope: TypeScope, expected = USIZE): bi
 }
 
 /**
- * A constant integer a program requires (an array's length), refused with the unsupported diagnostic when it calls a
- * `const fn` whose body this environment does not evaluate (a loop, an assignment), or with `message` otherwise.
+ * A constant integer a program requires (an array's length, a discriminant), refused with the unsupported diagnostic
+ * when it needs a `const fn` body or a block this environment does not evaluate (a loop, an assignment), or with
+ * `message` otherwise.
  */
-export function requiredConstInteger(expr: Expr, scope: TypeScope, span: Span, message: string): bigint {
-  const refused: { fn?: string } = {};
-  const value = constScalarValue(expr, scope, USIZE, refused);
+export function requiredConstInteger(
+  expr: Expr,
+  scope: TypeScope,
+  span: Span,
+  message: string,
+  expected: Type = USIZE
+): bigint {
+  const refused: Refusal = {};
+  const value = constScalarValue(expr, scope, expected, refused);
   if (typeof value === 'bigint') return value;
   if (refused.fn) compileError(span, `const fn ${refused.fn} を定数の式で呼ぶことは、この採点環境では使えません。`);
+  if (refused.block) compileError(span, 'この書き方の定数のブロックは、この採点環境では使えません。');
   return compileError(span, message);
+}
+
+/** What a constant evaluation could not compute: a `const fn`'s body, or a block's statements or tail. */
+interface Refusal {
+  fn?: string;
+  block?: boolean;
 }
 
 export function constScalarValue(
   expr: Expr,
   scope: TypeScope,
   expected: Type,
-  refused: { fn?: string } = {}
+  refused: Refusal = {}
 ): bigint | boolean | string | undefined {
   const evaluatingLengths = scope.evaluatingLengths ?? new Set<Expr>();
   if (evaluatingLengths.has(expr) || evaluatingLengths.size >= 64) return;
@@ -108,7 +122,7 @@ interface ConstEvaluation {
   /** What evaluating `const fn` calls may spend, as rustc stops a constant that takes too long. */
   budget: ExecutionBudget;
   /** The `const fn` whose body the evaluation could not compute, if any. */
-  refused: { fn?: string };
+  refused: Refusal;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Each scalar expression has its own constant evaluation rule.
@@ -233,7 +247,9 @@ function constBlock(
     const flowsOut = stmt.kind === 'let' && stmt.pattern.kind === 'binding' && stmt.pattern.name === tail;
     current = constLet(stmt, current, state, flowsOut ? expected : undefined, evaluate);
   }
-  return current && constScalar(block.tail, current, state, expected, evaluate);
+  const result = current && constScalar(block.tail, current, state, expected, evaluate);
+  if (!result) state.refused.block = true;
+  return result;
 }
 
 /** The scope after a `let` binding a name to a constant value. */
