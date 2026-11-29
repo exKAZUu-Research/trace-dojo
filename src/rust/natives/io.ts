@@ -1,5 +1,6 @@
 import { FileSystemError, type FileSystemErrorCode, type TextReader } from '../../interpreter/programIo';
 import type { Span } from '../ast';
+import { reserveVec } from '../capacity';
 import { DEFAULT_SPEC } from '../fmt';
 import { normalize } from '../infer';
 import { UnsupportedAtRun } from '../runtime';
@@ -481,10 +482,24 @@ export function writtenType(type: Parameters<typeof normalize>[0]): ReturnType<t
   return t;
 }
 
-export function writeTarget(type: Parameters<typeof normalize>[0]): 'file' | 'buffered' | undefined {
+/** `io::Write` for `Vec<u8>`: the text's bytes go on its end, growing it as `extend_from_slice` does. */
+export function appendBytes(target: Value, text: string): void {
+  const items = deref(target) as Value[];
+  const bytes = new TextEncoder().encode(text);
+  reserveVec(items, items.length, bytes.length, 1);
+  for (const byte of bytes) items.push(BigInt(byte));
+}
+
+function isU8(type: Parameters<typeof normalize>[0]): boolean {
+  const t = normalize(shallow(type));
+  return t.kind === 'int' && t.name === 'u8';
+}
+
+export function writeTarget(type: Parameters<typeof normalize>[0]): 'file' | 'buffered' | 'bytes' | undefined {
   const t = writtenType(type);
   if (t.kind !== 'adt') return undefined;
   if (t.def.builtin === 'File') return 'file';
+  if (t.def.builtin === 'Vec' && isU8(t.args[0])) return 'bytes';
   if (t.def.builtin !== 'BufWriter' || t.args.length === 0) return undefined;
   return writeTarget(t.args[0]) === 'file' || outputStream(t.args[0]) ? 'buffered' : undefined;
 }

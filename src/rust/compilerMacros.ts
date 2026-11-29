@@ -9,7 +9,7 @@ import { type Spec, UnsupportedFormat } from './fmt';
 import { normalize } from './infer';
 import type { Program } from './items';
 import { allocVecElements } from './natives/capacityNatives';
-import { writeTarget, writeToStream, writtenType } from './natives/io';
+import { appendBytes, writeTarget, writeToStream, writtenType } from './natives/io';
 import { sizeOf } from './natives/layout';
 import { cloneValue, valuesEqual } from './ops';
 import { FmtFailure, type Frame, RustPanic, UnsupportedAtRun, writtenText } from './runtime';
@@ -121,7 +121,7 @@ function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
   const stream = outputStream(written);
   if (stream) return writeStream(c, macro, target, format, stream, newline);
   const file = writeTarget(inner);
-  if (file) return writeFile(c.program, target, format, newline, file === 'buffered', macro.target.span);
+  if (file) return writeFile(c.program, target, format, newline, file, macro.target.span);
   if (written.kind === 'dyn' || written.kind === 'param') {
     return writeAbstract(c, target, written, { format, newline, span: macro.target.span });
   }
@@ -147,12 +147,14 @@ function writeFile(
   target: Eval,
   format: FormatEval,
   newline: string,
-  buffered: boolean,
+  kind: WriterKind,
   span: Span
 ): Eval {
   const text = { format, newline, span };
-  return (frame) => writeToFile(program, writerOf(target(frame)), buffered, frame, text);
+  return (frame) => writeToFile(program, writerOf(target(frame)), kind, frame, text);
 }
+
+type WriterKind = NonNullable<ReturnType<typeof writeTarget>>;
 
 /** What a `write!` writes: its formatted text and the newline `writeln!` adds, for the macro at `span`. */
 interface WrittenText {
@@ -164,13 +166,20 @@ interface WrittenText {
 function writeToFile(
   program: Program,
   writer: Value,
-  buffered: boolean,
+  kind: WriterKind,
   frame: Frame,
   { format, newline, span }: WrittenText
 ): Value {
-  const error = buffered
-    ? writeBuffered(writer as BufferedWriter, format, frame, newline)
-    : writeToStream(writer, formatPartly(format, frame).text + newline, span);
+  if (kind === 'bytes') {
+    const written = formatPartly(format, frame).text + newline;
+    frame.runtime.allocate(written.length);
+    appendBytes(writer, written);
+    return writeResult(program, false);
+  }
+  const error =
+    kind === 'buffered'
+      ? writeBuffered(writer as BufferedWriter, format, frame, newline)
+      : writeToStream(writer, formatPartly(format, frame).text + newline, span);
   return error ? new EnumValue(program.adtDef('Result'), 1, [error]) : writeResult(program, false);
 }
 
@@ -190,7 +199,7 @@ function writeAbstract(c: Compiler, target: Eval, writer: Type, text: WrittenTex
       return writeResult(program, false);
     }
     const file = writeTarget(t);
-    if (file) return writeToFile(program, value, file === 'buffered', frame, text);
+    if (file) return writeToFile(program, value, file, frame, text);
     throw new UnsupportedAtRun(`${typeToString(t)} への write! は、この採点環境では使えません。`, span);
   };
 }

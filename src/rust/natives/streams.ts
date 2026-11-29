@@ -34,6 +34,12 @@ function write(ctx: NativeContext, input: Value, target: Value, written: Value):
     writeToStream(target, writtenText(bytes, ctx.span), ctx.span);
     return ok(ctx, written);
   }
+  if (kind === 'bytes') {
+    const items = deref(target) as Value[];
+    ctx.runtime.allocate(bytes.length);
+    for (const byte of bytes) items.push(byte);
+    return ok(ctx, written);
+  }
   const stream = outputStream(ctx.typeArgs[0]);
   if (!stream) throw new Error('Expected an output stream');
   ctx.runtime.writeBytes(
