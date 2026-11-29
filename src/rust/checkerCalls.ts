@@ -250,7 +250,9 @@ function callValue(
   calleeType: Type,
   expected: Type | undefined
 ): Type {
-  let t = normalize(shallow(calleeType));
+  // A generic function's `T::F` result is known once the bound that sets it is solved (`run(&a)(2)`).
+  const callee = shallow(calleeType);
+  let t = normalize(callee.kind === 'var' ? shallow(c.settled(callee)) : callee);
   // A closure behind a reference or a pointer that owns or shares it (`Box`, `Rc`, `Arc`) is called through it.
   while (t.kind === 'ref' || (t.kind === 'adt' && ['Box', 'Rc', 'Arc'].includes(t.def.builtin ?? ''))) {
     t = normalize(shallow(t.kind === 'ref' ? t.target : t.args[0]));
