@@ -267,7 +267,7 @@ export function patternBindingParts(pattern: Pattern, annotations: Annotations):
         return;
       }
       case 'slice': {
-        for (const [index, elem] of p.elems.entries()) visit(elem, `${path}.${index}`, under);
+        for (const [index, elem] of p.elems.entries()) visit(elem, `${path}.${sliceElementIndex(p, index)}`, under);
         return;
       }
       case 'tuple':
@@ -294,4 +294,11 @@ export function patternBindingParts(pattern: Pattern, annotations: Annotations):
   };
   visit(pattern, '', false);
   return parts;
+}
+
+/** The element of the value a slice pattern's element matches: one after `..` counts from the array's end. */
+function sliceElementIndex(pattern: Extract<Pattern, { kind: 'slice' }>, index: number): number {
+  const t = pattern.ty && normalize(shallow(pattern.ty));
+  if (pattern.restIndex === undefined || index <= pattern.restIndex || t?.kind !== 'array') return index;
+  return t.len - (pattern.elems.length - index);
 }
