@@ -468,7 +468,7 @@ const autoTraitGoals: { trait: string; t: AdtType }[] = [];
 /** How deep one definition may nest in its own fields with ever new arguments (`W<T>` holding a `W<Vec<T>>`). */
 const MAX_AUTO_TRAIT_NESTING = 8;
 
-/** A program's struct or enum is `Send` or `Sync` when every field of every variant is. */
+/** A program's struct or enum implements an auto trait when every field of every variant does. */
 function programAdtAutoTrait(t: AdtType, trait: string, all: (types: Type[]) => Answer): Answer {
   const same = autoTraitGoals.filter((goal) => goal.trait === trait && goal.t.def === t.def);
   if (same.length >= MAX_AUTO_TRAIT_NESTING || same.some((goal) => sameType(resolve(goal.t), resolve(t)))) return 'yes';
@@ -487,7 +487,10 @@ function unpin({ t, all }: Goal): Answer {
   if (t.kind === 'tuple') return all(t.elems);
   if (t.kind === 'array' || t.kind === 'slice') return all([t.elem]);
   if (t.kind === 'closure') return all(capturedTypes(t));
+  // An `impl Trait` leaks the auto traits of its hidden type, which is unknown before its function's body is checked.
+  if (t.kind === 'opaque') return t.opaque.hidden ? all([t.opaque.hidden]) : 'yes';
   if (t.kind !== 'adt' || ['Box', 'Pin', 'Rc', 'Arc', 'ConstPtr', 'MutPtr'].includes(t.def.builtin ?? '')) return 'yes';
+  if (!t.def.builtin) return programAdtAutoTrait(t, 'Unpin', all);
   return t.def.builtin === 'AsyncFuture' ? 'no' : all(t.args);
 }
 
