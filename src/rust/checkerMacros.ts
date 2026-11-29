@@ -64,7 +64,7 @@ function writeMacro(c: Checker, macro: Extract<MacroCall, { kind: 'write' }>): T
   if (!isFormatter && !isString && !stream) {
     compileError(
       macro.target.span,
-      `write! の書き込み先は、fmt::Formatter、String、標準出力、標準エラー出力のいずれかにしてください（${typeToString(resolve(target))} です）。`
+      `write! の書き込み先は、fmt::Formatter、String、標準出力、標準エラー出力、File、BufWriter のいずれかにしてください（${typeToString(resolve(target))} です）。`
     );
   }
   if (isString || stream) checkWriterTrait(c, macro.target, stream ? 'io' : 'fmt');
