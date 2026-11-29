@@ -1487,6 +1487,9 @@ pub mod mem {
     pub fn drop<T>(x: T);
 }
 pub mod io {
+    pub mod prelude {
+        pub use super::{BufRead, Read, Write};
+    }
     #[derive(Debug)]
     pub struct Error { inner: () }
     pub type Result<T> = core::result::Result<T, Error>;
