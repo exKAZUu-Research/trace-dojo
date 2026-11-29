@@ -461,6 +461,7 @@ function validateCast(c: Checker, expr: Extract<Expr, { kind: 'cast' }>, sourceT
     return ok();
   }
   if (c.unifier.tryUnify(s, t)) return ok();
+  if (isRawPointer(s) && isRawPointer(t)) return rawPointerCast(c, expr, s, t);
   // `as` also applies the coercions (`Box::new(1) as Box<dyn Display>`).
   if (s.kind !== 'var' && c.tryCoerce(expr.operand, sourceType, target)) return ok();
   if (s.kind === 'var') compileError(expr.span, '型が決まらないので、as で変換できません。');
@@ -474,6 +475,24 @@ function validateCast(c: Checker, expr: Extract<Expr, { kind: 'cast' }>, sourceT
     expr.span,
     `${typeToString(resolve(sourceType))} は as で ${typeToString(target)} に変換できません。`
   );
+}
+
+/** A cast between raw pointers may add or drop `mut`; one to another pointee reinterprets memory, beyond this environment. */
+function rawPointerCast(
+  c: Checker,
+  expr: Extract<Expr, { kind: 'cast' }>,
+  source: Extract<Type, { kind: 'adt' }>,
+  target: Extract<Type, { kind: 'adt' }>
+): Type {
+  if (c.unifier.tryUnify(source.args[0], target.args[0])) return target;
+  return compileError(
+    expr.span,
+    `${typeToString(resolve(source))} を as で ${typeToString(target)} にすることは、この採点環境では使えません。`
+  );
+}
+
+function isRawPointer(t: Type): t is Extract<Type, { kind: 'adt' }> {
+  return t.kind === 'adt' && (t.def.builtin === 'ConstPtr' || t.def.builtin === 'MutPtr');
 }
 
 function isArithmeticOperand(t: Type): boolean {
