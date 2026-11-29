@@ -234,7 +234,7 @@ function compileRestBinder(c: Compiler, restBinding: Pattern): RestBinder | unde
   const movesOut = restMode === 'value' && !c.isCopy(restLocal.type);
   return (frame, target, from, to, hasPlace, bindings) => {
     const { base } = sliceBase(target);
-    bindings.push(() => (frame.locals[restLocal.slot] = sliceRest(target, base, from, to, restMode)));
+    bindings.push(() => (frame.locals[restLocal.slot] = sliceRest(target, base, from, to, restMode, !movesOut)));
     if (movesOut && hasPlace) bindings.push(movingOut(base, from, to));
   };
 }
@@ -248,10 +248,17 @@ function movingOut(base: Value[], from: number, to: number): (() => void) & { mo
 
 /**
  * What `rest @ ..` binds: a view of the elements, the place of that view for a `&mut [T]` (as `&mut v[a..b]` makes),
- * or for a pattern on an array by value, an array of them.
+ * or for a pattern on an array by value, an array of them: copies of `Copy` elements, or the elements moved out.
  */
-function sliceRest(target: Value, base: Value[], from: number, to: number, mode: 'value' | 'ref' | 'mut'): Value {
-  if (mode === 'value') return base.slice(from, to);
+function sliceRest(
+  target: Value,
+  base: Value[],
+  from: number,
+  to: number,
+  mode: 'value' | 'ref' | 'mut',
+  copies: boolean
+): Value {
+  if (mode === 'value') return copies ? base.slice(from, to).map(copyValue) : base.slice(from, to);
   const view = new SliceView(base, from, to, target instanceof SliceView ? target.owner : undefined);
   return mode === 'mut' ? new CellPlace(view) : view;
 }
