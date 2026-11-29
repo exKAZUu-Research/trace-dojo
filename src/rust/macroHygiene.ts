@@ -365,13 +365,16 @@ function turbofishStart(tokens: Token[], close: number): number {
   return close;
 }
 
+/** The keywords an operand follows, so that a `|` after one opens a closure (`break |x| x + 1`). */
+const OPERAND_KEYWORDS = new Set(['move', 'async', 'return', 'break']);
+
 /** Whether the token at `index` is a `|` that opens a closure's parameters: one where an operand begins. */
 export function opensClosure(tokens: Token[], start: number, index: number): boolean {
   if (leafText(tokens[index]) !== '|') return false;
   if (index === start) return true;
   const previous = tokens[index - 1];
   if (previous.kind !== 'leaf') return false;
-  return previous.text === 'move' || (/^[^\p{L}\p{N}_'"]/u.test(previous.text) && previous.text !== '?');
+  return OPERAND_KEYWORDS.has(previous.text) || (/^[^\p{L}\p{N}_'"]/u.test(previous.text) && previous.text !== '?');
 }
 
 export function leafText(token: Token | undefined): string | undefined {
