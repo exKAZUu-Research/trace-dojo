@@ -531,8 +531,10 @@ export class ItemCollector {
     const scope: TypeScope = { module, params, selfType };
     for (const assoc of item.assocTypes) {
       this.lowering.push(() => {
+        // A `'static` bound would give a signature's `T::R` the `'static` region, while `t.get()` of type
+        // `<T as Trait>::R` holds what `T` holds (`bindProjection`), so `fn run<T: Trait>(t: &T) -> T::R` would fail.
         (def.assocTypes.get(assoc.name) as AssocTypeDef).bounds = assoc.bounds.flatMap((bound) =>
-          lowerBoundIfTrait(bound, scope, projectionOf(def, assoc.name, selfType))
+          bound.kind === 'static' ? [] : lowerBoundIfTrait(bound, scope, projectionOf(def, assoc.name, selfType))
         );
       });
     }
