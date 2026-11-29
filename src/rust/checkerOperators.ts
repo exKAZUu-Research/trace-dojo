@@ -484,6 +484,8 @@ function rawPointerCast(
   target: Extract<Type, { kind: 'adt' }>
 ): Type {
   if (c.unifier.tryUnify(source.args[0], target.args[0])) return target;
+  // An unsizing cast (`*const [T; N] as *const [T]`) is the coercion's.
+  if (c.tryCoerce(expr.operand, source, target)) return target;
   return compileError(
     expr.span,
     `${typeToString(resolve(source))} を as で ${typeToString(target)} にすることは、この採点環境では使えません。`
