@@ -17,6 +17,7 @@ import {
   type EnumValue,
   isPlace,
   type Place,
+  RangeValue,
   sliceBase,
   sliceLength,
   SliceView,
@@ -320,16 +321,23 @@ function ctorMatcher(c: Compiler, pattern: PatternOf<'tupleStruct' | 'struct' | 
   const variant = res.variant;
   const isEnum = res.def.kind === 'enum';
   const subs = fieldMatchers(c, pattern, res);
+  const names = res.def.variants[variant].fields.map((field) => field.name);
   return (frame, value, place, bindings) => {
     const target = derefAll(value);
     if (isEnum && (target as EnumValue).variant !== variant) return false;
-    const fields = (target as StructValue | EnumValue).fields;
+    const fields = fieldsOf(target, names);
     for (const [index, sub] of subs) {
       const fieldPlace = place || isPlace(value) ? () => new ElementPlace(fields, index) : undefined;
       if (!sub(frame, fields[index], fieldPlace, bindings)) return false;
     }
     return true;
   };
+}
+
+/** A struct's or variant's fields; a std range (`Range { start, end }`) holds them by name. */
+function fieldsOf(target: Value, names: string[]): Value[] {
+  if (target instanceof RangeValue) return names.map((name) => target[name as 'start' | 'end']);
+  return (target as StructValue | EnumValue).fields;
 }
 
 function fieldMatchers(

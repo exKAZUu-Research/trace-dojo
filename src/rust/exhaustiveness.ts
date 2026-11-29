@@ -4,7 +4,7 @@ import type { Pattern } from './ast';
 import type { Known } from './constLint';
 import { escapeDebug } from './fmt';
 import { normalize } from './infer';
-import { intMax, intMin, type IntName, shallow, type Type } from './types';
+import { type AdtDef, intMax, intMin, type IntName, shallow, type Type } from './types';
 
 /**
  * A pattern reduced to what decides matching: a constructor with subpatterns, or anything (a wildcard or binding).
@@ -191,9 +191,10 @@ function constructorsOf(type: Type): { ctor: string; types: Type[] }[] | undefin
       return target?.length === 0 ? undefined : target;
     }
     case 'adt': {
-      // std's enums are matched by their variants, but for the `#[non_exhaustive]` ones, which need a `_` arm.
+      // std's enums are matched by their variants, but for the `#[non_exhaustive]` ones, which need a `_` arm; its
+      // structs by their fields only when all are public (`Range { start, end }`, `Reverse(x)`).
       const opaque =
-        t.def.kind === 'enum' ? NON_EXHAUSTIVE_STD_ENUMS.has(t.def.builtin ?? '') : t.def.builtin !== 'Reverse';
+        t.def.kind === 'enum' ? NON_EXHAUSTIVE_STD_ENUMS.has(t.def.builtin ?? '') : !hasOnlyPublicFields(t.def);
       if (t.def.builtin && opaque) return undefined;
       const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
       return t.def.variants.map((variant) => ({
@@ -497,3 +498,8 @@ function isPointerSized(name: string): boolean {
 }
 
 const NON_EXHAUSTIVE_STD_ENUMS = new Set(['IoErrorKind', 'IntErrorKind']);
+
+function hasOnlyPublicFields(def: AdtDef): boolean {
+  const { fields } = def.variants[0];
+  return fields.length > 0 && fields.every((field) => field.visibleWithin === undefined);
+}
