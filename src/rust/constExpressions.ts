@@ -1,6 +1,5 @@
 // code-gauge-allow-file fileNcss -- Evaluates typed Rust constants with shared projection and cycle state.
-import { ExecutionBudget } from '../interpreter/limits';
-import type { Block, Expr, FnItem, PathAst, Span, TypeAst } from './ast';
+import type { Expr, PathAst, Span, TypeAst } from './ast';
 import { forEachDirect } from './astWalk';
 import { FLOAT_LIMITS, floatConstant } from './floatLimits';
 import { Unifier } from './infer';
@@ -46,8 +45,8 @@ export function constInteger(expr: Expr, scope: TypeScope, expected = USIZE): bi
 
 /**
  * A constant integer a program requires (an array's length, a discriminant), refused with the unsupported diagnostic
- * when it needs a `const fn` body or a block this environment does not evaluate (a loop, an assignment), or with
- * `message` otherwise.
+ * when it, or a constant it names, calls a function or holds a block, an `if` or a `match`, which this environment
+ * does not evaluate in a type, or with `message` otherwise.
  */
 export function requiredConstInteger(
   expr: Expr,
@@ -58,56 +57,26 @@ export function requiredConstInteger(
 ): bigint {
   const value = constScalarValue(expr, scope, expected);
   if (typeof value === 'bigint') return value;
-  const refused = unfollowedSyntax(expr, scope, new Set());
-  if (refused?.fn) compileError(span, `const fn ${refused.fn} を定数の式で呼ぶことは、この採点環境では使えません。`);
-  if (refused) compileError(span, 'この書き方の定数の式は、この採点環境では使えません。');
+  if (holdsUnevaluated(expr, scope, new Set())) {
+    compileError(span, 'const fn の呼び出しやブロックを型の中の定数に使うことは、この採点環境では使えません。');
+  }
   return compileError(span, message);
 }
 
-/** Where a constant expression uses what the evaluation does not follow: in a `const fn`'s body, or in itself. */
-interface Refusal {
-  fn?: string;
-}
+const UNEVALUATED_KINDS = new Set(['call', 'block', 'if', 'match', 'loop', 'while', 'for']);
 
-/** The expressions the constant evaluation follows; a block, a method call and an `if` are checked further. */
-const FOLLOWED_KINDS = new Set([
-  'int',
-  'float',
-  'char',
-  'str',
-  'bool',
-  'path',
-  'cast',
-  'unary',
-  'binary',
-  'field',
-  'index',
-  'call',
-  'block',
-  'if',
-  'methodCall',
-]);
-
-/**
- * Whether a constant expression, or the body of a `const fn` it calls, uses what the evaluation does not follow
- * (a `match`, a loop, an assignment, a method other than `len`), decided from its syntax alone, so that one which
- * fails for another reason (a runtime variable, a non-`const` function) keeps the message asking for a constant.
- */
-function unfollowedSyntax(expr: Expr, scope: TypeScope, seen: Set<FnItem>): Refusal | undefined {
-  if (!FOLLOWED_KINDS.has(expr.kind)) return {};
-  if (expr.kind === 'methodCall' && (expr.method !== 'len' || expr.args.length > 0)) return {};
-  if (expr.kind === 'if' && !expr.else) return {};
-  if (expr.kind === 'block' && (expr.items.length > 0 || expr.isUnsafe || !expr.stmts.every(evaluatedStmt))) return {};
-  const fn = expr.kind === 'call' ? constFnOf(expr, scope) : undefined;
-  if (fn && !seen.has(fn.ast)) {
-    seen.add(fn.ast);
-    // The const fn that holds the construct is named, through the calls that reach it.
-    const inBody = unfollowedSyntax(fn.ast.body!, fn.scope, seen);
-    if (inBody) return { fn: inBody.fn ?? fn.ast.name };
+function holdsUnevaluated(expr: Expr, scope: TypeScope, seen: Set<ConstDef>): boolean {
+  if (UNEVALUATED_KINDS.has(expr.kind)) return true;
+  if (expr.kind === 'path') {
+    const found = scalarConstant(expr.path, scope);
+    if (found?.def.ast.value && !seen.has(found.def)) {
+      seen.add(found.def);
+      if (holdsUnevaluated(found.def.ast.value, constantScope(found.def, found.selfType, scope), seen)) return true;
+    }
   }
-  let found: Refusal | undefined;
+  let found = false;
   forEachDirect(expr, (child) => {
-    found ??= unfollowedSyntax(child, scope, seen);
+    found ||= holdsUnevaluated(child, scope, seen);
   });
   return found;
 }
@@ -126,9 +95,6 @@ export function constScalarValue(expr: Expr, scope: TypeScope, expected: Type): 
         hints: new WeakMap(),
         unifier: new Unifier(),
         projections: new Set(),
-        locals: new WeakMap(),
-        calls: 0,
-        budget: new ExecutionBudget(),
       },
       expected
     );
@@ -153,11 +119,6 @@ interface ConstEvaluation {
   hints: WeakMap<Expr, Type | undefined>;
   unifier: Unifier;
   projections: Set<Expr>;
-  /** The variables a `const fn` body or a block binds, by the scope that sees them. */
-  locals: WeakMap<TypeScope, Map<string, ConstScalar>>;
-  calls: number;
-  /** What evaluating `const fn` calls may spend, as rustc stops a constant that takes too long. */
-  budget: ExecutionBudget;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Each scalar expression has its own constant evaluation rule.
@@ -208,153 +169,10 @@ function constScalar(
       const length = constLength(expr.receiver, scope, state);
       return length === undefined ? undefined : { type: USIZE, value: length };
     }
-    case 'call': {
-      return constFnCall(expr, scope, state, evaluate);
-    }
-    case 'block': {
-      return constBlock(expr, scope, state, expected, evaluate);
-    }
-    case 'if': {
-      return constIf(expr, scope, state, expected, evaluate);
-    }
     default: {
       return undefined;
     }
   }
-}
-
-/** A call of a non-generic `const fn` whose body binds its values with `let` and yields one through `if`. */
-function constFnCall(
-  expr: Extract<Expr, { kind: 'call' }>,
-  scope: TypeScope,
-  state: ConstEvaluation,
-  evaluate: boolean
-): ConstScalar | undefined {
-  const { args } = expr;
-  const callee = constFnOf(expr, scope);
-  if (!callee || state.calls >= 64) return;
-  const { ast: fn, scope: body } = callee;
-  const locals = new Map<string, ConstScalar>();
-  for (const [index, { pattern, type }] of fn.params.entries()) {
-    if (pattern.kind !== 'binding' || pattern.sub || pattern.byRef) return;
-    const declared = lowerType(type, body);
-    const value = constScalar(args[index], scope, state, declared, evaluate);
-    if (!value || !sameType(value.type, declared)) return;
-    locals.set(pattern.name, value);
-  }
-  state.locals.set(body, locals);
-  return constFnBody(fn, body, state, evaluate);
-}
-
-/** The non-generic `const fn` a call names, with the scope its body is in. */
-function constFnOf(
-  expr: Extract<Expr, { kind: 'call' }>,
-  scope: TypeScope
-): { ast: FnItem; scope: TypeScope } | undefined {
-  const { callee, args } = expr;
-  if (callee.kind !== 'path' || callee.path.segments.length !== 1 || callee.path.segments[0].args) return;
-  const binding = lookupValue(scope.module, callee.path.segments[0].name, callee.span);
-  const def = binding?.kind === 'fn' ? binding.def : undefined;
-  const fn = def?.ast;
-  if (!fn?.isConst || !fn.body || !fn.ret || fn.generics.params.length > 0 || fn.params.length !== args.length) return;
-  return { ast: fn, scope: { module: def!.module as TypeScope['module'], params: new Map(), selfType: undefined } };
-}
-
-/** A `const fn`'s body with its arguments bound in `scope`. */
-function constFnBody(fn: FnItem, scope: TypeScope, state: ConstEvaluation, evaluate: boolean): ConstScalar | undefined {
-  state.budget.spend();
-  state.calls++;
-  try {
-    const ret = lowerType(fn.ret!, scope);
-    const result = constScalar(fn.body!, scope, state, ret, evaluate);
-    return result && sameType(result.type, ret) ? result : undefined;
-  } finally {
-    state.calls--;
-  }
-}
-
-function constBlock(
-  block: Block,
-  scope: TypeScope,
-  state: ConstEvaluation,
-  expected: Type | undefined,
-  evaluate: boolean
-): ConstScalar | undefined {
-  if (!block.tail || block.items.length > 0 || block.isUnsafe) return;
-  // Statements other than `let name = value;` (an assignment, a loop, `let mut`) are beyond this evaluation.
-  if (!block.stmts.every(evaluatedStmt)) return;
-  let current: TypeScope | undefined = scope;
-  for (const stmt of block.stmts) {
-    if (stmt.kind === 'let' && current) current = constLet(stmt, current, state, expected, evaluate);
-  }
-  return current && constScalar(block.tail, current, state, expected, evaluate);
-}
-
-function evaluatedStmt(stmt: Block['stmts'][number]): boolean {
-  if (stmt.kind === 'empty') return true;
-  if (stmt.kind !== 'let' || !stmt.init || stmt.else) return false;
-  const { pattern } = stmt;
-  return pattern.kind === 'wild' || (pattern.kind === 'binding' && !pattern.sub && !pattern.byRef && !pattern.mutable);
-}
-
-/**
- * The scope after a `let` binding a name to a constant value. An untyped one takes the type the block gives its
- * result, as rustc infers an untyped literal from where it goes (`{ let v = 2; v + 0 }` as a length), or else its own.
- */
-function constLet(
-  stmt: Extract<Block['stmts'][number], { kind: 'let' }>,
-  scope: TypeScope,
-  state: ConstEvaluation,
-  inferred: Type | undefined,
-  evaluate: boolean
-): TypeScope | undefined {
-  const declared = stmt.type && lowerType(stmt.type, scope);
-  const value = declared
-    ? constScalar(stmt.init!, scope, state, declared, evaluate)
-    : (typedScalar(stmt.init!, scope, state, inferred, evaluate) ??
-      constScalar(stmt.init!, scope, state, undefined, evaluate));
-  if (!value || (declared && !sameType(declared, value.type))) return;
-  // `let _ = value;` evaluates the value and binds nothing.
-  if (stmt.pattern.kind !== 'binding') return scope;
-  const next = { ...scope };
-  state.locals.set(next, new Map([...(state.locals.get(scope) ?? []), [stmt.pattern.name, value]]));
-  return next;
-}
-
-/** A value evaluated as of `type`, if it is one of that type. */
-function typedScalar(
-  expr: Expr,
-  scope: TypeScope,
-  state: ConstEvaluation,
-  type: Type | undefined,
-  evaluate: boolean
-): ConstScalar | undefined {
-  if (!type) return undefined;
-  try {
-    const value = constScalar(expr, scope, state, type, evaluate);
-    return value && sameType(value.type, type) ? value : undefined;
-  } catch (error) {
-    if (error instanceof RustPanic) return undefined;
-    throw error;
-  }
-}
-
-function constIf(
-  expr: Extract<Expr, { kind: 'if' }>,
-  scope: TypeScope,
-  state: ConstEvaluation,
-  expected: Type | undefined,
-  evaluate: boolean
-): ConstScalar | undefined {
-  if (expr.cond.kind !== 'expr' || !expr.else) return;
-  const condition = constScalar(expr.cond.expr, scope, state, BOOL, evaluate);
-  if (!condition || typeof condition.value !== 'boolean') return;
-  return constScalar(condition.value ? expr.consequent : expr.else, scope, state, expected, evaluate);
-}
-
-function localScalar(path: PathAst, scope: TypeScope, state: ConstEvaluation): ConstScalar | undefined {
-  const [segment] = path.segments;
-  return path.segments.length === 1 && !segment.args ? state.locals.get(scope)?.get(segment.name) : undefined;
 }
 
 function projectedScalar(
@@ -436,7 +254,7 @@ function constantLocation(
 ): ConstLocation | undefined {
   switch (expr.kind) {
     case 'path': {
-      const found = scalarConstant(expr.path, scope, state);
+      const found = scalarConstant(expr.path, scope);
       const initializer = found?.def.ast.value;
       if (!found || !initializer || state.visiting.has(found.def) || state.visiting.size >= 64) return;
       const { def, selfType } = found;
@@ -619,7 +437,7 @@ function lengthValue(expr: Expr, scope: TypeScope, state: ConstEvaluation): bigi
 }
 
 function constPathLength(path: PathAst, scope: TypeScope, state: ConstEvaluation): bigint | undefined {
-  const found = scalarConstant(path, scope, state);
+  const found = scalarConstant(path, scope);
   if (!found || state.visiting.has(found.def) || state.visiting.size >= 64) return;
   const { def, selfType } = found;
   const initializer = def.ast.value;
@@ -799,9 +617,7 @@ function inferScalarHint(expr: Expr, scope: TypeScope, state: ConstEvaluation): 
     case 'path': {
       const builtin = builtinScalar(expr.path, scope);
       if (builtin) return builtin.type;
-      const local = localScalar(expr.path, scope, state);
-      if (local) return local.type;
-      const entry = scalarConstant(expr.path, scope, state);
+      const entry = scalarConstant(expr.path, scope);
       return entry && declaredScalarType(entry.def);
     }
     case 'unary': {
@@ -837,9 +653,9 @@ function builtinScalar(path: PathAst, scope: TypeScope): ConstScalar | undefined
 }
 
 function constScalarPath(path: PathAst, scope: TypeScope, state: ConstEvaluation): ConstScalar | undefined {
-  const builtin = builtinScalar(path, scope) ?? localScalar(path, scope, state);
+  const builtin = builtinScalar(path, scope);
   if (builtin) return builtin;
-  const found = scalarConstant(path, scope, state);
+  const found = scalarConstant(path, scope);
   if (!found || state.visiting.has(found.def) || state.visiting.size >= 64) return;
   const { def, selfType } = found;
   const cached = !def.impl?.params.length && !def.trait;
@@ -849,13 +665,8 @@ function constScalarPath(path: PathAst, scope: TypeScope, state: ConstEvaluation
   return result;
 }
 
-/** The constant a path names: a local variable shadows it, and `<T as Trait>::NAME` names the one of that impl. */
-function scalarConstant(
-  path: PathAst,
-  scope: TypeScope,
-  state: ConstEvaluation
-): { def: ConstDef; selfType: Type | undefined } | undefined {
-  if (localScalar(path, scope, state)) return;
+/** The constant a path names: `<T as Trait>::NAME` names the one of that impl. */
+function scalarConstant(path: PathAst, scope: TypeScope): { def: ConstDef; selfType: Type | undefined } | undefined {
   const qualified = path.segments[0].qualified;
   if (!qualified) return lookupScalarConstant(path, scope);
   if (path.segments.length !== 2) return;
