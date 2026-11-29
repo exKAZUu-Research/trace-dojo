@@ -76,7 +76,7 @@ import {
   UNIT,
   type VariantDef,
 } from './types';
-import { addWherePredicates, lowerTypeParamBounds } from './whereClauses';
+import { lowerGenericBounds, lowerInAnyOrder, typeParamBoundSteps, wherePredicateSteps } from './whereClauses';
 
 /** The traits a type derives, rejecting one derived twice as rustc does (E0119). */
 function derivedTraits(derives: readonly { name: string; span: Span }[]): Set<string> {
@@ -482,15 +482,15 @@ export class ItemCollector {
         def.params.map((param) => ({ kind: 'param', param }))
       ),
     };
-    lowerTypeParamBounds(def.params, generics, scope);
-    addWherePredicates(generics, scope);
+    lowerGenericBounds(def.params, generics, scope);
     return scope;
   }
 
   // code-gauge-allow functionNcss -- Collects traits and lowers their generic and inherited bounds together.
   // code-gauge-allow functionCognitiveComplexity -- Declares methods, associated types and constants of a trait.
   private traitItem(item: TraitItem, module: Module): void {
-    const self = newTypeParam('Self', true);
+    // A trait's `Self` is implicitly `?Sized`, so `<str as Trait>::Out` is a type.
+    const self: TypeParam = { ...newTypeParam('Self', true), maybeUnsized: true };
     const def: TraitDef = {
       ...(item.isUnsafe ? { isUnsafe: true } : {}),
       name: item.name,
@@ -553,13 +553,17 @@ export class ItemCollector {
       this.traitDefaults.push(() => (def.params[index].defaultType = lowerType(value, scope)));
     }
     this.lowering.unshift(() => {
-      lowerTypeParamBounds(def.params, item.generics, scope);
-      def.supertraits = item.supertraits.flatMap((bound) => lowerBoundIfTrait(bound, scope, selfType));
-      addWherePredicates(item.generics, scope, (param, bounds) => {
-        if (param !== self) return false;
-        def.supertraits.push(...bounds);
-        return true;
-      });
+      def.supertraits = [];
+      lowerInAnyOrder([
+        ...typeParamBoundSteps(def.params, item.generics, scope),
+        () =>
+          def.supertraits.unshift(...item.supertraits.flatMap((bound) => lowerBoundIfTrait(bound, scope, selfType))),
+        ...wherePredicateSteps(item.generics, scope, (param, bounds) => {
+          if (param !== self) return false;
+          def.supertraits.push(...bounds);
+          return true;
+        }),
+      ]);
       self.bounds.push(...def.supertraits);
     });
   }
@@ -592,8 +596,7 @@ export class ItemCollector {
       const scope: TypeScope = { module, params, selfType: undefined };
       impl.selfType = lowerType(item.selfType, scope);
       scope.selfType = impl.selfType;
-      lowerTypeParamBounds(impl.params, item.generics, scope);
-      addWherePredicates(item.generics, scope);
+      lowerGenericBounds(impl.params, item.generics, scope);
       if (item.trait) {
         const binding = resolveTypePath(
           item.trait.segments.map((segment) => segment.name),
@@ -717,26 +720,28 @@ export class ItemCollector {
     const selfType: Type | undefined = trait ? { kind: 'param', param: trait.self } : impl?.selfType;
     const assocParams: TypeParam[] = [];
     const scope: TypeScope = { module, params, selfType, assocParams, ownParams: own, implTrait: impl?.trait };
-    for (const [index, param] of item.generics.params.entries()) {
-      own[index].bounds = param.bounds.flatMap((bound) =>
-        lowerBoundIfTrait(bound, scope, { kind: 'param', param: own[index] })
-      );
-    }
-    addWherePredicates(
-      item.generics,
-      scope,
-      (param, bounds) => {
-        // A method's bounds on its impl's parameters constrain only the method.
-        if (own.includes(param) || assocParams.includes(param)) return false;
-        def.extraBounds ??= [];
-        def.extraBounds.push(...bounds.map((bound) => ({ param, bound })));
-        return true;
-      },
-      (type, bounds) => {
-        def.wherePredicates ??= [];
-        def.wherePredicates.push(...bounds.map((bound) => ({ type, bound })));
-      }
-    );
+    lowerInAnyOrder([
+      ...item.generics.params.map((param, index) => () => {
+        own[index].bounds = param.bounds.flatMap((bound) =>
+          lowerBoundIfTrait(bound, scope, { kind: 'param', param: own[index] })
+        );
+      }),
+      ...wherePredicateSteps(
+        item.generics,
+        scope,
+        (param, bounds) => {
+          // A method's bounds on its impl's parameters constrain only the method.
+          if (own.includes(param) || assocParams.includes(param)) return false;
+          def.extraBounds ??= [];
+          def.extraBounds.push(...bounds.map((bound) => ({ param, bound })));
+          return true;
+        },
+        (type, bounds) => {
+          def.wherePredicates ??= [];
+          def.wherePredicates.push(...bounds.map((bound) => ({ type, bound })));
+        }
+      ),
+    ]);
     const implParams: TypeParam[] = [];
     const paramScope: TypeScope = { ...scope, implParams };
     def.paramTypes = item.params.map((param) => lowerType(param.type, paramScope));
@@ -1320,12 +1325,20 @@ export function resolveTraitPath(path: PathAst, scope: TypeScope, self?: Type): 
       item = lowerType(assoc.type, scope);
       continue;
     }
-    const owner = allSupertraits([{ trait: def, args }], self).find((ref) => ref.trait.assocTypes.has(assoc.name));
-    if (!owner) compileError(assoc.span, `トレイト ${def.name} に関連型 ${assoc.name} がありません（E0220）。`);
+    checkAssocBinding({ trait: def, args }, assoc, self);
     assocs.set(assoc.name, lowerType(assoc.type, scope));
   }
   const ref: TraitRef = item ? { trait: def, args, item } : { trait: def, args };
   return assocs.size > 0 ? { ...ref, assoc: assocs } : ref;
+}
+
+function checkAssocBinding(ref: TraitRef, assoc: { name: string; span: Span }, self?: Type): void {
+  if (allSupertraits([ref], self).some((bound) => bound.trait.assocTypes.has(assoc.name))) return;
+  // std's declarations leave out associated types that pseudo-types stand for (`FromStr::Err` is `ParseError<T>`).
+  if ((ref.trait.module as Module | undefined)?.isStd) {
+    compileError(assoc.span, `関連型の指定（${assoc.name} = ...）は、この採点環境では使えません。`);
+  }
+  compileError(assoc.span, `トレイト ${ref.trait.name} に関連型 ${assoc.name} がありません（E0220）。`);
 }
 
 function traitArguments(def: TraitDef, written: TypeAst[], scope: TypeScope, span: Span, self?: Type): Type[] {

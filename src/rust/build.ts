@@ -103,17 +103,16 @@ function projectionType(solver: TraitSolver, type: Type & { kind: 'adt' }): Type
   const self = normalize(shallow(type.args[0]));
   const traitArgs = type.args.slice(1, 1 + trait.params.length);
   const assocArgs = type.args.slice(1 + trait.params.length);
-  if (self.kind === 'var') {
-    // An untyped number on the left of an operator trait's method (`Add::add(2, x)`) still has std's impls.
-    const operator = name === 'Output' && self.v.literal && OPERATOR_OUTPUTS.has(trait.builtin as string);
-    return operator ? operatorOutput(trait.builtin as string, self, traitArgs) : undefined;
-  }
+  if (self.kind === 'var') return literalOperatorOutput(trait, name, self, traitArgs);
   const bounds = boundsOf(self);
   const iteration = name === 'Item' && (trait.builtin === 'Iterator' || trait.builtin === 'IntoIterator');
   if (bounds) {
     // An iterator parameter whose bound leaves its item open has the item `IntoItem<I>`, as its adapters name it.
-    const set = boundAssocType(bounds, self, trait, name);
-    return set ?? (iteration ? adt(solver.program.adtDef('IntoItem'), [self]) : undefined);
+    const set =
+      boundAssocType(bounds, self, trait, name) ??
+      (iteration ? adt(solver.program.adtDef('IntoItem'), [self]) : undefined);
+    // A bound on the trait itself keeps the type abstract, as rustc prefers it to any impl.
+    if (set || allSupertraits(bounds, self).some((bound) => bound.trait === trait)) return set;
   }
   if (iteration) {
     const item = intoIterItem(self);
@@ -122,6 +121,17 @@ function projectionType(solver: TraitSolver, type: Type & { kind: 'adt' }): Type
   return (
     builtinAssocType(trait, name, self, traitArgs) ?? implAssocType(solver, { trait, name, self, traitArgs, assocArgs })
   );
+}
+
+/** An untyped number on the left of an operator trait's method (`Add::add(2, x)`) still has std's impls. */
+function literalOperatorOutput(
+  trait: TraitDef,
+  name: string,
+  self: Type & { kind: 'var' },
+  traitArgs: Type[]
+): Type | undefined {
+  const operator = name === 'Output' && self.v.literal && OPERATOR_OUTPUTS.has(trait.builtin as string);
+  return operator ? operatorOutput(trait.builtin as string, self, traitArgs) : undefined;
 }
 
 function boundAssocType(bounds: TraitRef[], self: Type, trait: TraitDef, name: string): Type | undefined {
