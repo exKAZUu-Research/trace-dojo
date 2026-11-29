@@ -465,7 +465,9 @@ function checkSelfMove(
   found: { adjust: ReceiverAdjust; selfType: Type },
   receiverType: Type
 ): void {
-  const derefs = fn.selfWrapper === 'Box' ? found.adjust.derefs.slice(0, -1) : found.adjust.derefs;
+  // `self: Box<Self>` takes the Box the last deref goes through, unless the lookup matched at a Box behind a reference.
+  const throughBox = fn.selfWrapper === 'Box' && found.adjust.derefs.at(-1) === 'own';
+  const derefs = throughBox ? found.adjust.derefs.slice(0, -1) : found.adjust.derefs;
   const adjust = { ...found.adjust, derefs };
   checkMoveOutOfRef(c, expr, adjust, typeThrough(c, receiverType, derefs) ?? found.selfType);
 }
