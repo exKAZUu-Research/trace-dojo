@@ -310,7 +310,11 @@ export class LoanBuilder {
     let v = this.vars.get(local);
     if (v === undefined) {
       v = this.newVar(local.name, local.type);
-      this.graph.setDrops(v, dropSlots(local.type), hasDropGlue(local.type, this.shared.dropImpls));
+      this.graph.setDrops(
+        v,
+        dropSlots(local.type, this.shared.dropImpls),
+        hasDropGlue(local.type, this.shared.dropImpls)
+      );
       this.vars.set(local, v);
       this.locals.set(v, local);
       if (this.context.captures.includes(local)) this.makeUniversal(v);

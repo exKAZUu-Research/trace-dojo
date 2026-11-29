@@ -116,20 +116,37 @@ export function isNone(layout: Layout): boolean {
   return layout.kind === 'none';
 }
 
-export function dropSlots(type: Type, proj: string[] = []): string[][] {
+/**
+ * The parts of a value whose drop uses what they borrow: an `impl Trait`, a `dyn` in a `Box`, and what runs a `Drop`
+ * impl of the program (`dropImpls`), itself or in a field.
+ */
+export function dropSlots(type: Type, dropImpls: ReadonlySet<AdtDef>, proj: string[] = []): string[][] {
   const t = normalize(shallow(type));
-  if (t.kind === 'tuple') {
-    return t.elems.flatMap((elem, index) => dropSlots(elem, [...proj, String(index)]));
-  }
-  if (t.kind === 'array' && t.len > 0 && dropSlots(t.elem).length > 0) return [proj];
+  const slots = (part: Type, at: string[] = []): string[][] => dropSlots(part, dropImpls, at);
+  if (t.kind === 'tuple') return t.elems.flatMap((elem, index) => slots(elem, [...proj, String(index)]));
+  if (t.kind === 'array' && t.len > 0 && slots(t.elem).length > 0) return [proj];
   // An `impl Trait` value may have drop glue, so rustc counts its drop as a use of what it borrows.
   if (t.kind === 'opaque') return [proj];
   if (t.kind !== 'adt') return [];
   if (t.def.builtin === 'Box') {
     const target = normalize(shallow(t.args[0]));
-    return target.kind === 'dyn' ? [proj] : dropSlots(target, [...proj, '#']);
+    return target.kind === 'dyn' ? [proj] : slots(target, [...proj, '#']);
   }
-  return t.args.some((arg) => dropSlots(arg).length > 0) ? [proj] : [];
+  const runsDrop = !t.def.builtin && runsDropImpl(t, dropImpls, new Set());
+  return runsDrop || t.args.some((arg) => slots(arg).length > 0) ? [proj] : [];
+}
+
+/** Whether dropping a program's ADT runs a `Drop` impl of the program: its own or a field's. */
+function runsDropImpl(t: Type & { kind: 'adt' }, dropImpls: ReadonlySet<AdtDef>, visited: Set<AdtDef>): boolean {
+  if (dropImpls.has(t.def)) return true;
+  if (visited.has(t.def)) return false;
+  visited.add(t.def);
+  return t.def.variants.some((variant) =>
+    variant.fields.some(({ type }) => {
+      const field = normalize(shallow(type));
+      return field.kind === 'adt' && !field.def.builtin && runsDropImpl(field, dropImpls, visited);
+    })
+  );
 }
 
 /** The types a program's `Drop` impls are for. */
