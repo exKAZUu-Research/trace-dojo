@@ -1,6 +1,7 @@
 // code-gauge-allow-file fileNcss -- Evaluates typed Rust constants with shared projection and cycle state.
 import { ExecutionBudget } from '../interpreter/limits';
 import type { Block, Expr, FnItem, PathAst, Span, TypeAst } from './ast';
+import { forEachDirect } from './astWalk';
 import { FLOAT_LIMITS, floatConstant } from './floatLimits';
 import { Unifier } from './infer';
 import {
@@ -55,26 +56,61 @@ export function requiredConstInteger(
   message: string,
   expected: Type = USIZE
 ): bigint {
-  const refused: Refusal = {};
-  const value = constScalarValue(expr, scope, expected, refused);
+  const value = constScalarValue(expr, scope, expected);
   if (typeof value === 'bigint') return value;
-  if (refused.fn) compileError(span, `const fn ${refused.fn} を定数の式で呼ぶことは、この採点環境では使えません。`);
-  if (refused.block) compileError(span, 'この書き方の定数のブロックは、この採点環境では使えません。');
+  const refused = unfollowedSyntax(expr, scope, new Set());
+  if (refused?.fn) compileError(span, `const fn ${refused.fn} を定数の式で呼ぶことは、この採点環境では使えません。`);
+  if (refused) compileError(span, 'この書き方の定数の式は、この採点環境では使えません。');
   return compileError(span, message);
 }
 
-/** What a constant evaluation could not compute: a `const fn`'s body, or a block's statements or tail. */
+/** Where a constant expression uses what the evaluation does not follow: in a `const fn`'s body, or in itself. */
 interface Refusal {
   fn?: string;
-  block?: boolean;
 }
 
-export function constScalarValue(
-  expr: Expr,
-  scope: TypeScope,
-  expected: Type,
-  refused: Refusal = {}
-): bigint | boolean | string | undefined {
+/** The expressions the constant evaluation follows; a block, a method call and an `if` are checked further. */
+const FOLLOWED_KINDS = new Set([
+  'int',
+  'float',
+  'char',
+  'str',
+  'bool',
+  'path',
+  'cast',
+  'unary',
+  'binary',
+  'field',
+  'index',
+  'call',
+  'block',
+  'if',
+  'methodCall',
+]);
+
+/**
+ * Whether a constant expression, or the body of a `const fn` it calls, uses what the evaluation does not follow
+ * (a `match`, a loop, an assignment, a method other than `len`), decided from its syntax alone, so that one which
+ * fails for another reason (a runtime variable, a non-`const` function) keeps the message asking for a constant.
+ */
+function unfollowedSyntax(expr: Expr, scope: TypeScope, seen: Set<FnItem>): Refusal | undefined {
+  if (!FOLLOWED_KINDS.has(expr.kind)) return {};
+  if (expr.kind === 'methodCall' && (expr.method !== 'len' || expr.args.length > 0)) return {};
+  if (expr.kind === 'if' && !expr.else) return {};
+  if (expr.kind === 'block' && (expr.items.length > 0 || expr.isUnsafe || !expr.stmts.every(evaluatedStmt))) return {};
+  const fn = expr.kind === 'call' ? constFnOf(expr, scope) : undefined;
+  if (fn && !seen.has(fn.ast)) {
+    seen.add(fn.ast);
+    if (unfollowedSyntax(fn.ast.body!, fn.scope, seen)) return { fn: fn.ast.name };
+  }
+  let found: Refusal | undefined;
+  forEachDirect(expr, (child) => {
+    found ??= unfollowedSyntax(child, scope, seen);
+  });
+  return found;
+}
+
+export function constScalarValue(expr: Expr, scope: TypeScope, expected: Type): bigint | boolean | string | undefined {
   const evaluatingLengths = scope.evaluatingLengths ?? new Set<Expr>();
   if (evaluatingLengths.has(expr) || evaluatingLengths.size >= 64) return;
   evaluatingLengths.add(expr);
@@ -91,7 +127,6 @@ export function constScalarValue(
         locals: new WeakMap(),
         calls: 0,
         budget: new ExecutionBudget(),
-        refused,
       },
       expected
     );
@@ -121,8 +156,6 @@ interface ConstEvaluation {
   calls: number;
   /** What evaluating `const fn` calls may spend, as rustc stops a constant that takes too long. */
   budget: ExecutionBudget;
-  /** The `const fn` whose body the evaluation could not compute, if any. */
-  refused: Refusal;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Each scalar expression has its own constant evaluation rule.
@@ -195,14 +228,10 @@ function constFnCall(
   state: ConstEvaluation,
   evaluate: boolean
 ): ConstScalar | undefined {
-  const { callee, args } = expr;
-  if (callee.kind !== 'path' || callee.path.segments.length !== 1 || callee.path.segments[0].args) return;
-  const binding = lookupValue(scope.module, callee.path.segments[0].name, callee.span);
-  const def = binding?.kind === 'fn' ? binding.def : undefined;
-  const fn = def?.ast;
-  if (!fn?.isConst || !fn.body || !fn.ret || fn.generics.params.length > 0 || fn.params.length !== args.length) return;
-  if (state.calls >= 64) return;
-  const body: TypeScope = { module: def!.module as TypeScope['module'], params: new Map(), selfType: undefined };
+  const { args } = expr;
+  const callee = constFnOf(expr, scope);
+  if (!callee || state.calls >= 64) return;
+  const { ast: fn, scope: body } = callee;
   const locals = new Map<string, ConstScalar>();
   for (const [index, { pattern, type }] of fn.params.entries()) {
     if (pattern.kind !== 'binding' || pattern.sub || pattern.byRef) return;
@@ -215,17 +244,28 @@ function constFnCall(
   return constFnBody(fn, body, state, evaluate);
 }
 
-/** A `const fn`'s body with its arguments bound in `scope`; one it cannot compute is recorded as refused. */
+/** The non-generic `const fn` a call names, with the scope its body is in. */
+function constFnOf(
+  expr: Extract<Expr, { kind: 'call' }>,
+  scope: TypeScope
+): { ast: FnItem; scope: TypeScope } | undefined {
+  const { callee, args } = expr;
+  if (callee.kind !== 'path' || callee.path.segments.length !== 1 || callee.path.segments[0].args) return;
+  const binding = lookupValue(scope.module, callee.path.segments[0].name, callee.span);
+  const def = binding?.kind === 'fn' ? binding.def : undefined;
+  const fn = def?.ast;
+  if (!fn?.isConst || !fn.body || !fn.ret || fn.generics.params.length > 0 || fn.params.length !== args.length) return;
+  return { ast: fn, scope: { module: def!.module as TypeScope['module'], params: new Map(), selfType: undefined } };
+}
+
+/** A `const fn`'s body with its arguments bound in `scope`. */
 function constFnBody(fn: FnItem, scope: TypeScope, state: ConstEvaluation, evaluate: boolean): ConstScalar | undefined {
   state.budget.spend();
   state.calls++;
   try {
     const ret = lowerType(fn.ret!, scope);
     const result = constScalar(fn.body!, scope, state, ret, evaluate);
-    if (result && sameType(result.type, ret)) return result;
-    // Only a body with what the evaluation does not follow is refused; another is not a constant one.
-    if (state.refused.block) state.refused.fn ??= fn.name;
-    return undefined;
+    return result && sameType(result.type, ret) ? result : undefined;
   } finally {
     state.calls--;
   }
@@ -240,10 +280,7 @@ function constBlock(
 ): ConstScalar | undefined {
   if (!block.tail || block.items.length > 0 || block.isUnsafe) return;
   // Statements other than `let name = value;` (an assignment, a loop, `let mut`) are beyond this evaluation.
-  if (!block.stmts.every(evaluatedStmt)) {
-    state.refused.block = true;
-    return;
-  }
+  if (!block.stmts.every(evaluatedStmt)) return;
   let current: TypeScope | undefined = scope;
   for (const stmt of block.stmts) {
     if (stmt.kind === 'let' && current) current = constLet(stmt, current, state, expected, evaluate);
