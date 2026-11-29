@@ -260,6 +260,9 @@ function lock(ctx: NativeContext, target: CellBox, mutable: boolean): Value {
         ctx.span
       );
     }
+    if (target.holders.includes(current)) {
+      deadlock(ctx, 'デッドロックしました（このスレッドが持っているロックを、もう一度取ろうとしています）。');
+    }
     deadlock(ctx, 'デッドロックしました（ロックを持っているスレッドが、このスレッドを待っています）。');
   }
   target.borrows = mutable ? -1 : target.borrows + 1;
