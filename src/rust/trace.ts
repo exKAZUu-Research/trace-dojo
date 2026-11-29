@@ -40,8 +40,6 @@ const NODE_COST = 32;
 
 export function traceRustProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const built = buildProgram(program, new Set(trace.atomicAnnotations.keys()));
-  // Only a macro's expansion renames its variables (`n__1`); a program's own `count__1` keeps its name.
-  shownName = program.includes('macro_rules!') ? writtenName : (name) => name;
   const runtime = new Runtime(input);
   let remaining = LIMITS.maxTraceSize;
   const charge = (cost: number): void => {
@@ -87,9 +85,6 @@ function snapshotOf(frame: Frame): TraceVariables {
 /** What building the current snapshot spends of its budget; set only while a snapshot is being built. */
 let chargeSnapshot: ((cost: number) => void) | undefined;
 
-/** The name the trace shows for a variable of the program being traced. */
-let shownName: (name: string) => string = writtenName;
-
 /** The cost of trace data, in the units of {@link LIMITS.maxTraceSize}: its text, plus a node's cost for each object. */
 function traceCost(data: unknown): number {
   if (typeof data !== 'object' || data === null) return String(data).length;
@@ -105,6 +100,7 @@ function traceCost(data: unknown): number {
 function variablesOf(frame: Frame): TraceVariables {
   const variables: TraceVariables = { vars: {}, referenceVars: {} };
   const shown = new Set<string>();
+  const shownName = shownNames(frame);
   let receiver: { stored: Value; type: Type } | undefined;
   for (const local of frame.info.locals) {
     const stored = storedValue(frame, local.slot);
@@ -131,6 +127,18 @@ function variablesOf(frame: Frame): TraceVariables {
   }
   if (receiver) addSelf(variables, receiver.stored, receiver.type);
   return variables;
+}
+
+/**
+ * The name the trace shows for each variable of a frame: a macro's own variable as the rule wrote it (`n` of `n__1`),
+ * unless the frame has a variable of that name (the program's own `count` beside its `count__1`).
+ */
+function shownNames(frame: Frame): (name: string) => string {
+  const names = new Set([...frame.info.locals, ...frame.info.captures].map(({ name }) => name));
+  return (name) => {
+    const written = writtenName(name);
+    return names.has(written) && written !== name ? name : written;
+  };
 }
 
 /** What a variable shows: the current value of a shared reference's referent, else the slot's own value. */
