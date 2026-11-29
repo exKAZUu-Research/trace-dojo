@@ -1462,7 +1462,8 @@ export function borrowedView(iter: IterValue): IterValue {
     () => nextOf(iter),
     iter.nextBack && (() => iter.nextBack!()),
     iter.remaining && (() => Number(lengthOf(iter))),
-    [iter]
+    // The source's own roots come first, which `{:?}` reads (a range's bounds).
+    [...iter.roots, iter]
   );
   view.sizeHintLower = iter.sizeHintLower && (() => iter.sizeHintLower!());
   view.nth = iter.nth && ((n) => iter.nth!(n));
