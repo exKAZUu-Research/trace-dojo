@@ -734,15 +734,16 @@ export const UNCOMPARED_STD_TYPES: ReadonlySet<string> = new Set(['Path', 'PathB
  * `PathBuf` or `CStr`, or `{:?}` of an `fs::Metadata`, whose std form shows platform fields.
  */
 export function unsupportedStdHint(type: Type, trait: string): string | undefined {
-  if (trait === 'Debug') {
-    const t = normalize(shallow(type));
-    const inner = t.kind === 'ref' ? normalize(shallow(t.target)) : t;
-    return inner.kind === 'adt' && inner.def.builtin === 'Metadata'
-      ? 'Metadata の {:?} は、この採点環境では使えません。'
-      : undefined;
-  }
+  if (trait === 'Debug')
+    return holdsStdType(type, 'Metadata') ? 'Metadata の {:?} は、この採点環境では使えません。' : undefined;
   const name = ['PartialEq', 'Eq', 'PartialOrd', 'Ord'].includes(trait) ? uncomparedStdType(type) : undefined;
   return name && `${name} を比べることは、この採点環境では使えません。`;
+}
+
+/** Whether `type` holds the std type `builtin` at any depth (`Option<Metadata>`, `(Metadata, i32)`). */
+function holdsStdType(type: Type, builtin: string): boolean {
+  const t = normalize(shallow(type));
+  return (t.kind === 'adt' && t.def.builtin === builtin) || childTypes(t).some((part) => holdsStdType(part, builtin));
 }
 
 /** The std type in `type`, at any depth, that this environment does not compare, if it holds one. */
