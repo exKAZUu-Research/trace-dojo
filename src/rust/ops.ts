@@ -574,17 +574,28 @@ function compareFields(t: Type & { kind: 'adt' }, x: Value, y: Value, partial: b
 function comparePaths(x: string, y: string): number {
   const [a, b] = [pathComponents(x), pathComponents(y)];
   for (let index = 0; index < Math.min(a.length, b.length); index++) {
+    const order = componentRank(a[index]) - componentRank(b[index]);
+    if (order !== 0) return Math.sign(order);
     if (a[index] !== b[index]) return a[index] < b[index] ? -1 : 1;
   }
   return Math.sign(a.length - b.length);
 }
 
 /**
- * A path's components as std's `components` gives them: its parts between `/`, of which a leading empty one is the
- * root and a `.` counts only at the start.
+ * A path's components as std's `components` gives them: the root `/` if it starts with one, then its parts between
+ * `/`, of which a `.` counts only at the start; the empty path has none.
  */
 function pathComponents(path: string): string[] {
-  return path.split('/').filter((part, index) => index === 0 || (part !== '' && part !== '.'));
+  const root = path.startsWith('/') ? ['/'] : [];
+  const parts = path.split('/').filter((part, index) => part !== '' && (part !== '.' || index === 0));
+  return [...root, ...parts];
+}
+
+/** The order of std's `Component` variants: the root, `.`, `..`, then names, which compare by their text. */
+function componentRank(component: string): number {
+  if (component === '/') return 0;
+  if (component === '.') return 1;
+  return component === '..' ? 2 : 3;
 }
 
 function compareOrderedEntries(
