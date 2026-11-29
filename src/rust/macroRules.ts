@@ -583,11 +583,16 @@ const SPACED_BEFORE_PARENS = new Set(
   )
 );
 
-/** Whether the variable at `index` is a bound of a range (`$lo..=$hi`), whose pattern takes no parentheses. */
+/**
+ * Whether the variable at `index` is a bound of a range (`$lo..=$hi`), whose pattern takes no parentheses; one a method
+ * call or a field follows (`0..$l.abs()`) is an operand of that, so it keeps them.
+ */
 function isRangeBound(parts: Part[], index: number): boolean {
   const range = (part: Part | undefined): boolean =>
     part?.kind === 'token' && ['..', '..=', '...'].includes(part.token.text);
-  return range(parts[index - 1]) || range(parts[index + 1]);
+  const next = parts[index + 1];
+  const postfix = (next?.kind === 'token' && ['.', '?'].includes(next.token.text)) || next?.kind === 'group';
+  return !postfix && (range(parts[index - 1]) || range(next));
 }
 
 function transcribeVar(name: string, bindings: Map<string, Binding>, rangeBound: boolean): Token[] {
