@@ -14,11 +14,12 @@ import { sizeOf } from './natives/layout';
 import { cloneValue, valuesEqual } from './ops';
 import { FmtFailure, type Frame, RustPanic, UnsupportedAtRun, writtenText } from './runtime';
 import { runtimeType } from './runtimeTypes';
-import { outputStream, resolve, shallow } from './types';
+import { outputStream, resolve, shallow, type Type, typeToString } from './types';
 import { utf8Length } from './utf8';
 import {
   BorrowGuard,
   type BufferedWriter,
+  DynValue,
   EnumValue,
   type FormatterValue,
   isPlace,
@@ -121,7 +122,13 @@ function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
   if (stream) return writeStream(c, macro, target, format, stream, newline);
   const file = writeTarget(inner);
   if (file) return writeFile(c.program, target, format, newline, file === 'buffered', macro.target.span);
-  const { program } = c;
+  if (written.kind === 'dyn' || written.kind === 'param') {
+    return writeAbstract(c, target, written, { format, newline, span: macro.target.span });
+  }
+  return writeFormatter(c.program, target, format, newline);
+}
+
+function writeFormatter(program: Program, target: Eval, format: FormatEval, newline: string): Eval {
   return (frame) => {
     let formatter = target(frame);
     while (isPlace(formatter)) formatter = formatter.get();
@@ -143,12 +150,48 @@ function writeFile(
   buffered: boolean,
   span: Span
 ): Eval {
+  const text = { format, newline, span };
+  return (frame) => writeToFile(program, writerOf(target(frame)), buffered, frame, text);
+}
+
+/** What a `write!` writes: its formatted text and the newline `writeln!` adds, for the macro at `span`. */
+interface WrittenText {
+  format: FormatEval;
+  newline: string;
+  span: Span;
+}
+
+function writeToFile(
+  program: Program,
+  writer: Value,
+  buffered: boolean,
+  frame: Frame,
+  { format, newline, span }: WrittenText
+): Value {
+  const error = buffered
+    ? writeBuffered(writer as BufferedWriter, format, frame, newline)
+    : writeToStream(writer, formatPartly(format, frame).text + newline, span);
+  return error ? new EnumValue(program.adtDef('Result'), 1, [error]) : writeResult(program, false);
+}
+
+/** `write!` to a `dyn Write` or a `W: Write`, which writes as the writer it holds when it runs does. */
+function writeAbstract(c: Compiler, target: Eval, writer: Type, text: WrittenText): Eval {
+  const { program } = c;
+  const { format, newline, span } = text;
+  const declared = writer.kind === 'dyn' ? undefined : runtimeType(writer);
   return (frame) => {
-    const writer = writerOf(target(frame));
-    const error = buffered
-      ? writeBuffered(writer as BufferedWriter, format, frame, newline)
-      : writeToStream(writer, formatPartly(format, frame).text + newline, span);
-    return error ? new EnumValue(program.adtDef('Result'), 1, [error]) : writeResult(program, false);
+    let value = writerOf(target(frame));
+    let type = declared?.(frame);
+    if (value instanceof DynValue) [type, value] = [value.type, writerOf(value.value)];
+    const t = writtenType(type!);
+    const stream = outputStream(t);
+    if (stream) {
+      writeFormattedStream(frame, format, stream, newline, span);
+      return writeResult(program, false);
+    }
+    const file = writeTarget(t);
+    if (file) return writeToFile(program, value, file === 'buffered', frame, text);
+    throw new UnsupportedAtRun(`${typeToString(t)} への write! は、この採点環境では使えません。`, span);
   };
 }
 

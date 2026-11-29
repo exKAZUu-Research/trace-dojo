@@ -61,7 +61,7 @@ function writeMacro(c: Checker, macro: Extract<MacroCall, { kind: 'write' }>): T
   const isFormatter = inner.kind === 'adt' && inner.def.builtin === 'Formatter';
   const written = writtenType(target);
   const isString = written.kind === 'adt' && written.def.builtin === 'String';
-  const stream = outputStream(written) ?? writeTarget(inner);
+  const stream = outputStream(written) ?? writeTarget(inner) ?? abstractIoWriter(c, written, macro.target.span);
   if (!isFormatter && !isString && !stream) {
     compileError(
       macro.target.span,
@@ -73,6 +73,15 @@ function writeMacro(c: Checker, macro: Extract<MacroCall, { kind: 'write' }>): T
   requireMutablePlace(c, macro.target, 'write! で書き込む', derefs);
   if (macro.format) formatArgs(c, macro.format);
   return c.program.builtinType('Result', [UNIT, c.program.builtinType(stream ? 'IoError' : 'FmtError')]);
+}
+
+/** A `dyn io::Write` or a type parameter bounded by it, whose writer `write!` finds when it runs. */
+function abstractIoWriter(c: Checker, written: Type, span: Span): 'io' | undefined {
+  const write = resolveTypePath(['io', 'Write'], c.program.std, span);
+  if (write.kind !== 'trait') return undefined;
+  if (written.kind === 'dyn') return written.trait.trait === write.def ? 'io' : undefined;
+  if (written.kind !== 'param') return undefined;
+  return c.solver.implements(written, { trait: write.def, args: [] }) === 'yes' ? 'io' : undefined;
 }
 
 function checkWriterTrait(
