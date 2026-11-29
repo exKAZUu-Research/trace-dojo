@@ -300,7 +300,8 @@ function displayNodeOf(value: Value, type: Type, seen: Set<unknown>): DisplayNod
   if (scalar !== NOT_SCALAR && !isSequence(t)) return { kind: 'value', value: scalar as TraceScalar };
   if (v instanceof FnValue || v instanceof IterValue) return undefined;
   if (typeof v === 'object' && v !== null) {
-    if (seen.has(v)) return undefined;
+    // A value the trace is already inside (an `Rc` cycle's back link) shows as null wherever it is held.
+    if (seen.has(v)) return NULL_NODE;
     seen.add(v);
   }
   try {
@@ -350,8 +351,8 @@ function fieldEntries(
 ): Record<string, DisplayNode> {
   const entries: Record<string, DisplayNode> = {};
   for (const [index, field] of fields.entries()) {
-    // A field shows as an element does: a moved-out one goes, and one not shown (a cycle's back link) is null.
-    if (values[index] !== MOVED) entries[field.name] = displayNodeOf(values[index], types[index], seen) ?? NULL_NODE;
+    const node = displayNodeOf(values[index], types[index], seen);
+    if (node) entries[field.name] = node;
   }
   return entries;
 }
