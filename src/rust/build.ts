@@ -8,6 +8,7 @@ import { Converter } from './convert';
 import { normalize, setPseudoTypes, Unifier } from './infer';
 import { ItemCollector, Program, resolveImports } from './items';
 import { intoIterItem, intoIterShape, iterationBound } from './iterTypes';
+import { withWrittenNames } from './macroHygiene';
 import { boundsOf } from './methods';
 import { turtleImplSource } from './natives/core';
 import { parseRust, parseWith } from './parse';
@@ -55,6 +56,10 @@ export function buildProgram(source: string, atomicRows: ReadonlySet<number> = n
     }
     if (error instanceof RangeError && /maximum call stack/i.test(error.message)) {
       throw new CompileError([{ row: 0, message: NESTING_TOO_DEEP }]);
+    }
+    // A diagnostic names a macro's own variable as the rule wrote it.
+    if (error instanceof CompileError && source.includes('macro_rules!')) {
+      throw new CompileError(error.diagnostics.map((each) => ({ ...each, message: withWrittenNames(each.message) })));
     }
     throw error;
   }

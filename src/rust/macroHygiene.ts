@@ -1,20 +1,22 @@
 import { isStringLiteral, type Token } from './macroRules';
 
-let expansions = 0;
-
 /**
  * Renames the variables that a rule's own `let`, `for`, `match` arms, and closure parameters introduce, where they are
  * in scope, so that they neither see nor hide the caller's variables of the same name, as rustc's hygiene keeps them
  * apart.
  */
-export function hygienic(tokens: Token[]): Token[] {
-  expansions++;
-  return renamed(tokens, new Map(), `__${expansions}`);
+export function hygienic(tokens: Token[], expansion: number): Token[] {
+  return renamed(tokens, new Map(), `__${expansion}`);
 }
 
-/** A variable's name as the rule wrote it, before `hygienic` renamed it, as `stringify!` and `assert!` show it. */
+/** A variable's name as the rule wrote it, before `hygienic` renamed it, as `stringify!`, `assert!` and the trace show it. */
 export function writtenName(name: string): string {
   return name.replace(/__\d+$/, '');
+}
+
+/** A message with each variable `hygienic` renamed named as the rule wrote it. */
+export function withWrittenNames(message: string): string {
+  return message.replaceAll(/(?<=[\p{L}\p{N}_])__\d+(?![\p{L}\p{N}_])/gu, '');
 }
 
 /** How many of the rule's own bindings of each name are in scope at a point of its code. */

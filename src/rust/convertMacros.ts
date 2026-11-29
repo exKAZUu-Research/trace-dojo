@@ -17,7 +17,8 @@ export abstract class MacroConverter extends PatternConverter {
   private readonly userMacros = new Map<string, MacroRule[]>();
   /** The macros `#[macro_export]` puts at the crate's root, where any later code may invoke them. */
   private readonly exportedMacros = new Set<string>();
-  private macroDepth = 0;
+  /** How deep the expansion being converted is, and how many expansions the program has made. */
+  private readonly macros = { depth: 0, expansions: 0 };
 
   /**
    * Runs the conversion of a module or a block, after which the macros defined in it are out of scope, as rustc scopes
@@ -81,22 +82,24 @@ export abstract class MacroConverter extends PatternConverter {
     const span = this.span(node);
     const name = (node.childForFieldName('macro') as Node).text.replace(/^(?:crate|self)::/, '');
     const tree = node.namedChildren.find((child) => child.type === 'token_tree');
-    if (this.macroDepth >= MAX_MACRO_DEPTH)
+    if (this.macros.depth >= MAX_MACRO_DEPTH)
       syntaxError(span, `マクロ ${name}! の展開が深すぎます（再帰の上限を超えました）。`);
     let code: string;
     try {
-      code = macroTokenText(expand(this.userMacros.get(name) as MacroRule[], tree ? tokensOf(tree) : [], name));
+      code = macroTokenText(
+        expand(this.userMacros.get(name) as MacroRule[], tree ? tokensOf(tree) : [], name, ++this.macros.expansions)
+      );
     } catch (error) {
       if (error instanceof MacroError) syntaxError(span, error.message);
       throw error;
     }
-    this.macroDepth++;
+    this.macros.depth++;
     const enclosing = this.expansionSite;
     this.expansionSite ??= span;
     try {
       return this.reparse(`${'\n'.repeat(span.row)}${wrap(code)}`, convert as (root: Node) => unknown) as T;
     } finally {
-      this.macroDepth--;
+      this.macros.depth--;
       this.expansionSite = enclosing;
     }
   }

@@ -11,6 +11,7 @@ import { displayFloat } from './floatFormat';
 import { DEFAULT_SPEC, Formatter } from './fmt';
 import { normalize } from './infer';
 import { fieldTypes } from './interpreter';
+import { writtenName } from './macroHygiene';
 import { type Frame, MOVED, Runtime, UNASSIGNED } from './runtime';
 import { concreteType } from './runtimeTypes';
 import { shallow, type Type } from './types';
@@ -108,18 +109,20 @@ function variablesOf(frame: Frame): TraceVariables {
       receiver = { stored, type };
       continue;
     }
-    if (shown.has(local.name)) {
-      delete variables.vars[local.name];
-      delete variables.referenceVars[local.name];
+    const name = writtenName(local.name);
+    if (shown.has(name)) {
+      delete variables.vars[name];
+      delete variables.referenceVars[name];
     }
-    shown.add(local.name);
-    addVariable(variables, local.name, stored, type);
+    shown.add(name);
+    addVariable(variables, name, stored, type);
   }
   for (const [index, capture] of frame.info.captures.entries()) {
-    if (shown.has(capture.name)) continue;
+    const name = writtenName(capture.name);
+    if (shown.has(name)) continue;
     const place = frame.captures[index];
     if (!place) continue;
-    addVariable(variables, capture.name, place.get(), concreteType(capture.type, frame.typeArgs));
+    addVariable(variables, name, place.get(), concreteType(capture.type, frame.typeArgs));
   }
   if (receiver) addSelf(variables, receiver.stored, receiver.type);
   return variables;

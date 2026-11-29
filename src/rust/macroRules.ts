@@ -205,12 +205,15 @@ const STOPS: Record<string, ReadonlySet<string>> = {
   meta: new Set([',', ';']),
 };
 
-/** Expands an invocation with the first rule whose matcher matches its tokens, giving the tokens of the result. */
-export function expand(rules: MacroRule[], input: Token[], name: string): Token[] {
+/**
+ * Expands an invocation with the first rule whose matcher matches its tokens, giving the tokens of the result; the
+ * rule's own variables take the number of the expansion in the program.
+ */
+export function expand(rules: MacroRule[], input: Token[], name: string, expansion: number): Token[] {
   for (const rule of rules) {
     const bindings = new Map<string, Binding>();
     if (matchParts(rule.matcher, input, 0, bindings) === input.length) {
-      return hygienic(transcribe(rule.transcriber, bindings));
+      return hygienic(transcribe(rule.transcriber, bindings), expansion);
     }
   }
   throw new MacroError(`マクロ ${name}! の規則に、この書き方に合うものがありません。`);
