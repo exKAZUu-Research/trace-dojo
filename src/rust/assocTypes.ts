@@ -60,7 +60,10 @@ export function assocTypeOf(
   const t = shallow(self);
   const bound = trait ?? boundWithAssoc(self, name, scope, span);
   const iteration = ITERATION_TRAITS.has(bound.trait.builtin ?? '');
-  if (name === 'Item' && iteration && t.kind === 'param' && !t.param.isSelf) {
+  // Only the function's own parameter gets its `Item` as a parameter of the signature: an impl's or a trait's `I`
+  // keeps its bound, which every use of the impl checks, and its `I::Item` is a projection.
+  const ownParam = t.kind === 'param' && !t.param.isSelf && scope.ownParams?.includes(t.param) !== false;
+  if (name === 'Item' && iteration && ownParam) {
     const item = assocItem(t.param, scope);
     if (item) return item;
   }
@@ -76,7 +79,6 @@ export function assocTypeOf(
     compileError(span, `関連型 ${name} には、型引数を ${assoc.params.length} 個書いてください（E0107）。`);
   }
   if (args.length > 0) return projectionOf(bound.trait, name, self, [...bound.args, ...args]);
-  const ownParam = t.kind === 'param' && !t.param.isSelf && scope.ownParams?.includes(t.param) !== false;
   if (ownParam && scope.assocParams && t.param.bounds.includes(bound)) {
     return assocParam(t.param, bound, assoc, scope.assocParams);
   }
