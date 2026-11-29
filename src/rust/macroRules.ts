@@ -586,7 +586,16 @@ function transcribeVar(name: string, bindings: Map<string, Binding>): Token[] {
   if (binding.fragment === 'expr' || binding.fragment === 'expr_2021' || binding.fragment === 'literal') {
     return [{ kind: 'group', open: '(', close: ')', tokens: binding.tokens, invisible: true }];
   }
+  // A statement stays one statement whatever follows it, as rustc keeps it one node: `$a $b` of `let x = 5` and `x`.
+  if (binding.fragment === 'stmt' && !endsStatement(binding.tokens)) {
+    return [...binding.tokens, { kind: 'leaf', text: ';', type: ';' }];
+  }
   return binding.tokens;
+}
+
+function endsStatement(tokens: Token[]): boolean {
+  const last = tokens.at(-1);
+  return last === undefined || leafText(last) === ';' || (last.kind === 'group' && last.open === '{');
 }
 
 /**
