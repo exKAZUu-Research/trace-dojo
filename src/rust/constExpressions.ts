@@ -1,9 +1,17 @@
 // code-gauge-allow-file fileNcss -- Evaluates typed Rust constants with shared projection and cycle state.
 import { ExecutionBudget } from '../interpreter/limits';
-import type { Block, Expr, PathAst, TypeAst } from './ast';
+import type { Block, Expr, FnItem, PathAst, Span, TypeAst } from './ast';
 import { FLOAT_LIMITS, floatConstant } from './floatLimits';
 import { Unifier } from './infer';
-import { lookupScalarConstant, lookupType, lookupValue, lowerType, resolveTraitPath, type TypeScope } from './items';
+import {
+  compileError,
+  lookupScalarConstant,
+  lookupType,
+  lookupValue,
+  lowerType,
+  resolveTraitPath,
+  type TypeScope,
+} from './items';
 import { castValue, floatArith, intArith, wrap } from './ops';
 import { RustPanic } from './runtime';
 import { TraitSolver } from './traits';
@@ -35,7 +43,24 @@ export function constInteger(expr: Expr, scope: TypeScope, expected = USIZE): bi
   return typeof value === 'bigint' ? value : undefined;
 }
 
-export function constScalarValue(expr: Expr, scope: TypeScope, expected: Type): bigint | boolean | string | undefined {
+/**
+ * A constant integer a program requires (an array's length), refused with the unsupported diagnostic when it calls a
+ * `const fn` whose body this environment does not evaluate (a loop, an assignment), or with `message` otherwise.
+ */
+export function requiredConstInteger(expr: Expr, scope: TypeScope, span: Span, message: string): bigint {
+  const refused: { fn?: string } = {};
+  const value = constScalarValue(expr, scope, USIZE, refused);
+  if (typeof value === 'bigint') return value;
+  if (refused.fn) compileError(span, `const fn ${refused.fn} を定数の式で呼ぶことは、この採点環境では使えません。`);
+  return compileError(span, message);
+}
+
+export function constScalarValue(
+  expr: Expr,
+  scope: TypeScope,
+  expected: Type,
+  refused: { fn?: string } = {}
+): bigint | boolean | string | undefined {
   const evaluatingLengths = scope.evaluatingLengths ?? new Set<Expr>();
   if (evaluatingLengths.has(expr) || evaluatingLengths.size >= 64) return;
   evaluatingLengths.add(expr);
@@ -52,6 +77,7 @@ export function constScalarValue(expr: Expr, scope: TypeScope, expected: Type): 
         locals: new WeakMap(),
         calls: 0,
         budget: new ExecutionBudget(),
+        refused,
       },
       expected
     );
@@ -81,6 +107,8 @@ interface ConstEvaluation {
   calls: number;
   /** What evaluating `const fn` calls may spend, as rustc stops a constant that takes too long. */
   budget: ExecutionBudget;
+  /** The `const fn` whose body the evaluation could not compute, if any. */
+  refused: { fn?: string };
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Each scalar expression has its own constant evaluation rule.
@@ -170,12 +198,19 @@ function constFnCall(
     locals.set(pattern.name, value);
   }
   state.locals.set(body, locals);
+  return constFnBody(fn, body, state, evaluate);
+}
+
+/** A `const fn`'s body with its arguments bound in `scope`; one it cannot compute is recorded as refused. */
+function constFnBody(fn: FnItem, scope: TypeScope, state: ConstEvaluation, evaluate: boolean): ConstScalar | undefined {
   state.budget.spend();
   state.calls++;
   try {
-    const ret = lowerType(fn.ret, body);
-    const result = constScalar(fn.body, body, state, ret, evaluate);
-    return result && sameType(result.type, ret) ? result : undefined;
+    const ret = lowerType(fn.ret!, scope);
+    const result = constScalar(fn.body!, scope, state, ret, evaluate);
+    if (result && sameType(result.type, ret)) return result;
+    state.refused.fn ??= fn.name;
+    return undefined;
   } finally {
     state.calls--;
   }

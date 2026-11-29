@@ -9,7 +9,7 @@ import { checkAssign, checkBinary, checkCast, checkUnary, refExpr } from './chec
 import { pathExpr, structExpr } from './checkerPaths';
 import { checkPattern, requireRefMutSource } from './checkerPatterns';
 import { checkField, checkIndex } from './checkerPlaces';
-import { constInteger } from './constExpressions';
+import { requiredConstInteger } from './constExpressions';
 import { checkConstOperations } from './constLint';
 import { lowerPattern, missingPattern } from './exhaustiveness';
 import { constParamOf } from './genericArgs';
@@ -333,11 +333,10 @@ export function checkElements(c: Checker, elems: Expr[], elem: Type): void {
 function constUsize(c: Checker, expr: Expr): number {
   c.coerceExpr(expr, USIZE);
   const { module, typeParams, selfType } = c.body;
-  const count = constInteger(expr, { module, params: typeParams, selfType });
-  if (count === undefined) {
-    compileError(expr.span, '[値; 個数] の個数には、整数のリテラルか定数の式を書いてください。');
-  }
-  return Number(count);
+  const scope = { module, params: typeParams, selfType };
+  return Number(
+    requiredConstInteger(expr, scope, expr.span, '[値; 個数] の個数には、整数のリテラルか定数の式を書いてください。')
+  );
 }
 
 function blockUnit(c: Checker, block: Block): void {

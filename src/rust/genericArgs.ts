@@ -1,5 +1,5 @@
 import type { Expr, TypeAst } from './ast';
-import { constInteger, constScalarValue } from './constExpressions';
+import { constScalarValue, requiredConstInteger } from './constExpressions';
 import { compileError, lowerType, type TypeScope } from './items';
 import {
   type AdtDef,
@@ -16,10 +16,13 @@ import {
 export function lowerArrayType(ast: Extract<TypeAst, { kind: 'array' }>, scope: TypeScope): Type {
   const lengthParam = constParamOf(ast.len, scope);
   if (lengthParam) return arrayOfLength(lowerType(ast.elem, scope), { kind: 'param', param: lengthParam });
-  const length = constInteger(ast.len, scope);
-  if (length === undefined || length < 0n) {
-    compileError(ast.span, '配列の長さには、整数のリテラルか定数の式を書いてください。');
-  }
+  const length = requiredConstInteger(
+    ast.len,
+    scope,
+    ast.span,
+    '配列の長さには、整数のリテラルか定数の式を書いてください。'
+  );
+  if (length < 0n) compileError(ast.span, '配列の長さには、整数のリテラルか定数の式を書いてください。');
   return { kind: 'array', elem: lowerType(ast.elem, scope), len: Number(length) };
 }
 
