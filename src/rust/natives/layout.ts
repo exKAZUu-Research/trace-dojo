@@ -47,8 +47,9 @@ const OPAQUE_LAYOUTS: Partial<Record<string, Layout>> = {
   PathBuf: { size: 24, align: 8, niche: CAPACITY_NICHE },
   File: { size: 4, align: 4, niche: { size: 4, available: 1n } },
   JoinHandle: { size: 24, align: 8, niche: { size: 8, available: 1n } },
-  Sender: { size: 16, align: 8, niche: { size: 8, available: 1n } },
-  Receiver: { size: 16, align: 8, niche: { size: 8, available: 1n } },
+  // The channel's flavor (array, list, zero) is a tag, whose other values are a niche.
+  Sender: { size: 16, align: 8, niche: { size: 8, available: 2n ** 64n - 3n } },
+  Receiver: { size: 16, align: 8, niche: { size: 8, available: 2n ** 64n - 3n } },
   Thread: { size: 8, align: 8, niche: { size: 8, available: 1n } },
   Instant: { size: 16, align: 8 },
 };
