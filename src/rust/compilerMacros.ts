@@ -89,10 +89,20 @@ function formatMacro(c: Compiler, macro: Macro<'format'>): Eval {
     : typeof pieces[0] !== 'string' && literalSize < 16
       ? 0
       : literalSize * 2;
+  // `format!` expands to a block (`{ let res = fmt::format(..); res }`), so its arguments' temporaries go when it
+  // returns, not with the enclosing statement as `println!`'s do.
   return (frame) => {
-    const growth = new StringGrowth(estimate);
-    const text = formatOrPanic(format, frame, FORMAT_FAILURE, (chunk) => growth.write(chunk));
-    return growth.finish(text);
+    const mark = frame.runtime.liveGuards.length;
+    try {
+      const growth = new StringGrowth(estimate);
+      const text = formatOrPanic(format, frame, FORMAT_FAILURE, (chunk) => growth.write(chunk));
+      return growth.finish(text);
+    } catch (error) {
+      frame.runtime.noteLeaving(error);
+      throw error;
+    } finally {
+      frame.runtime.releaseGuards(frame, mark);
+    }
   };
 }
 
