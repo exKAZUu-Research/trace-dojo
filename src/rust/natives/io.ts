@@ -426,13 +426,6 @@ define({
     return UNIT_VALUE;
   },
   'PathBuf::as_path': ([self]) => pathOf(self),
-  'PathBuf::exists': ([self], ctx) => ctx.runtime.io.files.kindOf(pathOf(self)) !== undefined,
-  'PathBuf::is_file': ([self], ctx) => ctx.runtime.io.files.kindOf(pathOf(self)) === 'file',
-  'PathBuf::is_dir': ([self], ctx) => ctx.runtime.io.files.kindOf(pathOf(self)) === 'directory',
-  'PathBuf::to_str': ([self], ctx) => some(ctx, pathOf(self)),
-  'PathBuf::display': ([self]) => pathOf(self),
-  'PathBuf::join': ([self, part]) => joinPath(pathOf(self), pathOf(part)),
-  'PathBuf::to_path_buf': ([self]) => pathOf(self),
 });
 
 function setOption(self: Value, key: keyof OpenOptionsValue, flag: Value): Value {
