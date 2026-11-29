@@ -71,8 +71,10 @@ function writeMacro(c: Checker, macro: Extract<MacroCall, { kind: 'write' }>): T
 }
 
 function rejectWriteTarget(span: Span, target: Type, written: Type): never {
-  // A writer known only by its trait (`dyn fmt::Write`, `W: fmt::Write`) is beyond what `write!` reaches here.
-  if (written.kind === 'dyn' || written.kind === 'param') {
+  // A writer known only by its trait (`dyn fmt::Write`, `W: fmt::Write`), or a `BufWriter` over a writer other than a
+  // file or a standard stream, is beyond what `write!` reaches here.
+  const bufWriter = written.kind === 'adt' && written.def.builtin === 'BufWriter';
+  if (written.kind === 'dyn' || written.kind === 'param' || bufWriter) {
     compileError(span, `${typeToString(resolve(target))} への write! は、この採点環境では使えません。`);
   }
   return compileError(
