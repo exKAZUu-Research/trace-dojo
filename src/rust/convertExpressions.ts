@@ -603,7 +603,8 @@ export abstract class ExpressionConverter extends MacroConverter {
     const stores: Stmt[] = [];
     const pattern = this.assigneePattern(left, stores);
     const binding: Stmt = { kind: 'let', pattern, type: undefined, init: value, else: undefined, span, hidden: true };
-    return { kind: 'block', stmts: [binding, ...stores], tail: undefined, span, endRow: span.row, items: [] };
+    const stmts = [binding, ...stores];
+    return { kind: 'block', stmts, tail: undefined, span, endRow: span.row, items: [], isAssignment: true };
   }
 
   // code-gauge-allow functionNcss -- One case per kind of assignee expression.

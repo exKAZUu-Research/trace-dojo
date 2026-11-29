@@ -284,7 +284,7 @@ export class Compiler {
 
   statement(expr: Expr, span = expr.span): Eval {
     const value = this.value(expr, true);
-    if (isBlockLike(expr) || isDiverging(expr)) return value;
+    if ((isBlockLike(expr) && !(expr.kind === 'block' && expr.isAssignment)) || isDiverging(expr)) return value;
     return this.withStep(span, value, onlyCalls(expr, this.annotations));
   }
 
