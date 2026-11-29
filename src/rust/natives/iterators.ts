@@ -161,9 +161,10 @@ export function toIterator(value: Value, from: Type): Value {
 function collectionIter(type: Type & { kind: 'adt' }, value: Value, mode: 'value' | 'ref' | 'mut'): Value | undefined {
   switch (type.def.builtin) {
     case 'Box': {
-      // A `Box` is its value: `Box<[T]>` iterates as an owned array does.
+      // A `Box` is its value: `Box<[T]>` iterates as an owned array does, and through a reference as its slice does.
       const content = normalize(shallow(type.args[0]));
-      return mode === 'value' && content.kind === 'slice' ? ownedIter(sliceItems(value), content.elem) : undefined;
+      if (content.kind !== 'slice') return undefined;
+      return mode === 'value' ? ownedIter(sliceItems(value), content.elem) : sliceIter(value, mode === 'mut');
     }
     case 'Vec':
     case 'BinaryHeap': {

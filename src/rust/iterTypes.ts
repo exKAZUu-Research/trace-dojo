@@ -98,27 +98,37 @@ function borrowedIterItem(type: Extract<Type, { kind: 'ref' }>): Type | undefine
   if (target.kind !== 'adt') return undefined;
   // A range is an iterator, so a `&mut` of one is too.
   if (type.mutable && RANGE_SHAPES[target.def.builtin as string]) return target.args[0];
+  return borrowedCollectionItem(target, type.mutable);
+}
+
+/** The element a `&` or `&mut` of a std collection iterates. */
+function borrowedCollectionItem(target: Extract<Type, { kind: 'adt' }>, mutable: boolean): Type | undefined {
   switch (target.def.builtin) {
     case 'Vec':
     case 'VecDeque': {
-      return ref(target.args[0], type.mutable);
+      return ref(target.args[0], mutable);
+    }
+    case 'Box': {
+      // `&Box<[T]>` iterates its elements by reference, as its slice does.
+      const content = normalize(shallow(target.args[0]));
+      return content.kind === 'slice' ? ref(content.elem, mutable) : undefined;
     }
     case 'HashSet':
     case 'BTreeSet':
     case 'BinaryHeap': {
       // Sets and heaps do not let their elements change in place, so `&mut` of them is no iterable.
-      return type.mutable ? undefined : ref(target.args[0]);
+      return mutable ? undefined : ref(target.args[0]);
     }
     case 'HashMap':
     case 'BTreeMap': {
-      return { kind: 'tuple', elems: [ref(target.args[0]), ref(target.args[1], type.mutable)] };
+      return { kind: 'tuple', elems: [ref(target.args[0]), ref(target.args[1], mutable)] };
     }
     case 'Option':
     case 'Result': {
-      return ref(target.args[0], type.mutable);
+      return ref(target.args[0], mutable);
     }
     case 'Iter': {
-      return type.mutable ? target.args[0] : undefined;
+      return mutable ? target.args[0] : undefined;
     }
     default: {
       return undefined;
