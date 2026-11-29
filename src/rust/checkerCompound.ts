@@ -93,7 +93,7 @@ function numericCompound(
     if (t.kind === 'adt' || t.kind === 'param') {
       compileError(
         expr.span,
-        `${typeToString(resolve(targetType))} に演算子 ${expr.op}= は使えません（演算子の多重定義は、この採点環境では使えません）。`
+        `${typeToString(resolve(targetType))} に演算子 ${expr.op}= は使えません（${BINARY_TRAITS[expr.op]?.[0] ?? ''}Assign が実装されていません）。`
       );
     }
     compileError(
