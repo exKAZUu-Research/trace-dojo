@@ -242,16 +242,18 @@ function adtDefaultValue(ctx: NativeContext, t: Type & { kind: 'adt' }): Value {
   return new StructValue(t.def, fields);
 }
 
-function containsUnion(type: Type, seen = new Set<unknown>()): boolean {
+function containsUnion(type: Type, seenDefs = new Set<unknown>()): boolean {
   const t = normalize(shallow(type));
-  if (t.kind === 'array') return containsUnion(t.elem, seen);
-  if (t.kind === 'tuple') return t.elems.some((elem) => containsUnion(elem, seen));
-  if (t.kind !== 'adt' || seen.has(t.def)) return false;
+  if (t.kind === 'array') return containsUnion(t.elem, seenDefs);
+  if (t.kind === 'tuple') return t.elems.some((elem) => containsUnion(elem, seenDefs));
+  if (t.kind !== 'adt') return false;
   if (t.def.isUnion) return true;
-  seen.add(t.def);
-  const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
-  const fields = t.def.variants.flatMap((variant) => variant.fields.map((field) => substituteType(field.type, subst)));
-  return [...t.args, ...fields].some((part) => containsUnion(part, seen));
+  if (t.args.some((arg) => containsUnion(arg, seenDefs))) return true;
+  // Fields are walked unsubstituted, once per definition: a union reached through a parameter is caught
+  // by the argument check above, and substituting would never end on a polymorphically recursive type.
+  if (seenDefs.has(t.def)) return false;
+  seenDefs.add(t.def);
+  return t.def.variants.some((variant) => variant.fields.some((field) => containsUnion(field.type, seenDefs)));
 }
 
 function defaultBoxValue(ctx: NativeContext, type: Type): Value {
