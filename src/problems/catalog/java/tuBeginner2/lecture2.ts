@@ -62,7 +62,7 @@ export const lecture2: CorrectProblem[] = [
     title: '途中で亀のフィールドを交換',
     courseId: 'tuBeginner2',
     lectureIndex: 1,
-    java: 'public class Main {\n  public static void main(String[] args) {\n    Turtle a = new Turtle(2, 2);\n    Turtle b = new Turtle(4, 2, "B");\n    Holder h = new Holder(a);\n    h.stroke();\n    h.t = b;\n    h.stroke();\n    a.左を向く();\n    a.前に進む();\n    h.stroke();\n  }\n}\nclass Holder {\n  Turtle t;\n  Holder(Turtle initial) {\n    this.t = initial;\n  }\n  void stroke() {\n    this.t.前に進む();\n    this.t.右を向く();\n  }\n}',
+    java: 'public class Main {\n  public static void main(String[] args) {\n    Turtle a = new Turtle(2, 2);\n    Turtle b = new Turtle(4, 2);\n    Holder h = new Holder(a);\n    h.stroke();\n    h.t = b;\n    h.stroke();\n    a.左を向く();\n    a.前に進む();\n    h.stroke();\n  }\n}\nclass Holder {\n  Turtle t;\n  Holder(Turtle initial) {\n    this.t = initial;\n  }\n  void stroke() {\n    this.t.前に進む();\n    this.t.右を向く();\n  }\n}',
   },
   {
     id: 'challengeII2ComposedAction',
