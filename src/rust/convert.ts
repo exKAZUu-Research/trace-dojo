@@ -257,7 +257,7 @@ export class Converter extends ExpressionConverter {
     this.enclosingGenerics = enclosingGenerics;
     const generics = this.generics(node);
     const inScope = [...enclosingGenerics, ...genericNames(generics)];
-    const retType = ret ? this.capturingReturnType(ret, inScope, elidesLifetime(parametersNode)) : undefined;
+    const retType = ret ? this.capturingReturnType(ret, inScope, elidesLifetime(parametersNode, inScope)) : undefined;
     return {
       ...(isAsync ? asyncFunction(retType, body, span) : { ret: retType, body }),
       isAsync,
@@ -1040,9 +1040,14 @@ function genericNames(generics: Generics): string[] {
 }
 
 /** Whether a function's parameters leave a lifetime out (`&str`, `&self`, `'_`), which only `'_` names in `use<..>`. */
-function elidesLifetime(parameters: Node): boolean {
+/**
+ * Whether a parameter may elide a lifetime: a reference or `'_`, or a named type, which may have lifetime parameters
+ * the syntax does not show (`x: Foo` of `struct Foo<'a>`); only the function's own generics surely have none.
+ */
+function elidesLifetime(parameters: Node, generics: string[]): boolean {
   return (
     parameters.descendantsOfType('reference_type').some(unnamed) ||
+    parameters.descendantsOfType('type_identifier').some(({ text }) => !generics.includes(text)) ||
     parameters.descendantsOfType('self_parameter').some((self) => self.text.startsWith('&') && unnamed(self)) ||
     parameters.descendantsOfType('lifetime').some(({ text }) => text === "'_")
   );
