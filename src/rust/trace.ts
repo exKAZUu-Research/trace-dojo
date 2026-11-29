@@ -40,6 +40,8 @@ const NODE_COST = 32;
 
 export function traceRustProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const built = buildProgram(program, new Set(trace.atomicAnnotations.keys()));
+  // Only a macro's expansion renames its variables (`n__1`); a program's own `count__1` keeps its name.
+  shownName = program.includes('macro_rules!') ? writtenName : (name) => name;
   const runtime = new Runtime(input);
   let remaining = LIMITS.maxTraceSize;
   const charge = (cost: number): void => {
@@ -85,6 +87,9 @@ function snapshotOf(frame: Frame): TraceVariables {
 /** What building the current snapshot spends of its budget; set only while a snapshot is being built. */
 let chargeSnapshot: ((cost: number) => void) | undefined;
 
+/** The name the trace shows for a variable of the program being traced. */
+let shownName: (name: string) => string = writtenName;
+
 /** The cost of trace data, in the units of {@link LIMITS.maxTraceSize}: its text, plus a node's cost for each object. */
 function traceCost(data: unknown): number {
   if (typeof data !== 'object' || data === null) return String(data).length;
@@ -109,7 +114,7 @@ function variablesOf(frame: Frame): TraceVariables {
       receiver = { stored, type };
       continue;
     }
-    const name = writtenName(local.name);
+    const name = shownName(local.name);
     if (shown.has(name)) {
       delete variables.vars[name];
       delete variables.referenceVars[name];
@@ -118,7 +123,7 @@ function variablesOf(frame: Frame): TraceVariables {
     addVariable(variables, name, stored, type);
   }
   for (const [index, capture] of frame.info.captures.entries()) {
-    const name = writtenName(capture.name);
+    const name = shownName(capture.name);
     if (shown.has(name)) continue;
     const place = frame.captures[index];
     if (!place) continue;
