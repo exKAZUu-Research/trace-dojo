@@ -459,9 +459,14 @@ export function writtenText(bytes: readonly Value[], span: Span): string {
   }
 }
 
+const WRITER_OWNERS = new Set(['Box', 'MutexGuard', 'RwLockWriteGuard', 'RefMut']);
+
 export function writeTarget(type: Parameters<typeof normalize>[0]): 'file' | 'buffered' | undefined {
   let t = normalize(shallow(type));
-  while (t.kind === 'ref') t = normalize(shallow(t.target));
+  // `write!` reaches a writer through what derefs mutably to it (`Mutex<File>`'s guard, a `Box<File>`).
+  while (t.kind === 'ref' || (t.kind === 'adt' && WRITER_OWNERS.has(t.def.builtin ?? ''))) {
+    t = normalize(shallow(t.kind === 'ref' ? t.target : t.args[0]));
+  }
   if (t.kind !== 'adt') return undefined;
   if (t.def.builtin === 'File') return 'file';
   if (t.def.builtin !== 'BufWriter' || t.args.length === 0) return undefined;

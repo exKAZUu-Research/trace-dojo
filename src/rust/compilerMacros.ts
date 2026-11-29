@@ -17,6 +17,7 @@ import { runtimeType } from './runtimeTypes';
 import { outputStream, resolve, shallow } from './types';
 import { utf8Length } from './utf8';
 import {
+  BorrowGuard,
   type BufferedWriter,
   EnumValue,
   type FormatterValue,
@@ -142,14 +143,22 @@ function writeFile(
   span: Span
 ): Eval {
   return (frame) => {
+    const writer = writerOf(target(frame));
     const error = buffered
-      ? writeBuffered(derefAll(target(frame)) as BufferedWriter, format, frame, newline)
-      : writeToStream(target(frame), formatPartly(format, frame).text + newline, span);
+      ? writeBuffered(writer as BufferedWriter, format, frame, newline)
+      : writeToStream(writer, formatPartly(format, frame).text + newline, span);
     return error ? new EnumValue(program.adtDef('Result'), 1, [error]) : writeResult(program, false);
   };
 }
 
 /** Writes to a `BufWriter` piece by piece, as `write_fmt` does, which decides when its buffer fills. */
+/** The writer a `write!` target holds, through the guard of a lock or a `RefCell` it is reached by. */
+function writerOf(target: Value): Value {
+  let value = derefAll(target);
+  while (value instanceof BorrowGuard) value = derefAll(value.cell.value);
+  return value;
+}
+
 function writeBuffered(writer: BufferedWriter, format: FormatEval, frame: Frame, newline: string): Value | undefined {
   let error: Value | undefined;
   const write = (chunk: string): void => {
