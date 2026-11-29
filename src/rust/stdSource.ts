@@ -1515,8 +1515,8 @@ pub mod io {
         ArgumentListTooLong, Interrupted, Unsupported, UnexpectedEof, OutOfMemory, Other,
     }
     impl Error {
-        pub fn new<E: super::fmt::Display>(kind: ErrorKind, error: E) -> Error;
-        pub fn other<E: super::fmt::Display>(error: E) -> Error;
+        pub fn new<E: super::pseudo::IntoBoxedError>(kind: ErrorKind, error: E) -> Error;
+        pub fn other<E: super::pseudo::IntoBoxedError>(error: E) -> Error;
         pub fn kind(&self) -> ErrorKind;
     }
     impl From<ErrorKind> for Error { fn from(kind: ErrorKind) -> Error; }
@@ -2051,6 +2051,11 @@ pub mod pseudo {
     pub trait Any: super::fmt::Debug {}
     pub trait AsPath {}
     pub trait AsBytes {}
+    pub trait IntoBoxedError: super::fmt::Display {}
+    impl IntoBoxedError for &str {}
+    impl IntoBoxedError for super::string::String {}
+    impl IntoBoxedError for Box<dyn super::error::Error + Send + Sync> {}
+    impl<E: super::error::Error> IntoBoxedError for E {}
     pub trait Integer {}
     pub trait SignedInteger {}
     pub trait UnsignedInteger {}
