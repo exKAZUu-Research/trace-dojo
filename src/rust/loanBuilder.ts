@@ -2,8 +2,9 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations, FnContext, LocalVar, MethodRes } from './annotations';
 import type { Block, Condition, Expr, FormatArgs, Pattern, Span, Stmt } from './ast';
-import { patternBindings } from './astWalk';
+import { patternBindingParts, patternBindings } from './astWalk';
 import { type ClosureSummary, relateSummaryCall, summarizeClosure } from './closureSummaries';
+import { isPlaceExpr } from './compilerCommon';
 import { normalize } from './infer';
 import {
   type HiddenPart,
@@ -546,17 +547,28 @@ export class LoanBuilder {
       markExtendedTemporaries(init, this.annotations, (expr) => this.extendedTemporaries.set(expr, enclosing));
     // `let (a, b) = (x, y);` binds each element from its own expression.
     if (pattern.kind === 'tuple' && init.kind === 'tuple' && pattern.elems.length === init.elems.length) {
-      const values = init.elems.map((elem) => this.value(elem));
-      for (const [index, elem] of pattern.elems.entries()) this.bind(elem, this.valuePlace(values[index]));
+      const sources = init.elems.map((elem, index) => this.letSource(pattern.elems[index], elem, enclosing));
+      for (const [index, elem] of pattern.elems.entries()) this.bind(elem, sources[index]);
       return;
     }
-    const source = this.source(init);
+    const source = this.letSource(pattern, init, enclosing);
     if (stmt.else) {
       const before = this.current;
       this.block(stmt.else);
       this.current = before;
     }
     this.bind(pattern, source);
+  }
+
+  /**
+   * What a `let` binds from: a `ref` binding of a temporary (`let ref x = make();`) extends it, as `&make()` does, to
+   * the block the `let` is in.
+   */
+  private letSource(pattern: Pattern, init: Expr, enclosing: StorageScope | undefined): Place {
+    const byRef = patternBindingParts(pattern, this.annotations).some((part) => part.throughRef);
+    if (!enclosing || !byRef || isPlaceExpr(init, this.annotations)) return this.source(init);
+    this.extendedTemporaries.set(init, enclosing);
+    return this.temporaryPlace(init, false);
   }
 
   private source(expr: Expr): Place {
