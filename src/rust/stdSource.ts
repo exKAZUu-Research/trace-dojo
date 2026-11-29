@@ -989,6 +989,7 @@ pub mod boxed {
     }
     impl<T> Box<[T]> {
         pub fn into_vec(self) -> Vec<T>;
+        pub fn into_iter(self) -> IterImpl<T, ArrayIntoIterShape<T>>;
     }
     impl Box<str> {
         pub fn into_string(self) -> String;

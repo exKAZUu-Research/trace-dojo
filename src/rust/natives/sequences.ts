@@ -839,6 +839,8 @@ for (const [name, native] of Object.entries(dequeTracked)) natives[`VecDeque<_>:
 for (const [name, native] of Object.entries(withCapacity(heapNatives))) natives[`BinaryHeap<_>::${name}`] = native;
 natives['BinaryHeap<_>::append'] = ([self, other], ctx) => appendHeap(ctx, self, other);
 natives['[_]::into_iter'] = ([self], ctx) => ownedIter(sliceItems(deref(self)), elemType(ctx));
+// Since edition 2024, `Box<[T]>` iterates its elements by value, as an array does.
+natives['Box<[_]>::into_iter'] = natives['[_]::into_iter'];
 natives['[_]::map'] = ([self, f], ctx) => {
   const items = sliceItems(deref(self));
   // The callback owns each element it is given, so the consumed array no longer holds it.
