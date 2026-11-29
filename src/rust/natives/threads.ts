@@ -110,7 +110,7 @@ export class Scheduler {
 
   /** Runs a thread to its end unless it has run, reporting a panic that ends it as Rust does. */
   run(ctx: NativeContext, thread: ThreadHandle): void {
-    if (thread.state === 'running') deadlock(ctx, 'デッドロックしました（実行中のスレッドの終わりを待っています）。');
+    if (thread.state === 'running') this.joinRunning(ctx, thread);
     if (thread.state !== 'pending') return;
     thread.state = 'running';
     this.running.push(thread.id);
@@ -126,6 +126,20 @@ export class Scheduler {
     } finally {
       this.running.pop();
     }
+  }
+
+  /**
+   * Joining a thread running below: one that waits, through the threads it joins, for this thread never ends, but one
+   * that could go on would end in Rust, which threads that run to their ends cannot let it do.
+   */
+  private joinRunning(ctx: NativeContext, thread: ThreadHandle): never {
+    if (this.belowCouldGoOn() && !this.waitsFor(thread.id, this.running.at(-1) ?? 1)) {
+      throw new UnsupportedAtRun(
+        '途中で待っているスレッドの終わりを待つことは、この採点環境では使えません。',
+        ctx.span
+      );
+    }
+    deadlock(ctx, 'デッドロックしました（実行中のスレッドの終わりを待っています）。');
   }
 
   /** Runs the thread spawned first among those waiting, telling whether there was one. */
