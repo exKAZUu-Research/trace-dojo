@@ -380,7 +380,7 @@ export class LoanBuilder {
     const type = expr.ty && normalize(shallow(expr.ty));
     if (
       (!mutable || (type?.kind === 'array' && type.len === 0)) &&
-      promotable(expr, this.annotations, this.shared.budget)
+      promotable(expr, this.annotations, this.shared.budget, this.shared.dropImpls)
     )
       return;
     const scope = this.extendedTemporaries.get(expr) ?? this.scopes.at(-1);

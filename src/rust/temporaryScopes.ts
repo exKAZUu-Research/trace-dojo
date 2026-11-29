@@ -4,7 +4,7 @@ import type { Expr } from './ast';
 import { constInteger } from './constExpressions';
 import { constantNeedsDrop } from './constLint';
 import { normalize } from './infer';
-import { integerConst, intMin, shallow } from './types';
+import { type AdtDef, integerConst, intMin, shallow } from './types';
 
 // code-gauge-allow functionCognitiveComplexity -- Traverses the expression forms that extend temporary scopes.
 // code-gauge-allow functionNcss -- Traverses the expression forms that extend temporary scopes.
@@ -64,9 +64,18 @@ function extendOperand(expr: Expr, mark: (operand: Expr) => void): void {
 
 // code-gauge-allow functionCognitiveComplexity -- Each kind has its own constant-promotion condition.
 // code-gauge-allow functionNcss -- Each kind has its own constant-promotion condition.
-export function promotable(expr: Expr, annotations: Annotations, budget: ExecutionBudget): boolean {
+export function promotable(
+  expr: Expr,
+  annotations: Annotations,
+  budget: ExecutionBudget,
+  dropImpls: ReadonlySet<AdtDef>
+): boolean {
   budget.spend();
-  const child = (value: Expr): boolean => promotable(value, annotations, budget);
+  const child = (value: Expr): boolean => promotable(value, annotations, budget, dropImpls);
+  // A value with a destructor is never promoted, as the Rust Reference's rule for constant promotion says; what holds
+  // one is decided by its parts, as `None` of an `Option<D>` has none.
+  const type = expr.ty && normalize(shallow(expr.ty));
+  if ((expr.kind === 'struct' || expr.kind === 'call') && type?.kind === 'adt' && dropImpls.has(type.def)) return false;
   switch (expr.kind) {
     case 'int':
     case 'float':
