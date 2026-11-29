@@ -90,9 +90,11 @@ function boundWithAssoc(self: Type, name: string, scope: TypeScope, span: Span):
   const t = shallow(self);
   const ofSelf = scope.implTrait && ((t.kind === 'param' && t.param.isSelf) || sameSelf(self, scope.selfType));
   const bounds = ofSelf ? [scope.implTrait as TraitRef] : t.kind === 'param' ? t.param.bounds : [];
+  // `IntoIterator` is the one iteration trait whose `Item` the std source leaves undeclared; the others' is
+  // `Iterator`'s, which their supertraits bring.
   const candidates = allSupertraits(bounds, self).filter(
     (candidate) =>
-      candidate.trait.assocTypes.has(name) || (name === 'Item' && ITERATION_TRAITS.has(candidate.trait.builtin ?? ''))
+      candidate.trait.assocTypes.has(name) || (name === 'Item' && candidate.trait.builtin === 'IntoIterator')
   );
   if (new Set(candidates.map((candidate) => candidate.trait)).size > 1)
     compileError(span, `関連型 ${name} が、複数のトレイトにあります（<T as Trait>::${name} と書いてください）。`);
