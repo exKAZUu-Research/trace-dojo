@@ -85,8 +85,7 @@ export function compileBinary(c: Compiler, expr: ExprOf<'binary'>): Eval {
   if (overloaded) return overloaded;
   // Each operand compiles once: as its value where a coercion applies or `String +` takes it, otherwise as it is.
   const comparing = ['==', '!=', '<', '<=', '>', '>='].includes(op);
-  const leftAsValue =
-    c.annotations.coercions.has(expr.left) || (!comparing && op === '+' && isStringType(expr.left.ty!));
+  const leftAsValue = c.annotations.coercions.has(expr.left) || (op === '+' && isStringType(expr.left.ty!));
   const left = leftAsValue ? c.value(expr.left) : c.read(expr.left);
   const right = c.annotations.coercions.has(expr.right) ? c.value(expr.right) : c.read(expr.right);
   // A comparison borrows its operands, as `PartialEq::eq(&a, &b)` does.
