@@ -895,12 +895,12 @@ export class Compiler {
         captures.map((capture) => this.capturePlace(frame, capture, context))
       );
     if (!expr.isAsync) return make;
-    const kind = expr.isAsync === 'fn' ? '`async fn`' : '`async block`';
     return (frame) => {
       const closure = make(frame);
       let done = false;
       return new FutureValue(() => {
-        if (done) throw new RustPanic(`${kind} resumed after completion`, expr.span);
+        // rustc's one panic for every async body, blocks included.
+        if (done) throw new RustPanic('`async fn` resumed after completion', expr.span);
         done = true;
         return this.support.callValue(closure, [], undefined);
       }, [closure]);
