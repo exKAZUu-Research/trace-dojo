@@ -742,8 +742,9 @@ function releaseOf(value: Value): (() => void) | undefined {
 }
 
 /**
- * Whether a function can keep its argument: in its result, or in what another argument lends it mutably (`Vec::push`,
- * `mem::replace`), as their types name the argument's type parameter.
+ * Whether a function can keep its argument: in its result, in what another argument lends it mutably (`Vec::push`,
+ * `mem::replace`), or in a receiver it borrows at all (`Cell::set`, `Sender::send`), as their types name the argument's
+ * type parameter.
  */
 function keepsParam(def: FnDef, index: number): boolean {
   const params = def.selfMode ? [def.impl?.selfType, ...def.paramTypes] : def.paramTypes;
@@ -753,8 +754,8 @@ function keepsParam(def: FnDef, index: number): boolean {
   return params.some((other, position) => {
     if (position === index || !other) return false;
     const t = shallow(other);
-    const lentMutably = position === 0 && def.selfMode ? def.selfMode === 'mutRef' : t.kind === 'ref' && t.mutable;
-    return lentMutably && mentions(t, param.param);
+    const lent = position === 0 && def.selfMode ? def.selfMode !== 'value' : t.kind === 'ref' && t.mutable;
+    return lent && mentions(t, param.param);
   });
 }
 
