@@ -68,7 +68,8 @@ export type BoundAst =
   | { kind: 'trait'; path: PathAst; span: Span }
   | { kind: 'static'; span: Span }
   | { kind: 'maybeSized'; span: Span }
-  | { kind: 'lifetime'; name: string; span: Span }
+  /** `capture` marks the `'_` a `use<..>` list stands as, which names what a type captures, not what it outlives. */
+  | { kind: 'lifetime'; name: string; span: Span; capture?: true }
   | { kind: 'fn'; trait: 'Fn' | 'FnMut' | 'FnOnce'; params: TypeAst[]; ret: TypeAst | undefined; span: Span };
 
 export interface FnItem {

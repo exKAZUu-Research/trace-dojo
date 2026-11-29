@@ -469,7 +469,7 @@ export class Converter extends ExpressionConverter {
           names: node.namedChildren.filter((child) => !isComment(child)).map(({ text }) => text),
           span,
         });
-        return { kind: 'lifetime', name: "'_", span };
+        return { kind: 'lifetime', name: "'_", span, capture: true };
       }
       default: {
         return unavailable(span, `境界の書き方（${node.text}）`);

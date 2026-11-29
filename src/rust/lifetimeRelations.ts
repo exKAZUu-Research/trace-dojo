@@ -122,7 +122,7 @@ function checkLifetimeRelations(signature: SignatureRegions): LoanError | undefi
       signature.span
     );
   }
-  return writtenBoundError(signature.hidden, reached, relation, signature.span);
+  return writtenBoundError(signature.hidden, reached, relation, signature.span, elided);
 }
 
 /** The regions of the iterators in a layout. */
@@ -144,13 +144,15 @@ function writtenBoundError(
   parts: HiddenPart[],
   reached: (region: RVar) => NamedRegion[],
   relation: (longer: string, shorter: string) => boolean,
-  span: Span
+  span: Span,
+  elided: string | undefined
 ): LoanError | undefined {
   for (const { layout, outlives } of parts) {
     const flowing = regionsOf(layout).flatMap(reached);
-    for (const name of outlives) {
+    // `+ '_` is the lifetime a left-out return lifetime is.
+    for (const name of outlives.flatMap((written) => (written === "'_" ? (elided ?? []) : written))) {
       const longer = flowing.find((each) => !relation(each.name, name));
-      if (longer) return relationError(longer, { name, anonymous: false }, span);
+      if (longer) return relationError(longer, { name, anonymous: name.startsWith("'#") }, span);
     }
   }
   return undefined;
