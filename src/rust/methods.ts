@@ -9,6 +9,7 @@ import {
   type DerefKind,
   type FnDef,
   freshVar,
+  hasVars,
   type ImplDef,
   isBuiltin,
   ref,
@@ -19,6 +20,7 @@ import {
   type TraitDef,
   type TraitRef,
   type Type,
+  type TypeParam,
 } from './types';
 
 export interface DerefStep {
@@ -454,7 +456,20 @@ export function boundsOf(type: Type): TraitRef[] | undefined {
   if (t.kind === 'param') return t.param.bounds;
   if (t.kind === 'dyn') return [t.trait];
   if (t.kind === 'opaque') return t.opaque.bounds;
+  if (t.kind === 'adt' && t.def.projection) return projectionBounds(t);
   return undefined;
+}
+
+/** An associated type left abstract has the bounds its trait declares for it (`type F: Fn(i32) -> i32;`). */
+export function projectionBounds(type: Type & { kind: 'adt' }): TraitRef[] | undefined {
+  const { trait, name } = type.def.projection!;
+  const self = normalize(shallow(type.args[0]));
+  if (self.kind === 'var' || hasVars(self)) return undefined;
+  const subst = new Map([
+    [trait.self, self],
+    ...trait.params.map((param, index): [TypeParam, Type] => [param, type.args[index + 1]]),
+  ]);
+  return (trait.assocTypes.get(name)?.bounds ?? []).map((bound) => substituteTraitRef(bound, subst));
 }
 
 interface Associated {

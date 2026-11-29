@@ -532,7 +532,7 @@ export class ItemCollector {
     for (const assoc of item.assocTypes) {
       this.lowering.push(() => {
         (def.assocTypes.get(assoc.name) as AssocTypeDef).bounds = assoc.bounds.flatMap((bound) =>
-          bound.kind === 'trait' ? [lowerBound(bound, scope, projectionOf(def, assoc.name, selfType))] : []
+          lowerBoundIfTrait(bound, scope, projectionOf(def, assoc.name, selfType))
         );
       });
     }

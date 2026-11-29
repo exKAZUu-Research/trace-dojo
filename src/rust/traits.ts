@@ -1,5 +1,6 @@
 import { isPseudo, normalize, type Unifier } from './infer';
 import type { Module, Program } from './items';
+import { projectionBounds } from './methods';
 import { builtinImplements } from './traitBuiltins';
 import {
   adt,
@@ -20,7 +21,6 @@ import {
   type TraitDef,
   type TraitRef,
   type Type,
-  type TypeParam,
   USIZE,
 } from './types';
 
@@ -150,15 +150,9 @@ export class TraitSolver {
    * `Sized`); of a type not known yet, nothing is known.
    */
   private projectionImplements(type: Type & { kind: 'adt' }, ref: TraitRef): Answer {
-    const { trait, name } = type.def.projection!;
-    const self = normalize(shallow(type.args[0]));
-    if (self.kind === 'var' || hasVars(self)) return 'unknown';
+    const bounds = projectionBounds(type);
+    if (!bounds) return 'unknown';
     if (ref.trait.builtin === 'Sized') return 'yes';
-    const subst: Subst = new Map([
-      [trait.self, self],
-      ...trait.params.map((param, index): [TypeParam, Type] => [param, type.args[index + 1]]),
-    ]);
-    const bounds = (trait.assocTypes.get(name)?.bounds ?? []).map((bound) => substituteTraitRef(bound, subst));
     const answer = this.boundAnswer(bounds, ref, type);
     return answer === 'no' ? this.builtinOnly(type, ref) : answer;
   }
