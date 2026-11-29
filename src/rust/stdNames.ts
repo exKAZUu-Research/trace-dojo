@@ -146,6 +146,7 @@ export const BUILTIN_STRUCTS: Record<string, BuiltinAdt> = {
   BufWriter: 'BufWriter',
   File: 'File',
   OpenOptions: 'OpenOptions',
+  Metadata: 'Metadata',
   Path: 'Path',
   PathBuf: 'PathBuf',
   RefCell: 'RefCell',

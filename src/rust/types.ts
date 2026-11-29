@@ -191,6 +191,7 @@ export type BuiltinAdt =
   | 'BufWriter'
   | 'File'
   | 'OpenOptions'
+  | 'Metadata'
   | 'Path'
   | 'PathBuf'
   | 'IoErrorKind'

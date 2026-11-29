@@ -395,6 +395,17 @@ define({
       return BigInt(new TextEncoder().encode(text).length);
     }),
   'std::fs::exists': ([path], ctx) => attempt(ctx, () => ctx.runtime.io.files.kindOf(pathOf(path)) !== undefined),
+  // The length of a file's bytes; a directory's, which depends on the platform, is given as 0.
+  'std::fs::metadata': ([path], ctx) =>
+    attempt(ctx, () => {
+      const { files } = ctx.runtime.io;
+      const file = files.kindOf(pathOf(path)) !== 'directory';
+      const len = file ? BigInt(new TextEncoder().encode(files.readFile(pathOf(path))).length) : 0n;
+      return new StructValue(ctx.interp.program.adtDef('Metadata'), [len, file]);
+    }),
+  'Metadata::len': ([self]) => (deref(self) as StructValue).fields[0],
+  'Metadata::is_file': ([self]) => (deref(self) as StructValue).fields[1],
+  'Metadata::is_dir': ([self]) => !(deref(self) as StructValue).fields[1],
   'Path::new': ([s]) => pathOf(s),
   'Path::exists': ([self], ctx) => ctx.runtime.io.files.kindOf(pathOf(self)) !== undefined,
   'Path::is_file': ([self], ctx) => ctx.runtime.io.files.kindOf(pathOf(self)) === 'file',

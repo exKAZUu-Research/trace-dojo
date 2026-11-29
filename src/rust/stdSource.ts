@@ -1849,6 +1849,13 @@ pub mod fs {
     pub fn rename<P: AsPath, Q: AsPath>(from: P, to: Q) -> Result<()>;
     pub fn copy<P: AsPath, Q: AsPath>(from: P, to: Q) -> Result<u64>;
     pub fn exists<P: AsPath>(path: P) -> Result<bool>;
+    pub fn metadata<P: AsPath>(path: P) -> Result<Metadata>;
+    pub struct Metadata { len: u64, file: bool }
+    impl Metadata {
+        pub fn len(&self) -> u64;
+        pub fn is_file(&self) -> bool;
+        pub fn is_dir(&self) -> bool;
+    }
 }
 pub mod path {
     use super::pseudo::AsPath;
