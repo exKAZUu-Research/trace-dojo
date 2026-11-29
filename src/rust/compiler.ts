@@ -377,8 +377,11 @@ export class Compiler {
         return UNIT_VALUE;
       };
     }
+    // A `ref` binding borrows a temporary, which the temporary binder keeps until the variable goes.
     const local =
-      stmt.pattern.kind === 'binding' && !stmt.pattern.sub ? this.annotations.bindings.get(stmt.pattern) : undefined;
+      stmt.pattern.kind === 'binding' && !stmt.pattern.sub && stmt.pattern.byRef === undefined
+        ? this.annotations.bindings.get(stmt.pattern)
+        : undefined;
     const bind = local ? this.compileBinder(stmt.pattern) : this.compileTemporaryBinder(stmt.pattern, stmt.init);
     const init = this.bindingValue(stmt.init, local?.slot);
     const run: Eval = (frame) => {
