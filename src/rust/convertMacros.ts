@@ -132,7 +132,8 @@ export abstract class MacroConverter extends PatternConverter {
     const fn = root.namedChildren.find((child) => child.type === 'function_item');
     const body = fn?.childForFieldName('body');
     if (!body) syntaxError(this.span(node), 'マクロの展開の書き方に誤りがあります。');
-    return this.block(body);
+    // The wrapper block is not the caller's text, so the macros the expansion defines stay in the caller's scope.
+    return this.blockIn(body);
   }
 
   /** A user macro in an item's place, whose items join the module around it. */

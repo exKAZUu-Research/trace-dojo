@@ -44,7 +44,7 @@ export abstract class ExpressionConverter extends MacroConverter {
   }
 
   // code-gauge-allow functionNcss -- One case per kind of syntax node.
-  private blockIn(node: Node): Block {
+  protected blockIn(node: Node): Block {
     const span = this.span(node);
     const stmts: Stmt[] = [];
     const items: Item[] = [];

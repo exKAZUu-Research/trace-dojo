@@ -46,6 +46,8 @@ export abstract class SyntaxConverter {
   abstract expr(node: Node): Expr;
   abstract pattern(node: Node): Pattern;
   abstract block(node: Node): Block;
+  /** A block whose `macro_rules!` definitions stay in scope after it. */
+  protected abstract blockIn(node: Node): Block;
   abstract type(node: Node): TypeAst;
   abstract typePath(node: Node): PathAst;
   abstract exprPath(node: Node): PathAst;
