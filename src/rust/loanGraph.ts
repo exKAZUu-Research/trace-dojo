@@ -189,7 +189,8 @@ export class LoanGraph {
     }
     for (const store of this.dropStores) {
       if (!reachable[store.point]) continue;
-      for (const index of this.dropLiveness(store.place, store.point, preds, reachable)) {
+      const owners = this.borrowedOwners(store.regions, store.place.root);
+      for (const index of this.dropLiveness(store.place, store.point, preds, reachable, owners)) {
         for (const region of store.regions) regions[region].add(index);
       }
     }
@@ -206,10 +207,16 @@ export class LoanGraph {
   /**
    * The points where a value stored at a point may still be dropped. On top of its own drops while initialized, rustc's
    * cleanup path after each destructor run in its scope drops it again even after a move, so a holder moved out
-   * (`it.count()`) still keeps its borrows live at the drop of an owner with drop glue, but not at the plain
-   * `StorageDead` of an `i32`.
+   * (`it.count()`) still keeps its borrows live at the drop, while it is stored, of an owner with drop glue it borrows
+   * from (`let it; { let v2 = vec![]; it = show(&v2); }`), but not at the plain `StorageDead` of an `i32`.
    */
-  private dropLiveness(place: Place, definition: number, preds: number[][], reachable: boolean[]): Set<number> {
+  private dropLiveness(
+    place: Place,
+    definition: number,
+    preds: number[][],
+    reachable: boolean[],
+    owners: ReadonlySet<Var>
+  ): Set<number> {
     const { definitions, moves, ends, drops } = this.dropEvents(place, reachable);
     const initialized = this.forward(
       definition,
@@ -224,9 +231,7 @@ export class LoanGraph {
     // rustc drops an overwritten value in a `Drop` terminator before the assignment, where the value is no longer live,
     // so its borrows end there unless the new value holds them.
     for (const drop of drops) if (!ends.has(drop)) live.delete(drop);
-    // What the value moves into holds it from then on, so its own drop is not another owner's.
-    const receivers = new Set([place.root, ...[...moves].flatMap((index) => this.points[index].defs)]);
-    const unwinds = [...stored].filter((index) => !ends.has(index) && this.dropsOwner(index, receivers));
+    const unwinds = [...stored].filter((index) => !ends.has(index) && this.dropsOwner(index, owners));
     for (const index of this.backward(
       unwinds,
       preds,
@@ -265,12 +270,36 @@ export class LoanGraph {
     return reached;
   }
 
-  /** Whether a point runs the destructor of a variable other than the holder and what it moves into (`holders`). */
-  private dropsOwner(index: number, holders: ReadonlySet<Var>): boolean {
+  /** The variables other than `holder` that the loans flowing into a stored value's regions borrow. */
+  private borrowedOwners(stored: readonly RVar[], holder: Var): Set<Var> {
+    const subs = new Map<RVar, RVar[]>();
+    for (const [sup, sub] of this.outlives) subs.set(sup, [...(subs.get(sup) ?? []), sub]);
+    const targets = new Set(stored);
+    const reaches = (region: RVar): boolean => {
+      const pending = [region];
+      const seen = new Set<RVar>();
+      while (pending.length > 0) {
+        this.budget.spend();
+        const next = pending.pop()!;
+        if (targets.has(next)) return true;
+        if (seen.has(next)) continue;
+        seen.add(next);
+        pending.push(...(subs.get(next) ?? []));
+      }
+      return false;
+    };
+    const loans = this.points.flatMap((point) => point.gens);
+    return new Set(
+      loans.filter((loan) => loan.place.root !== holder && reaches(loan.region)).map(({ place }) => place.root)
+    );
+  }
+
+  /** Whether a point runs the destructor of one of `owners`. */
+  private dropsOwner(index: number, owners: ReadonlySet<Var>): boolean {
     return this.points[index].accesses.some(
       (access) =>
         access.kind === 'storageDead' &&
-        !holders.has(access.place.root) &&
+        owners.has(access.place.root) &&
         access.place.proj.length === 0 &&
         this.dropGlue.has(access.place.root)
     );
