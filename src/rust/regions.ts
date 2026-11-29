@@ -173,10 +173,11 @@ export function hasDropGlue(type: Type, dropImpls: ReadonlySet<AdtDef>, visited 
   if (t.kind === 'tuple' || t.kind === 'array') return childTypes(t).some(inner);
   if (t.kind !== 'adt') return false;
   if (OWNING.has(t.def.builtin ?? '') || dropImpls.has(t.def)) return true;
-  if (visited.has(t.def)) return false;
+  if (t.args.some(inner)) return true;
+  // Only a program's type can hold itself through its fields; std's (`Option<Option<String>>`) are walked each time.
+  if (t.def.builtin || visited.has(t.def)) return false;
   visited.add(t.def);
-  const fields = t.def.builtin ? [] : t.def.variants.flatMap((variant) => variant.fields.map((field) => field.type));
-  return [...t.args, ...fields].some(inner);
+  return t.def.variants.some((variant) => variant.fields.some((field) => inner(field.type)));
 }
 
 const OWNING = new Set([
