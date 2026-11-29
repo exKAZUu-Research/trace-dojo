@@ -8,9 +8,11 @@ import { adt, freshVar, integerConst, shallow, substitute, type Type } from './t
 
 /** A single name in a pattern that names a unit variant, a unit struct, or a constant, rather than a new binding. */
 export function patternBindingRes(c: Checker, pattern: Extract<Pattern, { kind: 'binding' }>): PathRes | undefined {
-  if (pattern.sub || pattern.mutable || pattern.byRef) return undefined;
   const binding = lookupValue(c.body.module, pattern.name, pattern.span);
-  if (!binding) return undefined;
+  if (binding?.kind === 'const' && binding.def.ast.isStatic) {
+    compileError(pattern.span, `${pattern.name} は static なので、パターンの名前に使えません。`);
+  }
+  if (!binding || pattern.sub || pattern.mutable || pattern.byRef) return undefined;
   if (binding.kind === 'ctor') {
     const variant = binding.def.variants[binding.variant];
     if (variant.shape !== 'unit') {
@@ -29,7 +31,7 @@ export function patternBindingRes(c: Checker, pattern: Extract<Pattern, { kind: 
 
 /** A path pattern: a constant, a numeric constant of the standard library (`i32::MAX`), or a unit variant or struct. */
 export function pathPattern(c: Checker, pattern: Extract<Pattern, { kind: 'path' }>, res: PathRes, t: Type): void {
-  if (res.kind === 'const') {
+  if (res.kind === 'const' && !res.def.ast.isStatic) {
     checkConstPattern(c, pattern, res, t);
     return;
   }
