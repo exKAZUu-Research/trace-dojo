@@ -4,7 +4,7 @@ import { reserveVec } from '../capacity';
 import { DEFAULT_SPEC } from '../fmt';
 import { normalize } from '../infer';
 import { UnsupportedAtRun } from '../runtime';
-import { outputStream, shallow } from '../types';
+import { outputStream, shallow, typeToString } from '../types';
 import { decodeUtf8 } from '../utf8';
 import {
   BufferedWriter,
@@ -312,6 +312,9 @@ define({
     ctx.interp.dropper.activate();
     const { runtime, span } = ctx;
     const stream = outputStream(ctx.typeArgs[0]);
+    if (!stream && writeTarget(ctx.typeArgs[0]) !== 'file') {
+      unsupportedAtRun(ctx, `BufWriter<${typeToString(writtenType(ctx.typeArgs[0]))}> を作ること`);
+    }
     return new BufferedWriter((text) => {
       if (!stream) return writeToStream(inner, text, span);
       runtime.write(stream, text);
