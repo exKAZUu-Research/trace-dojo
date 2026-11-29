@@ -12,6 +12,7 @@ import {
   FnValue,
   isPlace,
   type IterValue,
+  type Place,
   sliceItems,
   SliceView,
   StringValue,
@@ -737,12 +738,12 @@ natives['FromUtf8Error::into_utf8_lossy'] = ([self], ctx) => recoverUtf8(ctx, de
 natives['FromUtf8Error::utf8_error'] = ([self]) => (deref(self) as StructValue).fields[1];
 natives['Utf8Error::valid_up_to'] = ([self]) => (deref(self) as StructValue).fields[0];
 natives['Utf8Error::error_len'] = ([self]) => (deref(self) as StructValue).fields[1];
-natives['Write::write_str'] = (args, ctx) => {
-  natives['String::push_str'](args, ctx);
+natives['Write::write_str'] = ([self, text], ctx) => {
+  natives['String::push_str']([writtenString(self), text], ctx);
   return ok(ctx, UNIT_VALUE);
 };
-natives['Write::write_char'] = (args, ctx) => {
-  natives['String::push'](args, ctx);
+natives['Write::write_char'] = ([self, c], ctx) => {
+  natives['String::push']([writtenString(self), c], ctx);
   return ok(ctx, UNIT_VALUE);
 };
 for (const [name, native] of Object.entries(charNatives)) natives[`char::${name}`] = native;
@@ -773,3 +774,10 @@ export function isStrType(type: Type): boolean {
 }
 
 export { charIndex, isPlace };
+
+/** The place of the `String` a `fmt::Write` method writes into, through the `&mut` references it is reached by. */
+function writtenString(self: Value): Place {
+  let place = placeOf(self);
+  for (let held = place.get(); isPlace(held); held = place.get()) place = held;
+  return place;
+}

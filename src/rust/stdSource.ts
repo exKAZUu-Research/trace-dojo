@@ -151,6 +151,7 @@ pub mod fmt {
         fn write_char(&mut self, c: char) -> Result;
     }
     impl Write for String {}
+    impl<W: Write + ?Sized> Write for &mut W {}
     pub struct DebugStruct<'a>;
     pub struct DebugTuple<'a>;
     pub struct DebugList<'a>;
