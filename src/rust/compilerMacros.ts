@@ -152,7 +152,6 @@ function writeFile(
   };
 }
 
-/** Writes to a `BufWriter` piece by piece, as `write_fmt` does, which decides when its buffer fills. */
 /** The writer a `write!` target holds, through the guard of a lock or a `RefCell` it is reached by. */
 function writerOf(target: Value): Value {
   let value = derefAll(target);
@@ -160,6 +159,7 @@ function writerOf(target: Value): Value {
   return value;
 }
 
+/** Writes to a `BufWriter` piece by piece, as `write_fmt` does, which decides when its buffer fills. */
 function writeBuffered(writer: BufferedWriter, format: FormatEval, frame: Frame, newline: string): Value | undefined {
   let error: Value | undefined;
   const write = (chunk: string): void => {

@@ -13,7 +13,6 @@ import {
   USIZE,
 } from './types';
 
-/** `[T; N]`, whose length is a constant or a const parameter. */
 export function lowerArrayType(ast: Extract<TypeAst, { kind: 'array' }>, scope: TypeScope): Type {
   const lengthParam = constParamOf(ast.len, scope);
   if (lengthParam) return arrayOfLength(lowerType(ast.elem, scope), { kind: 'param', param: lengthParam });

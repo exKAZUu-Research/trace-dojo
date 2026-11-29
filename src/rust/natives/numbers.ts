@@ -75,7 +75,6 @@ function power(name: IntName, base: bigint, exp: bigint): bigint | undefined {
   return inRange(name, result) ? result : undefined;
 }
 
-/** `base ** exp` wrapped to the type, by squaring modulo its bit width. */
 function wrappingPower(name: IntName, base: bigint, exp: bigint): bigint {
   const modulus = 1n << BigInt(bitsOf(name));
   let result = 1n;
@@ -702,7 +701,6 @@ function tryArray(
   return ok(ctx, needsCopy(array.elem) ? copy.map(copyValue) : [...copy]);
 }
 
-/** An integer's bytes, most significant first, in two's complement. */
 function bigEndianBytes(name: IntName, value: bigint): bigint[] {
   const bits = bitsOf(name);
   let rest = BigInt.asUintN(bits, value);

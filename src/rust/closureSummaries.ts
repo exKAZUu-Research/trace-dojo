@@ -18,22 +18,18 @@ export interface ClosureSummary {
   body: Span;
 }
 
-/** What a closure's body relates: its outlives relations and the regions of its result, parameters and captures. */
 export interface ClosureBody {
   outlives: readonly (readonly [RVar, RVar])[];
   ret: RVar[];
   params: RVar[][];
   captures: [LocalVar, RVar[]][];
-  /** The regions of the loans of what the closure captures. */
   captureLoans: RVar[];
   span: Span;
 }
 
-/** A call of a closure with a summary. */
 export interface SummaryCall {
   args: Layout[];
   result: Layout;
-  /** The region of the closure called. */
   callee: RVar;
   higherRanked: boolean[];
   higherRankedResult: ReadonlySet<RVar>;
@@ -87,7 +83,6 @@ function outlivesEdges(outlives: readonly (readonly [RVar, RVar])[]): Map<RVar, 
   return edges;
 }
 
-/** Relates the arguments and the result of a call of a closure as its summary says. */
 export function relateSummaryCall(
   closure: ClosureType,
   summary: ClosureSummary,

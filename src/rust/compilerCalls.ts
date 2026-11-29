@@ -59,7 +59,6 @@ export function compileMethodCall(c: Compiler, expr: ExprOf<'methodCall'>): Eval
   return fnCall(c, method.fn, method.typeArgs, args, expr.span.row, expr.methodSpan);
 }
 
-/** A call of a function with the values of `args`, its type arguments instantiated for the running frame. */
 export function fnCall(c: Compiler, fn: FnDef, typeArgs: Type[], args: Eval[], callRow: number, span: Span): Eval {
   const runtimeArgs = typeArgs.map((arg) => runtimeType(arg));
   return (frame) => {
@@ -84,7 +83,6 @@ function borrowedIterator(c: Compiler, place: (frame: Frame) => Place, iterFrom:
   };
 }
 
-/** The receiver a method takes, after the derefs and the reference its call adds. */
 function compileReceiver(c: Compiler, expr: ExprOf<'methodCall'>, method: MethodRes): Eval {
   const adjust: ReceiverAdjust = method.receiver;
   const iterFrom = adjust.asIter ? runtimeType(stripRefs(expr.receiver.ty!)) : undefined;

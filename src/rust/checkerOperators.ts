@@ -82,7 +82,6 @@ function overloadedOutput(
   return overloadedOperator(c, expr, traits[0], traits[1], left, [right], expr.opSpan, expr.op);
 }
 
-/** The result type of an operator on numbers, booleans, or strings whose types are known, if std implements it. */
 function settledOutput(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, l: Type, r: Type): Type | undefined {
   const bitwise = expr.op === '&' || expr.op === '|' || expr.op === '^';
   if (expr.op === '<<' || expr.op === '>>') return isIntegral(l) && isIntegral(r) ? l : undefined;

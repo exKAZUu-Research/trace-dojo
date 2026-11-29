@@ -376,7 +376,6 @@ export interface Subst {
   param(param: TypeParam): Layout | undefined;
 }
 
-/** The layout of a declared type (a field's, a signature's) with its parameters substituted. */
 export function instantiate(declared: Type, subst: Subst, fresh: () => RVar): Layout {
   const t = shallow(declared);
   switch (t.kind) {

@@ -203,7 +203,6 @@ export class TraitSolver {
     return this.unifier.tryUnify(t, fitting[0]) ? 'yes' : 'no';
   }
 
-  /** The one number type of a literal's kind that implements a trait, if exactly one does. */
   private onlyNumericImpl(literal: 'int' | 'float', ref: TraitRef): Type | undefined {
     if (ref.trait.builtin === 'Into' || ref.trait.builtin === 'TryInto') {
       const target = normalize(shallow(ref.args[0]));

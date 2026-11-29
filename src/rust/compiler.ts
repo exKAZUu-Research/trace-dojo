@@ -109,7 +109,6 @@ export interface CallSupport {
   convertError(value: Value, from: Type, to: Type, frame: Frame): Value;
   strSlice(text: string, range: RangeValue | undefined, span: Span): string;
   dropper: Dropper;
-  /** The one place a `static mut` lives in. */
   staticPlace(def: ConstDef, frame: Frame): Place;
 }
 
@@ -203,7 +202,6 @@ export class Compiler {
     return compiled;
   }
 
-  /** Compiles a constant's initializer, which runs in a frame of its own. */
   compileConst(expr: Expr, context: FnContext): CompiledFn {
     const info: FunctionInfo = { name: 'const', slotCount: 0, locals: [], captures: [], isAtomic: true };
     const compiled: CompiledFn = { info, bind: () => {}, body: () => {} };
@@ -459,7 +457,6 @@ export class Compiler {
     };
   }
 
-  /** How a binding's coercion applies to a referent's current value in `frame`, when the binding coerces it. */
   private coercedView(expr: Expr): ((frame: Frame) => (value: Value) => Value) | undefined {
     const coercion = this.annotations.coercions.get(expr);
     if (!coercion) return undefined;
@@ -1119,7 +1116,6 @@ function dynCoercion(
   };
 }
 
-/** The value a chain of field accesses starts from: `make()` of `make().a.b`. */
 function fieldRoot(expr: Expr): Expr {
   let root = expr;
   while (root.kind === 'field') root = root.operand;
@@ -1281,7 +1277,6 @@ export function isObjectCreation(expr: Expr, annotations: Annotations): boolean 
   return false;
 }
 
-/** Fills the fields a struct expression does not give from its base: moving the moved ones, copying the others. */
 function takeFromBase(source: StructValue, result: Value[], given: ReadonlySet<number>, moved: boolean[]): void {
   for (let index = 0; index < result.length; index++) {
     if (given.has(index)) continue;

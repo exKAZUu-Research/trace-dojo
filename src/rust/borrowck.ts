@@ -314,7 +314,6 @@ export class BorrowChecker {
     return expr.arms.length === 0 ? afterScrutinee : result;
   }
 
-  /** The state where the arm's guard holds, and where it is false. */
   private guard(arm: MatchArm, bound: State): { armState: State; failed: State } {
     let armState = bound;
     let failed = BOTTOM;

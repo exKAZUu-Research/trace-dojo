@@ -267,7 +267,6 @@ export type Stmt =
 
 interface ExprBase {
   span: Span;
-  /** Filled by the type checker. */
   ty?: Type;
 }
 

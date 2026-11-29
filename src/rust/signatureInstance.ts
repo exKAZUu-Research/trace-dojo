@@ -36,7 +36,6 @@ export type ClosureApplier = (
   higherRankedResult: ReadonlySet<RVar>
 ) => void;
 
-/** What a call relates its inputs and its result by: a function's signature, or that of a closure bound. */
 type Signature = Pick<FnDef, 'params' | 'paramTypes' | 'ret' | 'selfMode' | 'trait' | 'impl' | 'ast' | 'extraBounds'>;
 
 /** A callee's signature for one call: fresh regions for its lifetimes, and layouts for its type arguments. */
@@ -308,7 +307,6 @@ export class SignatureInstance {
     }
   }
 
-  /** The lifetimes a type parameter of the function is bounded by (`F: 'a`, `where F: 'a`). */
   private lifetimeBounds(param: TypeParam): string[] {
     const generics = this.fn.ast?.generics;
     if (!generics) return [];
@@ -429,10 +427,6 @@ export function relateOpaqueCall(
 }
 
 /**
- * What flows into `target` when extending from `source`: extending from `&T` copies the `T` out, so only what the
- * reference points to flows in, not the borrow itself, and a map's pair `(&K, &V)` copies each part.
- */
-/**
  * Where a collection keeps the items it is built from: `Vec<T>`'s `T`, or a map's key and value for a pair. Any other
  * shape gives the whole collection, which `relate` relates to the item region by region.
  */
@@ -446,6 +440,10 @@ function collectedItem(collection: Layout, item: Layout): Layout {
   return collection;
 }
 
+/**
+ * What flows into `target` when extending from `source`: extending from `&T` copies the `T` out, so only what the
+ * reference points to flows in, not the borrow itself, and a map's pair `(&K, &V)` copies each part.
+ */
 function copiedOut(source: Layout, target: Layout): Layout {
   if (source.kind === 'tuple' && target.kind === 'tuple' && source.elems.length === target.elems.length) {
     return { kind: 'tuple', elems: source.elems.map((elem, index) => copiedOut(elem, target.elems[index])) };

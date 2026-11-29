@@ -56,7 +56,6 @@ type PlaceRoot =
   | { kind: 'sharedRef' }
   | { kind: 'temporary' };
 
-/** What a place expression is rooted in, looking through fields, indexes, and derefs. */
 // code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.
 function placeRoot(c: Checker, place: Expr): PlaceRoot {
   switch (place.kind) {

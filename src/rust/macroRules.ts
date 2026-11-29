@@ -483,7 +483,6 @@ function transcribeRepetition(part: Part & { kind: 'rep' }, bindings: Map<string
   return joinRounds(rounds, part.separator);
 }
 
-/** The rounds of a repetition with its separator between them. */
 function joinRounds(rounds: Token[][], separator: string | undefined): Token[] {
   if (separator === undefined) return rounds.flat();
   // rustc prints a space around a separator other than `,` and `;` (`1 || 2`, `a :: b`), and after those.

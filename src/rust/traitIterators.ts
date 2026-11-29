@@ -52,7 +52,6 @@ const LEAF_SHAPES: Record<string, Capability[]> = {
   RangeFromShape: [],
 };
 
-/** Adapters that have what the iterator they adapt has. */
 const SAME_AS_INNER = new Set([
   'MapShape',
   'FuseShape',

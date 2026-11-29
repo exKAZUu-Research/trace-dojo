@@ -221,7 +221,6 @@ export class TableMap<K, V> extends Map<K, V> {
   }
 }
 
-/** Gives a new map's or set's table the size of its entries, or the table it copies, when it has one. */
 export function sizeTable(entries: TableMap<unknown, unknown> | undefined, size: number): void {
   if (entries) entries.entrySize = size;
 }

@@ -148,7 +148,6 @@ export class Interpreter implements CallSupport {
     return { order: result.variant === 0 ? undefined : (result.fields[0] as EnumValue).variant - 1 };
   }
 
-  /** Calls a function with concrete type arguments: a trait method dispatches on its `Self` type. */
   callFn(def: FnDef, typeArgs: Type[], args: Value[], callRow: number | undefined, span: Span, frame: Frame): Value {
     if (def.trait && def.trait.methods.get(def.name) === def) {
       return this.callTraitMethod(def, typeArgs, args, callRow, span, frame);
@@ -387,7 +386,6 @@ export class Interpreter implements CallSupport {
     return this.userIterator(concrete, { kind: 'ref', mutable: true, target: dynamic.type });
   }
 
-  /** The program's own iterator (or a `&mut` of one) as an iterator whose `next` calls the impl's `next`. */
   private userIterator(value: Value, type: Type): IterValue {
     const t = normalize(shallow(type));
     const self = t.kind === 'ref' ? t.target : t;

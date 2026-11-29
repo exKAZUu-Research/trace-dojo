@@ -233,7 +233,6 @@ function renamed(tokens: Token[], outer: Visible, suffix: string, context?: Grou
   return out;
 }
 
-/** Shows the names whose scopes begin at a token of a list, and hides those whose scopes end there. */
 function enterScopes(bindings: Binding[], index: number, visible: Visible): void {
   for (const { names, from, to } of bindings) {
     if (from === index) for (const name of names) visible.set(name, (visible.get(name) ?? 0) + 1);

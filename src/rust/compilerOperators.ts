@@ -209,7 +209,6 @@ export function compileCompoundAssign(c: Compiler, expr: ExprOf<'compoundAssign'
   };
 }
 
-/** The type an operator works on: numbers through references. */
 function numericType(type: Type): Type {
   return stripRefs(resolve(type, true));
 }

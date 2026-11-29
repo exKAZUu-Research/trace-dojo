@@ -241,7 +241,6 @@ export class LoanBuilder {
     if (local && this.context.captures.includes(local)) this.mutatedCaptures.add(local);
   }
 
-  /** Continues from any of the given points, or nowhere when none is reachable. */
   private join(preds: (number | undefined)[]): void {
     const reached = preds.filter((pred) => pred !== undefined);
     if (reached.length === 0) {
@@ -276,7 +275,6 @@ export class LoanBuilder {
     return v;
   }
 
-  /** A temporary for a value of a type, or undefined when the type holds no borrows. */
   private temp(type: Type | undefined): Value {
     const layout = layoutOf(type, this.fresh, () => this.static());
     return isNone(layout) ? undefined : this.newVarWithLayout('{temp}', layout);
@@ -954,7 +952,6 @@ export class LoanBuilder {
     this.point({ uses: [...values, place.root], accesses: [{ place, kind: 'deep', span: expr.span }] });
   }
 
-  /** Builds a value of `type` from parts, each of which flows into the part of the layout `part` picks. */
   private aggregate(parts: Value[], type: Type | undefined, part: (layout: Layout, index: number) => Layout): Value {
     const uses = parts.filter((v) => v !== undefined);
     const temp = this.temp(type);

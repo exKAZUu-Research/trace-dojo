@@ -230,7 +230,6 @@ function iterOf(value: Value): IterValue {
   return isPlace(value) ? borrowedView(iter) : iter;
 }
 
-/** Takes the next element, honoring elements that `peek` looked at. */
 export function nextOf(iter: IterValue): Next {
   if (iter.peeked && iter.peeked.length > 0) return iter.peeked.shift() as Next;
   return iter.next();
@@ -266,7 +265,6 @@ function nthItem(ctx: NativeContext, n: bigint, next: () => Next, itemType?: Typ
   return next();
 }
 
-/** The number of elements left, counting those `peek` looked at. */
 export function lengthOf(iter: IterValue): bigint {
   return BigInt(iter.remaining?.() ?? 0) + BigInt(iter.peeked?.filter((item) => item !== DONE).length ?? 0);
 }
@@ -479,7 +477,6 @@ function takeWhile(ctx: NativeContext, source: IterValue, callback: IteratorCall
   }));
 }
 
-/** Drops an element an iterator method takes and throws away, of the item type `ctx.typeArgs[0]`, as std's do. */
 export function dropItem(ctx: NativeContext, item: Value): void {
   ctx.interp.dropper.drop(item, ctx.typeArgs[0]);
 }
@@ -564,7 +561,6 @@ function fromEnd(iter: IterValue, end: End): Next {
   return end === 'front' ? nextOf(iter) : iter.nextBack!();
 }
 
-/** Takes an element of the inner iterator at an end, dropping the iterator once it runs out. */
 function takeInner(state: FlattenState, end: End): Next {
   const current = state[end];
   if (!current) return DONE;
@@ -926,7 +922,6 @@ function flattenDebug(ctx: NativeContext, name: string, iter: IterValue, inner: 
   });
 }
 
-/** The iterator a `Peekable` wraps, which keeps the elements `peek` looked at. */
 function peekSource(self: Value): IterValue {
   return (deref(self) as IterValue).roots[0] as IterValue;
 }
@@ -1109,7 +1104,6 @@ function trustedRandomAccess(shape: Type, source?: IterValue, isCopy?: (type: Ty
   return trustedRandomAccess(t.args[1], other, isCopy);
 }
 
-/** Calls `f` on the elements in order until it returns a value, which it returns; undefined at the end. */
 function each<T>(
   ctx: NativeContext,
   iter: IterValue,
@@ -1483,7 +1477,6 @@ function consuming(ctx: NativeContext, iter: IterValue, use: (iter: IterValue) =
   return result;
 }
 
-/** `find`'s step: `Some` of an element the predicate takes, or the element dropped. */
 function found(ctx: NativeContext, f: Value, item: Value): Value | undefined {
   if (truthy(call(ctx, f, [item]))) return some(ctx, item);
   dropItem(ctx, item);

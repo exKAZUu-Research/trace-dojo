@@ -827,7 +827,6 @@ export class Checker {
     }
   }
 
-  /** Settles what waited for a type that inference has supplied since, and returns whether anything was settled. */
   private settleInferred(): boolean {
     const settledClosures = settleClosures(this, false);
     return settleBinaries(this, false) || settledClosures;
@@ -843,7 +842,6 @@ export class Checker {
     }
   }
 
-  /** Requires `?` to convert an error to the function's, by `From` unless it is the same type. */
   convertTryError(from: Type, to: Type, span: Span): void {
     if (!this.unifier.tryUnify(from, to))
       this.require(to, { trait: this.program.traitDef('From'), args: [from] }, span);
@@ -1040,12 +1038,10 @@ export class Checker {
   /** The coercions recorded during a {@link tryCoerce}, with what each expression had before, to undo them. */
   private coercionLog: [Expr, Coercion | undefined][] | undefined;
 
-  /** Coerces like {@link coerce}, telling whether it could, and undoing what it did when it could not. */
   tryCoerce(expr: Expr, actual: Type, target: Type): boolean {
     return this.attempt(() => this.coerce(expr, actual, target));
   }
 
-  /** Runs a check, undoing its bindings and coercions when it fails. */
   private attempt(check: () => void): boolean {
     const snapshot = this.unifier.snapshot();
     const outer = this.coercionLog;
@@ -1397,7 +1393,6 @@ export class Checker {
     this.body.coverage.push({ run, constantPattern });
   }
 
-  /** Checks an expression, whose type `expected` may guide (the type of a literal, a closure's parameters). */
   expr(expr: Expr, expected: Type | undefined): Type {
     this.budget.spend();
     const type = exprInner(this, expr, expected);

@@ -392,7 +392,6 @@ function numberTakes(left: Type, name: string): boolean {
   return left.kind !== 'bool' || ['BitAnd', 'BitOr', 'BitXor'].includes(name);
 }
 
-/** Whether a type of the standard library (or a derive) implements one of its traits, as std's impls decide. */
 export function builtinImplements(solver: TraitSolver, t: Type, ref: TraitRef): Answer {
   const name = ref.trait.builtin as string;
   // std implements these for tuples of up to 12 elements.
@@ -980,7 +979,6 @@ function fallibleSum({ solver, ref }: Goal, t: AdtType): Answer {
   return solver.implements(t.args[0], { trait: ref.trait, args: [element.args[0]] });
 }
 
-/** `From<source>` for `t` (or `Into<target>` for `t`), from the standard library's conversions and user impls. */
 function fromInto({ solver, t, ref }: Goal): Answer {
   if (ref.trait.builtin === 'Into') {
     const target = ref.args[0];

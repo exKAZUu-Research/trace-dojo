@@ -51,10 +51,6 @@ export interface LoanError {
   message: string;
 }
 
-/**
- * A function's control flow graph, annotated with what borrow checking needs: where variables are used and defined,
- * which places each point accesses, and which loans it creates.
- */
 export class LoanGraph {
   readonly points: Point[] = [];
   readonly names: string[] = [];

@@ -119,7 +119,6 @@ function borrowedByMacro(macro: Extract<Expr, { kind: 'macro' }>['macro']): Expr
   }
 }
 
-/** The patterns that bind variables directly in an expression: `match` arms, `if let`, `while let`, `for`. */
 function patternsIn(expr: Expr): Pattern[] {
   switch (expr.kind) {
     case 'match': {

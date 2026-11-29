@@ -101,7 +101,6 @@ function borrowedIterItem(type: Extract<Type, { kind: 'ref' }>): Type | undefine
   return borrowedCollectionItem(target, type.mutable);
 }
 
-/** The element a `&` or `&mut` of a std collection iterates. */
 function borrowedCollectionItem(target: Extract<Type, { kind: 'adt' }>, mutable: boolean): Type | undefined {
   switch (target.def.builtin) {
     case 'Vec':

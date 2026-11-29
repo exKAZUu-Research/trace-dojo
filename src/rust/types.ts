@@ -238,7 +238,6 @@ export interface AdtDef {
   module?: unknown;
   defaultVariant?: number;
   isUnion?: boolean;
-  /** For a `Projection`, the trait and the name of the associated type. */
   projection?: { trait: TraitDef; name: string };
 }
 
@@ -273,7 +272,6 @@ export interface TraitRef {
   args: Type[];
   fnSig?: { params: Type[]; ret: Type };
   item?: Type;
-  /** The other associated types a bound sets (`Add<Output = T>`). */
   assoc?: ReadonlyMap<string, Type>;
 }
 
@@ -313,7 +311,6 @@ export interface FnDef {
   impl: ImplDef | undefined;
   trait: TraitDef | undefined;
   module: unknown;
-  /** Filled by the compiler. */
   compiled?: unknown;
   /** Whether the function's self type is the `Self` of the declaring trait (a default method). */
   isDefault?: boolean;
@@ -652,7 +649,6 @@ export function hasParams(type: Type): boolean {
   return childTypes(t).some(hasParams);
 }
 
-/** Whether two resolved types are the same type. */
 // code-gauge-allow functionNcss -- One case per kind of type.
 export function sameType(a: Type, b: Type): boolean {
   const x = shallow(a);
@@ -878,7 +874,6 @@ export function integerConst(path: string): bigint | undefined {
   if (constant === 'BITS') return BigInt(intBits(type));
 }
 
-/** Strips references, as `{:?}` and method calls look through them. */
 export function stripRefs(type: Type): Type {
   let t = shallow(type);
   while (t.kind === 'ref') t = shallow(t.target);
@@ -907,7 +902,6 @@ function shapeName(name: string): string {
 
 const constValues = new Map<string, AdtDef>();
 
-/** The value given to a const parameter, as a type argument: an integer, a `bool`, or a `char` (`'z'`). */
 export function constValueType(value: bigint | number | boolean | string): Type {
   const name = typeof value === 'string' ? `'${value}'` : String(value);
   let def = constValues.get(name);

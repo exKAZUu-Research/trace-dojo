@@ -380,7 +380,6 @@ export class Formatter {
     }
   }
 
-  /** The `Debug` of the types of paths, smart pointers, cells, threads, and C strings; undefined for the others. */
   // code-gauge-allow functionNcss -- One case per runtime type of the standard library.
   private debugRuntimeAdt(
     v: Value,

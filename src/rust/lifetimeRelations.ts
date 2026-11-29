@@ -12,7 +12,6 @@ interface NamedRegion {
   anonymous: boolean;
   /** The lifetimes of the references and types it is inside, which it outlives by the signature's types. */
   within: string[];
-  /** For a parameter's lifetime, the parameter: its name and where it is declared. */
   param?: { name: string; span: Span };
 }
 
@@ -144,7 +143,6 @@ function writtenBoundError(
   return undefined;
 }
 
-/** The parts of a return value that are the hidden types of the `impl Trait`s its declared type has. */
 export function hiddenParts(declared: Type | undefined, layout: Layout): HiddenPart[] {
   if (!declared) return [];
   const t = shallow(declared);
@@ -333,7 +331,6 @@ function outlivesEdges(outlives: readonly (readonly [RVar, RVar])[]): Map<RVar, 
   return edges;
 }
 
-/** Where a body gives its value: its last expression or statement. */
 function bodyResultSpan(body: Expr): Span {
   if (body.kind !== 'block') return body.span;
   return body.tail?.span ?? body.stmts.at(-1)?.span ?? body.span;

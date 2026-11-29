@@ -180,7 +180,6 @@ export class FnValue {
   constructor(
     readonly call: (args: Value[], callRow: number | undefined) => Value,
     readonly name: string,
-    /** What the function keeps alive, such as a closure's captured values, for garbage collection. */
     readonly roots: unknown[] = []
   ) {}
 
@@ -200,7 +199,6 @@ export class IterValue {
     public next: () => Next,
     public nextBack?: () => Next,
     public remaining?: () => number | bigint,
-    /** Owned values the iterator keeps alive across calls. */
     readonly roots: unknown[] = []
   ) {}
 
@@ -468,12 +466,10 @@ export const PENDING: unique symbol = Symbol('pending');
 export class FutureValue {
   constructor(
     readonly poll: (context: Value) => Value | typeof PENDING,
-    /** What the future keeps alive, such as its closure, for garbage collection. */
     readonly roots: unknown[] = []
   ) {}
 }
 
-/** The longest `Duration`, in nanoseconds: `u64::MAX` seconds and 999_999_999 nanoseconds. */
 export const MAX_DURATION = (2n ** 64n - 1n) * 1_000_000_000n + 999_999_999n;
 
 export class DurationValue {
