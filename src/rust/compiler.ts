@@ -1071,14 +1071,6 @@ function readLiteral(_c: Compiler, expr: ExprOf<'bool' | 'char' | 'str'>): Eval 
   return () => value;
 }
 
-/**
- * An `Rc` or `Arc` of a trait object made from one of a concrete type: the same allocation and counts, whose value
- * shows as the trait object.
- */
-function sharedDyn(box: SharedBox, type: Type): SharedBox {
-  return dynView(box, type);
-}
-
 /** A `Box`, `Rc` or `Arc` of a cell (a `RefCell`, a lock) made one of a cell of a trait object: the same cell. */
 function cellDyn(pointer: Value, type: Type, shared: boolean): Value {
   const view = (cell: CellBox): CellBox => dynView(cell, type);
@@ -1103,7 +1095,8 @@ function dynCoercion(
   { mutable, shared, throughCell }: { mutable: boolean; shared?: boolean; throughCell?: boolean }
 ): Eval {
   if (throughCell) return (frame) => cellDyn(derefAll(read(frame)), type(frame), shared === true);
-  if (shared) return (frame) => sharedDyn(derefAll(read(frame)) as SharedBox, type(frame));
+  // An `Rc` or `Arc` of a trait object is the same allocation and counts, whose value shows as the trait object.
+  if (shared) return (frame) => dynView(derefAll(read(frame)) as SharedBox, type(frame));
   if (!mutable) return (frame) => new DynValue(type(frame), derefAll(read(frame)));
   return (frame) => {
     const target = read(frame) as Place;
