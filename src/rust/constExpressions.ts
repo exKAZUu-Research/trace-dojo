@@ -223,7 +223,8 @@ function constFnBody(fn: FnItem, scope: TypeScope, state: ConstEvaluation, evalu
     const ret = lowerType(fn.ret!, scope);
     const result = constScalar(fn.body!, scope, state, ret, evaluate);
     if (result && sameType(result.type, ret)) return result;
-    state.refused.fn ??= fn.name;
+    // Only a body with what the evaluation does not follow is refused; another is not a constant one.
+    if (state.refused.block) state.refused.fn ??= fn.name;
     return undefined;
   } finally {
     state.calls--;
@@ -238,37 +239,65 @@ function constBlock(
   evaluate: boolean
 ): ConstScalar | undefined {
   if (!block.tail || block.items.length > 0 || block.isUnsafe) return;
-  // `{ let v = 2; v }` gives `v` the block's type, as rustc infers an untyped literal from where it goes.
-  const tail =
-    block.tail.kind === 'path' && block.tail.path.segments.length === 1 ? block.tail.path.segments[0].name : undefined;
+  // Statements other than `let name = value;` (an assignment, a loop, `let mut`) are beyond this evaluation.
+  if (!block.stmts.every(evaluatedStmt)) {
+    state.refused.block = true;
+    return;
+  }
   let current: TypeScope | undefined = scope;
   for (const stmt of block.stmts) {
-    if (stmt.kind === 'empty' || !current) continue;
-    const flowsOut = stmt.kind === 'let' && stmt.pattern.kind === 'binding' && stmt.pattern.name === tail;
-    current = constLet(stmt, current, state, flowsOut ? expected : undefined, evaluate);
+    if (stmt.kind === 'let' && current) current = constLet(stmt, current, state, expected, evaluate);
   }
-  const result = current && constScalar(block.tail, current, state, expected, evaluate);
-  if (!result) state.refused.block = true;
-  return result;
+  return current && constScalar(block.tail, current, state, expected, evaluate);
 }
 
-/** The scope after a `let` binding a name to a constant value. */
+function evaluatedStmt(stmt: Block['stmts'][number]): boolean {
+  if (stmt.kind === 'empty') return true;
+  if (stmt.kind !== 'let' || !stmt.init || stmt.else) return false;
+  const { pattern } = stmt;
+  return pattern.kind === 'wild' || (pattern.kind === 'binding' && !pattern.sub && !pattern.byRef && !pattern.mutable);
+}
+
+/**
+ * The scope after a `let` binding a name to a constant value. An untyped one takes the type the block gives its
+ * result, as rustc infers an untyped literal from where it goes (`{ let v = 2; v + 0 }` as a length), or else its own.
+ */
 function constLet(
-  stmt: Exclude<Block['stmts'][number], { kind: 'empty' }>,
+  stmt: Extract<Block['stmts'][number], { kind: 'let' }>,
   scope: TypeScope,
   state: ConstEvaluation,
   inferred: Type | undefined,
   evaluate: boolean
 ): TypeScope | undefined {
-  if (stmt.kind !== 'let' || !stmt.init || stmt.else) return;
-  const { pattern } = stmt;
-  if (pattern.kind !== 'binding' || pattern.sub || pattern.byRef) return;
-  const declared = stmt.type ? lowerType(stmt.type, scope) : inferred;
-  const value = constScalar(stmt.init, scope, state, declared, evaluate);
+  const declared = stmt.type && lowerType(stmt.type, scope);
+  const value = declared
+    ? constScalar(stmt.init!, scope, state, declared, evaluate)
+    : (typedScalar(stmt.init!, scope, state, inferred, evaluate) ??
+      constScalar(stmt.init!, scope, state, undefined, evaluate));
   if (!value || (declared && !sameType(declared, value.type))) return;
+  // `let _ = value;` evaluates the value and binds nothing.
+  if (stmt.pattern.kind !== 'binding') return scope;
   const next = { ...scope };
-  state.locals.set(next, new Map([...(state.locals.get(scope) ?? []), [pattern.name, value]]));
+  state.locals.set(next, new Map([...(state.locals.get(scope) ?? []), [stmt.pattern.name, value]]));
   return next;
+}
+
+/** A value evaluated as of `type`, if it is one of that type. */
+function typedScalar(
+  expr: Expr,
+  scope: TypeScope,
+  state: ConstEvaluation,
+  type: Type | undefined,
+  evaluate: boolean
+): ConstScalar | undefined {
+  if (!type) return undefined;
+  try {
+    const value = constScalar(expr, scope, state, type, evaluate);
+    return value && sameType(value.type, type) ? value : undefined;
+  } catch (error) {
+    if (error instanceof RustPanic) return undefined;
+    throw error;
+  }
 }
 
 function constIf(
