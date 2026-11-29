@@ -21,16 +21,18 @@ function handle(ctx: NativeContext, type: BuiltinAdt): StructValue {
   return new StructValue(ctx.interp.program.adtDef(type), [UNIT_VALUE]);
 }
 
-/** Writes bytes to a file or an output stream, giving `Ok(written)` or the `Err` of a file opened only for reading. */
+/** Writes bytes to a file or an output stream, giving `Ok(written)`, or the `Err` a `BufWriter` gets from its writer. */
 function write(ctx: NativeContext, input: Value, target: Value, written: Value): Value {
   const bytes = sliceItems(deref(input) as Value[] | SliceView);
   ctx.runtime.allocateString(bytes.length);
   const kind = writeTarget(ctx.typeArgs[0]);
-  if (kind) {
-    const text = writtenText(bytes, ctx.span);
-    const error =
-      kind === 'buffered' ? (deref(target) as BufferedWriter).write(text) : writeToStream(target, text, ctx.span);
+  if (kind === 'buffered') {
+    const error = (deref(target) as BufferedWriter).write(writtenText(bytes, ctx.span));
     return error ? err(ctx, error) : ok(ctx, written);
+  }
+  if (kind === 'file') {
+    writeToStream(target, writtenText(bytes, ctx.span), ctx.span);
+    return ok(ctx, written);
   }
   const stream = outputStream(ctx.typeArgs[0]);
   if (!stream) throw new Error('Expected an output stream');
