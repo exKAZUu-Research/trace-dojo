@@ -465,13 +465,17 @@ function builtinAutoTrait(solver: TraitSolver, t: AdtType, name: string, all: Go
  */
 const autoTraitGoals: { trait: string; t: AdtType }[] = [];
 
-/** How deep one definition may nest in its own fields with ever new arguments (`W<T>` holding a `W<Vec<T>>`). */
+/**
+ * How deep one definition may nest in its own fields with ever new arguments (`W<T>` holding a `W<Vec<T>>`); a type
+ * inside the outermost goal's (`W<W<F>>` inside `W<W<W<F>>>`) is finite and is decided at any depth.
+ */
 const MAX_AUTO_TRAIT_NESTING = 8;
 
 /** A program's struct or enum implements an auto trait when every field of every variant does. */
 function programAdtAutoTrait(t: AdtType, trait: string, all: (types: Type[]) => Answer): Answer {
   const same = autoTraitGoals.filter((goal) => goal.trait === trait && goal.t.def === t.def);
-  if (same.length >= MAX_AUTO_TRAIT_NESTING || same.some((goal) => sameType(resolve(goal.t), resolve(t)))) return 'yes';
+  if (same.some((goal) => sameType(resolve(goal.t), resolve(t)))) return 'yes';
+  if (same.length >= MAX_AUTO_TRAIT_NESTING && !containsType(resolve(same[0].t), resolve(t))) return 'yes';
   autoTraitGoals.push({ trait, t });
   try {
     const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
@@ -481,13 +485,18 @@ function programAdtAutoTrait(t: AdtType, trait: string, all: (types: Type[]) => 
   }
 }
 
+function containsType(outer: Type, inner: Type): boolean {
+  return sameType(outer, inner) || childTypes(outer).some((child) => containsType(resolve(child), inner));
+}
+
 /** Every type may move after it is pinned, except the futures of `async` blocks and what holds one. */
 function unpin({ t, all }: Goal): Answer {
   if (t.kind === 'dyn') return 'no';
   if (t.kind === 'tuple') return all(t.elems);
   if (t.kind === 'array' || t.kind === 'slice') return all([t.elem]);
   if (t.kind === 'closure') return all(capturedTypes(t));
-  // An `impl Trait` leaks the auto traits of its hidden type, which is unknown before its function's body is checked.
+  // An `impl Trait` leaks the auto traits of its hidden type. Functions returning one are checked first, so it is
+  // unknown only in another such function's body (or its own) when that one is checked later.
   if (t.kind === 'opaque') return t.opaque.hidden ? all([t.opaque.hidden]) : 'yes';
   if (t.kind !== 'adt' || ['Box', 'Pin', 'Rc', 'Arc', 'ConstPtr', 'MutPtr'].includes(t.def.builtin ?? '')) return 'yes';
   if (!t.def.builtin) return programAdtAutoTrait(t, 'Unpin', all);

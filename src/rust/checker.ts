@@ -11,6 +11,7 @@ import { wrapSelf } from './checkerCalls';
 import { settleClosures } from './checkerClosures';
 import { exprInner } from './checkerExpr';
 import { settleBinaries } from './checkerOperators';
+import { hasOpaque, opaqueResultsFirst } from './checkerOrder';
 import { checkParamPatterns, checkPattern, requireRefMutSource } from './checkerPatterns';
 import { checkConstOperations, ConstLint } from './constLint';
 import { checkCopyDestructors } from './copyDestructors';
@@ -167,7 +168,7 @@ export class Checker {
     this.checkImplCoherence();
     for (const impl of this.program.impls) this.checkImplSignatures(impl);
     const checkedConsts = this.checkConsts(0);
-    for (const fn of this.program.pendingFns.splice(0)) this.checkFn(fn);
+    for (const fn of opaqueResultsFirst(this.program.pendingFns.splice(0))) this.checkFn(fn);
     while (this.nestedFns.length > 0) this.checkFn(this.nestedFns.shift()!);
     this.checkConsts(checkedConsts);
     this.checkMain();
@@ -1489,11 +1490,6 @@ function openOpaqueResults(type: Type, results: [OpaqueType, Type][]): Type {
   const hidden = freshVar();
   results.push([t.opaque, hidden]);
   return hidden;
-}
-
-function hasOpaque(type: Type): boolean {
-  const t = shallow(type);
-  return t.kind === 'opaque' || childTypes(t).some(hasOpaque);
 }
 
 /** What a trait's method signature reads as in an impl: its `Self`, the trait's and the method's type parameters. */
