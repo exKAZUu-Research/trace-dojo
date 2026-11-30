@@ -1,5 +1,4 @@
-import { coreTypes, interfaceType } from '../types';
-import { define, newList, throwUnavailable } from './nativeSupport';
+import { define, throwUnavailable } from './nativeSupport';
 
 define('Stopwatch._now', (runtime) => runtime.events.elapsedNanoseconds());
 
@@ -147,8 +146,9 @@ function computeUpperPart(localMicros: bigint): bigint[] {
   ];
 }
 
-define('DateTime._computeUpperPart', (runtime, _self, [localMicros]) =>
-  newList(runtime, interfaceType(coreTypes.int), computeUpperPart(localMicros as bigint), false)
+define(
+  'DateTime._upperPart',
+  (_runtime, _self, [localMicros, index]) => computeUpperPart(localMicros as bigint)[Number(index)]
 );
 
 /** The SDK's DateTime._dayFromYear: the days from 1970 to the start of the year. */

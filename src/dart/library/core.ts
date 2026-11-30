@@ -644,10 +644,14 @@ class DateTime implements Comparable<DateTime> {
   static const _MONTH_INDEX = 7;
   static const _YEAR_INDEX = 8;
   final int _value;
-  List<int>? __parts;
   DateTime._(this._value, {required this.isUtc});
+  // Modification: a value within the range skips the check, whose conditions all come down to the range, and the
+  // check reads the microsecond from the value, which a whole-second offset leaves as it is, so that a DateTime does
+  // not compute its calendar parts until a getter reads them.
   DateTime._withValue(this._value, {required this.isUtc}) {
-    _validate(millisecondsSinceEpoch, microsecond, isUtc);
+    if (_value < -_maxMicrosecondsSinceEpoch || _value > _maxMicrosecondsSinceEpoch) {
+      _validate(millisecondsSinceEpoch, _value % Duration.microsecondsPerMillisecond, isUtc);
+    }
   }
   DateTime.fromMillisecondsSinceEpoch(
     int millisecondsSinceEpoch, {
@@ -719,12 +723,11 @@ class DateTime implements Comparable<DateTime> {
       _value == other.microsecondsSinceEpoch;
   int compareTo(DateTime other) =>
       _value.compareTo(other.microsecondsSinceEpoch);
-  // Modification: the calendar breakdown runs natively, as the VM's compiled code does, so that a DateTime does not
-  // cost a loop's operations; it gives the SDK's list of parts, by the _*_INDEX constants.
-  external static List<int> _computeUpperPart(int localMicros);
-  List<int> get _parts {
-    return __parts ??= _computeUpperPart(_localDateInUtcMicros);
-  }
+  // Modification: the calendar breakdown runs natively, as the VM's compiled code does, and each getter takes its
+  // own part, by the _*_INDEX constants, instead of keeping the SDK's list of parts, so that a DateTime costs neither
+  // a loop's operations nor the storage of a list.
+  external static int _upperPart(int localMicros, int index);
+  int _part(int index) => _upperPart(_localDateInUtcMicros, index);
   DateTime add(Duration duration) {
     return DateTime._withValue(_value + duration.inMicroseconds, isUtc: isUtc);
   }
@@ -737,15 +740,15 @@ class DateTime implements Comparable<DateTime> {
   int get millisecondsSinceEpoch =>
       _flooredDivision(_value, Duration.microsecondsPerMillisecond);
   int get microsecondsSinceEpoch => _value;
-  int get microsecond => _parts[_MICROSECOND_INDEX];
-  int get millisecond => _parts[_MILLISECOND_INDEX];
-  int get second => _parts[_SECOND_INDEX];
-  int get minute => _parts[_MINUTE_INDEX];
-  int get hour => _parts[_HOUR_INDEX];
-  int get day => _parts[_DAY_INDEX];
-  int get weekday => _parts[_WEEKDAY_INDEX];
-  int get month => _parts[_MONTH_INDEX];
-  int get year => _parts[_YEAR_INDEX];
+  int get microsecond => _part(_MICROSECOND_INDEX);
+  int get millisecond => _part(_MILLISECOND_INDEX);
+  int get second => _part(_SECOND_INDEX);
+  int get minute => _part(_MINUTE_INDEX);
+  int get hour => _part(_HOUR_INDEX);
+  int get day => _part(_DAY_INDEX);
+  int get weekday => _part(_WEEKDAY_INDEX);
+  int get month => _part(_MONTH_INDEX);
+  int get year => _part(_YEAR_INDEX);
   int get _localDateInUtcMicros {
     int micros = _value;
     if (isUtc) return micros;
