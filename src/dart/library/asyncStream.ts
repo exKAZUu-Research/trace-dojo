@@ -1,8 +1,4 @@
-/**
- * dart:async's streams: the SDK's, transcribed with every zone being the root zone, and `StackTrace.current` in place
- * of a trace the run's stack trace value, whose contents are unavailable as a thrown error's are. The source must not
- * contain `${`.
- */
+/** The Dart SDK's stream implementation transcribed for the root zone. */
 export const STREAM_SOURCE = String.raw`
 abstract mixin class Stream<T> {
   const Stream();
