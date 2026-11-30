@@ -43,7 +43,9 @@ export function checkCompoundAssign(c: Checker, expr: Extract<Expr, { kind: 'com
     overloadedCompound(c, expr, targetType, c.expr(expr.value, undefined));
   } else if (expr.op === '<<' || expr.op === '>>') {
     const valueType = early ?? c.expr(expr.value, undefined);
-    if (unknown) c.deferredChecks.push(() => checkShiftCompound(expr, targetType, valueType));
+    const v = numericOperand(valueType);
+    if (unknown || (v.kind === 'var' && !v.v.literal))
+      c.deferredChecks.push(() => checkShiftCompound(expr, targetType, valueType));
     else checkShiftCompound(expr, targetType, valueType);
   } else {
     numericCompound(c, expr, targetType, early ?? c.expr(expr.value, t));
@@ -58,7 +60,7 @@ function checkShiftCompound(expr: Extract<Expr, { kind: 'compoundAssign' }>, tar
     compileError(expr.span, missingAssignTrait(expr, target));
 }
 
-/** `a += b` of a target known only once the program's types are: `String += &str`, an operator impl, or numbers. */
+/** `a += b` of a target known only once the program's types are: `String += &str`, an operator impl, a shift, or numbers. */
 function deferredCompound(
   c: Checker,
   expr: Extract<Expr, { kind: 'compoundAssign' }>,
@@ -69,6 +71,7 @@ function deferredCompound(
   if (expr.op === '+' && known.kind === 'adt' && known.def.builtin === 'String')
     c.unifyOrError(expr.value.span, REF_STR, value);
   else if (isOverloadable(known)) overloadedCompound(c, expr, target, value);
+  else if (expr.op === '<<' || expr.op === '>>') checkShiftCompound(expr, target, value);
   else {
     numericCompound(c, expr, target, value);
     if (['&', '|', '^'].includes(expr.op) && normalize(shallow(resolve(target, true))).kind === 'float') {
