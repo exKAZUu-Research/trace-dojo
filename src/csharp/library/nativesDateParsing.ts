@@ -14,6 +14,7 @@ import {
   daysInMonth,
   LOCAL,
   LOCAL_OFFSET_TICKS,
+  localOffsetAt,
   nowTicks,
   partsOf,
   TICKS_PER_HOUR,
@@ -35,7 +36,9 @@ export interface ZonedTicks {
 export const MAX_OFFSET_TICKS = 14n * TICKS_PER_HOUR;
 
 function localTicks(date: ZonedTicks): bigint {
-  return date.offset === undefined ? date.ticks : date.ticks - date.offset + LOCAL_OFFSET_TICKS;
+  if (date.offset === undefined) return date.ticks;
+  const universal = date.ticks - date.offset;
+  return universal + localOffsetAt(universal + LOCAL_OFFSET_TICKS);
 }
 
 /**

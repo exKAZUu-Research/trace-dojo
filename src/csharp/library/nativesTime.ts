@@ -1,3 +1,4 @@
+import { CompileError } from '../../interpreter/diagnostics';
 import { type Culture, INVARIANT, providerCulture, requireGregorian } from '../cultures';
 import { MeteredText, type TextBudget } from '../meteredText';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
@@ -21,6 +22,23 @@ export const MAX_DATE_TICKS = 3_155_378_975_999_999_999n;
  * history, which differs only before 1888 (local mean time) and in the summer times of 1948 to 1951.
  */
 export const LOCAL_OFFSET_TICKS = 9n * TICKS_PER_HOUR;
+
+/** 1888-01-01, from which Japan's standard time has been 9 hours ahead of UTC. */
+const STANDARD_TIME_START_TICKS = 595_479_168_000_000_000n;
+
+/**
+ * The local offset at a local or UTC time: Japan's, 9 hours. Before 1888 Japan kept local mean time (+09:18:59) and in
+ * the summers of 1948 to 1951 it kept summer time, which only the time zone database knows, so those times are
+ * rejected rather than converted at a different offset.
+ */
+export function localOffsetAt(ticks: bigint): bigint {
+  const { year, month } = partsOf(ticks);
+  if (ticks < STANDARD_TIME_START_TICKS || (year >= 1948 && year <= 1951 && month >= 4 && month <= 9))
+    throw new CompileError([
+      { row: 0, message: '1888 年より前と 1948〜1951 年の夏の日本時間と UTC の変換は、この採点環境では使えません。' },
+    ]);
+  return LOCAL_OFFSET_TICKS;
+}
 /** The ticks of 1970-01-01, where JavaScript's clock starts. */
 export const UNIX_EPOCH_TICKS = 621_355_968_000_000_000n;
 
@@ -282,7 +300,7 @@ export function formatDate(
     if (isOffset) throw new PendingException('System.FormatException', 'Input string was not in a correct format.');
     // "U" writes the full date and time pattern of the value converted from local time to UTC, which stops at
     // DateTime.MinValue.
-    const universal = zone.kind === UTC ? ticks : clampedDateTicks(ticks - LOCAL_OFFSET_TICKS);
+    const universal = zone.kind === UTC ? ticks : clampedDateTicks(ticks - localOffsetAt(ticks));
     return customDate(zonedParts(universal, zone), culture.datePatterns.F, culture, new MeteredText(budget));
   }
   const isUniversal = format === 'r' || format === 'R' || format === 'u';
@@ -301,9 +319,17 @@ export function formatDate(
 
 function zonedParts(ticks: bigint, zone: DateZone): FormattedParts {
   if ('offset' in zone) return { ...partsOf(ticks), offset: zone.offset, roundTripZone: offsetText(zone.offset, 3) };
-  const roundTripZone = zone.kind === UTC ? 'Z' : zone.kind === LOCAL ? offsetText(LOCAL_OFFSET_TICKS, 3) : '';
-  // A DateTime of an unspecified kind writes the local offset, as one of local time does.
-  return { ...partsOf(ticks), offset: zone.kind === UTC ? 0n : LOCAL_OFFSET_TICKS, roundTripZone };
+  // A DateTime of an unspecified kind writes the local offset, as one of local time does. The offset is read only by
+  // the specifiers that write it, so that a time whose offset is unknown formats without them.
+  return {
+    ...partsOf(ticks),
+    get offset() {
+      return zone.kind === UTC ? 0n : localOffsetAt(ticks);
+    },
+    get roundTripZone() {
+      return zone.kind === UTC ? 'Z' : zone.kind === LOCAL ? offsetText(localOffsetAt(ticks), 3) : '';
+    },
+  };
 }
 
 /** A UTC offset as `z` writes it (`+9`), as `zz` does (`+09`), or as `zzz` does (`+09:00`). */
@@ -662,8 +688,12 @@ export function ticksOfParts(parts: Value[]): bigint {
 /** A DateTime converted between local time and UTC, which a DateTime of the target kind already is. */
 function converted(call: NativeCall, receiver: Value, kind: number): CsStruct {
   if (kindOf(receiver) === kind) return dateTime(call, ticksOf(receiver), kind);
-  const offset = kind === UTC ? -LOCAL_OFFSET_TICKS : LOCAL_OFFSET_TICKS;
-  return dateTime(call, clampedDateTicks(ticksOf(receiver) + offset), kind);
+  const ticks = ticksOf(receiver);
+  // A time less than the offset after DateTime.MinValue stops there at any offset of Japan's history.
+  if (kind === UTC)
+    return dateTime(call, ticks < LOCAL_OFFSET_TICKS ? 0n : clampedDateTicks(ticks - localOffsetAt(ticks)), kind);
+  const local = clampedDateTicks(ticks + LOCAL_OFFSET_TICKS);
+  return dateTime(call, clampedDateTicks(ticks + localOffsetAt(local)), kind);
 }
 
 /** `ToBinary`'s bit for local time, whose ticks it stores as UTC, which .NET keeps apart from the kind's bits. */
@@ -675,7 +705,7 @@ function toBinary(receiver: Value): bigint {
   const ticks = ticksOf(receiver);
   const kind = kindOf(receiver);
   if (kind !== LOCAL) return BigInt.asIntN(64, ticks | (BigInt(kind) << 62n));
-  const stored = ticks - LOCAL_OFFSET_TICKS;
+  const stored = ticks - localOffsetAt(ticks);
   return BigInt.asIntN(64, (stored < 0n ? TICKS_CEILING + stored : stored) | LOCAL_BINARY);
 }
 
@@ -684,7 +714,7 @@ function fromBinary(call: NativeCall, data: bigint): CsStruct {
   let ticks = bits & TICKS_MASK;
   if ((bits & LOCAL_BINARY) !== 0n) {
     if (ticks > TICKS_CEILING - TICKS_PER_DAY) ticks -= TICKS_CEILING;
-    ticks += LOCAL_OFFSET_TICKS;
+    ticks += localOffsetAt(ticks + LOCAL_OFFSET_TICKS);
     if (ticks < 0n) ticks += TICKS_PER_DAY;
   }
   if (ticks < 0n || ticks > MAX_DATE_TICKS)

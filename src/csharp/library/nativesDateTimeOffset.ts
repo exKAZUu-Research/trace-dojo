@@ -13,6 +13,7 @@ import {
   kindOf,
   LOCAL,
   LOCAL_OFFSET_TICKS,
+  localOffsetAt,
   MAX_DATE_TICKS,
   partsOf,
   TICKS_PER_DAY,
@@ -81,15 +82,23 @@ function setOffset(receiver: Value, clock: bigint, offset: bigint): Value {
   return undefined;
 }
 
+/** The local offset at a DateTimeOffset's instant, which its UTC ticks give. */
+function localUtcOffset(receiver: Value): bigint {
+  return localOffsetAt(clampedDateTicks(ticksOf(receiver) + LOCAL_OFFSET_TICKS));
+}
+
 /** The offset that a DateTime has as a DateTimeOffset: UTC's for UTC, and the local one for the other kinds. */
 function offsetOfKind(value: Value): bigint {
-  return kindOf(value) === UTC ? 0n : LOCAL_OFFSET_TICKS;
+  if (kindOf(value) === UTC) return 0n;
+  // A time less than the offset after DateTime.MinValue is out of range in UTC at any offset of Japan's history.
+  const ticks = ticksOf(value);
+  return ticks < LOCAL_OFFSET_TICKS ? LOCAL_OFFSET_TICKS : localOffsetAt(ticks);
 }
 
 /** The DateTimeOffset of a DateTime and an offset, which must be that of its kind unless it is unspecified. */
 function setDateTimeAndOffset(receiver: Value, value: Value, offset: bigint): Value {
   const kind = kindOf(value);
-  if (kind === LOCAL && offset !== LOCAL_OFFSET_TICKS)
+  if (kind === LOCAL && offset !== localOffsetAt(ticksOf(value)))
     fail(
       'System.ArgumentException',
       'The UTC Offset of the local dateTime parameter does not match the offset argument.',
@@ -148,7 +157,7 @@ export function formatDateTimeOffset(
   format: string | undefined,
   culture: Culture
 ): string {
-  const pattern = format || `${culture.datePatterns.d} ${culture.datePatterns.T} zzz`;
+  const pattern = format || offsetPattern(culture);
   return formatDate(budget, clockTicks(value), { offset: offsetOf(value) }, pattern, culture);
 }
 
@@ -163,10 +172,26 @@ function offsetText(call: NativeCall, receiver: Value, format: Value, provider?:
   );
 }
 
+/**
+ * .NET's `DateTimeOffsetPattern`: the short date and long time patterns, with the offset after them unless the long
+ * time pattern already writes one with an unquoted `z`.
+ */
+function offsetPattern(culture: Culture): string {
+  const pattern = `${culture.datePatterns.d} ${culture.datePatterns.T}`;
+  let quote: string | undefined;
+  for (let index = 0; index < pattern.length; index++) {
+    const char = pattern[index];
+    if (char === "'" || char === '"') quote = quote === char ? undefined : (quote ?? char);
+    else if (char === '\\' && quote === undefined) index++;
+    else if (char === 'z' && quote === undefined) return pattern;
+  }
+  return `${pattern} zzz`;
+}
+
 /** A DateTimeOffset of what Parse read: at the offset that the string has, or at the local one. */
 function parsedOffset(call: NativeCall, date: ZonedTicks | undefined): CsStruct {
   if (date === undefined) return dateTimeOffset(call, 0n, 0n);
-  return dateTimeOffset(call, date.ticks, date.offset ?? LOCAL_OFFSET_TICKS);
+  return dateTimeOffset(call, date.ticks, date.offset ?? localOffsetAt(date.ticks));
 }
 
 // ---- Natives ----
@@ -200,7 +225,7 @@ defineNatives({
   [`${DATE_TIME_OFFSET}.get_DateTime`]: (call, receiver) => dateTime(call, clockTicks(receiver)),
   [`${DATE_TIME_OFFSET}.get_UtcDateTime`]: (call, receiver) => dateTime(call, ticksOf(receiver), UTC),
   [`${DATE_TIME_OFFSET}.get_LocalDateTime`]: (call, receiver) =>
-    dateTime(call, clampedDateTicks(ticksOf(receiver) + LOCAL_OFFSET_TICKS), LOCAL),
+    dateTime(call, clampedDateTicks(ticksOf(receiver) + localUtcOffset(receiver)), LOCAL),
   [`${DATE_TIME_OFFSET}.get_Date`]: (call, receiver) =>
     dateTime(call, (clockTicks(receiver) / TICKS_PER_DAY) * TICKS_PER_DAY),
   [`${DATE_TIME_OFFSET}.get_Year`]: (_call, receiver) => partsOf(clockTicks(receiver)).year,
@@ -234,7 +259,7 @@ defineNatives({
   },
   [`${DATE_TIME_OFFSET}.ToUniversalTime`]: (call, receiver) => dateTimeOffset(call, ticksOf(receiver), 0n),
   [`${DATE_TIME_OFFSET}.ToLocalTime`]: (call, receiver) =>
-    dateTimeOffset(call, clampedDateTicks(ticksOf(receiver) + LOCAL_OFFSET_TICKS), LOCAL_OFFSET_TICKS),
+    dateTimeOffset(call, clampedDateTicks(ticksOf(receiver) + localUtcOffset(receiver)), localUtcOffset(receiver)),
   // Unix time counts whole units down from the UTC time, so a time just before 1970 is -1 second.
   [`${DATE_TIME_OFFSET}.ToUnixTimeSeconds`]: (_call, receiver) =>
     ticksOf(receiver) / TICKS_PER_SECOND - UNIX_EPOCH_SECONDS,
