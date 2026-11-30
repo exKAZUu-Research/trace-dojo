@@ -629,11 +629,12 @@ function forEachPart(
 /** The lifetimes a type names, with undefined for each it leaves out. */
 /**
  * The lifetimes a bound of an `impl Trait` names in its arguments and associated types, and those its `Fn` sugar's
- * result names (its own elided ones being the sugar's).
+ * parameters and result name (its own elided ones being the sugar's).
  */
 function boundLifetimes(bound: TraitRef): (string | undefined)[] {
   const types = [...bound.args, ...(bound.item ? [bound.item] : []), ...(bound.assoc?.values() ?? [])];
-  const sugar = bound.fnSig ? lifetimeNames(bound.fnSig.ret).filter((name) => name !== undefined && name !== "'_") : [];
+  const sugarTypes = bound.fnSig ? [...bound.fnSig.params, bound.fnSig.ret] : [];
+  const sugar = sugarTypes.flatMap(lifetimeNames).filter((name) => name !== undefined && name !== "'_");
   return [...types.flatMap(lifetimeNames), ...sugar];
 }
 
