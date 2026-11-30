@@ -80,8 +80,13 @@ export function checkAnnotatedParams(
   const higherRanked = ([param, region]: readonly [number, number, ...number[]]): boolean => {
     const type = params[param]?.type;
     if (!type) return false;
-    // A lifetime the enclosing item names may be the result's own, so only the outermost elided one is checked then.
-    if (namesLifetime(type)) return region === 0 && type.kind === 'ref' && !isNamed(type.lifetime);
+    // A lifetime the enclosing item names may be the result's own, so only the elided ones are checked then: by their
+    // positions when the type's references are laid out plainly, else only the outermost.
+    if (namesLifetime(type)) {
+      const elided = elidedRegions(type);
+      if (elided?.length === regions[param]?.length) return elided?.[region] === true;
+      return region === 0 && type.kind === 'ref' && !isNamed(type.lifetime);
+    }
     return regions[param]?.[region] !== staticRegion;
   };
   if (summary.edges.some(higherRanked)) errors.push({ span: summary.body, message: HIGHER_RANKED_RESULT });
@@ -117,6 +122,34 @@ function namesLifetime(type: TypeAst): boolean {
     }
     default: {
       return false;
+    }
+  }
+}
+
+/**
+ * For each region of a type made of references, tuples, arrays and slices, in the order its layout has them, whether
+ * its lifetime is elided; undefined for a type whose regions come from a path's own lifetimes or arguments.
+ */
+function elidedRegions(type: TypeAst): boolean[] | undefined {
+  switch (type.kind) {
+    case 'ref': {
+      const target = elidedRegions(type.target);
+      return target && [!isNamed(type.lifetime) && type.lifetime !== "'static", ...target];
+    }
+    case 'tuple': {
+      const elems = type.elems.map(elidedRegions);
+      return elems.every((elem) => elem !== undefined) ? elems.flat() : undefined;
+    }
+    case 'array':
+    case 'slice': {
+      return elidedRegions(type.elem);
+    }
+    case 'path': {
+      const plain = type.path.segments.every((segment) => !segment.lifetimes?.length && !segment.args?.length);
+      return plain ? [] : undefined;
+    }
+    default: {
+      return undefined;
     }
   }
 }
