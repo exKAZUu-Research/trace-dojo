@@ -255,7 +255,7 @@ function packedBytes(runtime: Runtime, bytes: Uint8Array): Value {
 }
 
 // The VM writes a string's UTF-8 encoding, in which an unpaired surrogate becomes U+FFFD.
-define('_writtenText', (runtime, _self, [bytes]) => textOfWrittenBytes(runtime, bytes));
+define('_textOfBytes', (runtime, _self, [bytes]) => textOfWrittenBytes(runtime, bytes));
 
 define('_File._write', (runtime, _self, [path, contents, append, failure, shownPath]) => {
   withFileErrors(

@@ -10970,6 +10970,24 @@ Future<void> main() async {
   });
 });
 
+test('Dart file sinks reject an incomplete UTF-8 write before a flush exposes it', () => {
+  const program = `import 'dart:io';
+Future<void> main() async {
+  final file = File('partial.txt');
+  final sink = file.openWrite();
+  sink.write('prefix');
+  await sink.flush();
+  sink.add([0xC3]);
+  await sink.flush();
+  file.writeAsStringSync('replacement');
+  sink.add([0xA9]);
+  await sink.close();
+}`;
+  const result = executeProgram('dart', program);
+  expect(result).toMatchObject({ kind: 'executed', finalFiles: { 'partial.txt': 'prefix' } });
+  expect(result.kind === 'executed' && result.uncaughtException).toContain('は、この採点環境では使えません。');
+});
+
 test('a File at /dev/stdin or /dev/fd/0 reads what remains of standard input, as SDK 3.13.7 does', () => {
   const program = `import 'dart:io';
 void main() {

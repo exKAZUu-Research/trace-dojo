@@ -10,32 +10,10 @@ void _requireUtf8(Encoding encoding) {
   if (encoding.name != "utf-8") _unavailable("UTF-8 以外の encoding によるファイルと標準入出力の読み書き");
 }
 
-/**
- * The text of bytes written to a file or a standard stream, which keeps a byte order mark, as the VM writes the bytes
- * as they are. Bytes given in parts go through one decoder, _bytesDecoder, which keeps a character the parts split
- * until the next part; finishing it fails a character left unfinished.
- */
-String _textOfBytes(List<int> bytes, [_Utf8Decoder? parts]) {
-  if (parts == null) return _writtenText(bytes);
-  try {
-    return parts.convertChunked(bytes, 0, null);
-  } on FormatException {
-    _unavailable("UTF-8 でないバイト列の書き込み");
-  }
-}
-
-external String _writtenText(List<int> bytes);
+external String _textOfBytes(List<int> bytes);
 
 /** The text a UTF-8 decoder gives for a file's contents, which drops one byte order mark at the start. */
 String _withoutBom(String text) => text.startsWith("\uFEFF") ? text.substring(1) : text;
-
-void _finishText(_Utf8Decoder parts) {
-  try {
-    parts.flush(StringBuffer());
-  } on FormatException {
-    _unavailable("UTF-8 でないバイト列の書き込み");
-  }
-}
 
 class OSError implements IOException {
   static const int noErrorCode = -1;
@@ -729,7 +707,7 @@ class _StreamSinkImpl<T> implements StreamSink<T> {
     final opened = target is _FileStreamConsumer ? (target as _FileStreamConsumer)._opened : null;
     if (opened != null) {
       // As the consumer's own failure does, nothing waits on this close, which fails a file already closed.
-      final channel = _WriteChannel(opened.writeFrom, () => opened.close(finishText: false), defers: true);
+      final channel = _WriteChannel(opened.writeFrom, opened.close, defers: true);
       return (channel as EventSink<T>, channel.done);
     }
     final controller = StreamController<T>(sync: true);
@@ -905,9 +883,8 @@ class _FileStreamConsumer implements StreamConsumer<List<int>> {
     late StreamSubscription<List<int>> _subscription;
     void error(e, StackTrace stackTrace) {
       _subscription.cancel();
-      // As in the SDK, nothing waits on this close, which fails a file already closed; a character the stream left
-      // unfinished does not fail it, since the VM's file holds bytes.
-      openedFile.close(finishText: false);
+      // As in the SDK, nothing waits on this close, which fails a file already closed.
+      openedFile.close();
       completer.completeError(e, stackTrace);
     }
     // As the SDK's, the subscription pauses while a chunk's write is in flight, which reaches the file after the code
@@ -941,8 +918,6 @@ class _FileStreamConsumer implements StreamConsumer<List<int>> {
  * do not move and which follows the file after a rename or delete.
  */
 class _OpenedFile {
-  /** The file holds text, so the bytes of a character written in parts wait for the rest of it. */
-  final _Utf8Decoder _parts = _bytesDecoder();
   final String _path;
   bool _isClosed = false;
   _OpenedFile._(this._path);
@@ -962,13 +937,12 @@ class _OpenedFile {
   }
   void writeFrom(List<int> bytes) {
     _requireOpen();
-    _writeOpened(_textOfBytes(bytes, _parts));
+    _writeOpened(_textOfBytes(bytes));
   }
-  Future<void> close({bool finishText = true}) {
+  Future<void> close() {
     try {
       _requireOpen();
       _isClosed = true;
-      if (finishText) _finishText(_parts);
     } catch (error, stackTrace) {
       return Future.error(error, stackTrace);
     }

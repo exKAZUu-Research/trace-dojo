@@ -990,7 +990,7 @@ function unfinishedTail(bytes: Uint8Array): number {
 
 /**
  * The text of bytes a run writes to a standard stream, which holds text: bytes that are not UTF-8 are rejected, as
- * dart:io's _textOfBytes rejects them. A byte order mark stays, as the VM writes the bytes as they are.
+ * file writes do. A byte order mark stays, as the VM writes the bytes as they are.
  */
 export function textOfWrittenBytes(runtime: Runtime, bytes: Value): string {
   const read = readByteList(runtime, bytes, 'buffer', (value) =>
