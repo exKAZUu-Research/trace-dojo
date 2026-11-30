@@ -464,9 +464,11 @@ function validateCast(c: Checker, expr: Extract<Expr, { kind: 'cast' }>, sourceT
     return ok();
   }
   if (c.unifier.tryUnify(s, t)) return ok();
-  if (isRawPointer(s) && isRawPointer(t)) return rawPointerCast(c, expr, s, t);
   // `as` also applies the coercions (`Box::new(1) as Box<dyn Display>`).
-  if (s.kind !== 'var' && c.tryCoerce(expr.operand, sourceType, target)) return ok();
+  const converted =
+    pointerCast(c, expr, s, t) ??
+    (s.kind !== 'var' && c.tryCoerce(expr.operand, sourceType, target) ? ok() : undefined);
+  if (converted) return converted;
   if (s.kind === 'var') compileError(expr.span, '型が決まらないので、as で変換できません。');
   if (t.kind === 'char') {
     compileError(
@@ -481,6 +483,15 @@ function validateCast(c: Checker, expr: Extract<Expr, { kind: 'cast' }>, sourceT
 }
 
 /** A cast between raw pointers may add or drop `mut`; one to another pointee reinterprets memory, beyond this environment. */
+/** A cast between raw pointers, or one refused between a raw pointer and an integer; undefined for other casts. */
+function pointerCast(c: Checker, expr: Extract<Expr, { kind: 'cast' }>, s: Type, t: Type): Type | undefined {
+  if (isRawPointer(s) && isRawPointer(t)) return rawPointerCast(c, expr, s, t);
+  if ((isRawPointer(t) && (s.kind === 'int' || s.kind === 'var')) || (isRawPointer(s) && t.kind === 'int')) {
+    compileError(expr.span, '整数と生ポインタの間の as の変換は、この採点環境では使えません。');
+  }
+  return undefined;
+}
+
 function rawPointerCast(
   c: Checker,
   expr: Extract<Expr, { kind: 'cast' }>,
