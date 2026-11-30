@@ -941,30 +941,28 @@ final class JsonDecoder extends Converter<String, Object?> {
   const JsonDecoder([Object? Function(Object? key, Object? value)? reviver]) : _reviver = reviver;
   dynamic convert(String input) => _jsonDecode(input, _reviver);
   Stream<Object?> bind(Stream<String> stream) {
-    // The SDK's chunked parser runs a reviver as each element completes while chunks arrive, which parsing the text
-    // once at the end cannot give.
+    // The SDK runs the reviver as elements complete, before this decoder builds the final value.
     if (_reviver != null) _unavailable("reviver を指定した json.decoder のストリーム");
-    return Stream<Object?>.eventTransformed(stream, (EventSink<Object?> sink) => _JsonStringDecoderSink(sink, _reviver));
+    return Stream<Object?>.eventTransformed(stream, _JsonStringDecoderSink.new);
   }
 }
 
 /**
  * In place of the SDK's _JsonStringDecoderSink, whose chunked parser (the VM's convert_patch.dart) reads each chunk
- * as it comes: the chunks are kept and the text is parsed once when the stream ends, which is when the SDK gives the
- * value too. A text that ends too early fails there, as the chunked parser fails it, at the end of the last chunk; an
- * error before the end the chunked parser reports in the chunk it is in and goes on from its own state, with a second
- * error or a value it had completed, so such a text is reported as unavailable.
+ * as it comes. Each chunk is checked for errors before the decoder waits for another chunk. The complete value is
+ * built at the end of the stream. Recovering from a malformed chunk is unavailable because the SDK continues from
+ * its parser state and can emit another error or an earlier value.
  */
 class _JsonStringDecoderSink implements EventSink<String> {
   final EventSink<Object?> _sink;
-  final Object? Function(Object? key, Object? value)? _reviver;
   final StringBuffer _text = StringBuffer();
   String _lastChunk = "";
 
-  _JsonStringDecoderSink(this._sink, this._reviver);
+  _JsonStringDecoderSink(this._sink);
 
   void add(String chunk) {
     _text.write(chunk);
+    if (chunk.isNotEmpty) _checkChunk(chunk);
     _lastChunk = chunk;
   }
 
@@ -976,16 +974,15 @@ class _JsonStringDecoderSink implements EventSink<String> {
     final text = _text.toString();
     Object? value;
     try {
-      value = _jsonDecode(text, _reviver);
+      value = _jsonDecode(text, null);
     } on FormatException catch (error) {
-      if (error.offset != text.length) {
-        _unavailable("途中に JSON として読めない部分があるテキストを流す json.decoder のストリーム");
-      }
       throw FormatException(error.message, _lastChunk, _lastChunk.length);
     }
     _sink.add(value);
     _sink.close();
   }
+
+  external void _checkChunk(String chunk);
 }
 
 const Utf8Codec utf8 = Utf8Codec();

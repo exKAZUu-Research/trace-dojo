@@ -4,7 +4,7 @@ import { formatDouble } from '../format';
 import { HashStore } from '../hashStore';
 import { DartThrow, type Runtime } from '../runtime';
 import { coreTypes, DYNAMIC, interfaceType } from '../types';
-import { DartList, DartObject, DartPackedList, type Value } from '../values';
+import { DartList, DartObject, DartPackedList, type NativeState, type Value } from '../values';
 import { appendJsonQuoted, StringParts } from './boundedStringParts';
 import { forEachEntry, newMap } from './nativeCollections';
 import {
@@ -230,112 +230,165 @@ const JSON_STRING_ESCAPES: Readonly<Record<string, string | undefined>> = {
   t: '\t',
 };
 
-/** A JSON parser that keeps Dart's distinction of ints and doubles and reports Dart's FormatException messages. */
+type JsonRead<T> = Generator<void, T, void>;
+
+/** Parses Dart JSON values or checks a stream incrementally without building a duplicate value. */
 class JsonParser {
-  position = 0;
+  private position = 0;
+  private validation: JsonRead<Value> | undefined;
 
   constructor(
     private readonly runtime: Runtime,
-    private readonly text: string,
-    private readonly reviver: Value
+    private text: string,
+    private readonly reviver: Value,
+    private readonly validatingStream = false
   ) {}
 
-  fail(message: string, offset = this.position): never {
-    this.runtime.throwError('FormatException', '', [message, this.text, BigInt(offset)]);
-  }
-
-  skipSpace(): void {
-    while (this.position < this.text.length && ' \t\n\r'.includes(this.text[this.position])) this.position++;
-  }
-
   parse(): Value {
-    this.skipSpace();
-    const value = this.value();
-    this.skipSpace();
+    return this.complete(this.read());
+  }
+
+  checkChunk(chunk: string): void {
+    this.runtime.spendString(chunk.length);
+    this.text = chunk;
+    this.position = 0;
+    this.validation ??= this.read();
+    this.validation.next();
+  }
+
+  private complete<T>(read: JsonRead<T>): T {
+    const result = read.next();
+    if (!result.done) throw new Error('JSON parsing suspended with complete input.');
+    return result.value;
+  }
+
+  private *read(): JsonRead<Value> {
+    yield* this.skipSpace();
+    const value = yield* this.value();
+    yield* this.skipSpace();
     if (this.position < this.text.length) this.fail('Unexpected character');
     return this.revive(undefined, value);
   }
 
-  // code-gauge-allow duplicateLines -- Each function handles its own construct; the shared shape reads better than a helper with flags.
-  value(): Value {
+  private fail(message: string, offset = this.position): never {
+    if (this.validatingStream) {
+      return throwUnavailable(
+        this.runtime,
+        '途中に JSON として読めない部分があるテキストを流す json.decoder のストリーム'
+      );
+    }
+    return this.runtime.throwError('FormatException', '', [message, this.text, BigInt(offset)]);
+  }
+
+  /** Input can be replaced once the parser has reached its end. Only validation can suspend. */
+  private *hasInput(): JsonRead<boolean> {
+    while (this.position >= this.text.length) {
+      if (!this.validatingStream) return false;
+      yield;
+    }
+    return true;
+  }
+
+  private *skipSpace(): JsonRead<void> {
+    do {
+      while (this.position < this.text.length && ' \t\n\r'.includes(this.text[this.position])) this.position++;
+    } while (this.position >= this.text.length && (yield* this.hasInput()));
+  }
+
+  // code-gauge-allow duplicateLines -- Both runtimes dispatch the same JSON tokens. Dart's parser supports suspension.
+  private *value(): JsonRead<Value> {
     this.runtime.spend();
-    if (this.position >= this.text.length) this.fail('Unexpected end of input');
+    if (!(yield* this.hasInput())) this.fail('Unexpected end of input');
     const char = this.text[this.position];
-    if (char === '{') return this.object();
-    if (char === '[') return this.array();
-    if (char === '"') return this.string();
-    if (char === '-' || (char >= '0' && char <= '9')) return this.number();
+    if (char === '{') return yield* this.object();
+    if (char === '[') return yield* this.array();
+    if (char === '"') return yield* this.string();
+    if (char === '-' || (char >= '0' && char <= '9')) return yield* this.number();
     for (const [word, result] of [
       ['true', true],
       ['false', false],
       ['null', undefined],
     ] as const) {
-      if (char === word[0]) return this.keyword(word, result);
+      if (char === word[0]) return yield* this.keyword(word, result);
     }
     return this.fail('Unexpected character');
   }
 
-  /** A keyword cut short by the end of the text is reported at the end, and a misspelled one at its start. */
-  keyword(word: string, result: Value): Value {
+  private *keyword(word: string, result: Value): JsonRead<Value> {
     const start = this.position;
-    const rest = this.text.slice(start, start + word.length);
-    if (rest === word) {
-      this.position += word.length;
-      return result;
-    }
-    if (rest.length < word.length && word.startsWith(rest)) this.fail('Unexpected end of input', this.text.length);
-    return this.fail('Unexpected character', start);
-  }
-
-  object(): Value {
-    this.position++;
-    const map = newMap(this.runtime, interfaceType(coreTypes.string), DYNAMIC);
-    const store = map.native as HashStore;
-    return this.readContainer(map, '}', () => {
-      if (this.position >= this.text.length) this.fail('Unexpected end of input');
-      if (this.text[this.position] !== '"') this.fail('Unexpected character');
-      const key = this.string();
-      this.skipSpace();
-      if (this.position >= this.text.length) this.fail('Unexpected end of input');
-      if (this.text[this.position] !== ':') this.fail('Unexpected character');
+    for (const char of word) {
+      if (!(yield* this.hasInput())) this.fail('Unexpected end of input', this.text.length);
+      if (this.text[this.position] !== char) this.fail('Unexpected character', start);
       this.position++;
-      this.skipSpace();
-      const value = this.value();
-      return () => store.set(key, this.revive(key, value));
-    });
+    }
+    return result;
   }
 
-  array(): Value {
+  private *object(): JsonRead<Value> {
     this.position++;
-    const list = newList(this.runtime, DYNAMIC, []);
-    return this.readContainer(list, ']', () => {
-      const value = this.value();
-      return () => {
+    const map = this.validatingStream ? undefined : newMap(this.runtime, interfaceType(coreTypes.string), DYNAMIC);
+    const store = map?.native as HashStore | undefined;
+    return yield* this.readContainer(map, '}', () => this.objectEntry(store));
+  }
+
+  private *objectEntry(store: HashStore | undefined): JsonRead<(() => void) | undefined> {
+    if (this.position >= this.text.length) this.fail('Unexpected end of input');
+    if (this.text[this.position] !== '"') this.fail('Unexpected character');
+    const key = yield* this.string();
+    yield* this.skipSpace();
+    if (this.position >= this.text.length) this.fail('Unexpected end of input');
+    if (this.text[this.position] !== ':') this.fail('Unexpected character');
+    this.position++;
+    yield* this.skipSpace();
+    const value = yield* this.value();
+    return store && (() => store.set(key, this.revive(key, value)));
+  }
+
+  private *array(): JsonRead<Value> {
+    this.position++;
+    const list = this.validatingStream ? undefined : newList(this.runtime, DYNAMIC, []);
+    return yield* this.readContainer(list, ']', () => this.arrayEntry(list));
+  }
+
+  private *arrayEntry(list: DartList | undefined): JsonRead<(() => void) | undefined> {
+    const value = yield* this.value();
+    return (
+      list &&
+      (() => {
         const element = this.revive(BigInt(list.elements.length), value);
         this.runtime.allocate(1);
         list.elements.push(element);
-      };
-    });
+      })
+    );
   }
 
-  private readContainer(container: DartObject, close: string, read: () => () => void): Value {
-    return this.runtime.withCallRoots(container, { positional: [], named: undefined }, () => {
-      this.skipSpace();
-      if (this.text[this.position] === close) {
-        this.position++;
-        return container;
-      }
-      for (;;) {
-        this.skipSpace();
-        const commit = read();
-        this.skipSpace();
-        if (this.position >= this.text.length) this.fail('Unexpected end of input');
-        const delimiter = this.text[this.position++];
-        if (delimiter !== close && delimiter !== ',') this.fail('Unexpected character', this.position - 1);
-        commit();
-        if (delimiter === close) return container;
-      }
-    });
+  private *readContainer(
+    container: DartObject | undefined,
+    close: string,
+    read: () => JsonRead<(() => void) | undefined>
+  ): JsonRead<Value> {
+    const parts = this.containerParts(close, read);
+    if (this.validatingStream) yield* parts;
+    else this.runtime.withCallRoots(container, { positional: [], named: undefined }, () => this.complete(parts));
+    return container;
+  }
+
+  private *containerParts(close: string, read: () => JsonRead<(() => void) | undefined>): JsonRead<void> {
+    yield* this.skipSpace();
+    if (this.text[this.position] === close) {
+      this.position++;
+      return;
+    }
+    for (;;) {
+      yield* this.skipSpace();
+      const commit = yield* read();
+      yield* this.skipSpace();
+      if (this.position >= this.text.length) this.fail('Unexpected end of input');
+      const delimiter = this.text[this.position++];
+      if (delimiter !== close && delimiter !== ',') this.fail('Unexpected character', this.position - 1);
+      commit?.();
+      if (delimiter === close) return;
+    }
   }
 
   private revive(key: Value, value: Value): Value {
@@ -346,51 +399,56 @@ class JsonParser {
     );
   }
 
-  string(): string {
+  private *string(): JsonRead<string> {
     this.position++;
-    const result = new StringParts();
-    while (this.position < this.text.length) {
+    const result = this.validatingStream ? undefined : new StringParts();
+    while (yield* this.hasInput()) {
       this.runtime.spend();
       ORDINARY_JSON_STRING.lastIndex = this.position;
       const run = ORDINARY_JSON_STRING.exec(this.text);
       if (run) {
         this.runtime.spendString(run[0].length);
-        result.append(run[0]);
+        result?.append(run[0]);
         this.position = ORDINARY_JSON_STRING.lastIndex;
         continue;
       }
       const char = this.text[this.position++];
-      if (char === '"') return result.text();
+      if (char === '"') return result?.text() ?? '';
       if (char !== '\\') this.fail('Control character in string', this.position - 1);
-      result.append(this.stringEscape());
+      const escape = yield* this.stringEscape();
+      result?.append(escape);
     }
     return this.fail('Unterminated string', this.text.length);
   }
 
-  private stringEscape(): string {
-    if (this.position >= this.text.length) this.fail('Unterminated string', this.text.length);
+  private *stringEscape(): JsonRead<string> {
+    if (!(yield* this.hasInput())) this.fail('Unterminated string', this.text.length);
     const escape = this.text[this.position++];
     const simple = JSON_STRING_ESCAPES[escape];
     if (simple !== undefined) return simple;
     if (escape !== 'u') this.fail('Unrecognized string escape', this.position);
-    const hex = this.text.slice(this.position, this.position + 4);
-    if (!/^[\da-fA-F]*$/.test(hex)) this.fail('Invalid unicode escape', this.position - 1);
-    if (hex.length < 4) this.fail('Unterminated string', this.text.length);
-    this.position += 4;
+    const start = this.position - 1;
+    let hex = '';
+    while (hex.length < 4) {
+      if (!(yield* this.hasInput())) this.fail('Unterminated string', this.text.length);
+      const digit = this.text[this.position++];
+      if (!/^[\da-fA-F]$/.test(digit)) this.fail('Invalid unicode escape', start);
+      hex += digit;
+    }
     return String.fromCodePoint(Number.parseInt(hex, 16));
   }
 
-  /** Numbers as the SDK's parser reads them, which reports a number cut short by the end of the text separately. */
-  number(): Value {
+  private *number(): JsonRead<Value> {
     const start = this.position;
     if (this.text[this.position] === '-') {
       this.position++;
-      this.requireMore();
+      yield* this.requireMore();
       if (!this.isDigit()) this.fail('Missing expected digit', this.position);
     }
-    this.integerPart();
-    const hasFraction = this.fractionPart();
-    const hasExponent = this.exponentPart();
+    yield* this.integerPart();
+    const hasFraction = yield* this.fractionPart();
+    const hasExponent = yield* this.exponentPart();
+    if (this.validatingStream) return;
     const literal = this.text.slice(start, this.position);
     if (!hasFraction && !hasExponent) {
       const value = BigInt(literal);
@@ -399,41 +457,40 @@ class JsonParser {
     return Number(literal);
   }
 
-  private integerPart(): void {
+  private *integerPart(): JsonRead<void> {
     if (this.text[this.position] === '0') {
       this.position++;
-      if (this.isDigit()) this.fail('Unexpected character', this.position);
+      if ((yield* this.hasInput()) && this.isDigit()) this.fail('Unexpected character', this.position);
       return;
     }
-    this.skipDigits();
+    yield* this.skipDigits();
   }
 
-  private fractionPart(): boolean {
+  private *fractionPart(): JsonRead<boolean> {
     if (this.text[this.position] !== '.') return false;
     this.position++;
-    this.requireMore();
+    yield* this.requireMore();
     if (!this.isDigit()) this.fail('Unexpected character', this.position);
-    this.skipDigits();
+    yield* this.skipDigits();
     return true;
   }
 
-  private exponentPart(): boolean {
+  private *exponentPart(): JsonRead<boolean> {
     const char = this.text[this.position];
     if (char !== 'e' && char !== 'E') return false;
     this.position++;
-    this.requireMore();
+    yield* this.requireMore();
     if (this.text[this.position] === '+' || this.text[this.position] === '-') {
       this.position++;
-      this.requireMore();
+      yield* this.requireMore();
     }
     if (!this.isDigit()) this.fail('Missing expected digit', this.position);
-    this.skipDigits();
+    yield* this.skipDigits();
     return true;
   }
 
-  /** A number that the end of the text cuts short is unterminated, which the SDK reports at the end. */
-  private requireMore(): void {
-    if (this.position >= this.text.length) this.fail('Unterminated number literal', this.text.length);
+  private *requireMore(): JsonRead<void> {
+    if (!(yield* this.hasInput())) this.fail('Unterminated number literal', this.text.length);
   }
 
   private isDigit(): boolean {
@@ -441,14 +498,31 @@ class JsonParser {
     return this.position < this.text.length && char >= '0' && char <= '9';
   }
 
-  private skipDigits(): void {
-    while (this.isDigit()) this.position++;
+  private *skipDigits(): JsonRead<void> {
+    do {
+      while (this.isDigit()) this.position++;
+    } while (this.position >= this.text.length && (yield* this.hasInput()));
   }
 }
 
 define('_jsonDecode', (runtime, _receiver, [source, reviver]) =>
   new JsonParser(runtime, stringArg(runtime, source, 'source'), reviver).parse()
 );
+
+interface JsonStreamState extends NativeState {
+  validator: JsonParser;
+}
+
+define('_JsonStringDecoderSink._checkChunk', (runtime, receiver, [chunk]) => {
+  const sink = receiver as DartObject;
+  const state = (sink.native as JsonStreamState | undefined) ?? {
+    validator: new JsonParser(runtime, '', undefined, true),
+    values: () => [],
+  };
+  sink.native = state;
+  state.validator.checkChunk(stringArg(runtime, chunk, 'chunk'));
+  return;
+});
 
 // UTF-8 and Base64
 

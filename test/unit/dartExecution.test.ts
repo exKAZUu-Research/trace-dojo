@@ -9967,6 +9967,32 @@ Future<void> main() async {
   });
 });
 
+test('Dart rejects malformed JSON while its input stream is still open', () => {
+  const program = `import 'dart:async';
+import 'dart:convert';
+Future<void> main() async {
+  final input = StreamController<String>();
+  final result = input.stream.transform(json.decoder).first;
+  input.add('[1');
+  input.add(' 2');
+  await result;
+  await input.close();
+}`;
+  const result = executeProgram('dart', program);
+  expect(result.kind === 'executed' && result.uncaughtException).toContain('json.decoder');
+});
+
+test('Dart decodes a large JSON string streamed in chunks within the operation budget', () => {
+  const program = `import 'dart:convert';
+Future<void> main() async {
+  final quote = String.fromCharCode(34);
+  final chunks = [quote, ...List<String>.filled(100, 'a' * 9000), quote];
+  final result = await Stream.fromIterable(chunks).transform(json.decoder).first;
+  print((result as String).length);
+}`;
+  expect(executeProgram('dart', program)).toMatchObject({ kind: 'executed', stdout: '900000\n' });
+});
+
 test('turtle collection skips primitive lists while following reference lists', () => {
   const source = `void main() {
   final numbers = List<num?>.filled(100000, 1);
