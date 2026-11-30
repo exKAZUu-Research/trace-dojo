@@ -954,7 +954,12 @@ export function textOfWrittenPart(runtime: Runtime, pending: number[], bytes: Va
   const read = readByteList(runtime, bytes, 'buffer', (value) =>
     value >= 0n && value <= 0xffn ? Number(value) : 0xff
   );
-  const all = pending.length > 0 ? Uint8Array.of(...pending, ...read) : read;
+  let all = read;
+  if (pending.length > 0) {
+    all = new Uint8Array(pending.length + read.length);
+    all.set(pending);
+    all.set(read, pending.length);
+  }
   const cut = all.length - unfinishedTail(all);
   pending.splice(0, pending.length, ...all.subarray(cut));
   try {
