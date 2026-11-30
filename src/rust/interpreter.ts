@@ -8,7 +8,7 @@ import { dropInTurn, Dropper } from './drops';
 import { Formatter, type Spec } from './fmt';
 import { normalize } from './infer';
 import { compileError, type Module, type Program } from './items';
-import { isUserIterator, unboxed } from './iterTypes';
+import { innerUserIterator } from './iterTypes';
 import { type NativeContext, NATIVES } from './natives';
 import { toIterator } from './natives/iterators';
 import { receiverIter } from './natives/threads';
@@ -35,6 +35,7 @@ import {
   type FnDef,
   type ImplDef,
   mapChildren,
+  ref,
   resolve,
   shallow,
   substitute,
@@ -359,12 +360,9 @@ export class Interpreter implements CallSupport {
 
   toIter(value: Value, from: Type, span: Span = NO_SPAN): Value {
     const type = this.revealType(from);
-    if (!(value instanceof IterValue) && isUserIterator(type)) return this.userIterator(value, type);
     // A `Box` holds its value as it is, so a boxed iterator of the program's is iterated as that iterator.
-    const inner = unboxed(type);
-    if (inner !== normalize(shallow(type)) && isUserIterator(inner) && !(value instanceof IterValue)) {
-      return this.userIterator(value, inner);
-    }
+    const user = value instanceof IterValue ? undefined : innerUserIterator(type);
+    if (user) return this.userIterator(value, user.borrowed ? ref(user.iterator, true) : user.iterator);
     const boxed = this.boxedUserIterator(value, type);
     if (boxed) return boxed;
     const receiver = stripRefs(type);
@@ -381,14 +379,16 @@ export class Interpreter implements CallSupport {
     let holder: Value = value;
     while (isPlace(holder) && !(holder.get() instanceof DynValue)) holder = holder.get();
     const dynamic = derefAll(holder);
-    if (!(dynamic instanceof DynValue) || !isUserIterator(dynamic.type)) return undefined;
-    if (normalize(shallow(type)).kind !== 'ref') return this.userIterator(derefAll(dynamic.value), dynamic.type);
+    if (!(dynamic instanceof DynValue)) return undefined;
+    const user = innerUserIterator(dynamic.type);
+    if (!user) return undefined;
+    if (normalize(shallow(type)).kind !== 'ref') return this.userIterator(derefAll(dynamic.value), user.iterator);
     const outer = holder as Place;
     const concrete = new AccessorPlace(
       () => (outer.get() as DynValue).value,
       (next) => outer.set(new DynValue(dynamic.type, next))
     );
-    return this.userIterator(concrete, { kind: 'ref', mutable: true, target: dynamic.type });
+    return this.userIterator(concrete, ref(user.iterator, true));
   }
 
   private userIterator(value: Value, type: Type): IterValue {

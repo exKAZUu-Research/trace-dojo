@@ -48,8 +48,6 @@ export function intoIterItem(type: Type): Type | undefined {
   if (t.kind === 'ref') return borrowedIterItem(t);
   if (t.kind !== 'adt') return undefined;
   if (!t.def.builtin) return userIteratorItem(t);
-  // A `Box` of the program's iterator is an iterator of its items too.
-  if (t.def.builtin === 'Box' && isUserIterator(unboxed(t))) return userIteratorItem(unboxed(t));
   switch (t.def.builtin) {
     case 'CaseIter': {
       return CHAR;
@@ -74,9 +72,9 @@ export function intoIterItem(type: Type): Type | undefined {
       return t.args[0];
     }
     case 'Box': {
-      // `Box<[T]>` iterates its elements by value.
+      // `Box<[T]>` iterates its elements by value, and `Box<I>` of an iterator is one (`impl Iterator for Box<I>`).
       const content = normalize(shallow(t.args[0]));
-      return content.kind === 'slice' ? content.elem : undefined;
+      return content.kind === 'slice' ? content.elem : iteratorItem(content);
     }
     case 'Range':
     case 'RangeInclusive':
@@ -93,13 +91,18 @@ function borrowedIterItem(type: Extract<Type, { kind: 'ref' }>): Type | undefine
   const target = normalize(shallow(type.target));
   // Only `&Receiver` iterates (`for x in &rx`); a `&mut` of one is no iterator.
   if (target.kind === 'adt' && target.def.builtin === 'Receiver' && !type.mutable) return target.args[0];
-  // `impl Iterator for &mut I` of std makes a `&mut` of the program's iterator one too.
-  if (type.mutable && target.kind === 'adt' && !target.def.builtin) return userIteratorItem(target);
+  // `impl Iterator for &mut I` of std makes a `&mut` of an iterator one too.
+  const forwarded = type.mutable ? iteratorItem(target) : undefined;
+  if (forwarded) return forwarded;
   if (target.kind === 'array' || target.kind === 'slice') return ref(target.elem, type.mutable);
-  if (target.kind !== 'adt') return undefined;
-  // A range is an iterator, so a `&mut` of one is too.
-  if (RANGE_SHAPES[target.def.builtin as string]) return type.mutable ? rangeItem(target) : undefined;
-  return borrowedCollectionItem(target, type.mutable);
+  return target.kind === 'adt' ? borrowedCollectionItem(target, type.mutable) : undefined;
+}
+
+/** The items of a type that is an iterator itself, not only a collection that makes one. */
+function iteratorItem(type: Type): Type | undefined {
+  const abstract = type.kind === 'param' || type.kind === 'opaque';
+  const iterates = abstract ? iterationBound(type)?.trait.builtin === 'Iterator' : isIterator(type);
+  return iterates ? intoIterItem(type) : undefined;
 }
 
 function rangeItem(range: Extract<Type, { kind: 'adt' }>): Type | undefined {
@@ -133,9 +136,6 @@ function borrowedCollectionItem(target: Extract<Type, { kind: 'adt' }>, mutable:
     case 'Option':
     case 'Result': {
       return ref(target.args[0], mutable);
-    }
-    case 'Iter': {
-      return mutable ? target.args[0] : undefined;
     }
     default: {
       return undefined;
@@ -223,6 +223,39 @@ function userIteratorItem(type: Type): Type | undefined {
   return found && item && substitute(item, found.subst);
 }
 
+export const ITERATOR_BUILTINS: ReadonlySet<string> = new Set([
+  'Iter',
+  'Range',
+  'RangeInclusive',
+  'RangeFrom',
+  'CaseIter',
+  'EscapeDefault',
+  'EscapeUnicode',
+]);
+
+/** Whether a type is an iterator itself, not only a collection that makes one: `IterImpl`, a range, or `&mut` of one. */
+export function isIterator(type: Type): boolean {
+  if (dynIteratorTarget(type)) return true;
+  const shown = normalize(shallow(type));
+  const t = shown.kind === 'ref' && shown.mutable ? normalize(shallow(shown.target)) : shown;
+  if (t.kind === 'param' || t.kind === 'opaque') return true;
+  if (isUserIterator(t)) return true;
+  // A `Box` of an iterator is one too (`impl<I: Iterator> Iterator for Box<I>`).
+  if (t.kind === 'adt' && t.def.builtin === 'Box') return isIterator(t.args[0]);
+  return t.kind === 'adt' && ITERATOR_BUILTINS.has(t.def.builtin as string);
+}
+
+/** The program's iterator inside `&mut`s and `Box`es (`&mut Box<&mut C>` gives `C`), and whether a `&mut` reaches it. */
+export function innerUserIterator(type: Type): { iterator: Type; borrowed: boolean } | undefined {
+  let t = normalize(shallow(type));
+  let borrowed = false;
+  while ((t.kind === 'ref' && t.mutable) || (t.kind === 'adt' && t.def.builtin === 'Box')) {
+    borrowed ||= t.kind === 'ref';
+    t = normalize(shallow(t.kind === 'ref' ? t.target : t.args[0]));
+  }
+  return isUserIterator(t) ? { iterator: t, borrowed } : undefined;
+}
+
 export function isUserIterator(type: Type): boolean {
   const t = normalize(shallow(type));
   if (t.kind === 'ref') return t.mutable && userIteratorImpl(t.target) !== undefined;
@@ -230,12 +263,6 @@ export function isUserIterator(type: Type): boolean {
 }
 
 /** The iterator that `&mut I` or `Box<I>` (whose `I` may be a trait object) forwards `Iterator`'s methods to. */
-/** The type inside however many `Box`es (`Box<Box<C>>` gives `C`). */
-export function unboxed(type: Type): Type {
-  const t = normalize(shallow(type));
-  return t.kind === 'adt' && t.def.builtin === 'Box' ? unboxed(t.args[0]) : t;
-}
-
 export function forwardedIterator(self: Type): Type | undefined {
   const t = normalize(shallow(self));
   if (t.kind === 'ref' && t.mutable) return t.target;

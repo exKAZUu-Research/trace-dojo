@@ -3,7 +3,7 @@ import { collectionKeyAnswer } from './collectionBounds';
 import { isPseudo, normalize } from './infer';
 import type { Module } from './items';
 import { debugOperands, supportsDebug } from './iterDebug';
-import { dynIteratorTarget, intoIterItem, isUserIterator } from './iterTypes';
+import { intoIterItem, isIterator } from './iterTypes';
 import { arrayTryFrom, conversionExists, inferNumericSource, intoConversion } from './traitConversions';
 import { doubleEndedSearcher, iteratorCapability } from './traitIterators';
 import type { Answer, TraitSolver } from './traits';
@@ -1190,27 +1190,6 @@ function borrowedSliceElem(type: Type): Type | 'unknown' | undefined {
   const target = normalize(shallow(type.target));
   if (target.kind === 'var') return 'unknown';
   return target.kind === 'slice' ? target.elem : undefined;
-}
-
-export const ITERATOR_BUILTINS: ReadonlySet<string> = new Set([
-  'Iter',
-  'Range',
-  'RangeInclusive',
-  'RangeFrom',
-  'CaseIter',
-  'EscapeDefault',
-  'EscapeUnicode',
-]);
-
-/** Whether a type is an iterator itself, not only a collection that makes one: `IterImpl`, a range, or `&mut` of one. */
-function isIterator(type: Type): boolean {
-  if (dynIteratorTarget(type)) return true;
-  const t = type.kind === 'ref' && type.mutable ? normalize(shallow(type.target)) : type;
-  if (t.kind === 'param' || t.kind === 'opaque') return true;
-  if (isUserIterator(t)) return true;
-  // A `Box` of an iterator is one too (`impl<I: Iterator> Iterator for Box<I>`).
-  if (t.kind === 'adt' && t.def.builtin === 'Box') return isIterator(normalize(shallow(t.args[0])));
-  return t.kind === 'adt' && ITERATOR_BUILTINS.has(t.def.builtin as string);
 }
 
 function implementsAll(solver: TraitSolver, type: Type, traits: string[]): Answer {
