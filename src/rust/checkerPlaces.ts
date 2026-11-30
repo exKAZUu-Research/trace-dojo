@@ -187,7 +187,9 @@ export function checkField(c: Checker, expr: Extract<Expr, { kind: 'field' }>): 
       if (index < 0) continue;
       const field = variant.fields[index];
       checkFieldVisible(c, t.def, field, expr.nameSpan);
-      if (t.def.isUnion && !writing && !c.body.rawBorrowing) c.requireUnsafe(expr.span, '共用体のフィールドを読むこと');
+      // Only the union field a raw borrow names is not read; one it projects further (`&raw const u.a.0`) is.
+      if (t.def.isUnion && !writing && c.body.rawBorrowing !== expr)
+        c.requireUnsafe(expr.span, '共用体のフィールドを読むこと');
       const subst = new Map(t.def.params.map((param, i) => [param, t.args[i]]));
       c.annotations.fields.set(expr, {
         derefs: step.derefs,

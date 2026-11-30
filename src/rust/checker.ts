@@ -104,8 +104,8 @@ export interface BodyContext {
   unsafeDepth: number;
   /** While checking the left side of an assignment, whose union field the assignment writes without reading it. */
   writingUnionField?: boolean;
-  /** Whether the path or field being checked is in the place of `&raw const` or `&raw mut`, which reads nothing. */
-  rawBorrowing?: boolean;
+  /** The place of `&raw const` or `&raw mut` being checked, a path or fields of one, which reads nothing. */
+  rawBorrowing?: Expr;
   /** The `*p` that is the whole place of `&raw const *p`, a deref of a raw pointer that reads nothing. */
   rawDeref?: Expr;
 }
