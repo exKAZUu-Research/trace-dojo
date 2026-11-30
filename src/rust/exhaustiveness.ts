@@ -315,7 +315,7 @@ function ignoredColumns(rows: Pat[][], vector: Pat[], types: Type[]): number {
 }
 
 /** Whether a type has no values, which `useful` finds when a wildcard column has nothing left to match. */
-export function isEmptyType(type: Type): boolean {
+function isEmptyType(type: Type): boolean {
   if (rangeDomain(type)) return false;
   const elem = sliceElementType(type);
   if (elem) {
