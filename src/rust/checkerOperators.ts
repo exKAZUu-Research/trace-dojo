@@ -7,6 +7,7 @@ import { collectionKeyTraits } from './collectionBounds';
 import { normalize } from './infer';
 import { compileError } from './items';
 import { derefOnce } from './methods';
+import { isRawPointer } from './pointerCoercions';
 import { uncomparedStdType } from './traitBuiltins';
 import {
   BOOL,
@@ -493,10 +494,6 @@ function rawPointerCast(
     expr.span,
     `${typeToString(resolve(source))} を as で ${typeToString(target)} にすることは、この採点環境では使えません。`
   );
-}
-
-function isRawPointer(t: Type): t is Extract<Type, { kind: 'adt' }> {
-  return t.kind === 'adt' && (t.def.builtin === 'ConstPtr' || t.def.builtin === 'MutPtr');
 }
 
 function isArithmeticOperand(t: Type): boolean {

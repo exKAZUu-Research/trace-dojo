@@ -14,7 +14,7 @@ export function pointerCoercion(unifier: Unifier, a: Type, t: Type): 'fromRef' |
   return isRawPointer(a) && keepsPointer(unifier, a, t) ? 'pointer' : undefined;
 }
 
-function isRawPointer(type: Type): type is Type & { kind: 'adt' } {
+export function isRawPointer(type: Type): type is Type & { kind: 'adt' } {
   return type.kind === 'adt' && (type.def.builtin === 'MutPtr' || type.def.builtin === 'ConstPtr');
 }
 
