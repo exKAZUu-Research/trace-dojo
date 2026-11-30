@@ -35,6 +35,8 @@ export interface SummaryCall {
   callee: RVar;
   higherRanked: boolean[];
   higherRankedResult: ReadonlySet<RVar>;
+  /** The arguments taken for every lifetime that nothing captured may keep, the result's lifetimes notwithstanding. */
+  higherRankedEscape?: boolean[];
   /** A region of a variable the closure captures, as the caller reaches it. */
   captured: (local: LocalVar, region: number) => RVar | undefined;
 }
@@ -175,7 +177,8 @@ export function relateSummaryCall(
     if (from !== undefined && retRegions[retRegion] !== undefined) regions.outlives(from, retRegions[retRegion]);
   }
   // The same bound's reference cannot be stored in what the closure captures either (E0521).
-  if (summary.escapes.some(([param, region]) => call.higherRanked[param] && region === 0)) {
+  const escapes = call.higherRankedEscape ?? call.higherRanked;
+  if (summary.escapes.some(([param, region]) => escapes[param] && region === 0)) {
     errors.push({ span: summary.body, message: HIGHER_RANKED_ESCAPE });
   }
   relateCaptures(summary, call, retRegions, regions);

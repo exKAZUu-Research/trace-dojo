@@ -18,7 +18,7 @@ import {
   type RVar,
   type Subst,
 } from './regions';
-import { childTypes, type FnDef, shallow, type TraitRef, type Type, type TypeParam } from './types';
+import { childTypes, type FnDef, shallow, type TraitRef, type Type, type TypeParam, UNIT } from './types';
 
 export interface Regions {
   readonly fresh: () => RVar;
@@ -36,7 +36,8 @@ export type ClosureApplier = (
   args: Layout[],
   result: Layout,
   higherRanked: boolean[],
-  higherRankedResult: ReadonlySet<RVar>
+  higherRankedResult: ReadonlySet<RVar>,
+  higherRankedEscape?: boolean[]
 ) => void;
 
 type Signature = Pick<
@@ -325,7 +326,10 @@ export class SignatureInstance {
     const ret = instantiate(sig.ret, { ...this.subst, lifetime }, this.fresh);
     const own = boundSignatureOf(callee);
     if (own) relateBoundCall(own, layout, args, ret, this);
-    else applyClosure(layout, args, ret, higherRankedInputs(sig, isHigherRanked), higherRankedResult);
+    else {
+      const escape = higherRankedInputs({ params: sig.params, ret: UNIT }, isHigherRanked);
+      applyClosure(layout, args, ret, higherRankedInputs(sig, isHigherRanked), higherRankedResult, escape);
+    }
   }
 
   /**

@@ -1260,8 +1260,8 @@ export class LoanBuilder {
       inputs[0],
       fieldLayout(result, 0, 0, () => this.static())
     );
-    signature.relateBounds((callee, args, ret, higherRanked, higherRankedResult) =>
-      this.applyClosure(callee, args, ret, higherRanked, undefined, higherRankedResult)
+    signature.relateBounds((callee, args, ret, higherRanked, higherRankedResult, higherRankedEscape) =>
+      this.applyClosure(callee, args, ret, higherRanked, undefined, higherRankedResult, higherRankedEscape)
     );
   }
 
@@ -1275,7 +1275,8 @@ export class LoanBuilder {
     result: Layout,
     higherRanked: boolean[] = [],
     calleeType?: Type,
-    higherRankedResult: ReadonlySet<RVar> = new Set()
+    higherRankedResult: ReadonlySet<RVar> = new Set(),
+    higherRankedEscape?: boolean[]
   ): void {
     // A callee known only by a closure bound relates them as the bound says.
     const regions = { fresh: this.fresh, outlives: this.outlives, staticRegion: () => this.static() };
@@ -1292,6 +1293,7 @@ export class LoanBuilder {
       callee: callee.region,
       higherRanked,
       higherRankedResult,
+      higherRankedEscape,
       captured: (local: LocalVar, region: number): RVar | undefined =>
         this.reaches(local) ? this.graph.varRegions[this.varOf(local)][region] : callee.region,
     };
