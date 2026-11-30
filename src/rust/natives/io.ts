@@ -4,7 +4,7 @@ import { reserveVec } from '../capacity';
 import { DEFAULT_SPEC } from '../fmt';
 import { normalize } from '../infer';
 import { UnsupportedAtRun } from '../runtime';
-import { outputStream, shallow, typeToString } from '../types';
+import { outputStream, shallow, type Type, typeToString } from '../types';
 import { decodeUtf8 } from '../utf8';
 import {
   BufferedWriter,
@@ -39,8 +39,8 @@ export interface IoErrorPayload {
   code?: OsErrorCode;
   kind: string;
   message?: string;
-  /** The `Debug` form of the error it was made from (`MyErr { code: 7 }`, or a string in quotes). */
-  debug?: string;
+  /** The error it was made from, whose `Debug` its own shows when printed (`MyErr { code: 7 }`, or a string in quotes). */
+  wrapped?: { value: Value; type: Type };
 }
 
 type OsErrorCode = FileSystemErrorCode;
@@ -126,7 +126,7 @@ export function ioErrorDebug(value: Value, indent: number | undefined): string {
       ]
     : [
         ['kind', payload.kind],
-        ['error', payload.debug ?? JSON.stringify(payload.message ?? '')],
+        ['error', JSON.stringify(payload.message ?? '')],
       ];
   // An error made from a kind alone (`io::Error::from(kind)`) shows the kind.
   if (!payload.code && payload.message === undefined) {
@@ -140,7 +140,7 @@ export function ioErrorDebug(value: Value, indent: number | undefined): string {
   return `${name} {\n${fields.map(([key, text]) => `${pad}${key}: ${text},\n`).join('')}${'    '.repeat(indent)}}`;
 }
 
-function ioErrorPayload(value: Value): IoErrorPayload {
+export function ioErrorPayload(value: Value): IoErrorPayload {
   return (deref(value) as StructValue).fields[0] as unknown as IoErrorPayload;
 }
 
@@ -503,11 +503,10 @@ export function writeTarget(type: Parameters<typeof normalize>[0]): 'file' | 'bu
   return writeTarget(t.args[0]) === 'file' || outputStream(t.args[0]) ? 'buffered' : undefined;
 }
 
-/** The texts of the error an `io::Error` wraps: its `Display` for the message, and its `Debug` for `{:?}`. */
-function customError(ctx: NativeContext, error: Value): Pick<IoErrorPayload, 'message' | 'debug'> {
-  const { formatter } = ctx.interp;
+/** The error an `io::Error` wraps: its `Display` text for the message, and itself for `{:?}`, which shows it later. */
+function customError(ctx: NativeContext, error: Value): Pick<IoErrorPayload, 'message' | 'wrapped'> {
   return {
-    message: formatter.display(error, ctx.typeArgs[0], DEFAULT_SPEC),
-    debug: formatter.debug(error, ctx.typeArgs[0], DEFAULT_SPEC, undefined),
+    message: ctx.interp.formatter.display(error, ctx.typeArgs[0], DEFAULT_SPEC),
+    wrapped: { value: error, type: ctx.typeArgs[0] },
   };
 }

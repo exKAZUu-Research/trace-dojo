@@ -6,7 +6,7 @@ import { floatNumber } from './floatBits';
 import { debugFloat, displayFloat, expFloat, fixedFloat } from './floatFormat';
 import { normalize } from './infer';
 import { iteratorDebug } from './iterDebug';
-import { ioErrorDebug, ioErrorDisplay, ioErrorKindDisplay, ioErrorPads } from './natives/io';
+import { ioErrorDebug, ioErrorDisplay, ioErrorKindDisplay, ioErrorPads, ioErrorPayload } from './natives/io';
 import { durationDebug } from './natives/threads';
 import { wrap } from './ops';
 import { FmtFailure } from './runtime';
@@ -294,6 +294,22 @@ export class Formatter {
       }
     }
   }
+  /** An `io::Error`, the error it wraps showing its own `Debug` as it is printed, which a program's impl may print from. */
+  private ioErrorText(v: Value, spec: Spec, indent: number | undefined, write?: WriteChunk): string {
+    const { kind, wrapped } = ioErrorPayload(v);
+    if (!wrapped) return emit(ioErrorDebug(v, indent), write);
+    const error: DebugPart = (inner, sink) => this.debug(wrapped.value, wrapped.type, spec, inner, sink);
+    return structText(
+      'Custom',
+      [
+        ['kind', textPart(kind)],
+        ['error', error],
+      ],
+      indent,
+      false,
+      write
+    );
+  }
 
   // code-gauge-allow functionNcss -- Follows std::fmt's formatting rules case by case.
   private debugAdt(
@@ -365,7 +381,7 @@ export class Formatter {
         return 'Turtle';
       }
       case 'IoError': {
-        return emit(ioErrorDebug(v, indent), write);
+        return this.ioErrorText(v, spec, indent, write);
       }
       case 'Iter': {
         return this.iteratorText(v as IterValue, t, spec, indent, write);
