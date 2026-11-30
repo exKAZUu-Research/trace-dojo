@@ -166,9 +166,21 @@ function isZeroSized(type: TypeAst): boolean {
 function lintScope(attribute: Node): { start: number; end: number } {
   const parent = attribute.parent;
   if (attribute.type === 'inner_attribute_item' || parent?.type.startsWith('attributed_')) {
-    return { start: parent?.startIndex ?? 0, end: parent?.endIndex ?? Infinity };
+    return {
+      start: parent ? sourceOffset(parent.startPosition) : 0,
+      end: parent ? sourceOffset(parent.endPosition) : Infinity,
+    };
   }
-  return { start: attribute.startIndex, end: attribute.nextNamedSibling?.endIndex ?? attribute.endIndex };
+  const end = attribute.nextNamedSibling ?? attribute;
+  return { start: sourceOffset(attribute.startPosition), end: sourceOffset(end.endPosition) };
+}
+
+/**
+ * A position comparable across the file and the code reparsed from it: a macro's arguments and expansion are parsed
+ * again with padding that keeps the rows and columns of the source, not its byte offsets.
+ */
+export function sourceOffset(point: { row: number; column: number }): number {
+  return point.row * 2 ** 24 + point.column;
 }
 
 /** `#[unsafe(...)]` wraps an attribute that needs it (`no_mangle`, ...). */
@@ -229,7 +241,7 @@ export class AttributeReader {
   checkUnsafeCode(node: Node, what: string): void {
     let innermost: { start: number; denied: boolean } | undefined;
     for (const level of this.unsafeCodeLevels) {
-      const covers = level.start <= node.startIndex && node.endIndex <= level.end;
+      const covers = level.start <= sourceOffset(node.startPosition) && sourceOffset(node.endPosition) <= level.end;
       if (covers && (!innermost || level.start >= innermost.start)) innermost = level;
     }
     if (innermost?.denied) syntaxError(this.span(node), `unsafe_code を禁じているので、${what}は書けません。`);
