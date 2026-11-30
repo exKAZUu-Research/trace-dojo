@@ -362,7 +362,9 @@ function renamedLeaf(tokens: Token[], index: number, visible: Visible, suffix: s
 function groupContext(tokens: Token[], index: number, hygiene: Hygiene): GroupContext | undefined {
   const group = tokens[index] as Token & { kind: 'group' };
   const before = leafText(tokens[index - 1]);
-  const name = leafText(tokens[before === '>' ? turbofishStart(tokens, index - 1) - 1 : index - 1]);
+  // Generic arguments may end in `>>`, which the lexer keeps one token (`Wrapper::<Vec<i32>> { v }`).
+  const closesGenerics = before === '>' || before === '>>';
+  const name = leafText(tokens[closesGenerics ? turbofishStart(tokens, index - 1) - 1 : index - 1]);
   if (
     group.open === '{' &&
     name !== undefined &&
