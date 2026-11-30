@@ -1,5 +1,6 @@
 import { type Culture, providerCulture, requireCurrency } from '../cultures';
 import { CsDecimal } from '../decimal';
+import { mentionsCurrency } from '../intlCultures';
 import type { NativeCall, NativeMethod } from '../natives';
 import type { Value } from '../values';
 import { fail, failNull, refOf } from './support';
@@ -237,8 +238,14 @@ export function parseDecimalText(text: string, styles: number, culture: Culture)
  */
 function scanNumber(text: string, styles: number, culture: Culture): ScannedNumber | undefined {
   const scanned = new NumberScanner(text, styles, culture).scan();
-  // Text that fails may hold the currency symbol of a culture whose currency is unknown.
-  if (!scanned && (styles & NumberStyles.AllowCurrencySymbol) !== 0) requireCurrency(culture);
+  // Text that fails with a currency symbol may be in the currency of a culture whose currency is unknown.
+  if (
+    !scanned &&
+    culture.isCurrencyUnknown &&
+    (styles & NumberStyles.AllowCurrencySymbol) !== 0 &&
+    mentionsCurrency(text, culture.name)
+  )
+    requireCurrency(culture);
   return scanned;
 }
 
