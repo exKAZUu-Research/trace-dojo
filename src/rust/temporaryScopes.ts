@@ -1,6 +1,6 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations } from './annotations';
-import type { Expr } from './ast';
+import type { Block, Expr } from './ast';
 import { constInteger } from './constExpressions';
 import { constantNeedsDrop } from './constLint';
 import { normalize } from './infer';
@@ -44,6 +44,8 @@ export function markExtendedTemporaries(expr: Expr, annotations: Annotations, ma
       const exit = expr.isBlock ? expr.body.stmts[0] : undefined;
       if (exit?.kind === 'expr' && exit.expr.kind === 'break' && exit.expr.value?.kind === 'block') {
         visit(exit.expr.value);
+        // A `let` chain's `if` breaks with its consequent from within the `if`s of its conditions.
+        if (expr.label?.startsWith('chain#')) visit(chainConsequent(exit.expr.value));
       }
       return;
     }
@@ -169,4 +171,14 @@ function promotionInteger(expr: Expr, annotations: Annotations): bigint | undefi
   if (!initializer) return;
   const params = new Map(def.impl?.params.map((param) => [param.name, param]));
   return constInteger(initializer, { module: def.module, params, selfType: def.impl?.selfType }, type);
+}
+
+/** The block a `let` chain's `if` gives when its conditions hold, which its innermost `if` breaks with. */
+function chainConsequent(chain: Block): Expr {
+  let current: Expr | undefined = chain.stmts[0]?.kind === 'expr' ? chain.stmts[0].expr : undefined;
+  while (current?.kind === 'if') {
+    const first: Block['stmts'][number] | undefined = current.consequent.stmts[0];
+    current = first?.kind === 'expr' ? first.expr : undefined;
+  }
+  return current?.kind === 'break' && current.value ? current.value : { kind: 'tuple', elems: [], span: chain.span };
 }
