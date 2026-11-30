@@ -343,12 +343,18 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
   );
 };
 
-/** A regular exercise comes as a template, which this page says it traces itself. */
+/** This page says it traces a regular exercise's template and generates a blank or bug repair exercise itself. */
 const exerciseRequest = <T extends object>(
   request: T,
   problemFormat: ChallengeProblemFormat
-): T & ({ problemFormat: 'regular'; tracesInBrowser: true } | { problemFormat: 'fillInBlank' | 'bugFix' }) =>
-  problemFormat === 'regular' ? { ...request, problemFormat, tracesInBrowser: true } : { ...request, problemFormat };
+): T &
+  (
+    | { problemFormat: 'regular'; tracesInBrowser: true }
+    | { problemFormat: 'fillInBlank' | 'bugFix'; generatesInBrowser: true }
+  ) =>
+  problemFormat === 'regular'
+    ? { ...request, problemFormat, tracesInBrowser: true }
+    : { ...request, problemFormat, generatesInBrowser: true };
 
 /** Shows a Java editing problem, after generating it in the browser when the server describes it by a template. */
 const JavaProblem: React.FC<{

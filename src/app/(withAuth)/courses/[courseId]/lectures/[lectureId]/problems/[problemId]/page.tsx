@@ -5,12 +5,7 @@ import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
 import { db } from '@/infrastructures/database';
 import { logger } from '@/infrastructures/pino';
 import { getLearningPeriodFilter } from '@/learningPeriod';
-import {
-  courseIdToLectureIds,
-  courseIdToLectureIndexToProblemIds,
-  getProblemProgram,
-  isFillInBlankProblem,
-} from '@/problems/problemData';
+import { courseIdToLectureIds, courseIdToLectureIndexToProblemIds, getProblemProgram } from '@/problems/problemData';
 import type { CourseId, ProblemId } from '@/problems/problemData';
 
 import { problemSessions } from '../../../../../../../../../db/schema';
@@ -53,7 +48,7 @@ const ProblemPage: MyAuthorizedNextPageOrLayout<{
       lectureId: params.lectureId,
       problemId: params.problemId,
       problemVariablesSeed: Date.now().toString(),
-      problemType: isFillInBlankProblem(params.problemId) ? 'fillInBlank' : 'executionResult',
+      problemType: 'executionResult',
       traceItemIndex: 0,
     })
     .returning()

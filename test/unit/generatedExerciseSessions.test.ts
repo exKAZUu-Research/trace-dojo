@@ -40,6 +40,8 @@ const displaySchema = z
   .object({ sessionId: z.number(), problemId: z.string(), displayProgram: z.string(), completed: z.boolean() })
   .passthrough();
 const location = { courseId: 'tuBeginner1', lectureId: 'lecture1' };
+/** What a current page adds to its blank and bug repair Start and Next requests. */
+const generating = { generatesInBrowser: true } as const;
 let directory: string;
 let db: typeof databaseClient;
 let caller: ReturnType<BackendRouter['createCaller']>;
@@ -49,11 +51,11 @@ let sources: Record<string, string>;
 let originalSource: string;
 
 async function start(input: Parameters<typeof caller.startExercise>[0]): Promise<unknown> {
-  return await finishGeneration(caller.startExercise, input);
+  return await finishGeneration(caller.startExercise, { ...generating, ...input });
 }
 
 async function next(input: Parameters<typeof caller.nextExercise>[0]): Promise<unknown> {
-  return await finishGeneration(caller.nextExercise, input);
+  return await finishGeneration(caller.nextExercise, { ...generating, ...input });
 }
 
 beforeAll(async () => {
@@ -214,14 +216,6 @@ test.each(['bugFix', 'executionResult', 'fillInBlank'])(
       .returning()
       .get()!;
     const before = db.$client.prepare('SELECT * FROM ProblemSession').all();
-    await expect(
-      caller.createFillInBlankSubmission({
-        sessionId: row.id,
-        code: 'class Main {}',
-        elapsedMilliseconds: 1,
-        isCorrect: true,
-      })
-    ).rejects.toThrow();
     await expect(caller.updateProblemSession({ id: row.id, problemType: 'step', traceItemIndex: 1 })).rejects.toThrow();
     await expect(
       caller.createProblemSubmission({
@@ -271,7 +265,7 @@ test('retired ordinary page rejects before creating a session', async () => {
 
 test('preparing a challenge writes no row and parallel confirmations return one session', async () => {
   const input = { ...location, problemFormat: 'bugFix' as const };
-  expect(await caller.startExercise(input)).toMatchObject({ status: 'generate' });
+  expect(await caller.startExercise({ ...generating, ...input })).toMatchObject({ status: 'generate' });
   expect(db.$client.prepare('SELECT id FROM ExerciseSession').all()).toEqual([]);
   const [first, second] = await Promise.all([start(input), start(input)]);
   expect(first).toEqual(second);
@@ -280,23 +274,25 @@ test('preparing a challenge writes no row and parallel confirmations return one 
 
 test('confirmation checks the user again and Next checks whether the predecessor was ended', async () => {
   const input = { ...location, problemFormat: 'fillInBlank' as const };
-  const offer = await caller.startExercise(input);
+  const offer = await caller.startExercise({ ...generating, ...input });
   if (!('status' in offer) || offer.status !== 'generate') throw new Error('Expected a new offer');
   const { generateConfirmation } = await import('../../src/problems/generation/confirm');
   const confirmation = generateConfirmation(offer)!;
   auth.userId = 'other';
-  await expect(caller.startExercise({ ...input, confirmation })).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(caller.startExercise({ ...generating, ...input, confirmation })).rejects.toMatchObject({
+    code: 'CONFLICT',
+  });
   expect(db.$client.prepare('SELECT id FROM ExerciseSession').all()).toEqual([]);
   auth.userId = 'generated-student';
-  const first = displaySchema.parse(await caller.startExercise({ ...input, confirmation }));
+  const first = displaySchema.parse(await caller.startExercise({ ...generating, ...input, confirmation }));
   const previous = { ...input, sessionId: first.sessionId };
   await caller.submitExercise({ ...previous, code: 'class Main {}', status: 'correct' });
-  const successorOffer = await caller.nextExercise(previous);
+  const successorOffer = await caller.nextExercise({ ...generating, ...previous });
   if (!('status' in successorOffer) || successorOffer.status !== 'generate')
     throw new Error('Expected a successor offer');
   await caller.endExercise(previous);
   await expect(
-    caller.nextExercise({ ...previous, confirmation: generateConfirmation(successorOffer) })
+    caller.nextExercise({ ...generating, ...previous, confirmation: generateConfirmation(successorOffer) })
   ).rejects.toMatchObject({ code: 'CONFLICT' });
   expect(db.$client.prepare('SELECT id FROM ExerciseSession').all()).toEqual([{ id: first.sessionId }]);
 });

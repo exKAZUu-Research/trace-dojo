@@ -68,12 +68,9 @@ let sqlite: DatabaseSync;
 let db: typeof databaseClient;
 type ServerCaller = ReturnType<BackendRouter['createCaller']>;
 /** Calls procedures as the pages do: see `withBrowserSide`. */
-type BrowserSideCaller = Omit<ServerCaller, 'submitExercise' | 'createFillInBlankSubmission'> & {
+type BrowserSideCaller = Omit<ServerCaller, 'submitExercise'> & {
   submitExercise: (
     input: Omit<Parameters<ServerCaller['submitExercise']>[0], 'status'> & { status?: 'correct' | 'incorrect' }
-  ) => Promise<FillInBlankVerdict>;
-  createFillInBlankSubmission: (
-    input: Omit<Parameters<ServerCaller['createFillInBlankSubmission']>[0], 'isCorrect'>
   ) => Promise<FillInBlankVerdict>;
 };
 let caller: BrowserSideCaller;
@@ -179,7 +176,7 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 
-test('a submission from a page opened before the browser graded asks that page to reload', async () => {
+test('a request from a page opened before the browser graded or generated asks that page to reload', async () => {
   const blank = await start();
   await expect(
     serverCaller.submitExercise({ ...locationOnly(), sessionId: blank.sessionId, code: 'class Main {}' })
@@ -200,6 +197,8 @@ test('a submission from a page opened before the browser graded asks that page t
   for (const request of [
     serverCaller.nextExercise({ ...locationOnly(), sessionId: regular.sessionId, problemFormat: 'regular' }),
     serverCaller.startExercise({ ...locationOnly(), problemFormat: 'regular' }),
+    serverCaller.startExercise({ ...locationOnly(), problemFormat: 'bugFix' }),
+    serverCaller.nextExercise({ ...locationOnly(), sessionId: blank.sessionId }),
   ])
     await expect(request).rejects.toMatchObject({ code: 'CONFLICT' });
   expect(exerciseRows().sessions).toEqual(sessions);
@@ -1205,18 +1204,10 @@ const storedProblemSchema = z.object({
   seed: z.string(),
   generatedProblem: z.string().nullish(),
 });
-const findStoredProblem = (procedure: string, sessionId: number): StoredProblem | undefined =>
+const findStoredProblem = (sessionId: number): StoredProblem | undefined =>
   storedProblemSchema
     .optional()
-    .parse(
-      sqlite
-        .prepare(
-          procedure === 'createFillInBlankSubmission'
-            ? 'SELECT problemId, problemVariablesSeed AS seed FROM ProblemSession WHERE id = ?'
-            : 'SELECT problemId, seed, generatedProblem FROM ExerciseSession WHERE id = ?'
-        )
-        .get(sessionId)
-    );
+    .parse(sqlite.prepare('SELECT problemId, seed, generatedProblem FROM ExerciseSession WHERE id = ?').get(sessionId));
 const start = async (): Promise<Exercise> => {
   const value = await caller.startExercise(locationOnly());
   return asExercise(value);
@@ -1325,43 +1316,20 @@ test('merges only identical in-flight source and grades settled retries again', 
   ]);
 });
 
-test.each<string>(['challenge'])('%s API returns compiler diagnostics and preserves retry history', async (context) => {
+test('challenge API returns compiler diagnostics and preserves retry history', async () => {
   const code = 'class Main {\n public static void main(String[] args) {\n  missing();\n }\n}';
-  const exercise = context === 'challenge' ? await start() : undefined;
-  const normal =
-    context === 'ordinary'
-      ? db
-          .insert(problemSessions)
-          .values({
-            userId: 'student',
-            courseId: 'test',
-            lectureId: 'test',
-            problemId: 'fillInBlank1',
-            problemVariablesSeed: 'diagnostics',
-            problemType: 'fillInBlank',
-            traceItemIndex: 0,
-          })
-          .returning()
-          .get()
-      : undefined;
-  const submit = async (): Promise<unknown> =>
-    exercise
-      ? caller.submitExercise({ ...locationOnly(), sessionId: exercise.sessionId, code })
-      : caller.createFillInBlankSubmission({ sessionId: normal!.id, code, elapsedMilliseconds: 12 });
+  const exercise = await start();
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    expect(await submit()).toEqual({
+    expect(await caller.submitExercise({ ...locationOnly(), sessionId: exercise.sessionId, code })).toEqual({
       status: 'incorrect',
       detail: 'Compile error.',
       diagnostics: [{ line: 3, message: expect.stringMatching(/[ぁ-ん]/) }],
     });
   }
-  expect(sqlite.prepare(`SELECT code FROM ${exercise ? 'ExerciseSubmission' : 'ProblemSubmission'}`).all()).toEqual([
-    { code },
-    { code },
-  ]);
-  const table = exercise ? 'ExerciseSession' : 'ProblemSession';
-  const id = exercise?.sessionId ?? normal!.id;
-  expect(sqlite.prepare(`SELECT completedAt FROM ${table} WHERE id = ?`).get(id)).toEqual({ completedAt: null });
+  expect(sqlite.prepare('SELECT code FROM ExerciseSubmission').all()).toEqual([{ code }, { code }]);
+  expect(sqlite.prepare('SELECT completedAt FROM ExerciseSession WHERE id = ?').get(exercise.sessionId)).toEqual({
+    completedAt: null,
+  });
 });
 
 type EndFormat = 'regular' | 'fillInBlank';

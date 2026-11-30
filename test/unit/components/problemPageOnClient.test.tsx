@@ -16,9 +16,8 @@ import {
 
 const infrastructure = vi.hoisted(() => ({
   isAdmin: false,
-  problemId: 'test3',
+  userId: 'user-1',
   save: vi.fn(),
-  update: vi.fn(),
   start: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({
@@ -26,14 +25,14 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({
     courseId: 'test',
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
-    problemId: infrastructure.problemId,
+    problemId: 'test3',
   }),
   useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock('react-idle-timer', () => ({ useIdleTimer: vi.fn() }));
 vi.mock('../../../src/contexts/AuthContext', () => ({
   useAuthContextSelector: (selector: (context: { isAdmin: boolean; currentUserId: string }) => unknown) =>
-    selector({ isAdmin: infrastructure.isAdmin, currentUserId: 'user-1' }),
+    selector({ isAdmin: infrastructure.isAdmin, currentUserId: infrastructure.userId }),
 }));
 vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
   backendTrpcReact: {
@@ -45,8 +44,7 @@ vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
     switchRegularExerciseToStep: { useMutation: () => ({ mutateAsync: vi.fn() }) },
     countIncorrectSubmissions: { useQuery: () => ({ refetch: vi.fn() }) },
     createProblemSubmission: { useMutation: () => ({ mutateAsync: vi.fn() }) },
-    createFillInBlankSubmission: { useMutation: () => ({ mutateAsync: infrastructure.save }) },
-    updateProblemSession: { useMutation: () => ({ mutate: vi.fn(), mutateAsync: infrastructure.update }) },
+    updateProblemSession: { useMutation: () => ({ mutate: vi.fn(), mutateAsync: vi.fn() }) },
   },
 }));
 vi.mock('../../../src/problems/browserProblemRunner', async () => {
@@ -65,7 +63,7 @@ import { selectorsFor } from '../../../src/problems/courses/generationPolicies';
 import { gradeFillInBlankCode } from '../../../src/problems/fillInBlank/grade';
 import { generateJavaExercise } from '../../../src/problems/generation/languages/java/generate';
 import { getProblemProgram } from '../../../src/problems/problemData';
-import { blankPrograms } from '../../fixtures/blankPrograms';
+import { instantiateProblem } from '../../helpers/blankProblem';
 import { waitForProblemPreparation } from '../../helpers/problemPreparation';
 
 const grade = vi.mocked(gradeFillInBlankCode);
@@ -74,18 +72,17 @@ beforeEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
   infrastructure.isAdmin = false;
-  infrastructure.problemId = 'test3';
+  infrastructure.userId = 'user-1';
   grade.mockReset();
   infrastructure.save.mockReset();
   infrastructure.start.mockReset();
-  infrastructure.update.mockReset().mockResolvedValue({ elapsedMilliseconds: 123 });
 });
 
 test.each([
   ['executionResult', '諦めてステップ実行モードに移る'],
   ['step', 'ステップ実行モードで最初からやり直す'],
 ] as const)('keeps the normal header and %s control', async (problemType, controlName) => {
-  await renderPage(problemType);
+  await renderOrdinaryPage(problemType);
   expect(screen.getByRole('link', { name: '動作確認用' })).toBeVisible();
   expect(screen.getByRole('link', { name: '第1回' })).toBeVisible();
   expect(screen.getByRole('heading', { level: 1, name: 'ステップ実行のテスト用問題(3)' })).toBeVisible();
@@ -97,45 +94,26 @@ test.each([
   }
 });
 
-test('keeps syntax hints disabled in ordinary fill-in questions', async () => {
-  infrastructure.problemId = 'fillInBlank2';
-  const user = userEvent.setup();
-  await renderPage('fillInBlank');
-  const editor = await screen.findByRole('textbox', { name: /Java/ });
-  expect(screen.queryByRole('button', { name: /の説明$/ })).not.toBeInTheDocument();
-  await user.hover(within(editor).getAllByText(/\bint\b/)[0]);
-  expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-});
-
-test('hides regular controls for fill-in-blank and retains the admin next-step action', async () => {
-  const rendered = await renderPage('fillInBlank');
-  expect(screen.queryByRole('button', { name: /ステップ実行モード/ })).not.toBeInTheDocument();
-
-  rendered.unmount();
+test('retains the admin next-step action', async () => {
   infrastructure.isAdmin = true;
-  await renderPage('step');
+  await renderOrdinaryPage('step');
   expect(screen.getByRole('button', { name: '次のステップに進む（管理者のみ）' })).toBeVisible();
 });
 
-const renderPage = async (
-  problemType: 'executionResult' | 'step' | 'fillInBlank',
-  userId = 'user-1',
-  sessionId = 10,
-  seed = 'normal-component'
-): Promise<ReturnType<typeof render>> => {
+const renderOrdinaryPage = async (problemType: 'executionResult' | 'step'): Promise<ReturnType<typeof render>> => {
   const rendered = render(
     <ChakraProvider>
       <ProblemPageOnClient
         initialProblemSession={
           {
-            id: sessionId,
+            id: 10,
             problemType,
-            problemVariablesSeed: seed,
+            problemVariablesSeed: 'normal-component',
             traceItemIndex: problemType === 'step' ? 1 : 0,
           } as never
         }
-        programTemplate={blankPrograms[infrastructure.problemId]?.trim() ?? getProblemProgram(infrastructure.problemId)}
-        userId={userId}
+        programTemplate={getProblemProgram('test3')!}
+        userId="user-1"
       />
     </ChakraProvider>
   );
@@ -143,10 +121,41 @@ const renderPage = async (
   return rendered;
 };
 
-test('ordinary full-source editing submits exact multiline code only on explicit Submit and hides expected variables', async () => {
-  infrastructure.problemId = 'fillInBlank2';
+const renderBlankChallenge = async (
+  problemId: 'fillInBlank1' | 'fillInBlank2' = 'fillInBlank2',
+  userId = 'user-1',
+  sessionId = 10
+): Promise<ReturnType<typeof render>> => {
+  infrastructure.userId = userId;
+  const problem = await instantiateProblem(problemId, 'normal-component');
+  infrastructure.start.mockResolvedValue({
+    problemFormat: 'fillInBlank',
+    sessionId,
+    problemId,
+    displayProgram: problem.displayProgram,
+    finalBoard: problem.finalBoard,
+    finalTurtles: problem.finalTurtles,
+    blankCount: problem.blankAnswers.length,
+    completed: false,
+  });
+  return render(
+    <ChakraProvider>
+      <ChallengePageOnClient initialFormat="fillInBlank" />
+    </ChakraProvider>
+  );
+};
+
+const expectedSubmission = (code: string): Record<string, unknown> => ({
+  courseId: 'test',
+  lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
+  sessionId: 10,
+  code,
+  status: 'incorrect',
+});
+
+test('full-source editing submits exact multiline code only on explicit Submit and hides expected variables', async () => {
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   expect(editor).toHaveAttribute('aria-multiline', 'true');
   expect(editor).not.toHaveAttribute('aria-describedby');
@@ -161,35 +170,25 @@ test('ordinary full-source editing submits exact multiline code only on explicit
   expect(grade).not.toHaveBeenCalled();
   await replaceJavaSource(editor, code);
   await user.click(screen.getByRole('button', { name: '提出' }));
-  await waitFor(() =>
-    expect(infrastructure.save).toHaveBeenCalledWith({
-      sessionId: 10,
-      code,
-      elapsedMilliseconds: 123,
-      isCorrect: false,
-    })
-  );
+  await waitFor(() => expect(infrastructure.save).toHaveBeenCalledWith(expectedSubmission(code)));
   expectJavaSource(editor, code);
 });
 
 test('unfinished code-context placeholders show local feedback only when Submit is pressed', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   await screen.findByRole('textbox', { name: /Java/ });
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: '提出' }));
   const header = await screen.findByText(/未入力|未完成|空欄.*(?:残|入力)/);
   await waitFor(() => expect(header).toBeVisible());
   expect(grade).not.toHaveBeenCalled();
-  expect(infrastructure.update).not.toHaveBeenCalled();
 });
 
 test('marker-looking comments, strings, character literals, and text blocks are submitted as ordinary source', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   grade.mockResolvedValue({ status: 'ungradable', detail: 'provider offline' });
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const code = `class Literals {
   public static void main(String[] args) {
@@ -220,7 +219,6 @@ test('marker-looking comments, strings, character literals, and text blocks are 
 });
 
 test('a network failure preserves edited source and releases the pending state', async () => {
-  infrastructure.problemId = 'fillInBlank1';
   let reject!: (error: Error) => void;
   infrastructure.save.mockReturnValue(
     new Promise((_resolve, _reject) => {
@@ -228,7 +226,7 @@ test('a network failure preserves edited source and releases the pending state',
     })
   );
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge('fillInBlank1');
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const code = 'class MyProgram { public static void main(String[] args) {} }';
   const starter = readRenderedJavaSource(editor);
@@ -250,42 +248,11 @@ test('a network failure preserves edited source and releases the pending state',
   expect(infrastructure.save).toHaveBeenCalledTimes(1);
 });
 
-test('ordinary session identity changes replace edited code with the new starter', async () => {
-  infrastructure.problemId = 'fillInBlank2';
-  const rendered = await renderPage('fillInBlank');
-  const editor = await screen.findByRole('textbox', { name: /Java/ });
-  await replaceJavaSource(editor, 'class PreviousAttempt {}');
-  rendered.rerender(
-    <ChakraProvider>
-      <ProblemPageOnClient
-        initialProblemSession={
-          {
-            id: 11,
-            problemType: 'fillInBlank',
-            problemVariablesSeed: 'replacement-session',
-            traceItemIndex: 0,
-          } as never
-        }
-        programTemplate={blankPrograms[infrastructure.problemId]?.trim() ?? getProblemProgram(infrastructure.problemId)}
-        userId="user-1"
-      />
-    </ChakraProvider>
-  );
-  await waitFor(() => {
-    const fresh = screen.getByRole('textbox', { name: /Java/ });
-    expect(fresh.textContent).toContain('【1】');
-    expect(fresh.textContent).not.toContain('PreviousAttempt');
-    expect(screen.getByRole('button', { name: '元に戻す' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'やり直す' })).toBeDisabled();
-  });
-});
-
 test.each(['edited', 'empty'] as const)(
-  'ordinary Reset restores the exact starter from %s source without submitting',
+  'Reset restores the exact starter from %s source without submitting',
   async (source) => {
-    infrastructure.problemId = 'fillInBlank2';
     const user = userEvent.setup();
-    await renderPage('fillInBlank');
+    await renderBlankChallenge();
     const editor = await screen.findByRole('textbox', { name: /Java/ });
     const starter = readRenderedJavaSource(editor);
     expect(starter).toContain('【1】');
@@ -306,15 +273,13 @@ test.each(['edited', 'empty'] as const)(
     await user.click(screen.getByRole('button', { name: 'リセットする' }));
     await waitFor(() => expect(readRenderedJavaSource(editor)).toBe(starter));
     expect(grade).not.toHaveBeenCalled();
-    expect(infrastructure.update).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   }
 );
 
-test('ordinary editor zoom preserves source and both undo and redo history without grading', async () => {
-  infrastructure.problemId = 'fillInBlank2';
+test('editor zoom preserves source and both undo and redo history without grading', async () => {
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const starter = readRenderedJavaSource(editor);
   const draft = 'class Draft {\n  // 日本語のコメント\n  int value = 42;\n}\n';
@@ -343,13 +308,11 @@ test('ordinary editor zoom preserves source and both undo and redo history witho
   await user.click(redo);
   expect(readRenderedJavaSource(editor)).toBe(draft);
   expect(grade).not.toHaveBeenCalled();
-  expect(infrastructure.update).not.toHaveBeenCalled();
 });
 
-test('ordinary editor zoom reaches each bound and permits reversing direction', async () => {
-  infrastructure.problemId = 'fillInBlank2';
+test('editor zoom reaches each bound and permits reversing direction', async () => {
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const starter = readRenderedJavaSource(editor);
   const zoomOut = screen.getByRole<HTMLButtonElement>('button', { name: 'コードを縮小' });
@@ -372,13 +335,11 @@ test('ordinary editor zoom reaches each bound and permits reversing direction', 
   expect(screen.getByRole('button', { name: '元に戻す' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'やり直す' })).toBeDisabled();
   expect(grade).not.toHaveBeenCalled();
-  expect(infrastructure.update).not.toHaveBeenCalled();
 });
 
-test('ordinary editor shares keyboard and toolbar history and confirms an isolated undoable reset', async () => {
-  infrastructure.problemId = 'fillInBlank2';
+test('editor shares keyboard and toolbar history and confirms an isolated undoable reset', async () => {
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const starter = readRenderedJavaSource(editor);
   const undo = screen.getByRole('button', { name: '元に戻す' });
@@ -454,12 +415,10 @@ test('ordinary editor shares keyboard and toolbar history and confirms an isolat
   expect(readRenderedJavaSource(editor)).toBe(replacement);
   expect(redo).toBeDisabled();
   expect(grade).not.toHaveBeenCalled();
-  expect(infrastructure.update).not.toHaveBeenCalled();
 });
 
 test('local hints identify a missing operand and disappear after a repair without grading', async () => {
-  infrastructure.problemId = 'fillInBlank2';
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   await replaceJavaSource(editor, 'class Main { void draw() { int x = ; } }');
   await waitFor(() => expect(document.querySelector('.cm-lintRange-error')).toBeInTheDocument());
@@ -485,8 +444,7 @@ test('local hints identify a missing operand and disappear after a repair withou
 });
 
 test('local hints keep uncertain recovery generic without flagging valid literal and empty-expression forms', async () => {
-  infrastructure.problemId = 'fillInBlank2';
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const user = userEvent.setup();
   await user.click(editor);
@@ -535,7 +493,6 @@ test('local hints keep uncertain recovery generic without flagging valid literal
 });
 
 test('compiler feedback becomes historical on edit and undo never restores compiler annotations', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const message = 'この呼び出し方に合う名前が見つかりません。';
   grade.mockResolvedValue({
     status: 'incorrect',
@@ -543,7 +500,7 @@ test('compiler feedback becomes historical on edit and undo never restores compi
     diagnostics: [{ line: 3, message }],
   });
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   await replaceJavaSource(editor, 'class Main {\n public static void main(String[] args) {\n  missing();\n }\n}');
   await user.click(screen.getByRole('button', { name: '提出' }));
@@ -577,9 +534,8 @@ test('compiler feedback becomes historical on edit and undo never restores compi
 });
 
 test('Japanese Turtle completion inserts literal source, supports undo, and never grades', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const prefix = 'class Main { void draw() { Turtle 亀 = new Turtle(); 亀.前';
   await replaceJavaSource(editor, prefix);
@@ -594,9 +550,8 @@ test('Japanese Turtle completion inserts literal source, supports undo, and neve
 });
 
 test('Turtle member completion follows a return keyword', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   await replaceJavaSource(editor, 'class Main { boolean check(Turtle t) { return t.前');
   await user.keyboard('{Control>} {/Control}');
@@ -607,9 +562,8 @@ test.each([
   { option: /^Turtle亀を作る$/, suffix: 'Turtle learner = new Turtle();', inputs: ['learner'] },
   { option: /Turtle\(x, y\)/, suffix: 'Turtle learner = new Turtle(2, 3);', inputs: ['learner', '2', '3'] },
 ])('Turtle creation completion inserts editable taught arguments: $suffix', async ({ option, suffix, inputs }) => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const prefix = 'class Main { void draw() { ';
   await replaceJavaSource(editor, `${prefix}Tur`);
@@ -632,9 +586,8 @@ test.each([
   'class Main { void draw() { Turtle 亀 = new Turtle(); { int 亀 = 1; 亀.前',
   'class Main { void draw(Turtle 亀) { other.亀.前',
 ])('does not suggest Turtle members outside a visible explicit Turtle local: %s', async (source) => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   await replaceJavaSource(editor, 'class Main { void draw(Turtle 亀) { 亀.前');
   await user.keyboard('{Control>} {/Control}');
@@ -653,9 +606,8 @@ test.each([
 });
 
 test('Java snippet completion accepts with Enter and Tab navigates source placeholders without grading', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   await replaceJavaSource(editor, 'class Main { void draw() { fo');
   await user.keyboard('{Control>} {/Control}');
@@ -683,27 +635,18 @@ test('Java snippet completion accepts with Enter and Tab navigates source placeh
 });
 
 test('local draft restores exact multiline source and empty edits before explicit submission', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
   const code = 'class Draft {\n  // 日本語\n  int count = 42;\n}\n';
-  let rendered = await renderPage('fillInBlank');
+  let rendered = await renderBlankChallenge();
   await replaceJavaSource(await screen.findByRole('textbox', { name: /Java/ }), code);
   rendered.unmount();
-  rendered = await renderPage('fillInBlank');
+  rendered = await renderBlankChallenge();
   let editor = await screen.findByRole('textbox', { name: /Java/ });
   expect(readRenderedJavaSource(editor)).toBe(code);
   expect(screen.getByRole('button', { name: '元に戻す' })).toBeDisabled();
   expect(grade).not.toHaveBeenCalled();
-  expect(infrastructure.update).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: '提出' }));
-  await waitFor(() =>
-    expect(infrastructure.save).toHaveBeenCalledWith({
-      sessionId: 10,
-      code,
-      elapsedMilliseconds: 123,
-      isCorrect: false,
-    })
-  );
+  await waitFor(() => expect(infrastructure.save).toHaveBeenCalledWith(expectedSubmission(code)));
   await screen.findByRole('alertdialog');
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
@@ -711,7 +654,7 @@ test('local draft restores exact multiline source and empty edits before explici
   await user.keyboard('{Control>}a{/Control}{Backspace}');
   expect(readRenderedJavaSource(editor)).toBe('');
   rendered.unmount();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   editor = await screen.findByRole('textbox', { name: /Java/ });
   expect(readRenderedJavaSource(editor)).toBe('');
   expect(screen.getByRole('button', { name: '提出' })).toBeDisabled();
@@ -719,30 +662,28 @@ test('local draft restores exact multiline source and empty edits before explici
 });
 
 test('local drafts isolate accounts and attempts while retaining the original attempt', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const original = 'class FirstAccount {}';
-  let rendered = await renderPage('fillInBlank');
+  let rendered = await renderBlankChallenge();
   await replaceJavaSource(await screen.findByRole('textbox', { name: /Java/ }), original);
   rendered.unmount();
-  rendered = await renderPage('fillInBlank', 'user-2');
+  rendered = await renderBlankChallenge('fillInBlank2', 'user-2');
   let editor = await screen.findByRole('textbox', { name: /Java/ });
   expect(readRenderedJavaSource(editor)).not.toBe(original);
   await replaceJavaSource(editor, 'class SecondAccount {}');
   rendered.unmount();
-  rendered = await renderPage('fillInBlank', 'user-1', 11, 'next-attempt');
+  rendered = await renderBlankChallenge('fillInBlank2', 'user-1', 11);
   editor = await screen.findByRole('textbox', { name: /Java/ });
   expect(readRenderedJavaSource(editor)).not.toBe(original);
   await replaceJavaSource(editor, 'class NextAttempt {}');
   rendered.unmount();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   expect(readRenderedJavaSource(await screen.findByRole('textbox', { name: /Java/ }))).toBe(original);
   expect(grade).not.toHaveBeenCalled();
 });
 
 test('local draft reset cancellation survives remount and undo of confirmed reset saves again', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  let rendered = await renderPage('fillInBlank');
+  let rendered = await renderBlankChallenge();
   let editor = await screen.findByRole('textbox', { name: /Java/ });
   const starter = readRenderedJavaSource(editor);
   const code = 'class ResetDraft {}';
@@ -751,7 +692,7 @@ test('local draft reset cancellation survives remount and undo of confirmed rese
   await user.click(await screen.findByRole('button', { name: 'キャンセル' }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   rendered.unmount();
-  rendered = await renderPage('fillInBlank');
+  rendered = await renderBlankChallenge();
   editor = await screen.findByRole('textbox', { name: /Java/ });
   expect(readRenderedJavaSource(editor)).toBe(code);
   await user.click(screen.getByRole('button', { name: 'リセット' }));
@@ -761,28 +702,27 @@ test('local draft reset cancellation survives remount and undo of confirmed rese
   await user.click(screen.getByRole('button', { name: '元に戻す' }));
   expect(readRenderedJavaSource(editor)).toBe(code);
   rendered.unmount();
-  rendered = await renderPage('fillInBlank');
+  rendered = await renderBlankChallenge();
   expect(readRenderedJavaSource(await screen.findByRole('textbox', { name: /Java/ }))).toBe(code);
   await user.click(screen.getByRole('button', { name: 'リセット' }));
   await user.click(await screen.findByRole('button', { name: 'リセットする' }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   rendered.unmount();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   expect(readRenderedJavaSource(await screen.findByRole('textbox', { name: /Java/ }))).toBe(starter);
 });
 
 test('local draft quota failure keeps current code usable and both previously saved attempts recoverable', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const first = 'class RecoverableFirst {}';
   const second = 'class RecoverableSecond {}';
-  let rendered = await renderPage('fillInBlank');
+  let rendered = await renderBlankChallenge();
   await replaceJavaSource(await screen.findByRole('textbox', { name: /Java/ }), first);
   expectStoredDraft(first);
   rendered.unmount();
-  rendered = await renderPage('fillInBlank', 'user-1', 11);
+  rendered = await renderBlankChallenge('fillInBlank2', 'user-1', 11);
   await replaceJavaSource(await screen.findByRole('textbox', { name: /Java/ }), second);
   rendered.unmount();
-  rendered = await renderPage('fillInBlank');
+  rendered = await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new DOMException('Storage full', 'QuotaExceededError');
@@ -794,25 +734,24 @@ test('local draft quota failure keeps current code usable and both previously sa
   expect(screen.queryByText(/保存しました|保存済み/)).not.toBeInTheDocument();
   write.mockRestore();
   rendered.unmount();
-  rendered = await renderPage('fillInBlank');
+  rendered = await renderBlankChallenge();
   expect(readRenderedJavaSource(await screen.findByRole('textbox', { name: /Java/ }))).toBe(first);
   rendered.unmount();
-  await renderPage('fillInBlank', 'user-1', 11);
+  await renderBlankChallenge('fillInBlank2', 'user-1', 11);
   expect(readRenderedJavaSource(await screen.findByRole('textbox', { name: /Java/ }))).toBe(second);
 });
 
 test.each(['invalid JSON', 'unsupported version'] as const)(
   'local draft with %s falls back to starter without preventing edits',
   async (damage) => {
-    infrastructure.problemId = 'fillInBlank2';
-    const rendered = await renderPage('fillInBlank');
+    const rendered = await renderBlankChallenge();
     const editor = await screen.findByRole('textbox', { name: /Java/ });
     const starter = readRenderedJavaSource(editor);
     await replaceJavaSource(editor, 'class DamagedDraft {}');
     const { key, raw } = expectStoredDraft('class DamagedDraft {}');
     rendered.unmount();
     localStorage.setItem(key, damage === 'invalid JSON' ? '{' : JSON.stringify({ ...JSON.parse(raw), version: -1 }));
-    await renderPage('fillInBlank');
+    await renderBlankChallenge();
     const restored = await screen.findByRole('textbox', { name: /Java/ });
     expect(readRenderedJavaSource(restored)).toBe(starter);
     await replaceJavaSource(restored, 'class RepairedDraft {}');
@@ -826,9 +765,8 @@ test.each([
 ])(
   'method completion accepts $name literally despite an unfinished method and never grades',
   async ({ prefix, name }) => {
-    infrastructure.problemId = 'fillInBlank2';
     const user = userEvent.setup();
-    await renderPage('fillInBlank');
+    await renderBlankChallenge();
     const editor = await screen.findByRole('textbox', { name: /Java/ });
     const before = `class Main { public static int a(){return 1} public static void main(String[] args) { Turtle turtle = new Turtle(); turtle.前に進む(); ${prefix}`;
     const after = '; } }';
@@ -852,9 +790,8 @@ test.each([
 );
 
 test('source-word completion refreshes edited code and excludes comments, literals and the caret occurrence', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const before = `class Main { void wordOld() {} void draw() {
     // wordComment
@@ -889,9 +826,8 @@ test('source-word completion refreshes edited code and excludes comments, litera
 });
 
 test('method completion discovers document declarations and preserves a same-named variable without overload duplicates', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const before = `interface Actions { void actionInterface(); }
     class Base { void actionBase() {} }
@@ -921,9 +857,8 @@ test('method completion discovers document declarations and preserves a same-nam
 });
 
 test('method completion keeps malformed headers, invocation-only names and constructor-only names as neutral words', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const before = `class candidateConstructor { candidateConstructor() {} }
     class Broken { void candidateBroken( { value; } }
@@ -948,9 +883,8 @@ test('method completion keeps malformed headers, invocation-only names and const
 });
 
 test('variable completion inserts a Unicode parameter literally and undo restores the prefix without grading', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const prefix = 'class Main { void draw(int 歩数) { int counter = 2; 歩';
   await replaceJavaSource(editor, prefix);
@@ -963,9 +897,8 @@ test('variable completion inserts a Unicode parameter literally and undo restore
 });
 
 test('variable completion updates its own visible locals after typing and backspacing', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   await replaceJavaSource(editor, 'class Main { void draw() { int counter = 1, countDown = 2; ');
   await user.keyboard('count');
@@ -982,9 +915,8 @@ test('variable completion updates its own visible locals after typing and backsp
 });
 
 test('variable completion preserves richer scoped candidates alongside neutral source words', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const before =
     'class ScopeClass { void scopeMethod(int scopeParameter) { int scopeLocal = 1; { int scopeSibling = 2; } for (int scopeIndex = 0; scopeIndex < 3; scopeIndex++) { sco';
@@ -1007,9 +939,8 @@ test('variable completion preserves richer scoped candidates alongside neutral s
 });
 
 test('variable completion includes later fields and constructor locals while respecting static context', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const before = 'class Main { Main(int speedParameter) { int speedLocal = 1; spe';
   const after = '; } int speedField; static int speedShared; }';
@@ -1034,9 +965,8 @@ test('variable completion includes later fields and constructor locals while res
 });
 
 test('variable completion distinguishes enhanced-loop scope from neutral source words', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const before = 'class Main { void draw(int[] itemValues) { for (int itemValue : item';
   const after = ') {} } }';
@@ -1054,14 +984,13 @@ test('variable completion distinguishes enhanced-loop scope from neutral source 
 });
 
 test('local draft storage read failures warn but do not block editing or explicit submission', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   grade.mockResolvedValue({ status: 'ungradable', detail: 'Offline' });
   const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
     throw new DOMException('Storage denied', 'SecurityError');
   });
   try {
     const user = userEvent.setup();
-    await renderPage('fillInBlank');
+    await renderBlankChallenge();
     const editor = await screen.findByRole('textbox', { name: /Java/ });
     expect(screen.getByText(/一時保存の処理に失敗/)).toBeVisible();
     const code = 'class AvailableEditor {}';
@@ -1076,9 +1005,8 @@ test('local draft storage read failures warn but do not block editing or explici
 });
 
 test('local draft reset removal failures warn and preserve the visible reset source', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const starter = readRenderedJavaSource(editor);
   await replaceJavaSource(editor, 'class ResetFailure {}');
@@ -1099,9 +1027,8 @@ test('local draft reset removal failures warn and preserve the visible reset sou
 });
 
 test('variable completion offers catch and lambda parameters without leaking completed scopes', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   await replaceJavaSource(
     editor,
@@ -1125,9 +1052,8 @@ test('variable completion offers catch and lambda parameters without leaking com
 });
 
 test('variable completion respects local field shadowing before offering Turtle members', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const before = 'class Main { void draw() { 亀.前';
   const after = '; } Turtle 亀 = new Turtle(); }';
@@ -1160,9 +1086,8 @@ function expectStoredDraft(code: string): { key: string; raw: string } {
 }
 
 test('variable completion never offers source declarations in literals, comments or arbitrary members', async () => {
-  infrastructure.problemId = 'fillInBlank2';
   const user = userEvent.setup();
-  await renderPage('fillInBlank');
+  await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
   const view = EditorView.findFromDOM(editor);
   expect(view, 'The rendered textbox must belong to a mounted CodeMirror view').toBeDefined();
@@ -1180,38 +1105,6 @@ test('variable completion never offers source declarations in literals, comments
     await waitFor(() => expect(completionStatus(view.state)).toBeNull());
     expect(screen.queryByRole('option', { name: /^visibleValue/ })).not.toBeInTheDocument();
   }
-});
-
-test('local draft identities separate ordinary and challenge modes with the same session and starter', async () => {
-  infrastructure.problemId = 'fillInBlank2';
-  let rendered = await renderPage('fillInBlank');
-  let editor = await screen.findByRole('textbox', { name: /Java/ });
-  const starter = readRenderedJavaSource(editor);
-  const ordinary = 'class OrdinaryDraft {}';
-  await replaceJavaSource(editor, ordinary);
-  rendered.unmount();
-  infrastructure.start.mockResolvedValue({
-    problemFormat: 'fillInBlank',
-    sessionId: 10,
-    problemId: 'fillInBlank2',
-    displayProgram: starter,
-    finalBoard: '.......\n.......\n.......\n.......\n.......\n.......\n.......',
-    finalTurtles: [],
-    blankCount: 1,
-    completed: false,
-  });
-  rendered = render(
-    <ChakraProvider>
-      <ChallengePageOnClient initialFormat="fillInBlank" />
-    </ChakraProvider>
-  );
-  editor = await screen.findByRole('textbox', { name: /Java/ });
-  expect(readRenderedJavaSource(editor)).toBe(starter);
-  await replaceJavaSource(editor, 'class ChallengeDraft {}');
-  rendered.unmount();
-  await renderPage('fillInBlank');
-  expect(readRenderedJavaSource(await screen.findByRole('textbox', { name: /Java/ }))).toBe(ordinary);
-  expect(grade).not.toHaveBeenCalled();
 });
 
 test.each(['fillInBlank', 'bugFix'] as const)(

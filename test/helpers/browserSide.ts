@@ -18,16 +18,13 @@ export interface StoredProblem {
 
 /**
  * Calls procedures as the pages do, which run the interpreter around the server: `startExercise` and `nextExercise`
- * return a Java problem generated from its template (saying that the page traces regular ones itself), `submitExercise` and `createFillInBlankSubmission` grade the code
- * and resolve to the verdict they report unless the input states one, and `submitRegularExercise` tells whether the
+ * return a Java problem generated from its template (saying that the page traces regular ones itself), `submitExercise` grades the code
+ * and resolves to the verdict it reports unless the input states one, and `submitRegularExercise` tells whether the
  * step is the last one unless the input does.
  */
-export function withBrowserSide(
-  invoke: Invoke,
-  findProblem: (procedure: string, sessionId: number) => StoredProblem | undefined
-): Invoke {
-  const grade = async (procedure: string, input: Input): Promise<FillInBlankVerdict> => {
-    const stored = findProblem(procedure, input.sessionId as number);
+export function withBrowserSide(invoke: Invoke, findProblem: (sessionId: number) => StoredProblem | undefined): Invoke {
+  const grade = async (input: Input): Promise<FillInBlankVerdict> => {
+    const stored = findProblem(input.sessionId as number);
     const problem = stored && (await presentJavaProblem(stored).catch(() => {}));
     // No page shows a session whose problem does not exist, so a request for one reports an arbitrary verdict.
     if (!problem) return { status: 'incorrect', detail: 'No such problem.' };
@@ -38,26 +35,23 @@ export function withBrowserSide(
     switch (procedure) {
       case 'startExercise':
       case 'nextExercise': {
-        const request = input.problemFormat === 'regular' ? { tracesInBrowser: true, ...input } : input;
+        const request =
+          input.problemFormat === 'regular'
+            ? { tracesInBrowser: true, ...input }
+            : { generatesInBrowser: true, ...input };
         return await showProblem(
           await finishGeneration(async (args) => (await invoke(procedure, args)) as object, request)
         );
       }
       case 'submitExercise': {
         if ('status' in input) return await invoke(procedure, input);
-        const verdict = await grade(procedure, input);
+        const verdict = await grade(input);
         await invoke(procedure, { ...input, status: verdict.status });
-        return verdict;
-      }
-      case 'createFillInBlankSubmission': {
-        if ('isCorrect' in input) return await invoke(procedure, input);
-        const verdict = await grade(procedure, input);
-        await invoke(procedure, { ...input, isCorrect: verdict.status === 'correct' });
         return verdict;
       }
       case 'submitRegularExercise': {
         if ('isLastStep' in input) return await invoke(procedure, input);
-        const stored = findProblem(procedure, input.sessionId as number);
+        const stored = findProblem(input.sessionId as number);
         const { traceItemIndex } = input.context as { traceItemIndex: number };
         const problem = stored && (await instantiateProblem(stored.problemId, stored.seed).catch(() => {}));
         return await invoke(procedure, {
