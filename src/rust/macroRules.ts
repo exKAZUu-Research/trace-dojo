@@ -1,5 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import { rejectAttributeDocComments } from './convertAttributes';
 import { hygienic, leafText, opensClosure } from './macroHygiene';
 
 /**
@@ -45,7 +46,9 @@ const CLOSERS: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 
 /** The tokens of a token tree, inside its outer delimiters, grouped by the delimiters within. */
 // code-gauge-allow functionCognitiveComplexity -- Recovers lifetimes and repetition separators that tree-sitter splits or leaves out.
+// code-gauge-allow functionNcss -- One walk recovers lifetimes and repetition separators; splitting it would only pass its state around.
 export function tokensOf(tree: Node): Token[] {
+  rejectAttributeDocComments(tree);
   const leaves: (Token & { kind: 'leaf' })[] = [];
   let lastEnd: number | undefined;
   const push = (text: string, type: string, start: number, end: number): void => {

@@ -294,6 +294,31 @@ function argumentNodes(nodes: Node[]): Node[] {
   return nodes.filter((node) => !isComment(node));
 }
 
+/**
+ * Rejects a doc comment in a token tree's attribute (after its `#` or `#!`, or inside its brackets), which a macro's
+ * tokens otherwise leave out with the other comments.
+ */
+export function rejectAttributeDocComments(tree: Node): void {
+  let previous: string[] = [];
+  const visit = (node: Node, inAttribute: boolean): void => {
+    if (node.type === 'line_comment' || node.type === 'block_comment') {
+      if (inAttribute || attributeStarts(previous)) rejectDocComments([node]);
+      return;
+    }
+    if (node.childCount === 0) {
+      previous = [previous.at(-1) ?? '', node.type];
+      return;
+    }
+    const opensAttribute = node.type === 'token_tree' && node.firstChild?.type === '[' && attributeStarts(previous);
+    for (const child of node.children) visit(child, inAttribute || opensAttribute);
+  };
+  visit(tree, false);
+}
+
+function attributeStarts(previous: string[]): boolean {
+  return previous.at(-1) === '#' || (previous[0] === '#' && previous[1] === '!');
+}
+
 /** Rejects a doc comment inside an attribute (around its path, in its arguments or its `= value`), as rustc reports. */
 function rejectDocComments(comments: Node[]): void {
   const doc = comments.find(isDocComment);
