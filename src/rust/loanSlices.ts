@@ -40,6 +40,10 @@ export function disjointProjections(a: string, b: string): boolean {
   const left = parse(a);
   const right = parse(b);
   if (!left || !right) return true;
+  if (left.kind === 'subslice' && right.kind === 'subslice') {
+    // An array's subslices are disjoint when their ranges are; rustc assumes a slice's may overlap.
+    return !left.fromEnd && !right.fromEnd && (left.to <= right.from || right.to <= left.from);
+  }
   if (left.kind === 'subslice') return right.kind === 'index' && indexOutsideSubslice(right, left);
   if (right.kind === 'subslice') return indexOutsideSubslice(left, right);
   if (left.fromEnd === right.fromEnd) return left.offset !== right.offset;
