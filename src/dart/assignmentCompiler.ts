@@ -915,6 +915,7 @@ export abstract class AssignmentCompiler extends ControlCompiler {
     };
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- The two forms share branch compilation and flow handling.
   // code-gauge-allow functionNcss -- One case per form of the construct, which reads best together.
   private compileIfElement(
     element: Extract<CollectionElement, { kind: 'ifElement' }>,
@@ -946,7 +947,9 @@ export abstract class AssignmentCompiler extends ControlCompiler {
       const test = subject.run;
       const { pattern, guard, guardGen } = result;
       const matches = function* (frame: Frame): Generator<AwaitRequest, boolean, Value> {
-        return pattern.match(frame, test(frame)) && (yield* guardHolds(frame, guard, guardGen));
+        const matched = pattern.match(frame, test(frame)) && (yield* guardHolds(frame, guard, guardGen));
+        if (!matched) for (const slot of slots) frame.locals[slot] = undefined;
+        return matched;
       };
       return endingVariables(slots, {
         isConst: false,

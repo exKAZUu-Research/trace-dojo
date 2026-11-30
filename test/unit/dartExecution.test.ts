@@ -9917,6 +9917,16 @@ Future<void> main() async {
   });
 });
 
+test('a failed collection case releases its turtle before evaluating the alternative', () => {
+  const source = `Future<bool> guard() async { await null; return false; }
+Future<void> main() async {
+  final probe = Turtle(0, 0);
+  print([if (Turtle(0, 1) case var t when false) t else probe.canMoveForward()]);
+  print([if (Turtle(0, 1) case var t when await guard()) t else probe.canMoveForward()]);
+}`;
+  expect(executeProgram('dart', source)).toMatchObject({ kind: 'executed', stdout: '[true]\n[true]\n' });
+});
+
 test("a utf8.encoder stream gives each chunk's bytes in buffers of 1024, as the SDK fills them", () => {
   const source = `import 'dart:convert';
 Future<void> t(List<String> chunks) async =>
