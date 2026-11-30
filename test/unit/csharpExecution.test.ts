@@ -966,6 +966,52 @@ Console.WriteLine($"{n.Version} {(n.Variant & 0xC) == 8} {n != Guid.NewGuid()} {
   });
 });
 
+// .NET 10.0.403 prints these in Japan (+09:00): a DateTime's kind decides its conversions and the zone that `o`, `K`,
+// and `z` write, while equality ignores it, and a parsed `Z` gives local time.
+test('DateTime keeps its kind as in .NET', () => {
+  const program = String.raw`var utc = new DateTime(2024, 3, 5, 1, 20, 30, DateTimeKind.Utc);
+var local = utc.ToLocalTime();
+Console.WriteLine($"{utc:o} {local:o} {local.Kind} {new DateTime(2024, 3, 5):o} {utc == local.ToUniversalTime()}");
+Console.WriteLine($"{utc:yyyy-MM-dd HH:mmK zzz} {local:yyyy-MM-dd HH:mmK zzz} {DateTime.SpecifyKind(utc, DateTimeKind.Local).ToString("u")}");
+var parsed = DateTime.Parse("2024-03-05T01:20:30Z");
+Console.WriteLine($"{parsed:o} {parsed.Kind} {DateTime.UnixEpoch:o} {DateTime.FromBinary(utc.ToBinary()).Kind}");
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: [
+      '2024-03-05T01:20:30.0000000Z 2024-03-05T10:20:30.0000000+09:00 Local 2024-03-05T00:00:00.0000000 True',
+      '2024-03-05 01:20Z +00:00 2024-03-05 10:20+09:00 +09:00 2024-03-05 01:20:30Z',
+      '2024-03-05T10:20:30.0000000+09:00 Local 1970-01-01T00:00:00.0000000Z Utc',
+      '',
+    ].join('\n'),
+  });
+});
+
+// .NET 10.0.403 prints these in Japan (+09:00): a DateTimeOffset shows its clock at its offset, compares by its UTC
+// time, and checks the offsets it is given.
+test('DateTimeOffset formats, converts, and compares as in .NET', () => {
+  const program = String.raw`var a = new DateTimeOffset(2024, 3, 5, 10, 20, 30, TimeSpan.FromHours(-5));
+var b = a.ToOffset(TimeSpan.FromHours(9));
+Console.WriteLine($"{a} | {b:o} | {a:u} | {a.UtcDateTime:o} | {a.ToUnixTimeSeconds()}");
+Console.WriteLine($"{a == b} {a.EqualsExact(b)} {(b - a.AddHours(-1)).TotalHours} {DateTimeOffset.Parse("2024-03-05 10:20 +05:30"):o}");
+DateTimeOffset fromLocal = new DateTime(2024, 3, 5, 10, 20, 30);
+Console.WriteLine($"{fromLocal} {DateTimeOffset.FromUnixTimeMilliseconds(1709626830123):o}");
+foreach (var offset in new[] { TimeSpan.FromHours(15), TimeSpan.FromSeconds(30) })
+  try { Console.WriteLine(a.ToOffset(offset)); } catch (ArgumentException e) { Console.WriteLine(e.Message); }
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: [
+      '2024/03/05 10:20:30 -05:00 | 2024-03-06T00:20:30.0000000+09:00 | 2024-03-05 15:20:30Z | 2024-03-05T15:20:30.0000000Z | 1709652030',
+      'True False 1 2024-03-05T10:20:00.0000000+05:30',
+      '2024/03/05 10:20:30 +09:00 2024-03-05T08:20:30.1230000+00:00',
+      "Offset must be within plus or minus 14 hours. (Parameter 'offset')",
+      "Offset must be specified in whole minutes. (Parameter 'offset')",
+      '',
+    ].join('\n'),
+  });
+});
+
 // .NET 10.0.403 prints these: a value type's operators lift to its nullable form (C# spec §12.4.8).
 test('operators of value types lift to their nullable forms', () => {
   const program = String.raw`P? none = null; P? two = new P(2); var one = new P(1);

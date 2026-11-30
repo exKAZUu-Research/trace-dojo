@@ -3,13 +3,14 @@ import type { TextBudget } from '../meteredText';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { CsStruct, type Value } from '../values';
 import { exactFailureMessage, parseExactDate } from './exactDateParsing';
+import { parseDate } from './nativesDateParsing';
 import {
   civilFromDays,
   comparisons,
+  dateTime,
   daysFromCivil,
   daysInMonth,
-  formatDateTime,
-  parseDate,
+  formatDate,
   partsOf,
   TICKS_PER_DAY,
   TICKS_PER_HOUR,
@@ -22,6 +23,7 @@ import {
   timeCompare,
   timeEquals,
   timeSpan,
+  UNSPECIFIED,
   WHITE_SPACE_STYLES,
 } from './nativesTime';
 import { fail, failNull, failOutOfRange, libraryType, refOf, unsupportedCall } from './support';
@@ -47,11 +49,6 @@ function dateOnly(call: NativeCall, dayNumber: number): CsStruct {
 
 function timeOnly(call: NativeCall, ticks: bigint): CsStruct {
   return new CsStruct(libraryType(call, TIME_ONLY), [ticks]);
-}
-
-/** A DateTime of ticks, which formatting reads as DateTime's. */
-function asDateTime(call: NativeCall, ticks: bigint): CsStruct {
-  return new CsStruct(libraryType(call, 'System.DateTime'), [ticks]);
 }
 
 function dayFromParts(year: number, month: number, day: number): number {
@@ -147,8 +144,7 @@ export function formatDateOrTimeOnly(
   } else {
     checkCustomFormat(text, kind === 'date' ? DATE_ONLY_INVALID : TIME_ONLY_INVALID);
   }
-  // Formatting reads the ticks from the struct's one field, as a DateTime's.
-  return formatDateTime(budget, new CsStruct(value.type, [ticks]), pattern, culture);
+  return formatDate(budget, ticks, { kind: UNSPECIFIED }, pattern, culture);
 }
 
 function formatNatives(type: string, kind: 'date' | 'time'): Record<string, NativeMethod> {
@@ -319,7 +315,7 @@ defineNatives({
   'System.DateOnly.AddYears': (call, receiver, [years]) =>
     addedMonths(call, dayNumberOf(receiver), (years as number) * 12, 'value'),
   'System.DateOnly.ToDateTime': (call, receiver, [time]) =>
-    asDateTime(call, BigInt(dayNumberOf(receiver)) * TICKS_PER_DAY + ticksOf(time as Value)),
+    dateTime(call, BigInt(dayNumberOf(receiver)) * TICKS_PER_DAY + ticksOf(time as Value)),
   'System.DateOnly.Deconstruct': (_call, receiver, [year, month, day]) => {
     const parts = civilFromDays(dayNumberOf(receiver));
     refOf(year).set(parts.year);

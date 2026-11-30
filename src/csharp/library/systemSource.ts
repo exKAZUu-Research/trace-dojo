@@ -260,7 +260,7 @@ namespace System {
   public struct Boolean : IComparable, IComparable<bool>, IEquatable<bool> {
     public static readonly string FalseString = "False";
     public static readonly string TrueString = "True";
-    public int CompareTo(object? obj);
+    int IComparable.CompareTo(object? obj);
     public int CompareTo(bool value);
     public override bool Equals(object? obj);
     public bool Equals(bool obj);
@@ -629,6 +629,7 @@ namespace System {
   public enum StringSplitOptions { None = 0, RemoveEmptyEntries = 1, TrimEntries = 2 }
   public enum MidpointRounding { ToEven = 0, AwayFromZero = 1, ToZero = 2, ToNegativeInfinity = 3, ToPositiveInfinity = 4 }
   public enum DayOfWeek { Sunday = 0, Monday = 1, Tuesday = 2, Wednesday = 3, Thursday = 4, Friday = 5, Saturday = 6 }
+  public enum DateTimeKind { Unspecified = 0, Utc = 1, Local = 2 }
 
   public readonly struct Index : IEquatable<Index> {
     private readonly int _value;
@@ -1465,15 +1466,26 @@ ${tupleClassDeclarations()}
   }
   public struct DateTime : IComparable, IComparable<DateTime>, IEquatable<DateTime>, IFormattable {
     private long _ticks;
+    private DateTimeKind _kind;
     public static readonly DateTime MinValue = new DateTime(0L);
     public static readonly DateTime MaxValue = new DateTime(3155378975999999999L);
+    public static readonly DateTime UnixEpoch = new DateTime(621355968000000000L, DateTimeKind.Utc);
     public DateTime(long ticks);
+    public DateTime(long ticks, DateTimeKind kind);
     public DateTime(int year, int month, int day);
     public DateTime(int year, int month, int day, int hour, int minute, int second);
+    public DateTime(int year, int month, int day, int hour, int minute, int second, DateTimeKind kind);
     public DateTime(int year, int month, int day, int hour, int minute, int second, int millisecond);
+    public DateTime(int year, int month, int day, int hour, int minute, int second, int millisecond, DateTimeKind kind);
     public static DateTime Now { get; }
     public static DateTime Today { get; }
     public static DateTime UtcNow { get; }
+    public DateTimeKind Kind { get; }
+    public static DateTime SpecifyKind(DateTime value, DateTimeKind kind);
+    public DateTime ToUniversalTime();
+    public DateTime ToLocalTime();
+    public long ToBinary();
+    public static DateTime FromBinary(long dateData);
     public DateTime Date { get; }
     public int Year { get; }
     public int Month { get; }
@@ -1533,6 +1545,90 @@ ${tupleClassDeclarations()}
     public static bool operator <=(DateTime t1, DateTime t2);
     public static bool operator >(DateTime t1, DateTime t2);
     public static bool operator >=(DateTime t1, DateTime t2);
+  }
+  public struct DateTimeOffset : IComparable, IComparable<DateTimeOffset>, IEquatable<DateTimeOffset>, IFormattable {
+    private long _utcTicks;
+    private short _offsetMinutes;
+    public static readonly DateTimeOffset MinValue = new DateTimeOffset(0L, TimeSpan.Zero);
+    public static readonly DateTimeOffset MaxValue = new DateTimeOffset(3155378975999999999L, TimeSpan.Zero);
+    public static readonly DateTimeOffset UnixEpoch = new DateTimeOffset(621355968000000000L, TimeSpan.Zero);
+    public DateTimeOffset(DateTime dateTime);
+    public DateTimeOffset(DateTime dateTime, TimeSpan offset);
+    public DateTimeOffset(DateOnly date, TimeOnly time, TimeSpan offset);
+    public DateTimeOffset(long ticks, TimeSpan offset);
+    public DateTimeOffset(int year, int month, int day, int hour, int minute, int second, TimeSpan offset);
+    public DateTimeOffset(int year, int month, int day, int hour, int minute, int second, int millisecond, TimeSpan offset);
+    public static DateTimeOffset Now { get; }
+    public static DateTimeOffset UtcNow { get; }
+    public TimeSpan Offset { get; }
+    public DateTime DateTime { get; }
+    public DateTime UtcDateTime { get; }
+    public DateTime LocalDateTime { get; }
+    public DateTime Date { get; }
+    public int Year { get; }
+    public int Month { get; }
+    public int Day { get; }
+    public int Hour { get; }
+    public int Minute { get; }
+    public int Second { get; }
+    public int Millisecond { get; }
+    public DayOfWeek DayOfWeek { get; }
+    public int DayOfYear { get; }
+    public long Ticks { get; }
+    public long UtcTicks { get; }
+    public TimeSpan TimeOfDay { get; }
+    public DateTimeOffset Add(TimeSpan timeSpan);
+    public DateTimeOffset AddDays(double days);
+    public DateTimeOffset AddHours(double hours);
+    public DateTimeOffset AddMinutes(double minutes);
+    public DateTimeOffset AddSeconds(double seconds);
+    public DateTimeOffset AddMilliseconds(double milliseconds);
+    public DateTimeOffset AddMonths(int months);
+    public DateTimeOffset AddYears(int years);
+    public DateTimeOffset AddTicks(long ticks);
+    public TimeSpan Subtract(DateTimeOffset value);
+    public DateTimeOffset Subtract(TimeSpan value);
+    public DateTimeOffset ToOffset(TimeSpan offset);
+    public DateTimeOffset ToUniversalTime();
+    public DateTimeOffset ToLocalTime();
+    public long ToUnixTimeSeconds();
+    public long ToUnixTimeMilliseconds();
+    public static DateTimeOffset FromUnixTimeSeconds(long seconds);
+    public static DateTimeOffset FromUnixTimeMilliseconds(long milliseconds);
+    public void Deconstruct(out DateOnly date, out TimeOnly time, out TimeSpan offset);
+    public int CompareTo(DateTimeOffset other);
+    int IComparable.CompareTo(object? obj);
+    public static int Compare(DateTimeOffset first, DateTimeOffset second);
+    public bool Equals(DateTimeOffset other);
+    public override bool Equals(object? obj);
+    public static bool Equals(DateTimeOffset first, DateTimeOffset second);
+    public bool EqualsExact(DateTimeOffset other);
+    public override int GetHashCode();
+    public override string ToString();
+    public string ToString(string? format);
+    public string ToString(IFormatProvider? formatProvider);
+    public string ToString(string? format, IFormatProvider? formatProvider);
+    public static DateTimeOffset Parse(string input);
+    public static DateTimeOffset Parse(string input, IFormatProvider? formatProvider);
+    public static DateTimeOffset Parse(string input, IFormatProvider? formatProvider, System.Globalization.DateTimeStyles styles);
+    public static bool TryParse(string? input, out DateTimeOffset result);
+    public static bool TryParse(string? s, IFormatProvider? provider, out DateTimeOffset result);
+    public static bool TryParse(string? input, IFormatProvider? formatProvider, System.Globalization.DateTimeStyles styles, out DateTimeOffset result);
+    public static DateTimeOffset ParseExact(string input, string format, IFormatProvider? formatProvider);
+    public static DateTimeOffset ParseExact(string input, string format, IFormatProvider? formatProvider, System.Globalization.DateTimeStyles styles);
+    public static DateTimeOffset ParseExact(string input, string[] formats, IFormatProvider? formatProvider, System.Globalization.DateTimeStyles styles);
+    public static bool TryParseExact(string? input, string? format, IFormatProvider? formatProvider, System.Globalization.DateTimeStyles styles, out DateTimeOffset result);
+    public static bool TryParseExact(string? input, string?[]? formats, IFormatProvider? formatProvider, System.Globalization.DateTimeStyles styles, out DateTimeOffset result);
+    public static implicit operator DateTimeOffset(DateTime dateTime);
+    public static DateTimeOffset operator +(DateTimeOffset dateTimeOffset, TimeSpan timeSpan);
+    public static DateTimeOffset operator -(DateTimeOffset dateTimeOffset, TimeSpan timeSpan);
+    public static TimeSpan operator -(DateTimeOffset left, DateTimeOffset right);
+    public static bool operator ==(DateTimeOffset left, DateTimeOffset right);
+    public static bool operator !=(DateTimeOffset left, DateTimeOffset right);
+    public static bool operator <(DateTimeOffset left, DateTimeOffset right);
+    public static bool operator <=(DateTimeOffset left, DateTimeOffset right);
+    public static bool operator >(DateTimeOffset left, DateTimeOffset right);
+    public static bool operator >=(DateTimeOffset left, DateTimeOffset right);
   }
   public readonly struct Guid : IComparable, IComparable<Guid>, IEquatable<Guid>, IFormattable {
     private readonly int _a;

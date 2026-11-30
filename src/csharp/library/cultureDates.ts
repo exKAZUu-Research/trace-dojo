@@ -94,15 +94,18 @@ function withoutDesignator(text: string, culture: Culture): { text: string; isPm
   return { text, isPm: undefined };
 }
 
-/** The string and the culture of a `DateTime.Parse` or `TryParse` call, by the parameters' names. */
+/**
+ * The string and the culture of a `Parse` or `TryParse` call of DateTime or DateTimeOffset, whose string comes first
+ * and whose other parameters are found by their names, which differ between the types.
+ */
 export function dateParseArguments(call: NativeCall, args: Value[]): { text: string | undefined; culture: Culture } {
-  const argument = (name: string): Value =>
-    args[call.method.parameters.findIndex((parameter) => parameter.name === name)];
+  const argument = (...names: string[]): Value =>
+    args[call.method.parameters.findIndex((parameter) => names.includes(parameter.name))];
   const styles = (argument('styles') as number | undefined) ?? 0;
   if ((styles & ~WHITE_SPACE_STYLES) !== 0) unsupportedCall(call, 'DateTimeStyles の AllowWhiteSpaces 以外の指定');
   return {
-    text: argument('s') as string | undefined,
-    culture: providerCulture(call.frame.runtime, argument('provider')),
+    text: args[0] as string | undefined,
+    culture: providerCulture(call.frame.runtime, argument('provider', 'formatProvider')),
   };
 }
 
