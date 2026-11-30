@@ -1601,7 +1601,7 @@ export abstract class ExpressionCompiler extends AwaitCompiler {
     const { prefix } = target.syntax;
     if (member) return this.loadedThroughPrefix(prefix, span, () => this.readStatic(member, span));
     if (target.cls.constructors.has(name === 'new' ? '' : name))
-      return this.loadedThroughPrefix(prefix, span, () => this.compileConstructorTearoff(target.syntax, name, span));
+      return this.compileConstructorTearoff(target.syntax, name, span);
     if (target.cls.staticSetters.has(name)) return this.error(span, `${name} には getter がないので、値を読めません。`);
     this.checkUnimplementedMember({ cls: target.cls }, name, 'read', span);
     return this.error(span, `クラス ${target.cls.name} に static なメンバー ${name} がありません。`);

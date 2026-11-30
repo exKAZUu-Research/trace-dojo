@@ -11110,6 +11110,8 @@ Future<void> main() async {
   });
   const typed = "import 'dart:math' deferred as m;\nm.Random? random;\nvoid main() {}";
   expect(executeProgram('dart', typed)).toMatchObject({ kind: 'compileError' });
+  const tearoff = "import 'dart:math' deferred as m;\nvoid main() { print(m.Point<int>.new); }";
+  expect(executeProgram('dart', tearoff)).toMatchObject({ kind: 'compileError' });
 });
 
 test('prefixed Dart exitCode writes use the accessor after the deferred library loads', () => {

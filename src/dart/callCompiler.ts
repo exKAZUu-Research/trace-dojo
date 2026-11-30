@@ -1153,6 +1153,17 @@ export abstract class CallCompiler extends OperatorCompiler {
 
   compileConstructorTearoff(type: TypeSyntax, name: string | undefined, span: Span): Compiled {
     if (type.kind !== 'named') return this.error(span, 'クラスの名前を書いてください。');
+    const { prefix } = type;
+    if (
+      prefix !== undefined &&
+      this.library.deferredPrefixes.has(prefix) &&
+      (name === undefined || name === 'new' || type.args.length > 0)
+    ) {
+      return this.error(
+        span,
+        'deferred の import では、名前のないコンストラクタや型引数付きのコンストラクタを取り出せません。'
+      );
+    }
     const { cls, types: typeArgs } = this.resolveConstructorType(type, span);
     this.checkUnimplementedMember({ cls }, name ?? '', 'read', span);
     const constructor = cls.constructors.get(name === 'new' ? '' : (name ?? ''));
@@ -1165,7 +1176,7 @@ export abstract class CallCompiler extends OperatorCompiler {
     const signature = constructorSignature(cls, constructor, typeArgs);
     const fixedArgs = Array.isArray(typeArgs) ? this.runtimeTypes(typeArgs) : undefined;
     const resolveSignature = this.runtimeType(signature);
-    return {
+    return this.loadedThroughPrefix(prefix, span, () => ({
       type: signature,
       run: (frame) => {
         const reified = resolveSignature(frame) as FunctionType;
@@ -1192,7 +1203,7 @@ export abstract class CallCompiler extends OperatorCompiler {
         });
       },
       isConst: true,
-    };
+    }));
   }
 
   compileDotShorthand(
