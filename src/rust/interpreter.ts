@@ -265,6 +265,9 @@ export class Interpreter implements CallSupport {
       result = compiled.body(frame);
     } catch (error) {
       exiting = error instanceof ProcessExit;
+      // A panic leaving the body from its tail (`v.get(10).unwrap()`) unwinds as one from a statement does, which the
+      // guards released below see (a `MutexGuard` poisons its lock).
+      runtime.noteLeaving(error);
       if (!(error instanceof ControlSignal) || error.kind !== 'return') throw error;
       result = error.value;
     } finally {
