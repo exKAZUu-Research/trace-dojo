@@ -670,7 +670,21 @@ define('_Uint8List.sublist', (runtime, receiver, [start, end]) => {
   return new DartPackedList(list.cls, Uint8Array.from(view));
 });
 
-define('_tryDecodeUnicodeSubset', (runtime, _receiver, [list, start, end, mask, onInvalid]) => {
+define('_tryDecodeUnicodeSubset', (runtime, _receiver, [list, start, end, mask, onInvalid]) =>
+  decodeUnicodeSubset(runtime, [list, start, end, mask], { onInvalid })
+);
+
+define(
+  '_tryDecodeUnicodeSubsetChunks',
+  (runtime, _receiver, [list, start, end, mask, emit]) =>
+    decodeUnicodeSubset(runtime, [list, start, end, mask], { emit }) !== undefined
+);
+
+function decodeUnicodeSubset(
+  runtime: Runtime,
+  [list, start, end, mask]: Value[],
+  { onInvalid, emit }: { onInvalid?: Value; emit?: Value }
+): string | undefined {
   // Custom lists keep the SDK loops and their observable length, indexing, and iterator calls.
   if (!(list instanceof DartList || list instanceof DartPackedList)) return;
   const from = Number(start);
@@ -681,21 +695,54 @@ define('_tryDecodeUnicodeSubset', (runtime, _receiver, [list, start, end, mask, 
       : (at: number) => list.at(at);
   chargeCodecString(runtime, length);
   runtime.spend(Math.ceil(length / 64));
-  const text = new StringParts();
-  for (let offset = 0; offset < length;) {
-    const codes = new Uint16Array(Math.min(0x20_00, length - offset));
-    for (let index = 0; index < codes.length; index++) {
-      const at = from + offset + index;
-      const value = read(at);
-      const valid = value >= 0n && value <= (mask as bigint);
-      if (!valid && onInvalid !== undefined) callFunction(runtime, onInvalid, value, BigInt(at));
-      codes[index] = valid ? Number(value) : 0xff_fd;
+  const output = new CodeUnitParts(length);
+  for (let at = from; at < from + length; at++) {
+    const value = read(at);
+    if (value >= 0n && value <= (mask as bigint)) output.append(Number(value));
+    else if (onInvalid !== undefined) callFunction(runtime, onInvalid, value, BigInt(at));
+    else if (emit === undefined) output.append(0xff_fd);
+    else {
+      emitText(output.finish());
+      emitText('\uFFFD');
     }
-    text.append(String.fromCodePoint(...codes));
-    offset += codes.length;
   }
-  return text.text();
-});
+  const decoded = output.finish();
+  if (emit === undefined) return decoded;
+  emitText(decoded);
+  return '';
+
+  function emitText(chunk: string): void {
+    if (chunk.length > 0) callFunction(runtime, emit, chunk);
+  }
+}
+
+class CodeUnitParts {
+  private parts = new StringParts();
+  private readonly codes: Uint16Array;
+  private length = 0;
+
+  constructor(maximum: number) {
+    this.codes = new Uint16Array(Math.min(0x20_00, maximum));
+  }
+
+  append(code: number): void {
+    this.codes[this.length++] = code;
+    if (this.length === this.codes.length) this.flush();
+  }
+
+  finish(): string {
+    this.flush();
+    const text = this.parts.text();
+    this.parts = new StringParts();
+    return text;
+  }
+
+  private flush(): void {
+    if (this.length === 0) return;
+    this.parts.append(String.fromCodePoint(...this.codes.subarray(0, this.length)));
+    this.length = 0;
+  }
+}
 
 define('_encodeUnicodeSubset', (runtime, _receiver, [source, start, end, mask, stream]) => {
   const text = stringArg(runtime, source, 'source');

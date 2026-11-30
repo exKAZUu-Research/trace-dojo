@@ -9967,8 +9967,10 @@ Future<void> main() async {
   print(latin1.decode(bytes).length);
   print((await Stream<List<int>>.value(bytes).transform(ascii.decoder).single).length);
   print((await Stream<List<int>>.value(bytes).transform(latin1.decoder).single).length);
+  print((await Stream<List<int>>.value(bytes).transform(const AsciiDecoder(allowInvalid: true)).single).length);
+  print((await Stream<List<int>>.value(bytes).transform(const Latin1Decoder(allowInvalid: true)).single).length);
 }`;
-  expect(executeProgram('dart', source)).toMatchObject({ kind: 'executed', stdout: '100000\n'.repeat(4) });
+  expect(executeProgram('dart', source)).toMatchObject({ kind: 'executed', stdout: '100000\n'.repeat(6) });
 });
 
 test('ASCII and Latin-1 encode large strings within the execution budget', () => {

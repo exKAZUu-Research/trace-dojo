@@ -203,6 +203,7 @@ abstract class _UnicodeSubsetDecoder extends Converter<List<int>, String> {
 
 external String? _tryDecodeUnicodeSubset(List<int> bytes, int start, int? end, int mask,
     void Function(int value, int index)? onInvalid);
+external bool _tryDecodeUnicodeSubsetChunks(List<int> bytes, int start, int end, int mask, void Function(String) emit);
 
 final class AsciiDecoder extends _UnicodeSubsetDecoder {
   const AsciiDecoder({bool allowInvalid = false}) : super(allowInvalid, _asciiMask);
@@ -232,6 +233,10 @@ class _ErrorHandlingAsciiDecoderSink implements EventSink<List<int>> {
 
   void addSlice(List<int> source, int start, int end, bool isLast) {
     RangeError.checkValidRange(start, end, source.length);
+    if (_tryDecodeUnicodeSubsetChunks(source, start, end, _asciiMask, _utf8Sink._chunkedSink.add)) {
+      if (isLast) close();
+      return;
+    }
     for (var i = start; i < end; i++) {
       if ((source[i] & ~_asciiMask) != 0) {
         if (i > start) _utf8Sink.addSlice(source, start, i, false);
@@ -383,6 +388,10 @@ class _Latin1AllowInvalidDecoderSink extends _Latin1DecoderSink {
 
   void addSlice(List<int> source, int start, int end, bool isLast) {
     RangeError.checkValidRange(start, end, source.length);
+    if (_tryDecodeUnicodeSubsetChunks(source, start, end, _latin1Mask, _sink!.add)) {
+      if (isLast) close();
+      return;
+    }
     for (var i = start; i < end; i++) {
       var char = source[i];
       if (char > _latin1Mask || char < 0) {
