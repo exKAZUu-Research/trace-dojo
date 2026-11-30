@@ -1,5 +1,6 @@
 // code-gauge-allow-file fileNcss -- Follows Rust's name resolution case by case.
 import { CompileError } from '../interpreter/diagnostics';
+import { lookupAssociatedConst } from './assocConsts';
 import {
   assocItem,
   assocTypeOf,
@@ -30,7 +31,7 @@ import type {
 } from './ast';
 import { derivedTraits } from './derives';
 import { checkVariantNames, defaultVariant, discriminants } from './enumItems';
-import { argumentFor, lowerArrayType, lowerConstArg, withDefaultArgs, withDefaults } from './genericArgs';
+import { argumentFor, deferDefault, lowerArrayType, lowerConstArg, withDefaultArgs, withDefaults } from './genericArgs';
 import { checkImplMethods, checkImplSafety } from './implChecks';
 import { Unifier } from './infer';
 import { checkFnSugarElision } from './lifetimeElision';
@@ -70,9 +71,7 @@ import {
   newOpaque,
   newTypeParam,
   STR,
-  type Subst,
   substitute,
-  substituteTraitRef,
   type TraitDef,
   type TraitRef,
   type Type,
@@ -452,11 +451,11 @@ export class ItemCollector {
     for (const [index, param] of generics.params.entries()) {
       const written = param.defaultType;
       if (!written) continue;
-      this.traitDefaults.push(() => {
-        // A const parameter's default has the parameter's type, as an argument written for it does.
-        const value = argumentFor(written, def.params[index]);
-        def.params[index].defaultType = lowerType(value, { module, params, selfType: undefined });
-      });
+      // A const parameter's default has the parameter's type, as an argument written for it does.
+      const value = argumentFor(written, def.params[index]);
+      this.traitDefaults.push(
+        deferDefault(def.params[index], () => lowerType(value, { module, params, selfType: undefined }))
+      );
     }
   }
 
@@ -891,40 +890,10 @@ export function lookupScalarConstant(
     module,
     selfType,
     name,
-    path.span
+    path.span,
+    () => true
   );
   return found && { def: found.def, selfType };
-}
-
-/**
- * The constant `Type::NAME` names: an inherent impl's, else the one trait impl of the type that gives it, by its own
- * constant or its trait's default (`trait` set then); two traits giving it are ambiguous, as rustc reports (E0034).
- */
-export function lookupAssociatedConst(
-  solver: TraitSolver,
-  module: Module,
-  selfType: Type,
-  name: string,
-  span: Span
-): { def: ConstDef; subst: Subst; trait?: TraitRef } | undefined {
-  const found = module.program.impls.flatMap((impl) => {
-    const def =
-      impl.consts.get(name) ??
-      (impl.trait?.trait.consts.get(name)?.ast.value ? impl.trait.trait.consts.get(name) : undefined);
-    const subst = def && solver.matchImpl(impl, selfType);
-    if (!subst) return [];
-    return [{ def, subst, trait: impl.trait && substituteTraitRef(impl.trait, subst) }];
-  });
-  const inherent = found.find((each) => !each.trait);
-  if (!inherent && found.length > 1) compileError(span, `定数 ${name} が、複数のトレイトにあります（E0034）。`);
-  const chosen = inherent ?? found[0];
-  if (chosen?.def.impl && !chosen.def.module.isStd) {
-    const { ast, module: owner } = chosen.def;
-    if (!visibleFrom(visibilityScope(ast.vis, owner.namedModule, ast.span), module.namedModule)) {
-      compileError(span, `${name} は非公開です（pub が付いていません）。`);
-    }
-  }
-  return chosen && (chosen.def.impl ? { def: chosen.def, subst: chosen.subst } : chosen);
 }
 
 /** Resolves every import of a module and the modules in it, reporting imports that name nothing, as rustc does. */

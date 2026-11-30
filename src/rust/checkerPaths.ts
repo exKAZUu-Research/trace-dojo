@@ -1,4 +1,5 @@
 import type { PathRes } from './annotations';
+import { lookupAssociatedConst } from './assocConsts';
 import type { Expr, PathAst, Span, TypeAst } from './ast';
 import type { Checker } from './checker';
 import { selfParamType } from './checkerCalls';
@@ -9,7 +10,6 @@ import {
   compileError,
   globAnonymousTraits,
   globTypeNames,
-  lookupAssociatedConst,
   lookupQualifiedValue,
   lookupType,
   lookupValue,
@@ -343,7 +343,7 @@ function associatedConst(c: Checker, t: Type, name: string, span: Span): PathRes
     return { kind: 'builtinConst', type: t, name: `${t.name}::${name}` };
   }
   if (t.kind === 'char' && name === 'MAX') return { kind: 'builtinConst', type: CHAR, name: 'char::MAX' };
-  const found = lookupAssociatedConst(c.solver, c.body.module, t, name, span);
+  const found = lookupAssociatedConst(c.solver, c.body.module, t, name, span, (trait) => traitInScope(c, trait));
   if (!found) return traitConst(c, t, name);
   const { def, subst } = found;
   if (found.trait) return traitDefault(def, found.trait, t);

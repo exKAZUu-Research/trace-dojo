@@ -97,7 +97,7 @@ export function withDefaultArgs(def: AdtDef, written: Type[]): Type[] {
 export function withDefaults(params: TypeParam[], written: Type[]): Type[] {
   if (written.length >= params.length) return written;
   const missing = params.slice(written.length);
-  if (!missing.every((param) => param.defaultType)) return written;
+  if (!missing.every((param) => lowerDefault(param))) return written;
   const subst = new Map(params.slice(0, written.length).map((param, index) => [param, written[index]]));
   const args = [...written];
   for (const param of missing) {
@@ -106,6 +106,26 @@ export function withDefaults(params: TypeParam[], written: Type[]): Type[] {
     args.push(type);
   }
   return args;
+}
+
+const pendingDefaults = new WeakMap<TypeParam, () => Type>();
+
+/**
+ * Lowers a parameter's default when a type first leaves it out, so a default can name a type declared after it that
+ * leaves out its own defaulted arguments (`struct A<T = B>` before `struct B<U = i32>`); the returned step lowers it
+ * when nothing has.
+ */
+export function deferDefault(param: TypeParam, lower: () => Type): () => void {
+  pendingDefaults.set(param, lower);
+  return () => lowerDefault(param);
+}
+
+function lowerDefault(param: TypeParam): Type | undefined {
+  const lower = pendingDefaults.get(param);
+  // Deleted first, so that a default naming its own type finds no default instead of recursing.
+  pendingDefaults.delete(param);
+  if (lower) param.defaultType = lower();
+  return param.defaultType;
 }
 
 export function constParamOf(expr: Expr, scope: Pick<TypeScope, 'params'>): TypeParam | undefined {
