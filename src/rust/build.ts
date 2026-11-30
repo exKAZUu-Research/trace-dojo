@@ -254,12 +254,15 @@ function indexOutput(self: Type, args: Type[]): Type | undefined {
   const index = args[0] && normalize(shallow(args[0]));
   const sequence = self.kind === 'adt' && (self.def.builtin === 'Vec' || self.def.builtin === 'VecDeque');
   const elem = self.kind === 'array' || self.kind === 'slice' ? self.elem : sequence ? self.args[0] : undefined;
-  // An untyped integer index (`Index::index(&v, 1)`) is the `usize` a sequence takes.
-  const integer = index?.kind === 'int' || (index?.kind === 'var' && index.v.literal === 'int');
-  if (elem && integer) return elem;
+  if (elem && index && isIntegerIndex(index)) return elem;
   if (index && isRange(index)) return rangeIndexOutput(self, elem);
   const map = self.kind === 'adt' && (self.def.builtin === 'HashMap' || self.def.builtin === 'BTreeMap');
   return map ? self.args[1] : undefined;
+}
+
+/** An integer, or an untyped integer literal (`Index::index(&v, 1)`), which is the `usize` a sequence takes. */
+function isIntegerIndex(index: Type): boolean {
+  return index.kind === 'int' || (index.kind === 'var' && index.v.literal === 'int');
 }
 
 function isRange(index: Type): boolean {
