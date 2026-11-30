@@ -25,7 +25,6 @@ const INERT_ATTRIBUTES = new Set([
   'macro_use',
   'should_panic',
   'ignore',
-  'no_implicit_prelude',
   'collapse_debuginfo',
   'crate_name',
   'crate_type',
@@ -33,6 +32,22 @@ const INERT_ATTRIBUTES = new Set([
   'type_length_limit',
   'windows_subsystem',
   'debugger_visualizer',
+]);
+
+/** The `cfg` names rustc reserves for unstable features (E0658). */
+const UNSTABLE_CFGS = new Set([
+  'overflow_checks',
+  'ub_checks',
+  'contract_checks',
+  'sanitize',
+  'sanitizer_cfi_generalize_pointers',
+  'sanitizer_cfi_normalize_integers',
+  'target_thread_local',
+  'target_has_atomic_equal_alignment',
+  'target_has_atomic_load_store',
+  'relocation_model',
+  'fmt_debug',
+  'emscripten_wasm_eh',
 ]);
 
 /** The namespaces of the attributes of tools (`#[rustfmt::skip]`), which the compiler leaves to them. */
@@ -60,6 +75,7 @@ const TARGET_OPTIONS = new Set([
 /** The attributes that need what a single file run cannot give: other crates or files, a linker, or a target. */
 const UNAVAILABLE_ATTRIBUTES: Record<string, string> = {
   proc_macro: '手続きマクロの定義（別のクレートが要ります）',
+  no_implicit_prelude: '標準の名前を取り込まない属性（#[no_implicit_prelude]）',
   proc_macro_derive: '手続きマクロの定義（別のクレートが要ります）',
   proc_macro_attribute: '手続きマクロの定義（別のクレートが要ります）',
   path: '別のファイルのモジュール（#[path]）',
@@ -154,6 +170,9 @@ function attributeName(node: Node): string | undefined {
 }
 
 export class AttributeReader {
+  /** Whether the crate's inner attributes deny or forbid `unsafe_code`. */
+  private unsafeCodeDenied = false;
+
   constructor(
     private readonly span: (node: Node) => Span,
     private readonly reparseAttributes: (text: string) => Node[]
@@ -188,6 +207,11 @@ export class AttributeReader {
    * Checks an inner attribute (`#![...]`), which applies to the module or block it is in, telling whether that stays
    * (`#![cfg(test)]` removes it).
    */
+  /** Rejects unsafe code where the crate's `#![deny(unsafe_code)]` or `#![forbid(unsafe_code)]` denies it. */
+  checkUnsafeCode(span: Span, what: string): void {
+    if (this.unsafeCodeDenied) syntaxError(span, `クレートが unsafe_code を禁じているので、${what}は書けません。`);
+  }
+
   readInner(node: Node): boolean {
     if (isComment(node)) return true;
     return this.apply(node, { derives: [] });
@@ -253,6 +277,16 @@ export class AttributeReader {
         }
         return true;
       }
+      case 'deny':
+      case 'forbid': {
+        const lints = argumentNodes(args?.namedChildren ?? []).map((part) => part.text);
+        if (node.type === 'inner_attribute_item' && lints.includes('unsafe_code')) this.unsafeCodeDenied = true;
+        return true;
+      }
+      case 'inline': {
+        attrs.isInline = true;
+        return true;
+      }
       case 'feature': {
         return syntaxError(span, '#![feature] は、安定版の Rust では使えません（E0554）。');
       }
@@ -305,6 +339,7 @@ export class AttributeReader {
     if (head?.type !== 'identifier') syntaxError(span, '#[cfg] の条件の書き方に誤りがあります。');
     const name = head.text;
     if (TARGET_OPTIONS.has(name)) unavailable(span, `OS や CPU によって変わる条件（cfg(${name})）`);
+    if (UNSTABLE_CFGS.has(name)) syntaxError(span, `cfg(${name}) は、不安定な機能なので使えません（E0658）。`);
     if (second?.type === 'token_tree') return this.combined(name, splitTopLevel(cfgTokens(second)), span);
     if (second?.type === '=') {
       if (third?.type !== 'string_literal') syntaxError(span, 'cfg の条件の値は文字列で書いてください。');

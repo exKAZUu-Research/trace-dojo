@@ -188,6 +188,9 @@ export class Converter extends ExpressionConverter {
     if (attrs.derives.length > 0 && !derivable.has(declaration.type)) {
       syntaxError(this.span(node), '#[derive] は、構造体と列挙型にだけ付けられます。');
     }
+    if (attrs.isInline && declaration.type !== 'function_item') {
+      syntaxError(this.span(node), '#[inline] は、関数にだけ付けられます。');
+    }
     if (attrs.repr && declaration.type !== 'enum_item') {
       syntaxError(this.span(node), `#[repr(${attrs.repr})] は、列挙型にだけ付けられます。`);
     }
@@ -224,6 +227,7 @@ export class Converter extends ExpressionConverter {
     const words = modifiers?.text.split(/\s+/) ?? [];
     const isConst = words.includes('const');
     const isUnsafe = words.includes('unsafe');
+    if (isUnsafe) this.attributes.checkUnsafeCode(span, 'unsafe fn ');
     const isAsync = words.includes('async');
     if (modifiers) {
       const text = modifiers.text;
@@ -675,9 +679,11 @@ export class Converter extends ExpressionConverter {
     };
     const generics = this.generics(node);
     this.withEnclosingGenerics(generics, () => members(node.childForFieldName('body')));
+    const isUnsafe = node.children.some((child) => child.type === 'unsafe');
+    if (isUnsafe) this.attributes.checkUnsafeCode(span, 'unsafe impl ');
     return {
       kind: 'impl',
-      isUnsafe: node.children.some((child) => child.type === 'unsafe'),
+      isUnsafe,
       span,
       generics,
       trait: trait ? this.typePath(trait) : undefined,

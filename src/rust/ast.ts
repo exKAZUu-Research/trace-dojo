@@ -41,6 +41,8 @@ export interface Attributes {
   repr?: IntName;
   /** The representations `#[repr(..)]` names (`C`, `packed`, `u8`, ...), or undefined when none is written. */
   reprHints?: string[];
+  /** Whether `#[inline]` is written, which only functions take. */
+  isInline?: boolean;
 }
 
 export interface Generics {

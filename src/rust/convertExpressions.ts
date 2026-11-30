@@ -287,7 +287,10 @@ export abstract class ExpressionConverter extends MacroConverter {
     const inner =
       node.childForFieldName('body') ?? (node.namedChildren.find((child) => child.type === 'block') as Node);
     if (node.type === 'const_block') return { ...this.block(inner), isConst: true, span };
-    if (node.type === 'unsafe_block') return { ...this.block(inner), isUnsafe: true, span };
+    if (node.type === 'unsafe_block') {
+      this.attributes.checkUnsafeCode(span, 'unsafe ブロック');
+      return { ...this.block(inner), isUnsafe: true, span };
+    }
     const isMove = node.children.some((child) => child.type === 'move');
     return asyncBlock(
       this.inContext(true, () => this.block(inner)),
