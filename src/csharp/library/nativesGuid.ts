@@ -149,6 +149,7 @@ export function formatGuid(value: Value, format: string | undefined): string {
 // ---- Parsing ----
 
 const HEX_DIGITS = /^[\dA-Fa-f]*$/;
+const ALL_WHITESPACE = new RegExp(WHITESPACE.source, 'gu');
 
 /** .NET's `char.IsWhiteSpace` trimmed from both ends, as `Guid.Parse` trims its input. */
 function trimmed(text: string): string {
@@ -229,7 +230,7 @@ function hexNumber(
 /** The bytes of `{0xdddddddd,0xdddd,0xdddd,{0xdd,…}}`, in which .NET ignores all whitespace, as its `TryParseExactX` does. */
 // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the .NET rule that the function applies.
 function parseHexParts(source: string): number[] | Failure {
-  const text = [...source].filter((char) => !WHITESPACE.test(char)).join('');
+  const text = source.replaceAll(ALL_WHITESPACE, '');
   if (text[0] !== '{') return { message: BRACE };
   const values: number[] = [];
   let index = 1;
