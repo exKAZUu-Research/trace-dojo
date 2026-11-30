@@ -142,7 +142,7 @@ export abstract class ExpressionConverter extends MacroConverter {
       if (child.type === 'inner_attribute_item') {
         this.checkInnerAttributePlace(node, child);
         // An inner `#![cfg(..)]` that does not hold removes what the block holds.
-        if (!this.attributes.readInner(child)) return [];
+        if (!this.attributes.readInner(child, 'block')) return [];
         continue;
       }
       if (child.type === 'attribute_item')

@@ -110,7 +110,10 @@ function checkReprArgs(args: Node | null, span: Span): void {
 
 /** `align(N)` and `packed(N)` take a power of two up to 2^29 (E0589). */
 function checkAlignment(args: Node, hint: string, span: Span): void {
-  const value = Number(args.text.slice(1, -1).trim().replaceAll('_', ''));
+  const literal = args.text.slice(1, -1).trim();
+  // An unsuffixed integer literal, which `Number` would also read from a float (`2.0`, `2e0`).
+  const integer = /^(?:0x[\da-f_]+|0o[0-7_]+|0b[01_]+|\d[\d_]*)$/i.test(literal);
+  const value = integer ? Number(literal.replaceAll('_', '')) : Number.NaN;
   if (!Number.isInteger(value) || value < 1 || value > 2 ** 29 || (value & (value - 1)) !== 0) {
     syntaxError(span, `#[repr(${hint})] には、2 の累乗（1, 2, 4, 8, ...）を書いてください（E0589）。`);
   }
@@ -201,10 +204,15 @@ export class AttributeReader {
    * Checks an inner attribute (`#![...]`), which applies to the module or block it is in, telling whether that stays
    * (`#![cfg(test)]` removes it).
    */
-  readInner(node: Node): boolean {
-    // An inner attribute applies to a module or a block, never an item that `#[derive]`, `#[repr]` or `#[inline]` fit.
+  readInner(node: Node, place: 'module' | 'block'): boolean {
+    // An inner attribute applies to a module or a block, which `#[derive]` and `#[repr]` never fit; `#[inline]` fits a
+    // function's body.
+    const tool = attributeName(node)?.split('::');
+    if (tool && tool.length > 1 && TOOL_NAMESPACES.has(tool[0])) {
+      syntaxError(this.span(node), `内側の属性 #![${tool.join('::')}] は、安定版の Rust では使えません（E0658）。`);
+    }
     const attrs = this.read([node], 'other');
-    if (attrs?.isInline) syntaxError(this.span(node), '#[inline] は、関数にだけ付けられます。');
+    if (attrs?.isInline && place === 'module') syntaxError(this.span(node), '#[inline] は、関数にだけ付けられます。');
     return attrs !== undefined;
   }
 
