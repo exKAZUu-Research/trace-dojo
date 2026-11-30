@@ -1063,14 +1063,10 @@ String base64Encode(List<int> bytes) => base64.encode(bytes);
 String base64UrlEncode(List<int> bytes) => base64Url.encode(bytes);
 _Uint8List base64Decode(String source) => base64.decode(source);
 
-// From the SDK's lib/convert/base64.dart (3.13.7): Base64Codec, Base64Encoder, _Base64Encoder, _Base64EncoderSink,
+// From the SDK's lib/convert/base64.dart (3.13.7): Base64Codec, Base64Encoder, _Base64EncoderSink,
 // _AsciiBase64EncoderSink, Base64Decoder, _Base64Decoder and _Base64DecoderSink, with their comments removed.
-// Modifications: the single conversions and normalize are native (nativeConvert.ts), with the same results, since
-// the Dart code would charge an operation for each character and stop long inputs the SDK converts; the encoder and
-// decoder transform streams through these chunk sinks, which implement EventSink, so the StringConversionSink forms
-// (_Utf8Base64EncoderSink) and the buffer cache of _BufferCachingBase64Encoder, which needs Uint8List.view, are left
-// out; _Uint8List stands for Uint8List and a constant list for _inverseAlphabet's Int8List; an error message is
-// built without interpolating an expression.
+// Modifications: conversions, the stream chunk scans, and normalize run natively (nativeBase64.ts). The stream sinks
+// implement EventSink, and _Uint8List stands for Uint8List.
 const int _paddingChar = 0x3d; // '='.
 
 final class Base64Codec extends Codec<List<int>, String> {
@@ -1100,136 +1096,7 @@ final class Base64Encoder extends Converter<List<int>, String> {
       Stream<String>.eventTransformed(stream, (EventSink<String> sink) => _AsciiBase64EncoderSink(sink, _urlSafe));
 }
 
-class _Base64Encoder {
-  static const String _base64Alphabet =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-  static const String _base64UrlAlphabet =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
-  static const int _valueShift = 2;
-
-  static const int _countMask = 3;
-
-  static const int _sixBitMask = 0x3F;
-
-  int _state = 0;
-
-  final String _alphabet;
-
-  _Base64Encoder(bool urlSafe)
-    : _alphabet = urlSafe ? _base64UrlAlphabet : _base64Alphabet;
-
-  static int _encodeState(int count, int bits) {
-    assert(count <= _countMask);
-    return bits << _valueShift | count;
-  }
-
-  static int _stateBits(int state) => state >> _valueShift;
-
-  static int _stateCount(int state) => state & _countMask;
-
-  _Uint8List createBuffer(int bufferLength) => _Uint8List(bufferLength);
-
-  _Uint8List? encode(List<int> bytes, int start, int end, bool isLast) {
-    assert(0 <= start);
-    assert(start <= end);
-    assert(end <= bytes.length);
-    var length = end - start;
-
-    var count = _stateCount(_state);
-    var byteCount = (count + length);
-    var fullChunks = byteCount ~/ 3;
-    var partialChunkLength = byteCount - fullChunks * 3;
-    var bufferLength = fullChunks * 4;
-    if (isLast && partialChunkLength > 0) {
-      bufferLength += 4; // Room for padding.
-    }
-    var output = createBuffer(bufferLength);
-    _state = encodeChunk(
-      _alphabet,
-      bytes,
-      start,
-      end,
-      isLast,
-      output,
-      0,
-      _state,
-    );
-    if (bufferLength > 0) return output;
-    return null;
-  }
-
-  static int encodeChunk(
-    String alphabet,
-    List<int> bytes,
-    int start,
-    int end,
-    bool isLast,
-    _Uint8List output,
-    int outputIndex,
-    int state,
-  ) {
-    var bits = _stateBits(state);
-    var expectedChars = 3 - _stateCount(state);
-
-    var byteOr = 0;
-    for (var i = start; i < end; i++) {
-      var byte = bytes[i];
-      byteOr |= byte;
-      bits = ((bits << 8) | byte) & 0xFFFFFF; // Never store more than 24 bits.
-      expectedChars--;
-      if (expectedChars == 0) {
-        output[outputIndex++] = alphabet.codeUnitAt((bits >> 18) & _sixBitMask);
-        output[outputIndex++] = alphabet.codeUnitAt((bits >> 12) & _sixBitMask);
-        output[outputIndex++] = alphabet.codeUnitAt((bits >> 6) & _sixBitMask);
-        output[outputIndex++] = alphabet.codeUnitAt(bits & _sixBitMask);
-        expectedChars = 3;
-        bits = 0;
-      }
-    }
-    if (byteOr >= 0 && byteOr <= 255) {
-      if (isLast && expectedChars < 3) {
-        writeFinalChunk(alphabet, output, outputIndex, 3 - expectedChars, bits);
-        return 0;
-      }
-      return _encodeState(3 - expectedChars, bits);
-    }
-
-    var i = start;
-    while (i < end) {
-      var byte = bytes[i];
-      if (byte < 0 || byte > 255) break;
-      i++;
-    }
-    throw ArgumentError.value(
-      bytes,
-      "Not a byte value at index " + i.toString() + ": 0x" + bytes[i].toRadixString(16),
-    );
-  }
-
-  static void writeFinalChunk(
-    String alphabet,
-    _Uint8List output,
-    int outputIndex,
-    int count,
-    int bits,
-  ) {
-    assert(count > 0);
-    if (count == 1) {
-      output[outputIndex++] = alphabet.codeUnitAt((bits >> 2) & _sixBitMask);
-      output[outputIndex++] = alphabet.codeUnitAt((bits << 4) & _sixBitMask);
-      output[outputIndex++] = _paddingChar;
-      output[outputIndex++] = _paddingChar;
-    } else {
-      assert(count == 2);
-      output[outputIndex++] = alphabet.codeUnitAt((bits >> 10) & _sixBitMask);
-      output[outputIndex++] = alphabet.codeUnitAt((bits >> 4) & _sixBitMask);
-      output[outputIndex++] = alphabet.codeUnitAt((bits << 2) & _sixBitMask);
-      output[outputIndex++] = _paddingChar;
-    }
-  }
-}
+external (int, String?) _base64EncodeChunk(List<int> bytes, int start, int end, bool isLast, bool urlSafe, int state);
 
 abstract class _Base64EncoderSink implements EventSink<List<int>> {
   void add(List<int> source) {
@@ -1250,21 +1117,19 @@ abstract class _Base64EncoderSink implements EventSink<List<int>> {
 
 class _AsciiBase64EncoderSink extends _Base64EncoderSink {
   final EventSink<String> _sink;
-  final _Base64Encoder _encoder;
+  final bool _urlSafe;
+  int _state = 0;
 
-  _AsciiBase64EncoderSink(this._sink, bool urlSafe)
-    : _encoder = _Base64Encoder(urlSafe);
+  _AsciiBase64EncoderSink(this._sink, this._urlSafe);
 
   void addError(Object error, [StackTrace? stackTrace]) {
     _sink.addError(error, stackTrace);
   }
 
   void _add(List<int> source, int start, int end, bool isLast) {
-    var buffer = _encoder.encode(source, start, end, isLast);
-    if (buffer != null) {
-      var string = String.fromCharCodes(buffer);
-      _sink.add(string);
-    }
+    final (next, encoded) = _base64EncodeChunk(source, start, end, isLast, _urlSafe, _state);
+    _state = next;
+    if (encoded != null) _sink.add(encoded);
     if (isLast) {
       _sink.close();
     }
@@ -1281,27 +1146,7 @@ final class Base64Decoder extends Converter<String, List<int>> {
 }
 
 class _Base64Decoder {
-  static const int _valueShift = 2;
-
   static const int _countMask = 3;
-
-  static const int _invalid = -2;
-
-  static const int _padding = -1;
-
-  static const int __ = _invalid;
-  static const int _p = _padding;
-
-  static const List<int> _inverseAlphabet = [
-    __, __, __, __, __, __, __, __, __, __, __, __, __, __, __, __, //
-    __, __, __, __, __, __, __, __, __, __, __, __, __, __, __, __, //
-    __, __, __, __, __, _p, __, __, __, __, __, 62, __, 62, __, 63, //
-    52, 53, 54, 55, 56, 57, 58, 59, 60, 61, __, __, __, _p, __, __, //
-    __, 00, 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, //
-    15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, __, __, __, __, 63, //
-    __, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, //
-    41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, __, __, __, __, __, //
-  ];
 
   static const int _char_percent = 0x25; // '%'.
   static const int _char_3 = 0x33; // '3'.
@@ -1309,30 +1154,15 @@ class _Base64Decoder {
 
   int _state = 0;
 
-  static int _encodeCharacterState(int count, int bits) {
-    assert(count == (count & _countMask));
-    return (bits << _valueShift | count);
-  }
-
   static int _stateCount(int state) {
     assert(state >= 0);
     return state & _countMask;
-  }
-
-  static int _stateBits(int state) {
-    assert(state >= 0);
-    return state >> _valueShift;
   }
 
   static int _encodePaddingState(int expectedPadding) {
     assert(expectedPadding >= 0);
     assert(expectedPadding <= 5);
     return -expectedPadding - 1; // ~expectedPadding adapted to dart2js.
-  }
-
-  static int _statePadding(int state) {
-    assert(state < 0);
-    return -state - 1; // ~state adapted to dart2js.
   }
 
   static bool _hasSeenPadding(int state) => state < 0;
@@ -1347,7 +1177,7 @@ class _Base64Decoder {
     }
     if (start == end) return _Uint8List(0);
     var buffer = _allocateBuffer(input, start, end, _state);
-    _state = decodeChunk(input, start, end, buffer, 0, _state);
+    _state = decodeChunk(input, start, end, buffer, _state);
     return buffer;
   }
 
@@ -1365,71 +1195,7 @@ class _Base64Decoder {
     _state = _encodePaddingState(0);
   }
 
-  static int decodeChunk(
-    String input,
-    int start,
-    int end,
-    _Uint8List output,
-    int outIndex,
-    int state,
-  ) {
-    assert(!_hasSeenPadding(state));
-    const asciiMask = 127;
-    const asciiMax = 127;
-    const eightBitMask = 0xFF;
-    const bitsPerCharacter = 6;
-
-    var bits = _stateBits(state);
-    var count = _stateCount(state);
-    var charOr = 0;
-    final inverseAlphabet = _Base64Decoder._inverseAlphabet;
-    for (var i = start; i < end; i++) {
-      var char = input.codeUnitAt(i);
-      charOr |= char;
-      var code = inverseAlphabet[char & asciiMask];
-      if (code >= 0) {
-        bits = ((bits << bitsPerCharacter) | code) & 0xFFFFFF;
-        count = (count + 1) & 3;
-        if (count == 0) {
-          assert(outIndex + 3 <= output.length);
-          output[outIndex++] = (bits >> 16) & eightBitMask;
-          output[outIndex++] = (bits >> 8) & eightBitMask;
-          output[outIndex++] = bits & eightBitMask;
-          bits = 0;
-        }
-        continue;
-      } else if (code == _padding && count > 1) {
-        if (charOr < 0 || charOr > asciiMax) break;
-        if (count == 3) {
-          if ((bits & 0x03) != 0) {
-            throw FormatException("Invalid encoding before padding", input, i);
-          }
-          output[outIndex++] = bits >> 10;
-          output[outIndex++] = bits >> 2;
-        } else {
-          if ((bits & 0x0F) != 0) {
-            throw FormatException("Invalid encoding before padding", input, i);
-          }
-          output[outIndex++] = bits >> 4;
-        }
-        //
-        var expectedPadding = (3 - count) * 3;
-        if (char == _char_percent) expectedPadding += 2;
-        state = _encodePaddingState(expectedPadding);
-        return _checkPadding(input, i + 1, end, state);
-      }
-      throw FormatException("Invalid character", input, i);
-    }
-    if (charOr >= 0 && charOr <= asciiMax) {
-      return _encodeCharacterState(count, bits);
-    }
-    int i;
-    for (i = start; i < end; i++) {
-      var char = input.codeUnitAt(i);
-      if (char < 0 || char > asciiMax) break;
-    }
-    throw FormatException("Invalid character", input, i);
-  }
+  external static int decodeChunk(String input, int start, int end, _Uint8List output, int state);
 
   static final _Uint8List _emptyBuffer = _Uint8List(0);
 
@@ -1483,48 +1249,7 @@ class _Base64Decoder {
     return newEnd;
   }
 
-  static int _checkPadding(String input, int start, int end, int state) {
-    assert(_hasSeenPadding(state));
-    if (start == end) return state;
-    var expectedPadding = _statePadding(state);
-    assert(expectedPadding >= 0);
-    assert(expectedPadding < 6);
-    while (expectedPadding > 0) {
-      var char = input.codeUnitAt(start);
-      if (expectedPadding == 3) {
-        if (char == _paddingChar) {
-          expectedPadding -= 3;
-          start++;
-          break;
-        }
-        if (char == _char_percent) {
-          expectedPadding--;
-          start++;
-          if (start == end) break;
-          char = input.codeUnitAt(start);
-        } else {
-          break;
-        }
-      }
-      var expectedPartialPadding = expectedPadding;
-      if (expectedPartialPadding > 3) expectedPartialPadding -= 3;
-      if (expectedPartialPadding == 2) {
-        if (char != _char_3) break;
-        start++;
-        expectedPadding--;
-        if (start == end) break;
-        char = input.codeUnitAt(start);
-      }
-      if ((char | 0x20) != _char_d) break;
-      start++;
-      expectedPadding--;
-      if (start == end) break;
-    }
-    if (start != end) {
-      throw FormatException("Invalid padding character", input, start);
-    }
-    return _encodePaddingState(expectedPadding);
-  }
+  external static int _checkPadding(String input, int start, int end, int state);
 }
 
 class _Base64DecoderSink implements EventSink<String> {

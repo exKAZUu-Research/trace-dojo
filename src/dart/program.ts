@@ -20,6 +20,7 @@ import './library/nativeStrings';
 import './library/nativeRegExp';
 import './library/nativeOthers';
 import './library/nativeConvert';
+import './library/nativeBase64';
 import './library/nativeBigInt';
 import './library/nativeIo';
 import './library/nativeTime';

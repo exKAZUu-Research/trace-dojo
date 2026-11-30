@@ -9985,6 +9985,22 @@ Future<void> main() async {
   expect(executeProgram('dart', source)).toMatchObject({ kind: 'executed', stdout: '200000\n'.repeat(4) });
 });
 
+test('Base64 streams convert large chunks within the execution budget', () => {
+  const source = `import 'dart:convert';
+Future<void> main() async {
+  final bytes = utf8.encode('a' * 100000);
+  final encoded = await Stream<List<int>>.value(bytes).transform(base64.encoder).toList();
+  final decoded = await Stream<String>.fromIterable(encoded).transform(base64.decoder).toList();
+  print(encoded.map((chunk) => chunk.length).toList());
+  print(decoded.map((chunk) => chunk.length).toList());
+  print([decoded.first.first, decoded.first.last, decoded.last.single]);
+}`;
+  expect(executeProgram('dart', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[133332, 4]\n[99999, 1]\n[97, 97, 97]\n',
+  });
+});
+
 test('a JSON string stream encodes a large text value within the execution budget', () => {
   const source = `import 'dart:convert';
 Future<void> main() async {
