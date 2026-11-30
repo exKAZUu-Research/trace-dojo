@@ -244,6 +244,8 @@ export interface AdtDef {
   module?: unknown;
   defaultVariant?: number;
   isUnion?: boolean;
+  /** A struct with `#[repr(C)]`, whose fields stay in declaration order. */
+  isReprC?: boolean;
   projection?: { trait: TraitDef; name: string };
 }
 

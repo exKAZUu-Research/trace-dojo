@@ -148,6 +148,7 @@ function pointerTo(target: Type): Layout {
 
 function adtLayout(def: AdtDef, args: Type[]): Layout {
   const variants = def.variants.map((_, index) => fieldTypes(def, args, index).map((field) => layoutOf(field)));
+  if (def.kind === 'struct' && def.isReprC) return reprCLayout(variants[0] ?? []).layout;
   if (def.kind === 'struct' || variants.length === 1) return structLayout(variants[0] ?? []);
   if (variants.length === 0) return { size: 0, align: 1 };
   const tagged = taggedLayout(def, variants);
@@ -168,6 +169,20 @@ function structLayout(fields: Layout[]): Layout {
     align
   );
   return { size, align, niche: largestNiche(fields.map((field) => field.niche)) };
+}
+
+/** Fields in declaration order, each at the next offset its alignment allows, as `#[repr(C)]` lays them out. */
+export function reprCLayout(fields: Layout[]): { layout: Layout; offsets: number[] } {
+  const align = Math.max(1, ...fields.map((field) => field.align));
+  const offsets: number[] = [];
+  let offset = 0;
+  for (const field of fields) {
+    offset = alignUp(offset, field.align);
+    offsets.push(offset);
+    offset += field.size;
+  }
+  const niche = largestNiche(fields.map((field) => field.niche));
+  return { layout: { size: alignUp(offset, align), align, niche }, offsets };
 }
 
 /** A tag of the smallest integer that holds the discriminants, then each variant's fields by ascending alignment. */

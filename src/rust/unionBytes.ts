@@ -1,7 +1,7 @@
 import { floatBits, floatFromBits } from './floatBits';
 import { normalize } from './infer';
 import { fieldTypes } from './interpreter';
-import { layoutOf } from './natives/layout';
+import { layoutOf, reprCLayout } from './natives/layout';
 import { MOVED } from './runtime';
 import { intBits, shallow, type Type } from './types';
 import { StructValue, type Value } from './values';
@@ -91,7 +91,10 @@ function partsOf(type: Type): { type: Type; offset: number }[] | undefined {
   }
   if (t.kind === 'tuple') return structParts(t.elems);
   if (t.kind === 'adt' && t.def.kind === 'struct' && !t.def.builtin && !t.def.isUnion) {
-    return structParts(fieldTypes(t.def, t.args, 0));
+    const fields = fieldTypes(t.def, t.args, 0);
+    if (!t.def.isReprC) return structParts(fields);
+    const { offsets } = reprCLayout(fields.map((field) => layoutOf(field)));
+    return fields.map((field, index) => ({ type: field, offset: offsets[index] }));
   }
   return undefined;
 }

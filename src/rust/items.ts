@@ -372,6 +372,7 @@ export class ItemCollector {
       lifetimeParams: item.generics.lifetimes,
       module,
       isUnion: item.isUnion,
+      isReprC: item.attrs.reprHints?.includes('C'),
     };
     const builtin = module.isStd ? builtinStruct(module, item.name) : undefined;
     if (builtin) {
