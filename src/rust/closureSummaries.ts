@@ -16,8 +16,6 @@ export interface ClosureSummary {
   captures: number[];
   /** The closure's body, where rustc reports a result that outlives its parameters' borrows. */
   body: Span;
-  /** Which parameters are references taken for every lifetime when the closure is called directly. */
-  higherRanked: boolean[];
 }
 
 export interface ClosureBody {
@@ -27,7 +25,6 @@ export interface ClosureBody {
   captures: [LocalVar, RVar[]][];
   captureLoans: RVar[];
   span: Span;
-  higherRanked: boolean[];
 }
 
 export interface SummaryCall {
@@ -42,13 +39,7 @@ export interface SummaryCall {
 
 export function summarizeClosure(body: ClosureBody): ClosureSummary {
   const reached = reachedResultRegions(body.outlives, body.ret);
-  const summary: ClosureSummary = {
-    edges: [],
-    capturedRegions: [],
-    captures: [],
-    body: body.span,
-    higherRanked: body.higherRanked,
-  };
+  const summary: ClosureSummary = { edges: [], capturedRegions: [], captures: [], body: body.span };
   for (const [param, regions] of body.params.entries()) {
     for (const [index, region] of regions.entries()) {
       for (const retRegion of reached([region])) summary.edges.push([param, index, retRegion]);
@@ -64,11 +55,63 @@ export function summarizeClosure(body: ClosureBody): ClosureSummary {
 }
 
 /**
- * Which closure parameters are written as a reference without a lifetime (`|v: &Vec<String>|`). Without an expected
- * signature to take its result from, rustc takes such a reference for every lifetime, which the result cannot name.
+ * Reports a result borrowed through a lifetime that a parameter's annotation leaves out (`|v: &Vec<String>| &v[0]`,
+ * `|s: &&str| *s`), and returns the summary: without an expected signature to take it from, rustc takes such a
+ * lifetime for every lifetime, which the result cannot name. `params` lists the closure's parameters that have no
+ * expected signature, `regions` their regions in the closure's body.
  */
-export function annotatedHigherRanked(params: readonly { type: TypeAst | undefined }[]): boolean[] {
-  return params.map(({ type }) => type?.kind === 'ref' && (type.lifetime === undefined || type.lifetime === "'_"));
+export function checkAnnotatedParams(
+  summary: ClosureSummary,
+  {
+    params,
+    regions,
+    staticRegion,
+  }: { params: readonly { type: TypeAst | undefined }[]; regions: readonly RVar[][]; staticRegion: RVar | undefined },
+  errors: LoanError[]
+): ClosureSummary {
+  const higherRanked = ([param, region]: [number, number, number]): boolean => {
+    const type = params[param]?.type;
+    if (!type) return false;
+    // A lifetime the enclosing item names may be the result's own, so only the outermost elided one is checked then.
+    if (namesLifetime(type)) return region === 0 && type.kind === 'ref' && !isNamed(type.lifetime);
+    return regions[param]?.[region] !== staticRegion;
+  };
+  if (summary.edges.some(higherRanked)) errors.push({ span: summary.body, message: HIGHER_RANKED_RESULT });
+  return summary;
+}
+
+const HIGHER_RANKED_RESULT =
+  'このクロージャーは、引数の参照から借りた値を返せません（呼び出すたびに違う寿命の参照を受け取るため）。';
+
+/** Whether a type names a lifetime other than `'_` and `'static`. */
+function namesLifetime(type: TypeAst): boolean {
+  switch (type.kind) {
+    case 'ref': {
+      return isNamed(type.lifetime) || namesLifetime(type.target);
+    }
+    case 'path': {
+      return type.path.segments.some(
+        (segment) => (segment.lifetimes ?? []).some(isNamed) || (segment.args ?? []).some(namesLifetime)
+      );
+    }
+    case 'tuple': {
+      return type.elems.some(namesLifetime);
+    }
+    case 'array':
+    case 'slice': {
+      return namesLifetime(type.elem);
+    }
+    case 'dyn': {
+      return isNamed(type.lifetime);
+    }
+    default: {
+      return false;
+    }
+  }
+}
+
+function isNamed(lifetime: string | undefined): boolean {
+  return lifetime !== undefined && lifetime !== "'_" && lifetime !== "'static";
 }
 
 /** The indexes of the regions of a result that the given regions reach through the outlives relations. */
@@ -112,17 +155,9 @@ export function relateSummaryCall(
   for (const [index, arg] of call.args.entries()) relate(regions.outlives, arg, params[index] ?? NONE);
   relate(regions.outlives, ret, call.result);
   const retRegions = regionsOf(ret);
-  // A call through no bound (`higherRanked` is empty) takes the parameters as the closure's own annotations say.
-  const higherRanked = call.higherRanked.length > 0 ? call.higherRanked : summary.higherRanked;
   for (const [param, region, retRegion] of summary.edges) {
     // A bound `F: FnMut(&T) -> K` takes every lifetime of its reference, which `K` cannot name.
-    if (higherRanked[param] && region === 0) {
-      errors.push({
-        span: summary.body,
-        message:
-          'このクロージャーは、引数の参照から借りた値を返せません（呼び出すたびに違う寿命の参照を受け取るため）。',
-      });
-    }
+    if (call.higherRanked[param] && region === 0) errors.push({ span: summary.body, message: HIGHER_RANKED_RESULT });
     const from = regionsOf(params[param] ?? NONE)[region];
     if (from !== undefined && retRegions[retRegion] !== undefined) regions.outlives(from, retRegions[retRegion]);
   }

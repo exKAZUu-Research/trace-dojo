@@ -75,6 +75,7 @@ export function checkClosure(c: Checker, expr: Extract<Expr, { kind: 'closure' }
   analyzeCaptures(c, fn, expr, (closureType as Type & { kind: 'closure' }).closure);
   c.annotations.closures.set(expr, {
     context: fn,
+    expectedSignature: expectedSig !== undefined,
     params: expr.params.flatMap((param) =>
       c.annotations.bindings.get(param.pattern) ? [c.annotations.bindings.get(param.pattern)!] : []
     ),

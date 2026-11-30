@@ -98,6 +98,8 @@ export interface TryRes {
 export interface ClosureInfo {
   context: FnContext;
   params: LocalVar[];
+  /** Whether the closure takes its signature from where it is written (a bound, a typed binding), as rustc does. */
+  expectedSignature: boolean;
 }
 
 /** What the type checker learned about a function body, which the borrow checker and the compiler read. */
