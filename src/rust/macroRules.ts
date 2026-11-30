@@ -615,12 +615,23 @@ function transcribeVar(name: string, bindings: Map<string, Binding>): Token[] {
   return binding.tokens;
 }
 
-/** Whether a statement needs no `;` after it: an empty one, or one ending in `;` or a block, unlike `let x = S { .. }`. */
+/**
+ * Whether a statement needs no `;` after it: an empty one, one ending in `;`, or a block-like one ending in its block
+ * (`if c { .. }`, `loop { .. }`, an item), unlike an expression ending in a struct literal (`x = S { .. }`).
+ */
 function endsStatement(tokens: Token[]): boolean {
   const last = tokens.at(-1);
   if (last === undefined || leafText(last) === ';') return true;
-  return last.kind === 'group' && last.open === '{' && leafText(tokens[0]) !== 'let';
+  if (last.kind !== 'group' || last.open !== '{') return false;
+  const first = tokens[0];
+  const label = first.kind === 'leaf' && first.type === 'lifetime' && leafText(tokens[1]) === ':';
+  return (first.kind === 'group' && first.open === '{') || label || BLOCK_LIKE.has(leafText(first) ?? '');
 }
+
+/** The words a statement that ends in its own block starts with. */
+const BLOCK_LIKE = new Set(
+  'if match loop while for unsafe # pub fn struct enum union impl trait mod macro_rules'.split(' ')
+);
 
 /** Where a token of a macro's expansion starts in its text, and where the program has it. */
 export interface TokenPlace {
