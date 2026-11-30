@@ -7,7 +7,7 @@ import { neverCompletes } from './divergence';
 import { compileError } from './items';
 import { type CaptureMode, captureProjections, projectedBindings } from './loanCaptures';
 import { receiverReborrow } from './receiverReborrow';
-import { typeAfter } from './regions';
+import { dropImplTypes, typeAfter } from './regions';
 import type { TraitSolver } from './traits';
 import {
   callableSignature,
@@ -139,10 +139,11 @@ function closureKindOf(
   uses.visit(body, true);
   fn.movedCaptures = [...uses.moved];
   const modeOf = (place: Expr, binding?: LocalVar): CaptureMode => (fn.isMove ? 'value' : uses.modeOf(place, binding));
+  const ownership = { isCopy: uses.isCopy, dropImpls: dropImplTypes(solver.program.impls) };
   fn.projectedCaptures = new Map(
     fn.captures.map((local) => {
       const fallback = fn.isMove || uses.moved.has(local) ? 'value' : uses.mutated.has(local) ? 'mut' : 'ref';
-      return [local, captureProjections(annotations, body, local, modeOf, fallback)];
+      return [local, captureProjections(annotations, body, local, modeOf, fallback, ownership)];
     })
   );
   const captures = [...fn.projectedCaptures.values()].flat();
@@ -235,7 +236,7 @@ class CaptureUses {
     return res?.kind === 'capture' && this.captured.has(res.local) ? res.local : undefined;
   };
 
-  private readonly isCopy = (type: Type): boolean => {
+  readonly isCopy = (type: Type): boolean => {
     // Defaulting number literals' types here would fix them too early; the solver knows they are `Copy` anyway.
     const t = resolve(type);
     if (t.kind !== 'var' || t.v.literal) return this.solver.isCopy(t);

@@ -2,9 +2,9 @@ import type { Annotations, LocalVar } from './annotations';
 import type { Expr, Pattern } from './ast';
 import { forEachDirect, patternBindingParts } from './astWalk';
 import { normalize } from './infer';
-import { derefProjection } from './loanPlaces';
+import { derefProjection, isReference } from './loanPlaces';
 import { derefSteps, typeAfter } from './regions';
-import { shallow, substitute, type Type } from './types';
+import { type AdtDef, type DerefKind, shallow, substitute, type Type } from './types';
 
 interface Projection {
   proj: string[];
@@ -29,12 +29,18 @@ export function captureStoragePlaces(captures: ProjectedCapture[], type: Type): 
   );
 }
 
+export interface CaptureOwnership {
+  isCopy: (type: Type) => boolean;
+  dropImpls: ReadonlySet<AdtDef>;
+}
+
 export function captureProjections(
   annotations: Annotations,
   body: Expr,
   local: LocalVar,
   modeOf: (place: Expr, binding?: LocalVar) => CaptureMode,
-  fallback: CaptureMode
+  fallback: CaptureMode,
+  ownership: CaptureOwnership
 ): ProjectedCapture[] {
   const observations: ProjectedCapture[] = [];
   const ignored = forEachCapture(annotations, body, local, (place, { proj, type }, binding) => {
@@ -43,10 +49,26 @@ export function captureProjections(
       (part) => part === '[]' || part === '&' || (mode === 'value' && (part === '#' || part === '*'))
     );
     const path = boundary === -1 ? proj : proj.slice(0, boundary);
-    observations.push({ proj: path, type: boundary === -1 ? type : projectionPrefixType(local.type, path), mode });
+    const pathType = boundary === -1 ? type : projectionPrefixType(local.type, path);
+    observations.push(
+      mode === 'value' && !ownership.isCopy(pathType)
+        ? { ...movedPlace(local.type, path, pathType, ownership.dropImpls), mode }
+        : { proj: path, type: pathType, mode }
+    );
   });
   if (observations.length === 0 && !ignored) observations.push({ proj: [], type: local.type, mode: fallback });
   return mergeCaptures(observations);
+}
+
+/** Like rustc, a closure moving a field of a value whose type has a `Drop` impl moves that whole value instead. */
+function movedPlace(base: Type, path: string[], type: Type, dropImpls: ReadonlySet<AdtDef>): Projection {
+  const owner = path.findIndex((_, index) => {
+    const prefix = normalize(shallow(projectionPrefixType(base, path.slice(0, index))));
+    return prefix.kind === 'adt' && dropImpls.has(prefix.def);
+  });
+  if (owner === -1) return { proj: path, type };
+  const proj = path.slice(0, owner);
+  return { proj, type: projectionPrefixType(base, proj) };
 }
 
 function mergeCaptures(observations: ProjectedCapture[]): ProjectedCapture[] {
@@ -113,13 +135,33 @@ function projectedPattern(
   const base = fieldChain(annotations, source, local);
   if (!base) return;
   const parts = projectedBindings(pattern, annotations);
-  if (parts?.length === 0 && base.includes('[]')) return;
+  // A pattern binding nothing reads nothing, unless reaching the place calls `Index` or `Deref`, which borrows the base.
+  if (parts?.length === 0 && (base.includes('[]') || callsDeref(annotations, source))) return;
   return parts?.map(({ path, throughRef, local: binding }) => {
     if (throughRef) return { place: { proj: base, type: source.ty ?? local.type }, binding };
     const type = normalize(shallow(binding.type));
     const value = binding.mode !== 'move' && type.kind === 'ref' ? type.target : type;
     return { place: { proj: [...base, ...path.split('.').slice(1)], type: value }, binding };
   });
+}
+
+function callsDeref(annotations: Annotations, expr: Expr): boolean {
+  if (expr.kind === 'unary' && expr.op === '*') {
+    return !builtinDeref(expr.operand.ty, 'own') || callsDeref(annotations, expr.operand);
+  }
+  if (expr.kind !== 'field') return false;
+  let type = expr.operand.ty;
+  for (const step of annotations.fields.get(expr)?.derefs ?? []) {
+    if (!builtinDeref(type, step)) return true;
+    type = typeAfter(type, [step]);
+  }
+  return callsDeref(annotations, expr.operand);
+}
+
+function builtinDeref(type: Type | undefined, step: DerefKind): boolean {
+  if (step === 'ref' || step === 'mutRef' || isReference(type)) return true;
+  const t = type && normalize(shallow(type));
+  return step === 'own' && t?.kind === 'adt' && t.def.builtin === 'Box';
 }
 
 export function projectedBindings(
