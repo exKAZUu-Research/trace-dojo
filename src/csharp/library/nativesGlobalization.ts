@@ -19,7 +19,7 @@ export function invariantObject(call: NativeCall): CsObject {
 }
 
 /** The current culture's object, which in globalization-invariant mode is `InvariantCulture` itself. */
-function currentObject(call: NativeCall, which: 'current' | 'currentUi'): CsObject {
+export function currentObject(call: NativeCall, which: 'current' | 'currentUi'): CsObject {
   const settings = cultureSettingsOf(call.frame.runtime);
   const objects = settings.objects;
   objects[which] ??= settings.isGlobalizationInvariant
@@ -96,9 +96,6 @@ defineNatives({
   [`${CULTURE_INFO}.get_TwoLetterISOLanguageName`]: (_call, receiver) => cultureOf(receiver).twoLetterIsoLanguageName,
   [`${CULTURE_INFO}.get_IsReadOnly`]: (_call, receiver) =>
     (receiver as CsObject & { native: CultureInfoState }).native.isReadOnly,
-  // The format objects that .NET returns, NumberFormatInfo and DateTimeFormatInfo, are types this grader lacks, so a
-  // program can ask only for other types, which get null.
-  [`${CULTURE_INFO}.GetFormat`]: () => {},
   [`${CULTURE_INFO}.Equals`]: (_call, receiver, [other]) =>
     isCultureInfo(other as Value) && cultureOf(other as Value) === cultureOf(receiver),
   [`${CULTURE_INFO}.GetHashCode`]: (_call, receiver) => primitiveHash(cultureOf(receiver).name) ?? 0,

@@ -263,6 +263,17 @@ export function collationLocale(culture: Culture): string {
 
 /** The state of a `CultureInfo` object. */
 export class CultureInfoState {
+  /** The culture's `NumberFormat` and `DateTimeFormat` objects, which .NET makes once for each `CultureInfo`. */
+  readonly formats: { number?: CsObject; dateTime?: CsObject } = {};
+
+  constructor(
+    readonly culture: Culture,
+    readonly isReadOnly: boolean
+  ) {}
+}
+
+/** The state of a `NumberFormatInfo` or `DateTimeFormatInfo` object: its culture's data and whether it is read-only. */
+export class FormatInfoState {
   constructor(
     readonly culture: Culture,
     readonly isReadOnly: boolean
@@ -274,9 +285,11 @@ export function isCultureInfo(value: Value): value is CsObject & { native: Cultu
 }
 
 /**
- * The culture that an `IFormatProvider` argument formats with: a `CultureInfo`'s own, or the current culture for null
+ * The culture that an `IFormatProvider` argument formats with: a `CultureInfo`'s own or its format objects', or the
+ * current culture for null
  * and for a provider of the program's, whose `GetFormat` can return no format object this grader has.
  */
 export function providerCulture(runtime: Runtime, provider: Value): Culture {
+  if (provider instanceof CsObject && provider.native instanceof FormatInfoState) return provider.native.culture;
   return isCultureInfo(provider) ? provider.native.culture : currentCulture(runtime);
 }

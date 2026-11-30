@@ -846,15 +846,15 @@ try { Console.WriteLine(f / 0); } catch (DivideByZeroException e) { Console.Writ
 });
 
 // .NET 10.0.403 prints these: cultures other than ja-JP format and parse by their own symbols, patterns, and names,
-// which the host's Intl data give, and a malformed name throws CultureNotFoundException. (Display names in Japanese
-// are left out: Node's ICU writes `英語 (…)` where .NET's and Bun's write `英語（…）`.)
+// which the host's Intl data give, and a malformed name throws CultureNotFoundException. Display names in Japanese use
+// `（…）` as .NET's do, also where the host's older ICU writes `(…)`.
 test('cultures from the host Intl data format and parse as in .NET', () => {
   const program = String.raw`using System.Globalization;
 var us = new CultureInfo("en-US");
 var de = CultureInfo.GetCultureInfo("de-DE");
 var d = new DateTime(2024, 3, 5);
 Console.WriteLine($"{1234.5.ToString("N1", us)} {(-1234.5).ToString("C", new CultureInfo("de"))} {1234567.891.ToString("N2", de)} {0.125.ToString("P1", new CultureInfo("fr-FR"))}");
-Console.WriteLine($"{d.ToString("D", de)} {d.ToString("d MMMM", new CultureInfo("ru-RU"))} {d.ToString("MMMM", new CultureInfo("ru-RU"))} {double.Parse("1.234,5", de)} {de.EnglishName}");
+Console.WriteLine($"{d.ToString("D", de)} {d.ToString("d MMMM", new CultureInfo("ru-RU"))} {d.ToString("MMMM", new CultureInfo("ru-RU"))} {double.Parse("1.234,5", de)} {de.EnglishName} {de.DisplayName}");
 CultureInfo.CurrentCulture = de;
 Console.WriteLine($"{2.5} {-3.25m} {d:d}");
 try { new CultureInfo("en-"); } catch (CultureNotFoundException e) { Console.WriteLine(e.Message); }
@@ -863,7 +863,7 @@ try { new CultureInfo("en-"); } catch (CultureNotFoundException e) { Console.Wri
     kind: 'executed',
     stdout: [
       '1,234.5 -1.234,50 ¤ 1.234.567,89 12,5 %',
-      'Dienstag, 5. März 2024 5 марта март 1234.5 German (Germany)',
+      'Dienstag, 5. März 2024 5 марта март 1234.5 German (Germany) ドイツ語（ドイツ）',
       '2,5 -3,25 05.03.2024',
       "Culture is not supported. (Parameter 'name')",
       'en- is an invalid culture identifier.',
@@ -891,6 +891,52 @@ foreach (var name in new[] { "en-US", "sv-SE", "es-ES", "cs-CZ", "tr-TR" })
       'es-ES: äpple ch cz İstanbul iyi ıslak nz ña zebra ISTANBUL ilik I',
       'cs-CZ: äpple cz ch İstanbul iyi ıslak ña nz zebra ISTANBUL ilik I',
       'tr-TR: äpple ch cz ıslak İstanbul iyi ña nz zebra İSTANBUL ılık İ',
+      '',
+    ].join('\n'),
+  });
+});
+
+// .NET 10.0.403 prints these: a report runs its handler and then the ProgressChanged handlers as queued work, which
+// a derived class's OnReport can intercept, and an exception from them ends the process.
+test('Progress<T> reports through queued work as in .NET', () => {
+  const program = String.raw`var p = new Progress<int>(n => Console.WriteLine($"handler {n}"));
+p.ProgressChanged += (s, n) => Console.WriteLine($"event {n} {s == p}");
+((IProgress<int>)p).Report(1);
+Console.WriteLine("reported");
+await Task.Delay(10);
+IProgress<int> custom = new Custom();
+custom.Report(7);
+await Task.Delay(10);
+IProgress<double> bad = new Progress<double>(d => throw new InvalidOperationException($"bad {d}"));
+bad.Report(1.5);
+await Task.Delay(10);
+Console.WriteLine("not reached");
+class Custom : Progress<int> { protected override void OnReport(int v) { Console.WriteLine($"custom {v}"); base.OnReport(v); } }
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    stdout: 'reported\nhandler 1\nevent 1 True\ncustom 7\n',
+    stderr: expect.stringContaining('Unhandled exception. System.InvalidOperationException: bad 1.5'),
+  });
+});
+
+// .NET 10.0.403 prints these: a culture's format objects read its data, and a read-only one rejects a change.
+test('NumberFormatInfo and DateTimeFormatInfo read a culture as in .NET', () => {
+  const program = String.raw`using System.Globalization;
+var de = CultureInfo.GetCultureInfo("de-DE");
+var n = de.NumberFormat;
+var f = de.DateTimeFormat;
+Console.WriteLine($"{n.NumberDecimalSeparator} {n.NumberGroupSeparator} {n.NumberDecimalDigits} {NumberFormatInfo.InvariantInfo.NumberDecimalSeparator} {1234.5.ToString("N2", n)}");
+Console.WriteLine($"{f.ShortDatePattern} | {f.LongDatePattern} | {f.GetMonthName(3)} {f.GetDayName(DayOfWeek.Monday)} {f.MonthNames.Length}");
+Console.WriteLine($"{CultureInfo.GetCultureInfo("es-ES").DateTimeFormat.LongDatePattern} | {DateTimeFormatInfo.CurrentInfo.ShortDatePattern} {de.GetFormat(typeof(NumberFormatInfo)) == n}");
+try { n.NumberDecimalSeparator = "."; } catch (InvalidOperationException e) { Console.WriteLine(e.Message); }
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: [
+      ', . 3 . 1.234,50',
+      'dd.MM.yyyy | dddd, d. MMMM yyyy | März Montag 13',
+      "dddd, d 'de' MMMM 'de' yyyy | yyyy/MM/dd True",
+      'Instance is read-only.',
       '',
     ].join('\n'),
   });

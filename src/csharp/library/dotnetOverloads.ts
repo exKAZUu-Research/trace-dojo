@@ -167,6 +167,7 @@ export const DOTNET_OVERLOADS: Readonly<Record<string, string>> = {
   'System.IEquatable`1': 'Equals=1:*',
   'System.IFormatProvider': 'GetFormat=1:System.Type',
   'System.IFormattable': 'ToString=2:System.String|System.IFormatProvider',
+  'System.IProgress`1': 'Report=1:*',
   'System.IO.TextReader':
     'Close=0:;Dispose=0:;Equals=1:System.Object,2:System.Object|System.Object;GetHashCode=0:;GetLifetimeService=0:;GetType=0:;InitializeLifetimeService=0:;Peek=0:;Read=0:,3:System.Char[]|System.Int32|System.Int32;ReadAsync=3:System.Char[]|System.Int32|System.Int32,1:*|System.Threading.CancellationToken;ReadBlock=3:System.Char[]|System.Int32|System.Int32;ReadBlockAsync=3:System.Char[]|System.Int32|System.Int32,1:*|System.Threading.CancellationToken;ReadLine=0:;ReadLineAsync=0:,1:System.Threading.CancellationToken;ReadToEnd=0:;ReadToEndAsync=0:,1:System.Threading.CancellationToken;ReferenceEquals=2:System.Object|System.Object;Synchronized=1:System.IO.TextReader;ToString=0:',
   'System.IO.Directory':
@@ -254,6 +255,8 @@ export const DOTNET_OVERLOADS: Readonly<Record<string, string>> = {
     '.ctor=0:,1:System.String,2:System.String|System.Exception;Equals=1:System.Object,2:System.Object|System.Object;GetBaseException=0:;GetHashCode=0:;GetObjectData=2:System.Runtime.Serialization.SerializationInfo|System.Runtime.Serialization.StreamingContext;GetType=0:;ReferenceEquals=2:System.Object|System.Object;ToString=0:',
   'System.Predicate`1':
     '.ctor=2:System.Object|System.IntPtr;BeginInvoke=3:*|System.AsyncCallback|System.Object;Clone=0:;Combine=2:System.Delegate|System.Delegate,0+:System.Delegate[];CreateDelegate=5:System.Type|System.Object|System.String|System.Boolean|System.Boolean,5:System.Type|System.Type|System.String|System.Boolean|System.Boolean,3:System.Type|System.Reflection.MethodInfo|System.Boolean,4:System.Type|System.Object|System.Reflection.MethodInfo|System.Boolean,3:System.Type|System.Object|System.Reflection.MethodInfo,2:System.Type|System.Reflection.MethodInfo,3:System.Type|System.Object|System.String,4:System.Type|System.Object|System.String|System.Boolean,3:System.Type|System.Type|System.String,4:System.Type|System.Type|System.String|System.Boolean;DynamicInvoke=0+:System.Object[];EndInvoke=1:System.IAsyncResult;EnumerateInvocationList=1:*;Equals=1:System.Object,2:System.Object|System.Object;GetHashCode=0:;GetInvocationList=0:;GetObjectData=2:System.Runtime.Serialization.SerializationInfo|System.Runtime.Serialization.StreamingContext;GetType=0:;Invoke=1:*;ReferenceEquals=2:System.Object|System.Object;Remove=2:System.Delegate|System.Delegate;RemoveAll=2:System.Delegate|System.Delegate;ToString=0:',
+  'System.Progress`1':
+    '.ctor=0:,1:*;Equals=1:System.Object,2:System.Object|System.Object;GetHashCode=0:;GetType=0:;ReferenceEquals=2:System.Object|System.Object;ToString=0:',
   'System.Random':
     '.ctor=0:,1:System.Int32;Equals=1:System.Object,2:System.Object|System.Object;GetHashCode=0:;GetHexString=1:System.Int32|System.Boolean;GetItems=2:*|System.Int32;GetType=0:;Next=0:,1:System.Int32,2:System.Int32|System.Int32;NextBytes=1:System.Byte[];NextDouble=0:;NextInt64=0:,1:System.Int64,2:System.Int64|System.Int64;NextSingle=0:;ReferenceEquals=2:System.Object|System.Object;Shuffle=1:*;ToString=0:',
   'System.RankException':
@@ -364,4 +367,8 @@ export const DOTNET_OVERLOADS: Readonly<Record<string, string>> = {
     '.ctor=8:*|*|*|*|*|*|*|*;CompareTo=1:*;Equals=1:System.Object,1:*,2:System.Object|System.Object;GetHashCode=0:;GetType=0:;ReferenceEquals=2:System.Object|System.Object;ToString=0:',
   'System.ValueType':
     'Equals=1:System.Object,2:System.Object|System.Object;GetHashCode=0:;GetType=0:;ReferenceEquals=2:System.Object|System.Object;ToString=0:',
+  'System.Globalization.DateTimeFormatInfo':
+    '.ctor=0:;Clone=0:;Equals=1:System.Object,2:System.Object|System.Object;GetAbbreviatedDayName=1:System.DayOfWeek;GetAbbreviatedEraName=1:System.Int32;GetAbbreviatedMonthName=1:System.Int32;GetAllDateTimePatterns=0:,1:System.Char;GetDayName=1:System.DayOfWeek;GetEra=1:System.String;GetEraName=1:System.Int32;GetFormat=1:System.Type;GetHashCode=0:;GetInstance=1:System.IFormatProvider;GetMonthName=1:System.Int32;GetShortestDayName=1:System.DayOfWeek;GetType=0:;ReadOnly=1:System.Globalization.DateTimeFormatInfo;ReferenceEquals=2:System.Object|System.Object;SetAllDateTimePatterns=2:System.String[]|System.Char;ToString=0:',
+  'System.Globalization.NumberFormatInfo':
+    '.ctor=0:;Clone=0:;Equals=1:System.Object,2:System.Object|System.Object;GetFormat=1:System.Type;GetHashCode=0:;GetInstance=1:System.IFormatProvider;GetType=0:;ReadOnly=1:System.Globalization.NumberFormatInfo;ReferenceEquals=2:System.Object|System.Object;ToString=0:',
 };

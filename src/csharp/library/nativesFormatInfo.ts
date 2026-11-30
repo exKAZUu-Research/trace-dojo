@@ -1,0 +1,200 @@
+import {
+  type Culture,
+  type CultureDatePattern,
+  type CultureInfoState,
+  FormatInfoState,
+  requireCurrency,
+  requireGregorian,
+} from '../cultures';
+import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
+import type { Type } from '../types';
+import { CsObject, type Value } from '../values';
+import { currentObject, invariantObject } from './nativesGlobalization';
+import { fail, failOutOfRange, libraryType, newArray, unsupportedCall } from './support';
+
+/**
+ * `NumberFormatInfo` and `DateTimeFormatInfo` of a culture, read from the data that formatting uses. Each is read-only
+ * when its `CultureInfo` is, and setting a property throws .NET's `InvalidOperationException` then; a writable one,
+ * of a `new CultureInfo`, cannot be changed in this grader, since formatting reads the culture's data.
+ */
+const NUMBER_FORMAT = 'System.Globalization.NumberFormatInfo';
+const DATE_TIME_FORMAT = 'System.Globalization.DateTimeFormatInfo';
+
+type Kind = 'number' | 'dateTime';
+
+function formatObject(call: NativeCall, cultureInfo: Value, kind: Kind): CsObject {
+  const state = (cultureInfo as CsObject).native as CultureInfoState;
+  let object = state.formats[kind];
+  if (!object) {
+    if (kind === 'dateTime') requireGregorian(state.culture, call.row);
+    object = new CsObject(libraryType(call, kind === 'number' ? NUMBER_FORMAT : DATE_TIME_FORMAT), []);
+    object.native = new FormatInfoState(state.culture, state.isReadOnly);
+    state.formats[kind] = object;
+  }
+  return object;
+}
+
+function stateOf(receiver: Value): FormatInfoState {
+  return (receiver as CsObject).native as FormatInfoState;
+}
+
+function cultureOf(receiver: Value): Culture {
+  return stateOf(receiver).culture;
+}
+
+/** A property's setter, which a read-only object rejects as .NET does. */
+function setter(type: string): NativeMethod {
+  return (call, receiver) => {
+    if (stateOf(receiver).isReadOnly) fail('System.InvalidOperationException', 'Instance is read-only.');
+    return unsupportedCall(call, `${type.slice(type.lastIndexOf('.') + 1)} の変更`);
+  };
+}
+
+/** The getter and setter natives of each property, by the property's name. */
+function properties(type: string, getters: Record<string, NativeMethod>): Record<string, NativeMethod> {
+  const natives: Record<string, NativeMethod> = {};
+  for (const [name, getter] of Object.entries(getters)) {
+    natives[`${type}.get_${name}`] = getter;
+    natives[`${type}.set_${name}`] = setter(type);
+  }
+  return natives;
+}
+
+/** The full name of the type that a `Type` object stands for, or an empty name for null. */
+function typeNameOf(formatType: Value): string {
+  const type = formatType instanceof CsObject ? (formatType.native as Type | string) : undefined;
+  if (typeof type === 'string') return type;
+  return type?.kind === 'named' ? type.symbol.fullName : '';
+}
+
+/** A format object's `GetFormat`, which gives the object itself for its own type and null for another. */
+function ownFormat(type: string): NativeMethod {
+  return (_call, receiver, [formatType]) => (typeNameOf(formatType as Value) === type ? receiver : undefined);
+}
+
+/** The format object of the type that `GetFormat` asks for, or null for another type. */
+function getFormat(call: NativeCall, cultureInfo: Value, formatType: Value): Value {
+  const name = typeNameOf(formatType);
+  if (name === NUMBER_FORMAT) return formatObject(call, cultureInfo, 'number');
+  if (name === DATE_TIME_FORMAT) return formatObject(call, cultureInfo, 'dateTime');
+  return undefined;
+}
+
+const text =
+  (read: (culture: Culture) => string): NativeMethod =>
+  (_call, receiver) =>
+    read(cultureOf(receiver));
+const integer =
+  (read: (culture: Culture) => number): NativeMethod =>
+  (_call, receiver) =>
+    read(cultureOf(receiver));
+const currency =
+  (read: (culture: Culture) => string | number): NativeMethod =>
+  (_call, receiver) => {
+    requireCurrency(cultureOf(receiver));
+    return read(cultureOf(receiver));
+  };
+const groupSizes: NativeMethod = (call, receiver) =>
+  newArray(call, libraryType(call, 'System.Int32'), [...cultureOf(receiver).symbols.groupSizes]);
+
+defineNatives({
+  'System.Globalization.CultureInfo.get_NumberFormat': (call, receiver) => formatObject(call, receiver, 'number'),
+  'System.Globalization.CultureInfo.get_DateTimeFormat': (call, receiver) => formatObject(call, receiver, 'dateTime'),
+  'System.Globalization.CultureInfo.GetFormat': (call, receiver, [formatType]) =>
+    getFormat(call, receiver, formatType as Value),
+  // A writable format object of its own would need formatting that reads it instead of a culture's data.
+  [`${NUMBER_FORMAT}..ctor`]: (call) => unsupportedCall(call, 'NumberFormatInfo の作成'),
+  [`${NUMBER_FORMAT}.get_CurrentInfo`]: (call) => formatObject(call, currentObject(call, 'current'), 'number'),
+  [`${NUMBER_FORMAT}.get_InvariantInfo`]: (call) => formatObject(call, invariantObject(call), 'number'),
+  [`${NUMBER_FORMAT}.get_IsReadOnly`]: (_call, receiver) => stateOf(receiver).isReadOnly,
+  [`${NUMBER_FORMAT}.GetFormat`]: ownFormat(NUMBER_FORMAT),
+  ...properties(NUMBER_FORMAT, {
+    NumberDecimalSeparator: text((culture) => culture.symbols.decimalSeparator),
+    NumberGroupSeparator: text((culture) => culture.symbols.groupSeparator),
+    NegativeSign: text((culture) => culture.symbols.negativeSign),
+    PositiveSign: text((culture) => culture.symbols.positiveSign),
+    NaNSymbol: text((culture) => culture.symbols.nan),
+    PositiveInfinitySymbol: text((culture) => culture.symbols.positiveInfinity),
+    NegativeInfinitySymbol: text((culture) => culture.symbols.negativeInfinity),
+    PercentSymbol: text((culture) => culture.symbols.percentSymbol),
+    PerMilleSymbol: text((culture) => culture.symbols.perMilleSymbol),
+    PercentDecimalSeparator: text((culture) => culture.symbols.decimalSeparator),
+    PercentGroupSeparator: text((culture) => culture.symbols.groupSeparator),
+    CurrencySymbol: currency((culture) => culture.currencySymbol),
+    CurrencyDecimalSeparator: text((culture) => culture.symbols.decimalSeparator),
+    CurrencyGroupSeparator: text((culture) => culture.symbols.groupSeparator),
+    NumberDecimalDigits: integer((culture) => culture.numberDecimalDigits),
+    PercentDecimalDigits: integer((culture) => culture.percentDecimalDigits),
+    CurrencyDecimalDigits: currency((culture) => culture.currencyDecimalDigits),
+    NumberNegativePattern: integer((culture) => culture.patterns.numberNegative),
+    PercentPositivePattern: integer((culture) => culture.patterns.percentPositive),
+    PercentNegativePattern: integer((culture) => culture.patterns.percentNegative),
+    CurrencyPositivePattern: currency((culture) => culture.patterns.currencyPositive),
+    CurrencyNegativePattern: currency((culture) => culture.patterns.currencyNegative),
+    NumberGroupSizes: groupSizes,
+    PercentGroupSizes: groupSizes,
+    CurrencyGroupSizes: groupSizes,
+  }),
+});
+
+/** A copy of a culture's names with .NET's empty name after them: the thirteenth month of a 13-month calendar. */
+function names(call: NativeCall, values: readonly string[], length: number): Value {
+  const padded = [...values];
+  while (padded.length < length) padded.push('');
+  return newArray(call, libraryType(call, 'System.String'), padded);
+}
+
+const pattern =
+  (letter: CultureDatePattern): NativeMethod =>
+  (_call, receiver) =>
+    cultureOf(receiver).datePatterns[letter];
+
+function monthIndex(call: NativeCall, month: Value): number {
+  const value = month as number;
+  if (value < 1 || value > 13)
+    failOutOfRange(call, 'month', 'Valid values are between 1 and 13, inclusive.', String(value));
+  return value - 1;
+}
+
+function dayIndex(call: NativeCall, day: Value): number {
+  const value = day as number;
+  if (value < 0 || value > 6)
+    failOutOfRange(call, 'dayofweek', 'Valid values are between Sunday and Saturday, inclusive.', String(value));
+  return value;
+}
+
+defineNatives({
+  [`${DATE_TIME_FORMAT}..ctor`]: (call) => unsupportedCall(call, 'DateTimeFormatInfo の作成'),
+  [`${DATE_TIME_FORMAT}.get_CurrentInfo`]: (call) => formatObject(call, currentObject(call, 'current'), 'dateTime'),
+  [`${DATE_TIME_FORMAT}.get_InvariantInfo`]: (call) => formatObject(call, invariantObject(call), 'dateTime'),
+  [`${DATE_TIME_FORMAT}.get_IsReadOnly`]: (_call, receiver) => stateOf(receiver).isReadOnly,
+  [`${DATE_TIME_FORMAT}.GetFormat`]: ownFormat(DATE_TIME_FORMAT),
+  ...properties(DATE_TIME_FORMAT, {
+    ShortDatePattern: pattern('d'),
+    LongDatePattern: pattern('D'),
+    ShortTimePattern: pattern('t'),
+    LongTimePattern: pattern('T'),
+    FullDateTimePattern: pattern('F'),
+    MonthDayPattern: pattern('M'),
+    YearMonthPattern: pattern('Y'),
+    DateSeparator: text((culture) => culture.dateSeparator),
+    TimeSeparator: text((culture) => culture.timeSeparator),
+    AMDesignator: text((culture) => culture.amDesignator),
+    PMDesignator: text((culture) => culture.pmDesignator),
+    MonthNames: (call, receiver) => names(call, cultureOf(receiver).monthNames, 13),
+    AbbreviatedMonthNames: (call, receiver) => names(call, cultureOf(receiver).abbreviatedMonthNames, 13),
+    MonthGenitiveNames: (call, receiver) => names(call, cultureOf(receiver).monthGenitiveNames, 13),
+    AbbreviatedMonthGenitiveNames: (call, receiver) =>
+      names(call, cultureOf(receiver).abbreviatedMonthGenitiveNames, 13),
+    DayNames: (call, receiver) => names(call, cultureOf(receiver).dayNames, 7),
+    AbbreviatedDayNames: (call, receiver) => names(call, cultureOf(receiver).abbreviatedDayNames, 7),
+  }),
+  [`${DATE_TIME_FORMAT}.GetMonthName`]: (call, receiver, [month]) =>
+    cultureOf(receiver).monthNames[monthIndex(call, month as Value)] ?? '',
+  [`${DATE_TIME_FORMAT}.GetAbbreviatedMonthName`]: (call, receiver, [month]) =>
+    cultureOf(receiver).abbreviatedMonthNames[monthIndex(call, month as Value)] ?? '',
+  [`${DATE_TIME_FORMAT}.GetDayName`]: (call, receiver, [day]) =>
+    cultureOf(receiver).dayNames[dayIndex(call, day as Value)],
+  [`${DATE_TIME_FORMAT}.GetAbbreviatedDayName`]: (call, receiver, [day]) =>
+    cultureOf(receiver).abbreviatedDayNames[dayIndex(call, day as Value)],
+});

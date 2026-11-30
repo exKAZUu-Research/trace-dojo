@@ -1386,6 +1386,7 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.IEquatable`1': 'Equals',
   'System.IFormatProvider': 'GetFormat',
   'System.IFormattable': 'ToString',
+  'System.IProgress`1': 'Report',
   'System.IO.TextReader':
     'Close,Dispose,Equals,GetHashCode,GetLifetimeService,GetType,InitializeLifetimeService,Null,Peek,Read,ReadAsync,ReadBlock,ReadBlockAsync,ReadLine,ReadLineAsync,ReadToEnd,ReadToEndAsync,ReferenceEquals,Synchronized,ToString',
   'System.IO.Directory':
@@ -1474,6 +1475,7 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.Predicate`1':
     'BeginInvoke,Clone,Combine,CreateDelegate,DynamicInvoke,EndInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Invoke,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
+  'System.Progress`1': 'Equals,GetHashCode,GetType,ProgressChanged,ReferenceEquals,ToString',
   'System.Random':
     'Equals,GetHashCode,GetHexString,GetItems,GetString,GetType,Next,NextBytes,NextDouble,NextInt64,NextSingle,ReferenceEquals,Shared,Shuffle,ToString',
   'System.RankException':
@@ -1579,4 +1581,8 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.ValueTuple`8':
     'CompareTo,Equals,GetHashCode,GetType,Item1,Item2,Item3,Item4,Item5,Item6,Item7,ReferenceEquals,Rest,ToString',
   'System.ValueType': 'Equals,GetHashCode,GetType,ReferenceEquals,ToString',
+  'System.Globalization.DateTimeFormatInfo':
+    'AMDesignator,AbbreviatedDayNames,AbbreviatedMonthGenitiveNames,AbbreviatedMonthNames,Calendar,CalendarWeekRule,Clone,CurrentInfo,DateSeparator,DayNames,Equals,FirstDayOfWeek,FullDateTimePattern,GetAbbreviatedDayName,GetAbbreviatedEraName,GetAbbreviatedMonthName,GetAllDateTimePatterns,GetDayName,GetEra,GetEraName,GetFormat,GetHashCode,GetInstance,GetMonthName,GetShortestDayName,GetType,InvariantInfo,IsReadOnly,LongDatePattern,LongTimePattern,MonthDayPattern,MonthGenitiveNames,MonthNames,NativeCalendarName,PMDesignator,RFC1123Pattern,ReadOnly,ReferenceEquals,SetAllDateTimePatterns,ShortDatePattern,ShortTimePattern,ShortestDayNames,SortableDateTimePattern,TimeSeparator,ToString,UniversalSortableDateTimePattern,YearMonthPattern',
+  'System.Globalization.NumberFormatInfo':
+    'Clone,CurrencyDecimalDigits,CurrencyDecimalSeparator,CurrencyGroupSeparator,CurrencyGroupSizes,CurrencyNegativePattern,CurrencyPositivePattern,CurrencySymbol,CurrentInfo,DigitSubstitution,Equals,GetFormat,GetHashCode,GetInstance,GetType,InvariantInfo,IsReadOnly,NaNSymbol,NativeDigits,NegativeInfinitySymbol,NegativeSign,NumberDecimalDigits,NumberDecimalSeparator,NumberGroupSeparator,NumberGroupSizes,NumberNegativePattern,PerMilleSymbol,PercentDecimalDigits,PercentDecimalSeparator,PercentGroupSeparator,PercentGroupSizes,PercentNegativePattern,PercentPositivePattern,PercentSymbol,PositiveInfinitySymbol,PositiveSign,ReadOnly,ReferenceEquals,ToString',
 };

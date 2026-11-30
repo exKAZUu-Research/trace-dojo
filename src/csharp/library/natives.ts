@@ -6,6 +6,7 @@ import './nativesBigInteger';
 import './nativesTime';
 import './nativesDateOnly';
 import './nativesGlobalization';
+import './nativesFormatInfo';
 import './nativesFormattable';
 import './nativesIndex';
 import './nativesVersion';
