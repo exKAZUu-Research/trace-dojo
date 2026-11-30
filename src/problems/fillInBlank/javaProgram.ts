@@ -8,8 +8,13 @@ export function isSameTurtleState(
 ): boolean {
   return (
     expected.board.trim() === actual.board.trim() &&
-    JSON.stringify(expected.turtles.map(pickTurtleTrace)) === JSON.stringify(actual.turtles.map(pickTurtleTrace))
+    JSON.stringify(turtleStates(expected.turtles)) === JSON.stringify(turtleStates(actual.turtles))
   );
+}
+
+/** Sorted because the board shows only where turtles are, not which turtle is which. */
+function turtleStates(turtles: TurtleTrace[]): string[] {
+  return turtles.map((turtle) => JSON.stringify(pickTurtleTrace(turtle))).toSorted();
 }
 
 function pickTurtleTrace({ color, dir, x, y }: TurtleTrace): TurtleTrace {

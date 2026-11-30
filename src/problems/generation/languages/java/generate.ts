@@ -17,6 +17,8 @@ export function generateJavaExercise(
         { board: a.finalBoard, turtles: a.finalTurtles },
         { board: b.finalBoard, turtles: b.finalTurtles }
       ),
+    // Only turtles paint the board, so a program without one leaves nothing for grading to compare.
+    isJudgeable: (target) => target.finalTurtles.length > 0,
   });
   if (!result) return;
   return { ...result, ...result.target };

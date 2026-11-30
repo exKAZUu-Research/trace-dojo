@@ -460,7 +460,7 @@ test('mutation alternatives never inject placeholder identifiers into real sourc
 });
 
 test('a keyword without meaningful mutations remains a hole but cannot force a bug', () => {
-  const text = wrap('for (;;) { break; }');
+  const text = wrap('Turtle t = new Turtle(); for (;;) { break; }');
   const input = { source: text, selectors: ['for'] as Selector[], seed: 'keyword-only' };
   const blank = generateJavaExercise({ ...input, format: 'fillInBlank' });
   expect(blank?.answer).toBe('for');
@@ -490,7 +490,7 @@ test.each([
 });
 
 test('arithmetic selection excludes comparison and logical tokens in nested conditions', () => {
-  const text = wrap('int a = 1; if (a + 1 > 0 && a < 3) new Turtle().forward();');
+  const text = wrap('Turtle t = new Turtle(); int a = 1; if (a + 1 > 0 && a < 3) t.forward();');
   const candidates = collectJavaCandidates(text, ['arithmeticOperator']);
   expect(candidates.map((c) => text.slice(c.start, c.end))).toEqual(['+']);
   for (let seed = 0; seed < 8; seed++) {
@@ -558,6 +558,28 @@ test('numeric declaration type confusion produces a repairable truncation error'
     detail: 'The final state differs from the expected one.',
   });
   expect(await gradeFillInBlankCode(nodeRunner, generated, text)).toEqual({ status: 'correct' });
+});
+
+test('a blank must change the final state when its answer is deleted', () => {
+  const text = wrap('Turtle t = new Turtle(); t.forward();');
+  for (let seed = 0; seed < 8; seed++)
+    expect(
+      generateJavaExercise({ source: text, selectors: ['modifier'], format: 'fillInBlank', seed: String(seed) })
+    ).toBeUndefined();
+});
+
+test('a source without a final turtle yields no exercise', () => {
+  const text = wrap('int a = 1; int b = a * 2;');
+  for (const format of ['fillInBlank', 'bugFix'] as const)
+    expect(generateJavaExercise({ source: text, selectors: ['literal'], format, seed: 'no-turtle' })).toBeUndefined();
+});
+
+test('turtles that only exchange creation order reach the same final state', async () => {
+  const text = wrap('Turtle a = new Turtle(1, 1); Turtle b = new Turtle(3, 3); a.forward(); b.forward();');
+  const generated = generateJavaExercise({ source: text, selectors: ['literal'], format: 'bugFix', seed: 'order' });
+  if (!generated) throw new Error('Missing exercise');
+  const reordered = wrap('Turtle b = new Turtle(3, 3); Turtle a = new Turtle(1, 1); a.forward(); b.forward();');
+  expect(await gradeFillInBlankCode(nodeRunner, generated, reordered)).toEqual({ status: 'correct' });
 });
 
 test('jump swaps respect switch targets and both learned jump constructs', () => {
