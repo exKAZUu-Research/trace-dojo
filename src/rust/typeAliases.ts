@@ -1,6 +1,7 @@
 import type { TypeAliasItem } from './ast';
 import { argumentFor } from './genericArgs';
 import { compileError, lowerType, type Module, type TypeScope } from './items';
+import { checkFieldLifetimes } from './lifetimeElision';
 import { declareTypeParams } from './typeParams';
 import type { Type, TypeParam } from './types';
 
@@ -23,6 +24,7 @@ export function typeAlias(item: TypeAliasItem, module: Module): { params: TypePa
           params[index].defaultType = lowerType(argumentFor(param.defaultType, params[index]), scope);
       }
       resolved = lowerType(item.type, scope);
+      checkFieldLifetimes(resolved, item.span, item.generics.lifetimes, '型の別名');
     } finally {
       resolving = false;
     }

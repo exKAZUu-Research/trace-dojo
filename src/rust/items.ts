@@ -34,7 +34,7 @@ import { checkVariantNames, defaultVariant, discriminants } from './enumItems';
 import { argumentFor, deferDefault, lowerArrayType, lowerConstArg, withDefaultArgs, withDefaults } from './genericArgs';
 import { checkImplMethods, checkImplSafety } from './implChecks';
 import { Unifier } from './infer';
-import { checkFnSugarElision } from './lifetimeElision';
+import { checkAssocTypeLifetimes, checkFnSugarElision } from './lifetimeElision';
 import {
   BUILTIN_ENUMS,
   builtinStruct,
@@ -779,7 +779,7 @@ function lowerImplAssocTypes(item: ImplItem, impl: ImplDef, trait: TraitRef, sco
     }
     const params = new Map([...scope.params, ...own.map((param): [string, TypeParam] => [param.name, param])]);
     const type = lowerType(assoc.type, { ...scope, params });
-    checkFnSugarElision(type, assoc.span);
+    checkAssocTypeLifetimes(type, assoc.span, [...item.generics.lifetimes, ...assoc.generics.lifetimes]);
     impl.assocTypes.set(assoc.name, type);
     if (own.length > 0) (impl.assocTypeParams ??= new Map()).set(assoc.name, own);
   }

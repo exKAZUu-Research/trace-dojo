@@ -100,18 +100,30 @@ function childTypesOf(t: Type): Type[] {
   return t.kind === 'array' || t.kind === 'slice' ? [t.elem] : [];
 }
 
-/** Requires each lifetime of a field's type to be written and declared, as rustc does for a type's fields. */
-export function checkFieldLifetimes(type: Type, span: Span, declared: string[]): void {
+/**
+ * Requires an associated type's value in an impl to name its lifetimes, which no function's signature elides them
+ * from: `type Out = &str;` is an error.
+ */
+export function checkAssocTypeLifetimes(type: Type, span: Span, declared: string[]): void {
+  checkFnSugarElision(type, span);
+  checkFieldLifetimes(type, span, declared, '関連型');
+}
+
+/**
+ * Requires each lifetime of a type that an item defines (a field's, a type alias's, an associated type's) to be written
+ * and declared, as rustc does.
+ */
+export function checkFieldLifetimes(type: Type, span: Span, declared: string[], what = 'フィールドの型'): void {
   const t = shallow(type);
-  if (t.kind === 'ref') checkFieldLifetime(t.lifetime, span, declared);
-  if (t.kind === 'dyn' && t.lifetime) checkFieldLifetime(t.lifetime, span, declared);
+  if (t.kind === 'ref') checkFieldLifetime(t.lifetime, span, declared, what);
+  if (t.kind === 'dyn' && t.lifetime) checkFieldLifetime(t.lifetime, span, declared, what);
   if (t.kind === 'adt' && !(t.def.module as Module | undefined)?.isStd) {
     const expected = t.def.lifetimeParams?.length ?? 0;
     const lifetimes = t.lifetimes ?? [];
     if (lifetimes.length !== expected) {
-      compileError(span, `フィールドの型 ${t.def.name} には、ライフタイムを ${expected} 個書いてください。`);
+      compileError(span, `${what} ${t.def.name} には、ライフタイムを ${expected} 個書いてください（E0106）。`);
     }
-    for (const lifetime of lifetimes) checkFieldLifetime(lifetime, span, declared);
+    for (const lifetime of lifetimes) checkFieldLifetime(lifetime, span, declared, what);
   }
   // A function pointer's references are its own parameters' and result's, which it elides by its own rules; a lifetime
   // it names is one its `for<'a>` binds or the item declares.
@@ -121,7 +133,7 @@ export function checkFieldLifetimes(type: Type, span: Span, declared: string[]):
     return;
   }
   const stored = t.kind === 'dyn' ? t.trait.args : childTypes(t);
-  for (const child of stored) checkFieldLifetimes(child, span, declared);
+  for (const child of stored) checkFieldLifetimes(child, span, declared, what);
 }
 
 /** Requires each lifetime a type names to be declared, leaving those it leaves out alone. */
@@ -137,8 +149,13 @@ function checkNamedLifetimes(type: Type, span: Span, declared: string[]): void {
   for (const child of childTypes(t)) checkNamedLifetimes(child, span, declared);
 }
 
-function checkFieldLifetime(lifetime: string | undefined, span: Span, declared: string[]): void {
-  if (!lifetime || lifetime === "'_") compileError(span, 'フィールドの型には、ライフタイムを書いてください（E0106）。');
+function checkFieldLifetime(
+  lifetime: string | undefined,
+  span: Span,
+  declared: string[],
+  what = 'フィールドの型'
+): void {
+  if (!lifetime || lifetime === "'_") compileError(span, `${what}には、ライフタイムを書いてください（E0106）。`);
   if (lifetime !== "'static" && !declared.includes(lifetime)) {
     compileError(span, `ライフタイム ${lifetime} が宣言されていません。`);
   }
