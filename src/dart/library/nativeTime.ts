@@ -4,9 +4,17 @@ define('Stopwatch._now', (runtime) => runtime.events.elapsedNanoseconds());
 
 // The local time zone is the host's, as the VM's is the machine's.
 define('DateTime._getCurrentMicros', (runtime) => runtime.events.currentMicroseconds());
-/** The host zone's offset, in seconds, at a time clamped to the range the OS tells it for. */
+/**
+ * The host zone's offset, in seconds, at a time clamped to the range the OS tells it for: the local time's fields read
+ * as UTC, less the time, since getTimezoneOffset gives whole minutes and an offset of the past may have seconds, as
+ * Paris's +0:09:21 did.
+ */
 function offsetForClampedSeconds(seconds: bigint): bigint {
-  return BigInt(-new Date(Number(seconds) * 1000).getTimezoneOffset() * 60);
+  const date = new Date(Number(seconds) * 1000);
+  const local = new Date(0);
+  local.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+  local.setUTCHours(date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds());
+  return BigInt((local.getTime() - date.getTime()) / 1000);
 }
 define('DateTime._timeZoneOffsetInSecondsForClampedSeconds', (_runtime, _self, [seconds]) =>
   offsetForClampedSeconds(seconds as bigint)
