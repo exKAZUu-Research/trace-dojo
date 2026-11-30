@@ -16,7 +16,7 @@ import {
 import { at, type Compiled, type Eval, type ResolvedMember, typeName } from './compilerBase';
 import { branchesType } from './contextTypes';
 import { cancelUnfinished, ControlCompiler } from './controlCompiler';
-import type { GlobalVariable } from './environment';
+import type { Declaration, GlobalVariable } from './environment';
 import { checkExhaustive } from './exhaustiveness';
 import { ExpressionCompiler, SHORTED } from './expressionCompiler';
 import { forEachValue, implicitCast } from './library/nativeSupport';
@@ -59,6 +59,7 @@ interface AssignableTarget {
   write: (frame: Frame, prepared: unknown, value: Value) => void;
   /** The local a write assigns, for flow analysis. */
   variable?: LocalVar;
+  prefix?: string;
 }
 
 export abstract class AssignmentCompiler extends ControlCompiler {
@@ -96,7 +97,9 @@ export abstract class AssignmentCompiler extends ControlCompiler {
 
   protected compileAssignment(expression: Extract<Expression, { kind: 'assign' }>): Compiled {
     const target = this.assignableTarget(expression.target, expression.operator === '=');
-    return this.assignTo(target, expression.operator, expression.value, expression);
+    return this.loadedThroughPrefix(target.prefix, expression, () =>
+      this.assignTo(target, expression.operator, expression.value, expression)
+    );
   }
 
   /** Assigns through a cascade section's last selector. */
@@ -239,7 +242,7 @@ export abstract class AssignmentCompiler extends ControlCompiler {
     const run = coerced.run;
     const step =
       numeric === 'int' ? (value: Value): Value => wrap((value as bigint) + (operator === '+' ? 1n : -1n)) : undefined;
-    return {
+    return this.loadedThroughPrefix(target.prefix, span, () => ({
       type: isPrefix ? assignedType(combined, coerced) : readType,
       run: withPrepared(target, (frame, prepared) => {
         const before = read(frame, prepared);
@@ -259,7 +262,7 @@ export abstract class AssignmentCompiler extends ControlCompiler {
         return isPrefix ? after : before;
       }),
       isConst: false,
-    };
+    }));
   }
 
   private assignableTarget(expression: Expression, isPlainAssignment: boolean): AssignableTarget {
@@ -301,7 +304,9 @@ export abstract class AssignmentCompiler extends ControlCompiler {
           expression,
           `${staticTarget.kind === 'class' ? 'クラス' : '拡張'} ${owner.name ?? ''} に static なメンバー ${expression.name} がありません。`
         );
-      return this.staticMemberTarget(member, expression);
+      const target = this.staticMemberTarget(member, expression);
+      if (staticTarget.kind === 'class') target.prefix = staticTarget.syntax.prefix;
+      return target;
     }
     if (expression.object.kind === 'super') {
       return this.memberTarget(this.superReceiver(expression.object), expression.name, false, expression);
@@ -313,12 +318,9 @@ export abstract class AssignmentCompiler extends ControlCompiler {
   private prefixedTarget(prefix: string, name: string, span: Span): AssignableTarget {
     const declaration = this.library.lookupPrefixed(prefix, name);
     if (!declaration) return this.undefinedName(span, name, prefix);
-    if (declaration.kind === 'variable') return this.globalTarget(declaration.global, span);
-    return this.error(span, `${prefix}.${name} には代入できません。`);
+    return { ...this.declarationTarget(declaration, `${prefix}.${name}`, span), prefix };
   }
 
-  // code-gauge-allow duplicateLines -- Each function handles its own construct; the shared shape reads better than a helper with flags.
-  // code-gauge-allow functionNcss -- Locals, members of this, statics, and globals.
   private nameTarget(name: string, span: Span, isPlainAssignment: boolean): AssignableTarget {
     const resolution = this.resolveName(name, span);
     if (!resolution) return this.undefinedName(span, name);
@@ -342,40 +344,27 @@ export abstract class AssignmentCompiler extends ControlCompiler {
         return this.staticMemberTarget(member, span);
       }
       case 'declaration': {
-        const { declaration } = resolution;
-        if (declaration.kind === 'variable') return this.globalTarget(declaration.global, span);
-        if (declaration.kind === 'accessor' && declaration.setter) {
-          const setter = declaration.setter;
-          const getter = declaration.getter;
-          return {
-            writeType: setter.type.positional[0] ?? DYNAMIC,
-            readType: getter?.type.returnType,
-            prepare: () => {},
-            read: (frame) =>
-              (getter?.impl as unknown as Callable | undefined)?.(
-                frame.runtime,
-                undefined,
-                { positional: [], named: undefined },
-                [],
-                span.row
-              ),
-            write: (frame, _prepared, value) => {
-              (setter.impl as Callable)(
-                frame.runtime,
-                undefined,
-                { positional: [value], named: undefined },
-                [],
-                span.row
-              );
-            },
-          };
-        }
-        return this.error(span, `${name} には代入できません。`);
+        return this.declarationTarget(resolution.declaration, name, span);
       }
       default: {
         return this.error(span, `${name} には代入できません。`);
       }
     }
+  }
+
+  private declarationTarget(declaration: Declaration, name: string, span: Span): AssignableTarget {
+    if (declaration.kind === 'variable') return this.globalTarget(declaration.global, span);
+    if (declaration.kind !== 'accessor' || !declaration.setter) return this.error(span, `${name} には代入できません。`);
+    const { setter, getter } = declaration;
+    return {
+      writeType: setter.type.positional[0] ?? DYNAMIC,
+      readType: getter?.type.returnType,
+      prepare: () => {},
+      read: (frame) => getter?.impl?.(frame.runtime, undefined, NO_ARGUMENTS, [], span.row),
+      write: (frame, _prepared, value) => {
+        (setter.impl as Callable)(frame.runtime, undefined, { positional: [value], named: undefined }, [], span.row);
+      },
+    };
   }
 
   private localTarget(variable: LocalVar, span: Span, isPlainAssignment: boolean): AssignableTarget {
@@ -391,7 +380,6 @@ export abstract class AssignmentCompiler extends ControlCompiler {
     };
   }
 
-  // code-gauge-allow duplicateLines -- Each function handles its own construct; the shared shape reads better than a helper with flags.
   private staticMemberTarget(member: Member, span: Span): AssignableTarget {
     this.checkUnimplementedMember({ cls: member.owner }, member.name, 'write', span);
     if (member.kind === 'field') {

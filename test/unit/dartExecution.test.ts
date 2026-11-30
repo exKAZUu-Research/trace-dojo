@@ -11092,6 +11092,31 @@ Future<void> main() async {
   expect(executeProgram('dart', typed)).toMatchObject({ kind: 'compileError' });
 });
 
+test('prefixed Dart exitCode writes use the accessor after the deferred library loads', () => {
+  const program = `import 'dart:io' deferred as io;
+Future<int> status() async {
+  print('evaluated');
+  return 3;
+}
+Future<void> main() async {
+  try {
+    io.exitCode = await status();
+  } catch (_) {
+    print('unloaded');
+  }
+  await io.loadLibrary();
+  io.exitCode = await status();
+  io.exitCode += 2;
+  print(io.exitCode++);
+  print(io.exitCode);
+}`;
+  expect(executeProgram('dart', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'unloaded\nevaluated\n5\n6\n',
+    uncaughtException: undefined,
+  });
+});
+
 test('Dart types conditional, if-null, and switch expressions with FutureOr', () => {
   const program = `import 'dart:async';
 Future<int> later(int x) async => x;
