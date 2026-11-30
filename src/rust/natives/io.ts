@@ -1,7 +1,6 @@
 import { FileSystemError, type FileSystemErrorCode, type TextReader } from '../../interpreter/programIo';
 import type { Span } from '../ast';
 import { reserveVec } from '../capacity';
-import { DEFAULT_SPEC } from '../fmt';
 import { normalize } from '../infer';
 import { UnsupportedAtRun } from '../runtime';
 import { outputStream, shallow, type Type, typeToString } from '../types';
@@ -503,10 +502,7 @@ export function writeTarget(type: Parameters<typeof normalize>[0]): 'file' | 'bu
   return writeTarget(t.args[0]) === 'file' || outputStream(t.args[0]) ? 'buffered' : undefined;
 }
 
-/** The error an `io::Error` wraps: its `Display` text for the message, and itself for `{:?}`, which shows it later. */
-function customError(ctx: NativeContext, error: Value): Pick<IoErrorPayload, 'message' | 'wrapped'> {
-  return {
-    message: ctx.interp.formatter.display(error, ctx.typeArgs[0], DEFAULT_SPEC),
-    wrapped: { value: error, type: ctx.typeArgs[0] },
-  };
+/** The error an `io::Error` wraps, whose `Display` and `Debug` it shows when it is printed, not when it is made. */
+function customError(ctx: NativeContext, error: Value): Pick<IoErrorPayload, 'wrapped'> {
+  return { wrapped: { value: error, type: ctx.typeArgs[0] } };
 }

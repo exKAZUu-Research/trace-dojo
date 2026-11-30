@@ -200,6 +200,9 @@ export class Formatter {
             return text;
           }
           default: {
+            // An `io::Error` shows the error it wraps by that error's own `Display`, when it is printed.
+            const wrapped = t.def.builtin === 'IoError' ? ioErrorPayload(v).wrapped : undefined;
+            if (wrapped) return this.display(wrapped.value, wrapped.type, spec, write);
             return stdErrorText(t.def.builtin as string, v, spec, write);
           }
         }
