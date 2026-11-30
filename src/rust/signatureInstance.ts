@@ -224,12 +224,7 @@ export class SignatureInstance {
       relate(this.outlives, this.params.get(t.param) as Layout, actual, invariant);
       return;
     }
-    for (const [written, region, fixed] of ownRegions(t, actual)) {
-      // A lifetime that elision cannot pick may be that of any input.
-      const name = written && written !== "'_" ? written : elided;
-      if (name === undefined) for (const a of inputRegions) edge(a, region);
-      else edge(this.lifetime(name), region, fixed);
-    }
+    this.bindOwnRegions(t, actual, elided, inputRegions, edge);
     if (this.bindReferenceObject(t, actual, invariant, elided, inputRegions)) return;
     const recurse = (type: Type, layout: Layout, inv: boolean): void =>
       this.bindOutputPart(type, layout, inv, elided, inputRegions);
@@ -237,6 +232,22 @@ export class SignatureInstance {
     if ((t.kind === 'dyn' && t.lifetime) || forEachPart(t, actual, invariant, recurse)) return;
     // An `impl Trait` result: it may borrow from any input.
     for (const a of inputRegions) for (const b of regionsOf(actual)) edge(a, b);
+  }
+
+  /** The lifetimes a result's own type writes or elides (`&'a str`, `Wrapper<'_>`), bound to the inputs they name. */
+  private bindOwnRegions(
+    t: Type,
+    actual: Layout,
+    elided: string | undefined,
+    inputRegions: RVar[],
+    edge: (a: RVar, b: RVar, fixed?: boolean) => void
+  ): void {
+    for (const [written, region, fixed] of ownRegions(t, actual)) {
+      // A lifetime that elision cannot pick may be that of any input.
+      const name = written && written !== "'_" ? written : elided;
+      if (name === undefined) for (const a of inputRegions) edge(a, region);
+      else edge(this.lifetime(name), region, fixed);
+    }
   }
 
   /** A `dyn Trait` result also borrows from what its trait names (`Box<dyn Fn(&'b i32) -> i32>`). */
