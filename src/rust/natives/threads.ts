@@ -229,7 +229,7 @@ function join(ctx: NativeContext, handle: Value): Value {
   const threads = scheduler(ctx);
   // The threads spawned before it run first, as the scheduler runs waiting threads in spawn order.
   threads.waiting(
-    () => thread.state === 'done' || thread.state === 'panicked',
+    () => ended(thread),
     () => {
       threads.runUntilStarted(ctx, thread);
       threads.run(ctx, thread);
@@ -239,9 +239,15 @@ function join(ctx: NativeContext, handle: Value): Value {
   return thread.state === 'panicked' ? err(ctx, thread.result) : ok(ctx, thread.result);
 }
 
+function ended(thread: ThreadHandle): boolean {
+  return thread.state === 'done' || thread.state === 'panicked';
+}
+
 /**
  * `is_finished`: whether the thread has ended, after letting it run, as it would meanwhile in Rust. The polling thread
- * could go on meanwhile, so a thread that then waits for what it does later is beyond this environment.
+ * could go on meanwhile, so a thread that then waits for what it does later is beyond this environment. A thread still
+ * running lies below the polling one and goes on only once that one ends, so polling it waits forever for what Rust's
+ * thread would soon do.
  */
 function isFinished(ctx: NativeContext, handle: Value): boolean {
   const thread = deref(handle) as ThreadHandle;
@@ -250,7 +256,13 @@ function isFinished(ctx: NativeContext, handle: Value): boolean {
     () => true,
     () => threads.runUntilStarted(ctx, thread)
   );
-  return thread.state !== 'pending';
+  if (!ended(thread)) {
+    throw new UnsupportedAtRun(
+      '途中で待っているスレッドが終わったかを確かめることは、この採点環境では使えません。',
+      ctx.span
+    );
+  }
+  return true;
 }
 
 function deadlock(ctx: NativeContext, message: string): never {
