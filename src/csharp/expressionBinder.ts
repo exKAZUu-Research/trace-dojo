@@ -25,6 +25,7 @@ import { LambdaBinder, typeIdentityKey } from './lambdaBinder';
 import type { MethodCandidate } from './lookup';
 import { type BindResult, isNonValue, type NonValue } from './memberBinder';
 import { ASSIGNMENT_OPERATOR_NAMES, checkedOperatorName } from './natives';
+import { bindTupleEqualityOperator, isNullableTuple } from './nullableTupleEquality';
 import { paramsCollectionOf } from './paramsCollections';
 import type { Space } from './patternSpace';
 // code-gauge-allow-file fileNcss -- The expressionBinder module keeps one stage of the C# interpreter together.
@@ -704,7 +705,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
       other.type.kind === 'named' &&
       other.type.symbol.kind === 'delegate';
     if ((operator === '==' || operator === '!=') && this.isTupleOperand(left) && this.isTupleOperand(right)) {
-      return this.bindTupleEquality(operator, left, right, node.row, context);
+      return bindTupleEqualityOperator(this, operator, left, right, node.row, context);
     }
     for (const [operand, syntax] of [
       [left, node.left],
@@ -811,7 +812,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
    * the first element that decides the result (C# spec §12.12.11).
    */
 
-  private bindTupleEquality(
+  bindTupleEquality(
     operator: '==' | '!=',
     left: BoundExpression,
     right: BoundExpression,
@@ -862,7 +863,11 @@ export abstract class ExpressionBinder extends LambdaBinder {
 
   /** A tuple, or a tuple literal without a natural type, as `(1, null)`. */
   private isTupleOperand(operand: BoundExpression): boolean {
-    return this.isTuple(operand.type) || (operand.kind === 'unbound' && operand.node.kind === 'tuple');
+    return (
+      this.isTuple(operand.type) ||
+      isNullableTuple(operand.type) ||
+      (operand.kind === 'unbound' && operand.node.kind === 'tuple')
+    );
   }
 
   /**
