@@ -1333,6 +1333,10 @@ export function resolveTraitPath(path: PathAst, scope: TypeScope, self?: Type): 
       item = lowerType(assoc.type, scope);
       continue;
     }
+    // std's iterators have no `IntoIter` types to match a binding of it against.
+    if (def.builtin === 'IntoIterator' && assoc.name === 'IntoIter') {
+      compileError(assoc.span, 'IntoIterator の IntoIter を指定することは、この採点環境では使えません。');
+    }
     checkAssocBinding({ trait: def, args }, assoc, self);
     assocs.set(assoc.name, lowerType(assoc.type, scope));
   }
