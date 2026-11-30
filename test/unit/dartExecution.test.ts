@@ -9959,6 +9959,18 @@ Future<void> main() async {
   });
 });
 
+test('ASCII and Latin-1 decode large byte lists within the execution budget', () => {
+  const source = `import 'dart:convert';
+Future<void> main() async {
+  final bytes = utf8.encode('a' * 100000);
+  print(ascii.decode(bytes).length);
+  print(latin1.decode(bytes).length);
+  print((await Stream<List<int>>.value(bytes).transform(ascii.decoder).single).length);
+  print((await Stream<List<int>>.value(bytes).transform(latin1.decoder).single).length);
+}`;
+  expect(executeProgram('dart', source)).toMatchObject({ kind: 'executed', stdout: '100000\n'.repeat(4) });
+});
+
 test('a JSON string stream encodes a large text value within the execution budget', () => {
   const source = `import 'dart:convert';
 Future<void> main() async {

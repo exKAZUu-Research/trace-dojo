@@ -192,6 +192,9 @@ abstract class _UnicodeSubsetDecoder extends Converter<List<int>, String> {
   const _UnicodeSubsetDecoder(this._allowInvalid, this._subsetMask);
   String convert(List<int> bytes, [int start = 0, int? end]) {
     end = RangeError.checkValidRange(start, end, bytes.length);
+    final decoded = _tryDecodeUnicodeSubset(bytes, start, end, _subsetMask,
+        _allowInvalid ? null : (value, _) => throw FormatException("Invalid value in input: $value"));
+    if (decoded != null) return decoded;
     for (var i = start; i < end; i++) {
       var byte = bytes[i];
       if ((byte & ~_subsetMask) != 0) {
@@ -213,6 +216,9 @@ abstract class _UnicodeSubsetDecoder extends Converter<List<int>, String> {
     return buffer.toString();
   }
 }
+
+external String? _tryDecodeUnicodeSubset(List<int> bytes, int start, int? end, int mask,
+    void Function(int value, int index)? onInvalid);
 
 final class AsciiDecoder extends _UnicodeSubsetDecoder {
   const AsciiDecoder({bool allowInvalid = false}) : super(allowInvalid, _asciiMask);
@@ -271,6 +277,12 @@ class _SimpleAsciiDecoderSink implements EventSink<List<int>> {
   }
 
   void add(List<int> source) {
+    final decoded = _tryDecodeUnicodeSubset(source, 0, null, _asciiMask,
+        (_, _) => throw FormatException("Source contains non-ASCII bytes."));
+    if (decoded != null) {
+      _sink.add(decoded);
+      return;
+    }
     for (var i = 0; i < source.length; i++) {
       if ((source[i] & ~_asciiMask) != 0) {
         throw FormatException("Source contains non-ASCII bytes.");
@@ -341,6 +353,13 @@ class _Latin1DecoderSink implements EventSink<List<int>> {
   void addSlice(List<int> source, int start, int end, bool isLast) {
     RangeError.checkValidRange(start, end, source.length);
     if (start == end) return;
+    final decoded = _tryDecodeUnicodeSubset(source, start, end, _latin1Mask,
+        (_, index) => throw FormatException("Source contains non-Latin-1 characters.", source, index));
+    if (decoded != null) {
+      _sink!.add(decoded);
+      if (isLast) close();
+      return;
+    }
     _checkValidLatin1(source, start, end);
     _addSliceToSink(source, start, end, isLast);
   }

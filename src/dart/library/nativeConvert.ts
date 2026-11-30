@@ -670,6 +670,33 @@ define('_Uint8List.sublist', (runtime, receiver, [start, end]) => {
   return new DartPackedList(list.cls, Uint8Array.from(view));
 });
 
+define('_tryDecodeUnicodeSubset', (runtime, _receiver, [list, start, end, mask, onInvalid]) => {
+  // Custom lists keep the SDK loops and their observable length, indexing, and iterator calls.
+  if (!(list instanceof DartList || list instanceof DartPackedList)) return;
+  const from = Number(start);
+  const length = (end === undefined ? list.length : Number(end)) - from;
+  const read =
+    list instanceof DartList
+      ? (at: number) => intArg(runtime, list.elements[at], 'value')
+      : (at: number) => list.at(at);
+  chargeCodecString(runtime, length);
+  runtime.spend(Math.ceil(length / 64));
+  const text = new StringParts();
+  for (let offset = 0; offset < length;) {
+    const codes = new Uint16Array(Math.min(0x20_00, length - offset));
+    for (let index = 0; index < codes.length; index++) {
+      const at = from + offset + index;
+      const value = read(at);
+      const valid = value >= 0n && value <= (mask as bigint);
+      if (!valid && onInvalid !== undefined) callFunction(runtime, onInvalid, value, BigInt(at));
+      codes[index] = valid ? Number(value) : 0xff_fd;
+    }
+    text.append(String.fromCodePoint(...codes));
+    offset += codes.length;
+  }
+  return text.text();
+});
+
 define('_utf8Encode', (runtime, _receiver, [input, start = 0n, end]) => {
   const source = stringArg(runtime, input, 'input');
   const [from, to] = conversionRange(runtime, BigInt(source.length), start, end);
