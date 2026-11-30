@@ -58,10 +58,17 @@ function withFileErrors<T>(runtime: Runtime, failure: string, run: () => T, show
   }
 }
 
+/** The diagnostic of a change or a listing at a standard stream's path, which the host decides the result of. */
+const STREAM_PATH_CHANGE = '標準入出力のパスの作成・一覧・名前の変更・コピー・削除';
+
+/** The file system operations that change or list a path, which a standard stream's path, a pipe, has none of. */
+const PATH_CHANGES = new Set<PropertyKey>(['createDirectory', 'list', 'rename', 'remove']);
+
 /**
  * The run's file system as Dart's natives use it: an empty path names nothing, as the OS's calls fail it with ENOENT,
  * where the shared file system reads it as the working directory; only a listing reads it as the working directory,
- * as the VM's does.
+ * as the VM's does. A change or a listing at a standard stream's path is unavailable, at this one entry of every
+ * native's change, since the host decides how the OS fails it.
  */
 function filesOf(runtime: Runtime): VirtualFileSystem {
   const { files } = runtime.io;
@@ -74,10 +81,23 @@ function filesOf(runtime: Runtime): VirtualFileSystem {
           if (key === 'kindOf') return;
           throw new FileSystemError('ENOENT', '');
         }
+        if (PATH_CHANGES.has(key) && args.some((arg) => typeof arg === 'string' && isStreamPath(target, arg))) {
+          throwUnavailable(runtime, STREAM_PATH_CHANGE);
+        }
         return (member as (...values: unknown[]) => unknown).apply(target, args);
       };
     },
   });
+}
+
+/** Whether a path names a standard stream; a path whose resolution fails names none. */
+function isStreamPath(files: VirtualFileSystem, path: string): boolean {
+  try {
+    return files.resolveStreamPath(path) !== undefined;
+  } catch (error) {
+    if (error instanceof FileSystemError) return false;
+    throw error;
+  }
 }
 
 function intList(runtime: Runtime, values: number[]): Value {
@@ -179,20 +199,10 @@ define('_sleep', (runtime, _self, [milliseconds]) => {
  */
 define('FileSystemEntity._kindOf', (runtime, _self, [path]) => {
   const filePath = stringArg(runtime, path, 'path');
-  if (streamAt(runtime, filePath)) return 3n;
+  if (filePath !== '' && isStreamPath(runtime.io.files, filePath)) return 3n;
   const kind = filesOf(runtime).kindOf(filePath);
   return kind === 'file' ? 0n : kind === 'directory' ? 1n : 2n;
 });
-
-/** The standard stream a path names, or none, also where its resolution fails, as a kind query answers nothing then. */
-function streamAt(runtime: Runtime, path: string): string | undefined {
-  try {
-    return filesOf(runtime).resolveStreamPath(path);
-  } catch (error) {
-    if (error instanceof FileSystemError) return undefined;
-    throw error;
-  }
-}
 
 define('FileSystemEntity._isSameFile', (runtime, _self, [path1, path2]) =>
   filesOf(runtime).isSameFile(stringArg(runtime, path1, 'path1'), stringArg(runtime, path2, 'path2'))

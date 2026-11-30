@@ -619,7 +619,7 @@ class _File extends FileSystemEntity implements File {
   void _requireFile(String failure) {
     final kind = FileSystemEntity._kindOf(path);
     if (kind == 0) return;
-    if (kind == 3) _unavailable("標準入出力のパスの名前の変更・コピー・削除");
+    if (kind == 3) _unavailable("標準入出力のパスの作成・一覧・名前の変更・コピー・削除");
     if (kind == 1) throw FileSystemException(failure, path, const OSError("Is a directory", 21));
     throw PathNotFoundException(path, const OSError("No such file or directory", 2), failure);
   }
