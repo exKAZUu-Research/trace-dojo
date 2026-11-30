@@ -132,11 +132,14 @@ function implFor(tokens: Token[], index: number): boolean {
   return false;
 }
 
-/** A closure's parameters: in the parameter list and the body, a `{ }` block or an expression up to `,` or `;`. */
+/**
+ * A closure's parameters: in the parameter list and the body, an expression up to `,` or `;`, even one that starts with
+ * a block (`|x| {x} + x`), unlike a match arm's body, which a block ends.
+ */
 function closureBindings(tokens: Token[], open: number, close: number): Binding[] {
   const names = new Set<string>();
   addParamBinders(tokens.slice(open + 1, close), names);
-  const end = isBrace(tokens[close + 1]) ? close + 2 : patternEnd(tokens, close + 1, [',', ';']);
+  const end = patternEnd(tokens, close + 1, [',', ';']);
   return [{ names: [...names], from: open + 1, to: end }];
 }
 
