@@ -788,7 +788,10 @@ export class Compiler {
     const moved = fields.map((field, index) => !given.has(index) && !this.isCopy(substitute(field.type, subst)));
     const left = isPlaceExpr(baseExpr, this.annotations)
       ? []
-      : [...given].map((index) => [index, runtimeType(substitute(fields[index].type, subst))] as const);
+      : // The statement's end releases what it holds last first, so holding in reverse drops in declaration order.
+        [...given]
+          .toSorted((x, y) => y - x)
+          .map((index) => [index, runtimeType(substitute(fields[index].type, subst))] as const);
     return (frame, result) => {
       const source = read(frame) as StructValue;
       takeFromBase(source, result, given, moved);
@@ -885,7 +888,10 @@ export class Compiler {
           ? { kind: 'local', local }
           : { kind: 'capture', local, index: outer.captures.indexOf(local) };
       const places = captureStoragePlaces(context.projectedCaptures?.get(local) ?? [], local.type);
-      const fields = places.map(({ proj, mode }) => ({ path: captureFieldIndices(local.type, proj), mode }));
+      // A closure drops the fields it owns of one variable in their declaration order, wherever its body uses them.
+      const fields = places
+        .map(({ proj, mode }) => ({ path: captureFieldIndices(local.type, proj), mode }))
+        .toSorted((x, y) => comparePaths(x.path, y.path));
       return { res, local, fields };
     });
     const make = (frame: Frame): Value =>
@@ -1034,6 +1040,12 @@ function captureFieldIndices(type: Type, path: string[]): number[] {
     current = captureFieldType(current, index);
     return index;
   });
+}
+
+function comparePaths(x: readonly number[], y: readonly number[]): number {
+  const differing = x.findIndex((index, i) => i >= y.length || index !== y[i]);
+  if (differing === -1) return x.length - y.length;
+  return differing >= y.length ? 1 : x[differing] - y[differing];
 }
 
 function captureFieldType(type: Type, index: number): Type {
