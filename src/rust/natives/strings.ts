@@ -792,11 +792,12 @@ function writtenString(self: Value): Place {
   }
 }
 
-/** The place of what a `&mut dyn Write`'s place holds, which writes back through it. */
-function dynHeld(place: Place): Place {
+/** The place of what a `&mut dyn Write`'s place holds, which writes back inside its `DynValue`. */
+export function dynHeld(place: Place): Place {
+  const held = (): DynValue => place.get() as DynValue;
   return new AccessorPlace(
-    () => (place.get() as DynValue).value,
-    (value) => place.set(value),
+    () => held().value,
+    (value) => place.set(new DynValue(held().type, value)),
     place
   );
 }

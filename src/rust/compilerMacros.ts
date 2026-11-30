@@ -11,13 +11,13 @@ import type { Program } from './items';
 import { allocVecElements } from './natives/capacityNatives';
 import { appendByteValues, writeTarget, writeToStream, writtenType } from './natives/io';
 import { sizeOf } from './natives/layout';
+import { dynHeld } from './natives/strings';
 import { cloneValue, valuesEqual } from './ops';
 import { FmtFailure, type Frame, RustPanic, UnsupportedAtRun, writtenText } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { outputStream, resolve, shallow, type Type, typeToString } from './types';
 import { utf8Bytes, utf8Length } from './utf8';
 import {
-  AccessorPlace,
   BorrowGuard,
   type BufferedWriter,
   DynValue,
@@ -303,15 +303,6 @@ function stringPlace(target: Place): Place {
     else if (value instanceof DynValue) return dynHeld(place);
     else return place;
   }
-}
-
-/** The place of what a `&mut dyn Write`'s place holds, which writes back through it. */
-function dynHeld(place: Place): Place {
-  return new AccessorPlace(
-    () => (place.get() as DynValue).value,
-    (value) => place.set(value),
-    place
-  );
 }
 
 function writeResult(program: Program, failed: boolean): Value {
