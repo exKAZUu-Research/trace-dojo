@@ -24,6 +24,7 @@ import {
   type Point,
   type Var,
 } from './loanGraph';
+import { guardLoans } from './loanGuards';
 import {
   type BindingMode,
   derefCoercedLayout,
@@ -588,7 +589,8 @@ export class LoanBuilder {
     return place ?? this.valuePlace(this.value(expr));
   }
 
-  private bind(pattern: Pattern, source: Place): void {
+  /** Binds a pattern's variables from a place, returning how the binding accesses its parts. */
+  private bind(pattern: Pattern, source: Place): Access[] {
     const binding: Binding = { accesses: [], gens: [], defs: [], relations: [], dropSources: [] };
     this.bindPart(binding, pattern, source, undefined);
     const kills = binding.defs.map((root): Place => ({ root, proj: [] }));
@@ -601,6 +603,7 @@ export class LoanBuilder {
     });
     for (const { into, from } of binding.dropSources) this.storeDrop(at, { root: into, proj: [] }, from);
     for (const relation of binding.relations) relation();
+    return binding.accesses;
   }
 
   private storeDrop(at: number, into: Place, from: Place): void {
@@ -1055,8 +1058,10 @@ export class LoanBuilder {
       this.current = start;
       const failures: (number | undefined)[] = [];
       this.patternScope(arm.pattern, arm.body, () => {
-        this.bind(arm.pattern, source);
+        const reads = this.bind(arm.pattern, source);
+        const held = arm.guard ? this.holdForGuard(guardLoans(arm.pattern, source, reads, this.fresh)) : [];
         this.guarded(arm.guard ?? [], arm.body, failures, () => {
+          if (held.length > 0) this.point({ uses: held });
           const value = this.value(arm.body);
           if (this.current !== undefined) this.store(value, result);
         });
@@ -1069,6 +1074,16 @@ export class LoanBuilder {
     }
     this.join(expr.arms.length === 0 ? [] : ends);
     return result;
+  }
+
+  /** Keeps a guard's borrows from where it starts until it holds, returning the variables to use there. */
+  private holdForGuard(loans: Loan[]): Var[] {
+    // These borrows make no access: rustc takes them before the bindings' own borrows, which they would conflict with.
+    const held = loans.map(({ region }) =>
+      this.newVarWithLayout('{guard}', { kind: 'ref', region, mutable: false, target: NONE })
+    );
+    if (loans.length > 0) this.point({ defs: held, gens: loans });
+    return held;
   }
 
   /**
@@ -1378,7 +1393,7 @@ export class LoanBuilder {
     const annotated = expectedSignature || closure.isAsync ? [] : closure.params;
     return checkAnnotatedParams(
       summarizeClosure({ ...body, captureLoans: loans.map((loan) => loan.region) }),
-      { params: annotated, regions: body.params, staticRegion: this.staticRegion },
+      { params: annotated, layouts: paramVars.map((v) => this.layouts[v]), staticRegion: this.staticRegion },
       this.shared.errors
     );
   }

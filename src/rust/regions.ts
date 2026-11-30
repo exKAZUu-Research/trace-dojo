@@ -18,8 +18,10 @@ export type RVar = number;
  * gives each a region variable.
  */
 export type Layout =
-  | { kind: 'ref'; region: RVar; mutable: boolean; target: Layout }
-  | { kind: 'adt'; def: AdtDef; own: RVar[]; args: Layout[] }
+  /** `elided`: the reference's lifetime is left out where its type is written (`&str`, `&'_ str`). */
+  | { kind: 'ref'; region: RVar; mutable: boolean; target: Layout; elided?: true }
+  /** `elided`: the regions of `own` whose lifetimes are left out where the type is written (`Foo`, `Foo<'_>`). */
+  | { kind: 'adt'; def: AdtDef; own: RVar[]; args: Layout[]; elided?: RVar[] }
   | { kind: 'tuple'; elems: Layout[] }
   | { kind: 'seq'; elem: Layout }
   /** A closure, a trait object, or a type parameter: borrows whose structure the type does not show. */
@@ -38,28 +40,40 @@ type AdtLayout = Extract<Layout, { kind: 'adt' }>;
 
 export const NONE: Layout = { kind: 'none' };
 
+/**
+ * Where a type's lifetimes come from, which decides which of its regions are elided: `written` marks the lifetimes
+ * its text leaves out; `implied` (behind a named reference, `&'a &str`, whose elided lifetimes are implied to outlive
+ * it) and `inferred` (through `_`) mark none.
+ */
+type Elision = 'written' | 'implied' | 'inferred';
+
 // code-gauge-allow functionNcss -- Each Rust type contributes its own region layout.
-export function layoutOf(type: Type | undefined, fresh: () => RVar, staticRegion = fresh): Layout {
+export function layoutOf(
+  type: Type | undefined,
+  fresh: () => RVar,
+  staticRegion = fresh,
+  elision: Elision = 'written'
+): Layout {
   if (!type) return NONE;
   const t = normalize(shallow(type));
+  const scope = type.kind === 'var' ? 'inferred' : elision;
+  const inner = (part: Type, within = scope): Layout => layoutOf(part, fresh, staticRegion, within);
   switch (t.kind) {
     case 'ref': {
-      const region = t.lifetime === "'static" ? staticRegion() : fresh();
-      const target = referencedObject(t.target, region) ?? layoutOf(t.target, fresh, staticRegion);
-      return { kind: 'ref', region, mutable: t.mutable, target };
+      return refLayout(t, scope, inner, fresh, staticRegion);
     }
     case 'adt': {
       const own = Array.from({ length: lifetimeCount(t) }, () => fresh());
-      const args = t.args.map((arg) => layoutOf(arg, fresh, staticRegion));
-      return adtLayout(t.def, own, args);
+      const args = t.args.map((arg) => inner(arg));
+      return adtLayout(t.def, own, args, elidedOwn(own, t.lifetimes, scope));
     }
     case 'tuple': {
-      const elems = t.elems.map((elem) => layoutOf(elem, fresh, staticRegion));
+      const elems = t.elems.map((elem) => inner(elem));
       return elems.every(isNone) ? NONE : { kind: 'tuple', elems };
     }
     case 'array':
     case 'slice': {
-      const elem = layoutOf(t.elem, fresh, staticRegion);
+      const elem = inner(t.elem);
       return isNone(elem) ? NONE : { kind: 'seq', elem };
     }
     case 'closure': {
@@ -86,6 +100,28 @@ export function layoutOf(type: Type | undefined, fresh: () => RVar, staticRegion
   }
 }
 
+function refLayout(
+  t: Type & { kind: 'ref' },
+  scope: Elision,
+  inner: (part: Type, within: Elision) => Layout,
+  fresh: () => RVar,
+  staticRegion: () => RVar
+): Layout {
+  const region = t.lifetime === "'static" ? staticRegion() : fresh();
+  const named = !isElided(t.lifetime) && t.lifetime !== "'static";
+  const target = referencedObject(t.target, region) ?? inner(t.target, named ? 'implied' : scope);
+  const elided = scope === 'written' && isElided(t.lifetime);
+  return { kind: 'ref', region, mutable: t.mutable, target, ...(elided ? { elided } : {}) };
+}
+
+function elidedOwn(own: RVar[], lifetimes: string[] | undefined, scope: Elision): RVar[] {
+  return scope === 'written' ? own.filter((_, index) => isElided(lifetimes?.[index])) : [];
+}
+
+function isElided(lifetime: string | undefined): boolean {
+  return lifetime === undefined || lifetime === "'_";
+}
+
 function referencedObject(type: Type, region: RVar): Layout | undefined {
   return isReferenceObject(type) ? { kind: 'opaque', region, object: true, referenceObject: true } : undefined;
 }
@@ -100,9 +136,10 @@ function lifetimeCount(type: Extract<Type, { kind: 'adt' }>): number {
   return Math.max(type.def.lifetimeParams?.length ?? 0, type.lifetimes?.length ?? 0);
 }
 
-function adtLayout(def: AdtDef, own: RVar[], args: Layout[]): Layout {
+function adtLayout(def: AdtDef, own: RVar[], args: Layout[], elided: RVar[] = []): Layout {
   const declared = def.variants.some((variant) => variant.fields.some((field) => staticObject(field.type)));
-  return own.length === 0 && args.every(isNone) && !declared ? NONE : { kind: 'adt', def, own, args };
+  if (own.length === 0 && args.every(isNone) && !declared) return NONE;
+  return { kind: 'adt', def, own, args, ...(elided.length > 0 ? { elided } : {}) };
 }
 
 /** Whether a field's type holds what must live for `'static`: a `&'static` reference or a `dyn Trait + 'static`. */
@@ -127,6 +164,7 @@ export function dropSlots(type: Type, dropImpls: ReadonlySet<AdtDef>, proj: stri
   if (t.kind === 'array' && t.len > 0 && slots(t.elem).length > 0) return [proj];
   // An `impl Trait` value may have drop glue, so rustc counts its drop as a use of what it borrows.
   if (t.kind === 'opaque') return [proj];
+  if (t.kind === 'closure') return valueCaptures(t.closure).some((part) => slots(part).length > 0) ? [proj] : [];
   if (t.kind !== 'adt') return [];
   if (t.def.builtin === 'Box') {
     const target = normalize(shallow(t.args[0]));
@@ -134,6 +172,11 @@ export function dropSlots(type: Type, dropImpls: ReadonlySet<AdtDef>, proj: stri
   }
   const runsDrop = t.def.builtin ? GUARDS.has(t.def.builtin) : runsDropImpl(t, dropImpls, new Set());
   return runsDrop || t.args.some((arg) => slots(arg).length > 0) ? [proj] : [];
+}
+
+/** The types of what a closure owns: the variables (or their parts) it captures by value. */
+function valueCaptures(closure: ClosureType): Type[] {
+  return (closure.captures ?? []).filter(({ mode }) => mode === 'value').map(({ type }) => type);
 }
 
 /** Whether dropping a program's ADT runs a `Drop` impl of the program: its own or one its fields hold, however deep. */
@@ -172,6 +215,7 @@ export function hasDropGlue(type: Type, dropImpls: ReadonlySet<AdtDef>, visited 
   if (t.kind === 'dyn' || t.kind === 'opaque') return true;
   const inner = (part: Type): boolean => hasDropGlue(part, dropImpls, visited);
   if (t.kind === 'tuple' || t.kind === 'array') return childTypes(t).some(inner);
+  if (t.kind === 'closure') return valueCaptures(t.closure).some(inner);
   if (t.kind !== 'adt') return false;
   if (OWNING.has(t.def.builtin ?? '') || dropImpls.has(t.def)) return true;
   if (t.args.some(inner)) return true;
@@ -205,16 +249,17 @@ const OWNING = new Set([
  * (`Arc<dyn Job>` inside a closure's `&Arc<dyn Job>`), which may be `'static` itself, so a parameter does not borrow
  * it; a written one (`dyn Fn() + 'a`) is borrowed. `structured` leaves out those of closures, type parameters and
  * trait objects, each of which stands for every lifetime of what it captures or holds, so that it has no one lifetime
- * to choose.
+ * to choose. `elided` keeps only the references' and the ADTs' own regions that `layoutOf` marked elided.
  */
-export function regionsOf(layout: Layout, selection: 'all' | 'borrowed' | 'structured' = 'all'): RVar[] {
+export function regionsOf(layout: Layout, selection: 'all' | 'borrowed' | 'structured' | 'elided' = 'all'): RVar[] {
   const inner = (part: Layout): RVar[] => regionsOf(part, selection);
+  const elided = selection === 'elided';
   switch (layout.kind) {
     case 'ref': {
-      return [layout.region, ...inner(layout.target)];
+      return [...(elided && !layout.elided ? [] : [layout.region]), ...inner(layout.target)];
     }
     case 'adt': {
-      return [...layout.own, ...layout.args.flatMap(inner)];
+      return [...(elided ? (layout.elided ?? []) : layout.own), ...layout.args.flatMap(inner)];
     }
     case 'tuple': {
       return layout.elems.flatMap(inner);
@@ -223,7 +268,7 @@ export function regionsOf(layout: Layout, selection: 'all' | 'borrowed' | 'struc
       return inner(layout.elem);
     }
     case 'opaque': {
-      if (selection === 'structured' || (selection === 'borrowed' && layout.unwrittenObject)) return [];
+      if (selection === 'structured' || elided || (selection === 'borrowed' && layout.unwrittenObject)) return [];
       return [layout.region];
     }
     case 'none': {

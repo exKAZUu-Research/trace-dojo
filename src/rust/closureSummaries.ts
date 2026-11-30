@@ -72,22 +72,19 @@ export function checkAnnotatedParams(
   summary: ClosureSummary,
   {
     params,
-    regions,
+    layouts,
     staticRegion,
-  }: { params: readonly { type: TypeAst | undefined }[]; regions: readonly RVar[][]; staticRegion: RVar | undefined },
+  }: { params: readonly { type: TypeAst | undefined }[]; layouts: readonly Layout[]; staticRegion: RVar | undefined },
   errors: LoanError[]
 ): ClosureSummary {
-  const higherRanked = ([param, region]: readonly [number, number, ...number[]]): boolean => {
+  const higherRanked = ([param, index]: readonly [number, number, ...number[]]): boolean => {
     const type = params[param]?.type;
-    if (!type) return false;
-    // A lifetime the enclosing item names may be the result's own, so only the elided ones are checked then: by their
-    // positions when the type's references are laid out plainly, else only the outermost.
-    if (namesLifetime(type)) {
-      const elided = elidedRegions(type);
-      if (elided?.length === regions[param]?.length) return elided?.[region] === true;
-      return region === 0 && type.kind === 'ref' && !isNamed(type.lifetime);
-    }
-    return regions[param]?.[region] !== staticRegion;
+    const layout = layouts[param];
+    if (!type || !layout) return false;
+    const region = regionsOf(layout)[index];
+    // A lifetime the enclosing item names may be the result's own, so only the elided ones are checked then.
+    if (namesLifetime(type)) return regionsOf(layout, 'elided').includes(region);
+    return region !== staticRegion;
   };
   if (summary.edges.some(higherRanked)) errors.push({ span: summary.body, message: HIGHER_RANKED_RESULT });
   if (summary.escapes.some(higherRanked)) errors.push({ span: summary.body, message: HIGHER_RANKED_ESCAPE });
@@ -122,52 +119,6 @@ function namesLifetime(type: TypeAst): boolean {
     }
     default: {
       return false;
-    }
-  }
-}
-
-/**
- * For each region of a type made of references, tuples, arrays and slices, in the order its layout has them, whether
- * its lifetime is elided; undefined for a type whose regions come from a path's own lifetimes or arguments.
- */
-function elidedRegions(type: TypeAst): boolean[] | undefined {
-  switch (type.kind) {
-    case 'ref': {
-      const target = elidedRegions(type.target);
-      // Behind a named reference (`&'a &str`), the elided lifetimes are implied to outlive it, so a result of `'a`
-      // through them is fine.
-      if (isNamed(type.lifetime)) return target && [false, ...target.map(() => false)];
-      return target && [type.lifetime !== "'static", ...target];
-    }
-    case 'tuple': {
-      const elems = type.elems.map(elidedRegions);
-      return elems.every((elem) => elem !== undefined) ? elems.flat() : undefined;
-    }
-    case 'array':
-    case 'slice': {
-      return elidedRegions(type.elem);
-    }
-    case 'path': {
-      // A type's own written lifetimes come first, then its arguments' regions (`Option<&str>` has its `&str`'s).
-      const parts = type.path.segments.flatMap((segment) => [
-        (segment.lifetimes ?? []).map((lifetime) => !isNamed(lifetime) && lifetime !== "'static"),
-        ...(segment.args ?? []).map(elidedRegions),
-      ]);
-      return parts.every((part) => part !== undefined) ? parts.flat() : undefined;
-    }
-    case 'pointer': {
-      return elidedRegions(type.target);
-    }
-    case 'dyn': {
-      // A trait object's one region is its own lifetime, never an elided reference's.
-      return [false];
-    }
-    case 'fnPointer':
-    case 'never': {
-      return [];
-    }
-    default: {
-      return undefined;
     }
   }
 }

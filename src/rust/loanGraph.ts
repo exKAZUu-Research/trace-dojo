@@ -37,6 +37,8 @@ export interface Loan {
   activation?: number;
   /** A borrow a closure takes of what it captures. */
   captured?: boolean;
+  /** rustc's fake shallow borrow of a place a match tests, which conflicts only with what contains the place. */
+  shallow?: boolean;
 }
 
 export interface Point {
@@ -454,7 +456,8 @@ function isPrefix(prefix: readonly string[], proj: readonly string[]): boolean {
 
 /** Whether an access at a point conflicts with a loan in scope there, as rustc's `places_conflict` decides. */
 function conflicts(loan: Loan, access: Access, at: number): boolean {
-  if (loan.place.root !== access.place.root || access.activates === loan) return false;
+  if (loan.place.root !== access.place.root || access.activates === loan || withinShallowLoan(loan, access))
+    return false;
   const borrowed = loan.place.proj;
   const accessed = access.place.proj;
   const common = Math.min(borrowed.length, accessed.length);
@@ -471,6 +474,11 @@ function conflicts(loan: Loan, access: Access, at: number): boolean {
   const reserved = loan.activation !== undefined && loan.point < at && at < loan.activation;
   if (access.kind === 'read') return loan.mutable && !reserved;
   return true;
+}
+
+/** A shallow borrow leaves alone what is inside the borrowed place. */
+function withinShallowLoan(loan: Loan, access: Access): boolean {
+  return loan.shallow === true && access.place.proj.length > loan.place.proj.length;
 }
 
 class BitSet {

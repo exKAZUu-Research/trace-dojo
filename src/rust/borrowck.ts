@@ -114,9 +114,10 @@ export class BorrowChecker {
       state.set(local, { init: 'no', movedAt: undefined, partial: new Set() });
     }
     for (const local of context.locals) if (local.isSelf) state.set(local, initState());
-    for (const param of item.params) for (const local of this.bindingsOf(param.pattern)) state.set(local, initState());
     try {
-      this.block(body, state);
+      let current = state;
+      for (const param of item.params) current = this.bindValue(param.pattern, current);
+      this.block(body, current);
       return undefined;
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
@@ -479,10 +480,7 @@ export class BorrowChecker {
     if (this.constContext && !place)
       checkConstDrop(scrutinee.ty, known, new Set(moved), scrutinee.span, this.budget, this.dropImpls);
     if (place?.indirect && moved.length > 0 && !this.ownsCapture(scrutinee)) this.cannotMoveOut(scrutinee, '');
-    if (moved.length > 0) {
-      this.checkDropMove(scrutinee);
-      this.checkDropDestructure(pattern);
-    }
+    if (moved.length > 0) this.checkDropMove(scrutinee);
     if (place && !place.indirect) {
       const varState = state.get(place.root);
       if (varState) {
@@ -497,7 +495,14 @@ export class BorrowChecker {
         current = this.markMoved(current, { ...place, path: `${place.path}${path}` }, scrutinee.span, false);
       }
     }
-    for (const local of this.bindingsOf(pattern)) current = setVar(current, local, initState(bindings?.get(local)));
+    return this.bindValue(pattern, current, bindings);
+  }
+
+  /** Binds a pattern's variables to a value that it destructures, as every pattern does after reading its place. */
+  private bindValue(pattern: Pattern, state: State, known?: ReadonlyMap<LocalVar, Known>): State {
+    this.checkDropDestructure(pattern);
+    let current = state;
+    for (const local of this.bindingsOf(pattern)) current = setVar(current, local, initState(known?.get(local)));
     return current;
   }
 
@@ -564,16 +569,7 @@ export class BorrowChecker {
 
   private forLoop(expr: Extract<Expr, { kind: 'for' }>, state: State): State {
     const afterIterable = this.expr(expr.iterable, state, 'move');
-    return this.loop(
-      expr.label,
-      afterIterable,
-      (s) => {
-        let current = s;
-        for (const local of this.bindingsOf(expr.pattern)) current = setVar(current, local, initState());
-        return this.block(expr.body, current);
-      },
-      true
-    );
+    return this.loop(expr.label, afterIterable, (s) => this.block(expr.body, this.bindValue(expr.pattern, s)), true);
   }
 
   private findLoop(label: string | undefined): { breaks: State[]; continues: State[] } | undefined {
@@ -621,8 +617,7 @@ export class BorrowChecker {
     let state: State = new Map();
     for (const local of context.locals) state.set(local, { init: 'no', movedAt: undefined, partial: new Set() });
     for (const local of context.captures) state.set(local, initState());
-    for (const param of expr.params)
-      for (const local of checker.bindingsOf(param.pattern)) state = setVar(state, local, initState());
+    for (const param of expr.params) state = checker.bindValue(param.pattern, state);
     checker.block(body, state);
   }
 
