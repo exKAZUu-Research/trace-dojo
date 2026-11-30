@@ -4,6 +4,7 @@ import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations, FnContext, LocalVar, MethodRes } from './annotations';
 import type { Block, Condition, Expr, FnItem, FormatArgs, Generics, MatchArm, Pattern, Span, Stmt } from './ast';
 import { forEachDirect, patternBindingParts, patternBindings } from './astWalk';
+import { boundOutlivesError } from './boundOutlives';
 import {
   checkConstDrop,
   ConstLint,
@@ -80,6 +81,8 @@ export class BorrowChecker {
     declaredRet?: Type
   ): void {
     if (!item.body) return;
+    const outlivesError = boundOutlivesError(item);
+    if (outlivesError) compileError(outlivesError.span, outlivesError.message);
     const moveError = this.checkMoves(item, item.body, context);
     const loanErrors: LoanError[] = [];
     const fn = {

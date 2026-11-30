@@ -8882,6 +8882,27 @@ fn main() {
   });
 });
 
+test("a compile error in a rule's body names the body's row, and crate:: reaches only an exported macro", () => {
+  const program = `macro_rules! show {
+    () => {
+        let x: i32 = 1;
+        println!("{}", x
+            + "a");
+    };
+}
+fn main() {
+    show!();
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 4, message: expect.stringContaining('+') }],
+  });
+  expect(executeProgram('rust', program.replace('show!', 'crate::show!'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 8, message: expect.stringContaining('crate::show!') }],
+  });
+});
+
 test('Drop impls run when values go out of scope, are replaced, discarded, or dropped', () => {
   const program = `struct D(i32);
 impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
@@ -9191,6 +9212,17 @@ test.each([
   [
     'a field whose lifetime the type of self implies',
     "struct S<'a> { t: &'a str }\nimpl<'a> S<'a> { fn f(&self, o: &str) -> &str { self.t } }",
+    undefined,
+  ],
+  [
+    'an elided lifetime that normalizing copies to several places',
+    'fn f(it: &mut std::iter::Peekable<std::slice::Iter<i32>>) { let _x = it.peek(); }',
+    undefined,
+  ],
+  ["a bound's reference to a type parameter without T: 'a", "fn f<'a, T>(g: impl Fn(&'a T) -> &'a T) {}", 'E0309'],
+  [
+    "a bound's reference to a type parameter a parameter implies",
+    "fn f<'a, T>(x: &'a T, g: impl Fn(&'a T)) {}",
     undefined,
   ],
 ])('checks the lifetimes a function body relates against its signature: %s', (_name, items, error) => {

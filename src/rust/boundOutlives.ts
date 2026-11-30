@@ -1,0 +1,159 @@
+import type { BoundAst, FnItem, Span, TypeAst } from './ast';
+import type { LoanError } from './loanGraph';
+
+interface Outlives {
+  param: string;
+  lifetime: string;
+  span: Span;
+}
+
+/**
+ * The error when the `impl Trait` of a function's parameter names a reference to its type parameter
+ * (`impl Fn(&'a T)`) that it neither declares to outlive the reference (`T: 'a`) nor implies by the types of its
+ * parameters and result (`x: &'a T`), as rustc requires (E0309). Only the function's own generics are checked.
+ */
+export function boundOutlivesError({ generics, params, ret }: FnItem): LoanError | undefined {
+  const scope = {
+    params: new Set(generics.params.filter((param) => !param.constType).map((param) => param.name)),
+    lifetimes: new Set(generics.lifetimes),
+  };
+  if (scope.params.size === 0 || scope.lifetimes.size === 0) return undefined;
+  // Only an argument's `impl Trait` is checked, where rustc's requirement is certain; a bound in the generics or a
+  // `where` clause is left as accepted.
+  const required = params
+    .flatMap((param) => argumentImplBounds(param.type))
+    .flatMap((bound) => boundReferences(bound, scope));
+  const implied = [...params.map((param) => param.type), ...(ret ? [ret] : [])].flatMap((type) =>
+    references(type, scope, 'implied')
+  );
+  const declared = [
+    ...generics.params.map((param) => ({ name: param.name, bounds: param.bounds })),
+    ...generics.where.flatMap(({ type, bounds }) =>
+      type.kind === 'path' ? [{ name: typeParamName(type), bounds }] : []
+    ),
+  ];
+  const outlived = [
+    ...implied,
+    ...declared.flatMap(({ name, bounds }) => (name ? bounds.flatMap((bound) => declaredOutlives(name, bound)) : [])),
+  ];
+  const longer = lifetimeOutlives(generics.lifetimeBounds ?? []);
+  const missing = required.find(
+    ({ param, lifetime }) => !outlived.some((each) => each.param === param && longer(each.lifetime, lifetime))
+  );
+  return (
+    missing && {
+      span: missing.span,
+      message: `型引数 ${missing.param} が ${missing.lifetime} のあいだ生きているとは限りません。${missing.param}: ${missing.lifetime} を書いてください（E0309）。`,
+    }
+  );
+}
+
+function declaredOutlives(param: string, bound: BoundAst): { param: string; lifetime: string }[] {
+  if (bound.kind === 'static') return [{ param, lifetime: "'static" }];
+  return bound.kind === 'lifetime' ? [{ param, lifetime: bound.name }] : [];
+}
+
+/** The bounds of the `impl Trait`s a parameter's type has. */
+function argumentImplBounds(type: TypeAst): BoundAst[] {
+  if (type.kind === 'impl') return type.bounds;
+  return typeChildren(type).flatMap(argumentImplBounds);
+}
+
+function boundReferences(bound: BoundAst, scope: Scope): Outlives[] {
+  const types =
+    bound.kind === 'trait'
+      ? pathTypes(bound.path.segments)
+      : bound.kind === 'fn'
+        ? [...bound.params, ...(bound.ret ? [bound.ret] : [])]
+        : [];
+  return types.flatMap((type) => references(type, scope, 'required'));
+}
+
+interface Scope {
+  params: Set<string>;
+  lifetimes: Set<string>;
+}
+
+/**
+ * The type parameters a type makes outlive lifetimes: for a bound, those under its references (`&'a T`) and in the bounds
+ * of `impl Trait`, `dyn Trait` and closure types it has; for a parameter's or the result's type, also those of a type
+ * with a lifetime (`S<'a, T>`), which may hold `&'a T`.
+ */
+function references(type: TypeAst, scope: Scope, mode: 'required' | 'implied'): Outlives[] {
+  const own = ownLifetimes(type, mode).filter((lifetime) => scope.lifetimes.has(lifetime));
+  const held = type.kind === 'path' ? pathTypes(type.path.segments) : typeChildren(type);
+  const mentioned = held.flatMap((each) => mentionedParams(each, scope.params));
+  return [
+    ...own.flatMap((lifetime) => mentioned.map((param) => ({ param, lifetime, span: type.span }))),
+    ...typeChildren(type).flatMap((each) => references(each, scope, mode)),
+    ...(mode === 'required' ? typeBounds(type).flatMap((bound) => boundReferences(bound, scope)) : []),
+  ];
+}
+
+function ownLifetimes(type: TypeAst, mode: 'required' | 'implied'): string[] {
+  if (type.kind === 'ref') return type.lifetime ? [type.lifetime] : [];
+  if (type.kind === 'path' && mode === 'implied')
+    return type.path.segments.flatMap((segment) => segment.lifetimes ?? []);
+  return [];
+}
+
+/** The type parameters a type names, outside the bounds of `impl Trait`, `dyn Trait` and closure types. */
+function mentionedParams(type: TypeAst, params: Set<string>): string[] {
+  const name = type.kind === 'path' ? typeParamName(type) : undefined;
+  return [
+    ...(name && params.has(name) ? [name] : []),
+    ...typeChildren(type).flatMap((each) => mentionedParams(each, params)),
+  ];
+}
+
+function typeParamName(type: TypeAst & { kind: 'path' }): string | undefined {
+  const [segment, ...rest] = type.path.segments;
+  return rest.length === 0 && !segment.qualified && !segment.args ? segment.name : undefined;
+}
+
+/** The types a type holds directly, outside the bounds of `impl Trait`, `dyn Trait` and closure types. */
+function typeChildren(type: TypeAst): TypeAst[] {
+  switch (type.kind) {
+    case 'path': {
+      return pathTypes(type.path.segments);
+    }
+    case 'ref':
+    case 'pointer': {
+      return [type.target];
+    }
+    case 'tuple': {
+      return type.elems;
+    }
+    case 'array':
+    case 'slice': {
+      return [type.elem];
+    }
+    default: {
+      return [];
+    }
+  }
+}
+
+function pathTypes(segments: (TypeAst & { kind: 'path' })['path']['segments']): TypeAst[] {
+  return segments.flatMap((segment) => [...(segment.args ?? []), ...(segment.bindings ?? []).map(({ type }) => type)]);
+}
+
+function typeBounds(type: TypeAst): BoundAst[] {
+  if (type.kind === 'impl' || type.kind === 'dyn') return type.bounds;
+  if (type.kind === 'fnBound') return [type.bound];
+  return [];
+}
+
+/** Whether `longer: shorter` holds by being the same lifetime, `'static`, or by the declared lifetime bounds. */
+function lifetimeOutlives(
+  bounds: { name: string; outlives: string[] }[]
+): (longer: string, shorter: string) => boolean {
+  return (longer, shorter) => {
+    const seen = new Set([longer]);
+    for (const current of seen) {
+      if (current === shorter || current === "'static") return true;
+      for (const next of bounds.flatMap((bound) => (bound.name === current ? bound.outlives : []))) seen.add(next);
+    }
+    return false;
+  };
+}

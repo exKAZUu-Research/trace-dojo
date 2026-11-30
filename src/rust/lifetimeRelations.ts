@@ -85,9 +85,7 @@ export interface HiddenPart {
 function checkLifetimeRelations(signature: SignatureRegions): LoanError | undefined {
   let anonymousCount = 0;
   const anonymous = (): string => `'#${anonymousCount++}`;
-  const inputs = signature.inputs.flatMap(({ layout, type, name, span }) =>
-    namedRegions(layout, type, anonymous).map((named) => ({ ...named, param: { name, span } }))
-  );
+  const inputs = inputRegions(signature.inputs, anonymous);
   const elided = returnElision(signature, inputs);
   const elidedName = (): string => elided ?? anonymous();
   const hidden = new Set(signature.hidden.flatMap(({ layout }) => regionsOf(layout)));
@@ -128,6 +126,23 @@ function checkLifetimeRelations(signature: SignatureRegions): LoanError | undefi
   }
   const bounded = boundedReached(signature, edges, byRegion);
   return writtenBoundError(signature.hidden, bounded, relation, signature.span, elided);
+}
+
+/**
+ * The named regions of the parameters, one name per left-out lifetime written: normalizing a type can copy one to
+ * several places (`Peekable<Iter<i32>>` holds the item of the `Iter` twice), which are then the same type object.
+ */
+function inputRegions(inputs: SignatureRegions['inputs'], anonymous: () => string): NamedRegion[] {
+  const names = new Map<Type, string[]>();
+  const written = (type: Type, index: number): string => {
+    const ofType = names.get(type) ?? [];
+    ofType[index] ??= anonymous();
+    names.set(type, ofType);
+    return ofType[index];
+  };
+  return inputs.flatMap(({ layout, type, name, span }) =>
+    namedRegions(layout, type, written).map((named) => ({ ...named, param: { name, span } }))
+  );
 }
 
 /**
@@ -214,18 +229,24 @@ function returnElision(signature: SignatureRegions, inputs: NamedRegion[]): stri
   return inputs.length === 1 ? inputs[0].name : undefined;
 }
 
-function namedRegions(layout: Layout, type: Type, anonymous: () => string, within: string[] = []): NamedRegion[] {
+/** `anonymous` names the left-out lifetime of a reference type, or the one at an index of an ADT type's lifetimes. */
+function namedRegions(
+  layout: Layout,
+  type: Type,
+  anonymous: (written: Type, index: number) => string,
+  within: string[] = []
+): NamedRegion[] {
   const t = normalize(shallow(type));
-  const named = (region: RVar, lifetime: string | undefined): NamedRegion =>
+  const named = (region: RVar, lifetime: string | undefined, index = 0): NamedRegion =>
     lifetime && lifetime !== "'_"
       ? { region, name: lifetime, anonymous: false, within }
-      : { region, name: anonymous(), anonymous: true, within };
+      : { region, name: anonymous(t, index), anonymous: true, within };
   if (layout.kind === 'ref' && t.kind === 'ref') {
     const outer = named(layout.region, t.lifetime);
     return [outer, ...namedRegions(layout.target, t.target, anonymous, [...within, outer.name])];
   }
   if (layout.kind === 'adt' && t.kind === 'adt') {
-    const own = layout.own.map((region, index) => named(region, t.lifetimes?.[index]));
+    const own = layout.own.map((region, index) => named(region, t.lifetimes?.[index], index));
     const inner = [...within, ...own.map(({ name }) => name)];
     return [
       ...own,
