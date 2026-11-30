@@ -9,10 +9,10 @@ import { floatNumber, negateFloat } from './floatBits';
 import { derefOnce } from './methods';
 import { btreeSetOp, hashSetMembers, type SetOp } from './natives/setOps';
 import { cloneValue, floatArith, intArith, overflow, testPartialOrder, valuesEqual, valuesUnequal, wrap } from './ops';
-import type { Frame } from './runtime';
+import { type Frame, UnsupportedAtRun } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { type IntName, resolve, type Type } from './types';
-import { DONE, type Place, type RawPtr, SetValue, textOf, UNIT_VALUE } from './values';
+import { DONE, type Place, type RawPtr, SetValue, textOf, UNIT_VALUE, UnmodeledAddress } from './values';
 
 type ExprOf<K extends Expr['kind']> = Extract<Expr, { kind: K }>;
 
@@ -105,8 +105,13 @@ function comparison(expr: ExprOf<'binary'>, left: Eval, right: Eval): Eval {
     withEvaluatedValues(frame, operands, ([a, b]) => {
       const type = compareType(frame);
       const rightType = rhs(frame);
-      if (ordering) return testPartialOrder(ordering, type, a, b, rightType);
-      return (op === '==' ? valuesEqual : valuesUnequal)(type, a, b, rightType);
+      try {
+        if (ordering) return testPartialOrder(ordering, type, a, b, rightType);
+        return (op === '==' ? valuesEqual : valuesUnequal)(type, a, b, rightType);
+      } catch (error) {
+        if (!(error instanceof UnmodeledAddress)) throw error;
+        throw new UnsupportedAtRun('別々の場所を指す生ポインタどうしの比較は、この採点環境では使えません。', expr.span);
+      }
     });
 }
 

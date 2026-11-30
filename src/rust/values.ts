@@ -396,27 +396,34 @@ export class BorrowGuard {
 export class RawPtr {
   constructor(readonly place: Place | undefined) {}
 
-  /** Whether two pointers hold one address: the same element of one array, the same variable, or the same place. */
+  /**
+   * Whether two pointers hold one address: the same element of one array, the same variable, or the same place. A place
+   * reached through a constant, a static or a reference is made afresh each time, so another such place cannot be told
+   * apart from it, which `UnmodeledAddress` reports.
+   */
   pointsWhere(other: RawPtr): boolean {
     if (this.place === other.place) return true;
     const [a, b] = [address(this.place), address(other.place)];
-    return a !== undefined && b !== undefined && sameBase(a, b) && a.offset === b.offset;
+    if (!a || !b) return false;
+    if (sameBase(a, b)) return a.offset === b.offset;
+    if (a.known && b.known) return false;
+    throw new UnmodeledAddress();
   }
 
   /**
-   * The order of two addresses: by offset within one array or value (one past it included), and for two variables or
-   * arrays an order fixed when first compared, as distinct allocations have distinct addresses. A place reached
-   * through a constant, a static or a reference is made afresh each time, so it is not told apart from another and
-   * compares equal.
+   * The order of two addresses within one array or value (one past it included). Distinct allocations have an order
+   * the program cannot rely on and this environment does not model, which `UnmodeledAddress` reports.
    */
   compareTo(other: RawPtr): number {
     const [a, b] = [address(this.place), address(other.place)];
     if (!a || !b) return a ? 1 : b ? -1 : 0;
     if (sameBase(a, b)) return Math.sign(a.offset - b.offset);
-    if (!a.known || !b.known) return 0;
-    return Math.sign(allocationOrder(a.base) - allocationOrder(b.base) || a.slot - b.slot);
+    throw new UnmodeledAddress();
   }
 }
+
+/** A comparison of raw pointers whose addresses this environment does not model. */
+export class UnmodeledAddress extends Error {}
 
 /** An address as the allocation it is in (an array, a frame's slot or a place), and the offset within it. */
 interface Address {
@@ -441,18 +448,6 @@ function address(place: Place | undefined): Address | undefined {
 
 function sameBase(a: Address, b: Address): boolean {
   return a.base === b.base && a.slot === b.slot;
-}
-
-const allocationOrders = new WeakMap<object, number>();
-let nextAllocationOrder = 0;
-
-function allocationOrder(base: object): number {
-  let order = allocationOrders.get(base);
-  if (order === undefined) {
-    order = nextAllocationOrder++;
-    allocationOrders.set(base, order);
-  }
-  return order;
 }
 
 /** The parts that tell an element's place (`ElementPlace`) or a variable's (`LocalPlace`) apart from others. */
