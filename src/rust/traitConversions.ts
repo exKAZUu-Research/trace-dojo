@@ -71,14 +71,16 @@ function adtConversionExists(solver: TraitSolver, source: Type, t: AdtType): boo
   }
 }
 
-/** std's `From<String>` and `From<&T>` for `PathBuf`, of a `T` that is text or a path. */
+/** std's `From<String>` and `From<&T>` for `PathBuf`, of a `T: AsRef<OsStr>`: text, a path, or a reference to one. */
 function pathBufFrom(source: Type): boolean {
   if (source.kind === 'adt' && source.def.builtin === 'String') return true;
-  if (source.kind !== 'ref') return false;
-  const inner = shallow(source.target);
-  return (
-    inner.kind === 'str' || (inner.kind === 'adt' && ['String', 'Path', 'PathBuf'].includes(inner.def.builtin ?? ''))
-  );
+  return source.kind === 'ref' && !source.mutable && isOsStrLike(source.target);
+}
+
+function isOsStrLike(type: Type): boolean {
+  const t = normalize(shallow(type));
+  if (t.kind === 'ref') return isOsStrLike(t.target);
+  return t.kind === 'str' || (t.kind === 'adt' && ['String', 'Path', 'PathBuf'].includes(t.def.builtin ?? ''));
 }
 
 function stringFrom(source: Type): boolean {

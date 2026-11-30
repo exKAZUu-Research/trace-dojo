@@ -1881,7 +1881,7 @@ pub mod path {
     }
     impl PathBuf {
         pub fn new() -> PathBuf;
-        pub fn from<S: AsPath>(s: S) -> PathBuf;
+        pub fn from<S>(s: S) -> PathBuf where PathBuf: From<S>;
         pub fn push<P: AsPath>(&mut self, path: P);
         pub fn as_path(&self) -> &Path;
     }
