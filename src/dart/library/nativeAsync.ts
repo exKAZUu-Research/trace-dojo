@@ -3,7 +3,7 @@ import { AwaitRequest, LISTENER_CANCELLED, YieldEachRequest } from '../awaitStep
 import { scopedMemberName } from '../classes';
 import { DartThrow, type Frame, type Runtime } from '../runtime';
 import type { DartType } from '../types';
-import { DartObject, type Value } from '../values';
+import { DartObject, NO_ARGUMENTS, type Value } from '../values';
 import { define } from './nativeSupport';
 
 type AsyncBody = (frame: Frame) => Generator<unknown, unknown, Value>;
@@ -223,16 +223,13 @@ function performYield(
   return undefined;
 }
 
-/**
- * The resumptions that the resumption running on each runtime asked to run once it ends, one list for each resumption
- * running, innermost last: a body that resumes another this way does not nest its frames in the host's stack.
- */
 interface LaterResumption {
   state: SuspendedBody & { object: DartObject };
   resumption: Resumption;
 }
 
-const laterResumptions = new WeakMap<Runtime, LaterResumption[][]>();
+type LaterWork = LaterResumption | { continuation: Value };
+const laterWork = new WeakMap<Runtime, LaterWork[][]>();
 
 define('_SuspendState._resume', (runtime, self, [value, exception, stackTrace]) => {
   const state = (self as DartObject).native as unknown as SuspendedBody & { object: DartObject };
@@ -244,31 +241,63 @@ define('_SuspendState._resume', (runtime, self, [value, exception, stackTrace]) 
   } else {
     next = { kind: 'next', value: state.atStart || state.atYield ? undefined : value };
   }
-  const stack = laterResumptions.get(runtime) ?? [];
-  laterResumptions.set(runtime, stack);
-  const later: LaterResumption[] = [];
-  stack.push(later);
-  try {
-    resume(runtime, state, next);
-    // A body this resumption asked to resume runs now, where it would have finished inside it.
-    for (let job = later.shift(); job; job = later.shift()) resume(runtime, job.state, job.resumption);
-  } finally {
-    stack.pop();
-  }
+  drainResumptions(runtime, { state, resumption: next });
   return;
 });
 
-define('_SuspendState._resumeLater', (runtime, self, [value, exception, stackTrace]) => {
+define('_SuspendState._resumeLater', (runtime, self, [value, exception, stackTrace, continuation]) => {
   const state = (self as DartObject).native as unknown as SuspendedBody & { object: DartObject };
   const resumption: Resumption =
     exception === undefined
       ? { kind: 'next', value }
       : { kind: 'throw', error: runtime.newThrow(exception, stackTrace) };
-  const later = laterResumptions.get(runtime)?.at(-1);
-  if (later) later.push({ state, resumption });
-  else resume(runtime, state, resumption);
+  const later = laterWork.get(runtime)?.at(-1);
+  const job = { state, resumption };
+  if (later) {
+    if (continuation !== undefined) later.push({ continuation });
+    later.push(job);
+  } else {
+    drainResumptions(runtime, job, continuation);
+  }
   return;
 });
+
+function drainResumptions(runtime: Runtime, first: LaterResumption, continuation?: Value): void {
+  const stack = laterWork.get(runtime) ?? [];
+  laterWork.set(runtime, stack);
+  const later: LaterWork[] = [];
+  if (continuation !== undefined) later.push({ continuation });
+  stack.push(later);
+  const roots = (): Iterable<Value> => resumptionRoots(later);
+  runtime.roots.add(roots);
+  try {
+    // A resumed body's work runs before the rest of the listeners on the Future that resumed it.
+    for (let work: LaterWork | undefined = first; work; work = later.pop()) {
+      if ('continuation' in work) runtime.callValue(work.continuation, NO_ARGUMENTS, [], undefined);
+      else resume(runtime, work.state, work.resumption);
+    }
+  } finally {
+    runtime.roots.delete(roots);
+    stack.pop();
+  }
+}
+
+function* resumptionRoots(later: readonly LaterWork[]): Iterable<Value> {
+  for (const work of later) {
+    if ('continuation' in work) {
+      yield work.continuation;
+    } else {
+      yield work.state.object;
+      const { resumption } = work;
+      if (resumption.kind === 'throw') {
+        yield resumption.error.value;
+        yield resumption.error.stackTrace;
+      } else if (resumption.value instanceof DartObject) {
+        yield resumption.value;
+      }
+    }
+  }
+}
 
 /** Runs a body from where it waits until it suspends again or ends. */
 function resume(runtime: Runtime, state: SuspendedBody & { object: DartObject }, first: Resumption): void {

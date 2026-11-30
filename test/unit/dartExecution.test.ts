@@ -9604,6 +9604,35 @@ Future<void> main() async {
   expect(executeProgram('dart', source)).toMatchObject({ kind: 'executed', stdout: '200\nthen 2\nawait 2\n' });
 });
 
+test('Dart awaited recursion resumes before later listeners and supports ignored futures', () => {
+  const program = `import 'dart:async';
+Future<int> count(int n, bool ignore, bool show) async {
+  if (n == 0) {
+    await Future<void>.delayed(Duration.zero);
+    return 0;
+  }
+  final child = count(n - 1, ignore, show);
+  if (ignore) {
+    child.ignore();
+  } else {
+    scheduleMicrotask(() => child.then((_) { if (show) print('then $n'); }));
+  }
+  final value = await child;
+  if (show) print('await $n');
+  return value + 1;
+}
+Future<void> main() async {
+  print(await count(100, false, false));
+  print(await count(100, true, false));
+  print(await count(2, false, true));
+}`;
+  expect(executeProgram('dart', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '100\n100\nawait 1\nawait 2\n2\nthen 2\nthen 1\n',
+    uncaughtException: undefined,
+  });
+});
+
 test('await of a FutureOr<Future<int>> keeps the inner future, as the VM checks a FutureOr operand', () => {
   const source = `import 'dart:async';
 Future<void> main() async {

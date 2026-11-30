@@ -376,18 +376,22 @@ class _FutureListener<S, T> {
   final int state;
   final Function? callback;
   final Function? errorCallback;
+  final _SuspendState? _awaiter;
   _FutureListener.then(this.result, FutureOr<T> Function(S) onValue, Function? errorCallback)
       : callback = onValue,
         errorCallback = errorCallback,
+        _awaiter = null,
         state = (errorCallback == null) ? stateThen : stateThenOnerror;
-  _FutureListener.thenAwait(this.result, FutureOr<T> Function(S) onValue, Function errorCallback)
+  _FutureListener.thenAwait(this.result, FutureOr<T> Function(S) onValue, Function errorCallback, this._awaiter)
       : callback = onValue,
         errorCallback = errorCallback,
         state = stateThenAwait;
   _FutureListener.catchError(this.result, this.errorCallback, this.callback)
-      : state = (callback == null) ? stateCatchError : stateCatchErrorTest;
+      : _awaiter = null,
+        state = (callback == null) ? stateCatchError : stateCatchErrorTest;
   _FutureListener.whenComplete(this.result, this.callback)
       : errorCallback = null,
+        _awaiter = null,
         state = stateWhenComplete;
   bool get handlesValue => (state & maskValue != 0);
   bool get handlesError => (state & maskError != 0);
@@ -436,8 +440,6 @@ class _Future<T> implements Future<T> {
   static const int _completionStateMask = 30;
   int _state = _stateIncomplete;
   var _resultOrListeners;
-  /** The async body that awaits this future, if one does: an addition to the SDK's class, for _returnAsync. */
-  _SuspendState? _awaitedBy;
   _Future();
   _Future.immediate(FutureOr<T> result) {
     _asyncComplete(result);
@@ -476,9 +478,9 @@ class _Future<T> implements Future<T> {
     _addListener(_FutureListener<T, R>.then(result, f, onError));
     return result;
   }
-  Future<E> _thenAwait<E>(FutureOr<E> f(T value), Function onError) {
+  Future<E> _thenAwait<E>(FutureOr<E> f(T value), Function onError, _SuspendState awaiter) {
     _Future<E> result = _Future<E>();
-    _addListener(_FutureListener<T, E>.thenAwait(result, f, onError));
+    _addListener(_FutureListener<T, E>.thenAwait(result, f, onError, awaiter));
     return result;
   }
   void _ignore() {
@@ -654,6 +656,38 @@ class _Future<T> implements Future<T> {
     _FutureListener? listeners = _removeListeners();
     _setValue(value);
     _propagateToListeners(this, listeners);
+  }
+  void _completeFromAsync(Object? value, AsyncError? error) {
+    final listeners = _removeListeners();
+    if (error == null) {
+      _setValue(value as T);
+    } else {
+      _setErrorObject(error);
+    }
+    _propagateAsyncListeners(listeners);
+  }
+  // Pause at an awaiter so its body and the Futures it completes can run before the remaining listeners,
+  // without retaining this propagation on the host stack.
+  void _propagateAsyncListeners(_FutureListener? listeners) {
+    var listener = listeners;
+    while (listener != null) {
+      final next = listener._nextListener;
+      final awaiter = listener._awaiter;
+      if (awaiter != null) {
+        final error = _hasError ? _error : null;
+        awaiter._resumeLater(
+          error == null ? _resultOrListeners : null,
+          error?.error,
+          error?.stackTrace,
+          next == null ? null : () => _propagateAsyncListeners(next),
+        );
+        return;
+      }
+      listener._nextListener = null;
+      _propagateToListeners(this, listener);
+      listener = next;
+    }
+    if (listeners == null) _propagateToListeners(this, null);
   }
   void _completeWithResultOf(_Future<Object?> source) {
     _FutureListener? listeners = _removeListeners();
@@ -1124,8 +1158,7 @@ class _SuspendState {
       if (object._isComplete) {
         _awaitCompletedFuture(object);
       } else {
-        object._awaitedBy = this;
-        object._thenAwait<dynamic>(_thenCallback!, _errorCallback!);
+        object._thenAwait<dynamic>(_thenCallback!, _errorCallback!, this);
       }
     } else if (object is! Future) {
       _awaitNotFuture(object);
@@ -1135,39 +1168,11 @@ class _SuspendState {
   }
   void _returnAsync(Object? returnValue) {
     final future = _functionData as _Future;
-    // Modification: when the last listener the future's completion runs, the one added last, is the await of another
-    // body, that body resumes right after this one's resumption ends, by its driver's loop, instead of inside the
-    // completion, as the VM resumes it, which nothing else runs between; so that a chain of awaited recursive calls
-    // runs in a fixed depth of host frames. The listeners before it run as the completion runs them.
-    final awaiter = returnValue is Future ? null : _lastAwaiter(future);
-    if (awaiter != null) {
-      future._completeWithValue(returnValue);
-      awaiter._resumeLater(returnValue, null, null);
-      return;
-    }
     if (returnValue is Future) {
       future._asyncCompleteUnchecked(returnValue);
     } else {
-      future._completeWithValue(returnValue);
+      future._completeFromAsync(returnValue, null);
     }
-  }
-  /**
-   * The body whose await is the last listener the future's completion runs, taken off the future, so that it resumes
-   * by the driver's loop instead (see _returnAsync); the listeners before it stay. A future left without a listener
-   * then ignores its error, which the awaiter handles.
-   */
-  static _SuspendState? _lastAwaiter(_Future future) {
-    final awaiter = future._awaitedBy;
-    final last = future._resultOrListeners;
-    if (awaiter == null ||
-        future._state != _Future._stateIncomplete ||
-        last is! _FutureListener ||
-        !identical(last.callback, awaiter._thenCallback)) {
-      return null;
-    }
-    future._resultOrListeners = last._nextListener;
-    if (last._nextListener == null) future._ignore();
-    return awaiter;
   }
   /**
    * An error an await threw from its future's own then, which the body did not catch: the VM's await raises it
@@ -1179,17 +1184,10 @@ class _SuspendState {
   void _handleException(bool isSync, Object exception, StackTrace stackTrace) {
     final functionData = _functionData;
     if (functionData is _Future) {
-      // Modification: an error the body throws after it suspended reaches an awaiting body as a return does.
-      final awaiter = isSync ? _lastAwaiter(functionData) : null;
-      if (awaiter != null) {
-        functionData._completeError(exception, stackTrace);
-        awaiter._resumeLater(null, exception, stackTrace);
-        return;
-      }
       if (!isSync) {
         functionData._asyncCompleteError(exception, stackTrace);
       } else {
-        functionData._completeError(exception, stackTrace);
+        functionData._completeFromAsync(null, AsyncError(exception, stackTrace));
       }
     } else if (functionData is _AsyncStarStreamController) {
       functionData.addError(exception, stackTrace);
@@ -1210,7 +1208,7 @@ class _SuspendState {
     (_functionData as _AsyncStarStreamController).close();
   }
   external void _resume(Object? value, Object? exception, StackTrace? stackTrace);
-  external void _resumeLater(Object? value, Object? exception, StackTrace? stackTrace);
+  external void _resumeLater(Object? value, Object? exception, StackTrace? stackTrace, void Function()? continuation);
 }
 ` +
   STREAM_SOURCE;
