@@ -39,6 +39,8 @@ export interface IoErrorPayload {
   code?: OsErrorCode;
   kind: string;
   message?: string;
+  /** The `Debug` form of the error it was made from (`MyErr { code: 7 }`, or a string in quotes). */
+  debug?: string;
 }
 
 type OsErrorCode = FileSystemErrorCode;
@@ -124,7 +126,7 @@ export function ioErrorDebug(value: Value, indent: number | undefined): string {
       ]
     : [
         ['kind', payload.kind],
-        ['error', JSON.stringify(payload.message ?? '')],
+        ['error', payload.debug ?? JSON.stringify(payload.message ?? '')],
       ];
   // An error made from a kind alone (`io::Error::from(kind)`) shows the kind.
   if (!payload.code && payload.message === undefined) {
@@ -324,12 +326,11 @@ define({
   'Error::new': ([kind, error], ctx) =>
     ioError(ctx, {
       kind: ctx.interp.program.adtDef('IoErrorKind').variants[(deref(kind) as EnumValue).variant].name,
-      message: ctx.interp.formatter.display(error, ctx.typeArgs[0], DEFAULT_SPEC),
+      ...customError(ctx, error),
     }),
   'Error::from': ([kind], ctx) =>
     ioError(ctx, { kind: ctx.interp.program.adtDef('IoErrorKind').variants[(deref(kind) as EnumValue).variant].name }),
-  'Error::other': ([error], ctx) =>
-    ioError(ctx, { kind: 'Other', message: ctx.interp.formatter.display(error, ctx.typeArgs[0], DEFAULT_SPEC) }),
+  'Error::other': ([error], ctx) => ioError(ctx, { kind: 'Other', ...customError(ctx, error) }),
   'Error::kind': ([self], ctx) => {
     const def = ctx.interp.program.adtDef('IoErrorKind');
     const name = ioErrorPayload(self).kind;
@@ -500,4 +501,13 @@ export function writeTarget(type: Parameters<typeof normalize>[0]): 'file' | 'bu
   if (t.def.builtin === 'Vec' && isU8(t.args[0])) return 'bytes';
   if (t.def.builtin !== 'BufWriter' || t.args.length === 0) return undefined;
   return writeTarget(t.args[0]) === 'file' || outputStream(t.args[0]) ? 'buffered' : undefined;
+}
+
+/** The texts of the error an `io::Error` wraps: its `Display` for the message, and its `Debug` for `{:?}`. */
+function customError(ctx: NativeContext, error: Value): Pick<IoErrorPayload, 'message' | 'debug'> {
+  const { formatter } = ctx.interp;
+  return {
+    message: formatter.display(error, ctx.typeArgs[0], DEFAULT_SPEC),
+    debug: formatter.debug(error, ctx.typeArgs[0], DEFAULT_SPEC, undefined),
+  };
 }
