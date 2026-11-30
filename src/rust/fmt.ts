@@ -431,7 +431,9 @@ export class Formatter {
         return padString(sign + durationDebug(v, spec.precision), { ...spec, precision: undefined }, write);
       }
       case 'CStr': {
-        return padString(`"${(v as bigint[]).map((byte) => escapeAscii(Number(byte))).join('')}"`, spec, write);
+        // std writes it with `write_str`, which ignores the width and the precision.
+        const text = `"${(v as bigint[]).map((byte) => escapeAscii(Number(byte))).join('')}"`;
+        return padString(text, { ...spec, width: undefined, precision: undefined }, write);
       }
       case 'File': {
         const stream = v as IoStream;
