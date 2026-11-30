@@ -114,16 +114,20 @@ function derefRoot(c: Checker, operand: Expr): PlaceRoot {
 function throughDerefs(c: Checker, operand: Expr, derefs: readonly DerefKind[]): PlaceRoot {
   if (derefs.includes('ref')) return { kind: 'sharedRef' };
   let type = operand.ty ?? UNIT;
+  let throughMutRef = false;
   for (const step of derefs) {
     // The program's `Deref` gives a place to write to only through its `DerefMut`.
     if (step === 'user' && c.solver.implements(type, { trait: c.program.traitDef('DerefMut'), args: [] }) === 'no') {
       const message = `${typeToString(type)} は DerefMut を実装していないので、参照の先を書き換えられません。`;
       return { kind: 'sharedRef', message };
     }
-    type = derefOnce(c.program, type)?.type ?? type;
+    const current = normalize(shallow(type));
+    // `Pin<&mut T>` writes through `DerefMut::deref_mut(&mut Pin)`, so the `Pin` itself must be mutable.
+    if (step === 'mutRef' && !(current.kind === 'adt' && current.def.builtin === 'Pin')) throughMutRef = true;
+    type = derefOnce(c.program, current)?.type ?? type;
   }
   const base = placeRoot(c, operand);
-  return base.kind !== 'sharedRef' && derefs.includes('mutRef') ? { kind: 'mutRef' } : base;
+  return base.kind !== 'sharedRef' && throughMutRef ? { kind: 'mutRef' } : base;
 }
 
 export function isPlaceExpr(c: Checker, expr: Expr): boolean {
