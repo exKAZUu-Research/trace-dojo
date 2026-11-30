@@ -53,6 +53,16 @@ export class Scheduler {
   panicked = false;
   /** The locks a thread has taken, of which those with holders are held. */
   readonly locks = new Set<CellBox>();
+  /** The spawned threads that have slept, whose next sleep is a polling loop's. */
+  private readonly slept = new Set<number>();
+
+  /** Whether the running thread is a spawned one sleeping for the first time, noting that it has slept. */
+  firstSleep(): boolean {
+    const current = this.running.at(-1) ?? 1;
+    if (current === 1 || this.slept.has(current)) return false;
+    this.slept.add(current);
+    return true;
+  }
 
   /** Whether the running thread holds a lock, which a thread it started on top of it could only wait for. */
   holdsLock(): boolean {
@@ -453,9 +463,11 @@ define({
   'std::thread::scope': ([f], ctx) => threadScope(ctx, f),
   'std::thread::sleep': (_args, ctx) => {
     // A sleeping thread could go on at any time, which a thread it runs on top of may be waiting for. While it holds a
-    // lock, the others start later, as one that took the lock would wait until it lets go.
+    // lock, the others start later, as one that took the lock would wait until it lets go. A spawned thread's first
+    // sleep lets none run, so threads that each sleep once before a step take it in spawn order, not nested in reverse;
+    // its later sleeps (a polling loop) let them run.
     const threads = scheduler(ctx);
-    if (threads.holdsLock()) return UNIT_VALUE;
+    if (threads.holdsLock() || threads.firstSleep()) return UNIT_VALUE;
     threads.waiting(
       () => true,
       () => threads.runAll(ctx)
