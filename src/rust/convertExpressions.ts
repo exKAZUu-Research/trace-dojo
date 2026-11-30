@@ -54,6 +54,7 @@ export abstract class ExpressionConverter extends MacroConverter {
     for (const [index, child] of children.entries()) {
       const isLast = index === children.length - 1;
       if (child.type === 'label') continue;
+      this.requireMacroStatementEnd(child, isLast);
       if (child.type === 'let_declaration') {
         stmts.push(this.letStmt(child));
       } else if (this.userMacroStatement(child)) {
@@ -158,6 +159,15 @@ export abstract class ExpressionConverter extends MacroConverter {
       );
     }
     return children;
+  }
+
+  /** A macro call that a statement follows must end with `;`, unless it is written in braces (`m! { .. }`). */
+  private requireMacroStatementEnd(child: Node, isLast: boolean): void {
+    const call = child.type === 'expression_statement' ? child.namedChildren.find((part) => !isComment(part)) : child;
+    if (isLast || call?.type !== 'macro_invocation' || child.text.trimEnd().endsWith(';')) return;
+    const tree = call.namedChildren.find((part) => part.type === 'token_tree');
+    if (tree?.text.startsWith('{')) return;
+    syntaxError(this.span(call), 'マクロの呼び出しの後に文が続くときは、呼び出しの後に ; を書いてください。');
   }
 
   private userMacroStatement(child: Node): Node | undefined {
