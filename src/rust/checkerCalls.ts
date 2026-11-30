@@ -528,29 +528,12 @@ function checkReceiverAdjust(
   requireMutablePlace(c, expr.receiver, `メソッド ${expr.method} で書き換える`, derefs);
 }
 
-// The std methods rustc marks `#[rustc_no_implicit_autorefs]`, whose implicit borrow of `*p` it denies.
-const NO_IMPLICIT_AUTOREFS = new Set([
-  'len',
-  'is_empty',
-  'first',
-  'first_mut',
-  'last',
-  'last_mut',
-  'split_first',
-  'split_first_mut',
-  'split_last',
-  'split_last_mut',
-  'get',
-  'get_mut',
-  'get_unchecked',
-  'get_unchecked_mut',
-  'as_slice',
-  'as_mut_slice',
-  'as_str',
-  'as_mut_str',
-  'as_bytes',
-  'as_bytes_mut',
-]);
+// The std methods rustc marks `#[rustc_no_implicit_autorefs]`, whose implicit borrow of `*p` it denies, by the type
+// that declares them (an array's are its slice's).
+const NO_IMPLICIT_AUTOREFS: Record<'slice' | 'String', ReadonlySet<string>> = {
+  slice: new Set(['len', 'get', 'get_mut', 'get_unchecked', 'get_unchecked_mut']),
+  String: new Set(['len', 'is_empty']),
+};
 
 /**
  * rustc denies (`dangerous_implicit_autorefs`) a method call that implicitly borrows the place a raw pointer points to:
@@ -562,13 +545,14 @@ function rejectRawDerefAutoref(expr: Extract<Expr, { kind: 'methodCall' }>, adju
   if (!isRawPointer(normalize(shallow(receiver.operand.ty ?? UNIT)))) return;
   const throughDeref = adjust.derefs[0] === 'user';
   const pointee = normalize(shallow(receiver.ty ?? UNIT));
-  const stdContainer =
-    pointee.kind === 'slice' ||
-    pointee.kind === 'array' ||
-    pointee.kind === 'str' ||
-    (pointee.kind === 'adt' && (pointee.def.builtin === 'Vec' || pointee.def.builtin === 'String'));
-  const autoref = adjust.derefs.length === 0 && adjust.autoref !== 'none' && stdContainer;
-  if (!throughDeref && !(autoref && NO_IMPLICIT_AUTOREFS.has(expr.method))) return;
+  const declaring =
+    pointee.kind === 'slice' || pointee.kind === 'array'
+      ? 'slice'
+      : pointee.kind === 'adt' && pointee.def.builtin === 'String'
+        ? 'String'
+        : undefined;
+  const autoref = adjust.derefs.length === 0 && adjust.autoref !== 'none' && declaring !== undefined;
+  if (!throughDeref && !(autoref && NO_IMPLICIT_AUTOREFS[declaring].has(expr.method))) return;
   compileError(
     expr.methodSpan,
     `生ポインタの指す先を暗黙に借りて、メソッド ${expr.method} を呼ぶことはできません（(&*p).${expr.method}() のように参照を明示してください）。`
