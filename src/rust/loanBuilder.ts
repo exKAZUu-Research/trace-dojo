@@ -38,6 +38,7 @@ import {
   tupleElem,
   variantOf,
 } from './loanPlaces';
+import { isSubsliceProjection, slicePatternElements } from './loanSlices';
 import { isMutableReference, reborrowedIteratorLayout, reborrowsIterator } from './receiverReborrow';
 import {
   derefLayout,
@@ -411,6 +412,7 @@ export class LoanBuilder {
   }
 
   private project(layout: Layout, elem: string): Layout {
+    if (elem.startsWith('[')) return isSubsliceProjection(elem) ? layout : elementLayout(layout);
     switch (elem) {
       case '*': {
         return derefLayout(layout);
@@ -418,9 +420,6 @@ export class LoanBuilder {
       case '#':
       case '&': {
         return ownedDerefLayout(layout);
-      }
-      case '[]': {
-        return elementLayout(layout);
       }
       default: {
         if (layout.kind === 'tuple') return layout.elems[Number(elem)] ?? NONE;
@@ -632,14 +631,11 @@ export class LoanBuilder {
       }
       case 'slice': {
         const [sub, mode] = matchDeref(p, place, byRef);
-        for (const elem of p.elems) this.bindPart(binding, elem, project(sub, '[]'), mode);
+        for (const [elem, proj] of slicePatternElements(p)) this.bindPart(binding, elem, project(sub, proj), mode);
         return;
       }
       case 'range': {
         binding.accesses.push({ place: matchDeref(p, place, byRef)[0], kind: 'read', span: p.span });
-        return;
-      }
-      case 'rest': {
         return;
       }
       case 'tuple':
@@ -671,6 +667,7 @@ export class LoanBuilder {
         binding.accesses.push({ place: matchDeref(p, place, byRef)[0], kind: 'read', span: p.span });
         return;
       }
+      case 'rest':
       case 'wild': {
         return;
       }

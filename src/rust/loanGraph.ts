@@ -1,11 +1,13 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Span } from './ast';
+import { disjointProjections } from './loanSlices';
 import type { RVar } from './regions';
 
 /** A variable of the program, or a temporary that holds a value while an expression is evaluated. */
 export type Var = number;
 
-/** A place rooted in a variable; its projections are field names and indexes, `*` for a deref, `[]` for an element. */
+/** A place rooted in a variable; its projections are field names and indexes, `*` for a deref, `[]` for any element, and
+ * those `loanSlices` makes for a slice pattern's elements. */
 export interface Place {
   root: Var;
   proj: readonly string[];
@@ -461,7 +463,7 @@ function conflicts(loan: Loan, access: Access, at: number): boolean {
     const b = accessed[index];
     // A `Deref` impl's target (`&`) borrows its whole owner, and an element (`[]`) may be any of them.
     if (a === '&' || b === '&') break;
-    if (a !== b && a !== '[]' && b !== '[]') return false;
+    if (disjointProjections(a, b)) return false;
   }
   // Assigning a place, or ending its storage, leaves alone what it refers to.
   const shallow = access.kind === 'write' || access.kind === 'storageDead';
