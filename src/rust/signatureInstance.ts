@@ -325,7 +325,7 @@ export class SignatureInstance {
     const ret = instantiate(sig.ret, { ...this.subst, lifetime }, this.fresh);
     const own = boundSignatureOf(callee);
     if (own) relateBoundCall(own, layout, args, ret, this);
-    else applyClosure(layout, args, ret, higherRankedInputs(sig), higherRankedResult);
+    else applyClosure(layout, args, ret, higherRankedInputs(sig, isHigherRanked), higherRankedResult);
   }
 
   /**
@@ -386,10 +386,19 @@ export class SignatureInstance {
 
 /**
  * Which parameters of a closure bound (`Fn(&T) -> U`) are references taken for every lifetime: those without a
- * written lifetime, unless the result has a place for a lifetime, which elision then ties to them.
+ * written lifetime, unless the result has a place for a lifetime, which elision then ties to them, and those of a
+ * lifetime the bound's `for<'a>` binds (`for<'a> FnMut(&'a i32)`).
  */
-function higherRankedInputs(sig: { params: Type[]; ret: Type }): boolean[] {
-  return sig.params.map((type) => type.kind === 'ref' && type.lifetime === undefined && !namesLifetime(sig.ret));
+function higherRankedInputs(
+  sig: { params: Type[]; ret: Type },
+  isHigherRanked: (name: string | undefined) => boolean = () => false
+): boolean[] {
+  return sig.params.map((type) => {
+    if (type.kind !== 'ref') return false;
+    if (type.lifetime === undefined) return !namesLifetime(sig.ret);
+    // A result naming the same lifetime may return what the parameter borrows.
+    return !isElided(type.lifetime) && isHigherRanked(type.lifetime) && !lifetimeNames(sig.ret).includes(type.lifetime);
+  });
 }
 
 /**

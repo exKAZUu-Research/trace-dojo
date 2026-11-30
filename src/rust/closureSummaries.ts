@@ -174,6 +174,10 @@ export function relateSummaryCall(
     const from = regionsOf(params[param] ?? NONE)[region];
     if (from !== undefined && retRegions[retRegion] !== undefined) regions.outlives(from, retRegions[retRegion]);
   }
+  // The same bound's reference cannot be stored in what the closure captures either (E0521).
+  if (summary.escapes.some(([param, region]) => call.higherRanked[param] && region === 0)) {
+    errors.push({ span: summary.body, message: HIGHER_RANKED_ESCAPE });
+  }
   relateCaptures(summary, call, retRegions, regions);
 }
 
