@@ -338,12 +338,15 @@ export class BorrowChecker {
   private rejectGuardMove(pattern: Pattern, bound: State, after: State): void {
     for (const local of this.bindingsOf(pattern)) {
       const { movedAt } = after.get(local) ?? {};
-      if (!movedAt || movedAt === bound.get(local)?.movedAt) continue;
-      compileError(
-        movedAt,
-        `match のガード（if）の中では、パターンの変数 ${local.name} をムーブできません（E0507）。& を付けて参照にするか、.clone() で複製してください。`
-      );
+      if (movedAt && movedAt !== bound.get(local)?.movedAt) this.rejectGuardMoveAt(local, movedAt);
     }
+  }
+
+  private rejectGuardMoveAt(local: LocalVar, span: Span): never {
+    return compileError(
+      span,
+      `match のガード（if）の中では、パターンの変数 ${local.name} をムーブできません（E0507）。& を付けて参照にするか、.clone() で複製してください。`
+    );
   }
 
   private loopExpr(expr: Extract<Expr, { kind: 'loop' | 'while' | 'for' }>, state: State): State {
@@ -673,6 +676,7 @@ export class BorrowChecker {
   private usePlace(expr: Extract<Expr, { kind: 'path' }>, state: State, mode: 'move' | 'read' | 'mut'): State {
     const place = this.placeOf(expr);
     if (!place) return state;
+    if (mode === 'move' && guardLent(place.root.type, expr.ty)) this.rejectGuardMoveAt(place.root, expr.span);
     return this.usePlaceAt(place, expr, state, mode);
   }
 
@@ -1066,4 +1070,14 @@ function projectionsFromBase(expr: Expr): Extract<Expr, { kind: 'field' | 'unary
     current = current.operand;
   }
   return steps;
+}
+
+/**
+ * Whether a `&mut` variable is used as the `&` a match guard lends it as, whose use by value would move the `&mut`
+ * (which the guard may not) rather than copy the `&`.
+ */
+function guardLent(declared: Type, used: Type | undefined): boolean {
+  const d = shallow(declared);
+  const u = used && shallow(used);
+  return d.kind === 'ref' && d.mutable && u?.kind === 'ref' && !u.mutable;
 }
