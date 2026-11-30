@@ -436,6 +436,8 @@ function autoTrait({ solver, t, name, all }: Goal): Answer {
   if (t.kind === 'array' || t.kind === 'slice') return all([t.elem]);
   // A closure holds what it captures by reference as `&T` or `&mut T`, which need `T: Sync` and `T: Send` to send.
   if (t.kind === 'closure') return all(capturedTypes(t));
+  // An `impl Trait` leaks the auto traits of its hidden type, as `unpin` explains.
+  if (t.kind === 'opaque') return t.opaque.hidden ? all([t.opaque.hidden]) : 'yes';
   if (t.kind === 'adt')
     return t.def.builtin ? builtinAutoTrait(solver, t, name, all) : programAdtAutoTrait(t, name, all);
   return 'yes';
