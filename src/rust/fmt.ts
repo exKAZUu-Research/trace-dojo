@@ -200,10 +200,7 @@ export class Formatter {
             return text;
           }
           default: {
-            // An `io::Error` shows the error it wraps by that error's own `Display`, when it is printed.
-            const wrapped = t.def.builtin === 'IoError' ? ioErrorPayload(v).wrapped : undefined;
-            if (wrapped) return this.display(wrapped.value, wrapped.type, spec, write);
-            return stdErrorText(t.def.builtin as string, v, spec, write);
+            return this.stdErrorDisplayText(t.def.builtin as string, v, spec, write);
           }
         }
       }
@@ -298,6 +295,13 @@ export class Formatter {
     }
   }
   /** An `io::Error`, the error it wraps showing its own `Debug` as it is printed, which a program's impl may print from. */
+  /** std's error types; an `io::Error` shows the error it wraps by that error's own `Display`, when it is printed. */
+  private stdErrorDisplayText(builtin: string, v: Value, spec: Spec, write?: WriteChunk): string {
+    const wrapped = builtin === 'IoError' ? ioErrorPayload(v).wrapped : undefined;
+    if (wrapped) return this.display(wrapped.value, wrapped.type, spec, write);
+    return stdErrorText(builtin, v, spec, write);
+  }
+
   private ioErrorText(v: Value, spec: Spec, indent: number | undefined, write?: WriteChunk): string {
     const { kind, wrapped } = ioErrorPayload(v);
     if (!wrapped) return emit(ioErrorDebug(v, indent), write);
