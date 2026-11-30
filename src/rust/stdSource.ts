@@ -1661,6 +1661,7 @@ pub mod pin {
     pub struct Pin<P>;
     impl<'a, T: ?Sized + super::marker::Unpin> Pin<&'a mut T> {
         pub fn new(pointer: &'a mut T) -> Pin<&'a mut T>;
+        pub fn get_mut(self) -> &'a mut T;
     }
     impl<P> Pin<P> {
         pub unsafe fn new_unchecked(pointer: P) -> Pin<P>;
@@ -1668,7 +1669,6 @@ pub mod pin {
     }
     impl<'a, T> Pin<&'a mut T> {
         pub fn as_mut(&mut self) -> Pin<&mut T>;
-        pub fn get_mut(self) -> &'a mut T;
         pub fn set(&mut self, value: T);
     }
     impl<T> Pin<Box<T>> {
