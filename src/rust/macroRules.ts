@@ -389,7 +389,9 @@ function matchUntilStop(fragment: string, tokens: Token[], start: number, follow
       end = closureParamsEnd(tokens, end);
       continue;
     }
-    depth = Math.max(0, depth + angleChange(leafText(tokens[end]), types || leafText(tokens[end - 1]) === '::', depth));
+    // In an expression, `<` opens generic arguments after `::`, and any `<` within those does (`::<Vec<i32>, E>`).
+    const opens = types || depth > 0 || leafText(tokens[end - 1]) === '::';
+    depth = Math.max(0, depth + angleChange(leafText(tokens[end]), opens, depth));
     end++;
   }
   return end > start ? end : -1;
