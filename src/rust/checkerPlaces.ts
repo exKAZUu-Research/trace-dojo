@@ -26,7 +26,8 @@ import {
 } from './types';
 
 /** While a match guard is checked, the bindings of its arm (and of the arms around it), which it may only read. */
-const guardLocals = new WeakMap<Checker['body'], Set<LocalVar>>();
+// Closures in the guard are checked as bodies of their own, so this is not kept per body.
+const guardLocals = new Set<LocalVar>();
 
 /** Requires a place to be mutable: rooted in a `mut` variable or behind a `&mut` reference. */
 export function requireMutablePlace(c: Checker, place: Expr, purpose: string, derefs: readonly DerefKind[] = []): void {
@@ -40,7 +41,7 @@ export function requireMutablePlace(c: Checker, place: Expr, purpose: string, de
   }
   if (root.kind === 'mutRef') return;
   const { local } = root;
-  if (guardLocals.get(c.body)?.has(local)) compileError(place.span, guardMessage(local));
+  if (guardLocals.has(local)) compileError(place.span, guardMessage(local));
   if (local.mutable) return;
   if (local.mode === 'refMut') return;
   if (local.mode === 'ref') {
@@ -57,15 +58,24 @@ export function requireMutablePlace(c: Checker, place: Expr, purpose: string, de
   );
 }
 
-export function withGuardLocals(c: Checker, locals: LocalVar[], run: () => void): void {
-  const outer = guardLocals.get(c.body);
-  guardLocals.set(c.body, new Set([...(outer ?? []), ...locals]));
+export function withGuardLocals(locals: LocalVar[], run: () => void): void {
+  const added = locals.filter((local) => !guardLocals.has(local));
+  for (const local of added) guardLocals.add(local);
   try {
     run();
   } finally {
-    if (outer) guardLocals.set(c.body, outer);
-    else guardLocals.delete(c.body);
+    for (const local of added) guardLocals.delete(local);
   }
+}
+
+/**
+ * The type a match guard sees a binding of its arm as: a `&mut` one (a `ref mut` binding's) only lends `&` there, so
+ * neither a call nor a closure borrows its referent mutably (E0596).
+ */
+export function guardView(local: LocalVar): Type {
+  const t = shallow(local.type);
+  if (t.kind !== 'ref' || !t.mutable || !guardLocals.has(local)) return local.type;
+  return { ...t, mutable: false };
 }
 
 function guardMessage(local: LocalVar): string {
@@ -146,7 +156,7 @@ function throughDerefs(c: Checker, operand: Expr, derefs: readonly DerefKind[]):
     type = derefOnce(c.program, current)?.type ?? type;
   }
   const base = placeRoot(c, operand);
-  if (base.kind === 'local' && guardLocals.get(c.body)?.has(base.local)) return base;
+  if (base.kind === 'local' && guardLocals.has(base.local)) return base;
   return base.kind !== 'sharedRef' && throughMutRef ? { kind: 'mutRef' } : base;
 }
 

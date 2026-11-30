@@ -3,7 +3,7 @@ import { lookupAssociatedConst } from './assocConsts';
 import type { Expr, PathAst, Span, TypeAst } from './ast';
 import type { Checker } from './checker';
 import { selfParamType } from './checkerCalls';
-import { checkFieldVisible } from './checkerPlaces';
+import { checkFieldVisible, guardView } from './checkerPlaces';
 import { argumentFor } from './genericArgs';
 import { normalize } from './infer';
 import {
@@ -48,7 +48,8 @@ export function pathExpr(c: Checker, expr: Extract<Expr, { kind: 'path' }>, expe
   c.annotations.paths.set(expr, res);
   // A destructor is not a value either (`let f = D::drop;`).
   if (res.kind === 'fn') rejectDropCall(res.fn, expr.span);
-  if (res.kind === 'const' && res.def.ast.isMutable && !c.body.rawBorrowing) {
+  // Only `&raw const S` of the whole static reads nothing of it; `&raw const S.x` does.
+  if (res.kind === 'const' && res.def.ast.isMutable && c.body.rawBorrowing !== expr) {
     c.requireUnsafe(expr.span, 'static mut を使うこと');
   }
   return typeOfRes(c, res, expr.span, expected);
@@ -65,7 +66,7 @@ export function typeOfRes(c: Checker, res: PathRes, span: Span, expected: Type |
   switch (res.kind) {
     case 'local':
     case 'capture': {
-      return res.local.type;
+      return guardView(res.local);
     }
     case 'fn': {
       const sig = c.instantiate(res.fn, res.typeArgs, span);

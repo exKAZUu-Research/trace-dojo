@@ -478,7 +478,7 @@ function matchExpr(c: Checker, expr: Extract<Expr, { kind: 'match' }>, expected:
 
 /** A guard sees the arm's bindings as shared, so it writes neither them nor through a `ref mut` one. */
 function checkGuard(c: Checker, guard: Condition[]): void {
-  withGuardLocals(c, [...(c.body.scopes.at(-1)?.values() ?? [])], () => {
+  withGuardLocals([...(c.body.scopes.at(-1)?.values() ?? [])], () => {
     for (const cond of guard) checkCondition(c, cond);
   });
 }
