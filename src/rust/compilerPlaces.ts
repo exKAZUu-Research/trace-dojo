@@ -513,6 +513,11 @@ function indexPanic(container: string | undefined, length: number, index: bigint
 
 /** The place a raw pointer points to; following a null pointer panics, as debug builds check. */
 export function pointee(pointer: RawPtr, span: Span): Place {
-  if (!pointer.place) throw new RustPanic('null pointer dereference occurred', span);
-  return pointer.place;
+  const { place } = pointer;
+  if (!place) throw new RustPanic('null pointer dereference occurred', span);
+  // A pointer one past an array's end may be formed, but not read or written through.
+  if (place instanceof ElementPlace && (place.index < 0 || place.index >= place.array.length)) {
+    throw new RustPanic('ポインタが配列の外を指しました（未定義の動作です）。', span);
+  }
+  return place;
 }
