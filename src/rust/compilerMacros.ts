@@ -181,8 +181,11 @@ function writeToFile(
   { format, newline, span }: WrittenText
 ): Value {
   if (kind === 'bytes') {
-    const written = formatPartly(format, frame).text + newline;
-    appendByteValues(writer, utf8Bytes(written, frame.runtime));
+    // A formatter that fails while the bytes take everything makes `write_fmt` panic, as for a standard stream.
+    const { text, failed } = formatPartly(format, frame);
+    appendByteValues(writer, utf8Bytes(text, frame.runtime));
+    if (failed) throw new RustPanic(IO_WRITE_FAILURE.message, span, IO_WRITE_FAILURE.location);
+    appendByteValues(writer, utf8Bytes(newline, frame.runtime));
     return writeResult(program, false);
   }
   const error =
