@@ -4,7 +4,7 @@ import type { Checker } from './checker';
 import { type CallSupport, type ClosureCapture, type CompiledFn, Compiler } from './compiler';
 import { derefAll, stripRefs } from './compilerCommon';
 import type { WriteChunk } from './debugText';
-import { Dropper } from './drops';
+import { dropInTurn, Dropper } from './drops';
 import { Formatter, type Spec } from './fmt';
 import { normalize } from './infer';
 import { compileError, type Module, type Program } from './items';
@@ -784,9 +784,11 @@ function dropFrameLocals(dropper: Dropper, frame: Frame, compiled: CompiledFn): 
   const others = compiled.info.locals
     .map((local) => local.slot)
     .filter((slot) => !bodySlots.includes(slot) && !params.has(slot));
-  dropper.dropSlots(frame, [...others.toSorted((a, b) => a - b), ...bodySlots]);
-  for (let index = paramSlots.length - 1; index >= 0; index--) {
-    dropper.dropSlots(frame, paramSlots[index]);
-    frame.paramLeftovers.get(index)?.();
-  }
+  dropInTurn(frame, [
+    () => dropper.dropSlots(frame, [...others.toSorted((a, b) => a - b), ...bodySlots]),
+    ...paramSlots
+      .map((slots, index) => [() => dropper.dropSlots(frame, slots), () => frame.paramLeftovers.get(index)?.()])
+      .toReversed()
+      .flat(),
+  ]);
 }

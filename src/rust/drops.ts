@@ -1,6 +1,6 @@
 import { normalize } from './infer';
 import type { Program } from './items';
-import { type Frame, MOVED, UNASSIGNED } from './runtime';
+import { Deadlock, type Frame, MOVED, RustPanic, UNASSIGNED, UnsupportedAtRun } from './runtime';
 import { concreteType, typeKey } from './runtimeTypes';
 import { type FnDef, type ImplDef, shallow, substitute, type Type, type TypeParam } from './types';
 import {
@@ -233,14 +233,15 @@ export class Dropper {
   /** Drops the variables of a frame's slots, the last declared first. */
   dropSlots(frame: Frame, slots: readonly number[]): void {
     if (!this.active) return;
-    for (let index = slots.length - 1; index >= 0; index--) {
-      const slot = slots[index];
-      this.dropSlot(frame, slot);
-      // The temporaries a `let` extended go after its variable, the last made first.
-      const held = frame.extendedTemporaries.get(slot);
-      frame.extendedTemporaries.delete(slot);
-      for (const release of held?.toReversed() ?? []) release();
-    }
+    dropInTurn(
+      frame,
+      slots.toReversed().flatMap((slot) => {
+        // The temporaries a `let` extended go after its variable, the last made first.
+        const held = frame.extendedTemporaries.get(slot) ?? [];
+        frame.extendedTemporaries.delete(slot);
+        return [() => this.dropSlot(frame, slot), ...held.toReversed()];
+      })
+    );
   }
 
   private dropSlot(frame: Frame, slot: number): void {
@@ -265,6 +266,21 @@ export class Dropper {
       return self.kind === 'adt' && self.def === t.def;
     });
   }
+}
+
+/** Runs `drops` in order, going on past a panic as unwinding does, then passes the first panic on. */
+export function dropInTurn(frame: Frame, drops: readonly (() => void)[]): void {
+  let panic: RustPanic | undefined;
+  for (const drop of drops) {
+    try {
+      drop();
+    } catch (error) {
+      if (!(error instanceof RustPanic) || error instanceof UnsupportedAtRun || error instanceof Deadlock) throw error;
+      frame.runtime.noteLeaving(error);
+      panic ??= error;
+    }
+  }
+  if (panic) throw panic;
 }
 
 /** A `Sender`, or a `BufWriter`, going: which passes on what the buffer holds, ignoring a failure as std. */
