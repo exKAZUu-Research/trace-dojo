@@ -10959,6 +10959,20 @@ void main() {
   });
 });
 
+test('Dart file aliases share a partial UTF-8 character with standard input', () => {
+  const program = `import 'dart:io';
+void main() {
+  print(stdin.readByteSync());
+  print(File('/dev/stdin').lengthSync());
+  print(File('/dev/fd/0').readAsBytesSync());
+  print(stdin.readByteSync());
+}`;
+  expect(executeProgram('dart', program, { stdin: 'あZ' })).toMatchObject({
+    kind: 'executed',
+    stdout: '227\n3\n[129, 130, 90]\n-1\n',
+  });
+});
+
 // Dart SDK 3.13.7 (`dart run`) on macOS prints the expected output, whose errno for a non-empty directory is macOS's.
 test('Dart reads standard input and the files of its run with the SDK messages', () => {
   const program = `import 'dart:convert';

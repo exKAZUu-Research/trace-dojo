@@ -8,7 +8,7 @@ import {
 } from '../../interpreter/programIo';
 import type { Runtime } from '../runtime';
 import { coreTypes, interfaceType } from '../types';
-import type { DartObject, NativeState, Value } from '../values';
+import { type DartObject, DartPackedList, type NativeState, type Value } from '../values';
 import { STRICT_UTF8, textOfWrittenBytes } from './nativeConvert';
 import { define, intArg, stringArg, throwUnavailable } from './nativeSupport';
 
@@ -101,10 +101,6 @@ function isStreamPath(files: VirtualFileSystem, path: string): boolean {
   }
 }
 
-function intList(runtime: Runtime, values: number[]): Value {
-  return runtime.links.newList(runtime, interfaceType(coreTypes.int), values.map(BigInt), true);
-}
-
 /**
  * What Dart's standard input has of its own, the one place it is kept: whether its stream has a listener, and the
  * UTF-8 bytes of the character `readByteSync` has read part of the encoding of. Whether the stream has read the
@@ -175,17 +171,14 @@ define('Stdin._readByte', (runtime) => {
     let character = reader.read();
     if (character === undefined) return -1n;
     if (/[\uD800-\uDBFF]/u.test(character) && !reader.isAtEnd) character += reader.read() ?? '';
-    state.pendingBytes = [...new TextEncoder().encode(character)];
+    state.pendingBytes = [...UTF8_ENCODER.encode(character)];
   }
   return BigInt(state.pendingBytes.shift() as number);
 });
 
 define('Stdin._readRest', (runtime) => {
-  const state = stdinStateOf(runtime);
   runtime.io.stdin.isClosed = true;
-  const pending = state.pendingBytes;
-  state.pendingBytes = [];
-  return intList(runtime, [...pending, ...new TextEncoder().encode(runtime.io.stdin.reader.readRest())]);
+  return packedBytes(runtime, remainingStdinBytes(runtime, true));
 });
 
 define('_sleep', (runtime, _self, [milliseconds]) => {
@@ -209,31 +202,56 @@ define('FileSystemEntity._isSameFile', (runtime, _self, [path1, path2]) =>
   filesOf(runtime).isSameFile(stringArg(runtime, path1, 'path1'), stringArg(runtime, path2, 'path2'))
 );
 
-define('_File._read', (runtime, _self, [path, failure]) => readFileAt(runtime, path, failure, true));
-
-define('_File._peek', (runtime, _self, [path, failure]) => readFileAt(runtime, path, failure, false));
+define('_File._read', (runtime, _self, [path, failure]) => readFileAt(runtime, path, failure, 'text'));
+define('_File._readBytes', (runtime, _self, [path, failure]) => readFileAt(runtime, path, failure, 'bytes'));
+define('_File._length', (runtime, _self, [path, failure]) => readFileAt(runtime, path, failure, 'length'));
 
 /**
  * A file's text, where a path the shared file system resolves to standard input (`/dev/stdin`, `/dev/fd/0`) gives
  * it, as ProgramIO's readers of every language do: what remains of it for a read, which consumes it, and for a length
  * or an open, which do not, as the VM answers for standard input that a pipe gives.
  */
-function readFileAt(runtime: Runtime, path: Value, failure: Value, consumes: boolean): string {
+function readFileAt(runtime: Runtime, path: Value, failure: Value, form: 'text' | 'bytes' | 'length'): Value {
   const filePath = stringArg(runtime, path, 'path');
   const stream = withFileErrors(runtime, failure as string, () => filesOf(runtime).resolveStreamPath(filePath));
   if (stream === 'stdin') {
-    if (consumes) return restOfStdin(runtime);
-    const { reader } = runtime.io.stdin;
-    return reader.text.slice(reader.position);
+    const bytes = remainingStdinBytes(runtime, form !== 'length');
+    if (form === 'text') return decodeStdinFile(runtime, filePath, bytes);
+    return form === 'length' ? BigInt(bytes.length) : packedBytes(runtime, bytes);
   }
-  return withFileErrors(runtime, failure as string, () => filesOf(runtime).readFile(filePath));
+  const text = withFileErrors(runtime, failure as string, () => filesOf(runtime).readFile(filePath));
+  if (form === 'text') return text;
+  runtime.spendString(text.length);
+  const bytes = UTF8_ENCODER.encode(text);
+  return form === 'length' ? BigInt(bytes.length) : packedBytes(runtime, bytes);
 }
 
-function restOfStdin(runtime: Runtime): string {
+function remainingStdinBytes(runtime: Runtime, consume: boolean): Uint8Array {
+  const state = stdinStateOf(runtime);
   const { reader } = runtime.io.stdin;
-  let text = '';
-  for (let character = reader.read(); character !== undefined; character = reader.read()) text += character;
-  return text;
+  const text = consume ? reader.readRest() : reader.text.slice(reader.position);
+  runtime.spendString(text.length);
+  const remaining = UTF8_ENCODER.encode(text);
+  const pending = state.pendingBytes;
+  if (pending.length === 0) return remaining;
+  const bytes = new Uint8Array(pending.length + remaining.length);
+  bytes.set(pending);
+  bytes.set(remaining, pending.length);
+  if (consume) state.pendingBytes = [];
+  return bytes;
+}
+
+function decodeStdinFile(runtime: Runtime, path: string, bytes: Uint8Array): string {
+  try {
+    return STRICT_UTF8.decode(bytes);
+  } catch {
+    return runtime.throwError('FileSystemException', '', ["Failed to decode data using encoding 'utf-8'", path]);
+  }
+}
+
+function packedBytes(runtime: Runtime, bytes: Uint8Array): Value {
+  runtime.allocate(bytes.length + 1);
+  return new DartPackedList(runtime.links.classNamed('_Uint8List'), bytes);
 }
 
 // The VM writes a string's UTF-8 encoding, in which an unpaired surrogate becomes U+FFFD.
