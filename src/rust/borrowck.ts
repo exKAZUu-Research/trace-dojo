@@ -898,15 +898,21 @@ export class BorrowChecker {
     }
   }
 
-  /** Moving a part out of a value whose type has a `Drop` impl would leave its `drop` a partly moved value (E0509). */
+  /**
+   * Rejects a move out of a place inside a value whose type implements Drop (E0509), whose `drop` would see it partly
+   * moved. rustc reads the place's
+   * projections from its base, so a reference on the way reports moving out of a reference (E0507) instead.
+   */
   private checkDropMove(expr: Expr): void {
-    let current = expr;
-    while (current.kind === 'field' || (current.kind === 'unary' && current.op === '*')) {
-      if (current.kind === 'field') {
-        const t = typeAfter(current.operand.ty, this.annotations.fields.get(current)?.derefs ?? []);
-        if (t?.kind === 'adt' && this.dropImpls.has(t.def)) cannotMoveOutOfDrop(current, t.def);
-      }
-      current = current.operand;
+    for (const step of projectionsFromBase(expr)) {
+      const derefs = step.kind === 'field' ? (this.annotations.fields.get(step)?.derefs ?? []) : [];
+      const throughReference =
+        step.kind === 'field'
+          ? derefs.some((kind) => kind === 'ref' || kind === 'mutRef')
+          : isReference(step.operand.ty);
+      if (throughReference) this.cannotMoveOut(expr, '');
+      const t = step.kind === 'field' ? typeAfter(step.operand.ty, derefs) : undefined;
+      if (t?.kind === 'adt' && this.dropImpls.has(t.def)) cannotMoveOutOfDrop(step, t.def);
     }
   }
 
@@ -1050,4 +1056,14 @@ function isReference(type: Type | undefined): boolean {
 
 function diverges(ret: Type): boolean {
   return normalize(shallow(ret)).kind === 'never';
+}
+
+/** A place's fields and dereferences, from the one nearest its base. */
+function projectionsFromBase(expr: Expr): Extract<Expr, { kind: 'field' | 'unary' }>[] {
+  const steps: Extract<Expr, { kind: 'field' | 'unary' }>[] = [];
+  for (let current = expr; current.kind === 'field' || (current.kind === 'unary' && current.op === '*');) {
+    steps.unshift(current);
+    current = current.operand;
+  }
+  return steps;
 }
