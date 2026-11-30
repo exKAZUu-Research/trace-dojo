@@ -58,12 +58,22 @@ namespace System.Collections.Generic {
     void IntersectWith(IEnumerable<T> other);
     void ExceptWith(IEnumerable<T> other);
     void SymmetricExceptWith(IEnumerable<T> other);
+    bool IsProperSubsetOf(IEnumerable<T> other);
+    bool IsProperSupersetOf(IEnumerable<T> other);
     bool IsSubsetOf(IEnumerable<T> other);
     bool IsSupersetOf(IEnumerable<T> other);
     bool Overlaps(IEnumerable<T> other);
     bool SetEquals(IEnumerable<T> other);
   }
-  public interface IReadOnlySet<T> : IReadOnlyCollection<T> { bool Contains(T item); }
+  public interface IReadOnlySet<T> : IReadOnlyCollection<T> {
+    bool Contains(T item);
+    bool IsProperSubsetOf(IEnumerable<T> other);
+    bool IsProperSupersetOf(IEnumerable<T> other);
+    bool IsSubsetOf(IEnumerable<T> other);
+    bool IsSupersetOf(IEnumerable<T> other);
+    bool Overlaps(IEnumerable<T> other);
+    bool SetEquals(IEnumerable<T> other);
+  }
   public interface IReadOnlyDictionary<TKey, TValue> : IReadOnlyCollection<KeyValuePair<TKey, TValue>> {
     TValue this[TKey key] { get; }
     IEnumerable<TKey> Keys { get; }
@@ -128,6 +138,7 @@ namespace System.Collections.Generic {
     public void CopyTo(T[] array);
     public void CopyTo(T[] array, int arrayIndex);
     public void CopyTo(int index, T[] array, int arrayIndex, int count);
+    public int EnsureCapacity(int capacity);
     public bool Exists(Predicate<T> match);
     public T? Find(Predicate<T> match);
     public List<T> FindAll(Predicate<T> match);
@@ -254,6 +265,7 @@ namespace System.Collections.Generic {
     public TValue this[TKey key] { get; set; }
     public ICollection<TKey> Keys { get; }
     public ICollection<TValue> Values { get; }
+    public IComparer<TKey> Comparer { get; }
     public void Add(TKey key, TValue value);
     public void Clear();
     public bool ContainsKey(TKey key);
@@ -275,6 +287,8 @@ namespace System.Collections.Generic {
     public TValue this[TKey key] { get; set; }
     public IList<TKey> Keys { get; }
     public IList<TValue> Values { get; }
+    public int Capacity { get; set; }
+    public IComparer<TKey> Comparer { get; }
     public void Add(TKey key, TValue value);
     public void Clear();
     public bool ContainsKey(TKey key);
@@ -284,9 +298,14 @@ namespace System.Collections.Generic {
     private void CopyTo(KeyValuePair<TKey, TValue>[] array, int index);
     public bool ContainsValue(TValue value);
     public IEnumerator<KeyValuePair<TKey, TValue>> GetEnumerator();
+    public TKey GetKeyAtIndex(int index);
+    public TValue GetValueAtIndex(int index);
     public int IndexOfKey(TKey key);
+    public int IndexOfValue(TValue value);
     public bool Remove(TKey key);
     public void RemoveAt(int index);
+    public void SetValueAtIndex(int index, TValue value);
+    public void TrimExcess();
     public bool TryGetValue(TKey key, out TValue value);
   }
   public class HashSet<T> : ISet<T>, IReadOnlySet<T> {
@@ -297,12 +316,15 @@ namespace System.Collections.Generic {
     public HashSet(IEqualityComparer<T>? comparer);
     public HashSet(IEnumerable<T> collection, IEqualityComparer<T>? comparer);
     public int Count { get; }
+    public int Capacity { get; }
+    public IEqualityComparer<T> Comparer { get; }
     bool ICollection<T>.IsReadOnly { get; }
     public bool Add(T item);
     public void Clear();
     public bool Contains(T item);
     public void CopyTo(T[] array);
     public void CopyTo(T[] array, int arrayIndex);
+    public int EnsureCapacity(int capacity);
     public void ExceptWith(IEnumerable<T> other);
     public Enumerator GetEnumerator();
     public void IntersectWith(IEnumerable<T> other);
@@ -315,6 +337,8 @@ namespace System.Collections.Generic {
     public int RemoveWhere(Predicate<T> match);
     public bool SetEquals(IEnumerable<T> other);
     public void SymmetricExceptWith(IEnumerable<T> other);
+    public void TrimExcess();
+    public void TrimExcess(int capacity);
     public bool TryGetValue(T equalValue, out T actualValue);
     public void UnionWith(IEnumerable<T> other);
     public struct Enumerator : IEnumerator<T> {
@@ -333,6 +357,7 @@ namespace System.Collections.Generic {
     bool ICollection<T>.IsReadOnly { get; }
     public T? Min { get; }
     public T? Max { get; }
+    public IComparer<T> Comparer { get; }
     public bool Add(T item);
     public void Clear();
     public bool Contains(T item);
@@ -341,6 +366,8 @@ namespace System.Collections.Generic {
     public IEnumerator<T> GetEnumerator();
     public SortedSet<T> GetViewBetween(T? lowerValue, T? upperValue);
     public void IntersectWith(IEnumerable<T> other);
+    public bool IsProperSubsetOf(IEnumerable<T> other);
+    public bool IsProperSupersetOf(IEnumerable<T> other);
     public bool IsSubsetOf(IEnumerable<T> other);
     public bool IsSupersetOf(IEnumerable<T> other);
     public bool Overlaps(IEnumerable<T> other);
@@ -349,6 +376,7 @@ namespace System.Collections.Generic {
     public IEnumerable<T> Reverse();
     public bool SetEquals(IEnumerable<T> other);
     public void SymmetricExceptWith(IEnumerable<T> other);
+    public bool TryGetValue(T equalValue, out T actualValue);
     public void UnionWith(IEnumerable<T> other);
   }
   public class Queue<T> : IReadOnlyCollection<T>, System.Collections.ICollection {
@@ -356,8 +384,11 @@ namespace System.Collections.Generic {
     public Queue(int capacity);
     public Queue(IEnumerable<T> collection);
     public int Count { get; }
+    public int Capacity { get; }
     public void Clear();
     public bool Contains(T item);
+    public void CopyTo(T[] array, int arrayIndex);
+    public int EnsureCapacity(int capacity);
     public T Dequeue();
     public void Enqueue(T item);
     public Enumerator GetEnumerator();
@@ -366,6 +397,7 @@ namespace System.Collections.Generic {
     public bool TryDequeue(out T result);
     public bool TryPeek(out T result);
     public void TrimExcess();
+    public void TrimExcess(int capacity);
     public struct Enumerator : IEnumerator<T> {
       public T Current { get; }
       public bool MoveNext();
@@ -378,8 +410,11 @@ namespace System.Collections.Generic {
     public Stack(int capacity);
     public Stack(IEnumerable<T> collection);
     public int Count { get; }
+    public int Capacity { get; }
     public void Clear();
     public bool Contains(T item);
+    public void CopyTo(T[] array, int arrayIndex);
+    public int EnsureCapacity(int capacity);
     public Enumerator GetEnumerator();
     public T Peek();
     public T Pop();
@@ -388,6 +423,7 @@ namespace System.Collections.Generic {
     public bool TryPeek(out T result);
     public bool TryPop(out T result);
     public void TrimExcess();
+    public void TrimExcess(int capacity);
     public struct Enumerator : IEnumerator<T> {
       public T Current { get; }
       public bool MoveNext();
@@ -430,13 +466,32 @@ namespace System.Collections.Generic {
     public PriorityQueue(IComparer<TPriority>? comparer);
     public PriorityQueue(int initialCapacity);
     public int Count { get; }
+    public int Capacity { get; }
+    public IComparer<TPriority> Comparer { get; }
+    public UnorderedItemsCollection UnorderedItems { get; }
     public void Clear();
     public TElement Dequeue();
+    public TElement DequeueEnqueue(TElement element, TPriority priority);
     public void Enqueue(TElement element, TPriority priority);
     public TElement EnqueueDequeue(TElement element, TPriority priority);
+    public void EnqueueRange(IEnumerable<(TElement Element, TPriority Priority)> items);
+    public void EnqueueRange(IEnumerable<TElement> elements, TPriority priority);
+    public int EnsureCapacity(int capacity);
     public TElement Peek();
+    public bool Remove(TElement element, out TElement removedElement, out TPriority priority, IEqualityComparer<TElement>? equalityComparer = null);
+    public void TrimExcess();
     public bool TryDequeue(out TElement element, out TPriority priority);
     public bool TryPeek(out TElement element, out TPriority priority);
+    public sealed class UnorderedItemsCollection : IReadOnlyCollection<(TElement Element, TPriority Priority)>, System.Collections.ICollection {
+      public int Count { get; }
+      public Enumerator GetEnumerator();
+      public struct Enumerator : IEnumerator<(TElement Element, TPriority Priority)> {
+        public (TElement Element, TPriority Priority) Current { get; }
+        public bool MoveNext();
+        public void Dispose();
+        private void Reset();
+      }
+    }
   }
   public class KeyNotFoundException : SystemException {
     public KeyNotFoundException();
@@ -447,6 +502,7 @@ namespace System.Collections.Generic {
     public static TValue? GetValueOrDefault<TKey, TValue>(this IReadOnlyDictionary<TKey, TValue> dictionary, TKey key);
     public static TValue GetValueOrDefault<TKey, TValue>(this IReadOnlyDictionary<TKey, TValue> dictionary, TKey key, TValue defaultValue);
     public static bool TryAdd<TKey, TValue>(this IDictionary<TKey, TValue> dictionary, TKey key, TValue value);
+    public static bool Remove<TKey, TValue>(this IDictionary<TKey, TValue> dictionary, TKey key, out TValue value);
     public static System.Collections.ObjectModel.ReadOnlyDictionary<TKey, TValue> AsReadOnly<TKey, TValue>(this IDictionary<TKey, TValue> dictionary) where TKey : notnull;
   }
 }
@@ -454,6 +510,7 @@ namespace System.Collections.Generic {
 namespace System.Collections.ObjectModel {
   public class ReadOnlyCollection<T> : IList<T>, IReadOnlyList<T> {
     public ReadOnlyCollection(IList<T> list);
+    public static ReadOnlyCollection<T> Empty { get; }
     public int Count { get; }
     bool ICollection<T>.IsReadOnly { get; }
     public T this[int index] { get; private set; }
@@ -543,6 +600,8 @@ namespace System.Linq {
     public static IEnumerable<TSource> Intersect<TSource>(this IEnumerable<TSource> first, IEnumerable<TSource> second);
     public static IEnumerable<TSource> IntersectBy<TSource, TKey>(this IEnumerable<TSource> first, IEnumerable<TKey> second, Func<TSource, TKey> keySelector);
     public static IEnumerable<TResult> Join<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, TInner, TResult> resultSelector);
+    public static IEnumerable<TResult> LeftJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, TInner?, TResult> resultSelector);
+    public static IEnumerable<TResult> LeftJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, TInner?, TResult> resultSelector, IEqualityComparer<TKey>? comparer);
     public static TSource Last<TSource>(this IEnumerable<TSource> source);
     public static TSource Last<TSource>(this IEnumerable<TSource> source, Func<TSource, bool> predicate);
     public static TSource? LastOrDefault<TSource>(this IEnumerable<TSource> source);
@@ -588,12 +647,15 @@ namespace System.Linq {
     public static IEnumerable<int> Range(int start, int count);
     public static IEnumerable<TResult> Repeat<TResult>(TResult element, int count);
     public static IEnumerable<TSource> Reverse<TSource>(this IEnumerable<TSource> source);
+    public static IEnumerable<TResult> RightJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter?, TInner, TResult> resultSelector);
+    public static IEnumerable<TResult> RightJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter?, TInner, TResult> resultSelector, IEqualityComparer<TKey>? comparer);
     public static IEnumerable<TResult> Select<TSource, TResult>(this IEnumerable<TSource> source, Func<TSource, TResult> selector);
     public static IEnumerable<TResult> Select<TSource, TResult>(this IEnumerable<TSource> source, Func<TSource, int, TResult> selector);
     public static IEnumerable<TResult> SelectMany<TSource, TResult>(this IEnumerable<TSource> source, Func<TSource, IEnumerable<TResult>> selector);
     public static IEnumerable<TResult> SelectMany<TSource, TResult>(this IEnumerable<TSource> source, Func<TSource, int, IEnumerable<TResult>> selector);
     public static IEnumerable<TResult> SelectMany<TSource, TCollection, TResult>(this IEnumerable<TSource> source, Func<TSource, IEnumerable<TCollection>> collectionSelector, Func<TSource, TCollection, TResult> resultSelector);
     public static bool SequenceEqual<TSource>(this IEnumerable<TSource> first, IEnumerable<TSource> second);
+    public static IEnumerable<TSource> Shuffle<TSource>(this IEnumerable<TSource> source);
     public static TSource Single<TSource>(this IEnumerable<TSource> source);
     public static TSource Single<TSource>(this IEnumerable<TSource> source, Func<TSource, bool> predicate);
     public static TSource? SingleOrDefault<TSource>(this IEnumerable<TSource> source);
@@ -695,6 +757,7 @@ namespace System.Text {
     public StringBuilder(string? value, int capacity);
     public int Length { get; set; }
     public int Capacity { get; set; }
+    public int MaxCapacity { get; }
     public char this[int index] { get; set; }
     public StringBuilder Append(bool value);
     public StringBuilder Append(char value);
@@ -726,6 +789,8 @@ namespace System.Text {
     public StringBuilder AppendLine();
     public StringBuilder AppendLine(string? value);
     public StringBuilder Clear();
+    public void CopyTo(int sourceIndex, char[] destination, int destinationIndex, int count);
+    public int EnsureCapacity(int capacity);
     public bool Equals(StringBuilder? sb);
     public StringBuilder Insert(int index, bool value);
     public StringBuilder Insert(int index, char value);

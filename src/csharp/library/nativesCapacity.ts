@@ -1,0 +1,147 @@
+/**
+ * The capacity members of the generic collections, and the constructors that size a collection by its source: .NET
+ * shows the length of each one's backing array, which grows and shrinks by its own rules.
+ */
+import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
+import { CsObject, type Value } from '../values';
+import { expandedPrime, primeAtLeast } from './hashtable';
+import { iterate } from './iteration';
+import {
+  chargedElements,
+  defaultEqualityComparer,
+  hashOfState,
+  HashState,
+  listOf,
+  newHashState,
+  sequenceOf,
+  SequenceState,
+} from './nativesCollections';
+import { collectionCount } from './nativesLinq';
+import { setNative } from './objectCollections';
+import { failNegative, failNull, failOutOfRange, typeArgument } from './support';
+
+const LIST = 'System.Collections.Generic.List`1';
+const HASH_SET = 'System.Collections.Generic.HashSet`1';
+/** .NET trims a set made from a sequence whose capacity is over this many times its count. */
+const SHRINK_THRESHOLD = 3;
+
+/** `ArgumentOutOfRangeException.ThrowIfLessThan` of a capacity below the count. */
+function checkTrimCapacity(call: NativeCall, capacity: number, count: number): void {
+  if (capacity < count)
+    failOutOfRange(
+      call,
+      'capacity',
+      `capacity ('${capacity}') must be greater than or equal to '${count}'.`,
+      String(capacity)
+    );
+}
+
+function trimSet(call: NativeCall, state: HashState, capacity: number): void {
+  checkTrimCapacity(call, capacity, state.count);
+  const size = primeAtLeast(capacity);
+  if (size < state.capacity) state.compact(size);
+}
+
+/**
+ * A set made from a sequence, as .NET makes it: a copy of a set of the same comparer, which keeps its capacity and its
+ * free slots while it is not too large, or else the elements added to a set sized by the source's count, trimmed when
+ * duplicates left it mostly empty.
+ */
+const setFromCollection: NativeMethod = (call, receiver, [source, comparer]) => {
+  if (source === undefined) failNull('collection');
+  const state = newHashState(call, comparer as Value, typeArgument(call), undefined);
+  setNative(receiver, state);
+  const other = source instanceof CsObject && source.native instanceof HashState ? source.native : undefined;
+  if (other && !other.valueType && other.comparer === state.comparer) {
+    if (other.count === 0) return;
+    if (expandedPrime(other.count + 1) >= other.capacity) {
+      state.cloneFrom(other);
+      return;
+    }
+    state.capacity = primeAtLeast(other.count);
+  } else {
+    const count = collectionCount(call, source as Value, state.keyType) ?? 0;
+    if (count > 0) state.capacity = primeAtLeast(count);
+  }
+  for (const item of iterate(call, source as Value, 'collection')) state.insert(item, undefined, false);
+  const used = state.entries.length;
+  if (used > 0 && Math.trunc(state.capacity / used) > SHRINK_THRESHOLD) trimSet(call, state, state.count);
+  return;
+};
+
+defineNatives({
+  [`${LIST}.EnsureCapacity`]: (call, receiver, [capacity]) => {
+    const list = listOf(receiver);
+    if ((capacity as number) < 0) failOutOfRange(call, 'capacity', 'Non-negative number required.');
+    list.ensureCapacity(capacity as number);
+    return list.capacity;
+  },
+  [`${HASH_SET}..ctor(IEnumerable<T>)`]: setFromCollection,
+  [`${HASH_SET}..ctor(IEnumerable<T>, IEqualityComparer<T>?)`]: setFromCollection,
+  [`${HASH_SET}.get_Capacity`]: (_call, receiver) => hashOfState(receiver).capacity,
+  [`${HASH_SET}.get_Comparer`]: (call, receiver) => {
+    const state = hashOfState(receiver);
+    return state.comparer ?? defaultEqualityComparer(call, state.keyType);
+  },
+  [`${HASH_SET}.EnsureCapacity`]: (call, receiver, [capacity]) => {
+    const state = hashOfState(receiver);
+    if ((capacity as number) < 0)
+      failOutOfRange(call, 'capacity', 'Specified argument was out of the range of valid values.');
+    if (state.capacity < (capacity as number)) state.capacity = primeAtLeast(capacity as number);
+    return state.capacity;
+  },
+  [`${HASH_SET}.TrimExcess()`]: (call, receiver) => {
+    const state = hashOfState(receiver);
+    trimSet(call, state, state.count);
+    return;
+  },
+  [`${HASH_SET}.TrimExcess(int)`]: (call, receiver, [capacity]) => {
+    trimSet(call, hashOfState(receiver), capacity as number);
+    return;
+  },
+});
+
+/** The capacity of the array that .NET's `EnumerableHelpers.ToArray` reads a sequence of unknown length into. */
+function bufferCapacity(length: number): number {
+  if (length === 0) return 0;
+  let capacity = 4;
+  while (capacity < length) capacity *= 2;
+  return capacity;
+}
+
+for (const name of ['Queue', 'Stack'] as const) {
+  const prefix = `System.Collections.Generic.${name}\`1`;
+  defineNatives({
+    [`${prefix}..ctor(IEnumerable<T>)`]: (call, receiver, [source]) => {
+      const isSized = source !== undefined && collectionCount(call, source as Value, typeArgument(call)) !== undefined;
+      const state = new SequenceState(chargedElements(call, source as Value), name === 'Stack', typeArgument(call));
+      state.capacity = isSized ? state.items.length : bufferCapacity(state.items.length);
+      return setNative(receiver, state);
+    },
+    [`${prefix}.get_Capacity`]: (_call, receiver) => sequenceOf(receiver).capacity,
+    [`${prefix}.EnsureCapacity`]: (call, receiver, [capacity]) => {
+      const state = sequenceOf(receiver);
+      if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
+      if (state.capacity < (capacity as number)) state.grow(capacity as number);
+      return state.capacity;
+    },
+    [`${prefix}.TrimExcess()`]: (_call, receiver) => {
+      const state = sequenceOf(receiver);
+      if (state.count < Math.trunc(state.capacity * 0.9)) {
+        state.capacity = state.count;
+        state.version++;
+      }
+      return;
+    },
+    [`${prefix}.TrimExcess(int)`]: (call, receiver, [capacity]) => {
+      const state = sequenceOf(receiver);
+      if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
+      checkTrimCapacity(call, capacity as number, state.count);
+      if (state.capacity !== capacity) {
+        state.capacity = capacity as number;
+        state.version++;
+      }
+      return;
+    },
+  });
+}

@@ -25,10 +25,12 @@ import {
   newList,
   sortChecked,
 } from './nativesCollections';
+import { shuffleUnseeded } from './nativesRandom';
 import { stableSort } from './sort';
 import {
   arrayOfBuffer,
   bufferedElements,
+  callImplementation,
   evaluatorOf,
   fail,
   failNull,
@@ -378,33 +380,38 @@ function delegateCall(call: NativeCall, delegate: Value, name: string): (...args
 }
 
 /**
- * `Join` and `GroupJoin`: each outer element with the inner elements whose key equals its own, or none for a null key,
- * which `results` turns into the query's elements.
+ * `Join`, `GroupJoin`, `LeftJoin`, and `RightJoin`: each element of the driving sequence, the outer one or for
+ * `RightJoin` the inner one, with the other's elements whose key equals its own, or none for a null key, which
+ * `results` turns into the query's elements.
  */
 function joinQuery(
   call: NativeCall,
-  [outer, inner, outerKey, innerKey, resultSelector]: Value[],
+  [outer, inner, outerKey, innerKey, resultSelector, comparer]: Value[],
   name: string,
-  results: (item: Value, group: Value[] | undefined, resultOf: (...args: Value[]) => Value) => Iterable<Value>
+  results: (item: Value, group: Value[] | undefined, resultOf: (...args: Value[]) => Value) => Iterable<Value>,
+  isDrivenByInner = false
 ): Value {
+  const outers = source(call, outer, 'outer');
+  const inners = source(call, inner, 'inner');
   const outerKeyOf = delegateCall(call, outerKey, 'outerKeySelector');
   const innerKeyOf = delegateCall(call, innerKey, 'innerKeySelector');
   const resultOf = delegateCall(call, resultSelector, 'resultSelector');
-  const outers = source(call, outer, 'outer');
-  const inners = source(call, inner, 'inner');
+  const [driving, drivingKeyOf, looked, lookedKeyOf] = isDrivenByInner
+    ? [inners, innerKeyOf, outers, outerKeyOf]
+    : [outers, outerKeyOf, inners, innerKeyOf];
   return query(call, call.typeArgs[3], name, [outer, inner], function* () {
     const keyType = call.typeArgs[2];
-    const equality = equalityOf(call, undefined, keyType);
-    // .NET reads the inner sequence only once the outer one has an element.
+    const equality = equalityOf(call, comparer, keyType);
+    // .NET reads the other sequence only once the driving one has an element.
     let groupsByHash: Map<number, { key: Value; elements: Value[] }[]> | undefined;
-    for (const item of outers) {
+    for (const item of driving) {
       groupsByHash ??= Map.groupBy(
-        groupsOf(call, inners, innerKeyOf, (element) => element, undefined, keyType).filter(
+        groupsOf(call, looked, lookedKeyOf, (element) => element, comparer, keyType).filter(
           (group) => group.key !== undefined
         ),
         (group) => equality.hash(group.key)
       );
-      const key = outerKeyOf(item);
+      const key = drivingKeyOf(item);
       const group =
         key === undefined
           ? undefined
@@ -412,6 +419,11 @@ function joinQuery(
       yield* results(item, group?.elements, resultOf);
     }
   });
+}
+
+/** The result of each match, selected as it is read, so a query that stops early selects no more. */
+function* matchResults(matches: Value[], select: (match: Value) => Value): Generator<Value> {
+  for (const match of matches) yield select(match);
 }
 
 /**
@@ -436,6 +448,19 @@ function predicateQuery(
 function source(call: NativeCall, value: Value, name = 'source'): Iterable<Value> {
   if (value === undefined) failNull(name);
   return { [Symbol.iterator]: () => iterate(call, value, name) };
+}
+
+/**
+ * The count of a sequence that is an `ICollection<T>` in .NET, which a collection made from it sizes itself by, or
+ * undefined: a collection's or an array's, or a LINQ iterator's that is an `IList<T>` there, as `Range`'s is.
+ */
+export function collectionCount(call: NativeCall, items: Value, elementType: Type): number | undefined {
+  if (items instanceof CsObject && items.native instanceof QueryState)
+    return items.native.shape ? cheapCount(call, items) : undefined;
+  const collection = libraryType(call, 'System.Collections.Generic.ICollection', [elementType]);
+  if (!evaluatorOf(call).isInstanceOf(items, collection)) return undefined;
+  const count = collection.symbol.properties.find((property) => property.name === 'Count')?.getter as MethodSymbol;
+  return callImplementation(call, count, items, []) as number;
 }
 
 /** The element count of a collection that knows it without enumerating, as `Count()` reads it. */
@@ -1137,11 +1162,30 @@ const linq: Record<string, NativeMethod> = {
     ]),
   [`${ENUMERABLE}.Join`]: (call, _receiver, args) =>
     joinQuery(call, args as Value[], generatedIterator(call, 'JoinIterator', 126), (item, group, resultOf) =>
-      // Each pair's result is selected as it is read, so a query that stops early selects no more.
-      (function* () {
-        for (const match of group ?? []) yield resultOf(item, match);
-      })()
+      matchResults(group ?? [], (match) => resultOf(item, match))
     ),
+  // An element without a match pairs with the default of the other side's type.
+  [`${ENUMERABLE}.LeftJoin`]: (call, _receiver, args) =>
+    joinQuery(call, args as Value[], generatedIterator(call, 'LeftJoinIterator', 138), (item, group, resultOf) =>
+      matchResults(group ?? [evaluatorOf(call).defaultOf(call.typeArgs[1])], (match) => resultOf(item, match))
+    ),
+  [`${ENUMERABLE}.RightJoin`]: (call, _receiver, args) =>
+    joinQuery(
+      call,
+      args as Value[],
+      generatedIterator(call, 'RightJoinIterator', 248),
+      (item, group, resultOf) =>
+        matchResults(group ?? [evaluatorOf(call).defaultOf(call.typeArgs[0])], (match) => resultOf(match, item)),
+      true
+    ),
+  [`${ENUMERABLE}.Shuffle`]: (call, _receiver, [items]) => {
+    const all = source(call, items as Value);
+    return query(call, call.typeArgs[0], iteratorName('ShuffleIterator', call.typeArgs), [items as Value], () => {
+      const buffered = bufferedElements(call, all);
+      shuffleUnseeded(buffered);
+      return buffered;
+    });
+  },
   [`${ENUMERABLE}.Index`]: (call, _receiver, [items]) => {
     const all = source(call, items as Value);
     const types = [libraryType(call, 'System.Int32'), call.typeArgs[0]];

@@ -136,6 +136,7 @@ namespace System {
     public bool Contains(char value);
     public bool Contains(string value, StringComparison comparisonType);
     public bool Contains(char value, StringComparison comparisonType);
+    public void CopyTo(int sourceIndex, char[] destination, int destinationIndex, int count);
     public bool EndsWith(char value);
     public bool EndsWith(string value);
     public bool EndsWith(string value, StringComparison comparisonType);
@@ -178,6 +179,8 @@ namespace System {
     public string Replace(char oldChar, char newChar);
     public string Replace(string oldValue, string? newValue);
     public string Replace(string oldValue, string? newValue, StringComparison comparisonType);
+    public string ReplaceLineEndings();
+    public string ReplaceLineEndings(string replacementText);
     public string[] Split(char separator, StringSplitOptions options = StringSplitOptions.None);
     public string[] Split(char separator, int count, StringSplitOptions options = StringSplitOptions.None);
     public string[] Split(params char[]? separator);
@@ -292,6 +295,8 @@ namespace System {
     public static bool IsAsciiLetterLower(char c);
     public static bool IsAsciiLetterUpper(char c);
     public static bool IsAsciiHexDigit(char c);
+    public static bool IsAsciiHexDigitLower(char c);
+    public static bool IsAsciiHexDigitUpper(char c);
     public static bool IsControl(char c);
     public static bool IsDigit(char c);
     public static bool IsDigit(string s, int index);
@@ -313,6 +318,8 @@ namespace System {
     public static bool IsHighSurrogate(string s, int index);
     public static bool IsLowSurrogate(char c);
     public static bool IsLowSurrogate(string s, int index);
+    public static bool IsSurrogatePair(char highSurrogate, char lowSurrogate);
+    public static bool IsSurrogatePair(string s, int index);
     public static bool IsSymbol(char c);
     public static bool IsSymbol(string s, int index);
     public static bool IsControl(string s, int index);
@@ -723,6 +730,11 @@ namespace System {
     public static int Combine<T1, T2, T3, T4, T5, T6>(T1 value1, T2 value2, T3 value3, T4 value4, T5 value5, T6 value6);
     public static int Combine<T1, T2, T3, T4, T5, T6, T7>(T1 value1, T2 value2, T3 value3, T4 value4, T5 value5, T6 value6, T7 value7);
     public static int Combine<T1, T2, T3, T4, T5, T6, T7, T8>(T1 value1, T2 value2, T3 value3, T4 value4, T5 value5, T6 value6, T7 value7, T8 value8);
+    public void Add<T>(T value);
+    public void Add<T>(T value, System.Collections.Generic.IEqualityComparer<T>? comparer);
+    public int ToHashCode();
+    public override int GetHashCode();
+    public override bool Equals(object? obj);
   }
 
   public static class Math {
@@ -1259,6 +1271,7 @@ namespace System {
     public virtual void NextBytes(byte[] buffer);
     public void Shuffle<T>(T[] values);
     public T[] GetItems<T>(T[] choices, int length);
+    public string GetHexString(int stringLength, bool lowercase = false);
   }
 
   public static class Environment {
@@ -1301,12 +1314,15 @@ namespace System {
   }
 
   public abstract class Delegate : ICloneable {
+    public object? Target { get; }
+    public bool HasSingleTarget { get; }
     public object Clone();
     public object? DynamicInvoke(params object?[]? args);
     public override bool Equals(object? obj);
     public override int GetHashCode();
     public static Delegate? Combine(Delegate? a, Delegate? b);
     public static Delegate? Remove(Delegate? source, Delegate? value);
+    public static Delegate? RemoveAll(Delegate? source, Delegate? value);
     public Delegate[] GetInvocationList();
   }
   public abstract class MulticastDelegate : Delegate { }
@@ -1439,20 +1455,26 @@ ${tupleClassDeclarations()}
     int System.Collections.ICollection.Count { get; }
     public long LongLength { get; }
     public int Rank { get; }
+    public bool IsFixedSize { get; }
+    public bool IsReadOnly { get; }
+    public static int MaxLength { get; }
     public object Clone();
     public void CopyTo(Array array, int index);
     public int GetLength(int dimension);
+    public long GetLongLength(int dimension);
     public int GetUpperBound(int dimension);
     public int GetLowerBound(int dimension);
     public object? GetValue(int index);
     public void SetValue(object? value, int index);
     public System.Collections.IEnumerator GetEnumerator();
+    public static System.Collections.ObjectModel.ReadOnlyCollection<T> AsReadOnly<T>(T[] array);
     public static int BinarySearch<T>(T[] array, T value);
     public static int BinarySearch<T>(T[] array, T value, System.Collections.Generic.IComparer<T>? comparer);
     public static int BinarySearch<T>(T[] array, int index, int length, T value);
     public static int BinarySearch<T>(T[] array, int index, int length, T value, System.Collections.Generic.IComparer<T>? comparer);
     public static void Clear(Array array);
     public static void Clear(Array array, int index, int length);
+    public static void ConstrainedCopy(Array sourceArray, int sourceIndex, Array destinationArray, int destinationIndex, int length);
     public static TOutput[] ConvertAll<TInput, TOutput>(TInput[] array, Converter<TInput, TOutput> converter);
     public static void Copy(Array sourceArray, Array destinationArray, int length);
     public static void Copy(Array sourceArray, int sourceIndex, Array destinationArray, int destinationIndex, int length);

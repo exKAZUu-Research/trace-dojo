@@ -278,12 +278,12 @@ export class HashtableView implements EnumerableState {
 }
 
 /** .NET's `HashHelpers.ExpandPrime`: the table size past twice the old one. */
-function expandedPrime(oldSize: number): number {
+export function expandedPrime(oldSize: number): number {
   return primeAtLeast(2 * oldSize);
 }
 
 /** .NET's `HashHelpers.GetPrime`: a listed prime, or else the first prime above whose predecessor 101 does not divide. */
-function primeAtLeast(min: number): number {
+export function primeAtLeast(min: number): number {
   const listed = PRIMES.find((prime) => prime >= min);
   if (listed !== undefined) return listed;
   for (let candidate = min | 1; candidate < 2_147_483_647; candidate += 2)

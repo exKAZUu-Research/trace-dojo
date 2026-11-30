@@ -40,6 +40,7 @@ import { CsThrow, type ExceptionState, ProgramExit, type Runtime } from '../runt
 import { typedReferenceTarget } from '../typedReferences';
 import {
   type FieldSymbol,
+  isValueType,
   MAX_TUPLE_ARITY,
   type MethodSymbol,
   type NamedType,
@@ -59,6 +60,7 @@ import {
   CsObject,
   type CsString,
   CsStruct,
+  type DelegateEntry,
   freshString,
   isString,
   stringText,
@@ -896,8 +898,6 @@ const clampNative: NativeMethod = numericMath((call, [value, low, high]) => {
 });
 
 defineNatives({
-  // .NET seeds HashCode per process, so programs rely only on equal values combining to equal hashes.
-  'System.HashCode.Combine': (call, _receiver, args) => tupleHash(call, args as Value[]),
   'System.Math.Abs': numericMath((call, [value]) => {
     const type = parameterType(call, 0);
     const special = specialOf(type) as SpecialType;
@@ -1673,6 +1673,32 @@ defineNatives({
   // A delegate never changes, so its copy may be itself, which .NET's memberwise clone matches in every observable way.
   'System.Delegate.Clone': (_call, receiver) =>
     new CsDelegate((receiver as CsDelegate).type, [...(receiver as CsDelegate).entries]),
+  'System.Delegate.RemoveAll': (call, _receiver, [source, value]) => {
+    if (
+      source !== undefined &&
+      value !== undefined &&
+      !sameType((source as CsDelegate).type, (value as CsDelegate).type)
+    )
+      fail('System.ArgumentException', 'Delegates must be of the same type.');
+    let remaining = source as Value;
+    for (;;) {
+      const next = removeDelegate(call.frame.runtime, remaining, value as Value);
+      if (next === remaining) return remaining;
+      remaining = next;
+    }
+  },
+  'System.Delegate.get_HasSingleTarget': (_call, receiver) => (receiver as CsDelegate).entries.length === 1,
+  // The target of the last method a delegate calls, as .NET's `Target` gives it.
+  'System.Delegate.get_Target': (call, receiver) => {
+    const entry = (receiver as CsDelegate).entries.at(-1) as DelegateEntry;
+    // .NET calls a lambda or a local function on an object the compiler generates, which has no counterpart here.
+    if (entry.lambda) unsupportedCall(call, 'ラムダ式やローカル関数から作ったデリゲートの Target');
+    // A delegate of a value's method holds the value boxed in .NET.
+    const { target, targetType } = entry;
+    return target !== undefined && targetType && isValueType(targetType)
+      ? evaluatorOf(call).box(copyValue(target), targetType)
+      : target;
+  },
   'System.Delegate.GetInvocationList': (call, receiver) => {
     const source = receiver as CsDelegate;
     return newArray(
@@ -1756,11 +1782,4 @@ export { compareCulture, defaultCompare, CsThrow, mathMax, mathMin, roundEven };
 
 function toBig(value: Value): bigint {
   return BigInt(unboxed(value) as number | bigint);
-}
-
-function tupleHash(call: NativeCall, values: Value[]): number {
-  let hash = 17;
-  for (const value of values) hash = Math.imul(hash, 31) + hashOf(evaluatorOf(call), value, call.frame);
-  // oxlint-disable-next-line unicorn/prefer-math-trunc -- `| 0` wraps to 32 bits, which Math.trunc does not.
-  return hash | 0;
 }

@@ -132,6 +132,8 @@ export class CsArray {
 export interface DelegateEntry {
   method: MethodSymbol | undefined;
   target: Value;
+  /** The static type of the target, which `Delegate.Target` boxes a value-type target as. */
+  targetType?: Type;
   /** The type arguments of a generic method, and the type that owns a static method. */
   typeArgs: Type[];
   owner: NamedType | undefined;

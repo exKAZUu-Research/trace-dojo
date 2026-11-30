@@ -803,6 +803,7 @@ export class Evaluator extends PointerEvaluator {
     const entry: DelegateEntry = {
       method: expression.method,
       target: expression.method.isStatic && !expression.method.isExtension ? undefined : copyValue(receiver),
+      targetType: expression.receiver ? frame.resolve(expression.receiver.type) : undefined,
       typeArgs: expression.typeArgs.map((type) => frame.resolve(type)),
       owner: expression.owner ? (frame.resolve(expression.owner) as NamedType) : undefined,
       isVirtual: expression.isVirtual,

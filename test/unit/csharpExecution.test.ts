@@ -1183,3 +1183,32 @@ Console.WriteLine($"{DateTimeFormatInfo.GetInstance(null).SortableDateTimePatter
     ].join('\n'),
   });
 });
+
+// .NET 10.0.403 prints these: a set reuses the slot freed last, a queue made from a sequence of unknown length holds
+// an array grown from 4, PriorityQueue's UnorderedItems lists its heap array, and LeftJoin and RightJoin pair an
+// element without a match with the default of the other side.
+test('collection capacities, PriorityQueue heap order, and the .NET 10 joins follow .NET', () => {
+  const program = String.raw`var set = new HashSet<int>(new[] { 1, 2, 3, 4, 5, 6, 7 });
+set.RemoveWhere(x => x % 2 == 0);
+set.TrimExcess();
+set.Add(8);
+var queue = new Queue<int>(Enumerable.Range(0, 5).Where(x => x > 0));
+queue.Enqueue(5);
+Console.WriteLine($"{string.Join(",", set)} {set.Capacity} {queue.Capacity} {queue.EnsureCapacity(9)}");
+var pq = new PriorityQueue<char, int>();
+pq.EnqueueRange(new[] { ('a', 5), ('b', 3), ('c', 8), ('d', 1), ('e', 3), ('f', 0) });
+pq.Remove('b', out _, out var priority);
+Console.WriteLine($"{string.Join(" ", pq.UnorderedItems)} {priority} {pq.DequeueEnqueue('g', 2)} {pq.Capacity}");
+var list = new SortedList<string, int> { ["b"] = 2, ["a"] = 1 };
+list.SetValueAtIndex(1, 20);
+Console.WriteLine($"{list.GetKeyAtIndex(0)} {list.IndexOfValue(20)} {list.Capacity} {new SortedSet<int> { 1 }.IsProperSubsetOf(new[] { 1, 2 })}");
+var depts = new[] { (1, "Dev"), (3, "Ops") };
+var people = new[] { ("Ann", 1), ("Bob", 2) };
+Console.WriteLine(string.Join(" ", people.LeftJoin(depts, p => p.Item2, d => d.Item1, (p, d) => $"{p.Item1}:{d.Item2 ?? "-"}")));
+Console.WriteLine(string.Join(" ", people.RightJoin(depts, p => p.Item2, d => d.Item1, (p, d) => $"{p.Item1 ?? "-"}:{d.Item2}")));
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '1,3,5,8,7 7 8 16\n(f, 0) (a, 5) (c, 8) (d, 1) (e, 3) 3 f 6\na 1 4 True\nAnn:Dev Bob:-\nAnn:Dev -:Ops\n',
+  });
+});

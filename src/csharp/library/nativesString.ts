@@ -35,6 +35,7 @@ import { iterate } from './iteration';
 import { compositeFormat } from './nativesCore';
 import {
   arrayValues,
+  chargeElements,
   evaluatorOf,
   fail,
   failGreater,
@@ -45,6 +46,7 @@ import {
   newArray,
   parameterType,
   stepMeter,
+  storeInArray,
   textOf,
 } from './support';
 
@@ -516,6 +518,22 @@ const stringNatives: Record<string, NativeMethod> = {
       (comparison as number) % 2 !== 0
     );
   },
+  [`${STRING}.ReplaceLineEndings()`]: (call, receiver) => replacedLineEndings(call, receiverText(receiver), '\n'),
+  [`${STRING}.ReplaceLineEndings(string)`]: (call, receiver, [replacement]) => {
+    if (replacement === undefined) failNull('replacementText');
+    return replacedLineEndings(call, receiverText(receiver), replacement as string);
+  },
+  [`${STRING}.CopyTo`]: (call, receiver, args) => {
+    const text = receiverText(receiver);
+    copyTextTo(call, text, args as Value[], (target, from, to, length) => {
+      if (from < 0) failNegative(call, 'sourceIndex', from);
+      // .NET checks the count against the room after the source index, naming the source index.
+      if (length > text.length - from) failGreater(call, 'sourceIndex', length, text.length - from);
+      if (to > target.values.length - length) failGreater(call, 'destinationIndex', to, target.values.length - length);
+      if (to < 0) failNegative(call, 'destinationIndex', to);
+    });
+    return;
+  },
   [`${STRING}.Split`]: (call, receiver, args) => split(call, receiverText(receiver), args as Value[]),
   [`${STRING}.Substring(int)`]: (call, receiver, [start]) => {
     const text = receiverText(receiver);
@@ -621,6 +639,35 @@ const stringNatives: Record<string, NativeMethod> = {
 };
 defineNatives(stringNatives);
 
+/** The line endings that `ReplaceLineEndings` replaces: CR, LF, CRLF, NEL, LS, FF, and PS. */
+const LINE_ENDING = /\r\n|[\n\r\f\u0085\u2028\u2029]/gu;
+
+function replacedLineEndings(call: NativeCall, text: string, replacement: string): string {
+  const result = text.replaceAll(LINE_ENDING, replacement);
+  call.frame.runtime.allocateString(result.length);
+  return result;
+}
+
+/**
+ * `CopyTo(int sourceIndex, char[] destination, int destinationIndex, int count)` of a string or a builder's text, after
+ * the checks of its arguments that each makes in its own order and wording.
+ */
+function copyTextTo(
+  call: NativeCall,
+  text: string,
+  [sourceIndex, destination, destinationIndex, count]: Value[],
+  check: (target: CsArray, from: number, to: number, length: number) => void
+): void {
+  if (destination === undefined) failNull('destination');
+  const target = destination as CsArray;
+  const [from, to, length] = [sourceIndex as number, destinationIndex as number, count as number];
+  if (length < 0) failNegative(call, 'count', length);
+  check(target, from, to, length);
+  const codes = Array.from({ length }, (_unused, offset) => text.charCodeAt(from + offset));
+  chargeElements(call, codes.length);
+  storeInArray(call, target, to, codes, target.type.element);
+}
+
 /** Whether a string has only ASCII characters, whose case mapping .NET returns the string itself from when unchanged. */
 const isAscii = (text: string): boolean => /^[\0-\u007F]*$/u.test(text);
 
@@ -633,6 +680,11 @@ const RETURNING_RECEIVER: [string, (text: string, args: Value[]) => boolean][] =
     (name): [string, () => boolean] => [name, () => true]
   ),
   ...['Substring(int)', 'Substring(int, int)'].map((name): [string, () => boolean] => [name, () => true]),
+  // .NET returns the string itself when it has no line ending to replace.
+  ...['ReplaceLineEndings()', 'ReplaceLineEndings(string)'].map((name): [string, (text: string) => boolean] => [
+    name,
+    (text) => !new RegExp(LINE_ENDING.source, 'u').test(text),
+  ]),
   ...['Trim', 'TrimStart', 'TrimEnd'].flatMap((name) =>
     ['()', '(char)', '(char[]?)'].map((parameters): [string, () => boolean] => [`${name}${parameters}`, () => true])
   ),
@@ -907,6 +959,10 @@ const charTest =
  * The character at an index of a string that `char.IsDigit(s, index)` and its kin test: for a Unicode category, a
  * surrogate pair there is one character, as .NET classifies it; the surrogate and ASCII tests read one code unit.
  */
+function isSurrogatePair(high: number, low: number): boolean {
+  return high >= 0xd8_00 && high <= 0xdb_ff && low >= 0xdc_00 && low <= 0xdf_ff;
+}
+
 export function charOfString(text: Value, index: number, unit: 'scalar' | 'codeUnit'): string {
   if (text === undefined) failNull('s');
   if (index < 0 || index >= (text as string).length)
@@ -951,6 +1007,18 @@ defineNatives({
   [`${CHAR}.IsAsciiLetterLower`]: charTest((char) => /[a-z]/.test(char), 'codeUnit'),
   [`${CHAR}.IsAsciiLetterUpper`]: charTest((char) => /[A-Z]/.test(char), 'codeUnit'),
   [`${CHAR}.IsAsciiHexDigit`]: charTest((char) => /[0-9A-Fa-f]/.test(char)),
+  [`${CHAR}.IsAsciiHexDigitLower`]: charTest((char) => /[0-9a-f]/.test(char), 'codeUnit'),
+  [`${CHAR}.IsAsciiHexDigitUpper`]: charTest((char) => /[0-9A-F]/.test(char), 'codeUnit'),
+  [`${CHAR}.IsSurrogatePair(char, char)`]: (_call, _receiver, [high, low]) =>
+    isSurrogatePair(high as number, low as number),
+  [`${CHAR}.IsSurrogatePair(string, int)`]: (_call, _receiver, [text, index]) => {
+    charOfString(text as Value, index as number, 'codeUnit');
+    const units = text as string;
+    return (
+      (index as number) + 1 < units.length &&
+      isSurrogatePair(units.charCodeAt(index as number), units.charCodeAt((index as number) + 1))
+    );
+  },
   [`${CHAR}.IsBetween`]: (_call, _receiver, [value, low, high]) =>
     (value as number) >= (low as number) && (value as number) <= (high as number),
   [`${CHAR}.ToUpper`]: (call, _receiver, [value]) =>
@@ -1322,6 +1390,34 @@ defineNatives({
     return;
   },
   [`${BUILDER}.get_Capacity`]: (_call, receiver) => builder(receiver).chunks.capacity,
+  // A builder made here has no maximum below int.MaxValue, since no constructor that sets one is offered.
+  [`${BUILDER}.get_MaxCapacity`]: () => 2_147_483_647,
+  [`${BUILDER}.EnsureCapacity`]: (call, receiver, [capacity]) => {
+    const state = builder(receiver);
+    if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
+    if (state.chunks.capacity < (capacity as number)) state.chunks.setCapacity(capacity as number);
+    return state.chunks.capacity;
+  },
+  [`${BUILDER}.CopyTo`]: (call, receiver, args) => {
+    const { text } = builder(receiver);
+    copyTextTo(call, text, args as Value[], (target, from, to, length) => {
+      if (to < 0) failNegative(call, 'destinationIndex', to);
+      if (to > target.values.length - length)
+        fail(
+          'System.ArgumentException',
+          'Either offset did not refer to a position in the string, or there is an insufficient length of destination character array.'
+        );
+      if (from < 0 || from > text.length)
+        failOutOfRange(
+          call,
+          'sourceIndex',
+          'Index was out of range. Must be non-negative and less than or equal to the size of the collection.'
+        );
+      if (from > text.length - length)
+        fail('System.ArgumentException', 'Source string was not long enough. Check sourceIndex and count.');
+    });
+    return;
+  },
   [`${BUILDER}.set_Capacity`]: (call, receiver, [capacity]) => {
     const state = builder(receiver);
     if ((capacity as number) < 0) failNegative(call, 'value', capacity as number);

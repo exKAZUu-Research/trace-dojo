@@ -1,5 +1,5 @@
 import { defineNatives, type NativeCall } from '../natives';
-import { nullableUnderlying, sameType, type Type } from '../types';
+import { isReferenceType, nullableUnderlying, sameType, type Type } from '../types';
 import { copyValue, CsArray, CsBox, CsObject, type Value } from '../values';
 import { LibraryEnumerator } from './iteration';
 import {
@@ -12,6 +12,7 @@ import {
   indexOfValue,
   predicateOf,
   rangeBinarySearch,
+  readOnlyOver,
   reverseRange,
   sortChecked,
   sortItems,
@@ -109,6 +110,53 @@ defineNatives({
     if ((dimension as number) < 0 || (dimension as number) >= array.lengths.length)
       fail('System.IndexOutOfRangeException', 'Array does not have that many dimensions.');
     return array.lengths[dimension as number];
+  },
+  [`${ARRAY}.GetLongLength`]: (_call, receiver, [dimension]) => {
+    const array = arrayOf(receiver);
+    if ((dimension as number) < 0 || (dimension as number) >= array.lengths.length)
+      fail('System.IndexOutOfRangeException', 'Array does not have that many dimensions.');
+    return BigInt(array.lengths[dimension as number]);
+  },
+  [`${ARRAY}.get_IsFixedSize`]: () => true,
+  [`${ARRAY}.get_IsReadOnly`]: () => false,
+  // .NET's `Array.MaxLength`, the most elements of an array of single bytes.
+  [`${ARRAY}.get_MaxLength`]: () => 0x7f_ff_ff_c7,
+  [`${ARRAY}.AsReadOnly`]: (call, _receiver, [array]) =>
+    readOnlyOver(call, arrayOf(array as Value).values, call.typeArgs[0]),
+  [`${ARRAY}.ConstrainedCopy`]: (call, _receiver, [source, sourceIndex, target, targetIndex, length]) => {
+    const from = arrayOf(source as Value, 'sourceArray');
+    const to = arrayOf(target as Value, 'destinationArray');
+    if ((length as number) < 0) failNegative(call, 'length', length as number);
+    for (const [name, index] of [
+      ['sourceIndex', sourceIndex],
+      ['destinationIndex', targetIndex],
+    ] as const) {
+      if ((index as number) < 0)
+        failOutOfRange(call, name, `${name} ('${index}') must be greater than or equal to '0'.`, String(index));
+    }
+    checkCopyRange(from, sourceIndex as number, to, targetIndex as number, length as number);
+    // A constrained copy cannot fail halfway, so it takes only element types that need no conversion.
+    const [fromElement, toElement] = [elementTypeOf(from), elementTypeOf(to)];
+    if (
+      !sameType(fromElement, toElement) &&
+      !(
+        isReferenceType(fromElement) &&
+        isReferenceType(toElement) &&
+        evaluatorOf(call).isAssignable(fromElement, toElement)
+      )
+    )
+      fail(
+        'System.ArrayTypeMismatchException',
+        "Array.ConstrainedCopy will only work on array types that are provably compatible, without any form of boxing, unboxing, widening, or casting of each array element.  Change the array types (i.e., copy a Derived[] to a Base[]), or use a mitigation strategy in the CER for Array.Copy's less powerful reliability contract, such as cloning the array or throwing away the potentially corrupt destination array."
+      );
+    storeInArray(
+      call,
+      to,
+      targetIndex as number,
+      from.values.slice(sourceIndex as number, (sourceIndex as number) + (length as number)),
+      fromElement
+    );
+    return;
   },
   [`${ARRAY}.GetUpperBound`]: (_call, receiver, [dimension]) => arrayOf(receiver).lengths[dimension as number] - 1,
   [`${ARRAY}.GetLowerBound`]: () => 0,
@@ -412,6 +460,19 @@ function copyArray(
   if (length < 0) failNegative(call, 'length', length);
   if (sourceIndex < 0 || targetIndex < 0)
     failOutOfRange(call, sourceIndex < 0 ? 'sourceIndex' : 'destinationIndex', 'Non-negative number required.');
+  checkCopyRange(source, sourceIndex, target, targetIndex, length);
+  storeInArray(call, target, targetIndex, source.values.slice(sourceIndex, sourceIndex + length), source.type.element);
+  return undefined;
+}
+
+/** That a copy's elements lie within both arrays, checked as `Array.Copy` checks them. */
+function checkCopyRange(
+  source: CsArray,
+  sourceIndex: number,
+  target: CsArray,
+  targetIndex: number,
+  length: number
+): void {
   if (sourceIndex + length > source.values.length)
     fail(
       'System.ArgumentException',
@@ -424,8 +485,6 @@ function copyArray(
       "Destination array was not long enough. Check the destination index, length, and the array's lower bounds.",
       'destinationArray'
     );
-  storeInArray(call, target, targetIndex, source.values.slice(sourceIndex, sourceIndex + length), source.type.element);
-  return undefined;
 }
 
 const ARRAY_HELPER = 'System.Linq.Internal.ArrayHelper`1';

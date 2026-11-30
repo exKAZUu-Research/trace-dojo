@@ -1,5 +1,6 @@
 /** Loads the native implementations of the library, which register themselves. */
 import './nativesCore';
+import './nativesHashCode';
 import './nativesEnumType';
 import './nativesNumberStatics';
 import './nativesBigInteger';
@@ -43,4 +44,6 @@ import './nativesRandom';
 import './nativesRegex';
 import './nativesRegexMembers';
 import './nativesSorted';
+import './nativesPriorityQueue';
+import './nativesCapacity';
 import './nativesSpan';
