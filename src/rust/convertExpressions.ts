@@ -839,17 +839,7 @@ export abstract class ExpressionConverter extends MacroConverter {
       syntaxError(span, 'static クロージャは、不安定な機能なので使えません（E0658）。');
     const isAsync = /^\s*async\b/.test(node.text);
     const isMove = node.children.some((child) => child.type === 'move');
-    const params: { pattern: Pattern; type: TypeAst | undefined; span: Span }[] = [];
-    // `_` is an anonymous token among the parameters.
-    for (const child of this.field(node, 'parameters').children) {
-      if (isComment(child) || (!child.isNamed && child.type !== '_')) continue;
-      if (child.type === 'parameter') {
-        const pattern = this.withOuterMut(child, this.pattern(this.field(child, 'pattern')), this.span(child));
-        params.push({ pattern, type: this.type(this.field(child, 'type')), span: this.span(child) });
-      } else {
-        params.push({ pattern: this.closureParam(child), type: undefined, span: this.span(child) });
-      }
-    }
+    const params = this.closureParams(this.field(node, 'parameters'));
     const ret = node.childForFieldName('return_type');
     const body = this.field(node, 'body');
     if (ret && body.type !== 'block') syntaxError(span, '戻り値の型を書いたクロージャの本体は { } で囲んでください。');
@@ -859,6 +849,29 @@ export abstract class ExpressionConverter extends MacroConverter {
     // `async |x| body` runs as `|x| async { body }`, whose future borrows what the closure captures.
     const inner: Expr = { kind: 'closure', isMove, params: [], ret: retType, body: bodyExpr, isAsync: 'block', span };
     return { kind: 'closure', isMove, params, ret: undefined, body: inner, span };
+  }
+
+  /**
+   * A closure's parameters. `_` is an anonymous token among them, and an attribute applies to the parameter after it,
+   * which a `#[cfg]` it leaves out removes.
+   */
+  private closureParams(list: Node): { pattern: Pattern; type: TypeAst | undefined; span: Span }[] {
+    const params: { pattern: Pattern; type: TypeAst | undefined; span: Span }[] = [];
+    let removed = false;
+    for (const child of list.children) {
+      if (isComment(child) || (!child.isNamed && child.type !== '_')) continue;
+      if (child.type === 'attribute_item') {
+        removed ||= !this.attributes.read([child]);
+      } else if (removed) {
+        removed = false;
+      } else if (child.type === 'parameter') {
+        const pattern = this.withOuterMut(child, this.pattern(this.field(child, 'pattern')), this.span(child));
+        params.push({ pattern, type: this.type(this.field(child, 'type')), span: this.span(child) });
+      } else {
+        params.push({ pattern: this.closureParam(child), type: undefined, span: this.span(child) });
+      }
+    }
+    return params;
   }
 
   protected inContext<T>(inAsync: boolean, convert: () => T): T {
