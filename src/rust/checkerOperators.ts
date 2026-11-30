@@ -2,7 +2,7 @@ import type { PathRes } from './annotations';
 import { projectionOf } from './assocTypes';
 import type { Expr, Span } from './ast';
 import type { Checker } from './checker';
-import { isPlaceExpr, rejectGuardMutReborrow, requireMutablePlace } from './checkerPlaces';
+import { isGuardMutBinding, isPlaceExpr, rejectMutTarget, requireMutablePlace } from './checkerPlaces';
 import { collectionKeyTraits } from './collectionBounds';
 import { normalize } from './infer';
 import { compileError } from './items';
@@ -443,7 +443,9 @@ export function checkCast(c: Checker, expr: Extract<Expr, { kind: 'cast' }>): Ty
   // `r as &i32` reborrows `*r`, which the borrow checker then sees while the result lives.
   c.markReborrows(expr.operand, t);
   const res = expr.operand.kind === 'path' ? c.annotations.paths.get(expr.operand) : undefined;
-  if (res?.kind === 'local' || res?.kind === 'capture') rejectGuardMutReborrow(res.local, expr.operand.span, t);
+  const local = res?.kind === 'local' || res?.kind === 'capture' ? res.local : undefined;
+  // The target may be inferred (`k as _`), so it is read once the body's types are known.
+  if (local && isGuardMutBinding(local)) c.deferredChecks.push(() => rejectMutTarget(local, expr.operand.span, target));
   if (t.kind === 'var' && !t.v.literal) {
     c.deferredChecks.push(() => validateCast(c, expr, sourceType, target));
     return target;
