@@ -874,7 +874,9 @@ export class BorrowChecker {
         const base = this.placeOf(expr.operand);
         if (!base) return undefined;
         const field = this.annotations.fields.get(expr);
-        const throughRef = field?.derefs.some((step) => step === 'ref' || step === 'mutRef') ?? false;
+        // A `Deref` impl (`Rc`, a guard, a user's) hands out a reference too; only a `Box` owns what it points to.
+        const throughRef =
+          field?.derefs.some((step) => step === 'ref' || step === 'mutRef' || step === 'user') ?? false;
         return {
           root: base.root,
           path: `${base.path}.${expr.name}`,
@@ -908,7 +910,7 @@ export class BorrowChecker {
       const derefs = step.kind === 'field' ? (this.annotations.fields.get(step)?.derefs ?? []) : [];
       const throughReference =
         step.kind === 'field'
-          ? derefs.some((kind) => kind === 'ref' || kind === 'mutRef')
+          ? derefs.some((kind) => kind === 'ref' || kind === 'mutRef' || kind === 'user')
           : isReference(step.operand.ty);
       if (throughReference) this.cannotMoveOut(expr, '');
       const t = step.kind === 'field' ? typeAfter(step.operand.ty, derefs) : undefined;
