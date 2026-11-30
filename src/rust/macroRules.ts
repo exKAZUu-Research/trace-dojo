@@ -2,6 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { INNER_ATTRIBUTE_PLACE, innerDocText, rejectAttributeDocComments } from './convertAttributes';
 import { hygienic, leafText, opensClosure } from './macroHygiene';
+import { beginsItem, isPathStart, itemEnd, matchLiteral } from './macroItems';
 
 /**
  * A token of a macro's input or rules: a single token, or a group in delimiters with the tokens inside. `spaced` tells
@@ -175,6 +176,7 @@ function parseVar(tokens: Token[], index: number, matcher: boolean): [Part, numb
 /** A repetition with its separator and operator, and the index of its last token. */
 function parseRepetition(tokens: Token[], index: number, matcher: boolean): [Part, number] {
   const inner = parseParts((tokens[index + 1] as Token & { kind: 'group' }).tokens, matcher);
+  if (matcher && inner.length === 0) throw new MacroError('マクロの繰り返し $( ... ) の中が空で、何にも一致しません。');
   let cursor = index + 2;
   let separator: string | undefined;
   const after = tokens[cursor];
@@ -299,7 +301,7 @@ function matchRepetition(
     }
     const round = new Map<string, Binding>();
     const end = matchParts(part.parts, tokens, cursor, round);
-    if (end < 0 || (end === cursor && part.parts.length > 0)) break;
+    if (end < 0 || end === cursor) break;
     rounds.push(round);
     position = end;
     if (part.op === '?') break;
@@ -334,71 +336,6 @@ function matchFragment(fragment: string, tokens: Token[], start: number, followi
   if (fragment === 'item') return beginsItem(tokens, start) ? itemEnd(tokens, start) : -1;
   const begins = fragment !== 'meta' || isPathStart(leafText(token));
   return begins ? matchUntilStop(fragment, tokens, start, following) : -1;
-}
-
-const QUALIFIERS = new Set(['pub', 'const', 'unsafe', 'async', 'extern', 'default', 'safe']);
-
-/** The keywords of items whose `{ ... }` body ends them; the others end at their `;`. */
-const BODY_ITEMS = new Set(['fn', 'impl', 'trait', 'mod', 'enum', 'macro_rules']);
-
-/**
- * Where one item from `start` ends: after its body (`fn f() {}`, `impl X {}`, a braced struct or union, a macro
- * called with braces) or after its `;` (`const C: i32 = 3;`, `struct S(i32);`, `use a::{b, c};`), or -1.
- */
-function itemEnd(tokens: Token[], start: number): number {
-  let keyword: string | undefined;
-  for (let index = start; index < tokens.length; index++) {
-    const token = tokens[index];
-    const text = leafText(token);
-    if (text === ';') return index + 1;
-    if (keyword === undefined && text !== undefined && /^[a-z_]+$/.test(text) && !QUALIFIERS.has(text)) keyword = text;
-    const isBody = token.kind === 'group' && token.open === '{';
-    if (!isBody) continue;
-    const braced = keyword !== undefined && (BODY_ITEMS.has(keyword) || keyword === 'struct' || keyword === 'union');
-    if (braced || leafText(tokens[index - 1]) === '!') return index + 1;
-  }
-  return -1;
-}
-
-/** A literal, with a `-` before a number. */
-function matchLiteral(tokens: Token[], start: number): number {
-  const token = tokens[start];
-  if (token?.kind !== 'leaf') return -1;
-  if (token.text === '-') {
-    const next = tokens[start + 1];
-    return next?.kind === 'leaf' && next.type.endsWith('_literal') ? start + 2 : -1;
-  }
-  return token.type.endsWith('_literal') || token.text === 'true' || token.text === 'false' ? start + 1 : -1;
-}
-
-const ITEM_KEYWORDS = new Set([
-  'fn',
-  'struct',
-  'enum',
-  'union',
-  'impl',
-  'trait',
-  'mod',
-  'use',
-  'const',
-  'static',
-  'type',
-  'unsafe',
-  'extern',
-  'async',
-  'pub',
-  'macro_rules',
-]);
-
-/** Whether an item can begin at `start`, as rustc tells before it picks a rule: an attribute, a keyword, or a macro. */
-function beginsItem(tokens: Token[], start: number): boolean {
-  const first = leafText(tokens[start]);
-  if (first === '#' || (first !== undefined && ITEM_KEYWORDS.has(first))) return true;
-  return isPathStart(first) && leafText(tokens[start + 1]) === '!';
-}
-
-function isPathStart(text: string | undefined): boolean {
-  return text !== undefined && (text === '::' || /^(?:r#)?[\p{L}_][\p{L}\p{N}_]*$/u.test(text));
 }
 
 /**
