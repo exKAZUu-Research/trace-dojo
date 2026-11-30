@@ -207,7 +207,7 @@ export class AttributeReader {
 
   private derive(node: Node, args: Node | null, attrs: Attributes): void {
     if (!args) unavailable(this.span(node), `属性（${node.text}）`);
-    for (const token of args.namedChildren) {
+    for (const token of args.namedChildren.filter((child) => !isComment(child))) {
       if (token.type !== 'identifier') unavailable(this.span(token), `#[derive] の中の ${token.text}`);
       if (!DERIVABLE.has(token.text)) unavailable(this.span(token), `#[derive(${token.text})]`);
       attrs.derives.push({ name: token.text, span: this.span(token) });
