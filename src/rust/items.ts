@@ -373,7 +373,7 @@ export class ItemCollector {
       lifetimeParams: item.generics.lifetimes,
       module,
       isUnion: item.isUnion,
-      ...reprFlags(item.attrs.reprHints),
+      ...reprFlags(item.attrs.reprHints, 'struct'),
     };
     const builtin = module.isStd ? builtinStruct(module, item.name) : undefined;
     if (builtin) {
@@ -416,6 +416,7 @@ export class ItemCollector {
       span: item.span,
       lifetimeParams: item.generics.lifetimes,
       module,
+      ...reprFlags(item.attrs.reprHints, 'enum'),
     };
     if (module.isStd && BUILTIN_ENUMS[item.name]) {
       def.builtin = BUILTIN_ENUMS[item.name];

@@ -370,7 +370,7 @@ define({
     if (containsAdt(ctx.typeArgs[0], (def) => def.isUnion === true))
       unsupportedAtRun(ctx, 'union を含む型の大きさ（size_of）');
     if (containsAdt(ctx.typeArgs[0], (def) => def.reprAdjustsLayout === true)) {
-      unsupportedAtRun(ctx, '#[repr(packed)] や #[repr(align)] の型の大きさ（size_of）');
+      unsupportedAtRun(ctx, '#[repr] で配置を変えた型の大きさ（size_of）');
     }
     return BigInt(sizeOf(ctx.typeArgs[0]));
   },
