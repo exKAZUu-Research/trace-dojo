@@ -189,7 +189,7 @@ function attributeName(node: Node): string | undefined {
 
 export class AttributeReader {
   /** The source ranges whose `allow`, `deny` or `forbid` attribute sets the `unsafe_code` lint, each denying it or not. */
-  private readonly unsafeCodeLevels: { start: number; end: number; denied: boolean }[] = [];
+  private readonly unsafeCodeLevels: { start: number; end: number; denied: boolean; forbidden: boolean }[] = [];
 
   constructor(
     private readonly span: (node: Node) => Span,
@@ -327,7 +327,21 @@ export class AttributeReader {
   private readLintLevel(node: Node, level: string, args: Node | null): void {
     const lints = argumentNodes(args?.namedChildren ?? []).map((part) => part.text);
     if (!lints.includes('unsafe_code')) return;
-    this.unsafeCodeLevels.push({ ...lintScope(node), denied: level === 'deny' || level === 'forbid' });
+    const scope = lintScope(node);
+    const forbidden = this.unsafeCodeLevels.some(
+      (outer) => outer.forbidden && outer.start <= scope.start && scope.end <= outer.end
+    );
+    if (forbidden && level !== 'deny' && level !== 'forbid') {
+      syntaxError(
+        this.span(node),
+        `#[${level}(unsafe_code)] は、その外側の forbid(unsafe_code) と矛盾します（E0453）。`
+      );
+    }
+    this.unsafeCodeLevels.push({
+      ...scope,
+      denied: level === 'deny' || level === 'forbid',
+      forbidden: level === 'forbid',
+    });
   }
 
   private derive(node: Node, args: Node | null, attrs: Attributes): void {
