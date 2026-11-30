@@ -885,14 +885,30 @@ export class Runtime implements TracedRuntime<Frame> {
     for (const value of this.constants.values()) mark(value);
     for (const root of this.roots) for (const value of root()) mark(value);
     for (const value of this.activeCallValues()) mark(value);
-    while (pending.length > 0) {
-      const object = pending.pop() as DartObject;
-      mark(this.errorTraces.get(object));
-      for (const child of childrenOf(object)) mark(child);
-    }
+    this.markReachable(pending, reached, mark);
     const turtles = new Set<unknown>();
     for (const object of reached) if (object.turtle) turtles.add(object.turtle);
     this.world.retain((turtle) => turtles.has(turtle));
+  }
+
+  private markReachable(pending: DartObject[], reached: ReadonlySet<DartObject>, mark: (root: Value) => void): void {
+    const waitingForKey = new Map<DartObject, Value[]>();
+    for (let object = pending.pop(); object; object = pending.pop()) {
+      mark(this.errorTraces.get(object));
+      for (const child of childrenOf(object)) mark(child);
+      for (const child of waitingForKey.get(object) ?? []) mark(child);
+      waitingForKey.delete(object);
+      for (const [key, value] of object.native?.weakEntries?.() ?? []) {
+        this.spend();
+        if (reached.has(key)) {
+          mark(value);
+          continue;
+        }
+        const waiting = waitingForKey.get(key) ?? [];
+        waiting.push(value);
+        waitingForKey.set(key, waiting);
+      }
+    }
   }
 
   private *activeCallValues(): Iterable<Value> {

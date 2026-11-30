@@ -9298,6 +9298,26 @@ void main() {
   });
 });
 
+test('Dart turtles are retained through Expando entries only when their keys are reachable', () => {
+  const program = `void main() {
+  final next = Expando<Object>();
+  final positions = Expando<Turtle>();
+  final key = Object();
+  {
+    final intermediate = Object();
+    next[key] = intermediate;
+    positions[intermediate] = Turtle(1, 1);
+  }
+  positions[Object()] = Turtle(2, 2);
+  print(positions[next[key]!] != null);
+}`;
+  expect(executeProgram('dart', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\n',
+    finalTurtles: [{ x: 1, y: 1 }],
+  });
+});
+
 test('Expando finds a Type key as identical does, whichever evaluation made it', () => {
   const source = `class A {}
 void main() {

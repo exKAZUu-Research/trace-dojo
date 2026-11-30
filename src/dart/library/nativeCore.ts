@@ -4,7 +4,16 @@ import { encodableText, formatDouble, stringOf } from '../format';
 import { HashStore } from '../hashStore';
 import type { Runtime } from '../runtime';
 import { coreTypes, vmTypeString } from '../types';
-import { DartClosure, DartList, DartObject, DartPackedList, DartRecord, DartTypeValue, type Value } from '../values';
+import {
+  DartClosure,
+  DartList,
+  DartObject,
+  DartPackedList,
+  DartRecord,
+  DartTypeValue,
+  type NativeState,
+  type Value,
+} from '../values';
 import { appendJsonQuoted, BoundedStringParts } from './boundedStringParts';
 import { requireFinishedCharacter } from './nativeOthers';
 import { appendRegExpDescription, isRegExp } from './nativeRegExp';
@@ -460,35 +469,40 @@ defineTurtle('remove', (runtime, state) => {
 
 export { asciiNames, formatDouble, identityOf };
 
-/**
- * Each Expando's values, by key. A key is found as identical() finds it: objects by identity, and Type values, which
- * each evaluation of a type literal or runtimeType makes anew, by the type they stand for.
- */
-interface ExpandoEntries {
-  /** Held weakly: an entry drops once its key object is no longer reachable, as the VM's does. */
-  objects: WeakMap<object, Value>;
-  /**
-   * A list, as a Type key is a new object at each evaluation, which a weak table would never find again, so it is
-   * looked up by identical(); its entries are released with the Expando that holds them.
-   */
+interface ExpandoEntries extends NativeState {
+  objects: WeakMap<DartObject, { ref: WeakRef<DartObject>; value: Value }>;
+  keys: Set<WeakRef<DartObject>>;
   types: { type: DartTypeValue; value: Value }[];
 }
 
-const expandoEntries = new WeakMap<DartObject, ExpandoEntries>();
-
 function expandoEntriesOf(receiver: Value): ExpandoEntries {
-  let entries = expandoEntries.get(receiver as DartObject);
-  if (!entries) {
-    entries = { objects: new WeakMap(), types: [] };
-    expandoEntries.set(receiver as DartObject, entries);
-  }
+  const expando = receiver as DartObject;
+  const existing = expando.native as ExpandoEntries | undefined;
+  if (existing) return existing;
+  const entries: ExpandoEntries = {
+    objects: new WeakMap(),
+    keys: new Set(),
+    types: [],
+    *values() {
+      // Type values are recreated on each access, so their associations are held by type identity.
+      for (const { value } of entries.types) yield value;
+    },
+    *weakEntries() {
+      for (const ref of entries.keys) {
+        const key = ref.deref();
+        if (!key) entries.keys.delete(ref);
+        else yield [key, entries.objects.get(key)?.value] as const;
+      }
+    },
+  };
+  expando.native = entries;
   return entries;
 }
 
 define('Expando._get', (_runtime, receiver, [object]) => {
   const entries = expandoEntriesOf(receiver);
   if (object instanceof DartTypeValue) return entries.types.find((entry) => identical(entry.type, object))?.value;
-  return entries.objects.get(object as object);
+  return entries.objects.get(object as DartObject)?.value;
 });
 define('Expando._set', (_runtime, receiver, [object, value]) => {
   const entries = expandoEntriesOf(receiver);
@@ -497,7 +511,17 @@ define('Expando._set', (_runtime, receiver, [object, value]) => {
     if (value !== undefined) entries.types.push({ type: object, value });
     return;
   }
-  if (value === undefined) entries.objects.delete(object as object);
-  else entries.objects.set(object as object, value);
+  const key = object as DartObject;
+  const existing = entries.objects.get(key);
+  if (value === undefined) {
+    if (existing) entries.keys.delete(existing.ref);
+    entries.objects.delete(key);
+  } else if (existing) {
+    existing.value = value;
+  } else {
+    const ref = new WeakRef(key);
+    entries.objects.set(key, { ref, value });
+    entries.keys.add(ref);
+  }
   return;
 });
