@@ -1,3 +1,4 @@
+import type { Span } from '../ast';
 import { exactCapacity } from '../capacity';
 import { Deadlock, ProcessExit, RustPanic, UnsupportedAtRun } from '../runtime';
 import {
@@ -53,8 +54,30 @@ export class Scheduler {
   panicked = false;
   /** The locks a thread has taken, of which those with holders are held. */
   readonly locks = new Set<CellBox>();
+  /**
+   * The threads that sent past a channel's bound while its receiver waited below, each with that send's place: in Rust
+   * the send waits for the receive, so what the thread prints afterwards would come in an order this cannot keep.
+   */
+  private readonly sentAhead = new Map<number, Span>();
   /** The spawned threads that have slept, whose next sleep is a polling loop's. */
   private readonly slept = new Set<number>();
+
+  /** Notes that the running thread sent past a channel's bound, at `span`. */
+  sendAhead(span: Span): void {
+    const current = this.running.at(-1) ?? 1;
+    if (!this.sentAhead.has(current)) this.sentAhead.set(current, span);
+  }
+
+  /** Refuses output from a thread that sent past a channel's bound, whose order against the receiver's is lost. */
+  checkOutput(): void {
+    const span = this.sentAhead.get(this.running.at(-1) ?? 1);
+    if (span) {
+      throw new UnsupportedAtRun(
+        '上限を超えて送ったスレッドが、受け取られる前に出力することは、この採点環境では使えません。',
+        span
+      );
+    }
+  }
 
   /** Whether the running thread is a spawned one sleeping for the first time, noting that it has slept. */
   firstSleep(): boolean {
@@ -364,19 +387,14 @@ function receive(ctx: NativeContext, receiver: Value): Value | undefined {
 /**
  * `SyncSender::send`: while the channel holds its bound, the threads waiting run, as one of them would receive; a
  * rendezvous (`sync_channel(0)`) waits until its message is taken. With no thread to run, the wait would never end;
- * with a thread below that could receive, the channel would overfill.
+ * with a thread below that could receive, the channel overfills, and the sending thread may not print until it ends.
  */
 function syncSend(ctx: NativeContext, channel: ChannelEnd, message: Value): Value {
   if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
   const bound = channel.bound ?? 0;
   const roomy = (): boolean => channel.receiverDropped || channel.queue.length < Math.max(bound, 1);
   waitForReceiver(ctx, roomy);
-  if (!roomy()) {
-    throw new UnsupportedAtRun(
-      '途中で待っているスレッドが受け取るのを待つ、上限を超える送信は、この採点環境では使えません。',
-      ctx.span
-    );
-  }
+  if (!roomy()) scheduler(ctx).sendAhead(ctx.span);
   if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
   channel.queue.push(message);
   if (bound === 0) {

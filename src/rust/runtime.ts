@@ -282,10 +282,12 @@ export class Runtime implements TracedRuntime<Frame> {
   }
 
   write(stream: 'stdout' | 'stderr', text: string): void {
+    if (text !== '') this.scheduler?.checkOutput();
     this.io[stream].write(this.outputDecoders[stream].decode() + text);
   }
 
   writeBytes(stream: 'stdout' | 'stderr', bytes: Uint8Array): void {
+    if (bytes.length > 0) this.scheduler?.checkOutput();
     this.io[stream].write(this.outputDecoders[stream].decode(bytes, { stream: true }));
   }
 
