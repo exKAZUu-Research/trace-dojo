@@ -98,7 +98,9 @@ function cultureNames(name: string, locale: Intl.Locale): CultureNames {
  * where `Intl.DisplayNames` may put a region's short name (`English (US)`).
  */
 function displayName(name: string, locale: Intl.Locale, inLanguage: string): string {
-  const text = new Intl.DisplayNames([inLanguage], { type: 'language', languageDisplay: 'standard' }).of(name) ?? name;
+  const shown = new Intl.DisplayNames([inLanguage], { type: 'language', languageDisplay: 'standard' }).of(name) ?? name;
+  // CLDR's Japanese pattern became `{0}（{1}）`, as .NET's ICU has it; an older ICU in the host writes `{0} ({1})`.
+  const text = inLanguage === 'ja' ? shown.replace(/^(.+) \((.+)\)$/u, '$1（$2）') : shown;
   if (locale.region === undefined) return text;
   const regionLong = new Intl.DisplayNames([inLanguage], { type: 'region' }).of(locale.region);
   const regionShort = new Intl.DisplayNames([inLanguage], { type: 'region', style: 'short' }).of(locale.region);
@@ -363,9 +365,14 @@ function monthPattern(value: string, names: DateNames): string {
   return names.longMonths.has(value) || !names.shortMonths.has(value) ? 'MMMM' : 'MMM';
 }
 
-/** A literal of a pattern, with the characters that a .NET custom format would read escaped. */
+/**
+ * A literal of a pattern, with the characters that a .NET custom format would read escaped: a word with a Latin letter
+ * in quotes, as ICU's patterns have it (`'de'`, `'ngày'`), and a quote, backslash, or percent sign after a backslash.
+ */
 function escapedLiteral(text: string): string {
-  return text.replaceAll(/[A-Za-z'"\\%]/g, (char) => `\\${char}`);
+  return text
+    .replaceAll(/['"\\%]/g, (char) => `\\${char}`)
+    .replaceAll(/[\p{L}\p{M}]+/gu, (word) => (/[A-Za-z]/.test(word) ? `'${word}'` : word));
 }
 
 /**
