@@ -382,7 +382,10 @@ function groupContext(tokens: Token[], index: number, hygiene: Hygiene): GroupCo
 function endsCondition(tokens: Token[], index: number): boolean {
   let scrutinee = false;
   for (let at = index - 1; at >= 0; at--) {
-    const text = leafText(tokens[at]);
+    const token = tokens[at];
+    // A parenthesized or bracketed part belongs to the scrutinee (`if (v) == B`, `if Some(v) == B`); a block does not.
+    if (token.kind === 'group' && token.open !== '{') continue;
+    const text = leafText(token);
     if (text === undefined || text === ';' || text === '=>') return false;
     if (text === '=') scrutinee = true;
     if ((text === 'let' && !scrutinee) || text === 'for') return false;
