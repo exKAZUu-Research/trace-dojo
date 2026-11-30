@@ -155,6 +155,17 @@ function elidedRegions(type: TypeAst): boolean[] | undefined {
       ]);
       return parts.every((part) => part !== undefined) ? parts.flat() : undefined;
     }
+    case 'pointer': {
+      return elidedRegions(type.target);
+    }
+    case 'dyn': {
+      // A trait object's one region is its own lifetime, never an elided reference's.
+      return [false];
+    }
+    case 'fnPointer':
+    case 'never': {
+      return [];
+    }
     default: {
       return undefined;
     }
