@@ -145,8 +145,12 @@ function elidedRegions(type: TypeAst): boolean[] | undefined {
       return elidedRegions(type.elem);
     }
     case 'path': {
-      const plain = type.path.segments.every((segment) => !segment.lifetimes?.length && !segment.args?.length);
-      return plain ? [] : undefined;
+      // A type's own written lifetimes come first, then its arguments' regions (`Option<&str>` has its `&str`'s).
+      const parts = type.path.segments.flatMap((segment) => [
+        (segment.lifetimes ?? []).map((lifetime) => !isNamed(lifetime) && lifetime !== "'static"),
+        ...(segment.args ?? []).map(elidedRegions),
+      ]);
+      return parts.every((part) => part !== undefined) ? parts.flat() : undefined;
     }
     default: {
       return undefined;
