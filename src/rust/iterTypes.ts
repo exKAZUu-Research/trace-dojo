@@ -227,6 +227,14 @@ export function isUserIterator(type: Type): boolean {
   return userIteratorImpl(t) !== undefined;
 }
 
+/** The iterator that `&mut I` or `Box<I>` (whose `I` may be a trait object) forwards `Iterator`'s methods to. */
+export function forwardedIterator(self: Type): Type | undefined {
+  const t = normalize(shallow(self));
+  if (t.kind === 'ref' && t.mutable) return t.target;
+  if (t.kind === 'adt' && t.def.builtin === 'Box') return t.args[0];
+  return undefined;
+}
+
 export function iterationBound(type: Type): TraitRef | undefined {
   const bounds =
     type.kind === 'param'

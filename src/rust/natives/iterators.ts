@@ -3,7 +3,7 @@ import { inPlaceCapacity, reserveVec, setVecCapacity, sizeTable, type TableMap, 
 import type { DebugPart } from '../debugText';
 import { normalize } from '../infer';
 import { type DebugValue, described, fieldsPart, iteratorDebug, numberPart, optionPart } from '../iterDebug';
-import { intoIterItem, intoIterShape, isUserIterator } from '../iterTypes';
+import { forwardedIterator, intoIterItem, intoIterShape, isUserIterator } from '../iterTypes';
 import {
   allocateCollectionSnapshot,
   castValue,
@@ -575,8 +575,13 @@ function innerIter(ctx: NativeContext, value: Value, type: Type): IterValue {
 
 define({
   // The provided `size_hint`: std's `(0, None)` for the program's iterator that does not override it. Those of std's
-  // iterators and adapters are not reproduced.
-  'Iterator::size_hint': (_args, ctx) => {
+  // iterators and adapters are not reproduced. `&mut I` and `Box<I>` forward to `I`'s, as std's impls for them do.
+  'Iterator::size_hint': ([self], ctx) => {
+    const forwarded = forwardedIterator(ctx.typeArgs[0]);
+    if (forwarded) {
+      const method = ctx.interp.program.traitDef('Iterator').methods.get('size_hint');
+      return ctx.interp.callFn(method!, [forwarded], [deref(self)], undefined, ctx.span, ctx.frame);
+    }
     if (isUserIterator(ctx.typeArgs[0])) return [0n, none(ctx)];
     return unsupportedAtRun(ctx, '標準ライブラリの反復子の size_hint');
   },
