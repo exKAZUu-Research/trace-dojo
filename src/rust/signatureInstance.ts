@@ -218,7 +218,7 @@ export class SignatureInstance {
     }
     // An `impl Trait + 'static` result names no lifetime of the inputs, so it borrows from none of them.
     if (t.kind === 'opaque' && t.opaque.bounds.some(({ trait }) => trait.builtin === 'Static')) return;
-    if (t.kind === 'opaque' && this.bindBoundedOpaque(t.opaque.outlives, actual, elided, edge)) return;
+    if (t.kind === 'opaque' && this.bindBoundedOpaque(t.opaque, actual, elided, edge)) return;
     if (t.kind === 'param' && this.params.has(t.param)) {
       relate(this.outlives, this.params.get(t.param) as Layout, actual, invariant);
       return;
@@ -243,14 +243,17 @@ export class SignatureInstance {
    * False when it names no lifetime to bind by, which leaves it borrowing from any input.
    */
   private bindBoundedOpaque(
-    written: readonly string[],
+    opaque: Extract<Type, { kind: 'opaque' }>['opaque'],
     actual: Layout,
     elided: string | undefined,
     edge: (a: RVar, b: RVar) => void
   ): boolean {
+    const written = opaque.outlives;
     this.bindItemBounds(written, actual, elided);
-    const names = written.flatMap((each) => (each === "'_" ? (elided ?? []) : each));
-    if (names.length === 0 || names.length < written.length) return false;
+    // What the bounds' types name borrows too (`impl Iterator<Item = &'b i32> + 'a` holds `&'b` items).
+    const named = [...written, ...opaque.bounds.flatMap(boundLifetimes)];
+    const names = named.flatMap((each) => (each === undefined || each === "'_" ? (elided ?? []) : each));
+    if (written.length === 0 || names.length < named.length) return false;
     const params = [...this.params.values()].flatMap((layout) => regionsOf(layout));
     for (const region of regionsOf(actual)) {
       for (const name of names) edge(this.lifetime(name), region);
@@ -624,6 +627,16 @@ function forEachPart(
 }
 
 /** The lifetimes a type names, with undefined for each it leaves out. */
+/**
+ * The lifetimes a bound of an `impl Trait` names in its arguments and associated types, and those its `Fn` sugar's
+ * result names (its own elided ones being the sugar's).
+ */
+function boundLifetimes(bound: TraitRef): (string | undefined)[] {
+  const types = [...bound.args, ...(bound.item ? [bound.item] : []), ...(bound.assoc?.values() ?? [])];
+  const sugar = bound.fnSig ? lifetimeNames(bound.fnSig.ret).filter((name) => name !== undefined && name !== "'_") : [];
+  return [...types.flatMap(lifetimeNames), ...sugar];
+}
+
 function lifetimeNames(type: Type): (string | undefined)[] {
   const t = shallow(type);
   const own = t.kind === 'ref' ? [t.lifetime] : t.kind === 'adt' ? (t.lifetimes ?? []) : [];

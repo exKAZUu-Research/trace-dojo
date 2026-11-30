@@ -8914,6 +8914,32 @@ fn main() { let mut o = Some(1i32); match o { Some(ref mut k) if ${guard} => { *
   } else expect(execution).toMatchObject({ kind: 'executed', stdout: `${result}\n` });
 });
 
+test.each([
+  [
+    'an input its bound leaves out changes while the result lives',
+    `struct St { v: Vec<String> }
+impl St { fn items(&self, _sep: &str) -> impl Iterator<Item = &String> + '_ { self.v.iter() } }
+fn main() { let st = St { v: vec![String::from("a")] }; let mut sep = String::from("-"); let it = st.items(&sep); sep.push('!'); println!("{} {}", it.count(), sep); }`,
+    '1 -!',
+  ],
+  [
+    'the input its bound names changes while the result lives',
+    `fn scaled<'a>(v: &'a [i32], _label: &str) -> impl Iterator<Item = i32> + 'a { v.iter().map(|x| x * 2) }
+fn main() { let mut data = vec![1, 2, 3]; let it = scaled(&data, "x"); data.push(4); println!("{}", it.sum::<i32>()); }`,
+    undefined,
+  ],
+  [
+    'the input its Item names changes while the result lives',
+    `fn f<'a, 'b: 'a>(v: &'a [i32], w: &'b [i32]) -> impl Iterator<Item = &'b i32> + 'a { let _ = v; w.iter() }
+fn main() { let v = vec![1]; let mut w = vec![2, 3]; let it = f(&v, &w); w.push(4); for x in it { println!("{x}"); } }`,
+    undefined,
+  ],
+])('an impl Trait + lifetime result borrows from what it names: %s', (_name, program, stdout) => {
+  const execution = executeProgram('rust', program);
+  if (stdout === undefined) expect(execution.kind).toBe('compileError');
+  else expect(execution).toMatchObject({ kind: 'executed', stdout: `${stdout}\n` });
+});
+
 test('a ty variable stands in type positions but heads no expression', () => {
   const program = `struct P { x: i32 }
 impl P { fn new(x: i32) -> P { P { x } } }
