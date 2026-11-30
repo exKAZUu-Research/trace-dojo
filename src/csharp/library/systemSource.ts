@@ -632,6 +632,8 @@ namespace System {
     public static StringComparer CurrentCultureIgnoreCase { get; }
     public static StringComparer InvariantCulture { get; }
     public static StringComparer InvariantCultureIgnoreCase { get; }
+    public static StringComparer FromComparison(StringComparison comparisonType);
+    public static StringComparer Create(System.Globalization.CultureInfo culture, bool ignoreCase);
     public int Compare(string? x, string? y);
     public bool Equals(string? x, string? y);
     public int GetHashCode(string obj);
@@ -1258,6 +1260,7 @@ namespace System {
   }
 
   public static class Environment {
+    public static string CurrentDirectory { get; set; }
     public static string NewLine { get; }
     public static int TickCount { get; }
     public static long TickCount64 { get; }

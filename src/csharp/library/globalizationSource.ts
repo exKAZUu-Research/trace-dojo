@@ -59,6 +59,7 @@ namespace System.Globalization {
     public NumberFormatInfo();
     public static NumberFormatInfo CurrentInfo { get; }
     public static NumberFormatInfo InvariantInfo { get; }
+    public static NumberFormatInfo GetInstance(IFormatProvider? formatProvider);
     public bool IsReadOnly { get; }
     public string NumberDecimalSeparator { get; set; }
     public string NumberGroupSeparator { get; set; }
@@ -91,7 +92,11 @@ namespace System.Globalization {
     public DateTimeFormatInfo();
     public static DateTimeFormatInfo CurrentInfo { get; }
     public static DateTimeFormatInfo InvariantInfo { get; }
+    public static DateTimeFormatInfo GetInstance(IFormatProvider? provider);
     public bool IsReadOnly { get; }
+    public string RFC1123Pattern { get; }
+    public string SortableDateTimePattern { get; }
+    public string UniversalSortableDateTimePattern { get; }
     public string ShortDatePattern { get; set; }
     public string LongDatePattern { get; set; }
     public string ShortTimePattern { get; set; }

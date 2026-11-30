@@ -7,10 +7,11 @@ import {
   requireGregorian,
 } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
-import type { Type } from '../types';
+import type { MethodSymbol, Type } from '../types';
 import { CsObject, type Value } from '../values';
+import { typeObject } from './nativesCore';
 import { currentObject, invariantObject } from './nativesGlobalization';
-import { fail, failOutOfRange, libraryType, newArray, unsupportedCall } from './support';
+import { callImplementation, fail, failOutOfRange, libraryType, newArray, unsupportedCall } from './support';
 
 /**
  * `NumberFormatInfo` and `DateTimeFormatInfo` of a culture, read from the data that formatting uses. Each is read-only
@@ -80,6 +81,29 @@ function getFormat(call: NativeCall, cultureInfo: Value, formatType: Value): Val
   return undefined;
 }
 
+/**
+ * `GetInstance`: the provider itself when it is a format object of the kind, else what its `GetFormat` gives for the
+ * kind, or the current culture's for null or for a provider that gives none.
+ */
+function formatInstance(kind: Kind): NativeMethod {
+  const typeName = kind === 'number' ? NUMBER_FORMAT : DATE_TIME_FORMAT;
+  const isFormat = (value: Value): value is CsObject =>
+    value instanceof CsObject && value.native instanceof FormatInfoState && value.type.symbol.fullName === typeName;
+  return (call, _receiver, [provider]) => {
+    if (isFormat(provider as Value)) return provider as Value;
+    if (provider !== undefined) {
+      const getFormatMethod = call.frame.runtime.library
+        .typeNamed('System.IFormatProvider')
+        .methods.find((method) => method.name === 'GetFormat') as MethodSymbol;
+      const format = callImplementation(call, getFormatMethod, provider as Value, [
+        typeObject(call, libraryType(call, typeName)),
+      ]);
+      if (isFormat(format)) return format;
+    }
+    return formatObject(call, currentObject(call, 'current'), kind);
+  };
+}
+
 const text =
   (read: (culture: Culture) => string): NativeMethod =>
   (_call, receiver) =>
@@ -106,6 +130,7 @@ defineNatives({
   [`${NUMBER_FORMAT}..ctor`]: (call) => unsupportedCall(call, 'NumberFormatInfo の作成'),
   [`${NUMBER_FORMAT}.get_CurrentInfo`]: (call) => formatObject(call, currentObject(call, 'current'), 'number'),
   [`${NUMBER_FORMAT}.get_InvariantInfo`]: (call) => formatObject(call, invariantObject(call), 'number'),
+  [`${NUMBER_FORMAT}.GetInstance`]: formatInstance('number'),
   [`${NUMBER_FORMAT}.get_IsReadOnly`]: (_call, receiver) => stateOf(receiver).isReadOnly,
   [`${NUMBER_FORMAT}.GetFormat`]: ownFormat(NUMBER_FORMAT),
   ...properties(NUMBER_FORMAT, {
@@ -167,7 +192,12 @@ defineNatives({
   [`${DATE_TIME_FORMAT}..ctor`]: (call) => unsupportedCall(call, 'DateTimeFormatInfo の作成'),
   [`${DATE_TIME_FORMAT}.get_CurrentInfo`]: (call) => formatObject(call, currentObject(call, 'current'), 'dateTime'),
   [`${DATE_TIME_FORMAT}.get_InvariantInfo`]: (call) => formatObject(call, invariantObject(call), 'dateTime'),
+  [`${DATE_TIME_FORMAT}.GetInstance`]: formatInstance('dateTime'),
   [`${DATE_TIME_FORMAT}.get_IsReadOnly`]: (_call, receiver) => stateOf(receiver).isReadOnly,
+  // The same in every culture, as .NET's constants.
+  [`${DATE_TIME_FORMAT}.get_RFC1123Pattern`]: () => "ddd, dd MMM yyyy HH':'mm':'ss 'GMT'",
+  [`${DATE_TIME_FORMAT}.get_SortableDateTimePattern`]: () => "yyyy'-'MM'-'dd'T'HH':'mm':'ss",
+  [`${DATE_TIME_FORMAT}.get_UniversalSortableDateTimePattern`]: () => "yyyy'-'MM'-'dd HH':'mm':'ss'Z'",
   [`${DATE_TIME_FORMAT}.GetFormat`]: ownFormat(DATE_TIME_FORMAT),
   ...properties(DATE_TIME_FORMAT, {
     ShortDatePattern: pattern('d'),

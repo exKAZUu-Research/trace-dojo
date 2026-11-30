@@ -69,7 +69,7 @@ namespace System.IO {
     public StreamWriter(Stream stream, System.Text.Encoding? encoding);
     public virtual bool AutoFlush { get; set; }
   }
-  public class StringWriter : TextWriter { public StringWriter(); public override string ToString(); }
+  public class StringWriter : TextWriter { public StringWriter(); public virtual System.Text.StringBuilder GetStringBuilder(); public override string ToString(); }
 
   public enum FileMode { CreateNew = 1, Create = 2, Open = 3, OpenOrCreate = 4, Truncate = 5, Append = 6 }
   [Flags]
@@ -104,6 +104,7 @@ namespace System.IO {
     public virtual int Read();
     public virtual int Peek();
     public virtual string ReadToEnd();
+    public virtual int ReadBlock(char[] buffer, int index, int count);
     public virtual void Close();
     public void Dispose();
   }
@@ -240,6 +241,8 @@ namespace System.IO {
     public static IEnumerable<string> EnumerateFileSystemEntries(string path, string searchPattern);
     public static IEnumerable<string> EnumerateFileSystemEntries(string path, string searchPattern, SearchOption searchOption);
     public static string GetCurrentDirectory();
+    public static void Move(string sourceDirName, string destDirName);
+    public static DirectoryInfo? GetParent(string path);
   }
   public static class Path {
     public static readonly char DirectorySeparatorChar = '/';
@@ -261,6 +264,8 @@ namespace System.IO {
     public static string? ChangeExtension(string? path, string? extension);
     public static bool HasExtension(string? path);
     public static bool IsPathRooted(string? path);
+    public static bool IsPathFullyQualified(string path);
+    public static bool Exists(string? path);
     public static string GetFullPath(string path);
   }
 }

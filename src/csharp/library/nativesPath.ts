@@ -120,5 +120,17 @@ defineNatives({
     return added.startsWith('.') ? `${stem}${added}` : `${stem}.${added}`;
   },
   'System.IO.Path.IsPathRooted': (_call, _receiver, [path]) => optionalText(path as Value)?.startsWith('/') ?? false,
+  // On Unix, a rooted path is a fully qualified one.
+  'System.IO.Path.IsPathFullyQualified': (_call, _receiver, [path]) => {
+    if (path === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'path');
+    return valueText(path as Value).startsWith('/');
+  },
+  // A path with a final separator names only a directory, as for .NET's stat of it on Unix.
+  'System.IO.Path.Exists': (call, _receiver, [path]) => {
+    const text = optionalText(path as Value);
+    if (text === undefined || text === '') return false;
+    const kind = call.frame.runtime.io.files.kindOf(fullPathOf(text));
+    return kind === 'directory' || (kind === 'file' && !text.endsWith('/'));
+  },
   'System.IO.Path.GetFullPath': (_call, _receiver, [path]) => fullPathOf(pathArgument(path as Value)),
 });

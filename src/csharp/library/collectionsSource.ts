@@ -752,7 +752,17 @@ namespace System.Text.RegularExpressions {
   public class Regex {
     public Regex(string pattern);
     public Regex(string pattern, RegexOptions options);
+    public static readonly TimeSpan InfiniteMatchTimeout = new TimeSpan(0, 0, 0, 0, -1);
+    public static int CacheSize { get; set; }
     public RegexOptions Options { get; }
+    public bool RightToLeft { get; }
+    public TimeSpan MatchTimeout { get; }
+    public int Count(string input);
+    public static int Count(string input, string pattern);
+    public static int Count(string input, string pattern, RegexOptions options);
+    public int[] GetGroupNumbers();
+    public string GroupNameFromNumber(int i);
+    public int GroupNumberFromName(string name);
     public bool IsMatch(string input);
     public Match Match(string input);
     public Match Match(string input, int startat);
@@ -814,6 +824,10 @@ namespace System.Text.RegularExpressions {
     public bool IsReadOnly { get; }
     public Group this[int groupnum] { get; private set; }
     public Group this[string groupname] { get; }
+    public IEnumerable<string> Keys { get; }
+    public IEnumerable<Group> Values { get; }
+    public bool ContainsKey(string key);
+    public bool TryGetValue(string key, out Group? value);
     public IEnumerator<Group> GetEnumerator();
     public void CopyTo(Group[] array, int arrayIndex);
     private bool Contains(Group item);

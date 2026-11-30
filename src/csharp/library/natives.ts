@@ -41,5 +41,6 @@ import './nativesArray';
 import './nativesLinq';
 import './nativesRandom';
 import './nativesRegex';
+import './nativesRegexMembers';
 import './nativesSorted';
 import './nativesSpan';

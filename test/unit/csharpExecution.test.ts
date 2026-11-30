@@ -1143,3 +1143,43 @@ Console.WriteLine($"{Convert.ToUInt32("ff", 16)} {decimal.ToByte(255.9m)} {decim
     ].join('\n'),
   });
 });
+
+// .NET 10.0.403 prints these: Regex reports its groups and settings, GroupCollection reads as a dictionary, a
+// directory moves, ReadBlock fills what it can, StringWriter writes into the builder it gives, and the comparers and
+// format objects come from a comparison, a culture, or a provider.
+test('Regex, Directory, readers, writers, comparers, and format objects offer their remaining members as in .NET', () => {
+  const program = String.raw`using System.Globalization;
+using System.Text.RegularExpressions;
+var regex = new Regex(@"(?<key>\w+)=(\d+)");
+var groups = regex.Match("a=1").Groups;
+Console.WriteLine($"{regex.Count("a=1 b=22")} {string.Join(",", regex.GetGroupNumbers())} {regex.GroupNameFromNumber(2)} {regex.GroupNumberFromName("key")} {regex.MatchTimeout}");
+Console.WriteLine($"{string.Join(",", groups.Keys)} {groups.ContainsKey("key")} {groups.TryGetValue("key", out var key)} {key?.Value}");
+Directory.CreateDirectory("old/inner");
+Directory.Move("old", "new");
+Console.WriteLine($"{Path.Exists("new/inner")} {Path.Exists("old")} {Directory.GetParent("new/inner")!.Name} {Path.IsPathFullyQualified("/new")}");
+var buffer = new char[5];
+var reader = new StringReader("abcdefg");
+Console.WriteLine($"{reader.ReadBlock(buffer, 0, 5)} {reader.ReadBlock(buffer, 0, 5)} {new string(buffer, 0, 2)}");
+var writer = new StringWriter();
+var builder = writer.GetStringBuilder();
+writer.Write("x=");
+builder.Append(1);
+Console.WriteLine(writer);
+var comparer = StringComparer.Create(new CultureInfo("sv-SE"), true);
+Console.WriteLine($"{comparer.Compare("Ä", "z")} {StringComparer.FromComparison(StringComparison.OrdinalIgnoreCase).Equals("A", "a")}");
+Console.WriteLine($"{DateTimeFormatInfo.GetInstance(null).SortableDateTimePattern} {NumberFormatInfo.GetInstance(new CultureInfo("de-DE")).NumberDecimalSeparator}");
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: [
+      '2 0,1,2 key 2 -00:00:00.0010000',
+      '0,1,key True True a',
+      'True False new True',
+      '5 2 fg',
+      'x=1',
+      '1 True',
+      "yyyy'-'MM'-'dd'T'HH':'mm':'ss ,",
+      '',
+    ].join('\n'),
+  });
+});

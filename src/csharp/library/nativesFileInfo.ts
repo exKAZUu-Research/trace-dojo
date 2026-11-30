@@ -234,18 +234,27 @@ function createSubdirectory(call: NativeCall, receiver: Value, path: Value): CsO
 
 /** `DirectoryInfo.MoveTo`, after which the object names the moved directory by its full path with a final separator. */
 function moveDirectory(call: NativeCall, receiver: Value, target: Value): void {
-  const files = call.frame.runtime.io.files;
   const destination = fullPathOf(pathArgument(target, 'destDirName'));
   const state = stateOf(receiver);
-  const source = trimEnd(state.fullPath);
-  if (source === trimEnd(destination))
+  movePath(call, state.fullPath, destination);
+  state.originalPath = valueText(target);
+  state.fullPath = `${trimEnd(destination)}/`;
+  invalidate(receiver);
+}
+
+/**
+ * Moves a directory, or a file, between full paths as .NET's `FileSystem.MoveDirectory` does on Unix, where a source
+ * with a final separator names only a directory.
+ */
+function movePath(call: NativeCall, source: string, destination: string): void {
+  const files = call.frame.runtime.io.files;
+  const trimmedSource = trimEnd(source);
+  const notFound = (): never =>
+    throwException(call, 'System.IO.DirectoryNotFoundException', `Could not find a part of the path '${source}'.`);
+  if (trimmedSource === trimEnd(destination))
     throwException(call, 'System.IO.IOException', 'Source and destination path must be different.');
-  if (files.kindOf(source) === undefined)
-    throwException(
-      call,
-      'System.IO.DirectoryNotFoundException',
-      `Could not find a part of the path '${state.fullPath}'.`
-    );
+  const kind = files.kindOf(trimmedSource);
+  if (kind === undefined || (kind === 'file' && source.endsWith('/'))) notFound();
   if (files.kindOf(destination) !== undefined)
     throwException(
       call,
@@ -253,17 +262,22 @@ function moveDirectory(call: NativeCall, receiver: Value, target: Value): void {
       `Cannot create '${destination}' because a file or directory with the same name already exists.`
     );
   try {
-    files.rename(source, trimEnd(destination));
+    files.rename(trimmedSource, trimEnd(destination));
   } catch (error) {
     if (!(error instanceof FileSystemError)) throw error;
     if (error.code === 'EINVAL') throwException(call, 'System.IO.IOException', 'Invalid argument');
-    throwException(
-      call,
-      'System.IO.DirectoryNotFoundException',
-      `Could not find a part of the path '${state.fullPath}'.`
-    );
+    notFound();
   }
-  state.originalPath = valueText(target);
-  state.fullPath = `${trimEnd(destination)}/`;
-  invalidate(receiver);
 }
+
+defineNatives({
+  'System.IO.Directory.Move': (call, _receiver, [source, destination]) => {
+    const sourcePath = fullPathOf(pathArgument(source as Value, 'sourceDirName'));
+    movePath(call, sourcePath, fullPathOf(pathArgument(destination as Value, 'destDirName')));
+  },
+  // The directory of the full path, as Path.GetDirectoryName gives it, so a final separator drops only itself.
+  'System.IO.Directory.GetParent': (call, _receiver, [path]) => {
+    const parent = directoryOf(fullPathOf(pathArgument(path as Value)));
+    return parent === undefined ? undefined : fileSystemInfo(call, 'directory', parent);
+  },
+});

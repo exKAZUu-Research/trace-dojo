@@ -1,14 +1,15 @@
 import { FileSystemError, type OutputChannel, resolvePath, type TextReader } from '../../interpreter/programIo';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { exceptionText } from '../objects';
-import { CsThrow, type ExceptionState } from '../runtime';
+import { CsThrow, type ExceptionState, type NativeState } from '../runtime';
 import { CsObject, isString, type Value } from '../values';
 import { type ConsoleRedirection, forwardTo, redirectionOf } from './consoleRedirection';
 import { checkLock, holdLock } from './fileLocks';
 import { iterate } from './iteration';
-import { writeText } from './nativesCore';
+import { charBufferRange, writeText } from './nativesCore';
 import { fullPathOf, pathArgument, valueText } from './nativesPath';
-import { evaluatorOf, fail, failNull, libraryType, newArray } from './support';
+import { appendToBuilder, builderText, newStringBuilder } from './nativesString';
+import { evaluatorOf, fail, failNull, libraryType, newArray, unsupportedCall } from './support';
 
 /** Where a TextWriter's text goes: the console, a file, a stream, or a string. */
 interface WriterState {
@@ -48,16 +49,35 @@ class ConsoleWriter implements WriterState {
   flush(): void {}
 }
 
-class StringWriterState implements WriterState {
+class StringWriterState implements WriterState, NativeState {
   readonly name = 'StringWriter';
   isClosed = false;
-  text = '';
+  private ownText = '';
+  /**
+   * The StringBuilder that `GetStringBuilder` gave, which holds the text from then on, as .NET's writer writes into
+   * one; it is made only then, so that a writer whose builder the program never sees stays a plain text.
+   */
+  private builder: CsObject | undefined;
 
-  write(text: string): void {
-    this.text += text;
+  get text(): string {
+    return this.builder ? builderText(this.builder) : this.ownText;
+  }
+
+  write(text: string, call: NativeCall): void {
+    if (this.builder) appendToBuilder(call, this.builder, text);
+    else this.ownText += text;
   }
 
   flush(): void {}
+
+  builderOf(call: NativeCall): CsObject {
+    this.builder ??= newStringBuilder(call, this.ownText);
+    return this.builder;
+  }
+
+  references(): Value[] {
+    return this.builder ? [this.builder] : [];
+  }
 }
 
 /** The characters a StreamWriter holds before it encodes them, and the bytes its FileStream holds before it writes. */
@@ -315,6 +335,18 @@ function readCharOf(reader: TextReader): number {
   return char === undefined ? -1 : (char.codePointAt(0) as number);
 }
 
+/** Up to `count` characters, fewer only at the end of the text, as `ReadBlock` reads until it has them all. */
+function readBlockOf(call: NativeCall, reader: TextReader, count: number): string {
+  let text = '';
+  while (text.length < count && !reader.isAtEnd) {
+    const part = reader.text.slice(reader.position, reader.position + count - text.length);
+    reader.position += part.length;
+    text += part;
+  }
+  call.frame.runtime.spend(Math.ceil((text.length + 1) / 64));
+  return text;
+}
+
 function peekCharOf(reader: TextReader): number {
   // Peek returns a UTF-16 code unit, as a .NET char is one.
   // oxlint-disable-next-line unicorn/prefer-code-point
@@ -380,11 +412,20 @@ defineNatives({
     (receiver as CsObject).native = new StringWriterState();
   },
   'System.IO.StringWriter.ToString': (_call, receiver) => ((receiver as CsObject).native as StringWriterState).text,
+  'System.IO.StringWriter.GetStringBuilder': (call, receiver) =>
+    ((receiver as CsObject).native as StringWriterState).builderOf(call),
 
   'System.IO.TextReader.ReadLine': (call, receiver) => readLineOf(readerOf(call, receiver).reader),
   'System.IO.TextReader.Read': (call, receiver) => readCharOf(readerOf(call, receiver).reader),
   'System.IO.TextReader.Peek': (call, receiver) => peekCharOf(readerOf(call, receiver).reader),
   'System.IO.TextReader.ReadToEnd': (call, receiver) => readerOf(call, receiver).reader.readRest(),
+  'System.IO.TextReader.ReadBlock': (call, receiver, args) => {
+    const [buffer, index, count] = charBufferRange(call, args);
+    const text = readBlockOf(call, readerOf(call, receiver).reader, count);
+    // oxlint-disable-next-line unicorn/prefer-code-point -- A char is a UTF-16 code unit.
+    for (let offset = 0; offset < text.length; offset++) buffer.values[index + offset] = text.charCodeAt(offset);
+    return text.length;
+  },
   'System.IO.TextReader.Close': close,
   'System.IO.TextReader.Dispose': close,
   'System.IO.StreamReader..ctor(string)': (call, receiver, [path]) => {
@@ -650,6 +691,9 @@ function removeTree(call: NativeCall, path: string): void {
   files.remove(path, 'directory');
 }
 
+/** The working directory: the root of the run's file system. */
+const currentDirectory = (): string => '/';
+
 defineNatives({
   'System.IO.Directory.Exists': (call, _receiver, [path]) =>
     isString(path as Value) &&
@@ -672,7 +716,10 @@ defineNatives({
   'System.IO.Directory.EnumerateFiles': directoryEntries('file'),
   'System.IO.Directory.EnumerateDirectories': directoryEntries('directory'),
   'System.IO.Directory.EnumerateFileSystemEntries': directoryEntries(),
-  'System.IO.Directory.GetCurrentDirectory': () => '/',
+  'System.IO.Directory.GetCurrentDirectory': currentDirectory,
+  'System.Environment.get_CurrentDirectory': currentDirectory,
+  // The program runs in the root of its own file system, which it cannot leave.
+  'System.Environment.set_CurrentDirectory': (call) => unsupportedCall(call, 'Environment.CurrentDirectory の変更'),
 });
 
 // ---- Exceptions ----

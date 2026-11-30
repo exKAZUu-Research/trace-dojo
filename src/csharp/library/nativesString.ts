@@ -13,7 +13,7 @@ import {
   ordinalDifference,
   ROOT,
 } from '../culture';
-import { collationLocale, type Culture, cultureSettingsOf, currentCulture } from '../cultures';
+import { collationLocale, type Culture, cultureSettingsOf, currentCulture, isCultureInfo } from '../cultures';
 import { MeteredText } from '../meteredText';
 import { defineNatives, defineNativesKeepingStrings, type NativeCall, type NativeMethod } from '../natives';
 import { primitiveHash, toStringValue, unboxed } from '../objects';
@@ -54,19 +54,19 @@ const STRING = 'System.String';
  * `StringComparison`'s values: 0 and 1 the current culture, 2 and 3 the invariant one, 4 and 5 ordinal, of which the
  * odd ones ignore case.
  */
-function compareWith(call: NativeCall, a: string, b: string, requested: number): number {
+function compareWith(call: NativeCall, a: string, b: string, requested: number, culture?: Culture): number {
   const comparison = comparisonIn(call, requested);
   const ignoreCase = comparison % 2 === 1;
   // An ordinal comparison gives the difference of the first differing characters, as .NET's does.
   if (comparison >= 4) return ordinalDifference(ignoreCase ? ordinalUpper(a) : a, ignoreCase ? ordinalUpper(b) : b);
-  return compareCulture(a, b, cultureOf(call, comparison));
+  return compareCulture(a, b, cultureOf(call, comparison, culture));
 }
 
-function equalsWith(call: NativeCall, a: string, b: string, requested: number): boolean {
+function equalsWith(call: NativeCall, a: string, b: string, requested: number, culture?: Culture): boolean {
   const comparison = comparisonIn(call, requested);
   if (comparison === 4) return a === b;
   if (comparison === 5) return ordinalUpper(a) === ordinalUpper(b);
-  return equalsCulture(a, b, cultureOf(call, comparison));
+  return equalsCulture(a, b, cultureOf(call, comparison, culture));
 }
 
 /**
@@ -79,10 +79,17 @@ function comparisonIn(call: NativeCall, comparison: number): number {
     : comparison;
 }
 
-/** A culture comparison of a `StringComparison`, whose work counts against the run's budget. */
-function cultureOf(call: NativeCall, comparison: number): CultureComparison {
+/**
+ * A culture comparison of a `StringComparison`, or of a culture's own collation for a comparer of
+ * `StringComparer.Create`, whose work counts against the run's budget.
+ */
+function cultureOf(call: NativeCall, comparison: number, culture?: Culture): CultureComparison {
   return {
-    locale: comparison >= 2 ? ROOT : collationLocale(currentCulture(call.frame.runtime)),
+    locale: culture
+      ? collationLocale(culture)
+      : comparison >= 2
+        ? ROOT
+        : collationLocale(currentCulture(call.frame.runtime)),
     ignoreCase: comparison % 2 === 1,
     spend: (cost) => call.frame.runtime.spend(cost),
   };
@@ -1139,7 +1146,18 @@ function stringComparer(call: NativeCall, comparison: number): CsObject {
   return comparer;
 }
 
-const comparisonOfComparer = (receiver: Value): number => (receiver as CsObject).native as number;
+/** A comparer of `StringComparer.Create`, which compares by a culture's collation, ignoring case or not. */
+interface CultureComparer {
+  /** `StringComparison.CurrentCulture` or `CurrentCultureIgnoreCase`, standing for a culture comparison. */
+  comparison: number;
+  culture: Culture;
+}
+
+/** A comparer's `StringComparison`, and the culture of one made for a culture. */
+function comparerOf(receiver: Value): { comparison: number; culture?: Culture } {
+  const native = (receiver as CsObject).native as number | CultureComparer;
+  return typeof native === 'number' ? { comparison: native } : native;
+}
 
 defineNatives({
   [`${STRING_COMPARER}.get_CurrentCulture`]: (call) => stringComparer(call, 0),
@@ -1148,18 +1166,37 @@ defineNatives({
   [`${STRING_COMPARER}.get_InvariantCultureIgnoreCase`]: (call) => stringComparer(call, 3),
   [`${STRING_COMPARER}.get_Ordinal`]: (call) => stringComparer(call, 4),
   [`${STRING_COMPARER}.get_OrdinalIgnoreCase`]: (call) => stringComparer(call, 5),
+  [`${STRING_COMPARER}.FromComparison`]: (call, _receiver, [comparison]) => {
+    const kind = comparison as number;
+    if (kind < 0 || kind > 5)
+      fail(
+        'System.ArgumentException',
+        'The string comparison type passed in is currently not supported.',
+        'comparisonType'
+      );
+    return stringComparer(call, kind);
+  },
+  [`${STRING_COMPARER}.Create`]: (call, _receiver, [culture, ignoreCase]) => {
+    const cultureInfo = culture as Value;
+    if (!isCultureInfo(cultureInfo)) return failNull('culture');
+    const comparer = new CsObject(libraryType(call, STRING_COMPARER), []);
+    comparer.native = { comparison: ignoreCase ? 1 : 0, culture: cultureInfo.native.culture } satisfies CultureComparer;
+    return comparer;
+  },
   [`${STRING_COMPARER}.Compare`]: (call, receiver, [a, b]) => {
     if (a === undefined) return b === undefined ? 0 : -1;
     if (b === undefined) return 1;
-    return compareWith(call, a as string, b as string, comparisonOfComparer(receiver));
+    const { comparison, culture } = comparerOf(receiver);
+    return compareWith(call, a as string, b as string, comparison, culture);
   },
   [`${STRING_COMPARER}.Equals`]: (call, receiver, [a, b]) => {
     if (a === undefined || b === undefined) return a === b;
-    return equalsWith(call, a as string, b as string, comparisonOfComparer(receiver));
+    const { comparison, culture } = comparerOf(receiver);
+    return equalsWith(call, a as string, b as string, comparison, culture);
   },
   [`${STRING_COMPARER}.GetHashCode`]: (call, receiver, [text]) => {
     if (text === undefined) failNull('obj');
-    const comparison = comparisonIn(call, comparisonOfComparer(receiver));
+    const comparison = comparisonIn(call, comparerOf(receiver).comparison);
     if (comparison === 4) return primitiveHash(text as string) ?? 0;
     if (comparison === 5) return primitiveHash(ordinalUpper(text as string)) ?? 0;
     return primitiveHash(cultureHashKey(text as string)) ?? 0;
@@ -1407,6 +1444,22 @@ function replaceIn(
 function setBuilder(receiver: Value, text: string, capacity: number): Value {
   (receiver as CsObject).native = new BuilderState(text, capacity);
   return undefined;
+}
+
+/** A new StringBuilder holding a text, as a StringWriter gives the one it writes into. */
+export function newStringBuilder(call: NativeCall, text: string): CsObject {
+  const object = new CsObject(libraryType(call, BUILDER), []);
+  setBuilder(object, text, 0);
+  return object;
+}
+
+/** Appends to a StringBuilder as its `Append` does. */
+export function appendToBuilder(call: NativeCall, target: CsObject, text: string): void {
+  append(call, target, text);
+}
+
+export function builderText(target: CsObject): string {
+  return builder(target).text;
 }
 
 export { evaluatorOf };
