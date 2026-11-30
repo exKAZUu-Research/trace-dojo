@@ -8942,6 +8942,7 @@ fn main() {
     println!("{:?} {} {}", leaf.parent.borrow().upgrade().map(|p| p.value), Rc::strong_count(&leaf), Rc::weak_count(&branch));
     let shared = RefCell::new(vec![1, 2]);
     if shared.borrow().len() == 2 { shared.borrow_mut().push(3); }
+    shared.borrow_mut()[0] = 7;
     let hits = Cell::new(1);
     hits.set(hits.get() + 1);
     println!("{:?} {:?}", shared, hits);
@@ -8950,7 +8951,7 @@ fn main() {
 }`;
   expect(executeProgram('rust', program)).toMatchObject({
     kind: 'executed',
-    stdout: '3\n2 6\nSome(5) 2 1\nRefCell { value: [1, 2, 3] } Cell { value: 2 }\n',
+    stdout: '3\n2 6\nSome(5) 2 1\nRefCell { value: [7, 2, 3] } Cell { value: 2 }\n',
     uncaughtException: expect.stringContaining('RefCell already borrowed'),
   });
 });

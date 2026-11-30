@@ -166,7 +166,9 @@ function derefPlace(c: Compiler, expr: ExprOf<'unary'>, mutable: boolean): Place
 /** The place an index reads into; a temporary indexed mutably (`&mut make_vec()[0]`) goes when its statement ends. */
 function indexedPlace(c: Compiler, operand: Expr, derefs: Derefs, mutable: boolean): PlaceEval {
   const through = placeThrough(c, operand, derefs, mutable);
-  return mutable ? (dropsBorrowedTemporary(c, operand, through) as PlaceEval) : through;
+  // Only a value reached without a guard's or reference's deref is the temporary it is dropped as, as for fields.
+  const owned = derefs.every((kind) => kind === 'own');
+  return mutable && owned ? (dropsBorrowedTemporary(c, operand, through) as PlaceEval) : through;
 }
 
 function indexPlace(c: Compiler, expr: ExprOf<'index'>, mutable: boolean): PlaceEval {
