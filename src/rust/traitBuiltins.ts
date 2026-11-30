@@ -134,6 +134,8 @@ const OPAQUE_DEBUG_TYPES = new Set([
   'Sender',
   'Receiver',
   'JoinHandle',
+  'ScopedJoinHandle',
+  'Condvar',
   'ConstPtr',
   'MutPtr',
 ]);
@@ -752,29 +754,36 @@ function stringKind(t: Type): 'String' | 'str' | '&str' | undefined {
 export const UNCOMPARED_STD_TYPES: ReadonlySet<string> = new Set(['Path', 'PathBuf', 'CStr']);
 
 /**
+ * std types whose `Debug` this environment does not give: an `fs::Metadata`'s std form shows platform fields, and a
+ * `thread::Scope`'s shows how many spawned threads are still running.
+ */
+const UNDEBUGGED_STD_TYPES: ReadonlySet<string> = new Set(['Metadata', 'ThreadScope']);
+
+/**
  * The unsupported diagnostic for a trait a std type has but this environment does not give it: comparing a `Path`,
- * `PathBuf` or `CStr`, or `{:?}` of an `fs::Metadata`, whose std form shows platform fields.
+ * `PathBuf` or `CStr`, or `{:?}` of an `fs::Metadata` or `thread::Scope`.
  */
 export function unsupportedStdHint(type: Type, trait: string): string | undefined {
-  if (trait === 'Debug')
-    return holdsStdType(type, 'Metadata') ? 'Metadata の {:?} は、この採点環境では使えません。' : undefined;
+  if (trait === 'Debug') {
+    const name = heldStdType(type, UNDEBUGGED_STD_TYPES);
+    return name && `${name} の {:?} は、この採点環境では使えません。`;
+  }
   const name = ['PartialEq', 'Eq', 'PartialOrd', 'Ord'].includes(trait) ? uncomparedStdType(type) : undefined;
   return name && `${name} を比べることは、この採点環境では使えません。`;
 }
 
-/** Whether `type` holds the std type `builtin` at any depth (`Option<Metadata>`, `(Metadata, i32)`). */
-function holdsStdType(type: Type, builtin: string): boolean {
-  const t = normalize(shallow(type));
-  return (t.kind === 'adt' && t.def.builtin === builtin) || childTypes(t).some((part) => holdsStdType(part, builtin));
-}
-
 /** The std type in `type`, at any depth, that this environment does not compare, if it holds one. */
 export function uncomparedStdType(type: Type): string | undefined {
-  const t = normalize(shallow(type));
-  if (t.kind === 'adt' && UNCOMPARED_STD_TYPES.has(t.def.builtin ?? '')) return t.def.name;
   // One held in what compares its parts (`Vec<PathBuf>`, `[&CStr; 1]`) is not compared either.
+  return heldStdType(type, UNCOMPARED_STD_TYPES);
+}
+
+/** The name of a std type among `builtins` that `type` holds at any depth (`Option<Metadata>`, `&Scope`), if any. */
+function heldStdType(type: Type, builtins: ReadonlySet<string>): string | undefined {
+  const t = normalize(shallow(type));
+  if (t.kind === 'adt' && builtins.has(t.def.builtin ?? '')) return t.def.name;
   for (const part of childTypes(t)) {
-    const name = uncomparedStdType(part);
+    const name = heldStdType(part, builtins);
     if (name) return name;
   }
   return undefined;

@@ -470,7 +470,9 @@ export class Formatter {
       case 'SendError':
       case 'PoisonError':
       case 'Receiver':
-      case 'JoinHandle': {
+      case 'JoinHandle':
+      case 'ScopedJoinHandle':
+      case 'Condvar': {
         return emit(`${def.name} { .. }`, write);
       }
       case 'Ref':
