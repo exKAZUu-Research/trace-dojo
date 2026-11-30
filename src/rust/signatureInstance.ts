@@ -412,7 +412,13 @@ function higherRankedInputs(
 export function returnedClosureCall(
   sig: { params: Type[]; ret: Type },
   regions: Regions
-): { args: Layout[]; result: Layout; higherRanked: boolean[]; higherRankedResult: Set<RVar> } {
+): {
+  args: Layout[];
+  result: Layout;
+  higherRanked: boolean[];
+  higherRankedResult: Set<RVar>;
+  higherRankedEscape: boolean[];
+} {
   const subst: Subst = {
     lifetime: (name) => (name === "'static" ? regions.staticRegion() : regions.fresh()),
     param: () => NONE,
@@ -429,6 +435,8 @@ export function returnedClosureCall(
     result: instantiate(sig.ret, { ...subst, lifetime }, regions.fresh),
     higherRanked: higherRankedInputs(sig),
     higherRankedResult,
+    // An argument's elided reference is taken for every lifetime whatever the result names, so it cannot be kept.
+    higherRankedEscape: higherRankedInputs({ params: sig.params, ret: UNIT }),
   };
 }
 

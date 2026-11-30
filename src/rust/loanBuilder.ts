@@ -1312,8 +1312,8 @@ export class LoanBuilder {
     const sig = bounds.find((bound) => bound.fnSig)?.fnSig;
     if (!sig) return;
     const regions = { fresh: this.fresh, outlives: this.outlives, staticRegion: () => this.static() };
-    const { args, result, higherRanked, higherRankedResult } = returnedClosureCall(sig, regions);
-    this.applyClosure(layout, args, result, { higherRanked, higherRankedResult });
+    const { args, result, ...facts } = returnedClosureCall(sig, regions);
+    this.applyClosure(layout, args, result, facts);
   }
 
   /** Whether this body has the variable of its own, or captures it, rather than reaching it through a closure. */
