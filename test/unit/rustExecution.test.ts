@@ -1856,6 +1856,10 @@ fn main() {
     stdout: '7\nPoint { row: 7 }\n',
     uncaughtException: undefined,
   });
+  expect(executeProgram('rust', program.replace('/// Use the position as the marker.', '#[inline]'))).toMatchObject({
+    kind: 'executed',
+    stdout: '7\nPoint { row: 7 }\n',
+  });
   const attribute = program.replace('/// Use the position as the marker.', '#[frobnicate]');
   expect(executeProgram('rust', attribute)).toMatchObject({
     kind: 'compileError',
