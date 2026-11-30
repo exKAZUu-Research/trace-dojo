@@ -154,7 +154,7 @@ export class AttributeReader {
       syntaxError(span, `属性 #[${path.join('::')}] が見つかりません。`);
     }
     const [name] = path;
-    if (args) rejectDocComments(args.descendantsOfType(['line_comment', 'block_comment']));
+    rejectDocComments(attribute.descendantsOfType(['line_comment', 'block_comment']));
     switch (name) {
       case 'derive': {
         this.derive(node, args, attrs);
@@ -285,7 +285,7 @@ function argumentNodes(nodes: Node[]): Node[] {
   return nodes.filter((node) => !isComment(node));
 }
 
-/** Rejects a doc comment among an attribute's arguments, however deep, as rustc reports. */
+/** Rejects a doc comment inside an attribute (its arguments or its `= value`), as rustc reports. */
 function rejectDocComments(comments: Node[]): void {
   const doc = comments.find(isDocComment);
   if (!doc) return;
