@@ -1,6 +1,6 @@
 // code-gauge-allow-file fileNcss -- Follows Rust's name resolution case by case.
 import { CompileError } from '../interpreter/diagnostics';
-import { lookupAssociatedConst } from './assocConsts';
+import { checkImplConsts, lookupAssociatedConst } from './assocConsts';
 import {
   assocItem,
   assocTypeOf,
@@ -616,11 +616,7 @@ export class ItemCollector {
   // code-gauge-allow functionCognitiveComplexity -- Follows Rust's name resolution case by case.
   private checkTraitImpl(item: ImplItem, impl: ImplDef, trait: TraitDef): void {
     checkImplMethods(item, trait);
-    for (const constant of item.consts) {
-      if (!trait.consts.has(constant.name)) {
-        compileError(constant.span, `定数 ${constant.name} は、トレイト ${trait.name} にありません（E0438）。`);
-      }
-    }
+    checkImplConsts(item, impl, trait, (check) => this.bodies.push(check));
     for (const name of trait.assocTypes.keys()) {
       if (!impl.assocTypes.has(name))
         compileError(item.span, `トレイト ${trait.name} の関連型 ${name} を書いてください（E0046）。`);

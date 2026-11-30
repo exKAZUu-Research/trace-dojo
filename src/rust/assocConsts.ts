@@ -1,7 +1,18 @@
-import type { Span } from './ast';
+import type { ImplItem, Span } from './ast';
 import { compileError, type Module, visibilityScope, visibleFrom } from './items';
 import type { TraitSolver } from './traits';
-import { type ConstDef, type Subst, substituteTraitRef, type TraitDef, type TraitRef, type Type } from './types';
+import {
+  type ConstDef,
+  type ImplDef,
+  sameType,
+  type Subst,
+  substitute,
+  substituteTraitRef,
+  type TraitDef,
+  type TraitRef,
+  type Type,
+  typeToString,
+} from './types';
 
 /**
  * The constant `Type::NAME` names: an inherent impl's, else the one trait impl of the type, of a trait in scope, that
@@ -42,4 +53,41 @@ export function lookupAssociatedConst(
   }
   const chosen = usable[0];
   return chosen && (chosen.def.impl ? { def: chosen.def, subst: chosen.subst } : chosen);
+}
+
+/**
+ * Requires each constant of a trait impl to be one of the trait's (E0438), of the type the trait declares it with
+ * (E0326), which `defer` checks once the constants' types are lowered.
+ */
+export function checkImplConsts(
+  item: ImplItem,
+  impl: ImplDef,
+  trait: TraitDef,
+  defer: (check: () => void) => void
+): void {
+  for (const constant of item.consts) {
+    if (!trait.consts.has(constant.name)) {
+      compileError(constant.span, `定数 ${constant.name} は、トレイト ${trait.name} にありません（E0438）。`);
+    }
+  }
+  defer(() => {
+    const subst: Subst = new Map([
+      [trait.self, impl.selfType],
+      ...trait.params.map((param, index): [TraitDef['self'], Type] => [
+        param,
+        impl.trait?.args[index] ?? impl.selfType,
+      ]),
+    ]);
+    for (const [name, def] of impl.consts) {
+      const declared = trait.consts.get(name);
+      if (!declared) continue;
+      const expected = substitute(declared.type, subst);
+      if (!sameType(expected, def.type)) {
+        compileError(
+          def.ast.span,
+          `定数 ${name} の型が、トレイト ${trait.name} の宣言（${typeToString(expected)}）と違います（E0326）。`
+        );
+      }
+    }
+  });
 }
