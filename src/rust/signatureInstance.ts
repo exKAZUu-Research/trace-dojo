@@ -218,7 +218,7 @@ export class SignatureInstance {
     }
     // An `impl Trait + 'static` result names no lifetime of the inputs, so it borrows from none of them.
     if (t.kind === 'opaque' && t.opaque.bounds.some(({ trait }) => trait.builtin === 'Static')) return;
-    if (t.kind === 'opaque') this.bindItemBounds(t.opaque.outlives, actual, elided);
+    if (t.kind === 'opaque' && this.bindBoundedOpaque(t.opaque.outlives, actual, elided, edge)) return;
     if (t.kind === 'param' && this.params.has(t.param)) {
       relate(this.outlives, this.params.get(t.param) as Layout, actual, invariant);
       return;
@@ -235,6 +235,28 @@ export class SignatureInstance {
     if ((t.kind === 'dyn' && t.lifetime) || forEachPart(t, actual, invariant, recurse)) return;
     // An `impl Trait` result: it may borrow from any input.
     for (const a of inputRegions) for (const b of regionsOf(actual)) edge(a, b);
+  }
+
+  /**
+   * An `impl Trait + 'a` result borrows from what its bound names and from the type parameters, which it always
+   * captures, but not from an input its bound leaves out (`fn f<'a>(v: &'a [i32], label: &str) -> impl Iterator + 'a`).
+   * False when it names no lifetime to bind by, which leaves it borrowing from any input.
+   */
+  private bindBoundedOpaque(
+    written: readonly string[],
+    actual: Layout,
+    elided: string | undefined,
+    edge: (a: RVar, b: RVar) => void
+  ): boolean {
+    this.bindItemBounds(written, actual, elided);
+    const names = written.flatMap((each) => (each === "'_" ? (elided ?? []) : each));
+    if (names.length === 0 || names.length < written.length) return false;
+    const params = [...this.params.values()].flatMap((layout) => regionsOf(layout));
+    for (const region of regionsOf(actual)) {
+      for (const name of names) edge(this.lifetime(name), region);
+      for (const param of params) edge(param, region);
+    }
+    return true;
   }
 
   /** An `impl Trait + 'a` result outlives `'a` by its bound, whatever it captures. */
