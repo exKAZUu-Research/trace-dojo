@@ -125,7 +125,8 @@ export function boundOf(param: TypeParam): DartType {
 export function norm(type: DartType): DartType {
   if (type.kind !== 'interface') return type;
   const value = futureOrValue(type);
-  const nonNull = value ? normFutureOr(type, norm(value)) : type.nullable ? { ...type, nullable: false } : type;
+  if (!value) return type;
+  const nonNull = normFutureOr(type, norm(value));
   return type.nullable ? normNullable(nonNull) : nonNull;
 }
 
