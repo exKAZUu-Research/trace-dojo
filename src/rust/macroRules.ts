@@ -5,6 +5,7 @@ import { INNER_ATTRIBUTE_PLACE, innerDocText, rejectAttributeDocComments } from 
 import { hygienic, isFormatMacro, leafText, opensClosure } from './macroHygiene';
 import {
   barePath,
+  barePathTokens,
   beginsItem,
   endsStatement,
   isPathStart,
@@ -463,7 +464,11 @@ function transcribe(parts: Part[], bindings: Map<string, Binding>): Token[] {
   }
   return stringified(
     out.flatMap((token, index) =>
-      bareLiteral(token, out[index + 1]) || barePath(token, out[index + 1]) ? token.tokens : [token]
+      bareLiteral(token, out[index + 1])
+        ? token.tokens
+        : barePath(token, out[index + 1])
+          ? barePathTokens(token, out[index + 1])
+          : [token]
     )
   );
 }

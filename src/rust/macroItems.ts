@@ -82,14 +82,23 @@ const NON_PATH_TYPE_KEYWORDS = new Set(['_', 'dyn', 'impl', 'fn', 'unsafe', 'ext
 
 /**
  * Whether a plain path's group can go: rustc keeps it one path, which takes no more segments (`$t::MAX` of `i16` is an
- * error, unlike `<$t>::MAX`) nor a struct literal's body (`$p { x: 1 }`), and which reads as a type, an expression's
- * path or a pattern's path anywhere else.
+ * error, unlike `<$t>::MAX`), and which reads as a type, an expression's path or a pattern's path anywhere else.
  */
 export function barePath(token: Token, next: Token | undefined): token is Token & { kind: 'group' } {
   if (token.kind !== 'group' || !token.path || leafText(next) === '::') return false;
-  if (next?.kind === 'group' && next.open === '{') return false;
   return token.path === true || next?.kind !== 'group' || next.open === '<' || next.open === '[';
 }
+
+/**
+ * A bare path's tokens, marked when a `{ }` body follows: a pattern's path takes it (`let $p { x } = v`), but rustc
+ * keeps an expression's path fragment one node, which no struct literal body follows (`$p { x: 1 }`).
+ */
+export function barePathTokens(group: Token & { kind: 'group' }, next: Token | undefined): Token[] {
+  if (next?.kind !== 'group' || next.open !== '{') return group.tokens;
+  return [{ kind: 'leaf', text: PATH_BODY_MARK, type: 'block_comment' }, ...group.tokens];
+}
+
+export const PATH_BODY_MARK = '/*path*/';
 
 /** In a token tree, tree-sitter splits a lifetime (`'a`) into a quote and a name, which this joins again. */
 export function mergedLifetime(leaves: (Token & { kind: 'leaf' })[], node: Node): boolean {

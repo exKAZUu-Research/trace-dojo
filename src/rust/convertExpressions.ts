@@ -17,6 +17,7 @@ import {
   parseRawStringLiteral,
   parseStringLiteral,
 } from './literals';
+import { PATH_BODY_MARK } from './macroItems';
 import { TYPE_MARK } from './macroRules';
 
 const UNSUPPORTED_EXPRESSIONS: Record<string, string> = {
@@ -726,6 +727,10 @@ export abstract class ExpressionConverter extends MacroConverter {
 
   private structExpr(node: Node): Expr {
     const span = this.span(node);
+    // A macro's `path` fragment stays one path in an expression, which takes no struct literal body (`$p { x: 1 }`).
+    if (node.previousSibling?.text === PATH_BODY_MARK) {
+      syntaxError(span, 'マクロの path 変数の後ろには、構造体の値の { } を書けません。');
+    }
     const nameNode = this.field(node, 'name');
     const path =
       nameNode.type === 'generic_type_with_turbofish' || nameNode.type === 'generic_type'
