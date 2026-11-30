@@ -18,6 +18,7 @@ import { checkCopyDestructors } from './copyDestructors';
 import { neverCompletes } from './divergence';
 import { requireSizedSource } from './dynSource';
 import { isIrrefutable, lowerPattern } from './exhaustiveness';
+import { placeType } from './exhaustivePlaces';
 import { deepNormalize, isPseudo, normalize, Unifier } from './infer';
 import { checkInherentItems } from './inherentItems';
 import { compileError, ItemCollector, lowerType, Module, type Program, resolveImports, type TypeScope } from './items';
@@ -1370,7 +1371,12 @@ export class Checker {
       this.annotations.functionInitializers.set(stmt.init, this.annotations.bindings.get(stmt.pattern));
     }
     // A hidden `let` binds a destructuring assignment's values.
-    if (!stmt.else) this.requireIrrefutable(stmt.pattern, type, stmt.hidden ? 'assignment' : 'let');
+    if (!stmt.else)
+      this.requireIrrefutable(
+        stmt.pattern,
+        placeType(type, stmt.init, this.annotations),
+        stmt.hidden ? 'assignment' : 'let'
+      );
     return diverges;
   }
 

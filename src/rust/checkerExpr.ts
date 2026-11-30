@@ -12,6 +12,7 @@ import { checkField, checkIndex } from './checkerPlaces';
 import { requiredConstInteger } from './constExpressions';
 import { checkConstOperations } from './constLint';
 import { lowerPattern, missingPattern } from './exhaustiveness';
+import { placeType } from './exhaustivePlaces';
 import { constParamOf } from './genericArgs';
 import { isPseudo, normalize } from './infer';
 import { compileError } from './items';
@@ -489,7 +490,11 @@ function coerceArm(c: Checker, body: Expr, type: Type, result: Type): void {
 function checkExhaustive(c: Checker, expr: Extract<Expr, { kind: 'match' }>, scrutinee: Type): void {
   // An arm with a guard may not run for a value its pattern matches, so it covers nothing.
   const patterns = expr.arms.filter((arm) => !arm.guard).map((arm) => lowerPattern(arm.pattern, c.annotations));
-  const missing = missingPattern(patterns, resolve(scrutinee, true), c.budget);
+  const missing = missingPattern(
+    patterns,
+    placeType(resolve(scrutinee, true), expr.scrutinee, c.annotations),
+    c.budget
+  );
   if (missing) {
     compileError(
       expr.span,

@@ -2,6 +2,7 @@ import { type ExecutionBudget, ExecutionLimitError } from '../interpreter/limits
 import type { Annotations } from './annotations';
 import type { Pattern } from './ast';
 import type { Known } from './constLint';
+import { behindReference } from './exhaustivePlaces';
 import { escapeDebug } from './fmt';
 import { normalize } from './infer';
 import { type AdtDef, intMax, intMin, type IntName, isSigned, shallow, type Type } from './types';
@@ -224,11 +225,6 @@ function constructorsOf(type: Type, behindRef = false): { ctor: string; types: T
   }
 }
 
-function behindReference(type: Type): Type {
-  const t = shallow(type);
-  return t.kind === 'ref' ? t : { kind: 'ref', mutable: false, target: t };
-}
-
 /** The definitions whose variants are being checked for a field of no value, which a recursive type reaches again. */
 const emptinessChecks = new Set<AdtDef>();
 
@@ -422,8 +418,10 @@ function arrayLength(type: Type): number | undefined {
 
 function sliceElementType(type: Type): Type | undefined {
   let t = normalize(shallow(type));
+  const throughRef = t.kind === 'ref';
   while (t.kind === 'ref') t = normalize(shallow(t.target));
-  return t.kind === 'slice' || t.kind === 'array' ? t.elem : undefined;
+  if (t.kind !== 'slice' && t.kind !== 'array') return undefined;
+  return throughRef ? behindReference(t.elem) : t.elem;
 }
 
 /**
