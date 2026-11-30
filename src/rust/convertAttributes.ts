@@ -330,10 +330,21 @@ export function rejectAttributeDocComments(tree: Node): void {
       previous = [previous.at(-1) ?? '', node.type];
       return;
     }
-    const opensAttribute = node.type === 'token_tree' && node.firstChild?.type === '[' && attributeStarts(previous);
-    for (const child of node.children) visit(child, inAttribute || opensAttribute);
+    const inChild = childInAttribute(node, inAttribute, attributeStarts(previous));
+    for (const child of node.children) visit(child, inChild(child));
   };
   visit(tree, false);
+}
+
+/**
+ * Whether each child of a token tree is inside an attribute: all of them when the tree is in one, and those of an
+ * attribute's brackets the tree opens, except the parenthesized tokens of a tool's attribute (`rustfmt::skip(...)`),
+ * which rustc passes on unparsed, doc comments included.
+ */
+function childInAttribute(node: Node, inAttribute: boolean, afterHash: boolean): (child: Node) => boolean {
+  if (node.type !== 'token_tree' || node.firstChild?.type !== '[' || !afterHash) return () => inAttribute;
+  const isTool = TOOL_NAMESPACES.has(node.child(1)?.text ?? '') && node.child(2)?.type === '::';
+  return (child) => !isTool || child.type !== 'token_tree';
 }
 
 function attributeStarts(previous: string[]): boolean {
