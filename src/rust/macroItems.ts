@@ -112,8 +112,13 @@ export function endsStatement(tokens: Token[]): boolean {
   if (last.kind !== 'group' || last.open !== '{') return false;
   // Outer attributes (`#[allow(..)] let x = S { .. }`) do not tell what the statement is.
   let start = 0;
-  while (leafText(tokens[start]) === '#' && tokens[start + 1]?.kind === 'group') start += 2;
-  const first = tokens[start];
+  while (leafText(tokens[start]) === '#' && isAttributeBody(tokens[start + 1])) start += 2;
+  const first = tokens.at(start);
+  if (!first) return false;
   const label = first.kind === 'leaf' && first.type === 'lifetime' && leafText(tokens[start + 1]) === ':';
   return (first.kind === 'group' && first.open === '{') || label || BLOCK_LIKE.has(leafText(first) ?? '');
+}
+
+function isAttributeBody(token: Token | undefined): boolean {
+  return token?.kind === 'group' && token.open === '[';
 }
