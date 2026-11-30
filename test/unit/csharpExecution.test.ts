@@ -772,6 +772,13 @@ test('syntax and library members beyond the grader are rejected as unavailable',
     kind: 'compileError',
     diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません。') }],
   });
+  // Intl cannot tell a region's currency.
+  expect(
+    executeProgram('csharp', 'Console.WriteLine(1.5.ToString("C", new System.Globalization.CultureInfo("en-US")));\n')
+  ).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: 'カルチャ en-US の通貨は、この採点環境では使えません。' }],
+  });
 });
 
 // .NET normalizes by ICU's Unicode data, which the host's matches; a lone surrogate throws, and InvariantGlobalization
@@ -846,7 +853,7 @@ test('cultures from the host Intl data format and parse as in .NET', () => {
 var us = new CultureInfo("en-US");
 var de = CultureInfo.GetCultureInfo("de-DE");
 var d = new DateTime(2024, 3, 5);
-Console.WriteLine($"{1234.5.ToString("C", us)} {(-1234.5).ToString("C", us)} {1234567.891.ToString("N2", de)} {0.125.ToString("P1", new CultureInfo("fr-FR"))}");
+Console.WriteLine($"{1234.5.ToString("N1", us)} {(-1234.5).ToString("C", new CultureInfo("de"))} {1234567.891.ToString("N2", de)} {0.125.ToString("P1", new CultureInfo("fr-FR"))}");
 Console.WriteLine($"{d.ToString("D", de)} {d.ToString("d MMMM", new CultureInfo("ru-RU"))} {d.ToString("MMMM", new CultureInfo("ru-RU"))} {double.Parse("1.234,5", de)} {de.EnglishName}");
 CultureInfo.CurrentCulture = de;
 Console.WriteLine($"{2.5} {-3.25m} {d:d}");
@@ -855,7 +862,7 @@ try { new CultureInfo("en-"); } catch (CultureNotFoundException e) { Console.Wri
   expect(executeProgram('csharp', program)).toMatchObject({
     kind: 'executed',
     stdout: [
-      '$1,234.50 -$1,234.50 1.234.567,89 12,5 %',
+      '1,234.5 -1.234,50 ¤ 1.234.567,89 12,5 %',
       'Dienstag, 5. März 2024 5 марта март 1234.5 German (Germany)',
       '2,5 -3,25 05.03.2024',
       "Culture is not supported. (Parameter 'name')",

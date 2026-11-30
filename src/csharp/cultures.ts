@@ -59,6 +59,11 @@ export interface Culture {
    * grader cannot write or read.
    */
   otherCalendar?: string;
+  /**
+   * Whether the culture names a region, whose currency `Intl` cannot tell and this grader keeps no table of, so that
+   * its currency format is unavailable.
+   */
+  isCurrencyUnknown?: boolean;
   datePatterns: Record<CultureDatePattern, string>;
   /** What the custom date format's `/` and `:` write. */
   dateSeparator: string;
@@ -207,6 +212,12 @@ export function requireGregorian(culture: Culture, row = 0): void {
   throw new CompileError([
     { row, message: `カルチャ ${culture.name} の日付（${culture.otherCalendar} 暦）は、この採点環境では使えません。` },
   ]);
+}
+
+/** Rejects the currency format of a culture whose currency is unknown as an unavailable feature at the program's start. */
+export function requireCurrency(culture: Culture): void {
+  if (!culture.isCurrencyUnknown) return;
+  throw new CompileError([{ row: 0, message: `カルチャ ${culture.name} の通貨は、この採点環境では使えません。` }]);
 }
 
 /** The cultures a run formats and compares by: `CultureInfo.CurrentCulture` and `CurrentUICulture`. */

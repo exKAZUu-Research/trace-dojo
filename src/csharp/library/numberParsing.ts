@@ -1,4 +1,4 @@
-import { type Culture, providerCulture } from '../cultures';
+import { type Culture, providerCulture, requireCurrency } from '../cultures';
 import { CsDecimal } from '../decimal';
 import type { NativeCall, NativeMethod } from '../natives';
 import type { Value } from '../values';
@@ -236,7 +236,10 @@ export function parseDecimalText(text: string, styles: number, culture: Culture)
  * over but NUL characters fails.
  */
 function scanNumber(text: string, styles: number, culture: Culture): ScannedNumber | undefined {
-  return new NumberScanner(text, styles, culture).scan();
+  const scanned = new NumberScanner(text, styles, culture).scan();
+  // Text that fails may hold the currency symbol of a culture whose currency is unknown.
+  if (!scanned && (styles & NumberStyles.AllowCurrencySymbol) !== 0) requireCurrency(culture);
+  return scanned;
 }
 
 /** The state of one `scanNumber`, which reads the parts of the number in order. */
@@ -255,7 +258,8 @@ class NumberScanner {
     private readonly styles: number,
     culture: Culture
   ) {
-    this.currency = this.allows(NumberStyles.AllowCurrencySymbol) ? culture.currencySymbol : undefined;
+    this.currency =
+      this.allows(NumberStyles.AllowCurrencySymbol) && !culture.isCurrencyUnknown ? culture.currencySymbol : undefined;
     this.symbols = culture.symbols;
   }
 

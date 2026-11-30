@@ -11,28 +11,15 @@ import {
  * The cultures other than ja-JP and the invariant one, built from the host's `Intl` data, which comes from ICU and
  * CLDR as .NET's does: the number symbols and patterns from `Intl.NumberFormat`'s parts, the date patterns from
  * `Intl.DateTimeFormat`'s parts of a sample date, and the names from `Intl.DisplayNames`. `Intl` cannot say which
- * currency a region uses, so {@link CURRENCIES} does.
+ * currency a region uses, and the Interpreters rules keep no table of them, so a culture with a region has no currency
+ * format; one without a region has .NET's `XXX`, whose symbol is `¤`.
  */
 
 /**
- * The currency of each region a culture may name, which `Intl` has no API for: ISO 4217 codes by ISO 3166 region.
- * A culture of a region missing here is not available.
+ * The currency whose formats show where a culture puts its symbol: its narrow symbol `$` is no letter in any language,
+ * so `Intl` adds no spacing that .NET's `¤` would not have.
  */
-const CURRENCIES = new Map(
-  (
-    'US:USD GB:GBP JP:JPY CN:CNY TW:TWD HK:HKD MO:MOP KR:KRW IN:INR PK:PKR BD:BDT LK:LKR NP:NPR ID:IDR MY:MYR ' +
-    'SG:SGD TH:THB VN:VND PH:PHP KH:KHR MN:MNT KZ:KZT AU:AUD NZ:NZD CA:CAD MX:MXN BR:BRL AR:ARS CL:CLP CO:COP ' +
-    'PE:PEN UY:UYU PY:PYG BO:BOB EC:USD CR:CRC PA:PAB GT:GTQ DO:DOP PR:USD AT:EUR BE:EUR CY:EUR DE:EUR EE:EUR ' +
-    'ES:EUR FI:EUR FR:EUR GR:EUR HR:EUR IE:EUR IT:EUR LT:EUR LU:EUR LV:EUR MT:EUR NL:EUR PT:EUR SI:EUR SK:EUR ' +
-    'MC:EUR CH:CHF LI:CHF NO:NOK SE:SEK DK:DKK IS:ISK PL:PLN CZ:CZK HU:HUF RO:RON RS:RSD UA:UAH RU:RUB GE:GEL ' +
-    'TR:TRY IL:ILS JO:JOD IR:IRR SA:SAR AE:AED QA:QAR KW:KWD EG:EGP MA:MAD DZ:DZD TN:TND KE:KES NG:NGN ZA:ZAR'
-  )
-    .split(' ')
-    .map((entry) => entry.split(':') as [string, string])
-);
-
-/** The currency of a culture without a region, whose symbol is `¤`. */
-const NO_CURRENCY = 'XXX';
+const SAMPLE_CURRENCY = 'USD';
 
 /** A date whose day, month, hour, minute, and second each take one digit, so that patterns tell `d` from `dd`. */
 const SAMPLE = Date.UTC(2024, 2, 5, 9, 7, 9);
@@ -72,9 +59,13 @@ function buildCulture(name: string): Culture | 'invalid' | undefined {
     Intl.NumberFormat.supportedLocalesOf([canonical], { localeMatcher: 'lookup' }).length > 0 &&
     Intl.DateTimeFormat.supportedLocalesOf([canonical], { localeMatcher: 'lookup' }).length > 0;
   const region = locale.region;
-  const currency = region === undefined ? NO_CURRENCY : CURRENCIES.get(region);
-  if (!isKnown || currency === undefined || !knowsRegion(region)) return undefined;
-  return { ...cultureNames(canonical, locale), ...numberData(canonical, currency), ...dateData(canonical) };
+  if (!isKnown || !knowsRegion(region)) return undefined;
+  return {
+    ...cultureNames(canonical, locale),
+    ...numberData(canonical),
+    ...dateData(canonical),
+    isCurrencyUnknown: region !== undefined,
+  };
 }
 
 function knowsRegion(region: string | undefined): boolean {
@@ -136,11 +127,15 @@ function partWithMarks(parts: Intl.NumberFormatPart[], type: string, side: 'befo
   return side === 'before' ? marks + parts[index].value : parts[index].value + marks;
 }
 
-function numberData(locale: string, currency: string): NumberData {
+function numberData(locale: string): NumberData {
   const decimal = new Intl.NumberFormat(locale);
   const grouped = decimal.formatToParts(-1_234_567_890.5);
   const percent = new Intl.NumberFormat(locale, { style: 'percent' });
-  const money = new Intl.NumberFormat(locale, { style: 'currency', currency });
+  const money = new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: SAMPLE_CURRENCY,
+    currencyDisplay: 'narrowSymbol',
+  });
   const moneyParts = money.formatToParts(1_234_567.5);
   const negativeSign = partWithMarks(grouped, 'minusSign', 'before') ?? '-';
   const symbols: NumberSymbols = {
@@ -164,7 +159,8 @@ function numberData(locale: string, currency: string): NumberData {
     // .NET's ICU data give percentages the decimal digits of numbers.
     percentDecimalDigits: digits,
     currencyDecimalDigits: money.resolvedOptions().maximumFractionDigits ?? 2,
-    currencySymbol: partWithMarks(moneyParts, 'currency', 'after') ?? '¤',
+    // A culture without a region has .NET's `XXX`, whose symbol is `¤`, with the sample's bidirectional marks.
+    currencySymbol: partWithMarks(moneyParts, 'currency', 'after')?.replace(/[^\u061C\u200E\u200F]+/, '¤') ?? '¤',
     symbols,
     patterns: numberPatterns(decimal, percent, money),
   };
