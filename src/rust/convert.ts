@@ -585,9 +585,7 @@ export class Converter extends ExpressionConverter {
     const assocTypes: TraitItem['assocTypes'] = [];
     const consts: TraitItem['consts'] = [];
     const members = (body: Node | null | undefined): void => {
-      for (const syntax of body?.namedChildren ?? []) {
-        // The `;` that ends a macro invocation (`getter!(x);`) is a statement of its own in the tree.
-        if (isComment(syntax) || syntax.type === 'empty_statement') continue;
+      for (const syntax of this.associatedSyntax(body)) {
         const { attributes, target: child } = splitAttributes(syntax);
         const attrs = this.attributes.read(attributes);
         if (!attrs || !child || !this.innerCfgHolds(child.childForFieldName('body'))) continue;
@@ -646,9 +644,7 @@ export class Converter extends ExpressionConverter {
     const consts: ImplItem['consts'] = [];
     const assocTypes: ImplItem['assocTypes'] = [];
     const members = (body: Node | null | undefined): void => {
-      for (const syntax of body?.namedChildren ?? []) {
-        // The `;` that ends a macro invocation (`getter!(x);`) is a statement of its own in the tree.
-        if (isComment(syntax) || syntax.type === 'empty_statement') continue;
+      for (const syntax of this.associatedSyntax(body)) {
         const { attributes, target: child } = splitAttributes(syntax);
         const attrs = this.attributes.read(attributes);
         if (!attrs || !child || !this.innerCfgHolds(child.childForFieldName('body'))) continue;
@@ -688,6 +684,19 @@ export class Converter extends ExpressionConverter {
       consts,
       assocTypes,
     };
+  }
+
+  /**
+   * The members of an impl's or a trait's body, without comments, the `;` that ends a macro invocation (`getter!(x);`),
+   * a statement of its own in the tree, and the inner attributes at its start.
+   */
+  private associatedSyntax(body: Node | null | undefined): Node[] {
+    const children = body?.namedChildren ?? [];
+    rejectLateInnerAttributes(children);
+    return children.filter((child) => {
+      if (child.type === 'inner_attribute_item') this.attributes.readInner(child);
+      return !isComment(child) && child.type !== 'empty_statement' && child.type !== 'inner_attribute_item';
+    });
   }
 
   private withEnclosingGenerics(generics: Generics, convert: () => void): void {
