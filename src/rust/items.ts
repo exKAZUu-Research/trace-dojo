@@ -3,7 +3,8 @@ import { CompileError } from '../interpreter/diagnostics';
 import {
   assocItem,
   assocTypeOf,
-  ITERATION_TRAITS,
+  bindsIntoIter,
+  bindsIteratorItem,
   lowerAssocItemPath,
   lowerQualifiedPath,
   projectionDef,
@@ -1342,29 +1343,6 @@ export function resolveTraitPath(path: PathAst, scope: TypeScope, self?: Type): 
   }
   const ref: TraitRef = item ? { trait: def, args, item } : { trait: def, args };
   return assocs.size > 0 ? { ...ref, assoc: assocs } : ref;
-}
-
-/** Whether `Trait<IntoIter = T>` binds std's `IntoIterator::IntoIter`: on it, or on a trait over it not declaring one. */
-function bindsIntoIter(def: TraitDef): boolean {
-  if (def.builtin === 'IntoIterator') return true;
-  if (def.assocTypes.has('IntoIter')) return false;
-  return allSupertraits([{ trait: def, args: def.params.map((param): Type => ({ kind: 'param', param })) }]).some(
-    (bound) => bound.trait.builtin === 'IntoIterator'
-  );
-}
-
-/**
- * Whether `Trait<Item = T>` gives the `Item` of `Iterator`: on an iteration trait, or on a trait that inherits it
- * without declaring an `Item` of its own (`trait MyIter: Iterator {}`).
- */
-function bindsIteratorItem(def: TraitDef): boolean {
-  if (ITERATION_TRAITS.has(def.builtin ?? '')) return true;
-  return (
-    !def.assocTypes.has('Item') &&
-    allSupertraits([{ trait: def, args: def.params.map((param): Type => ({ kind: 'param', param })) }]).some(
-      (bound) => bound.trait.builtin === 'Iterator'
-    )
-  );
 }
 
 function checkAssocBinding(ref: TraitRef, assoc: { name: string; span: Span }, self?: Type): void {

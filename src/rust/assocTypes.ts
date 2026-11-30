@@ -198,3 +198,26 @@ function boundItem(bounds: TraitRef[], self: Type): Type | undefined {
 function sameBound(a: TraitRef, b: TraitRef): boolean {
   return a.trait === b.trait && a.args.length === b.args.length && a.args.every((arg, i) => sameType(arg, b.args[i]));
 }
+
+/** Whether `Trait<IntoIter = T>` binds std's `IntoIterator::IntoIter`: on it, or on a trait over it not declaring one. */
+export function bindsIntoIter(def: TraitDef): boolean {
+  if (def.builtin === 'IntoIterator') return true;
+  if (def.assocTypes.has('IntoIter')) return false;
+  return allSupertraits([{ trait: def, args: def.params.map((param): Type => ({ kind: 'param', param })) }]).some(
+    (bound) => bound.trait.builtin === 'IntoIterator'
+  );
+}
+
+/**
+ * Whether `Trait<Item = T>` gives the `Item` of `Iterator`: on an iteration trait, or on a trait that inherits it
+ * without declaring an `Item` of its own (`trait MyIter: Iterator {}`).
+ */
+export function bindsIteratorItem(def: TraitDef): boolean {
+  if (ITERATION_TRAITS.has(def.builtin ?? '')) return true;
+  return (
+    !def.assocTypes.has('Item') &&
+    allSupertraits([{ trait: def, args: def.params.map((param): Type => ({ kind: 'param', param })) }]).some(
+      (bound) => bound.trait.builtin === 'Iterator'
+    )
+  );
+}
