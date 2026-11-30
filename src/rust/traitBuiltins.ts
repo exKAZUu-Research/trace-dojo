@@ -438,9 +438,11 @@ function autoTrait({ solver, t, name, all }: Goal): Answer {
   if (t.kind === 'closure') return all(capturedTypes(t));
   // An `impl Trait` leaks the auto traits of its hidden type, as `unpin` explains.
   if (t.kind === 'opaque') return t.opaque.hidden ? all([t.opaque.hidden]) : 'yes';
-  if (t.kind === 'adt')
-    return t.def.builtin ? builtinAutoTrait(solver, t, name, all) : programAdtAutoTrait(t, name, all);
-  return 'yes';
+  if (t.kind !== 'adt') return 'yes';
+  if (t.def.builtin) return builtinAutoTrait(solver, t, name, all);
+  // std's types written here without fields, such as an iterator's shape (`MapShape<S, F>`), hold their arguments.
+  if ((t.def.module as Module | undefined)?.isStd) return all(t.args);
+  return programAdtAutoTrait(t, name, all);
 }
 
 function builtinAutoTrait(solver: TraitSolver, t: AdtType, name: string, all: Goal['all']): Answer {
