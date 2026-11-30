@@ -9164,6 +9164,21 @@ fn main() {
   });
 });
 
+test('an executor reborrowing a future pinned through a reference returns its output', () => {
+  const program = `use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+fn block_on<F: Future>(mut f: F) -> F::Output {
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut p = unsafe { Pin::new_unchecked(&mut f) };
+    let q = p.as_mut();
+    if let Poll::Ready(v) = q.poll(&mut cx) { return v; }
+    panic!()
+}
+fn main() { println!("{}", block_on(std::future::ready(3))); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
 test.each([
   ['a parameter without the lifetime the return type names', "fn f<'a>(x: &'a str, y: &str) -> &'a str { y }", 'E0621'],
   ['a lifetime with no bound to the returned one', "fn f<'a, 'b>(x: &'a str, y: &'b str) -> &'a str { y }", "'b: 'a"],

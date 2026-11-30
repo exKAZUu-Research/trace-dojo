@@ -534,6 +534,13 @@ export function derefLayout(layout: Layout): Layout {
 
 const POINTERS = new Set(['Rc', 'Arc', 'Ref', 'RefMut', 'MutexGuard', 'RwLockReadGuard', 'RwLockWriteGuard']);
 
+/** What the `Deref::Target` of a reference, a smart pointer, or a `Vec` holds, or undefined for any other type. */
+export function derefTargetLayout(owner: Layout): Layout | undefined {
+  if (owner.kind === 'ref') return owner.target;
+  const builtin = owner.kind === 'adt' ? (owner.def.builtin ?? '') : '';
+  return builtin === 'Box' || builtin === 'Vec' || POINTERS.has(builtin) ? ownedDerefLayout(owner) : undefined;
+}
+
 /** The layout after a deref that an owner does: a `Box`'s content, or a collection's slice. */
 export function ownedDerefLayout(layout: Layout): Layout {
   if (layout.kind !== 'adt') return layout;

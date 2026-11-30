@@ -4,6 +4,7 @@ import { normalize } from './infer';
 import type { Module } from './items';
 import { boundsOf } from './methods';
 import {
+  derefTargetLayout,
   instantiate,
   invariantParams,
   isNone,
@@ -205,7 +206,7 @@ export class SignatureInstance {
   ): void {
     if (isNone(actual)) return;
     const t = this.indexedElement(shallow(declared));
-    if (this.bindProjection(t, actual)) return;
+    if (this.bindProjection(t, actual, invariant)) return;
     const edge = (a: RVar, b: RVar, fixed = false): void => {
       this.outlives(a, b);
       if (invariant || fixed) this.outlives(b, a);
@@ -244,11 +245,18 @@ export class SignatureInstance {
 
   /**
    * An associated type (`Self::Item`) holds what the type it belongs to holds (`impl Iterator<Item = &'a T>`'s items
-   * borrow what the iterator borrows), not the borrow the call makes to reach it. Returns whether `t` is one.
+   * borrow what the iterator borrows), not the borrow the call makes to reach it; the `Deref::Target` of a reference
+   * or a smart pointer holds only what it points to (`<&'a mut F as Deref>::Target` is `F`, which does not borrow for
+   * `'a`). Returns whether `t` is one.
    */
-  private bindProjection(t: Type, actual: Layout): boolean {
+  private bindProjection(t: Type, actual: Layout, invariant: boolean): boolean {
     if (t.kind !== 'adt' || !t.def.projection) return false;
-    for (const a of this.declaredRegions(t.args[0])) for (const b of regionsOf(actual)) this.outlives(a, b);
+    const owner = instantiate(t.args[0], this.subst, this.fresh);
+    const { trait, name } = t.def.projection;
+    const isDerefTarget = name === 'Target' && (trait.builtin === 'Deref' || trait.builtin === 'DerefMut');
+    const target = isDerefTarget ? derefTargetLayout(owner) : undefined;
+    if (target) relate(this.outlives, target, actual, invariant);
+    else for (const a of regionsOf(owner)) for (const b of regionsOf(actual)) this.outlives(a, b);
     return true;
   }
 
