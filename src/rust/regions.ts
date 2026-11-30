@@ -450,6 +450,24 @@ export function outlivesAll(outlives: Outlives, layout: Layout, region: RVar): v
   for (const r of regionsOf(layout)) outlives(r, region);
 }
 
+/**
+ * Keeps what a borrow of a place goes through valid for the borrow's `region`: the references it reborrows, up to the
+ * first shared one, as rustc's reborrows do, and every wrapper whose `Deref::deref(&self) -> &Target` it calls, which
+ * borrows the whole wrapper.
+ */
+export function relateBorrowedPath(outlives: Outlives, proj: readonly string[], layouts: Layout[], region: RVar): void {
+  for (const [index, elem] of proj.entries()) if (elem === '&') outlivesAll(outlives, layouts[index], region);
+  for (let index = proj.length - 1; index >= 0; index--) {
+    if (proj[index] !== '*') continue;
+    const base = layouts[index];
+    // A `Box` owns what it points to, so a borrow through it reborrows the references above it.
+    if (base.kind === 'adt' && base.def.builtin === 'Box') continue;
+    if (base.kind !== 'ref' && base.kind !== 'opaque') break;
+    outlives(base.region, region);
+    if (base.kind === 'opaque' || !base.mutable) break;
+  }
+}
+
 export interface Subst {
   lifetime(name: string | undefined): RVar;
   param(param: TypeParam): Layout | undefined;

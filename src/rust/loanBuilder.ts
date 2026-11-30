@@ -58,6 +58,7 @@ import {
   ownedDerefLayout,
   regionsOf,
   relate,
+  relateBorrowedPath,
   relateLoopItem,
   type RVar,
   typeAfter,
@@ -463,23 +464,15 @@ export class LoanBuilder {
   }
 
   /**
-   * A borrow of a place for `region` refers to the place's value, whose borrows must outlive it, and keeps the
-   * references it goes through valid, up to the first shared one, as rustc's reborrows do.
+   * A borrow of a place for `region` refers to the place's value, whose borrows must outlive it, and keeps what it
+   * goes through valid.
    */
   private relateBorrow(place: Place, mutable: boolean, target: Layout, region: RVar): void {
     const layouts = this.placeLayouts(place);
     const referenceObject = target.kind === 'opaque' && target.referenceObject;
     relate(this.outlives, layouts.at(-1) as Layout, target, mutable && !referenceObject);
     outlivesAll(this.outlives, target, region);
-    for (let index = place.proj.length - 1; index >= 0; index--) {
-      if (place.proj[index] !== '*') continue;
-      const base = layouts[index];
-      // A `Box` owns what it points to, so a borrow through it reborrows the references above it.
-      if (base.kind === 'adt' && base.def.builtin === 'Box') continue;
-      if (base.kind !== 'ref' && base.kind !== 'opaque') break;
-      this.outlives(base.region, region);
-      if (base.kind === 'opaque' || !base.mutable) break;
-    }
+    relateBorrowedPath(this.outlives, place.proj, layouts, region);
   }
 
   /** std's `&'b mut I` as an iterator, which reborrows it: the adapter a by-value method makes keeps only `'b`. */
