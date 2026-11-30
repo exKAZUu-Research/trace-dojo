@@ -144,12 +144,21 @@ export class AttributeReader {
   private apply(node: Node, attrs: Attributes): boolean {
     const attribute = node.namedChildren.find((child) => child.type === 'attribute');
     if (!attribute) return true;
-    rejectDocComments(node.descendantsOfType(['line_comment', 'block_comment']));
     const span = this.span(node);
     const pathNode = attribute.namedChildren[0];
     const path =
       pathNode.type === 'scoped_identifier' ? pathNode.text.split('::').map((part) => part.trim()) : [pathNode.text];
     const args = attribute.childForFieldName('arguments');
+    // rustc passes a tool attribute's `( ... )` on as tokens, doc comments included, and parses the rest.
+    const toolTokens = path.length > 1 && TOOL_NAMESPACES.has(path[0]) ? args : undefined;
+    rejectDocComments(
+      node
+        .descendantsOfType(['line_comment', 'block_comment'])
+        .filter(
+          (comment) =>
+            !toolTokens || comment.startIndex < toolTokens.startIndex || comment.endIndex > toolTokens.endIndex
+        )
+    );
     if (path.length > 1) {
       if (TOOL_NAMESPACES.has(path[0])) return true;
       syntaxError(span, `属性 #[${path.join('::')}] が見つかりません。`);
