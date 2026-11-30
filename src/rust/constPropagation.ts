@@ -73,9 +73,18 @@ class VariableUses {
         return;
       }
       default: {
-        for (const pattern of patternsIn(expr)) this.bindings(pattern);
+        this.patternUses(expr);
       }
     }
+  }
+
+  private patternUses(expr: Expr): void {
+    for (const pattern of patternsIn(expr)) this.bindings(pattern);
+    // An arm with a guard binds by reference while the guard runs, which borrows the place matched on.
+    const guardBinds =
+      expr.kind === 'match' &&
+      expr.arms.some((arm) => arm.guard && patternBindings(arm.pattern, this.annotations).length > 0);
+    if (guardBinds) this.borrow(expr.scrutinee);
   }
 
   private bindings(pattern: Pattern): void {
