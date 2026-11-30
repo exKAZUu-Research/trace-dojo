@@ -232,9 +232,16 @@ export class SignatureInstance {
     if (this.bindReferenceObject(t, actual, invariant, elided, inputRegions)) return;
     const recurse = (type: Type, layout: Layout, inv: boolean): void =>
       this.bindOutputPart(type, layout, inv, elided, inputRegions);
-    if ((t.kind === 'dyn' && t.lifetime) || forEachPart(t, actual, invariant, recurse)) return;
+    if (t.kind === 'dyn' && t.lifetime) return this.bindDynTrait(t.trait, actual, edge);
+    if (forEachPart(t, actual, invariant, recurse)) return;
     // An `impl Trait` result: it may borrow from any input.
     for (const a of inputRegions) for (const b of regionsOf(actual)) edge(a, b);
+  }
+
+  /** A `dyn Trait + 'a` result also borrows from what its trait names (`Box<dyn Fn(&'b i32) -> i32 + 'a>`). */
+  private bindDynTrait(trait: TraitRef, actual: Layout, edge: (a: RVar, b: RVar) => void): void {
+    const named = boundLifetimes(trait).filter((name): name is string => name !== undefined && name !== "'_");
+    for (const name of named) for (const region of regionsOf(actual)) edge(this.lifetime(name), region);
   }
 
   /**
