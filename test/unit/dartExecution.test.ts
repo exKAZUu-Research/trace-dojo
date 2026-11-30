@@ -9959,6 +9959,17 @@ Future<void> main() async {
   });
 });
 
+test('a JSON string stream encodes a large text value within the execution budget', () => {
+  const source = `import 'dart:convert';
+Future<void> main() async {
+  final text = 'a' * 150000;
+  final chunks = await Stream<Object?>.value(text).transform(json.encoder).toList();
+  print(chunks.map((chunk) => chunk.length).toList());
+  print(chunks.join() == jsonEncode(text));
+}`;
+  expect(executeProgram('dart', source)).toMatchObject({ kind: 'executed', stdout: '[1, 150000, 1]\ntrue\n' });
+});
+
 test('json.fuse(utf8).encoder is a JsonUtf8Encoder, which streams its bytes in buffers', () => {
   const source = `import 'dart:convert';
 Future<void> main() async {

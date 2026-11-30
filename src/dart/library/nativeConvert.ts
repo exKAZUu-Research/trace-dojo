@@ -6,9 +6,10 @@ import { HashStore } from '../hashStore';
 import { DartThrow, type Runtime } from '../runtime';
 import { coreTypes, DYNAMIC, interfaceType } from '../types';
 import { DartList, DartObject, DartPackedList, type NativeState, type Value } from '../values';
-import { appendJsonQuoted, StringParts } from './boundedStringParts';
+import { appendJsonQuoted, StringParts, stringSlice } from './boundedStringParts';
 import { forEachEntry, newMap } from './nativeCollections';
 import {
+  callFunction,
   define,
   defineConstructor,
   index,
@@ -231,6 +232,34 @@ class JsonStringifier {
 define('_jsonEncode', (runtime, _receiver, [value, toEncodable, indent]) =>
   encodeJson(runtime, value, toEncodable, indent === undefined ? undefined : stringArg(runtime, indent, 'indent'))
 );
+
+define('_writeJsonStringContent', (runtime, _receiver, [value, write]) => {
+  const text = stringArg(runtime, value, 'text');
+  runtime.spend(Math.ceil(text.length / 1024));
+  const emit = (chunk: string): Value => callFunction(runtime, write, chunk);
+  // The Unicode flag leaves valid surrogate pairs in ordinary runs.
+  // oxlint-disable-next-line eslint/no-control-regex -- JSON escapes control characters.
+  const escaped = /["\\\u0000-\u001F\uD800-\uDFFF]/gu;
+  let offset = 0;
+  let buffer = '';
+  for (const match of text.matchAll(escaped)) {
+    if (offset < match.index) {
+      if (buffer) emit(buffer);
+      buffer = '';
+      emit(stringSlice(runtime, text, offset, match.index));
+    }
+    buffer += JSON.stringify(match[0]).slice(1, -1);
+    // The SDK adapter flushes after the seventeenth code unit, even within an escape.
+    if (buffer.length >= 17) {
+      emit(buffer.slice(0, 17));
+      buffer = buffer.slice(17);
+    }
+    offset = match.index + 1;
+  }
+  if (buffer) emit(buffer);
+  if (offset === 0 || offset < text.length) emit(stringSlice(runtime, text, offset));
+  return;
+});
 
 define('_jsonEncodeUtf8', (runtime, _receiver, args) => {
   const buffers: Uint8Array[] = [];

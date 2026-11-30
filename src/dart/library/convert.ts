@@ -505,12 +505,8 @@ external void _jsonEncodeUtf8Chunks(
   Object? object, Object? Function(dynamic)? toEncodable, String? indent, int bufferSize, void Function(List<int>) emit,
 );
 
-// From the SDK's lib/convert/json.dart (3.13.7): _JsonEncoderSink, _JsonStringifier, _JsonPrettyPrintMixin,
-// _JsonStringStringifier and _JsonStringStringifierPretty, with their comments removed; and from
-// lib/convert/string_conversion.dart, _StringConversionSinkAsStringSinkAdapter. They encode a stream's value, adding
-// each piece the stringifier writes, as the SDK's do. Modifications: the sinks implement EventSink and add to an
-// EventSink<String> in place of a StringConversionSink; a single conversion stays native (nativeConvert.ts), with
-// the same text and errors, since the Dart stringifier would charge operations for each character.
+// From the SDK's lib/convert/json.dart (3.13.7). The stream's sink receives each stringifier write,
+// with escape buffering from the SDK's StringConversionSink adapter kept by the native string scanner.
 class _JsonEncoderSink implements EventSink<Object?> {
   final String? _indent;
   final Object? Function(dynamic)? _toEncodable;
@@ -524,9 +520,8 @@ class _JsonEncoderSink implements EventSink<Object?> {
       throw StateError("Only one call to add allowed");
     }
     _isDone = true;
-    var stringSink = _StringConversionSinkAsStringSinkAdapter(_sink);
-    _JsonStringStringifier.printOn(o, stringSink, _toEncodable, _indent);
-    stringSink.close();
+    _JsonStringStringifier.printOn(o, _sink.add, _toEncodable, _indent);
+    _sink.close();
   }
 
   void addError(Object error, [StackTrace? stackTrace]) {
@@ -538,82 +533,11 @@ class _JsonEncoderSink implements EventSink<Object?> {
   }
 }
 
-class _StringConversionSinkAsStringSinkAdapter implements StringSink {
-  static const _MIN_STRING_SIZE = 16;
-
-  final StringBuffer _buffer;
-  final EventSink<String> _chunkedSink;
-
-  _StringConversionSinkAsStringSinkAdapter(this._chunkedSink)
-    : _buffer = StringBuffer();
-
-  void close() {
-    if (_buffer.isNotEmpty) _flush();
-    _chunkedSink.close();
-  }
-
-  void writeCharCode(int charCode) {
-    _buffer.writeCharCode(charCode);
-    if (_buffer.length > _MIN_STRING_SIZE) _flush();
-  }
-
-  void write(Object? o) {
-    if (_buffer.isNotEmpty) _flush();
-    _chunkedSink.add(o.toString());
-  }
-
-  void writeln([Object? o = ""]) {
-    _buffer.writeln(o);
-    if (_buffer.length > _MIN_STRING_SIZE) _flush();
-  }
-
-  void writeAll(Iterable objects, [String separator = ""]) {
-    if (_buffer.isNotEmpty) _flush();
-    var iterator = objects.iterator;
-    if (!iterator.moveNext()) return;
-    if (separator.isEmpty) {
-      do {
-        _chunkedSink.add(iterator.current.toString());
-      } while (iterator.moveNext());
-    } else {
-      _chunkedSink.add(iterator.current.toString());
-      while (iterator.moveNext()) {
-        write(separator);
-        _chunkedSink.add(iterator.current.toString());
-      }
-    }
-  }
-
-  void _flush() {
-    var accumulated = _buffer.toString();
-    _buffer.clear();
-    _chunkedSink.add(accumulated);
-  }
-}
+external void _writeJsonStringContent(String text, void Function(String) write);
 
 dynamic _defaultToEncodable(dynamic object) => object.toJson();
 
 abstract class _JsonStringifier {
-  static const int backspace = 0x08;
-  static const int tab = 0x09;
-  static const int newline = 0x0a;
-  static const int carriageReturn = 0x0d;
-  static const int formFeed = 0x0c;
-  static const int quote = 0x22;
-  static const int char_0 = 0x30;
-  static const int backslash = 0x5c;
-  static const int char_b = 0x62;
-  static const int char_d = 0x64;
-  static const int char_f = 0x66;
-  static const int char_n = 0x6e;
-  static const int char_r = 0x72;
-  static const int char_t = 0x74;
-  static const int char_u = 0x75;
-  static const int surrogateMin = 0xd800;
-  static const int surrogateMask = 0xfc00;
-  static const int surrogateLead = 0xd800;
-  static const int surrogateTrail = 0xdc00;
-
   final List _seen = [];
 
   final dynamic Function(dynamic) _toEncodable;
@@ -625,82 +549,9 @@ abstract class _JsonStringifier {
 
   void writeString(String characters);
 
-  void writeStringSlice(String characters, int start, int end);
-
-  void writeCharCode(int charCode);
-
   void writeNumber(num number);
 
-  static int hexDigit(int x) => x < 10 ? 48 + x : 87 + x;
-
-  void writeStringContent(String s) {
-    var offset = 0;
-    final length = s.length;
-    for (var i = 0; i < length; i++) {
-      var charCode = s.codeUnitAt(i);
-      if (charCode > backslash) {
-        if (charCode >= surrogateMin) {
-          if (((charCode & surrogateMask) == surrogateLead &&
-                  !(i + 1 < length &&
-                      (s.codeUnitAt(i + 1) & surrogateMask) ==
-                          surrogateTrail)) ||
-              ((charCode & surrogateMask) == surrogateTrail &&
-                  !(i - 1 >= 0 &&
-                      (s.codeUnitAt(i - 1) & surrogateMask) ==
-                          surrogateLead))) {
-            if (i > offset) writeStringSlice(s, offset, i);
-            offset = i + 1;
-            writeCharCode(backslash);
-            writeCharCode(char_u);
-            writeCharCode(char_d);
-            writeCharCode(hexDigit((charCode >> 8) & 0xf));
-            writeCharCode(hexDigit((charCode >> 4) & 0xf));
-            writeCharCode(hexDigit(charCode & 0xf));
-          }
-        }
-        continue;
-      }
-      if (charCode < 32) {
-        if (i > offset) writeStringSlice(s, offset, i);
-        offset = i + 1;
-        writeCharCode(backslash);
-        switch (charCode) {
-          case backspace:
-            writeCharCode(char_b);
-            break;
-          case tab:
-            writeCharCode(char_t);
-            break;
-          case newline:
-            writeCharCode(char_n);
-            break;
-          case formFeed:
-            writeCharCode(char_f);
-            break;
-          case carriageReturn:
-            writeCharCode(char_r);
-            break;
-          default:
-            writeCharCode(char_u);
-            writeCharCode(char_0);
-            writeCharCode(char_0);
-            writeCharCode(hexDigit((charCode >> 4) & 0xf));
-            writeCharCode(hexDigit(charCode & 0xf));
-            break;
-        }
-      } else if (charCode == quote || charCode == backslash) {
-        if (i > offset) writeStringSlice(s, offset, i);
-        offset = i + 1;
-        writeCharCode(backslash);
-        writeCharCode(charCode);
-      }
-    }
-    if (offset == 0) {
-      writeString(s);
-    } else if (offset < length) {
-      writeStringSlice(s, offset, length);
-    }
-  }
+  void writeStringContent(String s) => _writeJsonStringContent(s, writeString);
 
   void _checkCycle(Object? object) {
     for (var i = 0; i < _seen.length; i++) {
@@ -873,26 +724,16 @@ mixin _JsonPrettyPrintMixin implements _JsonStringifier {
 }
 
 class _JsonStringStringifier extends _JsonStringifier {
-  final StringSink _sink;
+  final void Function(String) _emit;
 
   _JsonStringStringifier(
-    this._sink,
+    this._emit,
     dynamic Function(dynamic object)? _toEncodable,
   ) : super(_toEncodable);
 
-  static String stringify(
-    Object? object,
-    dynamic Function(dynamic object)? toEncodable,
-    String? indent,
-  ) {
-    var output = StringBuffer();
-    printOn(object, output, toEncodable, indent);
-    return output.toString();
-  }
-
   static void printOn(
     Object? object,
-    StringSink output,
+    void Function(String) output,
     dynamic Function(dynamic o)? toEncodable,
     String? indent,
   ) {
@@ -905,22 +746,14 @@ class _JsonStringStringifier extends _JsonStringifier {
     stringifier.writeObject(object);
   }
 
-  String? get _partialResult => _sink is StringBuffer ? _sink.toString() : null;
+  String? get _partialResult => null;
 
   void writeNumber(num number) {
-    _sink.write(number.toString());
+    _emit(number.toString());
   }
 
   void writeString(String string) {
-    _sink.write(string);
-  }
-
-  void writeStringSlice(String string, int start, int end) {
-    _sink.write(string.substring(start, end));
-  }
-
-  void writeCharCode(int charCode) {
-    _sink.writeCharCode(charCode);
+    _emit(string);
   }
 }
 
@@ -928,7 +761,7 @@ class _JsonStringStringifierPretty extends _JsonStringStringifier
     with _JsonPrettyPrintMixin {
   final String _indent;
 
-  _JsonStringStringifierPretty(super.sink, super.toEncodable, this._indent);
+  _JsonStringStringifierPretty(super.emit, super.toEncodable, this._indent);
 
   void writeIndentation(int count) {
     for (var i = 0; i < count; i++) writeString(_indent);
