@@ -246,6 +246,8 @@ export interface AdtDef {
   isUnion?: boolean;
   /** A struct with `#[repr(C)]`, whose fields stay in declaration order. */
   isReprC?: boolean;
+  /** A struct with `#[repr(packed)]` or `#[repr(align(N))]`, whose layout this environment does not compute. */
+  reprAdjustsLayout?: boolean;
   projection?: { trait: TraitDef; name: string };
 }
 

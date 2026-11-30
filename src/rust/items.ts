@@ -35,6 +35,7 @@ import { argumentFor, deferDefault, lowerArrayType, lowerConstArg, withDefaultAr
 import { checkImplMethods, checkImplSafety } from './implChecks';
 import { Unifier } from './infer';
 import { checkAssocTypeLifetimes, checkFnSugarElision } from './lifetimeElision';
+import { reprFlags } from './reprFlags';
 import {
   BUILTIN_ENUMS,
   builtinStruct,
@@ -372,7 +373,7 @@ export class ItemCollector {
       lifetimeParams: item.generics.lifetimes,
       module,
       isUnion: item.isUnion,
-      isReprC: item.attrs.reprHints?.includes('C'),
+      ...reprFlags(item.attrs.reprHints),
     };
     const builtin = module.isStd ? builtinStruct(module, item.name) : undefined;
     if (builtin) {

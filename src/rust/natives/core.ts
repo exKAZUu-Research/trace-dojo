@@ -12,7 +12,16 @@ import {
   valuesUnequal,
 } from '../ops';
 import { FmtFailure, ProcessExit, RustPanic } from '../runtime';
-import { intMax, type IntName, resolve, sameType, shallow, substitute as substituteType, type Type } from '../types';
+import {
+  type AdtDef,
+  intMax,
+  type IntName,
+  resolve,
+  sameType,
+  shallow,
+  substitute as substituteType,
+  type Type,
+} from '../types';
 import { utf8Bytes, utf8Reader } from '../utf8';
 import {
   CellBox,
@@ -242,20 +251,21 @@ function adtDefaultValue(ctx: NativeContext, t: Type & { kind: 'adt' }): Value {
   return new StructValue(t.def, fields);
 }
 
-function containsUnion(type: Type, seenDefs = new Set<unknown>()): boolean {
+/** Whether a type holds, inline, a value of a definition `test` picks (a union, a packed struct). */
+function containsAdt(type: Type, test: (def: AdtDef) => boolean, seenDefs = new Set<unknown>()): boolean {
   const t = normalize(shallow(type));
-  if (t.kind === 'array') return containsUnion(t.elem, seenDefs);
-  if (t.kind === 'tuple') return t.elems.some((elem) => containsUnion(elem, seenDefs));
+  if (t.kind === 'array') return containsAdt(t.elem, test, seenDefs);
+  if (t.kind === 'tuple') return t.elems.some((elem) => containsAdt(elem, test, seenDefs));
   if (t.kind !== 'adt') return false;
-  if (t.def.isUnion) return true;
-  // A pointer or a collection's header holds no union inline, whatever it points to (`Box<U>`, `Vec<U>`).
+  if (test(t.def)) return true;
+  // A pointer or a collection's header holds no value inline, whatever it points to (`Box<U>`, `Vec<U>`).
   if (t.def.builtin && holdsArgsBehindPointer(t.def.builtin)) return false;
-  if (t.args.some((arg) => containsUnion(arg, seenDefs))) return true;
-  // Fields are walked unsubstituted, once per definition: a union reached through a parameter is caught
+  if (t.args.some((arg) => containsAdt(arg, test, seenDefs))) return true;
+  // Fields are walked unsubstituted, once per definition: a definition reached through a parameter is caught
   // by the argument check above, and substituting would never end on a polymorphically recursive type.
   if (seenDefs.has(t.def)) return false;
   seenDefs.add(t.def);
-  return t.def.variants.some((variant) => variant.fields.some((field) => containsUnion(field.type, seenDefs)));
+  return t.def.variants.some((variant) => variant.fields.some((field) => containsAdt(field.type, test, seenDefs)));
 }
 
 function defaultBoxValue(ctx: NativeContext, type: Type): Value {
@@ -357,7 +367,11 @@ define({
   },
   'std::mem::size_of': (_args, ctx) => {
     // A union shares one storage among its fields, which this interpreter keeps apart, so it has no size here.
-    if (containsUnion(ctx.typeArgs[0])) unsupportedAtRun(ctx, 'union を含む型の大きさ（size_of）');
+    if (containsAdt(ctx.typeArgs[0], (def) => def.isUnion === true))
+      unsupportedAtRun(ctx, 'union を含む型の大きさ（size_of）');
+    if (containsAdt(ctx.typeArgs[0], (def) => def.reprAdjustsLayout === true)) {
+      unsupportedAtRun(ctx, '#[repr(packed)] や #[repr(align)] の型の大きさ（size_of）');
+    }
     return BigInt(sizeOf(ctx.typeArgs[0]));
   },
   'std::mem::swap': ([x, y]) => {
