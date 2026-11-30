@@ -224,24 +224,27 @@ export function withFiles<T>(call: NativeCall, run: () => T, target: 'file' | 'd
 
 function writerOf(call: NativeCall, receiver: Value): WriterState {
   const state = (receiver as CsObject).native as WriterState;
-  if (state.isClosed)
-    throwException(
-      call,
-      'System.ObjectDisposedException',
-      `Cannot write to a closed TextWriter.\nObject name: '${state.name}'.`
-    );
+  if (state.isClosed) failClosed(call, 'Cannot write to a closed TextWriter.', state.name);
   return state;
 }
 
 function readerOf(call: NativeCall, receiver: Value): ReaderState {
   const state = (receiver as CsObject).native as ReaderState;
-  if (state.isClosed)
-    throwException(
-      call,
-      'System.ObjectDisposedException',
-      `Cannot read from a closed TextReader.\nObject name: '${state.name}'.`
-    );
+  if (state.isClosed) failClosed(call, 'Cannot read from a closed TextReader.', state.name);
   return state;
+}
+
+/**
+ * The ObjectDisposedException of a closed reader or writer, which names a stream's reader or writer; .NET's
+ * StringReader and StringWriter throw theirs without an object name.
+ */
+function failClosed(call: NativeCall, message: string, name: string): never {
+  const isOnString = name === 'StringReader' || name === 'StringWriter';
+  return throwException(
+    call,
+    'System.ObjectDisposedException',
+    isOnString ? message : `${message}\nObject name: '${name}'.`
+  );
 }
 
 const close: NativeMethod = (call, receiver) => {
@@ -386,6 +389,8 @@ defineNatives({
   'System.IO.TextWriter.Write': writing(false),
   'System.IO.TextWriter.WriteLine': writing(true),
   'System.IO.TextWriter.Flush': (call, receiver) => {
+    // A StringWriter has nothing to flush, so .NET's does nothing even once it is closed.
+    if ((receiver as CsObject).native instanceof StringWriterState) return;
     writerOf(call, receiver).flush(call);
   },
   'System.IO.TextWriter.Close': close,
