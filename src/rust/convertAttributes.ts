@@ -41,11 +41,9 @@ const UNSTABLE_CFGS = new Set([
   'sanitizer_cfi_generalize_pointers',
   'sanitizer_cfi_normalize_integers',
   'target_thread_local',
-  'target_has_atomic_equal_alignment',
   'target_has_atomic_load_store',
   'relocation_model',
   'fmt_debug',
-  'emscripten_wasm_eh',
 ]);
 
 /** The namespaces of the attributes of tools (`#[rustfmt::skip]`), which the compiler leaves to them. */
@@ -65,6 +63,7 @@ const TARGET_OPTIONS = new Set([
   'target_endian',
   'target_pointer_width',
   'target_has_atomic',
+  'target_has_atomic_equal_alignment',
   'target_feature',
   'target_abi',
   'panic',
@@ -339,12 +338,16 @@ export class AttributeReader {
 
   /** Evaluates a `cfg` predicate as rustc does for a debug build without tests or features. */
   private condition(tokens: Node[], span: Span): boolean {
+    // rustc refuses an unstable name wherever it is in the predicate, also in a part `all` or `any` need not evaluate.
+    const unstable = tokens
+      .flatMap((token) => (token.type === 'token_tree' ? token.descendantsOfType('identifier') : [token]))
+      .find((token) => token.type === 'identifier' && UNSTABLE_CFGS.has(token.text));
+    if (unstable) syntaxError(span, `cfg(${unstable.text}) は、不安定な機能なので使えません（E0658）。`);
     const [head, second, third] = tokens;
     if (head?.type === 'boolean_literal' && tokens.length === 1) return head.text === 'true';
     if (head?.type !== 'identifier') syntaxError(span, '#[cfg] の条件の書き方に誤りがあります。');
     const name = head.text;
     if (TARGET_OPTIONS.has(name)) unavailable(span, `OS や CPU によって変わる条件（cfg(${name})）`);
-    if (UNSTABLE_CFGS.has(name)) syntaxError(span, `cfg(${name}) は、不安定な機能なので使えません（E0658）。`);
     if (second?.type === 'token_tree') return this.combined(name, splitTopLevel(cfgTokens(second)), span);
     if (second?.type === '=') {
       if (third?.type !== 'string_literal') syntaxError(span, 'cfg の条件の値は文字列で書いてください。');
