@@ -148,7 +148,14 @@ function checkPatternPart(c: Checker, pattern: Pattern, type: Type, mode: LocalV
 }
 
 /** Replaces the `..` among the element patterns with as many `_` as the elements it stands for. */
-function expandRest(elems: Pattern[], count: number, span: Span): Pattern[] {
+function expandRest(elems: Pattern[], count: number, span: Span, owner: 'タプル' | 'タプル構造体'): Pattern[] {
+  const named = elems.find((elem) => elem.kind !== 'rest' && isRestElement(elem));
+  if (named?.kind === 'binding') {
+    compileError(
+      named.span,
+      `${named.name} @ .. は、${owner}のパターンの中には書けません（スライスのパターンでだけ書けます）。`
+    );
+  }
   const rest = elems.findIndex((elem) => elem.kind === 'rest');
   if (rest === -1) return elems;
   if (elems.findLastIndex((elem) => elem.kind === 'rest') !== rest) {
@@ -357,9 +364,9 @@ function tuplePattern(
   mode: LocalVar['mode']
 ): void {
   let { t, bindingMode } = derefForMatch(outer, mode);
-  if (pattern.elems.some((elem) => elem.kind === 'rest')) {
+  if (pattern.elems.some(isRestElement)) {
     if (t.kind !== 'tuple') compileError(pattern.span, '.. を含むタプルのパターンが合う値の型が決まりません。');
-    pattern.elems = expandRest(pattern.elems, t.elems.length, pattern.span);
+    pattern.elems = expandRest(pattern.elems, t.elems.length, pattern.span, 'タプル');
   }
   if (t.kind === 'var') {
     const elems = pattern.elems.map(() => freshVar());
@@ -512,7 +519,7 @@ function adtPattern(
   if (pattern.kind === 'tupleStruct') {
     if (variant.shape !== 'tuple')
       compileError(pattern.span, `${variant.name} は ${variant.name}(..) の形では書けません。`);
-    pattern.elems = expandRest(pattern.elems, variant.fields.length, pattern.span);
+    pattern.elems = expandRest(pattern.elems, variant.fields.length, pattern.span, 'タプル構造体');
     if (pattern.elems.length !== variant.fields.length) {
       compileError(
         pattern.span,

@@ -190,7 +190,7 @@ export abstract class PatternConverter extends SyntaxConverter {
 
   private referencePattern(node: Node, span: Span): Pattern {
     const mutable = node.namedChildren.some((child) => child.type === 'mutable_specifier');
-    const inner = node.namedChildren.find((child) => child.type !== 'mutable_specifier' && !isComment(child));
+    const inner = this.subpatterns(node).find((child) => child.type !== 'mutable_specifier');
     if (!inner) syntaxError(span, 'パターンの書き方に誤りがあります。');
     const pattern: Pattern = { kind: 'ref', mutable, pattern: this.pattern(inner), span };
     // `&&x` is one token, which stands for two reference patterns.
@@ -200,8 +200,7 @@ export abstract class PatternConverter extends SyntaxConverter {
 
   private orPattern(node: Node, span: Span): Pattern {
     const alternatives: Pattern[] = [];
-    for (const child of node.namedChildren) {
-      if (isComment(child)) continue;
+    for (const child of this.subpatterns(node)) {
       const pattern = this.pattern(child);
       if (pattern.kind === 'or') alternatives.push(...pattern.alternatives);
       else alternatives.push(pattern);
