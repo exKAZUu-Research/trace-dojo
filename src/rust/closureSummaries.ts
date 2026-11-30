@@ -134,7 +134,10 @@ function elidedRegions(type: TypeAst): boolean[] | undefined {
   switch (type.kind) {
     case 'ref': {
       const target = elidedRegions(type.target);
-      return target && [!isNamed(type.lifetime) && type.lifetime !== "'static", ...target];
+      // Behind a named reference (`&'a &str`), the elided lifetimes are implied to outlive it, so a result of `'a`
+      // through them is fine.
+      if (isNamed(type.lifetime)) return target && [false, ...target.map(() => false)];
+      return target && [type.lifetime !== "'static", ...target];
     }
     case 'tuple': {
       const elems = type.elems.map(elidedRegions);
