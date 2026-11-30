@@ -1171,7 +1171,7 @@ export class LoanBuilder {
           fieldLayout(results, res.variant, index, () => this.static())
         );
       }
-    } else this.applyClosure(this.layout(callee), inputs, results, [], expr.callee.ty);
+    } else this.applyClosure(this.layout(callee), inputs, results, { calleeType: expr.callee.ty });
     if (fn && normalize(shallow(fn.ret)).kind === 'never') this.current = undefined;
     return result;
   }
@@ -1261,7 +1261,7 @@ export class LoanBuilder {
       fieldLayout(result, 0, 0, () => this.static())
     );
     signature.relateBounds((callee, args, ret, higherRanked, higherRankedResult, higherRankedEscape) =>
-      this.applyClosure(callee, args, ret, higherRanked, undefined, higherRankedResult, higherRankedEscape)
+      this.applyClosure(callee, args, ret, { higherRanked, higherRankedResult, higherRankedEscape })
     );
   }
 
@@ -1273,10 +1273,17 @@ export class LoanBuilder {
     callee: Layout,
     args: Layout[],
     result: Layout,
-    higherRanked: boolean[] = [],
-    calleeType?: Type,
-    higherRankedResult: ReadonlySet<RVar> = new Set(),
-    higherRankedEscape?: boolean[]
+    {
+      higherRanked = [],
+      calleeType,
+      higherRankedResult = new Set(),
+      higherRankedEscape,
+    }: {
+      higherRanked?: boolean[];
+      calleeType?: Type;
+      higherRankedResult?: ReadonlySet<RVar>;
+      higherRankedEscape?: boolean[];
+    } = {}
   ): void {
     // A callee known only by a closure bound relates them as the bound says.
     const regions = { fresh: this.fresh, outlives: this.outlives, staticRegion: () => this.static() };
@@ -1306,7 +1313,7 @@ export class LoanBuilder {
     if (!sig) return;
     const regions = { fresh: this.fresh, outlives: this.outlives, staticRegion: () => this.static() };
     const { args, result, higherRanked, higherRankedResult } = returnedClosureCall(sig, regions);
-    this.applyClosure(layout, args, result, higherRanked, undefined, higherRankedResult);
+    this.applyClosure(layout, args, result, { higherRanked, higherRankedResult });
   }
 
   /** Whether this body has the variable of its own, or captures it, rather than reaching it through a closure. */
