@@ -455,7 +455,7 @@ export class Formatter {
       }
       case 'CStr': {
         // std writes it with `write_str`, which ignores the width and the precision.
-        const text = `"${(v as bigint[]).map((byte) => escapeAscii(Number(byte))).join('')}"`;
+        const text = `"${cStrDebugText((v as bigint[]).map(Number))}"`;
         return padString(text, { ...spec, width: undefined, precision: undefined }, write);
       }
       case 'File': {
@@ -906,7 +906,36 @@ function errorDebug(builtin: string, value: Value, indent: number | undefined): 
   }
 }
 
-/** A byte as `u8::escape_ascii` writes it, which `CStr`'s `Debug` shows. */
+/**
+ * A `CStr`'s bytes as its `Debug` shows them: an ASCII byte as `u8::escape_ascii` writes it, a valid UTF-8 sequence
+ * of a non-ASCII character as that character, and any other byte as `\xNN`.
+ */
+function cStrDebugText(bytes: number[]): string {
+  let text = '';
+  for (let at = 0; at < bytes.length;) {
+    const char = utf8CharAt(bytes, at);
+    text += char ?? escapeAscii(bytes[at]);
+    at += char ? new TextEncoder().encode(char).length : 1;
+  }
+  return text;
+}
+
+/** The non-ASCII character whose valid UTF-8 sequence starts at `at`, if one does. */
+function utf8CharAt(bytes: number[], at: number): string | undefined {
+  if (bytes[at] < 0x80) return undefined;
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  for (const length of [2, 3, 4]) {
+    try {
+      const char = decoder.decode(new Uint8Array(bytes.slice(at, at + length)));
+      if ([...char].length === 1) return char;
+    } catch {
+      // Not a whole character of this length.
+    }
+  }
+  return undefined;
+}
+
+/** A byte as `u8::escape_ascii` writes it, which `CStr`'s `Debug` shows for an ASCII or invalid byte. */
 function escapeAscii(byte: number): string {
   const escapes: Record<number, string> = {
     9: String.raw`\t`,
