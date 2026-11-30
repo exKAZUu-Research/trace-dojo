@@ -87,7 +87,7 @@ function writerTrait(c: Checker, inner: Type, written: Type, span: Span): 'io' |
   // `Vec<T>: io::Write` holds only for `u8`, which an element type not known yet becomes, as rustc infers it.
   if (written.kind === 'adt' && written.def.builtin === 'Vec') {
     const elem = normalize(shallow(written.args[0]));
-    if (elem.kind === 'var' && !elem.v.literal) c.unifier.tryUnify(elem, intType('u8'));
+    if (elem.kind === 'var' && elem.v.literal !== 'float') c.unifier.tryUnify(elem, intType('u8'));
   }
   if (outputStream(written) ?? writeTarget(inner)) return 'io';
   return abstractWriter(c, written, span);
