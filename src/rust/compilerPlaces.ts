@@ -100,10 +100,13 @@ function fieldPlace(c: Compiler, expr: ExprOf<'field'>, mutable: boolean): Place
       const fields = (base(frame).get() as StructValue).fields;
       return new AccessorPlace(
         () => {
-          // A write into what this reads (`u.p.x = 3`) changes this value, so the union holds it as the field's.
+          // A write into what this reads (`u.p.x = 3`) changes this value, so the union holds an aggregate as the
+          // field's. A scalar is written back through the setter, which keeps the bytes of a wider field.
           const value = readUnionField(fields, union, index, expr.span);
-          fields.fill(MOVED);
-          fields[index] = value;
+          if (typeof value === 'object') {
+            fields.fill(MOVED);
+            fields[index] = value;
+          }
           return value;
         },
         (value) => setUnionField(fields, union, index, value)
