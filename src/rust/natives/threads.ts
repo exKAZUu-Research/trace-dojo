@@ -79,29 +79,37 @@ export class Scheduler {
     }
   }
 
-  /** The spawned threads that slept, whose ends depend on time this scheduler does not keep. */
+  /**
+   * The spawned threads whose ends depend on time this scheduler does not keep: one that slept, and one that waited
+   * for such a thread (a join, a lock it held while it slept, a message it sent after it slept, a scope's threads).
+   */
   private readonly timed = new Set<number>();
-  /** The spawned threads that waited for another (a join, a receive, a lock, a scope's end), which may have slept. */
-  private readonly blocked = new Set<number>();
+  /** The locks held, and the channels sent into, by a thread whose end depends on time. */
+  private readonly timedObjects = new WeakSet<object>();
 
-  /** Notes that the running thread slept. */
+  /** Notes that the running thread slept, holding the locks it holds. */
   noteSleep(): void {
     const current = this.running.at(-1) ?? 1;
-    if (current !== 1) this.timed.add(current);
+    if (current === 1) return;
+    this.timed.add(current);
+    for (const cell of this.locks) if (cell.holders.includes(current)) this.timedObjects.add(cell);
   }
 
-  /** Notes that the running thread waits for another thread. */
-  noteBlocking(): void {
+  /** Notes that the running thread waited for `source` (a thread's id, a lock or a channel). */
+  noteWaitedFor(source: number | object): void {
     const current = this.running.at(-1) ?? 1;
-    if (current !== 1) this.blocked.add(current);
+    const timed = typeof source === 'number' ? this.timed.has(source) : this.timedObjects.has(source);
+    if (current !== 1 && timed) this.timed.add(current);
   }
 
-  /**
-   * Whether a thread's end may depend on a sleep: it slept, or it waited for another thread while one slept, which
-   * this does not tell apart from waiting for the sleeping one.
-   */
+  /** Notes that the running thread sent into a channel, which a receiver then waits for. */
+  noteSent(channel: object): void {
+    if (this.timed.has(this.running.at(-1) ?? 1)) this.timedObjects.add(channel);
+  }
+
+  /** Whether a thread's end depends on a sleep, its own or one of a thread it waited for. */
   endsInTime(id: number): boolean {
-    return this.timed.has(id) || (this.blocked.has(id) && this.timed.size > 0);
+    return this.timed.has(id);
   }
 
   /** Whether the running thread is a spawned one sleeping for the first time, noting that it has slept. */
@@ -252,7 +260,6 @@ function join(ctx: NativeContext, handle: Value): Value {
   const thread = deref(handle) as ThreadHandle;
   thread.joined = true;
   const threads = scheduler(ctx);
-  threads.noteBlocking();
   // The threads spawned before it run first, as the scheduler runs waiting threads in spawn order.
   threads.waiting(
     () => ended(thread),
@@ -262,6 +269,7 @@ function join(ctx: NativeContext, handle: Value): Value {
     },
     thread.id
   );
+  threads.noteWaitedFor(thread.id);
   return thread.state === 'panicked' ? err(ctx, thread.result) : ok(ctx, thread.result);
 }
 
@@ -327,9 +335,9 @@ function threadScope(ctx: NativeContext, f: Value): Value {
     }
     throw error;
   }
-  threads.noteBlocking();
   threads.runAll(ctx);
   const scoped = threads.spawnedSince(count).filter((thread) => scopedThreads.has(thread));
+  for (const thread of scoped) threads.noteWaitedFor(thread.id);
   if (scoped.some((thread) => thread.state === 'panicked' && !thread.joined)) {
     panic(ctx, 'a scoped thread panicked');
   }
@@ -338,8 +346,8 @@ function threadScope(ctx: NativeContext, f: Value): Value {
 
 function lock(ctx: NativeContext, target: CellBox, mutable: boolean): Value {
   const threads = scheduler(ctx);
-  // A lock another thread held while it slept would have made this one wait, which this does not keep apart.
-  threads.noteBlocking();
+  // A lock another thread held while it slept would have made this one wait for the sleep.
+  threads.noteWaitedFor(target);
   const current = threads.running.at(-1) ?? 1;
   if (mutable ? target.borrows !== 0 : target.borrows < 0) {
     // A thread taking a lock it holds waits forever; one held by a thread waiting below would be let go in Rust,
@@ -413,7 +421,6 @@ function waitOnCondvar(ctx: NativeContext, held: Value, waiting: (place: Value) 
 function receive(ctx: NativeContext, receiver: Value): Value | undefined {
   const channel = deref(receiver) as ChannelEnd;
   const threads = scheduler(ctx);
-  threads.noteBlocking();
   return threads.waiting(
     () => channel.queue.length > 0 || channel.senders === 0,
     () => {
@@ -428,6 +435,7 @@ function receive(ctx: NativeContext, receiver: Value): Value | undefined {
         }
         deadlock(ctx, 'デッドロックしました（送信側が残ったまま、送るスレッドがないチャンネルを待っています）。');
       }
+      threads.noteWaitedFor(channel);
       return channel.take();
     }
   );
@@ -446,6 +454,7 @@ function syncSend(ctx: NativeContext, channel: ChannelEnd, message: Value): Valu
   if (!roomy()) scheduler(ctx).sendAhead(ctx.span);
   if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
   channel.queue.push(message);
+  scheduler(ctx).noteSent(channel);
   if (bound === 0) {
     const position = channel.received + channel.queue.length;
     waitForReceiver(ctx, () => channel.receiverDropped || channel.received >= position);
@@ -459,7 +468,6 @@ function syncSend(ctx: NativeContext, channel: ChannelEnd, message: Value): Valu
  */
 function waitForReceiver(ctx: NativeContext, ready: () => boolean): void {
   const threads = scheduler(ctx);
-  threads.noteBlocking();
   threads.waiting(ready, () => {
     while (!ready()) {
       if (threads.runNext(ctx)) continue;
@@ -472,6 +480,7 @@ function waitForReceiver(ctx: NativeContext, ready: () => boolean): void {
 export function receiverIter(ctx: NativeContext, receiver: Value, waits: boolean): IterValue {
   return new IterValue(() => {
     const channel = deref(receiver) as ChannelEnd;
+    if (!waits && channel.queue.length > 0) scheduler(ctx).noteWaitedFor(channel);
     if (!waits) return channel.queue.length > 0 ? channel.take() : DONE;
     const message = receive(ctx, receiver);
     return message ?? DONE;
@@ -626,6 +635,7 @@ define({
     const channel = deref(sender) as ChannelEnd;
     if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
     channel.queue.push(message);
+    scheduler(ctx).noteSent(channel);
     return ok(ctx, UNIT_VALUE);
   },
   'Receiver<_>::recv': ([receiver], ctx) => {
@@ -635,10 +645,13 @@ define({
   'Receiver<_>::try_recv': ([receiver], ctx) => {
     const channel = deref(receiver) as ChannelEnd;
     const { queue } = channel;
-    if (queue.length > 0) return ok(ctx, channel.take());
+    const threads = scheduler(ctx);
+    if (queue.length > 0) {
+      threads.noteWaitedFor(channel);
+      return ok(ctx, channel.take());
+    }
     // A message may come from a thread waiting to run, while a `Sender` is left. The polling thread could go on
     // meanwhile, so a thread that then waits for what it does later is beyond this environment, as for `is_finished`.
-    const threads = scheduler(ctx);
     if (
       channel.senders > 0 &&
       threads.waiting(
@@ -647,6 +660,7 @@ define({
       ) &&
       queue.length > 0
     ) {
+      threads.noteWaitedFor(channel);
       return ok(ctx, channel.take());
     }
     // `Empty` while a `Sender` is left, `Disconnected` once every one has gone.
