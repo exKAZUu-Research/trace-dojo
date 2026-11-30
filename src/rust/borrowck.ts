@@ -362,6 +362,7 @@ export class BorrowChecker {
   ): State {
     const place = this.placeOf(expr);
     if (!place) {
+      if (mode === 'move' && !this.isCopy(expr.ty)) this.checkDropMove(expr);
       const inner = this.expr(expr.operand, state, 'read');
       return expr.kind === 'index' ? this.expr(expr.index, inner, 'move') : inner;
     }
@@ -436,6 +437,8 @@ export class BorrowChecker {
       const type = substituteType(field.type, subst);
       if (this.isCopy(type)) continue;
       if (place.indirect) this.cannotMoveOut(expr.base, '');
+      if (this.dropImpls.has(res.def)) cannotMoveOutOfDrop(expr.base, res.def);
+      this.checkDropMove(expr.base);
       current = this.markMoved(current, { ...place, path }, expr.base.span, true);
     }
     return current;
@@ -473,6 +476,10 @@ export class BorrowChecker {
     if (this.constContext && !place)
       checkConstDrop(scrutinee.ty, known, new Set(moved), scrutinee.span, this.budget, this.dropImpls);
     if (place?.indirect && moved.length > 0 && !this.ownsCapture(scrutinee)) this.cannotMoveOut(scrutinee, '');
+    if (moved.length > 0) {
+      this.checkDropMove(scrutinee);
+      this.checkDropDestructure(pattern);
+    }
     if (place && !place.indirect) {
       const varState = state.get(place.root);
       if (varState) {
@@ -489,6 +496,17 @@ export class BorrowChecker {
     }
     for (const local of this.bindingsOf(pattern)) current = setVar(current, local, initState(bindings?.get(local)));
     return current;
+  }
+
+  /** A pattern may not move a part out of a value whose type has a `Drop` impl (E0509). */
+  private checkDropDestructure(pattern: Pattern): void {
+    const t = pattern.ty && normalize(shallow(pattern.ty));
+    if (pattern.kind === 'ref' || t?.kind === 'ref') return;
+    const destructures = pattern.kind === 'tupleStruct' || pattern.kind === 'struct';
+    if (destructures && t?.kind === 'adt' && this.dropImpls.has(t.def) && this.movedParts(pattern).length > 0) {
+      cannotMoveOutOfDrop(pattern, t.def);
+    }
+    for (const child of subpatterns(pattern)) this.checkDropDestructure(child);
   }
 
   /** The parts of the matched value that a pattern's bindings take by value and that are not `Copy`. */
@@ -669,6 +687,7 @@ export class BorrowChecker {
     if (place.indirect && !this.ownsCapture(expr)) {
       this.cannotMoveOut(expr, '');
     }
+    this.checkDropMove(expr);
     if (place.root.mode !== 'move') return state;
     return this.markMoved(state, place, expr.span, false);
   }
@@ -879,6 +898,18 @@ export class BorrowChecker {
     }
   }
 
+  /** Moving a part out of a value whose type has a `Drop` impl would leave its `drop` a partly moved value (E0509). */
+  private checkDropMove(expr: Expr): void {
+    let current = expr;
+    while (current.kind === 'field' || (current.kind === 'unary' && current.op === '*')) {
+      if (current.kind === 'field') {
+        const t = typeAfter(current.operand.ty, this.annotations.fields.get(current)?.derefs ?? []);
+        if (t?.kind === 'adt' && this.dropImpls.has(t.def)) cannotMoveOutOfDrop(current, t.def);
+      }
+      current = current.operand;
+    }
+  }
+
   private cannotMoveOut(expr: Expr, what: string): never {
     const kind = expr.kind === 'index' ? '[ ] で取り出した要素' : what || '参照の先の値';
     compileError(expr.span, `${kind}はムーブできません（.clone() で複製するか、& を付けて参照にしてください）。`);
@@ -891,6 +922,35 @@ export class BorrowChecker {
   private isCopy(type: Type | undefined): boolean {
     if (!type) return true;
     return this.solver.isCopy(resolve(type, true));
+  }
+}
+
+function cannotMoveOutOfDrop(node: { span: Span }, def: AdtDef): never {
+  compileError(
+    node.span,
+    `Drop を実装する型 ${def.name} の値からは、一部をムーブできません（E0509）。.clone() で複製するか、& を付けて参照にしてください。`
+  );
+}
+
+function subpatterns(pattern: Pattern): readonly Pattern[] {
+  switch (pattern.kind) {
+    case 'binding': {
+      return pattern.sub ? [pattern.sub] : [];
+    }
+    case 'tuple':
+    case 'tupleStruct':
+    case 'slice': {
+      return pattern.elems;
+    }
+    case 'struct': {
+      return pattern.fields.map((field) => field.pattern);
+    }
+    case 'or': {
+      return pattern.alternatives;
+    }
+    default: {
+      return [];
+    }
   }
 }
 
