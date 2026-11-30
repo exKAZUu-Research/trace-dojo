@@ -18,7 +18,7 @@ export interface StoredProblem {
 
 /**
  * Calls procedures as the pages do, which run the interpreter around the server: `startExercise` and `nextExercise`
- * return a Java problem generated from its template (saying that the page traces regular ones itself), `submitExercise` grades the code
+ * return a Java problem generated from its template (saying that the page traces regular ones and generates blank and bug repair ones itself), `submitExercise` grades the code
  * and resolves to the verdict it reports unless the input states one, and `submitRegularExercise` tells whether the
  * step is the last one unless the input does.
  */
