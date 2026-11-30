@@ -1,4 +1,5 @@
-import type { BuiltinAdt, FnDef } from '../types';
+import { normalize } from '../infer';
+import { type BuiltinAdt, type FnDef, shallow } from '../types';
 import { CellPlace, EnumValue, FutureValue, PENDING, StructValue, UNIT_VALUE, type Value } from '../values';
 import { call, define, deref, libraryPanic, type NativeContext, placeOf } from './support';
 
@@ -39,13 +40,14 @@ define({
   'Pin<&mut _>::new': identity,
   'Pin<_>::new_unchecked': identity,
   'Pin<_>::into_inner': identity,
-  'Pin<&mut _>::as_mut': ([pinned]) => placeOf(pinned).get(),
+  // A `Pin<&mut T>` holds the reference; a `Pin<Box<T>>`'s place is the box's, which is the value's.
+  'Pin<_>::as_mut': ([pinned], ctx) =>
+    normalize(shallow(ctx.typeArgs[0])).kind === 'ref' ? placeOf(pinned).get() : pinned,
   'Pin<&mut _>::get_mut': identity,
   'Pin<&mut _>::set': ([pinned, value]) => {
     placeOf(placeOf(pinned).get()).set(value);
     return UNIT_VALUE;
   },
-  'Pin<Box<_>>::as_mut': ([pinned]) => pinned,
   'Box<_>::pin': identity,
   'Box<_>::into_pin': identity,
   'std::pin::pin_value': ([value]) => new CellPlace(value),

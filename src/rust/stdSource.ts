@@ -1668,11 +1668,10 @@ pub mod pin {
         pub fn into_inner(pin: Pin<P>) -> P;
     }
     impl<'a, T> Pin<&'a mut T> {
-        pub fn as_mut(&mut self) -> Pin<&mut T>;
         pub fn set(&mut self, value: T);
     }
-    impl<T> Pin<Box<T>> {
-        pub fn as_mut(&mut self) -> Pin<&mut T>;
+    impl<P: super::ops::DerefMut> Pin<P> {
+        pub fn as_mut(&mut self) -> Pin<&mut P::Target>;
     }
     pub fn pin_value<T>(value: T) -> Pin<&'static mut T>;
 }
