@@ -18,6 +18,7 @@ import type { db as databaseClient } from '../../src/infrastructures/database';
 import type { BackendRouter } from '../../src/infrastructures/trpcBackend/routers';
 import { fillBlanks } from '../../src/problems/fillInBlank/blanks';
 import type { FillInBlankVerdict } from '../../src/problems/fillInBlank/grade';
+import { placeholderSeed } from '../../src/problems/generation/instantiate';
 import { generateJavaExercise } from '../../src/problems/generation/languages/java/generate';
 import { blankPrograms } from '../fixtures/blankPrograms';
 import type { instantiateProblem as instantiateProblemType } from '../helpers/blankProblem';
@@ -1259,7 +1260,7 @@ const source = async (sessionId: number, answers: string[]): Promise<string> => 
   const stored = z
     .object({ problemId: z.string(), seed: z.string() })
     .parse(sqlite.prepare('SELECT problemId, seed, generatedProblem FROM ExerciseSession WHERE id = ?').get(sessionId));
-  const problem = await instantiateProblem(stored.problemId, stored.seed);
+  const problem = await instantiateProblem(stored.problemId, placeholderSeed(stored.seed));
   return fillBlanks(problem.displayProgramTemplate, answers);
 };
 const one = <T>(schema: z.ZodType<T>, sql: string): T => schema.parse(sqlite.prepare(sql).get());
@@ -1271,7 +1272,7 @@ const modelAnswers = async (sessionId: number): Promise<string[]> => {
   const stored = z
     .object({ problemId: z.string(), seed: z.string() })
     .parse(sqlite.prepare('SELECT problemId, seed, generatedProblem FROM ExerciseSession WHERE id = ?').get(sessionId));
-  const problem = await instantiateProblem(stored.problemId, stored.seed);
+  const problem = await instantiateProblem(stored.problemId, placeholderSeed(stored.seed));
   return problem.blankAnswers;
 };
 const expectStartSkipsCorruptedRow = (

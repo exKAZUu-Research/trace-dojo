@@ -14,9 +14,14 @@ export function instantiateGeneratedChallenge(
 ): ReturnType<typeof generateJavaExercise> {
   const template = ordinaryPrograms[problemId] ?? challengeBases.find((base) => base.id === problemId)?.java;
   if (!template) throw new Error(`Unknown source problem: ${problemId}`);
-  const random = new Random(seed);
+  const random = new Random(placeholderSeed(seed));
   const source = template.replaceAll(/<(\d+)-(\d+)>/g, (_, min: string, max: string) =>
     random.getInteger(Number(min), Number(max)).toString()
   );
   return generateJavaExercise({ source, seed, format, selectors: selectorsFor(courseId, lectureIndex) });
+}
+
+/** The seed of a source's `<min-max>` placeholders, kept apart from the seed that samples its ranges. */
+export function placeholderSeed(seed: string): string {
+  return `${seed}:numbers`;
 }
