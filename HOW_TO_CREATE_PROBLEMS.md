@@ -12,7 +12,7 @@ Configure candidate selectors per course and lecture in `src/problems/courses/ge
 
 Do not write blank markers, starter programs, or per-problem replacement edits in the catalog. The generator derives one blank or one source-range mutation from a correct program, validates it with the interpreter, and derives the expected final turtle state. Programs that fail compilation, exceed execution limits, or terminate with an uncaught exception cannot serve as generated repair exercises. They can still serve as ordinary tracing problems when that behavior is intentional.
 
-The browser worker generates a new challenge from the offered sources. Start and Next check the session again when the browser returns the display and target. The browser grades submissions against the saved target and sends the verdict to the server. Generated sessions persist their displayed source and judging target in `ExerciseSession.generatedProblem`. Resuming or grading uses this snapshot even after a source or policy change. Historical fixed-definition sessions without a snapshot remain in the database but are not resumed as generated exercises. Submissions remain separate from ordinary progress in `ExerciseSubmission`.
+The browser worker generates a new challenge from the offered sources. Start and Next check the session again when the browser returns the display and target. The browser grades submissions against the saved target and sends the verdict to the server. Generated sessions persist their displayed source and judging target in `ExerciseSession.generatedProblem`. Resuming or grading uses this snapshot even after a source or policy change. When learners return to an unfinished blank or bug repair challenge that predates snapshots, they start a new exercise. Their earlier submissions and completion records remain in the database. Submissions remain separate from ordinary progress in `ExerciseSubmission`.
 
 ## Trace annotations
 
@@ -39,15 +39,3 @@ The interpreter records traces using these rules:
 Run `bun run verify` and the relevant tests. `test/unit/problemData.test.ts` checks ordinary templates; intentional uncaught-exception examples are listed in its `problemsEndingWithException` set. `test/unit/javaChallengeCatalog.test.ts` checks generated exercises from the independent bank, and `test/unit/generatedChallenges.test.ts` checks generation behavior.
 
 Open the applicable lecture and check both tracing and challenge displays. Verify the drawing, visible variables, stopping points, and whether the generated edit matches the lecture's learning objectives. Generation establishes executable behavior, not educational difficulty.
-
-### Restoring unfinished legacy challenge sessions
-
-After applying the snapshot schema migration and before reopening challenges to learners, run the offline command below once per confirmed deployment interval. Use an existing SQLite file and a separate clean checkout of the **deployed** legacy commit with its locked dependencies installed. The checkout must provide the legacy fixed Java challenge and seeded ordinary problem APIs. Use deployment records to establish which version served each session. Leave ambiguous intervals out, including overlapping rollouts. Commit dates alone cannot establish the version that served a request.
-
-```sh
-bun wb dotenv -- bun scripts/legacyExercises/restore.ts \
-  --database "$sqlite_path" --checkout "$legacy_checkout" --revision "$full_commit_sha" \
-  --from "$inclusive_iso_timestamp" --until "$exclusive_iso_timestamp"
-```
-
-Supply timestamps with a timezone. The default opens the database read-only. Inspect the reported session IDs and outcomes, then add `--apply` to persist recoverable snapshots. The command rechecks each row before updating it. An interrupted apply can be repeated. Exit status 2 indicates unresolved or concurrently changed rows; a worker or database error stops the run. Successful restoration keeps the session ID, submissions and drafts associated with it. Normal learning-period, session ordering and end-of-session rules still determine which challenge the button resumes.
