@@ -3015,19 +3015,23 @@ void main() {
     expect(result.kind).toBe('compileError');
     if (result.kind === 'compileError') expect(result.diagnostics[0]?.message).toMatch(/この採点環境では使えません。$/);
   }
-  // The same members used through dynamic are unavailable when the run reaches them, not a catchable missing member.
-  const dynamicUse = `import 'dart:io';
+  // The same members used through dynamic end the run as unavailable when it reaches them, which no catch sees, not
+  // as a catchable missing member.
+  for (const [use, member] of [
+    ["dynamic file = File('a.txt'); file.statSync();", 'FileSystemEntity.statSync'],
+    ['(stdout as dynamic).nonBlocking;', 'Stdout.nonBlocking'],
+  ]) {
+    const dynamicUse = `import 'dart:io';
 void main() {
-  dynamic file = File('a.txt');
-  try { file.statSync(); } catch (e) { print(e); }
-  try { (stdout as dynamic).nonBlocking; } catch (e) { print(e); }
   try { (3 as dynamic).foo(); } catch (e) { print(e.runtimeType); }
+  try { ${use} } catch (e) { print(e); } finally { print('finally'); }
 }`;
-  expect(executeProgram('dart', dynamicUse)).toMatchObject({
-    kind: 'executed',
-    stdout:
-      'Unsupported operation: FileSystemEntity.statSyncは、この採点環境では使えません。\nUnsupported operation: Stdout.nonBlockingは、この採点環境では使えません。\nNoSuchMethodError\n',
-  });
+    expect(executeProgram('dart', dynamicUse)).toMatchObject({
+      kind: 'executed',
+      stdout: 'NoSuchMethodError\n',
+      uncaughtException: `${member}は、この採点環境では使えません。`,
+    });
+  }
 });
 
 test('a constructor, a factory and a setter cannot have an async or generator body, as the SDK rejects', () => {
@@ -9247,30 +9251,37 @@ void main() {
 });
 
 test('file failures at a path written as a directory or under a file are unavailable, and others are the OS errors', () => {
-  const source = `import 'dart:io';
+  const prelude = `import 'dart:io';
 void main() {
   File('f.txt').writeAsStringSync('x');
   Directory('d').createSync();
-  print(Directory('d/').existsSync());
-  for (final run in [
-    () => File('f.txt/').readAsStringSync(),
-    () => File('f.txt/b.txt').writeAsStringSync('z'),
-    () => Directory('f.txt/sub').createSync(recursive: true),
-    () => File('missing.txt').readAsStringSync(),
+  print(Directory('d/').existsSync());`;
+  for (const [run, diagnostic] of [
+    [
+      "File('f.txt/').readAsStringSync()",
+      '末尾が区切り文字のパスでのファイル操作の失敗は、この採点環境では使えません。',
+    ],
+    [
+      "File('f.txt/b.txt').writeAsStringSync('z')",
+      '途中にファイルがあるパスでのファイル操作の失敗は、この採点環境では使えません。',
+    ],
+    [
+      "Directory('f.txt/sub').createSync(recursive: true)",
+      '途中にファイルがあるパスでのファイル操作の失敗は、この採点環境では使えません。',
+    ],
   ]) {
-    try { run(); } catch (e) { print(e); }
+    expect(executeProgram('dart', `${prelude}\n  try { ${run}; } catch (e) { print(e); }\n}`)).toMatchObject({
+      kind: 'executed',
+      stdout: 'true\n',
+      uncaughtException: diagnostic,
+    });
   }
-}`;
-  expect(executeProgram('dart', source)).toMatchObject({
+  expect(
+    executeProgram('dart', `${prelude}\n  try { File('missing.txt').readAsStringSync(); } catch (e) { print(e); }\n}`)
+  ).toMatchObject({
     kind: 'executed',
-    stdout: [
-      'true',
-      'Unsupported operation: 末尾が区切り文字のパスでのファイル操作の失敗は、この採点環境では使えません。',
-      'Unsupported operation: 途中にファイルがあるパスでのファイル操作の失敗は、この採点環境では使えません。',
-      'Unsupported operation: 途中にファイルがあるパスでのファイル操作の失敗は、この採点環境では使えません。',
-      "PathNotFoundException: Cannot open file, path = 'missing.txt' (OS Error: No such file or directory, errno = 2)",
-      '',
-    ].join('\n'),
+    stdout:
+      "true\nPathNotFoundException: Cannot open file, path = 'missing.txt' (OS Error: No such file or directory, errno = 2)\n",
   });
 });
 
@@ -9464,14 +9475,12 @@ void main() { stdout.add([0x41, 0xE3]); }`;
   expect(executeProgram('dart', unfinished)).toMatchObject({
     kind: 'executed',
     stdout: 'A',
-    uncaughtException:
-      'Unhandled exception:\nUnsupported operation: 文字の途中で終わるバイト列を標準出力に残したままの出力や終了は、この採点環境では使えません。',
+    uncaughtException: '文字の途中で終わるバイト列を標準出力に残したままの出力や終了は、この採点環境では使えません。',
   });
   // The end of the run by exit or by an uncaught error reports it too.
   for (const end of ['exit(0);', "throw StateError('boom');"]) {
     expect(executeProgram('dart', `import 'dart:io';\nvoid main() { stdout.add([0xE3]); ${end} }`)).toMatchObject({
-      uncaughtException:
-        'Unhandled exception:\nUnsupported operation: 文字の途中で終わるバイト列を標準出力に残したままの出力や終了は、この採点環境では使えません。',
+      uncaughtException: '文字の途中で終わるバイト列を標準出力に残したままの出力や終了は、この採点環境では使えません。',
     });
   }
 });
@@ -9482,8 +9491,7 @@ void main() { stdout.write('a\\n'); stdout.add([0xFF]); stdout.write('lost\\n');
   expect(executeProgram('dart', source)).toMatchObject({
     kind: 'executed',
     stdout: 'a\n',
-    uncaughtException:
-      'Unhandled exception:\nUnsupported operation: UTF-8 でないバイト列の書き込みは、この採点環境では使えません。',
+    uncaughtException: 'UTF-8 でないバイト列の書き込みは、この採点環境では使えません。',
   });
 });
 
@@ -9729,7 +9737,8 @@ Future<void> main() async {
 }`;
   expect(executeProgram('dart', source)).toMatchObject({
     kind: 'executed',
-    stdout: 'reviver を指定した json.decoder のストリームは、この採点環境では使えません。\n',
+    stdout: '',
+    uncaughtException: 'reviver を指定した json.decoder のストリームは、この採点環境では使えません。',
   });
 });
 
@@ -9776,7 +9785,8 @@ test("a stream error's stack trace is unavailable to print, as a thrown error's 
 }`;
   expect(executeProgram('dart', source)).toMatchObject({
     kind: 'executed',
-    stdout: 'Bad state: No element\nスタックトレースの中身は、この採点環境では使えません。\n',
+    stdout: 'Bad state: No element\n',
+    uncaughtException: 'スタックトレースの中身は、この採点環境では使えません。',
   });
 });
 
@@ -9846,9 +9856,10 @@ Future<void> main() async {
       '[[1, 2, {a: b}]]',
       'FormatException: Unexpected end of input (at character 2)|2| ^|',
       'FormatException: Unexpected end of input (at character 1)||^|',
-      'Unsupported operation: 途中に JSON として読めない部分があるテキストを流す json.decoder のストリームは、この採点環境では使えません。',
       '',
     ].join('\n'),
+    uncaughtException:
+      '途中に JSON として読めない部分があるテキストを流す json.decoder のストリームは、この採点環境では使えません。',
   });
 });
 

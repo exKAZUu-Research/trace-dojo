@@ -5,6 +5,7 @@ import type { ProgramInput } from '../interpreter/programIo';
 import type { CompiledProgram } from './compiler';
 import { initialGlobals, topLevelFunctionClosure } from './declarationRuntime';
 import { requireFinishedCharacter } from './library/nativeOthers';
+import { UnavailableFeatureError } from './library/nativeSupport';
 import { parseDart } from './parse';
 import { compileProgram, LINKS } from './program';
 import { DartThrow, type Frame, ProgramExit, Runtime } from './runtime';
@@ -113,6 +114,7 @@ function runMain(runtime: Runtime, program: CompiledProgram): void {
 
 function describeUncaught(runtime: Runtime, error: unknown): string | undefined {
   if (error instanceof ProgramExit) return undefined;
+  if (error instanceof UnavailableFeatureError) return error.message;
   if (isHostStackOverflow(error)) return 'Unhandled exception:\nStack Overflow';
   if (!(error instanceof DartThrow)) throw error;
   runtime.frames.length = 0;
