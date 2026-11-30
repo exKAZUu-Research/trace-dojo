@@ -226,8 +226,8 @@ export function hasDropGlue(type: Type, dropImpls: ReadonlySet<AdtDef>, visited 
 }
 
 /**
- * std's types whose `Drop` uses what they hold: the guards, which give back the borrow of their cell or lock, and a
- * channel's ends, which free the values still in the channel.
+ * std's types whose `Drop` uses what they hold: the guards, which give back the borrow of their cell or lock, a
+ * channel's ends, which free the values still in the channel, and a `BufWriter`, which flushes into its writer.
  */
 const GUARDS = new Set([
   'Ref',
@@ -238,6 +238,7 @@ const GUARDS = new Set([
   'Sender',
   'SyncSender',
   'Receiver',
+  'BufWriter',
 ]);
 
 const OWNING = new Set([
