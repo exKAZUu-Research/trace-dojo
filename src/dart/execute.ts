@@ -58,8 +58,10 @@ export function runProgram(
   let uncaughtException: string | undefined;
   try {
     runMain(runtime, program);
-    // The isolate keeps running the microtasks and timers that `main` left until none remain.
     runtime.events.run();
+    if (runtime.isMainAwaiting) {
+      uncaughtException = 'Unhandled exception:\nDeadlock: main is waiting with no events left to run.';
+    }
   } catch (error) {
     uncaughtException = describeUncaught(runtime, error);
   }

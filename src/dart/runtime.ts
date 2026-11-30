@@ -80,8 +80,7 @@ export class Frame implements TracedFrame {
   readonly locals: (Cell | undefined)[];
   /** Values a statement holds while it evaluates the rest of an expression, which garbage collection keeps. */
   readonly temporaries: Value[] = [];
-  /** Whether the frame's `async` body is waiting at an `await` or `yield`, so that leaving the frame does not end it. */
-  isSuspended = false;
+  suspension: 'future' | 'stream' | undefined;
   /** The steps the frame's `async` or `async*` body recorded while it ran, which its driver counts. */
   asyncTask: AsyncTask | undefined;
 
@@ -220,6 +219,10 @@ export class Runtime implements TracedRuntime<Frame> {
   /** The entry point's frame once its `async` body suspended, which ends the entry point when it completes. */
   private suspendedEntry: Frame | undefined;
 
+  get isMainAwaiting(): boolean {
+    return this.suspendedEntry?.suspension === 'future';
+  }
+
   spend(cost = 1): void {
     this.budget.spend(cost);
   }
@@ -252,12 +255,13 @@ export class Runtime implements TracedRuntime<Frame> {
 
   exit(frame: Frame): void {
     if (this.onMainExit) {
-      const isEntry = this.frames.length === 1 ? this.suspendedEntry === undefined : frame === this.suspendedEntry;
-      if (isEntry && frame.isSuspended) {
+      const isEntry = this.suspendedEntry ? frame === this.suspendedEntry : this.frames.length === 1;
+      if (isEntry && frame.suspension) {
         this.suspendedEntry = frame;
-      } else if (isEntry || frame === this.suspendedEntry) {
+      } else if (isEntry) {
         // The entry point's frame still holds its variables, which the end of a trace shows.
         const callback = this.onMainExit;
+        this.suspendedEntry = undefined;
         this.onMainExit = undefined;
         callback();
       }

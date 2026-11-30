@@ -10747,6 +10747,20 @@ void main() {
   });
 });
 
+test('Dart reports a deadlock when main suspends again after its last event', () => {
+  const program = `import 'dart:async';
+Future<void> main() async {
+  await Future<void>.delayed(Duration.zero);
+  print('resumed');
+  final pending = Completer<void>();
+  await pending.future;
+  print('finished');
+}`;
+  const result = executeProgram('dart', program);
+  expect(result).toMatchObject({ kind: 'executed', stdout: 'resumed\n' });
+  expect(result.kind === 'executed' && result.uncaughtException).toContain('Deadlock');
+});
+
 test.each([
   'int f() async => 1;',
   'void g() { await null; }',

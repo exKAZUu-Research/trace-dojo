@@ -40,7 +40,7 @@ export function startAsync(frame: Frame, valueType: DartType, body: AsyncBody): 
   // The caller leaves the frame once this returns; nothing waits on the new future that could resume inside it.
   let next: Resumption | undefined = { kind: 'next', value: undefined };
   while (next) next = perform(runtime, state, advanceTask(state, next));
-  frame.isSuspended = state.generator !== undefined;
+  if (state.generator) frame.suspension = 'future';
   return future;
 }
 
@@ -49,7 +49,7 @@ export function startAsyncStar(frame: Frame, elementType: DartType, body: AsyncB
   const { runtime } = frame;
   const controller = runtime.links.construct(runtime, '_AsyncStarStreamController', '', [], undefined, [elementType]);
   const state = suspendState(runtime, controller, frame, body, true);
-  frame.isSuspended = true;
+  frame.suspension = 'stream';
   return runtime.invoke(
     state.object,
     asyncMember('_startAsyncStar'),
@@ -269,13 +269,12 @@ function resume(runtime: Runtime, state: SuspendedBody & { object: DartObject },
   state.atStart = false;
   while (next && state.generator) {
     state.atYield = false;
-    frame.isSuspended = false;
     runtime.enter(frame);
     let outcome: Outcome;
     try {
       outcome = advanceTask(state, next);
     } finally {
-      frame.isSuspended = state.generator !== undefined;
+      frame.suspension = state.generator ? (state.isStar ? 'stream' : 'future') : undefined;
       runtime.exit(frame);
     }
     // The body has left its frame, so that code its future or stream runs now does not run inside it.
