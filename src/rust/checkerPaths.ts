@@ -169,8 +169,7 @@ export function resolveValuePath(c: Checker, path: PathAst, span: Span): PathRes
   const owner = resolvePrefix(c, segments.slice(0, -1), span);
   if (owner.kind === 'mod') return moduleValueRes(c, owner.module, names, last, span);
   if (owner.kind === 'trait') {
-    const fn = owner.def.methods.get(last.name);
-    if (!fn) compileError(span, `トレイト ${owner.def.name} にメソッド ${last.name} がありません。`);
+    const fn = owner.def.methods.get(last.name) ?? missingTraitItem(owner.def, last.name, span);
     const typeArgs = [freshVar(), ...owner.typeArgs, ...fn.params.slice(fn.parentParamCount).map(() => freshVar())];
     applyWrittenFnArgs(c, fn, typeArgs, last.args, span);
     return { kind: 'fn', fn, typeArgs };
@@ -197,11 +196,17 @@ function qualifiedValueRes(
     ]);
     return { kind: 'const', def: constant, type: substitute(constant.type, subst), typeArgs: [self, ...ref.args] };
   }
-  const fn = ref.trait.methods.get(last.name);
-  if (!fn) compileError(span, `トレイト ${ref.trait.name} に ${last.name} がありません。`);
+  const fn = ref.trait.methods.get(last.name) ?? missingTraitItem(ref.trait, last.name, span);
   const typeArgs = [self, ...ref.args, ...fn.params.slice(fn.parentParamCount).map(() => freshVar())];
   applyWrittenFnArgs(c, fn, typeArgs, last.args, span);
   return { kind: 'fn', fn, typeArgs };
+}
+
+/** A std trait's declarations here omit items Rust gives it, so a name missing from one is unavailable, not absent. */
+function missingTraitItem(trait: TraitDef, name: string, span: Span): never {
+  const module = trait.module as Module;
+  if (module.isStd) unavailableStdItem([...module.path.split('::'), trait.name, name], span);
+  return compileError(span, `トレイト ${trait.name} に ${name} がありません。`);
 }
 
 function singleNameRes(c: Checker, segment: PathAst['segments'][number], span: Span): PathRes {
