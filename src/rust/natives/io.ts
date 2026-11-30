@@ -481,11 +481,7 @@ export function writtenType(type: Parameters<typeof normalize>[0]): ReturnType<t
   return t;
 }
 
-/** `io::Write` for `Vec<u8>`: the text's bytes go on its end, growing it as `extend_from_slice` does. */
-export function appendBytes(target: Value, text: string): void {
-  appendByteValues(target, Array.from(new TextEncoder().encode(text), BigInt));
-}
-
+/** `io::Write` for `Vec<u8>`: the bytes go on its end, growing it as `extend_from_slice` does. */
 export function appendByteValues(target: Value, bytes: readonly Value[]): void {
   const items = deref(target) as Value[];
   reserveVec(items, items.length, bytes.length, 1);

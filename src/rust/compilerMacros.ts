@@ -9,13 +9,13 @@ import { type Spec, UnsupportedFormat } from './fmt';
 import { normalize } from './infer';
 import type { Program } from './items';
 import { allocVecElements } from './natives/capacityNatives';
-import { appendBytes, writeTarget, writeToStream, writtenType } from './natives/io';
+import { appendByteValues, writeTarget, writeToStream, writtenType } from './natives/io';
 import { sizeOf } from './natives/layout';
 import { cloneValue, valuesEqual } from './ops';
 import { FmtFailure, type Frame, RustPanic, UnsupportedAtRun, writtenText } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { outputStream, resolve, shallow, type Type, typeToString } from './types';
-import { utf8Length } from './utf8';
+import { utf8Bytes, utf8Length } from './utf8';
 import {
   AccessorPlace,
   BorrowGuard,
@@ -182,8 +182,7 @@ function writeToFile(
 ): Value {
   if (kind === 'bytes') {
     const written = formatPartly(format, frame).text + newline;
-    frame.runtime.allocate(written.length);
-    appendBytes(writer, written);
+    appendByteValues(writer, utf8Bytes(written, frame.runtime));
     return writeResult(program, false);
   }
   const error =
