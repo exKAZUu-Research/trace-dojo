@@ -1238,13 +1238,15 @@ function* switchMatch(
     frame.temporaries.push(value);
     try {
       for (const [index, switchCase] of cases.entries()) {
-        if (
-          switchCase.pattern.match(frame, value, cache) &&
-          (yield* guardHolds(frame, switchCase.guard, switchCase.guardGen))
-        ) {
-          return BigInt(index);
+        let matched = false;
+        try {
+          matched =
+            switchCase.pattern.match(frame, value, cache) &&
+            (yield* guardHolds(frame, switchCase.guard, switchCase.guardGen));
+        } finally {
+          if (!matched) for (const slot of switchCase.slots) frame.locals[slot] = undefined;
         }
-        for (const slot of switchCase.slots) frame.locals[slot] = undefined;
+        if (matched) return BigInt(index);
       }
     } finally {
       frame.temporaries.pop();

@@ -10839,6 +10839,22 @@ test.each([
   expect(executeProgram('dart', `${declaration}\nvoid main() {}`)).toMatchObject({ kind: 'compileError' });
 });
 
+test('Dart releases switch expression bindings when a guard throws', () => {
+  const program = `bool fail(Turtle turtle) => throw StateError('failed');
+void main() {
+  try {
+    print(switch (Turtle(1, 1)) { var turtle when fail(turtle) => 1, _ => 2 });
+  } catch (_) {
+    print('caught');
+  }
+}`;
+  expect(executeProgram('dart', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'caught\n',
+    finalTurtles: [],
+  });
+});
+
 test('Dart releases discarded cascade receivers after an asynchronous exception', () => {
   const program = `class Box {
   final turtle = Turtle(1, 1);
