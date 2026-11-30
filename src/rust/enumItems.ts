@@ -1,7 +1,7 @@
 import type { EnumItem } from './ast';
 import { requiredConstInteger } from './constExpressions';
 import { compileError, type TypeScope } from './items';
-import { intMax, intMin, intType } from './types';
+import { intMax, intMin, type IntName, intType } from './types';
 
 /** The variant that `#[derive(Default)]` makes, marked `#[default]`, checked as rustc does. */
 export function defaultVariant(item: EnumItem): number | undefined {
@@ -52,14 +52,22 @@ export function discriminants(item: EnumItem, scope: TypeScope): bigint[] {
     const written = variant.discriminant;
     const message = `列挙子の値には、${repr} の定数の式を書いてください。`;
     const discriminant = written ? requiredConstInteger(written, scope, written.span, message, intType(repr)) : next;
-    if (discriminant < intMin(repr) || discriminant > intMax(repr)) {
-      compileError(variant.discriminant?.span ?? variant.span, `列挙子 ${variant.name} の値が ${repr} の範囲外です。`);
-    }
+    checkDiscriminantRange(variant, discriminant, repr);
     if (seen.has(discriminant)) {
-      compileError(item.span, `列挙型 ${item.name} の判別値 ${discriminant} が2回使われています。`);
+      compileError(item.span, `列挙型 ${item.name} の判別値 ${discriminant} が2回使われています（E0081）。`);
     }
     seen.add(discriminant);
     next = discriminant + 1n;
     return discriminant;
   });
+}
+
+function checkDiscriminantRange(variant: EnumItem['variants'][number], discriminant: bigint, repr: IntName): void {
+  if (discriminant >= intMin(repr) && discriminant <= intMax(repr)) return;
+  // A written value out of range is an overflowing literal; one counted on from the previous variant is E0370.
+  const code = variant.discriminant ? '' : '（E0370）';
+  compileError(
+    variant.discriminant?.span ?? variant.span,
+    `列挙子 ${variant.name} の値が ${repr} の範囲外です${code}。`
+  );
 }
