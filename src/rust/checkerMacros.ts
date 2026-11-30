@@ -8,7 +8,19 @@ import { requireMutablePlace } from './checkerPlaces';
 import { normalize } from './infer';
 import { compileError, resolveTypePath } from './items';
 import { writeTarget, writtenType } from './natives/io';
-import { BOOL, freshVar, NEVER, outputStream, resolve, shallow, type Type, typeToString, UNIT, USIZE } from './types';
+import {
+  BOOL,
+  freshVar,
+  intType,
+  NEVER,
+  outputStream,
+  resolve,
+  shallow,
+  type Type,
+  typeToString,
+  UNIT,
+  USIZE,
+} from './types';
 
 // code-gauge-allow functionNcss -- One case per kind of macro.
 export function checkMacro(c: Checker, macro: MacroCall, expected: Type | undefined): Type {
@@ -72,6 +84,11 @@ function writeMacro(c: Checker, macro: Extract<MacroCall, { kind: 'write' }>): T
 /** The `Write` trait a `write!` writes by into a target other than a `Formatter`: `fmt` for a `String`, `io` for I/O. */
 function writerTrait(c: Checker, inner: Type, written: Type, span: Span): 'io' | 'fmt' | undefined {
   if (written.kind === 'adt' && written.def.builtin === 'String') return 'fmt';
+  // `Vec<T>: io::Write` holds only for `u8`, which an element type not known yet becomes, as rustc infers it.
+  if (written.kind === 'adt' && written.def.builtin === 'Vec') {
+    const elem = normalize(shallow(written.args[0]));
+    if (elem.kind === 'var' && !elem.v.literal) c.unifier.tryUnify(elem, intType('u8'));
+  }
   if (outputStream(written) ?? writeTarget(inner)) return 'io';
   return abstractWriter(c, written, span);
 }
