@@ -1,3 +1,5 @@
+import type { Node } from '@willbooster/web-tree-sitter';
+
 import { leafText } from './macroHygiene';
 import type { Token } from './macroRules';
 
@@ -83,5 +85,14 @@ const NON_PATH_TYPE_KEYWORDS = new Set(['_', 'dyn', 'impl', 'fn', 'unsafe', 'ext
  * error, unlike `<$t>::MAX`), and which reads as a type, an expression's path or a pattern's path anywhere else.
  */
 export function barePath(token: Token, next: Token | undefined): token is Token & { kind: 'group' } {
-  return token.kind === 'group' && token.path === true && leafText(next) !== '::';
+  if (token.kind !== 'group' || !token.path || leafText(next) === '::') return false;
+  return token.path === true || next?.kind !== 'group' || next.open === '<' || next.open === '[';
+}
+
+/** In a token tree, tree-sitter splits a lifetime (`'a`) into a quote and a name, which this joins again. */
+export function mergedLifetime(leaves: (Token & { kind: 'leaf' })[], node: Node): boolean {
+  const previous = leaves.at(-1);
+  if (previous?.type !== "'" || !/^\w+$/.test(node.text)) return false;
+  leaves[leaves.length - 1] = { ...previous, text: `'${node.text}`, type: 'lifetime' };
+  return true;
 }

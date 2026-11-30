@@ -3,7 +3,15 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import type { Span } from './ast';
 import { INNER_ATTRIBUTE_PLACE, innerDocText, rejectAttributeDocComments } from './convertAttributes';
 import { hygienic, isFormatMacro, leafText, opensClosure } from './macroHygiene';
-import { barePath, beginsItem, isPathStart, isPlainPathType, itemEnd, matchLiteral } from './macroItems';
+import {
+  barePath,
+  beginsItem,
+  isPathStart,
+  isPlainPathType,
+  itemEnd,
+  matchLiteral,
+  mergedLifetime,
+} from './macroItems';
 
 /**
  * A token of a macro's input or rules: a single token, or a group in delimiters with the tokens inside. `spaced` tells
@@ -27,7 +35,7 @@ export type Token =
       /** A `literal` variable's tokens, which stay grouped only where a postfix operator follows them. */
       literal?: true;
       /** A `ty` or `path` variable's plain path, which stays grouped only before `::`. */
-      path?: true;
+      path?: true | 'type';
     };
 
 type Part =
@@ -75,7 +83,7 @@ export function tokensOf(tree: Node, spanOf?: (node: Node) => Span): Token[] {
     if (node.type === 'line_comment' || node.type === 'block_comment') {
       // Comments are not tokens, except the mark of an `expr` variable's parentheses and an inner doc comment, which
       // rustc reads as `#![doc = "..."]` (where an inner attribute must stand, too).
-      if (node.text === EXPR_MARK) leaves.push({ kind: 'leaf', text: EXPR_MARK, type: 'block_comment' });
+      if (MARKS.has(node.text)) leaves.push({ kind: 'leaf', text: node.text, type: 'block_comment' });
       const doc = innerDocText(node);
       if (doc === undefined) return;
       const at = node.startIndex;
@@ -107,14 +115,6 @@ export function tokensOf(tree: Node, spanOf?: (node: Node) => Span): Token[] {
   return outer?.kind === 'group' ? outer.tokens : grouped;
 }
 
-/** In a token tree, tree-sitter splits a lifetime (`'a`) into a quote and a name, which this joins again. */
-function mergedLifetime(leaves: (Token & { kind: 'leaf' })[], node: Node): boolean {
-  const previous = leaves.at(-1);
-  if (previous?.type !== "'" || !/^\w+$/.test(node.text)) return false;
-  leaves[leaves.length - 1] = { ...previous, text: `'${node.text}`, type: 'lifetime' };
-  return true;
-}
-
 function group(leaves: (Token & { kind: 'leaf' })[], start: number, close?: string): [Token[], number] {
   const tokens: Token[] = [];
   let index = start;
@@ -125,15 +125,15 @@ function group(leaves: (Token & { kind: 'leaf' })[], start: number, close?: stri
     if (closer && leaf.type === leaf.text) {
       const [inner, next] = group(leaves, index + 1, closer);
       const closeSpaced = leaves[next - 1]?.spaced;
-      const marked = (inner[0] as { text?: string } | undefined)?.text === EXPR_MARK;
+      const mark = MARKS.get((inner[0] as { text?: string } | undefined)?.text ?? '');
       tokens.push({
         kind: 'group',
         open: leaf.text,
         close: closer,
-        tokens: marked ? inner.slice(1) : inner,
+        tokens: mark ? inner.slice(1) : inner,
         spaced: leaf.spaced,
         closeSpaced,
-        ...(marked ? { invisible: true as const } : {}),
+        ...mark,
       });
       index = next;
       continue;
@@ -604,7 +604,8 @@ function transcribeVar(name: string, bindings: Map<string, Binding>): Token[] {
   }
   // A type stays one type, which binds no operator and takes no more segments (`&$t` of `dyn A + B`, `$t::MAX`).
   if (binding.fragment === 'ty' || binding.fragment === 'path') {
-    const path = binding.fragment === 'path' || isPlainPathType(binding.tokens);
+    // A plain path may stand bare, but a type heads no expression (`$t(5)`, `$t { x: 3 }`), so it stays grouped there.
+    const path = binding.fragment === 'path' || (isPlainPathType(binding.tokens) && 'type');
     return [{ kind: 'group', open: '(', close: ')', tokens: binding.tokens, invisible: true, ...(path && { path }) }];
   }
   // A statement stays one statement whatever follows it, as rustc keeps it one node: `$a $b` of `let x = 5` and `x`.
@@ -650,8 +651,14 @@ function tokenPart(token: Token, places: TokenPlace[] | undefined, start: number
     if (token.at) places?.push({ offset: start, at: token.at });
     return token.text;
   }
-  const open = `${token.open}${token.invisible ? EXPR_MARK : ''}`;
+  const open = `${token.open}${token.invisible ? (token.path === 'type' ? TYPE_MARK : EXPR_MARK) : ''}`;
   return `${open}${tokenText(token.tokens, true, places, start + open.length)}${token.closeSpaced ? ' ' : ''}${token.close}`;
 }
 
 const EXPR_MARK = '/*expr*/';
+export const TYPE_MARK = '/*ty*/';
+/** The marks of a variable's invisible parentheses, which keep what `group` reads of them when its text is read again. */
+const MARKS = new Map<string, { invisible: true; path?: 'type' }>([
+  [EXPR_MARK, { invisible: true }],
+  [TYPE_MARK, { invisible: true, path: 'type' }],
+]);

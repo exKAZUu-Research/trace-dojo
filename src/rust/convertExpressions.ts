@@ -17,6 +17,7 @@ import {
   parseRawStringLiteral,
   parseStringLiteral,
 } from './literals';
+import { TYPE_MARK } from './macroRules';
 
 const UNSUPPORTED_EXPRESSIONS: Record<string, string> = {
   attribute_item: '式に付けた属性',
@@ -238,6 +239,8 @@ export abstract class ExpressionConverter extends MacroConverter {
         return { kind: 'path', path: this.exprPath(node), span };
       }
       case 'parenthesized_expression': {
+        // A `ty` variable keeps a plain path in marked parentheses where it cannot stand bare (`$t(5)`, `$t { x: 3 }`).
+        if (node.children[1]?.text === TYPE_MARK) syntaxError(span, '式を書くところに、マクロの ty 変数は書けません。');
         return { ...this.expr(this.onlyChild(node)), span };
       }
       case 'call_expression': {

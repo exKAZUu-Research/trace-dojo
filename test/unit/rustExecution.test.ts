@@ -8882,6 +8882,22 @@ fn main() {
   });
 });
 
+test('a ty variable stands in type positions but heads no expression', () => {
+  const program = `struct P { x: i32 }
+impl P { fn new(x: i32) -> P { P { x } } }
+macro_rules! m { ($t:ty) => { fn f(v: $t) -> Vec<$t> { vec![v] } fn h() -> $t { <$t>::new(2) } }; }
+m!(P);
+fn main() { let y: P = h(); println!("{} {} {}", f(P::new(1)).len(), y.x, stringify!(Vec<P>)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 2 Vec<P>\n' });
+  for (const [item, head] of [
+    ['struct Q(i32);', '$t(5)'],
+    ['struct Q { x: i32 }', '$t { x: 3 }'],
+  ]) {
+    const call = `${item} macro_rules! k { ($t:ty) => { ${head} }; } fn main() { let _q = k!(Q); }`;
+    expect(executeProgram('rust', call).kind).toBe('compileError');
+  }
+});
+
 test("a compile error in a rule's body names the body's row, and crate:: reaches only an exported macro", () => {
   const program = `macro_rules! show {
     () => {
