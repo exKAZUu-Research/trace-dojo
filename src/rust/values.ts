@@ -102,6 +102,20 @@ export class CellPlace implements Place {
   }
 }
 
+/** The address one past a single value, which a pointer may hold but not read or write through. */
+export class PastEndPlace implements Place {
+  readonly isPlace = true;
+  constructor(readonly of: Place) {}
+
+  get(): Value {
+    throw new Error('A pointer one past a value is not read through.');
+  }
+
+  set(): void {
+    throw new Error('A pointer one past a value is not written through.');
+  }
+}
+
 export class ElementPlace implements Place {
   readonly isPlace = true;
   constructor(

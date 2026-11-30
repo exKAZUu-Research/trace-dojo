@@ -17,6 +17,7 @@ import {
   ElementPlace,
   isPlace,
   type MapValue,
+  PastEndPlace,
   type Place,
   type RangeValue,
   type RawPtr,
@@ -516,7 +517,8 @@ export function pointee(pointer: RawPtr, span: Span): Place {
   const { place } = pointer;
   if (!place) throw new RustPanic('null pointer dereference occurred', span);
   // A pointer one past an array's end may be formed, but not read or written through.
-  if (place instanceof ElementPlace && (place.index < 0 || place.index >= place.array.length)) {
+  const outside = place instanceof ElementPlace && (place.index < 0 || place.index >= place.array.length);
+  if (outside || place instanceof PastEndPlace) {
     throw new RustPanic('ポインタが配列の外を指しました（未定義の動作です）。', span);
   }
   return place;

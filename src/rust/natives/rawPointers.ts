@@ -1,6 +1,6 @@
 import { pointee } from '../compilerPlaces';
 import { copyValue } from '../ops';
-import { ElementPlace, RawPtr, sliceLength, UNIT_VALUE } from '../values';
+import { ElementPlace, PastEndPlace, RawPtr, sliceLength, UNIT_VALUE } from '../values';
 import { define, deref, type NativeContext, none, panic, some } from './support';
 
 function pointer(value: unknown): RawPtr {
@@ -9,10 +9,13 @@ function pointer(value: unknown): RawPtr {
 
 function moved(value: unknown, count: number, ctx: NativeContext): RawPtr {
   const { place } = pointer(value);
-  if (!(place instanceof ElementPlace)) {
-    if (count === 0) return pointer(value);
-    return panic(ctx, '配列の要素を指さないポインタは、ずらせません。');
+  if (count === 0) return pointer(value);
+  // A single value is an array of one, so a pointer to it may move one past it and back.
+  if (place instanceof PastEndPlace && count === -1) return new RawPtr(place.of);
+  if (place && !(place instanceof ElementPlace) && !(place instanceof PastEndPlace) && count === 1) {
+    return new RawPtr(new PastEndPlace(place));
   }
+  if (!(place instanceof ElementPlace)) return panic(ctx, 'ポインタが値の外を指しました（未定義の動作です）。');
   const index = place.index + count;
   if (index < 0 || index > place.array.length) {
     return panic(ctx, 'ポインタが配列の外を指しました（未定義の動作です）。');
