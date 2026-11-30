@@ -640,6 +640,8 @@ namespace System {
     public int Compare(object? x, object? y);
     public new bool Equals(object? x, object? y);
     public int GetHashCode(object obj);
+    public override bool Equals(object? obj);
+    public override int GetHashCode();
   }
   public enum StringComparison { CurrentCulture = 0, CurrentCultureIgnoreCase = 1, InvariantCulture = 2, InvariantCultureIgnoreCase = 3, Ordinal = 4, OrdinalIgnoreCase = 5 }
   public enum StringSplitOptions { None = 0, RemoveEmptyEntries = 1, TrimEntries = 2 }

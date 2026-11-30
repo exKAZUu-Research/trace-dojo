@@ -1159,9 +1159,27 @@ function comparerOf(receiver: Value): { comparison: number; culture?: Culture } 
   return typeof native === 'number' ? { comparison: native } : native;
 }
 
+/**
+ * A comparer of a culture's collation, ignoring case or not: `StringComparer.Create`'s, and `CurrentCulture`'s, which
+ * .NET makes anew at each read for the current culture then, so a later change of the culture leaves it as it was.
+ */
+function cultureComparer(call: NativeCall, culture: Culture, ignoreCase: boolean): CsObject {
+  const comparer = new CsObject(libraryType(call, STRING_COMPARER), []);
+  comparer.native = { comparison: ignoreCase ? 1 : 0, culture } satisfies CultureComparer;
+  return comparer;
+}
+
+/** Whether two comparers compare alike: the same comparison, and for a culture's, the same culture. */
+function sameComparer(a: Value, b: Value): boolean {
+  if (!(b instanceof CsObject) || b.type.symbol.fullName !== STRING_COMPARER) return false;
+  const [x, y] = [comparerOf(a), comparerOf(b)];
+  return x.comparison === y.comparison && x.culture?.name === y.culture?.name;
+}
+
 defineNatives({
-  [`${STRING_COMPARER}.get_CurrentCulture`]: (call) => stringComparer(call, 0),
-  [`${STRING_COMPARER}.get_CurrentCultureIgnoreCase`]: (call) => stringComparer(call, 1),
+  [`${STRING_COMPARER}.get_CurrentCulture`]: (call) => cultureComparer(call, currentCulture(call.frame.runtime), false),
+  [`${STRING_COMPARER}.get_CurrentCultureIgnoreCase`]: (call) =>
+    cultureComparer(call, currentCulture(call.frame.runtime), true),
   [`${STRING_COMPARER}.get_InvariantCulture`]: (call) => stringComparer(call, 2),
   [`${STRING_COMPARER}.get_InvariantCultureIgnoreCase`]: (call) => stringComparer(call, 3),
   [`${STRING_COMPARER}.get_Ordinal`]: (call) => stringComparer(call, 4),
@@ -1174,14 +1192,13 @@ defineNatives({
         'The string comparison type passed in is currently not supported.',
         'comparisonType'
       );
+    if (kind < 2) return cultureComparer(call, currentCulture(call.frame.runtime), kind === 1);
     return stringComparer(call, kind);
   },
   [`${STRING_COMPARER}.Create`]: (call, _receiver, [culture, ignoreCase]) => {
     const cultureInfo = culture as Value;
     if (!isCultureInfo(cultureInfo)) return failNull('culture');
-    const comparer = new CsObject(libraryType(call, STRING_COMPARER), []);
-    comparer.native = { comparison: ignoreCase ? 1 : 0, culture: cultureInfo.native.culture } satisfies CultureComparer;
-    return comparer;
+    return cultureComparer(call, cultureInfo.native.culture, ignoreCase as boolean);
   },
   [`${STRING_COMPARER}.Compare`]: (call, receiver, [a, b]) => {
     if (a === undefined) return b === undefined ? 0 : -1;
@@ -1189,7 +1206,14 @@ defineNatives({
     const { comparison, culture } = comparerOf(receiver);
     return compareWith(call, a as string, b as string, comparison, culture);
   },
-  [`${STRING_COMPARER}.Equals`]: (call, receiver, [a, b]) => {
+  [`${STRING_COMPARER}.Equals(object?)`]: (_call, receiver, [other]) => sameComparer(receiver, other as Value),
+  // A comparer's own hash code: .NET's mixes the comparison with the culture's name, both of which equal comparers share.
+  [`${STRING_COMPARER}.GetHashCode()`]: (_call, receiver) => {
+    const { comparison, culture } = comparerOf(receiver);
+    return (primitiveHash(culture?.name ?? '') ?? 0) ^ comparison;
+  },
+  [`${STRING_COMPARER}.Equals`]: (call, receiver, args) => {
+    const [a, b] = args as Value[];
     if (a === undefined || b === undefined) return a === b;
     const { comparison, culture } = comparerOf(receiver);
     return equalsWith(call, a as string, b as string, comparison, culture);
