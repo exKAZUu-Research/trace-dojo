@@ -67,7 +67,7 @@ export class Converter extends ExpressionConverter {
     const span = this.span(node);
     switch (node.type) {
       case 'function_item': {
-        return this.innerCfgHolds(node.childForFieldName('body'), 'block') ? this.fnItem(node, false) : undefined;
+        return this.innerCfgHolds(node.childForFieldName('body'), 'function') ? this.fnItem(node, false) : undefined;
       }
       case 'struct_item': {
         return this.structItem(node, attrs ?? { derives: [] });
@@ -174,7 +174,7 @@ export class Converter extends ExpressionConverter {
   }
 
   /** Whether the inner attributes of a module, a function's body or the file keep it (`#![cfg(test)]` removes it). */
-  private innerCfgHolds(body: Node | null, place: 'module' | 'block'): boolean {
+  private innerCfgHolds(body: Node | null, place: 'module' | 'function'): boolean {
     const inner = body?.namedChildren.filter((child) => child.type === 'inner_attribute_item') ?? [];
     return inner.every((child) => this.attributes.readInner(child, place));
   }
@@ -593,7 +593,7 @@ export class Converter extends ExpressionConverter {
       for (const syntax of this.associatedSyntax(body)) {
         const { attributes, target: child } = splitAttributes(syntax);
         const attrs = this.attributes.read(attributes);
-        if (!attrs || !child || !this.innerCfgHolds(child.childForFieldName('body'), 'block')) continue;
+        if (!attrs || !child || !this.innerCfgHolds(child.childForFieldName('body'), 'function')) continue;
         if (child.type === 'function_item' || child.type === 'function_signature_item') {
           const method = this.fnItem(child, child.type === 'function_signature_item');
           if (method.isConst) syntaxError(method.span, 'トレイトの関数は const にできません（E0379）。');
@@ -652,7 +652,7 @@ export class Converter extends ExpressionConverter {
       for (const syntax of this.associatedSyntax(body)) {
         const { attributes, target: child } = splitAttributes(syntax);
         const attrs = this.attributes.read(attributes);
-        if (!attrs || !child || !this.innerCfgHolds(child.childForFieldName('body'), 'block')) continue;
+        if (!attrs || !child || !this.innerCfgHolds(child.childForFieldName('body'), 'function')) continue;
         if (child.type === 'function_item') methods.push(this.fnItem(child, false));
         else if (child.type === 'function_signature_item' && this.isStd) methods.push(this.fnItem(child, true));
         else if (child.type === 'const_item') consts.push(this.item(child) as ImplItem['consts'][number]);

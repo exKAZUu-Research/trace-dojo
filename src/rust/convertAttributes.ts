@@ -112,7 +112,7 @@ function checkReprArgs(args: Node | null, span: Span): void {
 function checkAlignment(args: Node, hint: string, span: Span): void {
   const literal = args.text.slice(1, -1).trim();
   // An unsuffixed integer literal, which `Number` would also read from a float (`2.0`, `2e0`).
-  const integer = /^(?:0x[\da-f_]+|0o[0-7_]+|0b[01_]+|\d[\d_]*)$/i.test(literal);
+  const integer = /^(?:0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+|\d[\d_]*)$/.test(literal);
   const value = integer ? Number(literal.replaceAll('_', '')) : Number.NaN;
   if (!Number.isInteger(value) || value < 1 || value > 2 ** 29 || (value & (value - 1)) !== 0) {
     syntaxError(span, `#[repr(${hint})] には、2 の累乗（1, 2, 4, 8, ...）を書いてください（E0589）。`);
@@ -170,6 +170,9 @@ function attributeName(node: Node): string | undefined {
 }
 
 export class AttributeReader {
+  /** Whether the attribute being read is an inner one (`#![..]`), of which a tool's (`#![rustfmt::skip]`) is unstable. */
+  private inner = false;
+
   constructor(
     private readonly span: (node: Node) => Span,
     private readonly reparseAttributes: (text: string) => Node[]
@@ -204,16 +207,25 @@ export class AttributeReader {
    * Checks an inner attribute (`#![...]`), which applies to the module or block it is in, telling whether that stays
    * (`#![cfg(test)]` removes it).
    */
-  readInner(node: Node, place: 'module' | 'block'): boolean {
+  readInner(node: Node, place: 'module' | 'function' | 'block'): boolean {
     // An inner attribute applies to a module or a block, which `#[derive]` and `#[repr]` never fit; `#[inline]` fits a
-    // function's body.
-    const tool = attributeName(node)?.split('::');
-    if (tool && tool.length > 1 && TOOL_NAMESPACES.has(tool[0])) {
-      syntaxError(this.span(node), `内側の属性 #![${tool.join('::')}] は、安定版の Rust では使えません（E0658）。`);
+    // function's own body only.
+    this.inner = true;
+    try {
+      const attrs = this.read([node], 'other');
+      if (attrs?.isInline && place !== 'function')
+        syntaxError(this.span(node), '#[inline] は、関数にだけ付けられます。');
+      return attrs !== undefined;
+    } finally {
+      this.inner = false;
     }
-    const attrs = this.read([node], 'other');
-    if (attrs?.isInline && place === 'module') syntaxError(this.span(node), '#[inline] は、関数にだけ付けられます。');
-    return attrs !== undefined;
+  }
+
+  /** Whether a path names a tool's attribute (`rustfmt::skip`), which stands outside a module or a block only. */
+  private toolAttribute(path: string[], span: Span): boolean {
+    if (!TOOL_NAMESPACES.has(path[0])) return false;
+    if (this.inner) syntaxError(span, `内側の属性 #![${path.join('::')}] は、安定版の Rust では使えません（E0658）。`);
+    return true;
   }
 
   // code-gauge-allow functionCognitiveComplexity -- One case per kind of attribute.
@@ -237,7 +249,7 @@ export class AttributeReader {
         )
     );
     if (path.length > 1) {
-      if (TOOL_NAMESPACES.has(path[0])) return true;
+      if (this.toolAttribute(path, span)) return true;
       syntaxError(span, `属性 #[${path.join('::')}] が見つかりません。`);
     }
     const [name] = path;
