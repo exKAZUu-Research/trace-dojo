@@ -1,5 +1,6 @@
 import type { Span } from './ast';
 import { compileError } from './items';
+import type { AdtDef, FieldDef } from './types';
 
 /**
  * The traits a type derives, rejecting one derived twice as rustc does (E0119); a union's fields cannot be visited, so
@@ -18,4 +19,13 @@ export function derivedTraits(derives: readonly { name: string; span: Span }[], 
     compileError(clone.span, '共用体に Clone を derive するには、Copy も derive してください（E0277）。');
   }
   return names;
+}
+
+/** The fields `#[derive(name)]` needs to implement `name`: an enum's `Default` builds only its `#[default]` variant. */
+export function derivedFields(def: AdtDef, name: string): FieldDef[] {
+  const variants =
+    name === 'Default' && def.kind === 'enum' && def.defaultVariant !== undefined
+      ? [def.variants[def.defaultVariant]]
+      : def.variants;
+  return variants.flatMap((variant) => variant.fields);
 }

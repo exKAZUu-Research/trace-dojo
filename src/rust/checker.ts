@@ -15,14 +15,16 @@ import { hasOpaque, opaqueResultsFirst } from './checkerOrder';
 import { checkParamPatterns, checkPattern, requireRefMutSource } from './checkerPatterns';
 import { checkConstOperations, ConstLint } from './constLint';
 import { checkCopyDestructors } from './copyDestructors';
+import { derivedFields } from './derives';
 import { neverCompletes } from './divergence';
+import { checkDynAssocTypes } from './dynAssocTypes';
 import { requireSizedSource } from './dynSource';
 import { isIrrefutable, lowerPattern } from './exhaustiveness';
 import { placeType } from './exhaustivePlaces';
 import { deepNormalize, isPseudo, normalize, Unifier } from './infer';
 import { checkInherentItems } from './inherentItems';
 import { compileError, ItemCollector, lowerType, Module, type Program, resolveImports, type TypeScope } from './items';
-import { dynIteratorTarget, intoIterItem, intoIterShape } from './iterTypes';
+import { intoIterItem, intoIterShape } from './iterTypes';
 import { checkElidedReturnLifetime, checkFieldLifetimes, checkFnTypeElision } from './lifetimeElision';
 import { autoderefSteps, derefOnce } from './methods';
 import { orderHint } from './orderingDiagnostics';
@@ -476,7 +478,7 @@ export class Checker {
     if (!trait) return;
     const subst = this.derivedBounds(def, trait);
     if (trait.supertraits.length > 0) this.checkDerivedSupertraits(def, trait, subst);
-    for (const field of def.variants.flatMap((variant) => variant.fields)) {
+    for (const field of derivedFields(def, name)) {
       if (this.solver.implements(substitute(field.type, subst), { trait, args: [] }) !== 'no') continue;
       compileError(
         name === 'Copy' ? def.span : field.span,
@@ -1236,7 +1238,7 @@ export class Checker {
     checkFnTypeElision(t, span);
     if (t.kind === 'dyn') {
       checkDynCompatible(t.trait.trait, span);
-      if (dynIteratorTarget(t) && !intoIterItem(t)) compileError(span, 'dyn Iterator には Item の型を書いてください。');
+      checkDynAssocTypes(t, span);
     }
     if (t.kind === 'opaque') {
       for (const bound of t.opaque.bounds) this.checkTraitApplication(t, bound, span);
