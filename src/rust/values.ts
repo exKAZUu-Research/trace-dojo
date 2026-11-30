@@ -404,13 +404,16 @@ export class RawPtr {
   }
 
   /**
-   * The order of two addresses: by offset within one array or value (one past it included), and for unrelated places
-   * an order fixed when first compared, as distinct allocations have distinct addresses.
+   * The order of two addresses: by offset within one array or value (one past it included), and for two variables or
+   * arrays an order fixed when first compared, as distinct allocations have distinct addresses. A place reached
+   * through a constant, a static or a reference is made afresh each time, so it is not told apart from another and
+   * compares equal.
    */
   compareTo(other: RawPtr): number {
     const [a, b] = [address(this.place), address(other.place)];
     if (!a || !b) return a ? 1 : b ? -1 : 0;
     if (sameBase(a, b)) return Math.sign(a.offset - b.offset);
+    if (!a.known || !b.known) return 0;
     return Math.sign(allocationOrder(a.base) - allocationOrder(b.base) || a.slot - b.slot);
   }
 }
@@ -420,6 +423,8 @@ interface Address {
   base: object;
   slot: number;
   offset: number;
+  /** Whether the base is an array or a variable's slot, which is one allocation however the pointer reached it. */
+  known: boolean;
 }
 
 function address(place: Place | undefined): Address | undefined {
@@ -429,9 +434,9 @@ function address(place: Place | undefined): Address | undefined {
     return of && { ...of, offset: of.offset + 1 };
   }
   const parts = place as Partial<SlotPlace>;
-  if (parts.array !== undefined) return { base: parts.array, slot: 0, offset: parts.index! };
-  if (parts.frame !== undefined) return { base: parts.frame, slot: parts.slot!, offset: 0 };
-  return { base: place, slot: 0, offset: 0 };
+  if (parts.array !== undefined) return { base: parts.array, slot: 0, offset: parts.index!, known: true };
+  if (parts.frame !== undefined) return { base: parts.frame, slot: parts.slot!, offset: 0, known: true };
+  return { base: place, slot: 0, offset: 0, known: false };
 }
 
 function sameBase(a: Address, b: Address): boolean {
