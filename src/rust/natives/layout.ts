@@ -96,7 +96,7 @@ export function layoutOf(type: Type): Layout {
       return { size: elem.size * t.len, align: elem.align, niche: t.len > 0 ? elem.niche : undefined };
     }
     case 'tuple': {
-      return structLayout(t.elems.map((elem) => layoutOf(elem)));
+      return tupleLayout(t.elems.map((elem) => layoutOf(elem))).layout;
     }
     case 'adt': {
       return builtinLayout(t.def.builtin, t.args) ?? adtLayout(t.def, t.args);
@@ -169,6 +169,19 @@ function structLayout(fields: Layout[]): Layout {
     align
   );
   return { size, align, niche: largestNiche(fields.map((field) => field.niche)) };
+}
+
+/**
+ * A tuple's elements by descending alignment, except the last, which rustc keeps last because a tuple's last element
+ * may be unsized: `(u8, u16)` has its `u8` at 0 and its `u16` at 2.
+ */
+export function tupleLayout(fields: Layout[]): { layout: Layout; offsets: number[] } {
+  const order = [...fields.keys()];
+  const last = order.pop();
+  order.sort((a, b) => fields[b].align - fields[a].align);
+  if (last !== undefined) order.push(last);
+  const { layout, offsets } = reprCLayout(order.map((index) => fields[index]));
+  return { layout, offsets: fields.map((_, index) => offsets[order.indexOf(index)]) };
 }
 
 /** Fields in declaration order, each at the next offset its alignment allows, as `#[repr(C)]` lays them out. */
