@@ -494,7 +494,7 @@ export class Converter extends ExpressionConverter {
       shape = 'tuple';
       fields = this.orderedFields(body);
     }
-    checkStructRepr(attrs, fields, span);
+    checkStructRepr(attrs, span);
     if (node.namedChildren.some((child) => child.type === 'where_clause') && this.generics(node).where.length > 0) {
       // Bounds on a struct only restrict its uses, which the impl blocks repeat.
     }
