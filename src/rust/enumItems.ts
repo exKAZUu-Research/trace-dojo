@@ -1,7 +1,7 @@
 import type { EnumItem } from './ast';
 import { constInteger, requiredConstInteger } from './constExpressions';
 import { compileError, type TypeScope } from './items';
-import { intMax, intMin, type IntName, intType } from './types';
+import { adt, type AdtDef, intMax, intMin, type IntName, intType } from './types';
 
 /** The variant that `#[derive(Default)]` makes, marked `#[default]`, checked as rustc does. */
 export function defaultVariant(item: EnumItem): number | undefined {
@@ -30,11 +30,51 @@ export function checkVariantNames(item: EnumItem): void {
   }
 }
 
+const unsettledDiscriminants = new WeakMap<AdtDef, () => void>();
+const settlingDiscriminants = new WeakSet<AdtDef>();
+
+/**
+ * Leaves an enum's discriminants to {@link settleDiscriminants}: a constant can cast another enum's variant
+ * (`A::X as isize`) whatever order the enums are lowered in, so each is evaluated when first needed.
+ */
+export function deferDiscriminants(def: AdtDef, item: EnumItem, module: TypeScope['module']): void {
+  const params = new Map(def.params.map((param) => [param.name, param]));
+  const scope: TypeScope = {
+    module,
+    params,
+    selfType: adt(
+      def,
+      def.params.map((param) => ({ kind: 'param', param }))
+    ),
+  };
+  unsettledDiscriminants.set(def, () => {
+    settlingDiscriminants.add(def);
+    try {
+      for (const [index, discriminant] of discriminants(item, scope).entries())
+        def.variants[index].discriminant = discriminant;
+    } finally {
+      settlingDiscriminants.delete(def);
+    }
+  });
+}
+
+export function settleDiscriminants(def: AdtDef): void {
+  const settle = unsettledDiscriminants.get(def);
+  unsettledDiscriminants.delete(def);
+  settle?.();
+}
+
+/** A variant's discriminant, or `undefined` while its enum's own discriminants are being evaluated (a cycle). */
+export function settledDiscriminant(def: AdtDef, variant: number): bigint | undefined {
+  settleDiscriminants(def);
+  return settlingDiscriminants.has(def) ? undefined : def.variants[variant].discriminant;
+}
+
 /**
  * The variants' discriminants: each written one a constant expression of the enum's `#[repr]` integer type (`isize`
  * without one), the others one more than the last.
  */
-export function discriminants(item: EnumItem, scope: TypeScope): bigint[] {
+function discriminants(item: EnumItem, scope: TypeScope): bigint[] {
   const repr = item.attrs.repr ?? 'isize';
   let next = 0n;
   const seen = new Set<bigint>();

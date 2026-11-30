@@ -1,6 +1,7 @@
 // code-gauge-allow-file fileNcss -- Evaluates typed Rust constants with shared projection and cycle state.
 import type { Expr, PathAst, Span, TypeAst } from './ast';
 import { forEachDirect } from './astWalk';
+import { settledDiscriminant } from './enumItems';
 import { FLOAT_LIMITS, floatConstant } from './floatLimits';
 import { Unifier } from './infer';
 import {
@@ -10,13 +11,16 @@ import {
   lookupValue,
   lowerType,
   resolveTraitPath,
+  resolveTypePath,
   type TypeScope,
+  variantOf,
 } from './items';
 import { castValue, floatArith, intArith, wrap } from './ops';
 import { RustPanic } from './runtime';
 import { TraitSolver } from './traits';
 import {
   adt,
+  type AdtDef,
   BOOL,
   CHAR,
   type ConstDef,
@@ -514,17 +518,44 @@ function constScalarCast(
   state: ConstEvaluation,
   evaluate: boolean
 ): ConstScalar | undefined {
-  const source = constScalar(expr.operand, scope, state, undefined, evaluate);
+  const source =
+    constScalar(expr.operand, scope, state, undefined, evaluate) ?? fieldlessVariantScalar(expr.operand, scope);
   if (!source) return;
   const type = lowerType(expr.type, scope);
   const numeric = source.type.kind === 'int' || source.type.kind === 'float';
-  if (type.kind === 'int' && (numeric || source.type.kind === 'bool' || source.type.kind === 'char')) {
+  const integral = numeric || source.type.kind === 'bool' || source.type.kind === 'char' || source.type.kind === 'adt';
+  if (type.kind === 'int' && integral) {
     return castScalar(source, type);
   }
   if (type.kind === 'float' && numeric) return castScalar(source, type);
   if (type.kind === 'char' && source.type.kind === 'int' && source.type.name === 'u8') {
     return castScalar(source, type);
   }
+}
+
+/** A variant of an enum whose variants all have no fields (`A::X`), which only casts to an integer (`A::X as isize`). */
+function fieldlessVariantScalar(expr: Expr, scope: TypeScope): ConstScalar | undefined {
+  if (expr.kind !== 'path' || expr.path.segments[0].qualified) return;
+  const found = namedVariant(expr.path, scope);
+  if (!found || found.def.kind !== 'enum' || found.def.params.length > 0) return;
+  const { def, variant } = found;
+  if (def.variants.some(({ shape }) => shape !== 'unit')) return;
+  const value = settledDiscriminant(def, variant);
+  return value === undefined ? undefined : { type: adt(def, []), value };
+}
+
+function namedVariant(path: PathAst, scope: TypeScope): { def: AdtDef; variant: number } | undefined {
+  const prefix = path.segments.slice(0, -1).map(({ name }) => name);
+  const name = path.segments.at(-1)!.name;
+  if (prefix.length === 0) {
+    const binding = lookupValue(scope.module, name, path.span);
+    return binding?.kind === 'ctor' ? binding : undefined;
+  }
+  const self = prefix.length === 1 && prefix[0] === 'Self';
+  const owner = self ? scope.selfType && shallow(scope.selfType) : resolveTypePath(prefix, scope.module, path.span);
+  const def = owner?.kind === 'adt' ? owner.def : undefined;
+  const variant = def && variantOf(def, name);
+  return variant && { def, variant: variant.index };
 }
 
 function castScalar(source: ConstScalar, type: Type): ConstScalar {

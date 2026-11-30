@@ -28,7 +28,7 @@ import type {
   Visibility,
 } from './ast';
 import { derivedTraits } from './derives';
-import { checkVariantNames, defaultVariant, discriminants } from './enumItems';
+import { checkVariantNames, defaultVariant, deferDiscriminants, settleDiscriminants } from './enumItems';
 import { argumentFor, lowerArrayType, lowerConstArg, withDefaultArgs, withDefaults } from './genericArgs';
 import { checkImplMethods, checkImplSafety } from './implChecks';
 import { Unifier } from './infer';
@@ -96,7 +96,7 @@ function assocTypeDef(assoc: TraitItem['assocTypes'][number], trait: TraitDef, m
 }
 
 export function compileError(span: Span, message: string): never {
-  throw new CompileError([{ row: span.row, message }]);
+  throw new CompileError([{ row: span.errorRow ?? span.row, message }]);
 }
 
 export type TypeBinding =
@@ -427,12 +427,12 @@ export class ItemCollector {
     for (const [index, variant] of item.variants.entries()) {
       def.variants.push({ name: variant.name, index, shape: variant.shape, fields: [], discriminant: BigInt(index) });
     }
+    deferDiscriminants(def, item, module);
     this.adtDefaults(def, module, item.generics);
     this.lowering.push(() => {
       const scope = this.adtScope(def, module, item.generics);
       // The discriminants are constant expressions, which can name constants declared anywhere in the program.
-      for (const [index, discriminant] of discriminants(item, scope).entries())
-        def.variants[index].discriminant = discriminant;
+      settleDiscriminants(def);
       for (const [index, variant] of item.variants.entries()) {
         def.variants[index].fields = variant.fields.map((field) => ({
           name: field.name,
