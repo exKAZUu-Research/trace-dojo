@@ -1,7 +1,8 @@
 import type { PathRes } from './annotations';
-import type { Pattern } from './ast';
+import type { Pattern, Span } from './ast';
 import type { Checker } from './checker';
 import type { Known } from './constLint';
+import { FLOAT_LIMITS } from './floatLimits';
 import { normalize } from './infer';
 import { compileError, lookupValue } from './items';
 import { adt, freshVar, integerConst, shallow, substitute, type Type } from './types';
@@ -35,15 +36,24 @@ export function pathPattern(c: Checker, pattern: Extract<Pattern, { kind: 'path'
     checkConstPattern(c, pattern, res, t);
     return;
   }
-  if (res.kind === 'builtinConst' && res.type.kind !== 'float') {
+  if (res.kind === 'builtinConst') {
     c.unifyOrError(pattern.span, t, res.type);
-    c.annotations.constPatterns.set(pattern, res.type.kind === 'char' ? '\u{10FFFF}' : integerConst(res.name));
+    c.annotations.constPatterns.set(pattern, builtinConstValue(res.name, res.type, pattern.span));
     return;
   }
   if (res.kind !== 'ctor' || res.def.variants[res.variant].shape !== 'unit') {
     compileError(pattern.span, `${pattern.path.segments.map((s) => s.name).join('::')} はパターンに書けません。`);
   }
   c.unifyOrError(pattern.span, t, adt(res.def, res.typeArgs));
+}
+
+/** The value of a numeric constant of the standard library in a pattern; `f64::NAN` matches nothing, as rustc rejects. */
+function builtinConstValue(name: string, type: Type, span: Span): Known | undefined {
+  if (type.kind === 'char') return '\u{10FFFF}';
+  if (type.kind !== 'float') return integerConst(name);
+  const value = FLOAT_LIMITS[name.split('::')[1]]?.[type.name];
+  if (Number.isNaN(value)) compileError(span, 'NaN を含む定数はパターンに書けません。');
+  return value;
 }
 
 export function checkConstPattern(c: Checker, pattern: Pattern, res: PathRes, t: Type): void {
