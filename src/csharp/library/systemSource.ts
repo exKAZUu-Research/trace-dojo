@@ -117,6 +117,8 @@ namespace System {
   }
   public interface IFormatProvider { object? GetFormat(Type? formatType); }
   public interface IDisposable { void Dispose(); }
+  public interface IObservable<out T> { IDisposable Subscribe(IObserver<T> observer); }
+  public interface IObserver<in T> { void OnCompleted(); void OnError(Exception error); void OnNext(T value); }
   public interface ICloneable { object Clone(); }
 
   public sealed class String : IComparable, IComparable<string?>, IEquatable<string?>, IEnumerable<char>, ICloneable {
@@ -614,7 +616,7 @@ namespace System {
     public override string? ToString();
   }
 
-  public abstract class StringComparer : IComparer<string?>, IEqualityComparer<string?> {
+  public abstract class StringComparer : IComparer<string?>, IEqualityComparer<string?>, System.Collections.IComparer, System.Collections.IEqualityComparer {
     public static StringComparer Ordinal { get; }
     public static StringComparer OrdinalIgnoreCase { get; }
     public static StringComparer CurrentCulture { get; }
@@ -624,6 +626,9 @@ namespace System {
     public int Compare(string? x, string? y);
     public bool Equals(string? x, string? y);
     public int GetHashCode(string obj);
+    public int Compare(object? x, object? y);
+    public new bool Equals(object? x, object? y);
+    public int GetHashCode(object obj);
   }
   public enum StringComparison { CurrentCulture = 0, CurrentCultureIgnoreCase = 1, InvariantCulture = 2, InvariantCultureIgnoreCase = 3, Ordinal = 4, OrdinalIgnoreCase = 5 }
   public enum StringSplitOptions { None = 0, RemoveEmptyEntries = 1, TrimEntries = 2 }
@@ -1355,8 +1360,9 @@ ${longDelegateDeclarations()}
     public static ValueTuple<T1, T2, T3, T4, T5, T6, T7> Create<T1, T2, T3, T4, T5, T6, T7>(T1 item1, T2 item2, T3 item3, T4 item4, T5 item5, T6 item6, T7 item7);
   }
 ${tupleClassDeclarations()}
-  public abstract class Array : ICloneable, System.Collections.IEnumerable {
+  public abstract class Array : ICloneable, System.Collections.ICollection {
     public int Length { get; }
+    int System.Collections.ICollection.Count { get; }
     public long LongLength { get; }
     public int Rank { get; }
     public object Clone();

@@ -3,7 +3,15 @@ import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { PendingException } from '../numeric';
 import { defaultCompare, environmentOf, hashOf, runtimeTypeName, stringOf, valuesEqual } from '../objects';
 import { CsThrow } from '../runtime';
-import { type MethodSymbol, specialOf, substitute, substitutionOf, type Type } from '../types';
+import {
+  isValueType,
+  type MethodSymbol,
+  nullableUnderlying,
+  specialOf,
+  substitute,
+  substitutionOf,
+  type Type,
+} from '../types';
 import { copyValue, CsArray, CsDelegate, CsObject, CsStruct, type Value, type VariableReference } from '../values';
 import {
   collectionModified,
@@ -350,7 +358,7 @@ export function sortChecked(call: NativeCall, comparerName: string, sort: () => 
   }
 }
 
-const listNatives: Record<string, NativeMethod> = {
+export const listNatives: Record<string, NativeMethod> = {
   [`${LIST}..ctor()`]: (call, receiver) => setNative(receiver, new ListState([], typeArgument(call))),
   [`${LIST}..ctor(int)`]: (call, receiver, [capacity]) => {
     if ((capacity as number) < 0) failOutOfRange(call, 'capacity', 'Non-negative number required.');
@@ -375,7 +383,9 @@ const listNatives: Record<string, NativeMethod> = {
   [`${LIST}.get_Item`]: (call, receiver, [index]) => {
     const list = listOf(receiver);
     checkIndex(call, index as number, list.items.length);
-    return list.items[index as number];
+    const item = list.items[index as number];
+    // The explicit `IList.this[int]` shares the key of the list's own indexer, and returns the element as an object.
+    return call.method.explicitInterface ? evaluatorOf(call).box(item, list.elementType) : item;
   },
   [`${LIST}.set_Item`]: (call, receiver, [index, value]) => {
     const list = listOf(receiver);
@@ -687,6 +697,66 @@ const listNatives: Record<string, NativeMethod> = {
 };
 defineNatives(listNatives);
 
+/** The explicit `IList` members of `List<T>`, which take elements as objects, checked against the element type. */
+const listAsObjects = (name: string): NativeMethod => listNatives[`${LIST}.${name}`] as NativeMethod;
+defineNatives({
+  [`${LIST}.set_Item(int, object?)`]: (call, receiver, [index, value]) =>
+    listAsObjects('set_Item')(call, receiver, [
+      index as Value,
+      elementOfObject(call, value as Value, listOf(receiver).elementType),
+    ]),
+  [`${LIST}.get_IsFixedSize`]: () => false,
+  [`${LIST}.Add(object?)`]: (call, receiver, [value]) => {
+    listAsObjects('Add')(call, receiver, [elementOfObject(call, value as Value, listOf(receiver).elementType, 'item')]);
+    return listOf(receiver).items.length - 1;
+  },
+  [`${LIST}.Contains(object?)`]: (call, receiver, [value]) => indexOfObject(call, receiver, value as Value) >= 0,
+  [`${LIST}.IndexOf(object?)`]: (call, receiver, [value]) => indexOfObject(call, receiver, value as Value),
+  [`${LIST}.Insert(int, object?)`]: (call, receiver, [index, value]) =>
+    listAsObjects('Insert')(call, receiver, [
+      index as Value,
+      elementOfObject(call, value as Value, listOf(receiver).elementType, 'item'),
+    ]),
+  [`${LIST}.Remove(object?)`]: (call, receiver, [value]) => {
+    const index = indexOfObject(call, receiver, value as Value);
+    if (index >= 0) listAsObjects('RemoveAt')(call, receiver, [index]);
+    return;
+  },
+});
+
+/** The index of an object in a list, where a value of another type is not found, as .NET's `IsCompatibleObject` makes it. */
+function indexOfObject(call: NativeCall, receiver: Value, value: Value): number {
+  const elementType = listOf(receiver).elementType;
+  const evaluator = evaluatorOf(call);
+  if (
+    value === undefined
+      ? isValueType(elementType) && !nullableUnderlying(elementType)
+      : !evaluator.isInstanceOf(value, elementType)
+  )
+    return -1;
+  const element = value !== undefined && isValueType(elementType) ? evaluator.unbox(value, elementType) : value;
+  return indexOfValue(call, listOf(receiver).items, element);
+}
+
+/**
+ * An object as an element of a generic collection, unboxed into a value-type element, which the collection's
+ * non-generic members check against its element type as .NET's do, naming a null by the member's parameter.
+ */
+export function elementOfObject(call: NativeCall, value: Value, elementType: Type, nullName = 'value'): Value {
+  const evaluator = evaluatorOf(call);
+  if (value === undefined) {
+    if (isValueType(elementType) && !nullableUnderlying(elementType)) failNull(nullName);
+    return undefined;
+  }
+  if (!evaluator.isInstanceOf(value, elementType))
+    fail(
+      'System.ArgumentException',
+      `The value "${textOf(call, value, libraryType(call, 'System.Object'))}" is not of type "${runtimeTypeName(elementType)}" and cannot be used in this generic collection.`,
+      'value'
+    );
+  return isValueType(elementType) ? evaluator.unbox(value, elementType) : value;
+}
+
 /**
  * `BinarySearch` within `count` items from an index, whose result counts from the start of the whole list; the count
  * is named `count` for a list and `length` for an array.
@@ -900,14 +970,18 @@ const DICTIONARY = 'System.Collections.Generic.Dictionary`2';
 
 const addToDictionary: NativeMethod = (call, receiver, [key, value]) => {
   checkKey(key as Value);
-  if (!hashOfState(receiver).insert(key as Value, value as Value, false)) {
-    fail(
-      'System.ArgumentException',
-      `An item with the same key has already been added. Key: ${textOf(call, key as Value, typeArgument(call, 0))}`
-    );
-  }
+  if (!hashOfState(receiver).insert(key as Value, value as Value, false))
+    failDuplicateKey(call, key as Value, typeArgument(call, 0));
   return;
 };
+
+/** The ArgumentException of `Dictionary<TKey, TValue>.Add` for a key the dictionary has. */
+export function failDuplicateKey(call: NativeCall, key: Value, keyType: Type): never {
+  return fail(
+    'System.ArgumentException',
+    `An item with the same key has already been added. Key: ${textOf(call, key, keyType)}`
+  );
+}
 
 interface PairStore {
   containsPair(pair: CsStruct, call: NativeCall): boolean;
@@ -1057,17 +1131,13 @@ const dictionaryNatives: Record<string, NativeMethod> = {
 };
 defineNatives(dictionaryNatives);
 
-function fillDictionary(call: NativeCall, receiver: Value, source: Value, comparer: Value = undefined): Value {
+function fillDictionary(call: NativeCall, receiver: Value, source: Value, comparer?: Value): Value {
   if (source === undefined) failNull('dictionary');
   const state = newHashState(call, comparer, typeArgument(call, 0), typeArgument(call, 1));
   setNative(receiver, state);
   for (const pair of iterate(call, source, 'collection')) {
     const [key, value] = (pair as CsStruct).fields;
-    if (!state.insert(key, value, false))
-      fail(
-        'System.ArgumentException',
-        `An item with the same key has already been added. Key: ${textOf(call, key, typeArgument(call, 0))}`
-      );
+    if (!state.insert(key, value, false)) failDuplicateKey(call, key, typeArgument(call, 0));
   }
   return undefined;
 }
@@ -1373,25 +1443,26 @@ function setRelation(
  * A queue's or stack's elements from `head` on, oldest first for a queue and in push order for a stack. A dequeue
  * advances the head instead of shifting the array, which takes time in the queue's length.
  */
-class SequenceState implements EnumerableState {
+export class SequenceState implements EnumerableState {
   version = 0;
   head = 0;
 
   constructor(
     public items: Value[],
     readonly isStack: boolean,
-    readonly elementType: Type
+    readonly elementType: Type,
+    /** The exception an enumeration throws when the collection changes under it, whose wording differs by type. */
+    private readonly modified = isStack ? collectionModifiedAfterStart : collectionModified
   ) {}
 
   *enumerate(): Generator<Value> {
     const version = this.version;
     const order = this.isStack ? this.items.toReversed() : this.items.slice(this.head);
-    const modified = this.isStack ? collectionModifiedAfterStart : collectionModified;
     for (const item of order) {
-      if (this.version !== version) throw modified();
+      if (this.version !== version) throw this.modified();
       yield item;
     }
-    if (this.version !== version) throw modified();
+    if (this.version !== version) throw this.modified();
   }
 
   get count(): number {
@@ -1422,20 +1493,17 @@ class SequenceState implements EnumerableState {
   }
 }
 
-function sequenceOf(value: Value): SequenceState {
+export function sequenceOf(value: Value): SequenceState {
   if (value === undefined)
     fail('System.NullReferenceException', 'Object reference not set to an instance of an object.');
   return (value as CsObject).native as SequenceState;
 }
 
-for (const [name, isStack] of [
-  ['Queue', false],
-  ['Stack', true],
-] as const) {
-  const prefix = `System.Collections.Generic.${name}\`1`;
-  const emptyMessage = `${name} empty.`;
+/** The members that a queue or a stack, generic or not, shares, by the name of its type (`Queue` or `Stack`). */
+export function sequenceNatives(prefix: string, name: 'Queue' | 'Stack'): Record<string, NativeMethod> {
+  const isStack = name === 'Stack';
   const take = (state: SequenceState, remove: boolean): Value => {
-    if (state.count === 0) fail('System.InvalidOperationException', emptyMessage);
+    if (state.count === 0) fail('System.InvalidOperationException', `${name} empty.`);
     if (!remove) return (isStack ? state.items.at(-1) : state.items[state.head]) as Value;
     state.version++;
     return (isStack ? state.items.pop() : state.dequeue()) as Value;
@@ -1453,14 +1521,7 @@ for (const [name, isStack] of [
     refOf(result).set(take(state, remove));
     return true;
   };
-  defineNatives({
-    [`${prefix}..ctor()`]: (call, receiver) => setNative(receiver, new SequenceState([], isStack, typeArgument(call))),
-    [`${prefix}..ctor(int)`]: (call, receiver, [capacity]) => {
-      if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
-      return setNative(receiver, new SequenceState([], isStack, typeArgument(call)));
-    },
-    [`${prefix}..ctor(IEnumerable<T>)`]: (call, receiver, [source]) =>
-      setNative(receiver, new SequenceState(chargedElements(call, source as Value), isStack, typeArgument(call))),
+  return {
     [`${prefix}.get_Count`]: (_call, receiver) => sequenceOf(receiver).count,
     [`${prefix}.Clear`]: (_call, receiver) => {
       const state = sequenceOf(receiver);
@@ -1484,7 +1545,22 @@ for (const [name, isStack] of [
       tryTake(sequenceOf(receiver), result, true, call),
     [`${prefix}.TryPeek`]: (call, receiver, [result]) => tryTake(sequenceOf(receiver), result, false, call),
     [`${prefix}.ToArray`]: (call, receiver) =>
-      newArray(call, typeArgument(call), [...sequenceOf(receiver).enumerate()]),
+      newArray(call, sequenceOf(receiver).elementType, [...sequenceOf(receiver).enumerate()]),
+  };
+}
+
+for (const name of ['Queue', 'Stack'] as const) {
+  const prefix = `System.Collections.Generic.${name}\`1`;
+  const isStack = name === 'Stack';
+  defineNatives({
+    [`${prefix}..ctor()`]: (call, receiver) => setNative(receiver, new SequenceState([], isStack, typeArgument(call))),
+    [`${prefix}..ctor(int)`]: (call, receiver, [capacity]) => {
+      if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
+      return setNative(receiver, new SequenceState([], isStack, typeArgument(call)));
+    },
+    [`${prefix}..ctor(IEnumerable<T>)`]: (call, receiver, [source]) =>
+      setNative(receiver, new SequenceState(chargedElements(call, source as Value), isStack, typeArgument(call))),
+    ...sequenceNatives(prefix, name),
     [`${prefix}.TrimExcess`]: () => {},
     [`${prefix}.GetEnumerator`]: (call, receiver) =>
       enumeratorStruct(call, `${prefix}+Enumerator`, [typeArgument(call)], () => sequenceOf(receiver).enumerate(), [
@@ -1502,7 +1578,7 @@ function comparerObject(call: NativeCall, type: Type, compare: Comparison): CsOb
   return object;
 }
 
-function equalityComparerObject(call: NativeCall, type: Type, equality?: Equality): CsObject {
+export function equalityComparerObject(call: NativeCall, type: Type, equality?: Equality): CsObject {
   const object = new CsObject(libraryType(call, 'System.Collections.Generic.EqualityComparer', [type]), []);
   object.native = equality ?? equalityOf(call, undefined);
   return object;

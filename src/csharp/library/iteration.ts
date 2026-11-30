@@ -176,6 +176,11 @@ export class LibraryEnumerator implements NativeState {
     this.current = undefined;
   }
 
+  /** Whether the enumerator is before its first element, at one, or past its last. */
+  get position(): 'before' | 'running' | 'after' {
+    return this.state;
+  }
+
   next(): boolean {
     if (this.state === 'after') return false;
     const result = this.iterator.next();

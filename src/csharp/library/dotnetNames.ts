@@ -1232,8 +1232,11 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.Char':
     'CompareTo,ConvertFromUtf32,ConvertToUtf32,Equals,GetHashCode,GetNumericValue,GetType,GetTypeCode,GetUnicodeCategory,IsAscii,IsAsciiDigit,IsAsciiHexDigit,IsAsciiHexDigitLower,IsAsciiHexDigitUpper,IsAsciiLetter,IsAsciiLetterLower,IsAsciiLetterOrDigit,IsAsciiLetterUpper,IsBetween,IsControl,IsDigit,IsHighSurrogate,IsLetter,IsLetterOrDigit,IsLower,IsLowSurrogate,IsNumber,IsPunctuation,IsSeparator,IsSurrogate,IsSurrogatePair,IsSymbol,IsUpper,IsWhiteSpace,MaxValue,MinValue,Parse,ReferenceEquals,ToLower,ToLowerInvariant,ToString,ToUpper,ToUpperInvariant,TryParse',
   'System.CharEnumerator': 'Clone,Current,Dispose,Equals,GetHashCode,GetType,MoveNext,ReferenceEquals,Reset,ToString',
+  'System.Collections.ArrayList':
+    'Adapter,Add,AddRange,BinarySearch,Capacity,Clear,Clone,Contains,CopyTo,Count,Equals,FixedSize,GetEnumerator,GetHashCode,GetRange,GetType,IndexOf,Insert,InsertRange,IsFixedSize,IsReadOnly,IsSynchronized,Item,LastIndexOf,ReadOnly,ReferenceEquals,Remove,RemoveAt,RemoveRange,Repeat,Reverse,SetRange,Sort,SyncRoot,Synchronized,ToArray,ToString,TrimToSize',
   'System.Collections.Comparer':
     'Compare,Default,DefaultInvariant,Equals,GetHashCode,GetObjectData,GetType,ReferenceEquals,ToString',
+  'System.Collections.DictionaryEntry': 'Deconstruct,Equals,GetHashCode,GetType,Key,ReferenceEquals,ToString,Value',
   'System.Collections.Generic.CollectionExtensions':
     'AddRange,AsReadOnly,CopyTo,Equals,GetHashCode,GetType,GetValueOrDefault,InsertRange,ReferenceEquals,Remove,ToString,TryAdd',
   'System.Collections.Generic.Comparer`1': 'Compare,Create,Default,Equals,GetHashCode,GetType,ReferenceEquals,ToString',
@@ -1279,17 +1282,46 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Add,Clear,Comparer,Contains,CopyTo,Count,CreateSetComparer,Enumerator,Equals,ExceptWith,GetEnumerator,GetHashCode,GetType,GetViewBetween,IntersectWith,IsProperSubsetOf,IsProperSupersetOf,IsSubsetOf,IsSupersetOf,Max,Min,Overlaps,ReferenceEquals,Remove,RemoveWhere,Reverse,SetEquals,SymmetricExceptWith,ToString,TryGetValue,UnionWith',
   'System.Collections.Generic.Stack`1':
     'Capacity,Clear,Contains,CopyTo,Count,EnsureCapacity,Enumerator,Equals,GetEnumerator,GetHashCode,GetType,Peek,Pop,Push,ReferenceEquals,ToArray,ToString,TrimExcess,TryPeek,TryPop',
+  'System.Collections.Hashtable':
+    'Add,Clear,Clone,Contains,ContainsKey,ContainsValue,CopyTo,Count,Equals,GetEnumerator,GetHashCode,GetObjectData,GetType,IsFixedSize,IsReadOnly,IsSynchronized,Item,Keys,OnDeserialization,ReferenceEquals,Remove,SyncRoot,Synchronized,ToString,Values',
   'System.Collections.ICollection': 'CopyTo,Count,IsSynchronized,SyncRoot',
   'System.Collections.IComparer': 'Compare',
   'System.Collections.IDictionary': 'Add,Clear,Contains,GetEnumerator,IsFixedSize,IsReadOnly,Item,Keys,Remove,Values',
+  'System.Collections.IDictionaryEnumerator': 'Entry,Key,Value',
   'System.Collections.IEnumerable': 'GetEnumerator',
   'System.Collections.IEnumerator': 'Current,MoveNext,Reset',
   'System.Collections.IEqualityComparer': 'Equals,GetHashCode',
   'System.Collections.IList': 'Add,Clear,Contains,IndexOf,Insert,IsFixedSize,IsReadOnly,Item,Remove,RemoveAt',
+  'System.Collections.ObjectModel.Collection`1':
+    'Add,Clear,Contains,CopyTo,Count,Equals,GetEnumerator,GetHashCode,GetType,IndexOf,Insert,Item,ReferenceEquals,Remove,RemoveAt,ToString',
+  'System.Collections.ObjectModel.KeyedCollection`2':
+    'Add,Clear,Comparer,Contains,CopyTo,Count,Equals,GetEnumerator,GetHashCode,GetType,IndexOf,Insert,Item,ReferenceEquals,Remove,RemoveAt,ToString,TryGetValue',
+  'System.Collections.ObjectModel.ObservableCollection`1':
+    'Add,Clear,CollectionChanged,Contains,CopyTo,Count,Equals,GetEnumerator,GetHashCode,GetType,IndexOf,Insert,Item,Move,ReferenceEquals,Remove,RemoveAt,ToString',
   'System.Collections.ObjectModel.ReadOnlyCollection`1':
     'Contains,CopyTo,Count,Empty,Equals,GetEnumerator,GetHashCode,GetType,IndexOf,Item,ReferenceEquals,ToString',
+  'System.Collections.ObjectModel.ReadOnlyDictionary`2':
+    'ContainsKey,Count,Empty,Equals,GetEnumerator,GetHashCode,GetType,Item,KeyCollection,Keys,ReferenceEquals,ToString,TryGetValue,ValueCollection,Values',
+  'System.Collections.Queue':
+    'Clear,Clone,Contains,CopyTo,Count,Dequeue,Enqueue,Equals,GetEnumerator,GetHashCode,GetType,IsSynchronized,Peek,ReferenceEquals,SyncRoot,Synchronized,ToArray,ToString,TrimToSize',
+  'System.Collections.SortedList':
+    'Add,Capacity,Clear,Clone,Contains,ContainsKey,ContainsValue,CopyTo,Count,Equals,GetByIndex,GetEnumerator,GetHashCode,GetKey,GetKeyList,GetType,GetValueList,IndexOfKey,IndexOfValue,IsFixedSize,IsReadOnly,IsSynchronized,Item,Keys,ReferenceEquals,Remove,RemoveAt,SetByIndex,SyncRoot,Synchronized,ToString,TrimToSize,Values',
+  'System.Collections.Specialized.INotifyCollectionChanged': 'CollectionChanged',
+  'System.Collections.Specialized.NotifyCollectionChangedAction':
+    'Add,CompareTo,Equals,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,Move,Parse,ReferenceEquals,Remove,Replace,Reset,ToObject,ToString,TryFormat,TryParse,value__',
+  'System.Collections.Specialized.NotifyCollectionChangedEventArgs':
+    'Action,Empty,Equals,GetHashCode,GetType,NewItems,NewStartingIndex,OldItems,OldStartingIndex,ReferenceEquals,ToString',
+  'System.Collections.Specialized.NotifyCollectionChangedEventHandler':
+    'BeginInvoke,Clone,Combine,CreateDelegate,DynamicInvoke,EndInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Invoke,Method,ReferenceEquals,Remove,RemoveAll,Target,ToString,op_Equality,op_Inequality',
+  'System.Collections.Stack':
+    'Clear,Clone,Contains,CopyTo,Count,Equals,GetEnumerator,GetHashCode,GetType,IsSynchronized,Peek,Pop,Push,ReferenceEquals,SyncRoot,Synchronized,ToArray,ToString',
   'System.Comparison`1':
     'BeginInvoke,Clone,Combine,CreateDelegate,DynamicInvoke,EndInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Invoke,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
+  'System.ComponentModel.INotifyPropertyChanged': 'PropertyChanged',
+  'System.ComponentModel.PropertyChangedEventArgs':
+    'Empty,Equals,GetHashCode,GetType,PropertyName,ReferenceEquals,ToString',
+  'System.ComponentModel.PropertyChangedEventHandler':
+    'BeginInvoke,Clone,Combine,CreateDelegate,DynamicInvoke,EndInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Invoke,Method,ReferenceEquals,Remove,RemoveAll,Target,ToString,op_Equality,op_Inequality',
   'System.Console':
     'BackgroundColor,Beep,BufferHeight,BufferWidth,CancelKeyPress,CapsLock,Clear,CursorLeft,CursorSize,CursorTop,CursorVisible,Equals,Error,ForegroundColor,GetCursorPosition,GetHashCode,GetType,In,InputEncoding,IsErrorRedirected,IsInputRedirected,IsOutputRedirected,KeyAvailable,LargestWindowHeight,LargestWindowWidth,MoveBufferArea,NumberLock,OpenStandardError,OpenStandardInput,OpenStandardOutput,Out,OutputEncoding,Read,ReadKey,ReadLine,ReferenceEquals,ResetColor,SetBufferSize,SetCursorPosition,SetError,SetIn,SetOut,SetWindowPosition,SetWindowSize,Title,ToString,TreatControlCAsInput,WindowHeight,WindowLeft,WindowTop,WindowWidth,Write,WriteLine',
   'System.ConsoleColor':
@@ -1400,6 +1432,8 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.IFormattable': 'ToString',
   'System.IO.SearchOption':
     'AllDirectories,CompareTo,Equals,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,Parse,ReferenceEquals,ToObject,ToString,TopDirectoryOnly,TryFormat,TryParse,value__',
+  'System.IObservable`1': 'Subscribe',
+  'System.IObserver`1': 'OnCompleted,OnError,OnNext',
   'System.IProgress`1': 'Report',
   'System.IO.TextReader':
     'Close,Dispose,Equals,GetHashCode,GetLifetimeService,GetType,InitializeLifetimeService,Null,Peek,Read,ReadAsync,ReadBlock,ReadBlockAsync,ReadLine,ReadLineAsync,ReadToEnd,ReadToEndAsync,ReferenceEquals,Synchronized,ToString',

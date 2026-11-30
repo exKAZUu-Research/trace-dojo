@@ -20,7 +20,9 @@ import { COLLECTIONS_SOURCE } from './library/collectionsSource';
 import { DYNAMIC_SOURCE } from './library/dynamicSource';
 import { GLOBALIZATION_SOURCE } from './library/globalizationSource';
 import { IO_SOURCE } from './library/ioSource';
+import { NON_GENERIC_COLLECTIONS_SOURCE } from './library/nonGenericCollectionsSource';
 import { NUMERICS_SOURCE } from './library/numericsSource';
+import { OBJECT_MODEL_SOURCE } from './library/objectModelSource';
 import { SYSTEM_SOURCE } from './library/systemSource';
 import { TASKS_SOURCE } from './library/tasksSource';
 import { TURTLE_SOURCE } from './library/turtleSource';
@@ -119,6 +121,8 @@ function buildLibrary(): Library {
       GLOBALIZATION_SOURCE,
       NUMERICS_SOURCE,
       COLLECTIONS_SOURCE,
+      NON_GENERIC_COLLECTIONS_SOURCE,
+      OBJECT_MODEL_SOURCE,
       TASKS_SOURCE,
       IO_SOURCE,
       DYNAMIC_SOURCE,

@@ -1043,7 +1043,7 @@ export class DeclarationBinder extends BinderBase {
    * as do `+=` and `-=` of a virtual one, which an override's field then takes.
    */
   private declareFieldEventAccessors(symbol: TypeSymbol, field: FieldSymbol, modifiers: ReadonlySet<string>): void {
-    if (field.isStatic || this.isLibraryUnit) return;
+    if (field.isStatic) return;
     const isInterface = symbol.kind === 'interface';
     const accessor = (kind: 'add' | 'remove'): MethodSymbol => {
       const method = new MethodSymbol(`${kind}_${field.name}`, symbol, 'method');
@@ -2089,6 +2089,8 @@ export class DeclarationBinder extends BinderBase {
       const clash = symbol.properties.find(
         (other) =>
           other.isIndexer &&
+          // An explicit implementation of an interface's indexer stands apart from the type's own indexer.
+          sameInterface(other.explicitInterface, member.explicitInterface) &&
           other.parameters.length === member.parameters.length &&
           other.parameters.every((parameter, index) => sameType(parameter.type, member.parameters[index].type))
       );
@@ -2687,6 +2689,11 @@ function isSameProperty(
       sameType(substitute(parameter.type, substitution), substitute(other.parameters[index].type, otherSubstitution))
     )
   );
+}
+
+/** Whether two members implement the same interface explicitly, or neither implements one explicitly. */
+function sameInterface(first: NamedType | undefined, second: NamedType | undefined): boolean {
+  return first === undefined || second === undefined ? first === second : sameType(first, second);
 }
 
 function accessModifierCount(modifiers: Modifiers): number {

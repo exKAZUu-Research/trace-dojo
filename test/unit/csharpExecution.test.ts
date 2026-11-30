@@ -1062,3 +1062,64 @@ Console.WriteLine("not reached");
     stderr: 'Process terminated.\nAssertion failed.\nn > 5\n',
   });
 });
+
+// .NET 10.0.403 prints these: a Hashtable enumerates its buckets from the last, which its hash codes and prime-sized
+// table decide, Comparer.Default fails on numbers and strings together, and the other collections hold objects.
+test('non-generic collections order and compare their objects as in .NET', () => {
+  const program = String.raw`using System.Collections;
+var h = new Hashtable();
+for (int i = 0; i < 12; i++) h[i * 5] = i;
+h.Remove(15);
+h['x'] = DayOfWeek.Friday;
+foreach (DictionaryEntry e in h) Console.Write($"{e.Key}:{e.Value} ");
+Console.WriteLine();
+var list = new ArrayList { 3, "two", 1.5 };
+try { list.Sort(); } catch (InvalidOperationException e) { Console.WriteLine($"{e.Message} {e.InnerException!.Message}"); }
+list.RemoveAt(1);
+Console.WriteLine($"{list.Add(null)} {list.Contains(3)} {list.IndexOf(1.5)} {list.Count}");
+var sorted = new SortedList { { "pear", 2 }, { "Apple", 1 } };
+var stack = new Stack(new[] { 1, 2, 3 });
+var queue = new Queue(sorted.Keys);
+Console.WriteLine($"{sorted.GetKey(0)} {sorted["pear"]} {stack.Pop()} {queue.Dequeue()} {queue.Count}");
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: [
+      '50:10 30:6 45:9 10:2 25:5 40:8 5:1 55:11 20:4 x:Friday 35:7 0:0 ',
+      'Failed to compare two elements in the array. Object must be of type Int32.',
+      '2 True 1 3',
+      'Apple 2 3 Apple 1',
+      '',
+    ].join('\n'),
+  });
+});
+
+// .NET 10.0.403 prints these: Collection<T>'s public members call the protected virtual ones that a derived class
+// overrides, ObservableCollection<T> raises CollectionChanged after each, and KeyedCollection finds items by key.
+test('ObservableCollection and KeyedCollection call the overrides of their derived classes', () => {
+  const program = String.raw`using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+var names = new Names();
+names.CollectionChanged += (s, e) => Console.WriteLine($"{e.Action} {e.NewItems?[0]} {e.OldItems?[0]} {e.NewStartingIndex}");
+names.Add("Ann");
+names.Add("Bob");
+names.Move(1, 0);
+names[0] = "Cy";
+try { names.Add(""); } catch (ArgumentException e) { Console.WriteLine(e.Message); }
+Console.WriteLine(string.Join(",", names));
+var people = new People { new("a1", "Ann"), new("b2", "Bob") };
+Console.WriteLine($"{people["b2"].Name} {people.Contains("c3")} {people.Remove("a1")} {people.Count}");
+class Names : ObservableCollection<string>
+{
+    protected override void InsertItem(int index, string item)
+    { if (item.Length == 0) throw new ArgumentException("empty name"); base.InsertItem(index, item); }
+}
+record Person(string Id, string Name);
+class People : KeyedCollection<string, Person>
+{ protected override string GetKeyForItem(Person item) => item.Id; }
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'Add Ann  0\nAdd Bob  1\nMove Bob Bob 0\nReplace Cy Bob 0\nempty name\nCy,Ann\nBob False True 1\n',
+  });
+});

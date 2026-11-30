@@ -101,6 +101,7 @@ function elementTypeOf(array: CsArray): Type {
 
 defineNatives({
   [`${ARRAY}.get_Length`]: (_call, receiver) => arrayOf(receiver).values.length,
+  [`${ARRAY}.get_Count`]: (_call, receiver) => arrayOf(receiver).values.length,
   [`${ARRAY}.get_LongLength`]: (_call, receiver) => BigInt(arrayOf(receiver).values.length),
   [`${ARRAY}.get_Rank`]: (_call, receiver) => arrayOf(receiver).type.rank,
   [`${ARRAY}.GetLength`]: (_call, receiver, [dimension]) => {

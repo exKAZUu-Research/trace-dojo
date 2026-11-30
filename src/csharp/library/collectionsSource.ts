@@ -4,8 +4,30 @@ namespace System.Collections {
   public interface IEnumerable { IEnumerator GetEnumerator(); }
   public interface IEnumerator { object Current { get; } bool MoveNext(); void Reset(); }
   public interface ICollection : IEnumerable { int Count { get; } }
-  public interface IList : ICollection { }
-  public interface IDictionary : ICollection { }
+  public interface IList : ICollection {
+    object? this[int index] { get; set; }
+    bool IsFixedSize { get; }
+    bool IsReadOnly { get; }
+    int Add(object? value);
+    void Clear();
+    bool Contains(object? value);
+    int IndexOf(object? value);
+    void Insert(int index, object? value);
+    void Remove(object? value);
+    void RemoveAt(int index);
+  }
+  public interface IDictionary : ICollection {
+    object? this[object key] { get; set; }
+    ICollection Keys { get; }
+    ICollection Values { get; }
+    bool IsFixedSize { get; }
+    bool IsReadOnly { get; }
+    void Add(object key, object? value);
+    void Clear();
+    bool Contains(object key);
+    new IDictionaryEnumerator GetEnumerator();
+    void Remove(object key);
+  }
   public interface IComparer { int Compare(object? x, object? y); }
   public interface IEqualityComparer { bool Equals(object? x, object? y); int GetHashCode(object obj); }
 }
@@ -138,6 +160,14 @@ namespace System.Collections.Generic {
     public T[] ToArray();
     public void TrimExcess();
     public bool TrueForAll(Predicate<T> match);
+    object? System.Collections.IList.this[int index] { get; set; }
+    bool System.Collections.IList.IsFixedSize { get; }
+    bool System.Collections.IList.IsReadOnly { get; }
+    int System.Collections.IList.Add(object? item);
+    bool System.Collections.IList.Contains(object? item);
+    int System.Collections.IList.IndexOf(object? item);
+    void System.Collections.IList.Insert(int index, object? item);
+    void System.Collections.IList.Remove(object? item);
     public struct Enumerator : IEnumerator<T> {
       public T Current { get; }
       public bool MoveNext();
@@ -417,6 +447,7 @@ namespace System.Collections.Generic {
     public static TValue? GetValueOrDefault<TKey, TValue>(this IReadOnlyDictionary<TKey, TValue> dictionary, TKey key);
     public static TValue GetValueOrDefault<TKey, TValue>(this IReadOnlyDictionary<TKey, TValue> dictionary, TKey key, TValue defaultValue);
     public static bool TryAdd<TKey, TValue>(this IDictionary<TKey, TValue> dictionary, TKey key, TValue value);
+    public static System.Collections.ObjectModel.ReadOnlyDictionary<TKey, TValue> AsReadOnly<TKey, TValue>(this IDictionary<TKey, TValue> dictionary) where TKey : notnull;
   }
 }
 

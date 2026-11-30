@@ -574,6 +574,9 @@ for (const [name, special] of [
     [`${prefix}.GetHashCode`]: (_call, receiver) => primitiveHash(unboxed(receiver)) ?? 0,
     [`${prefix}.CompareTo`]: (_call, receiver, [other]) => {
       if (other === undefined) return 1;
+      // `CompareTo(object)` receives a box, which must hold the same type; `CompareTo(double)` receives the number.
+      if (other instanceof CsBox && specialOf(other.type) !== special)
+        fail('System.ArgumentException', `Object must be of type ${name}.`);
       const a = unboxed(receiver) as number;
       const b = unboxed(other as Value) as number;
       if (Number.isNaN(a)) return Number.isNaN(b) ? 0 : -1;
