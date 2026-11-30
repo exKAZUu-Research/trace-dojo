@@ -41,16 +41,7 @@ define({
     pointee(pointer(p), ctx.span).set(value);
     return UNIT_VALUE;
   },
-  'ConstPtr<_>::as_ref': ([p], ctx) => {
-    const { place } = pointer(p);
-    return place ? some(ctx, place.get()) : none(ctx);
-  },
-  'MutPtr<_>::as_ref': ([p], ctx) => {
-    const { place } = pointer(p);
-    return place ? some(ctx, place.get()) : none(ctx);
-  },
-  'MutPtr<_>::as_mut': ([p], ctx) => {
-    const { place } = pointer(p);
-    return place ? some(ctx, place) : none(ctx);
-  },
+  'ConstPtr<_>::as_ref': ([p], ctx) => (pointer(p).place ? some(ctx, pointee(pointer(p), ctx.span).get()) : none(ctx)),
+  'MutPtr<_>::as_ref': ([p], ctx) => (pointer(p).place ? some(ctx, pointee(pointer(p), ctx.span).get()) : none(ctx)),
+  'MutPtr<_>::as_mut': ([p], ctx) => (pointer(p).place ? some(ctx, pointee(pointer(p), ctx.span)) : none(ctx)),
 });
