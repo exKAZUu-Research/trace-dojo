@@ -5,6 +5,14 @@
 export const TASKS_SOURCE = String.raw`
 namespace System {
   public interface IAsyncDisposable { System.Threading.Tasks.ValueTask DisposeAsync(); }
+  public interface IProgress<in T> { void Report(T value); }
+  public class Progress<T> : IProgress<T> {
+    public Progress();
+    public Progress(Action<T> handler);
+    public event EventHandler<T>? ProgressChanged;
+    protected virtual void OnReport(T value);
+    void IProgress<T>.Report(T value);
+  }
   public class AggregateException : Exception {
     public AggregateException();
     public AggregateException(string? message);
