@@ -499,17 +499,21 @@ abstract class FileSystemEntity {
         ? FileSystemEntityType.file
         : kind == 1
             ? FileSystemEntityType.directory
-            : FileSystemEntityType.notFound;
+            : kind == 3
+                ? FileSystemEntityType.pipe
+                : FileSystemEntityType.notFound;
   }
   static Future<FileSystemEntityType> type(String path, {bool followLinks = true}) =>
       Future(() => typeSync(path, followLinks: followLinks));
   static bool identicalSync(String path1, String path2) {
+    _rejectStream(path1, path2);
     if (_kindOf(path1) == 2 || _kindOf(path2) == 2) {
       throw const FileSystemException("Error in FileSystemEntity.identicalSync", null, OSError("No such file or directory", 2));
     }
     return _isSameFile(path1, path2);
   }
   static Future<bool> identical(String path1, String path2) => Future(() {
+        _rejectStream(path1, path2);
         if (_kindOf(path1) == 2 || _kindOf(path2) == 2) {
           throw PathNotFoundException(
               "", const OSError("No such file or directory", 2), "Error in FileSystemEntity.identical(" + path1 + ", " + path2 + ")");
@@ -533,6 +537,10 @@ abstract class FileSystemEntity {
     if (path.startsWith("/")) return path;
     String current = Directory.current.path;
     return current.endsWith("/") ? current + path : current + "/" + path;
+  }
+  /** Whether a standard stream's path names the same file as another path is the host's, which the run does not have. */
+  static void _rejectStream(String path1, String path2) {
+    if (_kindOf(path1) == 3 || _kindOf(path2) == 3) _unavailable("標準入出力のパスでの FileSystemEntity.identical");
   }
   external static int _kindOf(String path);
   external static bool _isSameFile(String path1, String path2);
@@ -571,7 +579,10 @@ class _File extends FileSystemEntity implements File {
   _File(this.path);
   String toString() => "File: '" + path + "'";
   File get absolute => isAbsolute ? this : _File(FileSystemEntity._absolutePath(path));
-  bool existsSync() => FileSystemEntity._kindOf(path) == 0;
+  bool existsSync() {
+    final kind = FileSystemEntity._kindOf(path);
+    return kind == 0 || kind == 3;
+  }
   File renameSync(String newPath) {
     final failure = "Cannot rename file to '" + newPath + "'";
     _requireFile(failure);
@@ -608,6 +619,7 @@ class _File extends FileSystemEntity implements File {
   void _requireFile(String failure) {
     final kind = FileSystemEntity._kindOf(path);
     if (kind == 0) return;
+    if (kind == 3) _unavailable("標準入出力のパスの名前の変更・コピー・削除");
     if (kind == 1) throw FileSystemException(failure, path, const OSError("Is a directory", 21));
     throw PathNotFoundException(path, const OSError("No such file or directory", 2), failure);
   }

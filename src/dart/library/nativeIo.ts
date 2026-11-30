@@ -172,10 +172,27 @@ define('_sleep', (runtime, _self, [milliseconds]) => {
   return;
 });
 
+/**
+ * What a path names, by the codes dart:io's FileSystemEntity reads: a file (0), a directory (1), nothing (2), or a
+ * standard stream (3), which the shared file system resolves for every language and the VM finds as a pipe, as the
+ * run's streams are.
+ */
 define('FileSystemEntity._kindOf', (runtime, _self, [path]) => {
-  const kind = filesOf(runtime).kindOf(stringArg(runtime, path, 'path'));
+  const filePath = stringArg(runtime, path, 'path');
+  if (streamAt(runtime, filePath)) return 3n;
+  const kind = filesOf(runtime).kindOf(filePath);
   return kind === 'file' ? 0n : kind === 'directory' ? 1n : 2n;
 });
+
+/** The standard stream a path names, or none, also where its resolution fails, as a kind query answers nothing then. */
+function streamAt(runtime: Runtime, path: string): string | undefined {
+  try {
+    return filesOf(runtime).resolveStreamPath(path);
+  } catch (error) {
+    if (error instanceof FileSystemError) return undefined;
+    throw error;
+  }
+}
 
 define('FileSystemEntity._isSameFile', (runtime, _self, [path1, path2]) =>
   filesOf(runtime).isSameFile(stringArg(runtime, path1, 'path1'), stringArg(runtime, path2, 'path2'))

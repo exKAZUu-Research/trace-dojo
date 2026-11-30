@@ -10836,16 +10836,18 @@ Future<void> main() async {
 test('a File at /dev/stdin or /dev/fd/0 reads what remains of standard input, as SDK 3.13.7 does', () => {
   const program = `import 'dart:io';
 void main() {
+  print([File('/dev/fd/0').existsSync(), FileSystemEntity.typeSync('/dev/stdin')]);
   print(File('/dev/stdin').lengthSync());
   print(stdin.readLineSync());
   print(File('/dev/stdin').lengthSync());
   print(File('/dev/stdin').readAsLinesSync());
   print(File('/dev/fd/0').readAsStringSync().isEmpty);
 }`;
-  // Its length counts what remains and reads none of it, as the VM answers for piped standard input.
+  // It exists as a pipe, and its length counts what remains and reads none of it, as the VM answers for piped
+  // standard input.
   expect(executeProgram('dart', program, { stdin: 'first\nsecond\nthird\n' })).toMatchObject({
     kind: 'executed',
-    stdout: '19\nfirst\n13\n[second, third]\ntrue\n',
+    stdout: '[true, pipe]\n19\nfirst\n13\n[second, third]\ntrue\n',
   });
 });
 
