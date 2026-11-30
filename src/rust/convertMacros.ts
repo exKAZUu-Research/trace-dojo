@@ -129,14 +129,16 @@ export abstract class MacroConverter extends PatternConverter {
     return this.expandUserMacro(
       node,
       (code) => expressionExpansion(code, this.span(node)),
-      (root) => {
-        const block = this.macroBody(root, node);
-        if (block.stmts.length > 0 || block.items.length > 0 || !block.tail) {
-          syntaxError(this.span(node), 'このマクロは式になりません（式の場所のマクロは、1つの式に展開してください）。');
-        }
-        return block.tail;
-      }
+      (root) => this.singleExpression(this.macroBody(root, node), node).tail!
     );
+  }
+
+  /** The expansion of a macro in an expression's place, which rustc parses as one expression. */
+  private singleExpression(block: Block, node: Node): Block {
+    if (block.stmts.length > 0 || block.items.length > 0 || !block.tail) {
+      syntaxError(this.span(node), 'このマクロは式になりません（式の場所のマクロは、1つの式に展開してください）。');
+    }
+    return block;
   }
 
   /**
@@ -148,7 +150,7 @@ export abstract class MacroConverter extends PatternConverter {
     return this.expandUserMacro(
       node,
       (code) => (asExpression ? expressionExpansion(code, this.span(node)) : `fn macro_expansion() { ${code} }`),
-      (root) => this.macroBody(root, node)
+      (root) => (asExpression ? this.singleExpression(this.macroBody(root, node), node) : this.macroBody(root, node))
     );
   }
 
