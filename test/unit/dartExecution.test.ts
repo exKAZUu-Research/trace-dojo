@@ -9542,6 +9542,24 @@ void main() { stdout.add([0x41, 0xE3]); }`;
   }
 });
 
+test('Dart byte output truncates integers to bytes before UTF-8 decoding', () => {
+  const program = `import 'dart:io';
+Future<void> main() async {
+  stdout.add([321]);
+  final file = File('bytes.txt');
+  file.writeAsBytesSync([322]);
+  final sink = file.openWrite(mode: FileMode.append);
+  sink.add([-189]);
+  await sink.close();
+  print(file.readAsStringSync());
+}`;
+  expect(executeProgram('dart', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'ABC\n',
+    finalFiles: { 'bytes.txt': 'BC' },
+  });
+});
+
 test('a write of bytes that are not UTF-8 stops the run with its diagnostic instead of dropping later writes', () => {
   const source = `import 'dart:io';
 void main() { stdout.write('a\\n'); stdout.add([0xFF]); stdout.write('lost\\n'); print('printed'); }`;

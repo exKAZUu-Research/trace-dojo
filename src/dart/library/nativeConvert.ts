@@ -946,9 +946,7 @@ define('_base64Encode', (runtime, _receiver, [bytes, urlSafe]) => {
 export const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 export function textOfWrittenPart(runtime: Runtime, pending: number[], bytes: Value): string {
-  const read = readByteList(runtime, bytes, 'buffer', (value) =>
-    value >= 0n && value <= 0xffn ? Number(value) : 0xff
-  );
+  const read = readWriteBuffer(runtime, bytes);
   let all = read;
   if (pending.length > 0) {
     all = new Uint8Array(pending.length + read.length);
@@ -957,11 +955,7 @@ export function textOfWrittenPart(runtime: Runtime, pending: number[], bytes: Va
   }
   const cut = all.length - unfinishedTail(all);
   pending.splice(0, pending.length, ...all.subarray(cut));
-  try {
-    return STRICT_UTF8.decode(all.subarray(0, cut));
-  } catch {
-    return throwUnavailable(runtime, 'UTF-8 でないバイト列の書き込み');
-  }
+  return decodeWrittenBytes(runtime, all.subarray(0, cut));
 }
 
 /** The length of the character a UTF-8 lead byte begins; 0 for one no valid character begins with, as 0xFF. */
@@ -985,11 +979,16 @@ function unfinishedTail(bytes: Uint8Array): number {
 
 /** A byte order mark is preserved because Dart file writes store the supplied bytes. */
 export function textOfWrittenBytes(runtime: Runtime, bytes: Value): string {
-  const read = readByteList(runtime, bytes, 'buffer', (value) =>
-    value >= 0n && value <= 0xffn ? Number(value) : 0xff
-  );
+  return decodeWrittenBytes(runtime, readWriteBuffer(runtime, bytes));
+}
+
+function readWriteBuffer(runtime: Runtime, bytes: Value): Uint8Array {
+  return readByteList(runtime, bytes, 'buffer', (value) => Number(BigInt.asUintN(8, value)));
+}
+
+function decodeWrittenBytes(runtime: Runtime, bytes: Uint8Array): string {
   try {
-    return STRICT_UTF8.decode(read);
+    return STRICT_UTF8.decode(bytes);
   } catch {
     return throwUnavailable(runtime, 'UTF-8 でないバイト列の書き込み');
   }
