@@ -908,13 +908,13 @@ function errorDebug(builtin: string, value: Value, indent: number | undefined): 
 
 /**
  * A `CStr`'s bytes as its `Debug` shows them: an ASCII byte as `u8::escape_ascii` writes it, a valid UTF-8 sequence
- * of a non-ASCII character as that character, and any other byte as `\xNN`.
+ * of a non-ASCII character as that character's `Debug` (`é`, but `\u{feff}`), and any other byte as `\xNN`.
  */
 function cStrDebugText(bytes: number[]): string {
   let text = '';
   for (let at = 0; at < bytes.length;) {
     const char = utf8CharAt(bytes, at);
-    text += char ?? escapeAscii(bytes[at]);
+    text += char ? escapeChar(char, false) : escapeAscii(bytes[at]);
     at += char ? new TextEncoder().encode(char).length : 1;
   }
   return text;
@@ -923,11 +923,12 @@ function cStrDebugText(bytes: number[]): string {
 /** The non-ASCII character whose valid UTF-8 sequence starts at `at`, if one does. */
 function utf8CharAt(bytes: number[], at: number): string | undefined {
   if (bytes[at] < 0x80) return undefined;
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  // A byte order mark is a character here, which the decoder would otherwise drop.
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   for (const length of [2, 3, 4]) {
     try {
       const char = decoder.decode(new Uint8Array(bytes.slice(at, at + length)));
-      if ([...char].length === 1) return char;
+      if ([...char].length === 1 && new TextEncoder().encode(char).length === length) return char;
     } catch {
       // Not a whole character of this length.
     }
