@@ -137,7 +137,21 @@ export class Unifier {
     const item = a.trait.item;
     const otherItem = b.trait.item;
     if ((item || otherItem) && (!item || !otherItem || !this.unify(item, otherItem))) return false;
+    if (!this.unifyAssocBindings(a.trait.assoc, b.trait.assoc)) return false;
     return a.trait.args.every((arg, i) => this.unify(arg, b.trait.args[i]));
+  }
+
+  /** The associated-type bindings of two trait objects of one trait, by name (`dyn Tr<O = T>` and `dyn Tr<O = i32>`). */
+  private unifyAssocBindings(
+    a: ReadonlyMap<string, Type> | undefined,
+    b: ReadonlyMap<string, Type> | undefined
+  ): boolean {
+    if ((a?.size ?? 0) !== (b?.size ?? 0)) return false;
+    for (const [name, type] of a ?? []) {
+      const other = b?.get(name);
+      if (!other || !this.unify(type, other)) return false;
+    }
+    return true;
   }
 
   private unifySignatures(p: { params: Type[]; ret: Type }, q: { params: Type[]; ret: Type }): boolean {
