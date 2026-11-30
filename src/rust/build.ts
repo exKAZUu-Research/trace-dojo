@@ -7,7 +7,7 @@ import { evaluateConstants } from './constantEvaluation';
 import { Converter } from './convert';
 import { normalize, setPseudoTypes, Unifier } from './infer';
 import { ItemCollector, Program, resolveImports } from './items';
-import { intoIterItem, intoIterShape, iterationBound } from './iterTypes';
+import { boundedType, intoIterItem, intoIterShape, iterationBound } from './iterTypes';
 import { withWrittenNames } from './macroHygiene';
 import { boundsOf } from './methods';
 import { turtleImplSource } from './natives/core';
@@ -89,9 +89,9 @@ function declareStd(program: Program, collector: ItemCollector): void {
   const conversionSolver = new TraitSolver(program, new Unifier());
   setPseudoTypes({
     parseError: (target) => parseErrorType(program, target),
-    // A type parameter's or an opaque type's item stays `IntoItem<T>` unless its bound sets it.
-    intoItem: (type) => (isAbstract(type) ? iterationBound(type)?.item : intoIterItem(type)),
-    intoShape: (type) => (isAbstract(type) ? undefined : intoIterShape(program, type)),
+    // A type known by its bounds keeps `IntoItem<T>` unless a bound sets it.
+    intoItem: (type) => (boundedType(type) ? iterationBound(type)?.item : intoIterItem(type)),
+    intoShape: (type) => (boundedType(type) ? undefined : intoIterShape(program, type)),
     tryFromError: (source, target) => tryFromErrorType(conversionSolver, source, target),
     projection: (type) => projectionType(conversionSolver, type),
   });

@@ -1,5 +1,6 @@
 import { normalize, Unifier } from './infer';
 import type { Module, Program } from './items';
+import { projectionBounds } from './methods';
 import { TraitSolver } from './traits';
 import {
   adt,
@@ -40,7 +41,7 @@ export function intoIterItem(type: Type): Type | undefined {
   const t = normalize(shallow(type));
   const dynamic = dynIteratorTarget(t);
   if (dynamic) return iterationBound(dynamic)?.item;
-  if (t.kind === 'param' || t.kind === 'opaque') {
+  if (boundedType(t)) {
     const bound = iterationBound(t);
     return bound && (bound.item ?? adt((bound.trait.module as Module).program.adtDef('IntoItem'), [t]));
   }
@@ -149,7 +150,7 @@ export function intoIterShape(program: Program, type: Type): Type | undefined {
   const t = normalize(shallow(type));
   const dynamic = dynIteratorTarget(t);
   if (dynamic) return program.shapeType('DynIteratorShape', [dynamic]);
-  if (t.kind === 'param' || t.kind === 'opaque') return iterationBound(t) && adt(program.adtDef('IntoShape'), [t]);
+  if (boundedType(t)) return iterationBound(t) && adt(program.adtDef('IntoShape'), [t]);
   if (t.kind === 'array') return program.shapeType('ArrayIntoIterShape', [t.elem]);
   if (isUserIterator(t)) return program.shapeType('UserIterShape', [t]);
   const receiver = t.kind === 'ref' ? normalize(shallow(t.target)) : t;
@@ -270,6 +271,14 @@ export function forwardedIterator(self: Type): Type | undefined {
   return undefined;
 }
 
+/**
+ * A type known by its bounds: a type parameter, an `impl Trait`, or a projection, which has the bounds its trait
+ * declares for the associated type (`type Iter: Iterator;`).
+ */
+export function boundedType(t: Type): boolean {
+  return t.kind === 'param' || t.kind === 'opaque' || (t.kind === 'adt' && t.def.projection !== undefined);
+}
+
 export function iterationBound(type: Type): TraitRef | undefined {
   const bounds =
     type.kind === 'param'
@@ -278,7 +287,9 @@ export function iterationBound(type: Type): TraitRef | undefined {
         ? type.opaque.bounds
         : type.kind === 'dyn'
           ? [type.trait]
-          : undefined;
+          : type.kind === 'adt' && type.def.projection
+            ? projectionBounds(type)
+            : undefined;
   if (!bounds) return;
   const inherited = allSupertraits(bounds, type);
   return (

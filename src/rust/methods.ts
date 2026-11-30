@@ -1,7 +1,14 @@
 import type { ReceiverAdjust } from './annotations';
 import { normalize } from './infer';
 import type { Program } from './items';
-import { dynIteratorTarget, intoIterItem, intoIterShape, isUserIterator, iterationBound } from './iterTypes';
+import {
+  boundedType,
+  dynIteratorTarget,
+  intoIterItem,
+  intoIterShape,
+  isUserIterator,
+  iterationBound,
+} from './iterTypes';
 import type { TraitSolver } from './traits';
 import {
   adt,
@@ -160,7 +167,7 @@ function probeIteratorMethods(
   // `into_iter`.
   const bounded = steps.find((step) => {
     const type = normalize(shallow(step.type));
-    return (type.kind === 'param' || type.kind === 'opaque') && iterationBound(type);
+    return boundedType(type) && iterationBound(type);
   });
   if (bounded) {
     const bound = iterationBound(normalize(shallow(bounded.type))) as TraitRef;
