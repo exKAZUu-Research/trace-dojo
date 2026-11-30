@@ -3,7 +3,7 @@ import { lookupAssociatedConst } from './assocConsts';
 import type { Expr, PathAst, Span, TypeAst } from './ast';
 import type { Checker } from './checker';
 import { selfParamType } from './checkerCalls';
-import { checkFieldVisible, guardView } from './checkerPlaces';
+import { checkFieldVisible, rejectGuardMutReborrow } from './checkerPlaces';
 import { argumentFor } from './genericArgs';
 import { normalize } from './infer';
 import {
@@ -52,7 +52,7 @@ export function pathExpr(c: Checker, expr: Extract<Expr, { kind: 'path' }>, expe
   if (res.kind === 'const' && res.def.ast.isMutable && c.body.rawBorrowing !== expr) {
     c.requireUnsafe(expr.span, 'static mut を使うこと');
   }
-  if (res.kind === 'local' || res.kind === 'capture') return guardView(res.local, expr, expected);
+  if (res.kind === 'local' || res.kind === 'capture') rejectGuardMutReborrow(res.local, expr.span, expected);
   return typeOfRes(c, res, expr.span, expected);
 }
 

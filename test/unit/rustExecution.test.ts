@@ -8884,6 +8884,8 @@ fn main() {
 
 test.each([
   ['show(k)', '2'],
+  ['k.is_positive() && k.pow(2) == 1', '2'],
+  ['{ let r = k as &i32; *r > 0 }', '2'],
   ['{ let y: &i32 = k; *y > 0 }', '2'],
   ['{ let c = || show(k); c() }', '2'],
   ['{ let _j = id(k); true }', 'E0507'],
@@ -8895,7 +8897,7 @@ test.each([
   const program = `fn show(x: &i32) -> bool { *x > 0 }
 fn bump(x: &mut i32) -> bool { *x += 1; true }
 fn id<T>(t: T) -> T { t }
-fn main() { let mut o = Some(1); match o { Some(ref mut k) if ${guard} => { *k += 1; println!("{}", k) } _ => {} } }`;
+fn main() { let mut o = Some(1i32); match o { Some(ref mut k) if ${guard} => { *k += 1; println!("{}", k) } _ => {} } }`;
   const execution = executeProgram('rust', program);
   if (result === 'compileError') expect(execution.kind).toBe('compileError');
   else if (result === 'E0507') {

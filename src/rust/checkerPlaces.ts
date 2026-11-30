@@ -29,9 +29,6 @@ import {
 // Closures in the guard are checked as bodies of their own, so this is not kept per body.
 const guardLocals = new Set<LocalVar>();
 
-/** The uses of a guard's `&mut` binding that reborrow it as `&` rather than move it. */
-export const guardReborrows = new WeakSet<Expr>();
-
 /** Requires a place to be mutable: rooted in a `mut` variable or behind a `&mut` reference. */
 export function requireMutablePlace(c: Checker, place: Expr, purpose: string, derefs: readonly DerefKind[] = []): void {
   const root = throughDerefs(c, place, derefs);
@@ -72,15 +69,14 @@ export function withGuardLocals(locals: LocalVar[], run: () => void): void {
 }
 
 /**
- * The type a match guard sees a binding of its arm as: a `&mut` one (a `ref mut` binding's) only lends `&` there, so
- * neither a call nor a closure borrows its referent mutably (E0596).
+ * Rejects a use of a guard's `&mut` binding (a `ref mut` binding's) where `&mut` is expected (`bump(k)` for
+ * `x: &mut i32`, `mem::take(s)`): the guard sees it only as shared, so it cannot lend it mutably (E0596).
  */
-export function guardView(local: LocalVar, use: Expr, expected: Type | undefined): Type {
+export function rejectGuardMutReborrow(local: LocalVar, span: Span, expected: Type | undefined): void {
   const t = shallow(local.type);
-  if (t.kind !== 'ref' || !t.mutable || !guardLocals.has(local)) return local.type;
-  // Where a reference is expected (`show(k)` for `x: &i32`), the use reborrows it; elsewhere (`id(k)`) it moves it.
-  if (expected && shallow(expected).kind === 'ref') guardReborrows.add(use);
-  return { ...t, mutable: false };
+  const wanted = expected && shallow(expected);
+  if (t.kind !== 'ref' || !t.mutable || !guardLocals.has(local)) return;
+  if (wanted?.kind === 'ref' && wanted.mutable) compileError(span, guardMessage(local));
 }
 
 function guardMessage(local: LocalVar): string {

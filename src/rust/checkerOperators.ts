@@ -2,7 +2,7 @@ import type { PathRes } from './annotations';
 import { projectionOf } from './assocTypes';
 import type { Expr, Span } from './ast';
 import type { Checker } from './checker';
-import { guardReborrows, isPlaceExpr, requireMutablePlace } from './checkerPlaces';
+import { isPlaceExpr, requireMutablePlace } from './checkerPlaces';
 import { collectionKeyTraits } from './collectionBounds';
 import { normalize } from './infer';
 import { compileError } from './items';
@@ -439,9 +439,9 @@ export function rejectStaticMutBorrow(c: Checker, place: Expr, span: Span): void
 export function checkCast(c: Checker, expr: Extract<Expr, { kind: 'cast' }>): Type {
   const target = c.lowerType(expr.type);
   const sourceType = c.expr(expr.operand, castExpectation(expr.operand, target));
-  // Casting a guard's `&mut` binding (`k as &i32`, `k as *const i32`) reborrows it rather than moving it.
-  if (expr.operand.kind === 'path') guardReborrows.add(expr.operand);
   const t = normalize(shallow(target));
+  // `r as &i32` reborrows `*r`, which the borrow checker then sees while the result lives.
+  c.markReborrows(expr.operand, t);
   if (t.kind === 'var' && !t.v.literal) {
     c.deferredChecks.push(() => validateCast(c, expr, sourceType, target));
     return target;
