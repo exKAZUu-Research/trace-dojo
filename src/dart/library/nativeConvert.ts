@@ -20,6 +20,11 @@ import {
   throwUnavailable,
 } from './nativeSupport';
 
+define(
+  'Converter._hasChunkedConversion',
+  (runtime, receiver) => runtime.instanceMember(runtime.classOf(receiver), 'startChunkedConversion')?.kind === 'method'
+);
+
 function isMap(value: Value): value is DartObject {
   return value instanceof DartObject && value.native instanceof HashStore && value.native.isMap;
 }

@@ -34,12 +34,14 @@ abstract mixin class Converter<S, T> implements StreamTransformer<S, T> {
   Converter<S, TT> fuse<TT>(Converter<T, TT> other) {
     return _FusedConverter<S, T, TT>(this, other);
   }
-  // The SDK's bind runs startChunkedConversion, which a converter without a chunked implementation, as one a program
-  // declares, fails when the stream is listened to; the library's converters bind their own chunk sinks.
   Stream<T> bind(Stream<S> stream) => Stream<T>.eventTransformed(
     stream,
-    (EventSink<T> sink) => throw UnsupportedError("This converter does not support chunked conversions: $this"),
+    (EventSink<T> sink) {
+      if (_hasChunkedConversion()) _unavailable("ユーザー定義の startChunkedConversion を使うストリーム変換");
+      throw UnsupportedError("This converter does not support chunked conversions: $this");
+    },
   );
+  external bool _hasChunkedConversion();
   Converter<RS, RT> cast<RS, RT>() => _CastConverter<S, T, RS, RT>(this);
 }
 
