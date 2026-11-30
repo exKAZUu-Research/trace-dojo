@@ -7,7 +7,7 @@ export const IO_SOURCE = String.raw`
 abstract interface class IOException implements Exception {}
 
 void _requireUtf8(Encoding encoding) {
-  if (encoding.name != "utf-8") _unavailable("UTF-8 以外の encoding によるファイルと標準入出力の読み書き");
+  if (encoding is! Utf8Codec) _unavailable("組み込みの UTF-8 以外の encoding によるファイルと標準入出力の読み書き");
 }
 
 external String _textOfBytes(List<int> bytes);

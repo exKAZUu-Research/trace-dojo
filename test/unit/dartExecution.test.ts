@@ -9546,6 +9546,28 @@ void main() { stdout.add([0x41, 0xE3]); }`;
   }
 });
 
+test.each([
+  "File('a').writeAsStringSync('hello', encoding: const CustomEncoding());",
+  'stdin.readLineSync(encoding: const CustomEncoding());',
+])('Dart rejects custom encodings named utf-8 in %s', (operation) => {
+  const source = `import 'dart:convert';
+import 'dart:io';
+class CustomEncoding extends Encoding {
+  const CustomEncoding();
+  String get name => 'utf-8';
+  Converter<String, List<int>> get encoder => utf8.encoder;
+  Converter<List<int>, String> get decoder => utf8.decoder;
+  List<int> encode(String value) => [88];
+  String decode(List<int> bytes) => 'custom';
+}
+void main() { ${operation} }`;
+  expect(executeProgram('dart', source, { stdin: 'hello\n' })).toMatchObject({
+    kind: 'executed',
+    finalFiles: {},
+    uncaughtException: expect.stringContaining('は、この採点環境では使えません。'),
+  });
+});
+
 test('Dart byte output truncates integers to bytes before UTF-8 decoding', () => {
   const program = `import 'dart:io';
 Future<void> main() async {
