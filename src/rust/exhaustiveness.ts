@@ -2,7 +2,6 @@ import { type ExecutionBudget, ExecutionLimitError } from '../interpreter/limits
 import type { Annotations } from './annotations';
 import type { Pattern } from './ast';
 import type { Known } from './constLint';
-import { behindReference } from './exhaustivePlaces';
 import { escapeDebug } from './fmt';
 import { normalize } from './infer';
 import { type AdtDef, intMax, intMin, type IntName, isSigned, shallow, type Type } from './types';
@@ -316,7 +315,7 @@ function ignoredColumns(rows: Pat[][], vector: Pat[], types: Type[]): number {
 }
 
 /** Whether a type has no values, which `useful` finds when a wildcard column has nothing left to match. */
-function isEmptyType(type: Type): boolean {
+export function isEmptyType(type: Type): boolean {
   if (rangeDomain(type)) return false;
   const elem = sliceElementType(type);
   if (elem) {
@@ -573,4 +572,10 @@ function hasOnlyPublicFields(def: AdtDef): boolean {
   // An associated type's pseudo-type has no variant: its values have no constructors to match.
   const fields = def.variants[0]?.fields ?? [];
   return fields.length > 0 && fields.every((field) => field.visibleWithin === undefined);
+}
+
+/** A type as reached through a shared reference, which keeps it as it is when it is a reference already. */
+export function behindReference(type: Type): Type {
+  const t = shallow(type);
+  return t.kind === 'ref' ? t : { kind: 'ref', mutable: false, target: t };
 }
