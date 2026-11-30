@@ -13,6 +13,7 @@ import {
   itemEnd,
   matchLiteral,
   mergedLifetime,
+  PATH_BODY_MARK,
 } from './macroItems';
 
 /**
@@ -557,8 +558,9 @@ function stringified(tokens: Token[]): Token[] {
  */
 function writtenText(tokens: Token[], top = true, tight = false): string {
   return tokens
-    .map((token, index) => {
-      const glued = (index === 0 && tight) || !spacedAfter(tokens[index - 1], token);
+    .filter((token) => token.kind !== 'leaf' || token.text !== PATH_BODY_MARK)
+    .map((token, index, shown) => {
+      const glued = (index === 0 && tight) || !spacedAfter(shown[index - 1], token);
       const space = (index > 0 || !top) && token.spaced && !glued ? ' ' : '';
       return `${space}${token.kind === 'leaf' ? token.text : groupText(token, top && index === 0, tight && index === 0)}`;
     })
