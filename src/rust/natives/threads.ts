@@ -79,22 +79,6 @@ export class Scheduler {
     }
   }
 
-  /** Whether a spawned thread has slept, after which the order of the threads' ends follows time this does not keep. */
-  private someSlept = false;
-
-  /** Notes that the running thread slept. */
-  noteSleep(): void {
-    if ((this.running.at(-1) ?? 1) !== 1) this.someSlept = true;
-  }
-
-  /**
-   * Whether a thread's end may depend on a sleep: once one has slept, which of the threads waited for it (through a
-   * join, a lock, a message or a disconnect) is beyond what this tracks.
-   */
-  endsInTime(): boolean {
-    return this.someSlept;
-  }
-
   /** Whether the running thread is a spawned one sleeping for the first time, noting that it has slept. */
   firstSleep(): boolean {
     const current = this.running.at(-1) ?? 1;
@@ -257,35 +241,6 @@ function join(ctx: NativeContext, handle: Value): Value {
 
 function ended(thread: ThreadHandle): boolean {
   return thread.state === 'done' || thread.state === 'panicked';
-}
-
-/**
- * `is_finished`: whether the thread has ended, after letting it run, as it would meanwhile in Rust. The polling thread
- * could go on meanwhile, so a thread that then waits for what it does later is beyond this environment. A thread still
- * running lies below the polling one and goes on only once that one ends, so polling it waits forever for what Rust's
- * thread would soon do.
- */
-function isFinished(ctx: NativeContext, handle: Value): boolean {
-  const thread = deref(handle) as ThreadHandle;
-  const threads = scheduler(ctx);
-  threads.waiting(
-    () => true,
-    () => threads.runUntilStarted(ctx, thread)
-  );
-  if (!ended(thread)) {
-    throw new UnsupportedAtRun(
-      '途中で待っているスレッドが終わったかを確かめることは、この採点環境では使えません。',
-      ctx.span
-    );
-  }
-  // Once a thread has slept, whether this one has ended yet may follow time this does not keep.
-  if (threads.endsInTime()) {
-    throw new UnsupportedAtRun(
-      'スレッドが sleep した後で、別のスレッドが終わったかを確かめることは、この採点環境では使えません。',
-      ctx.span
-    );
-  }
-  return true;
 }
 
 function deadlock(ctx: NativeContext, message: string): never {
@@ -511,10 +466,12 @@ function threadIdDef(ctx: NativeContext): StructValue['def'] {
 define({
   'std::thread::spawn': ([f], ctx) => spawn(ctx, f),
   'JoinHandle<_>::join': ([handle], ctx) => join(ctx, handle),
-  'JoinHandle<_>::is_finished': ([handle], ctx) => isFinished(ctx, handle),
+  // Whether a thread has ended depends on time and on running threads side by side, which threads run to their ends one
+  // at a time do not keep.
+  'JoinHandle<_>::is_finished': (_args, ctx) => refuseIsFinished(ctx),
   'JoinHandle<_>::thread': ([handle]) => (deref(handle) as ThreadHandle).id,
   'ScopedJoinHandle<_>::join': ([handle], ctx) => join(ctx, handle),
-  'ScopedJoinHandle<_>::is_finished': ([handle], ctx) => isFinished(ctx, handle),
+  'ScopedJoinHandle<_>::is_finished': (_args, ctx) => refuseIsFinished(ctx),
   'Scope::spawn': ([, f], ctx) => {
     const thread = spawn(ctx, f);
     scopedThreads.add(thread);
@@ -527,7 +484,6 @@ define({
     // sleep lets none run, so threads that each sleep once before a step take it in spawn order, not nested in reverse;
     // its later sleeps (a polling loop) let them run.
     const threads = scheduler(ctx);
-    threads.noteSleep();
     if (threads.holdsLock() || threads.firstSleep()) return UNIT_VALUE;
     threads.waiting(
       () => true,
@@ -622,7 +578,7 @@ define({
     const { queue } = channel;
     if (queue.length > 0) return ok(ctx, channel.take());
     // A message may come from a thread waiting to run, while a `Sender` is left. The polling thread could go on
-    // meanwhile, so a thread that then waits for what it does later is beyond this environment, as for `is_finished`.
+    // meanwhile, so a thread that then waits for what it does later is beyond this environment.
     const threads = scheduler(ctx);
     if (
       channel.senders > 0 &&
@@ -720,4 +676,11 @@ function mpscDef(ctx: NativeContext, name: string): StructValue['def'] {
   const binding = module?.types.get(name)?.binding;
   if (binding?.kind !== 'adt') throw new Error(`No ${name}`);
   return binding.def;
+}
+
+function refuseIsFinished(ctx: NativeContext): never {
+  throw new UnsupportedAtRun(
+    'スレッドが終わったかを確かめること（is_finished）は、この採点環境では使えません。',
+    ctx.span
+  );
 }
