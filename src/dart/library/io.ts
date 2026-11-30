@@ -762,13 +762,21 @@ class _StreamSinkImpl<T> implements StreamSink<T> {
     if (_isBound) {
       throw StateError("StreamSink is bound to a stream");
     }
-    if (_controllerInstance == null) return Future.value(this);
+    if (_controllerInstance == null) {
+      _requireCompleteFileWrite();
+      return Future.value(this);
+    }
     _isBound = true;
     var future = _controllerCompleter!.future;
     _controllerInstance!.close();
     return future.whenComplete(() {
       _isBound = false;
+      _requireCompleteFileWrite();
     });
+  }
+  void _requireCompleteFileWrite() {
+    final target = _target;
+    if (target is _FileStreamConsumer) (target as _FileStreamConsumer)._opened?._requireCompleteWrite();
   }
   Future close() {
     if (_isBound) {
@@ -952,11 +960,12 @@ class _OpenedFile {
   }
   void writeFrom(List<int> bytes) {
     _requireOpen();
-    _writeOpened(_textOfBytes(bytes));
+    _writeOpenedBytes(bytes);
   }
   Future<void> close() {
     try {
       _requireOpen();
+      _requireCompleteWrite();
       _isClosed = true;
     } catch (error, stackTrace) {
       return Future.error(error, stackTrace);
@@ -965,6 +974,8 @@ class _OpenedFile {
   }
   external void _open(String path, bool appends);
   external void _writeOpened(String contents);
+  external void _writeOpenedBytes(List<int> bytes);
+  external void _requireCompleteWrite();
 }
 
 abstract interface class Directory implements FileSystemEntity {

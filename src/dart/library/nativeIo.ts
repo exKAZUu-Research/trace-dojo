@@ -9,7 +9,7 @@ import {
 import type { Runtime } from '../runtime';
 import { coreTypes, interfaceType } from '../types';
 import { type DartObject, DartPackedList, type NativeState, type Value } from '../values';
-import { STRICT_UTF8, textOfWrittenBytes } from './nativeConvert';
+import { STRICT_UTF8, textOfWrittenBytes, textOfWrittenPart } from './nativeConvert';
 import { define, intArg, newList, stringArg, throwUnavailable } from './nativeSupport';
 
 /**
@@ -320,6 +320,7 @@ define('_File._write', (runtime, _self, [path, contents, append, failure, shownP
 /** The open file an `_OpenedFile` writes to. */
 class SinkFile implements NativeState {
   [key: string]: unknown;
+  pendingBytes: number[] = [];
 
   constructor(readonly handle: FileHandle) {}
 
@@ -347,17 +348,39 @@ function filesForWriting(runtime: Runtime, path: string): VirtualFileSystem {
 }
 
 define('_OpenedFile._writeOpened', (runtime, self, [contents]) => {
-  if (contents === '') return;
+  const file = (self as DartObject).native as SinkFile;
+  writeOpenedText(runtime, file, contents as string);
+  return;
+});
+
+define('_OpenedFile._writeOpenedBytes', (runtime, self, [bytes]) => {
+  const file = (self as DartObject).native as SinkFile;
+  const pending = [...file.pendingBytes];
+  const contents = textOfWrittenPart(runtime, pending, bytes);
+  const rejectPending =
+    pending.length > 0
+      ? () => throwUnavailable(runtime, 'UTF-8 文字の途中で終わるファイルのフラッシュ・読み書き・終了')
+      : undefined;
+  writeOpenedText(runtime, file, contents, rejectPending);
+  file.pendingBytes = pending;
+  return;
+});
+
+define('_OpenedFile._requireCompleteWrite', (_runtime, self) => {
   const { handle } = (self as DartObject).native as SinkFile;
-  const bytes = UTF8_ENCODER.encode(contents as string);
+  handle.requireCompleteByteWrite();
+  return;
+});
+
+function writeOpenedText(runtime: Runtime, file: SinkFile, text: string, rejectPending?: () => never): void {
+  if (text === '' && !rejectPending) return;
   try {
-    handle.writeBytes(bytes, STRICT_UTF8);
+    file.handle.writeBytes(UTF8_ENCODER.encode(text), STRICT_UTF8, rejectPending);
   } catch (error) {
     if (error instanceof TypeError) throwUnavailable(runtime, 'UTF-8 でないバイト列の書き込み');
     throw error;
   }
-  return;
-});
+}
 
 define('_File._create', (runtime, _self, [path, recursive, exclusive]) => {
   const files = filesOf(runtime);

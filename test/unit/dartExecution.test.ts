@@ -11134,6 +11134,37 @@ Future<void> main() async {
   });
 });
 
+test('Dart pipes file blocks that split a UTF-8 character into a file sink', () => {
+  const source = `import 'dart:io';
+Future<void> main() async {
+  await File('input.txt').openRead().pipe(File('output.txt').openWrite());
+}`;
+  const text = 'a'.repeat(65_535) + 'あ';
+  expect(executeProgram('dart', source, { files: { 'input.txt': text } })).toMatchObject({
+    kind: 'executed',
+    finalFiles: { 'input.txt': text, 'output.txt': text },
+    uncaughtException: undefined,
+  });
+});
+
+test.each(['await sink.flush();', 'await Future(() => file.lengthSync());', 'await sink.close();'])(
+  'Dart diagnoses observation of an unfinished file byte write with %s',
+  (observe) => {
+    const source = `import 'dart:io';
+Future<void> main() async {
+  final file = File('output.txt');
+  final sink = file.openWrite();
+  sink.add([195]);
+  ${observe}
+  sink.add([169]);
+}`;
+    expect(executeProgram('dart', source)).toMatchObject({
+      kind: 'executed',
+      uncaughtException: expect.stringContaining('は、この採点環境では使えません。'),
+    });
+  }
+);
+
 test('Dart file streams read bounded byte blocks and preserve ranges across UTF-8 boundaries', () => {
   const program = `import 'dart:io';
 Future<void> main() async {

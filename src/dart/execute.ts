@@ -61,7 +61,7 @@ export function runProgram(
   } catch (error) {
     uncaughtException = describeUncaught(runtime, error);
   }
-  uncaughtException = unfinishedCharacter(runtime) ?? uncaughtException;
+  uncaughtException = unfinishedWrite(runtime) ?? uncaughtException;
   runtime.finishMain();
   if (runtime.events.hasRun) {
     // Callbacks that ran after `main` returned may have moved turtles.
@@ -72,13 +72,13 @@ export function runProgram(
 }
 
 /**
- * However the run ends (its end, exit, or an uncaught error), a character its standard streams' bytes left unfinished
- * is reported, since the VM writes the bytes as they are, which the run's text output cannot hold.
+ * The run's text output and files cannot hold a UTF-8 character whose write never finished.
  */
-function unfinishedCharacter(runtime: Runtime): string | undefined {
+function unfinishedWrite(runtime: Runtime): string | undefined {
   try {
     requireFinishedCharacter(runtime, false);
     requireFinishedCharacter(runtime, true);
+    runtime.io.files.requireCompleteByteWrites();
     return undefined;
   } catch (error) {
     return describeUncaught(runtime, error);
