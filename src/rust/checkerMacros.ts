@@ -74,7 +74,8 @@ function writeMacro(c: Checker, macro: Extract<MacroCall, { kind: 'write' }>): T
   const written = writtenType(target);
   const writer = writerTrait(c, inner, written, macro.target.span);
   if (!isFormatter && !writer) rejectWriteTarget(macro.target.span, target, written);
-  if (writer) checkWriterTrait(c, macro.target, writer);
+  // A writer known by a bound or a trait object reaches the trait's method through it, without a `use`.
+  if (writer && written.kind !== 'param' && written.kind !== 'dyn') checkWriterTrait(c, macro.target, writer);
   const derefs = target.kind === 'ref' ? ([target.mutable ? 'mutRef' : 'ref'] as const) : [];
   requireMutablePlace(c, macro.target, 'write! で書き込む', derefs);
   if (macro.format) formatArgs(c, macro.format);
