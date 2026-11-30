@@ -4,12 +4,10 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { getLearningPeriodFilter } from '@/learningPeriod';
-import { GRADING_STAGE } from '@/problems/fillInBlank/gradingStage';
-import { MAX_JAVA_PROGRAM_LENGTH } from '@/problems/fillInBlank/javaProgram';
-import { getOrdinaryJavaProblem, isOrdinaryBugProblem } from '@/problems/javaChallenges/ordinaryProblem';
-import { isFillInBlankProblem } from '@/problems/problemData';
+import { getProblemProgram } from '@/problems/problemData';
+import { isTraceProblemType } from '@/types';
 
-import { type ProblemSession, problemSessions, problemSubmissions } from '../../../../db/schema';
+import { problemSessions, problemSubmissions } from '../../../../db/schema';
 import { db } from '../../database';
 import { authorize } from '../middlewares';
 import { procedure, router } from '../trpc';
@@ -41,14 +39,8 @@ export const backendRouter = router({
         where: { id, userId: ctx.session.superTokensUserId, ...getLearningPeriodFilter() },
       });
       if (!ownedSession) throw new TRPCError({ code: 'NOT_FOUND' });
-      if (isOrdinaryBugProblem(ownedSession.problemId) || ownedSession.problemType === 'bugFix') {
-        validateOrdinaryBugSession(ownedSession);
-        if (
-          (data.problemType !== undefined && data.problemType !== 'bugFix') ||
-          (data.traceItemIndex !== undefined && data.traceItemIndex !== 0)
-        )
-          throw new TRPCError({ code: 'BAD_REQUEST' });
-      }
+      if (!getProblemProgram(ownedSession.problemId) || !isTraceProblemType(ownedSession.problemType))
+        throw new TRPCError({ code: 'BAD_REQUEST' });
       const start = getLearningPeriodFilter().createdAt?.gte;
       const problemSession = db
         .update(problemSessions)
@@ -97,7 +89,7 @@ export const backendRouter = router({
         if (!session) throw new TRPCError({ code: 'NOT_FOUND' });
         if (session.userId !== ctx.session.superTokensUserId) throw new TRPCError({ code: 'UNAUTHORIZED' });
 
-        if (isOrdinaryBugProblem(session.problemId) || session.problemType === 'bugFix')
+        if (!getProblemProgram(session.problemId) || !isTraceProblemType(session.problemType))
           throw new TRPCError({ code: 'BAD_REQUEST' });
 
         const updatedSession = tx
@@ -123,46 +115,6 @@ export const backendRouter = router({
       revalidatePath('/courses/[courseId]/lectures/[lectureId]', 'page');
     }),
 
-  createFillInBlankSubmission: procedure
-    .use(authorize)
-    .input(
-      z.object({
-        sessionId: z.number().int().positive(),
-        code: z.string().min(1).max(MAX_JAVA_PROGRAM_LENGTH),
-        elapsedMilliseconds: z.number().nonnegative(),
-        isCorrect: z.boolean(),
-      })
-    )
-    .mutation(async ({ ctx, input }) => {
-      const receivedAt = new Date();
-      const session = await db.query.problemSessions.findFirst({
-        where: { id: input.sessionId, ...getLearningPeriodFilter(receivedAt) },
-      });
-      if (!session) throw new TRPCError({ code: 'NOT_FOUND' });
-      if (session.userId !== ctx.session.superTokensUserId) throw new TRPCError({ code: 'UNAUTHORIZED' });
-      if (isOrdinaryBugProblem(session.problemId) || session.problemType === 'bugFix')
-        validateOrdinaryBugSession(session);
-      else if (!isFillInBlankProblem(session.problemId)) throw new TRPCError({ code: 'BAD_REQUEST' });
-
-      db.transaction((tx) => {
-        tx.insert(problemSubmissions)
-          .values({
-            sessionId: session.id,
-            problemType: session.problemType,
-            traceItemIndex: session.traceItemIndex,
-            elapsedMilliseconds: input.elapsedMilliseconds,
-            isCorrect: input.isCorrect,
-            code: input.code,
-            gradingStage: GRADING_STAGE,
-          })
-          .run();
-        if (input.isCorrect) {
-          tx.update(problemSessions).set({ completedAt: receivedAt }).where(eq(problemSessions.id, session.id)).run();
-        }
-      });
-      if (input.isCorrect) revalidatePath('/courses/[courseId]/lectures/[lectureId]', 'page');
-    }),
-
   countIncorrectSubmissions: procedure
     .use(authorize)
     .input(
@@ -184,12 +136,3 @@ export const backendRouter = router({
 });
 
 export type BackendRouter = typeof backendRouter;
-
-const validateOrdinaryBugSession = (session: ProblemSession): void => {
-  if (session.problemType !== 'bugFix' || session.traceItemIndex !== 0) throw new TRPCError({ code: 'BAD_REQUEST' });
-  try {
-    getOrdinaryJavaProblem(session.problemId, session.courseId, session.lectureId);
-  } catch {
-    throw new TRPCError({ code: 'BAD_REQUEST' });
-  }
-};
