@@ -25,6 +25,9 @@ import {
   USIZE,
 } from './types';
 
+/** While a match guard is checked, the bindings of its arm (and of the arms around it), which it may only read. */
+const guardLocals = new WeakMap<Checker['body'], Set<LocalVar>>();
+
 /** Requires a place to be mutable: rooted in a `mut` variable or behind a `&mut` reference. */
 export function requireMutablePlace(c: Checker, place: Expr, purpose: string, derefs: readonly DerefKind[] = []): void {
   const root = throughDerefs(c, place, derefs);
@@ -37,6 +40,7 @@ export function requireMutablePlace(c: Checker, place: Expr, purpose: string, de
   }
   if (root.kind === 'mutRef') return;
   const { local } = root;
+  if (guardLocals.get(c.body)?.has(local)) compileError(place.span, guardMessage(local));
   if (local.mutable) return;
   if (local.mode === 'refMut') return;
   if (local.mode === 'ref') {
@@ -51,6 +55,21 @@ export function requireMutablePlace(c: Checker, place: Expr, purpose: string, de
     place.span,
     `変数 ${local.name} は mut ではないので、${isWhole ? '書き換えられません' : '中身を書き換えられません'}（let mut ${local.name} と宣言してください）。`
   );
+}
+
+export function withGuardLocals(c: Checker, locals: LocalVar[], run: () => void): void {
+  const outer = guardLocals.get(c.body);
+  guardLocals.set(c.body, new Set([...(outer ?? []), ...locals]));
+  try {
+    run();
+  } finally {
+    if (outer) guardLocals.set(c.body, outer);
+    else guardLocals.delete(c.body);
+  }
+}
+
+function guardMessage(local: LocalVar): string {
+  return `${local.name} は、match のガードの中では書き換えられません（ガードは束縛を読むことしかできません）。`;
 }
 
 type PlaceRoot =
@@ -127,6 +146,7 @@ function throughDerefs(c: Checker, operand: Expr, derefs: readonly DerefKind[]):
     type = derefOnce(c.program, current)?.type ?? type;
   }
   const base = placeRoot(c, operand);
+  if (base.kind === 'local' && guardLocals.get(c.body)?.has(base.local)) return base;
   return base.kind !== 'sharedRef' && throughMutRef ? { kind: 'mutRef' } : base;
 }
 
@@ -167,7 +187,7 @@ export function checkField(c: Checker, expr: Extract<Expr, { kind: 'field' }>): 
       if (index < 0) continue;
       const field = variant.fields[index];
       checkFieldVisible(c, t.def, field, expr.nameSpan);
-      if (t.def.isUnion && !writing) c.requireUnsafe(expr.span, '共用体のフィールドを読むこと');
+      if (t.def.isUnion && !writing && !c.body.rawBorrowing) c.requireUnsafe(expr.span, '共用体のフィールドを読むこと');
       const subst = new Map(t.def.params.map((param, i) => [param, t.args[i]]));
       c.annotations.fields.set(expr, {
         derefs: step.derefs,

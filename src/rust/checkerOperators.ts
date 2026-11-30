@@ -400,7 +400,7 @@ export function refExpr(c: Checker, expr: Extract<Expr, { kind: 'ref' }>, expect
     const target = shallow(inner);
     if (target.kind === 'dyn' && !target.trait.fnSig) inner = undefined;
   }
-  c.body.rawBorrowing = expr.raw === true && expr.operand.kind === 'path';
+  c.body.rawBorrowing = expr.raw === true && fieldPath(expr.operand);
   c.body.rawDeref = expr.raw && expr.operand.kind === 'unary' && expr.operand.op === '*' ? expr.operand : undefined;
   let type: Type;
   try {
@@ -561,4 +561,11 @@ function castExpectation(operand: Expr, target: Type): Type | undefined {
   if (t.kind === 'int') return t;
   if (t.kind === 'char') return intType('u8');
   return undefined;
+}
+
+/** Whether a place is a path or fields of one (`u.a.b`), whose raw borrow reads nothing, not even a union's field. */
+function fieldPath(place: Expr): boolean {
+  let current = place;
+  while (current.kind === 'field') current = current.operand;
+  return current.kind === 'path';
 }

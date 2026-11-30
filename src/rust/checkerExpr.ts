@@ -8,7 +8,7 @@ import { checkMacro } from './checkerMacros';
 import { checkAssign, checkBinary, checkCast, checkUnary, refExpr } from './checkerOperators';
 import { pathExpr, structExpr } from './checkerPaths';
 import { checkPattern, requireRefMutSource } from './checkerPatterns';
-import { checkField, checkIndex } from './checkerPlaces';
+import { checkField, checkIndex, withGuardLocals } from './checkerPlaces';
 import { requiredConstInteger } from './constExpressions';
 import { checkConstOperations } from './constLint';
 import { lowerPattern, missingPattern } from './exhaustiveness';
@@ -448,7 +448,6 @@ function joinBranches(
   ) as Type;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- Checks arms, guards and exhaustiveness in order.
 function matchExpr(c: Checker, expr: Extract<Expr, { kind: 'match' }>, expected: Type | undefined): Type {
   const scrutinee = c.expr(expr.scrutinee, undefined);
   const arms: [Expr, Type][] = [];
@@ -457,7 +456,7 @@ function matchExpr(c: Checker, expr: Extract<Expr, { kind: 'match' }>, expected:
     c.withScope(() => {
       checkPattern(c, arm.pattern, scrutinee, 'move');
       requireRefMutSource(c, arm.pattern, expr.scrutinee);
-      for (const cond of arm.guard ?? []) checkCondition(c, cond);
+      checkGuard(c, arm.guard ?? []);
       const type = c.expr(arm.body, expected);
       if (shallow(type).kind === 'never') return;
       completes = true;
@@ -475,6 +474,13 @@ function matchExpr(c: Checker, expr: Extract<Expr, { kind: 'match' }>, expected:
     );
   });
   return merged ?? NEVER;
+}
+
+/** A guard sees the arm's bindings as shared, so it writes neither them nor through a `ref mut` one. */
+function checkGuard(c: Checker, guard: Condition[]): void {
+  withGuardLocals(c, [...(c.body.scopes.at(-1)?.values() ?? [])], () => {
+    for (const cond of guard) checkCondition(c, cond);
+  });
 }
 
 function coerceArm(c: Checker, body: Expr, type: Type, result: Type): void {
