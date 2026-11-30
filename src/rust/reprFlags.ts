@@ -1,4 +1,4 @@
-import { compileError } from './items';
+import { compileError, type Module } from './items';
 import { layoutOf } from './natives/layout';
 import { type AdtDef, childTypes, shallow, type Type } from './types';
 
@@ -35,12 +35,24 @@ export function checkTransparentFields(def: AdtDef): void {
 }
 
 function isTrivial(type: Type): boolean {
-  if (mentionsParam(type)) return false;
+  if (layoutUnknown(type, new Set())) return false;
   const { size, align } = layoutOf(type);
   return size === 0 && align <= 1;
 }
 
-function mentionsParam(type: Type): boolean {
+/**
+ * Whether a type's layout is not what `layoutOf` gives: a type parameter's, a layout a `#[repr]` adjusts, or std's
+ * types, whose declarations here leave out their storage (`Stdin { inner: () }`) and none of which is zero-sized.
+ */
+function layoutUnknown(type: Type, seen: Set<AdtDef>): boolean {
   const t = shallow(type);
-  return t.kind === 'param' || childTypes(t).some(mentionsParam);
+  if (t.kind === 'param') return true;
+  if (t.kind === 'adt') {
+    if ((t.def.module as Module | undefined)?.isStd || t.def.reprAdjustsLayout) return true;
+    if (seen.has(t.def)) return false;
+    seen.add(t.def);
+    const fields = t.def.variants.flatMap((variant) => variant.fields.map((field) => field.type));
+    return [...t.args, ...fields].some((child) => layoutUnknown(child, seen));
+  }
+  return childTypes(t).some((child) => layoutUnknown(child, seen));
 }
