@@ -1196,7 +1196,6 @@ export abstract class StatementCompiler extends PatternCompiler {
   }
 
   /** Runs a for-in loop over an iterable through its iterator, as Dart does. */
-  // code-gauge-allow duplicateLines -- A for-in statement and a sync* yield* iterate an Iterable alike; one runs a body, the other yields.
   protected forInLoop(iterable: Eval, bind: (frame: Frame, value: Value) => void, body: Exec, labels: string[]): Exec {
     return (frame) => {
       const { runtime } = frame;
