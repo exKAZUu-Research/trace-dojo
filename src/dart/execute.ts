@@ -122,6 +122,10 @@ function describeUncaught(runtime: Runtime, error: unknown): string | undefined 
     const text = runtime.invoke(error.value, 'toString', { positional: [], named: undefined }, [], undefined);
     return `Unhandled exception:\n${typeof text === 'string' ? text : LINKS.stringify(runtime, text)}`;
   } catch (formattingError) {
+    // An exit or a rejection while the error's toString runs ends the run as it would anywhere else.
+    if (formattingError instanceof ProgramExit || formattingError instanceof UnavailableFeatureError) {
+      return describeUncaught(runtime, formattingError);
+    }
     if (formattingError instanceof DartThrow || isHostStackOverflow(formattingError)) {
       return 'Unhandled exception:\n<Received error while converting exception to string>';
     }

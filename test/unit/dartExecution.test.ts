@@ -3032,6 +3032,19 @@ void main() {
       uncaughtException: `${member}は、この採点環境では使えません。`,
     });
   }
+  // A rejection or an exit while an uncaught error's toString runs ends the run so too, keeping what it printed.
+  for (const [body, ending] of [
+    [
+      "dynamic file = File('a.txt'); return file.statSync().toString();",
+      { uncaughtException: 'FileSystemEntity.statSyncは、この採点環境では使えません。' },
+    ],
+    ['exit(3);', { uncaughtException: undefined }],
+  ] as const) {
+    const source = `import 'dart:io';
+class E { @override String toString() { ${body} } }
+void main() { print('before'); throw E(); }`;
+    expect(executeProgram('dart', source)).toMatchObject({ kind: 'executed', stdout: 'before\n', ...ending });
+  }
 });
 
 test('a constructor, a factory and a setter cannot have an async or generator body, as the SDK rejects', () => {
