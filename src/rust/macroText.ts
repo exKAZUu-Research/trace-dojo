@@ -1,5 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import type { Expr } from './ast';
 import { isComment } from './convertSyntax';
 import { writtenName } from './macroHygiene';
 import { isStringLiteral, spacedBeforeParen } from './macroRules';
@@ -67,4 +68,34 @@ function fragmentInner(node: Node): Node | undefined {
   const [open, mark, inner] = node.children;
   const marked = node.type === 'parenthesized_expression' && open?.type === '(' && mark?.text === '/*expr*/';
   return marked ? inner : undefined;
+}
+
+/** The text `concat!` makes of one literal argument (`-1.5f64` is `-1.5`), or undefined for anything else. */
+export function concatPiece(expr: Expr, written: string): string | undefined {
+  switch (expr.kind) {
+    case 'str':
+    case 'char': {
+      return expr.value;
+    }
+    case 'bool':
+    case 'int': {
+      return expr.value.toString();
+    }
+    case 'float': {
+      return written.replaceAll('_', '').replace(/f(?:32|64)$/, '');
+    }
+    case 'unary': {
+      if (expr.op !== '-') return undefined;
+      if (expr.operand.kind === 'int') return `-${expr.operand.value.toString()}`;
+      if (expr.operand.kind !== 'float') return undefined;
+      return `-${written
+        .slice(1)
+        .trim()
+        .replaceAll('_', '')
+        .replace(/(?:[iu]\d+|[iu]size|f32|f64)$/, '')}`;
+    }
+    default: {
+      return undefined;
+    }
+  }
 }

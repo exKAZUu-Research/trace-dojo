@@ -9,7 +9,7 @@ import { parseRawStringLiteral, parseStringLiteral } from './literals';
 import { expressionExpansion, missingMacro, reachableMacroName, userMacroName } from './macroChecks';
 import { ExpansionRows, expansionText } from './macroExpansions';
 import { expand, MacroError, type MacroRule, parseParts, tokensOf } from './macroRules';
-import { fragmentLiteral, tokenText } from './macroText';
+import { concatPiece, fragmentLiteral, tokenText } from './macroText';
 
 const MAX_MACRO_DEPTH = 128;
 
@@ -258,8 +258,7 @@ export abstract class MacroConverter extends PatternConverter {
       }
       case 'compile_error': {
         const [message] = tree ? this.macroArgs(tree) : [];
-        const text = message?.type === 'string_literal' ? parseStringLiteral(message.text) : undefined;
-        return syntaxError(span, text ?? 'compile_error! には、文字列を書いてください。');
+        return syntaxError(span, this.compileErrorText(message) ?? 'compile_error! には、文字列を書いてください。');
       }
       case 'include':
       case 'include_str':
@@ -291,48 +290,21 @@ export abstract class MacroConverter extends PatternConverter {
     }
   }
 
+  /** The message `compile_error!` reports: a string, a raw string, or what `concat!(..)` makes of its arguments. */
+  private compileErrorText(message: Node | undefined): string | undefined {
+    if (message?.type === 'string_literal') return parseStringLiteral(message.text);
+    if (message?.type === 'raw_string_literal') return parseRawStringLiteral(message.text)?.body;
+    const name = message?.type === 'macro_invocation' ? message.childForFieldName('macro')?.text : undefined;
+    if (name !== 'concat') return undefined;
+    return this.concatMacro(message?.namedChildren.find((child) => child.type === 'token_tree'));
+  }
+
   private concatMacro(tree: Node | undefined): string {
     let text = '';
     for (const arg of tree ? this.macroArgs(tree) : []) {
-      const expr = this.expr(arg);
-      switch (expr.kind) {
-        case 'str':
-        case 'char': {
-          text += expr.value;
-          break;
-        }
-        case 'bool': {
-          text += String(expr.value);
-          break;
-        }
-        case 'int': {
-          text += expr.value.toString();
-          break;
-        }
-        case 'float': {
-          text += arg.text.replaceAll('_', '').replace(/f(?:32|64)$/, '');
-          break;
-        }
-        case 'unary': {
-          if (expr.op === '-' && expr.operand.kind === 'int') {
-            text += `-${expr.operand.value.toString()}`;
-            break;
-          }
-          if (expr.op === '-' && expr.operand.kind === 'float') {
-            text += `-${arg.text
-              .slice(1)
-              .trim()
-              .replaceAll('_', '')
-              .replace(/(?:[iu]\d+|[iu]size|f32|f64)$/, '')}`;
-            break;
-          }
-          syntaxError(this.span(arg), 'concat! には、リテラルだけを書いてください。');
-          break;
-        }
-        default: {
-          syntaxError(this.span(arg), 'concat! には、リテラルだけを書いてください。');
-        }
-      }
+      const piece = concatPiece(this.expr(arg), arg.text);
+      if (piece === undefined) syntaxError(this.span(arg), 'concat! には、リテラルだけを書いてください。');
+      text += piece;
     }
     return text;
   }
