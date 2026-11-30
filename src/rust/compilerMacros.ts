@@ -190,9 +190,26 @@ function writeToFile(
   }
   const error =
     kind === 'buffered'
-      ? writeBuffered(writer as BufferedWriter, format, frame, newline)
-      : writeToStream(writer, formatPartly(format, frame).text + newline, span);
+      ? writeBuffered(writer as BufferedWriter, format, frame, newline, span)
+      : writeIntoFile(writer, format, frame, newline, span);
   return error ? new EnumValue(program.adtDef('Result'), 1, [error]) : writeResult(program, false);
+}
+
+/**
+ * `write!` to a file: the text the formatting made, then an error the file reports, or else the panic of a formatter
+ * that failed while the file did not, as `write_fmt` raises.
+ */
+function writeIntoFile(
+  writer: Value,
+  format: FormatEval,
+  frame: Frame,
+  newline: string,
+  span: Span
+): Value | undefined {
+  const { text, failed } = formatPartly(format, frame);
+  const error = writeToStream(writer, failed ? text : text + newline, span);
+  if (!error && failed) throw new RustPanic(IO_WRITE_FAILURE.message, span, IO_WRITE_FAILURE.location);
+  return error;
 }
 
 /** `write!` to a `dyn Write` or a `W: Write`, which writes as the writer it holds when it runs does. */
@@ -227,12 +244,20 @@ function writerOf(target: Value): Value {
 }
 
 /** Writes to a `BufWriter` piece by piece, as `write_fmt` does, which decides when its buffer fills. */
-function writeBuffered(writer: BufferedWriter, format: FormatEval, frame: Frame, newline: string): Value | undefined {
+function writeBuffered(
+  writer: BufferedWriter,
+  format: FormatEval,
+  frame: Frame,
+  newline: string,
+  span: Span
+): Value | undefined {
   let error: Value | undefined;
   const write = (chunk: string): void => {
     if (chunk !== '') error ??= writer.write(chunk);
   };
-  formatPartly(format, frame, write);
+  const { failed } = formatPartly(format, frame, write);
+  // A formatter that fails while the writer does not makes `write_fmt` panic.
+  if (failed && !error) throw new RustPanic(IO_WRITE_FAILURE.message, span, IO_WRITE_FAILURE.location);
   write(newline);
   return error;
 }
