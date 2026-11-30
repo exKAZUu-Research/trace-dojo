@@ -154,8 +154,6 @@ class _StdConsumer implements StreamConsumer<List<int>> {
       (data) {
         try {
           _writeFromSync(data);
-        } on UnsupportedError {
-          rethrow;
         } catch (e, s) {
           sub.cancel();
           completer.completeError(e, s);
@@ -214,9 +212,6 @@ class _WriteChannel implements EventSink<List<int>> {
   void _writeNow(List<int> data) {
     try {
       _write(data);
-    } on UnsupportedError {
-      // The unavailable diagnostic stops the run, as it would from any other write; it is no write failure.
-      rethrow;
     } catch (e, s) {
       _fail(e, s);
     }
