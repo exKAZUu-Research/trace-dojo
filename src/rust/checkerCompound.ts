@@ -59,6 +59,10 @@ function deferredCompound(
   value: Type
 ): void {
   const known = normalize(shallow(resolve(target)));
+  // A target still unknown when the body is checked has no operator to pick, as for `a + b` (E0283).
+  if (known.kind === 'var' && !known.v.literal) {
+    compileError(expr.span, `型が決まりません（${typeToString(resolve(target))} の型を書いてください）。`);
+  }
   if (expr.op === '+' && known.kind === 'adt' && known.def.builtin === 'String')
     c.unifyOrError(expr.value.span, REF_STR, value);
   else if (isOverloadable(known)) overloadedCompound(c, expr, target, value);
