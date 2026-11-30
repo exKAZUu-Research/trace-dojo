@@ -176,6 +176,8 @@ export function isComment(node: Node): boolean {
   const type = node.type;
   if (type === 'line_comment' || type === 'block_comment') return true;
   if (type !== 'attribute_item' && type !== 'inner_attribute_item') return false;
+  // An attribute with a comment before its path (`#[/// d allow(x)]`) is an attribute, not a comment.
+  if (node.namedChildren.some((child) => child.type === 'attribute')) return false;
   const comment = node.firstNamedChild;
   return comment !== null && (comment.type === 'line_comment' || comment.type === 'block_comment');
 }

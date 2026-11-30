@@ -144,6 +144,7 @@ export class AttributeReader {
   private apply(node: Node, attrs: Attributes): boolean {
     const attribute = node.namedChildren.find((child) => child.type === 'attribute');
     if (!attribute) return true;
+    rejectDocComments(node.descendantsOfType(['line_comment', 'block_comment']));
     const span = this.span(node);
     const pathNode = attribute.namedChildren[0];
     const path =
@@ -154,7 +155,6 @@ export class AttributeReader {
       syntaxError(span, `属性 #[${path.join('::')}] が見つかりません。`);
     }
     const [name] = path;
-    rejectDocComments(attribute.descendantsOfType(['line_comment', 'block_comment']));
     switch (name) {
       case 'derive': {
         this.derive(node, args, attrs);
@@ -285,12 +285,12 @@ function argumentNodes(nodes: Node[]): Node[] {
   return nodes.filter((node) => !isComment(node));
 }
 
-/** Rejects a doc comment inside an attribute (its arguments or its `= value`), as rustc reports. */
+/** Rejects a doc comment inside an attribute (around its path, in its arguments or its `= value`), as rustc reports. */
 function rejectDocComments(comments: Node[]): void {
   const doc = comments.find(isDocComment);
   if (!doc) return;
   const { row, column } = doc.startPosition;
-  syntaxError({ row, col: column + 1 }, '属性の引数の中には、doc コメント（/// や //!）を書けません。');
+  syntaxError({ row, col: column + 1 }, '属性の中には、doc コメント（/// や //!）を書けません。');
 }
 
 /** Whether a comment is a doc comment (`///`, `//!`, or a block comment opened with `/**` or `/*!`). */
