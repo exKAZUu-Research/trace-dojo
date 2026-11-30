@@ -1,7 +1,6 @@
 // code-gauge-allow-file fileNcss -- Evaluates typed Rust constants with shared projection and cycle state.
 import type { Expr, PathAst, Span, TypeAst } from './ast';
 import { forEachDirect } from './astWalk';
-import { settledDiscriminant } from './enumItems';
 import { FLOAT_LIMITS, floatConstant } from './floatLimits';
 import { Unifier } from './infer';
 import {
@@ -66,6 +65,9 @@ export function requiredConstInteger(
  * not evaluate in a type, or with `message` otherwise.
  */
 export function refuseConstInType(expr: Expr, scope: TypeScope, span: Span, message: string): never {
+  if (castsVariant(expr, scope)) {
+    compileError(span, '型の中の定数で、列挙子を as で整数にすることは、この採点環境では使えません。');
+  }
   if (holdsUnevaluated(expr, scope, new Set())) {
     compileError(span, '関数やメソッドの呼び出し、ブロックを型の中の定数に使うことは、この採点環境では使えません。');
   }
@@ -518,8 +520,7 @@ function constScalarCast(
   state: ConstEvaluation,
   evaluate: boolean
 ): ConstScalar | undefined {
-  const source =
-    constScalar(expr.operand, scope, state, undefined, evaluate) ?? fieldlessVariantScalar(expr.operand, scope);
+  const source = constScalar(expr.operand, scope, state, undefined, evaluate);
   if (!source) return;
   const type = lowerType(expr.type, scope);
   const numeric = source.type.kind === 'int' || source.type.kind === 'float';
@@ -533,15 +534,25 @@ function constScalarCast(
   }
 }
 
-/** A variant of an enum whose variants all have no fields (`A::X`), which only casts to an integer (`A::X as isize`). */
-function fieldlessVariantScalar(expr: Expr, scope: TypeScope): ConstScalar | undefined {
-  if (expr.kind !== 'path' || expr.path.segments[0].qualified) return;
-  const found = namedVariant(expr.path, scope);
-  if (!found || found.def.kind !== 'enum' || found.def.params.length > 0) return;
-  const { def, variant } = found;
-  if (def.variants.some(({ shape }) => shape !== 'unit')) return;
-  const value = settledDiscriminant(def, variant);
-  return value === undefined ? undefined : { type: adt(def, []), value };
+/** Whether a constant casts an enum's variant to an integer (`A::X as isize`), which this does not evaluate in a type. */
+function castsVariant(expr: Expr, scope: TypeScope, seen = new Set<ConstDef>()): boolean {
+  if (expr.kind === 'cast') {
+    const operand = bracedExpression(expr.operand);
+    if (operand.kind === 'path' && !operand.path.segments[0].qualified && namedVariant(operand.path, scope))
+      return true;
+  }
+  if (expr.kind === 'path') {
+    const named = scalarConstant(expr.path, scope);
+    if (named?.def.ast.value && !seen.has(named.def)) {
+      seen.add(named.def);
+      if (castsVariant(named.def.ast.value, constantScope(named.def, named.selfType, scope), seen)) return true;
+    }
+  }
+  let found = false;
+  forEachDirect(expr, (child) => {
+    found ||= castsVariant(child, scope, seen);
+  });
+  return found;
 }
 
 function namedVariant(path: PathAst, scope: TypeScope): { def: AdtDef; variant: number } | undefined {
