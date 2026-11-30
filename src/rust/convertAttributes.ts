@@ -82,7 +82,7 @@ const REPR_NAMES = new Set(['C', 'Rust', 'transparent', 'packed', 'align', ...IN
 function checkReprArgs(args: Node | null, span: Span): void {
   // A bare `#[repr]` is malformed; an empty `#[repr()]` asks for nothing, which rustc accepts.
   if (!args) syntaxError(span, '#[repr] には、表現（C や u8 など）を書いてください（E0539）。');
-  const parts = args.namedChildren.filter((child) => !isComment(child));
+  const parts = argumentNodes(args.namedChildren);
   for (const [index, part] of parts.entries()) {
     if (part.type === 'token_tree' && ['align', 'packed'].includes(parts[index - 1]?.text ?? '')) continue;
     if (!['identifier', 'primitive_type'].includes(part.type) || !REPR_NAMES.has(part.text)) {
@@ -207,7 +207,7 @@ export class AttributeReader {
 
   private derive(node: Node, args: Node | null, attrs: Attributes): void {
     if (!args) unavailable(this.span(node), `属性（${node.text}）`);
-    for (const token of args.namedChildren.filter((child) => !isComment(child))) {
+    for (const token of argumentNodes(args.namedChildren)) {
       if (token.type !== 'identifier') unavailable(this.span(token), `#[derive] の中の ${token.text}`);
       if (!DERIVABLE.has(token.text)) unavailable(this.span(token), `#[derive(${token.text})]`);
       attrs.derives.push({ name: token.text, span: this.span(token) });
@@ -263,7 +263,7 @@ export class AttributeReader {
 }
 
 function cfgTokens(tree: Node): Node[] {
-  return tree.children.slice(1, -1).filter((child) => !isComment(child));
+  return argumentNodes(tree.children.slice(1, -1));
 }
 
 function topLevelComma(tokens: Node[]): number {
@@ -277,4 +277,20 @@ function splitTopLevel(tokens: Node[]): Node[][] {
     else parts.at(-1)!.push(token);
   }
   return parts.filter((part) => part.length > 0);
+}
+
+/** An attribute's argument tokens without comments; a doc comment among them is an error, as rustc reports. */
+function argumentNodes(nodes: Node[]): Node[] {
+  const doc = nodes.find(isDocComment);
+  if (doc) {
+    const { row, column } = doc.startPosition;
+    syntaxError({ row, col: column + 1 }, '属性の引数の中には、doc コメント（/// や //!）を書けません。');
+  }
+  return nodes.filter((node) => !isComment(node));
+}
+
+/** Whether a comment is a doc comment (`///`, `//!`, or a block comment opened with `/**` or `/*!`). */
+function isDocComment(node: Node): boolean {
+  if (node.type === 'line_comment') return /^\/\/[/!](?!\/)/.test(node.text);
+  return node.type === 'block_comment' && /^\/\*[*!](?![*/])/.test(node.text);
 }
