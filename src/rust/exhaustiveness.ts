@@ -173,8 +173,11 @@ function lowerConstantValue(value: Known | undefined): Pat {
   return { kind: 'ctor', ctor, args: [] };
 }
 
-/** The constructors of a type and their arities, or undefined for types with infinitely many values. */
-function constructorsOf(type: Type): { ctor: string; types: Type[] }[] | undefined {
+/**
+ * The constructors of a type and their arities, or undefined for types with infinitely many values. `behindRef` tells
+ * that the place is reached through a reference, where rustc keeps every variant.
+ */
+function constructorsOf(type: Type, behindRef = false): { ctor: string; types: Type[] }[] | undefined {
   const t = normalize(shallow(type));
   switch (t.kind) {
     case 'bool': {
@@ -187,9 +190,11 @@ function constructorsOf(type: Type): { ctor: string; types: Type[] }[] | undefin
       return [{ ctor: 'tuple', types: t.elems }];
     }
     case 'ref': {
-      // A reference is a value even when what it points to has none (`&Infallible`), as rustc treats it.
-      const target = constructorsOf(t.target);
-      return target?.length === 0 ? undefined : target;
+      // A reference is a value even when what it points to has none (`&Infallible`), as rustc treats it; the places
+      // inside it are behind it too, which their types as references carry on.
+      const target = constructorsOf(t.target, true);
+      if (target?.length === 0) return undefined;
+      return target?.map(({ ctor, types }) => ({ ctor, types: types.map((elem) => behindReference(elem)) }));
     }
     case 'adt': {
       // std's enums are matched by their variants, but for the `#[non_exhaustive]` ones, which need a `_` arm; its
@@ -203,8 +208,9 @@ function constructorsOf(type: Type): { ctor: string; types: Type[] }[] | undefin
         types: variant.fields.map((field) => substituteParams(field.type, subst)),
       }));
       // A variant with a field of no value (`Err` of `Result<u32, Infallible>`) has no value either, which rustc's
-      // exhaustiveness leaves out; a type being checked further out is taken as having values.
-      if (emptinessChecks.has(t.def)) return variants;
+      // exhaustiveness leaves out of a place not behind a reference; a type being checked further out is taken as
+      // having values.
+      if (behindRef || emptinessChecks.has(t.def)) return variants;
       emptinessChecks.add(t.def);
       try {
         return variants.filter(({ types }) => !types.some(isEmptyType));
@@ -216,6 +222,11 @@ function constructorsOf(type: Type): { ctor: string; types: Type[] }[] | undefin
       return undefined;
     }
   }
+}
+
+function behindReference(type: Type): Type {
+  const t = shallow(type);
+  return t.kind === 'ref' ? t : { kind: 'ref', mutable: false, target: t };
 }
 
 /** The definitions whose variants are being checked for a field of no value, which a recursive type reaches again. */
