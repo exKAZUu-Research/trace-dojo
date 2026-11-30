@@ -438,25 +438,17 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
   ): Compiled {
     const awaits = this.awaitsHere(expression.sections);
     const target = this.decidingValue(this.compileExpression(expression.target, context), expression.sections);
-    const slot = this.fn.allocateSlot();
-    this.fn.info.locals[slot] = { name: '\0', type: target.type };
+    const slot = awaits ? undefined : this.fn.allocateSlot();
+    if (slot !== undefined) this.fn.info.locals[slot] = { name: '\0', type: target.type };
     const nullAware = expression.sections[0]?.nullAware ?? false;
     this.skipOnNull(target, nullAware);
     const receiver: Compiled = {
       type: nullAware ? nonNullable(target.type) : target.type,
-      run: (frame) => (frame.locals[slot] as Cell).v,
+      run: slot === undefined ? target.run : (frame) => (frame.locals[slot] as Cell).v,
       isConst: false,
     };
     const targetRun = target.run;
     const isShorted = (frame: Frame): boolean => nullAware && targetRun(frame) === undefined;
-    // When a section awaits, the receiver and every section are ordered parts, each section guarded by a null-aware
-    // cascade's receiver, so that a section runs before the awaits of the sections after it.
-    if (awaits) {
-      this.addStep((frame) => {
-        frame.locals[slot] = new Cell(targetRun(frame));
-        return;
-      });
-    }
     const sections = expression.sections.map((section) =>
       this.compileGuarded(
         (frame) => !isShorted(frame),
@@ -471,17 +463,8 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
         }
       )
     );
-    if (awaits) {
-      return {
-        type: target.type,
-        run: (frame) => {
-          frame.locals[slot] = undefined;
-          return isShorted(frame) ? undefined : targetRun(frame);
-        },
-        isConst: false,
-      };
-    }
-    return { type: target.type, run: cascadeRun(targetRun, slot, nullAware, sections), isConst: false };
+    const run = slot === undefined ? targetRun : cascadeRun(targetRun, slot, nullAware, sections);
+    return { type: target.type, run, isConst: false };
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Each branch is one of the cases Dart distinguishes for this construct.

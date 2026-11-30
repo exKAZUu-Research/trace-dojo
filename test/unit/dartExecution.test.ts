@@ -10793,6 +10793,28 @@ test.each([
   expect(executeProgram('dart', `${declaration}\nvoid main() {}`)).toMatchObject({ kind: 'compileError' });
 });
 
+test('Dart releases discarded cascade receivers after an asynchronous exception', () => {
+  const program = `class Box {
+  final turtle = Turtle(1, 1);
+  void accept(int value) {}
+}
+Future<int> fail() async => throw Exception('failed');
+Future<void> main() async {
+  try {
+    Box()..accept(await fail());
+  } catch (_) {
+    print('caught');
+  }
+  final probe = Turtle(0, 0);
+  probe.canMoveForward();
+}`;
+  expect(executeProgram('dart', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'caught\n',
+    finalTurtles: [{ x: 0, y: 0 }],
+  });
+});
+
 test('a file write opens the file when called and lands after the code that wrote it, as the SDK does', () => {
   // Expected output from Dart SDK 3.13.7.
   const written = `import 'dart:io';
