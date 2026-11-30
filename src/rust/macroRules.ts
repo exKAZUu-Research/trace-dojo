@@ -3,7 +3,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import type { Span } from './ast';
 import { INNER_ATTRIBUTE_PLACE, innerDocText, rejectAttributeDocComments } from './convertAttributes';
 import { hygienic, isFormatMacro, leafText, opensClosure } from './macroHygiene';
-import { beginsItem, isPathStart, itemEnd, matchLiteral } from './macroItems';
+import { barePath, beginsItem, isPathStart, isPlainPathType, itemEnd, matchLiteral } from './macroItems';
 
 /**
  * A token of a macro's input or rules: a single token, or a group in delimiters with the tokens inside. `spaced` tells
@@ -19,10 +19,15 @@ export type Token =
       tokens: Token[];
       spaced?: boolean;
       closeSpaced?: boolean;
-      /** An `expr` variable's tokens, which keep one operand as parentheses would but which `stringify!` shows bare. */
+      /**
+       * An `expr`, `ty` or `path` variable's tokens, which stay one node as parentheses would but which `stringify!`
+       * shows bare.
+       */
       invisible?: true;
       /** A `literal` variable's tokens, which stay grouped only where a postfix operator follows them. */
       literal?: true;
+      /** A `ty` or `path` variable's plain path, which stays grouped only before `::`. */
+      path?: true;
     };
 
 type Part =
@@ -455,7 +460,11 @@ function transcribe(parts: Part[], bindings: Map<string, Binding>): Token[] {
       }
     }
   }
-  return stringified(out.flatMap((token, index) => (bareLiteral(token, out[index + 1]) ? token.tokens : [token])));
+  return stringified(
+    out.flatMap((token, index) =>
+      bareLiteral(token, out[index + 1]) || barePath(token, out[index + 1]) ? token.tokens : [token]
+    )
+  );
 }
 
 /**
@@ -550,7 +559,7 @@ function writtenText(tokens: Token[], top = true, tight = false): string {
     .join('');
 }
 
-/** A group's text: its brackets and what is in them, which an `expr` variable's invisible group shows bare. */
+/** A group's text: its brackets and what is in them, which a variable's invisible group shows bare. */
 function groupText(group: Token & { kind: 'group' }, first: boolean, tight: boolean): string {
   const bracket = group.open === '(' || group.open === '[';
   const inner = writtenText(group.tokens, group.invisible ? first : false, bracket || tight);
@@ -592,6 +601,11 @@ function transcribeVar(name: string, bindings: Map<string, Binding>): Token[] {
   }
   if (binding.fragment === 'literal') {
     return [{ kind: 'group', open: '(', close: ')', tokens: binding.tokens, invisible: true, literal: true }];
+  }
+  // A type stays one type, which binds no operator and takes no more segments (`&$t` of `dyn A + B`, `$t::MAX`).
+  if (binding.fragment === 'ty' || binding.fragment === 'path') {
+    const path = binding.fragment === 'path' || isPlainPathType(binding.tokens);
+    return [{ kind: 'group', open: '(', close: ')', tokens: binding.tokens, invisible: true, ...(path && { path }) }];
   }
   // A statement stays one statement whatever follows it, as rustc keeps it one node: `$a $b` of `let x = 5` and `x`.
   if (binding.fragment === 'stmt' && !endsStatement(binding.tokens)) {

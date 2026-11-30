@@ -65,3 +65,23 @@ export function beginsItem(tokens: Token[], start: number): boolean {
 export function isPathStart(text: string | undefined): boolean {
   return text !== undefined && (text === '::' || /^(?:r#)?[\p{L}_][\p{L}\p{N}_]*$/u.test(text));
 }
+
+/**
+ * Whether a `ty` variable's type is a plain path (`S`, `Vec<i32>`), which rustc also reads as the path of an expression
+ * or a pattern (`$t { v: 1 }`, `$t(9)`).
+ */
+export function isPlainPathType(tokens: Token[]): boolean {
+  const first = leafText(tokens[0]);
+  if (!isPathStart(first) || NON_PATH_TYPE_KEYWORDS.has(first!)) return false;
+  return tokens.every((token) => leafText(token) !== '+');
+}
+
+const NON_PATH_TYPE_KEYWORDS = new Set(['_', 'dyn', 'impl', 'fn', 'unsafe', 'extern', 'for']);
+
+/**
+ * Whether a plain path's group can go: rustc keeps it one path, which takes no more segments (`$t::MAX` of `i16` is an
+ * error, unlike `<$t>::MAX`), and which reads as a type, an expression's path or a pattern's path anywhere else.
+ */
+export function barePath(token: Token, next: Token | undefined): token is Token & { kind: 'group' } {
+  return token.kind === 'group' && token.path === true && leafText(next) !== '::';
+}
