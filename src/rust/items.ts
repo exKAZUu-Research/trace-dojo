@@ -1334,7 +1334,7 @@ export function resolveTraitPath(path: PathAst, scope: TypeScope, self?: Type): 
       continue;
     }
     // std's iterators have no `IntoIter` types to match a binding of it against.
-    if (def.builtin === 'IntoIterator' && assoc.name === 'IntoIter') {
+    if (assoc.name === 'IntoIter' && bindsIntoIter(def)) {
       compileError(assoc.span, 'IntoIterator の IntoIter を指定することは、この採点環境では使えません。');
     }
     checkAssocBinding({ trait: def, args }, assoc, self);
@@ -1342,6 +1342,15 @@ export function resolveTraitPath(path: PathAst, scope: TypeScope, self?: Type): 
   }
   const ref: TraitRef = item ? { trait: def, args, item } : { trait: def, args };
   return assocs.size > 0 ? { ...ref, assoc: assocs } : ref;
+}
+
+/** Whether `Trait<IntoIter = T>` binds std's `IntoIterator::IntoIter`: on it, or on a trait over it not declaring one. */
+function bindsIntoIter(def: TraitDef): boolean {
+  if (def.builtin === 'IntoIterator') return true;
+  if (def.assocTypes.has('IntoIter')) return false;
+  return allSupertraits([{ trait: def, args: def.params.map((param): Type => ({ kind: 'param', param })) }]).some(
+    (bound) => bound.trait.builtin === 'IntoIterator'
+  );
 }
 
 /**
