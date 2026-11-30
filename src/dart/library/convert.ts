@@ -128,22 +128,14 @@ class _UnicodeSubsetEncoder extends Converter<String, List<int>> {
   final int _subsetMask;
   const _UnicodeSubsetEncoder(this._subsetMask);
   _Uint8List convert(String string, [int start = 0, int? end]) {
-    var stringLength = string.length;
-    end = RangeError.checkValidRange(start, end, stringLength);
-    var length = end - start;
-    var result = _Uint8List(length);
-    for (var i = 0; i < length; i++) {
-      var codeUnit = string.codeUnitAt(start + i);
-      if ((codeUnit & ~_subsetMask) != 0) {
-        throw ArgumentError.value(string, "string", "Contains invalid characters.");
-      }
-      result[i] = codeUnit;
-    }
-    return result;
+    end = RangeError.checkValidRange(start, end, string.length);
+    return _encodeUnicodeSubset(string, start, end, _subsetMask, false) as _Uint8List;
   }
   Stream<List<int>> bind(Stream<String> stream) =>
       Stream<List<int>>.eventTransformed(stream, (EventSink<List<int>> sink) => _UnicodeSubsetEncoderSink(_subsetMask, sink));
 }
+
+external List<int> _encodeUnicodeSubset(String source, int start, int end, int mask, bool stream);
 
 final class AsciiEncoder extends _UnicodeSubsetEncoder {
   const AsciiEncoder() : super(_asciiMask);
@@ -167,15 +159,7 @@ class _UnicodeSubsetEncoderSink implements EventSink<String> {
 
   void addSlice(String source, int start, int end, bool isLast) {
     RangeError.checkValidRange(start, end, source.length);
-    for (var i = start; i < end; i++) {
-      var codeUnit = source.codeUnitAt(i);
-      if ((codeUnit & ~_subsetMask) != 0) {
-        throw ArgumentError(
-          "Source contains invalid character with code point: $codeUnit.",
-        );
-      }
-    }
-    _sink.add(source.codeUnits.sublist(start, end));
+    _sink.add(_encodeUnicodeSubset(source, start, end, _subsetMask, true));
     if (isLast) {
       close();
     }

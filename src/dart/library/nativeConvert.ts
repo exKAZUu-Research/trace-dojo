@@ -697,6 +697,28 @@ define('_tryDecodeUnicodeSubset', (runtime, _receiver, [list, start, end, mask, 
   return text.text();
 });
 
+define('_encodeUnicodeSubset', (runtime, _receiver, [source, start, end, mask, stream]) => {
+  const text = stringArg(runtime, source, 'source');
+  const from = Number(start);
+  const length = Number(end) - from;
+  const maximum = Number(mask);
+  runtime.spend(Math.ceil(length / 64));
+  const bytes = new Uint8Array(length);
+  for (let offset = 0; offset < length; offset++) {
+    // oxlint-disable-next-line unicorn/prefer-code-point -- Errors name the first UTF-16 code unit outside the subset.
+    const code = text.charCodeAt(from + offset);
+    if (code > maximum) {
+      if (stream === true)
+        runtime.throwError('ArgumentError', '', [`Source contains invalid character with code point: ${code}.`]);
+      runtime.throwError('ArgumentError', 'value', [text, 'string', 'Contains invalid characters.']);
+    }
+    bytes[offset] = code;
+  }
+  if (stream === true) return newList(runtime, interfaceType(coreTypes.int), Array.from(bytes, BigInt));
+  runtime.allocate(length + 1);
+  return new DartPackedList(runtime.links.classNamed('_Uint8List'), bytes);
+});
+
 define('_utf8Encode', (runtime, _receiver, [input, start = 0n, end]) => {
   const source = stringArg(runtime, input, 'input');
   const [from, to] = conversionRange(runtime, BigInt(source.length), start, end);

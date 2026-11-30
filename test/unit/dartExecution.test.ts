@@ -9971,6 +9971,18 @@ Future<void> main() async {
   expect(executeProgram('dart', source)).toMatchObject({ kind: 'executed', stdout: '100000\n'.repeat(4) });
 });
 
+test('ASCII and Latin-1 encode large strings within the execution budget', () => {
+  const source = `import 'dart:convert';
+Future<void> main() async {
+  final text = 'a' * 200000;
+  print(ascii.encode(text).length);
+  print(latin1.encode(text).length);
+  print((await Stream.value(text).transform(ascii.encoder).single).length);
+  print((await Stream.value(text).transform(latin1.encoder).single).length);
+}`;
+  expect(executeProgram('dart', source)).toMatchObject({ kind: 'executed', stdout: '200000\n'.repeat(4) });
+});
+
 test('a JSON string stream encodes a large text value within the execution budget', () => {
   const source = `import 'dart:convert';
 Future<void> main() async {
