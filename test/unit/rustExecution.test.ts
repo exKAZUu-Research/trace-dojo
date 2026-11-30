@@ -8882,6 +8882,30 @@ fn main() {
   });
 });
 
+test.each([
+  ['show(k)', '2'],
+  ['{ let y: &i32 = k; *y > 0 }', '2'],
+  ['{ let c = || show(k); c() }', '2'],
+  ['{ let _j = id(k); true }', 'E0507'],
+  ['{ let _j = k; true }', 'E0507'],
+  ['{ *k = 5; true }', 'compileError'],
+  ['bump(k)', 'compileError'],
+  ['{ let mut c = || *k = 3; c(); true }', 'compileError'],
+])('a match guard reads its ref mut binding, reborrowing it as & but not moving or writing it: %s', (guard, result) => {
+  const program = `fn show(x: &i32) -> bool { *x > 0 }
+fn bump(x: &mut i32) -> bool { *x += 1; true }
+fn id<T>(t: T) -> T { t }
+fn main() { let mut o = Some(1); match o { Some(ref mut k) if ${guard} => { *k += 1; println!("{}", k) } _ => {} } }`;
+  const execution = executeProgram('rust', program);
+  if (result === 'compileError') expect(execution.kind).toBe('compileError');
+  else if (result === 'E0507') {
+    expect(execution).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(result) })],
+    });
+  } else expect(execution).toMatchObject({ kind: 'executed', stdout: `${result}\n` });
+});
+
 test('a ty variable stands in type positions but heads no expression', () => {
   const program = `struct P { x: i32 }
 impl P { fn new(x: i32) -> P { P { x } } }

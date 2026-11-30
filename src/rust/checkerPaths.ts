@@ -52,6 +52,7 @@ export function pathExpr(c: Checker, expr: Extract<Expr, { kind: 'path' }>, expe
   if (res.kind === 'const' && res.def.ast.isMutable && c.body.rawBorrowing !== expr) {
     c.requireUnsafe(expr.span, 'static mut を使うこと');
   }
+  if (res.kind === 'local' || res.kind === 'capture') return guardView(res.local, expr, expected);
   return typeOfRes(c, res, expr.span, expected);
 }
 
@@ -66,7 +67,7 @@ export function typeOfRes(c: Checker, res: PathRes, span: Span, expected: Type |
   switch (res.kind) {
     case 'local':
     case 'capture': {
-      return guardView(res.local);
+      return res.local.type;
     }
     case 'fn': {
       const sig = c.instantiate(res.fn, res.typeArgs, span);

@@ -5,6 +5,7 @@ import type { Annotations, FnContext, LocalVar, MethodRes } from './annotations'
 import type { Block, Condition, Expr, FnItem, FormatArgs, Generics, MatchArm, Pattern, Span, Stmt } from './ast';
 import { forEachDirect, patternBindingParts, patternBindings } from './astWalk';
 import { boundOutlivesError } from './boundOutlives';
+import { guardReborrows } from './checkerPlaces';
 import {
   checkConstDrop,
   ConstLint,
@@ -676,7 +677,9 @@ export class BorrowChecker {
   private usePlace(expr: Extract<Expr, { kind: 'path' }>, state: State, mode: 'move' | 'read' | 'mut'): State {
     const place = this.placeOf(expr);
     if (!place) return state;
-    if (mode === 'move' && guardLent(place.root.type, expr.ty)) this.rejectGuardMoveAt(place.root, expr.span);
+    if (mode === 'move' && guardLent(place.root.type, expr.ty) && !guardReborrows.has(expr)) {
+      this.rejectGuardMoveAt(place.root, expr.span);
+    }
     return this.usePlaceAt(place, expr, state, mode);
   }
 
