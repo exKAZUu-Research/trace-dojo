@@ -91,6 +91,15 @@ function checkReprArgs(args: Node | null, span: Span): void {
   }
 }
 
+/** Records the integer representation of `#[repr(..)]`, of which an item takes at most one (E0566). */
+function readReprInt(args: Node | null, attrs: Attributes, span: Span): void {
+  for (const child of args?.namedChildren ?? []) {
+    if (!INT_NAMES.includes(child.text as IntName)) continue;
+    if (attrs.repr) syntaxError(span, '#[repr] に、整数の表現が二つあり、矛盾しています（E0566）。');
+    attrs.repr = child.text as IntName;
+  }
+}
+
 function partition<T>(items: T[], test: (item: T) => boolean): [T[], T[]] {
   return [items.filter(test), items.filter((item) => !test(item))];
 }
@@ -189,8 +198,7 @@ export class AttributeReader {
       }
       case 'repr': {
         checkReprArgs(args, span);
-        const int = args?.namedChildren.find((child) => INT_NAMES.includes(child.text as IntName))?.text;
-        if (int) attrs.repr = int as IntName;
+        readReprInt(args, attrs, span);
         attrs.hasRepr = true;
         return true;
       }
