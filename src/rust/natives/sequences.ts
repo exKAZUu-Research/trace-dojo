@@ -603,8 +603,14 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
   dedup_by: ([self, f], ctx) =>
     dedupBy(vec(self), (current, kept) => call(ctx, f, [current, kept]) as boolean, dropOne(ctx)),
   dedup_by_key: ([self, f], ctx) => dedupBy(vec(self), compareByKey(ctx, f, valuesEqual), dropOne(ctx)),
-  resize: ([self, newLen, value], ctx) =>
-    resizeVec(ctx, vec(self), newLen as bigint, (last) => (last ? value : cloneValue(elemType(ctx), value))),
+  resize: ([self, newLen, value], ctx) => {
+    const items = vec(self);
+    const grows = (newLen as bigint) > BigInt(items.length);
+    resizeVec(ctx, items, newLen as bigint, (last) => (last ? value : cloneValue(elemType(ctx), value)));
+    // The value goes into the last new slot; when nothing grows it is dropped, after the removed elements.
+    if (!grows) dropRemoved(ctx, [value]);
+    return UNIT_VALUE;
+  },
   resize_with: ([self, newLen, f], ctx) => resizeVec(ctx, vec(self), newLen as bigint, () => call(ctx, f, [])),
   split_off: ([self, at], ctx) => {
     const items = vec(self);
@@ -629,7 +635,7 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
 
 function resizeVec(ctx: NativeContext, items: Value[], newLen: bigint, create: (last: boolean) => Value): Value {
   const additional = newLen - BigInt(items.length);
-  if (additional < 0n) items.length = Number(newLen);
+  if (additional < 0n) dropRemoved(ctx, items.splice(Number(newLen)));
   else if (additional > 0n) {
     const length = items.length + allocVecElements(ctx, items.length, additional, sizeOf(elemType(ctx)));
     while (items.length < length) {
