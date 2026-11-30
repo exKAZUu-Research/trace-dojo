@@ -279,7 +279,7 @@ export class ConstLint {
       case 'match': {
         const scrutinee = this.expr(expr.scrutinee);
         if (this.patternEvaluation) return this.constantMatch(scrutinee, expr.arms);
-        this.match(scrutinee, expr.arms);
+        this.match(scrutinee, expr.arms, this.isPlace(expr.scrutinee));
         return undefined;
       }
       case 'struct': {
@@ -566,8 +566,11 @@ export class ConstLint {
     return undefined;
   }
 
-  /** Checks the arms a known scrutinee may reach: those before and at the first arm whose pattern surely matches. */
-  private match(scrutinee: Known | undefined, arms: MatchArm[]): void {
+  /**
+   * Checks the arms a known scrutinee may reach: those before and at the first arm whose pattern surely matches, leaving
+   * out an arm whose guard is false with what is known.
+   */
+  private match(scrutinee: Known | undefined, arms: MatchArm[], scrutineeIsPlace: boolean): void {
     // A scrutinee that never finishes reaches no arm.
     if (this.diverged) return;
     this.endBlock();
@@ -576,9 +579,10 @@ export class ConstLint {
     for (const arm of arms) {
       const matches = this.matchesPattern(arm.pattern, scrutinee);
       if (matches === false) continue;
-      // rustc binds a guarded arm's variables through a reference for the guard, so it knows no value of them.
-      const known = matches === true && !afterGuard && !arm.guard ? scrutinee : undefined;
-      allDiverge = this.matchArm(arm, known, afterGuard) && allDiverge;
+      const value = matches === true && !afterGuard ? scrutinee : undefined;
+      const result = this.matchArm(arm, value, afterGuard, scrutineeIsPlace);
+      if (result === 'guardFails') continue;
+      allDiverge = result && allDiverge;
       if (matches === true && !arm.guard) break;
       afterGuard ||= arm.guard !== undefined;
     }
@@ -586,21 +590,39 @@ export class ConstLint {
   }
 
   /**
-   * Checks one arm a match may reach, telling whether it diverges. An arm after a guard is reached both from the match
-   * and from the failed guard, where rustc forgets what it knew of the variables; it knows them again after the
-   * match, except those the arm assigns.
+   * Checks one arm a match may reach, telling whether it diverges, or that its guard is false with what is known, which
+   * leaves its body unchecked. A guard sees the arm's variables through references, whose values rustc does not know;
+   * the body knows them only when the scrutinee is a value, not a place a guard borrows. An arm after a guard is reached
+   * both from the match and from the failed guard, where rustc forgets what it knew of the variables; it knows them
+   * again after the match, except those the arm assigns.
    */
-  private matchArm(arm: MatchArm, value: Known | undefined, afterGuard: boolean): boolean {
+  private matchArm(
+    arm: MatchArm,
+    value: Known | undefined,
+    afterGuard: boolean,
+    scrutineeIsPlace: boolean
+  ): boolean | 'guardFails' {
     const saved = afterGuard ? new Map(this.known) : undefined;
     if (saved) this.known.clear();
-    this.bind(arm.pattern, value);
-    for (const cond of arm.guard ?? []) this.condition(cond);
-    // rustc drops an arm whose guard is the literal `false` before it lints, but lints one whose guard only folds to
-    // false (`x if x > 10` with `x` known to be 5).
-    const dropped = arm.guard?.some((cond) => cond.kind === 'expr' && cond.expr.kind === 'bool' && !cond.expr.value);
-    const diverges = dropped || this.branch(() => this.expr(arm.body));
+    this.bind(arm.pattern, arm.guard ? undefined : value);
+    const guardFails = arm.guard?.some((cond) => this.condition(cond) === false && cond.kind === 'expr');
+    if (guardFails) {
+      if (saved) this.restoreKnown(saved);
+      return 'guardFails';
+    }
+    if (arm.guard && !scrutineeIsPlace) this.bind(arm.pattern, value);
+    const diverges = this.branch(() => this.expr(arm.body));
     if (saved) this.restoreKnown(saved);
     return diverges;
+  }
+
+  /** Whether an expression is a place (a variable or a static, a field, an index or a dereference), not a value. */
+  private isPlace(expr: Expr): boolean {
+    if (expr.kind === 'path') {
+      const res = this.annotations.paths.get(expr);
+      return res?.kind !== 'const' || res.def.ast.isStatic === true;
+    }
+    return expr.kind === 'field' || expr.kind === 'index' || (expr.kind === 'unary' && expr.op === '*');
   }
 
   /** Takes back what was known before an arm, forgetting the variables the arm gave a value. */
