@@ -18,8 +18,6 @@ export interface ProgramOutput {
 
 /** The working directory, which relative paths start from. */
 export const WORKING_DIRECTORY = '/';
-/** The path that reads standard input as a file, as on Linux. */
-export const STDIN_PATH = '/dev/stdin';
 export type StandardStreamName = 'stdin' | 'stdout' | 'stderr';
 export const UTF8_ENCODER = new TextEncoder();
 export const UTF8_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });

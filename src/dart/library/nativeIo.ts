@@ -3,8 +3,6 @@ import {
   FileSystemError,
   type FileSystemErrorCode,
   parentOf,
-  resolvePath,
-  STDIN_PATH,
   type VirtualFileSystem,
 } from '../../interpreter/programIo';
 import type { Runtime } from '../runtime';
@@ -188,19 +186,14 @@ define('_File._read', (runtime, _self, [path, failure]) => readFileAt(runtime, p
 define('_File._peek', (runtime, _self, [path, failure]) => readFileAt(runtime, path, failure, false));
 
 /**
- * The paths at which the VM reads its standard input as a file: ProgramIO's, and the descriptor's own, which the
- * shared file system does not know and only Dart reads here, leaving other languages' readers as they are.
- */
-const STDIN_PATHS = new Set([STDIN_PATH, '/dev/fd/0']);
-
-/**
- * A file's text, where `/dev/stdin` gives standard input, as ProgramIO's readers of every language do: what remains
- * of it for a read, which consumes it, and for a length or an open, which do not, as the VM answers for standard input
- * that a pipe gives.
+ * A file's text, where a path the shared file system resolves to standard input (`/dev/stdin`, `/dev/fd/0`) gives
+ * it, as ProgramIO's readers of every language do: what remains of it for a read, which consumes it, and for a length
+ * or an open, which do not, as the VM answers for standard input that a pipe gives.
  */
 function readFileAt(runtime: Runtime, path: Value, failure: Value, consumes: boolean): string {
   const filePath = stringArg(runtime, path, 'path');
-  if (STDIN_PATHS.has(resolvePath(filePath))) {
+  const stream = withFileErrors(runtime, failure as string, () => filesOf(runtime).resolveStreamPath(filePath));
+  if (stream === 'stdin') {
     if (consumes) return restOfStdin(runtime);
     const { reader } = runtime.io.stdin;
     return reader.text.slice(reader.position);
