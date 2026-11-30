@@ -8886,6 +8886,8 @@ test.each([
   ['show(k)', '2'],
   ['k.is_positive() && k.pow(2) == 1', '2'],
   ['{ let r = k as &i32; *r > 0 }', '2'],
+  ['{ let y = k as &mut i32; *y = 5; true }', 'compileError'],
+  ['{ let p = k as *mut i32; unsafe { *p = 7 }; true }', 'compileError'],
   ['{ let y: &i32 = k; *y > 0 }', '2'],
   ['{ let c = || show(k); c() }', '2'],
   ['{ let _j = id(k); true }', 'E0507'],

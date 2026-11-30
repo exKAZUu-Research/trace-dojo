@@ -69,14 +69,15 @@ export function withGuardLocals(locals: LocalVar[], run: () => void): void {
 }
 
 /**
- * Rejects a use of a guard's `&mut` binding (a `ref mut` binding's) where `&mut` is expected (`bump(k)` for
- * `x: &mut i32`, `mem::take(s)`): the guard sees it only as shared, so it cannot lend it mutably (E0596).
+ * Rejects a use of a guard's `&mut` binding (a `ref mut` binding's) where `&mut` or `*mut` is expected (`bump(k)` for
+ * `x: &mut i32`, `mem::take(s)`, `k as *mut i32`): the guard sees it only as shared, so it cannot lend it mutably (E0596).
  */
 export function rejectGuardMutReborrow(local: LocalVar, span: Span, expected: Type | undefined): void {
   const t = shallow(local.type);
   const wanted = expected && shallow(expected);
   if (t.kind !== 'ref' || !t.mutable || !guardLocals.has(local)) return;
-  if (wanted?.kind === 'ref' && wanted.mutable) compileError(span, guardMessage(local));
+  const mutPointer = wanted?.kind === 'adt' && wanted.def.builtin === 'MutPtr';
+  if ((wanted?.kind === 'ref' && wanted.mutable) || mutPointer) compileError(span, guardMessage(local));
 }
 
 function guardMessage(local: LocalVar): string {
