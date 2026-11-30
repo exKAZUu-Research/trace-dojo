@@ -551,9 +551,9 @@ test('numeric declaration type confusion produces a repairable truncation error'
     format: 'bugFix',
     seed: 'numeric-type',
   });
-  expect(generated).toBeDefined();
+  expect(generated?.displayProgram).toBe(text.replace('double n', 'int n'));
   if (!generated) throw new Error('Missing numeric mutation');
-  expect(await gradeFillInBlankCode(nodeRunner, generated, text.replace('double n', 'int n'))).toMatchObject({
+  expect(await gradeFillInBlankCode(nodeRunner, generated, generated.displayProgram)).toMatchObject({
     status: 'incorrect',
     detail: 'The final state differs from the expected one.',
   });
