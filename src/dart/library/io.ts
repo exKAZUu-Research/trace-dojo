@@ -390,7 +390,8 @@ class Stdin extends Stream<List<int>> {
   set lineMode(bool enabled) => throw const StdinException("Error setting terminal line mode", _notTerminal);
   String? readLineSync({Encoding encoding = utf8, bool retainNewlines = false}) {
     _requireUtf8(encoding);
-    return _readLine(retainNewlines);
+    final line = _readLine(retainNewlines);
+    return line is List<int> ? encoding.decode(line as List<int>) : line as String?;
   }
   int readByteSync() => _readByte();
   StreamSubscription<List<int>> listen(void onData(List<int> event)?,
@@ -400,7 +401,7 @@ class Stdin extends Stream<List<int>> {
         .where((bytes) => bytes.isNotEmpty)
         .listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
   }
-  external static String? _readLine(bool retainNewlines);
+  external static Object? _readLine(bool retainNewlines);
   external static int _readByte();
   external static List<int> _readRest();
   // The native reader owns stdin's state: open, listened to (a single-subscription stream), or read to its end.
@@ -586,7 +587,7 @@ class _File extends FileSystemEntity implements File {
   File copySync(String newPath) {
     final failure = "Cannot copy file to '" + newPath + "'";
     _requireFile(failure);
-    _write(newPath, _read(path, failure), false, failure, path);
+    _write(newPath, _read(path, failure) as String, false, failure, path);
     return File(newPath);
   }
   Future<File> copy(String newPath) => Future(() => copySync(newPath));
@@ -602,12 +603,16 @@ class _File extends FileSystemEntity implements File {
     throw PathNotFoundException(path, const OSError("No such file or directory", 2), failure);
   }
   int lengthSync() => _length(path, "Cannot retrieve length of file");
-  /** The file's contents as stored, which its bytes encode. */
-  String _readStored() => _read(path, "Cannot open file");
   Future<int> length() => Future(lengthSync);
   String readAsStringSync({Encoding encoding = utf8}) {
     _requireUtf8(encoding);
-    return _withoutBom(_readStored());
+    final stored = _read(path, "Cannot open file");
+    if (stored is String) return _withoutBom(stored as String);
+    try {
+      return encoding.decode(stored as List<int>);
+    } on FormatException {
+      throw FileSystemException("Failed to decode data using encoding 'utf-8'", path);
+    }
   }
   Future<String> readAsString({Encoding encoding = utf8}) => Future(() => readAsStringSync(encoding: encoding));
   List<String> readAsLinesSync({Encoding encoding = utf8}) =>
@@ -676,7 +681,7 @@ class _File extends FileSystemEntity implements File {
       yield bytes;
     }
   }
-  external static String _read(String path, String failure);
+  external static Object _read(String path, String failure);
   external static List<int> _readBytes(String path, String failure);
   external static int _length(String path, String failure);
   external static void _write(String path, String contents, bool append, String failure, [String? shownPath]);

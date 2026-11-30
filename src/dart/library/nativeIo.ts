@@ -10,7 +10,7 @@ import type { Runtime } from '../runtime';
 import { coreTypes, interfaceType } from '../types';
 import { type DartObject, DartPackedList, type NativeState, type Value } from '../values';
 import { STRICT_UTF8, textOfWrittenBytes } from './nativeConvert';
-import { define, intArg, stringArg, throwUnavailable } from './nativeSupport';
+import { define, intArg, newList, stringArg, throwUnavailable } from './nativeSupport';
 
 /**
  * The OS error the VM reports with each failure, as macOS words and numbers it; Linux numbers ENOTEMPTY 39 instead.
@@ -139,22 +139,22 @@ define('Stdin._listen', (runtime) => {
 define('Stdin._readLine', (runtime, _self, [retainNewlines]) => {
   const state = readOpenStdin(runtime);
   const { reader } = runtime.io.stdin;
-  if (state.pendingBytes.length > 0) {
-    // The line starts inside the character readByteSync began, which the VM fails to decode, dropping the line.
-    state.pendingBytes = [];
-    for (let character = reader.read(); character !== undefined && character !== '\n'; character = reader.read()) {
-      // Each character of the line is dropped.
-    }
-    return runtime.throwError('FormatException', '', ['Unexpected extension byte', undefined, 0n]);
-  }
-  if (reader.isAtEnd) return;
+  const pending = state.pendingBytes;
+  if (pending.length === 0 && reader.isAtEnd) return;
+  state.pendingBytes = [];
   let line = '';
   for (let character = reader.read(); character !== undefined; character = reader.read()) {
     if (character === '\n') {
-      if (retainNewlines === true) return withoutBom(`${line}\n`);
-      return withoutBom(line.endsWith('\r') ? line.slice(0, -1) : line);
+      if (retainNewlines === true) line += '\n';
+      else if (line.endsWith('\r')) line = line.slice(0, -1);
+      break;
     }
     line += character;
+  }
+  // The codec needs the original continuation bytes when a byte read stopped inside a UTF-8 character.
+  if (pending.length > 0) {
+    const bytes = encodeStdinBytes(line, pending);
+    return newList(runtime, interfaceType(coreTypes.int), Array.from(bytes, BigInt));
   }
   return withoutBom(line);
 });
@@ -215,8 +215,9 @@ function readFileAt(runtime: Runtime, path: Value, failure: Value, form: 'text' 
   const filePath = stringArg(runtime, path, 'path');
   const stream = withFileErrors(runtime, failure as string, () => filesOf(runtime).resolveStreamPath(filePath));
   if (stream === 'stdin') {
+    const hasContinuationBytes = stdinStateOf(runtime).pendingBytes.length > 0;
     const bytes = remainingStdinBytes(runtime, form !== 'length');
-    if (form === 'text') return decodeStdinFile(runtime, filePath, bytes);
+    if (form === 'text' && !hasContinuationBytes) return STRICT_UTF8.decode(bytes);
     return form === 'length' ? BigInt(bytes.length) : packedBytes(runtime, bytes);
   }
   const text = withFileErrors(runtime, failure as string, () => filesOf(runtime).readFile(filePath));
@@ -231,22 +232,18 @@ function remainingStdinBytes(runtime: Runtime, consume: boolean): Uint8Array {
   const { reader } = runtime.io.stdin;
   const text = consume ? reader.readRest() : reader.text.slice(reader.position);
   runtime.spendString(text.length);
-  const remaining = UTF8_ENCODER.encode(text);
   const pending = state.pendingBytes;
+  if (consume) state.pendingBytes = [];
+  return encodeStdinBytes(text, pending);
+}
+
+function encodeStdinBytes(text: string, pending: readonly number[]): Uint8Array {
+  const remaining = UTF8_ENCODER.encode(text);
   if (pending.length === 0) return remaining;
   const bytes = new Uint8Array(pending.length + remaining.length);
   bytes.set(pending);
   bytes.set(remaining, pending.length);
-  if (consume) state.pendingBytes = [];
   return bytes;
-}
-
-function decodeStdinFile(runtime: Runtime, path: string, bytes: Uint8Array): string {
-  try {
-    return STRICT_UTF8.decode(bytes);
-  } catch {
-    return runtime.throwError('FileSystemException', '', ["Failed to decode data using encoding 'utf-8'", path]);
-  }
 }
 
 function packedBytes(runtime: Runtime, bytes: Uint8Array): Value {

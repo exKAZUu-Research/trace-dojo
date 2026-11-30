@@ -11208,6 +11208,24 @@ void main() {
   });
 });
 
+test('Dart stdin applies the UTF-8 decoding policy after a partial byte read', () => {
+  const program = `import 'dart:convert';
+import 'dart:io';
+void main() {
+  final encoding = Utf8Codec(allowMalformed: true);
+  print(stdin.readByteSync());
+  try { stdin.readLineSync(); } on FormatException catch (error) { print([error.source, error.offset]); }
+  print(stdin.readByteSync());
+  print(stdin.readLineSync(encoding: encoding, retainNewlines: true)!.codeUnits);
+  print(stdin.readByteSync());
+  print(File('/dev/stdin').readAsStringSync(encoding: encoding).codeUnits);
+}`;
+  expect(executeProgram('dart', program, { stdin: 'éA\r\nあX\r\néZ' })).toMatchObject({
+    kind: 'executed',
+    stdout: '195\n[[169, 65], 0]\n227\n[65533, 65533, 88, 13, 10]\n195\n[65533, 90]\n',
+  });
+});
+
 test('Dart file aliases share a partial UTF-8 character with standard input', () => {
   const program = `import 'dart:io';
 void main() {
