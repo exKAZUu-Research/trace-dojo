@@ -9479,14 +9479,27 @@ void main() { print([whole<double>(2.5), whole<int>(null), firstOr<int>(null, 4)
 });
 
 test.each([
-  'int f<T extends int?>(T? v) { if (v is! Null) return v + 1; return 0; }',
-  'int f<T extends num?>(T? v) { if (v is! Null) return v.toInt(); return 0; }',
-  'T f<T>(T? v) { if (v is Null) { return v; } return v; }',
-  'int f<T extends int?>(T? v) { if (v is! Null) { return v ?? 0; } return 1; }',
-  'int f<T extends int?>(T? v) { if (v is! Null) { final w = v; return w ?? 0; } return 1; }',
-])('a nullable type parameter keeps its nullable bound, and a null value is Null: %s', (declaration) => {
+  [
+    'int f<T extends int?>(T? v) { if (v is! Null) return v + 1; return 0; }',
+    "'T' 型の値は null かもしれないので、演算子 + を直接は使えません。",
+  ],
+  [
+    'int f<T extends num?>(T? v) { if (v is! Null) return v.toInt(); return 0; }',
+    "'T' 型の値は null かもしれないので、toInt() を直接は使えません。?. を使うか、null でないことを確かめてください。",
+  ],
+  ['T f<T>(T? v) { if (v is Null) { return v; } return v; }', "'Null' 型の値は、戻り値の型 'T' に合いません。"],
+  [
+    'int f<T extends int?>(T? v) { if (v is! Null) { return v ?? 0; } return 1; }',
+    "'int?' 型の値は、戻り値の型 'int' に合いません。",
+  ],
+  [
+    'int f<T extends int?>(T? v) { if (v is! Null) { final w = v; return w ?? 0; } return 1; }',
+    "'int?' 型の値は、戻り値の型 'int' に合いません。",
+  ],
+])('a nullable type parameter keeps its nullable bound, and a null value is Null: %s', (declaration, message) => {
   expect(executeProgram('dart', `${declaration}\nvoid main() { print(f<int>(4)); }`)).toMatchObject({
     kind: 'compileError',
+    diagnostics: [{ row: 0, message }],
   });
 });
 
