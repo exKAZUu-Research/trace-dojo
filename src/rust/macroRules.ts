@@ -2,7 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import type { Span } from './ast';
 import { INNER_ATTRIBUTE_PLACE, innerDocText, rejectAttributeDocComments } from './convertAttributes';
-import { hygienic, leafText, opensClosure } from './macroHygiene';
+import { hygienic, isFormatMacro, leafText, opensClosure } from './macroHygiene';
 import { beginsItem, isPathStart, itemEnd, matchLiteral } from './macroItems';
 
 /**
@@ -233,7 +233,13 @@ const STOPS: Record<string, ReadonlySet<string>> = {
  * Expands an invocation with the first rule whose matcher matches its tokens, giving the tokens of the result; the
  * rule's own variables take the number of the expansion in the program.
  */
-export function expand(rules: MacroRule[], input: Token[], name: string, expansion: number): Token[] {
+export function expand(
+  rules: MacroRule[],
+  input: Token[],
+  name: string,
+  expansion: number,
+  macros: ReadonlyMap<string, MacroRule[]>
+): Token[] {
   for (const rule of rules) {
     const bindings = new Map<string, Binding>();
     if (matchParts(rule.matcher, input, 0, bindings) === input.length) {
@@ -241,10 +247,28 @@ export function expand(rules: MacroRule[], input: Token[], name: string, expansi
       if (output.some((token, index) => leafText(token) === '#' && leafText(output[index + 1]) === '!')) {
         throw new MacroError(INNER_ATTRIBUTE_PLACE);
       }
-      return hygienic(output, expansion);
+      return hygienic(output, expansion, (macro) => formatsInput(macro, macros, new Set()));
     }
   }
   throw new MacroError(`マクロ ${name}! の規則に、この書き方に合うものがありません。`);
+}
+
+/** Whether a macro may pass its input on to a format string: a format macro, or a user macro whose rules invoke one. */
+function formatsInput(name: string, macros: ReadonlyMap<string, MacroRule[]>, seen: Set<string>): boolean {
+  if (isFormatMacro(name)) return true;
+  const rules = macros.get(name);
+  if (!rules || seen.has(name)) return false;
+  seen.add(name);
+  return rules.some((rule) => invokedMacros(rule.transcriber).some((macro) => formatsInput(macro, macros, seen)));
+}
+
+/** The names of the macros a transcriber invokes (`println` of `println!(...)`). */
+function invokedMacros(parts: Part[]): string[] {
+  return parts.flatMap((part, index) => {
+    if (part.kind === 'group' || part.kind === 'rep') return invokedMacros(part.parts);
+    const before = parts[index - 1];
+    return part.kind === 'token' && part.token.text === '!' && before?.kind === 'token' ? [before.token.text] : [];
+  });
 }
 
 /** Matches parts against tokens from `start`, binding variables, and gives the position after them, or -1. */

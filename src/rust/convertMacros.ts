@@ -98,7 +98,13 @@ export abstract class MacroConverter extends PatternConverter {
     let expansion: ReturnType<typeof expansionText>;
     try {
       expansion = expansionText(
-        expand(rules, tree ? tokensOf(tree, (token) => this.span(token)) : [], name, ++this.macros.expansions)
+        expand(
+          rules,
+          tree ? tokensOf(tree, (token) => this.span(token)) : [],
+          name,
+          ++this.macros.expansions,
+          this.userMacros
+        )
       );
     } catch (error) {
       if (error instanceof MacroError) syntaxError(span, error.message);
