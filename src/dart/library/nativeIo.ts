@@ -3,12 +3,13 @@ import {
   FileSystemError,
   type FileSystemErrorCode,
   parentOf,
+  UTF8_ENCODER,
   type VirtualFileSystem,
 } from '../../interpreter/programIo';
 import type { Runtime } from '../runtime';
 import { coreTypes, interfaceType } from '../types';
 import type { DartObject, NativeState, Value } from '../values';
-import { textOfWrittenBytes } from './nativeConvert';
+import { STRICT_UTF8, textOfWrittenBytes } from './nativeConvert';
 import { define, intArg, stringArg, throwUnavailable } from './nativeSupport';
 
 /**
@@ -271,13 +272,21 @@ define('_OpenedFile._open', (runtime, self, [path, appends]) => {
   const handle = withFileErrors(runtime, 'Cannot open file', () =>
     filesOf(runtime).open(text, { create: 'always', truncate: appends !== true, append: false })
   );
-  if (appends === true) handle.seekToEnd();
+  if (appends === true) handle.seekBytesToEnd();
   (self as DartObject).native = new SinkFile(handle);
   return;
 });
 
-define('_OpenedFile._writeOpened', (_runtime, self, [contents]) => {
-  ((self as DartObject).native as SinkFile).handle.write((contents as string).toWellFormed());
+define('_OpenedFile._writeOpened', (runtime, self, [contents]) => {
+  if (contents === '') return;
+  const { handle } = (self as DartObject).native as SinkFile;
+  const bytes = UTF8_ENCODER.encode(contents as string);
+  try {
+    handle.writeBytes(bytes, STRICT_UTF8);
+  } catch (error) {
+    if (error instanceof TypeError) throwUnavailable(runtime, 'UTF-8 でないバイト列の書き込み');
+    throw error;
+  }
   return;
 });
 

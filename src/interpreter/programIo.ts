@@ -241,15 +241,14 @@ export class FileHandle {
     if (this.position !== undefined) this.position += text.length;
   }
 
-  /** Moves the next write to the current end of the file, as opening a file to append and writing at it does. */
-  seekToEnd(): void {
-    this.position = this.node.content.length;
+  seekBytesToEnd(): void {
+    this.bytePosition = this.files.ensureByteLength(this.node);
   }
 
   /** Writes UTF-8 bytes at the handle's byte offset or the end of the file. */
-  writeBytes(bytes: Uint8Array): void {
+  writeBytes(bytes: Uint8Array, decoder = UTF8_DECODER): void {
     const start = this.bytePosition ?? this.files.ensureByteLength(this.node);
-    this.files.writeBytesAt(this.node, start, bytes);
+    this.files.writeBytesAt(this.node, start, bytes, decoder);
     if (this.bytePosition !== undefined) this.bytePosition += bytes.length;
   }
 
@@ -428,23 +427,34 @@ export class VirtualFileSystem {
     return node.rawByteLength;
   }
 
-  writeBytesAt(node: FileNode, position: number, bytes: Uint8Array): void {
+  writeBytesAt(node: FileNode, position: number, bytes: Uint8Array, decoder: TextDecoder): void {
     const initial = this.ensureByteBuffer(node);
     const oldLength = node.rawByteLength;
     const gap = Math.max(position - oldLength, 0);
     const newLength = Math.max(oldLength, position + bytes.length);
     const chargeBytes = position < oldLength ? newLength : bytes.length + gap;
     this.budget.spend(Math.ceil((chargeBytes + 1) / 64));
-    const buffer = growByteBuffer(node, initial, oldLength, newLength);
+    const buffer = growByteBuffer(initial, oldLength, newLength);
+    const overwritten =
+      decoder.fatal && buffer === initial && position < oldLength
+        ? initial.slice(position, Math.min(oldLength, position + bytes.length))
+        : undefined;
     if (position > oldLength) buffer.fill(0, oldLength, position);
     buffer.set(bytes, position);
-    node.rawByteLength = newLength;
-    const updated =
-      position < oldLength
-        ? UTF8_DECODER.decode(buffer.subarray(0, newLength))
-        : node.content + UTF8_DECODER.decode(buffer.subarray(node.syncedByteLength, newLength));
+    let updated: string;
+    try {
+      updated =
+        position < oldLength
+          ? decoder.decode(buffer.subarray(0, newLength))
+          : node.content + decoder.decode(buffer.subarray(node.syncedByteLength, newLength));
+    } catch (error) {
+      if (overwritten) buffer.set(overwritten, position);
+      throw error;
+    }
     this.storedLength += node.isLinked ? updated.length - node.content.length : bytes.length + gap;
     if (this.storedLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+    node.rawBytes = buffer;
+    node.rawByteLength = newLength;
     node.syncedByteLength = newLength;
     node.content = updated;
   }
@@ -678,12 +688,11 @@ function resetByteBuffer(node: FileNode): void {
   node.syncedByteLength = 0;
 }
 
-function growByteBuffer(node: FileNode, buffer: Uint8Array, oldLength: number, newLength: number): Uint8Array {
+function growByteBuffer(buffer: Uint8Array, oldLength: number, newLength: number): Uint8Array {
   if (newLength <= buffer.length) return buffer;
   let capacity = Math.max(64, buffer.length * 2);
   while (capacity < newLength) capacity *= 2;
   const grown = new Uint8Array(capacity);
   grown.set(buffer.subarray(0, oldLength));
-  node.rawBytes = grown;
   return grown;
 }

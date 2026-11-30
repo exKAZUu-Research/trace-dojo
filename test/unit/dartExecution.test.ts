@@ -10902,6 +10902,28 @@ Future<void> main() async {
   });
 });
 
+test('Dart file sinks retain their UTF-8 byte position after another handle rewrites the file', () => {
+  const program = `import 'dart:io';
+Future<void> main() async {
+  final file = File('position.txt');
+  for (final mode in [FileMode.write, FileMode.append]) {
+    file.writeAsStringSync('é');
+    final sink = file.openWrite(mode: mode);
+    if (mode == FileMode.write) sink.write('é');
+    await sink.flush();
+    file.writeAsStringSync('abcd');
+    sink.write('X');
+    await sink.close();
+    print(file.readAsStringSync());
+  }
+}`;
+  expect(executeProgram('dart', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'abXd\nabXd\n',
+    finalFiles: { 'position.txt': 'abXd' },
+  });
+});
+
 test('a File at /dev/stdin or /dev/fd/0 reads what remains of standard input, as SDK 3.13.7 does', () => {
   const program = `import 'dart:io';
 void main() {

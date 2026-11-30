@@ -943,7 +943,7 @@ define('_base64Encode', (runtime, _receiver, [bytes, urlSafe]) => {
   return urlSafe === true ? text.replaceAll('+', '-').replaceAll('/', '_') : text;
 });
 
-const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+export const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /**
  * The text of bytes a run writes to a standard stream in parts: the bytes of a character the parts split wait in
