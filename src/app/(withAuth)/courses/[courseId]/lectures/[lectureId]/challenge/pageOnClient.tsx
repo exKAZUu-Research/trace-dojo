@@ -6,23 +6,17 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuthContextSelector } from '@/contexts/AuthContext';
 import { backendTrpcReact } from '@/infrastructures/trpcBackend/client';
 import { Center, Spinner, VStack } from '@/infrastructures/useClient/chakra';
-import type {
-  ExerciseDisplay,
-  JavaProblemPresentation,
-  JavaProblemSource,
-} from '@/problems/fillInBlank/exerciseProblem';
+import type { ExerciseDisplay, JavaProblemPresentation } from '@/problems/fillInBlank/exerciseProblem';
 import type { FillInBlankVerdict } from '@/problems/fillInBlank/grade';
 import { gradeInBrowser } from '@/problems/fillInBlank/gradeInBrowser';
 import { generateInBrowser } from '@/problems/generation/generateInBrowser';
 import { requestExercise } from '@/problems/generation/offer';
 import type { CourseId, ProblemId } from '@/problems/problemData';
 import type { RegularExerciseDisplay } from '@/problems/regular/exerciseProblem';
-import { useInstantiatedProblem } from '@/problems/useInstantiatedProblem';
 import { isChallengeSessionStale } from '@/utils/problemSessionError';
 
 import { FillInBlankBody } from '../problems/[problemId]/FillInBlankBody';
 import { ProblemPageHeader } from '../problems/[problemId]/ProblemPageHeader';
-import { ProblemPreparation } from '../problems/[problemId]/ProblemPreparation';
 import { ReloadNotice } from '../problems/[problemId]/ReloadNotice';
 import type { CompletionAction } from '../problems/[problemId]/ResultAlertDialog';
 import { type ChallengeProblemFormat } from './ChallengeSelection';
@@ -317,26 +311,22 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
       {exercise && exercise.problemFormat !== 'regular' && exercise.problemFormat === format && (
         <VStack key={`${exercise.problemFormat}:${exercise.sessionId}`} align="stretch" spacing={4}>
           <ProblemPageHeader courseId={courseId} lectureId={lectureId} problemId={exercise.problemId as ProblemId} />
-          <JavaProblem source={exercise}>
-            {(problem) => (
-              <FillInBlankBody
-                draftContext={{
-                  userId,
-                  mode: 'challenge',
-                  ...(exercise.problemFormat === 'bugFix' ? { problemFormat: 'bugFix' as const } : {}),
-                  courseId,
-                  lectureId,
-                  problemId: exercise.problemId,
-                  sessionId: exercise.sessionId,
-                }}
-                problem={{ ...problem, problemFormat: exercise.problemFormat }}
-                gradeCode={async (code) => await gradeJava(problem, code)}
-                completionActions={actions}
-                completionMessage="正解です！次の問題へ進めます。"
-                isCompleted={exercise.completed}
-              />
-            )}
-          </JavaProblem>
+          <FillInBlankBody
+            draftContext={{
+              userId,
+              mode: 'challenge',
+              ...(exercise.problemFormat === 'bugFix' ? { problemFormat: 'bugFix' as const } : {}),
+              courseId,
+              lectureId,
+              problemId: exercise.problemId,
+              sessionId: exercise.sessionId,
+            }}
+            problem={exercise}
+            gradeCode={async (code) => await gradeJava(exercise, code)}
+            completionActions={actions}
+            completionMessage="正解です！次の問題へ進めます。"
+            isCompleted={exercise.completed}
+          />
         </VStack>
       )}
     </VStack>
@@ -355,17 +345,3 @@ const exerciseRequest = <T extends object>(
   problemFormat === 'regular'
     ? { ...request, problemFormat, tracesInBrowser: true }
     : { ...request, problemFormat, generatesInBrowser: true };
-
-/** Shows a Java editing problem, after generating it in the browser when the server describes it by a template. */
-const JavaProblem: React.FC<{
-  source: JavaProblemSource;
-  children: (problem: JavaProblemPresentation) => React.ReactNode;
-}> = ({ source, children }) => {
-  const instantiation = useInstantiatedProblem('programTemplate' in source ? source : undefined);
-  if ('displayProgram' in source) return children(source);
-  return instantiation.status === 'ready' ? (
-    children(instantiation.problem)
-  ) : (
-    <ProblemPreparation failed={instantiation.status === 'failed'} />
-  );
-};
