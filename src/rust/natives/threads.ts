@@ -79,20 +79,29 @@ export class Scheduler {
     }
   }
 
-  /**
-   * The spawned threads that were running, at any depth of the stack, when a thread slept: their ends depend on time
-   * this scheduler does not keep.
-   */
+  /** The spawned threads that slept, whose ends depend on time this scheduler does not keep. */
   private readonly timed = new Set<number>();
+  /** The spawned threads that waited for another (a join, a receive, a lock, a scope's end), which may have slept. */
+  private readonly blocked = new Set<number>();
 
-  /** Notes that the running threads wait, now or for a thread they run, on a sleep. */
+  /** Notes that the running thread slept. */
   noteSleep(): void {
-    for (const id of this.running) if (id !== 1) this.timed.add(id);
+    const current = this.running.at(-1) ?? 1;
+    if (current !== 1) this.timed.add(current);
   }
 
-  /** Whether a thread's end depends on a sleep, its own or one of a thread it waited for. */
+  /** Notes that the running thread waits for another thread. */
+  noteBlocking(): void {
+    const current = this.running.at(-1) ?? 1;
+    if (current !== 1) this.blocked.add(current);
+  }
+
+  /**
+   * Whether a thread's end may depend on a sleep: it slept, or it waited for another thread while one slept, which
+   * this does not tell apart from waiting for the sleeping one.
+   */
   endsInTime(id: number): boolean {
-    return this.timed.has(id);
+    return this.timed.has(id) || (this.blocked.has(id) && this.timed.size > 0);
   }
 
   /** Whether the running thread is a spawned one sleeping for the first time, noting that it has slept. */
@@ -243,6 +252,7 @@ function join(ctx: NativeContext, handle: Value): Value {
   const thread = deref(handle) as ThreadHandle;
   thread.joined = true;
   const threads = scheduler(ctx);
+  threads.noteBlocking();
   // The threads spawned before it run first, as the scheduler runs waiting threads in spawn order.
   threads.waiting(
     () => ended(thread),
@@ -317,6 +327,7 @@ function threadScope(ctx: NativeContext, f: Value): Value {
     }
     throw error;
   }
+  threads.noteBlocking();
   threads.runAll(ctx);
   const scoped = threads.spawnedSince(count).filter((thread) => scopedThreads.has(thread));
   if (scoped.some((thread) => thread.state === 'panicked' && !thread.joined)) {
@@ -327,6 +338,8 @@ function threadScope(ctx: NativeContext, f: Value): Value {
 
 function lock(ctx: NativeContext, target: CellBox, mutable: boolean): Value {
   const threads = scheduler(ctx);
+  // A lock another thread held while it slept would have made this one wait, which this does not keep apart.
+  threads.noteBlocking();
   const current = threads.running.at(-1) ?? 1;
   if (mutable ? target.borrows !== 0 : target.borrows < 0) {
     // A thread taking a lock it holds waits forever; one held by a thread waiting below would be let go in Rust,
@@ -400,6 +413,7 @@ function waitOnCondvar(ctx: NativeContext, held: Value, waiting: (place: Value) 
 function receive(ctx: NativeContext, receiver: Value): Value | undefined {
   const channel = deref(receiver) as ChannelEnd;
   const threads = scheduler(ctx);
+  threads.noteBlocking();
   return threads.waiting(
     () => channel.queue.length > 0 || channel.senders === 0,
     () => {
@@ -445,6 +459,7 @@ function syncSend(ctx: NativeContext, channel: ChannelEnd, message: Value): Valu
  */
 function waitForReceiver(ctx: NativeContext, ready: () => boolean): void {
   const threads = scheduler(ctx);
+  threads.noteBlocking();
   threads.waiting(ready, () => {
     while (!ready()) {
       if (threads.runNext(ctx)) continue;
