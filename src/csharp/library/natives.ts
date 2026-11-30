@@ -4,6 +4,7 @@ import './nativesEnumType';
 import './nativesNumberStatics';
 import './nativesBigInteger';
 import './nativesTime';
+import './nativesTimeSpan';
 import './nativesDateParsing';
 import './nativesDateOnly';
 import './nativesDateTimeOffset';

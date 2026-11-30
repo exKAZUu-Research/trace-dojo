@@ -3,7 +3,7 @@
 import { TURTLE_METHOD_NAMES } from '../../interpreter/turtleWorld';
 import { type Culture, isCultureInfo, providerCulture } from '../cultures';
 import { CsDecimal } from '../decimal';
-import { combineDelegates } from '../delegates';
+import { combineDelegates, removeDelegate } from '../delegates';
 import { MeteredText } from '../meteredText';
 import { defineNatives, defineNativesKeepingStrings, type NativeCall, type NativeMethod } from '../natives';
 import {
@@ -650,6 +650,16 @@ function parseBool(text: string): boolean | undefined {
   return undefined;
 }
 
+/** The .NET names of the integer types that `decimal.ToByte` and its kin convert to. */
+const DECIMAL_TARGET_NAMES = {
+  byte: 'Byte',
+  sbyte: 'SByte',
+  short: 'Int16',
+  ushort: 'UInt16',
+  uint: 'UInt32',
+  ulong: 'UInt64',
+} as const;
+
 defineNatives({
   // The numeric conversion to decimal raises .NET's OverflowException for NaN, infinities, and values out of range.
   'System.Decimal..ctor': (call, _receiver, [value]) =>
@@ -723,6 +733,15 @@ defineNatives({
   'System.Decimal.ToInt32': (_call, _receiver, [value]) => convertNumeric(value as CsDecimal, 'decimal', 'int'),
   'System.Decimal.ToInt64': (_call, _receiver, [value]) => convertNumeric(value as CsDecimal, 'decimal', 'long'),
   'System.Decimal.ToDouble': (_call, _receiver, [value]) => (value as CsDecimal).toDouble(),
+  ...Object.fromEntries(
+    (['byte', 'sbyte', 'short', 'ushort', 'uint', 'ulong'] as const).map((target) => [
+      `System.Decimal.To${DECIMAL_TARGET_NAMES[target]}`,
+      ((_call, _receiver, [value]) => convertNumeric(value as CsDecimal, 'decimal', target)) as NativeMethod,
+    ])
+  ),
+  'System.Decimal.ToSingle': (_call, _receiver, [value]) => Math.fround((value as CsDecimal).toDouble()),
+  'System.Decimal.Compare': (_call, _receiver, [a, b]) => Math.sign((a as CsDecimal).compare(b as CsDecimal)),
+  'System.Decimal.get_Scale': (_call, receiver) => (unboxed(receiver) as CsDecimal).scale,
 });
 
 function decimalOperation(run: () => CsDecimal): CsDecimal {
@@ -863,6 +882,19 @@ const numericMath =
   (call, _receiver, args) =>
     operation(call, args as Value[]);
 
+/** `Math.Clamp` and `decimal.Clamp`, which reject bounds in the wrong order with the bounds' text. */
+const clampNative: NativeMethod = numericMath((call, [value, low, high]) => {
+  const order = (x: Value, y: Value): number => compareNumbers(call, x, y);
+  if (order(low, high) > 0)
+    fail(
+      'System.ArgumentException',
+      `'${textOf(call, low, parameterType(call, 1))}' cannot be greater than ${textOf(call, high, parameterType(call, 2))}.`
+    );
+  if (order(value, low) < 0) return low;
+  if (order(value, high) > 0) return high;
+  return value;
+});
+
 defineNatives({
   // .NET seeds HashCode per process, so programs rely only on equal values combining to equal hashes.
   'System.HashCode.Combine': (call, _receiver, args) => tupleHash(call, args as Value[]),
@@ -878,17 +910,8 @@ defineNatives({
   }),
   'System.Math.Max': numericMath((call, [a, b]) => extremum(call, a, b, true)),
   'System.Math.Min': numericMath((call, [a, b]) => extremum(call, a, b, false)),
-  'System.Math.Clamp': numericMath((call, [value, low, high]) => {
-    const order = (x: Value, y: Value): number => compareNumbers(call, x, y);
-    if (order(low, high) > 0)
-      fail(
-        'System.ArgumentException',
-        `'${textOf(call, low, parameterType(call, 1))}' cannot be greater than ${textOf(call, high, parameterType(call, 2))}.`
-      );
-    if (order(value, low) < 0) return low;
-    if (order(value, high) > 0) return high;
-    return value;
-  }),
+  'System.Math.Clamp': clampNative,
+  'System.Decimal.Clamp': clampNative,
   'System.Math.Sign': numericMath((call, [value]) => {
     const special = specialOf(parameterType(call, 0));
     if (special === 'decimal') return (value as CsDecimal).isZero() ? 0 : (value as CsDecimal).isNegative ? -1 : 1;
@@ -996,6 +1019,9 @@ defineNatives({
   'System.Convert.ToInt16': (call, _receiver, args) => convertTo(call, args, 'short'),
   'System.Convert.ToByte': (call, _receiver, args) => convertTo(call, args, 'byte'),
   'System.Convert.ToSByte': (call, _receiver, args) => convertTo(call, args, 'sbyte'),
+  'System.Convert.ToUInt16': (call, _receiver, args) => convertTo(call, args, 'ushort'),
+  'System.Convert.ToUInt32': (call, _receiver, args) => convertTo(call, args, 'uint'),
+  'System.Convert.ToUInt64': (call, _receiver, args) => convertTo(call, args, 'ulong'),
   'System.Convert.ToDouble': (call, _receiver, args) => convertTo(call, args, 'double'),
   'System.Convert.ToSingle': (call, _receiver, args) => convertTo(call, args, 'float'),
   'System.Convert.ToDecimal': (call, _receiver, args) => convertTo(call, args, 'decimal'),
@@ -1192,23 +1218,24 @@ function parseRadix(text: string, base: number, target: SpecialType): Value {
     fail('System.FormatException', 'Additional non-parsable characters are at the end of the string.');
   const prefix = { 2: '0b', 8: '0o', 10: '', 16: '0x' }[base as 2 | 8 | 10 | 16];
   const magnitude = BigInt(`${prefix}${digits}`);
-  const bits = target === 'long' ? 64 : 32;
+  const bits = target === 'long' || target === 'ulong' ? 64 : 32;
+  const isUnsigned = target === 'byte' || target === 'ushort' || target === 'uint' || target === 'ulong';
   if (base !== 10) {
     // The digits make an unsigned number of the parse's width, which a narrower type must hold as unsigned.
-    if (magnitude >= 1n << BigInt(bits)) overflowFor(target === 'long' ? 'ulong' : 'uint');
-    const narrow = { short: 16, byte: 8, sbyte: 8 }[target as 'short' | 'byte' | 'sbyte'];
+    if (magnitude >= 1n << BigInt(bits)) overflowFor(bits === 64 ? 'ulong' : 'uint');
+    const narrow = { short: 16, ushort: 16, byte: 8, sbyte: 8 }[target as 'short' | 'ushort' | 'byte' | 'sbyte'];
     if (narrow !== undefined && magnitude >= 1n << BigInt(narrow)) overflowFor(target);
-    const value = target === 'byte' ? magnitude : BigInt.asIntN(narrow ?? bits, magnitude);
-    return target === 'long' ? value : Number(value);
+    const value = isUnsigned ? magnitude : BigInt.asIntN(narrow ?? bits, magnitude);
+    return bits === 64 ? value : Number(value);
   }
-  if (isNegative && target === 'byte')
+  if (isNegative && isUnsigned)
     fail(
       'System.OverflowException',
       'The string was being parsed as an unsigned number and could not have a negative sign.'
     );
   const value = isNegative ? -magnitude : magnitude;
   checkIntegerRange(value, target);
-  return target === 'long' ? value : Number(value);
+  return bits === 64 ? value : Number(value);
 }
 
 // ---- Console and TextWriter ----
@@ -1636,6 +1663,10 @@ defineNatives(tupleNatives);
 
 defineNatives({
   'System.Delegate.Combine': (call, _receiver, [a, b]) => combineDelegates(call.frame.runtime, a as Value, b as Value),
+  'System.Delegate.Remove': (call, _receiver, [a, b]) => removeDelegate(call.frame.runtime, a as Value, b as Value),
+  // A delegate never changes, so its copy may be itself, which .NET's memberwise clone matches in every observable way.
+  'System.Delegate.Clone': (_call, receiver) =>
+    new CsDelegate((receiver as CsDelegate).type, [...(receiver as CsDelegate).entries]),
   'System.Delegate.GetInvocationList': (call, receiver) => {
     const source = receiver as CsDelegate;
     return newArray(

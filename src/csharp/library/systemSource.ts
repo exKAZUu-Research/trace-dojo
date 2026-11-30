@@ -595,6 +595,15 @@ namespace System {
     public static int ToInt32(decimal d);
     public static long ToInt64(decimal d);
     public static double ToDouble(decimal d);
+    public static byte ToByte(decimal value);
+    public static sbyte ToSByte(decimal value);
+    public static short ToInt16(decimal value);
+    public static ushort ToUInt16(decimal value);
+    public static uint ToUInt32(decimal d);
+    public static ulong ToUInt64(decimal d);
+    public static float ToSingle(decimal d);
+    public static int Compare(decimal d1, decimal d2);
+    public byte Scale { get; }
     public static bool IsInteger(decimal value);
     public static bool IsNegative(decimal value);
     public static bool IsPositive(decimal value);
@@ -809,6 +818,15 @@ namespace System {
     public static double Tanh(double value);
     public static decimal Truncate(decimal d);
     public static double Truncate(double d);
+    public static double BitDecrement(double x);
+    public static double BitIncrement(double x);
+    public static int ILogB(double x);
+    public static double MaxMagnitude(double x, double y);
+    public static double MinMagnitude(double x, double y);
+    public static double ScaleB(double x, int n);
+    public static (double Sin, double Cos) SinCos(double x);
+    public static double ReciprocalEstimate(double d);
+    public static double ReciprocalSqrtEstimate(double d);
   }
   public static class BitConverter {
     public static readonly bool IsLittleEndian = true;
@@ -1045,6 +1063,57 @@ namespace System {
     public static sbyte ToSByte(ulong value);
     public static sbyte ToSByte(float value);
     public static sbyte ToSByte(decimal value);
+    public static ushort ToUInt16(object? value);
+    public static ushort ToUInt16(string? value);
+    public static ushort ToUInt16(string? value, int fromBase);
+    public static ushort ToUInt16(string? value, IFormatProvider? provider);
+    public static ushort ToUInt16(int value);
+    public static ushort ToUInt16(double value);
+    public static ushort ToUInt16(bool value);
+    public static ushort ToUInt16(char value);
+    public static ushort ToUInt16(sbyte value);
+    public static ushort ToUInt16(byte value);
+    public static ushort ToUInt16(ushort value);
+    public static ushort ToUInt16(uint value);
+    public static ushort ToUInt16(short value);
+    public static ushort ToUInt16(long value);
+    public static ushort ToUInt16(ulong value);
+    public static ushort ToUInt16(float value);
+    public static ushort ToUInt16(decimal value);
+    public static uint ToUInt32(object? value);
+    public static uint ToUInt32(string? value);
+    public static uint ToUInt32(string? value, int fromBase);
+    public static uint ToUInt32(string? value, IFormatProvider? provider);
+    public static uint ToUInt32(int value);
+    public static uint ToUInt32(double value);
+    public static uint ToUInt32(bool value);
+    public static uint ToUInt32(char value);
+    public static uint ToUInt32(sbyte value);
+    public static uint ToUInt32(byte value);
+    public static uint ToUInt32(ushort value);
+    public static uint ToUInt32(uint value);
+    public static uint ToUInt32(short value);
+    public static uint ToUInt32(long value);
+    public static uint ToUInt32(ulong value);
+    public static uint ToUInt32(float value);
+    public static uint ToUInt32(decimal value);
+    public static ulong ToUInt64(object? value);
+    public static ulong ToUInt64(string? value);
+    public static ulong ToUInt64(string? value, int fromBase);
+    public static ulong ToUInt64(string? value, IFormatProvider? provider);
+    public static ulong ToUInt64(int value);
+    public static ulong ToUInt64(double value);
+    public static ulong ToUInt64(bool value);
+    public static ulong ToUInt64(char value);
+    public static ulong ToUInt64(sbyte value);
+    public static ulong ToUInt64(byte value);
+    public static ulong ToUInt64(ushort value);
+    public static ulong ToUInt64(uint value);
+    public static ulong ToUInt64(short value);
+    public static ulong ToUInt64(long value);
+    public static ulong ToUInt64(ulong value);
+    public static ulong ToUInt64(float value);
+    public static ulong ToUInt64(decimal value);
     public static short ToInt16(object? value);
     public static short ToInt16(string? value);
     public static short ToInt16(string? value, int fromBase);
@@ -1419,6 +1488,23 @@ ${tupleClassDeclarations()}
     public const long TicksPerMinute = 600000000L;
     public const long TicksPerHour = 36000000000L;
     public const long TicksPerDay = 864000000000L;
+    public const long NanosecondsPerTick = 100L;
+    public const long TicksPerMicrosecond = 10L;
+    public const long MicrosecondsPerMillisecond = 1000L;
+    public const long MicrosecondsPerSecond = 1000000L;
+    public const long MicrosecondsPerMinute = 60000000L;
+    public const long MicrosecondsPerHour = 3600000000L;
+    public const long MicrosecondsPerDay = 86400000000L;
+    public const long MillisecondsPerSecond = 1000L;
+    public const long MillisecondsPerMinute = 60000L;
+    public const long MillisecondsPerHour = 3600000L;
+    public const long MillisecondsPerDay = 86400000L;
+    public const long SecondsPerMinute = 60L;
+    public const long SecondsPerHour = 3600L;
+    public const long SecondsPerDay = 86400L;
+    public const long MinutesPerHour = 60L;
+    public const long MinutesPerDay = 1440L;
+    public const int HoursPerDay = 24;
     private long _ticks;
     public static readonly TimeSpan Zero = new TimeSpan(0L);
     public static readonly TimeSpan MaxValue = new TimeSpan(9223372036854775807L);
@@ -1427,6 +1513,37 @@ ${tupleClassDeclarations()}
     public TimeSpan(int hours, int minutes, int seconds);
     public TimeSpan(int days, int hours, int minutes, int seconds);
     public TimeSpan(int days, int hours, int minutes, int seconds, int milliseconds);
+    public TimeSpan(int days, int hours, int minutes, int seconds, int milliseconds, int microseconds);
+    public int Microseconds { get; }
+    public int Nanoseconds { get; }
+    public double TotalMicroseconds { get; }
+    public double TotalNanoseconds { get; }
+    public TimeSpan Multiply(double factor);
+    public TimeSpan Divide(double divisor);
+    public double Divide(TimeSpan ts);
+    public static int Compare(TimeSpan t1, TimeSpan t2);
+    public static TimeSpan FromDays(int days);
+    public static TimeSpan FromDays(int days, int hours = 0, long minutes = 0, long seconds = 0, long milliseconds = 0, long microseconds = 0);
+    public static TimeSpan FromHours(int hours);
+    public static TimeSpan FromHours(int hours, long minutes = 0, long seconds = 0, long milliseconds = 0, long microseconds = 0);
+    public static TimeSpan FromMinutes(long minutes);
+    public static TimeSpan FromMinutes(long minutes, long seconds = 0, long milliseconds = 0, long microseconds = 0);
+    public static TimeSpan FromSeconds(long seconds);
+    public static TimeSpan FromSeconds(long seconds, long milliseconds = 0, long microseconds = 0);
+    public static TimeSpan FromMilliseconds(long milliseconds, long microseconds = 0);
+    public static TimeSpan FromMicroseconds(long microseconds);
+    public static TimeSpan FromMicroseconds(double value);
+    public static TimeSpan Parse(string input, IFormatProvider? formatProvider);
+    public static TimeSpan ParseExact(string input, string format, IFormatProvider? formatProvider);
+    public static TimeSpan ParseExact(string input, string[] formats, IFormatProvider? formatProvider);
+    public static TimeSpan ParseExact(string input, string format, IFormatProvider? formatProvider, System.Globalization.TimeSpanStyles styles);
+    public static TimeSpan ParseExact(string input, string[] formats, IFormatProvider? formatProvider, System.Globalization.TimeSpanStyles styles);
+    public static bool TryParse(string? s, out TimeSpan result);
+    public static bool TryParse(string? input, IFormatProvider? formatProvider, out TimeSpan result);
+    public static bool TryParseExact(string? input, string? format, IFormatProvider? formatProvider, out TimeSpan result);
+    public static bool TryParseExact(string? input, string?[]? formats, IFormatProvider? formatProvider, out TimeSpan result);
+    public static bool TryParseExact(string? input, string? format, IFormatProvider? formatProvider, System.Globalization.TimeSpanStyles styles, out TimeSpan result);
+    public static bool TryParseExact(string? input, string?[]? formats, IFormatProvider? formatProvider, System.Globalization.TimeSpanStyles styles, out TimeSpan result);
     public long Ticks { get; }
     public int Days { get; }
     public int Hours { get; }
@@ -1483,6 +1600,8 @@ ${tupleClassDeclarations()}
     public DateTime(int year, int month, int day, int hour, int minute, int second, DateTimeKind kind);
     public DateTime(int year, int month, int day, int hour, int minute, int second, int millisecond);
     public DateTime(int year, int month, int day, int hour, int minute, int second, int millisecond, DateTimeKind kind);
+    public DateTime(int year, int month, int day, int hour, int minute, int second, int millisecond, int microsecond);
+    public DateTime(int year, int month, int day, int hour, int minute, int second, int millisecond, int microsecond, DateTimeKind kind);
     public static DateTime Now { get; }
     public static DateTime Today { get; }
     public static DateTime UtcNow { get; }
@@ -1500,6 +1619,8 @@ ${tupleClassDeclarations()}
     public int Minute { get; }
     public int Second { get; }
     public int Millisecond { get; }
+    public int Microsecond { get; }
+    public int Nanosecond { get; }
     public long Ticks { get; }
     public DayOfWeek DayOfWeek { get; }
     public int DayOfYear { get; }
@@ -1510,6 +1631,7 @@ ${tupleClassDeclarations()}
     public DateTime AddMinutes(double value);
     public DateTime AddSeconds(double value);
     public DateTime AddMilliseconds(double value);
+    public DateTime AddMicroseconds(double value);
     public DateTime AddMonths(int months);
     public DateTime AddYears(int value);
     public DateTime AddTicks(long value);
@@ -1564,6 +1686,7 @@ ${tupleClassDeclarations()}
     public DateTimeOffset(long ticks, TimeSpan offset);
     public DateTimeOffset(int year, int month, int day, int hour, int minute, int second, TimeSpan offset);
     public DateTimeOffset(int year, int month, int day, int hour, int minute, int second, int millisecond, TimeSpan offset);
+    public DateTimeOffset(int year, int month, int day, int hour, int minute, int second, int millisecond, int microsecond, TimeSpan offset);
     public static DateTimeOffset Now { get; }
     public static DateTimeOffset UtcNow { get; }
     public TimeSpan Offset { get; }
@@ -1578,6 +1701,9 @@ ${tupleClassDeclarations()}
     public int Minute { get; }
     public int Second { get; }
     public int Millisecond { get; }
+    public int Microsecond { get; }
+    public int Nanosecond { get; }
+    public int TotalOffsetMinutes { get; }
     public DayOfWeek DayOfWeek { get; }
     public int DayOfYear { get; }
     public long Ticks { get; }
@@ -1589,6 +1715,7 @@ ${tupleClassDeclarations()}
     public DateTimeOffset AddMinutes(double minutes);
     public DateTimeOffset AddSeconds(double seconds);
     public DateTimeOffset AddMilliseconds(double milliseconds);
+    public DateTimeOffset AddMicroseconds(double microseconds);
     public DateTimeOffset AddMonths(int months);
     public DateTimeOffset AddYears(int years);
     public DateTimeOffset AddTicks(long ticks);

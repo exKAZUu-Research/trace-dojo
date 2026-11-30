@@ -1123,3 +1123,23 @@ class People : KeyedCollection<string, Person>
     stdout: 'Add Ann  0\nAdd Bob  1\nMove Bob Bob 0\nReplace Cy Bob 0\nempty name\nCy,Ann\nBob False True 1\n',
   });
 });
+
+// .NET 10.0.403 prints these: TimeSpan's parsing and newer members, unsigned conversions, and Math's bit functions.
+test('TimeSpan parses and converts, and unsigned conversions and Math bit functions work, as in .NET', () => {
+  const program = String.raw`using System.Globalization;
+Console.WriteLine($"{TimeSpan.Parse("1.02:03:04.5")} {TimeSpan.TryParse("24:00", out var bad)} {TimeSpan.ParseExact("02m03s", @"mm\mss\s", CultureInfo.InvariantCulture)}");
+try { TimeSpan.Parse("99:00"); } catch (OverflowException e) { Console.WriteLine(e.Message); }
+Console.WriteLine($"{TimeSpan.FromHours(1, 30)} {TimeSpan.FromHours(3).Divide(TimeSpan.FromMinutes(30))} {new TimeSpan(0, 0, 0, 0, 1, 500).TotalMicroseconds}");
+Console.WriteLine($"{Convert.ToUInt32("ff", 16)} {decimal.ToByte(255.9m)} {decimal.Clamp(5m, 1m, 3m)} {Math.BitIncrement(1.0)} {Math.ILogB(10)}");
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: [
+      '1.02:03:04.5000000 False 00:02:03',
+      "The TimeSpan string '99:00' could not be parsed because at least one of the numeric components is out of range or contains too many digits.",
+      '01:30:00 6 1500',
+      '255 255 3 1.0000000000000002 3',
+      '',
+    ].join('\n'),
+  });
+});

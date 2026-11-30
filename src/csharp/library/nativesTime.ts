@@ -234,9 +234,14 @@ export function ticksFromDouble(
 }
 
 /** TimeSpan's `*` and `/` by a double: .NET rejects a NaN operand, and a NaN or infinite result as an overflow. */
-function scaledTicks(ticks: number, operand: number, scale: (ticks: number, by: number) => number): bigint {
+export function scaledTicks(
+  ticks: number,
+  operand: number,
+  scale: (ticks: number, by: number) => number,
+  paramName?: string
+): bigint {
   if (Number.isNaN(operand))
-    fail('System.ArgumentException', 'TimeSpan does not accept floating point Not-a-Number values.');
+    fail('System.ArgumentException', 'TimeSpan does not accept floating point Not-a-Number values.', paramName);
   const result = scale(ticks, operand);
   if (!Number.isFinite(result) || Math.abs(result) > 9.223372036854776e18)
     fail('System.OverflowException', 'TimeSpan overflowed because the duration is too long.');
@@ -544,7 +549,7 @@ function timeSpanField(span: TimeSpanParts, char: string, count: number): string
 
 // ---- Natives ----
 
-const fromUnit =
+export const fromUnit =
   (unit: bigint): NativeMethod =>
   (call, _receiver, [value]) =>
     timeSpan(call, ticksFromDouble(value as number, unit, 'product'));
@@ -612,12 +617,12 @@ defineNatives({
   'System.TimeSpan.op_Multiply': (call, _receiver, [a, factor]) =>
     timeSpan(
       call,
-      scaledTicks(Number(ticksOf(a as Value)), factor as number, (ticks, by) => ticks * by)
+      scaledTicks(Number(ticksOf(a as Value)), factor as number, (ticks, by) => ticks * by, 'factor')
     ),
   'System.TimeSpan.op_Division(TimeSpan, double)': (call, _receiver, [a, divisor]) =>
     timeSpan(
       call,
-      scaledTicks(Number(ticksOf(a as Value)), divisor as number, (ticks, by) => ticks / by)
+      scaledTicks(Number(ticksOf(a as Value)), divisor as number, (ticks, by) => ticks / by, 'divisor')
     ),
   'System.TimeSpan.op_Division(TimeSpan, TimeSpan)': (_call, _receiver, [a, b]) =>
     Number(ticksOf(a as Value)) / Number(ticksOf(b as Value)),
@@ -651,7 +656,7 @@ export function comparisons(type: string): Record<string, NativeMethod> {
 }
 
 /** A DateTime of its kind, its ticks moved by a span, as the methods and operators that add to it give it. */
-function shifted(call: NativeCall, receiver: Value, delta: bigint, paramName?: string): CsStruct {
+export function shifted(call: NativeCall, receiver: Value, delta: bigint, paramName?: string): CsStruct {
   return dateTime(call, ticksOf(receiver) + delta, kindOf(receiver), paramName);
 }
 
@@ -660,7 +665,7 @@ const addUnit =
   (call, receiver, [value]) =>
     shifted(call, receiver, ticksFromDouble(value as number, unit, 'parts'));
 
-function setDate(receiver: Value, ticks: bigint, kind = UNSPECIFIED): Value {
+export function setDate(receiver: Value, ticks: bigint, kind = UNSPECIFIED): Value {
   const fields = (receiver as CsStruct).fields;
   fields[0] = ticks;
   fields[1] = kind;
@@ -673,7 +678,7 @@ function checkedTicks(call: NativeCall, ticks: bigint): bigint {
   return ticks;
 }
 
-function checkedKind(kind: Value): number {
+export function checkedKind(kind: Value): number {
   const value = kind as number;
   if (value !== UNSPECIFIED && value !== UTC && value !== LOCAL)
     fail('System.ArgumentException', 'Invalid DateTimeKind value.', 'kind');

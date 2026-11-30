@@ -23,7 +23,6 @@ import {
   TICKS_PER_SECOND,
   ticksFromDouble,
   ticksOf,
-  ticksOfParts,
   timeCompare,
   timeEquals,
   timeSpan,
@@ -31,6 +30,7 @@ import {
   UTC,
   utcNowTicks,
 } from './nativesTime';
+import { ticksOfMicrosecondParts } from './nativesTimeSpan';
 import { fail, failOutOfRange, libraryType, refOf } from './support';
 
 /**
@@ -113,7 +113,7 @@ function setDateTimeAndOffset(receiver: Value, value: Value, offset: bigint): Va
 function setPartsAndOffset(receiver: Value, args: Value[]): Value {
   const offset = ticksOf(args.at(-1));
   checkedOffsetMinutes(offset);
-  return setOffset(receiver, ticksOfParts(args.slice(0, -1)), offset);
+  return setOffset(receiver, ticksOfMicrosecondParts(args.slice(0, -1)), offset);
 }
 
 /** A DateTimeOffset at the same offset, its clock moved by a span, which .NET rejects past either end. */
@@ -218,6 +218,12 @@ defineNatives({
     setPartsAndOffset(receiver, args as Value[]),
   [`${DATE_TIME_OFFSET}..ctor(int, int, int, int, int, int, int, TimeSpan)`]: (_call, receiver, args) =>
     setPartsAndOffset(receiver, args as Value[]),
+  [`${DATE_TIME_OFFSET}..ctor(int, int, int, int, int, int, int, int, TimeSpan)`]: (_call, receiver, args) =>
+    setPartsAndOffset(receiver, args as Value[]),
+  [`${DATE_TIME_OFFSET}.get_Microsecond`]: (_call, receiver) => Number((clockTicks(receiver) / 10n) % 1000n),
+  [`${DATE_TIME_OFFSET}.get_Nanosecond`]: (_call, receiver) => Number(clockTicks(receiver) % 10n) * 100,
+  [`${DATE_TIME_OFFSET}.get_TotalOffsetMinutes`]: (_call, receiver) => Number(offsetOf(receiver) / 600_000_000n),
+  [`${DATE_TIME_OFFSET}.AddMicroseconds`]: addUnit(10n),
   [`${DATE_TIME_OFFSET}.get_Now`]: (call) =>
     dateTimeOffset(call, utcNowTicks(call) + LOCAL_OFFSET_TICKS, LOCAL_OFFSET_TICKS),
   [`${DATE_TIME_OFFSET}.get_UtcNow`]: (call) => dateTimeOffset(call, utcNowTicks(call), 0n),
