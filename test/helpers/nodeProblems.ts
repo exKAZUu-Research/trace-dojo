@@ -1,5 +1,5 @@
 import { executeProgram, traceProgram } from '../../src/interpreter/program';
-import { challengeBases } from '../../src/problems/challenge/definitions';
+import { challengeBases } from '../../src/problems/catalog/java/definitions';
 import { type InstantiatedProblem, instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { practiceIdToDefinition } from '../../src/problems/practice/definitions';
 import { getProblemProgram } from '../../src/problems/problemData';
