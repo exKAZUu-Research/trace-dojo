@@ -79,9 +79,9 @@ export class Scheduler {
     }
   }
 
-  /** Whether a spawned thread has slept, whose end depends on time this scheduler does not keep. */
-  hasSlept(id: number): boolean {
-    return this.slept.has(id);
+  /** Whether a spawned thread has slept, after which the threads' ends depend on time this scheduler does not keep. */
+  anySlept(): boolean {
+    return this.slept.size > 0;
   }
 
   /** Whether the running thread is a spawned one sleeping for the first time, noting that it has slept. */
@@ -267,8 +267,8 @@ function isFinished(ctx: NativeContext, handle: Value): boolean {
       ctx.span
     );
   }
-  // A thread that slept ends at a time this does not keep, so whether it has ended yet is unknown.
-  if (threads.hasSlept(thread.id)) {
+  // Once a thread has slept, a thread's end (its own, or that of one waiting for it) is at a time this does not keep.
+  if (threads.anySlept()) {
     throw new UnsupportedAtRun(
       'sleep したスレッドが終わったかを確かめることは、この採点環境では使えません。',
       ctx.span
