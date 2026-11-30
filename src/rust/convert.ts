@@ -26,7 +26,7 @@ import type {
   VariantAst,
   Visibility,
 } from './ast';
-import { checkEnumRepr, rejectLateInnerAttributes } from './convertAttributes';
+import { checkEnumRepr, checkStructRepr, rejectLateInnerAttributes } from './convertAttributes';
 import { ExpressionConverter } from './convertExpressions';
 import { isComment, splitAttributes, syntaxError, unavailable } from './convertSyntax';
 import type { SelfWrapper } from './types';
@@ -491,6 +491,7 @@ export class Converter extends ExpressionConverter {
       shape = 'tuple';
       fields = this.orderedFields(body);
     }
+    checkStructRepr(attrs, fields, span);
     if (node.namedChildren.some((child) => child.type === 'where_clause') && this.generics(node).where.length > 0) {
       // Bounds on a struct only restrict its uses, which the impl blocks repeat.
     }
@@ -564,6 +565,7 @@ export class Converter extends ExpressionConverter {
     checkEnumRepr(
       attrs,
       variants.every((variant) => variant.fields.length === 0),
+      variants.length,
       span
     );
     return {

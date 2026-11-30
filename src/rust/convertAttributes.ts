@@ -1,6 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import type { Attributes, Span } from './ast';
+import type { Attributes, FieldAst, Span, TypeAst } from './ast';
 import { isComment, syntaxError, unavailable } from './convertSyntax';
 import { INT_NAMES, type IntName } from './types';
 
@@ -84,10 +84,19 @@ function checkReprArgs(args: Node | null, span: Span): void {
   if (!args) syntaxError(span, '#[repr] には、表現（C や u8 など）を書いてください（E0539）。');
   const parts = argumentNodes(args.namedChildren);
   for (const [index, part] of parts.entries()) {
+    if (part.type === 'token_tree' && parts[index - 1]?.text === 'align') checkAlignment(part, span);
     if (part.type === 'token_tree' && ['align', 'packed'].includes(parts[index - 1]?.text ?? '')) continue;
     if (!['identifier', 'primitive_type'].includes(part.type) || !REPR_NAMES.has(part.text)) {
       syntaxError(span, `#[repr] の ${part.text} は、表現の名前ではありません（E0539）。`);
     }
+  }
+}
+
+/** `align(N)` takes a power of two up to 2^29 (E0589). */
+function checkAlignment(args: Node, span: Span): void {
+  const value = Number(args.text.slice(1, -1).trim().replaceAll('_', ''));
+  if (!Number.isInteger(value) || value < 1 || value > 2 ** 29 || (value & (value - 1)) !== 0) {
+    syntaxError(span, `#[repr(align)] には、2 の累乗（1, 2, 4, 8, ...）を書いてください（E0589）。`);
   }
 }
 
@@ -104,14 +113,36 @@ function readRepr(args: Node | null, attrs: Attributes, span: Span): void {
 }
 
 /**
- * Checks the representations of an enum: never `packed` (E0517), nor `C` with an integer when no variant has fields
- * (E0566).
+ * Checks the representations of an enum: never `packed` (E0517), `transparent` with one variant (E0731), nor `C` with
+ * an integer when no variant has fields (E0566).
  */
-export function checkEnumRepr(attrs: Attributes, isFieldless: boolean, span: Span): void {
+export function checkEnumRepr(attrs: Attributes, isFieldless: boolean, variants: number, span: Span): void {
   if (attrs.reprHints?.includes('packed')) syntaxError(span, '#[repr(packed)] は、列挙型には付けられません（E0517）。');
+  if (attrs.reprHints?.includes('transparent') && variants !== 1) {
+    syntaxError(span, '#[repr(transparent)] の列挙型には、列挙子を一つだけ書いてください（E0731）。');
+  }
   if (isFieldless && attrs.repr && attrs.reprHints?.includes('C')) {
     syntaxError(span, '#[repr] の C と整数の表現は、フィールドのない列挙型には一緒に書けません（E0566）。');
   }
+}
+
+/**
+ * Checks the representations of a struct: `packed` without `align` (E0587), and `transparent` with at most one field
+ * that is not zero-sized (E0690), of which `PhantomData` and `()` are the ones this tells by their written types.
+ */
+export function checkStructRepr(attrs: Attributes, fields: readonly FieldAst[], span: Span): void {
+  const hints = attrs.reprHints ?? [];
+  if (hints.includes('packed') && hints.includes('align')) {
+    syntaxError(span, '#[repr] の packed と align は、一緒に書けません（E0587）。');
+  }
+  if (hints.includes('transparent') && fields.filter((field) => !isZeroSized(field.type)).length > 1) {
+    syntaxError(span, '#[repr(transparent)] の構造体には、大きさのあるフィールドを一つだけ書いてください（E0690）。');
+  }
+}
+
+function isZeroSized(type: TypeAst): boolean {
+  if (type.kind === 'tuple') return type.elems.length === 0;
+  return type.kind === 'path' && type.path.segments.at(-1)?.name === 'PhantomData';
 }
 
 function partition<T>(items: T[], test: (item: T) => boolean): [T[], T[]] {
