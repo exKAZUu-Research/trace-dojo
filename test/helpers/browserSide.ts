@@ -2,7 +2,6 @@ import type { JavaProblemPresentation } from '../../src/problems/fillInBlank/exe
 import { type FillInBlankVerdict, gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { generatedProblemSchema } from '../../src/problems/generation/snapshot';
 import type { InstantiatedProblem } from '../../src/problems/instantiateTemplate';
-import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { finishGeneration } from './finishGeneration';
 import { instantiateProblem, nodeRunner } from './nodeProblems';
 
@@ -18,7 +17,8 @@ export interface StoredProblem {
 
 /**
  * Calls procedures as the pages do, which run the interpreter around the server: `startExercise` and `nextExercise`
- * return a Java problem generated from its template (saying that the page traces regular ones and generates blank and bug repair ones itself), `submitExercise` grades the code
+ * generate a blank or bug repair exercise from the server's offer (saying that the page traces regular ones and
+ * generates blank and bug repair ones itself), `submitExercise` grades the code
  * and resolves to the verdict it reports unless the input states one, and `submitRegularExercise` tells whether the
  * step is the last one unless the input does.
  */
@@ -39,9 +39,7 @@ export function withBrowserSide(invoke: Invoke, findProblem: (sessionId: number)
           input.problemFormat === 'regular'
             ? { tracesInBrowser: true, ...input }
             : { generatesInBrowser: true, ...input };
-        return await showProblem(
-          await finishGeneration(async (args) => (await invoke(procedure, args)) as object, request)
-        );
+        return await finishGeneration(async (args) => (await invoke(procedure, args)) as object, request);
       }
       case 'submitExercise': {
         if ('status' in input) return await invoke(procedure, input);
@@ -64,18 +62,6 @@ export function withBrowserSide(invoke: Invoke, findProblem: (sessionId: number)
       }
     }
   };
-}
-
-async function showProblem(display: unknown): Promise<unknown> {
-  if (typeof display !== 'object' || display === null || !('programTemplate' in display)) return display;
-  const { programTemplate, seed, ...rest } = display as {
-    programTemplate: string;
-    seed: string;
-    problemFormat: string;
-  };
-  // A regular exercise keeps its template, since its page shows the trace rather than a state to reach.
-  if (rest.problemFormat === 'regular') return display;
-  return { ...rest, ...toPresentation(await instantiateTemplate(nodeRunner, programTemplate, seed)) };
 }
 
 async function presentJavaProblem({
