@@ -1,10 +1,17 @@
-import type { Expr, TypeAst } from './ast';
-import { bracedExpression, constScalarValue, refuseConstInType, requiredConstInteger } from './constExpressions';
+import type { Expr, Span, TypeAst } from './ast';
+import {
+  bracedExpression,
+  constInteger,
+  constScalarValue,
+  refuseConstInType,
+  requiredConstInteger,
+} from './constExpressions';
 import { compileError, lookupScalarConstant, lowerType, type TypeScope } from './items';
 import {
   type AdtDef,
   arrayOfLength,
   constValueType,
+  intType,
   sameType,
   shallow,
   substitute,
@@ -44,9 +51,17 @@ export function lowerConstArg(ast: Extract<TypeAst, { kind: 'constArg' }>, scope
   if (value === undefined) {
     const written = expected && writtenTypeName(expr, scope, shallow(expected));
     if (written) compileError(ast.span, `型が合いません（${typeToString(expected)} が必要ですが、${written} です）。`);
+    if (expected) checkConstArgRange(expr, scope, expected, ast.span);
     refuseConstInType(expr, scope, ast.span, '定数の型引数には、リテラルか定数の式を書いてください。');
   }
   return constValueType(value);
+}
+
+/** A value that overflows its parameter's integer type, evaluated as a wider integer to report its range. */
+function checkConstArgRange(expr: Expr, scope: TypeScope, expected: Type, span: Span): void {
+  if (shallow(expected).kind !== 'int') return;
+  const wide = constInteger(expr, scope, intType('i128'));
+  if (wide !== undefined) compileError(span, `定数の型引数 ${wide} は、${typeToString(expected)} の範囲外です。`);
 }
 
 /**
