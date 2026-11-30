@@ -26,6 +26,7 @@ import type {
   VariantAst,
   Visibility,
 } from './ast';
+import { checkEnumRepr, rejectLateInnerAttributes } from './convertAttributes';
 import { ExpressionConverter } from './convertExpressions';
 import { isComment, splitAttributes, syntaxError, unavailable } from './convertSyntax';
 import type { SelfWrapper } from './types';
@@ -41,6 +42,7 @@ export class Converter extends ExpressionConverter {
 
   convertCrate(root: Node): Crate {
     const items: Item[] = [];
+    rejectLateInnerAttributes(root.namedChildren);
     // An inner `#![cfg(..)]` at the top that does not hold removes the whole program.
     if (!this.innerCfgHolds(root)) return { items };
     for (const child of root.namedChildren) {
@@ -189,7 +191,7 @@ export class Converter extends ExpressionConverter {
     if (attrs.repr && declaration.type !== 'enum_item') {
       syntaxError(this.span(node), `#[repr(${attrs.repr})] は、列挙型にだけ付けられます。`);
     }
-    if (attrs.hasRepr && !derivable.has(declaration.type)) {
+    if (attrs.reprHints && !derivable.has(declaration.type)) {
       syntaxError(this.span(node), '#[repr] は、構造体と列挙型と共用体にだけ付けられます。');
     }
     return this.item(declaration, attrs);
@@ -375,6 +377,7 @@ export class Converter extends ExpressionConverter {
     const body = node.childForFieldName('body');
     if (!body) unavailable(span, '別のファイルのモジュール（mod 名前;）');
     const name = this.identifier(this.field(node, 'name'));
+    rejectLateInnerAttributes(body.namedChildren);
     if (!this.innerCfgHolds(body)) return undefined;
     const items: Item[] = [];
     this.modulePath.push(name);
@@ -558,6 +561,11 @@ export class Converter extends ExpressionConverter {
         isDefault: variantAttrs.isDefault,
       });
     }
+    checkEnumRepr(
+      attrs,
+      variants.every((variant) => variant.fields.length === 0),
+      span
+    );
     return {
       kind: 'enum',
       name: this.identifier(this.field(node, 'name')),

@@ -3,6 +3,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import type { BinaryOp, Block, Condition, Expr, Item, MatchArm, PathAst, Pattern, Span, Stmt, TypeAst } from './ast';
 import { forEachDirect, walkBlock } from './astWalk';
+import { rejectLateInnerAttributes } from './convertAttributes';
 import { MacroConverter } from './convertMacros';
 import { isComment, splitAttributes, syntaxError, unavailable } from './convertSyntax';
 import {
@@ -133,6 +134,7 @@ export abstract class ExpressionConverter extends MacroConverter {
   // code-gauge-allow functionCognitiveComplexity -- Skips comments and attributes as rustc does.
   private blockChildren(node: Node): Node[] {
     const children: Node[] = [];
+    rejectLateInnerAttributes(node.namedChildren);
     for (const child of node.namedChildren) {
       if (isComment(child)) continue;
       if (child.type === 'inner_attribute_item') {

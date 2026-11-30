@@ -1,6 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { rejectAttributeDocComments } from './convertAttributes';
+import { INNER_ATTRIBUTE_PLACE, innerDocText, rejectAttributeDocComments } from './convertAttributes';
 import { hygienic, leafText, opensClosure } from './macroHygiene';
 
 /**
@@ -44,6 +44,14 @@ export function isStringLiteral(type: string): boolean {
 }
 const CLOSERS: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 
+const DOC_ATTRIBUTE_START = [
+  ['#', '#'],
+  ['!', '!'],
+  ['[', '['],
+  ['doc', 'identifier'],
+  ['=', '='],
+] as const;
+
 /** The tokens of a token tree, inside its outer delimiters, grouped by the delimiters within. */
 // code-gauge-allow functionCognitiveComplexity -- Recovers lifetimes and repetition separators that tree-sitter splits or leaves out.
 // code-gauge-allow functionNcss -- One walk recovers lifetimes and repetition separators; splitting it would only pass its state around.
@@ -57,8 +65,15 @@ export function tokensOf(tree: Node): Token[] {
   };
   const visit = (node: Node): void => {
     if (node.type === 'line_comment' || node.type === 'block_comment') {
-      // Comments are not tokens, except the mark of an `expr` variable's parentheses.
+      // Comments are not tokens, except the mark of an `expr` variable's parentheses and an inner doc comment, which
+      // rustc reads as `#![doc = "..."]` (where an inner attribute must stand, too).
       if (node.text === EXPR_MARK) leaves.push({ kind: 'leaf', text: EXPR_MARK, type: 'block_comment' });
+      const doc = innerDocText(node);
+      if (doc === undefined) return;
+      const at = node.startIndex;
+      for (const [text, type] of DOC_ATTRIBUTE_START) push(text, type, at, at);
+      push(JSON.stringify(doc), 'string_literal', at, node.endIndex);
+      push(']', ']', node.endIndex, node.endIndex);
       return;
     }
     if (node.childCount === 0 || LEAF_TYPES.has(node.type) || node.type.endsWith('_literal')) {
@@ -218,7 +233,11 @@ export function expand(rules: MacroRule[], input: Token[], name: string, expansi
   for (const rule of rules) {
     const bindings = new Map<string, Binding>();
     if (matchParts(rule.matcher, input, 0, bindings) === input.length) {
-      return hygienic(transcribe(rule.transcriber, bindings), expansion);
+      const output = transcribe(rule.transcriber, bindings);
+      if (output.some((token, index) => leafText(token) === '#' && leafText(output[index + 1]) === '!')) {
+        throw new MacroError(INNER_ATTRIBUTE_PLACE);
+      }
+      return hygienic(output, expansion);
     }
   }
   throw new MacroError(`マクロ ${name}! の規則に、この書き方に合うものがありません。`);

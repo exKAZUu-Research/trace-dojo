@@ -39,8 +39,8 @@ export interface Attributes {
   derives: { name: string; span: Span }[];
   isDefault?: boolean;
   repr?: IntName;
-  /** Whether a `#[repr(..)]` is written, of any kind (`C`, `transparent`, an integer). */
-  hasRepr?: boolean;
+  /** The representations `#[repr(..)]` names (`C`, `packed`, `u8`, ...), or undefined when none is written. */
+  reprHints?: string[];
 }
 
 export interface Generics {

@@ -91,12 +91,26 @@ function checkReprArgs(args: Node | null, span: Span): void {
   }
 }
 
-/** Records the integer representation of `#[repr(..)]`, of which an item takes at most one (E0566). */
-function readReprInt(args: Node | null, attrs: Attributes, span: Span): void {
-  for (const child of args?.namedChildren ?? []) {
+/** Records the representations of `#[repr(..)]`, of which an item takes at most one integer (E0566). */
+function readRepr(args: Node | null, attrs: Attributes, span: Span): void {
+  attrs.reprHints ??= [];
+  for (const child of argumentNodes(args?.namedChildren ?? [])) {
+    if (child.type === 'token_tree') continue;
+    attrs.reprHints.push(child.text);
     if (!INT_NAMES.includes(child.text as IntName)) continue;
     if (attrs.repr) syntaxError(span, '#[repr] に、整数の表現が二つあり、矛盾しています（E0566）。');
     attrs.repr = child.text as IntName;
+  }
+}
+
+/**
+ * Checks the representations of an enum: never `packed` (E0517), nor `C` with an integer when no variant has fields
+ * (E0566).
+ */
+export function checkEnumRepr(attrs: Attributes, isFieldless: boolean, span: Span): void {
+  if (attrs.reprHints?.includes('packed')) syntaxError(span, '#[repr(packed)] は、列挙型には付けられません（E0517）。');
+  if (isFieldless && attrs.repr && attrs.reprHints?.includes('C')) {
+    syntaxError(span, '#[repr] の C と整数の表現は、フィールドのない列挙型には一緒に書けません（E0566）。');
   }
 }
 
@@ -130,7 +144,7 @@ export class AttributeReader {
       if (on !== 'item' && attrs.derives.length > 0) {
         syntaxError(this.span(node), '#[derive] は、構造体と列挙型にだけ付けられます。');
       }
-      if (on !== 'item' && attrs.hasRepr)
+      if (on !== 'item' && attrs.reprHints)
         syntaxError(this.span(node), '#[repr] は、構造体と列挙型と共用体にだけ付けられます。');
       if (on !== 'variant' && attrs.isDefault) {
         syntaxError(this.span(node), '#[default] は、列挙型の選択肢にだけ付けられます。');
@@ -198,8 +212,7 @@ export class AttributeReader {
       }
       case 'repr': {
         checkReprArgs(args, span);
-        readReprInt(args, attrs, span);
-        attrs.hasRepr = true;
+        readRepr(args, attrs, span);
         return true;
       }
       case 'unsafe': {
@@ -333,6 +346,32 @@ function rejectDocComments(comments: Node[]): void {
   if (!doc) return;
   const { row, column } = doc.startPosition;
   syntaxError({ row, col: column + 1 }, '属性の中には、doc コメント（/// や //!）を書けません。');
+}
+
+export const INNER_ATTRIBUTE_PLACE =
+  '内側の属性（#![...]）と内側の doc コメント（//! や /*! */）は、ファイルやモジュールやブロックの先頭にだけ書けます。';
+
+/**
+ * Rejects an inner attribute or inner doc comment among the children of a file, module or block that follows an item,
+ * a statement or an outer doc comment.
+ */
+export function rejectLateInnerAttributes(children: Node[]): void {
+  let started = false;
+  for (const child of children) {
+    const isInner = child.type === 'inner_attribute_item' || innerDocText(child) !== undefined;
+    if (isInner && started)
+      syntaxError({ row: child.startPosition.row, col: child.startPosition.column + 1 }, INNER_ATTRIBUTE_PLACE);
+    if (!isInner && !['shebang', 'frontmatter'].includes(child.type) && (!isComment(child) || isDocComment(child))) {
+      started = true;
+    }
+  }
+}
+
+/** The text of an inner doc comment (`//! d`, or a block comment opened with `/*!`), or undefined for another node. */
+export function innerDocText(node: Node): string | undefined {
+  if (node.type === 'line_comment' && node.text.startsWith('//!')) return node.text.slice(3).replace(/\r?\n$/, '');
+  if (node.type === 'block_comment' && node.text.startsWith('/*!')) return node.text.slice(3, -2);
+  return undefined;
 }
 
 /** Whether a comment is a doc comment (`///`, `//!`, or a block comment opened with `/**` or `/*!`). */
