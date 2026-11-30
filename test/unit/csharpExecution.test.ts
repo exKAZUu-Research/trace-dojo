@@ -941,3 +941,53 @@ try { n.NumberDecimalSeparator = "."; } catch (InvalidOperationException e) { Co
     ].join('\n'),
   });
 });
+
+// .NET 10.0.403 prints these: a Guid's text in each format, its parsing errors, order, hash code, and bytes.
+test('Guid formats, parses, and compares as in .NET', () => {
+  const program = String.raw`var g = Guid.Parse("{0x00112233,0x4455,0x6677,{0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xee,0xff}}");
+Console.WriteLine($"{g:N} {g:B} {g.GetHashCode()} {g.Version} {string.Join(",", g.ToByteArray())}");
+Console.WriteLine($"{g.CompareTo(Guid.AllBitsSet)} {g > Guid.Empty} {g == Guid.Parse(g.ToString("P"))} {default(Guid) == Guid.Empty}");
+foreach (var text in new[] { "abc", "00112233-4455-6677-8899-aabbccddeefg", "0x112233-4455-6677-8899-aabbccddeeff" })
+  try { Console.WriteLine(new Guid(text)); } catch (FormatException e) { Console.WriteLine(e.Message); }
+var n = Guid.NewGuid();
+Console.WriteLine($"{n.Version} {(n.Variant & 0xC) == 8} {n != Guid.NewGuid()} {Guid.TryParse("x", out var empty)} {empty}");
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: [
+      '00112233445566778899aabbccddeeff {00112233-4455-6677-8899-aabbccddeeff} 572662306 6 51,34,17,0,85,68,119,102,136,153,170,187,204,221,238,255',
+      '-1 True True True',
+      'Unrecognized Guid format.',
+      'Guid string should only contain hexadecimal characters.',
+      '00112233-4455-6677-8899-aabbccddeeff',
+      '4 True True False 00000000-0000-0000-0000-000000000000',
+      '',
+    ].join('\n'),
+  });
+});
+
+// .NET 10.0.403 prints these: a value type's operators lift to its nullable form (C# spec §12.4.8).
+test('operators of value types lift to their nullable forms', () => {
+  const program = String.raw`P? none = null; P? two = new P(2); var one = new P(1);
+Console.WriteLine($"{none == one} {none != one} {none == null} {two == new P(2)} {none < one} {two > one}");
+Console.WriteLine($"{two + one} {(none + one).HasValue} {-two}");
+DateTime? date = null; TimeSpan? span = TimeSpan.FromHours(1);
+Console.WriteLine($"{date == DateTime.MinValue} {date < DateTime.MaxValue} {span + TimeSpan.FromMinutes(5)}");
+struct P(int x) {
+  public int X = x;
+  public static bool operator ==(P l, P r) => l.X == r.X;
+  public static bool operator !=(P l, P r) => l.X != r.X;
+  public static bool operator <(P l, P r) => l.X < r.X;
+  public static bool operator >(P l, P r) => l.X > r.X;
+  public static P operator +(P l, P r) => new P(l.X + r.X);
+  public static P operator -(P v) => new P(-v.X);
+  public override string ToString() => $"P{X}";
+  public override bool Equals(object? o) => o is P p && p.X == X;
+  public override int GetHashCode() => X;
+}
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'False True True True False True\nP3 False P-2\nFalse False 01:05:00\n',
+  });
+});

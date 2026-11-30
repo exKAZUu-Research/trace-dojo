@@ -117,7 +117,7 @@ function receiverText(receiver: Value): string {
 /** The characters `Trim` removes by default: Unicode whitespace. */
 // .NET's `char.IsWhiteSpace`: the space separators, the line and paragraph separators, and the controls from tab to
 // carriage return and U+0085, but not U+FEFF, which JavaScript's `\s` includes.
-const WHITESPACE = /[\t-\r\u0085\p{Zs}\u2028\u2029]/u;
+export const WHITESPACE = /[\t-\r\u0085\p{Zs}\u2028\u2029]/u;
 
 function trimWith(text: string, chars: string[] | undefined, start: boolean, end: boolean): string {
   // A set keeps a long text trimmed of many characters linear.

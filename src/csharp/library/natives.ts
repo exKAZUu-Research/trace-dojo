@@ -10,6 +10,7 @@ import './nativesFormatInfo';
 import './nativesFormattable';
 import './nativesIndex';
 import './nativesVersion';
+import './nativesGuid';
 import './nativesIterators';
 import './nativesPath';
 import './nativesIo';

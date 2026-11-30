@@ -1460,6 +1460,52 @@ namespace System {
     public static bool operator >(DateTime t1, DateTime t2);
     public static bool operator >=(DateTime t1, DateTime t2);
   }
+  public readonly struct Guid : IComparable, IComparable<Guid>, IEquatable<Guid>, IFormattable {
+    private readonly int _a;
+    private readonly short _b;
+    private readonly short _c;
+    private readonly byte _d;
+    private readonly byte _e;
+    private readonly byte _f;
+    private readonly byte _g;
+    private readonly byte _h;
+    private readonly byte _i;
+    private readonly byte _j;
+    private readonly byte _k;
+    public static readonly Guid Empty;
+    public static Guid AllBitsSet { get; }
+    public Guid(byte[] b);
+    public Guid(string g);
+    public Guid(int a, short b, short c, byte[] d);
+    public Guid(int a, short b, short c, byte d, byte e, byte f, byte g, byte h, byte i, byte j, byte k);
+    public Guid(uint a, ushort b, ushort c, byte d, byte e, byte f, byte g, byte h, byte i, byte j, byte k);
+    public static Guid NewGuid();
+    public static Guid CreateVersion7();
+    public int Version { get; }
+    public int Variant { get; }
+    public static Guid Parse(string input);
+    public static Guid Parse(string s, IFormatProvider? provider);
+    public static Guid ParseExact(string input, string format);
+    public static bool TryParse(string? input, out Guid result);
+    public static bool TryParse(string? s, IFormatProvider? provider, out Guid result);
+    public static bool TryParseExact(string? input, string? format, out Guid result);
+    public byte[] ToByteArray();
+    public byte[] ToByteArray(bool bigEndian);
+    public int CompareTo(Guid value);
+    public int CompareTo(object? value);
+    public bool Equals(Guid g);
+    public override bool Equals(object? o);
+    public override int GetHashCode();
+    public override string ToString();
+    public string ToString(string? format);
+    public string ToString(string? format, IFormatProvider? provider);
+    public static bool operator ==(Guid a, Guid b);
+    public static bool operator !=(Guid a, Guid b);
+    public static bool operator <(Guid left, Guid right);
+    public static bool operator <=(Guid left, Guid right);
+    public static bool operator >(Guid left, Guid right);
+    public static bool operator >=(Guid left, Guid right);
+  }
   public readonly struct DateOnly : IComparable, IComparable<DateOnly>, IEquatable<DateOnly>, IFormattable {
     private readonly int _dayNumber;
     public static DateOnly MinValue { get; }

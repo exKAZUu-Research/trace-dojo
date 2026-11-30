@@ -166,10 +166,14 @@ export function ticksFromParts(
   );
 }
 
+/** The milliseconds since 1970-01-01 UTC now, which the virtual time that sleeps and timers skipped moves forward. */
+export function unixMillisecondsNow(call: NativeCall): number {
+  return Date.now() + Math.round(call.frame.runtime.scheduler.now);
+}
+
 /** The local time now, which the virtual time that sleeps and timers skipped moves forward as they would. */
 function nowTicks(call: NativeCall): bigint {
-  const skipped = BigInt(Math.round(call.frame.runtime.scheduler.now));
-  return (BigInt(Date.now()) + skipped) * TICKS_PER_MILLISECOND + UNIX_EPOCH_TICKS + LOCAL_OFFSET_TICKS;
+  return BigInt(unixMillisecondsNow(call)) * TICKS_PER_MILLISECOND + UNIX_EPOCH_TICKS + LOCAL_OFFSET_TICKS;
 }
 
 /** Truncates a double number of a unit to ticks as .NET's `TimeSpan.From*` and `DateTime.Add*` do. */

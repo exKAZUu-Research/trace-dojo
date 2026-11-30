@@ -1378,6 +1378,8 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'BeginInvoke,Clone,Combine,CreateDelegate,DynamicInvoke,EndInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Invoke,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
   'System.Func`9':
     'BeginInvoke,Clone,Combine,CreateDelegate,DynamicInvoke,EndInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Invoke,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
+  'System.Guid':
+    'AllBitsSet,CompareTo,CreateVersion7,Empty,Equals,GetHashCode,GetType,NewGuid,Parse,ParseExact,ReferenceEquals,ToByteArray,ToString,TryFormat,TryParse,TryParseExact,TryWriteBytes,Variant,Version,op_Equality,op_GreaterThan,op_GreaterThanOrEqual,op_Inequality,op_LessThan,op_LessThanOrEqual',
   'System.HashCode': 'Add,AddBytes,Combine,Equals,GetHashCode,GetType,ReferenceEquals,ToHashCode,ToString',
   'System.ICloneable': 'Clone',
   'System.IComparable': 'CompareTo',
