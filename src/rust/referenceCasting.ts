@@ -26,13 +26,20 @@ export function rejectReferenceCastWrite(c: Checker, place: Expr, write: 'assign
   );
 }
 
-/** The expression a variable is bound to by `let`, through the variables it names in turn. */
+/**
+ * The expression a value comes from: a block's tail (`unsafe { p as *mut T }`), or what a variable is bound to by
+ * `let`, in turn. A `mut` variable may be assigned another value later, so it is where the search stops.
+ */
 function initializer(c: Checker, expr: Expr): Expr {
   let current = expr;
   for (;;) {
+    if (current.kind === 'block' && current.tail) {
+      current = current.tail;
+      continue;
+    }
     const res = current.kind === 'path' ? c.annotations.paths.get(current) : undefined;
-    const init =
-      res?.kind === 'local' || res?.kind === 'capture' ? c.annotations.letInitializers.get(res.local) : undefined;
+    const local = res?.kind === 'local' || res?.kind === 'capture' ? res.local : undefined;
+    const init = local && !local.mutable ? c.annotations.letInitializers.get(local) : undefined;
     if (!init) return current;
     current = init;
   }
