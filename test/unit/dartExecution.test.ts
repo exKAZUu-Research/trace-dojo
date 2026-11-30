@@ -9414,6 +9414,21 @@ Future<void> main() async { await f(); await h(); print('x'); }`;
   });
 });
 
+test("an async function's dynamic returned value is cast at its return, where a try or the caller's await catches it", () => {
+  const source = `Future<int> late1(dynamic d) async { await null; return d; }
+Future<int> inner(dynamic d) async { try { return d; } catch (e) { print('inner $e'); return 0; } }
+Future<void> main() async {
+  try { print(await late1('x')); } catch (e) { print('caught $e'); }
+  print(await inner('y'));
+}`;
+  expect(executeProgram('dart', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      "caught type 'String' is not a subtype of type 'FutureOr<int>'\n" +
+      "inner type 'String' is not a subtype of type 'FutureOr<int>'\n0\n",
+  });
+});
+
 test('is Null and is! Null split a nullable type parameter as any nullable type', () => {
   const source = `int whole<T extends num>(T? v) {
   if (v is! Null) return v.toInt();

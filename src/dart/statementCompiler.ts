@@ -278,16 +278,7 @@ export abstract class StatementCompiler extends PatternCompiler {
     ) {
       this.error(expression, '戻り値の型が void の関数は、値を返せません。');
     }
-    if (isAsync) {
-      if (valueType && !asyncValueFits(compiled.type, valueType, this.fn.kind.returnType !== undefined)) {
-        this.error(expression, `${typeName(compiled.type)} 型の値は、戻り値の型 ${typeName(valueType)} に合いません。`);
-      }
-      if (this.fn.returnTypes) {
-        this.fn.returnTypes.push(innermostFutureValue(compiled.type));
-        this.fn.inferredAsyncReturns.push({ type: compiled.type, span: expression });
-      }
-      return compiled;
-    }
+    if (isAsync) return this.checkAsyncReturnedValue(compiled, valueType, expression);
     const allowsVoid =
       kind === 'void' && context && (context.kind === 'dynamic' || (this.fn.returnTypes && isTop(context)));
     const returned =
@@ -296,6 +287,26 @@ export abstract class StatementCompiler extends PatternCompiler {
         : compiled;
     this.fn.returnTypes?.push(returned.type);
     return returned;
+  }
+
+  /** An async function's returned value, which fits when it is a FutureOr of the value type. */
+  private checkAsyncReturnedValue(
+    compiled: Compiled,
+    valueType: DartType | undefined,
+    expression: Expression
+  ): Compiled {
+    if (valueType && !asyncValueFits(compiled.type, valueType, this.fn.kind.returnType !== undefined)) {
+      this.error(expression, `${typeName(compiled.type)} 型の値は、戻り値の型 ${typeName(valueType)} に合いません。`);
+    }
+    if (this.fn.returnTypes) {
+      this.fn.returnTypes.push(innermostFutureValue(compiled.type));
+      this.fn.inferredAsyncReturns.push({ type: compiled.type, span: expression });
+    }
+    // A dynamic value is cast to FutureOr of the value type at the return, inside the body, so that the body's own
+    // try or its caller's await catches the TypeError, as the SDK's implicit cast there does.
+    if (compiled.type.kind !== 'dynamic' || !valueType || isTop(valueType)) return compiled;
+    const target = interfaceType(coreTypes.futureOr, [valueType]);
+    return { ...compiled, run: this.runtimeCast(compiled.run, target, false), constValue: undefined };
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Positional and named parameters bind alike, each with its covariance check.
