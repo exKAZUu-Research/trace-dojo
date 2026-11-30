@@ -14,7 +14,8 @@ export function rejectReferenceCastWrite(c: Checker, place: Expr, write: 'assign
   let pointer = initializer(c, place.operand);
   const end = normalize(shallow(pointer.ty ?? UNIT));
   if (end.kind !== 'adt' || end.def.builtin !== 'MutPtr') return;
-  while (pointer.kind === 'cast' && pointer.type.kind === 'pointer') pointer = pointer.operand;
+  // Casts between pointers and the variables bound to them alternate (`let p = &x as *const T; p as *mut T`).
+  while (pointer.kind === 'cast' && pointer.type.kind === 'pointer') pointer = initializer(c, pointer.operand);
   const start = normalize(shallow(pointer.ty ?? UNIT));
   if (start.kind !== 'ref' || start.mutable) return;
   compileError(
