@@ -308,6 +308,7 @@ export class Compiler {
       if (dropped) frame.runtime.dropper?.drop(result, dropped(frame));
     });
     return (frame) => {
+      frame.runtime.spend();
       run(frame);
       return UNIT_VALUE;
     };
@@ -319,7 +320,6 @@ export class Compiler {
    */
   private releasingTemporaries(value: Eval, before?: (frame: Frame, result: Value) => void): Eval {
     return (frame) => {
-      frame.runtime.spend();
       const mark = frame.runtime.liveGuards.length;
       try {
         const result = value(frame);
