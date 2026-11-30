@@ -580,37 +580,48 @@ export class ConstLint {
       const matches = this.matchesPattern(arm.pattern, scrutinee);
       if (matches === false) continue;
       const value = matches === true && !afterGuard ? scrutinee : undefined;
-      const result = this.matchArm(arm, value, afterGuard, scrutineeIsPlace);
-      if (result === 'guardFails') continue;
-      allDiverge = result && allDiverge;
-      if (matches === true && !arm.guard) break;
+      const guard = this.guardResult(arm, afterGuard);
+      if (guard === false) continue;
+      allDiverge = this.matchArm(arm, value, afterGuard, scrutineeIsPlace) && allDiverge;
+      // An arm the scrutinee surely matches, with no guard or one that surely holds, leaves the arms after it unreached.
+      if (matches === true && guard === true) break;
       afterGuard ||= arm.guard !== undefined;
     }
     this.diverged = allDiverge && arms.length > 0;
   }
 
   /**
-   * Checks one arm a match may reach, telling whether it diverges, or that its guard is false with what is known, which
-   * leaves its body unchecked. A guard sees the arm's variables through references, whose values rustc does not know;
-   * the body knows them only when the scrutinee is a value, not a place a guard borrows. An arm after a guard is reached
-   * both from the match and from the failed guard, where rustc forgets what it knew of the variables; it knows them
-   * again after the match, except those the arm assigns.
+   * Whether an arm's guard holds with what is known, true without a guard: false leaves the arm out, and its body unchecked. A guard sees the
+   * arm's variables through references, whose values rustc does not know.
    */
-  private matchArm(
-    arm: MatchArm,
-    value: Known | undefined,
-    afterGuard: boolean,
-    scrutineeIsPlace: boolean
-  ): boolean | 'guardFails' {
+  private guardResult(arm: MatchArm, afterGuard: boolean): boolean | undefined {
+    if (!arm.guard) return true;
     const saved = afterGuard ? new Map(this.known) : undefined;
     if (saved) this.known.clear();
-    this.bind(arm.pattern, arm.guard ? undefined : value);
-    const guardFails = arm.guard?.some((cond) => this.condition(cond) === false && cond.kind === 'expr');
-    if (guardFails) {
-      if (saved) this.restoreKnown(saved);
-      return 'guardFails';
+    this.bind(arm.pattern, undefined);
+    let result: boolean | undefined = true;
+    for (const cond of arm.guard) {
+      const value = this.condition(cond);
+      if (cond.kind === 'expr' && value === false) {
+        result = false;
+        break;
+      }
+      if (cond.kind !== 'expr' || value !== true) result = undefined;
     }
-    if (arm.guard && !scrutineeIsPlace) this.bind(arm.pattern, value);
+    if (saved) this.restoreKnown(saved);
+    return result;
+  }
+
+  /**
+   * Checks one arm a match may reach, telling whether it diverges. Its body knows the arm's variables only when the
+   * scrutinee is a value, not a place a guard borrows. An arm after a guard is reached both from the match and from the
+   * failed guard, where rustc forgets what it knew of the variables; it knows them again after the match, except those
+   * the arm assigns.
+   */
+  private matchArm(arm: MatchArm, value: Known | undefined, afterGuard: boolean, scrutineeIsPlace: boolean): boolean {
+    const saved = afterGuard ? new Map(this.known) : undefined;
+    if (saved) this.known.clear();
+    this.bind(arm.pattern, arm.guard && scrutineeIsPlace ? undefined : value);
     const diverges = this.branch(() => this.expr(arm.body));
     if (saved) this.restoreKnown(saved);
     return diverges;
