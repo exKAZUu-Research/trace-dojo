@@ -19,7 +19,7 @@ import { AwaitCompiler, awaitingCompiled, type ShortingTest } from './awaitCompi
 import type { ClassInfo, FieldMember, Member } from './classes';
 import { addToList, building, type ElementCode } from './collectionElements';
 import { at, type Compiled, type Eval, extensionMember, type ResolvedMember, typeName, valueIs } from './compilerBase';
-import { childContext, literalTypeArgument, unresolvedCollectionType } from './contextTypes';
+import { childContext, collectionContext, literalTypeArgument, unresolvedCollectionType } from './contextTypes';
 import type { Declaration, ExtensionInfo, GlobalVariable, TopLevelFunction, TypeAlias } from './environment';
 import { stringOf } from './format';
 import { BoundedStringParts } from './library/boundedStringParts';
@@ -812,7 +812,7 @@ export abstract class ExpressionCompiler extends AwaitCompiler {
     elements: CollectionElement[],
     context: DartType | undefined
   ): 'set' | 'map' | undefined {
-    const base = context && resolveBound(context);
+    const base = context && collectionContext(context);
     if (base?.kind === 'interface') {
       if (base.cls.isSubclassOf(coreTypes.map)) return 'map';
       if (base.cls.isSubclassOf(coreTypes.set) || base.cls === coreTypes.iterable) return 'set';

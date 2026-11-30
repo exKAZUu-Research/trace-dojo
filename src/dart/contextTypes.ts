@@ -119,7 +119,7 @@ export function isDoubleContext(context: DartType): boolean {
  * The type a collection literal's context stands for: the context, or for `FutureOr<T>` (as an async function's
  * return gives) the `T`, which Dart infers the literal from.
  */
-function collectionContext(context: DartType): DartType {
+export function collectionContext(context: DartType): DartType {
   const base = resolveBound(context);
   const value = futureOrValue(base);
   return value ? collectionContext(value) : base;

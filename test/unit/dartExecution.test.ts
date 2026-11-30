@@ -9453,6 +9453,17 @@ Future<void> main() async {
   });
 });
 
+test('empty braces in a Future or FutureOr context of a set are a set, as the context inside FutureOr decides', () => {
+  const source = `import 'dart:async';
+Future<Set<int>> s() async { return {}; }
+FutureOr<Iterable<int>> i() => {};
+Future<void> main() async {
+  Set<String> tags = await Future.value({});
+  print([await s(), i(), tags.runtimeType]);
+}`;
+  expect(executeProgram('dart', source)).toMatchObject({ kind: 'executed', stdout: '[{}, {}, _Set<String>]\n' });
+});
+
 test('is Null and is! Null split a nullable type parameter as any nullable type', () => {
   const source = `int whole<T extends num>(T? v) {
   if (v is! Null) return v.toInt();
