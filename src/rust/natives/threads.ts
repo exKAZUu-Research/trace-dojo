@@ -363,13 +363,20 @@ function receive(ctx: NativeContext, receiver: Value): Value | undefined {
 
 /**
  * `SyncSender::send`: while the channel holds its bound, the threads waiting run, as one of them would receive; a
- * rendezvous (`sync_channel(0)`) waits until its message is taken. With no thread to run, the wait would never end.
+ * rendezvous (`sync_channel(0)`) waits until its message is taken. With no thread to run, the wait would never end;
+ * with a thread below that could receive, the channel would overfill.
  */
 function syncSend(ctx: NativeContext, channel: ChannelEnd, message: Value): Value {
   if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
   const bound = channel.bound ?? 0;
   const roomy = (): boolean => channel.receiverDropped || channel.queue.length < Math.max(bound, 1);
   waitForReceiver(ctx, roomy);
+  if (!roomy()) {
+    throw new UnsupportedAtRun(
+      '途中で待っているスレッドが受け取るのを待つ、上限を超える送信は、この採点環境では使えません。',
+      ctx.span
+    );
+  }
   if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
   channel.queue.push(message);
   if (bound === 0) {
@@ -380,8 +387,8 @@ function syncSend(ctx: NativeContext, channel: ChannelEnd, message: Value): Valu
 }
 
 /**
- * Lets the waiting threads run until `ready`. A thread running on top of one that could receive cannot pause until it
- * does, so it goes on as if the channel had room: what is received, and in which order, stays as in Rust.
+ * Lets the waiting threads run until `ready`, or until a thread below could receive, which a thread running on top of
+ * it cannot pause for. A rendezvous's message then counts as taken at once, which Rust's order allows.
  */
 function waitForReceiver(ctx: NativeContext, ready: () => boolean): void {
   const threads = scheduler(ctx);
