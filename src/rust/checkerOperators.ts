@@ -269,11 +269,14 @@ function arithmeticOrBitwise(c: Checker, expr: Extract<Expr, { kind: 'binary' }>
     );
   }
   const result = shallow(left);
-  if (result.kind === 'float' && (op === '&' || op === '|' || op === '^')) badOperands(expr, leftType, rightType);
+  // Floats, untyped float literals among them (`5.0 & 1.0`), have no bit operations.
+  const bitwise = op === '&' || op === '|' || op === '^';
+  const float = result.kind === 'float' || (result.kind === 'var' && result.v.literal === 'float');
+  if (bitwise && float) badOperands(expr, leftType, rightType);
   if (result.kind === 'var' && !result.v.literal) {
     c.deferredChecks.push(() => {
       const final = shallow(resolve(result, true));
-      if (final.kind !== 'int' && final.kind !== 'float') badOperands(expr, leftType, rightType);
+      if (final.kind !== 'int' && (bitwise || final.kind !== 'float')) badOperands(expr, leftType, rightType);
     });
   }
   return result;
