@@ -6,17 +6,17 @@ import { isStringLiteral, type Token } from './macroRules';
  * apart.
  */
 export function hygienic(tokens: Token[], expansion: number): Token[] {
-  return renamed(tokens, new Map(), `__${expansion}`);
+  return renamed(tokens, new Map(), `__hyg${expansion}`);
 }
 
 /** A variable's name as the rule wrote it, before `hygienic` renamed it, as `stringify!`, `assert!` and the trace show it. */
 export function writtenName(name: string): string {
-  return name.replace(/__\d+$/, '');
+  return name.replace(/__hyg\d+$/, '');
 }
 
 /** A message with each variable `hygienic` renamed named as the rule wrote it. */
 export function withWrittenNames(message: string): string {
-  return message.replaceAll(/(?<=[\p{L}\p{N}_])__\d+(?![\p{L}\p{N}_])/gu, '');
+  return message.replaceAll(/(?<=[\p{L}\p{N}_])__hyg\d+(?![\p{L}\p{N}_])/gu, '');
 }
 
 /** How many of the rule's own bindings of each name are in scope at a point of its code. */
@@ -222,8 +222,8 @@ const FORMAT_MACROS = new Map([
 ]);
 
 /**
- * Renames the rule's variables (`x` to `x__2`) where its code uses them in their scope: not as fields, paths, or
- * macros, not as a struct expression's field name (whose shorthand `S { x }` becomes `S { x: x__2 }`), and in a
+ * Renames the rule's variables (`x` to `x__hyg2`) where its code uses them in their scope: not as fields, paths, or
+ * macros, not as a struct expression's field name (whose shorthand `S { x }` becomes `S { x: x__hyg2 }`), and in a
  * string literal only where it is a format string, whose inline arguments (`{x}`) name variables.
  */
 function renamed(tokens: Token[], outer: Visible, suffix: string, context?: GroupContext): Token[] {

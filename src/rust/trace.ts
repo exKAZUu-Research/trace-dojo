@@ -100,7 +100,6 @@ function traceCost(data: unknown): number {
 function variablesOf(frame: Frame): TraceVariables {
   const variables: TraceVariables = { vars: {}, referenceVars: {} };
   const shown = new Set<string>();
-  const shownName = shownNames(frame);
   let receiver: { stored: Value; type: Type } | undefined;
   for (const local of frame.info.locals) {
     const stored = storedValue(frame, local.slot);
@@ -110,7 +109,7 @@ function variablesOf(frame: Frame): TraceVariables {
       receiver = { stored, type };
       continue;
     }
-    const name = shownName(local.name);
+    const name = writtenName(local.name);
     if (shown.has(name)) {
       delete variables.vars[name];
       delete variables.referenceVars[name];
@@ -119,7 +118,7 @@ function variablesOf(frame: Frame): TraceVariables {
     addVariable(variables, name, stored, type);
   }
   for (const [index, capture] of frame.info.captures.entries()) {
-    const name = shownName(capture.name);
+    const name = writtenName(capture.name);
     if (shown.has(name)) continue;
     const place = frame.captures[index];
     if (!place) continue;
@@ -127,18 +126,6 @@ function variablesOf(frame: Frame): TraceVariables {
   }
   if (receiver) addSelf(variables, receiver.stored, receiver.type);
   return variables;
-}
-
-/**
- * The name the trace shows for each variable of a frame: a macro's own variable as the rule wrote it (`n` of `n__1`),
- * unless the frame has a variable of that name (the program's own `count` beside its `count__1`).
- */
-function shownNames(frame: Frame): (name: string) => string {
-  const names = new Set([...frame.info.locals, ...frame.info.captures].map(({ name }) => name));
-  return (name) => {
-    const written = writtenName(name);
-    return names.has(written) && written !== name ? name : written;
-  };
 }
 
 /** What a variable shows: the current value of a shared reference's referent, else the slot's own value. */
