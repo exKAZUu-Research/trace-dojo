@@ -7,7 +7,7 @@ import { readOnlyArrayList, readOnlyCopy } from './nativesArrayList';
 import type { HashState } from './nativesCollections';
 import {
   chargedElements,
-  equalityComparerObject,
+  defaultEqualityComparer,
   equalityOf,
   failDuplicateKey,
   indexOfValue,
@@ -571,8 +571,7 @@ const keyedConstructor: NativeMethod = (call, receiver, [comparer, threshold = 0
 defineNatives({
   [`${KEYED}..ctor`]: keyedConstructor,
   [`${KEYED}.get_Comparer`]: (call, receiver) =>
-    keysOf(receiver).comparer ??
-    equalityComparerObject(call, typeArgument(call, 0), equalityOf(call, undefined, typeArgument(call, 0))),
+    keysOf(receiver).comparer ?? defaultEqualityComparer(call, typeArgument(call, 0)),
   [`${KEYED}.get_Dictionary`]: (_call, receiver) =>
     keysOf(receiver).isDictionaryMade ? keysOf(receiver).dictionary : undefined,
   [`${KEYED}.get_Item`]: (call, receiver, [key]) => {

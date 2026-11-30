@@ -260,6 +260,7 @@ namespace System.Collections.Generic {
     public SortedDictionary();
     public SortedDictionary(IComparer<TKey>? comparer);
     public SortedDictionary(IDictionary<TKey, TValue> dictionary);
+    public SortedDictionary(IDictionary<TKey, TValue> dictionary, IComparer<TKey>? comparer);
     public int Count { get; }
     bool ICollection<KeyValuePair<TKey, TValue>>.IsReadOnly { get; }
     public TValue this[TKey key] { get; set; }
@@ -282,6 +283,10 @@ namespace System.Collections.Generic {
   public class SortedList<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue> where TKey : notnull {
     public SortedList();
     public SortedList(IComparer<TKey>? comparer);
+    public SortedList(int capacity);
+    public SortedList(int capacity, IComparer<TKey>? comparer);
+    public SortedList(IDictionary<TKey, TValue> dictionary);
+    public SortedList(IDictionary<TKey, TValue> dictionary, IComparer<TKey>? comparer);
     public int Count { get; }
     bool ICollection<KeyValuePair<TKey, TValue>>.IsReadOnly { get; }
     public TValue this[TKey key] { get; set; }
@@ -596,10 +601,12 @@ namespace System.Linq {
     public static IEnumerable<TResult> GroupBy<TSource, TKey, TResult>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, Func<TKey, IEnumerable<TSource>, TResult> resultSelector, IEqualityComparer<TKey>? comparer);
     public static IEnumerable<TResult> GroupBy<TSource, TKey, TElement, TResult>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, Func<TSource, TElement> elementSelector, Func<TKey, IEnumerable<TElement>, TResult> resultSelector, IEqualityComparer<TKey>? comparer);
     public static IEnumerable<TResult> GroupJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, IEnumerable<TInner>, TResult> resultSelector);
+    public static IEnumerable<TResult> GroupJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, IEnumerable<TInner>, TResult> resultSelector, IEqualityComparer<TKey>? comparer);
     public static IEnumerable<(int Index, TSource Item)> Index<TSource>(this IEnumerable<TSource> source);
     public static IEnumerable<TSource> Intersect<TSource>(this IEnumerable<TSource> first, IEnumerable<TSource> second);
     public static IEnumerable<TSource> IntersectBy<TSource, TKey>(this IEnumerable<TSource> first, IEnumerable<TKey> second, Func<TSource, TKey> keySelector);
     public static IEnumerable<TResult> Join<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, TInner, TResult> resultSelector);
+    public static IEnumerable<TResult> Join<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, TInner, TResult> resultSelector, IEqualityComparer<TKey>? comparer);
     public static IEnumerable<TResult> LeftJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, TInner?, TResult> resultSelector);
     public static IEnumerable<TResult> LeftJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, TInner?, TResult> resultSelector, IEqualityComparer<TKey>? comparer);
     public static TSource Last<TSource>(this IEnumerable<TSource> source);

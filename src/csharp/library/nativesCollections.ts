@@ -24,6 +24,7 @@ import {
 import { InconsistentComparer, introSort } from './sort';
 import {
   bufferedElements,
+  callImplementation,
   chargeElements,
   chargeStructFields,
   copyToArray,
@@ -1080,7 +1081,7 @@ const dictionaryNatives: Record<string, NativeMethod> = {
   [`${DICTIONARY}.get_Count`]: (_call, receiver) => hashOfState(receiver).count,
   [`${DICTIONARY}.get_IsReadOnly`]: () => false,
   [`${DICTIONARY}.get_Comparer`]: (call, receiver) =>
-    hashOfState(receiver).comparer ?? equalityComparerObject(call, typeArgument(call, 0)),
+    hashOfState(receiver).comparer ?? defaultEqualityComparer(call, typeArgument(call, 0)),
   [`${DICTIONARY}.get_Item`]: (call, receiver, [key]) => {
     checkKey(key as Value);
     const state = hashOfState(receiver);
@@ -1278,8 +1279,18 @@ defineNatives({
     if (found.isFound) return found.value;
     return args.length > 2 ? defaultValue : evaluatorOf(call).defaultOf(call.typeArgs[1]);
   },
-  'System.Collections.Generic.CollectionExtensions.TryAdd': (_call, _receiver, [dictionary, key, value]) =>
-    hashOfState(dictionary as Value).insert(key as Value, value as Value, false),
+  // .NET adds the pair only when the dictionary lacks the key, through its own ContainsKey and Add.
+  'System.Collections.Generic.CollectionExtensions.TryAdd': (call, _receiver, [dictionary, key, value]) => {
+    if (dictionary === undefined) failNull('dictionary');
+    const native = (dictionary as CsObject).native;
+    if (native instanceof HashState) return native.insert(key as Value, value as Value, false);
+    const face = call.frame.runtime.library.typeNamed('System.Collections.Generic.IDictionary', 2);
+    const member = (name: string): MethodSymbol =>
+      face.methods.find((candidate) => candidate.name === name && candidate.parameters.length > 0) as MethodSymbol;
+    if (callImplementation(call, member('ContainsKey'), dictionary as Value, [key as Value])) return false;
+    callImplementation(call, member('Add'), dictionary as Value, [key as Value, value as Value]);
+    return true;
+  },
   'System.Collections.Generic.CollectionExtensions.Remove': (call, _receiver, [dictionary, key, value]) => {
     if (dictionary === undefined) failNull('dictionary');
     let found: Value;

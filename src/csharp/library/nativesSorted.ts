@@ -21,6 +21,7 @@ import {
   dictionaryKeyText,
   evaluatorOf,
   fail,
+  failNegative,
   failNull,
   failOutOfRange,
   libraryType,
@@ -191,6 +192,40 @@ function keyNotFound(call: NativeCall, key: Value): never {
   );
 }
 
+/**
+ * Adds a pair, or throws as .NET does for a key already there: SortedDictionary's tree reports the pair, and
+ * SortedList the key, as the parameter from `Add` and without one from a constructor.
+ */
+function addOrFail(
+  call: NativeCall,
+  prefix: string,
+  state: SortedState,
+  key: Value,
+  value: Value,
+  paramName?: string
+): void {
+  if (state.insert(key, value, false)) return;
+  const message = 'An item with the same key has already been added. Key: ';
+  if (prefix.includes('SortedDictionary')) {
+    const pairType = libraryType(call, 'System.Collections.Generic.KeyValuePair', [
+      state.keyType,
+      state.valueType as Type,
+    ]);
+    const pair = (state.pairOf as (key: Value, value: Value) => Value)(key, value);
+    fail('System.ArgumentException', `${message}${textOf(call, pair, pairType)}`);
+  }
+  fail('System.ArgumentException', `${message}${textOf(call, key, typeArgument(call, 0))}`, paramName);
+}
+
+/** A sorted dictionary of a dictionary's pairs, ordered by a comparer, as the constructors that take both make it. */
+function sortedFrom(call: NativeCall, prefix: string, source: Value, comparer: Value): SortedState {
+  if (source === undefined) failNull('dictionary');
+  const state = newSorted(call, comparer, typeArgument(call, 0), typeArgument(call, 1));
+  for (const pair of iterate(call, source, 'dictionary'))
+    addOrFail(call, prefix, state, (pair as CsStruct).fields[0], (pair as CsStruct).fields[1]);
+  return state;
+}
+
 // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
 // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
 function sortedDictionaryNatives(prefix: string): Record<string, NativeMethod> {
@@ -199,12 +234,10 @@ function sortedDictionaryNatives(prefix: string): Record<string, NativeMethod> {
       setNative(receiver, newSorted(call, undefined, typeArgument(call, 0), typeArgument(call, 1))),
     [`${prefix}..ctor(IComparer<TKey>?)`]: (call, receiver, [comparer]) =>
       setNative(receiver, newSorted(call, comparer as Value, typeArgument(call, 0), typeArgument(call, 1))),
-    [`${prefix}..ctor(IDictionary<TKey, TValue>)`]: (call, receiver, [source]) => {
-      const state = newSorted(call, undefined, typeArgument(call, 0), typeArgument(call, 1));
-      for (const pair of iterate(call, source as Value, 'dictionary'))
-        state.insert((pair as CsStruct).fields[0], (pair as CsStruct).fields[1], false);
-      return setNative(receiver, state);
-    },
+    [`${prefix}..ctor(IDictionary<TKey, TValue>)`]: (call, receiver, [source]) =>
+      setNative(receiver, sortedFrom(call, prefix, source as Value, undefined)),
+    [`${prefix}..ctor(IDictionary<TKey, TValue>, IComparer<TKey>?)`]: (call, receiver, [source, comparer]) =>
+      setNative(receiver, sortedFrom(call, prefix, source as Value, comparer as Value)),
     [`${prefix}.get_Count`]: (_call, receiver) => sortedOf(receiver).keys.length,
     [`${prefix}.get_IsReadOnly`]: () => false,
     [`${prefix}.get_Item`]: (call, receiver, [key]) => {
@@ -237,25 +270,7 @@ function sortedDictionaryNatives(prefix: string): Record<string, NativeMethod> {
     },
     [`${prefix}.Add`]: (call, receiver, [key, value]) => {
       if (key === undefined) failNull('key');
-      const state = sortedOf(receiver);
-      if (state.insert(key as Value, value as Value, false)) return;
-      // SortedDictionary's tree reports the pair it failed to add, and SortedList the key as the parameter.
-      if (prefix.includes('SortedDictionary')) {
-        const pairType = libraryType(call, 'System.Collections.Generic.KeyValuePair', [
-          state.keyType,
-          state.valueType as Type,
-        ]);
-        const pair = (state.pairOf as (key: Value, value: Value) => Value)(key as Value, value as Value);
-        fail(
-          'System.ArgumentException',
-          `An item with the same key has already been added. Key: ${textOf(call, pair, pairType)}`
-        );
-      }
-      fail(
-        'System.ArgumentException',
-        `An item with the same key has already been added. Key: ${textOf(call, key as Value, typeArgument(call, 0))}`,
-        'key'
-      );
+      addOrFail(call, prefix, sortedOf(receiver), key as Value, value as Value, 'key');
     },
     [`${prefix}.Clear`]: (_call, receiver) => {
       const state = sortedOf(receiver);
@@ -333,7 +348,19 @@ function setListCapacity(call: NativeCall, state: SortedState, capacity: number)
   state.capacity = capacity;
 }
 
+/** A SortedList with room for a number of pairs, which .NET rejects when negative. */
+function sortedListWithCapacity(call: NativeCall, capacity: number, comparer: Value): SortedState {
+  if (capacity < 0) failNegative(call, 'capacity', capacity);
+  const state = newSorted(call, comparer, typeArgument(call, 0), typeArgument(call, 1));
+  state.capacity = capacity;
+  return state;
+}
+
 defineNatives({
+  [`${SORTED_LIST}..ctor(int)`]: (call, receiver, [capacity]) =>
+    setNative(receiver, sortedListWithCapacity(call, capacity as number, undefined)),
+  [`${SORTED_LIST}..ctor(int, IComparer<TKey>?)`]: (call, receiver, [capacity, comparer]) =>
+    setNative(receiver, sortedListWithCapacity(call, capacity as number, comparer as Value)),
   [`${SORTED_LIST}.get_Capacity`]: (_call, receiver) => sortedOf(receiver).capacity,
   [`${SORTED_LIST}.set_Capacity`]: (call, receiver, [capacity]) => {
     setListCapacity(call, sortedOf(receiver), capacity as number);
