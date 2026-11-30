@@ -49,7 +49,7 @@ export function intoIterItem(type: Type): Type | undefined {
   if (t.kind !== 'adt') return undefined;
   if (!t.def.builtin) return userIteratorItem(t);
   // A `Box` of the program's iterator is an iterator of its items too.
-  if (t.def.builtin === 'Box' && isUserIterator(t.args[0])) return userIteratorItem(t.args[0]);
+  if (t.def.builtin === 'Box' && isUserIterator(unboxed(t))) return userIteratorItem(unboxed(t));
   switch (t.def.builtin) {
     case 'CaseIter': {
       return CHAR;
@@ -230,6 +230,12 @@ export function isUserIterator(type: Type): boolean {
 }
 
 /** The iterator that `&mut I` or `Box<I>` (whose `I` may be a trait object) forwards `Iterator`'s methods to. */
+/** The type inside however many `Box`es (`Box<Box<C>>` gives `C`). */
+export function unboxed(type: Type): Type {
+  const t = normalize(shallow(type));
+  return t.kind === 'adt' && t.def.builtin === 'Box' ? unboxed(t.args[0]) : t;
+}
+
 export function forwardedIterator(self: Type): Type | undefined {
   const t = normalize(shallow(self));
   if (t.kind === 'ref' && t.mutable) return t.target;

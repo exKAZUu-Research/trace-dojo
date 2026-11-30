@@ -1208,6 +1208,8 @@ function isIterator(type: Type): boolean {
   const t = type.kind === 'ref' && type.mutable ? normalize(shallow(type.target)) : type;
   if (t.kind === 'param' || t.kind === 'opaque') return true;
   if (isUserIterator(t)) return true;
+  // A `Box` of an iterator is one too (`impl<I: Iterator> Iterator for Box<I>`).
+  if (t.kind === 'adt' && t.def.builtin === 'Box') return isIterator(normalize(shallow(t.args[0])));
   return t.kind === 'adt' && ITERATOR_BUILTINS.has(t.def.builtin as string);
 }
 
