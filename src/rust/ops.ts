@@ -18,7 +18,7 @@ import {
   MapValue,
   NaNValue,
   RangeValue,
-  type RawPtr,
+  RawPtr,
   SetValue,
   SharedBox,
   sliceItems,
@@ -541,6 +541,7 @@ function compareFields(t: Type & { kind: 'adt' }, x: Value, y: Value, partial: b
   if (x instanceof EnumValue && y instanceof EnumValue && x.variant !== y.variant) {
     return def.variants[x.variant].discriminant < def.variants[y.variant].discriminant ? -1 : 1;
   }
+  if (x instanceof RawPtr && y instanceof RawPtr) return x.compareTo(y);
   const bothStructs = x instanceof StructValue && y instanceof StructValue;
   const bothEnums = x instanceof EnumValue && y instanceof EnumValue;
   if (!bothStructs && !bothEnums) return 0;

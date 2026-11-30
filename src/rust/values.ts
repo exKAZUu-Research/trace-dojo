@@ -390,6 +390,16 @@ export class RawPtr {
     if (a.array !== undefined) return a.array === b.array && a.index === b.index;
     return a.frame !== undefined && a.frame === b.frame && a.slot === b.slot;
   }
+
+  /**
+   * The order of two addresses: by index within one array, and equal at one place. Unrelated places have no order the
+   * program can rely on, so they compare equal here.
+   */
+  compareTo(other: RawPtr): number {
+    const [a, b] = [this.place as Partial<SlotPlace> | undefined, other.place as Partial<SlotPlace> | undefined];
+    if (a?.array !== undefined && a.array === b?.array) return Math.sign(a.index! - b.index!);
+    return 0;
+  }
 }
 
 /** The parts that tell an element's place (`ElementPlace`) or a variable's (`LocalPlace`) apart from others. */
