@@ -75,11 +75,11 @@ export abstract class ExpressionConverter extends MacroConverter {
 
   /** A statement of a user macro's expansion, adding its statements and items; its value when it ends the block. */
   private macroStatement(child: Node, isLast: boolean, stmts: Stmt[], items: Item[]): Expr | undefined {
-    const expansion = this.userMacroStatements(this.userMacroStatement(child) as Node);
+    const terminated = child.type === 'expression_statement' && child.text.trimEnd().endsWith(';');
+    const expansion = this.userMacroStatements(this.userMacroStatement(child) as Node, isLast && !terminated);
     stmts.push(...expansion.stmts);
     items.push(...expansion.items);
     if (!expansion.tail) return undefined;
-    const terminated = child.type === 'expression_statement' && child.text.trimEnd().endsWith(';');
     if (isLast && !terminated) return expansion.tail;
     stmts.push({ kind: 'expr', expr: expansion.tail, semi: terminated, span: expansion.tail.span });
     return undefined;

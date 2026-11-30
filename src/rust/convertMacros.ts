@@ -6,6 +6,7 @@ import { PatternConverter } from './convertPatterns';
 import { isComment, syntaxError, unavailable } from './convertSyntax';
 import { parseFormatString } from './formatString';
 import { parseRawStringLiteral, parseStringLiteral } from './literals';
+import { expressionExpansion, missingMacro } from './macroChecks';
 import { expand, MacroError, type MacroRule, parseParts, tokensOf, tokenText as macroTokenText } from './macroRules';
 import { fragmentLiteral, tokenText } from './macroText';
 
@@ -82,13 +83,12 @@ export abstract class MacroConverter extends PatternConverter {
     const span = this.span(node);
     const name = (node.childForFieldName('macro') as Node).text.replace(/^(?:crate|self)::/, '');
     const tree = node.namedChildren.find((child) => child.type === 'token_tree');
+    const rules = this.userMacros.get(name) ?? missingMacro(name, span);
     if (this.macros.depth >= MAX_MACRO_DEPTH)
       syntaxError(span, `マクロ ${name}! の展開が深すぎます（再帰の上限を超えました）。`);
     let code: string;
     try {
-      code = macroTokenText(
-        expand(this.userMacros.get(name) as MacroRule[], tree ? tokensOf(tree) : [], name, ++this.macros.expansions)
-      );
+      code = macroTokenText(expand(rules, tree ? tokensOf(tree) : [], name, ++this.macros.expansions));
     } catch (error) {
       if (error instanceof MacroError) syntaxError(span, error.message);
       throw error;
@@ -108,7 +108,7 @@ export abstract class MacroConverter extends PatternConverter {
   protected userMacroExpr(node: Node): Expr {
     return this.expandUserMacro(
       node,
-      (code) => `fn macro_expansion() { ${code} }`,
+      (code) => expressionExpansion(code, this.span(node)),
       (root) => {
         const block = this.macroBody(root, node);
         if (block.stmts.length > 0 || block.items.length > 0 || !block.tail) {
@@ -119,11 +119,15 @@ export abstract class MacroConverter extends PatternConverter {
     );
   }
 
-  /** A user macro in a statement's place, whose statements and items join the block around it. */
-  protected userMacroStatements(node: Node): Block {
+  /**
+   * A user macro in a statement's place, whose statements and items join the block around it. rustc reads an
+   * invocation that ends a block without a `;` as the block's value, unless it is in braces.
+   */
+  protected userMacroStatements(node: Node, endsBlock: boolean): Block {
+    const asExpression = endsBlock && node.namedChildren.find((child) => child.type === 'token_tree')?.text[0] !== '{';
     return this.expandUserMacro(
       node,
-      (code) => `fn macro_expansion() { ${code} }`,
+      (code) => (asExpression ? expressionExpansion(code, this.span(node)) : `fn macro_expansion() { ${code} }`),
       (root) => this.macroBody(root, node)
     );
   }
@@ -185,10 +189,6 @@ export abstract class MacroConverter extends PatternConverter {
   protected macro(node: Node): MacroCall {
     const span = this.span(node);
     const macroNode = this.field(node, 'macro');
-    if (macroNode.type !== 'identifier') {
-      const name = macroNode.text.replace(/^(?:r#)?(?:std|core|alloc)::/, '').replace(/^r#/, '');
-      if (name.includes('::')) unavailable(span, `マクロ ${macroNode.text}!`);
-    }
     const name = macroNode.text.replace(/^(?:r#)?(?:std|core|alloc)::/, '').replace(/^r#/, '');
     const tree = node.namedChildren.find((child) => child.type === 'token_tree');
     if (!tree) syntaxError(span, `${name}! の引数が足りません。`);
@@ -365,7 +365,7 @@ export abstract class MacroConverter extends PatternConverter {
         };
       }
       default: {
-        return unavailable(span, `マクロ ${name}!`);
+        return missingMacro(name, span);
       }
     }
   }
