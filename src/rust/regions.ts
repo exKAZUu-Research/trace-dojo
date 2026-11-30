@@ -225,8 +225,20 @@ export function hasDropGlue(type: Type, dropImpls: ReadonlySet<AdtDef>, visited 
   return t.def.variants.some((variant) => variant.fields.some((field) => inner(field.type)));
 }
 
-/** std's guards, whose `Drop` gives back the borrow of the cell or lock they hold. */
-const GUARDS = new Set(['Ref', 'RefMut', 'MutexGuard', 'RwLockReadGuard', 'RwLockWriteGuard']);
+/**
+ * std's types whose `Drop` uses what they hold: the guards, which give back the borrow of their cell or lock, and a
+ * channel's ends, which free the values still in the channel.
+ */
+const GUARDS = new Set([
+  'Ref',
+  'RefMut',
+  'MutexGuard',
+  'RwLockReadGuard',
+  'RwLockWriteGuard',
+  'Sender',
+  'SyncSender',
+  'Receiver',
+]);
 
 const OWNING = new Set([
   ...GUARDS,
