@@ -163,6 +163,12 @@ function derefPlace(c: Compiler, expr: ExprOf<'unary'>, mutable: boolean): Place
   return dropsBorrowedTemporary(c, expr.operand, compilePlace(c, expr.operand, mutable)) as PlaceEval;
 }
 
+/** The place an index reads into; a temporary indexed mutably (`&mut make_vec()[0]`) goes when its statement ends. */
+function indexedPlace(c: Compiler, operand: Expr, derefs: Derefs, mutable: boolean): PlaceEval {
+  const through = placeThrough(c, operand, derefs, mutable);
+  return mutable ? (dropsBorrowedTemporary(c, operand, through) as PlaceEval) : through;
+}
+
 function indexPlace(c: Compiler, expr: ExprOf<'index'>, mutable: boolean): PlaceEval {
   const res = c.annotations.indexes.get(expr);
   if (!res) throw new Error('Unresolved index');
@@ -170,7 +176,7 @@ function indexPlace(c: Compiler, expr: ExprOf<'index'>, mutable: boolean): Place
     const read = compileIndex(c, expr);
     return (frame) => asPlace(read(frame));
   }
-  const base = placeThrough(c, expr.operand, res.derefs, mutable);
+  const base = indexedPlace(c, expr.operand, res.derefs, mutable);
   const index = c.value(expr.index);
   const span = res.overloaded || res.range ? expr.bracketSpan : expr.span;
   if (res.container === 'user') return userIndexCall(c, expr, res, 'IndexMut', 'index_mut', base) as PlaceEval;
