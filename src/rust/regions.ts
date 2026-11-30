@@ -132,7 +132,7 @@ export function dropSlots(type: Type, dropImpls: ReadonlySet<AdtDef>, proj: stri
     const target = normalize(shallow(t.args[0]));
     return target.kind === 'dyn' ? [proj] : slots(target, [...proj, '#']);
   }
-  const runsDrop = !t.def.builtin && runsDropImpl(t, dropImpls, new Set());
+  const runsDrop = t.def.builtin ? GUARDS.has(t.def.builtin) : runsDropImpl(t, dropImpls, new Set());
   return runsDrop || t.args.some((arg) => slots(arg).length > 0) ? [proj] : [];
 }
 
@@ -149,6 +149,7 @@ function holdsDropImpl(type: Type, dropImpls: ReadonlySet<AdtDef>, visited: Set<
   const t = normalize(shallow(type));
   if (t.kind === 'ref') return false;
   if (t.kind === 'adt' && !t.def.builtin) return runsDropImpl(t, dropImpls, visited);
+  if (t.kind === 'adt' && GUARDS.has(t.def.builtin!)) return true;
   return childTypes(t).some((child) => holdsDropImpl(child, dropImpls, visited));
 }
 
@@ -180,7 +181,11 @@ export function hasDropGlue(type: Type, dropImpls: ReadonlySet<AdtDef>, visited 
   return t.def.variants.some((variant) => variant.fields.some((field) => inner(field.type)));
 }
 
+/** std's guards, whose `Drop` gives back the borrow of the cell or lock they hold. */
+const GUARDS = new Set(['Ref', 'RefMut', 'MutexGuard', 'RwLockReadGuard', 'RwLockWriteGuard']);
+
 const OWNING = new Set([
+  ...GUARDS,
   'String',
   'Vec',
   'HashMap',
