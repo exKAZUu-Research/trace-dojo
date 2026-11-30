@@ -585,22 +585,29 @@ export function entryPaths(
   kind?: 'file' | 'directory',
   recursive = false
 ): string[] {
-  const files = call.frame.runtime.io.files;
   if (pattern === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'searchPattern');
   const search = pattern === ALL ? '*' : valueText(pattern);
   const paths: string[] = [];
   const pending = [directory];
   for (let current = pending.shift(); current !== undefined; current = pending.shift()) {
-    const parent = current;
-    const names = withFiles(call, () => files.list(parent), 'directory');
-    for (const name of names) {
-      const path = parent.endsWith('/') ? `${parent}${name}` : `${parent}/${name}`;
-      const found = files.kindOf(path);
+    const entries = directoryEntriesOf(call, current);
+    for (const { name, path, found } of entries)
       if (matchesPattern(name, search) && (kind === undefined || found === kind)) paths.push(path);
-      if (recursive && found === 'directory') pending.push(path);
-    }
+    if (recursive) pending.push(...entries.filter((entry) => entry.found === 'directory').map((entry) => entry.path));
   }
   return paths;
+}
+
+/** The entries of one directory: each one's name, path, and kind. */
+function directoryEntriesOf(
+  call: NativeCall,
+  parent: string
+): { name: string; path: string; found: 'file' | 'directory' | undefined }[] {
+  const files = call.frame.runtime.io.files;
+  return withFiles(call, () => files.list(parent), 'directory').map((name) => {
+    const path = parent.endsWith('/') ? `${parent}${name}` : `${parent}/${name}`;
+    return { name, path, found: files.kindOf(path) };
+  });
 }
 
 /**

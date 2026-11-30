@@ -96,10 +96,7 @@ function titleCased(char: string, casing: Casing): string {
  * word without a lowercase letter, such as an acronym, as it is; an apostrophe starts a part that is lowercased, and
  * Dutch capitalizes a leading `ij` as `IJ`.
  */
-// code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the .NET rule that the function applies.
 function toTitleCase(text: string, casing: Casing, isDutch: boolean): string {
-  const lower = (part: string, hasLowerCase: boolean): string =>
-    hasLowerCase ? caseMappedText(part, false, casing) : part;
   let result = '';
   let index = 0;
   while (index < text.length) {
@@ -109,34 +106,42 @@ function toTitleCase(text: string, casing: Casing, isDutch: boolean): string {
       index += first.char.length;
       continue;
     }
-    if (isDutch && /^[iI][jJ]/.test(text.slice(index, index + 2))) {
-      result += 'IJ';
-      index += 2;
-    } else {
-      result += titleCased(first.char, casing);
-      index += first.char.length;
-    }
-    let start = index;
-    let hasLowerCase = first.category === LOWERCASE_LETTER;
-    while (index < text.length) {
-      const next = characterAt(text, index);
-      if (isLetter(next.category)) {
-        if (next.category === LOWERCASE_LETTER) hasLowerCase = true;
-        index += next.char.length;
-      } else if (next.char === "'") {
-        index++;
-        result += lower(text.slice(start, index), hasLowerCase);
-        start = index;
-        hasLowerCase = true;
-      } else if (WORD_SEPARATORS.has(next.category)) {
-        break;
-      } else {
-        index += next.char.length;
-      }
-    }
-    result += lower(text.slice(start, index), hasLowerCase);
+    const isIj = isDutch && /^[iI][jJ]/.test(text.slice(index, index + 2));
+    result += isIj ? 'IJ' : titleCased(first.char, casing);
+    index += isIj ? 2 : first.char.length;
+    const rest = restOfWord(text, index, first.category === LOWERCASE_LETTER, casing);
+    result += rest.text;
+    index = rest.end;
   }
   return result;
+}
+
+/**
+ * The rest of a word after its first letter, up to a word separator: lowercased unless it has no lowercase letter,
+ * each part after an apostrophe on its own, as .NET's `ToTitleCase` reads it.
+ */
+function restOfWord(text: string, start: number, startsLower: boolean, casing: Casing): { text: string; end: number } {
+  const lower = (part: string, hasLowerCase: boolean): string =>
+    hasLowerCase ? caseMappedText(part, false, casing) : part;
+  let result = '';
+  let partStart = start;
+  let hasLowerCase = startsLower;
+  let index = start;
+  while (index < text.length) {
+    const next = characterAt(text, index);
+    if (next.char === "'") {
+      index++;
+      result += lower(text.slice(partStart, index), hasLowerCase);
+      partStart = index;
+      hasLowerCase = true;
+    } else if (isLetter(next.category) || !WORD_SEPARATORS.has(next.category)) {
+      if (next.category === LOWERCASE_LETTER) hasLowerCase = true;
+      index += next.char.length;
+    } else {
+      break;
+    }
+  }
+  return { text: result + lower(text.slice(partStart, index), hasLowerCase), end: index };
 }
 
 // ---- TextInfo ----

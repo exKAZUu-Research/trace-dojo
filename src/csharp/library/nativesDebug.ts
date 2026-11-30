@@ -49,11 +49,55 @@ const assertNative: NativeMethod = (call, _receiver, [condition, message, detail
 const failNative: NativeMethod = (call, _receiver, [message, detail]) =>
   failAssertion(call, message as string | undefined, detail as string | undefined);
 
+interface DiagnosticsSettings {
+  indentLevel: number;
+  indentSize: number;
+  autoFlush: boolean;
+}
+
+/** The getters and setters of the settings that Debug or Trace keeps, which change nothing that a program shows. */
+function settingNatives(
+  type: string,
+  settingsOf: (call: NativeCall) => DiagnosticsSettings
+): Record<string, NativeMethod> {
+  const natives: Record<string, NativeMethod> = {};
+  for (const [name, key] of [
+    ['IndentLevel', 'indentLevel'],
+    ['IndentSize', 'indentSize'],
+    ['AutoFlush', 'autoFlush'],
+  ] as const) {
+    natives[`${type}.get_${name}`] = (call) => settingsOf(call)[key];
+    natives[`${type}.set_${name}`] = (call, _receiver, [value]) => {
+      const settings = settingsOf(call);
+      if (key === 'autoFlush') settings.autoFlush = value as boolean;
+      else settings[key] = Math.max(0, value as number);
+      return;
+    };
+  }
+  natives[`${type}.Indent`] = (call) => {
+    settingsOf(call).indentLevel++;
+    return;
+  };
+  natives[`${type}.Unindent`] = (call) => {
+    const settings = settingsOf(call);
+    settings.indentLevel = Math.max(0, settings.indentLevel - 1);
+    return;
+  };
+  return natives;
+}
+
 /** The natives of Debug or Trace: writes that show nowhere, the indentation settings they keep, and assertions. */
 function diagnosticsNatives(type: string, marksTrace: boolean): Record<string, NativeMethod> {
-  const settings = new WeakMap<Runtime, { indentLevel: number; indentSize: number; autoFlush: boolean }>();
-  const settingsOf = (call: NativeCall): { indentLevel: number; indentSize: number; autoFlush: boolean } => {
+  const settings = new WeakMap<Runtime, DiagnosticsSettings>();
+  const symbol = marksTrace ? 'TRACE' : 'DEBUG';
+  const settingsOf = (call: NativeCall): DiagnosticsSettings => {
     const runtime = call.frame.runtime;
+    // .NET removes the calls, arguments and all, of these `[Conditional]` methods where the symbol is undefined.
+    if (!runtime.evaluator.program.definedSymbols.has(symbol))
+      unsupportedCall(
+        call,
+        `${symbol} を定義していないプログラムからの ${type.slice(type.lastIndexOf('.') + 1)} の呼び出し`
+      );
     if (marksTrace) usesTrace.add(runtime);
     let state = settings.get(runtime);
     if (!state) {
@@ -62,46 +106,16 @@ function diagnosticsNatives(type: string, marksTrace: boolean): Record<string, N
     }
     return state;
   };
-  const symbol = marksTrace ? 'TRACE' : 'DEBUG';
   const marked =
     (native: NativeMethod): NativeMethod =>
     (call, receiver, args) => {
-      // .NET removes the calls, arguments and all, of these `[Conditional]` methods where the symbol is undefined.
-      if (!call.frame.runtime.evaluator.program.definedSymbols.has(symbol))
-        unsupportedCall(
-          call,
-          `${symbol} を定義していないプログラムからの ${type.slice(type.lastIndexOf('.') + 1)} の呼び出し`
-        );
       settingsOf(call);
       return native(call, receiver, args);
     };
   const natives: Record<string, NativeMethod> = {
     [`${type}.Assert`]: marked(assertNative),
     [`${type}.Fail`]: marked(failNative),
-    [`${type}.get_IndentLevel`]: (call) => settingsOf(call).indentLevel,
-    [`${type}.set_IndentLevel`]: (call, _receiver, [value]) => {
-      settingsOf(call).indentLevel = Math.max(0, value as number);
-      return;
-    },
-    [`${type}.get_IndentSize`]: (call) => settingsOf(call).indentSize,
-    [`${type}.set_IndentSize`]: (call, _receiver, [value]) => {
-      settingsOf(call).indentSize = Math.max(0, value as number);
-      return;
-    },
-    [`${type}.get_AutoFlush`]: (call) => settingsOf(call).autoFlush,
-    [`${type}.set_AutoFlush`]: (call, _receiver, [value]) => {
-      settingsOf(call).autoFlush = value as boolean;
-      return;
-    },
-    [`${type}.Indent`]: (call) => {
-      settingsOf(call).indentLevel++;
-      return;
-    },
-    [`${type}.Unindent`]: (call) => {
-      const state = settingsOf(call);
-      state.indentLevel = Math.max(0, state.indentLevel - 1);
-      return;
-    },
+    ...settingNatives(type, settingsOf),
   };
   for (const name of ['Write', 'WriteLine', 'WriteIf', 'WriteLineIf', 'Print', 'Flush', 'Close', 'Refresh'])
     natives[`${type}.${name}`] = marked(nothing);

@@ -388,11 +388,18 @@ export function floatHash(value: number, isSingle: boolean): number {
   return high ^ low;
 }
 
+/** The hash code of a boxed `double` or `float`, whose box tells it from an integer of the same value. */
+function boxedFloatHash(boxed: Value): number | undefined {
+  if (!(boxed instanceof CsBox) || boxed.type.kind !== 'named') return undefined;
+  const special = boxed.type.symbol.special;
+  return special === 'double' || special === 'float'
+    ? floatHash(boxed.value as number, special === 'float')
+    : undefined;
+}
+
 export function primitiveHash(boxed: Value): number | undefined {
-  if (boxed instanceof CsBox) {
-    const special = boxed.type.kind === 'named' ? boxed.type.symbol.special : undefined;
-    if (special === 'double' || special === 'float') return floatHash(boxed.value as number, special === 'float');
-  }
+  const floatValueHash = boxedFloatHash(boxed);
+  if (floatValueHash !== undefined) return floatValueHash;
   const value = unboxed(boxed);
   if (typeof value === 'boolean') return value ? 1 : 0;
   if (typeof value === 'number') {

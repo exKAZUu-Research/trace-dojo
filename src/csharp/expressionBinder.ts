@@ -13,7 +13,7 @@ import { isEnum, isNumeric } from './conversions';
 import type { BindContext, ConversionMode } from './convertBinder';
 import { CsDecimal } from './decimal';
 import { isDelegateType } from './declarations';
-import { missingDeconstruct } from './deconstructionErrors';
+import { deconstructExtensions, missingDeconstruct } from './deconstructionErrors';
 import {
   bindFormattable,
   bindHandler,
@@ -2950,7 +2950,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
         deconstruct: { method: candidate.method, typeArgs: [] },
       };
     }
-    const extensions = this.lookupExtensionMethods('Deconstruct', context.fn.typeContext);
+    const extensions = deconstructExtensions(type, this.lookupExtensionMethods('Deconstruct', context.fn.typeContext));
     const extension = extensions.length > 0 ? this.extensionDeconstruct(type, count, extensions, position) : undefined;
     if (extension) return extension;
     if (extensions.length === 0) {
