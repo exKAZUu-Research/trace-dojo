@@ -39,6 +39,14 @@ export function markExtendedTemporaries(expr: Expr, annotations: Annotations, ma
       if (expr.tail) visit(expr.tail);
       return;
     }
+    case 'loop': {
+      // A labelled block (`'b: { &temp }`) is a loop that breaks with the block, whose tail extends as a block's does.
+      const exit = expr.isBlock ? expr.body.stmts[0] : undefined;
+      if (exit?.kind === 'expr' && exit.expr.kind === 'break' && exit.expr.value?.kind === 'block') {
+        visit(exit.expr.value);
+      }
+      return;
+    }
     case 'if': {
       if (expr.consequent.tail) visit(expr.consequent.tail);
       if (expr.else) visit(expr.else);
