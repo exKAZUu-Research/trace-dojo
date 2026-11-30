@@ -11208,6 +11208,25 @@ void main() {
   });
 });
 
+test.each([
+  `File('/dev/stdout').writeAsStringSync('hello');`,
+  `await File('/dev/fd/2').writeAsString('hello');`,
+  `await File('/dev/stderr').openWrite().close();`,
+])('Dart diagnoses writes through a standard stream file alias with %s', (write) => {
+  const source = `import 'dart:io';
+Future<void> main() async {
+  print(File('/dev/stdout').existsSync());
+  ${write}
+}`;
+  expect(executeProgram('dart', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\n',
+    stderr: '',
+    finalFiles: {},
+    uncaughtException: expect.stringContaining('は、この採点環境では使えません。'),
+  });
+});
+
 test('Dart stdin applies the UTF-8 decoding policy after a partial byte read', () => {
   const program = `import 'dart:convert';
 import 'dart:io';

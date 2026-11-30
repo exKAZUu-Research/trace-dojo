@@ -302,17 +302,16 @@ function readStdinBlock(runtime: Runtime, count: number): Uint8Array {
 define('_textOfBytes', (runtime, _self, [bytes]) => textOfWrittenBytes(runtime, bytes));
 
 define('_File._write', (runtime, _self, [path, contents, append, failure, shownPath]) => {
+  const filePath = stringArg(runtime, path, 'path');
   withFileErrors(
     runtime,
     failure as string,
-    () =>
-      filesOf(runtime)
-        .open(stringArg(runtime, path, 'path'), {
-          create: 'always',
-          truncate: append !== true,
-          append: append === true,
-        })
-        .write((contents as string).toWellFormed()),
+    () => {
+      const files = filesForWriting(runtime, filePath);
+      files
+        .open(filePath, { create: 'always', truncate: append !== true, append: append === true })
+        .write((contents as string).toWellFormed());
+    },
     shownPath as string | undefined
   );
   return;
@@ -332,12 +331,20 @@ class SinkFile implements NativeState {
 define('_OpenedFile._open', (runtime, self, [path, appends]) => {
   const text = stringArg(runtime, path, 'path');
   const handle = withFileErrors(runtime, 'Cannot open file', () =>
-    filesOf(runtime).open(text, { create: 'always', truncate: appends !== true, append: false })
+    filesForWriting(runtime, text).open(text, { create: 'always', truncate: appends !== true, append: false })
   );
   if (appends === true) handle.seekBytesToEnd();
   (self as DartObject).native = new SinkFile(handle);
   return;
 });
+
+function filesForWriting(runtime: Runtime, path: string): VirtualFileSystem {
+  const files = filesOf(runtime);
+  if (files.resolveStreamPath(path) !== undefined) {
+    throwUnavailable(runtime, '標準入出力のパスを指定したファイルへの書き込み');
+  }
+  return files;
+}
 
 define('_OpenedFile._writeOpened', (runtime, self, [contents]) => {
   if (contents === '') return;
