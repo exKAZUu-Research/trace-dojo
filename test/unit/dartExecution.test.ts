@@ -10890,6 +10890,14 @@ test('Dart DateTime computes and prints dates as the SDK does', () => {
       '[2023-10-05 08:30:00.000Z, null, 2000-02-29 13:05:09.007003Z]\n' +
       '[1970-01-01 00:00:00.000Z, -0005-01-01 00:00:00.000Z, 12345-01-01 00:00:00.000Z]\n',
   });
+  // A DateTime's calendar arithmetic costs the run about what a call does, so a loop over decades of days runs.
+  const loop = `void main() {
+  var d = DateTime(2000, 1, 1);
+  var n = 0;
+  for (var i = 0; i < 12000; i++) { d = d.add(const Duration(days: 1)); n += DateTime.utc(2000, 1, 1 + i).day; }
+  print([d.year, n]);
+}`;
+  expect(executeProgram('dart', loop)).toMatchObject({ kind: 'executed', stdout: '[2032, 188682]\n' });
 });
 
 test('a for initializer that begins with await and a name is a declaration of type await, as the SDK reads it', () => {

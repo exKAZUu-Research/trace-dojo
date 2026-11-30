@@ -719,84 +719,9 @@ class DateTime implements Comparable<DateTime> {
       _value == other.microsecondsSinceEpoch;
   int compareTo(DateTime other) =>
       _value.compareTo(other.microsecondsSinceEpoch);
-  static const List<List<int>> _DAYS_UNTIL_MONTH = [
-    [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334],
-    [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335],
-  ];
-  static List<int> _computeUpperPart(int localMicros) {
-    const int DAYS_IN_4_YEARS = 4 * 365 + 1;
-    const int DAYS_IN_100_YEARS = 25 * DAYS_IN_4_YEARS - 1;
-    const int DAYS_IN_400_YEARS = 4 * DAYS_IN_100_YEARS + 1;
-    const int DAYS_1970_TO_2000 = 30 * 365 + 7;
-    const int DAYS_OFFSET =
-        1000 * DAYS_IN_400_YEARS + 5 * DAYS_IN_400_YEARS - DAYS_1970_TO_2000;
-    const int YEARS_OFFSET = 400000;
-    int resultYear = 0;
-    int resultMonth = 0;
-    int resultDay = 0;
-    final int daysSince1970 = _flooredDivision(
-      localMicros,
-      Duration.microsecondsPerDay,
-    );
-    int days = daysSince1970;
-    days += DAYS_OFFSET;
-    resultYear = 400 * (days ~/ DAYS_IN_400_YEARS) - YEARS_OFFSET;
-    days = (days.remainder(DAYS_IN_400_YEARS)) as int;
-    days--;
-    int yd1 = days ~/ DAYS_IN_100_YEARS;
-    days = (days.remainder(DAYS_IN_100_YEARS)) as int;
-    resultYear += 100 * yd1;
-    days++;
-    int yd2 = days ~/ DAYS_IN_4_YEARS;
-    days = (days.remainder(DAYS_IN_4_YEARS)) as int;
-    resultYear += 4 * yd2;
-    days--;
-    int yd3 = days ~/ 365;
-    days = (days.remainder(365)) as int;
-    resultYear += yd3;
-    bool isLeap = (yd1 == 0 || yd2 != 0) && yd3 == 0;
-    if (isLeap) days++;
-    List<int> daysUntilMonth = _DAYS_UNTIL_MONTH[isLeap ? 1 : 0];
-    for (
-      resultMonth = 12;
-      daysUntilMonth[resultMonth - 1] > days;
-      resultMonth--
-    ) {
-    }
-    resultDay = days - daysUntilMonth[resultMonth - 1] + 1;
-    int resultMicrosecond = localMicros % Duration.microsecondsPerMillisecond;
-    int resultMillisecond =
-        _flooredDivision(localMicros, Duration.microsecondsPerMillisecond) %
-        Duration.millisecondsPerSecond;
-    int resultSecond =
-        _flooredDivision(localMicros, Duration.microsecondsPerSecond) %
-        Duration.secondsPerMinute;
-    int resultMinute = _flooredDivision(
-      localMicros,
-      Duration.microsecondsPerMinute,
-    );
-    resultMinute %= Duration.minutesPerHour;
-    int resultHour = _flooredDivision(
-      localMicros,
-      Duration.microsecondsPerHour,
-    );
-    resultHour %= Duration.hoursPerDay;
-    int resultWeekday =
-        ((daysSince1970 + DateTime.thursday - DateTime.monday) %
-            DateTime.daysPerWeek) +
-        DateTime.monday;
-    List<int> list = List<int>.filled(_YEAR_INDEX + 1, 0);
-    list[_MICROSECOND_INDEX] = resultMicrosecond;
-    list[_MILLISECOND_INDEX] = resultMillisecond;
-    list[_SECOND_INDEX] = resultSecond;
-    list[_MINUTE_INDEX] = resultMinute;
-    list[_HOUR_INDEX] = resultHour;
-    list[_DAY_INDEX] = resultDay;
-    list[_WEEKDAY_INDEX] = resultWeekday;
-    list[_MONTH_INDEX] = resultMonth;
-    list[_YEAR_INDEX] = resultYear;
-    return list;
-  }
+  // Modification: the calendar breakdown runs natively, as the VM's compiled code does, so that a DateTime does not
+  // cost a loop's operations; it gives the SDK's list of parts, by the _*_INDEX constants.
+  external static List<int> _computeUpperPart(int localMicros);
   List<int> get _parts {
     return __parts ??= _computeUpperPart(_localDateInUtcMicros);
   }
@@ -831,16 +756,9 @@ class DateTime implements Comparable<DateTime> {
   static int _flooredDivision(int a, int b) {
     return (a - (a < 0 ? b - 1 : 0)) ~/ b;
   }
-  static int _dayFromYear(int year) {
-    return 365 * (year - 1970) +
-        _flooredDivision(year - 1969, 4) -
-        _flooredDivision(year - 1901, 100) +
-        _flooredDivision(year - 1601, 400);
-  }
-  static bool _isLeapYear(int y) {
-    return (y % 4 == 0) && ((y % 16 == 0) || (y % 100 != 0));
-  }
-  static int? _brokenDownDateToValue(
+  // Modification: the time of a broken-down date runs natively, with the search for the local offset, as the
+  // calendar breakdown does, so that a DateTime does not cost a loop's operations.
+  external static int? _brokenDownDateToValue(
     int year,
     int month,
     int day,
@@ -850,40 +768,7 @@ class DateTime implements Comparable<DateTime> {
     int millisecond,
     int microsecond,
     bool isUtc,
-  ) {
-    --month;
-    if (month >= 12) {
-      year += month ~/ 12;
-      month = month % 12;
-    } else if (month < 0) {
-      int realMonth = month % 12;
-      year += (month - realMonth) ~/ 12;
-      month = realMonth;
-    }
-    int days = day - 1;
-    days += _DAYS_UNTIL_MONTH[_isLeapYear(year) ? 1 : 0][month];
-    days += _dayFromYear(year);
-    int microsecondsSinceEpoch =
-        days * Duration.microsecondsPerDay +
-        hour * Duration.microsecondsPerHour +
-        minute * Duration.microsecondsPerMinute +
-        second * Duration.microsecondsPerSecond +
-        millisecond * Duration.microsecondsPerMillisecond +
-        microsecond;
-    if (!isUtc) {
-      if (microsecondsSinceEpoch.abs() >
-          _maxMillisecondsSinceEpoch * Duration.microsecondsPerMillisecond +
-              Duration.microsecondsPerDay) {
-        return null;
-      }
-      microsecondsSinceEpoch -= _toLocalTimeOffset(microsecondsSinceEpoch);
-    }
-    if (microsecondsSinceEpoch.abs() >
-        _maxMillisecondsSinceEpoch * Duration.microsecondsPerMillisecond) {
-      return null;
-    }
-    return microsecondsSinceEpoch;
-  }
+  );
   static DateTime? _finishParse(
     int year,
     int month,
@@ -909,40 +794,9 @@ class DateTime implements Comparable<DateTime> {
     if (value == null) return null;
     return DateTime._withValue(value, isUtc: isUtc);
   }
-  static int _weekDay(y) {
-    return (_dayFromYear(y) + 4) % 7;
-  }
-  static int _equivalentYear(int year) {
-    int recentYear = (_isLeapYear(year) ? 1956 : 1967) + (_weekDay(year) * 12);
-    return 2008 + (recentYear - 2008) % 28;
-  }
-  static int _yearsFromSecondsSinceEpoch(int secondsSinceEpoch) {
-    const int DAYS_IN_4_YEARS = 4 * 365 + 1;
-    const int DAYS_IN_100_YEARS = 25 * DAYS_IN_4_YEARS - 1;
-    const int DAYS_YEAR_2098 = DAYS_IN_100_YEARS + 6 * DAYS_IN_4_YEARS;
-    int days = secondsSinceEpoch ~/ Duration.secondsPerDay;
-    if (days > 0 && days < DAYS_YEAR_2098) {
-      return 1970 + (4 * days + 2) ~/ DAYS_IN_4_YEARS;
-    }
-    int micros = secondsSinceEpoch * Duration.microsecondsPerSecond;
-    return _computeUpperPart(micros)[_YEAR_INDEX];
-  }
-  static int _equivalentSeconds(int microsecondsSinceEpoch) {
-    const int CUT_OFF_SECONDS = 0x7FFFFFFF;
-    int secondsSinceEpoch = _flooredDivision(
-      microsecondsSinceEpoch,
-      Duration.microsecondsPerSecond,
-    );
-    if (secondsSinceEpoch.abs() > CUT_OFF_SECONDS) {
-      int year = _yearsFromSecondsSinceEpoch(secondsSinceEpoch);
-      int days = _dayFromYear(year);
-      int equivalentYear = _equivalentYear(year);
-      int equivalentDays = _dayFromYear(equivalentYear);
-      int diffDays = equivalentDays - days;
-      secondsSinceEpoch += diffDays * Duration.secondsPerDay;
-    }
-    return secondsSinceEpoch;
-  }
+  // Modification: the clamping of a time to an equivalent year that the OS can tell the zone of runs natively, as
+  // the calendar breakdown does, so that a local DateTime does not cost a loop's operations.
+  external static int _equivalentSeconds(int microsecondsSinceEpoch);
   static int _timeZoneOffsetInSeconds(int microsecondsSinceEpoch) {
     int equivalentSeconds = _equivalentSeconds(microsecondsSinceEpoch);
     return _timeZoneOffsetInSecondsForClampedSeconds(equivalentSeconds);
@@ -950,40 +804,6 @@ class DateTime implements Comparable<DateTime> {
   static String _timeZoneName(int microsecondsSinceEpoch) {
     int equivalentSeconds = _equivalentSeconds(microsecondsSinceEpoch);
     return _timeZoneNameForClampedSeconds(equivalentSeconds);
-  }
-  static int _toLocalTimeOffset(int microsecondsSinceEpoch) {
-    int offset =
-        _timeZoneOffsetInSeconds(microsecondsSinceEpoch) *
-        Duration.microsecondsPerSecond;
-    if (offset != 0) {
-      int offset2 =
-          _timeZoneOffsetInSeconds(microsecondsSinceEpoch - offset) *
-          Duration.microsecondsPerSecond;
-      if (offset2 != offset) {
-        int offset3 =
-            _timeZoneOffsetInSeconds(microsecondsSinceEpoch - offset2) *
-            Duration.microsecondsPerSecond;
-        return (offset2 <= offset3 ? offset2 : offset3);
-      }
-      offset = offset2;
-    }
-    int offset4 =
-        _timeZoneOffsetInSeconds(
-          microsecondsSinceEpoch - offset - 2 * Duration.microsecondsPerHour,
-        ) *
-        Duration.microsecondsPerSecond;
-    if (offset4 > offset) {
-      if (offset4 == offset + 2 * Duration.microsecondsPerHour) {
-        return offset4;
-      }
-      int offset5 =
-          _timeZoneOffsetInSeconds(microsecondsSinceEpoch - offset4) *
-          Duration.microsecondsPerSecond;
-      if (offset5 == offset4) {
-        return offset4;
-      }
-    }
-    return offset;
   }
 }
 extension DateTimeCopyWith on DateTime {
