@@ -8,12 +8,6 @@ const DERIVABLE = new Set(['Debug', 'Clone', 'Copy', 'PartialEq', 'Eq', 'Partial
 
 /** Attributes that only tune lints, documentation, code generation, or other tools, which change no behavior here. */
 const INERT_ATTRIBUTES = new Set([
-  'allow',
-  'warn',
-  'deny',
-  'forbid',
-  'expect',
-  'inline',
   'cold',
   'must_use',
   'doc',
@@ -36,6 +30,10 @@ const INERT_ATTRIBUTES = new Set([
 
 /** The `cfg` names rustc reserves for unstable features (E0658). */
 const UNSTABLE_CFGS = new Set([
+  'target_has_reliable_f16',
+  'target_has_reliable_f16_math',
+  'target_has_reliable_f128',
+  'target_has_reliable_f128_math',
   'overflow_checks',
   'ub_checks',
   'contract_checks',
@@ -161,6 +159,26 @@ function isZeroSized(type: TypeAst): boolean {
   return type.kind === 'path' && type.path.segments.at(-1)?.name === 'PhantomData';
 }
 
+/**
+ * The source range a lint attribute covers: an inner one's module, block or file, and an outer one's item, statement
+ * or field after it.
+ */
+function lintScope(attribute: Node): { start: number; end: number } {
+  const parent = attribute.parent;
+  if (attribute.type === 'inner_attribute_item' || parent?.type.startsWith('attributed_')) {
+    return { start: parent?.startIndex ?? 0, end: parent?.endIndex ?? Infinity };
+  }
+  return { start: attribute.startIndex, end: attribute.nextNamedSibling?.endIndex ?? attribute.endIndex };
+}
+
+/** `#[unsafe(...)]` wraps an attribute that needs it (`no_mangle`, ...). */
+function checkUnsafeWrapper(args: Node | null, span: Span): void {
+  const wrapped = args?.namedChildren.find((child) => child.type === 'identifier')?.text;
+  if (!wrapped || !UNSAFE_ATTRIBUTES.has(wrapped)) {
+    syntaxError(span, `#[unsafe(...)] には、unsafe の要る属性（no_mangle など）を書いてください。`);
+  }
+}
+
 function partition<T>(items: T[], test: (item: T) => boolean): [T[], T[]] {
   return [items.filter(test), items.filter((item) => !test(item))];
 }
@@ -170,8 +188,8 @@ function attributeName(node: Node): string | undefined {
 }
 
 export class AttributeReader {
-  /** Whether the crate's inner attributes deny or forbid `unsafe_code`. */
-  private unsafeCodeDenied = false;
+  /** The source ranges whose `allow`, `deny` or `forbid` attribute sets the `unsafe_code` lint, each denying it or not. */
+  private readonly unsafeCodeLevels: { start: number; end: number; denied: boolean }[] = [];
 
   constructor(
     private readonly span: (node: Node) => Span,
@@ -208,8 +226,13 @@ export class AttributeReader {
    * (`#![cfg(test)]` removes it).
    */
   /** Rejects unsafe code where the crate's `#![deny(unsafe_code)]` or `#![forbid(unsafe_code)]` denies it. */
-  checkUnsafeCode(span: Span, what: string): void {
-    if (this.unsafeCodeDenied) syntaxError(span, `クレートが unsafe_code を禁じているので、${what}は書けません。`);
+  checkUnsafeCode(node: Node, what: string): void {
+    let innermost: { start: number; denied: boolean } | undefined;
+    for (const level of this.unsafeCodeLevels) {
+      const covers = level.start <= node.startIndex && node.endIndex <= level.end;
+      if (covers && (!innermost || level.start >= innermost.start)) innermost = level;
+    }
+    if (innermost?.denied) syntaxError(this.span(node), `unsafe_code を禁じているので、${what}は書けません。`);
   }
 
   readInner(node: Node): boolean {
@@ -271,16 +294,15 @@ export class AttributeReader {
         return true;
       }
       case 'unsafe': {
-        const wrapped = args?.namedChildren.find((child) => child.type === 'identifier')?.text;
-        if (!wrapped || !UNSAFE_ATTRIBUTES.has(wrapped)) {
-          syntaxError(span, `#[unsafe(...)] には、unsafe の要る属性（no_mangle など）を書いてください。`);
-        }
+        checkUnsafeWrapper(args, span);
         return true;
       }
+      case 'allow':
+      case 'warn':
+      case 'expect':
       case 'deny':
       case 'forbid': {
-        const lints = argumentNodes(args?.namedChildren ?? []).map((part) => part.text);
-        if (node.type === 'inner_attribute_item' && lints.includes('unsafe_code')) this.unsafeCodeDenied = true;
+        this.readLintLevel(node, name, args);
         return true;
       }
       case 'inline': {
@@ -299,6 +321,13 @@ export class AttributeReader {
         return syntaxError(span, `属性 #[${name}] が見つかりません。`);
       }
     }
+  }
+
+  /** Records where a lint attribute sets `unsafe_code`, which this interpreter checks; it leaves other lints be. */
+  private readLintLevel(node: Node, level: string, args: Node | null): void {
+    const lints = argumentNodes(args?.namedChildren ?? []).map((part) => part.text);
+    if (!lints.includes('unsafe_code')) return;
+    this.unsafeCodeLevels.push({ ...lintScope(node), denied: level === 'deny' || level === 'forbid' });
   }
 
   private derive(node: Node, args: Node | null, attrs: Attributes): void {
