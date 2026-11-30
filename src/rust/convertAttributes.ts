@@ -97,19 +97,22 @@ function checkReprArgs(args: Node | null, span: Span): void {
   if (!args) syntaxError(span, '#[repr] には、表現（C や u8 など）を書いてください（E0539）。');
   const parts = argumentNodes(args.namedChildren);
   for (const [index, part] of parts.entries()) {
-    if (part.type === 'token_tree' && parts[index - 1]?.text === 'align') checkAlignment(part, span);
-    if (part.type === 'token_tree' && ['align', 'packed'].includes(parts[index - 1]?.text ?? '')) continue;
+    const before = parts[index - 1]?.text ?? '';
+    if (part.type === 'token_tree' && (before === 'align' || before === 'packed')) {
+      checkAlignment(part, before, span);
+      continue;
+    }
     if (!['identifier', 'primitive_type'].includes(part.type) || !REPR_NAMES.has(part.text)) {
       syntaxError(span, `#[repr] の ${part.text} は、表現の名前ではありません（E0539）。`);
     }
   }
 }
 
-/** `align(N)` takes a power of two up to 2^29 (E0589). */
-function checkAlignment(args: Node, span: Span): void {
+/** `align(N)` and `packed(N)` take a power of two up to 2^29 (E0589). */
+function checkAlignment(args: Node, hint: string, span: Span): void {
   const value = Number(args.text.slice(1, -1).trim().replaceAll('_', ''));
   if (!Number.isInteger(value) || value < 1 || value > 2 ** 29 || (value & (value - 1)) !== 0) {
-    syntaxError(span, `#[repr(align)] には、2 の累乗（1, 2, 4, 8, ...）を書いてください（E0589）。`);
+    syntaxError(span, `#[repr(${hint})] には、2 の累乗（1, 2, 4, 8, ...）を書いてください（E0589）。`);
   }
 }
 
@@ -199,8 +202,10 @@ export class AttributeReader {
    * (`#![cfg(test)]` removes it).
    */
   readInner(node: Node): boolean {
-    if (isComment(node)) return true;
-    return this.apply(node, { derives: [] });
+    // An inner attribute applies to a module or a block, never an item that `#[derive]`, `#[repr]` or `#[inline]` fit.
+    const attrs = this.read([node], 'other');
+    if (attrs?.isInline) syntaxError(this.span(node), '#[inline] は、関数にだけ付けられます。');
+    return attrs !== undefined;
   }
 
   // code-gauge-allow functionCognitiveComplexity -- One case per kind of attribute.
