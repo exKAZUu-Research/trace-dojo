@@ -48,6 +48,8 @@ export function intoIterItem(type: Type): Type | undefined {
   if (t.kind === 'ref') return borrowedIterItem(t);
   if (t.kind !== 'adt') return undefined;
   if (!t.def.builtin) return userIteratorItem(t);
+  // A `Box` of the program's iterator is an iterator of its items too.
+  if (t.def.builtin === 'Box' && isUserIterator(t.args[0])) return userIteratorItem(t.args[0]);
   switch (t.def.builtin) {
     case 'CaseIter': {
       return CHAR;

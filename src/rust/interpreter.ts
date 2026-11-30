@@ -8,7 +8,7 @@ import { dropInTurn, Dropper } from './drops';
 import { Formatter, type Spec } from './fmt';
 import { normalize } from './infer';
 import { compileError, type Module, type Program } from './items';
-import { isUserIterator } from './iterTypes';
+import { forwardedIterator, isUserIterator } from './iterTypes';
 import { type NativeContext, NATIVES } from './natives';
 import { toIterator } from './natives/iterators';
 import { receiverIter } from './natives/threads';
@@ -360,6 +360,10 @@ export class Interpreter implements CallSupport {
   toIter(value: Value, from: Type, span: Span = NO_SPAN): Value {
     const type = this.revealType(from);
     if (!(value instanceof IterValue) && isUserIterator(type)) return this.userIterator(value, type);
+    // A `Box` holds its value as it is, so a boxed iterator of the program's is iterated as that iterator.
+    const inner = forwardedIterator(type);
+    const isBox = inner && normalize(shallow(type)).kind === 'adt';
+    if (isBox && isUserIterator(inner) && !(value instanceof IterValue)) return this.userIterator(value, inner);
     const boxed = this.boxedUserIterator(value, type);
     if (boxed) return boxed;
     const receiver = stripRefs(type);
