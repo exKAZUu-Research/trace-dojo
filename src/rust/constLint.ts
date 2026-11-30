@@ -576,8 +576,9 @@ export class ConstLint {
     for (const arm of arms) {
       const matches = this.matchesPattern(arm.pattern, scrutinee);
       if (matches === false) continue;
-      allDiverge =
-        this.matchArm(arm, matches === true && !afterGuard ? scrutinee : undefined, afterGuard) && allDiverge;
+      // rustc binds a guarded arm's variables through a reference for the guard, so it knows no value of them.
+      const known = matches === true && !afterGuard && !arm.guard ? scrutinee : undefined;
+      allDiverge = this.matchArm(arm, known, afterGuard) && allDiverge;
       if (matches === true && !arm.guard) break;
       afterGuard ||= arm.guard !== undefined;
     }
