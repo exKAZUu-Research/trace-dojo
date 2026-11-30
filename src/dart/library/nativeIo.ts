@@ -254,6 +254,53 @@ function packedBytes(runtime: Runtime, bytes: Uint8Array): Value {
   return new DartPackedList(runtime.links.classNamed('_Uint8List'), bytes);
 }
 
+interface FileByteReader extends NativeState {
+  read(position: number, count: number): Uint8Array;
+}
+
+define('_FileByteReader._open', (runtime, self, [path, start]) => {
+  const filePath = stringArg(runtime, path, 'path');
+  const read = withFileErrors(runtime, 'Cannot open file', () => {
+    const files = filesOf(runtime);
+    if (files.resolveStreamPath(filePath) !== 'stdin') return files.openForReadingBytes(filePath);
+    if (start !== 0n) throwUnavailable(runtime, '標準入力のファイルストリームでの開始位置の指定');
+    return (_position: number, count: number) => readStdinBlock(runtime, count);
+  });
+  const reader: FileByteReader = { read, values: () => [] };
+  (self as DartObject).native = reader;
+  return;
+});
+
+define('_FileByteReader.read', (runtime, self, [position, count]) => {
+  const reader = (self as DartObject).native as FileByteReader;
+  return packedBytes(runtime, reader.read(Number(position), Number(count)));
+});
+
+function readStdinBlock(runtime: Runtime, count: number): Uint8Array {
+  const state = stdinStateOf(runtime);
+  const { reader } = runtime.io.stdin;
+  const pendingLength = Math.min(count, state.pendingBytes.length);
+  const bytes = new Uint8Array(count);
+  bytes.set(state.pendingBytes.splice(0, pendingLength));
+  if (pendingLength === count || reader.isAtEnd) return bytes.subarray(0, pendingLength);
+
+  const text = reader.text.slice(reader.position, reader.position + count - pendingLength + 1);
+  const { read, written } = UTF8_ENCODER.encodeInto(text, bytes.subarray(pendingLength));
+  runtime.spendString(read);
+  reader.position += read;
+  const filled = pendingLength + written;
+  if (filled === count || reader.isAtEnd) return bytes.subarray(0, filled);
+
+  const position = reader.position;
+  const units = (reader.text.codePointAt(position) ?? 0) > 0xff_ff ? 2 : 1;
+  const next = UTF8_ENCODER.encode(reader.text.slice(position, position + units));
+  const capacity = count - filled;
+  bytes.set(next.subarray(0, capacity), filled);
+  state.pendingBytes = [...next.subarray(capacity)];
+  reader.position += units;
+  return bytes;
+}
+
 // The VM writes a string's UTF-8 encoding, in which an unpaired surrogate becomes U+FFFD.
 define('_textOfBytes', (runtime, _self, [bytes]) => textOfWrittenBytes(runtime, bytes));
 

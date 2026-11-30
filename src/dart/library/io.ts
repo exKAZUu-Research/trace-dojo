@@ -661,20 +661,34 @@ class _File extends FileSystemEntity implements File {
     _requireUtf8(encoding);
     return _IOSinkImpl(_FileStreamConsumer(this, mode._appends), encoding);
   }
-  Stream<List<int>> openRead([int? start, int? end]) => Stream<List<int>>.fromFuture(Future(() {
-        final from = start ?? 0;
-        if (from < 0) throw RangeError("Bad start position: " + from.toString());
-        if (end != null && end < from) throw RangeError("Bad end position: " + end.toString());
-        // The VM reads up to the end of the file, so a range past it gives what the file has there.
-        final bytes = readAsBytesSync();
-        final to = end == null || end > bytes.length ? bytes.length : end;
-        return from < to ? bytes.sublist(from, to) : <int>[];
-      })).where((bytes) => bytes.isNotEmpty);
+  Stream<List<int>> openRead([int? start, int? end]) async* {
+    var position = start ?? 0;
+    if (position < 0) throw RangeError("Bad start position: " + position.toString());
+    if (end != null && end < position) throw RangeError("Bad end position: " + end.toString());
+    final reader = _FileByteReader(path, position);
+    const blockSize = 65536;
+    while (end == null || position < end) {
+      final remaining = end == null ? blockSize : end - position;
+      final count = remaining < blockSize ? remaining : blockSize;
+      final bytes = await Future(() => reader.read(position, count));
+      if (bytes.isEmpty) return;
+      position += bytes.length;
+      yield bytes;
+    }
+  }
   external static String _read(String path, String failure);
   external static List<int> _readBytes(String path, String failure);
   external static int _length(String path, String failure);
   external static void _write(String path, String contents, bool append, String failure, [String? shownPath]);
   external static void _create(String path, bool recursive, bool exclusive);
+}
+
+class _FileByteReader {
+  _FileByteReader(String path, int start) {
+    _open(path, start);
+  }
+  external void _open(String path, int start);
+  external List<int> read(int position, int count);
 }
 
 // _StreamSinkImpl and _IOSinkImpl are the SDK's (lib/io/io_sink.dart) and _FileStreamConsumer is lib/io/file_impl.dart's,

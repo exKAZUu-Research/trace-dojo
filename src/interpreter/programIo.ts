@@ -395,6 +395,17 @@ export class VirtualFileSystem {
     return () => node.content;
   }
 
+  openForReadingBytes(path: string): (position: number, count: number) => Uint8Array {
+    const node = this.fileNodeOf(path);
+    return (position, count) => {
+      const bytes = this.ensureByteBuffer(node);
+      const start = Math.min(position, node.rawByteLength);
+      const end = Math.min(start + count, node.rawByteLength);
+      this.budget.spend(Math.ceil((end - start + 1) / 64));
+      return bytes.slice(start, end);
+    };
+  }
+
   open(path: string, mode: OpenMode): FileHandle {
     const { parent, name, node: existing, namesDirectory } = this.locate(path);
     if (existing && mode.create === 'exclusive') throw new FileSystemError('EEXIST', path);

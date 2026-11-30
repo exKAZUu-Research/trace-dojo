@@ -10982,6 +10982,22 @@ Future<void> main() async {
   });
 });
 
+test('Dart file streams read bounded byte blocks and preserve ranges across UTF-8 boundaries', () => {
+  const program = `import 'dart:io';
+Future<void> main() async {
+  final file = File('input.txt');
+  final first = await file.openRead().first;
+  print([first.length, first.last]);
+  print(await file.openRead(65535, 65539).first);
+  print(await file.openRead(1000, 70000).map((bytes) => bytes.length).toList());
+}`;
+  const input = 'a'.repeat(65_535) + 'あ' + 'a'.repeat(933_460);
+  expect(executeProgram('dart', program, { files: { 'input.txt': input } })).toMatchObject({
+    kind: 'executed',
+    stdout: '[65536, 227]\n[227, 129, 130, 97]\n[65536, 3464]\n',
+  });
+});
+
 test('Dart file sinks retain their UTF-8 byte position after another handle rewrites the file', () => {
   const program = `import 'dart:io';
 Future<void> main() async {
