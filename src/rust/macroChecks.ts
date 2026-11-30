@@ -1,8 +1,10 @@
 import type { Span } from './ast';
 import { syntaxError, unavailable } from './convertSyntax';
 
-/** The macros the standard library and the compiler give every crate. */
+/** The macros the standard library and the compiler give every crate, and those its modules give to `use`. */
 const STD_MACROS = new Set([
+  'addr_of',
+  'addr_of_mut',
   'asm',
   'assert',
   'assert_eq',
@@ -34,16 +36,19 @@ const STD_MACROS = new Set([
   'include_bytes',
   'include_str',
   'is_x86_feature_detected',
+  'join',
   'line',
   'log_syntax',
   'matches',
   'module_path',
   'naked_asm',
+  'offset_of',
   'option_env',
   'panic',
   'pin',
   'print',
   'println',
+  'ready',
   'stringify',
   'thread_local',
   'todo',
