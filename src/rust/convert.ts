@@ -334,8 +334,7 @@ export class Converter extends ExpressionConverter {
   private generics(node: Node): Generics {
     const generics: Generics = { params: [], lifetimes: [], where: [] };
     const parameters = node.childForFieldName('type_parameters');
-    for (const child of parameters?.namedChildren ?? []) {
-      if (isComment(child)) continue;
+    for (const { node: child } of this.withAttributes(parameters?.namedChildren ?? [])) {
       const span = this.span(child);
       if (child.type === 'lifetime_parameter') {
         const name = this.field(child, 'name').text;
@@ -847,9 +846,9 @@ export class Converter extends ExpressionConverter {
   private fnPointerType(node: Node, span: Span): TypeAst {
     const modifiers = node.namedChildren.find((child) => child.type === 'function_modifiers');
     if (modifiers?.text.includes('extern')) unavailable(span, '外部の関数のポインタ（extern "C" fn）');
-    const params = this.field(node, 'parameters')
-      .namedChildren.filter((child) => !isComment(child))
-      .map((child) => this.type(child.type === 'parameter' ? this.field(child, 'type') : child));
+    const params = this.withAttributes(this.field(node, 'parameters').namedChildren).map(({ node: child }) =>
+      this.type(child.type === 'parameter' ? this.field(child, 'type') : child)
+    );
     const ret = node.childForFieldName('return_type');
     const isUnsafe = modifiers?.text.includes('unsafe');
     const forLifetimes = node.namedChildren.find((child) => child.type === 'for_lifetimes');
