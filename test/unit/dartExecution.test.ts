@@ -4869,10 +4869,14 @@ void main() {
     print(error.partialResult);
     print((error.cause as JsonUnsupportedObjectError).partialResult);
   }
+  try { JsonUtf8Encoder().convert([1, Object()]); }
+  on JsonUnsupportedObjectError catch (error) {
+    print([error.partialResult, error.cause is NoSuchMethodError]);
+  }
 }`;
   expect(executeProgram('dart', program)).toMatchObject({
     kind: 'executed',
-    stdout: '{"a":\ntrue\n[1,\n[1,\n',
+    stdout: '{"a":\ntrue\n[1,\n[1,\n[null, true]\n',
   });
 });
 
@@ -9940,6 +9944,26 @@ Future<void> main() async {
     kind: 'executed',
     stdout: '[[91, 49, 93]]\n[JsonUtf8Encoder, [256, 256, 179]]\n',
   });
+});
+
+test('Dart JSON UTF-8 stream listeners run before later values are encoded', () => {
+  const program = `import 'dart:convert';
+class Person {
+  String name = 'before';
+}
+Future<void> main() async {
+  for (final size in [2, 3]) {
+    final person = Person();
+    final encoder = JsonUtf8Encoder(null, (value) => (value as Person).name, size);
+    final bytes = <int>[];
+    await for (final chunk in Stream<Object?>.value([1, person]).transform(encoder)) {
+      person.name = 'after';
+      bytes.addAll(chunk);
+    }
+    print(utf8.decode(bytes));
+  }
+}`;
+  expect(executeProgram('dart', program)).toMatchObject({ kind: 'executed', stdout: '[1,"after"]\n[1,"before"]\n' });
 });
 
 test('json.decoder streams give the value or an end-of-input error at the end, and reject an error before it', () => {

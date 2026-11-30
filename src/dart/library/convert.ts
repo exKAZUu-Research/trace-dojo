@@ -457,11 +457,6 @@ final class JsonEncoder extends Converter<Object?, String> {
   }
 }
 
-/**
- * The SDK's JsonUtf8Encoder: the JSON text of a value as UTF-8 bytes, which a stream gives in chunks of the buffer
- * size, as the SDK's stringifier flushes each full buffer. Modification: the text is encoded natively, then split, as
- * a single conversion is, since the Dart stringifier would charge operations for each byte.
- */
 final class JsonUtf8Encoder extends Converter<Object?, List<int>> {
   static const int _defaultBufferSize = 256;
   final String? _indent;
@@ -471,7 +466,7 @@ final class JsonUtf8Encoder extends Converter<Object?, List<int>> {
     : _indent = indent,
       _toEncodable = toEncodable,
       _bufferSize = bufferSize ?? _defaultBufferSize;
-  List<int> convert(Object? object) => utf8.encode(_jsonEncode(object, _toEncodable, _indent));
+  List<int> convert(Object? object) => _jsonEncodeUtf8(object, _toEncodable, _indent, _bufferSize);
   Stream<List<int>> bind(Stream<Object?> stream) => Stream<List<int>>.eventTransformed(
     stream,
     (EventSink<List<int>> sink) => _JsonUtf8EncoderSink(sink, this),
@@ -488,12 +483,7 @@ class _JsonUtf8EncoderSink implements EventSink<Object?> {
       throw StateError("Only one call to add allowed");
     }
     _isDone = true;
-    final bytes = _encoder.convert(object);
-    final size = _encoder._bufferSize;
-    for (var start = 0; start < bytes.length; start += size) {
-      final end = start + size < bytes.length ? start + size : bytes.length;
-      _sink.add(bytes.sublist(start, end));
-    }
+    _jsonEncodeUtf8Chunks(object, _encoder._toEncodable, _encoder._indent, _encoder._bufferSize, _sink.add);
     // The one value ends the output, as the SDK's sink closes it after its add.
     _sink.close();
   }
@@ -507,6 +497,13 @@ class _JsonUtf8EncoderSink implements EventSink<Object?> {
     }
   }
 }
+
+external List<int> _jsonEncodeUtf8(
+  Object? object, Object? Function(dynamic)? toEncodable, String? indent, int bufferSize,
+);
+external void _jsonEncodeUtf8Chunks(
+  Object? object, Object? Function(dynamic)? toEncodable, String? indent, int bufferSize, void Function(List<int>) emit,
+);
 
 // From the SDK's lib/convert/json.dart (3.13.7): _JsonEncoderSink, _JsonStringifier, _JsonPrettyPrintMixin,
 // _JsonStringStringifier and _JsonStringStringifierPretty, with their comments removed; and from

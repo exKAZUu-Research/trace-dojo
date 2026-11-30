@@ -1,5 +1,6 @@
 // code-gauge-allow-file fileNcss -- dart:convert's JSON, UTF-8, and Base64 codecs, each transcribed from the SDK.
 import { LIMITS } from '../../interpreter/limits';
+import { UTF8_ENCODER } from '../../interpreter/programIo';
 import { formatDouble } from '../format';
 import { HashStore } from '../hashStore';
 import { DartThrow, type Runtime } from '../runtime';
@@ -30,29 +31,38 @@ function isMap(value: Value): value is DartObject {
 }
 
 function encodeJson(runtime: Runtime, value: Value, toEncodable: Value, indent: string | undefined): string {
-  return new JsonStringifier(runtime, toEncodable, indent).encode(value);
+  const text = new StringParts();
+  new JsonStringifier(runtime, toEncodable, indent, {
+    append: (part) => text.append(part),
+    partialResult: () => text.text(),
+  }).encode(value);
+  return text.text();
 }
 
 const JSON_OUTPUT_LIMIT = Symbol('JSON output limit');
 
+interface JsonOutput {
+  append(text: string): void;
+  partialResult?(): string;
+}
+
 /** Writes JSON as Dart's _JsonStringifier does: one case per kind of value, and toEncodable or toJson for the rest. */
 class JsonStringifier {
   private readonly visiting: Value[] = [];
-  private readonly output = new StringParts();
   private outputLength = 0;
 
   constructor(
     private readonly runtime: Runtime,
     private readonly toEncodable: Value,
-    private readonly indent: string | undefined
+    private readonly indent: string | undefined,
+    private readonly output: JsonOutput
   ) {}
 
-  encode(value: Value): string {
+  encode(value: Value): void {
     const roots = (): Iterable<Value> => this.visiting;
     this.runtime.roots.add(roots);
     try {
       this.write(value, 0);
-      return this.output.text();
     } catch (error) {
       if (error === JSON_OUTPUT_LIMIT) this.runtime.throwError('OutOfMemoryError', '', []);
       throw error;
@@ -80,7 +90,7 @@ class JsonStringifier {
   private throwUnsupported(current: Value, cause?: Value): never {
     return this.runtime.throwError('JsonUnsupportedObjectError', '', [current], {
       cause,
-      partialResult: this.output.text(),
+      partialResult: this.output.partialResult?.(),
     });
   }
 
@@ -221,6 +231,81 @@ class JsonStringifier {
 define('_jsonEncode', (runtime, _receiver, [value, toEncodable, indent]) =>
   encodeJson(runtime, value, toEncodable, indent === undefined ? undefined : stringArg(runtime, indent, 'indent'))
 );
+
+define('_jsonEncodeUtf8', (runtime, _receiver, args) => {
+  const buffers: Uint8Array[] = [];
+  encodeJsonUtf8(runtime, args, (chunk) => buffers.push(chunk));
+  const size = buffers.reduce((length, chunk) => length + chunk.length, 0);
+  runtime.allocate(size + 1);
+  const bytes = new Uint8Array(size);
+  let position = 0;
+  for (const chunk of buffers) {
+    bytes.set(chunk, position);
+    position += chunk.length;
+  }
+  return new DartPackedList(runtime.links.classNamed('_Uint8List'), bytes);
+});
+
+define('_jsonEncodeUtf8Chunks', (runtime, _receiver, args) => {
+  encodeJsonUtf8(runtime, args, (chunk) => {
+    runtime.allocate(chunk.length + 1);
+    const bytes = new DartPackedList(runtime.links.classNamed('_Uint8List'), chunk);
+    runtime.callValue(args[4], { positional: [bytes], named: undefined }, [], undefined);
+  });
+  return;
+});
+
+function encodeJsonUtf8(runtime: Runtime, args: Value[], emit: (chunk: Uint8Array) => void): void {
+  const [value, toEncodable, indent, bufferSize] = args;
+  const length = intArg(runtime, bufferSize, 'bufferSize');
+  const maxLength = 4_611_686_018_427_387_903n;
+  if (length < 0n || length > maxLength) runtime.throwError('RangeError', 'range', [length, 0n, maxLength, 'length']);
+  const writer = new JsonUtf8Writer(runtime, Math.min(Number(length), LIMITS.maxStringLength * 3), emit);
+  new JsonStringifier(
+    runtime,
+    toEncodable,
+    indent === undefined ? undefined : stringArg(runtime, indent, 'indent'),
+    writer
+  ).encode(value);
+  writer.finish();
+}
+
+class JsonUtf8Writer implements JsonOutput {
+  private buffer: Uint8Array;
+  private position = 0;
+
+  constructor(
+    private readonly runtime: Runtime,
+    size: number,
+    private readonly emit: (chunk: Uint8Array) => void
+  ) {
+    this.buffer = new Uint8Array(size);
+  }
+
+  append(text: string): void {
+    const bytes = UTF8_ENCODER.encode(text);
+    for (let offset = 0; offset < bytes.length;) {
+      if (this.position === this.buffer.length) {
+        this.runtime.spend();
+        this.emit(this.buffer);
+        if (this.buffer.length === 0) {
+          const empty = new DartPackedList(this.runtime.links.classNamed('_Uint8List'), this.buffer);
+          this.runtime.throwError('IndexError', '', [0n, empty, 'index', undefined, 0n]);
+        }
+        this.buffer = new Uint8Array(this.buffer.length);
+        this.position = 0;
+      }
+      const count = Math.min(bytes.length - offset, this.buffer.length - this.position);
+      this.buffer.set(bytes.subarray(offset, offset + count), this.position);
+      this.position += count;
+      offset += count;
+    }
+  }
+
+  finish(): void {
+    if (this.position > 0) this.emit(this.buffer.subarray(0, this.position));
+  }
+}
 
 // oxlint-disable-next-line eslint/no-control-regex -- JSON requires control characters to be escaped.
 const ORDINARY_JSON_STRING = /[^"\\\u0000-\u001F]{1,1024}/y;
