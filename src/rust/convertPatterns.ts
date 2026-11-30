@@ -6,11 +6,18 @@ import { isComment, SyntaxConverter, syntaxError, unavailable } from './convertS
 export abstract class PatternConverter extends SyntaxConverter {
   protected abstract userMacroPattern(node: Node): Pattern;
 
-  /** `(a, b)` is a tuple of patterns, and `(x)` one grouped pattern: only a comma makes a tuple of one. */
+  /**
+   * `(a, b)` is a tuple of patterns, and `(x)` one grouped pattern: only a comma makes a tuple of one, except `(..)`,
+   * which is the tuple of any elements. A grouped `x @ ..` is no pattern, `..` standing only among elements.
+   */
   private tupleOrGroup(node: Node, span: Span): Pattern {
     const elems = this.subpatterns(node).map((child) => this.pattern(child));
     const grouped = elems.length === 1 && !node.children.some((child) => child.type === ',');
-    return grouped ? elems[0] : { kind: 'tuple', elems, span };
+    if (!grouped || elems[0].kind === 'rest') return { kind: 'tuple', elems, span };
+    if (elems[0].kind === 'binding' && elems[0].sub?.kind === 'rest') {
+      syntaxError(span, '.. は、タプル・タプル構造体・スライスのパターンの中にだけ書けます。');
+    }
+    return elems[0];
   }
 
   /** The pattern of a `let` or a parameter, with the `mut` written before it (`let mut x`), which only a name takes. */
