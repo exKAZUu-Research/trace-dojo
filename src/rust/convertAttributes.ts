@@ -154,6 +154,7 @@ export class AttributeReader {
       syntaxError(span, `属性 #[${path.join('::')}] が見つかりません。`);
     }
     const [name] = path;
+    if (args) rejectDocComments(args.descendantsOfType(['line_comment', 'block_comment']));
     switch (name) {
       case 'derive': {
         this.derive(node, args, attrs);
@@ -279,14 +280,17 @@ function splitTopLevel(tokens: Node[]): Node[][] {
   return parts.filter((part) => part.length > 0);
 }
 
-/** An attribute's argument tokens without comments; a doc comment among them is an error, as rustc reports. */
+/** An attribute's argument tokens without comments, which the attribute's reader has checked for doc comments. */
 function argumentNodes(nodes: Node[]): Node[] {
-  const doc = nodes.find(isDocComment);
-  if (doc) {
-    const { row, column } = doc.startPosition;
-    syntaxError({ row, col: column + 1 }, '属性の引数の中には、doc コメント（/// や //!）を書けません。');
-  }
   return nodes.filter((node) => !isComment(node));
+}
+
+/** Rejects a doc comment among an attribute's arguments, however deep, as rustc reports. */
+function rejectDocComments(comments: Node[]): void {
+  const doc = comments.find(isDocComment);
+  if (!doc) return;
+  const { row, column } = doc.startPosition;
+  syntaxError({ row, col: column + 1 }, '属性の引数の中には、doc コメント（/// や //!）を書けません。');
 }
 
 /** Whether a comment is a doc comment (`///`, `//!`, or a block comment opened with `/**` or `/*!`). */
