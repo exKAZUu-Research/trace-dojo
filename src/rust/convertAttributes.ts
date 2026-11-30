@@ -141,22 +141,56 @@ export function checkEnumRepr(attrs: Attributes, isFieldless: boolean, variants:
 
 /**
  * Checks the representations of a struct: `packed` without `align` (E0587), and `transparent` with at most one field
- * that is not zero-sized (E0690), of which `PhantomData` and `()` are the ones this tells by their written types.
+ * that is not zero-sized (E0690). Only fields whose written types are surely sized count: a program's own type may be
+ * zero-sized (`struct Marker;`), which its written path does not tell.
  */
 export function checkStructRepr(attrs: Attributes, fields: readonly FieldAst[], span: Span): void {
   const hints = attrs.reprHints ?? [];
   if (hints.includes('packed') && hints.includes('align')) {
     syntaxError(span, '#[repr] の packed と align は、一緒に書けません（E0587）。');
   }
-  if (hints.includes('transparent') && fields.filter((field) => !isZeroSized(field.type)).length > 1) {
+  if (hints.includes('transparent') && fields.filter((field) => surelySized(field.type)).length > 1) {
     syntaxError(span, '#[repr(transparent)] の構造体には、大きさのあるフィールドを一つだけ書いてください（E0690）。');
   }
 }
 
-function isZeroSized(type: TypeAst): boolean {
-  if (type.kind === 'tuple') return type.elems.length === 0;
-  return type.kind === 'path' && type.path.segments.at(-1)?.name === 'PhantomData';
+function surelySized(type: TypeAst): boolean {
+  switch (type.kind) {
+    case 'ref':
+    case 'pointer':
+    case 'fnPointer': {
+      return true;
+    }
+    case 'tuple': {
+      return type.elems.some(surelySized);
+    }
+    case 'path': {
+      return type.path.segments.length === 1 && PRIMITIVE_TYPES.has(type.path.segments[0].name);
+    }
+    default: {
+      return false;
+    }
+  }
 }
+
+const PRIMITIVE_TYPES = new Set([
+  'i8',
+  'i16',
+  'i32',
+  'i64',
+  'i128',
+  'isize',
+  'u8',
+  'u16',
+  'u32',
+  'u64',
+  'u128',
+  'usize',
+  'f32',
+  'f64',
+  'bool',
+  'char',
+]);
 
 /** `#[unsafe(...)]` wraps an attribute that needs it (`no_mangle`, ...). */
 function checkUnsafeWrapper(args: Node | null, span: Span): void {
