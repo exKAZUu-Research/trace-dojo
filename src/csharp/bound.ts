@@ -2,6 +2,7 @@ import type { Expression } from './ast';
 /** The bound tree: the program after name resolution, overload resolution, and type checking, which the evaluator runs. */
 import type { TypeContext } from './binderBase';
 import type { ConversionKind } from './conversions';
+import type { LiftKind } from './liftedOperators';
 import type { ArrayType, FieldSymbol, LocalSymbol, MethodSymbol, NamedType, PropertySymbol, Type } from './types';
 
 /** The kinds of operands that built-in operators work on. */
@@ -97,6 +98,11 @@ export type BoundExpression =
        * which traces leave out of the calls in progress as the Java interpreter leaves out its implicit `super()`.
        */
       isImplicit?: boolean;
+      /**
+       * For a lifted form of a value type's operator (C# spec §12.4.8), what a null operand gives instead of the call:
+       * null for `value`, and for a comparison the result that C# defines.
+       */
+      lifted?: LiftKind;
     } & Base)
   | ({
       kind: 'property';

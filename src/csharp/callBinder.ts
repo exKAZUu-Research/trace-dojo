@@ -2,6 +2,7 @@
 import type { BoundArgument, BoundArguments, BoundExpression, BoundLValue } from './bound';
 import { displayExtensionBlock, displayExtensionMember, displayMethodIn } from './declarations';
 import { convertHandlerArguments, interpolationTargetOf, type PendingHandlerArgument } from './interpolatedConversions';
+import { liftedCandidates, liftKindOf } from './liftedOperators';
 import type { MethodCandidate } from './lookup';
 import { OperatorBinder } from './operatorBinder';
 import { isBetterParamsCollection, type ParamsCollection, paramsCollectionOf } from './paramsCollections';
@@ -285,6 +286,89 @@ export abstract class CallBinder extends OperatorBinder {
     if (!staticReceiver || !extended) return true;
     const kind = this.conversions.implicit(staticReceiver, substitute(extended, substitution));
     return kind === 'identity' || kind === 'reference' || kind === 'boxing' || kind === 'typeParameterBox';
+  }
+
+  /**
+   * Binds a user-defined operator call among candidates, if one applies: one of the operators as declared, or else one
+   * of their lifted forms, which take nullable operands.
+   */
+  protected bindOperatorCall(
+    candidates: MethodCandidate[],
+    operands: BoundExpression[],
+    row: number
+  ): BoundExpression | undefined {
+    const args: ArgumentInfo[] = operands.map((operand) => ({
+      expression: operand,
+      name: undefined,
+      refKind: undefined,
+      row,
+      target: undefined,
+    }));
+    const declared = this.applicableOperators(candidates, operands, args);
+    if (declared.length > 0) return this.operatorCall(declared, candidates, operands, args, row);
+    // C# considers the lifted forms only when no operator applies as declared (C# spec §12.4.8).
+    const forms = liftedCandidates(candidates, (type) => this.nullableOf(type));
+    const lifted = this.applicableOperators(forms.candidates, operands, args);
+    if (lifted.length === 0) return undefined;
+    return this.operatorCall(lifted, candidates, operands, args, row, forms.originals);
+  }
+
+  private applicableOperators(
+    candidates: MethodCandidate[],
+    operands: BoundExpression[],
+    args: ArgumentInfo[]
+  ): MethodCandidate[] {
+    return candidates.filter((candidate) => {
+      if (candidate.method.parameters.length !== operands.length) return false;
+      // A generic extension block's operator applies once its type arguments are inferred from the operands.
+      const { typeParameters } = candidate.method;
+      const typeArgs =
+        typeParameters.length > 0 ? this.inferTypeArguments(candidate, args, operands.keys().toArray(), false) : [];
+      if (!typeArgs) return false;
+      const substitution = this.callSubstitution(candidate, typeArgs);
+      return operands.every(
+        (operand, index) =>
+          this.implicitConversionOf(operand, substitute(candidate.method.parameters[index].type, substitution)) !==
+          undefined
+      );
+    });
+  }
+
+  /** The call of the operator that overload resolution picks, with the declared operator of a lifted form. */
+  private operatorCall(
+    applicable: MethodCandidate[],
+    candidates: MethodCandidate[],
+    operands: BoundExpression[],
+    args: ArgumentInfo[],
+    row: number,
+    originals?: Map<MethodSymbol, MethodSymbol>
+  ): BoundExpression {
+    const resolved = this.resolveCall(applicable, args, undefined, row, {
+      name: candidates[0].method.name,
+      kind: 'operator',
+    });
+    if (!resolved) return { kind: 'default', type: ERROR_TYPE, row };
+    const signature = resolved.candidate.method;
+    const method = originals?.get(signature) ?? signature;
+    // An interface's static abstract operator runs the one that the operand's type argument implements.
+    const constrainedType =
+      method.owner.kind === 'interface'
+        ? operands.find((operand) => operand.type.kind === 'typeParameter')?.type
+        : undefined;
+    const lifted = originals ? liftKindOf(method.name) : undefined;
+    return {
+      kind: 'call',
+      method,
+      receiver: undefined,
+      args: resolved.args,
+      typeArgs: resolved.typeArgs,
+      owner: resolved.candidate.owner,
+      isVirtual: false,
+      type: substitute(signature.returnType, this.callSubstitution(resolved.candidate, resolved.typeArgs)),
+      ...(constrainedType ? { constrainedType } : {}),
+      ...(lifted ? { lifted } : {}),
+      row,
+    };
   }
 
   protected callSubstitution(candidate: MethodCandidate, typeArgs: Type[]): Map<TypeParameterSymbol, Type> {

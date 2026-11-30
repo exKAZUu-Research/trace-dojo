@@ -14,6 +14,7 @@ import type { IteratorState } from './iterators';
 import { formatValue } from './library/formatting';
 import { typeObjectOf } from './library/nativesCore';
 import { newSpan } from './library/nativesSpan';
+import { liftedNullResult } from './liftedOperators';
 // code-gauge-allow-file fileNcss -- The evaluator module keeps one stage of the C# interpreter together.
 import { MeteredText } from './meteredText';
 import type { NativeCall } from './natives';
@@ -924,6 +925,7 @@ export class Evaluator extends PointerEvaluator {
     frame.temporaries.push(receiver);
     try {
       const args = this.evaluateArguments(expression.args, frame);
+      if (expression.lifted && args.includes(undefined)) return liftedNullResult(expression.lifted, args);
       if (method.kind === 'delegateInvoke') return this.invokeDelegate(frame, receiver, args, expression.row);
       const owner = expression.owner ? (frame.resolve(expression.owner) as NamedType) : undefined;
       if (method.isStatic && owner && method.owner.staticConstructor) this.runtime.ensureInitialized(owner);

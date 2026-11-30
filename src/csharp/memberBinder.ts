@@ -1849,59 +1849,6 @@ export abstract class MemberBinder extends CallBinder {
     return method;
   }
 
-  /** Binds a user-defined operator call among candidates, if one applies. */
-  protected bindOperatorCall(
-    candidates: MethodCandidate[],
-    operands: BoundExpression[],
-    row: number
-  ): BoundExpression | undefined {
-    const args: ArgumentInfo[] = operands.map((operand) => ({
-      expression: operand,
-      name: undefined,
-      refKind: undefined,
-      row,
-      target: undefined,
-    }));
-    const applicable = candidates.filter((candidate) => {
-      if (candidate.method.parameters.length !== operands.length) return false;
-      // A generic extension block's operator applies once its type arguments are inferred from the operands.
-      const { typeParameters } = candidate.method;
-      const typeArgs =
-        typeParameters.length > 0 ? this.inferTypeArguments(candidate, args, operands.keys().toArray(), false) : [];
-      if (!typeArgs) return false;
-      const substitution = this.callSubstitution(candidate, typeArgs);
-      return operands.every(
-        (operand, index) =>
-          this.implicitConversionOf(operand, substitute(candidate.method.parameters[index].type, substitution)) !==
-          undefined
-      );
-    });
-    if (applicable.length === 0) return undefined;
-    const resolved = this.resolveCall(applicable, args, undefined, row, {
-      name: candidates[0].method.name,
-      kind: 'operator',
-    });
-    if (!resolved) return { kind: 'default', type: ERROR_TYPE, row };
-    const method = resolved.candidate.method;
-    // An interface's static abstract operator runs the one that the operand's type argument implements.
-    const constrainedType =
-      method.owner.kind === 'interface'
-        ? operands.find((operand) => operand.type.kind === 'typeParameter')?.type
-        : undefined;
-    return {
-      kind: 'call',
-      method,
-      receiver: undefined,
-      args: resolved.args,
-      typeArgs: resolved.typeArgs,
-      owner: resolved.candidate.owner,
-      isVirtual: false,
-      type: substitute(method.returnType, this.callSubstitution(resolved.candidate, resolved.typeArgs)),
-      ...(constrainedType ? { constrainedType } : {}),
-      row,
-    };
-  }
-
   /** Binds `target[args]`: an array element, or an indexer of the target's type. */
   bindElementAccess(
     target: BoundExpression,
