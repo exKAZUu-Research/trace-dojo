@@ -1,5 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import type { Span } from './ast';
 import { INNER_ATTRIBUTE_PLACE, innerDocText, rejectAttributeDocComments } from './convertAttributes';
 import { hygienic, leafText, opensClosure } from './macroHygiene';
 import { beginsItem, isPathStart, itemEnd, matchLiteral } from './macroItems';
@@ -7,9 +8,10 @@ import { beginsItem, isPathStart, itemEnd, matchLiteral } from './macroItems';
 /**
  * A token of a macro's input or rules: a single token, or a group in delimiters with the tokens inside. `spaced` tells
  * whether the source has a space before it (before the closing delimiter, for `closeSpaced`), which `stringify!` keeps.
+ * `at` is where a token written in the program stands.
  */
 export type Token =
-  | { kind: 'leaf'; text: string; type: string; spaced?: boolean; fromRule?: true }
+  | { kind: 'leaf'; text: string; type: string; spaced?: boolean; fromRule?: true; at?: Span }
   | {
       kind: 'group';
       open: string;
@@ -56,12 +58,12 @@ const DOC_ATTRIBUTE_START = [
 /** The tokens of a token tree, inside its outer delimiters, grouped by the delimiters within. */
 // code-gauge-allow functionCognitiveComplexity -- Recovers lifetimes and repetition separators that tree-sitter splits or leaves out.
 // code-gauge-allow functionNcss -- One walk recovers lifetimes and repetition separators; splitting it would only pass its state around.
-export function tokensOf(tree: Node): Token[] {
+export function tokensOf(tree: Node, spanOf?: (node: Node) => Span): Token[] {
   rejectAttributeDocComments(tree);
   const leaves: (Token & { kind: 'leaf' })[] = [];
   let lastEnd: number | undefined;
-  const push = (text: string, type: string, start: number, end: number): void => {
-    leaves.push({ kind: 'leaf', text, type, spaced: lastEnd !== undefined && start > lastEnd });
+  const push = (text: string, type: string, start: number, end: number, at?: Span): void => {
+    leaves.push({ kind: 'leaf', text, type, spaced: lastEnd !== undefined && start > lastEnd, at });
     lastEnd = end;
   };
   const visit = (node: Node): void => {
@@ -78,7 +80,7 @@ export function tokensOf(tree: Node): Token[] {
       return;
     }
     if (node.childCount === 0 || LEAF_TYPES.has(node.type) || node.type.endsWith('_literal')) {
-      if (!mergedLifetime(leaves, node)) push(node.text, node.type, node.startIndex, node.endIndex);
+      if (!mergedLifetime(leaves, node)) push(node.text, node.type, node.startIndex, node.endIndex, spanOf?.(node));
       else lastEnd = node.endIndex;
       return;
     }
@@ -581,23 +583,37 @@ function endsStatement(tokens: Token[]): boolean {
   return last.kind === 'group' && last.open === '{' && leafText(tokens[0]) !== 'let';
 }
 
+/** Where a token of a macro's expansion starts in its text, and where the program has it. */
+export interface TokenPlace {
+  offset: number;
+  at: Span;
+}
+
 /**
  * The source text of tokens, on one line. An `expr` variable's parentheses carry a mark, which keeps them invisible
- * to `stringify!` when the text reaches another macro.
+ * to `stringify!` when the text reaches another macro. `places` gets where in the text (from `base`) each token that
+ * has a place in the program starts, in order.
  */
-export function tokenText(tokens: Token[], inGroup = false): string {
+export function tokenText(tokens: Token[], inGroup = false, places?: TokenPlace[], base = 0): string {
   let text = '';
   for (const token of tokens) {
-    const part =
-      token.kind === 'leaf'
-        ? token.text
-        : `${token.open}${token.invisible ? EXPR_MARK : ''}${tokenText(token.tokens, true)}${token.closeSpaced ? ' ' : ''}${token.close}`;
     // The spaces the source had stay, which `stringify!` shows (after a group's opening too), and two words never run
     // together.
-    const apart = token.spaced || (/[\w'"]$/.test(text) && /^[\w'"]/.test(part));
-    text += (text || inGroup) && apart ? ` ${part}` : part;
+    const head = token.kind === 'leaf' ? token.text : token.open;
+    const apart = token.spaced || (/[\w'"]$/.test(text) && /^[\w'"]/.test(head));
+    if ((text || inGroup) && apart) text += ' ';
+    text += tokenPart(token, places, base + text.length);
   }
   return text;
+}
+
+function tokenPart(token: Token, places: TokenPlace[] | undefined, start: number): string {
+  if (token.kind === 'leaf') {
+    if (token.at) places?.push({ offset: start, at: token.at });
+    return token.text;
+  }
+  const open = `${token.open}${token.invisible ? EXPR_MARK : ''}`;
+  return `${open}${tokenText(token.tokens, true, places, start + open.length)}${token.closeSpaced ? ' ' : ''}${token.close}`;
 }
 
 const EXPR_MARK = '/*expr*/';

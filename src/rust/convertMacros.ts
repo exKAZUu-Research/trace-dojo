@@ -6,8 +6,9 @@ import { PatternConverter } from './convertPatterns';
 import { isComment, syntaxError, unavailable } from './convertSyntax';
 import { parseFormatString } from './formatString';
 import { parseRawStringLiteral, parseStringLiteral } from './literals';
-import { expressionExpansion, missingMacro } from './macroChecks';
-import { expand, MacroError, type MacroRule, parseParts, tokensOf, tokenText as macroTokenText } from './macroRules';
+import { expressionExpansion, missingMacro, reachableMacroName, userMacroName } from './macroChecks';
+import { ExpansionRows, expansionText } from './macroExpansions';
+import { expand, MacroError, type MacroRule, parseParts, tokensOf } from './macroRules';
 import { fragmentLiteral, tokenText } from './macroText';
 
 const MAX_MACRO_DEPTH = 128;
@@ -47,7 +48,10 @@ export abstract class MacroConverter extends PatternConverter {
         try {
           return {
             matcher: parseParts(tokensOf(this.field(rule, 'left')), true),
-            transcriber: parseParts(tokensOf(this.field(rule, 'right')), false),
+            transcriber: parseParts(
+              tokensOf(this.field(rule, 'right'), (token) => this.span(token)),
+              false
+            ),
           };
         } catch (error) {
           if (error instanceof MacroError) syntaxError(this.span(rule), error.message);
@@ -58,9 +62,7 @@ export abstract class MacroConverter extends PatternConverter {
   }
 
   protected isUserMacro(node: Node): boolean {
-    const macroNode = node.childForFieldName('macro');
-    const name = macroNode?.text.replace(/^(?:crate|self)::/, '');
-    return name !== undefined && this.userMacros.has(name);
+    return this.userMacros.has(userMacroName(node.childForFieldName('macro')?.text ?? ''));
   }
 
   /**
@@ -68,27 +70,36 @@ export abstract class MacroConverter extends PatternConverter {
    * expansion reports its place, as rustc reports the place that caused the expansion.
    */
   private expansionSite: Span | undefined;
+  private readonly expansionRows = new ExpansionRows();
 
   override span(node: Node): Span {
     const span = super.span(node);
     const site = this.expansionSite;
-    return site ? { ...span, displayCol: site.displayCol ?? site.col } : span;
+    return site ? { ...span, displayCol: site.displayCol ?? site.col, errorRow: this.expansionRows.row(node) } : span;
   }
 
   /**
    * Expands an invocation of a `macro_rules!` macro and converts the code it makes with `convert`, which gets the
-   * syntax tree of `wrap(code)`: the expansion stands on the invocation's row.
+   * syntax tree of `wrap(code)`: the expansion stands on the invocation's row, and its tokens' compile errors name the
+   * rows where the program has them.
    */
   protected expandUserMacro<T>(node: Node, wrap: (code: string) => string, convert: (root: Node) => T): T {
     const span = this.span(node);
-    const name = (node.childForFieldName('macro') as Node).text.replace(/^(?:crate|self)::/, '');
+    const name = reachableMacroName(
+      this.field(node, 'macro').text,
+      span,
+      this.exportedMacros,
+      this.modulePath.length === 0
+    );
     const tree = node.namedChildren.find((child) => child.type === 'token_tree');
     const rules = this.userMacros.get(name) ?? missingMacro(name, span);
     if (this.macros.depth >= MAX_MACRO_DEPTH)
       syntaxError(span, `マクロ ${name}! の展開が深すぎます（再帰の上限を超えました）。`);
-    let code: string;
+    let expansion: ReturnType<typeof expansionText>;
     try {
-      code = macroTokenText(expand(rules, tree ? tokensOf(tree) : [], name, ++this.macros.expansions));
+      expansion = expansionText(
+        expand(rules, tree ? tokensOf(tree, (token) => this.span(token)) : [], name, ++this.macros.expansions)
+      );
     } catch (error) {
       if (error instanceof MacroError) syntaxError(span, error.message);
       throw error;
@@ -97,7 +108,10 @@ export abstract class MacroConverter extends PatternConverter {
     const enclosing = this.expansionSite;
     this.expansionSite ??= span;
     try {
-      return this.reparse(`${'\n'.repeat(span.row)}${wrap(code)}`, convert as (root: Node) => unknown) as T;
+      return this.reparse(
+        `${'\n'.repeat(span.row)}${wrap(expansion.code)}`,
+        this.expansionRows.converting(expansion.places, span, wrap, convert)
+      ) as T;
     } finally {
       this.macros.depth--;
       this.expansionSite = enclosing;
@@ -427,14 +441,14 @@ export abstract class MacroConverter extends PatternConverter {
     const prefix = this.prefixFor(tree);
     return this.reparse(
       `${prefix}(${inner}${inner.trim() === '' || inner.trimEnd().endsWith(',') ? '' : ','});`,
-      (root) => {
+      this.expansionRows.convertingFrom(tree, (root) => {
         const expression = firstExpression(root);
         if (!expression) return [];
         if (expression.type === 'unit_expression') return [];
         if (expression.type === 'tuple_expression') return expression.namedChildren.filter((c) => !isComment(c));
         if (expression.type === 'parenthesized_expression') return [this.onlyChild(expression)];
         syntaxError(this.span(tree), '書き方に誤りがあります。');
-      }
+      })
     ) as Node[];
   }
 
@@ -446,14 +460,17 @@ export abstract class MacroConverter extends PatternConverter {
 
   private vecMacro(tree: Node, span: Span): MacroCall {
     const inner = tree.text.slice(1, -1);
-    return this.reparse(`${this.prefixFor(tree)}[${inner}];`, (root) => {
-      const array = firstExpression(root);
-      if (array?.type !== 'array_expression') syntaxError(span, 'vec! の書き方に誤りがあります。');
-      const expr = this.expr(array);
-      if (expr.kind === 'arrayRepeat') return { kind: 'vecRepeat', value: expr.value, count: expr.count };
-      if (expr.kind !== 'array') syntaxError(span, 'vec! の書き方に誤りがあります。');
-      return { kind: 'vec', elems: expr.elems };
-    }) as MacroCall;
+    return this.reparse(
+      `${this.prefixFor(tree)}[${inner}];`,
+      this.expansionRows.convertingFrom(tree, (root): MacroCall => {
+        const array = firstExpression(root);
+        if (array?.type !== 'array_expression') syntaxError(span, 'vec! の書き方に誤りがあります。');
+        const expr = this.expr(array);
+        if (expr.kind === 'arrayRepeat') return { kind: 'vecRepeat', value: expr.value, count: expr.count };
+        if (expr.kind !== 'array') syntaxError(span, 'vec! の書き方に誤りがあります。');
+        return { kind: 'vec', elems: expr.elems };
+      })
+    ) as MacroCall;
   }
 
   /** `pin!(value)`, which pins the value in a place of its own that lives as long as the reference to it. */
@@ -527,7 +544,10 @@ export abstract class MacroConverter extends PatternConverter {
       if (token.type !== ',' || comma >= end) continue;
       try {
         // A comma can still be inside a turbofish or a closure's parameters, which token trees leave ungrouped.
-        const expression = this.reparse(`${prefix} ${text.slice(1, comma)};`, firstExpression) as Node | undefined;
+        const expression = this.reparse(
+          `${prefix} ${text.slice(1, comma)};`,
+          this.expansionRows.convertingFrom(tree, firstExpression)
+        ) as Node | undefined;
         if (expression) return { comma, expression };
       } catch (error) {
         if (!(error instanceof CompileError)) throw error;

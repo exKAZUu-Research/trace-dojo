@@ -77,3 +77,21 @@ export function expressionExpansion(code: string, span: Span): string {
   }
   return `fn macro_expansion() { ${code} }`;
 }
+
+/** The name of the `macro_rules!` macro that an invocation's path names, which may start at the crate's root. */
+export function userMacroName(path: string): string {
+  return path.replace(/^(?:crate|self)::/, '');
+}
+
+/**
+ * The name of the `macro_rules!` macro that an invocation's path names, which must be at the module the path starts
+ * from: only `#[macro_export]` puts one at the crate's root, which `self::` names only there.
+ */
+export function reachableMacroName(path: string, span: Span, exported: Set<string>, atCrateRoot: boolean): string {
+  const name = userMacroName(path);
+  if (name === path || (exported.has(name) && (atCrateRoot || path.startsWith('crate::')))) return name;
+  return syntaxError(
+    span,
+    `マクロ ${path}! が見つかりません（パスで呼び出せるのは、#[macro_export] でクレートのルートに置いたマクロだけです）。`
+  );
+}

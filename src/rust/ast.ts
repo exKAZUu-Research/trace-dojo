@@ -1,10 +1,15 @@
 import type { IntName, SelfWrapper, Type } from './types';
 
-/** A 0-based source row and the 1-based scalar column used by `dbg!`. Panic locations use the display column. */
+/**
+ * A 0-based source row and the 1-based scalar column used by `dbg!`. Panic locations use the display column. In a
+ * macro's expansion, the row and the display column are the invocation's, which rustc's panics name, and `errorRow` is
+ * the row of the token written in the program, which its compile errors name.
+ */
 export interface Span {
   row: number;
   col: number;
   displayCol?: number;
+  errorRow?: number;
 }
 
 export interface Crate {

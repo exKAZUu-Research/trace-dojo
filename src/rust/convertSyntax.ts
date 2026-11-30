@@ -9,11 +9,11 @@ import { AttributeReader } from './convertAttributes';
 export type Reparse = (text: string, convert: (root: Node) => unknown) => unknown;
 
 export function unavailable(span: Span, what: string): never {
-  throw new CompileError([{ row: span.row, message: `${what}は、この採点環境では使えません。` }]);
+  syntaxError(span, `${what}は、この採点環境では使えません。`);
 }
 
 export function syntaxError(span: Span, message: string): never {
-  throw new CompileError([{ row: span.row, message }]);
+  throw new CompileError([{ row: span.errorRow ?? span.row, message }]);
 }
 
 export abstract class SyntaxConverter {
