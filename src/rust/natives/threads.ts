@@ -79,9 +79,20 @@ export class Scheduler {
     }
   }
 
-  /** Whether a spawned thread has slept, after which the threads' ends depend on time this scheduler does not keep. */
-  anySlept(): boolean {
-    return this.slept.size > 0;
+  /**
+   * The spawned threads that were running, at any depth of the stack, when a thread slept: their ends depend on time
+   * this scheduler does not keep.
+   */
+  private readonly timed = new Set<number>();
+
+  /** Notes that the running threads wait, now or for a thread they run, on a sleep. */
+  noteSleep(): void {
+    for (const id of this.running) if (id !== 1) this.timed.add(id);
+  }
+
+  /** Whether a thread's end depends on a sleep, its own or one of a thread it waited for. */
+  endsInTime(id: number): boolean {
+    return this.timed.has(id);
   }
 
   /** Whether the running thread is a spawned one sleeping for the first time, noting that it has slept. */
@@ -267,8 +278,8 @@ function isFinished(ctx: NativeContext, handle: Value): boolean {
       ctx.span
     );
   }
-  // Once a thread has slept, a thread's end (its own, or that of one waiting for it) is at a time this does not keep.
-  if (threads.anySlept()) {
+  // A thread that slept, or waited for one that did, ends at a time this does not keep.
+  if (threads.endsInTime(thread.id)) {
     throw new UnsupportedAtRun(
       'sleep したスレッドが終わったかを確かめることは、この採点環境では使えません。',
       ctx.span
@@ -516,6 +527,7 @@ define({
     // sleep lets none run, so threads that each sleep once before a step take it in spawn order, not nested in reverse;
     // its later sleeps (a polling loop) let them run.
     const threads = scheduler(ctx);
+    threads.noteSleep();
     if (threads.holdsLock() || threads.firstSleep()) return UNIT_VALUE;
     threads.waiting(
       () => true,
