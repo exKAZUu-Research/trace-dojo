@@ -70,6 +70,10 @@ export function assocTypeOf(
   if (bound.item && name === 'Item') return bound.item;
   const set = bound.assoc?.get(name);
   if (set) return set;
+  // The iterator types std's collections make are pseudo-types of this environment, which no projection names.
+  if (bound.trait.builtin === 'IntoIterator' && name === 'IntoIter') {
+    compileError(span, `${typeToString(self)}::IntoIter は、この採点環境では使えません。`);
+  }
   const assoc = bound.trait.assocTypes.get(name);
   if (!assoc) {
     if (name === 'Item' && iteration) return iterationItem(self, bound.trait.name, span);
@@ -90,16 +94,11 @@ function boundWithAssoc(self: Type, name: string, scope: TypeScope, span: Span):
   const t = shallow(self);
   const ofSelf = scope.implTrait && ((t.kind === 'param' && t.param.isSelf) || sameSelf(self, scope.selfType));
   const bounds = ofSelf ? [scope.implTrait as TraitRef] : t.kind === 'param' ? t.param.bounds : [];
-  // `IntoIterator` is the one iteration trait whose `Item` the std source leaves undeclared; the others' is
-  // `Iterator`'s, which their supertraits bring.
-  const candidates = allSupertraits(bounds, self).filter(
-    (candidate) =>
-      candidate.trait.assocTypes.has(name) || (name === 'Item' && candidate.trait.builtin === 'IntoIterator')
-  );
+  const candidates = allSupertraits(bounds, self).filter((candidate) => candidate.trait.assocTypes.has(name));
   if (new Set(candidates.map((candidate) => candidate.trait)).size > 1)
     compileError(span, `関連型 ${name} が、複数のトレイトにあります（<T as Trait>::${name} と書いてください）。`);
   if (!candidates[0]) {
-    // The std traits declare only the associated types the environment supports (`IntoIterator` has no `IntoIter`).
+    // The std traits declare only the associated types the environment supports (`FromStr` has no `Err`).
     if (allSupertraits(bounds, self).some(({ trait }) => (trait.module as Module | undefined)?.isStd))
       compileError(span, `${typeToString(self)}::${name} は、この採点環境では使えません。`);
     compileError(span, `${typeToString(self)} に関連型 ${name} がありません。`);

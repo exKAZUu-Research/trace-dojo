@@ -1323,10 +1323,13 @@ export function resolveTraitPath(path: PathAst, scope: TypeScope, self?: Type): 
   const args = traitArguments(def, last?.args ?? [], scope, path.span, self);
   let item: Type | undefined;
   const assocs = new Map<string, Type>();
+  const bindsItem = bindsIteratorItem(def);
   for (const assoc of last?.bindings ?? []) {
-    const isIterator = ITERATION_TRAITS.has(def.builtin ?? '');
-    if (item || assocs.has(assoc.name)) compileError(assoc.span, `関連型 ${assoc.name} が2回指定されています。`);
-    if (isIterator && assoc.name === 'Item') {
+    const isItem = bindsItem && assoc.name === 'Item';
+    if ((isItem && item) || assocs.has(assoc.name)) {
+      compileError(assoc.span, `関連型 ${assoc.name} が2回指定されています。`);
+    }
+    if (isItem) {
       item = lowerType(assoc.type, scope);
       continue;
     }
@@ -1335,6 +1338,20 @@ export function resolveTraitPath(path: PathAst, scope: TypeScope, self?: Type): 
   }
   const ref: TraitRef = item ? { trait: def, args, item } : { trait: def, args };
   return assocs.size > 0 ? { ...ref, assoc: assocs } : ref;
+}
+
+/**
+ * Whether `Trait<Item = T>` gives the `Item` of `Iterator`: on an iteration trait, or on a trait that inherits it
+ * without declaring an `Item` of its own (`trait MyIter: Iterator {}`).
+ */
+function bindsIteratorItem(def: TraitDef): boolean {
+  if (ITERATION_TRAITS.has(def.builtin ?? '')) return true;
+  return (
+    !def.assocTypes.has('Item') &&
+    allSupertraits([{ trait: def, args: def.params.map((param): Type => ({ kind: 'param', param })) }]).some(
+      (bound) => bound.trait.builtin === 'Iterator'
+    )
+  );
 }
 
 function checkAssocBinding(ref: TraitRef, assoc: { name: string; span: Span }, self?: Type): void {
