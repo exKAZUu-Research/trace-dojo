@@ -568,7 +568,9 @@ Future<void> main() async {
   print('after');
 }`;
   const trace = traceProgram('dart', program, program);
-  expect(trace.traceItems.filter(({ line }) => line >= 9).every(({ vars }) => !('n' in vars))).toBe(true);
+  const afterCatch = trace.traceItems.filter(({ line }) => line >= 9);
+  expect(afterCatch.map(({ line }) => line)).toEqual([10, 12]);
+  expect(afterCatch.every(({ vars }) => !('n' in vars))).toBe(true);
 });
 
 test('the turtles main leaves stay in the trace end when work runs after main', () => {
