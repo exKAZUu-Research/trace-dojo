@@ -14,7 +14,9 @@ export interface ClosureSummary {
   edges: [number, number, number][];
   capturedRegions: [LocalVar, number, number][];
   captures: number[];
-  /** The closure's body, where rustc reports a result that outlives its parameters' borrows. */
+  /** `[param, region of the param]` for the regions of its parameters that a variable it captures may hold. */
+  escapes: [number, number][];
+  /** The closure's body, where rustc reports a parameter's borrow that escapes the call. */
   body: Span;
 }
 
@@ -38,11 +40,16 @@ export interface SummaryCall {
 }
 
 export function summarizeClosure(body: ClosureBody): ClosureSummary {
-  const reached = reachedResultRegions(body.outlives, body.ret);
-  const summary: ClosureSummary = { edges: [], capturedRegions: [], captures: [], body: body.span };
+  const reached = reachedRegions(body.outlives, body.ret);
+  const reachedCaptured = reachedRegions(
+    body.outlives,
+    body.captures.flatMap(([, regions]) => regions)
+  );
+  const summary: ClosureSummary = { edges: [], capturedRegions: [], captures: [], escapes: [], body: body.span };
   for (const [param, regions] of body.params.entries()) {
     for (const [index, region] of regions.entries()) {
       for (const retRegion of reached([region])) summary.edges.push([param, index, retRegion]);
+      if (reachedCaptured([region]).length > 0) summary.escapes.push([param, index]);
     }
   }
   for (const [local, regions] of body.captures) {
@@ -56,7 +63,8 @@ export function summarizeClosure(body: ClosureBody): ClosureSummary {
 
 /**
  * Reports a result borrowed through a lifetime that a parameter's annotation leaves out (`|v: &Vec<String>| &v[0]`,
- * `|s: &&str| *s`), and returns the summary: without an expected signature to take it from, rustc takes such a
+ * `|s: &&str| *s`), or such a borrow stored in a variable the closure captures (`|x: &i32| store.push(x)`), and
+ * returns the summary: without an expected signature to take it from, rustc takes such a
  * lifetime for every lifetime, which the result cannot name. `params` lists the closure's parameters that have no
  * expected signature, `regions` their regions in the closure's body.
  */
@@ -69,7 +77,7 @@ export function checkAnnotatedParams(
   }: { params: readonly { type: TypeAst | undefined }[]; regions: readonly RVar[][]; staticRegion: RVar | undefined },
   errors: LoanError[]
 ): ClosureSummary {
-  const higherRanked = ([param, region]: [number, number, number]): boolean => {
+  const higherRanked = ([param, region]: readonly [number, number, ...number[]]): boolean => {
     const type = params[param]?.type;
     if (!type) return false;
     // A lifetime the enclosing item names may be the result's own, so only the outermost elided one is checked then.
@@ -77,11 +85,14 @@ export function checkAnnotatedParams(
     return regions[param]?.[region] !== staticRegion;
   };
   if (summary.edges.some(higherRanked)) errors.push({ span: summary.body, message: HIGHER_RANKED_RESULT });
+  if (summary.escapes.some(higherRanked)) errors.push({ span: summary.body, message: HIGHER_RANKED_ESCAPE });
   return summary;
 }
 
 const HIGHER_RANKED_RESULT =
   'このクロージャーは、引数の参照から借りた値を返せません（呼び出すたびに違う寿命の参照を受け取るため）。';
+const HIGHER_RANKED_ESCAPE =
+  'このクロージャーは、引数の参照から借りた値を、捕捉した変数にしまえません（呼び出すたびに違う寿命の参照を受け取るため）。';
 
 /** Whether a type names a lifetime other than `'_` and `'static`. */
 function namesLifetime(type: TypeAst): boolean {
@@ -114,8 +125,8 @@ function isNamed(lifetime: string | undefined): boolean {
   return lifetime !== undefined && lifetime !== "'_" && lifetime !== "'static";
 }
 
-/** The indexes of the regions of a result that the given regions reach through the outlives relations. */
-function reachedResultRegions(outlives: readonly (readonly [RVar, RVar])[], ret: RVar[]): (from: RVar[]) => number[] {
+/** The indexes of the target regions that the given regions reach through the outlives relations. */
+function reachedRegions(outlives: readonly (readonly [RVar, RVar])[], targets: RVar[]): (from: RVar[]) => number[] {
   const edges = outlivesEdges(outlives);
   return (from) => {
     const seen = new Set(from);
@@ -128,7 +139,7 @@ function reachedResultRegions(outlives: readonly (readonly [RVar, RVar])[], ret:
         }
       }
     }
-    return ret.flatMap((region, index) => (seen.has(region) ? [index] : []));
+    return targets.flatMap((region, index) => (seen.has(region) ? [index] : []));
   };
 }
 
