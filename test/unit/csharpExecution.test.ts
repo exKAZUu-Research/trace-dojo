@@ -991,3 +991,28 @@ struct P(int x) {
     stdout: 'False True True True False True\nP3 False P-2\nFalse False 01:05:00\n',
   });
 });
+
+// .NET 10.0.403 prints these: eight-item tuples, MathF, BitConverter, title case, categories, and a failed assertion.
+test('Tuple, MathF, BitConverter, TextInfo, and Debug behave as in .NET', () => {
+  const program = String.raw`using System.Diagnostics;
+using System.Globalization;
+var t = Tuple.Create(1, 2, 3, 4, 5, 6, 7, 8);
+Console.WriteLine($"{t} {t.Rest} {t.GetHashCode()} {MathF.Sqrt(2)} {MathF.Round(2.345f, 2)}");
+Console.WriteLine($"{BitConverter.ToString(BitConverter.GetBytes(0x01020304))} {BitConverter.ToInt16(new byte[] { 1, 2 }, 0)} {BitConverter.DoubleToInt64Bits(1.0)}");
+var en = CultureInfo.GetCultureInfo("en-US").TextInfo;
+Console.WriteLine($"{en.ToTitleCase("the NASA o'neil report")} {char.GetUnicodeCategory('A')} {CharUnicodeInfo.GetUnicodeCategory("a!", 1)}");
+Debug.WriteLine("not shown");
+int n = 3;
+Debug.Assert(n > 5);
+Console.WriteLine("not reached");
+`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    stdout: [
+      '(1, 2, 3, 4, 5, 6, 7, 8) (8) 46216 1.4142135 2.34',
+      '04-03-02-01 513 4607182418800017408',
+      "The NASA O'neil Report UppercaseLetter OtherPunctuation",
+      '',
+    ].join('\n'),
+    stderr: 'Process terminated.\nAssertion failed.\nn > 5\n',
+  });
+});

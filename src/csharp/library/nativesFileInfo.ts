@@ -1,8 +1,7 @@
 import { FileSystemError } from '../../interpreter/programIo';
-import { defineNatives, type NativeCall } from '../natives';
+import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { type CsObject, type Value } from '../values';
 import {
-  ALL,
   copyFile,
   deleteDirectory,
   deleteFile,
@@ -14,6 +13,7 @@ import {
   newWriter,
   openFileReader,
   openFileWriter,
+  searchOf,
   throwException,
   utf8Length,
   withFiles,
@@ -76,16 +76,21 @@ function infoArray(
   );
 }
 
-function entriesOf(call: NativeCall, receiver: Value, pattern: Value | typeof ALL, kind: 'file' | 'directory'): Value {
-  const paths = entryPaths(call, stateOf(receiver).fullPath, pattern, kind);
-  return infoArray(call, kind === 'file' ? 'System.IO.FileInfo' : 'System.IO.DirectoryInfo', paths, () => kind);
-}
-
-function allEntriesOf(call: NativeCall, receiver: Value, pattern: Value | typeof ALL): Value {
-  const files = call.frame.runtime.io.files;
-  const paths = entryPaths(call, stateOf(receiver).fullPath, pattern);
-  return infoArray(call, 'System.IO.FileSystemInfo', paths, (path) => files.kindOf(path) ?? 'file');
-}
+/** A DirectoryInfo's entries of a kind, or of either kind, by the search of an overload with or without one. */
+const infoEntries =
+  (kind?: 'file' | 'directory'): NativeMethod =>
+  (call, receiver, args) => {
+    const files = call.frame.runtime.io.files;
+    const { pattern, recursive } = searchOf(call, args);
+    const paths = entryPaths(call, stateOf(receiver).fullPath, pattern, kind, recursive);
+    const type =
+      kind === undefined
+        ? 'System.IO.FileSystemInfo'
+        : kind === 'file'
+          ? 'System.IO.FileInfo'
+          : 'System.IO.DirectoryInfo';
+    return infoArray(call, type, paths, (path) => kind ?? files.kindOf(path) ?? 'file');
+  };
 
 defineNatives({
   'System.IO.FileSystemInfo.get_FullName': (_call, receiver) => stateOf(receiver).fullPath,
@@ -177,21 +182,12 @@ defineNatives({
     deleteDirectory(call, stateOf(receiver).fullPath, recursive as boolean);
     invalidate(receiver);
   },
-  'System.IO.DirectoryInfo.GetFiles()': (call, receiver) => entriesOf(call, receiver, ALL, 'file'),
-  'System.IO.DirectoryInfo.GetFiles(string)': (call, receiver, [pattern]) =>
-    entriesOf(call, receiver, pattern as Value, 'file'),
-  'System.IO.DirectoryInfo.GetDirectories()': (call, receiver) => entriesOf(call, receiver, ALL, 'directory'),
-  'System.IO.DirectoryInfo.GetDirectories(string)': (call, receiver, [pattern]) =>
-    entriesOf(call, receiver, pattern as Value, 'directory'),
-  'System.IO.DirectoryInfo.GetFileSystemInfos()': (call, receiver) => allEntriesOf(call, receiver, ALL),
-  'System.IO.DirectoryInfo.GetFileSystemInfos(string)': (call, receiver, [pattern]) =>
-    allEntriesOf(call, receiver, pattern as Value),
-  'System.IO.DirectoryInfo.EnumerateFiles()': (call, receiver) => entriesOf(call, receiver, ALL, 'file'),
-  'System.IO.DirectoryInfo.EnumerateFiles(string)': (call, receiver, [pattern]) =>
-    entriesOf(call, receiver, pattern as Value, 'file'),
-  'System.IO.DirectoryInfo.EnumerateDirectories()': (call, receiver) => entriesOf(call, receiver, ALL, 'directory'),
-  'System.IO.DirectoryInfo.EnumerateDirectories(string)': (call, receiver, [pattern]) =>
-    entriesOf(call, receiver, pattern as Value, 'directory'),
+  'System.IO.DirectoryInfo.GetFiles': infoEntries('file'),
+  'System.IO.DirectoryInfo.GetDirectories': infoEntries('directory'),
+  'System.IO.DirectoryInfo.GetFileSystemInfos': infoEntries(),
+  'System.IO.DirectoryInfo.EnumerateFiles': infoEntries('file'),
+  'System.IO.DirectoryInfo.EnumerateDirectories': infoEntries('directory'),
+  'System.IO.DirectoryInfo.EnumerateFileSystemInfos': infoEntries(),
   'System.IO.DirectoryInfo.MoveTo': (call, receiver, [target]) => {
     moveDirectory(call, receiver, target as Value);
   },

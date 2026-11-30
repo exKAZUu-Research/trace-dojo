@@ -68,6 +68,8 @@ export interface CompiledProgram {
   checkOverflow: boolean;
   /** Whether `InvariantGlobalization` makes the invariant culture the current one and the only one. */
   invariantGlobalization: boolean;
+  /** The preprocessing symbols defined, whose absence removes the calls of the library's `[Conditional]` methods. */
+  definedSymbols: ReadonlySet<string>;
   /** Binds an operation on `dynamic` values to its operands' types when it runs, as the runtime binder does. */
   /** `target` is the type a conversion converts to, with the type arguments of the code that runs it. */
   bindLate?: (node: LateNode, types: Type[], target: Type | undefined) => LateBinding;
@@ -211,6 +213,7 @@ export class Compiler extends AttributeBinder {
       isTopLevel,
       checkOverflow: unit.options?.checkOverflow ?? false,
       invariantGlobalization: unit.options?.invariantGlobalization ?? false,
+      definedSymbols: this.definedSymbols,
       bindLate: (node, operandTypes, target) => this.bindLate(node, operandTypes, target),
     };
   }

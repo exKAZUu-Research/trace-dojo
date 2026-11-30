@@ -199,14 +199,23 @@ namespace System.IO {
     public FileInfo[] GetFiles(string searchPattern);
     public DirectoryInfo[] GetDirectories();
     public DirectoryInfo[] GetDirectories(string searchPattern);
+    public FileInfo[] GetFiles(string searchPattern, SearchOption searchOption);
+    public DirectoryInfo[] GetDirectories(string searchPattern, SearchOption searchOption);
     public FileSystemInfo[] GetFileSystemInfos();
     public FileSystemInfo[] GetFileSystemInfos(string searchPattern);
+    public FileSystemInfo[] GetFileSystemInfos(string searchPattern, SearchOption searchOption);
     public IEnumerable<FileInfo> EnumerateFiles();
     public IEnumerable<FileInfo> EnumerateFiles(string searchPattern);
+    public IEnumerable<FileInfo> EnumerateFiles(string searchPattern, SearchOption searchOption);
     public IEnumerable<DirectoryInfo> EnumerateDirectories();
     public IEnumerable<DirectoryInfo> EnumerateDirectories(string searchPattern);
+    public IEnumerable<DirectoryInfo> EnumerateDirectories(string searchPattern, SearchOption searchOption);
+    public IEnumerable<FileSystemInfo> EnumerateFileSystemInfos();
+    public IEnumerable<FileSystemInfo> EnumerateFileSystemInfos(string searchPattern);
+    public IEnumerable<FileSystemInfo> EnumerateFileSystemInfos(string searchPattern, SearchOption searchOption);
     public void MoveTo(string destDirName);
   }
+  public enum SearchOption { TopDirectoryOnly = 0, AllDirectories = 1 }
   public static class Directory {
     public static bool Exists(string? path);
     public static DirectoryInfo CreateDirectory(string path);
@@ -220,6 +229,16 @@ namespace System.IO {
     public static IEnumerable<string> EnumerateFiles(string path, string searchPattern);
     public static IEnumerable<string> EnumerateDirectories(string path);
     public static IEnumerable<string> EnumerateDirectories(string path, string searchPattern);
+    public static string[] GetFiles(string path, string searchPattern, SearchOption searchOption);
+    public static string[] GetDirectories(string path, string searchPattern, SearchOption searchOption);
+    public static IEnumerable<string> EnumerateFiles(string path, string searchPattern, SearchOption searchOption);
+    public static IEnumerable<string> EnumerateDirectories(string path, string searchPattern, SearchOption searchOption);
+    public static string[] GetFileSystemEntries(string path);
+    public static string[] GetFileSystemEntries(string path, string searchPattern);
+    public static string[] GetFileSystemEntries(string path, string searchPattern, SearchOption searchOption);
+    public static IEnumerable<string> EnumerateFileSystemEntries(string path);
+    public static IEnumerable<string> EnumerateFileSystemEntries(string path, string searchPattern);
+    public static IEnumerable<string> EnumerateFileSystemEntries(string path, string searchPattern, SearchOption searchOption);
     public static string GetCurrentDirectory();
   }
   public static class Path {

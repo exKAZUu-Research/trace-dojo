@@ -1513,27 +1513,87 @@ tupleNatives['System.ValueTuple.Create'] = (call, _receiver, args) =>
     namedType((call.method.returnType as NamedType).symbol, call.typeArgs),
     (args as Value[]).map((value) => copyValue(value))
   );
-for (const arity of [2, 3]) {
+/** A `Tuple`'s items, with those of an eight-item tuple's `Rest` after its first seven, as .NET's `ITupleInternal` reads them. */
+function flatTupleItems(tuple: CsObject): Value[] {
+  const items = tuple.native as Value[];
+  if (items.length < 8) return items;
+  return [...items.slice(0, 7), ...flatTupleItems(items[7] as CsObject)];
+}
+
+function combinePair(h1: number, h2: number): number {
+  return ((h1 << 5) + h1) ^ h2;
+}
+
+/** .NET's `Tuple.CombineHashCodes` of 1 to 8 hash codes, which pairs them up as .NET's overloads do. */
+function combineHashCodes(hashes: readonly number[]): number {
+  if (hashes.length <= 3) {
+    let hash = hashes[0];
+    for (const next of hashes.slice(1)) hash = combinePair(hash, next);
+    return hash;
+  }
+  if (hashes.length === 4) return combinePair(combinePair(hashes[0], hashes[1]), combinePair(hashes[2], hashes[3]));
+  return combinePair(combineHashCodes(hashes.slice(0, 4)), combineHashCodes(hashes.slice(4)));
+}
+
+/** A `Tuple`'s hash code: of an eight-item tuple, that of its last eight items, as .NET limits it. */
+function tupleHashCode(call: NativeCall, tuple: CsObject): number {
+  const items = tuple.native as Value[];
+  const hash = (value: Value): number => (value === undefined ? 0 : hashOf(evaluatorOf(call), value, call.frame));
+  if (items.length < 8) return combineHashCodes(items.map((value) => hash(value)));
+  const rest = items[7] as CsObject;
+  const restLength = flatTupleItems(rest).length;
+  const restHash = tupleHashCode(call, rest);
+  if (restLength >= 8) return restHash;
+  return combineHashCodes([...items.slice(restLength - 1, 7).map((value) => hash(value)), restHash]);
+}
+
+function isTuple(value: Value): value is CsObject {
+  return value instanceof CsObject && value.type.symbol.fullName.startsWith('System.Tuple`');
+}
+
+for (let arity = 1; arity <= 8; arity++) {
   const name = `System.Tuple\`${arity}`;
   tupleNatives[`${name}..ctor`] = (call, receiver, args) => {
+    if (arity === 8 && !isTuple(args[7] as Value))
+      fail('System.ArgumentException', 'The last element of an eight element tuple must be a Tuple.');
     (receiver as CsObject).native = tupleItems(call, args as Value[]);
     return;
   };
   for (let index = 1; index <= arity; index++)
-    tupleNatives[`${name}.get_Item${index}`] = (_call, receiver) =>
+    tupleNatives[`${name}.get_${index === 8 ? 'Rest' : `Item${index}`}`] = (_call, receiver) =>
       ((receiver as CsObject).native as Value[])[index - 1];
   tupleNatives[`${name}.ToString`] = (call, receiver) => {
-    const values = (receiver as CsObject).native as Value[];
-    const type = (receiver as CsObject).type;
-    return `(${values.map((value, index) => textOf(call, value, type.args[index])).join(', ')})`;
+    const tuple = receiver as CsObject;
+    const types = flatTupleTypes(tuple.type);
+    return `(${flatTupleItems(tuple)
+      .map((value, index) => textOf(call, value, types[index]))
+      .join(', ')})`;
   };
   tupleNatives[`${name}.Equals`] = (call, receiver, [other]) => {
     if (!(other instanceof CsObject) || !sameType(other.type, (receiver as CsObject).type)) return false;
-    const a = (receiver as CsObject).native as Value[];
-    const b = other.native as Value[];
+    const a = flatTupleItems(receiver as CsObject);
+    const b = flatTupleItems(other);
     return a.every((value, index) => valuesEqual(evaluatorOf(call), value, b[index], call.frame));
   };
-  tupleNatives[`${name}.GetHashCode`] = (call, receiver) => tupleHash(call, (receiver as CsObject).native as Value[]);
+  tupleNatives[`${name}.GetHashCode`] = (call, receiver) => tupleHashCode(call, receiver as CsObject);
+  tupleNatives[`${name}.CompareTo`] = (call, receiver, [other]) => {
+    if (other === undefined) return 1;
+    const tuple = receiver as CsObject;
+    if (!(other instanceof CsObject) || !sameType(other.type, tuple.type))
+      fail('System.ArgumentException', `Argument must be of type ${runtimeTypeName(tuple.type)}.`, 'other');
+    const b = flatTupleItems(other);
+    for (const [index, value] of flatTupleItems(tuple).entries()) {
+      const order = defaultCompare(evaluatorOf(call), value, b[index], call.frame);
+      if (order !== 0) return order;
+    }
+    return 0;
+  };
+}
+
+/** The item types of a `Tuple` type, with those of an eight-item tuple's `TRest` after its first seven. */
+function flatTupleTypes(type: NamedType): Type[] {
+  if (type.args.length < 8) return type.args;
+  return [...type.args.slice(0, 7), ...flatTupleTypes(type.args[7] as NamedType)];
 }
 tupleNatives['System.TupleExtensions.ToTuple'] = (call, _receiver, [value]) => {
   const tuple = new CsObject(libraryType(call, 'System.Tuple', call.typeArgs), []);
@@ -1546,10 +1606,24 @@ tupleNatives['System.TupleExtensions.ToValueTuple'] = (call, _receiver, [value])
     ...((value as CsObject).native as Value[]),
   ]);
 };
+tupleNatives['System.TupleExtensions.Deconstruct'] = (_call, _receiver, [value, ...outs]) => {
+  if (value === undefined) nullReference();
+  const items = (value as CsObject).native as Value[];
+  for (const [index, out] of outs.entries()) refOf(out as Value).set(copyValue(items[index]));
+  return;
+};
 tupleNatives['System.Tuple.Create'] = (call, _receiver, args) => {
-  const type = libraryType(call, 'System.Tuple', call.typeArgs);
-  const tuple = new CsObject(type, []);
-  tuple.native = tupleItems(call, args as Value[]);
+  const values = args as Value[];
+  if (values.length === 8) {
+    // .NET's `Create` of eight items nests the eighth in a `Tuple<T8>`, the eight-item tuple's `Rest`.
+    const rest = new CsObject(libraryType(call, 'System.Tuple', [call.typeArgs[7]]), []);
+    rest.native = tupleItems(call, [values[7]]);
+    const tuple = new CsObject(libraryType(call, 'System.Tuple', [...call.typeArgs.slice(0, 7), rest.type]), []);
+    tuple.native = tupleItems(call, [...values.slice(0, 7), rest]);
+    return tuple;
+  }
+  const tuple = new CsObject(libraryType(call, 'System.Tuple', call.typeArgs), []);
+  tuple.native = tupleItems(call, values);
   return tuple;
 };
 defineNatives(tupleNatives);
@@ -1637,7 +1711,7 @@ function turn(call: NativeCall, receiver: Value, quarters: number): Value {
   return undefined;
 }
 
-export { compareCulture, defaultCompare, CsThrow };
+export { compareCulture, defaultCompare, CsThrow, mathMax, mathMin, roundEven };
 
 function toBig(value: Value): bigint {
   return BigInt(unboxed(value) as number | bigint);

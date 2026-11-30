@@ -19,9 +19,41 @@ namespace System.Globalization {
     public virtual object? GetFormat(Type? formatType);
     public virtual NumberFormatInfo NumberFormat { get; }
     public virtual DateTimeFormatInfo DateTimeFormat { get; }
+    public virtual TextInfo TextInfo { get; }
     public override bool Equals(object? value);
     public override int GetHashCode();
     public override string ToString();
+  }
+  public class TextInfo {
+    public string CultureName { get; }
+    public bool IsReadOnly { get; }
+    public bool IsRightToLeft { get; }
+    public virtual string ListSeparator { get; set; }
+    public string ToTitleCase(string str);
+    public virtual char ToLower(char c);
+    public virtual string ToLower(string str);
+    public virtual char ToUpper(char c);
+    public virtual string ToUpper(string str);
+    public override bool Equals(object? obj);
+    public override int GetHashCode();
+    public override string ToString();
+  }
+  public enum UnicodeCategory {
+    UppercaseLetter = 0, LowercaseLetter = 1, TitlecaseLetter = 2, ModifierLetter = 3, OtherLetter = 4,
+    NonSpacingMark = 5, SpacingCombiningMark = 6, EnclosingMark = 7, DecimalDigitNumber = 8, LetterNumber = 9,
+    OtherNumber = 10, SpaceSeparator = 11, LineSeparator = 12, ParagraphSeparator = 13, Control = 14, Format = 15,
+    Surrogate = 16, PrivateUse = 17, ConnectorPunctuation = 18, DashPunctuation = 19, OpenPunctuation = 20,
+    ClosePunctuation = 21, InitialQuotePunctuation = 22, FinalQuotePunctuation = 23, OtherPunctuation = 24,
+    MathSymbol = 25, CurrencySymbol = 26, ModifierSymbol = 27, OtherSymbol = 28, OtherNotAssigned = 29
+  }
+  public static class CharUnicodeInfo {
+    public static UnicodeCategory GetUnicodeCategory(char ch);
+    public static UnicodeCategory GetUnicodeCategory(int codePoint);
+    public static UnicodeCategory GetUnicodeCategory(string s, int index);
+    public static double GetNumericValue(char ch);
+    public static double GetNumericValue(string s, int index);
+    public static int GetDecimalDigitValue(char ch);
+    public static int GetDecimalDigitValue(string s, int index);
   }
   public sealed class NumberFormatInfo : IFormatProvider {
     public NumberFormatInfo();

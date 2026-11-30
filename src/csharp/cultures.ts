@@ -264,7 +264,7 @@ export function collationLocale(culture: Culture): string {
 /** The state of a `CultureInfo` object. */
 export class CultureInfoState {
   /** The culture's `NumberFormat` and `DateTimeFormat` objects, which .NET makes once for each `CultureInfo`. */
-  readonly formats: { number?: CsObject; dateTime?: CsObject } = {};
+  readonly formats: { number?: CsObject; dateTime?: CsObject; text?: CsObject } = {};
 
   constructor(
     readonly culture: Culture,

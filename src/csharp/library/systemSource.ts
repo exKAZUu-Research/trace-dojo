@@ -281,6 +281,8 @@ namespace System {
     public static string ToString(char c);
     public static double GetNumericValue(char c);
     public static double GetNumericValue(string s, int index);
+    public static System.Globalization.UnicodeCategory GetUnicodeCategory(char c);
+    public static System.Globalization.UnicodeCategory GetUnicodeCategory(string s, int index);
     public static bool IsAscii(char c);
     public static bool IsAsciiDigit(char c);
     public static bool IsAsciiLetter(char c);
@@ -802,6 +804,89 @@ namespace System {
     public static decimal Truncate(decimal d);
     public static double Truncate(double d);
   }
+  public static class BitConverter {
+    public static readonly bool IsLittleEndian = true;
+    public static byte[] GetBytes(bool value);
+    public static byte[] GetBytes(char value);
+    public static byte[] GetBytes(double value);
+    public static byte[] GetBytes(short value);
+    public static byte[] GetBytes(int value);
+    public static byte[] GetBytes(long value);
+    public static byte[] GetBytes(float value);
+    public static byte[] GetBytes(ushort value);
+    public static byte[] GetBytes(uint value);
+    public static byte[] GetBytes(ulong value);
+    public static bool ToBoolean(byte[] value, int startIndex);
+    public static char ToChar(byte[] value, int startIndex);
+    public static double ToDouble(byte[] value, int startIndex);
+    public static short ToInt16(byte[] value, int startIndex);
+    public static int ToInt32(byte[] value, int startIndex);
+    public static long ToInt64(byte[] value, int startIndex);
+    public static float ToSingle(byte[] value, int startIndex);
+    public static ushort ToUInt16(byte[] value, int startIndex);
+    public static uint ToUInt32(byte[] value, int startIndex);
+    public static ulong ToUInt64(byte[] value, int startIndex);
+    public static string ToString(byte[] value);
+    public static string ToString(byte[] value, int startIndex);
+    public static string ToString(byte[] value, int startIndex, int length);
+    public static long DoubleToInt64Bits(double value);
+    public static double Int64BitsToDouble(long value);
+    public static ulong DoubleToUInt64Bits(double value);
+    public static double UInt64BitsToDouble(ulong value);
+    public static int SingleToInt32Bits(float value);
+    public static float Int32BitsToSingle(int value);
+    public static uint SingleToUInt32Bits(float value);
+    public static float UInt32BitsToSingle(uint value);
+  }
+  public static class MathF {
+    public const float E = 2.71828183f;
+    public const float PI = 3.14159265f;
+    public const float Tau = 6.28318531f;
+    public static float Abs(float x);
+    public static float Acos(float x);
+    public static float Acosh(float x);
+    public static float Asin(float x);
+    public static float Asinh(float x);
+    public static float Atan(float x);
+    public static float Atan2(float y, float x);
+    public static float Atanh(float x);
+    public static float BitDecrement(float x);
+    public static float BitIncrement(float x);
+    public static float Cbrt(float x);
+    public static float Ceiling(float x);
+    public static float CopySign(float x, float y);
+    public static float Cos(float x);
+    public static float Cosh(float x);
+    public static float Exp(float x);
+    public static float Floor(float x);
+    public static float FusedMultiplyAdd(float x, float y, float z);
+    public static float IEEERemainder(float x, float y);
+    public static int ILogB(float x);
+    public static float Log(float x);
+    public static float Log(float x, float y);
+    public static float Log10(float x);
+    public static float Log2(float x);
+    public static float Max(float x, float y);
+    public static float MaxMagnitude(float x, float y);
+    public static float Min(float x, float y);
+    public static float MinMagnitude(float x, float y);
+    public static float Pow(float x, float y);
+    public static float ReciprocalEstimate(float x);
+    public static float ReciprocalSqrtEstimate(float x);
+    public static float Round(float x);
+    public static float Round(float x, int digits);
+    public static float Round(float x, int digits, MidpointRounding mode);
+    public static float Round(float x, MidpointRounding mode);
+    public static float ScaleB(float x, int n);
+    public static int Sign(float x);
+    public static float Sin(float x);
+    public static (float Sin, float Cos) SinCos(float x);
+    public static float Sinh(float x);
+    public static float Sqrt(float x);
+    public static float Tan(float x);
+    public static float Tanh(float x);
+    public static float Truncate(float x);
+  }
 
   public static class Console {
     public static System.IO.TextWriter Out { get; }
@@ -1159,6 +1244,7 @@ namespace System {
   public delegate TResult Func<in T1, in T2, in T3, in T4, out TResult>(T1 arg1, T2 arg2, T3 arg3, T4 arg4);
   public delegate TResult Func<in T1, in T2, in T3, in T4, in T5, out TResult>(T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5);
   public delegate TResult Func<in T1, in T2, in T3, in T4, in T5, in T6, out TResult>(T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6);
+${longDelegateDeclarations()}
   public delegate bool Predicate<in T>(T obj);
   public delegate int Comparison<in T>(T x, T y);
   public delegate TOutput Converter<in TInput, out TOutput>(TInput input);
@@ -1267,19 +1353,7 @@ namespace System {
     public static ValueTuple<T1, T2, T3, T4, T5, T6> Create<T1, T2, T3, T4, T5, T6>(T1 item1, T2 item2, T3 item3, T4 item4, T5 item5, T6 item6);
     public static ValueTuple<T1, T2, T3, T4, T5, T6, T7> Create<T1, T2, T3, T4, T5, T6, T7>(T1 item1, T2 item2, T3 item3, T4 item4, T5 item5, T6 item6, T7 item7);
   }
-  public class Tuple<T1, T2> { public Tuple(T1 item1, T2 item2); public T1 Item1 { get; } public T2 Item2 { get; } public override string ToString(); public override bool Equals(object? obj); public override int GetHashCode(); }
-  public class Tuple<T1, T2, T3> { public Tuple(T1 item1, T2 item2, T3 item3); public T1 Item1 { get; } public T2 Item2 { get; } public T3 Item3 { get; } public override string ToString(); public override bool Equals(object? obj); public override int GetHashCode(); }
-  public static class TupleExtensions {
-    public static Tuple<T1, T2> ToTuple<T1, T2>(this ValueTuple<T1, T2> value);
-    public static Tuple<T1, T2, T3> ToTuple<T1, T2, T3>(this ValueTuple<T1, T2, T3> value);
-    public static ValueTuple<T1, T2> ToValueTuple<T1, T2>(this Tuple<T1, T2> value);
-    public static ValueTuple<T1, T2, T3> ToValueTuple<T1, T2, T3>(this Tuple<T1, T2, T3> value);
-  }
-  public static class Tuple {
-    public static Tuple<T1, T2> Create<T1, T2>(T1 item1, T2 item2);
-    public static Tuple<T1, T2, T3> Create<T1, T2, T3>(T1 item1, T2 item2, T3 item3);
-  }
-
+${tupleClassDeclarations()}
   public abstract class Array : ICloneable, System.Collections.IEnumerable {
     public int Length { get; }
     public long LongLength { get; }
@@ -1622,6 +1696,75 @@ namespace System.Diagnostics {
   public sealed class DebuggerStepThroughAttribute : Attribute { public DebuggerStepThroughAttribute(); }
   [AttributeUsage(AttributeTargets.Class | AttributeTargets.Constructor | AttributeTargets.Method | AttributeTargets.Property, Inherited = false)]
   public sealed class DebuggerHiddenAttribute : Attribute { public DebuggerHiddenAttribute(); }
+  public static class Debug {
+    public static bool AutoFlush { get; set; }
+    public static int IndentLevel { get; set; }
+    public static int IndentSize { get; set; }
+    public static void Assert(bool condition, string? message, string? detailMessage);
+    public static void Fail(string? message);
+    public static void Fail(string? message, string? detailMessage);
+    public static void Indent();
+    public static void Unindent();
+    public static void Flush();
+    public static void Close();
+    public static void Write(string? message);
+    public static void Write(object? value);
+    public static void Write(string? message, string? category);
+    public static void Write(object? value, string? category);
+    public static void WriteIf(bool condition, string? message);
+    public static void WriteIf(bool condition, object? value);
+    public static void WriteIf(bool condition, string? message, string? category);
+    public static void WriteIf(bool condition, object? value, string? category);
+    public static void WriteLine(string? message);
+    public static void WriteLine(object? value);
+    public static void WriteLine(string? message, string? category);
+    public static void WriteLine(object? value, string? category);
+    public static void WriteLineIf(bool condition, string? message);
+    public static void WriteLineIf(bool condition, object? value);
+    public static void WriteLineIf(bool condition, string? message, string? category);
+    public static void WriteLineIf(bool condition, object? value, string? category);
+    public static void Assert(bool condition, [System.Runtime.CompilerServices.CallerArgumentExpression("condition")] string? message = null);
+    public static void Assert(bool condition, string? message, string detailMessageFormat, params object?[] args);
+    public static void WriteLine(string format, params object?[] args);
+    public static void Print(string? message);
+    public static void Print(string format, params object?[] args);
+  }
+  public static class Trace {
+    public static bool AutoFlush { get; set; }
+    public static int IndentLevel { get; set; }
+    public static int IndentSize { get; set; }
+    public static void Assert(bool condition, string? message, string? detailMessage);
+    public static void Fail(string? message);
+    public static void Fail(string? message, string? detailMessage);
+    public static void Indent();
+    public static void Unindent();
+    public static void Flush();
+    public static void Close();
+    public static void Write(string? message);
+    public static void Write(object? value);
+    public static void Write(string? message, string? category);
+    public static void Write(object? value, string? category);
+    public static void WriteIf(bool condition, string? message);
+    public static void WriteIf(bool condition, object? value);
+    public static void WriteIf(bool condition, string? message, string? category);
+    public static void WriteIf(bool condition, object? value, string? category);
+    public static void WriteLine(string? message);
+    public static void WriteLine(object? value);
+    public static void WriteLine(string? message, string? category);
+    public static void WriteLine(object? value, string? category);
+    public static void WriteLineIf(bool condition, string? message);
+    public static void WriteLineIf(bool condition, object? value);
+    public static void WriteLineIf(bool condition, string? message, string? category);
+    public static void WriteLineIf(bool condition, object? value, string? category);
+    public static void Assert(bool condition, [System.Runtime.CompilerServices.CallerArgumentExpression("condition")] string? message = null);
+    public static void TraceInformation(string? message);
+    public static void TraceInformation(string format, params object?[] args);
+    public static void TraceWarning(string? message);
+    public static void TraceWarning(string format, params object?[] args);
+    public static void TraceError(string? message);
+    public static void TraceError(string format, params object?[] args);
+    public static void Refresh();
+  }
   public class Stopwatch {
     public Stopwatch();
     public static readonly long Frequency = 1000000000L;
@@ -1759,6 +1902,70 @@ namespace Microsoft.CSharp.RuntimeBinder {
 }
 
 `;
+
+/** `Action` and `Func` with 7 to 16 parameters, which .NET declares as it does the shorter ones. */
+function longDelegateDeclarations(): string {
+  const declarations: string[] = [];
+  for (let count = 7; count <= 16; count++) {
+    const numbers = Array.from({ length: count }, (_, index) => index + 1);
+    const types = numbers.map((number) => `in T${number}`).join(', ');
+    const parameters = numbers.map((number) => `T${number} arg${number}`).join(', ');
+    declarations.push(
+      `  public delegate void Action<${types}>(${parameters});`,
+      `  public delegate TResult Func<${types}, out TResult>(${parameters});`
+    );
+  }
+  return declarations.join('\n');
+}
+
+/** The parameters `T1` to `Tn`, and for 8 a last `TRest`, which .NET nests the eighth and later items in. */
+function tupleParameters(arity: number): string[] {
+  return Array.from({ length: arity }, (_, index) => (index === 7 ? 'TRest' : `T${index + 1}`));
+}
+
+/**
+ * `Tuple<T1>` to `Tuple<T1, …, T7, TRest>`, with the `TupleExtensions` that convert them from and to value tuples and
+ * deconstruct them, and `Tuple.Create`, which nests an eighth item in a `Tuple<T8>` as .NET does.
+ */
+function tupleClassDeclarations(): string {
+  const classes: string[] = [];
+  const extensions: string[] = [];
+  const creates: string[] = [];
+  for (let arity = 1; arity <= 8; arity++) {
+    const parameters = tupleParameters(arity);
+    const self = `Tuple<${parameters.join(', ')}>`;
+    const items = parameters.map((type, index) =>
+      index === 7 ? `public TRest Rest { get; }` : `public ${type} Item${index + 1} { get; }`
+    );
+    const constructorParameters = parameters.map(
+      (type, index) => `${type} ${index === 7 ? 'rest' : `item${index + 1}`}`
+    );
+    classes.push(
+      `  public class ${self} : IComparable { public Tuple(${constructorParameters.join(', ')}); ${items.join(' ')} public override string ToString(); public override bool Equals(object? obj); public override int GetHashCode(); int IComparable.CompareTo(object? obj); }`
+    );
+    const flat = Array.from({ length: arity }, (_, index) => `T${index + 1}`);
+    const flatParameters = flat.map((type, index) => `${type} item${index + 1}`).join(', ');
+    const generic = flat.join(', ');
+    if (arity <= 7) {
+      extensions.push(
+        `    public static Tuple<${generic}> ToTuple<${generic}>(this ValueTuple<${generic}> value);`,
+        `    public static ValueTuple<${generic}> ToValueTuple<${generic}>(this Tuple<${generic}> value);`,
+        `    public static void Deconstruct<${generic}>(this Tuple<${generic}> value, ${flat.map((type, index) => `out ${type} item${index + 1}`).join(', ')});`
+      );
+    }
+    const created = arity === 8 ? `Tuple<T1, T2, T3, T4, T5, T6, T7, Tuple<T8>>` : `Tuple<${generic}>`;
+    creates.push(`    public static ${created} Create<${generic}>(${flatParameters});`);
+  }
+  return [
+    ...classes,
+    '  public static class TupleExtensions {',
+    ...extensions,
+    '  }',
+    '  public static class Tuple {',
+    ...creates,
+    '  }',
+  ].join('\n');
+}
 
 /**
  * Tuples of 8 to `MAX_TUPLE_ARITY` elements, which .NET nests as `ValueTuple<T1, …, T7, TRest>`. They are flat here, with their

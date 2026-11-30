@@ -552,25 +552,55 @@ function matchesPattern(name: string, pattern: string): boolean {
   return new RegExp(`^${expression}$`, 'u').test(name);
 }
 
-function entriesOf(call: NativeCall, path: Value, pattern: Value | typeof ALL, kind: 'file' | 'directory'): Value {
-  return stringArray(call, entryPaths(call, pathArgument(path), pattern, kind));
+/** The search pattern and whether to search subdirectories, of an overload with or without them, by their names. */
+export function searchOf(
+  call: NativeCall,
+  args: readonly unknown[]
+): { pattern: Value | typeof ALL; recursive: boolean } {
+  const index = (name: string): number => call.method.parameters.findIndex((parameter) => parameter.name === name);
+  const patternIndex = index('searchPattern');
+  const optionIndex = index('searchOption');
+  const option = optionIndex === -1 ? 0 : (args[optionIndex] as number);
+  if (option !== 0 && option !== 1)
+    fail('System.ArgumentOutOfRangeException', 'Enum value was out of legal range.', 'searchOption');
+  return { pattern: patternIndex === -1 ? ALL : (args[patternIndex] as Value), recursive: option === 1 };
 }
 
-/** The paths of a directory's entries of a kind, or of either kind, whose names match a search pattern. */
+const directoryEntries =
+  (kind?: 'file' | 'directory'): NativeMethod =>
+  (call, _receiver, args) => {
+    const { pattern, recursive } = searchOf(call, args);
+    return stringArray(call, entryPaths(call, pathArgument(args[0] as Value), pattern, kind, recursive));
+  };
+
+/**
+ * The paths of a directory's entries of a kind, or of either kind, whose names match a search pattern; with
+ * `recursive`, also those of its subdirectories, each directory's entries before its subdirectories' as .NET's
+ * enumerator queues them.
+ */
 export function entryPaths(
   call: NativeCall,
   directory: string,
   pattern: Value | typeof ALL,
-  kind?: 'file' | 'directory'
+  kind?: 'file' | 'directory',
+  recursive = false
 ): string[] {
   const files = call.frame.runtime.io.files;
   if (pattern === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'searchPattern');
   const search = pattern === ALL ? '*' : valueText(pattern);
-  const names = withFiles(call, () => files.list(directory), 'directory');
-  const joined = (name: string): string => (directory.endsWith('/') ? `${directory}${name}` : `${directory}/${name}`);
-  return names
-    .filter((name) => matchesPattern(name, search) && (kind === undefined || files.kindOf(joined(name)) === kind))
-    .map(joined);
+  const paths: string[] = [];
+  const pending = [directory];
+  for (let current = pending.shift(); current !== undefined; current = pending.shift()) {
+    const parent = current;
+    const names = withFiles(call, () => files.list(parent), 'directory');
+    for (const name of names) {
+      const path = parent.endsWith('/') ? `${parent}${name}` : `${parent}/${name}`;
+      const found = files.kindOf(path);
+      if (matchesPattern(name, search) && (kind === undefined || found === kind)) paths.push(path);
+      if (recursive && found === 'directory') pending.push(path);
+    }
+  }
+  return paths;
 }
 
 /**
@@ -629,21 +659,12 @@ defineNatives({
   'System.IO.Directory.Delete(string, bool)': (call, _receiver, [path, recursive]) => {
     deleteDirectory(call, pathArgument(path as Value), recursive as boolean);
   },
-  'System.IO.Directory.GetFiles(string)': (call, _receiver, [path]) => entriesOf(call, path as Value, ALL, 'file'),
-  'System.IO.Directory.GetFiles(string, string)': (call, _receiver, [path, pattern]) =>
-    entriesOf(call, path as Value, pattern as Value, 'file'),
-  'System.IO.Directory.GetDirectories(string)': (call, _receiver, [path]) =>
-    entriesOf(call, path as Value, ALL, 'directory'),
-  'System.IO.Directory.GetDirectories(string, string)': (call, _receiver, [path, pattern]) =>
-    entriesOf(call, path as Value, pattern as Value, 'directory'),
-  'System.IO.Directory.EnumerateFiles(string)': (call, _receiver, [path]) =>
-    entriesOf(call, path as Value, ALL, 'file'),
-  'System.IO.Directory.EnumerateFiles(string, string)': (call, _receiver, [path, pattern]) =>
-    entriesOf(call, path as Value, pattern as Value, 'file'),
-  'System.IO.Directory.EnumerateDirectories(string)': (call, _receiver, [path]) =>
-    entriesOf(call, path as Value, ALL, 'directory'),
-  'System.IO.Directory.EnumerateDirectories(string, string)': (call, _receiver, [path, pattern]) =>
-    entriesOf(call, path as Value, pattern as Value, 'directory'),
+  'System.IO.Directory.GetFiles': directoryEntries('file'),
+  'System.IO.Directory.GetDirectories': directoryEntries('directory'),
+  'System.IO.Directory.GetFileSystemEntries': directoryEntries(),
+  'System.IO.Directory.EnumerateFiles': directoryEntries('file'),
+  'System.IO.Directory.EnumerateDirectories': directoryEntries('directory'),
+  'System.IO.Directory.EnumerateFileSystemEntries': directoryEntries(),
   'System.IO.Directory.GetCurrentDirectory': () => '/',
 });
 

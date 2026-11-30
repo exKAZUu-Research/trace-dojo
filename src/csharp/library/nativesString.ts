@@ -900,7 +900,7 @@ const charTest =
  * The character at an index of a string that `char.IsDigit(s, index)` and its kin test: for a Unicode category, a
  * surrogate pair there is one character, as .NET classifies it; the surrogate and ASCII tests read one code unit.
  */
-function charOfString(text: Value, index: number, unit: 'scalar' | 'codeUnit'): string {
+export function charOfString(text: Value, index: number, unit: 'scalar' | 'codeUnit'): string {
   if (text === undefined) failNull('s');
   if (index < 0 || index >= (text as string).length)
     fail('System.ArgumentOutOfRangeException', 'Specified argument was out of the range of valid values.', 'index');
@@ -1009,7 +1009,7 @@ defineNatives({
  * .NET's simple case mapping of a character, which keeps one character: `ß` stays as JavaScript's `SS` would expand
  * it, and `İ` lowers to `i` without JavaScript's combining dot.
  */
-function caseMapped(code: number, upper: boolean, casing: Casing = 'cultural'): number {
+export function caseMapped(code: number, upper: boolean, casing: Casing = 'cultural'): number {
   // The invariant culture keeps the dotless i and the dotted capital I, whose case pairs belong to Turkish.
   if (casing === 'invariant' && code === (upper ? DOTLESS_I : DOTTED_CAPITAL_I)) return code;
   // Turkish and Azerbaijani pair i with İ and ı with I.
@@ -1021,7 +1021,7 @@ function caseMapped(code: number, upper: boolean, casing: Casing = 'cultural'): 
 }
 
 /** Maps each character of a text as `ToUpper` and `ToLower` do, without JavaScript's context-sensitive rules. */
-function caseMappedText(text: string, upper: boolean, casing: Casing = 'cultural'): string {
+export function caseMappedText(text: string, upper: boolean, casing: Casing = 'cultural'): string {
   let result = '';
   for (let index = 0; index < text.length; index++)
     result += String.fromCharCode(caseMapped(text.charCodeAt(index), upper, casing));
@@ -1029,9 +1029,9 @@ function caseMappedText(text: string, upper: boolean, casing: Casing = 'cultural
 }
 
 /** The case rules of a culture: the invariant culture's, Turkish ones, or the ones every other culture shares. */
-type Casing = 'invariant' | 'turkish' | 'cultural';
+export type Casing = 'invariant' | 'turkish' | 'cultural';
 
-function casingOf(culture: Culture): Casing {
+export function casingOf(culture: Culture): Casing {
   if (culture.isInvariant) return 'invariant';
   return TURKISH_CASING.has(culture.twoLetterIsoLanguageName) ? 'turkish' : 'cultural';
 }
@@ -1057,7 +1057,7 @@ function ordinalUpper(text: string): string {
  * The Unicode numeric value of a character that `char.GetNumericValue` gives: a decimal digit of any script, and the
  * common fractions, Roman numerals, circled numbers, superscripts, and subscripts; -1 for others.
  */
-function numericValueOf(code: number): number {
+export function numericValueOf(code: number): number {
   const char = String.fromCharCode(code);
   if (/\p{Nd}/u.test(char)) {
     // Each script's digits run from 0 to 9 in consecutive code units.

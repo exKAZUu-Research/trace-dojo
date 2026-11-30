@@ -1223,6 +1223,8 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'AsReadOnly,BinarySearch,Clear,Clone,ConstrainedCopy,ConvertAll,Copy,CopyTo,CreateInstance,CreateInstanceFromArrayType,Empty,Equals,Exists,Fill,Find,FindAll,FindIndex,FindLast,FindLastIndex,ForEach,GetEnumerator,GetHashCode,GetLength,GetLongLength,GetLowerBound,GetType,GetUpperBound,GetValue,IndexOf,Initialize,IsFixedSize,IsReadOnly,IsSynchronized,LastIndexOf,Length,LongLength,MaxLength,Rank,ReferenceEquals,Resize,Reverse,SetValue,Sort,SyncRoot,ToString,TrueForAll',
   'System.ArrayTypeMismatchException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
+  'System.BitConverter':
+    'DoubleToInt64Bits,DoubleToUInt64Bits,Equals,GetBytes,GetHashCode,GetType,HalfToInt16Bits,HalfToUInt16Bits,Int16BitsToHalf,Int32BitsToSingle,Int64BitsToDouble,IsLittleEndian,ReferenceEquals,SingleToInt32Bits,SingleToUInt32Bits,ToBoolean,ToChar,ToDouble,ToHalf,ToInt128,ToInt16,ToInt32,ToInt64,ToSingle,ToString,ToUInt128,ToUInt16,ToUInt32,ToUInt64,TryWriteBytes,UInt16BitsToHalf,UInt32BitsToSingle,UInt64BitsToDouble',
   'System.Boolean':
     'CompareTo,Equals,FalseString,GetHashCode,GetType,GetTypeCode,Parse,ReferenceEquals,ToString,TrueString,TryFormat,TryParse',
   'System.Byte':
@@ -1310,8 +1312,12 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Abs,Add,Ceiling,Clamp,Compare,CompareTo,ConvertToInteger,ConvertToIntegerNative,CopySign,CreateChecked,CreateSaturating,CreateTruncating,Divide,Equals,Floor,FromOACurrency,GetBits,GetHashCode,GetType,GetTypeCode,IsCanonical,IsEvenInteger,IsInteger,IsNegative,IsOddInteger,IsPositive,Max,MaxMagnitude,MaxValue,Min,MinMagnitude,MinusOne,MinValue,Multiply,Negate,One,op_Addition,op_Decrement,op_Division,op_Equality,op_Explicit,op_GreaterThan,op_GreaterThanOrEqual,op_Implicit,op_Increment,op_Inequality,op_LessThan,op_LessThanOrEqual,op_Modulus,op_Multiply,op_Subtraction,op_UnaryNegation,op_UnaryPlus,Parse,ReferenceEquals,Remainder,Round,Scale,Sign,Subtract,ToByte,ToDouble,ToInt16,ToInt32,ToInt64,ToOACurrency,ToSByte,ToSingle,ToString,ToUInt16,ToUInt32,ToUInt64,Truncate,TryFormat,TryGetBits,TryParse,Zero',
   'System.Delegate':
     'Clone,Combine,CreateDelegate,DynamicInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,HasSingleTarget,InvocationListEnumerator`1,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
+  'System.Diagnostics.Debug':
+    'Assert,AssertInterpolatedStringHandler,AutoFlush,Close,Equals,Fail,Flush,GetHashCode,GetType,Indent,IndentLevel,IndentSize,Print,ReferenceEquals,SetProvider,ToString,Unindent,Write,WriteIf,WriteIfInterpolatedStringHandler,WriteLine,WriteLineIf',
   'System.Diagnostics.Stopwatch':
     'Elapsed,ElapsedMilliseconds,ElapsedTicks,Equals,Frequency,GetElapsedTime,GetHashCode,GetTimestamp,GetType,IsHighResolution,IsRunning,ReferenceEquals,Reset,Restart,Start,StartNew,Stop,ToString',
+  'System.Diagnostics.Trace':
+    'Assert,AutoFlush,Close,CorrelationManager,Equals,Fail,Flush,GetHashCode,GetType,Indent,IndentLevel,IndentSize,Listeners,ReferenceEquals,Refresh,Refreshing,ToString,TraceError,TraceInformation,TraceWarning,Unindent,UseGlobalLock,Write,WriteIf,WriteLine,WriteLineIf',
   'System.DivideByZeroException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.Double':
@@ -1388,6 +1394,8 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.IEquatable`1': 'Equals',
   'System.IFormatProvider': 'GetFormat',
   'System.IFormattable': 'ToString',
+  'System.IO.SearchOption':
+    'AllDirectories,CompareTo,Equals,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,Parse,ReferenceEquals,ToObject,ToString,TopDirectoryOnly,TryFormat,TryParse,value__',
   'System.IProgress`1': 'Report',
   'System.IO.TextReader':
     'Close,Dispose,Equals,GetHashCode,GetLifetimeService,GetType,InitializeLifetimeService,Null,Peek,Read,ReadAsync,ReadBlock,ReadBlockAsync,ReadLine,ReadLineAsync,ReadToEnd,ReadToEndAsync,ReferenceEquals,Synchronized,ToString',
@@ -1446,6 +1454,8 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.Linq.IOrderedEnumerable`1': 'CreateOrderedEnumerable',
   'System.Math':
     'Abs,Acos,Acosh,Asin,Asinh,Atan,Atan2,Atanh,BigMul,BitDecrement,BitIncrement,Cbrt,Ceiling,Clamp,CopySign,Cos,Cosh,DivRem,E,Equals,Exp,Floor,FusedMultiplyAdd,GetHashCode,GetType,IEEERemainder,ILogB,Log,Log10,Log2,Max,MaxMagnitude,Min,MinMagnitude,PI,Pow,ReciprocalEstimate,ReciprocalSqrtEstimate,ReferenceEquals,Round,ScaleB,Sign,Sin,SinCos,Sinh,Sqrt,Tan,Tanh,Tau,ToString,Truncate',
+  'System.MathF':
+    'Abs,Acos,Acosh,Asin,Asinh,Atan,Atan2,Atanh,BitDecrement,BitIncrement,Cbrt,Ceiling,CopySign,Cos,Cosh,E,Equals,Exp,Floor,FusedMultiplyAdd,GetHashCode,GetType,IEEERemainder,ILogB,Log,Log10,Log2,Max,MaxMagnitude,Min,MinMagnitude,PI,Pow,ReciprocalEstimate,ReciprocalSqrtEstimate,ReferenceEquals,Round,ScaleB,Sign,Sin,SinCos,Sinh,Sqrt,Tan,Tanh,Tau,ToString,Truncate',
   'System.MemoryExtensions':
     'AsMemory,AsSpan,BinarySearch,CommonPrefixLength,CompareTo,Contains,ContainsAny,ContainsAnyExcept,ContainsAnyExceptInRange,ContainsAnyInRange,CopyTo,Count,CountAny,EndsWith,EnumerateLines,EnumerateRunes,Equals,GetHashCode,GetType,IndexOf,IndexOfAny,IndexOfAnyExcept,IndexOfAnyExceptInRange,IndexOfAnyInRange,IsWhiteSpace,LastIndexOf,LastIndexOfAny,LastIndexOfAnyExcept,LastIndexOfAnyExceptInRange,LastIndexOfAnyInRange,Overlaps,ReferenceEquals,Replace,ReplaceAny,ReplaceAnyExcept,Reverse,SequenceCompareTo,SequenceEqual,Sort,SpanSplitEnumerator`1,Split,SplitAny,StartsWith,ToLower,ToLowerInvariant,ToString,ToUpper,ToUpperInvariant,Trim,TrimEnd,TrimStart,TryWrite,TryWriteInterpolatedStringHandler',
   'System.MidpointRounding':
@@ -1583,8 +1593,14 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.ValueTuple`8':
     'CompareTo,Equals,GetHashCode,GetType,Item1,Item2,Item3,Item4,Item5,Item6,Item7,ReferenceEquals,Rest,ToString',
   'System.ValueType': 'Equals,GetHashCode,GetType,ReferenceEquals,ToString',
+  'System.Globalization.CharUnicodeInfo':
+    'Equals,GetDecimalDigitValue,GetDigitValue,GetHashCode,GetNumericValue,GetType,GetUnicodeCategory,ReferenceEquals,ToString',
   'System.Globalization.DateTimeFormatInfo':
     'AMDesignator,AbbreviatedDayNames,AbbreviatedMonthGenitiveNames,AbbreviatedMonthNames,Calendar,CalendarWeekRule,Clone,CurrentInfo,DateSeparator,DayNames,Equals,FirstDayOfWeek,FullDateTimePattern,GetAbbreviatedDayName,GetAbbreviatedEraName,GetAbbreviatedMonthName,GetAllDateTimePatterns,GetDayName,GetEra,GetEraName,GetFormat,GetHashCode,GetInstance,GetMonthName,GetShortestDayName,GetType,InvariantInfo,IsReadOnly,LongDatePattern,LongTimePattern,MonthDayPattern,MonthGenitiveNames,MonthNames,NativeCalendarName,PMDesignator,RFC1123Pattern,ReadOnly,ReferenceEquals,SetAllDateTimePatterns,ShortDatePattern,ShortTimePattern,ShortestDayNames,SortableDateTimePattern,TimeSeparator,ToString,UniversalSortableDateTimePattern,YearMonthPattern',
   'System.Globalization.NumberFormatInfo':
     'Clone,CurrencyDecimalDigits,CurrencyDecimalSeparator,CurrencyGroupSeparator,CurrencyGroupSizes,CurrencyNegativePattern,CurrencyPositivePattern,CurrencySymbol,CurrentInfo,DigitSubstitution,Equals,GetFormat,GetHashCode,GetInstance,GetType,InvariantInfo,IsReadOnly,NaNSymbol,NativeDigits,NegativeInfinitySymbol,NegativeSign,NumberDecimalDigits,NumberDecimalSeparator,NumberGroupSeparator,NumberGroupSizes,NumberNegativePattern,PerMilleSymbol,PercentDecimalDigits,PercentDecimalSeparator,PercentGroupSeparator,PercentGroupSizes,PercentNegativePattern,PercentPositivePattern,PercentSymbol,PositiveInfinitySymbol,PositiveSign,ReadOnly,ReferenceEquals,ToString',
+  'System.Globalization.TextInfo':
+    'ANSICodePage,Clone,CultureName,EBCDICCodePage,Equals,GetHashCode,GetType,IsReadOnly,IsRightToLeft,LCID,ListSeparator,MacCodePage,OEMCodePage,ReadOnly,ReferenceEquals,ToLower,ToString,ToTitleCase,ToUpper',
+  'System.Globalization.UnicodeCategory':
+    'ClosePunctuation,CompareTo,ConnectorPunctuation,Control,CurrencySymbol,DashPunctuation,DecimalDigitNumber,EnclosingMark,Equals,FinalQuotePunctuation,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,InitialQuotePunctuation,IsDefined,LetterNumber,LineSeparator,LowercaseLetter,MathSymbol,ModifierLetter,ModifierSymbol,NonSpacingMark,OpenPunctuation,OtherLetter,OtherNotAssigned,OtherNumber,OtherPunctuation,OtherSymbol,ParagraphSeparator,Parse,PrivateUse,ReferenceEquals,SpaceSeparator,SpacingCombiningMark,Surrogate,TitlecaseLetter,ToObject,ToString,TryFormat,TryParse,UppercaseLetter,value__',
 };
