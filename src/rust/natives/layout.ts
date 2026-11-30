@@ -26,6 +26,8 @@ const FAT_POINTER: Layout = { size: 16, align: 8, niche: { size: 8, available: 1
 /** `RawVec`'s capacity is at most `isize::MAX`, which leaves the values above it as a niche of `Vec` and `String`. */
 const CAPACITY_NICHE: Niche = { size: 8, available: 2n ** 63n };
 
+const POINTER_BUILTINS = new Set(['Box', 'Rc', 'Arc', 'Weak']);
+
 const COLLECTION_LAYOUTS: Partial<Record<string, Layout>> = {
   String: { size: 24, align: 8, niche: CAPACITY_NICHE },
   Vec: { size: 24, align: 8, niche: CAPACITY_NICHE },
@@ -107,10 +109,15 @@ export function layoutOf(type: Type): Layout {
   }
 }
 
+/** Whether a builtin's layout is a pointer or a collection's header, which holds no value of its arguments inline. */
+export function holdsArgsBehindPointer(builtin: string): boolean {
+  return COLLECTION_LAYOUTS[builtin] !== undefined || POINTER_BUILTINS.has(builtin);
+}
+
 function builtinLayout(builtin: string | undefined, args: Type[]): Layout | undefined {
   const collection = COLLECTION_LAYOUTS[builtin as string];
   if (collection) return collection;
-  if (builtin === 'Box' || builtin === 'Rc' || builtin === 'Arc' || builtin === 'Weak') return pointerTo(args[0]);
+  if (POINTER_BUILTINS.has(builtin as string)) return pointerTo(args[0]);
   // A `Cell` is its value without the value's niche, a `RefCell` its borrow count (an `isize`) and then the value,
   // whose niche it hides too.
   if (builtin === 'Cell' || builtin === 'RefCell') {

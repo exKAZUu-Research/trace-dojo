@@ -35,7 +35,7 @@ import {
 import { intoStringBytes } from './capacityNatives';
 import { cloneFromDefault } from './cloning';
 import { collectInto } from './iterators';
-import { sizeOf } from './layout';
+import { holdsArgsBehindPointer, sizeOf } from './layout';
 import {
   call,
   callForEach,
@@ -248,6 +248,8 @@ function containsUnion(type: Type, seenDefs = new Set<unknown>()): boolean {
   if (t.kind === 'tuple') return t.elems.some((elem) => containsUnion(elem, seenDefs));
   if (t.kind !== 'adt') return false;
   if (t.def.isUnion) return true;
+  // A pointer or a collection's header holds no union inline, whatever it points to (`Box<U>`, `Vec<U>`).
+  if (t.def.builtin && holdsArgsBehindPointer(t.def.builtin)) return false;
   if (t.args.some((arg) => containsUnion(arg, seenDefs))) return true;
   // Fields are walked unsubstituted, once per definition: a union reached through a parameter is caught
   // by the argument check above, and substituting would never end on a polymorphically recursive type.
