@@ -4,12 +4,12 @@ import { madeString, stringCapacity } from './capacity';
 import type { Compiler, Eval, PlaceEval } from './compiler';
 import { derefAll, evaluateValues, LocalPlace } from './compilerCommon';
 import { dropsBorrowedTemporary } from './compilerTemporaries';
-import { floatBits, floatFromBits } from './floatBits';
 import { normalize } from './infer';
 import { derefOnce } from './methods';
 import { type Frame, MOVED, RustPanic, UnsupportedAtRun } from './runtime';
 import { runtimeType } from './runtimeTypes';
-import { type DerefKind, intBits, resolve, shallow, substitute, type Type } from './types';
+import { type DerefKind, resolve, shallow, substitute, type Type } from './types';
+import { bytesOf, valueOfBytes } from './unionBytes';
 import { decodeUtf8 } from './utf8';
 import {
   AccessorPlace,
@@ -98,12 +98,14 @@ function fieldPlace(c: Compiler, expr: ExprOf<'field'>, mutable: boolean): Place
     return (frame) => {
       const fields = (base(frame).get() as StructValue).fields;
       return new AccessorPlace(
-        () => readUnionField(fields, union, index, expr.span),
-        (value) => {
-          // A union's fields share one place, so writing one leaves the others without a value of their own.
+        () => {
+          // A write into what this reads (`u.p.x = 3`) changes this value, so the union holds it as the field's.
+          const value = readUnionField(fields, union, index, expr.span);
           fields.fill(MOVED);
           fields[index] = value;
-        }
+          return value;
+        },
+        (value) => setUnionField(fields, union, index, value)
       );
     };
   }
@@ -340,41 +342,40 @@ export function unionFields(expr: ExprOf<'field'>): Type[] | undefined {
   return t.def.variants[0].fields.map((field) => resolve(substitute(field.type, subst), true));
 }
 
-/**
- * A union's field, reading the bits another field wrote as its type where both are numbers of one size (as the
- * union's one place holds them); reading other types differently depends on the target's layout.
- */
+/** A union's field, reading the bytes another field wrote as its type. */
 function readUnionField(fields: Value[], types: Type[], index: number, span: Span): Value {
   if (fields[index] !== MOVED) return fields[index];
   const written = fields.findIndex((value) => value !== MOVED);
   if (written === -1) throw new RustPanic('共用体のフィールドに値がありません。', span);
-  const bits = scalarBits(fields[written], types[written]);
-  const value = bits && fromBits(bits.bits, bits.width, types[index]);
+  const bytes = bytesOf(fields[written], types[written]);
+  const value = bytes && valueOfBytes(bytes, types[index]);
   if (value === undefined) {
     throw new UnsupportedAtRun('共用体の別のフィールドとして読むことは、この採点環境では使えません。', span);
   }
   return value;
 }
 
-function scalarBits(value: Value, type: Type): { bits: bigint; width: number } | undefined {
-  const t = normalize(shallow(type));
-  if (t.kind === 'int') return { bits: BigInt.asUintN(intBits(t.name), value as bigint), width: intBits(t.name) };
-  if (t.kind === 'float') {
-    const width = t.name === 'f32' ? 32 : 64;
-    return { bits: floatBits(value, width), width };
-  }
-  if (t.kind === 'bool') return { bits: value ? 1n : 0n, width: 8 };
-  if (t.kind === 'char') return { bits: BigInt((value as string).codePointAt(0) ?? 0), width: 32 };
-  return undefined;
+/**
+ * Writes a union's field, which the union holds as the only field with a value. Where a larger field holds the bytes
+ * the new value leaves (writing a `u8` over a `u32`), that field keeps them with the new ones, as its value.
+ */
+function setUnionField(fields: Value[], types: Type[], index: number, value: Value): void {
+  const written = fields.findIndex((field) => field !== MOVED);
+  const kept =
+    written === -1 || written === index
+      ? undefined
+      : overwrittenBytes(fields[written], types[written], value, types[index]);
+  fields.fill(MOVED);
+  if (kept === undefined) fields[index] = value;
+  else fields[written] = kept;
 }
 
-function fromBits(bits: bigint, width: number, type: Type): Value | undefined {
-  const t = normalize(shallow(type));
-  if (t.kind === 'int' && intBits(t.name) === width) {
-    return t.name.startsWith('i') ? BigInt.asIntN(width, bits) : bits;
-  }
-  if (t.kind === 'float' && (t.name === 'f32' ? 32 : 64) === width) return floatFromBits(bits, width as 32 | 64);
-  return undefined;
+function overwrittenBytes(old: Value, oldType: Type, value: Value, type: Type): Value | undefined {
+  const bytes = bytesOf(old, oldType);
+  const written = bytesOf(value, type);
+  if (!bytes || !written || written.length >= bytes.length) return undefined;
+  bytes.set(written);
+  return valueOfBytes(bytes, oldType);
 }
 
 export function compileIndex(c: Compiler, expr: ExprOf<'index'>): Eval {
