@@ -398,22 +398,56 @@ export class RawPtr {
 
   /** Whether two pointers hold one address: the same element of one array, the same variable, or the same place. */
   pointsWhere(other: RawPtr): boolean {
-    const [a, b] = [this.place as Partial<SlotPlace> | undefined, other.place as Partial<SlotPlace> | undefined];
-    if (a === b) return true;
-    if (!a || !b) return false;
-    if (a.array !== undefined) return a.array === b.array && a.index === b.index;
-    return a.frame !== undefined && a.frame === b.frame && a.slot === b.slot;
+    if (this.place === other.place) return true;
+    const [a, b] = [address(this.place), address(other.place)];
+    return a !== undefined && b !== undefined && sameBase(a, b) && a.offset === b.offset;
   }
 
   /**
-   * The order of two addresses: by index within one array, and equal at one place. Unrelated places have no order the
-   * program can rely on, so they compare equal here.
+   * The order of two addresses: by offset within one array or value (one past it included), and for unrelated places
+   * an order fixed when first compared, as distinct allocations have distinct addresses.
    */
   compareTo(other: RawPtr): number {
-    const [a, b] = [this.place as Partial<SlotPlace> | undefined, other.place as Partial<SlotPlace> | undefined];
-    if (a?.array !== undefined && a.array === b?.array) return Math.sign(a.index! - b.index!);
-    return 0;
+    const [a, b] = [address(this.place), address(other.place)];
+    if (!a || !b) return a ? 1 : b ? -1 : 0;
+    if (sameBase(a, b)) return Math.sign(a.offset - b.offset);
+    return Math.sign(allocationOrder(a.base) - allocationOrder(b.base) || a.slot - b.slot);
   }
+}
+
+/** An address as the allocation it is in (an array, a frame's slot or a place), and the offset within it. */
+interface Address {
+  base: object;
+  slot: number;
+  offset: number;
+}
+
+function address(place: Place | undefined): Address | undefined {
+  if (!place) return undefined;
+  if (place instanceof PastEndPlace) {
+    const of = address(place.of);
+    return of && { ...of, offset: of.offset + 1 };
+  }
+  const parts = place as Partial<SlotPlace>;
+  if (parts.array !== undefined) return { base: parts.array, slot: 0, offset: parts.index! };
+  if (parts.frame !== undefined) return { base: parts.frame, slot: parts.slot!, offset: 0 };
+  return { base: place, slot: 0, offset: 0 };
+}
+
+function sameBase(a: Address, b: Address): boolean {
+  return a.base === b.base && a.slot === b.slot;
+}
+
+const allocationOrders = new WeakMap<object, number>();
+let nextAllocationOrder = 0;
+
+function allocationOrder(base: object): number {
+  let order = allocationOrders.get(base);
+  if (order === undefined) {
+    order = nextAllocationOrder++;
+    allocationOrders.set(base, order);
+  }
+  return order;
 }
 
 /** The parts that tell an element's place (`ElementPlace`) or a variable's (`LocalPlace`) apart from others. */
