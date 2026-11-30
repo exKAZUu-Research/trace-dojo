@@ -9927,6 +9927,23 @@ Future<void> main() async {
   expect(executeProgram('dart', source)).toMatchObject({ kind: 'executed', stdout: '[true]\n[true]\n' });
 });
 
+test('awaited collection elements release discarded turtles before the next element', () => {
+  const source = `Future<Turtle> make() async => Turtle(0, 1);
+Future<Turtle> makeLater() async { await null; return Turtle(0, 1); }
+int discard(Turtle turtle) => 1;
+Future<void> main() async {
+  final probe = Turtle(0, 0);
+  print([discard(await make()), probe.canMoveForward()]);
+  print([discard(await makeLater()), probe.canMoveForward()]);
+  print([for (var i = 0; i < 2; i++) if (i == 0) discard(await make()) else probe.canMoveForward()]);
+  print([await make(), probe.canMoveForward()].last);
+}`;
+  expect(executeProgram('dart', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, true]\n[1, true]\n[1, true]\nfalse\n',
+  });
+});
+
 test("a utf8.encoder stream gives each chunk's bytes in buffers of 1024, as the SDK fills them", () => {
   const source = `import 'dart:convert';
 Future<void> t(List<String> chunks) async =>

@@ -4,7 +4,7 @@ import { scopedMemberName } from '../classes';
 import { DartThrow, type Frame, type Runtime } from '../runtime';
 import type { DartType } from '../types';
 import { DartObject, NO_ARGUMENTS, type Value } from '../values';
-import { define } from './nativeSupport';
+import { define, nativeFunction } from './nativeSupport';
 
 type AsyncBody = (frame: Frame) => Generator<unknown, unknown, Value>;
 
@@ -230,6 +230,23 @@ interface LaterResumption {
 
 type LaterWork = LaterResumption | { continuation: Value };
 const laterWork = new WeakMap<Runtime, LaterWork[][]>();
+
+define('_SuspendState._resumeCallback', (runtime, self, [value, exception, stackTrace]) => {
+  const state = (self as DartObject).native as unknown as SuspendedBody & { object: DartObject };
+  const resumption: Resumption =
+    exception === undefined
+      ? { kind: 'next', value }
+      : { kind: 'throw', error: runtime.newThrow(exception, stackTrace) };
+  let pending = true;
+  const callback = nativeFunction(0, () => {
+    pending = false;
+    drainResumptions(runtime, { state, resumption });
+    return;
+  });
+  // The queued callback owns the result until delivery, then the resumed body owns it.
+  callback.native = { values: () => (pending ? [self, value, exception, stackTrace] : []) };
+  return callback;
+});
 
 define('_SuspendState._resume', (runtime, self, [value, exception, stackTrace]) => {
   const state = (self as DartObject).native as unknown as SuspendedBody & { object: DartObject };

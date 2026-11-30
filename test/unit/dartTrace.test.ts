@@ -591,6 +591,23 @@ void main() {
   expect(traceProgram('dart', reassigned, reassigned).finalTurtles).toEqual([{ x: 5, y: 6, color: '#', dir: 'N' }]);
 });
 
+test('exit in an event snapshots the suspended main and its live turtles', () => {
+  const program = `import 'dart:io';
+Future<void> main() async {
+  final count = 7;
+  final turtle = Turtle(0, 0);
+  Turtle(3, 3);
+  await Future<void>(() => exit(0));
+  print(turtle);
+}`;
+  const trace = traceProgram('dart', program, program);
+  expect(trace).toMatchObject({
+    finalVars: { count: 7 },
+    finalTurtles: [{ x: 0, y: 0 }],
+    uncaughtException: undefined,
+  });
+});
+
 test('Dart async functions record their steps where they resume, without the call that awaited them', () => {
   const program = `Future<int> walk(Turtle t, int n) async {
   for (var i = 0; i < n; i++) {

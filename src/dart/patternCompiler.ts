@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- Pattern kinds share their type, rooting, and binding helpers.
 import type { Expression, ListPatternElement, Pattern, RecordPatternField, Span } from './ast';
 import { nullPatternComparison } from './astWalk';
-import { type AwaitRequest, type GenEval, runSteps } from './awaitSteps';
+import { type AwaitRequest, evaluateSteps, type GenEval } from './awaitSteps';
 import { CallCompiler } from './callCompiler';
 import { type Compiled, type Eval, typeName } from './compilerBase';
 import { SHORTED } from './expressionCompiler';
@@ -180,8 +180,7 @@ export abstract class PatternCompiler extends CallCompiler {
       if (steps.length === 0) return { pattern, guard: guard.compiled.run, whenFalse: flow };
       const { run } = guard.compiled;
       const guardGen: GenEval = function* (frame) {
-        yield* runSteps(frame, steps);
-        return run(frame);
+        return yield* evaluateSteps(frame, steps, run);
       };
       return { pattern, guard: undefined, guardGen, whenFalse: flow };
     } finally {

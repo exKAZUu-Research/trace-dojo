@@ -3,12 +3,12 @@ import {
   AwaitRequest,
   type AwaitRoot,
   containsAwait,
+  evaluateSteps,
   type GenEval,
   type GuardedParts,
   newStaging,
   type Part,
   rootCovers,
-  runSteps,
   type Staging,
   suspensionStarts,
 } from './awaitSteps';
@@ -81,10 +81,10 @@ export abstract class AwaitCompiler extends CompilerBase {
     const precedes = parent.awaitStarts.some((start) => start >= expression.end);
     if (!compiled.gen && !(precedes && isLiftable(compiled))) return compiled;
     // A null-aware selector earlier in the chain shorts what follows it, so its step is guarded by the chain.
-    if (shorting.length === 0) return this.lift(root, parent, compiled);
+    if (shorting.length === 0) return this.lift(parent, compiled);
     const guarded: GuardedParts = { guard: (frame) => !shorting.some((test) => test(frame)), parts: [] };
     parent.steps.push(guarded);
-    return this.lift(root, { steps: guarded.parts, awaitStarts: parent.awaitStarts }, compiled);
+    return this.lift({ steps: guarded.parts, awaitStarts: parent.awaitStarts }, compiled);
   }
 
   /**
@@ -142,7 +142,7 @@ export abstract class AwaitCompiler extends CompilerBase {
     const root = this.awaitRoot;
     const staging = this.staging;
     if (root?.fn !== this.fn || !staging) return compiled;
-    return this.lift(root, staging, compiled);
+    return this.lift(staging, compiled);
   }
 
   /** Whether an expression awaits inside the statement being compiled, so that it must be compiled with steps. */
@@ -158,7 +158,7 @@ export abstract class AwaitCompiler extends CompilerBase {
     const root = this.awaitRoot;
     const staging = this.staging;
     if (root?.fn !== this.fn || !staging) return undefined;
-    return this.lift(root, staging, { type: DYNAMIC, run, isConst: false }).run;
+    return this.lift(staging, { type: DYNAMIC, run, isConst: false }).run;
   }
 
   protected compileAwait(expression: Extract<Expression, { kind: 'await' }>, context: DartType | undefined): Compiled {
@@ -184,8 +184,7 @@ export abstract class AwaitCompiler extends CompilerBase {
     const awaitedType = isFuture ? undefined : this.runtimeType(interfaceType(coreTypes.future, [type]));
     const { run } = operand;
     return awaitingCompiled(type, function* (frame) {
-      yield* runSteps(frame, steps);
-      const value = run(frame);
+      const value = yield* evaluateSteps(frame, steps, run);
       const { runtime } = frame;
       const isNotFuture = awaitedType !== undefined && !runtime.links.isValueOf(runtime, value, awaitedType(frame));
       return yield new AwaitRequest(value, isNotFuture);
@@ -247,10 +246,9 @@ export abstract class AwaitCompiler extends CompilerBase {
     }
   }
 
-  private lift(root: AwaitRoot, staging: Staging, compiled: Compiled): Compiled {
+  private lift(staging: Staging, compiled: Compiled): Compiled {
     const slot = this.fn.allocateSlot();
     this.fn.info.locals[slot] = { name: '\0', type: DYNAMIC };
-    root.slots.push(slot);
     staging.steps.push({ slot, run: compiled.gen ? undefined : compiled.run, gen: compiled.gen });
     return { ...compiled, gen: undefined, run: (frame) => (frame.locals[slot] as Cell).v };
   }
@@ -271,8 +269,7 @@ function withSteps(compiled: Compiled, steps: readonly Part[]): Compiled {
   return {
     ...compiled,
     *gen(frame: Frame) {
-      yield* runSteps(frame, steps);
-      return run(frame);
+      return yield* evaluateSteps(frame, steps, run);
     },
   };
 }

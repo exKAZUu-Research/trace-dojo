@@ -68,19 +68,40 @@ export interface AwaitRoot {
   /** The source ranges of the expressions the root evaluates, outside which no `await` can wait. */
   ranges: Span[];
   staging: Staging;
-  /** The hidden slots of all the root's steps, which each evaluation of the root clears when it ends. */
-  slots: number[];
+  cleanupSlots: number[];
 }
 
 export function newAwaitRoot(fn: FunctionContext, ranges: Span[], awaitStarts: number[]): AwaitRoot {
-  return { fn, ranges, staging: newStaging(awaitStarts), slots: [] };
+  return { fn, ranges, staging: newStaging(awaitStarts), cleanupSlots: [] };
 }
 
 export function newStaging(awaitStarts: readonly number[]): Staging {
   return { steps: [], awaitStarts };
 }
 
-export function* runSteps(frame: Frame, steps: readonly Part[]): Generator<AwaitRequest, void, Value> {
+export function evaluateSteps<T>(
+  frame: Frame,
+  steps: readonly Part[],
+  use: (frame: Frame) => T
+): Iterable<AwaitRequest, T, Value> {
+  if (steps.length === 0) return finished(use(frame));
+  return evaluateStepsThen(frame, steps, () => finished(use(frame)));
+}
+
+export function* evaluateStepsThen<T>(
+  frame: Frame,
+  steps: readonly Part[],
+  use: () => Iterable<AwaitRequest, T, Value>
+): Generator<AwaitRequest, T, Value> {
+  try {
+    yield* runSteps(frame, steps);
+    return yield* use();
+  } finally {
+    clearStepSlots(frame, steps);
+  }
+}
+
+function* runSteps(frame: Frame, steps: readonly Part[]): Generator<AwaitRequest, void, Value> {
   for (const step of steps) {
     if ('guard' in step) {
       if (step.guard(frame)) yield* runSteps(frame, step.parts);
@@ -88,6 +109,13 @@ export function* runSteps(frame: Frame, steps: readonly Part[]): Generator<Await
     }
     const value = step.gen ? yield* step.gen(frame) : (step.run as Eval)(frame);
     frame.locals[step.slot] = new Cell(value);
+  }
+}
+
+function clearStepSlots(frame: Frame, steps: readonly Part[]): void {
+  for (const step of steps) {
+    if ('guard' in step) clearStepSlots(frame, step.parts);
+    else frame.locals[step.slot] = undefined;
   }
 }
 
@@ -149,9 +177,7 @@ export function evaluateParts<T>(
   // A statement without steps, as every one in a generator without await is, runs at once: two generators for each
   // test of a sync* body's loop would cost it more than the loop.
   if (!root) return finished(run());
-  return evaluatePartsThen(frame, root, function* () {
-    return run();
-  });
+  return evaluatePartsThen(frame, root, () => finished(run()));
 }
 
 /** An iterable that has already returned `value`, which `yield*` reads without suspending. */
@@ -165,15 +191,14 @@ function finished<T>(value: T): Iterable<AwaitRequest, T, Value> {
 export function* evaluatePartsThen<T>(
   frame: Frame,
   root: AwaitRoot | undefined,
-  run: () => Generator<AwaitRequest, T, Value>
+  run: () => Iterable<AwaitRequest, T, Value>
 ): Generator<AwaitRequest, T, Value> {
   if (!root) return yield* run();
   const mark = frame.temporaries.length;
   try {
-    yield* runSteps(frame, root.staging.steps);
-    return yield* run();
+    return yield* evaluateStepsThen(frame, root.staging.steps, run);
   } finally {
-    for (const slot of root.slots) frame.locals[slot] = undefined;
+    for (const slot of root.cleanupSlots) frame.locals[slot] = undefined;
     frame.temporaries.length = mark;
   }
 }

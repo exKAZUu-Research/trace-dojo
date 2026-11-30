@@ -1,7 +1,14 @@
 // code-gauge-allow-file fileNcss -- Assignment targets share read and write dispatch.
 import type { CascadeSelector, CollectionElement, Expression, ForInBinding, Span, SwitchExpressionCase } from './ast';
 import { awaitingCompiled } from './awaitCompiler';
-import { type AwaitRequest, containsAwait, type GenEval, type Part, runSteps, runWithoutWaiting } from './awaitSteps';
+import {
+  type AwaitRequest,
+  containsAwait,
+  evaluateSteps,
+  evaluateStepsThen,
+  type GenEval,
+  runWithoutWaiting,
+} from './awaitSteps';
 import type { ClassInfo, Member } from './classes';
 import {
   type AddElement,
@@ -663,8 +670,7 @@ export abstract class AssignmentCompiler extends ControlCompiler {
       ...result,
       isConst: false,
       *gen(frame, add) {
-        yield* runSteps(frame, steps);
-        run(frame, add);
+        yield* evaluateSteps(frame, steps, () => run(frame, add));
       },
     };
   }
@@ -957,7 +963,12 @@ export abstract class AssignmentCompiler extends ControlCompiler {
           if (runWithoutWaiting(matches(frame))) result.body.run(frame, add);
           else otherwise?.run(frame, add);
         },
-        gen: conditionalElement(subjectSteps, matches, result.body, otherwise, guardGen !== undefined),
+        gen: conditionalElement(
+          (frame) => evaluateStepsThen(frame, subjectSteps, () => matches(frame)),
+          result.body,
+          otherwise,
+          subjectSteps.length > 0 || guardGen !== undefined
+        ),
       });
     }
     const {
@@ -981,12 +992,10 @@ export abstract class AssignmentCompiler extends ControlCompiler {
         else otherwise?.run(frame, add);
       },
       gen: conditionalElement(
-        steps,
-        function* (frame) {
-          return test(frame) === true;
-        },
+        (frame) => evaluateSteps(frame, steps, (frame) => test(frame) === true),
         consequent,
-        otherwise
+        otherwise,
+        steps.length > 0
       ),
     };
   }
@@ -1036,12 +1045,13 @@ export abstract class AssignmentCompiler extends ControlCompiler {
     const resolveElement = this.runtimeType(elementType);
     const gen: ElementGen = function* (frame, add) {
       const { runtime } = frame;
-      if (steps.length > 0) yield* runSteps(frame, steps);
-      const iterator = isAwait
-        ? runtime.links.construct(runtime, '_StreamIterator', '', [iterable.run(frame)], undefined, [
-            resolveElement(frame),
-          ])
-        : runtime.getProperty(source(frame), 'iterator', undefined);
+      const iterator = yield* evaluateSteps(frame, steps, (frame) =>
+        isAwait
+          ? runtime.links.construct(runtime, '_StreamIterator', '', [iterable.run(frame)], undefined, [
+              resolveElement(frame),
+            ])
+          : runtime.getProperty(source(frame), 'iterator', undefined)
+      );
       frame.temporaries.push(iterator);
       try {
         for (;;) {
@@ -1063,7 +1073,6 @@ export abstract class AssignmentCompiler extends ControlCompiler {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- The steps of the initializer, condition, and updates interleave with the loop.
-  // code-gauge-allow functionNcss -- The loop's flow analysis and its generator read best together.
   private compileCountedForElement(
     element: Extract<CollectionElement, { kind: 'forElement' }>,
     kind: 'list' | 'set' | 'map',
@@ -1084,26 +1093,27 @@ export abstract class AssignmentCompiler extends ControlCompiler {
     if (condition) this.flow = condition.flow.whenTrue;
     const body = this.compileCollectionElements([element.body], kind, elementContext, valueContext);
     types.push(...body.types);
-    const { result: updates, steps: updateSteps } = this.compileWithSteps(element.updates, () =>
-      element.updates.map((update) => this.compileExpression(update).run)
+    const updates = element.updates.map((update) =>
+      this.compileWithSteps(update, () => this.compileExpression(update).run)
     );
     const test = condition?.compiled.run;
     this.finishLoop(afterLoop);
     const gen: ElementGen = function* (frame, add) {
-      if (initSteps.length > 0) yield* runSteps(frame, initSteps);
-      initExec?.(frame);
+      if (initExec) yield* evaluateSteps(frame, initSteps, initExec);
       for (;;) {
-        if (testSteps.length > 0) yield* runSteps(frame, testSteps);
-        if (test && !test(frame)) return;
+        if (test && !(yield* evaluateSteps(frame, testSteps, test))) return;
         if (body.gen) yield* body.gen(frame, add);
         else body.run(frame, add);
         copyLoopCells(loopSlots, frame);
-        if (updateSteps.length > 0) yield* runSteps(frame, updateSteps);
-        for (const update of updates) update(frame);
+        for (const { result: update, steps } of updates) yield* evaluateSteps(frame, steps, update);
         frame.runtime.spend();
       }
     };
-    const awaits = initSteps.length > 0 || testSteps.length > 0 || updateSteps.length > 0 || body.gen !== undefined;
+    const awaits =
+      initSteps.length > 0 ||
+      testSteps.length > 0 ||
+      updates.some(({ steps }) => steps.length > 0) ||
+      body.gen !== undefined;
     return elementLoop(gen, awaits);
   }
 
@@ -1196,9 +1206,8 @@ export abstract class AssignmentCompiler extends ControlCompiler {
       span,
       false
     );
-    // A body that awaits runs in the statement's parts, so the cases' variables end with the statement's hidden slots
-    // when it throws, as they end with the switch when it does not.
-    if (awaits) this.awaitRoot?.slots.push(...compiledCases.flatMap((switchCase) => switchCase.slots));
+    // A staged arm can throw before the switch's final evaluation cleans up its bindings.
+    if (awaits) this.awaitRoot?.cleanupSlots.push(...compiledCases.flatMap((switchCase) => switchCase.slots));
     this.flow = after ?? before;
     const type = resultType ? branchesType(resultType, bodyTypes, context) : NEVER;
     return {
@@ -1265,15 +1274,13 @@ function elementLoop(gen: ElementGen, awaits: boolean): ElementCode {
 
 /** An `if` element that awaits, in its condition or its branches. */
 function conditionalElement(
-  steps: readonly Part[],
-  test: (frame: Frame) => Generator<AwaitRequest, boolean, Value>,
+  test: (frame: Frame) => Iterable<AwaitRequest, boolean, Value>,
   consequent: ElementCode,
   otherwise: ElementCode | undefined,
-  testWaits = false
+  testWaits: boolean
 ): ElementGen | undefined {
-  if (steps.length === 0 && !testWaits && !consequent.gen && !otherwise?.gen) return undefined;
+  if (!testWaits && !consequent.gen && !otherwise?.gen) return undefined;
   return function* (frame, add) {
-    yield* runSteps(frame, steps);
     if (yield* test(frame)) yield* runElement(consequent, frame, add);
     else if (otherwise) yield* runElement(otherwise, frame, add);
   };

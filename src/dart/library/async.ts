@@ -1124,21 +1124,11 @@ class _SuspendState {
     };
   }
   void _awaitCompletedFuture(_Future future) {
-    if (future._hasError) {
-      scheduleMicrotask(() {
-        final AsyncError asyncError = future._resultOrListeners;
-        _errorCallback!(asyncError.error, asyncError.stackTrace);
-      });
-    } else {
-      scheduleMicrotask(() {
-        _thenCallback!(future._resultOrListeners);
-      });
-    }
+    final error = future._hasError ? future._error : null;
+    scheduleMicrotask(_resumeCallback(error == null ? future._resultOrListeners : null, error?.error, error?.stackTrace));
   }
   void _awaitNotFuture(Object? object) {
-    scheduleMicrotask(() {
-      _thenCallback!(object);
-    });
+    scheduleMicrotask(_resumeCallback(object, null, null));
   }
   void _awaitUserDefinedFuture(Future future) {
     future.then((value) => _thenCallback!(value), onError: _errorCallback);
@@ -1208,6 +1198,7 @@ class _SuspendState {
     (_functionData as _AsyncStarStreamController).close();
   }
   external void _resume(Object? value, Object? exception, StackTrace? stackTrace);
+  external void Function() _resumeCallback(Object? value, Object? exception, StackTrace? stackTrace);
   external void _resumeLater(Object? value, Object? exception, StackTrace? stackTrace, void Function()? continuation);
 }
 ` +

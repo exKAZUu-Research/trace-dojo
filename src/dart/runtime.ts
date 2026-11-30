@@ -197,8 +197,7 @@ export class Runtime implements TracedRuntime<Frame> {
   links!: LibraryLinks;
   /** Objects `toString` is visiting, which collections print as `[...]` when they contain themselves. */
   readonly toStringVisiting: Value[] = [];
-  /** Runs when the entry point returns or throws, while its frame is still on the stack. */
-  onMainExit: (() => void) | undefined;
+  onMainExit: ((frame: Frame) => void) | undefined;
   /** Extra roots for garbage collection, such as the iterators of running loops. */
   readonly roots = new Set<() => Iterable<Value>>();
   private readonly activeCalls: {
@@ -255,16 +254,19 @@ export class Runtime implements TracedRuntime<Frame> {
       if (isEntry && frame.isSuspended) {
         this.suspendedEntry = frame;
       } else if (isEntry) {
-        // The entry point's frame still holds its variables, which the end of a trace shows.
-        const callback = this.onMainExit;
-        this.suspendedEntry = undefined;
-        this.onMainExit = undefined;
-        callback();
+        this.finishMain(frame);
       }
     }
     const top = this.frames.pop();
     if (top !== frame) throw new Error('The frames got out of order');
     if (frame.info.isAtomic) this.steps.completeAtomicCall();
+  }
+
+  finishMain(frame = this.suspendedEntry): void {
+    const callback = this.onMainExit;
+    this.suspendedEntry = undefined;
+    this.onMainExit = undefined;
+    if (frame) callback?.(frame);
   }
 
   get currentFrame(): Frame | undefined {

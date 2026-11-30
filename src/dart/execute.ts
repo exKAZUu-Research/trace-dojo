@@ -33,7 +33,7 @@ export function newRuntime(input?: ProgramInput): Runtime {
 /**
  * Runs `main` to its end or to an exception that escapes it.
  *
- * @param onMainExit Called when `main` returns or throws, while its frame still holds its locals.
+ * @param onMainExit Receives the entry frame when `main` ends or the event loop stops the run while it is suspended.
  */
 export function runProgram(
   runtime: Runtime,
@@ -43,19 +43,14 @@ export function runProgram(
   runtime.recordShapes.registerDeclarations(program.recordFieldNames);
   runtime.globals = initialGlobals(program.globals);
   let finalTurtles: ProgramRun['finalTurtles'] = [];
-  const recordEnd = (): void => {
-    const frame = runtime.frames.at(-1);
-    if (frame) onMainExit?.(frame);
+  runtime.onMainExit = (frame) => {
+    onMainExit?.(frame);
+    // Keep the cells rooted for work after main and for the final collection when main was suspended.
+    const cells = [...frame.locals, ...frame.captured];
+    runtime.roots.add(() => cells.map((cell) => cell?.v));
     runtime.collectGarbage();
     finalTurtles = runtime.world.turtleTraces();
-    // Main's variables stay reached for the work after it, through their cells, which closures that run later may
-    // assign, so that the turtles the trace ends with are the ones the variables hold then, as a synchronous run's are.
-    if (frame) {
-      const cells = [...frame.locals, ...frame.captured];
-      runtime.roots.add(() => cells.map((cell) => cell?.v));
-    }
   };
-  runtime.onMainExit = recordEnd;
   let uncaughtException: string | undefined;
   try {
     const result = runMain(runtime, program);
@@ -67,10 +62,8 @@ export function runProgram(
     uncaughtException = describeUncaught(runtime, error);
   }
   uncaughtException = unfinishedCharacter(runtime) ?? uncaughtException;
-  if (runtime.onMainExit) {
-    runtime.onMainExit = undefined;
-    finalTurtles = runtime.world.turtleTraces();
-  } else if (runtime.events.hasRun) {
+  runtime.finishMain();
+  if (runtime.events.hasRun) {
     // Callbacks that ran after `main` returned may have moved turtles.
     runtime.collectGarbage();
     finalTurtles = runtime.world.turtleTraces();
