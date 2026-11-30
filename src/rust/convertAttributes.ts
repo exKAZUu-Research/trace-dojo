@@ -142,7 +142,7 @@ export function checkEnumRepr(attrs: Attributes, isFieldless: boolean, variants:
 /**
  * Checks the representations of a struct: `packed` without `align` (E0587), and `transparent` with at most one field
  * that is not zero-sized (E0690). Only fields whose written types are surely sized count: a program's own type may be
- * zero-sized (`struct Marker;`), which its written path does not tell.
+ * zero-sized (`struct Marker;`), which its written path does not tell, unlike a primitive or std's `String`.
  */
 export function checkStructRepr(attrs: Attributes, fields: readonly FieldAst[], span: Span): void {
   const hints = attrs.reprHints ?? [];
@@ -165,13 +165,20 @@ function surelySized(type: TypeAst): boolean {
       return type.elems.some(surelySized);
     }
     case 'path': {
-      return type.path.segments.length === 1 && PRIMITIVE_TYPES.has(type.path.segments[0].name);
+      const name = type.path.segments.at(-1)?.name ?? '';
+      return PRIMITIVE_TYPES.has(name) || SIZED_STD_TYPES.has(name);
+    }
+    case 'array': {
+      return !(type.len.kind === 'int' && type.len.value === 0n) && surelySized(type.elem);
     }
     default: {
       return false;
     }
   }
 }
+
+/** std's types that always have a size, whatever their arguments (a pointer, a length, a tag). */
+const SIZED_STD_TYPES = new Set(['String', 'Vec', 'Box', 'Option', 'Rc', 'Arc', 'VecDeque', 'HashMap', 'HashSet']);
 
 const PRIMITIVE_TYPES = new Set([
   'i8',
