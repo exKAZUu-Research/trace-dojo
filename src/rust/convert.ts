@@ -227,7 +227,6 @@ export class Converter extends ExpressionConverter {
     const words = modifiers?.text.split(/\s+/) ?? [];
     const isConst = words.includes('const');
     const isUnsafe = words.includes('unsafe');
-    if (isUnsafe) this.attributes.checkUnsafeCode(node, 'unsafe fn ');
     const isAsync = words.includes('async');
     if (modifiers) {
       const text = modifiers.text;
@@ -679,11 +678,9 @@ export class Converter extends ExpressionConverter {
     };
     const generics = this.generics(node);
     this.withEnclosingGenerics(generics, () => members(node.childForFieldName('body')));
-    const isUnsafe = node.children.some((child) => child.type === 'unsafe');
-    if (isUnsafe) this.attributes.checkUnsafeCode(node, 'unsafe impl ');
     return {
       kind: 'impl',
-      isUnsafe,
+      isUnsafe: node.children.some((child) => child.type === 'unsafe'),
       span,
       generics,
       trait: trait ? this.typePath(trait) : undefined,

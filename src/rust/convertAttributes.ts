@@ -159,30 +159,6 @@ function isZeroSized(type: TypeAst): boolean {
   return type.kind === 'path' && type.path.segments.at(-1)?.name === 'PhantomData';
 }
 
-/**
- * The source range a lint attribute covers: an inner one's module, block or file, and an outer one's item, statement
- * or field after it.
- */
-function lintScope(attribute: Node): { start: number; end: number } {
-  const parent = attribute.parent;
-  if (attribute.type === 'inner_attribute_item' || parent?.type.startsWith('attributed_')) {
-    return {
-      start: parent ? sourceOffset(parent.startPosition) : 0,
-      end: parent ? sourceOffset(parent.endPosition) : Infinity,
-    };
-  }
-  const end = attribute.nextNamedSibling ?? attribute;
-  return { start: sourceOffset(attribute.startPosition), end: sourceOffset(end.endPosition) };
-}
-
-/**
- * A position comparable across the file and the code reparsed from it: a macro's arguments and expansion are parsed
- * again with padding that keeps the rows and columns of the source, not its byte offsets.
- */
-export function sourceOffset(point: { row: number; column: number }): number {
-  return point.row * 2 ** 24 + point.column;
-}
-
 /** `#[unsafe(...)]` wraps an attribute that needs it (`no_mangle`, ...). */
 function checkUnsafeWrapper(args: Node | null, span: Span): void {
   const wrapped = args?.namedChildren.find((child) => child.type === 'identifier')?.text;
@@ -200,9 +176,6 @@ function attributeName(node: Node): string | undefined {
 }
 
 export class AttributeReader {
-  /** The source ranges whose `allow`, `deny` or `forbid` attribute sets the `unsafe_code` lint, each denying it or not. */
-  private readonly unsafeCodeLevels: { start: number; end: number; denied: boolean; forbidden: boolean }[] = [];
-
   constructor(
     private readonly span: (node: Node) => Span,
     private readonly reparseAttributes: (text: string) => Node[]
@@ -237,16 +210,6 @@ export class AttributeReader {
    * Checks an inner attribute (`#![...]`), which applies to the module or block it is in, telling whether that stays
    * (`#![cfg(test)]` removes it).
    */
-  /** Rejects unsafe code where the crate's `#![deny(unsafe_code)]` or `#![forbid(unsafe_code)]` denies it. */
-  checkUnsafeCode(node: Node, what: string): void {
-    let innermost: { start: number; denied: boolean } | undefined;
-    for (const level of this.unsafeCodeLevels) {
-      const covers = level.start <= sourceOffset(node.startPosition) && sourceOffset(node.endPosition) <= level.end;
-      if (covers && (!innermost || level.start >= innermost.start)) innermost = level;
-    }
-    if (innermost?.denied) syntaxError(this.span(node), `unsafe_code を禁じているので、${what}は書けません。`);
-  }
-
   readInner(node: Node): boolean {
     if (isComment(node)) return true;
     return this.apply(node, { derives: [] });
@@ -335,25 +298,12 @@ export class AttributeReader {
     }
   }
 
-  /** Records where a lint attribute sets `unsafe_code`, which this interpreter checks; it leaves other lints be. */
+  /** `deny(unsafe_code)` and `forbid(unsafe_code)` are unavailable; this leaves every other lint level be. */
   private readLintLevel(node: Node, level: string, args: Node | null): void {
     const lints = argumentNodes(args?.namedChildren ?? []).map((part) => part.text);
-    if (!lints.includes('unsafe_code')) return;
-    const scope = lintScope(node);
-    const forbidden = this.unsafeCodeLevels.some(
-      (outer) => outer.forbidden && outer.start <= scope.start && scope.end <= outer.end
-    );
-    if (forbidden && level !== 'deny' && level !== 'forbid') {
-      syntaxError(
-        this.span(node),
-        `#[${level}(unsafe_code)] は、その外側の forbid(unsafe_code) と矛盾します（E0453）。`
-      );
+    if ((level === 'deny' || level === 'forbid') && lints.includes('unsafe_code')) {
+      unavailable(this.span(node), `unsafe のコードを禁じる属性（#[${level}(unsafe_code)]）`);
     }
-    this.unsafeCodeLevels.push({
-      ...scope,
-      denied: level === 'deny' || level === 'forbid',
-      forbidden: level === 'forbid',
-    });
   }
 
   private derive(node: Node, args: Node | null, attrs: Attributes): void {
