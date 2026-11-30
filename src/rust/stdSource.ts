@@ -948,7 +948,7 @@ pub mod rc {
     impl<T> From<Vec<T>> for Rc<[T]> { fn from(items: Vec<T>) -> Rc<[T]>; }
     pub struct Weak<T>;
     impl<T> Weak<T> {
-        pub fn new() -> Weak<T>;
+        pub const fn new() -> Weak<T>;
         pub fn upgrade(&self) -> Option<Rc<T>>;
         pub fn strong_count(&self) -> usize;
         pub fn weak_count(&self) -> usize;
@@ -958,7 +958,7 @@ pub mod rc {
 pub mod cell {
     pub struct RefCell<T>;
     impl<T> RefCell<T> {
-        pub fn new(value: T) -> RefCell<T>;
+        pub const fn new(value: T) -> RefCell<T>;
         pub fn borrow(&self) -> Ref<'_, T>;
         pub fn borrow_mut(&self) -> RefMut<'_, T>;
         pub fn replace(&self, t: T) -> T;
@@ -973,7 +973,7 @@ pub mod cell {
     pub struct RefMut<'b, T>;
     pub struct Cell<T>;
     impl<T> Cell<T> {
-        pub fn new(value: T) -> Cell<T>;
+        pub const fn new(value: T) -> Cell<T>;
         pub fn get(&self) -> T where T: Copy;
         pub fn set(&self, val: T);
         pub fn replace(&self, val: T) -> T;
@@ -1752,7 +1752,7 @@ pub mod sync {
     }
     pub struct Weak<T>;
     impl<T> Weak<T> {
-        pub fn new() -> Weak<T>;
+        pub const fn new() -> Weak<T>;
         pub fn upgrade(&self) -> Option<Arc<T>>;
         pub fn strong_count(&self) -> usize;
         pub fn weak_count(&self) -> usize;
@@ -1763,7 +1763,7 @@ pub mod sync {
     impl<T> From<Vec<T>> for Arc<[T]> { fn from(items: Vec<T>) -> Arc<[T]>; }
     pub struct Mutex<T>;
     impl<T> Mutex<T> {
-        pub fn new(value: T) -> Mutex<T>;
+        pub const fn new(value: T) -> Mutex<T>;
         pub fn lock(&self) -> LockResult<MutexGuard<'_, T>>;
         pub fn try_lock(&self) -> Result<MutexGuard<'_, T>, TryLockError<MutexGuard<'_, T>>>;
         pub fn into_inner(self) -> LockResult<T>;
@@ -1774,7 +1774,7 @@ pub mod sync {
     pub struct MutexGuard<'a, T>;
     pub struct Condvar { inner: () }
     impl Condvar {
-        pub fn new() -> Condvar;
+        pub const fn new() -> Condvar;
         pub fn wait<'a, T>(&self, guard: MutexGuard<'a, T>) -> LockResult<MutexGuard<'a, T>>;
         pub fn wait_while<'a, T, F: FnMut(&mut T) -> bool>(&self, guard: MutexGuard<'a, T>, condition: F) -> LockResult<MutexGuard<'a, T>>;
         pub fn notify_one(&self);
@@ -1782,7 +1782,7 @@ pub mod sync {
     }
     pub struct RwLock<T>;
     impl<T> RwLock<T> {
-        pub fn new(value: T) -> RwLock<T>;
+        pub const fn new(value: T) -> RwLock<T>;
         pub fn read(&self) -> LockResult<RwLockReadGuard<'_, T>>;
         pub fn write(&self) -> LockResult<RwLockWriteGuard<'_, T>>;
         pub fn into_inner(self) -> LockResult<T>;

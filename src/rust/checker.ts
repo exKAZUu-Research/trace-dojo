@@ -535,6 +535,8 @@ export class Checker {
       this.fnContexts.set(def, this.body.fn);
       this.coverageChecks.set(def, this.body.coverage);
       this.coerceExpr(ast.value, def.type);
+      // Every thread may read a static, unless it is `mut` and each access is `unsafe` (E0277).
+      if (ast.isStatic && !ast.isMutable) this.requireTrait(def.type, 'Sync', ast.span);
       this.finishBody(ast.span);
       checkConstOperations(ast.value, this.annotations);
       new BorrowChecker(this.annotations, this.solver, this.budget, true).checkConst(ast.value, this.body.fn);
