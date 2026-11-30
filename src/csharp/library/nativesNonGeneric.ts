@@ -9,6 +9,7 @@ import { SortedState } from './nativesSorted';
 import {
   collectionElements,
   copyElements,
+  DICTIONARY_OUTSIDE_MESSAGES,
   objectComparison,
   objectEnumerator,
   objectEquality,
@@ -254,7 +255,12 @@ for (const name of Object.keys(HASHTABLE_VIEWS)) {
   defineNatives({
     [`${prefix}.get_Count`]: (_call, receiver) => stateOf<HashtableView>(receiver).count,
     [`${prefix}.GetEnumerator`]: (call, receiver) =>
-      objectEnumerator(call, () => stateOf<HashtableView>(receiver).enumerate(), [receiver]),
+      objectEnumerator(
+        call,
+        () => stateOf<HashtableView>(receiver).enumerate(),
+        [receiver],
+        DICTIONARY_OUTSIDE_MESSAGES
+      ),
   });
 }
 
@@ -502,7 +508,7 @@ for (const name of ['KeyList', 'ValueList'] as const) {
     [`${prefix}.Contains`]: (call, receiver, [value]) => indexOf(call, receiver, value as Value) >= 0,
     [`${prefix}.IndexOf`]: (call, receiver, [value]) => indexOf(call, receiver, value as Value),
     [`${prefix}.GetEnumerator`]: (call, receiver) =>
-      objectEnumerator(call, () => columnOf(receiver).enumerate(), [receiver]),
+      objectEnumerator(call, () => columnOf(receiver).enumerate(), [receiver], DICTIONARY_OUTSIDE_MESSAGES),
   });
 }
 

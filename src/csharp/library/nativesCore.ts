@@ -23,6 +23,7 @@ import {
   enumText,
   exceptionMessage,
   exceptionText,
+  floatHash,
   hashOf,
   identityHash,
   primitiveHash,
@@ -571,7 +572,7 @@ for (const [name, special] of [
       const b = unboxed(other as Value) as number;
       return a === b || (Number.isNaN(a) && Number.isNaN(b));
     },
-    [`${prefix}.GetHashCode`]: (_call, receiver) => primitiveHash(unboxed(receiver)) ?? 0,
+    [`${prefix}.GetHashCode`]: (_call, receiver) => floatHash(unboxed(receiver) as number, special === 'float'),
     [`${prefix}.CompareTo`]: (_call, receiver, [other]) => {
       if (other === undefined) return 1;
       // `CompareTo(object)` receives a box, which must hold the same type; `CompareTo(double)` receives the number.

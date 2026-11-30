@@ -1,3 +1,4 @@
+import { CompileError } from '../../interpreter/diagnostics';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { runtimeTypeName, valuesEqual } from '../objects';
 import type { MethodSymbol, Type } from '../types';
@@ -42,8 +43,21 @@ const ARRAY_LIST = 'System.Collections.ArrayList';
 const READ_ONLY_MESSAGE = 'Collection is read-only.';
 const FIXED_SIZE_MESSAGE = 'Collection was of a fixed size.';
 
+/**
+ * The list a `GetRange` came from and that list's version then. .NET's range is a view, which any change of the list
+ * makes invalid; here it is a copy, which reads alike until then, so a change through the range is unavailable.
+ */
+const rangeOrigins = new WeakMap<ListState, { list: ListState; version: number }>();
+
 function arrayListOf(value: Value): ListState {
-  return stateOf<ListState>(value);
+  const state = stateOf<ListState>(value);
+  const origin = rangeOrigins.get(state);
+  if (origin && origin.list.version !== origin.version)
+    fail(
+      'System.InvalidOperationException',
+      'This range in the underlying list is invalid. A possible cause is that elements were removed.'
+    );
+  return state;
 }
 
 /** Which of `ArrayList.ReadOnly` and `ArrayList.FixedSize` made a wrapper, which shares the list it wraps. */
@@ -54,6 +68,8 @@ function wrapperOf(receiver: Value): 'ReadOnlyArrayList' | 'FixedSizeArrayList' 
 
 /** Rejects a change to the elements of a read-only list, or with `resizes` to the count of a fixed-size one. */
 function checkWritable(receiver: Value, resizes: boolean): void {
+  if (rangeOrigins.has(stateOf<ListState>(receiver)))
+    throw new CompileError([{ row: 0, message: 'ArrayList.GetRange の範囲の変更は、この採点環境では使えません。' }]);
   const wrapper = wrapperOf(receiver);
   if (wrapper === 'ReadOnlyArrayList') fail('System.NotSupportedException', READ_ONLY_MESSAGE);
   if (wrapper === 'FixedSizeArrayList' && resizes) fail('System.NotSupportedException', FIXED_SIZE_MESSAGE);
@@ -254,7 +270,10 @@ const arrayListNatives: Record<string, NativeMethod> = {
     checkRange(call, index as number, count as number, items.length);
     const range = items.slice(index as number, (index as number) + (count as number));
     call.frame.runtime.allocateSlots(range.length);
-    return newArrayList(call, range);
+    const list = newArrayList(call, range);
+    const origin = arrayListOf(receiver);
+    rangeOrigins.set(arrayListOf(list), { list: origin, version: origin.version });
+    return list;
   },
   [`${ARRAY_LIST}.IndexOf(object?)`]: (call, receiver, [value]) =>
     indexOfValue(call, arrayListOf(receiver).items, value as Value),

@@ -105,11 +105,30 @@ export function setNative(receiver: Value, state: unknown): Value {
 }
 
 /** An `IEnumerator` over a collection's elements, which starts over on `Reset`. */
-export function objectEnumerator(call: NativeCall, enumerate: () => Iterator<Value>, holds: Value[]): CsObject {
+export function objectEnumerator(
+  call: NativeCall,
+  enumerate: () => Iterator<Value>,
+  holds: Value[],
+  outsideMessages: { before: string; after: string } = OUTSIDE_MESSAGES
+): CsObject {
   const enumerator = new CsObject(libraryType(call, 'System.Linq.Internal.Enumerator', [objectType(call)]), []);
-  enumerator.native = new LibraryEnumerator(enumerate(), holds, enumerate);
+  const state = new LibraryEnumerator(enumerate(), holds, enumerate);
+  state.outsideMessages = outsideMessages;
+  enumerator.native = state;
   return enumerator;
 }
+
+/** What `Current` of a non-generic list's, queue's, or stack's enumerator throws outside its elements. */
+const OUTSIDE_MESSAGES = {
+  before: 'Enumeration has not started. Call MoveNext.',
+  after: 'Enumeration already finished.',
+};
+
+/** What `Current` of the enumerator of a dictionary's keys or values throws outside them, in either place. */
+export const DICTIONARY_OUTSIDE_MESSAGES = {
+  before: 'Enumeration has either not started or has already finished.',
+  after: 'Enumeration has either not started or has already finished.',
+};
 
 /**
  * The elements of an `ICollection` argument, which must not be null, as objects: the values of a typed collection,
