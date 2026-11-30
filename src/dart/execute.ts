@@ -4,6 +4,7 @@ import type { ProgramExecution, ProgramRun } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { CompiledProgram } from './compiler';
 import { initialGlobals, topLevelFunctionClosure } from './declarationRuntime';
+import { isPendingEntryFuture } from './library/nativeAsync';
 import { requireFinishedCharacter } from './library/nativeOthers';
 import { UnavailableFeatureError } from './library/nativeSupport';
 import { parseDart } from './parse';
@@ -57,10 +58,10 @@ export function runProgram(
   runtime.onMainExit = recordEnd;
   let uncaughtException: string | undefined;
   try {
-    runMain(runtime, program);
+    const result = runMain(runtime, program);
     runtime.events.run();
-    if (runtime.isMainAwaiting) {
-      uncaughtException = 'Unhandled exception:\nDeadlock: main is waiting with no events left to run.';
+    if (isPendingEntryFuture(runtime, result)) {
+      uncaughtException = 'Unhandled exception:\nDeadlock: main has an unresolved future with no events left to run.';
     }
   } catch (error) {
     uncaughtException = describeUncaught(runtime, error);
@@ -91,21 +92,20 @@ function unfinishedCharacter(runtime: Runtime): string | undefined {
   }
 }
 
-function runMain(runtime: Runtime, program: CompiledProgram): void {
+function runMain(runtime: Runtime, program: CompiledProgram): Value {
   const { main } = program;
   if (main.type.typeParams.length > 0) {
-    runtime.callValue(
+    return runtime.callValue(
       topLevelFunctionClosure(runtime, main),
       { positional: [], named: undefined, invocation: 'dynamic' },
       [],
       undefined
     );
-    return;
   }
   const args: Value[] = [];
   if (program.mainTakesArguments) args.push(new DartList(coreTypes.list, interfaceType(coreTypes.string), [], true));
   if (main.type.positional.length > 1) args.push(undefined);
-  (main.impl as Callable)(
+  return (main.impl as Callable)(
     runtime,
     undefined,
     { positional: args, named: undefined, invocation: 'dynamic' },

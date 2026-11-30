@@ -10781,6 +10781,23 @@ Future<void> main() async {
   expect(result.kind === 'executed' && result.uncaughtException).toContain('Deadlock');
 });
 
+test('Dart detects unresolved futures returned by main through a chain', () => {
+  const program = `import 'dart:async';
+Future<void> main() async {
+  final first = Completer<void>();
+  final last = Completer<void>();
+  first.complete(last.future);
+  return first.future;
+}`;
+  const deadlocked = executeProgram('dart', program);
+  expect(deadlocked.kind === 'executed' && deadlocked.uncaughtException).toContain('Deadlock');
+  const finished = executeProgram(
+    'dart',
+    program.replace('return first.future;', 'Timer.run(last.complete); return first.future;')
+  );
+  expect(finished).toMatchObject({ kind: 'executed', uncaughtException: undefined });
+});
+
 test.each([
   'int f() async => 1;',
   'void g() { await null; }',

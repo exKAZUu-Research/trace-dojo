@@ -3,7 +3,7 @@ import { AwaitRequest, LISTENER_CANCELLED, YieldEachRequest } from '../awaitStep
 import { scopedMemberName } from '../classes';
 import { DartThrow, type Frame, type Runtime } from '../runtime';
 import type { DartType } from '../types';
-import type { DartObject, Value } from '../values';
+import { DartObject, type Value } from '../values';
 import { define } from './nativeSupport';
 
 type AsyncBody = (frame: Frame) => Generator<unknown, unknown, Value>;
@@ -32,6 +32,14 @@ interface SuspendedBody {
   values(): Iterable<Value>;
 }
 
+export function isPendingEntryFuture(runtime: Runtime, value: Value): boolean {
+  return (
+    value instanceof DartObject &&
+    value.cls === runtime.links.classNamed('_Future') &&
+    runtime.getProperty(value, asyncMember('_hasPendingResult'), undefined) === true
+  );
+}
+
 /** Starts an `async` function's body in its frame, which runs until its first `await`, and returns its future. */
 export function startAsync(frame: Frame, valueType: DartType, body: AsyncBody): Value {
   const { runtime } = frame;
@@ -40,7 +48,7 @@ export function startAsync(frame: Frame, valueType: DartType, body: AsyncBody): 
   // The caller leaves the frame once this returns; nothing waits on the new future that could resume inside it.
   let next: Resumption | undefined = { kind: 'next', value: undefined };
   while (next) next = perform(runtime, state, advanceTask(state, next));
-  if (state.generator) frame.suspension = 'future';
+  frame.isSuspended = state.generator !== undefined;
   return future;
 }
 
@@ -49,7 +57,7 @@ export function startAsyncStar(frame: Frame, elementType: DartType, body: AsyncB
   const { runtime } = frame;
   const controller = runtime.links.construct(runtime, '_AsyncStarStreamController', '', [], undefined, [elementType]);
   const state = suspendState(runtime, controller, frame, body, true);
-  frame.suspension = 'stream';
+  frame.isSuspended = true;
   return runtime.invoke(
     state.object,
     asyncMember('_startAsyncStar'),
@@ -274,7 +282,7 @@ function resume(runtime: Runtime, state: SuspendedBody & { object: DartObject },
     try {
       outcome = advanceTask(state, next);
     } finally {
-      frame.suspension = state.generator ? (state.isStar ? 'stream' : 'future') : undefined;
+      frame.isSuspended = state.generator !== undefined;
       runtime.exit(frame);
     }
     // The body has left its frame, so that code its future or stream runs now does not run inside it.

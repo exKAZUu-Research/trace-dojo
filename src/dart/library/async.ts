@@ -454,6 +454,13 @@ class _Future<T> implements Future<T> {
   bool get _mayAddListener => _state <= (_statePendingComplete | _stateIgnoreError);
   bool get _isChained => (_state & _stateChained) != 0;
   bool get _isComplete => (_state & (_stateValue | _stateError)) != 0;
+  bool get _hasPendingResult {
+    _Future source = this;
+    while (source._isChained) {
+      source = source._chainSource;
+    }
+    return !source._isComplete;
+  }
   bool get _hasError => (_state & _stateError) != 0;
   bool get _ignoreError => (_state & _stateIgnoreError) != 0;
   void _setChained(_Future source) {
