@@ -180,10 +180,6 @@ define('_closeStream', (runtime, _receiver, [isError]) => {
   return;
 });
 
-/**
- * The bytes of a character each standard stream's writes split, which wait for the rest of it, the one pending
- * state of a standard stream, as a file sink's decoder holds its own.
- */
 const pendingStandardBytes = new WeakMap<Runtime, { out: number[]; err: number[] }>();
 
 function pendingBytesOf(runtime: Runtime, isError: Value): number[] {
