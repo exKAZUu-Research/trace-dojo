@@ -8934,6 +8934,18 @@ fn main() { let mut data = vec![1, 2, 3]; let it = scaled(&data, "x"); data.push
 fn main() { let v = vec![1]; let mut w = vec![2, 3]; let it = f(&v, &w); w.push(4); for x in it { println!("{x}"); } }`,
     undefined,
   ],
+  [
+    'a closure parameter lifetime without a declared bound goes first',
+    `fn counter<'a, 'b>(base: &'a i32, _label: &'b str) -> impl Fn(&'b str) -> usize + 'a { let n = *base as usize; move |s: &str| s.len() + n }
+fn main() { let base = 3; let f; { let label = String::from("x"); f = counter(&base, &label); } println!("{}", f("abc")); }`,
+    '6',
+  ],
+  [
+    'a closure parameter lifetime declared to outlive the bound goes first',
+    `fn counter<'a, 'b: 'a>(base: &'a i32, _label: &'b str) -> impl Fn(&'b str) -> usize + 'a { let n = *base as usize; move |s: &str| s.len() + n }
+fn main() { let base = 3; let f; { let label = String::from("x"); f = counter(&base, &label); } println!("{}", f("abc")); }`,
+    undefined,
+  ],
 ])('an impl Trait + lifetime result borrows from what it names: %s', (_name, program, stdout) => {
   const execution = executeProgram('rust', program);
   if (stdout === undefined) expect(execution.kind).toBe('compileError');

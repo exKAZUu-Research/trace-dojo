@@ -1,0 +1,19 @@
+import { childTypes, shallow, type TraitRef, type Type } from './types';
+
+/**
+ * The lifetimes a bound of an `impl Trait` names in its arguments and associated types, and those its `Fn` sugar's
+ * parameters and result name (its own elided ones being the sugar's).
+ */
+export function boundLifetimes(bound: TraitRef): (string | undefined)[] {
+  const types = [...bound.args, ...(bound.item ? [bound.item] : []), ...(bound.assoc?.values() ?? [])];
+  const sugarTypes = bound.fnSig ? [...bound.fnSig.params, bound.fnSig.ret] : [];
+  const sugar = sugarTypes.flatMap(lifetimeNames).filter((name) => name !== undefined && name !== "'_");
+  return [...types.flatMap(lifetimeNames), ...sugar];
+}
+
+export function lifetimeNames(type: Type): (string | undefined)[] {
+  const t = shallow(type);
+  const own = t.kind === 'ref' ? [t.lifetime] : t.kind === 'adt' ? (t.lifetimes ?? []) : [];
+  if (t.kind === 'dyn' && t.lifetime) own.push(t.lifetime);
+  return [...own, ...childTypes(t).flatMap((child) => lifetimeNames(child))];
+}

@@ -1,4 +1,5 @@
 import type { TypeAst } from './ast';
+import { boundLifetimes, lifetimeNames } from './boundLifetimes';
 import { wrapSelf } from './checkerCalls';
 import { normalize } from './infer';
 import type { Module } from './items';
@@ -227,7 +228,7 @@ export class SignatureInstance {
     if (this.bindReferenceObject(t, actual, invariant, elided, inputRegions)) return;
     const recurse = (type: Type, layout: Layout, inv: boolean): void =>
       this.bindOutputPart(type, layout, inv, elided, inputRegions);
-    if (t.kind === 'dyn') this.bindDynTrait(t.trait, actual);
+    if (t.kind === 'dyn') this.bindDynTrait(t.trait, t.lifetime, actual);
     if ((t.kind === 'dyn' && t.lifetime) || forEachPart(t, actual, invariant, recurse)) return;
     // An `impl Trait` result: it may borrow from any input.
     for (const a of inputRegions) for (const b of regionsOf(actual)) edge(a, b);
@@ -250,8 +251,10 @@ export class SignatureInstance {
   }
 
   /** A `dyn Trait` result also borrows from what its trait names (`Box<dyn Fn(&'b i32) -> i32>`). */
-  private bindDynTrait(trait: TraitRef, actual: Layout): void {
-    const named = boundLifetimes(trait).filter((name): name is string => name !== undefined && name !== "'_");
+  private bindDynTrait(trait: TraitRef, lifetime: string | undefined, actual: Layout): void {
+    const named = this.namedOutliving([trait], lifetime ? [lifetime] : []).filter(
+      (name): name is string => name !== undefined && name !== "'_"
+    );
     // The named lifetimes only outlive the result, which an invariant edge would make them equal to (and so `'static`
     // for a `dyn` whose object lifetime is the default).
     for (const name of named) for (const region of regionsOf(actual)) this.outlives(this.lifetime(name), region);
@@ -271,7 +274,7 @@ export class SignatureInstance {
     const written = opaque.outlives;
     this.bindItemBounds(written, actual, elided);
     // What the bounds' types name borrows too (`impl Iterator<Item = &'b i32> + 'a` holds `&'b` items).
-    const named = [...written, ...opaque.bounds.flatMap(boundLifetimes)];
+    const named = [...written, ...this.namedOutliving(opaque.bounds, written)];
     const names = named.flatMap((each) => (each === undefined || each === "'_" ? (elided ?? []) : each));
     if (written.length === 0 || names.length < named.length) return false;
     const params = [...this.params.values()].flatMap((layout) => regionsOf(layout));
@@ -418,6 +421,21 @@ export class SignatureInstance {
       }
       for (const target of outlived) for (const region of regionsOf(layout)) this.outlives(region, target);
     }
+  }
+
+  /**
+   * The lifetimes the types of an `impl Trait`'s or a `dyn`'s bounds name (`Item = &'b i32`, `Fn(&'b i32)`) that bind
+   * the result: an elided one, which is an input's, and a named one the function declares to outlive one of `shorter`
+   * (`'b: 'a` for `+ 'a`), which the result living for `'a` keeps alive. Another named one may shrink to the result's
+   * and so binds nothing.
+   */
+  private namedOutliving(bounds: readonly TraitRef[], shorter: readonly string[]): (string | undefined)[] {
+    const declared = this.fn.ast?.generics.lifetimeBounds ?? [];
+    const outlives = (name: string): boolean =>
+      declared.some((each) => each.name === name && each.outlives.some((other) => shorter.includes(other)));
+    return bounds
+      .flatMap(boundLifetimes)
+      .filter((name) => name === undefined || name === "'_" || shorter.includes(name) || outlives(name));
   }
 
   private lifetimeBounds(param: TypeParam): string[] {
@@ -647,24 +665,6 @@ function forEachPart(
 }
 
 /** The lifetimes a type names, with undefined for each it leaves out. */
-/**
- * The lifetimes a bound of an `impl Trait` names in its arguments and associated types, and those its `Fn` sugar's
- * parameters and result name (its own elided ones being the sugar's).
- */
-function boundLifetimes(bound: TraitRef): (string | undefined)[] {
-  const types = [...bound.args, ...(bound.item ? [bound.item] : []), ...(bound.assoc?.values() ?? [])];
-  const sugarTypes = bound.fnSig ? [...bound.fnSig.params, bound.fnSig.ret] : [];
-  const sugar = sugarTypes.flatMap(lifetimeNames).filter((name) => name !== undefined && name !== "'_");
-  return [...types.flatMap(lifetimeNames), ...sugar];
-}
-
-function lifetimeNames(type: Type): (string | undefined)[] {
-  const t = shallow(type);
-  const own = t.kind === 'ref' ? [t.lifetime] : t.kind === 'adt' ? (t.lifetimes ?? []) : [];
-  if (t.kind === 'dyn' && t.lifetime) own.push(t.lifetime);
-  return [...own, ...childTypes(t).flatMap((child) => lifetimeNames(child))];
-}
-
 /** Whether a declared type holds a reference or a type with lifetimes, which a closure's result may borrow through. */
 function namesLifetime(type: Type): boolean {
   if (type.kind === 'ref') return true;
