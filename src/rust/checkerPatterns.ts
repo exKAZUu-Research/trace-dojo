@@ -15,6 +15,14 @@ export function checkPattern(c: Checker, pattern: Pattern, type: Type, mode: Loc
   distinctBindings(c, pattern);
 }
 
+/** Checks a `let`'s initializer against its pattern, and records the initializer of a variable bound as the whole pattern. */
+export function checkLetInitializer(c: Checker, pattern: Pattern, init: Expr): void {
+  requireRefMutSource(c, pattern, init);
+  const local = c.annotations.bindings.get(pattern);
+  if (c.annotations.paths.get(init)?.kind === 'fn') c.annotations.functionInitializers.set(init, local);
+  if (local) c.annotations.letInitializers.set(local, init);
+}
+
 /** Requires the value a pattern matches to be mutable where a `ref mut` binding borrows it mutably. */
 export function requireRefMutSource(c: Checker, pattern: Pattern, source: Expr): void {
   if (bindsRefMutDirectly(pattern) && isPlaceExpr(c, source)) requireMutablePlace(c, source, 'ref mut で借りる');
@@ -351,7 +359,7 @@ function litPattern(
 function byteStringPattern(c: Checker, pattern: Extract<Pattern, { kind: 'lit' }>, type: Type): void {
   const bytes = c.expr(pattern.expr, undefined);
   const t = normalize(shallow(type));
-  const target = t.kind === 'ref' ? normalize(shallow(t.target)) : undefined;
+  const target = t.kind === 'ref' && !t.mutable ? normalize(shallow(t.target)) : undefined;
   if (target?.kind === 'slice') c.unifyOrError(pattern.span, target.elem, { kind: 'int', name: 'u8' });
   else c.unifyOrError(pattern.span, type, bytes);
 }

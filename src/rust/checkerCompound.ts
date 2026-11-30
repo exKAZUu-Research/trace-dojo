@@ -11,6 +11,7 @@ import {
 import { isPlaceExpr, requireMutablePlace } from './checkerPlaces';
 import { normalize } from './infer';
 import { compileError } from './items';
+import { rejectReferenceCastWrite } from './referenceCasting';
 import { REF_STR, resolve, shallow, type Type, typeToString, UNIT } from './types';
 
 function overloadedCompound(
@@ -51,6 +52,7 @@ export function checkCompoundAssign(c: Checker, expr: Extract<Expr, { kind: 'com
     numericCompound(c, expr, targetType, early ?? c.expr(expr.value, t));
   }
   requireMutablePlace(c, expr.target, '書き換える');
+  rejectReferenceCastWrite(c, expr.target, 'assign');
   return UNIT;
 }
 

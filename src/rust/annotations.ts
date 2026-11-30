@@ -108,6 +108,8 @@ export class Annotations {
   readonly constPatterns = new Map<Pattern, Known | undefined>();
   readonly unevaluatedRepeatOperands = new Set<Expr | Pattern>();
   readonly functionInitializers = new Map<Expr, LocalVar | undefined>();
+  /** The initializer of each variable a `let` binds as its whole pattern. */
+  readonly letInitializers = new Map<LocalVar, Expr>();
   readonly methods = new Map<Expr, MethodRes>();
   /** Operators on types whose impls of the operator traits (`Add`, `Neg`, `AddAssign`, ...) the program writes. */
   readonly operators = new Map<Expr, { fn: FnDef; typeArgs: Type[] }>();

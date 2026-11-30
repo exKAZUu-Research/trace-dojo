@@ -8,6 +8,7 @@ import { normalize } from './infer';
 import { compileError } from './items';
 import { derefOnce } from './methods';
 import { isRawPointer } from './pointerCoercions';
+import { rejectReferenceCastWrite } from './referenceCasting';
 import { uncomparedStdType } from './traitBuiltins';
 import {
   BOOL,
@@ -374,6 +375,7 @@ export function checkAssign(c: Checker, expr: Extract<Expr, { kind: 'assign' }>)
   if (!isPlaceExpr(c, target)) compileError(target.span, '代入の左辺には、変数やフィールドなどを書いてください。');
   c.coerceAtReferenceSite(expr.value, targetType);
   requireMutablePlace(c, target, '代入する');
+  rejectReferenceCastWrite(c, target, 'assign');
   return UNIT;
 }
 
@@ -404,7 +406,10 @@ export function refExpr(c: Checker, expr: Extract<Expr, { kind: 'ref' }>, expect
     c.body.rawBorrowing = false;
     c.body.rawDeref = undefined;
   }
-  if (expr.mutable) requireMutablePlace(c, expr.operand, '&mut で借りる');
+  if (expr.mutable) {
+    requireMutablePlace(c, expr.operand, '&mut で借りる');
+    rejectReferenceCastWrite(c, expr.operand, 'borrow');
+  }
   if (!expr.raw) rejectStaticMutBorrow(c, expr.operand, expr.span);
   if (expr.raw) {
     if (!isPlaceExpr(c, expr.operand))

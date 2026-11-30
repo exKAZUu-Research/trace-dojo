@@ -12,9 +12,9 @@ import { settleClosures } from './checkerClosures';
 import { exprInner } from './checkerExpr';
 import { settleBinaries } from './checkerOperators';
 import { hasOpaque, opaqueResultsFirst } from './checkerOrder';
-import { checkParamPatterns, checkPattern, requireRefMutSource } from './checkerPatterns';
+import { checkLetInitializer, checkParamPatterns, checkPattern } from './checkerPatterns';
 import { checkConstOperations, ConstLint } from './constLint';
-import { checkCopyDestructors } from './copyDestructors';
+import { checkCopyImpls } from './copyImpls';
 import { derivedFields } from './derives';
 import { neverCompletes } from './divergence';
 import { checkDynAssocTypes } from './dynAssocTypes';
@@ -250,11 +250,12 @@ export class Checker {
 
   /**
    * Rejects a second impl of a trait for the same type (E0119), and an impl of a standard library's trait for a type
-   * the program does not declare (E0117, the orphan rule), and a type both Copy and Drop (E0184).
+   * the program does not declare (E0117, the orphan rule), a type both Copy and Drop (E0184), and a union deriving
+   * Clone without Copy (E0277).
    */
   private checkImplCoherence(): void {
     checkInherentItems(this.program, (a, b) => this.implsOverlap(a, b));
-    checkCopyDestructors(this.program);
+    checkCopyImpls(this.program);
     const impls = new Map<TraitDef, ImplDef[]>();
     for (const impl of this.program.impls) {
       const traitRef = impl.trait;
@@ -1368,10 +1369,7 @@ export class Checker {
       }
     }
     checkPattern(this, stmt.pattern, type, 'move');
-    if (stmt.init) requireRefMutSource(this, stmt.pattern, stmt.init);
-    if (stmt.init && this.annotations.paths.get(stmt.init)?.kind === 'fn') {
-      this.annotations.functionInitializers.set(stmt.init, this.annotations.bindings.get(stmt.pattern));
-    }
+    if (stmt.init) checkLetInitializer(this, stmt.pattern, stmt.init);
     // A hidden `let` binds a destructuring assignment's values.
     if (!stmt.else)
       this.requireIrrefutable(

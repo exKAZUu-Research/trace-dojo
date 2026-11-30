@@ -2,8 +2,11 @@ import type { Span } from './ast';
 import { compileError, type Module, type Program } from './items';
 import { type AdtDef, type ImplDef, shallow } from './types';
 
-/** Rejects a type that implements both `Copy` and `Drop`, derived or written (E0184). */
-export function checkCopyDestructors(program: Program): void {
+/**
+ * Rejects a type that implements both `Copy` and `Drop`, derived or written (E0184), and a union that derives `Clone`
+ * without implementing `Copy`, which its derived `Clone` copies it by (E0277).
+ */
+export function checkCopyImpls(program: Program): void {
   const impls = program.impls.filter((impl) => !(impl.module as Module).isStd);
   const dropped = new Set(impls.filter((impl) => isImplOf(impl, 'Drop')).map(selfAdt));
   const copies: [AdtDef | undefined, Span][] = [
@@ -15,6 +18,14 @@ export function checkCopyDestructors(program: Program): void {
   for (const [def, span] of copies) {
     if (def && dropped.has(def))
       compileError(span, `Drop を実装した型 ${def.name} には、Copy を実装できません（E0184）。`);
+  }
+  const copied = new Set(copies.map(([def]) => def));
+  const uncopiedUnion = program.adts.find((def) => def.isUnion && def.derives.has('Clone') && !copied.has(def));
+  if (uncopiedUnion) {
+    compileError(
+      uncopiedUnion.span,
+      `共用体 ${uncopiedUnion.name} に Clone を derive するには、Copy も実装してください（E0277）。`
+    );
   }
 }
 

@@ -13,11 +13,6 @@ export function derivedTraits(derives: readonly { name: string; span: Span }[], 
     if (isUnion && name !== 'Clone' && name !== 'Copy') compileError(span, `共用体には ${name} を derive できません。`);
     names.add(name);
   }
-  // A union's derived `Clone` copies it, which needs `Copy`; this reads the derive, not an `impl Copy` written apart.
-  const clone = derives.find(({ name }) => name === 'Clone');
-  if (isUnion && clone && !names.has('Copy')) {
-    compileError(clone.span, '共用体に Clone を derive するには、Copy も derive してください（E0277）。');
-  }
   return names;
 }
 
