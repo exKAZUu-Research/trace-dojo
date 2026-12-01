@@ -968,7 +968,10 @@ test('inline loop break and else results use destructuring destination types', (
     var b: bool = false;
     a, b = outer: inline for (0..1) |_| {
       for (0..1) |_| { break; }
-      if (flag) break :outer .{1, true};
+      if (check: {
+        if (flag) break :outer .{1, true};
+        break :check false;
+      }) {}
     } else .{2, false};
     std.debug.print("{d} {}|", .{a, b});
   }

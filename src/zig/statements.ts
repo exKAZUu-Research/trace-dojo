@@ -885,7 +885,7 @@ export abstract class StatementCompiler extends CallCompiler {
   private forwardDestructureResult(statement: Extract<Statement, { kind: 'destructure' }>): TExpr | undefined {
     if (statement.targets.some((target) => target.declaration)) return undefined;
     const payloads: Expression[] = [];
-    const results = destructureLeaves(statement.value, payloads);
+    const results = destructureLeaves(statement.value, payloads, () => this.spendCompilation());
     if (results.length <= 1 && results[0] === unwrapParens(statement.value)) return undefined;
     if (!results.some((result) => result.kind === 'arrayInit' && !result.type)) return undefined;
     const previous = this.destructureResults;
@@ -4257,14 +4257,14 @@ function comptimeTraceRow(frame: Frame, trace: ComptimeTraceSite, row: number | 
   return frame.runtime.frames[0]?.callRow ?? frame.callRow;
 }
 
-function destructureLeaves(expression: Expression, payloads: Expression[]): Expression[] {
+function destructureLeaves(expression: Expression, payloads: Expression[], spend: () => void): Expression[] {
   const value = unwrapParens(expression);
-  const leaves = (child: Expression): Expression[] => destructureLeaves(child, payloads);
+  const leaves = (child: Expression): Expression[] => destructureLeaves(child, payloads, spend);
   if (value.kind === 'if' && value.otherwise) return [value.consequent, value.otherwise].flatMap(leaves);
   if (value.kind === 'switch') return value.cases.flatMap((each) => leaves(each.body));
-  if (value.kind === 'block' && value.label) return breakValues(value, value.label.name).flatMap(leaves);
+  if (value.kind === 'block' && value.label) return breakValues(value, value.label.name, false, spend).flatMap(leaves);
   if (value.kind === 'while' || value.kind === 'for') {
-    return [...breakValues(value.body, value.label?.name, true), ...resultOperands(value)].flatMap(leaves);
+    return [...breakValues(value.body, value.label?.name, true, spend), ...resultOperands(value)].flatMap(leaves);
   }
   if (value.kind === 'catch' || (value.kind === 'binary' && value.operator === 'orelse')) {
     payloads.push(value);
@@ -4298,44 +4298,30 @@ function resultOperands(expression: Expression): Expression[] {
   }
 }
 
-function breakValues(expression: Expression, label: string | undefined, unlabeled = false): Expression[] {
-  const nested = (child: Expression): Expression[] => breakValues(child, label, unlabeled);
-  switch (expression.kind) {
-    case 'paren': {
-      return nested(expression.operand);
+function breakValues(
+  expression: Expression,
+  label: string | undefined,
+  unlabeled: boolean,
+  spend: () => void
+): Expression[] {
+  const values: Expression[] = [];
+  const visit = (node: unknown, implicit: boolean): void => {
+    if (!node || typeof node !== 'object') return;
+    spend();
+    const kind = 'kind' in node ? node.kind : undefined;
+    if (kind === 'container' || kind === 'compiled') return;
+    if (kind === 'break') {
+      const jump = node as ExpressionOf<'break'>;
+      if (jump.value && (jump.label ? jump.label.name === label : implicit)) values.push(jump.value);
     }
-    case 'break': {
-      const matches = expression.label ? expression.label.name === label : unlabeled;
-      return expression.value && matches ? [expression.value] : [];
+    const loop = kind === 'for' || kind === 'while';
+    for (const [field, child] of Object.entries(node)) {
+      const innerLoop = loop && (field === 'body' || field === 'continueExpression');
+      visit(child, implicit && !innerLoop);
     }
-    case 'block': {
-      return expression.statements.flatMap((statement) =>
-        statement.kind === 'expression' ? nested(statement.expression) : []
-      );
-    }
-    case 'while': {
-      return [
-        ...nested(expression.condition),
-        ...breakValues(expression.body, label),
-        ...(expression.continueExpression ? breakValues(expression.continueExpression, label) : []),
-        ...resultOperands(expression).flatMap(nested),
-      ];
-    }
-    case 'for': {
-      return [
-        ...expression.operands.flatMap((operand) =>
-          operand.isRange && operand.rangeEnd
-            ? [...nested(operand.value), ...nested(operand.rangeEnd)]
-            : nested(operand.value)
-        ),
-        ...breakValues(expression.body, label),
-        ...resultOperands(expression).flatMap(nested),
-      ];
-    }
-    default: {
-      return resultOperands(expression).flatMap(nested);
-    }
-  }
+  };
+  visit(expression, unlabeled);
+  return values;
 }
 
 function unwrapParens(expression: Expression): Expression {
