@@ -93,6 +93,11 @@ function firstCoroutineNode(node: Syntax): Syntax | undefined {
  */
 export abstract class CoroutineCompiler extends StatementCompiler {
   private hiddenCount = 0;
+  /**
+   * The slots of the hidden variables of the statements being lowered, which hold their awaitables, awaiters, results
+   * and operands, and which end their lifetime with the statement, as the temporaries they stand for do.
+   */
+  private readonly hiddenSlots: number[] = [];
   private promiseClass: ClassInfo | undefined;
 
   private readonly resumableMode: StatementMode<Resumable> = {
@@ -448,15 +453,19 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     const iteration = this.inScopeWith(
       this.resumableMode,
       () => {
+        const start = this.hiddenSlots.length;
         const pieces: Resumable[] = [];
         const lowered = this.lowerCondition(pieces, clause);
         const { condition, body } = this.whileParts(replaceChild(node, clause, lowered), this.resumableMode);
-        const test = fullStatement([
-          ...pieces,
-          function* (frame): Resumption {
-            return condition(frame) ? undefined : BREAK;
-          },
-        ]);
+        const test = this.fullStatement(
+          [
+            ...pieces,
+            function* (frame): Resumption {
+              return condition(frame) ? undefined : BREAK;
+            },
+          ],
+          start
+        );
         return function* (frame): Resumption {
           return (yield* test(frame)) ?? (yield* body(frame));
         };
@@ -488,19 +497,36 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       });
     }
     const clause = fieldOf(node, 'condition') as Syntax;
-    if (isCoroutineCode(clause)) {
-      // The condition awaits before the statement, whose condition uses the result.
-      const pieces: Resumable[] = [];
-      const lowered = this.lowerCondition(pieces, clause);
-      const statement = this.resumableIf(replaceChild(node, clause, lowered));
-      pieces.push(statement);
-      return fullStatement(pieces);
-    }
+    if (isCoroutineCode(clause)) return this.awaitingIf(node, clause);
     return this.inScopeWith(mode, () => {
       const { init, condition, consequence, alternative } = this.ifParts(node, mode);
       return function* (frame): Resumption {
         init?.(frame);
         if (condition(frame)) return yield* consequence(frame);
+        return alternative ? yield* alternative(frame) : undefined;
+      };
+    });
+  }
+
+  /** An `if` statement whose condition awaits, which ends the condition's full-expression before either branch. */
+  private awaitingIf(node: Syntax, clause: Syntax): Resumable {
+    const mode = this.resumableMode;
+    return this.inScopeWith(mode, () => {
+      const start = this.hiddenSlots.length;
+      const pieces: Resumable[] = [];
+      const lowered = this.lowerCondition(pieces, clause);
+      const { condition, consequence, alternative } = this.ifParts(replaceChild(node, clause, lowered), mode);
+      const test = this.fullStatement(
+        [
+          ...pieces,
+          function* (frame): Resumption {
+            return condition(frame) ? undefined : BREAK;
+          },
+        ],
+        start
+      );
+      return function* (frame): Resumption {
+        if ((yield* test(frame)) === undefined) return yield* consequence(frame);
         return alternative ? yield* alternative(frame) : undefined;
       };
     });
@@ -520,6 +546,7 @@ export abstract class CoroutineCompiler extends StatementCompiler {
 
   /** A statement whose expressions await, as the statements that await and then evaluate the rest. */
   private loweredStatement(node: Syntax): Resumable {
+    const start = this.hiddenSlots.length;
     const pieces: Resumable[] = [];
     switch (node.type) {
       case 'expression_statement': {
@@ -575,7 +602,7 @@ export abstract class CoroutineCompiler extends StatementCompiler {
         return this.unsupported(node.row, 'この位置の co_await');
       }
     }
-    return fullStatement(pieces);
+    return this.fullStatement(pieces, start);
   }
 
   private hasPromiseMember(name: string): boolean {
@@ -803,13 +830,42 @@ export abstract class CoroutineCompiler extends StatementCompiler {
 
   /** The initial or the final suspend point, which awaits what a member function of the promise returns. */
   private suspendPoint(text: string, row: number, isFinal: boolean): Resumable {
+    const start = this.hiddenSlots.length;
     const pieces: Resumable[] = [];
     const awaitableName = this.hiddenName('awaitable');
     pieces.push(this.retainingPiece(`auto&& ${awaitableName} = ${text};`, {}));
     const awaiterName = this.awaiterOf(pieces, awaitableName, row);
     pieces.push(this.suspension(awaiterName, row, isFinal));
     pieces.push(this.hiddenPiece(`${awaiterName}.await_resume();`, {}));
-    return fullStatement(pieces);
+    return this.fullStatement(pieces, start);
+  }
+
+  /**
+   * The pieces of a statement that awaits, which end the lifetimes of the temporaries they retain and of the hidden
+   * variables declared since `start` when they complete.
+   */
+  private fullStatement(pieces: readonly Resumable[], start: number): Resumable {
+    const hidden = {
+      slots: this.hiddenSlots.splice(start),
+      statics: [],
+      destructibles: this.context.scope.destructibles,
+    };
+    const run = sequence(pieces);
+    return function* (frame): Resumption {
+      const mark = frame.temporaries.length;
+      let endsProgram = false;
+      try {
+        return yield* run(frame);
+      } catch (error) {
+        if (!(error instanceof CppException)) endsProgram = true;
+        throw error;
+      } finally {
+        if (!endsProgram) {
+          destroyTemporaries(frame, mark);
+          endScope(frame, hidden);
+        }
+      }
+    };
   }
 
   // Hidden code ----------------------------------------------------------------------------------------------------
@@ -824,7 +880,10 @@ export abstract class CoroutineCompiler extends StatementCompiler {
    * of the statement that awaits, as they would until the end of its full-expression.
    */
   private retainingPiece(text: string, holes: Record<string, Syntax | undefined>): Resumable {
+    const { slots } = this.context.scope;
+    const first = slots.length;
     const declaration = this.compileStatement(this.hiddenStatement(text, holes));
+    this.hiddenSlots.push(...slots.slice(first));
     return synchronous((frame) => {
       const retains = frame.retainsTemporaries;
       frame.retainsTemporaries = true;
@@ -917,23 +976,6 @@ function coroutineRun(parts: {
 function synchronous(exec: Exec): Resumable {
   return function* (frame): Resumption {
     return exec(frame);
-  };
-}
-
-/** The statements of a statement that awaits, which destroy the temporaries they retain when they complete. */
-function fullStatement(pieces: readonly Resumable[]): Resumable {
-  const run = sequence(pieces);
-  return function* (frame): Resumption {
-    const mark = frame.temporaries.length;
-    let endsProgram = false;
-    try {
-      return yield* run(frame);
-    } catch (error) {
-      if (!(error instanceof CppException)) endsProgram = true;
-      throw error;
-    } finally {
-      if (!endsProgram) destroyTemporaries(frame, mark);
-    }
   };
 }
 

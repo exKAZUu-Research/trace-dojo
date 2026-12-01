@@ -28,6 +28,12 @@ dtor p~
 destroyed
 unhandled
 thrower done=1
+ready 1
+ready gone 1
+got 1
+ready 2
+ready gone 2
+then
 ticket 0
 used 0
 ticket gone 0

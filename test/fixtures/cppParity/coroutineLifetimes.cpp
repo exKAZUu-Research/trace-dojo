@@ -72,6 +72,22 @@ Lazy tickets() {
   }
 }
 
+struct Ready {
+  int v;
+  Ready(int v) : v(v) { std::cout << "ready " << v << "\n"; }
+  ~Ready() { std::cout << "ready gone " << v << "\n"; }
+  bool await_ready() { return true; }
+  void await_suspend(std::coroutine_handle<>) {}
+  int await_resume() { return v; }
+};
+
+// A temporary awaitable ends its lifetime with the full-expression, before the next statement or a branch.
+Lazy awaitTemporaries() {
+  int r = co_await Ready{1};
+  std::cout << "got " << r << "\n";
+  if (co_await Ready{2}) std::cout << "then\n";
+}
+
 Lazy thrower() {
   co_await std::suspend_always{};
   throw 42;
@@ -101,6 +117,9 @@ int main() {
   t.h.resume();
   std::cout << "thrower done=" << t.h.done() << "\n";
   t.h.destroy();
+  Lazy a = awaitTemporaries();
+  a.h.resume();
+  a.h.destroy();
   Lazy k = tickets();
   while (!k.h.done()) k.h.resume();
   k.h.destroy();
