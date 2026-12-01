@@ -10104,6 +10104,20 @@ pub fn main() void {
   expect(rows(runtimeStore)).toEqual([5]);
 });
 
+test('a nested comptime pointer cannot escape to a runtime argument', () => {
+  const program = `const Box = struct { items: [1]*i32 };
+noinline fn read(box: Box) i32 { return box.items[0].*; }
+pub fn main() void {
+    comptime var n: i32 = 1;
+    const box: Box = .{ .items = .{ &n } };
+    _ = read(box);
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 5, message: expect.stringContaining('comptime var') }],
+  });
+});
+
 test('standard input and files are read through std.Io.Reader into the reader buffer', () => {
   const program = `const std = @import("std");
 pub fn main(init: std.process.Init) !void {

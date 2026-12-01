@@ -744,7 +744,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (!variable || this.context.comptimeDepth > 0) return reference;
     if (!reference.known || !(reference.value instanceof Pointer || reference.value instanceof Slice))
       return this.error(reference.span, RUNTIME_COMPTIME_VAR_POSITION);
-    this.comptimeVarReferences.set(reference.value, variable);
+    (this.comptimeVarReferences ??= new WeakMap()).set(reference.value, variable);
     return reference;
   }
 
@@ -2179,11 +2179,17 @@ export abstract class ExpressionCompiler extends SemaBase {
       if (field.comptimeValue) this.checkComptimeField(compiled, field, value);
       return compiled;
     });
-    return this.aggregate(type, elements, expression, (values) => {
-      const slots: Value[] = [];
-      for (const [index, { position }] of plan.entries()) slots[position] = values[index];
-      return new ZStruct(slots);
-    });
+    return this.aggregate(
+      type,
+      elements,
+      expression,
+      (values) => {
+        const slots: Value[] = [];
+        for (const [index, { position }] of plan.entries()) slots[position] = values[index];
+        return new ZStruct(slots);
+      },
+      plan.map(({ position }) => position)
+    );
   }
 
   private unionInit(expression: ExpressionOf<'structInit'>, type: Extract<Type, { kind: 'union' }>): TExpr {
@@ -2278,7 +2284,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       const elements = expression.elements.map((element) =>
         this.coerce(this.compile(element, array.child), array.child, element)
       );
-      return this.aggregate(array, elements, expression, (values) => newArray(values, array.sentinel));
+      return this.aggregate(array, elements, expression, (values) => newArray(values, array.sentinel), true);
     }
     if (type?.kind === 'struct' && type.isTuple) {
       const fields = this.structFields(type, expression);

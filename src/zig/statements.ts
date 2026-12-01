@@ -384,8 +384,8 @@ export abstract class StatementCompiler extends CallCompiler {
     alignment?: number
   ): LocalBinding {
     this.resolveStorage(type, value.span);
-    if (!isConst && !this.runsAtCompileTime(value.span)) {
-      runtimeVariableType(this, name, type, value.span, 'local');
+    if ((!isConst || !value.known) && !this.runsAtCompileTime(value.span)) {
+      if (!isConst) runtimeVariableType(this, name, type, value.span, 'local');
       this.refuseComptimeVarReference(value, value.span);
     }
     const fn = this.currentFn(value.span);
@@ -563,7 +563,7 @@ export abstract class StatementCompiler extends CallCompiler {
         if (binding?.kind !== 'local') return undefined;
         if (binding.comptimeCell) return binding;
         const value = binding.known ? binding.value : undefined;
-        return value instanceof Pointer || value instanceof Slice ? this.comptimeVarReferences.get(value) : undefined;
+        return value instanceof Pointer || value instanceof Slice ? this.comptimeVarReferences?.get(value) : undefined;
       }
       case 'field':
       case 'index':

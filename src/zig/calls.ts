@@ -227,6 +227,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
         ? this.bindReceiver(compiled, fnType.params[index], expression)
         : this.coerce(compiled, fnType.params[index], isTExpr(arg) ? arg.span : arg);
     });
+    for (const arg of args) this.refuseComptimeVarReference(arg, arg.span);
     const evaluateCallee = callee.eval;
     const evaluators = valueEvaluators(args);
     const row = expression.row;

@@ -91,6 +91,7 @@ import {
   type Value,
   ZArray,
   zeroArray,
+  zeroArrayElement,
   ZStruct,
   ZUnion,
 } from './values';
@@ -323,7 +324,7 @@ export abstract class SemaBase implements SemaApi {
 
   private readonly functionReferences = new WeakMap<Decl, FnRef>();
   /** The `comptime var` that each pointer or slice the compiler made refers into. */
-  protected readonly comptimeVarReferences = new WeakMap<Pointer | Slice, LocalBinding>();
+  protected comptimeVarReferences: WeakMap<Pointer | Slice, LocalBinding> | undefined;
 
   resolveStorage(type: Type, span: Span): void {
     this.resolveLayout(type, span, new Set());
@@ -432,18 +433,44 @@ export abstract class SemaBase implements SemaApi {
   protected comptimeVarOf(expression: TExpr): LocalBinding | undefined {
     if (expression.place?.comptimeVar) return expression.place.comptimeVar;
     const value = expression.known ? expression.value : undefined;
-    return value instanceof Pointer || value instanceof Slice ? this.comptimeVarReferences.get(value) : undefined;
+    return value instanceof Pointer || value instanceof Slice ? this.comptimeVarReferences?.get(value) : undefined;
   }
 
   /** Refuses a value that code running when the program runs would hold while it refers into a `comptime var`. */
   protected refuseComptimeVarReference(value: TExpr, span: Span): void {
-    if (this.context.comptimeDepth > 0 || !value.known) return;
-    const parts = value.value instanceof ZStruct ? value.value.slots : [value.value];
-    const referred = parts.find(
-      (part) => (part instanceof Pointer || part instanceof Slice) && this.comptimeVarReferences.has(part)
-    );
-    if (referred !== undefined)
+    if (this.context.comptimeDepth > 0 || !this.comptimeVarReferences) return;
+    const facts = valueFactsOf(value);
+    if (facts && this.factsContainComptimeReference(facts, new WeakSet()))
       this.error(span, '実行時の値に、comptime var を指すポインタが入っています（実行時には使えません）。');
+  }
+
+  private factsContainComptimeReference(facts: ValueFacts, seen: WeakSet<object>): boolean {
+    this.spendCompilation();
+    if (facts.exact) return this.valueContainsComptimeReference(facts.exact.value, seen);
+    if (facts.payload && this.factsContainComptimeReference(facts.payload, seen)) return true;
+    for (const field of facts.fields?.values() ?? []) {
+      if (this.factsContainComptimeReference(field, seen)) return true;
+    }
+    return false;
+  }
+
+  private valueContainsComptimeReference(value: Value, seen: WeakSet<object>): boolean {
+    this.spendCompilation();
+    if (typeof value !== 'object' || seen.has(value)) return false;
+    seen.add(value);
+    if (value instanceof Pointer || value instanceof Slice) return this.comptimeVarReferences?.has(value) === true;
+    if (value instanceof Some) return this.valueContainsComptimeReference(value.value, seen);
+    if (value instanceof ZUnion) return this.valueContainsComptimeReference(value.slots[0], seen);
+    if (value instanceof ZStruct) return value.slots.some((field) => this.valueContainsComptimeReference(field, seen));
+    if (value instanceof ZArray) {
+      const repeated = zeroArrayElement(value);
+      if (repeated) return this.valueContainsComptimeReference(repeated.value, seen);
+      const length = value.length + Number(value.hasSentinel);
+      for (let index = 0; index < length; index++) {
+        if (this.valueContainsComptimeReference(value.get(index), seen)) return true;
+      }
+    }
+    return false;
   }
 
   /** Compiles code inside a branch on a runtime condition or a runtime loop's body, where a `comptime var` is fixed. */
@@ -1223,7 +1250,7 @@ export abstract class SemaBase implements SemaApi {
     const converted = this.convertedPointer(expression, from, to, convert);
     const variable = this.comptimeVarOf(expression);
     if (variable && converted.known && (converted.value instanceof Pointer || converted.value instanceof Slice))
-      this.comptimeVarReferences.set(converted.value, variable);
+      (this.comptimeVarReferences ??= new WeakMap()).set(converted.value, variable);
     return converted;
   }
 
@@ -1445,7 +1472,7 @@ export abstract class SemaBase implements SemaApi {
     elements: readonly TExpr[],
     span: Span,
     build: (values: Value[]) => Value,
-    retainFacts = false
+    retainFacts: boolean | readonly number[] = false
   ): TExpr {
     this.reserveStorage(type, span);
     if (elements.every((element) => element.known)) {
@@ -1471,7 +1498,13 @@ export abstract class SemaBase implements SemaApi {
         },
         span
       ),
-      valueFacts: retainFacts ? aggregateFacts(elements, () => this.spendCompilation()) : undefined,
+      valueFacts: retainFacts
+        ? aggregateFacts(
+            elements,
+            () => this.spendCompilation(),
+            typeof retainFacts === 'boolean' ? undefined : retainFacts
+          )
+        : undefined,
     };
   }
 
