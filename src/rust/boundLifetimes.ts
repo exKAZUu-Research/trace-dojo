@@ -11,6 +11,7 @@ export function boundLifetimes(bound: TraitRef): (string | undefined)[] {
   return [...types.flatMap(lifetimeNames), ...sugar];
 }
 
+/** The lifetimes a type names, with undefined for each it leaves out. */
 export function lifetimeNames(type: Type): (string | undefined)[] {
   const t = shallow(type);
   const own = t.kind === 'ref' ? [t.lifetime] : t.kind === 'adt' ? (t.lifetimes ?? []) : [];

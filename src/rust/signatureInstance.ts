@@ -665,7 +665,6 @@ function forEachPart(
   return false;
 }
 
-/** The lifetimes a type names, with undefined for each it leaves out. */
 /** Whether a declared type holds a reference or a type with lifetimes, which a closure's result may borrow through. */
 function namesLifetime(type: Type): boolean {
   if (type.kind === 'ref') return true;
