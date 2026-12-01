@@ -1,3 +1,4 @@
+#include <cstdio>
 #include <functional>
 #include <iostream>
 #include <set>
@@ -38,4 +39,9 @@ int main() {
   byFunction.push(4);
   byFunction.push(2);
   std::cout << byFunction.top() << "\n";
+  auto descending = [](int a, int b) { return a > b; };
+  std::set<int, decltype(descending)> braced{descending};
+  braced.insert(1);
+  braced.insert(2);
+  std::printf("%d\n", *braced.begin());
 }

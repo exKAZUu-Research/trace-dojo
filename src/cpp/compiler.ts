@@ -4066,8 +4066,14 @@ export class Compiler extends CoroutineCompiler {
         return this.error(row, `${type.cls.name} を初期化する {...} の値が多すぎます。`);
       return run;
     }
+    // A sole item that cannot be an element (`std::set<int, C> s{comparator}`) goes to the constructors instead.
+    const notElement =
+      single?.type.kind === 'class' &&
+      library?.listElementType !== undefined &&
+      !implicitConversion(this, single, library.listElementType);
     if (
       library?.listInitializer &&
+      !(notElement && !copy) &&
       (!copy || (library.listElementType && implicitConversion(this, copy, library.listElementType)))
     ) {
       const run = library.listInitializer(this, elements, row);
