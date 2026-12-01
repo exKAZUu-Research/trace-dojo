@@ -73,11 +73,11 @@ export function compilePrint(
   formatArg: Expression,
   argsArg: Expression,
   span: Span,
-  comptime = false
+  comptimeArgs = false
 ): CompiledPrint {
-  const formatBytes = compileFormatBytes(sema, formatArg, comptime);
+  const formatBytes = compileFormatBytes(sema, formatArg);
   const args = sema.compile(argsArg);
-  if (comptime && !staticResultOf(args) && !sema.runsAtCompileTime(argsArg))
+  if (comptimeArgs && !staticResultOf(args) && !sema.runsAtCompileTime(argsArg))
     sema.error(argsArg, '書式の引数は、コンパイルのときに決まっていなければなりません。');
   const type = args.type;
   if (type.kind !== 'struct') {
@@ -88,8 +88,7 @@ export function compilePrint(
   let segments: Segment[];
   let template: FormatTemplate;
   try {
-    const parse = (): FormatTemplate => templateOf(sema, formatBytes, formatArg);
-    template = comptime ? sema.runComptimeFrame(formatArg, parse) : parse();
+    template = templateOf(sema, formatBytes, formatArg);
     segments = parseFormat(template, names, (cost) => sema.spendCompilation(cost));
   } catch (error) {
     if (error instanceof FormatError) return sema.error(span, `書式の文字列に誤りがあります: ${error.message}`);
@@ -136,16 +135,15 @@ export function compilePrint(
   });
 }
 
-function compileFormatBytes(sema: SemaApi, span: Expression, comptime: boolean): Slice {
+function compileFormatBytes(sema: SemaApi, span: Expression): Slice {
   const compile = (): TExpr => sema.coerce(sema.compile(span, CONST_U8_SLICE), CONST_U8_SLICE, span);
-  const compiled = comptime ? sema.comptimeValue(compile, span) : compile();
-  const fact = staticResultOf(compiled);
-  if (!fact || (!comptime && !compileTimeReadable(fact.value)))
+  const compiled = sema.comptimeValue(compile, span);
+  if (!compiled.known)
     sema.error(
       span,
       '書式の文字列は、コンパイルのときに決まっていなければなりません（文字列のリテラルを書いてください）。'
     );
-  const bytes = fact.value as Slice;
+  const bytes = compiled.value as Slice;
   if (bytes.undefinedHeader || (bytes.lengthValue !== 0n && isUndefinedMemory(bytes)))
     sema.error(span, 'undefined の書式の文字列は参照できません。');
   return bytes;
@@ -157,7 +155,7 @@ function templateOf(sema: SemaApi, value: Slice, span: Span): FormatTemplate {
     const spend = (cost?: number): void => sema.spendCompilation(cost);
     return parseFormatTemplate(value.readBytes(spend), spend);
   };
-  if (!compileTimeReadable(value)) return parse();
+  if (!compileTimeReadable(value)) return sema.runComptimeFrame(span, parse);
   let storage = templates.get(sema);
   if (!storage) {
     storage = new WeakMap();

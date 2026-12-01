@@ -6023,6 +6023,20 @@ test('shared format syntax binds each argument layout and backing view independe
   });
 });
 
+test.each(['std.debug.print', 'std.fmt.count'])('%s checks a format argument in compile-time evaluation', (print) => {
+  const discard = print === 'std.fmt.count' ? '_ = ' : '';
+  const source = `const std = @import("std");
+  pub fn main() void {
+    var n: u8 = 0;
+    ${discard}${print}((blk: { n += 1; break :blk "hello"; }), .{});
+    std.debug.print("{d}", .{n});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('コンパイルのときに値が決まりません') }],
+  });
+});
+
 test('fmt.comptimePrint returns constant byte arrays and supplies compile diagnostics', () => {
   const source = `const std = @import("std");
   fn check(comptime n: u8) void {
