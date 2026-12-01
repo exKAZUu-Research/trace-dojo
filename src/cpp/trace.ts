@@ -175,13 +175,16 @@ class Snapshotter {
 
   /**
    * Adds the fields of an object under the names a program gives them: a capture as the captured name, and the members
-   * of a base or anonymous member subobject as the object's own.
+   * of a base or anonymous member subobject as the object's own. Of two members of one name, the object's own class
+   * keeps the name and the other shows qualified by its class (`A::x`), as a program names it.
    */
   private addFieldEntries(
     entries: Record<string, DisplayNode>,
     value: CObject,
     cls: ClassInfo,
-    seen: Set<unknown>
+    seen: Set<unknown>,
+    objectClass = cls,
+    owners = new Map<string, ClassInfo>()
   ): void {
     for (const field of cls.fields) {
       if (field.owner.isLibrarySource) continue;
@@ -189,7 +192,7 @@ class Snapshotter {
       if (SUBOBJECT_FIELD.test(field.name)) {
         if (item instanceof CObject && !item.cls.isLibrarySource && !seen.has(item)) {
           seen.add(item);
-          this.addFieldEntries(entries, item, item.cls, seen);
+          this.addFieldEntries(entries, item, item.cls, seen, objectClass, owners);
         }
         continue;
       }
@@ -197,8 +200,13 @@ class Snapshotter {
       if (name === undefined) continue;
       const node = this.nodeOf(item, field.type, seen);
       if (!node) continue;
-      this.take(name.length);
-      entries[name] = node;
+      let shown = name;
+      const earlier = owners.get(name);
+      if (earlier && field.owner === objectClass) entries[`${earlier.name}::${name}`] = entries[name] as DisplayNode;
+      else if (earlier) shown = `${field.owner.name}::${name}`;
+      if (shown === name) owners.set(name, field.owner);
+      this.take(shown.length);
+      entries[shown] = node;
     }
   }
 
