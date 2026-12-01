@@ -1,6 +1,6 @@
 import { type DirectoryHandle, FileSystemError, UTF8_ENCODER } from '../../interpreter/programIo';
 import { PANIC, panic } from '../arith';
-import type { Frame } from '../runtime';
+import { type Frame, UnavailableOperation } from '../runtime';
 import { known, type NativeCall, runtime, type SemaApi, type TExpr } from '../semaBase';
 import {
   BOOL,
@@ -20,7 +20,6 @@ import {
   U64,
   VOID,
 } from '../types';
-import { decodeUtf8 } from '../utf8';
 import { ErrorValue, type NativeHandle, NULL, type Pointer, Slice, type Value, ZArray, ZStruct } from '../values';
 import { allocatorArg } from './common';
 import { attempt, IO_TYPE, LIMIT, limitOf, ownBytes, receiverMethod, SLICE, UNLIMITED } from './files';
@@ -179,10 +178,15 @@ function dirState(value: Value): DirState {
   return state;
 }
 
-function text(value: Value, frame: Frame): string {
-  const slice = value as Slice;
-  frame.runtime.spend(slice.length);
-  return decodeUtf8(slice.values().map(Number));
+const PATH_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+function pathText(value: Value, frame: Frame): string {
+  const bytes = (value as Slice).readBytes((cost) => frame.runtime.spend(cost));
+  try {
+    return PATH_DECODER.decode(bytes);
+  } catch {
+    throw new UnavailableOperation('io:nonUtf8Path');
+  }
 }
 
 function joined(directory: string, path: string, emptyPathIsInvalid = false): string {
@@ -280,7 +284,7 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       openError,
       (frame, dir, [, path, options]) => {
         const [mode, allowDirectory] = (options as ZStruct).slots as [bigint, boolean];
-        return openPath(frame, joined(dir, text(path, frame)), Number(mode), {
+        return openPath(frame, joined(dir, pathText(path, frame)), Number(mode), {
           create: false,
           truncate: false,
           exclusive: false,
@@ -292,7 +296,7 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       'createFile',
       [io, CONST_U8_SLICE, CREATE_FILE_OPTIONS],
       openError,
-      (frame, dir, [, path, flags]) => createFile(frame, joined(dir, text(path, frame)), flags as ZStruct)
+      (frame, dir, [, path, flags]) => createFile(frame, joined(dir, pathText(path, frame)), flags as ZStruct)
     ),
     writeFile: dirMethod(
       'writeFile',
@@ -300,7 +304,7 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       errorUnionOf(writeFileError, VOID),
       (frame, dir, [, options]) => {
         const [path, data, flags] = (options as ZStruct).slots;
-        const opened = createFile(frame, joined(dir, text(path, frame)), flags as ZStruct);
+        const opened = createFile(frame, joined(dir, pathText(path, frame)), flags as ZStruct);
         if (opened instanceof ErrorValue) return opened;
         const descriptor = (opened as NativeHandle).state.fd as number;
         try {
@@ -319,7 +323,7 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       errorUnionOf(DIR_READ_FILE_ERROR, SLICE),
       (frame, dir, [, path, buffer]) => {
         const destination = buffer as Slice;
-        const bytes = wholeFileBytes(frame, joined(dir, text(path, frame)), destination.length);
+        const bytes = wholeFileBytes(frame, joined(dir, pathText(path, frame)), destination.length);
         if (bytes instanceof ErrorValue) return bytes;
         frame.runtime.spend(bytes.length);
         for (const [index, byte] of bytes.entries()) destination.set(index, BigInt(byte));
@@ -331,7 +335,7 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       [io, CONST_U8_SLICE],
       errorUnionOf(DIR_DELETE_FILE_ERROR, VOID),
       (frame, dir, [, path]) => {
-        frame.runtime.io.files.remove(joined(dir, text(path, frame)), 'file');
+        frame.runtime.io.files.remove(joined(dir, pathText(path, frame)), 'file');
         return;
       }
     ),
@@ -340,7 +344,7 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       [io, CONST_U8_SLICE],
       errorUnionOf(DIR_DELETE_ERROR, VOID),
       (frame, dir, [, path]) => {
-        frame.runtime.io.files.remove(joined(dir, text(path, frame)), 'directory');
+        frame.runtime.io.files.remove(joined(dir, pathText(path, frame)), 'directory');
         return;
       }
     ),
@@ -348,13 +352,13 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       'createDir',
       [io, CONST_U8_SLICE, PERMISSIONS],
       errorUnionOf(DIR_CREATE_ERROR, VOID),
-      (frame, dir, [, path]) => makeDirectory(frame, joined(dir, text(path, frame)), false)
+      (frame, dir, [, path]) => makeDirectory(frame, joined(dir, pathText(path, frame)), false)
     ),
     createDirPath: dirMethod(
       'createDirPath',
       [io, CONST_U8_SLICE],
       errorUnionOf(DIR_CREATE_PATH_ERROR, VOID),
-      (frame, dir, [, path]) => makeDirectory(frame, joined(dir, text(path, frame), true), true)
+      (frame, dir, [, path]) => makeDirectory(frame, joined(dir, pathText(path, frame), true), true)
     ),
     StatFileOptions: typeMember(() => STAT_FILE_OPTIONS),
     statFile: dirMethod(
@@ -362,7 +366,7 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       [io, CONST_U8_SLICE, STAT_FILE_OPTIONS],
       errorUnionOf(DIR_STAT_FILE_ERROR, FILE_STAT),
       (frame, dir, [, path]) => {
-        const target = joined(dir, text(path, frame));
+        const target = joined(dir, pathText(path, frame));
         const files = frame.runtime.io.files;
         const kind = files.kindOf(target);
         if (!kind) return ErrorValue.of('FileNotFound');
@@ -388,7 +392,7 @@ function addDirectoryTraversal(io: Type): void {
       [io, CONST_U8_SLICE, ACCESS_OPTIONS],
       errorUnionOf(DIR_ACCESS_ERROR, VOID),
       (frame, dir, [, path, flags]) => {
-        const kind = frame.runtime.io.files.kindOf(joined(dir, text(path, frame)));
+        const kind = frame.runtime.io.files.kindOf(joined(dir, pathText(path, frame)));
         if (!kind) return ErrorValue.of('FileNotFound');
         if (kind === 'file' && (flags as ZStruct).slots[3] === true) return ErrorValue.of('AccessDenied');
         return;
@@ -399,7 +403,10 @@ function addDirectoryTraversal(io: Type): void {
       [CONST_U8_SLICE, DIR, CONST_U8_SLICE, io],
       errorUnionOf(DIR_RENAME_ERROR, VOID),
       (frame, dir, [oldPath, newDir, newPath]) => {
-        frame.runtime.io.files.rename(joined(dir, text(oldPath, frame)), joined(dirPath(newDir), text(newPath, frame)));
+        frame.runtime.io.files.rename(
+          joined(dir, pathText(oldPath, frame)),
+          joined(dirPath(newDir), pathText(newPath, frame))
+        );
         return;
       }
     ),
@@ -408,7 +415,7 @@ function addDirectoryTraversal(io: Type): void {
       [io, CONST_U8_SLICE, OPEN_DIR_OPTIONS],
       errorUnionOf(DIR_OPEN_ERROR, DIR),
       (frame, dir, [, path, flags]) => {
-        const directory = frame.runtime.io.files.openDirectory(joined(dir, text(path, frame)));
+        const directory = frame.runtime.io.files.openDirectory(joined(dir, pathText(path, frame)));
         const [access, iterate] = (flags as ZStruct).slots;
         return handle('dir', { directory, access, iterate });
       }
@@ -484,7 +491,7 @@ function readFileAlloc(sema: SemaApi, call: NativeCall): TExpr {
       const [directory, , name, gpa, count] = evaluators.map((evaluate) => evaluate(frame));
       return attempt(() => {
         const maximum = limitOf(count);
-        const bytes = wholeFileBytes(frame, joined(dirPath(directory), text(name, frame)), maximum);
+        const bytes = wholeFileBytes(frame, joined(dirPath(directory), pathText(name, frame)), maximum);
         if (bytes instanceof ErrorValue) return bytes;
         // Zig reads up to the limit and fails when the file reaches it.
         if ((count as bigint) !== UNLIMITED && bytes.length >= maximum) return ErrorValue.of('StreamTooLong');
