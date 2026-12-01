@@ -342,11 +342,13 @@ function setEntryNatives(): Record<string, Native> {
     insert: ([self, value], ctx) => insertSetMember(ctx, set(self), value, ctx.typeArgs[0]),
     replace: ([self, value], ctx) => {
       const { entries } = set(self);
+      ctx.discardedArgs = [1];
       const key = entryKey(ctx, entries, value);
       const present = entries.has(key);
       const previous = entries.get(key);
       if (!present) ctx.runtime.allocate(1);
       entries.set(key, value);
+      ctx.discardedArgs = undefined;
       return option(ctx, previous, present);
     },
     contains: ([self, value], ctx) => {
