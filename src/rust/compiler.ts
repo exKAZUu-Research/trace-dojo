@@ -1173,8 +1173,10 @@ function scoped(run: Eval, declared?: number[]): Eval {
       throw error;
     } finally {
       const release = (): void => frame.runtime.releaseGuards(frame, mark, kept);
-      if (declared) dropInTurn(frame, [release, () => frame.endScope(declared)]);
-      else release();
+      frame.runtime.withOutgoingRoot(kept, () => {
+        if (declared) dropInTurn(frame, [release, () => frame.endScope(declared)]);
+        else release();
+      });
     }
   };
 }

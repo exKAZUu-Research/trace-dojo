@@ -9,7 +9,7 @@ import type { NativeContext } from './support';
  * run, as the process ends with `main`.
  */
 export class Scheduler {
-  private readonly pending = new Map<number, ThreadHandle>();
+  private readonly pending = new Map<number, { handle: ThreadHandle; closure: Value; run: () => Value }>();
   private nextId = 2;
   private nextPendingId = this.nextId;
   /** The ids of the threads running, the innermost last; `main` is thread 1. */
@@ -86,9 +86,13 @@ export class Scheduler {
     return this.running.slice(0, -1).some((id) => this.waits.get(id)?.() === true);
   }
 
-  spawn(run: () => Value): ThreadHandle {
-    const thread = new ThreadHandle(this.nextId++, run);
-    this.pending.set(thread.id, thread);
+  *pendingClosures(): Iterable<Value> {
+    for (const task of this.pending.values()) yield task.closure;
+  }
+
+  spawn(closure: Value, run: () => Value): ThreadHandle {
+    const thread = new ThreadHandle(this.nextId++);
+    this.pending.set(thread.id, { handle: thread, closure, run });
     return thread;
   }
 
@@ -96,6 +100,7 @@ export class Scheduler {
   run(ctx: NativeContext, thread: ThreadHandle): void {
     if (thread.state === 'running') this.joinRunning(ctx, thread);
     if (thread.state !== 'pending') return;
+    const task = this.pending.get(thread.id)!;
     this.pending.delete(thread.id);
     if (this.pending.size === 0) this.nextPendingId = this.nextId;
     thread.state = 'running';
@@ -103,7 +108,7 @@ export class Scheduler {
     const parentUnwinding = ctx.runtime.unwinding;
     ctx.runtime.unwinding = undefined;
     try {
-      thread.complete('done', thread.run());
+      thread.complete('done', task.run());
     } catch (error) {
       if (!isProgramPanic(error)) throw error;
       thread.complete('panicked', error.message);
@@ -137,7 +142,7 @@ export class Scheduler {
       ctx.runtime.spend();
       const next = this.pending.get(this.nextPendingId++);
       if (next) {
-        this.run(ctx, next);
+        this.run(ctx, next.handle);
         return true;
       }
     }

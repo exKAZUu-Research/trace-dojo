@@ -932,13 +932,15 @@ function runFrame(frame: Frame, compiled: CompiledFn, args: Value[], onEnd?: Fra
     try {
       // `onEnd` sees the variables as the body left them. Then the temporaries of the body's tail or `return` value
       // go first (edition 2024), then the body's variables, then the parameters; `process::exit` drops nothing.
-      onEnd?.(frame, result);
-      dropInTurn(frame, [
-        () => runtime.releaseGuards(frame, guards, result),
-        () => {
-          if (!runtime.exiting && runtime.dropper) dropFrameLocals(runtime.dropper, frame, compiled);
-        },
-      ]);
+      runtime.withOutgoingRoot(result, () => {
+        onEnd?.(frame, result);
+        dropInTurn(frame, [
+          () => runtime.releaseGuards(frame, guards, result),
+          () => {
+            if (!runtime.exiting && runtime.dropper) dropFrameLocals(runtime.dropper, frame, compiled);
+          },
+        ]);
+      });
     } finally {
       runtime.popFrame();
       if (compiled.info.isAtomic) runtime.steps.completeAtomicCall();

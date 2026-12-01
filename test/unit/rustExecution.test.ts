@@ -1985,6 +1985,16 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '9 7 1 2\n' });
 });
 
+test('a Rust function keeps its outgoing turtle on the board during destructors', () => {
+  for (const result of ['Turtle::new(1, 1)', 'return Turtle::new(1, 1);']) {
+    const program = `struct Check(Turtle);
+impl Drop for Check { fn drop(&mut self) { println!("{}", self.0.can_move_forward()); } }
+fn make() -> Turtle { let _check = Check(Turtle::new(1, 0)); ${result} }
+fn main() { let _held = make(); }`;
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'false\n' });
+  }
+});
+
 test('drops uncaptured Rust fields when a move closure outlives their owner', () => {
   const program = `struct Pair { keep: Turtle, drop: Turtle }
 struct Outer { inner: Pair, other: Turtle }

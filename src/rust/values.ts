@@ -586,16 +586,17 @@ export class ThreadHandle {
   private dropDetachedResult?: (value: Value) => void;
   /** Whether a thread joined it, which `thread::scope` leaves to report its panic. */
   joined = false;
-  constructor(
-    readonly id: number,
-    readonly run: () => Value
-  ) {}
+  constructor(readonly id: number) {}
   complete(state: 'done' | 'panicked', result: Value): void {
     this.state = state;
     const drop = this.dropDetachedResult;
     this.dropDetachedResult = undefined;
     if (!drop) this.result = result;
     else if (state === 'done') drop(result);
+  }
+
+  get ownedResult(): Value {
+    return this.result;
   }
 
   takeResult(): Value {

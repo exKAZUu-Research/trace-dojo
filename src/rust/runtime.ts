@@ -29,6 +29,7 @@ import {
   SharedBox,
   SliceView,
   StructValue,
+  ThreadHandle,
   TurtleValue,
   type Value,
   WeakRef,
@@ -96,14 +97,18 @@ export class Frame implements TracedFrame {
     }
   }
   /** Runs `body` in the scope of variables, which ends however `body` leaves it. */
-  withinScope<T>(slots: readonly number[], body: () => T): T {
+  withinScope<T extends Value | symbol>(slots: readonly number[], body: () => T): T {
+    let outgoing: Value | symbol;
     try {
-      return body();
+      const result = body();
+      outgoing = result;
+      return result;
     } catch (error) {
       this.runtime.noteLeaving(error);
+      if (error instanceof ControlSignal) outgoing = error.value;
       throw error;
     } finally {
-      this.endScope(slots);
+      this.runtime.withOutgoingRoot(outgoing, () => this.endScope(slots));
     }
   }
 
@@ -258,6 +263,10 @@ export class Runtime implements TracedRuntime<Frame> {
     }
   }
 
+  withOutgoingRoot<T>(value: Value | symbol, cleanup: () => T): T {
+    return this.world.hasTurtles && typeof value === 'object' ? this.withRoots([value], cleanup) : cleanup();
+  }
+
   rememberScalarStorage(value: Value): void {
     const storage = collectionStorage(value);
     if (storage) this.scalarStorage.add(storage);
@@ -399,6 +408,7 @@ export class Runtime implements TracedRuntime<Frame> {
       pushAll(stack, frame.captureRoots);
     }
     for (const roots of this.nativeRoots) pushAll(stack, roots);
+    if (this.scheduler) pushAll(stack, this.scheduler.pendingClosures());
     const turtles = new Set<unknown>();
     while (stack.length > 0) {
       const item = stack.pop();
@@ -492,6 +502,8 @@ function pushChildren(item: object, stack: unknown[]): void {
     stack.push(item.owner);
   } else if (item instanceof SliceView) {
     stack.push(item.owner);
+  } else if (item instanceof ThreadHandle) {
+    stack.push(item.ownedResult);
   } else if (item instanceof ChannelEnd) {
     pushAll(stack, item.queue);
   } else if (item instanceof MapValue) {

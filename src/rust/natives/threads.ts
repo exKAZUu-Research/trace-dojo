@@ -39,14 +39,18 @@ function scheduler(ctx: NativeContext): Scheduler {
 
 function spawn(ctx: NativeContext, f: Value): ThreadHandle {
   ctx.interp.dropper.activate();
-  return scheduler(ctx).spawn(() => {
-    try {
-      return call(ctx, f, []);
-    } finally {
-      // The thread owns its closure, whose captured values go when it ends, by a panic too.
-      const closure = deref(f);
-      if (!ctx.runtime.exiting && closure instanceof FnValue) closure.dropCaptures?.();
-    }
+  return scheduler(ctx).spawn(f, () => {
+    const owned = [f];
+    return ctx.runtime.withRoots(owned, () => {
+      try {
+        const result = call(ctx, f, []);
+        owned.push(result);
+        return result;
+      } finally {
+        const closure = deref(f);
+        if (!ctx.runtime.exiting && closure instanceof FnValue) closure.dropCaptures?.();
+      }
+    });
   });
 }
 

@@ -125,7 +125,6 @@ export function compileWhile(c: Compiler, expr: ExprOf<'while'>): Eval {
   };
 }
 
-// code-gauge-allow functionCognitiveComplexity -- Runs the loop and drops its iterator when it is left early, as Rust does.
 export function compileFor(c: Compiler, expr: ExprOf<'for'>): Eval {
   const loopInfo = c.annotations.loops.get(expr);
   if (!loopInfo) throw new Error('Unchecked for');
@@ -143,23 +142,30 @@ export function compileFor(c: Compiler, expr: ExprOf<'for'>): Eval {
       else frame.runtime.dropper?.dropRest(iterator);
     };
     return frame.runtime.withRoots([iterator], () =>
-      frame.runtime.withActiveBorrows([iterator], () => {
-        try {
-          for (;;) {
-            frame.runtime.spend();
-            const next = iterator.next();
-            if (next === DONE || iteration(frame, next)) break;
-          }
-        } catch (error) {
-          // A `return`, a `break` of an outer loop or a panic leaves the loop, which drops its iterator.
-          if (error instanceof ControlSignal || isProgramPanic(error)) leave();
-          throw error;
-        }
-        leave();
-        return UNIT_VALUE;
-      })
+      frame.runtime.withActiveBorrows([iterator], () => runIterations(frame, iterator, iteration, leave))
     );
   };
+}
+
+function runIterations(
+  frame: Frame,
+  iterator: IterValue,
+  iteration: (frame: Frame, value: Value) => boolean,
+  leave: () => void
+): Value {
+  try {
+    for (;;) {
+      frame.runtime.spend();
+      const next = iterator.next();
+      if (next === DONE || iteration(frame, next)) break;
+    }
+  } catch (error) {
+    if (error instanceof ControlSignal) frame.runtime.withOutgoingRoot(error.value, leave);
+    else if (isProgramPanic(error)) leave();
+    throw error;
+  }
+  leave();
+  return UNIT_VALUE;
 }
 
 function compileForIteration(c: Compiler, expr: ExprOf<'for'>, item: Type): (frame: Frame, value: Value) => boolean {
@@ -217,7 +223,7 @@ function compileCondition(c: Compiler, cond: Condition): ConditionalEval {
       if (error instanceof ControlSignal) kept = error.value;
       throw error;
     } finally {
-      frame.runtime.releaseGuards(frame, mark, kept);
+      frame.runtime.withOutgoingRoot(kept, () => frame.runtime.releaseGuards(frame, mark, kept));
     }
   };
 }
