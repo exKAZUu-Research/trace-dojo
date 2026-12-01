@@ -10,7 +10,7 @@ import {
   cloneIterator,
   cloneValue,
   compareValues,
-  copyValue,
+  copyRepresentation,
   needsCopy,
   withPartialClone,
 } from '../ops';
@@ -258,7 +258,9 @@ export function nextForFold(iter: IterValue): Next {
 
 export function extendedValue(target: Type, item: Type): (value: Value) => Value {
   const source = normalize(shallow(item));
-  return source.kind === 'ref' && sameType(source.target, target) && needsCopy(target) ? copyValue : (value) => value;
+  return source.kind === 'ref' && sameType(source.target, target) && needsCopy(target)
+    ? (value) => copyRepresentation(value, target)
+    : (value) => value;
 }
 
 function nthBack(ctx: NativeContext, iter: IterValue, n: bigint): Next {
@@ -1418,9 +1420,11 @@ define({
     const peeked = (iter.peeked ?? []).filter((next) => next !== DONE) as Value[];
     return [...peeked, ...(iter.rest?.() ?? [])].join('');
   },
-  'IterImpl<&_, _>::copied': ([self]) => mapped(iterOf(self), (item) => copyValue(deref(item))),
+  'IterImpl<&_, _>::copied': ([self], ctx) =>
+    mapped(iterOf(self), (item) => copyRepresentation(deref(item), ctx.typeArgs[0])),
   'IterImpl<&_, _>::cloned': ([self], ctx) => mapped(iterOf(self), (item) => cloneValue(ctx.typeArgs[0], deref(item))),
-  'IterImpl<&mut _, _>::copied': ([self]) => mapped(iterOf(self), (item) => copyValue(deref(item))),
+  'IterImpl<&mut _, _>::copied': ([self], ctx) =>
+    mapped(iterOf(self), (item) => copyRepresentation(deref(item), ctx.typeArgs[0])),
   'IterImpl<&mut _, _>::cloned': ([self], ctx) =>
     mapped(iterOf(self), (item) => cloneValue(ctx.typeArgs[0], deref(item))),
   'IterImpl<_, _>::unzip': ([self], ctx) => unzip(ctx, iterOf(self)),

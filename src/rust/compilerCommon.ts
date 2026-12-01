@@ -2,32 +2,17 @@ import type { Annotations } from './annotations';
 import type { Expr } from './ast';
 import type { Eval } from './compiler';
 import { normalize } from './infer';
-import { copyValue, needsCopy } from './ops';
+import { copyRepresentation, needsCopy } from './ops';
 import { ControlSignal, dropEach, type Frame, isProgramPanic, UNASSIGNED } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { type AdtDef, shallow, type Type } from './types';
-import { EnumValue, isPlace, type Place, SliceView, StructValue, type Value } from './values';
+import { EnumValue, isPlace, type Place, StructValue, type Value } from './values';
 
 export function copyForType(type: Type): ((value: Value, frame: Frame) => Value) | undefined {
   const t = normalize(shallow(type));
-  if (t.kind === 'param' || (t.kind === 'adt' && t.def.projection)) {
-    const concrete = runtimeType(t);
-    return (value, frame) => {
-      const resolved = concrete(frame);
-      if (resolved.kind === 'array') return copyArray(value, frame);
-      return needsCopy(resolved) ? copyValue(value) : value;
-    };
-  }
-  if (t.kind === 'array') return copyArray;
-  return needsCopy(t) ? copyValue : undefined;
-}
-
-function copyArray(value: Value, frame: Frame): Value {
-  if (!(value instanceof SliceView)) return copyValue(value);
-  frame.runtime.allocate(value.length);
-  const copy = Array.from({ length: value.length }, (_, index) => copyValue(value.base[value.start + index]));
-  frame.runtime.copyScalarStorage(value.base, copy);
-  return copy;
+  if (t.kind !== 'param' && !(t.kind === 'adt' && t.def.projection) && !needsCopy(t)) return undefined;
+  const concrete = runtimeType(t);
+  return (value, frame) => copyRepresentation(value, concrete(frame));
 }
 
 export function evaluateValues(frame: Frame, reads: Eval[]): Value[] {

@@ -7,7 +7,7 @@ import { holdTemporary } from './compilerTemporaries';
 import { normalize } from './infer';
 import { projectedBindings } from './loanCaptures';
 import { derefOnce } from './methods';
-import { compareValues, copyValue, valuesEqual } from './ops';
+import { compareValues, valuesEqual } from './ops';
 import { type Frame, MOVED } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { resolve, shallow, type Type } from './types';
@@ -265,10 +265,11 @@ function compileRestBinder(c: Compiler, restBinding: Pattern): RestBinder | unde
   const restType = normalize(shallow(restLocal.type));
   const restMode = restType.kind !== 'ref' ? 'value' : restType.mutable ? 'mut' : 'ref';
   const movesOut = restMode === 'value' && !c.isCopy(restLocal.type);
+  const copy = restMode === 'value' && !movesOut ? copyForType(restType) : undefined;
   return (frame, target, from, to, hasPlace, bindings) => {
     const { base } = sliceBase(target);
     const view = new SliceView(base, from, to, target instanceof SliceView ? target.owner : undefined);
-    bindings.push(() => (frame.locals[restLocal.slot] = sliceRest(frame, view, restMode, !movesOut)));
+    bindings.push(() => (frame.locals[restLocal.slot] = copy ? copy(view, frame) : sliceRest(frame, view, restMode)));
     if (movesOut && hasPlace) bindings.push(movingOut(base, from, to));
   };
 }
@@ -282,13 +283,10 @@ function movingOut(base: Value[], from: number, to: number): (() => void) & { mo
 
 /**
  * What `rest @ ..` binds: a view of the elements, the place of that view for a `&mut [T]` (as `&mut v[a..b]` makes),
- * or for a pattern on an array by value, an array of them: copies of `Copy` elements, or the elements moved out.
+ * or the elements moved out by an array pattern.
  */
-function sliceRest(frame: Frame, view: SliceView, mode: 'value' | 'ref' | 'mut', copies: boolean): Value {
-  if (mode === 'value') {
-    const items = view.base.slice(view.start, view.end);
-    return copies ? items.map(copyValue) : items;
-  }
+function sliceRest(frame: Frame, view: SliceView, mode: 'value' | 'ref' | 'mut'): Value {
+  if (mode === 'value') return view.base.slice(view.start, view.end);
   return mode === 'mut' ? new ArrayRestPlace(view, frame.runtime) : view;
 }
 

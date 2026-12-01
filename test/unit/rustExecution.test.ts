@@ -4401,6 +4401,28 @@ test('whole-array writes through mutable rest bindings replace the backing eleme
   });
 });
 
+test('fixed-array copies preserve nested references and detach inline elements from a rest binding', () => {
+  const program = rustMain(
+    `let a = [3, 4];
+     let packet = Packet { data: [5, 6], link: (&a,) };
+     let mut copied = packet;
+     copied.data[0] = 9;
+     let [rest @ ..] = [copied.link.0; 2];
+     println!("{} {} {}", packet.data[0], copied.data[0], rest[1].as_ptr() == a.as_ptr());
+     let mut values = [1, 2, 3];
+     let [_, ref mut tail @ ..] = values;
+     let saved = unsafe { (tail as *mut [i32; 2]).read() };
+     tail[0] = 7;
+     println!("{:?} {:?}", saved, values);`,
+    "#[derive(Clone, Copy)] struct Packet<'a> { data: [i32; 2], link: (&'a [i32; 2],) }"
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '5 9 true\n[2, 3] [1, 7, 3]\n',
+    uncaughtException: undefined,
+  });
+});
+
 test('reference patterns require mutable access to bind a field by mutable reference', () => {
   for (const signature of ['&ref mut n: &i32', '&(ref mut n,): &(i32,)', '&(n,): &&mut (i32,)']) {
     expect(executeProgram('rust', rustMain('', `fn inspect(${signature}) {}`))).toMatchObject({

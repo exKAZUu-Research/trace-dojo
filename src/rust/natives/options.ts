@@ -1,6 +1,6 @@
 import { DEFAULT_SPEC } from '../fmt';
 import { described, fieldsPart, optionPart } from '../iterDebug';
-import { cloneValue, copyValue } from '../ops';
+import { cloneValue, copyRepresentation } from '../ops';
 import { MOVED, writtenText } from '../runtime';
 import type { Type } from '../types';
 import { ElementPlace, type EnumValue, type IterValue, textOf, type Value } from '../values';
@@ -252,12 +252,12 @@ for (const [container, methods] of [
 }
 for (const prefix of ['Option<&_>', 'Option<&mut _>']) {
   natives[`${prefix}::copied`] = ([self], ctx) =>
-    isSome(self) ? some(ctx, copyValue(deref(opt(self).fields[0]))) : none(ctx);
+    isSome(self) ? some(ctx, copyRepresentation(deref(opt(self).fields[0]), ctx.typeArgs[0])) : none(ctx);
   natives[`${prefix}::cloned`] = ([self], ctx) =>
     isSome(self) ? some(ctx, cloneValue(ctx.typeArgs[0], deref(opt(self).fields[0]))) : none(ctx);
 }
 natives['Result<&_, _>::copied'] = ([self], ctx) =>
-  isOk(self) ? ok(ctx, copyValue(deref(opt(self).fields[0]))) : self;
+  isOk(self) ? ok(ctx, copyRepresentation(deref(opt(self).fields[0]), ctx.typeArgs[0])) : self;
 natives['Result<&_, _>::cloned'] = ([self], ctx) =>
   isOk(self) ? ok(ctx, cloneValue(ctx.typeArgs[0], deref(opt(self).fields[0]))) : self;
 natives['Option<Option<_>>::flatten'] = ([self], ctx) => (isSome(self) ? opt(self).fields[0] : none(ctx));

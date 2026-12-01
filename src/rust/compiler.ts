@@ -33,7 +33,7 @@ import { normalize } from './infer';
 import type { Program } from './items';
 import { type CaptureMode, captureStoragePlaces } from './loanCaptures';
 import { derefOnce } from './methods';
-import { castValue, copyValue, needsCopy } from './ops';
+import { castValue, copyRepresentation, needsCopy } from './ops';
 import { isRawPointer } from './pointerCoercions';
 import { ControlSignal, type Frame, type FunctionInfo, MOVED, RustPanic, UNASSIGNED } from './runtime';
 import { concreteType, runtimeType } from './runtimeTypes';
@@ -780,11 +780,20 @@ export class Compiler {
     subst: Map<TypeParam, Type>
   ): (frame: Frame, result: Value[]) => void {
     const read = this.read(baseExpr);
-    const moved = fields.map((field, index) => !given.has(index) && !this.isCopy(substitute(field.type, subst)));
+    const inherited = fields.flatMap((field, index) => {
+      if (given.has(index)) return [];
+      const type = substitute(field.type, subst);
+      const move = !this.isCopy(type);
+      return [{ index, move, copy: move ? undefined : copyForType(type) }];
+    });
     const temporary = isPlaceExpr(baseExpr, this.annotations) ? undefined : runtimeType(baseExpr.ty!);
     return (frame, result) => {
       const source = read(frame) as StructValue;
-      takeFromBase(source, result, given, moved);
+      for (const { index, move, copy } of inherited) {
+        const value = source.fields[index];
+        result[index] = copy ? copy(value, frame) : value;
+        if (move) source.fields[index] = MOVED;
+      }
       if (temporary) holdTemporary(frame, source, temporary(frame));
     };
   }
@@ -939,7 +948,7 @@ export class Compiler {
     if (fields[0].path.length === 0) return this.captureEntireValue(place, value, type, local);
     const owned = this.captureFields(frame, value, type, fields, (source, field, fieldType) => {
       const item = source[field];
-      if (this.isCopy(fieldType)) return needsCopy(fieldType) ? copyValue(item) : item;
+      if (this.isCopy(fieldType)) return needsCopy(fieldType) ? copyRepresentation(item, fieldType) : item;
       source[field] = MOVED;
       return item;
     });
@@ -949,7 +958,7 @@ export class Compiler {
   private captureEntireValue(place: Place, value: Value, type: Type, local: LocalVar): ClosureCapture {
     let item = value;
     if (this.isCopy(type)) {
-      if (needsCopy(type)) item = copyValue(value);
+      if (needsCopy(type)) item = copyRepresentation(value, type);
     } else if (local.mode === 'move' && (!isRefType(type) || isMutableRef(type))) {
       // A `&mut` is not `Copy`, so capturing it by value moves it out as any other such value.
       place.set(MOVED);
@@ -1242,6 +1251,7 @@ function readArrayRepeat(c: Compiler, expr: ExprOf<'arrayRepeat'>): Eval {
   if (c.annotations.unevaluatedRepeatOperands.has(expr.value)) return () => [];
   const value = c.value(expr.value);
   const count = c.value(expr.count);
+  const elementType = runtimeType(expr.value.ty!);
   const constant = c.annotations.isConstantRepeatOperand(expr.value);
   const dropped = c.droppedType(expr.value.ty);
   return (frame) => {
@@ -1255,7 +1265,8 @@ function readArrayRepeat(c: Compiler, expr: ExprOf<'arrayRepeat'>): Eval {
       return [];
     }
     if (length === 1) return [item];
-    return Array.from({ length }, () => copyValue(item));
+    const type = elementType(frame);
+    return Array.from({ length }, () => copyRepresentation(item, type));
   };
 }
 
@@ -1317,12 +1328,4 @@ export function isObjectCreation(expr: Expr, annotations: Annotations): boolean 
   if (expr.kind === 'array')
     return expr.elems.length > 0 && expr.elems.every((elem) => isObjectCreation(elem, annotations));
   return false;
-}
-
-function takeFromBase(source: StructValue, result: Value[], given: ReadonlySet<number>, moved: boolean[]): void {
-  for (let index = 0; index < result.length; index++) {
-    if (given.has(index)) continue;
-    result[index] = moved[index] ? source.fields[index] : copyValue(source.fields[index]);
-    if (moved[index]) source.fields[index] = MOVED;
-  }
 }

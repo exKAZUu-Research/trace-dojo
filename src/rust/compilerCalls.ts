@@ -8,7 +8,7 @@ import { normalize } from './infer';
 import { isUserIterator } from './iterTypes';
 import { derefOnce } from './methods';
 import { borrowedView } from './natives/iterators';
-import { copyValue, needsCopy } from './ops';
+import { copyRepresentation, needsCopy } from './ops';
 import { type Frame, MOVED } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { type FnDef, shallow, type Type } from './types';
@@ -132,7 +132,7 @@ function derefedSelf(c: Compiler, receiver: Expr, derefs: ReceiverAdjust['derefs
   const owner = derefs.every((step) => step === 'own') ? placeThrough(c, receiver, derefs) : undefined;
   return (frame) => {
     const self = adjusted(frame);
-    if (c.isCopy(self)) return needsCopy(self) ? copyValue(read(frame)) : read(frame);
+    if (c.isCopy(self)) return needsCopy(self) ? copyRepresentation(read(frame), self) : read(frame);
     if (!owner) return read(frame);
     const place = owner(frame);
     const value = place.get();

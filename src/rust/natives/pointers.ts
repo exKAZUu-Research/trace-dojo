@@ -1,7 +1,7 @@
 import { exactCapacity } from '../capacity';
 import { normalize } from '../infer';
 import { derefOnce } from '../methods';
-import { cloneValue, copyValue } from '../ops';
+import { cloneValue, copyRepresentation } from '../ops';
 import { isProgramPanic, RustPanic } from '../runtime';
 import { shallow, type Type } from '../types';
 import { BorrowGuard, CellBox, type Place, SharedBox, textOf, UNIT_VALUE, type Value, WeakRef } from '../values';
@@ -156,7 +156,7 @@ define({
   'RefCell<_>::get_mut': ([self]) => cellPlace(cell(self)),
   'Ref<_>::clone': ([guard], ctx) => borrowCell(ctx, (deref(guard) as BorrowGuard).cell, false),
   'Cell<_>::new': ([value]) => new CellBox(value),
-  'Cell<_>::get': ([self]) => copyValue(cell(self).value),
+  'Cell<_>::get': ([self], ctx) => copyRepresentation(cell(self).value, ctx.typeArgs[0]),
   'Cell<_>::set': ([self, value], ctx) => {
     const target = cell(self);
     const old = target.value;
@@ -176,7 +176,7 @@ define({
   },
   'Cell<_>::update': ([self, f], ctx) => {
     const target = cell(self);
-    target.value = call(ctx, f, [copyValue(target.value)]);
+    target.value = call(ctx, f, [copyRepresentation(target.value, ctx.typeArgs[0])]);
     return UNIT_VALUE;
   },
   // `*` and autoderef of `Rc` and of `RefCell`'s guards, which reach what they point to.

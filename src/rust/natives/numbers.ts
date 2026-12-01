@@ -3,7 +3,7 @@ import { floatBits, floatFromBits, floatNumber as float, signedFloat } from '../
 import { debugFloat, decimalToF32 } from '../floatFormat';
 import { F64_CONSTS, FLOAT_LIMITS, floatConstant } from '../floatLimits';
 import { normalize } from '../infer';
-import { bitsOf, copyValue, intArith, needsCopy, overflow, wrap } from '../ops';
+import { bitsOf, copyRepresentation, intArith, needsCopy, overflow, wrap } from '../ops';
 import { arrayTryFrom, intoConversion } from '../traitConversions';
 import { INT_NAMES, intMax, intMin, type IntName, shallow, type Type } from '../types';
 import {
@@ -698,7 +698,7 @@ function tryArray(
   if (mode === 'borrow') return ok(ctx, value);
   ctx.runtime.allocate(array.len);
   const copy = sliceItems(items);
-  return ok(ctx, needsCopy(array.elem) ? copy.map(copyValue) : [...copy]);
+  return ok(ctx, needsCopy(array.elem) ? copy.map((item) => copyRepresentation(item, array.elem)) : [...copy]);
 }
 
 function bigEndianBytes(name: IntName, value: bigint): bigint[] {

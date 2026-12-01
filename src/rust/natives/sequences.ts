@@ -12,7 +12,7 @@ import { normalize } from '../infer';
 import {
   cloneValue,
   compareValues,
-  copyValue,
+  copyRepresentation,
   needsCopy,
   testPartialOrder,
   valuesEqual,
@@ -305,8 +305,9 @@ const sliceNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
   repeat: ([self, n], ctx) => {
     const items = sliceItems(deref(self));
     const count = repeatedLength(ctx, items.length, n as bigint);
-    const length = allocVecElements(ctx, 0, count, sizeOf(elemType(ctx)));
-    return Array.from({ length }, (_, index) => copyValue(items[index % items.length]));
+    const type = elemType(ctx);
+    const length = allocVecElements(ctx, 0, count, sizeOf(type));
+    return Array.from({ length }, (_, index) => copyRepresentation(items[index % items.length], type));
   },
 };
 
@@ -353,8 +354,9 @@ function copyWithin(ctx: NativeContext, slice: Value, range: Value, dest: bigint
   const { base, start } = sliceBase(slice);
   const target = start + Number(dest);
   ctx.runtime.spend(count);
-  if (needsCopy(elemType(ctx))) {
-    const copied = base.slice(start + from, start + to).map(copyValue);
+  const type = elemType(ctx);
+  if (needsCopy(type)) {
+    const copied = base.slice(start + from, start + to).map((item) => copyRepresentation(item, type));
     for (const [offset, value] of copied.entries()) base[target + offset] = value;
   } else base.copyWithin(target, start + from, start + to);
   return UNIT_VALUE;
@@ -396,6 +398,7 @@ function reverseElements(items: Value[], start: number, end: number): void {
 function copyFrom(ctx: NativeContext, target: Value, source: Value, cloneType?: Type): Value {
   const items = sliceItems(source);
   const length = sliceLength(target);
+  const type = cloneType ?? elemType(ctx);
   const trivial = !cloneType || isTrivialClone(cloneType);
   if (items.length !== length) {
     panic(
@@ -407,7 +410,7 @@ function copyFrom(ctx: NativeContext, target: Value, source: Value, cloneType?: 
   }
   const { base, start } = sliceBase(target);
   for (const [index, item] of items.entries()) {
-    if (trivial) base[start + index] = copyValue(item);
+    if (trivial) base[start + index] = copyRepresentation(item, type);
     else cloneInto(ctx, cloneType, new ElementPlace(base, start + index), item);
   }
   return UNIT_VALUE;

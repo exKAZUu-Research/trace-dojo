@@ -23,6 +23,7 @@ import {
   SetValue,
   SharedBox,
   sliceItems,
+  SliceView,
   StructValue,
   textOf,
   type Value,
@@ -807,7 +808,7 @@ function cloneShared(t: Type & { kind: 'adt' }, target: Value): Value {
     if (box) box.weak++;
     return new WeakRef(box);
   }
-  return new CellBox(copyValue((target as CellBox).value));
+  return new CellBox(copyRepresentation((target as CellBox).value, t.args[0]));
 }
 
 function withCellPair<T>(
@@ -842,7 +843,7 @@ function withCellRead<T>(value: Value, location: Span | string, read: (inner: Va
 function cloneFields(t: Type & { kind: 'adt' }, value: Value): Value {
   const { def } = t;
   if (!(value instanceof StructValue || value instanceof EnumValue)) return value;
-  if (def.isUnion) return copyValue(value);
+  if (def.isUnion) return copyRepresentation(value, t);
   const variant = value instanceof EnumValue ? value.variant : 0;
   const types = fieldTypes(def, t.args, variant);
   const fields = cloneElements(value.fields, (index) => types[index], true);
@@ -904,20 +905,31 @@ export function needsCopy(type: Type): boolean {
   if (t.kind === 'closure') return t.closure.captures?.some((capture) => capture.mode === 'value') ?? false;
   if (t.kind === 'adt')
     return (
-      !t.def.builtin || ['Bound', 'Option', 'RangeTo', 'RangeToInclusive', 'Result', 'Reverse'].includes(t.def.builtin)
+      !t.def.builtin || t.def.kind === 'enum' || ['RangeTo', 'RangeToInclusive', 'Reverse'].includes(t.def.builtin)
     );
   return false;
 }
 
-/** A raw read duplicates inline fields, while an owning pointer keeps the allocation its bits designate. */
+/** Duplicates inline fields while preserving the referents of pointers and references. */
 export function copyRepresentation(value: Value, type: Type): Value {
   if (value === undefined) return value;
   const t = normalize(shallow(type));
-  if (t.kind === 'array') return cloneItems(value as Value[], (item) => copyRepresentation(item, t.elem));
+  if (t.kind === 'array') return copyArrayRepresentation(value, t.elem);
+  if (t.kind === 'tuple' && t.elems.length === 0) return value;
   if (t.kind === 'tuple')
     return cloneItems(value as Value[], (item, index) => copyRepresentation(item, t.elems[index]));
   if (t.kind === 'closure' && value instanceof FnValue) return value.duplicate?.(copyRepresentation) ?? value;
   return t.kind === 'adt' ? copyAdtRepresentation(value, t) : value;
+}
+
+function copyArrayRepresentation(value: Value, elem: Type): Value {
+  if (!(value instanceof SliceView)) return cloneItems(value as Value[], (item) => copyRepresentation(item, elem));
+  hooks?.allocate(value.length);
+  const copy = Array.from({ length: value.length }, (_, index) =>
+    copyRepresentation(value.base[value.start + index], elem)
+  );
+  hooks?.copyScalarStorage(value.base, copy);
+  return copy;
 }
 
 function copyAdtRepresentation(value: Value, t: Type & { kind: 'adt' }): Value {
@@ -930,6 +942,7 @@ function copyAdtRepresentation(value: Value, t: Type & { kind: 'adt' }): Value {
     return cell;
   }
   if (!(value instanceof StructValue || value instanceof EnumValue) || value.def !== t.def) return value;
+  if (value instanceof EnumValue && value.fields.length === 0) return value;
   const types = fieldTypes(t.def, t.args, value instanceof EnumValue ? value.variant : 0);
   const fields = cloneItems(value.fields, (item, index) =>
     types[index] ? copyRepresentation(item, types[index]) : item
@@ -937,21 +950,6 @@ function copyAdtRepresentation(value: Value, t: Type & { kind: 'adt' }): Value {
   return value instanceof EnumValue
     ? new EnumValue(t.def, value.variant, fields)
     : new StructValue(t.def, fields, value.unionStorage);
-}
-
-/** A copy of a value of a `Copy` type, which shares nothing mutable with the original. */
-export function copyValue(value: Value): Value {
-  if (Array.isArray(value)) return value.length === 0 ? value : cloneItems(value, copyValue);
-  if (value instanceof FnValue) return value.duplicate?.(copyValue) ?? value;
-  if (value instanceof RangeValue) return copyRange(value, copyValue);
-  if (value instanceof StructValue)
-    return new StructValue(value.def, cloneItems(value.fields, copyValue), value.unionStorage);
-  if (value instanceof EnumValue) {
-    return value.fields.length === 0
-      ? value
-      : new EnumValue(value.def, value.variant, cloneItems(value.fields, copyValue));
-  }
-  return value;
 }
 
 function copyRange(range: RangeValue, copy: (item: Value) => Value): RangeValue {
