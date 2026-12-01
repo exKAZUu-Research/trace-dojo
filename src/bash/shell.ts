@@ -443,9 +443,12 @@ export class Shell implements ArithmeticHost {
     return 2;
   }
 
-  runStatements(statements: Statement[]): number {
+  /** Runs statements in order; `guarded` marks the last as deciding a condition, as the statements' status does. */
+  runStatements(statements: Statement[], guarded = false): number {
     let status = 0;
-    for (const statement of statements) status = this.execute(statement);
+    for (const [index, statement] of statements.entries()) {
+      status = this.execute(statement, guarded && index === statements.length - 1);
+    }
     return status;
   }
 
@@ -637,7 +640,7 @@ export class Shell implements ArithmeticHost {
         break;
       }
       case 'group': {
-        status = this.runStatements(statement.body);
+        status = this.runStatements(statement.body, guarded);
         break;
       }
       case 'function': {
@@ -686,14 +689,14 @@ export class Shell implements ArithmeticHost {
           this.runRedirectedBody(statement.body, guarded, this.standardInputRedirected)
         );
       } catch (error) {
-        // `set -e` ending the shell in here runs the `EXIT` trap with these redirections in place, as in Bash; a
-        // `( )` ends first, so its status ends the shell once its redirections are undone.
-        if (!(error instanceof ExitSignal) || !error.byErrexit || statement.body.kind === 'subshell') throw error;
+        // `set -e` ending the shell in here runs the `EXIT` trap with these redirections in place, as in Bash.
+        if (!(error instanceof ExitSignal) || !error.byErrexit) throw error;
         this.exitShell(error.status);
       }
     });
-    // A failed redirection fails the compound command itself, while its body applies the rules on its own.
-    if (!redirected) this.checkErrexit(status, trapped);
+    // A failed redirection fails the compound command itself, while its body applies the rules on its own; a `( )`
+    // has ended by then, so its status meets `set -e` and the `ERR` trap with these redirections undone.
+    if (!redirected || statement.body.kind === 'subshell') this.checkErrexit(status, trapped);
     return status;
   }
 
@@ -727,9 +730,10 @@ export class Shell implements ArithmeticHost {
         const own = this.redirectedSubshell?.body === statement ? this.redirectedSubshell.givesInput : false;
         const child = this.forkSubshell(this.fds.clone(), undefined, 1, true);
         child.shell.standardInputRedirected = own || statement === this.pipeInputStatement;
-        const status = child.run(statement.body);
+        const status = child.runWith(() => runSubshellCommands(child.shell, statement.body, guarded));
         this.store.pipeStatus = [status];
-        this.checkErrexit(status, trapped);
+        // A `( )` with redirections of its own fails once they are undone, which `executeRedirected` handles.
+        if (this.redirectedSubshell?.body !== statement) this.checkErrexit(status, trapped);
         return status;
       }
       case 'pipeline': {
@@ -2131,7 +2135,7 @@ function isFileReadSubstitution(body: readonly Statement[]): boolean {
 
 function runSubshellCommands(childShell: Shell, body: Statement[], guarded = false): number {
   try {
-    return guarded ? childShell.execute(body[0] as Statement, true) : childShell.runStatements(body);
+    return childShell.runStatements(body, guarded);
   } catch (error) {
     if (!isShellSignal(error)) throw error;
     return error instanceof ContinueSignal ? 0 : error.status;
