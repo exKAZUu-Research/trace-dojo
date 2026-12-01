@@ -1201,7 +1201,7 @@ pub mod iter {
         pub fn min_by_key<B: Ord, F: FnMut(&T) -> B>(self, f: F) -> Option<T>;
         pub fn max_by<F: FnMut(&T, &T) -> Ordering>(self, compare: F) -> Option<T>;
         pub fn min_by<F: FnMut(&T, &T) -> Ordering>(self, compare: F) -> Option<T>;
-        pub fn partition<B: Extend<T>, F: FnMut(&T) -> bool>(self, f: F) -> (B, B);
+        pub fn partition<B: Default + Extend<T>, F: FnMut(&T) -> bool>(self, f: F) -> (B, B);
         pub fn unzip<A, B, FromA: Default + Extend<A>, FromB: Default + Extend<B>>(self) -> (FromA, FromB) where T: PairOf<A, B>;
         pub fn eq<I: IntoIterator>(self, other: I) -> bool where T: PartialEq<IntoItem<I>>;
         pub fn ne<I: IntoIterator>(self, other: I) -> bool where T: PartialEq<IntoItem<I>>;

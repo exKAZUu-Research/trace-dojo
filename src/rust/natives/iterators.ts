@@ -12,7 +12,7 @@ import {
   compareValues,
   copyValue,
   needsCopy,
-  withCloneResults,
+  withPartialClone,
 } from '../ops';
 import { dropEach, isProgramPanic, MOVED } from '../runtime';
 import { iteratorCapability } from '../traits';
@@ -28,6 +28,7 @@ import {
   IterValue,
   MapValue,
   type Next,
+  type Place,
   type RangeValue,
   SetValue,
   sliceBase,
@@ -119,10 +120,14 @@ export function ownedIter(
   iter.ownedItemType = storageType;
   iter.fork = () => {
     allocateCollectionSnapshot(back - front);
-    const cloned = withCloneResults(() =>
-      Array.from({ length: back - front }, (_, offset) => cloneValue(storageType, items[front + offset]))
+    return withPartialClone(
+      () => storageType,
+      false,
+      (cloned) => {
+        for (let index = front; index < back; index++) cloned.push(cloneValue(storageType, items[index]));
+        return ownedIter(cloned, storageType, projection);
+      }
     );
-    return ownedIter(cloned, storageType, projection);
   };
   return iter;
 }
@@ -390,7 +395,7 @@ class IteratorCallback {
   constructor(
     private readonly ctx: NativeContext,
     readonly value: Value,
-    private readonly type: Type,
+    readonly type: Type,
     private readonly cloned = false
   ) {}
 
@@ -411,24 +416,27 @@ class ScanState extends CellPlace {
     super(value);
   }
 
+  get type(): Type {
+    return this.ctx.typeArgs[2];
+  }
+
   clone(): ScanState {
-    return new ScanState(this.ctx, cloneValue(this.ctx.typeArgs[2], this.value));
+    return new ScanState(this.ctx, cloneValue(this.type, this.value));
   }
 
   attach(iter: IterValue): void {
-    (iter.releases ??= []).push(() => this.ctx.interp.dropper.drop(this.value, this.ctx.typeArgs[2]));
+    (iter.releases ??= []).push(() => this.ctx.interp.dropper.drop(this.value, this.type));
   }
 }
 
 /**
  * An adapter of a source iterator whose own state (`state`, copied for clones) and the source decide its elements;
- * `forkState` copies state that holds iterators.
+ * each clone advances its own copy of those fields.
  */
 function adapter<S extends object>(
   source: IterValue,
   state: S,
   parts: (source: IterValue, state: S) => AdapterParts,
-  forkState: (state: S) => S = forkAdapterState,
   folds = false
 ): IterValue {
   const { next, nextBack, remaining, sizeHintLower, trustedSizeHint } = parts(source, state);
@@ -439,7 +447,7 @@ function adapter<S extends object>(
     Object.values(state).map((value: unknown) => (value instanceof IteratorCallback ? value.value : value));
   // An adapter whose `fold` folds its source (`Map`, `Filter`, ...) takes its source's elements as it folds.
   if (folds && source.foldNext) iter.foldNext = parts(foldingView(source), state).next;
-  iter.fork = () => adapter(cloneIterator(source), forkState(state), parts, forkState, folds);
+  iter.fork = () => forkAdapter(source, state, (src, copied) => adapter(src, copied, parts, folds));
   // Its source and the iterators its state holds go with the adapter (`into_iter().map(..)` dropped early).
   iter.adapterSource = source;
   iter.adapterState = state;
@@ -449,11 +457,39 @@ function adapter<S extends object>(
   return iter;
 }
 
-function forkAdapterState<S extends object>(state: S): S {
-  if ('callback' in state && state.callback instanceof IteratorCallback) {
-    return { ...state, callback: state.callback.clone() };
-  }
-  return { ...state };
+/** Clones an adapter's fields in declaration order. Until the adapter exists, the initialized fields own their copies. */
+function forkAdapter<S extends object>(
+  source: IterValue,
+  state: S,
+  build: (source: IterValue, state: S) => IterValue
+): IterValue {
+  const types: (Type | 'iterator')[] = [];
+  return withPartialClone(
+    (index) => types[index],
+    true,
+    (initialized) => {
+      const copyIter = (iter: IterValue): IterValue => {
+        const copied = cloneIterator(iter);
+        if (copied !== iter) {
+          initialized.push(copied);
+          types.push('iterator');
+        }
+        return copied;
+      };
+      const src = copyIter(source);
+      const fields = Object.entries(state).map(([name, part]: [string, unknown]) => {
+        if (part instanceof IterValue) return [name, copyIter(part)];
+        if (part instanceof IteratorCallback || part instanceof ScanState) {
+          const copied = part.clone();
+          initialized.push(copied.value);
+          types.push(copied.type);
+          return [name, copied];
+        }
+        return [name, part];
+      });
+      return build(src, Object.fromEntries(fields) as S);
+    }
+  );
 }
 
 /** The iterator as a fold takes it: its pushed-back elements, then its `foldNext`. */
@@ -481,7 +517,6 @@ function mapped(
         remaining: src.remaining,
       };
     },
-    undefined,
     true
   );
 }
@@ -508,7 +543,6 @@ function picked(
       next: () => find(() => nextOf(src), state.callback.value),
       nextBack: src.nextBack && (() => find(src.nextBack!, state.callback.value)),
     }),
-    undefined,
     true
   );
 }
@@ -588,12 +622,6 @@ function flattened(
         lower(state.back) +
         (state.outerDone || fixed === undefined ? 0n : fixed * iteratorLowerBound(src, outerShape)),
       trustedSizeHint: fixed !== undefined && (source.trustedSizeHint || isTrustedLen(outerShape)),
-    }),
-    (state) => ({
-      front: state.front && cloneIterator(state.front),
-      back: state.back && cloneIterator(state.back),
-      outerDone: state.outerDone,
-      callback: state.callback?.clone(),
     })
   );
 }
@@ -738,7 +766,6 @@ define({
         },
         remaining: () => lengthOf(src),
       }),
-      undefined,
       true
     ),
   'IterImpl<_, _>::zip': ([self, other], ctx) =>
@@ -746,25 +773,20 @@ define({
   'std::iter::zip': ([a, b], ctx) =>
     zipped(ctx, iterOf(a), iterOf(b), [ctx.typeArgs[2], ctx.typeArgs[3]], [ctx.typeArgs[0], ctx.typeArgs[1]]),
   'IterImpl<_, _>::chain': ([self, other]) =>
-    adapter(
-      iterOf(self),
-      { second: iterOf(other), firstDone: false },
-      (src, state) => ({
-        next: () => {
-          if (!state.firstDone) {
-            const item = nextOf(src);
-            if (item !== DONE) return item;
-            state.firstDone = true;
-          }
-          return nextOf(state.second);
-        },
-        nextBack: () => {
-          const item = state.second.nextBack!();
-          return item === DONE ? src.nextBack!() : item;
-        },
-      }),
-      (state) => ({ ...state, second: cloneIterator(state.second) })
-    ),
+    adapter(iterOf(self), { second: iterOf(other), firstDone: false }, (src, state) => ({
+      next: () => {
+        if (!state.firstDone) {
+          const item = nextOf(src);
+          if (item !== DONE) return item;
+          state.firstDone = true;
+        }
+        return nextOf(state.second);
+      },
+      nextBack: () => {
+        const item = state.second.nextBack!();
+        return item === DONE ? src.nextBack!() : item;
+      },
+    })),
   'IterImpl<_, _>::rev': ([self]) =>
     adapter(iterOf(self), {}, (src) => ({
       next: () => src.nextBack!(),
@@ -921,10 +943,6 @@ define({
           state.current = cloneIterator(state.original);
           return nextOf(state.current);
         },
-      }),
-      (state) => ({
-        original: cloneIterator(state.original),
-        current: state.current && cloneIterator(state.current),
       })
     );
     // `Cycle` shows the iterator as it was and the one it takes from now.
@@ -943,21 +961,13 @@ define({
     });
   },
   'IterImpl<_, _>::scan': ([self, initial, f], ctx) => {
-    const state = { place: new ScanState(ctx, initial), callback: new IteratorCallback(ctx, f, ctx.typeArgs[4]) };
-    const iter = adapter(
-      iterOf(self),
-      state,
-      (src, current) => ({
-        next: () => {
-          const item = nextOf(src);
-          return item === DONE ? DONE : optionValue(call(ctx, current.callback.value, [current.place, item]));
-        },
-      }),
-      (current) => ({
-        place: current.place.clone(),
-        callback: current.callback.clone(),
-      })
-    );
+    const state = { callback: new IteratorCallback(ctx, f, ctx.typeArgs[4]), place: new ScanState(ctx, initial) };
+    const iter = adapter(iterOf(self), state, (src, current) => ({
+      next: () => {
+        const item = nextOf(src);
+        return item === DONE ? DONE : optionValue(call(ctx, current.callback.value, [current.place, item]));
+      },
+    }));
     return adapterDebug(ctx, 'Scan', iter, (show, target) => [
       ['state', (indent, sink) => show((target.roots[1] as typeof state).place.value, ctx.typeArgs[2], indent, sink)],
     ]);
@@ -1040,7 +1050,7 @@ function zipped(
     },
     remaining: () => shorterLength(lengthOf(src), lengthOf(state.second)),
   }));
-  iter.fork = () => zipped(ctx, cloneIterator(first), cloneIterator(second), shapes, items);
+  iter.fork = () => forkAdapter(first, { second }, (src, state) => zipped(ctx, src, state.second, shapes, items));
   if (isTrustedLen(...shapes)) iter.foldNext = zipFoldNext(ctx, first, second, items);
   // `Zip` of two `TrustedRandomAccessNoCoerce` iterators shows nothing of them.
   const isCopy = (type: Type): boolean => ctx.interp.checker.solver.isCopy(type);
@@ -1401,21 +1411,7 @@ define({
     extreme(ctx, iterOf(self), (a, b) => (deref(call(ctx, f, [a, b])) as EnumValue).variant - 1, 1),
   'IterImpl<_, _>::min_by': ([self, f], ctx) =>
     extreme(ctx, iterOf(self), (a, b) => (deref(call(ctx, f, [a, b])) as EnumValue).variant - 1, -1),
-  'IterImpl<_, _>::partition': ([self, f], ctx) => {
-    const yes: Value[] = [];
-    const no: Value[] = [];
-    return ctx.runtime.withRoots([yes, no], () => {
-      onPanic(
-        ctx,
-        () => {
-          each(ctx, iterOf(self), (item) => void (truthy(callBorrowingItem(ctx, f, item)) ? yes : no).push(item));
-        },
-        () => dropEach([yes, no], (items) => dropCollected(ctx, items, ctx.typeArgs[0]), ctx.frame)
-      );
-      const type = ctx.typeArgs[2];
-      return [collectInto(ctx, yes, type, ctx.typeArgs[0]), collectInto(ctx, no, type, ctx.typeArgs[0])];
-    });
-  },
+  'IterImpl<_, _>::partition': ([self, f], ctx) => partition(ctx, iterOf(self), f),
   'IterImpl<_, _>::eq': ([self, other], ctx) => iteratorsEqual(ctx, self, other),
   'IterImpl<_, _>::ne': ([self, other], ctx) => !iteratorsEqual(ctx, self, other),
   'IterImpl<_, _>::cmp': ([self, other], ctx) =>
@@ -1541,11 +1537,15 @@ function successors(ctx: NativeContext, start: EnumValue, callback: IteratorCall
   iter.ownedItemType = ctx.typeArgs[0];
   iter.fork = () => {
     const current = next.value as EnumValue;
-    const cloned =
-      current.variant === 0
-        ? current
-        : new EnumValue(current.def, current.variant, [cloneValue(ctx.typeArgs[0], current.fields[0])]);
-    return successors(ctx, cloned, callback.clone());
+    if (current.variant === 0) return successors(ctx, current, callback.clone());
+    return withPartialClone(
+      () => ctx.typeArgs[0],
+      false,
+      (fields) => {
+        fields.push(cloneValue(ctx.typeArgs[0], current.fields[0]));
+        return successors(ctx, new EnumValue(current.def, current.variant, fields), callback.clone());
+      }
+    );
   };
   return described(iter, (show, item) => {
     const current = next.value as EnumValue;
@@ -1609,12 +1609,26 @@ function consumeOutcomes(
   };
   const values = new IterValue(next, undefined, undefined, [iter]);
   values.stateRoots = () => [failure];
-  const value = ctx.runtime.withRoots([values], () => consume(values));
-  if (!failure) return new EnumValue(target.def, success, [value]);
-  // What it gathered before the `None` or `Err` goes after the iterator it stopped in, as std drops them.
-  ctx.interp.dropper.dropRest(iter);
-  ctx.interp.dropper.drop(value, target.args[0]);
-  return failure;
+  return ctx.runtime.withRoots([values], () =>
+    onPanic(
+      ctx,
+      () => {
+        const value = consume(values);
+        if (!failure) return new EnumValue(target.def, success, [value]);
+        ctx.runtime.withRoots([value], () => {
+          dropEach(
+            [() => ctx.interp.dropper.dropRest(iter), () => ctx.interp.dropper.drop(value, target.args[0])],
+            (dispose) => dispose(),
+            ctx.frame
+          );
+        });
+        return failure;
+      },
+      () => {
+        if (failure) ctx.interp.dropper.drop(failure, target);
+      }
+    )
+  );
 }
 
 /**
@@ -1677,41 +1691,68 @@ function inPlaceSource(iter: IterValue, shape: Type): IterValue | undefined {
   return t.kind === 'adt' && t.def.name === 'VecIntoIterShape' ? source : undefined;
 }
 
+function partition(ctx: NativeContext, iter: IterValue, predicate: Value): Value {
+  const [item, , target] = ctx.typeArgs;
+  return withAccumulator(ctx, defaultValue(ctx, target), target, (left) =>
+    withAccumulator(ctx, defaultValue(ctx, target), target, (right) => {
+      const yes = collectionColumn(ctx, left, target, item, 0n);
+      const no = collectionColumn(ctx, right, target, item, 0n);
+      const append = (value: Value): void => {
+        ctx.runtime.withRoots([value], () => {
+          const extend = truthy(callBorrowingItem(ctx, predicate, value)) ? yes : no;
+          extend(value);
+        });
+      };
+      onPanic(
+        ctx,
+        () => each(ctx, iter, append, 'fold'),
+        () => ctx.interp.dropper.dropRest(iter)
+      );
+      ctx.interp.dropper.dropRest(iter);
+      return [left.value, right.value];
+    })
+  );
+}
+
 function unzip(ctx: NativeContext, iter: IterValue): Value {
   const [, shape, typeA, typeB, fromA, fromB] = ctx.typeArgs;
-  const left = new CellPlace(undefined);
-  const right = new CellPlace(undefined);
-  return ctx.runtime.withRoots([left, right], () => {
-    left.set(defaultValue(ctx, fromA));
-    right.set(defaultValue(ctx, fromB));
+  const outputs: Value[] = [MOVED, MOVED];
+  const type: Type = { kind: 'tuple', elems: [fromA, fromB] };
+  return withAccumulator(ctx, outputs, type, () => {
+    outputs[0] = defaultValue(ctx, fromA);
+    outputs[1] = defaultValue(ctx, fromB);
     const bound = iteratorLowerBound(iter, shape);
-    const first = unzipColumn(ctx, left, fromA, typeA, bound);
-    const second = unzipColumn(ctx, right, fromB, typeB, bound);
+    const first = collectionColumn(ctx, new ElementPlace(outputs, 0), fromA, typeA, bound);
+    const second = collectionColumn(ctx, new ElementPlace(outputs, 1), fromB, typeB, bound);
     each(
       ctx,
       iter,
       (item) => {
-        ctx.runtime.withRoots([item], () => {
-          const [a, b] = item as Value[];
-          first(a);
+        const [a, b] = item as Value[];
+        ctx.runtime.withRoots([a, b], () => {
+          onPanic(
+            ctx,
+            () => first(a),
+            () => ctx.interp.dropper.drop(b, typeB)
+          );
           second(b);
         });
       },
       'fold'
     );
-    return [left.get(), right.get()];
+    return outputs;
   });
 }
 
-function unzipColumn(
+function collectionColumn(
   ctx: NativeContext,
-  output: CellPlace,
+  output: Place,
   target: Type,
   item: Type,
   bound: bigint
 ): (value: Value) => void {
   const t = normalize(shallow(target));
-  if (t.kind !== 'adt') throw new Error('unzip into a non-collection');
+  if (t.kind !== 'adt') throw new Error('extend into a non-collection');
   const name = t.def.builtin!;
   const prefix = t.args.length === 0 ? name : `${name}<${t.args.map(() => '_').join(', ')}>`;
   const nativeCtx = { ...ctx, typeArgs: t.args };
@@ -1719,11 +1760,6 @@ function unzipColumn(
   const char = source.kind === 'ref' ? normalize(shallow(source.target)).kind === 'char' : source.kind === 'char';
   if (bound > 0n && (!['BTreeMap', 'BTreeSet', 'String'].includes(name) || (name === 'String' && char))) {
     NATIVES[`${prefix}::reserve`]([output, bound], nativeCtx);
-  }
-  if (name.endsWith('Map')) {
-    return (pair) => {
-      NATIVES[`${prefix}::insert`]([output, ...(pair as Value[])], nativeCtx);
-    };
   }
   if (name.endsWith('Set')) {
     const convert = extendedValue(t.args[0], item);
@@ -1850,7 +1886,12 @@ function collectBulk(ctx: NativeContext, iter: IterValue, target: Type & { kind:
         return items;
       }
       case 'BinaryHeap': {
-        return heapify(items, target.args[0]);
+        const elem = target.args[0];
+        return onPanic(
+          ctx,
+          () => heapify(items, elem),
+          () => dropCollected(ctx, items, elem)
+        );
       }
       default: {
         throw new Error(`collect into ${target.def.name}`);

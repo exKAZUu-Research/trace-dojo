@@ -6311,6 +6311,23 @@ fn main() {
   });
 });
 
+test('drops the remaining Rust partition input and both destinations when insertion panics', () => {
+  const program = `use std::collections::BTreeSet;
+use std::cmp::Ordering;
+#[derive(Eq, PartialEq)]
+struct D(i32);
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+impl PartialOrd for D { fn partial_cmp(&self, x: &Self) -> Option<Ordering> { Some(self.cmp(x)) } }
+impl Ord for D { fn cmp(&self, _: &Self) -> Ordering { panic!("compare"); } }
+fn main() {
+    let _parts: (BTreeSet<_>, BTreeSet<_>) = [D(0), D(1), D(2), D(3)].into_iter().partition(|v| v.0 != 1);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 2\ndrop 3\ndrop 1\ndrop 0\n',
+  });
+});
+
 test('supports reverse terminator splitting and explicit collection range bounds', () => {
   const program = `use std::collections::{BTreeMap, VecDeque};
 use std::ops::Bound::{Excluded, Included};
@@ -9666,6 +9683,30 @@ impl Drop for I { fn drop(&mut self) { println!("drop {}", self.0); } }`
   expect(executeProgram('rust', program)).toMatchObject({
     kind: 'executed',
     stdout: 'drop 1\ndrop 2\ncount 0\nborrow 0\ndrop 4\ndrop 5\nflat 0\nSome(3) Some(1) Some(2)\ndrop 3\n',
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('a panicking adapter clone drops completed fields in reverse initialization order', () => {
+  const program = rustMain(
+    `    let _ = std::thread::spawn(|| {
+        let bad = Bad;
+        let a = vec![D(1)].into_iter().map(move |_| { let _ = &bad; });
+        let _ = a.clone();
+    }).join();
+    let _ = std::thread::spawn(|| {
+        let captured = D(5);
+        let a = vec![D(4)].into_iter().scan(Bad, move |_, _| { let _ = &captured; Some(0) });
+        let _ = a.clone();
+    }).join();`,
+    `#[derive(Clone)] struct D(i32);
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+struct Bad;
+impl Clone for Bad { fn clone(&self) -> Self { panic!("clone"); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 1\ndrop 1\ndrop 5\ndrop 4\ndrop 4\ndrop 5\n',
   });
 });
 

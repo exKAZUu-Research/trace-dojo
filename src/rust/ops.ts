@@ -34,7 +34,12 @@ export interface UserImpls {
   allocate(count: number): void;
   spend(count: number): void;
   copyScalarStorage(source: object, copy: object): void;
-  dropPartialClone(items: Value[], typeAt: (index: number) => Type, reverse: boolean): void;
+  dropPartialClone(
+    items: Value[],
+    typeAt: (index: number) => Type | 'iterator',
+    reverse: boolean,
+    error: unknown
+  ): void;
   withRoots<T>(values: Value[], use: () => T): T;
   eq?(method: 'eq' | 'ne', type: Type, a: Value, b: Value, rhs: Type): boolean | undefined;
   order?(method: OrderMethod, type: Type, a: Value, b: Value, rhs: Type): boolean | undefined;
@@ -833,7 +838,7 @@ function cloneElements(items: Value[], typeAt: (index: number) => Type, reverse:
 }
 
 export function withPartialClone<T>(
-  typeAt: (index: number) => Type,
+  typeAt: (index: number) => Type | 'iterator',
   reverse: boolean,
   build: (initialized: Value[]) => T
 ): T {
@@ -842,7 +847,7 @@ export function withPartialClone<T>(
     try {
       return build(initialized);
     } catch (error) {
-      if (isProgramPanic(error)) hooks?.dropPartialClone(initialized, typeAt, reverse);
+      if (isProgramPanic(error)) hooks?.dropPartialClone(initialized, typeAt, reverse, error);
       throw error;
     }
   };
@@ -854,11 +859,19 @@ export function cloneIterator(iter: IterValue): IterValue {
   if (!iter.fork) return iter;
   const copy = iter.fork();
   const type = iter.peekedType;
-  if (type && iter.peeked) {
-    copy.peekedType = type;
-    copy.peeked = iter.peeked.map((next) => (next === DONE ? DONE : cloneValue(type, next)));
-  }
-  return copy;
+  const peeked = iter.peeked;
+  if (!type || !peeked) return copy;
+  return withPartialClone(
+    () => 'iterator',
+    false,
+    (initialized) => {
+      initialized.push(copy);
+      copy.peekedType = type;
+      copy.peeked = [];
+      for (const item of peeked) copy.peeked.push(item === DONE ? DONE : cloneValue(type, item));
+      return copy;
+    }
+  );
 }
 
 /** Whether copying a value of a `Copy` type must duplicate it, as aggregates the program can mutate in place must. */

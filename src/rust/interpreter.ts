@@ -117,11 +117,19 @@ export class Interpreter implements CallSupport {
       allocate: (count) => this.runtime.allocate(count),
       spend: (count) => this.runtime.spend(count),
       copyScalarStorage: (source, copy) => this.runtime.copyScalarStorage(source, copy),
-      dropPartialClone: (items, typeAt, reverse) =>
-        dropEach(items.keys(), (offset) => {
-          const index = reverse ? items.length - 1 - offset : offset;
-          this.dropper.drop(items[index], typeAt(index));
-        }),
+      dropPartialClone: (items, typeAt, reverse, error) => {
+        this.runtime.noteLeaving(error);
+        dropEach(
+          items.keys(),
+          (offset) => {
+            const index = reverse ? items.length - 1 - offset : offset;
+            const type = typeAt(index);
+            if (type === 'iterator') this.dropper.dropRest(items[index] as IterValue);
+            else this.dropper.drop(items[index], type);
+          },
+          this.runtime.frames.at(-1)
+        );
+      },
       withRoots: (values, use) => this.runtime.withRoots(values, use),
       eq: (method, type, a, b, rhs) => {
         const found = this.userTraitMethod('PartialEq', type, method, rhs);
