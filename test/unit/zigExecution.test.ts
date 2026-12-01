@@ -10719,6 +10719,9 @@ test.each([
   ['[]u8', '@memset(try missing, 0);', '', 'error{Bad}!void'],
   ['[:0]const u8', '_ = std.mem.span(try missing);', '', 'error{Bad}!void'],
   ['u8', 'switch (try missing) { 0 => {}, else => {} }', '', 'error{Bad}!void'],
+  ['?u8', 'if (try missing) |value| { _ = value; }', '', 'error{Bad}!void'],
+  ['?u8', 'while (try missing) |value| { _ = value; }', '', 'error{Bad}!void'],
+  ['?u8', 'inline while (try missing) |value| { _ = value; }', '', 'error{Bad}!void'],
   ['[1]u8', 'for (start()..1, try missing) |_, _| {}', 'start|', 'error{Bad}!void'],
   ['u8', '_ = try std.fmt.bufPrint(buffer(), "{} {}", .{start(), try missing});', 'buffer|start|', 'anyerror!void'],
 ])(

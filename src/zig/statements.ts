@@ -2200,7 +2200,9 @@ export abstract class StatementCompiler extends CallCompiler {
     resultType: Type | undefined,
     asStatement: boolean
   ): { stmt: Stmt; value: TExpr } {
-    const condition = this.stageControlOperand(this.compile(expression.condition), expression.capture?.byPointer);
+    const source = this.compile(expression.condition);
+    if (source.type.kind === 'noreturn') return { stmt: this.valueStmt(source), value: source };
+    const condition = this.stageControlOperand(source, expression.capture?.byPointer);
     const conditionResult = staticResultOf(condition);
     const kind = conditionKind(condition.type, expression.capture !== undefined);
     if (kind === 'bool') {
@@ -2582,6 +2584,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const target = this.loopTarget(expression, asStatement ? undefined : resultType);
     // A runtime loop evaluates its condition on every iteration, as its body is.
     const condition = this.underRuntimeCondition(() => this.compile(expression.condition));
+    if (condition.type.kind === 'noreturn') return { stmt: this.valueStmt(condition), value: condition };
     const fact = staticResultOf(condition);
     const kind = conditionKind(condition.type, expression.capture !== undefined);
     const infallible = errorUnionCannotFail(condition);
@@ -2849,7 +2852,7 @@ export abstract class StatementCompiler extends CallCompiler {
     let terminalCondition: InlineWhileIteration['condition'];
     for (;;) {
       const { result, replay } = this.captureComptimeSteps(() => this.inlineWhileCondition(expression));
-      const { matches, binding, evaluate } = result;
+      const { matches, binding, evaluate, terminal } = result;
       const condition =
         replay || evaluate
           ? (frame: Frame) => {
@@ -2858,7 +2861,8 @@ export abstract class StatementCompiler extends CallCompiler {
             }
           : undefined;
       if (!matches) {
-        exhausted = true;
+        exhausted = !terminal;
+        noreturn = terminal === true && !target.broken;
         otherwiseBinding = binding;
         terminalCondition = condition;
         break;
@@ -2906,10 +2910,11 @@ export abstract class StatementCompiler extends CallCompiler {
   private inlineWhileCondition(
     expression: ExpressionOf<'while'>,
     staged = false
-  ): { matches: boolean; binding?: LocalBinding; evaluate?: TExpr['eval'] } {
+  ): { matches: boolean; binding?: LocalBinding; evaluate?: TExpr['eval']; terminal?: true } {
     const source = this.compile(expression.condition);
     const operand = staged ? this.stageControlOperand(source, expression.capture?.byPointer) : source;
     const { type } = operand;
+    if (type.kind === 'noreturn') return { matches: false, evaluate: operand.eval, terminal: true };
     const capturedType = nullablePayloadType(type);
     if (type.kind === 'null' && expression.capture && !expression.elseCapture)
       return { matches: false, evaluate: operand.known ? undefined : operand.eval };
