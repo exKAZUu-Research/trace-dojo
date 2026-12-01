@@ -71,12 +71,12 @@ export function assocTypeOf(
   // Only the function's own parameter gets its `Item` as a parameter of the signature: an impl's or a trait's `I`
   // keeps its bound, which every use of the impl checks, and its `I::Item` is a projection.
   const ownParam = t.kind === 'param' && !t.param.isSelf && scope.ownParams?.includes(t.param) !== false;
+  const set = (name === 'Item' ? bound.item : undefined) ?? bound.assoc?.get(name) ?? declaredAssocType(t, bound, name);
+  if (set) return resolveDeclaredEqualities(set);
   if (name === 'Item' && iteration && ownParam) {
     const item = assocItem(t.param, scope, bound.trait);
     if (item) return item;
   }
-  const set = (name === 'Item' ? bound.item : undefined) ?? bound.assoc?.get(name) ?? declaredAssocType(t, bound, name);
-  if (set) return resolveDeclaredEqualities(set);
   // The iterator types std's collections make are pseudo-types of this environment, which no projection names.
   if (bound.trait.builtin === 'IntoIterator' && name === 'IntoIter') {
     compileError(span, `${typeToString(self)}::IntoIter は、この採点環境では使えません。`);
