@@ -491,8 +491,12 @@ export abstract class ExpressionConverter extends MacroConverter {
       }
       case 'array_expression': {
         const length = node.childForFieldName('length');
-        const elems = this.listElements(node.namedChildren.filter((child) => child.id !== length?.id));
-        if (length) return { kind: 'arrayRepeat', value: this.expr(elems[0]), count: this.expr(length), span };
+        const operands = node.namedChildren.filter((child) => child.id !== length?.id && !isComment(child));
+        const elems = this.listElements(operands);
+        if (length) {
+          if (!elems[0]) syntaxError(this.span(operands[0] ?? node), '配列で繰り返す式は cfg で取り除けません。');
+          return { kind: 'arrayRepeat', value: this.expr(elems[0]), count: this.expr(length), span };
+        }
         return { kind: 'array', elems: elems.map((child) => this.expr(child)), span };
       }
       default: {

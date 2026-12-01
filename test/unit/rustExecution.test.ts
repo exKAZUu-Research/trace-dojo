@@ -9706,6 +9706,23 @@ fn main() { println!("{}", selected()); }`;
   }
 });
 
+test('reports a removed repeat operand but allows cfg to remove a listed array element', () => {
+  const program = `fn main() {
+    let a = [
+        #[cfg_attr(all(), cfg(any()))] 1u8; 4
+    ];
+    println!("{:?}", a);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 2, message: expect.stringContaining('cfg') })],
+  });
+  expect(executeProgram('rust', program.replace('1u8; 4', '1u8, 4'))).toMatchObject({
+    kind: 'executed',
+    stdout: '[4]\n',
+  });
+});
+
 test('configuration attributes require parentheses and cfg macro calls accept other delimiters', () => {
   const main = 'fn main() { println!("{} {}", cfg![debug_assertions], cfg!{all()}); }';
   expect(executeProgram('rust', main)).toMatchObject({ kind: 'executed', stdout: 'true true\n' });
