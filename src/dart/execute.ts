@@ -4,6 +4,9 @@ import type { ProgramExecution, ProgramRun } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { CompiledProgram } from './compiler';
 import { initialGlobals, topLevelFunctionClosure } from './declarationRuntime';
+import { isPendingEntryFuture } from './library/nativeAsync';
+import { requireFinishedCharacter } from './library/nativeOthers';
+import { UnavailableFeatureError } from './library/nativeSupport';
 import { parseDart } from './parse';
 import { compileProgram, LINKS } from './program';
 import { DartThrow, type Frame, ProgramExit, Runtime } from './runtime';
@@ -30,7 +33,7 @@ export function newRuntime(input?: ProgramInput): Runtime {
 /**
  * Runs `main` to its end or to an exception that escapes it.
  *
- * @param onMainExit Called when `main` returns or throws, while its frame still holds its locals.
+ * @param onMainExit Receives the entry frame when `main` ends or the event loop stops the run while it is suspended.
  */
 export function runProgram(
   runtime: Runtime,
@@ -40,41 +43,62 @@ export function runProgram(
   runtime.recordShapes.registerDeclarations(program.recordFieldNames);
   runtime.globals = initialGlobals(program.globals);
   let finalTurtles: ProgramRun['finalTurtles'] = [];
-  const recordEnd = (): void => {
-    const frame = runtime.frames.at(-1);
-    if (frame) onMainExit?.(frame);
+  runtime.onMainExit = (frame) => {
+    onMainExit?.(frame);
+    // Keep the cells rooted for work after main and for the final collection when main was suspended.
+    const cells = [...frame.locals, ...frame.captured];
+    runtime.roots.add(() => cells.map((cell) => cell?.v));
     runtime.collectGarbage();
     finalTurtles = runtime.world.turtleTraces();
   };
-  runtime.onMainExit = recordEnd;
   let uncaughtException: string | undefined;
   try {
-    runMain(runtime, program);
+    const result = runMain(runtime, program);
+    runtime.events.run();
+    if (isPendingEntryFuture(runtime, result)) {
+      uncaughtException = 'Unhandled exception:\nDeadlock: main has an unresolved future with no events left to run.';
+    }
   } catch (error) {
     uncaughtException = describeUncaught(runtime, error);
   }
-  if (runtime.onMainExit) {
-    runtime.onMainExit = undefined;
+  uncaughtException = unfinishedWrite(runtime) ?? uncaughtException;
+  runtime.finishMain();
+  if (runtime.events.hasRun) {
+    // Callbacks that ran after `main` returned may have moved turtles.
+    runtime.collectGarbage();
     finalTurtles = runtime.world.turtleTraces();
   }
   return { finalBoard: runtime.world.boardText(), finalTurtles, uncaughtException, ...runtime.io.output() };
 }
 
-function runMain(runtime: Runtime, program: CompiledProgram): void {
+/**
+ * The run's text output and files cannot hold a UTF-8 character whose write never finished.
+ */
+function unfinishedWrite(runtime: Runtime): string | undefined {
+  try {
+    requireFinishedCharacter(runtime, false);
+    requireFinishedCharacter(runtime, true);
+    runtime.io.files.requireCompleteByteWrites();
+    return undefined;
+  } catch (error) {
+    return describeUncaught(runtime, error);
+  }
+}
+
+function runMain(runtime: Runtime, program: CompiledProgram): Value {
   const { main } = program;
   if (main.type.typeParams.length > 0) {
-    runtime.callValue(
+    return runtime.callValue(
       topLevelFunctionClosure(runtime, main),
       { positional: [], named: undefined, invocation: 'dynamic' },
       [],
       undefined
     );
-    return;
   }
   const args: Value[] = [];
   if (program.mainTakesArguments) args.push(new DartList(coreTypes.list, interfaceType(coreTypes.string), [], true));
   if (main.type.positional.length > 1) args.push(undefined);
-  (main.impl as Callable)(
+  return (main.impl as Callable)(
     runtime,
     undefined,
     { positional: args, named: undefined, invocation: 'dynamic' },
@@ -85,6 +109,7 @@ function runMain(runtime: Runtime, program: CompiledProgram): void {
 
 function describeUncaught(runtime: Runtime, error: unknown): string | undefined {
   if (error instanceof ProgramExit) return undefined;
+  if (error instanceof UnavailableFeatureError) return error.message;
   if (isHostStackOverflow(error)) return 'Unhandled exception:\nStack Overflow';
   if (!(error instanceof DartThrow)) throw error;
   runtime.frames.length = 0;
@@ -92,6 +117,10 @@ function describeUncaught(runtime: Runtime, error: unknown): string | undefined 
     const text = runtime.invoke(error.value, 'toString', { positional: [], named: undefined }, [], undefined);
     return `Unhandled exception:\n${typeof text === 'string' ? text : LINKS.stringify(runtime, text)}`;
   } catch (formattingError) {
+    // An exit or a rejection while the error's toString runs ends the run as it would anywhere else.
+    if (formattingError instanceof ProgramExit || formattingError instanceof UnavailableFeatureError) {
+      return describeUncaught(runtime, formattingError);
+    }
     if (formattingError instanceof DartThrow || isHostStackOverflow(formattingError)) {
       return 'Unhandled exception:\n<Received error while converting exception to string>';
     }

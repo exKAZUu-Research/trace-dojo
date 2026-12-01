@@ -9,6 +9,7 @@ const result = await Bun.build({
     'test/helpers/browserInterpreterPage.ts',
     'test/helpers/browserProblemPage.ts',
     'src/interpreter/worker/interpreterWorker.ts',
+    'src/problems/generation/generationWorker.ts',
   ],
   outdir: process.argv[2],
   target: 'browser',
