@@ -735,7 +735,8 @@ export class Converter extends DeclarationConverter {
 
   /**
    * Converts the statements a `declare` applies to: the rest of the file for `declare(...);`, else its body. A `ticks`
-   * value applies to them, and the `declare` ticks once after them under the value then in effect.
+   * value applies to them; `declare(ticks=N);` ticks once after itself under the value then in effect, while a block
+   * form adds no tick after its body.
    */
   private declareBody(node: Node, ticks: number | undefined): Stmt[] {
     const body = node.namedChildren.filter((child) => child.type !== 'declare_directive' && child.type !== 'comment');
@@ -754,7 +755,7 @@ export class Converter extends DeclarationConverter {
     } finally {
       this.ticks = outer;
     }
-    return [...statements, ...this.declareTick(row)];
+    return statements;
   }
 
   private selectNamespaceStyle(node: Node, root: Node, body: Node | null): void {
