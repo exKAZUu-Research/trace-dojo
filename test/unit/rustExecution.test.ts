@@ -9092,6 +9092,18 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 5 6 7 0\n' });
 });
 
+test('an item fragment forwards a qualified macro invocation', () => {
+  const program = rustMain(
+    '    let _ = S; let _ = Other;',
+    `#[macro_export]
+macro_rules! make { ($name:ident) => { struct $name; }; }
+macro_rules! outer { ($i:item) => { $i }; }
+outer! { crate::make! { S } }
+outer! { self::make!(Other); }`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+});
+
 test('qualified macro paths distinguish standard macros and exports at the crate root', () => {
   const program = `#[macro_export]
 macro_rules! println { () => { std::println!("root") }; }

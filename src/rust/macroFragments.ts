@@ -36,8 +36,8 @@ export function matchFragment(
   if (fragment === 'literal') return matchLiteral(tokens, start);
   const single = SINGLE_TOKEN_FRAGMENTS[fragment] as ((token: Token) => boolean) | undefined;
   if (single) return token && single(token) ? start + 1 : -1;
-  // rustc tells from the first token whether an item or a meta can begin, and tries the next rule when neither can.
-  if (fragment === 'item') return beginsItem(tokens, start) ? itemEnd(tokens, start, budget) : -1;
+  // An input that cannot start the fragment lets macro matching try the next rule.
+  if (fragment === 'item') return beginsItem(tokens, start, budget) ? itemEnd(tokens, start, budget) : -1;
   const first = leafText(token);
   if (fragment === 'expr_2021' && (first === 'const' || first === '_')) return -1;
   const begins = fragment !== 'meta' || isPathStart(first);

@@ -60,10 +60,18 @@ const ITEM_KEYWORDS = new Set([
 ]);
 
 /** Whether an item can begin at `start`, as rustc tells before it picks a rule: an attribute, a keyword, or a macro. */
-export function beginsItem(tokens: Token[], start: number): boolean {
+export function beginsItem(tokens: Token[], start: number, budget?: ExecutionBudget): boolean {
   const first = leafText(tokens[start]);
   if (first === '#' || (first !== undefined && ITEM_KEYWORDS.has(first))) return true;
-  return isPathStart(first) && leafText(tokens[start + 1]) === '!';
+  let index = first === '::' ? start + 1 : start;
+  for (;;) {
+    const segment = leafText(tokens[index]);
+    budget?.spend(1 + (segment?.length ?? 0));
+    if (segment === '::' || !isPathStart(segment)) return false;
+    const next = leafText(tokens[index + 1]);
+    if (next !== '::') return next === '!';
+    index += 2;
+  }
 }
 
 export function isPathStart(text: string | undefined): boolean {
