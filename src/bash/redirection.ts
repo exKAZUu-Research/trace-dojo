@@ -40,19 +40,21 @@ export function applyRedirects(shell: Shell, redirects: readonly Redirect[], cha
 
 function applyRedirect(shell: Shell, redirect: Redirect, changed: number[]): void {
   if (redirect.kind === 'close') {
-    if (redirect.fdVariable) shell.fds.close(descriptorOfVariable(shell, redirect.fdVariable));
-    else {
-      changed.push(redirect.fd);
-      shell.fds.close(redirect.fd);
-    }
+    // A close lasts for the command only, as Bash undoes it, whether it names the descriptor or a `{name}` does.
+    const fd = redirect.fdVariable ? descriptorOfVariable(shell, redirect.fdVariable) : redirect.fd;
+    changed.push(fd);
+    shell.fds.close(fd);
     return;
   }
   const target = openRedirectTarget(shell, redirect);
   const file = target === 'close' ? target : target.file;
   if (redirect.fdVariable) {
-    // A target that expands to `-` closes the descriptor the variable names, as a written `-` does.
-    if (file === 'close') shell.fds.close(descriptorOfVariable(shell, redirect.fdVariable));
-    else openDescriptorVariable(shell, redirect.fdVariable, file);
+    // A target that expands to `-` closes the descriptor the variable names for the command, as a written `-` does.
+    if (file === 'close') {
+      const fd = descriptorOfVariable(shell, redirect.fdVariable);
+      changed.push(fd);
+      shell.fds.close(fd);
+    } else openDescriptorVariable(shell, redirect.fdVariable, file);
   } else {
     const sendsStandardError = target !== 'close' && target.withStandardError;
     for (const fd of sendsStandardError ? [redirect.fd, 2] : [redirect.fd]) {
@@ -155,7 +157,12 @@ export function openPath(
   if (path === '') throw new RedirectionError(': No such file or directory');
   const absolute = shell.absolutePath(path);
   const device = resolvePath(absolute);
-  if (device === '/dev/null') return nullFile(io.textReader(''));
+  if (device === '/dev/null') {
+    // It is open only for the access the operator asks for, as other files are.
+    const { input, output } = nullFile(io.textReader(''));
+    if (operator === '<') return { input };
+    return operator === '<>' ? { input, output } : { output };
+  }
   const descriptor = descriptorOfPath(device);
   if (descriptor !== undefined) {
     const file = shell.fds.get(descriptor);
