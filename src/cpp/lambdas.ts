@@ -163,8 +163,13 @@ class LambdaCaptures implements CaptureLookup {
         node.type === 'for_range_loop'
           ? node.children.toSorted((a, b) => rangeOrder(a) - rangeOrder(b))
           : node.children;
-      for (const child of children) {
-        if (node === lambda && child.field === 'captures') continue;
+      for (const written of children) {
+        if (node === lambda && written.field === 'captures') continue;
+        // `T x(n);` declares a variable initialized with n, as the compiler reads it, not a function.
+        const child =
+          written.type === 'function_declarator' && node.type === 'declaration'
+            ? (this.compiler.asDirectInitialization(written, written) ?? written)
+            : written;
         if (child.field === 'declarator' && DECLARING_NODES.has(node.type)) {
           for (const name of declaredNames(child)) scopes.at(-1)?.add(name);
         }

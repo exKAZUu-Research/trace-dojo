@@ -690,7 +690,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
    * Reads `Turtle t(x, y);` as a variable with constructor arguments when the grammar took it for a function
    * declaration: its "parameters" are names of variables, not types, so C++ reads it as a variable.
    */
-  protected asDirectInitialization(declarator: Syntax, functionDeclarator: Syntax): Syntax | undefined {
+  asDirectInitialization(declarator: Syntax, functionDeclarator: Syntax): Syntax | undefined {
     const parameters = fieldOf(functionDeclarator, 'parameters');
     const name = fieldOf(functionDeclarator, 'declarator');
     if (!parameters || !name || functionDeclarator.all.some((child) => child !== parameters && child !== name))

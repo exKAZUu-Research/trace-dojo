@@ -40,4 +40,10 @@ int main() {
     return 0;
   };
   std::cout << byReference(0) << byCatch(0) << "\n";
+  int sizeOfVector = 3;
+  auto makesVector = [=](auto) {
+    std::vector<int> made(sizeOfVector);
+    return made.size();
+  };
+  std::cout << makesVector(0) << "\n";
 }
