@@ -372,6 +372,9 @@ export abstract class LambdaBinder extends MemberBinder {
     }
     const bodyReturnType = shape ? shape.resultType : returnType;
     if (report) this.checkLambdaParameters(node, parameterTypes, outer);
+    if (report && node.isAsync)
+      for (const [index, parameter] of node.parameters.entries())
+        this.checkAsyncParameterType(parameter, parameterTypes[index] ?? ERROR_TYPE, parameter.modifier);
     const context = this.lambdaContext(node, outer, parameterTypes, bodyReturnType);
     context.fn.method.returnsByRef = delegateType?.symbol.invoke?.returnsByRef;
     if (node.isAsync) {
@@ -438,7 +441,6 @@ export abstract class LambdaBinder extends MemberBinder {
     for (const [index, parameter] of node.parameters.entries()) {
       const type = parameterTypes[index] ?? ERROR_TYPE;
       if (parameter.isScoped) this.checkScoped(parameter, type, parameter.modifier);
-      if (node.isAsync) this.checkAsyncParameterType(parameter, type, parameter.modifier);
       if (parameter.isParams) {
         if (index !== node.parameters.length - 1)
           this.error(
