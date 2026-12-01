@@ -789,8 +789,10 @@ const heapNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> 
   iter: ([self]) => sliceIter(vec(self), false),
   into_vec: ([self]) => vec(self),
   into_sorted_vec: ([self], ctx) => {
-    const items = vec(self);
-    return heapIntoSortedVec(items, elemType(ctx));
+    ctx.discardedArgs = [0];
+    const items = heapIntoSortedVec(vec(self), elemType(ctx));
+    ctx.discardedArgs = undefined;
+    return items;
   },
   extend: ([self, iter], ctx) => {
     const items = vec(self);
