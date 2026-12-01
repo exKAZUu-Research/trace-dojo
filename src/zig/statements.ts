@@ -3197,11 +3197,12 @@ export abstract class StatementCompiler extends CallCompiler {
     if (lengths.length === 0) this.error(expression, 'for の対象には、長さの決まるものが1つ以上要ります。');
     if (lengths.some((length) => length !== lengths[0])) this.error(expression, 'for の対象の長さがそろっていません。');
     const count = lengths[0];
-    const columns = sources.map((source, index) =>
+    const operands = sources.map((source, index) =>
       source.kind === 'range' && !source.end
         ? this.inlineRange(source, expression.operands[index], count)
-        : known[index]!.elements
+        : known[index]!
     );
+    const columns = operands.map((operand) => operand.elements);
     const target: JumpTarget = {
       ...this.loopTarget(expression, asStatement ? undefined : resultType),
       unrollDepth: this.context.runtimeConditionDepth,
@@ -3260,7 +3261,7 @@ export abstract class StatementCompiler extends CallCompiler {
         fn.targets.pop();
       }
     }
-    const evaluateOperands = known.map((each) => each?.evaluateOperand);
+    const evaluateOperands = operands.map((operand) => operand.evaluateOperand);
     const run = this.unrolledLoop(
       expression,
       { target, exhausted, noreturn, asStatement },
@@ -3294,7 +3295,7 @@ export abstract class StatementCompiler extends CallCompiler {
     capture: Capture | undefined,
     slot: number
   ): { elements: InlineElement[]; evaluateOperand?: TExpr['eval'] } {
-    if (input.kind === 'range') return { elements: this.inlineRange(input, operand) };
+    if (input.kind === 'range') return this.inlineRange(input, operand);
     const source = input.value;
     const type = source.type;
     const pointee = type.kind === 'pointer' && type.size === 'one' ? type.child : type;
@@ -3327,16 +3328,36 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   /** The indexes of a range operand, which an open range `start..` takes as many of as the other operands have. */
-  private inlineRange(range: ForRange, operand: Span, openCount?: number): TExpr[] {
-    const start = this.knownValue(range.start, '範囲') as bigint;
+  private inlineRange(
+    range: ForRange,
+    operand: Span,
+    openCount?: number
+  ): { elements: TExpr[]; evaluateOperand?: TExpr['eval'] } {
+    const effects: TExpr['eval'][] = [];
+    const knownBound = (bound: TExpr): bigint => {
+      const fact = staticResultOf(bound);
+      if (!fact) return this.knownValue(bound, '範囲') as bigint;
+      if (!bound.known) effects.push(bound.eval);
+      return fact.value as bigint;
+    };
+    const start = knownBound(range.start);
     let count = openCount ?? 0;
     if (range.end) {
-      const end = this.knownValue(range.end, '範囲') as bigint;
+      const end = knownBound(range.end);
       if (end < start) this.error(operand, '範囲の始まりが終わりより大きくなっています。');
       count = Number(end - start);
     }
     this.compilationBudget.spend(count);
-    return Array.from({ length: count }, (_, index) => known(USIZE, start + BigInt(index), operand));
+    return {
+      elements: Array.from({ length: count }, (_, index) => known(USIZE, start + BigInt(index), operand)),
+      evaluateOperand:
+        effects.length > 0
+          ? (frame) => {
+              for (const evaluate of effects) evaluate(frame);
+              return;
+            }
+          : undefined,
+    };
   }
 
   private inlineTuple(

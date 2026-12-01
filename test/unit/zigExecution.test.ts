@@ -5057,6 +5057,23 @@ test.each(['5..3', '1..0'])('descending inline ranges are compile errors: %s', (
   expect(executeProgram('zig', `pub fn main()void{inline for(${range})|_|{}}`)).toMatchObject({ kind: 'compileError' });
 });
 
+test('inline ranges evaluate statically known bounds once in operand order', () => {
+  const source = `const std = @import("std");
+  pub fn main() void {
+    var n: u8 = 0;
+    inline for ((blk: { n = n * 10 + 1; break :blk 0; })..(blk: { n = n * 10 + 2; break :blk 2; })) |i| {
+      std.debug.print("{d}", .{i});
+    }
+    std.debug.print(":{d}|", .{n});
+    n = 0;
+    inline for ((blk: { n = n * 10 + 1; break :blk 5; }).., (blk: { n = n * 10 + 2; break :blk 0; })..2) |i,j| {
+      std.debug.print("{d}/{d} ", .{i,j});
+    }
+    std.debug.print(":{d}", .{n});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '01:12|5/0 6/1 :12' });
+});
+
 test.each([false, true])('large disjoint switch cases compile with bounded indexing (ranges: %s)', (ranges) => {
   const cases = Array.from({ length: 8000 }, (_, index) =>
     ranges ? `${index * 2}...${index * 2 + 1}=>{},` : `${index}=>{},`
