@@ -1164,9 +1164,12 @@ function withoutLocals(state: State, locals: readonly LocalSymbol[]): State {
 /** The goto targets a statement holds, its labels and switch sections, which a jump to them never leaves it for. */
 function labelsWithin(statement: BoundStatement): Set<object> {
   const found = new Set<object>();
+  // A goto's target is a reference to a statement elsewhere, which a cycle of `goto case` would revisit.
+  const seen = new Set<object>();
   const visit = (node: unknown): void => {
     if (Array.isArray(node)) for (const item of node) visit(item);
-    else if (isBoundNode(node) && node.kind !== 'lambda') {
+    else if (isBoundNode(node) && node.kind !== 'lambda' && node.kind !== 'goto' && !seen.has(node)) {
+      seen.add(node);
       addTargets(node, found);
       for (const value of Object.values(node)) visit(value);
     }
