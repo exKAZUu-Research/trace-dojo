@@ -48,6 +48,9 @@ import {
   type Value,
 } from './values';
 
+/** The step mark of the first piece of an echo that ticks split, which its last piece completes the statement with. */
+const splitEchoMarks = new WeakMap<Frame, number>();
+
 export type Completion =
   | undefined
   | { t: 'break' | 'continue'; depth: number }
@@ -503,13 +506,18 @@ function dispatchSimpleStatement(
 ): Completion {
   switch (statement.k) {
     case 'echo': {
-      const mark = runtime.steps.statementMark();
+      // The pieces of an echo split for ticks are one statement, measured from its first piece to its last.
+      const mark = statement.part && statement.part !== 'first' ? splitEchoMarks.get(frame) : undefined;
+      const start = mark ?? runtime.steps.statementMark();
       for (const arg of statement.args) {
         runtime.echo(toStr(evOpcodeOperand(arg)));
         runtime.dropTemporaries(frame, held);
       }
-      // The pieces of an echo split for ticks are one statement, which records its step once.
-      if (!statement.continued) runtime.steps.completeStatement(statement.row, true, mark);
+      if (statement.part === 'first' || statement.part === 'middle') splitEchoMarks.set(frame, start);
+      else {
+        splitEchoMarks.delete(frame);
+        runtime.steps.completeStatement(statement.row, true, start);
+      }
       return undefined;
     }
     case 'inline': {

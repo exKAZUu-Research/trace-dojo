@@ -186,10 +186,9 @@ export class Converter extends DeclarationConverter {
       const tick = (count: number): Stmt => ({ k: 'tick', every, count, row: statement.row });
       switch (statement.k) {
         case 'echo': {
+          const last = statement.args.length - 1;
           return statement.args.flatMap((arg, index): Stmt[] => [
-            index < statement.args.length - 1
-              ? { k: 'echo', args: [arg], row: statement.row, continued: true }
-              : { k: 'echo', args: [arg], row: statement.row },
+            last === 0 ? statement : { k: 'echo', args: [arg], row: statement.row, part: echoPart(index, last) },
             tick(1),
           ]);
         }
@@ -2528,3 +2527,8 @@ const REFERENCEABLE_NODES = new Set([
   'member_access_expression',
   'scoped_property_access_expression',
 ]);
+
+function echoPart(index: number, last: number): 'first' | 'middle' | 'last' {
+  if (index === 0) return 'first';
+  return index === last ? 'last' : 'middle';
+}

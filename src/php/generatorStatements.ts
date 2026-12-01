@@ -35,7 +35,8 @@ export function enterSuspendingStatement(
       return pushPending(stack, evSteps(statement.e), stepRow);
     }
     case 'echo': {
-      return pushPending(stack, echoSteps(statement.args, frame, held), statement.continued ? () => {} : stepRow);
+      const recordsStep = statement.part === undefined || statement.part === 'last';
+      return pushPending(stack, echoSteps(statement.args, frame, held), recordsStep ? stepRow : () => {});
     }
     case 'unset': {
       return pushPending(stack, unsetSteps(statement.targets), stepRow);
