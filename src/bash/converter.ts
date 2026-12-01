@@ -671,13 +671,13 @@ export class Converter {
     }
     const end = body.namedChildren.find((child) => child?.type === 'heredoc_end');
     const contentEnd = end?.startIndex ?? body.endIndex;
-    // The grammar ends a body the end of the input ends with an empty `heredoc_end`, and one in a substitution at the
-    // delimiter followed by the `)` closing it, both of which Bash warns of.
     const source = this.analyzed.originalSource;
-    // The end of a backquoted substitution ends its delimiter line.
     // An empty delimiter ends the body at its first empty line, which leaves the grammar's end node empty.
     const endsAtEmptyLine =
       delimiter.replaceAll(/['"\\]/g, '') === '' && end !== undefined && source[end.startIndex] === '\n';
+    // The grammar ends a body the end of the input ends with an empty `heredoc_end`, and one in a substitution at the
+    // delimiter followed by the `)` closing it, both of which Bash warns of; the end of a backquoted substitution ends
+    // its delimiter line.
     const endsAtDelimiterLine =
       endsAtEmptyLine ||
       (end !== undefined && end.startIndex < end.endIndex && /^[ \t]*(\n|`|$)/.test(source.slice(end.endIndex)));
