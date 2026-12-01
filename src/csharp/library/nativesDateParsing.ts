@@ -1,7 +1,7 @@
 import { type Culture, JA_JP, providerCulture, requireGregorian } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { CsArray, type CsStruct, plainString, type Value } from '../values';
-import { cultureDateText, dateParseArguments, dateTimeParseError } from './cultureDates';
+import { cultureDateText, dateParseArguments, dateTimeParseError, isUnreadDateForm } from './cultureDates';
 import {
   type ExactDateFields,
   exactFailureMessage,
@@ -79,6 +79,8 @@ function parsedDate(call: NativeCall, args: Value[]): ZonedTicks | string {
   const { text, culture } = dateParseArguments(call, args);
   if (text === undefined) failNull(call.method.parameters[0].name);
   const date = parseZonedDate(text, culture);
+  if (date === undefined && isUnreadDateForm(text, culture))
+    unsupportedCall(call, `日付の文字列 '${text}' の書き方の読み取り`);
   return date === undefined ? dateTimeParseError(text) : zoneChecked(text, date);
 }
 
@@ -197,9 +199,13 @@ export function parseDate(text: string, culture: Culture): bigint | undefined {
 
 /** Reads a string as `parseDate` does, keeping the time it shows and its offset apart. */
 function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined {
-  if (culture.isInvariant) return parseDateParts(text.replace(/^(\s*)(\d{1,2})\/(\d{1,2})\/(\d{4})/, '$1$4/$2/$3'));
   if (culture !== JA_JP) {
-    requireGregorian(culture);
+    if (!culture.isInvariant) requireGregorian(culture);
+    // Every culture reads the year-first ISO forms, with `T`, fractions, and zones; the invariant culture also its own
+    // `MM/dd/yyyy` with them.
+    const isoText = culture.isInvariant ? text.replace(/^(\s*)(\d{1,2})\/(\d{1,2})\/(\d{4})/, '$1$4/$2/$3') : text;
+    const iso = parseDateParts(isoText);
+    if (iso) return iso;
     const normalized = cultureDateText(text, culture);
     return normalized === undefined ? undefined : parseDateParts(normalized);
   }

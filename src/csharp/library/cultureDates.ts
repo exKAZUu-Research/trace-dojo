@@ -1,4 +1,4 @@
-import { type Culture, providerCulture } from '../cultures';
+import { type Culture, INVARIANT, providerCulture } from '../cultures';
 import type { NativeCall } from '../natives';
 import type { Value } from '../values';
 import { WHITE_SPACE_STYLES } from './nativesTime';
@@ -52,15 +52,58 @@ function runForward(pattern: string, start: number): number {
  * separator, with its AM or PM designator before or after.
  */
 export function cultureDateText(text: string, culture: Culture): string | undefined {
-  const order = culture.datePatterns.d.replaceAll(/[^dMy]/g, '').replaceAll(/(.)\1+/g, '$1');
-  const separator = `(?:[/.-]|${escapeRegExp(culture.dateSeparator.trim() || '/')})\\s*`;
-  const date = new RegExp(`^\\s*(\\d{1,4})${separator}(\\d{1,2})${separator}(\\d{1,4})\\.?`).exec(text);
-  if (!date || order.length !== 3) return undefined;
+  const date = numericDate(text, culture);
+  const order = date && dateOrder(date, culture);
+  if (!date || order?.length !== 3) return undefined;
   const field = (letter: string): string => date[order.indexOf(letter) + 1];
   const rest = text.slice(date[0].length);
   const time = timeOfDay(rest, culture);
   if (time === undefined) return undefined;
   return `${field('y').padStart(4, '0')}/${field('M')}/${field('d')}${time}`;
+}
+
+/** The three numbers of a numeric date at the start of a text, with `/`, `-`, `.`, or the culture's separator. */
+function numericDate(text: string, culture: Culture): RegExpExecArray | null {
+  const separator = `(?:[/.-]|${escapeRegExp(culture.dateSeparator.trim() || '/')})\\s*`;
+  return new RegExp(`^\\s*(\\d{1,4})${separator}(\\d{1,2})${separator}(\\d{1,4})\\.?`).exec(text);
+}
+
+/** The order of a numeric date's fields: year first when it leads with four digits, else the culture's short date's. */
+function dateOrder(date: RegExpExecArray, culture: Culture): string {
+  if (date[1].length === 4) return 'yMd';
+  return culture.datePatterns.d.replaceAll(/[^dMy]/g, '').replaceAll(/(.)\1+/g, '$1');
+}
+
+/**
+ * Whether a string that `DateTime.Parse` did not read is a date in a form that .NET reads but this parser does not:
+ * a month or day name or an AM/PM designator of the culture or the invariant culture, a month and day without a year,
+ * or a numeric date whose four-digit year is not where the culture's order puts it.
+ */
+export function isUnreadDateForm(text: string, culture: Culture): boolean {
+  if (/^\s*\d{1,2}\s*[/.-]\s*\d{1,2}\s*$/.test(text)) return true;
+  const date = numericDate(text, culture);
+  if (date) {
+    const order = dateOrder(date, culture);
+    const yearAt = [1, 2, 3].find((group) => date[group].length === 4);
+    return yearAt !== undefined && order[yearAt - 1] !== 'y';
+  }
+  const lower = text.toLowerCase();
+  return [culture, INVARIANT]
+    .flatMap((each) => [
+      ...each.monthNames,
+      ...each.abbreviatedMonthNames,
+      ...each.dayNames,
+      ...each.abbreviatedDayNames,
+      each.amDesignator,
+      each.pmDesignator,
+    ])
+    .some((name) => name !== '' && containsName(lower, name.toLowerCase()));
+}
+
+/** Whether a text has a name, as a whole word when the name is written in Latin letters. */
+function containsName(text: string, name: string): boolean {
+  if (!/^[a-z]+\.?$/.test(name)) return text.includes(name);
+  return new RegExp(`(?<![a-z])${escapeRegExp(name)}(?![a-z])`).test(text);
 }
 
 /** A culture's time of day after a date, as `parseDateParts` reads it: ` H:mm:ss`, or empty for none. */
