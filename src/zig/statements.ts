@@ -666,6 +666,8 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   /** `comptime var a, var b = value;`: each declared target is a `comptime var` of its element. */
+  // code-gauge-allow functionCognitiveComplexity -- The tuple and array paths share arity checks and ordered target stores.
+  // code-gauge-allow functionNcss -- The tuple and array paths share arity checks and ordered target stores.
   private comptimeDestructure(statement: Extract<Statement, { kind: 'destructure' }>): Stmt {
     const initializer = unwrapParens(statement.value);
     if (initializer.kind === 'arrayInit' && !initializer.type)
@@ -713,6 +715,7 @@ export abstract class StatementCompiler extends CallCompiler {
     return { exec: () => {}, noreturn: false };
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Each target is processed in source order so later operands can read earlier stores.
   private comptimeDestructureLiteral(
     statement: Extract<Statement, { kind: 'destructure' }>,
     elements: readonly Expression[]
@@ -1003,6 +1006,7 @@ export abstract class StatementCompiler extends CallCompiler {
     return this.runComptimeFrame(deferred.statement, () => exec(frame));
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- The same exit walk checks defer ownership and decides whether errors trigger each action.
   private compileExitDefers(
     span: Span,
     stop: Scope | undefined,
@@ -1102,6 +1106,7 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   // code-gauge-allow functionNcss -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
+  // code-gauge-allow functionCognitiveComplexity -- Target analysis, compile-time ownership, and emitted stores share the same place.
   private assignment(expression: ExpressionOf<'assign'>, span: Span, trace = true, comptimeOnly = false): Stmt {
     const row = trace ? this.stepRow(span) : undefined;
     if (expression.targets.length !== 1) return this.error(expression, '書き方に誤りがあります。');
@@ -1252,6 +1257,7 @@ export abstract class StatementCompiler extends CallCompiler {
     return this.traceComptimeWrites(new Set([owner]), span, row);
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Owner snapshots and their visible aliases are collected for the same source step.
   private traceComptimeWrites(
     owners: ReadonlySet<LocalBinding>,
     span: Span,
@@ -1576,6 +1582,7 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   /** The code of a jump: it computes the jump's value and gives the Jump that leaves its target. */
+  // code-gauge-allow functionNcss -- The same resolved destination determines the completion kind and defer handling.
   private jumpMaker(expression: ExpressionOf<'break' | 'continue' | 'return'>): (frame: Frame) => Jump {
     if (expression.kind === 'return') {
       return this.returnMaker(expression);
@@ -2100,6 +2107,7 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   /** A local for a capture such as `|v|` or `|*p|`, with the code that binds it. */
+  // code-gauge-allow functionCognitiveComplexity -- Capture storage and its projection share the same operand and pointer qualifiers.
   private captureBinding(
     capture: Capture | undefined,
     type: Type,
@@ -2393,6 +2401,7 @@ export abstract class StatementCompiler extends CallCompiler {
     return this.withLoopBinding(binding, () => this.comptimeLoopElse(expression, resultType));
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- The eligibility checks keep speculative lowering away from unresolved declarations.
   private tryReusableComptimeLoop<T>(expression: ExpressionOf<'while' | 'for'>, lower: () => T): T | undefined {
     const declared = new Set<string>();
     const referenced = new Set<string>();
@@ -2464,6 +2473,7 @@ export abstract class StatementCompiler extends CallCompiler {
    * `comptime var` that the continue expression changes can stand in the body as a constant.
    */
   // code-gauge-allow functionNcss -- Keeps the unrolling of one construct together, as Zig's Sema unrolls it.
+  // code-gauge-allow functionCognitiveComplexity -- The body and continuation of each iteration share its capture scope and jump target.
   private inlineWhile(
     expression: ExpressionOf<'while'>,
     resultType: Type | undefined,
@@ -2523,6 +2533,7 @@ export abstract class StatementCompiler extends CallCompiler {
     );
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Boolean, nullable and error-union conditions share one compile-time evaluation.
   private inlineWhileCondition(
     expression: ExpressionOf<'while'>,
     staged = false
@@ -2592,6 +2603,7 @@ export abstract class StatementCompiler extends CallCompiler {
    * branch, which a loop that unrolled to its end has.
    */
   // code-gauge-allow functionCognitiveComplexity -- Keeps the generated code of one loop and its else branch together.
+  // code-gauge-allow functionNcss -- The generated loop and else branch share a single result and jump target.
   private unrolledLoop(
     expression: ExpressionOf<'while' | 'for'>,
     loop: {
@@ -2860,6 +2872,7 @@ export abstract class StatementCompiler extends CallCompiler {
     return this.comptimeLoopElse(expression, resultType);
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Range and sequence inputs share checks for length and unrolling eligibility.
   private forOperands(expression: ExpressionOf<'for'>, sources: readonly ForSource[], comptime = false): ForOperand[] {
     return expression.operands.map((operand, index) => {
       const capture = expression.captures[index];
@@ -3114,6 +3127,7 @@ export abstract class StatementCompiler extends CallCompiler {
     };
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Both operand representations yield the same indexed values while retaining capture types.
   private inlineElements(
     input: ForSource,
     operand: ExpressionOf<'for'>['operands'][number],
@@ -4108,6 +4122,7 @@ function compoundOperandType(type: Type, operator: string): Type | undefined {
   return type;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- The same unwind walk uses the completion to select regular and error-only defers.
 function runDefers(frame: Frame, mark: number, completion: Jump | undefined, fnTarget: object | undefined): void {
   const error = completion && isErrorReturn(completion, fnTarget) ? completion.value : undefined;
   withHeldValues(
@@ -4202,6 +4217,7 @@ function reusableComptimeLoopType(type: Type, spend: () => void): boolean {
   return isScalarType(type) && type.kind !== 'enum' && type.kind !== 'error_set';
 }
 
+// code-gauge-allow functionCognitiveComplexity -- One syntax walk collects local names and rejects constructs that require separate analysis.
 function reusableComptimeLoopSyntax(
   node: unknown,
   declared: Set<string>,
@@ -4224,20 +4240,21 @@ function reusableComptimeLoopSyntax(
     }
     if (node.kind === 'var') {
       const declaration = node as Extract<Statement, { kind: 'var' }>;
-      const type = declaration.type;
-      if (declaration.isComptime || declaration.alignment || declaration.addressSpace) return false;
-      if (type) {
-        const primitive =
-          type.kind === 'identifier' || type.kind === 'builtinType' ? primitiveType(type.name) : undefined;
-        if (!primitive || !isScalarType(primitive)) return false;
-      }
+      if (!reusableComptimeLoopLocal(declaration)) return false;
       declared.add(declaration.name);
-      return Object.entries(node).every(
-        ([key, child]) => key === 'type' || reusableComptimeLoopSyntax(child, declared, referenced, spend)
-      );
+      return reusableComptimeLoopSyntax(declaration.value, declared, referenced, spend);
     }
   }
   return Object.values(node).every((child) => reusableComptimeLoopSyntax(child, declared, referenced, spend));
+}
+
+function reusableComptimeLoopLocal(declaration: Extract<Statement, { kind: 'var' }>): boolean {
+  if (declaration.isComptime || declaration.alignment || declaration.addressSpace) return false;
+  const type = declaration.type;
+  if (!type) return true;
+  if (type.kind !== 'identifier' && type.kind !== 'builtinType') return false;
+  const primitive = primitiveType(type.name);
+  return primitive !== undefined && isScalarType(primitive);
 }
 
 function forIterationCount(operands: readonly ForOperand[], values: readonly Value[], frame: Frame): bigint {

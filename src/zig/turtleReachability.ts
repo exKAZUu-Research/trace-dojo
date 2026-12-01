@@ -128,7 +128,6 @@ export class TurtleReachability {
     }
   }
 
-  // code-gauge-allow functionNcss -- Covers each representation that can retain a turtle.
   private typedChildren(value: Value, type: Type, push: Push, turtles: Set<unknown>): void {
     if (value instanceof ZUnion && value.backingReferences) {
       this.unionChildren(value, push);

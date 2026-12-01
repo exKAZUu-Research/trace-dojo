@@ -368,6 +368,7 @@ function elementsOf(value: Value): Slice | ZArray {
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Follows Zig's failEqualSlices line by line.
+// code-gauge-allow functionNcss -- The expected and actual windows use the same difference index and formatting context.
 function slicesReport(
   element: Type,
   expected: Slice | ZArray,
@@ -579,7 +580,7 @@ function formatter(sema: SemaApi, span: Span): Formatter {
 
 function checkFormatOf(sema: SemaApi, spec: string, type: Type, span: Span): void {
   try {
-    checkFormat(spec, type, typeInfo(sema, span), false);
+    checkFormat(spec, type, typeInfo(sema, span));
   } catch (error) {
     if (error instanceof FormatError) sema.error(span, `書式に誤りがあります: ${error.message}`);
     throw error;

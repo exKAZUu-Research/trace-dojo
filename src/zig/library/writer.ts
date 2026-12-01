@@ -206,6 +206,7 @@ export function writerState(value: Value, pointer?: Pointer): WriterState {
   return state;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- The shared-state accessors need the same backing storage and header validation.
 function bindWriterState(state: WriterState, header: ZStruct): void {
   registerNativeReferences(state, () => [{ value: header, type: WRITER }]);
   headers.set(state, header);

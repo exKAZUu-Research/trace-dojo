@@ -274,7 +274,7 @@ export interface TypeInfo {
 }
 
 /** Reports the compile errors `printValue` gives for a specifier and a type, as Zig does before running. */
-export function checkFormat(spec: string, type: Type, info: TypeInfo, hasOptions: boolean, depth = MAX_DEPTH): void {
+export function checkFormat(spec: string, type: Type, info: TypeInfo, depth = MAX_DEPTH): void {
   const invalid = (): never => {
     throw new FormatError(`invalid format string '${spec}' for type '${typeName(type)}'`);
   };
@@ -306,7 +306,7 @@ export function checkFormat(spec: string, type: Type, info: TypeInfo, hasOptions
       if (spec.startsWith('?')) rest = spec.slice(1);
       else if (isAny) rest = ANY;
       else throw new FormatError('cannot print optional without a specifier (i.e. {?} or {any})');
-      checkFormat(rest, type.child, info, hasOptions, depth);
+      checkFormat(rest, type.child, info, depth);
       return;
     }
     case 'error_union': {
@@ -314,37 +314,36 @@ export function checkFormat(spec: string, type: Type, info: TypeInfo, hasOptions
       if (spec.startsWith('!')) rest = spec.slice(1);
       else if (isAny) rest = ANY;
       else throw new FormatError('cannot print error union without a specifier (i.e. {!} or {any})');
-      checkFormat(rest, type.payload, info, hasOptions, depth);
+      checkFormat(rest, type.payload, info, depth);
       return;
     }
     case 'union':
     case 'struct': {
       if (!isAny && spec.length > 0) invalid();
       if (depth === 0) return;
-      if (kind === 'struct')
-        for (const field of info.structFields(type)) checkFormat(ANY, field.type, info, hasOptions, depth - 1);
-      else for (const field of info.unionFields(type)) checkFormat(ANY, field.type, info, hasOptions, depth - 1);
+      if (kind === 'struct') for (const field of info.structFields(type)) checkFormat(ANY, field.type, info, depth - 1);
+      else for (const field of info.unionFields(type)) checkFormat(ANY, field.type, info, depth - 1);
       return;
     }
     case 'pointer': {
       if (type.size === 'one') {
         const child = type.child;
         if (child.kind === 'array') {
-          checkFormat(spec, sliceLike(child.child), info, hasOptions, depth);
+          checkFormat(spec, sliceLike(child.child), info, depth);
           return;
         }
         if (child.kind === 'enum' || child.kind === 'union' || child.kind === 'struct') {
-          checkFormat(spec, child, info, hasOptions, depth);
+          checkFormat(spec, child, info, depth);
         }
         return;
       }
       if (!isAny) throw new FormatError('cannot format slice without a specifier (i.e. {s}, {x}, {b64}, or {any})');
-      if (depth > 0) checkFormat(spec, type.child, info, hasOptions, depth - 1);
+      if (depth > 0) checkFormat(spec, type.child, info, depth - 1);
       return;
     }
     case 'array': {
       if (!isAny) throw new FormatError('cannot format array without a specifier (i.e. {s} or {any})');
-      if (depth > 0) checkFormat(spec, type.child, info, hasOptions, depth - 1);
+      if (depth > 0) checkFormat(spec, type.child, info, depth - 1);
       return;
     }
     case 'fn': {
@@ -367,16 +366,14 @@ function isU8(child: Type): boolean {
 }
 
 function isByteString(type: Type, zeroTerminatedSpan = true): boolean {
-  if (type.kind === 'pointer') {
-    if (type.isVolatile || (type.allowZero && type.size !== 'c')) return false;
-    if (type.size === 'slice') return isU8(type.child);
-    if (type.size === 'many' || type.size === 'c') {
-      const sentinel = sentinelOf(type);
-      return isU8(type.child) && (zeroTerminatedSpan ? sentinel === 0n : sentinel !== undefined);
-    }
-    return type.child.kind === 'array' && isU8(type.child.child);
+  if (type.kind === 'array') return isU8(type.child);
+  if (type.kind !== 'pointer' || type.isVolatile || (type.allowZero && type.size !== 'c')) return false;
+  if (type.size === 'slice') return isU8(type.child);
+  if (type.size === 'many' || type.size === 'c') {
+    const sentinel = sentinelOf(type);
+    return isU8(type.child) && (zeroTerminatedSpan ? sentinel === 0n : sentinel !== undefined);
   }
-  return type.kind === 'array' && isU8(type.child);
+  return type.child.kind === 'array' && isU8(type.child.child);
 }
 
 /** Where `std.mem.span` ends an unbounded pointer: at its sentinel, and a C pointer at 0. */

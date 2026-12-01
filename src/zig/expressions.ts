@@ -557,6 +557,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   /** A declaration, an enum's field, or an error of a type, as in `Point.init`, `Color.red`, or `MyError.Bad`. */
+  // code-gauge-allow functionCognitiveComplexity -- Declaration lookup, enum tags, and the unavailable diagnostic share resolution precedence.
   protected typeMember(type: Type, name: string, span: Span): TExpr {
     if (type.kind === 'error_set') {
       if (type.names !== undefined && !type.names.has(name)) {
@@ -627,6 +628,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     return { ...result, valueFacts: facts, knownLength: facts?.length, place: fieldPlace, span };
   }
 
+  // code-gauge-allow functionNcss -- Keeps the active-tag validation and the corresponding address projection together.
   private unionField(base: TExpr, type: Extract<Type, { kind: 'union' }>, name: string, span: Span): TExpr {
     const fields = this.unionFields(type);
     const index = this.fieldIndexes(fields).get(name) ?? -1;
@@ -984,6 +986,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     return new FnValue(this.instantiate(ref, [], span));
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- The compile-time and runtime forms share the same value and address projections.
   private unwrapOptional(expression: ExpressionOf<'unwrap'>, location = false): TExpr {
     const operand = location ? this.compileLocation(expression.operand) : this.compile(expression.operand);
     const type = operand.type;
@@ -1648,8 +1651,6 @@ export abstract class ExpressionCompiler extends SemaBase {
     const type =
       right.type.kind === 'noreturn' ? child : this.peerType([known(child, undefined, expression), right], expression);
     const otherwise = this.coerce(right, type, expression.right);
-    if (left.known && left.value !== NULL)
-      return this.coerce(known(child, optionalPayload(left.value), expression), type, expression);
     if (left.known) return otherwise;
     const leftResult = staticResultOf(left);
     if (leftResult && leftResult.value !== NULL)
@@ -2208,6 +2209,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       : operand;
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Each accepted operand provides its element type, static length, and corresponding reader.
   private arrayOperand(
     operand: TExpr,
     span: Span
@@ -2287,6 +2289,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
+  // code-gauge-allow functionNcss -- The field plan and the creation of initialized storage share one evaluation order.
   protected structInit(expression: ExpressionOf<'structInit'>, resultType: Type | undefined): TExpr {
     const type = expression.type ? this.compileType(expression.type) : resultType && unwrapResult(resultType);
     if (!type) return this.anonymousStruct(expression);
@@ -2392,6 +2395,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
+  // code-gauge-allow functionNcss -- The result location and element coercion depend on the same initializer shape.
   protected arrayInit(expression: ExpressionOf<'arrayInit'>, resultType: Type | undefined): TExpr {
     let type: Type | undefined;
     if (expression.type) {

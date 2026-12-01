@@ -97,10 +97,9 @@ export function compilePrint(sema: SemaApi, formatArg: Expression, argsArg: Expr
   const formatMethods = new Map<number, FormatMethod>();
   for (const segment of segments) {
     if (segment.kind !== 'placeholder') continue;
-    const hasOptions = segment.width.kind !== 'none' || segment.precision.kind !== 'none';
     try {
       if (segment.spec === 'f') formatMethods.set(segment.arg, formatMethod(sema, fields[segment.arg].type, span));
-      else checkFormat(segment.spec, fields[segment.arg].type, info, hasOptions);
+      else checkFormat(segment.spec, fields[segment.arg].type, info);
       checkKnownArguments(sema, segment, fields, span);
     } catch (error) {
       if (error instanceof FormatError) return sema.error(span, `書式に誤りがあります: ${error.message}`);

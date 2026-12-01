@@ -216,7 +216,6 @@ class Compiler extends StatementCompiler {
     return frame;
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Maps each way compile-time evaluation can fail to the compile error Zig gives.
   protected runComptimeFrame<T>(span: Span, run: () => T): T {
     this.compilePendingBodies();
     try {

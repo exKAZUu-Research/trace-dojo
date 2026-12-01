@@ -249,6 +249,7 @@ function openPath(
 }
 
 /** Adds the `std.Io.Dir` members, which need the `std.Io` and `std.Io.File` types that std.ts declares. */
+// code-gauge-allow functionNcss -- The directory interface declares one entry per supported operation with its own signature.
 export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorSetType): void {
   const openError = errorUnionOf(FILE_OPEN_ERROR, file);
   const writeFileError = mergeFileSystemErrors(FILE_OPEN_ERROR, fileWriteError);

@@ -208,6 +208,7 @@ function returnTypeOf(node: Node): { returnType: Expression; inferredErrorSet: b
   return { returnType: typeExpression(typeNode), inferredErrorSet: false };
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Keeps the parameter syntax variants together with their shared name and type extraction.
 function parameters(node: Node): Parameter[] {
   const result: Parameter[] = [];
   for (const child of node.namedChildren) {

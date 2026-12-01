@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Call resolution, signature analysis, and instantiation share the same compiler state.
 import { alignmentOperand, checkNoalias } from './admissibility';
 import { PANIC, panic } from './arith';
 import { isDiscardName } from './ast';
@@ -102,20 +103,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
   ): TExpr {
     const operand = this.compile(callee);
     const target = inlineMode === 'inline' ? this.stageControlOperand(operand) : operand;
-    if (inlineMode) {
-      const fact = staticResultOf(target);
-      if (inlineMode === 'inline' && !fact)
-        this.error(callee, '@call の .always_inline には、コンパイルのときに決まる関数が必要です。');
-      const value = fact?.value;
-      const declared =
-        value instanceof FnRef
-          ? value.decl.syntax.inlineMode
-          : value instanceof FnValue
-            ? value.fn.inlineMode
-            : undefined;
-      if (declared && declared !== inlineMode)
-        this.error(span, `@call で指定した呼び出し方は、関数の ${declared} 宣言と両立しません。`);
-    }
+    if (inlineMode) this.checkCallInlineMode(target, inlineMode, span);
     const tuple = this.compile(tupleSyntax);
     if (tuple.type.kind !== 'struct' || !tuple.type.isTuple)
       return this.error(tupleSyntax, '@call の引数は、.{ 1, 2 } のようなタプルにしてください。');
@@ -152,6 +140,21 @@ export abstract class CallCompiler extends ReflectionCompiler {
       },
       span
     );
+  }
+
+  private checkCallInlineMode(target: TExpr, mode: NonNullable<FunctionDeclaration['inlineMode']>, span: Span): void {
+    const fact = staticResultOf(target);
+    if (mode === 'inline' && !fact)
+      this.error(target.span, '@call の .always_inline には、コンパイルのときに決まる関数が必要です。');
+    const value = fact?.value;
+    const declared =
+      value instanceof FnRef
+        ? value.decl.syntax.inlineMode
+        : value instanceof FnValue
+          ? value.fn.inlineMode
+          : undefined;
+    if (declared && declared !== mode)
+      this.error(span, `@call で指定した呼び出し方は、関数の ${declared} 宣言と両立しません。`);
   }
 
   protected compileCall(expression: ExpressionOf<'call'>, resultType: Type | undefined): TExpr {

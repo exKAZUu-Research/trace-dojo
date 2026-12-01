@@ -14,6 +14,7 @@ import {
   NORETURN,
   optionalOf,
   pointerAllowsZero,
+  type PointerType,
   sliceOf,
   type StructField,
   type StructType,
@@ -532,22 +533,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
         });
       }
       case 'pointer': {
-        const pointer = nested('Pointer') as StructType;
-        const attributes = this.memberType(pointer, 'Attributes', span) as StructType;
-        const addressSpace = this.typeMember(this.langMember('AddressSpace', span), 'generic', span);
-        const size = { one: 0n, many: 1n, slice: 2n, c: 3n }[type.size];
-        return variant('pointer', {
-          size,
-          attrs: this.structValue(attributes, span, {
-            const: type.isConst,
-            volatile: type.isVolatile ?? false,
-            allowzero: pointerAllowsZero(type),
-            addrspace: this.knownValue(addressSpace, 'アドレス空間'),
-            align: optionalAlignment(type.alignment),
-          }),
-          child: type.child,
-          sentinel_ptr: type.sentinel === undefined ? NULL : new Pointer(new Cell(type.sentinel.value), 0),
-        });
+        return variant('pointer', this.pointerInfo(type, nested('Pointer'), span));
       }
       case 'struct': {
         if (type.namespace.syntax?.containerKind === 'opaque')
@@ -603,6 +589,23 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
         return this.error(span, `${typeName(type)} 型の @typeInfo は、この採点環境では使えません。`);
       }
     }
+  }
+
+  private pointerInfo(type: PointerType, pointer: Type, span: Span): Record<string, Value> {
+    const attributes = this.memberType(pointer, 'Attributes', span) as StructType;
+    const addressSpace = this.typeMember(this.langMember('AddressSpace', span), 'generic', span);
+    return {
+      size: { one: 0n, many: 1n, slice: 2n, c: 3n }[type.size],
+      attrs: this.structValue(attributes, span, {
+        const: type.isConst,
+        volatile: type.isVolatile ?? false,
+        allowzero: pointerAllowsZero(type),
+        addrspace: this.knownValue(addressSpace, 'アドレス空間'),
+        align: optionalAlignment(type.alignment),
+      }),
+      child: type.child,
+      sentinel_ptr: type.sentinel === undefined ? NULL : new Pointer(new Cell(type.sentinel.value), 0),
+    };
   }
 
   private fieldAttributes(attributes: StructType, field: StructField, span: Span): ZStruct {

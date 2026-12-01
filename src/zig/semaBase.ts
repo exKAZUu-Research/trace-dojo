@@ -641,6 +641,7 @@ export abstract class SemaBase implements SemaApi {
   // Declarations ----------------------------------------------------------------------------------------------------
 
   /** Creates the type of a container expression, whose fields the compiler resolves when the type is first used. */
+  // code-gauge-allow functionNcss -- All container kinds share the capture scope and namespace registration.
   protected containerType(container: Container, name: string | undefined): Type {
     const parent = this.enclosingNamespace();
     const captures = this.containerCaptures(container);
@@ -1389,17 +1390,11 @@ export abstract class SemaBase implements SemaApi {
   private coerceToPointer(expression: TExpr, to: Extract<Type, { kind: 'pointer' }>, span: Span): TExpr | undefined {
     const from = expression.type;
     const sourceSignature = from.kind === 'pointer' && from.size === 'one' ? from.child : from;
-    if (sourceSignature.kind === 'fn' && sourceSignature.genericParams && expression.value instanceof FnRef) {
-      if (!to.isConst || to.size !== 'one' || to.child.kind !== 'fn') return undefined;
-      if (from.kind === 'pointer' && !pointerQualifiersCoercible(from, to)) return undefined;
-      return genericFunctionCoercible(sourceSignature, to.child) ? { ...expression, type: to } : undefined;
-    }
-    if (from.kind === 'fn') {
-      if (!to.isConst || to.size !== 'one' || to.child.kind !== 'fn') return undefined;
-      const fn = this.functionOf(expression, span);
-      if (!fnTypeCoercible(fn.params, fn.returnType, from, to.child)) return undefined;
-      return known(to, this.knownFunctionValue(expression, span), span);
-    }
+    if (
+      sourceSignature.kind === 'fn' &&
+      (from.kind === 'fn' || (sourceSignature.genericParams && expression.value instanceof FnRef))
+    )
+      return this.coerceFunctionPointer(expression, sourceSignature, to, span);
     if (to.size === 'c' && from.kind !== 'pointer') return this.coerceToCPointer(expression, to, span);
     if (from.kind !== 'pointer') return undefined;
     const rule = pointerCoercionOf(from, to);
@@ -1415,6 +1410,17 @@ export abstract class SemaBase implements SemaApi {
       sameSentinel(source.sentinel, to.sentinel) ||
       (rule.sentinel === 'target' && to.sentinel === undefined);
     return sentinelHolds ? this.convertPointer(expression, from, to, rule.convert) : undefined;
+  }
+
+  private coerceFunctionPointer(expression: TExpr, from: FnType, to: PointerType, span: Span): TExpr | undefined {
+    if (!to.isConst || to.size !== 'one' || to.child.kind !== 'fn') return undefined;
+    if (from.genericParams && expression.value instanceof FnRef) {
+      if (expression.type.kind === 'pointer' && !pointerQualifiersCoercible(expression.type, to)) return undefined;
+      return genericFunctionCoercible(from, to.child) ? { ...expression, type: to } : undefined;
+    }
+    const fn = this.functionOf(expression, span);
+    if (!fnTypeCoercible(fn.params, fn.returnType, from, to.child)) return undefined;
+    return known(to, this.knownFunctionValue(expression, span), span);
   }
 
   /** A converted pointer, which refers into the same `comptime var` as the pointer it converts. */

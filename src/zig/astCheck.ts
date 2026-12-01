@@ -463,11 +463,7 @@ class AstChecker {
       if (scope.kind === 'block') {
         const local = scope.locals.get(name);
         if (!local) continue;
-        if (crossedNamespace && local.category === 'local variable' && !local.isComptime) {
-          this.error(span, `変数「${name}」は、型の中の関数からは使えません。`);
-        }
-        if (crossedNamespace && local.isComptime && (use === 'ref' || use === 'projection'))
-          this.error(span, '型の宣言には、comptime var のアドレスを取り込めません。');
+        if (crossedNamespace) this.checkNamespaceCapture(local, span, use);
         if (crossesContainer) this.recordCapture(scope, name);
         if (use === 'discard') local.discardSpan ??= span;
         else local.used = true;
@@ -481,6 +477,13 @@ class AstChecker {
       }
     }
     if (span.quotedName || primitiveType(name) === undefined) this.error(span, `「${name}」は宣言されていません。`);
+  }
+
+  private checkNamespaceCapture(local: LocalBinding, span: Span, use: Use): void {
+    if (local.isComptime && (use === 'ref' || use === 'projection'))
+      this.error(span, '型の宣言には、comptime var のアドレスを取り込めません。');
+    if (!local.isComptime && local.category === 'local variable')
+      this.error(span, `変数「${local.name}」は、型の中の関数からは使えません。`);
   }
 
   private recordCapture(binding: BlockScope, name: string): void {
