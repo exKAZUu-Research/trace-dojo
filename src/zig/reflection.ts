@@ -572,11 +572,12 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   }
 
   private fieldAttributes(attributes: StructType, field: StructField, span: Span): ZStruct {
+    const comptime = field.comptimeValue !== undefined;
     const value = field.comptimeValue?.value ?? field.defaultValue;
     return this.structValue(attributes, span, {
-      comptime: field.comptimeValue !== undefined,
+      comptime,
       align: optionalAlignment(field.alignment),
-      default_value_ptr: field.hasDefault ? new Pointer(new Cell(value), 0) : NULL,
+      default_value_ptr: comptime || field.hasDefault ? new Pointer(new Cell(value), 0) : NULL,
     });
   }
 }
