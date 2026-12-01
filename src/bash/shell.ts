@@ -122,18 +122,20 @@ function isLoneRead(shell: Shell, condition: readonly Statement[]): boolean {
 /**
  * Whether `statement` is the last command `body` runs, at the end of any `{ }` or redirections around it or of the
  * function a last command without arguments calls in `shell`; redirections run nothing after the commands they apply
- * to.
+ * to. A function reached again on the way, as recursion reaches it, does not end there.
  */
-function endsWith(shell: Shell, body: Statement, statement: Statement): boolean {
+function endsWith(shell: Shell, body: Statement, statement: Statement, visited = new Set<string>()): boolean {
   if (body === statement) return true;
-  if (body.kind === 'redirected') return endsWith(shell, body.body, statement);
+  if (body.kind === 'redirected') return endsWith(shell, body.body, statement, visited);
   if (body.kind === 'group') {
-    return body.body.length > 0 && endsWith(shell, body.body.at(-1) as Statement, statement);
+    return body.body.length > 0 && endsWith(shell, body.body.at(-1) as Statement, statement, visited);
   }
   if (body.kind !== 'command' || body.words.length !== 1) return false;
   const name = body.words[0].text;
-  const fn = shell.store.hasFunction(name) ? shell.store.getFunction(name) : undefined;
-  return fn !== undefined && endsWith(shell, fn.body, statement);
+  const fn = visited.has(name) ? undefined : shell.store.getFunction(name);
+  if (fn === undefined) return false;
+  visited.add(name);
+  return endsWith(shell, fn.body, statement, visited);
 }
 
 /**
