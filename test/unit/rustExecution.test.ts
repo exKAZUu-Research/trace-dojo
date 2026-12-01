@@ -9184,9 +9184,31 @@ test('named and renamed imports of an exported macro respect textual shadowing',
     }
 }
 mod b { use crate::show; pub fn v() -> i32 { show!() } }
-mod definitions { #[macro_export] macro_rules! show { () => { 1 } } }
-fn main() { println!("{} {}", a::v(), b::v()); }`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 1\n' });
+mod c { use crate::*; pub fn v() -> i32 { show!() + self::show!() } }
+mod d { use crate::other as show; use super::*; pub fn v() -> i32 { show!() } }
+mod definitions {
+    #[macro_export] macro_rules! show { () => { 1 } }
+    #[macro_export] macro_rules! other { () => { 3 } }
+}
+fn main() { println!("{} {} {} {}", a::v(), b::v(), c::v(), d::v()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 1 2 3\n' });
+});
+
+test('macro-generated fields keep their names in declarations and destructuring assignments', () => {
+  const program = `struct Record { value: i32 }
+macro_rules! labels { ($caller:expr) => {{
+    let mut value = 0;
+    Record { value } = Record { value: 7 };
+    let mut other = 0;
+    Record { value: other } = Record { value: 8 };
+    struct Inner { value: i32 }
+    let r = Inner { value };
+    enum Kind { V { value: i32 } }
+    let Kind::V { value: field } = Kind::V { value: other };
+    ($caller, r.value, field)
+}}; }
+fn main() { let value = 3; println!("{:?}", labels!(value)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '(3, 7, 8)\n' });
 });
 
 test('qualified macro paths distinguish standard macros and exports at the crate root', () => {

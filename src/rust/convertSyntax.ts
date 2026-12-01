@@ -71,6 +71,10 @@ export abstract class SyntaxConverter {
     return child;
   }
 
+  protected writtenIdentifier(node: Node): string {
+    return this.macroNames.written(this.identifier(node));
+  }
+
   protected identifier(node: Node): string {
     const { text } = node;
     if (!text.startsWith('r#')) {

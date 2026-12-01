@@ -509,7 +509,7 @@ export abstract class ExpressionConverter extends MacroConverter {
     return {
       kind: 'field',
       operand: this.expr(this.field(node, 'value')),
-      name: this.identifier(fieldNode),
+      name: this.writtenIdentifier(fieldNode),
       nameSpan: this.span(fieldNode),
       span,
     };
@@ -688,9 +688,13 @@ export abstract class ExpressionConverter extends MacroConverter {
       const childSpan = this.span(child);
       if (child.type === 'shorthand_field_initializer') {
         const name = this.onlyChild(child);
-        fields.push({ name: this.identifier(name), pattern: this.assigneePattern(name, stores), span: childSpan });
+        fields.push({
+          name: this.writtenIdentifier(name),
+          pattern: this.assigneePattern(name, stores),
+          span: childSpan,
+        });
       } else if (child.type === 'field_initializer') {
-        const field = this.identifier(this.field(child, 'field'));
+        const field = this.writtenIdentifier(this.field(child, 'field'));
         fields.push({
           name: field,
           pattern: this.assigneePattern(this.field(child, 'value'), stores),
@@ -720,7 +724,7 @@ export abstract class ExpressionConverter extends MacroConverter {
       return {
         kind: 'methodCall',
         receiver: this.expr(this.field(access, 'value')),
-        method: this.identifier(methodNode),
+        method: this.writtenIdentifier(methodNode),
         turbofish: fn.type === 'generic_function' ? this.typeArgs(this.field(fn, 'type_arguments')) : undefined,
         args,
         methodSpan: this.span(methodNode),
@@ -750,14 +754,14 @@ export abstract class ExpressionConverter extends MacroConverter {
       if (child.type === 'shorthand_field_initializer') {
         const name = this.onlyChild(child);
         fields.push({
-          name: this.macroNames.written(this.identifier(name)),
+          name: this.writtenIdentifier(name),
           value: { kind: 'path', path: this.exprPath(name), span: childSpan },
           span: childSpan,
         });
       } else if (child.type === 'field_initializer') {
         const field = this.field(child, 'field');
         fields.push({
-          name: this.macroNames.written(this.identifier(field)),
+          name: this.writtenIdentifier(field),
           value: this.expr(this.field(child, 'value')),
           span: childSpan,
         });

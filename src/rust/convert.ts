@@ -289,7 +289,7 @@ export class Converter extends ExpressionConverter {
       kind: 'fn',
       isConst,
       isUnsafe,
-      name: this.identifier(this.field(node, 'name')),
+      name: this.writtenIdentifier(this.field(node, 'name')),
       span,
       vis: this.visibility(node),
       generics,
@@ -517,7 +517,7 @@ export class Converter extends ExpressionConverter {
     }
     return {
       kind: 'struct',
-      name: this.identifier(this.field(node, 'name')),
+      name: this.writtenIdentifier(this.field(node, 'name')),
       span,
       vis: this.visibility(node),
       generics: this.generics(node),
@@ -532,7 +532,7 @@ export class Converter extends ExpressionConverter {
     for (const { node: child } of this.withAttributes(body.namedChildren)) {
       if (child.type !== 'field_declaration') continue;
       fields.push({
-        name: this.identifier(this.field(child, 'name')),
+        name: this.writtenIdentifier(this.field(child, 'name')),
         type: this.type(this.field(child, 'type')),
         vis: this.visibility(child),
         span: this.span(child),
@@ -574,7 +574,7 @@ export class Converter extends ExpressionConverter {
       const body = child.childForFieldName('body');
       const value = child.childForFieldName('value');
       variants.push({
-        name: this.identifier(this.field(child, 'name')),
+        name: this.writtenIdentifier(this.field(child, 'name')),
         span: this.span(child),
         shape: body?.type === 'field_declaration_list' ? 'named' : body ? 'tuple' : 'unit',
         fields: body?.type === 'field_declaration_list' ? this.namedFields(body) : body ? this.orderedFields(body) : [],
@@ -590,7 +590,7 @@ export class Converter extends ExpressionConverter {
     );
     return {
       kind: 'enum',
-      name: this.identifier(this.field(node, 'name')),
+      name: this.writtenIdentifier(this.field(node, 'name')),
       span,
       vis: this.visibility(node),
       generics: this.generics(node),
@@ -958,7 +958,7 @@ export class Converter extends ExpressionConverter {
       node.type === 'crate' ||
       node.type === 'super'
     ) {
-      return { segments: [{ name: this.macroNames.written(this.identifier(node)), args: undefined, span }], span };
+      return { segments: [{ name: this.writtenIdentifier(node), args: undefined, span }], span };
     }
     if (node.type === 'function_type') unavailable(span, '関数ポインタの型（fn(i32) -> i32）');
     return unavailable(span, `型の書き方（${node.text}）`);
