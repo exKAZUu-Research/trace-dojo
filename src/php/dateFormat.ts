@@ -21,7 +21,7 @@ function isUtcLike(zone: Zone): boolean {
   return zone.id.toUpperCase() === 'UTC';
 }
 
-type Formatter = (t: LocalTime, moment: Moment) => string;
+type Formatter = (t: LocalTime, moment: Moment, local: boolean) => string;
 
 const weekday = (t: LocalTime): number => dayOfWeek(t.y, t.m, t.d);
 
@@ -66,15 +66,18 @@ const FORMATTERS: Record<string, Formatter> = {
   O: (t) => formatOffset(t.offset, false),
   P: (t) => formatOffset(t.offset, true),
   p: (t, moment) => (isUtcLike(moment.zone) ? 'Z' : formatOffset(t.offset, true)),
-  T: (_t, moment) => zoneAbbreviation(moment.zone, moment.sse),
+  T: (_t, moment, local) => (local ? zoneAbbreviation(moment.zone, moment.sse) : 'GMT'),
   Z: (t) => String(t.offset),
   c: (_t, moment) => formatMoment(moment, String.raw`Y-m-d\TH:i:sP`),
   r: (_t, moment) => formatMoment(moment, 'D, d M Y H:i:s O'),
   U: (_t, moment) => String(moment.sse),
 };
 
-/** Formats a moment as PHP's date_format does for `date()` and DateTimeInterface::format. */
-export function formatMoment(moment: Moment, format: string): string {
+/**
+ * Formats a moment as PHP's date_format does for `date()` and DateTimeInterface::format, or with `local` false as it
+ * does for `gmdate()`, which names the zone GMT.
+ */
+export function formatMoment(moment: Moment, format: string, local = true): string {
   const t = localTime(moment);
   let text = '';
   for (let index = 0; index < format.length; index++) {
@@ -85,7 +88,7 @@ export function formatMoment(moment: Moment, format: string): string {
       continue;
     }
     const formatter = FORMATTERS[c];
-    text += formatter ? formatter(t, moment) : c;
+    text += formatter ? formatter(t, moment, local) : c;
   }
   return text;
 }

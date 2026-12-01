@@ -82,7 +82,7 @@ defineFunction('date(string $format, ?int $timestamp = null): string', ({ args }
   formatMoment(momentAt(args[1] ?? null, defaultZone()), args[0] as string)
 );
 defineFunction('gmdate(string $format, ?int $timestamp = null): string', ({ args }) =>
-  formatMoment(momentAt(args[1] ?? null, UTC_ZONE), args[0] as string)
+  formatMoment(momentAt(args[1] ?? null, UTC_ZONE), args[0] as string, false)
 );
 const IDATE_FORMATS = new Set('BdhHiILmNostUwWyYzZ');
 defineFunction('idate(string $format, ?int $timestamp = null): int|false', ({ args }) => {
