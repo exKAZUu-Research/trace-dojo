@@ -312,9 +312,11 @@ function adtEqual(t: Type & { kind: 'adt' }, x: Value, y: Value, rhs: Type): boo
     case 'VecDeque': {
       return compareSequence(t.args[0], x, y, rhs);
     }
+    case 'RefCell': {
+      return withCellPair(x, y, [1482, 15, 34], (left, right) => valuesEqual(t.args[0], left, right));
+    }
     case 'Rc':
     case 'Arc':
-    case 'RefCell':
     case 'Cell': {
       return valuesEqual(t.args[0], pointee(x), pointee(y));
     }
@@ -420,12 +422,22 @@ const orderTests: Record<OrderMethod, (order: number) => boolean> = {
   ge: (order) => order >= 0,
 };
 
+const CELL_ORDER_BORROWS: Record<OrderMethod, [number, number, number]> = {
+  lt: [1504, 15, 33],
+  le: [1512, 15, 34],
+  gt: [1520, 15, 33],
+  ge: [1528, 15, 34],
+};
+
 export function testPartialOrder(method: OrderMethod, type: Type, a: Value, b: Value, rhs = type): boolean {
   const t = derefType(type);
   const right = derefType(rhs);
   if (t.kind === 'adt' || right.kind === 'adt') {
     const user = hooks?.order?.(method, t, deref(a), deref(b), right);
     if (user !== undefined) return user;
+  }
+  if (t.kind === 'adt' && t.def.builtin === 'RefCell') {
+    return withCellPair(a, b, CELL_ORDER_BORROWS[method], (x, y) => testPartialOrder(method, t.args[0], x, y));
   }
   if (t.kind === 'adt' && t.def.builtin === 'Reverse' && right.kind === 'adt' && right.def.builtin === 'Reverse') {
     const x = deref(a) as StructValue;
@@ -506,9 +518,13 @@ function compareAdt(t: Type & { kind: 'adt' }, x: Value, y: Value, partial: bool
     case 'Box': {
       return compareValues(t.args[0], x, y, partial);
     }
+    case 'RefCell': {
+      return withCellPair(x, y, partial ? [1496, 14, 43] : [1539, 14, 35], (left, right) =>
+        compareValues(t.args[0], left, right, partial)
+      );
+    }
     case 'Rc':
     case 'Arc':
-    case 'RefCell':
     case 'Cell': {
       return compareValues(t.args[0], pointee(x), pointee(y), partial);
     }
@@ -666,8 +682,8 @@ export function withCloneResults<T>(build: () => T): T {
 }
 
 /** A deep copy of a value as `Clone::clone` makes it, calling the program's own `clone` for its types. */
-export function cloneValue(type: Type, value: Value): Value {
-  return cloneResults || !hooks ? clonePart(type, value) : withCloneResults(() => clonePart(type, value));
+export function cloneValue(type: Type, value: Value, span?: Span): Value {
+  return cloneResults || !hooks ? clonePart(type, value, span) : withCloneResults(() => clonePart(type, value, span));
 }
 
 function userClone(type: Type, value: Value): { value: Value } | undefined {
@@ -682,7 +698,7 @@ function userClone(type: Type, value: Value): { value: Value } | undefined {
   }
 }
 
-function clonePart(type: Type, value: Value): Value {
+function clonePart(type: Type, value: Value, span?: Span): Value {
   const t = normalize(shallow(type));
   if (t.kind === 'ref') return value;
   if (t.kind === 'adt') {
@@ -704,7 +720,7 @@ function clonePart(type: Type, value: Value): Value {
       return cloneItems(items, (item) => clonePart(t.elem, item));
     }
     case 'adt': {
-      return cloneAdt(t, value);
+      return cloneAdt(t, value, span);
     }
     default: {
       return value;
@@ -713,7 +729,7 @@ function clonePart(type: Type, value: Value): Value {
 }
 
 // code-gauge-allow functionNcss -- One case per kind of owning type.
-function cloneAdt(t: Type & { kind: 'adt' }, value: Value): Value {
+function cloneAdt(t: Type & { kind: 'adt' }, value: Value, span?: Span): Value {
   const { def } = t;
   switch (def.builtin) {
     case 'String': {
@@ -727,10 +743,12 @@ function cloneAdt(t: Type & { kind: 'adt' }, value: Value): Value {
     case 'Box': {
       return clonePart(t.args[0], value);
     }
+    case 'RefCell': {
+      return withCellRead(value, span ?? '1452:27', (inner) => new CellBox(clonePart(t.args[0], inner)));
+    }
     case 'Rc':
     case 'Arc':
     case 'Weak':
-    case 'RefCell':
     case 'Cell': {
       return cloneShared(t, derefAll(value));
     }
@@ -774,6 +792,35 @@ function cloneShared(t: Type & { kind: 'adt' }, target: Value): Value {
     return new WeakRef(box);
   }
   return new CellBox(clonePart(t.args[0], (target as CellBox).value));
+}
+
+function withCellPair<T>(
+  x: Value,
+  y: Value,
+  [line, leftColumn, rightColumn]: [number, number, number],
+  read: (left: Value, right: Value) => T
+): T {
+  return withCellRead(x, `${line}:${leftColumn}`, (left) =>
+    withCellRead(y, `${line}:${rightColumn}`, (right) => read(left, right))
+  );
+}
+
+function withCellRead<T>(value: Value, location: Span | string, read: (inner: Value) => T): T {
+  const cell = derefAll(value) as CellBox;
+  if (cell.borrows < 0) {
+    const library = typeof location === 'string';
+    throw new RustPanic(
+      'RefCell already mutably borrowed',
+      library ? { row: 0, col: 1 } : location,
+      library ? `core/src/cell.rs:${location}` : undefined
+    );
+  }
+  cell.borrows++;
+  try {
+    return read(cell.value);
+  } finally {
+    cell.borrows--;
+  }
 }
 
 function cloneFields(t: Type & { kind: 'adt' }, value: Value): Value {

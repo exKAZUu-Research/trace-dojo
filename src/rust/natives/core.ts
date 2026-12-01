@@ -283,12 +283,12 @@ function callOrd(ctx: NativeContext, name: 'max' | 'min', args: Value[]): Value 
 
 define({
   'Turtle::new': (args, ctx) => ctx.interp.turtleNew(args, ctx.span, ctx.frame),
-  'Clone::clone': ([self], ctx) => cloneValue(selfType(ctx), deref(self)),
+  'Clone::clone': ([self], ctx) => cloneValue(selfType(ctx), deref(self), ctx.span),
   'Clone::clone_from': ([self, source], ctx) => {
     cloneFromDefault(ctx, selfType(ctx), placeOf(self), source);
     return UNIT_VALUE;
   },
-  'ToOwned::to_owned': ([self], ctx) => cloneValue(selfType(ctx), deref(self)),
+  'ToOwned::to_owned': ([self], ctx) => cloneValue(selfType(ctx), deref(self), ctx.span),
   'ToString::to_string': ([self], ctx) => {
     try {
       return toStringValue(ctx, self);
