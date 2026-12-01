@@ -1,3 +1,4 @@
+#include <optional>
 #include <iostream>
 #include <concepts>
 #include <memory>
@@ -22,6 +23,13 @@ const char* number(std::integral auto) { return "integral"; }
 template <class T> const char* small(T) { return "any"; }
 template <class T> const char* small(T) requires Small<T> { return "small"; }
 template <class T> requires Addable<T> && (sizeof(T) >= 4) T add(T a, T b) { return a + b; }
+template <class T>
+char sizeKind(const T& t) {
+  if constexpr (requires { t.size(); })
+    return 'S';
+  else
+    return 'N';
+}
 int main() {
   std::cout << half(7) << " " << half(7.0) << "\n";
   std::cout << kind('a') << " " << kind(1.0) << "\n";
@@ -39,4 +47,5 @@ int main() {
   static_assert(std::integral<long> && !std::integral<double>);
   std::cout << std::copy_constructible<int&> << std::copy_constructible<const int&> << std::copy_constructible<int&&>
             << "\n";
+  std::cout << sizeKind(std::optional<int>{}) << sizeKind(std::string("ab")) << "\n";
 }

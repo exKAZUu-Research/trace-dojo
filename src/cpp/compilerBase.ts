@@ -1,5 +1,5 @@
 import { enumeratorEntity, enumSpecifierType } from './enums';
-import { compileError, unsupported } from './errors';
+import { compileError, unsupported, unsupportedMessage } from './errors';
 import type { Expr } from './expr';
 import { isSdkMemberDeclared } from './library/libcGlobals';
 import type { Library, LibraryTemplate } from './library/registry';
@@ -79,6 +79,14 @@ export abstract class CompilerBase {
 
   unsupported(row: number, feature: string): never {
     return unsupported(row, feature);
+  }
+
+  /**
+   * Reports a standard name the library's C++ source leaves out with the unavailable diagnostic, as an ordinary error,
+   * so that a requires-expression or SFINAE that tests for the name finds it missing instead of stopping the program.
+   */
+  libraryGap(row: number, feature: string): never {
+    return this.error(row, unsupportedMessage(feature));
   }
 
   /** Stops at an anonymous union outside a class (`union { int i; long l; };`), whose members would be variables. */
@@ -350,7 +358,7 @@ export abstract class CompilerBase {
     const member = ns.member(name);
     if (member) return member;
     // The namespaces nested in std (std::ranges, std::views, ...) are the library's, which leaves names out.
-    if (ns.qualifiedName.startsWith('std::')) return this.unsupported(row, `${ns.qualifiedName}::${name}`);
+    if (ns.qualifiedName.startsWith('std::')) return this.libraryGap(row, `${ns.qualifiedName}::${name}`);
     return this.error(row, `${ns.qualifiedName}::${name} は宣言されていません。`);
   }
 
@@ -446,7 +454,7 @@ export abstract class CompilerBase {
    */
   protected missingMember(cls: ClassInfo, name: string, row: number, isObjectMember = false): never {
     if (isSdkMemberDeclared(cls, name)) this.unsupported(row, `${cls.name}::${name}`);
-    if (isObjectMember && cls.isLibrarySource) this.unsupported(row, `${classDisplayName(cls)}::${name}`);
+    if (isObjectMember && cls.isLibrarySource) this.libraryGap(row, `${classDisplayName(cls)}::${name}`);
     return this.error(row, `${cls.name} に ${name} というメンバはありません。`);
   }
 

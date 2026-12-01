@@ -731,7 +731,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     // The library's C++ source leaves out the standard overloads it does not support.
     const owner = candidates[0]?.owner;
     if (owner?.isLibrarySource && candidates.every((candidate) => candidate.owner === owner))
-      this.unsupported(row, `${classDisplayName(owner)}::${candidates[0].name}（${argTypes}）`);
+      this.libraryGap(row, `${classDisplayName(owner)}::${candidates[0].name}（${argTypes}）`);
     const callNote = args.some((arg) => arg.functions)
       ? '（関数を呼び出すには、名前の後に (...) を書いてください）'
       : '';
