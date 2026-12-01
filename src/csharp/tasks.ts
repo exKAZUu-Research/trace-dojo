@@ -156,7 +156,7 @@ export function taskCanceledException(runtime: Runtime, state: TaskState): CsThr
 
 /** What `await` and `GetResult()` throw for a task that did not complete: its first exception, or its cancellation. */
 export function awaitedFailure(runtime: Runtime, state: TaskState): CsThrow | undefined {
-  if (state.status === 'faulted') return state.firstThrown;
+  if (state.status === 'faulted') return state.firstThrown.again();
   if (state.status === 'canceled') return state.cancellation ?? taskCanceledException(runtime, state);
   return undefined;
 }

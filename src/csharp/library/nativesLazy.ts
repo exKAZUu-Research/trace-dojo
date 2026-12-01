@@ -76,7 +76,7 @@ defineNatives({
 
 function valueOf(call: NativeCall, state: LazyState): Value {
   if (state.status === 'created') return state.value;
-  if (state.status === 'failed') throw state.failure;
+  if (state.status === 'failed') throw (state.failure as CsThrow).again();
   if (state.status === 'creating' && state.mode !== PUBLICATION_ONLY)
     fail('System.InvalidOperationException', 'ValueFactory attempted to access the Value property of this instance.');
   state.status = 'creating';

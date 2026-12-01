@@ -502,8 +502,12 @@ export abstract class StatementExecutor extends PatternMatcher {
         if (!thrown) throw error;
         // .NET finds the catch clause, running the filters on the way, before it runs any finally block.
         const cached = this.catchers.get(thrown);
-        if (!cached || !isWithin(this.handlers, cached.handlers))
-          this.catchers.set(thrown, { catcher: this.findCatcher(thrown), handlers: [...this.handlers] });
+        if (!cached || cached.throws !== thrown.throws || !isWithin(this.handlers, cached.handlers))
+          this.catchers.set(thrown, {
+            catcher: this.findCatcher(thrown),
+            handlers: [...this.handlers],
+            throws: thrown.throws,
+          });
       } finally {
         if (hasCatches) this.handlers.pop();
       }
@@ -536,11 +540,14 @@ export abstract class StatementExecutor extends PatternMatcher {
   private filterFloor = 0;
 
   /**
-   * The catch clause that each exception in flight goes to, or undefined when none takes it, found for the handlers
-   * running when it was thrown: the exception keeps it while it leaves those tries, and a library that throws it again
-   * under other handlers, as a task's `GetResult` does, has it found anew.
+   * The catch clause that each exception in flight goes to, or undefined when none takes it, found for the throw and
+   * the handlers running at it: the exception keeps it while it leaves those tries, and a library that throws it again,
+   * as a task's `GetResult` does, has it found anew, running the filters again as .NET does.
    */
-  private readonly catchers = new WeakMap<CsThrow, { catcher: Catcher | undefined; handlers: readonly Handler[] }>();
+  private readonly catchers = new WeakMap<
+    CsThrow,
+    { catcher: Catcher | undefined; handlers: readonly Handler[]; throws: number }
+  >();
 
   /** The first catch clause from the innermost try out that accepts an exception, its filter evaluated in its frame. */
   private findCatcher(thrown: CsThrow): Catcher | undefined {
