@@ -1,9 +1,5 @@
 import type { Value } from '../../values';
 
-// What std's `core::slice::sort::shared` gives both sorts: the small sorts, the pivot choice, and the search for an
-// existing run, step by step, so that a comparison function sees the calls rustc's makes. Every type the interpreter
-// has is `Freeze`, which picks the small sorts std uses for such types.
-
 export type IsLess = (a: Value, b: Value) => boolean;
 
 /** What std's sorts specialize on: the element's size in bytes and whether it is `Copy`. */
