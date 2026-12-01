@@ -1967,10 +1967,10 @@ export class Shell implements ArithmeticHost {
     });
   }
 
-  /** What a subshell copies from this shell besides its variables: descriptors and options. */
+  /** What a subshell copies from this shell besides its variables and the descriptors its caller prepares. */
   childContext(): Pick<
     ShellContextOptions,
-    'fds' | 'options' | 'ignoresErrexit' | 'traps' | 'shownTraps' | 'standardInputRedirected'
+    'options' | 'ignoresErrexit' | 'traps' | 'shownTraps' | 'standardInputRedirected'
   > {
     // A subshell keeps the conditions the shell ignores, and with `set -E` its `ERR` trap.
     const traps = [...this.traps].filter(
@@ -1978,7 +1978,6 @@ export class Shell implements ArithmeticHost {
         (trap.statements.length === 0 && !trap.syntaxError) || (condition === 'ERR' && this.options.errtrace)
     );
     return {
-      fds: this.fds.clone(),
       options: { ...this.options },
       ignoresErrexit: this.errexitIgnored > 0,
       traps: new Map(traps),
