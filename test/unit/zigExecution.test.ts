@@ -10622,6 +10622,25 @@ test.each([
   expect(executeProgram('zig', source)).toMatchObject(expected);
 });
 
+test.each(['always_inline', 'auto'])('@call(.%s) keeps comptime pointers out of runtime tuples', (modifier) => {
+  const source = `const std = @import("std");
+inline fn bump(p: *u8, k: u8) u8 { p.* += 1; return p.* + k; }
+pub fn main() void {
+    comptime var n: u8 = 1;
+    var m: u8 = 3;
+    const chosen = @call(.${modifier}, bump, .{ &n, k: { m += 1; break :k VALUE; } });
+    std.debug.print("{} {} {}", .{ n, m, chosen });
+}`;
+  expect(executeProgram('zig', source.replace('VALUE', 'm'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('comptime var を指すポインタ') }],
+  });
+  expect(executeProgram('zig', source.replace('VALUE', '@as(u8, 2)'))).toMatchObject({
+    kind: 'executed',
+    stderr: '2 4 4',
+  });
+});
+
 test('an inline call can forward a comptime pointer to the caller without allowing runtime-controlled writes', () => {
   const source = `const std = @import("std");
 inline fn forward(p: *u8) *u8 { return p; }

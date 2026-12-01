@@ -145,6 +145,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const tuple = tupleResult?.result ?? this.compile(tupleSyntax);
     if (tuple.type.kind !== 'struct' || !tuple.type.isTuple)
       return this.error(tupleSyntax, '@call の引数は、.{ 1, 2 } のようなタプルにしてください。');
+    if (!staticResultOf(tuple)) this.refuseComptimeVarReference(tuple, tupleSyntax);
     const fields = this.structFields(tuple.type, tupleSyntax);
     const slot = tuple.known ? undefined : this.localSlot();
     const calleeSlot = slot === undefined || target.known ? undefined : this.localSlot();
