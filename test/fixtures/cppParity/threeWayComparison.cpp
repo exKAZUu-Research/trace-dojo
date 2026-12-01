@@ -24,6 +24,8 @@ struct Temp {
   bool operator==(const Temp& o) const { return value == o.value; }
 };
 struct P { int x; friend bool operator==(const P&, const P&) = default; };
+template <class T> struct Ordered { T v; auto operator<=>(const Ordered&) const = default; };
+struct Unordered { int id; };
 struct FriendOrder { int x; friend auto operator<=>(const FriendOrder&, const FriendOrder&) = default; };
 struct Grid {
   int cells[2][2];
@@ -73,5 +75,7 @@ int main() {
   std::cout << ((3 <=> meter) < 0) << ((7 <=> meter) > 0) << (3 < meter) << "\n";
   std::optional<int> maybe = 3, empty;
   std::cout << ((maybe <=> 2) > 0) << ((2 <=> maybe) < 0) << ((empty <=> std::nullopt) == 0) << ((std::nullopt <=> maybe) < 0) << ((empty <=> 1) < 0) << "\n";
+  Ordered<Unordered> unorderedBox{{4}};
+  std::cout << unorderedBox.v.id << (Ordered<int>{1} < Ordered<int>{2}) << "\n";
   std::cout << (FriendOrder{1} == FriendOrder{1}) << (FriendOrder{1} != FriendOrder{1}) << (FriendOrder{1} < FriendOrder{2}) << "\n";
 }

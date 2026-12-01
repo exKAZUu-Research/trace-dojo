@@ -57,6 +57,7 @@ import {
   type ClassSpecialization,
   type ClassTemplateInfo,
   Deduction,
+  isSubstitutionFailure,
   positionalText,
   type ProgramTemplate,
   type TemplateArgument,
@@ -1281,11 +1282,16 @@ export class Compiler extends CoroutineCompiler {
       };
       const [left, right] = fn.owner ? [self, operands[0]] : [operands[0], operands[1]];
       if (!left || !right) return this.error(fn.row, `${fn.displayName} の引数が足りません。`);
-      fn.compiled = {
-        slotCount: context.slotCount,
-        locals: context.locals,
-        body: this.comparisonBody(cls, fn, left, right),
-      };
+      let body: (frame: Frame) => void;
+      try {
+        body = this.comparisonBody(cls, fn, left, right);
+      } catch (error) {
+        // A subobject without the comparison makes the defaulted operator deleted (C++20 [class.compare.default]p2).
+        if (!isSubstitutionFailure(error)) throw error;
+        fn.isDeleted = true;
+        return;
+      }
+      fn.compiled = { slotCount: context.slotCount, locals: context.locals, body };
     } finally {
       this.context = saved;
     }
