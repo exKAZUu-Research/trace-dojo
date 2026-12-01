@@ -294,7 +294,9 @@ export const mapfileBuiltin: Builtin = (shell, args, name) => {
       skipped++;
       continue;
     }
-    const value = options.has('t') && line.endsWith(delimiter) ? line.slice(0, -delimiter.length) : line;
+    const record = options.has('t') && line.endsWith(delimiter) ? line.slice(0, -delimiter.length) : line;
+    // Bash keeps a record as a C string, which ends at its first NUL.
+    const value = record.split('\0', 1)[0];
     const index = numbers.origin + stored;
     if (callback && (stored + 1) % numbers.quantum === 0) {
       shell.invokeCommand(callback[0], [...callback.slice(1), String(index), value]);
