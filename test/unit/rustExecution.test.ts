@@ -9381,6 +9381,16 @@ fn main() { let m = take!(&mut <HashMap<String, i32>>::new()); m.insert("a".into
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
 });
 
+test('an item fragment includes const argument braces in a function signature', () => {
+  const program = rustMain(
+    '    let _: Count<2> = marker();',
+    `struct Count<const N: usize>;
+macro_rules! forward { ($item:item) => { $item }; }
+forward! { fn marker() -> Count<{ 2 }> { Count::<2> } }`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+});
+
 test('an item fragment forwards a qualified macro invocation', () => {
   const program = rustMain(
     '    let _ = S; let _ = Other;',

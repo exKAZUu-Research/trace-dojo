@@ -15,14 +15,16 @@ const BODY_ITEMS = new Set(['fn', 'impl', 'trait', 'mod', 'enum', 'macro_rules']
  */
 export function itemEnd(tokens: Token[], start: number, budget?: ExecutionBudget): number {
   let keyword: string | undefined;
+  let angleDepth = 0;
   for (let index = start; index < tokens.length; index++) {
     const token = tokens[index];
     const text = leafText(token);
     budget?.spend(1 + (text?.length ?? 0));
     if (text === ';') return index + 1;
+    angleDepth = nextAngleDepth(text, angleDepth);
     if (keyword === undefined && text !== undefined && /^[a-z_]+$/.test(text) && !QUALIFIERS.has(text)) keyword = text;
     const isBody = token.kind === 'group' && token.open === '{';
-    if (!isBody) continue;
+    if (!isBody || angleDepth > 0) continue;
     const braced = keyword !== undefined && (BODY_ITEMS.has(keyword) || keyword === 'struct' || keyword === 'union');
     if (braced || leafText(tokens[index - 1]) === '!') return index + 1;
   }
