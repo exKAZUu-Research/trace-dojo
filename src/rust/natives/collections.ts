@@ -132,12 +132,13 @@ function mapEntryNatives(): Record<string, Native> {
     },
     entry: ([self, k], ctx) => {
       const m = map(self);
+      ctx.discardedArgs = [1];
       const lookup = entryKey(ctx, m.entries, k);
       const existing = m.entries.get(lookup);
-      if (!existing) return new EntryValue(m, lookup, k, true);
-      // An occupied entry keeps the map's key, so the key given goes now, as std's does.
-      discard(ctx, k, ctx.typeArgs[0]);
-      return new EntryValue(m, lookup, existing[0]);
+      const entry = new EntryValue(m, lookup, existing ? existing[0] : k, !existing);
+      ctx.discardedArgs = undefined;
+      if (existing) discard(ctx, k, ctx.typeArgs[0]);
+      return entry;
     },
     len: ([self]) => BigInt(map(self).entries.size),
     is_empty: ([self]) => map(self).entries.size === 0,
