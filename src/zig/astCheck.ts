@@ -276,6 +276,7 @@ class AstChecker {
   private checkEnumFields(fields: readonly ContainerField[], container: Container): void {
     for (const [index, field] of fields.entries()) {
       if (field.type) this.error(field, 'enum のフィールドには型を書けません。');
+      if (field.alignment) this.error(field.alignment, 'enum のフィールドには align を指定できません。');
       if (isDiscardName(field) && index !== fields.length - 1) {
         this.error(field, '「_」は enum の最後のフィールドにだけ書けます。');
       }

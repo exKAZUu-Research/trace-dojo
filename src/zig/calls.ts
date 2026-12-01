@@ -165,10 +165,13 @@ export abstract class CallCompiler extends ReflectionCompiler {
     lower: (target: TExpr, tuple: TExpr) => TExpr,
     span: Span
   ): TExpr {
+    if (this.readsComptimeVarLive()) return this.comptimeValue(() => lower(target, tuple), span);
     const targetFact = staticResultOf(target);
     const tupleFact = staticResultOf(tuple);
-    if (!targetFact || !tupleFact || this.readsComptimeVarLive())
-      return this.comptimeValue(() => lower(target, tuple), span);
+    if (!targetFact)
+      return this.error(target.span, '@call の .compile_time には、コンパイルのときに決まる関数が必要です。');
+    if (!tupleFact)
+      return this.error(tuple.span, '@call の .compile_time には、コンパイルのときに決まる引数が必要です。');
     const result = this.comptimeValue(
       () => lower(known(target.type, targetFact.value, target.span), known(tuple.type, tupleFact.value, tuple.span)),
       span

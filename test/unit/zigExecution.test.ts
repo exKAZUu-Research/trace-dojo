@@ -10737,6 +10737,29 @@ pub fn main() void {
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'callee|arg|5' });
 });
 
+test.each(['@call(.compile_time, square, .{read()})', '@call(.compile_time, getSquare(), .{@as(u8, 3)})'])(
+  '@call compile_time requires known operands in runtime code (%s)',
+  (call) => {
+    const source = `fn square(n: u8) u8 { return n * n; }
+fn getSquare() *const fn (u8) u8 { return square; }
+fn read() u8 { return 3; }
+pub fn main() void { _ = ${call}; }`;
+    expect(executeProgram('zig', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: expect.stringContaining('.compile_time') }],
+    });
+  }
+);
+
+test('enum fields cannot specify alignment', () => {
+  const source = `const E = enum { a align(4), b };
+pub fn main() void { _ = E.a; }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('enum') }],
+  });
+});
+
 test('nested compile-time expressions read ordinary locals from the enclosing evaluation', () => {
   const program = `const std = @import("std");
 fn small(n: u8) bool { return n < 3; }
@@ -10771,6 +10794,9 @@ test.each([
   ['std.mem.Allocator', '_ = try std.fmt.allocPrint(try missing, "{}", .{1});', '', 'error{Bad}!void'],
   ['bool', 'try std.testing.expect(try missing); @compileError("unreached");', '', 'error{Bad}!void'],
   ['usize', 'try std.testing.expectEqual(start(), try missing);', 'start|', 'error{Bad}!void'],
+  ['u8', 'var x: u8 = 0; x = try missing; @compileError("unreached");', '', 'error{Bad}!void'],
+  ['u8', 'var x: u8 = 0; x <<= try missing; @compileError("unreached");', '', 'error{Bad}!void'],
+  ['u8', 'const x: u8 = try missing; _ = x; @compileError("unreached");', '', 'error{Bad}!void'],
 ])(
   'a known error skips validation and execution of its enclosing operation (%s, %s)',
   (payload, body, prefix, type) => {

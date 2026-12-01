@@ -707,10 +707,10 @@ export abstract class StatementCompiler extends CallCompiler {
     const declared = statement.type ? this.compileType(statement.type) : undefined;
     const valueSyntax = statement.value as Expression;
     const isUndefined = valueSyntax.kind === 'undefined';
-    let value = this.compileDeclValue(valueSyntax, declared, statement.name, this.fn?.instance.name);
-    if (declared) value = this.coerce(value, declared, valueSyntax);
+    const initializer = this.compileDeclValue(valueSyntax, declared, statement.name, this.fn?.instance.name);
+    if (initializer.type.kind === 'noreturn') return this.valueStmt(initializer);
+    const value = declared ? this.coerce(initializer, declared, valueSyntax) : initializer;
     const type = value.type;
-    if (type.kind === 'noreturn') return { exec: this.valueExec(value), noreturn: true };
     const alignment = statement.alignment ? alignmentOperand(this, statement.alignment) : undefined;
     const binding = this.declareLocal(statement.name, type, statement.isConst, value, statement.quotedName, alignment);
     const { slot } = binding;
@@ -809,7 +809,7 @@ export abstract class StatementCompiler extends CallCompiler {
         continue;
       }
       const store = this.destructureElementStore(destination, element, places.get(destination)!, true);
-      this.evaluateAtCompileTime(runtime(VOID, (frame) => void store(frame), element));
+      this.evaluateAtCompileTime(this.destructureResultValue(store, element));
     }
   }
 
@@ -867,26 +867,27 @@ export abstract class StatementCompiler extends CallCompiler {
     return binding;
   }
 
+  private destructure(statement: Destructure): Stmt {
+    if (statement.isComptime) return this.tracedComptimeDestructure(statement);
+    const prepared = this.prepareDestructurePlaces(statement);
+    if (prepared.kind === 'terminal') {
+      const { eval: evaluate } = prepared.value;
+      return { exec: this.simple(this.stepRow(statement), false, (frame) => void evaluate(frame)), noreturn: true };
+    }
+    const { places, addresses, conditionalExit } = prepared;
+    const lower = (): Stmt => this.lowerDestructure(statement, places);
+    const continuation = conditionalExit ? this.underRuntimeCondition(lower) : lower();
+    return addresses.length > 0
+      ? {
+          ...continuation,
+          exec: (frame) => this.executeDestructure(frame, addresses, () => continuation.exec(frame)),
+        }
+      : continuation;
+  }
+
   // code-gauge-allow functionNcss -- Keeps aggregate target analysis and generated assignment order together.
   // code-gauge-allow functionCognitiveComplexity -- Keeps aggregate target analysis and generated assignment order together.
-  private destructure(statement: Destructure, places?: DestructurePlaces): Stmt {
-    if (statement.isComptime) return this.tracedComptimeDestructure(statement);
-    if (!places) {
-      const prepared = this.prepareDestructurePlaces(statement);
-      if (prepared.kind === 'terminal') {
-        const { eval: evaluate } = prepared.value;
-        return { exec: this.simple(this.stepRow(statement), false, (frame) => void evaluate(frame)), noreturn: true };
-      }
-      const { places, addresses, conditionalExit } = prepared;
-      const lower = (): Stmt => this.destructure(statement, places);
-      const continuation = conditionalExit ? this.underRuntimeCondition(lower) : lower();
-      return addresses.length > 0
-        ? {
-            ...continuation,
-            exec: (frame) => this.executeDestructure(frame, addresses, () => continuation.exec(frame)),
-          }
-        : continuation;
-    }
+  private lowerDestructure(statement: Destructure, places: DestructurePlaces): Stmt {
     const sequential = this.sequentialDestructure(statement, places);
     if (sequential) return sequential;
     const forwarded = this.forwardDestructureResult(statement, places);
@@ -923,7 +924,7 @@ export abstract class StatementCompiler extends CallCompiler {
         destination,
         { ...target, kind: 'compiled', expression: elementExpression },
         places.get(destination)!
-      );
+      ).exec;
     });
     const evaluate = value.eval;
     const row = this.stepRow(statement);
@@ -1014,7 +1015,10 @@ export abstract class StatementCompiler extends CallCompiler {
       for (const payload of payloads) {
         this.destructurePayloads.set(payload, (value) =>
           this.destructureResultValue(
-            this.destructure({ ...statement, value: { ...value.span, kind: 'compiled', expression: value } }, places),
+            this.lowerDestructure(
+              { ...statement, value: { ...value.span, kind: 'compiled', expression: value } },
+              places
+            ),
             value.span
           )
         );
@@ -1023,7 +1027,7 @@ export abstract class StatementCompiler extends CallCompiler {
         const compileResult = (): TExpr => {
           this.destructureResults.delete(result);
           try {
-            return this.destructureResultValue(this.destructure({ ...statement, value: result }, places), result);
+            return this.destructureResultValue(this.lowerDestructure({ ...statement, value: result }, places), result);
           } finally {
             this.destructureResults.set(result, compileResult);
           }
@@ -1059,27 +1063,43 @@ export abstract class StatementCompiler extends CallCompiler {
         `分割代入の数が合いません（${statement.targets.length} 個ですが、値は ${value.elements.length} 個です）。`
       );
     }
-    const prepared = statement.targets.map((target, index) => {
-      const element = value.elements[index];
-      if (target.declaration) {
-        const declared = target.declaration.type ? this.compileType(target.declaration.type) : undefined;
-        const compiled = this.compile(element, declared);
-        return { target, element: declared ? this.coerce(compiled, declared, element) : compiled };
+    const prepared: (Stmt | { target: Destructure['targets'][number]; value: TExpr })[] = [];
+    let noreturn = false;
+    for (const [index, target] of statement.targets.entries()) {
+      const element = this.lowerDestructureElement(target, value.elements[index], places);
+      prepared.push(element);
+      if ('noreturn' in element && element.noreturn) {
+        noreturn = true;
+        break;
       }
-      const destination = target.target as Expression;
-      if (destination.kind === 'identifier' && isDiscardName(destination)) {
-        const discarded = this.compile(element).eval;
-        return { store: (frame: Frame): void => void discarded(frame) };
-      }
-      return { store: this.destructureElementStore(destination, element, places.get(destination)!) };
-    });
-    const stores = prepared.map((item) => item.store ?? this.destructureDeclaration(item.target!, item.element!));
+    }
+    const stores = prepared.map<Exec>((item) =>
+      'exec' in item ? item.exec : this.destructureDeclaration(item.target, item.value)
+    );
     return {
       exec: this.simple(this.stepRow(statement), false, (frame) => {
-        for (const store of stores) store(frame);
+        for (const store of stores) {
+          const jump = store(frame);
+          if (jump) throw jump;
+        }
       }),
-      noreturn: false,
+      noreturn,
     };
+  }
+
+  private lowerDestructureElement(
+    target: Destructure['targets'][number],
+    element: Expression,
+    places: DestructurePlaces
+  ): Stmt | { target: Destructure['targets'][number]; value: TExpr } {
+    if (target.declaration) {
+      const declared = target.declaration.type ? this.compileType(target.declaration.type) : undefined;
+      const value = declared ? this.compileValueOperand(element, declared) : this.compile(element);
+      return value.type.kind === 'noreturn' ? this.valueStmt(value) : { target, value };
+    }
+    const destination = target.target as Expression;
+    if (destination.kind === 'identifier' && isDiscardName(destination)) return this.valueStmt(this.compile(element));
+    return this.destructureElementStore(destination, element, places.get(destination)!);
   }
 
   private destructureElementStore(
@@ -1087,25 +1107,25 @@ export abstract class StatementCompiler extends CallCompiler {
     element: Expression,
     place: AssignmentPlace,
     comptimeOnly = false
-  ): Exec {
-    const { exec } = this.assignment(
+  ): Stmt {
+    return this.assignment(
       { ...element, kind: 'assign', operator: '=', targets: [target], value: element },
       element,
       false,
       comptimeOnly,
       place
     );
-    return (frame) => void exec(frame);
   }
 
   private destructureDeclaration(
     target: Extract<Statement, { kind: 'destructure' }>['targets'][number],
     value: TExpr
-  ): (frame: Frame) => void {
+  ): Exec {
     const declaration = target.declaration!;
     const binding = this.declareLocal(declaration.name, value.type, declaration.isConst, value, declaration.quotedName);
-    return (frame: Frame): void => {
+    return (frame) => {
       frame.slots[binding.slot] = copyForFrame(frame, value.eval(frame), value.type);
+      return;
     };
   }
 
@@ -1318,7 +1338,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (expression.operator === '=') {
       const anonymous = this.anonymousInitAssignment(expression.value, type, place);
       if (anonymous) return { exec: this.storeStep(anonymous, owner, span, row), noreturn: false };
-      const value = this.coerce(this.compile(expression.value, type), type, expression.value);
+      const value = this.compileValueOperand(expression.value, type);
       this.refuseComptimeVarReference(value, expression.value);
       const evaluate = value.eval;
       const onlyCalls = isObjectCreation(expression.value);
@@ -1360,7 +1380,7 @@ export abstract class StatementCompiler extends CallCompiler {
         span,
         row
       ),
-      noreturn: false,
+      noreturn: combined.type.kind === 'noreturn',
     };
   }
 
@@ -1396,7 +1416,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const { value } = expression;
     const { result: stored, conditionalExit } = this.collectOperandExits(() =>
       expression.operator === '='
-        ? this.coerce(this.compile(value, type), type, value)
+        ? this.compileValueOperand(value, type)
         : this.compoundValue(
             known(type, copyForStorage(pointer.load()), expression.targets[0]),
             expression.operator.slice(0, -1),
@@ -1404,10 +1424,19 @@ export abstract class StatementCompiler extends CallCompiler {
             expression
           )
     );
+    const evaluateAddress = fixed && address && !address.known ? address.eval : undefined;
+    if (stored.type.kind === 'noreturn') {
+      return {
+        exec: this.simple(row, false, (frame) => {
+          evaluateAddress?.(frame);
+          stored.eval(frame);
+        }),
+        noreturn: true,
+      };
+    }
     this.refuseComptimeStoreUnderRuntimeCondition(owner, expression, conditionalExit);
     storeInto(pointer.target, pointer.index, this.requireComptimeOperand(stored, owner).value);
     const trace = this.traceComptimeWrite(owner, expression, row);
-    const evaluateAddress = fixed && address && !address.known ? address.eval : undefined;
     if (!evaluateAddress && stored.known) return trace;
     return {
       exec: (frame) => {
@@ -1668,7 +1697,7 @@ export abstract class StatementCompiler extends CallCompiler {
       ? {
           ...value,
           kind: 'compiled' as const,
-          expression: this.coerce(this.compile(value, operandType), operandType, value),
+          expression: this.compileValueOperand(value, operandType),
         }
       : value;
     const synthetic: ExpressionOf<'binary'> = {
@@ -1683,7 +1712,7 @@ export abstract class StatementCompiler extends CallCompiler {
       type.kind === 'pointer' && (type.size === 'many' || type.size === 'c')
         ? this.pointerArithmetic(current, synthetic, true)
         : this.compile(synthetic, type);
-    return this.coerce(result, type, span);
+    return result.type.kind === 'noreturn' ? result : this.coerce(result, type, span);
   }
 
   /**
