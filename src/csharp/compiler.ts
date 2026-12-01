@@ -39,6 +39,7 @@ import {
   displayTypeSymbol,
   ERROR_TYPE,
   FieldSymbol,
+  isDynamicType,
   type LocalSymbol,
   MethodSymbol,
   type NamedType,
@@ -295,8 +296,14 @@ export class Compiler extends AttributeBinder {
       for (const [index, type] of types.entries()) {
         const local = this.declareLocal(lateOperandName(index), type, node.syntax, context);
         local.isHidden = true;
+        const operand = node.operands[index];
         // The operand of a `ref` or `out` argument refers to the caller's variable.
-        local.isRefLocal = node.operands[index].kind === 'refArgument';
+        local.isRefLocal = operand.kind === 'refArgument';
+        // A constant stays one, whose value converts as a literal's does, as `ulong + 1` takes the 1 as a ulong.
+        if (operand.kind === 'constant' && !isDynamicType(operand.type)) {
+          local.isConst = true;
+          local.constantValue = operand.value;
+        }
       }
       let bound = this.bindLateSyntax(node, context);
       if (node.target && target)
