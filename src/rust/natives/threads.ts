@@ -266,11 +266,21 @@ function threadScope(ctx: NativeContext, f: Value): Value {
     if (!(error instanceof ProcessExit)) settle();
     throw error;
   }
-  settle();
-  if (scoped.some((thread) => thread.state === 'panicked' && !thread.joined)) {
-    panic(ctx, 'a scoped thread panicked');
-  }
-  return result;
+  return ctx.runtime.withRoots([result], () => {
+    try {
+      settle();
+      if (scoped.some((thread) => thread.state === 'panicked' && !thread.joined)) {
+        panic(ctx, 'a scoped thread panicked');
+      }
+      return result;
+    } catch (error) {
+      if (isProgramPanic(error)) {
+        ctx.runtime.noteLeaving(error);
+        ctx.interp.dropper.drop(result, ctx.typeArgs[1]);
+      }
+      throw error;
+    }
+  });
 }
 
 function lock(ctx: NativeContext, target: CellBox, mutable: boolean): Value {
@@ -317,14 +327,22 @@ const condvarWaiters = new WeakMap<StructValue, { notified: boolean }[]>();
 
 function waitOnCondvar(ctx: NativeContext, condvar: Value, held: Value, condition?: Value): Value {
   let guard = deref(held) as BorrowGuard;
-  while (condition === undefined || call(ctx, condition, [guard.place()]) === true) {
-    guard.release();
-    waitForNotification(ctx, deref(condvar) as StructValue);
-    const result = lock(ctx, guard.cell, true) as EnumValue;
-    if (condition === undefined || result.variant !== 0) return result;
-    guard = result.fields[0] as BorrowGuard;
+  try {
+    while (condition === undefined || call(ctx, condition, [guard.place()]) === true) {
+      guard.release();
+      waitForNotification(ctx, deref(condvar) as StructValue);
+      const result = lock(ctx, guard.cell, true) as EnumValue;
+      if (condition === undefined || result.variant !== 0) return result;
+      guard = result.fields[0] as BorrowGuard;
+    }
+    return ok(ctx, guard);
+  } catch (error) {
+    if (isProgramPanic(error)) {
+      ctx.runtime.noteLeaving(error);
+      guard.release();
+    }
+    throw error;
   }
-  return ok(ctx, guard);
 }
 
 function waitForNotification(ctx: NativeContext, condvar: StructValue): void {
