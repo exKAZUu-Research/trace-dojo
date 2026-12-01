@@ -2,8 +2,7 @@ import { FileSystemError, type OutputChannel, resolvePath, type TextReader } fro
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { exceptionText } from '../objects';
 import { CsThrow, type ExceptionState, type NativeState } from '../runtime';
-import { displayType, type MethodSymbol } from '../types';
-import { type CsArray, CsObject, isString, type Value } from '../values';
+import { CsObject, isString, type Value } from '../values';
 import { type ConsoleRedirection, forwardTo, redirectionOf } from './consoleRedirection';
 import { checkLock, holdLock } from './fileLocks';
 import { iterate } from './iteration';
@@ -11,7 +10,8 @@ import { charBufferRange, writeText } from './nativesCore';
 import { fullPathOf, pathArgument, valueText } from './nativesPath';
 import { utf8Encoding } from './nativesSpan';
 import { appendToBuilder, builderText, newStringBuilder } from './nativesString';
-import { callImplementation, evaluatorOf, fail, failNull, libraryType, newArray, unsupportedCall } from './support';
+import { writeThroughOverrides } from './programWriters';
+import { evaluatorOf, fail, failNull, libraryType, newArray, unsupportedCall } from './support';
 import { synchronousAsync } from './synchronousAsync';
 
 /** Where a TextWriter's text goes: the console, a file, a stream, or a string. */
@@ -271,53 +271,6 @@ const writing =
     const writer = writerOf(call, receiver);
     writer.write(writeText(call, args as Value[]) + (newline ? '\n' : ''), call);
   };
-
-/**
- * TextWriter's own `Write` and `WriteLine` on a program's subclass, which pass what they write on to the overloads it
- * may override, as .NET's do: `WriteLine(x)` writes x and then `WriteLine()`, which writes the new line; other values
- * are written as `Write(string)`, which writes its chars as `Write(char[])`, `Write(char[], int, int)`, and at last
- * `Write(char)`, whose own version writes nothing.
- */
-function writeThroughOverrides(call: NativeCall, receiver: Value, args: Value[], newline: boolean): void {
-  const charType = libraryType(call, 'System.Char');
-  const chars = (text: string): Value => newArray(call, charType, codeUnitsOf(text));
-  const write = (signature: string, ...values: Value[]): void => {
-    callImplementation(call, textWriterMethod(call, 'Write', signature), receiver, values);
-  };
-  const parameters = call.method.parameters.map((parameter) => displayType(parameter.type).replaceAll('?', ''));
-  const signature = parameters.join(', ');
-  if (newline) {
-    if (parameters.length > 0) write(signature, ...args);
-    if (signature === 'string') write('string', '\n');
-    else if (parameters.length > 0) callImplementation(call, textWriterMethod(call, 'WriteLine', ''), receiver, []);
-    else write('char[]', chars('\n'));
-    return;
-  }
-  if (signature === 'char') return;
-  if (signature === 'char[], int, int') {
-    const [buffer, index, count] = charBufferRange(call, args);
-    for (let offset = 0; offset < count; offset++) write('char', buffer.values[index + offset]);
-  } else if (signature === 'char[]') {
-    if (args[0] !== undefined) write('char[], int, int', args[0], 0, (args[0] as CsArray).values.length);
-  } else if (signature === 'string') {
-    if (args[0] !== undefined) write('char[]', chars(valueText(args[0])));
-  } else write('string', writeText(call, args));
-}
-
-function codeUnitsOf(text: string): Value[] {
-  // oxlint-disable-next-line unicorn/prefer-code-point -- A char is a UTF-16 code unit.
-  return Array.from({ length: text.length }, (_, index) => text.charCodeAt(index));
-}
-
-function textWriterMethod(call: NativeCall, name: string, signature: string): MethodSymbol {
-  return call.frame.runtime.library
-    .typeNamed('System.IO.TextWriter')
-    .methods.find(
-      (method) =>
-        method.name === name &&
-        method.parameters.map((parameter) => displayType(parameter.type).replaceAll('?', '')).join(', ') === signature
-    ) as MethodSymbol;
-}
 
 export function newWriter(call: NativeCall, typeName: string, state: WriterState): CsObject {
   const writer = new CsObject(libraryType(call, typeName), []);
