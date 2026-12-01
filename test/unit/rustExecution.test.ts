@@ -9971,6 +9971,21 @@ test('precise capture lists distinguish placeholder and default trait-object lif
   expect(executeProgram('rust', program.replace(" + '_", '')).kind).toBe('executed');
 });
 
+test('a trait-object alias preserves its lifetime argument in a precise capture list', () => {
+  const program = rustMain(
+    '',
+    `type Obj<'a> = Box<dyn std::fmt::Debug + 'a>;
+fn size(_: Option<Obj<'static>>) -> impl std::fmt::Debug + use<> { 1 }`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const alias of ["Obj<'_>", 'Obj']) {
+    expect(executeProgram('rust', program.replace("Obj<'static>", alias))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('use<...>') })],
+    });
+  }
+});
+
 test('an abstract associated type substitutes its own arguments into its result bounds', () => {
   const program = rustMain(
     '',

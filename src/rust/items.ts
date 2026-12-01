@@ -49,7 +49,7 @@ import {
   unavailableStdItem,
 } from './stdNames';
 import { TraitSolver } from './traits';
-import { typeAlias } from './typeAliases';
+import { renameAliasLifetimes, typeAlias } from './typeAliases';
 import { declareTypeParams } from './typeParams';
 import {
   adt,
@@ -68,7 +68,6 @@ import {
   type ImplDef,
   INT_NAMES,
   intType,
-  mapChildren,
   NEVER,
   newOpaque,
   newTypeParam,
@@ -1536,17 +1535,6 @@ function lowerAliasPath(path: PathAst, binding: TypeBinding & { kind: 'alias' },
     if (inherited.length > 0) return { ...type, lifetimes: [...new Set(inherited)] };
   }
   return type;
-}
-
-function renameAliasLifetimes(type: Type, names: ReadonlyMap<string, string | undefined>): Type {
-  const mapped = mapChildren(type, (child) => renameAliasLifetimes(child, names));
-  const rename = (name: string): string | undefined => (names.has(name) ? names.get(name) : name);
-  if (mapped.kind === 'ref' && mapped.lifetime) return { ...mapped, lifetime: rename(mapped.lifetime) };
-  if (mapped.kind === 'adt' && mapped.lifetimes) {
-    const lifetimes = mapped.lifetimes.map((name) => rename(name) ?? "'_");
-    return { ...mapped, lifetimes };
-  }
-  return mapped;
 }
 
 function lowerAdtPath(path: PathAst, def: AdtDef, written: Type[], scope: TypeScope): Type {

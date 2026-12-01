@@ -3,7 +3,7 @@ import { argumentFor } from './genericArgs';
 import { compileError, lowerType, type Module, type TypeScope } from './items';
 import { checkFieldLifetimes } from './lifetimeElision';
 import { declareTypeParams } from './typeParams';
-import type { Type, TypeParam } from './types';
+import { mapChildren, type Type, type TypeParam } from './types';
 
 /**
  * A type alias's parameters and the type it stands for, lowered once when first asked for, which reports an alias
@@ -31,4 +31,19 @@ export function typeAlias(item: TypeAliasItem, module: Module): { params: TypePa
     return resolved;
   };
   return { params, resolve };
+}
+
+export function renameAliasLifetimes(type: Type, names: ReadonlyMap<string, string | undefined>): Type {
+  const mapped = mapChildren(type, (child) => renameAliasLifetimes(child, names));
+  const rename = (name: string): string | undefined => (names.has(name) ? names.get(name) : name);
+  if (mapped.kind === 'ref' && mapped.lifetime) return { ...mapped, lifetime: rename(mapped.lifetime) };
+  if (mapped.kind === 'dyn' && mapped.lifetime) {
+    const lifetime = rename(mapped.lifetime) ?? "'_";
+    return { ...mapped, lifetime, objectLifetime: lifetime === "'static" ? 'static' : undefined };
+  }
+  if (mapped.kind === 'adt' && mapped.lifetimes) {
+    const lifetimes = mapped.lifetimes.map((name) => rename(name) ?? "'_");
+    return { ...mapped, lifetimes };
+  }
+  return mapped;
 }
