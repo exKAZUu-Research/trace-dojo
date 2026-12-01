@@ -118,12 +118,10 @@ export function executeDeclarationCommand(
       const names = prepared.operandArgs.map((arg) => operandText(shell, arg));
       if (shell.options.xtrace) traceWords(shell, [builtin, ...optionWords, ...names]);
       const printsDeclarations = prepared.options.set.has('p');
+      // Bash sets `$_` even when the redirections or the listing fail.
+      shell.store.lastArgument = names.at(-1) ?? optionWords.at(-1) ?? state.lastArgText;
       return {
-        status: withRedirects(() => {
-          const status = printFunctionNames(shell, names, printsDeclarations);
-          shell.store.lastArgument = names.at(-1) ?? optionWords.at(-1) ?? state.lastArgText;
-          return status;
-        }),
+        status: withRedirects(() => printFunctionNames(shell, names, printsDeclarations)),
         assignsAnswer: false,
       };
     }
