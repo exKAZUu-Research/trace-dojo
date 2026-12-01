@@ -1,3 +1,5 @@
+import { UTF8_DECODER } from '../../interpreter/programIo';
+import { checkOutputSize } from '../allocation';
 import type { Expression, Span } from '../ast';
 import { activeUnionIndex, unionTagValue } from '../bufferMemory';
 import { type AnyFloat } from '../floats';
@@ -329,7 +331,6 @@ function elementsOf(value: Value): Value[] {
   return Array.from({ length: indexed.length }, (_, index) => indexed.get(index));
 }
 
-// code-gauge-allow functionNcss -- Follows Zig's failEqualSlices line by line.
 // code-gauge-allow functionCognitiveComplexity -- Follows Zig's failEqualSlices line by line.
 function slicesReport(
   element: Type,
@@ -453,13 +454,15 @@ function affixFailure(actual: number[], affix: number[], end: 'start' | 'end'): 
 
 /** Zig's failPrintWithVisibleNewlines: each line, then the rest ended by ␃. */
 function withVisibleNewlines(source: readonly number[]): number[] {
+  checkOutputSize(UTF8_DECODER.decode(Uint8Array.from(source)).length);
   const out: number[] = [];
   let start = 0;
   for (let index = source.indexOf(10); index !== -1; index = source.indexOf(10, start)) {
-    out.push(...visibleLine(source.slice(start, index)));
+    for (const byte of visibleLine(source.slice(start, index))) out.push(byte);
     start = index + 1;
   }
-  out.push(...source.slice(start), ...utf8('␃\n'));
+  for (let index = start; index < source.length; index++) out.push(source[index]);
+  out.push(...utf8('␃\n'));
   return out;
 }
 
@@ -475,6 +478,7 @@ function indicatorLine(source: readonly number[], index: number): number[] {
   const begin = index === 0 ? 0 : source.lastIndexOf(10, index - 1) + 1;
   const found = source.indexOf(10, index);
   const end = found === -1 ? source.length : found;
+  checkOutputSize(index - begin);
   const caret =
     index >= source.length ? '^ (end of string)\n' : `^ ('\\x${source[index].toString(16).padStart(2, '0')}')\n`;
   return [...visibleLine(source.slice(begin, end)), ...utf8(' '.repeat(index - begin)), ...utf8(caret)];

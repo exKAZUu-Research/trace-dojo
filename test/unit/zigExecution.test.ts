@@ -10250,6 +10250,19 @@ pub fn main(init: std.process.Init) !void {
   });
 });
 
+test('a large std.testing string mismatch reaches the output limit', () => {
+  const program = `const std = @import("std");
+pub fn main(init: std.process.Init) !void {
+    const actual = try std.Io.Dir.cwd().readFileAlloc(init.io, "input", init.gpa, .unlimited);
+    defer init.gpa.free(actual);
+    try std.testing.expectEqualStrings("x", actual);
+}`;
+  expect(executeProgram('zig', program, { files: { input: 'a'.repeat(150_000) } })).toEqual({
+    kind: 'limitExceeded',
+    limit: 'output',
+  });
+});
+
 test('std.testing checks values outside tests and reports a failure as Zig does', () => {
   const program = `const std = @import("std");
 const P = struct { x: i32, y: ?u8 };
