@@ -293,18 +293,7 @@ export class Compiler extends AttributeBinder {
     // The runtime binder does not look for extension methods.
     this.isLateBinding = true;
     try {
-      for (const [index, type] of types.entries()) {
-        const local = this.declareLocal(lateOperandName(index), type, node.syntax, context);
-        local.isHidden = true;
-        const operand = node.operands[index];
-        // The operand of a `ref` or `out` argument refers to the caller's variable.
-        local.isRefLocal = operand.kind === 'refArgument';
-        // A constant stays one, whose value converts as a literal's does, as `ulong + 1` takes the 1 as a ulong.
-        if (operand.kind === 'constant' && !isDynamicType(operand.type)) {
-          local.isConst = true;
-          local.constantValue = operand.value;
-        }
-      }
+      for (const [index, type] of types.entries()) this.declareLateOperand(node, index, type, context);
       let bound = this.bindLateSyntax(node, context);
       if (node.target && target)
         bound = this.convert(bound, target, node.syntax, node.target.isExplicit ? 'explicit' : 'implicit');
@@ -321,6 +310,20 @@ export class Compiler extends AttributeBinder {
     } finally {
       this.diagnostics.length = saved;
       this.isLateBinding = false;
+    }
+  }
+
+  /** The hidden local that stands for a late-bound operation's operand, of the operand's type when it runs. */
+  private declareLateOperand(node: LateNode, index: number, type: Type, context: BindContext): void {
+    const local = this.declareLocal(lateOperandName(index), type, node.syntax, context);
+    local.isHidden = true;
+    const operand = node.operands[index];
+    // The operand of a `ref` or `out` argument refers to the caller's variable.
+    local.isRefLocal = operand.kind === 'refArgument';
+    // A constant stays one, whose value converts as a literal's does, as `ulong + 1` takes the 1 as a ulong.
+    if (operand.kind === 'constant' && !isDynamicType(operand.type)) {
+      local.isConst = true;
+      local.constantValue = operand.value;
     }
   }
 
