@@ -430,10 +430,10 @@ export class Compiler extends AttributeBinder {
       }
       case 'CS0034': {
         // The runtime binder reports an ambiguous operator as one that does not apply.
-        return `Operator '${quoted[2]}' cannot be applied to operands of type '${quoted[0]}' and '${quoted[1]}'`;
+        return `Operator '${siteOperator(node, quoted[2])}' cannot be applied to operands of type '${quoted[0]}' and '${quoted[1]}'`;
       }
       case 'CS0019': {
-        return `Operator '${quoted[0]}' cannot be applied to operands of type '${quoted[1]}' and '${quoted[2]}'`;
+        return `Operator '${siteOperator(node, quoted[0])}' cannot be applied to operands of type '${quoted[1]}' and '${quoted[2]}'`;
       }
       case 'CS0023': {
         return `Operator '${quoted[0]}' cannot be applied to operand of type '${quoted[1]}'`;
@@ -1362,4 +1362,10 @@ const MAX_LAYOUT_WORK = 1_000_000;
 function methodName(display: string | undefined): string {
   const name = (display ?? '').replace(/\(.*$/, '');
   return name.slice(name.lastIndexOf('.') + 1).replace(/<.*$/, '');
+}
+
+/** The operator a late-bound site wrote, which for a compound assignment is `+=` where its operation is `+`. */
+function siteOperator(node: LateNode, operator: string | undefined): string | undefined {
+  if (node.syntax.kind === 'assign' && node.syntax.operator !== '=') return node.syntax.operator;
+  return node.shownOperator ?? operator;
 }

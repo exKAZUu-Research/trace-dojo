@@ -49,6 +49,7 @@ export interface LateOptions {
   receiver?: number;
   target?: { type: Type; isExplicit: boolean };
   isStatement?: boolean;
+  shownOperator?: string;
 }
 
 /** The name of a late-bound operation's operand, which the binder declares as a hidden local when the operation runs. */
@@ -292,6 +293,7 @@ export abstract class ConversionBinder extends LookupBinder {
       target: options.target,
       typeContext: context.fn.typeContext,
       isStatement: options.isStatement ?? false,
+      shownOperator: options.shownOperator,
       type: options.target?.type ?? this.dynamicType,
       row: syntax.row,
     };

@@ -231,7 +231,8 @@ export abstract class OperatorBinder extends ConversionBinder {
           ...position,
         },
         [left, right],
-        { fn: { typeContext: undefined } }
+        { fn: { typeContext: undefined } },
+        { shownOperator }
       );
     }
     const special =

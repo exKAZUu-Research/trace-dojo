@@ -243,6 +243,8 @@ export type BoundExpression =
       isStatement: boolean;
       /** Whether a statement drops the value, which lets a call bind to a method returning `void`. */
       isDiscarded?: boolean;
+      /** The operator the runtime binder's message names, as `+=` for a compound assignment's `+`. */
+      shownOperator?: string;
     } & Base)
   /** A UTF-8 string literal, a `ReadOnlySpan<byte>` over its bytes, which every evaluation shares. */
   | ({ kind: 'utf8'; bytes: readonly number[] } & Base)
