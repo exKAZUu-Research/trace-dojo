@@ -1523,7 +1523,8 @@ function lowerAliasPath(path: PathAst, binding: TypeBinding & { kind: 'alias' },
   const body = binding.resolve();
   const named = path.segments.at(-1)?.lifetimes ?? [];
   const lifetimes = new Map(binding.lifetimes.map((name, index) => [name, named[index]]));
-  const instantiate = (type: Type): Type => (lifetimes.size > 0 ? renameAliasLifetimes(type, lifetimes) : type);
+  const instantiate = (type: Type): Type =>
+    lifetimes.size > 0 ? renameAliasLifetimes(type, lifetimes, path.span) : type;
   const args = withDefaults(binding.params, written, instantiate);
   if (args.length !== binding.params.length) {
     compileError(path.span, `${path.segments.at(-1)!.name} には型引数を ${binding.params.length} 個書いてください。`);

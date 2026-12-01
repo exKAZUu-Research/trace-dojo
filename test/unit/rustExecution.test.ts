@@ -10114,6 +10114,26 @@ fn main() {}`;
   }
 });
 
+test('a callable alias diagnoses a lifetime substitution captured by a nested binder', () => {
+  const program = `type C<'x> = dyn for<'a> Fn(&'a str) -> &'x str;
+trait T { fn f<'a>(&self, _: Box<C<'a>>) -> &'a str; }
+struct S;
+impl T for S { fn f<'b>(&self, _: Box<C<'b>>) -> &'b str { "ok" } }
+fn main() {}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 1, message: expect.stringContaining('この採点環境では使えません') })],
+  });
+  const distinct = program.replace("for<'a> Fn(&'a str)", "for<'n> Fn(&'n str)");
+  expect(executeProgram('rust', distinct).kind).toBe('executed');
+  const outside = rustMain(
+    '',
+    `type Pair<'x> = (for<'a> fn(&'a str), &'x str);
+fn use_pair<'a>(_: Pair<'a>) {}`
+  );
+  expect(executeProgram('rust', outside).kind).toBe('executed');
+});
+
 test('an abstract associated type substitutes its own arguments into its result bounds', () => {
   const program = rustMain(
     '',

@@ -1,4 +1,4 @@
-import type { TypeAliasItem } from './ast';
+import type { Span, TypeAliasItem } from './ast';
 import { argumentFor } from './genericArgs';
 import { compileError, lowerType, type Module, type TypeScope } from './items';
 import { checkFieldLifetimes } from './lifetimeElision';
@@ -33,9 +33,17 @@ export function typeAlias(item: TypeAliasItem, module: Module): { params: TypePa
   return { params, resolve };
 }
 
-export function renameAliasLifetimes(type: Type, names: ReadonlyMap<string, string | undefined>): Type {
-  const mapped = mapChildren(type, (child) => renameAliasLifetimes(child, names));
-  const rename = (name: string): string | undefined => (names.has(name) ? names.get(name) : name);
+export function renameAliasLifetimes(type: Type, names: ReadonlyMap<string, string | undefined>, span: Span): Type {
+  return renameType(type, (name) => (names.has(name) ? names.get(name) : name), span);
+}
+
+type RenameLifetime = (name: string) => string | undefined;
+
+function renameType(type: Type, rename: RenameLifetime, span: Span): Type {
+  const binders =
+    type.kind === 'dyn' ? type.trait.boundLifetimes : type.kind === 'fn' ? type.boundLifetimes : undefined;
+  const inner = binders?.length ? underBinders(binders, rename, span) : rename;
+  const mapped = mapChildren(type, (child) => renameType(child, inner, span));
   if (mapped.kind === 'ref' && mapped.lifetime) return { ...mapped, lifetime: rename(mapped.lifetime) };
   if (mapped.kind === 'dyn' && mapped.lifetime) {
     const lifetime = rename(mapped.lifetime) ?? "'_";
@@ -46,4 +54,19 @@ export function renameAliasLifetimes(type: Type, names: ReadonlyMap<string, stri
     return { ...mapped, lifetimes };
   }
   return mapped;
+}
+
+function underBinders(binders: string[], rename: RenameLifetime, span: Span): RenameLifetime {
+  const bound = new Set(binders);
+  return (name) => {
+    if (bound.has(name)) return name;
+    const result = rename(name);
+    if (result && bound.has(result)) {
+      compileError(
+        span,
+        `型の別名に渡すライフタイム ${result} が for<...> の名前と重なる型は、この採点環境では使えません。`
+      );
+    }
+    return result;
+  };
 }
