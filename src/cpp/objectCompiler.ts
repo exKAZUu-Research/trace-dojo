@@ -519,7 +519,8 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const type = classType(cls);
     const movesSource = isMovable(expr);
     const candidates = this.writtenCopyConstructors(cls);
-    if (candidates.length > 0 && !(movesSource && cls.hasDefaultedMoveConstructor)) {
+    const isDefaulted = movesSource ? cls.hasDefaultedMoveConstructor : cls.hasDefaultedCopyConstructor;
+    if (candidates.length > 0 && !isDefaulted) {
       const selected = this.resolve(`コピーコンストラクタ ${cls.name}`, candidates, [expr], undefined, expr.row);
       return this.constructWith(cls, selected, [expr], expr.row);
     }
@@ -1271,7 +1272,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const { cls } = type;
     this.requireVirtualDefinitions(cls, row);
     const sourceIsConst = context.sourceIsConst === true || isConstType(type);
-    const hasWrittenCopy = this.writtenCopyConstructors(cls).length > 0;
+    const hasWrittenCopy = !cls.hasDefaultedCopyConstructor && this.writtenCopyConstructors(cls).length > 0;
     const constructor = hasWrittenCopy ? this.selectCopyConstructor(cls, sourceIsConst, row) : undefined;
     if (cls.isNoncopyable || (hasWrittenCopy ? !constructor : sourceIsConst && !cls.implicitCopyFromConst))
       this.error(row, `${cls.name} のオブジェクトはコピーできません。`);

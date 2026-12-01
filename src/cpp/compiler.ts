@@ -1193,7 +1193,8 @@ export class Compiler extends CoroutineCompiler {
         if (param?.type.kind === 'reference' && param.type.isRvalue) {
           if (isConstructor) cls.hasDefaultedMoveConstructor = true;
           else cls.hasDefaultedMoveAssignment = true;
-        }
+        } else if (isConstructor) cls.hasDefaultedCopyConstructor = true;
+        else cls.hasDefaultedCopyAssignment = true;
         cls.declaresConstructor ||= isConstructor;
         return fn;
       }
@@ -1681,11 +1682,10 @@ export class Compiler extends CoroutineCompiler {
     cls.hasUserDestructor = cls.destructor !== undefined;
     if (!cls.destructor && baseDestructor?.isVirtual) cls.destructor = this.implicitDestructor(cls);
     if (cls.destructor) this.completeVirtual(cls, cls.destructor, '~');
-    const copies = this.writtenCopyConstructors(cls);
+    // A copy constructor declared `= default` copies as the implicit one does, beside any move constructor written.
+    const copies = cls.hasDefaultedCopyConstructor ? [] : this.writtenCopyConstructors(cls);
     if (copies.length === 0) this.completeImplicitCopy(cls);
-    const userAssignment = (cls.methods.get('operator=') ?? []).find(
-      (fn) => fn.params.length === 1 && isCopyParameter(fn.params[0].type, cls)
-    );
+    const userAssignment = this.writtenCopyAssignment(cls);
     cls.isAssignmentDeleted = userAssignment
       ? userAssignment.isDeleted === true
       : cls.base?.isAssignmentDeleted === true || cls.ownFields.some((field) => !allowsMemberAssignment(field.type));
@@ -2282,6 +2282,14 @@ export class Compiler extends CoroutineCompiler {
   }
 
   /** How objects of a class are copied, assigned, and destroyed. */
+  /** The copy or move assignment a class writes, unless it declares its copy assignment `= default`. */
+  private writtenCopyAssignment(cls: ClassInfo): FunctionInfo | undefined {
+    if (cls.hasDefaultedCopyAssignment) return undefined;
+    return (cls.methods.get('operator=') ?? []).find(
+      (fn) => fn.params.length === 1 && isCopyParameter(fn.params[0].type, cls)
+    );
+  }
+
   private classOperations(cls: ClassInfo, hasUserCopy: boolean): ClassInfo['operations'] {
     const base = cls.base;
     const ownFields = cls.ownFields;
@@ -2320,9 +2328,7 @@ export class Compiler extends CoroutineCompiler {
         frame.pending.length = mark;
       }
     };
-    const userAssignment = (cls.methods.get('operator=') ?? []).find(
-      (fn) => fn.params.length === 1 && isCopyParameter(fn.params[0].type, cls)
-    );
+    const userAssignment = this.writtenCopyAssignment(cls);
     const assignInto = (frame: Frame, target: CObject, source: CObject): void => {
       if (userAssignment) {
         if (userAssignment.isDeleted)

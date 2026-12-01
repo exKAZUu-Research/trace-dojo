@@ -302,6 +302,10 @@ export class ClassInfo {
   /** Whether copying is deleted, as for `Turtle`. */
   isNoncopyable = false;
   implicitCopyFromConst = true;
+  /** Whether the class declares its copy constructor `= default`, which copies as the implicit one does. */
+  hasDefaultedCopyConstructor = false;
+  /** Whether the class declares its copy assignment `= default`, which assigns as the implicit one does. */
+  hasDefaultedCopyAssignment = false;
   /** Whether the class declares its move constructor `= default`, which moves the bases and members one by one. */
   hasDefaultedMoveConstructor = false;
   /** Whether the class declares its move assignment `= default`, which moves the bases and members one by one. */

@@ -31,6 +31,14 @@ void take(std::string&& s) { std::cout << "rvalue " << s << "\n"; }
 void take(const std::string& s) { std::cout << "lvalue " << s << "\n"; }
 template <class T> void relay(T&& x) { take(std::forward<T>(x)); }
 Buffer make() { return Buffer("made", 2); }
+struct CopyOnly {
+  int v = 1;
+  CopyOnly() = default;
+  CopyOnly(const CopyOnly&) = default;
+  CopyOnly& operator=(const CopyOnly&) = default;
+  CopyOnly(CopyOnly&&) = delete;
+  CopyOnly& operator=(CopyOnly&&) = delete;
+};
 int main() {
   Buffer a("a", 3);
   Buffer b = a;
@@ -68,4 +76,10 @@ int main() {
   Logged l4;
   l4 = std::move(l3);
   std::cout << l2.n << " " << l4.n << "\n";
+  CopyOnly original;
+  original.v = 3;
+  CopyOnly copied = original;
+  CopyOnly assigned;
+  assigned = original;
+  std::cout << copied.v << assigned.v << "\n";
 }
