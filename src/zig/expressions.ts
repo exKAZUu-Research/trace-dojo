@@ -80,6 +80,7 @@ import {
   errorSetOf,
   errorUnionOf,
   fitsInt,
+  type FnType,
   fnType,
   indexableChild,
   type IntType,
@@ -941,10 +942,10 @@ export abstract class ExpressionCompiler extends SemaBase {
     const place = expression.place;
     const span = expression.span;
     if (expression.type.kind === 'fn' && expression.type.genericParams && expression.value instanceof FnRef)
-      return known(pointerTo(expression.type, true), expression.value, span);
+      return known(this.functionPointerType(expression, expression.type, span), expression.value, span);
     if (expression.type.kind === 'fn' || expression.value instanceof FnRef) {
       return known(
-        pointerTo(this.functionType(expression, span), true),
+        this.functionPointerType(expression, this.functionType(expression, span), span),
         this.knownFunctionValue(expression, span),
         span
       );
@@ -981,7 +982,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     return address.known && address.value instanceof Pointer ? address.value : undefined;
   }
 
-  private functionType(expression: TExpr, span: Span): Type {
+  private functionType(expression: TExpr, span: Span): FnType {
     const fn = this.functionOf(expression, span);
     const type = expression.type.kind === 'fn' ? expression.type : undefined;
     return fnType(fn.params, fn.returnType, {

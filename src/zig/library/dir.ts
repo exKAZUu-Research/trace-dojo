@@ -195,10 +195,6 @@ function joined(directory: string, path: string, emptyPathIsInvalid = false): st
   return path.startsWith('/') || directory === '.' ? path : `${directory}/${path}`;
 }
 
-function byteLength(content: string): number {
-  return new TextEncoder().encode(content).length;
-}
-
 /** A method of `std.Io.Dir`, whose receiver is the directory; `io` is the first argument where Zig's takes it. */
 function dirMethod(
   name: string,
@@ -368,11 +364,9 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       errorUnionOf(DIR_STAT_FILE_ERROR, FILE_STAT),
       (frame, dir, [, path]) => {
         const target = joined(dir, pathText(path, frame));
-        const files = frame.runtime.io.files;
-        const kind = files.kindOf(target);
-        if (!kind) return ErrorValue.of('FileNotFound');
-        const size = kind === 'file' ? byteLength(files.readFile(target)) : 0;
-        return new ZStruct([BigInt(size), kindValue(kind === 'directory' ? 'directory' : 'file')]);
+        const stat = frame.runtime.io.files.stat(target);
+        if (!stat) return ErrorValue.of('FileNotFound');
+        return new ZStruct([BigInt(stat.byteLength), kindValue(stat.kind)]);
       }
     ),
   });

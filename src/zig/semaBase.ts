@@ -60,6 +60,7 @@ import {
   NULL_TYPE,
   optionalOf,
   pointerAllowsZero,
+  pointerOf,
   type PointerType,
   projectedPointerType,
   sameSentinel,
@@ -1478,13 +1479,21 @@ export abstract class SemaBase implements SemaApi {
 
   private coerceFunctionPointer(expression: TExpr, from: FnType, to: PointerType, span: Span): TExpr | undefined {
     if (!to.isConst || to.size !== 'one' || to.child.kind !== 'fn') return undefined;
+    const source =
+      expression.type.kind === 'pointer' ? expression.type : this.functionPointerType(expression, from, span);
+    if (!pointerQualifiersCoercible(source, to)) return undefined;
     if (from.genericParams && expression.value instanceof FnRef) {
-      if (expression.type.kind === 'pointer' && !pointerQualifiersCoercible(expression.type, to)) return undefined;
       return genericFunctionCoercible(from, to.child) ? { ...expression, type: to } : undefined;
     }
     const fn = this.functionOf(expression, span);
     if (!fnTypeCoercible(fn.params, fn.returnType, from, to.child)) return undefined;
     return known(to, this.knownFunctionValue(expression, span), span);
+  }
+
+  protected functionPointerType(expression: TExpr, type: FnType, span: Span): PointerType {
+    const fn = expression.value;
+    if (fn instanceof FnRef) this.declarationType(fn.decl, span);
+    return pointerOf('one', type, { isConst: true, alignment: fn instanceof FnRef ? fn.decl.alignment : undefined });
   }
 
   /** A converted pointer, which refers into the same `comptime var` as the pointer it converts. */

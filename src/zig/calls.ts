@@ -606,7 +606,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
         ? ANYTYPE
         : this.inParameterScope(decl, params, () => this.compileType(decl.syntax.returnType));
       const syntax = decl.syntax;
-      if (syntax.alignment) alignmentOperand(this, syntax.alignment);
+      if (syntax.alignment) decl.alignment = alignmentOperand(this, syntax.alignment);
       if (syntax.addressSpace) this.addressSpace(syntax.addressSpace);
       if (decl.syntax.inferredErrorSet && result !== ANYTYPE) {
         const errors: ErrorSetType = {

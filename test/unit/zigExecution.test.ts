@@ -10828,6 +10828,40 @@ pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'once|Done' });
 });
 
+test('inline for checks open-range indices only as it reaches them', () => {
+  const source = `const std = @import("std");
+pub fn main() void {
+    inline for (std.math.maxInt(usize).., [_]u8{1, 2}) |index, value| {
+        std.debug.print("{d}:{d}|", .{index, value});
+    }
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('usize') }],
+  });
+  expect(executeProgram('zig', source.replace('.{index, value});', '.{index, value}); break;'))).toMatchObject({
+    kind: 'executed',
+    stderr: '18446744073709551615:1|',
+    uncaughtException: undefined,
+  });
+});
+
+test('function pointers preserve the declaration alignment', () => {
+  const source = `const std = @import("std");
+fn aligned() align(32) void {}
+pub fn main() void {
+    const inferred = &aligned;
+    const explicit: *align(32) const fn () void = aligned;
+    explicit();
+    std.debug.print("{s} {}", .{ @typeName(@TypeOf(inferred)), @TypeOf(inferred) == @TypeOf(explicit) });
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'executed',
+    stderr: '*align(32) const fn () void true',
+    uncaughtException: undefined,
+  });
+});
+
 test('nested compile-time expressions read ordinary locals from the enclosing evaluation', () => {
   const program = `const std = @import("std");
 fn small(n: u8) bool { return n < 3; }
@@ -10865,6 +10899,13 @@ test.each([
   ['u8', 'var x: u8 = 0; x = try missing; @compileError("unreached");', '', 'error{Bad}!void'],
   ['u8', 'var x: u8 = 0; x <<= try missing; @compileError("unreached");', '', 'error{Bad}!void'],
   ['u8', 'const x: u8 = try missing; _ = x; @compileError("unreached");', '', 'error{Bad}!void'],
+  ['u8', 'var x: [2]u8 = .{0, 0}; x = .{1, try missing}; @compileError("unreached");', '', 'error{Bad}!void'],
+  [
+    'u8',
+    'var x: struct { a: u8, b: u8 } = .{ .a = 0, .b = 0 }; x = .{ .a = try missing, .b = @compileError("unreached") };',
+    '',
+    'error{Bad}!void',
+  ],
 ])(
   'a known error skips validation and execution of its enclosing operation (%s, %s)',
   (payload, body, prefix, type) => {
@@ -11171,6 +11212,24 @@ pub fn main(init: std.process.Init) !void {
     stderr: '日本|two|thd\n',
     uncaughtException: undefined,
     finalFiles: { 'records.txt': '漢本\ntwo\nthXYd\n' },
+  });
+});
+
+test('repeated statFile queries reuse the virtual file byte length', () => {
+  const source = `const std = @import("std");
+pub fn main(init: std.process.Init) !void {
+    const cwd = std.Io.Dir.cwd();
+    var total: u64 = 0;
+    for (0..128) |_| {
+        const stat = try cwd.statFile(init.io, "input", .{});
+        total += stat.size;
+    }
+    std.debug.print("{d}", .{total});
+}`;
+  expect(executeProgram('zig', source, { files: { input: 'a'.repeat(600_000) } })).toMatchObject({
+    kind: 'executed',
+    stderr: '76800000',
+    uncaughtException: undefined,
   });
 });
 

@@ -534,8 +534,20 @@ export class VirtualFileSystem {
   }
 
   kindOf(path: string): 'file' | 'directory' | undefined {
+    return this.existingNode(path)?.kind;
+  }
+
+  stat(path: string): { kind: 'file' | 'directory'; byteLength: number } | undefined {
+    const node = this.existingNode(path);
+    if (!node) return undefined;
+    if (node.kind === 'directory') return { kind: 'directory', byteLength: 0 };
+    node.rejectPendingByteWrite?.();
+    return { kind: 'file', byteLength: this.ensureByteLength(node) };
+  }
+
+  private existingNode(path: string): FileSystemNode | undefined {
     try {
-      return this.locate(path).node?.kind;
+      return this.locate(path).node;
     } catch (error) {
       if (error instanceof FileSystemError) return undefined;
       throw error;

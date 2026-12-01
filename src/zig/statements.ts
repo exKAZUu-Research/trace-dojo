@@ -2,7 +2,7 @@ import { CompileError } from '../interpreter/diagnostics';
 import { alignmentOperand, runtimeVariableType } from './admissibility';
 import { valueSlots } from './allocation';
 // code-gauge-allow-file duplicateLines -- Library types repeat the same shape of method on purpose, each over its own state.
-import { PANIC, panic } from './arith';
+import { checked, PANIC, panic } from './arith';
 import { isDiscardName } from './ast';
 import type { Capture, Expression, ExpressionOf, Label, Span, Statement, SwitchCase } from './ast';
 import { activeUnionIndex, physicalUnion } from './bufferMemory';
@@ -1341,7 +1341,7 @@ export abstract class StatementCompiler extends CallCompiler {
     }
     if (expression.operator === '=') {
       const anonymous = this.anonymousInitAssignment(expression.value, type, place);
-      if (anonymous) return { exec: this.storeStep(anonymous, owner, span, row), noreturn: false };
+      if (anonymous) return { exec: this.storeStep(anonymous.store, owner, span, row), noreturn: anonymous.noreturn };
       const value = this.compileValueOperand(expression.value, type);
       this.refuseComptimeVarReference(value, expression.value);
       const evaluate = value.eval;
@@ -1727,16 +1727,19 @@ export abstract class StatementCompiler extends CallCompiler {
     value: Expression,
     type: Type,
     place: NonNullable<TExpr['place']>
-  ): ((frame: Frame) => Pointer) | undefined {
+  ): { store: (frame: Frame) => Pointer; noreturn: boolean } | undefined {
     const store = this.resultLocationStore(value, type);
     if (!store) return undefined;
     const locate = place.locate;
-    return (frame) => {
-      const pointer = locate(frame);
-      withHeldValues(frame, [pointer], () => store(frame, pointer.target, pointer.index), [
-        pointerTo(type, place.isConst),
-      ]);
-      return pointer;
+    return {
+      noreturn: store.noreturn,
+      store: (frame) => {
+        const pointer = locate(frame);
+        withHeldValues(frame, [pointer], () => store.exec(frame, pointer.target, pointer.index), [
+          pointerTo(type, place.isConst),
+        ]);
+        return pointer;
+      },
     };
   }
 
@@ -1760,18 +1763,25 @@ export abstract class StatementCompiler extends CallCompiler {
       if (BigInt(value.elements.length) !== length) {
         this.error(value, `配列の長さが合いません（${length} 個が必要ですが、${value.elements.length} 個です）。`);
       }
-      const stores = value.elements.map((element, index) =>
-        tupleFields
+      const stores: ResultStore[] = [];
+      for (const [index, element] of value.elements.entries()) {
+        const store = tupleFields
           ? this.fieldStore(element, tupleFields[index], unionPayload)
-          : this.slotStore(element, (type as Extract<Type, { kind: 'array' }>).child, unionPayload)
-      );
-      if (type.kind === 'array' && type.sentinel !== undefined) {
+          : this.slotStore(element, (type as Extract<Type, { kind: 'array' }>).child, unionPayload);
+        stores.push(store);
+        if (store.noreturn) break;
+      }
+      const noreturn = stores.at(-1)?.noreturn ?? false;
+      if (!noreturn && type.kind === 'array' && type.sentinel !== undefined) {
         stores.push(this.valueStore(type.child, known(type.child, type.sentinel.value, value), unionPayload));
       }
-      return (frame, holder, index) => {
-        const aggregate = holder.slots[index] as ZArray | ZStruct;
-        const offset = aggregate instanceof ZArray ? aggregate.offset : 0;
-        for (const [position, store] of stores.entries()) store(frame, aggregate, offset + position);
+      return {
+        noreturn,
+        exec: (frame, holder, index) => {
+          const aggregate = holder.slots[index] as ZArray | ZStruct;
+          const offset = aggregate instanceof ZArray ? aggregate.offset : 0;
+          for (const [position, store] of stores.entries()) store.exec(frame, aggregate, offset + position);
+        },
       };
     }
     if (value.kind === 'structInit' && !value.type && type.kind === 'union' && value.fields.length === 1) {
@@ -1790,12 +1800,15 @@ export abstract class StatementCompiler extends CallCompiler {
     const inner = this.resultLocationStore(value, type.payload, unionPayload);
     if (!inner) return undefined;
     const project = this.errorUnionPayloadPointer(type, value);
-    return (frame, holder, index) => {
-      const current = holder.slots[index];
-      if (current === undefined || current instanceof ErrorValue)
-        this.activateResultPayload(frame, holder, index, type);
-      const payload = project(new Pointer(holder, index));
-      inner(frame, payload.target, payload.index);
+    return {
+      noreturn: inner.noreturn,
+      exec: (frame, holder, index) => {
+        const current = holder.slots[index];
+        if (current === undefined || current instanceof ErrorValue)
+          this.activateResultPayload(frame, holder, index, type);
+        const payload = project(new Pointer(holder, index));
+        inner.exec(frame, payload.target, payload.index);
+      },
     };
   }
 
@@ -1806,10 +1819,13 @@ export abstract class StatementCompiler extends CallCompiler {
   ): ResultStore | undefined {
     const inner = this.resultLocationStore(value, type.child, unionPayload);
     if (!inner) return undefined;
-    return (frame, holder, index) => {
-      if (holder.slots[index] === NULL) this.activateResultPayload(frame, holder, index, type);
-      const payload = this.optionalPayloadPointer(new Pointer(holder, index), type.child);
-      inner(frame, payload.target, payload.index);
+    return {
+      noreturn: inner.noreturn,
+      exec: (frame, holder, index) => {
+        if (holder.slots[index] === NULL) this.activateResultPayload(frame, holder, index, type);
+        const payload = this.optionalPayloadPointer(new Pointer(holder, index), type.child);
+        inner.exec(frame, payload.target, payload.index);
+      },
     };
   }
 
@@ -1843,23 +1859,28 @@ export abstract class StatementCompiler extends CallCompiler {
     type: Extract<Type, { kind: 'struct' }>,
     unionPayload: boolean
   ): ResultStore {
-    const stores = this.structInitializerPlan(value, type).map(({ position, field, value: initializer }) => ({
-      position,
-      store: initializer
+    const stores: { position: number; store: ResultStore }[] = [];
+    for (const { position, field, value: initializer } of this.structInitializerPlan(value, type)) {
+      const store = initializer
         ? this.fieldStore(initializer, field, unionPayload)
-        : this.valueStore(field.type, known(field.type, field.defaultValue, value), unionPayload),
-    }));
-    return (frame, holder, index) => {
-      const struct = holder.slots[index] as ZStruct;
-      for (const { position, store } of stores) store(frame, struct, position);
+        : this.valueStore(field.type, known(field.type, field.defaultValue, value), unionPayload);
+      stores.push({ position, store });
+      if (store.noreturn) break;
+    }
+    return {
+      noreturn: stores.at(-1)?.store.noreturn ?? false,
+      exec: (frame, holder, index) => {
+        const struct = holder.slots[index] as ZStruct;
+        for (const { position, store } of stores) store.exec(frame, struct, position);
+      },
     };
   }
 
   /** Stores a field's initializer, which a comptime field accepts only when it is the field's own value. */
   private fieldStore(initializer: Expression, field: StructField, unionPayload: boolean): ResultStore {
     if (!field.comptimeValue) return this.slotStore(initializer, field.type, unionPayload);
-    const compiled = this.coerce(this.compile(initializer, field.type), field.type, initializer);
-    this.checkComptimeField(compiled, field, initializer);
+    const compiled = this.compileValueOperand(initializer, field.type);
+    if (compiled.type.kind !== 'noreturn') this.checkComptimeField(compiled, field, initializer);
     return this.valueStore(field.type, compiled, unionPayload);
   }
 
@@ -1875,7 +1896,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const retainBytes = !this.requiresComptime(type, value);
     const needsRegion = retainBytes && hasValueDependentWrites(fieldType, () => this.spendCompilation());
     const store = this.slotStore(init.value, fieldType, needsRegion);
-    return (frame, holder, index) => {
+    const exec: ResultStore['exec'] = (frame, holder, index) => {
       const union = holder.slots[index] as ZUnion;
       const changed = union.tag !== tag;
       if ((changed || needsRegion) && retainBytes) this.retainUnionPayload(type, union, frame, needsRegion);
@@ -1888,9 +1909,10 @@ export abstract class StatementCompiler extends CallCompiler {
       }
       union.tag = tag;
       if (initialize) union.slots[0] = payload;
-      store(frame, union, 0);
+      store.exec(frame, union, 0);
       union.payloadInitialized = true;
     };
+    return { noreturn: store.noreturn, exec };
   }
 
   private retainUnionPayload(
@@ -1917,17 +1939,18 @@ export abstract class StatementCompiler extends CallCompiler {
   private slotStore(value: Expression, type: Type, unionPayload: boolean): ResultStore {
     return (
       this.resultLocationStore(value, type, unionPayload) ??
-      this.valueStore(type, this.coerce(this.compile(value, type), type, value), unionPayload)
+      this.valueStore(type, this.compileValueOperand(value, type), unionPayload)
     );
   }
 
   private valueStore(type: Type, value: TExpr, unionPayload: boolean): ResultStore {
-    this.refuseComptimeVarReference(value, value.span);
     const evaluate = value.eval;
+    if (value.type.kind === 'noreturn') return { exec: (frame) => void evaluate(frame), noreturn: true };
+    this.refuseComptimeVarReference(value, value.span);
     if (!unionPayload || type.kind === 'union' || !hasValueDependentWrites(type, () => this.spendCompilation()))
-      return (frame, holder, index) => storeInto(holder, index, evaluate(frame));
+      return { exec: (frame, holder, index) => storeInto(holder, index, evaluate(frame)), noreturn: false };
     const locate = value.place?.locate;
-    return (frame, holder, index) => {
+    const exec: ResultStore['exec'] = (frame, holder, index) => {
       const space = memorySpace();
       const target = space.typedViews.get(holder.slots);
       if (!target) return storeInto(holder, index, evaluate(frame));
@@ -1941,6 +1964,7 @@ export abstract class StatementCompiler extends CallCompiler {
       const evaluated = source ? source.load() : evaluate(frame);
       target.memory.writeWholePayload(type, offset, copyForFrame(frame, evaluated, type));
     };
+    return { noreturn: false, exec };
   }
 
   // Jumps -------------------------------------------------------------------------------------------------------------
@@ -3377,7 +3401,7 @@ export abstract class StatementCompiler extends CallCompiler {
                 return to - from;
               }
             : undefined,
-          element: (value, position) => (value as unknown as [bigint, bigint])[0] + BigInt(position),
+          element: (value, position) => checked((value as unknown as [bigint, bigint])[0] + BigInt(position), USIZE),
           staticLength: startFact && endFact ? (endFact.value as bigint) - (startFact.value as bigint) : undefined,
         };
       }
@@ -3691,7 +3715,7 @@ export abstract class StatementCompiler extends CallCompiler {
     range: ForRange,
     operand: Span,
     openCount?: number
-  ): { elements: TExpr[]; evaluateOperand?: TExpr['eval'] } {
+  ): { elements: InlineElement[]; evaluateOperand?: TExpr['eval'] } {
     const effects: TExpr['eval'][] = [];
     const knownBound = (bound: TExpr): bigint => {
       const fact = staticResultOf(bound);
@@ -3708,7 +3732,11 @@ export abstract class StatementCompiler extends CallCompiler {
     }
     this.compilationBudget.spend(count);
     return {
-      elements: Array.from({ length: count }, (_, index) => known(USIZE, start + BigInt(index), operand)),
+      elements: Array.from({ length: count }, (_, index) => () => {
+        const current = start + BigInt(index);
+        if (!fitsInt(current, USIZE)) this.error(operand, `範囲の値 ${current} は usize 型に入りません。`);
+        return known(USIZE, current, operand);
+      }),
       evaluateOperand:
         effects.length > 0
           ? (frame) => {
@@ -4954,7 +4982,10 @@ function copyJumpValue(value: TExpr): (frame: Frame) => Value {
 }
 
 /** Writes a value into `holder.slots[index]`. */
-type ResultStore = (frame: Frame, holder: Slots, index: number) => void;
+interface ResultStore {
+  exec: (frame: Frame, holder: Slots, index: number) => void;
+  noreturn: boolean;
+}
 
 function withUnrolledOperands<T>(operands: UnrolledOperands, run: (frame: Frame) => T): (frame: Frame) => T {
   return clearingLocals(operands.slots, (frame) => {

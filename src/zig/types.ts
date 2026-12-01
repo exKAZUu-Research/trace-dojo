@@ -209,7 +209,7 @@ export type Decl =
       cell?: { slots: Value[] };
       alignment?: number;
     }
-  | { kind: 'fn'; syntax: FunctionDeclaration; namespace: Namespace }
+  | { kind: 'fn'; syntax: FunctionDeclaration; namespace: Namespace; alignment?: number }
   | {
       kind: 'native';
       name: string;
