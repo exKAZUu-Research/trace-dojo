@@ -182,7 +182,7 @@ function mapIterNatives(): Record<string, Native> {
       const entryType: Type = { kind: 'tuple', elems: ctx.typeArgs };
       m.entries.retain(
         (entry) => Boolean(deref(call(ctx, f, [entry[0], new ElementPlace(entry, 1)]))),
-        (entry) => ctx.interp.dropper.drop(entry, entryType)
+        (entry) => ctx.runtime.withRoots([entry], () => ctx.interp.dropper.drop(entry, entryType))
       );
       return UNIT_VALUE;
     },
@@ -305,7 +305,7 @@ function setNatives(sorted: boolean): Record<string, (args: Value[], ctx: Native
       const s = set(self);
       s.entries.retain(
         (value) => Boolean(deref(call(ctx, f, [value]))),
-        (value) => ctx.interp.dropper.drop(value, ctx.typeArgs[0])
+        (value) => ctx.runtime.withRoots([value], () => ctx.interp.dropper.drop(value, ctx.typeArgs[0]))
       );
       return UNIT_VALUE;
     },
