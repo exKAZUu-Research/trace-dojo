@@ -228,7 +228,7 @@ export class SignatureInstance {
     if (this.bindReferenceObject(t, actual, invariant, elided, inputRegions)) return;
     const recurse = (type: Type, layout: Layout, inv: boolean): void =>
       this.bindOutputPart(type, layout, inv, elided, inputRegions);
-    if (t.kind === 'dyn') this.bindDynTrait(t.trait, t.lifetime, actual);
+    if (t.kind === 'dyn') this.bindDynTrait(t.trait, actual);
     if ((t.kind === 'dyn' && t.lifetime) || forEachPart(t, actual, invariant, recurse)) return;
     // An `impl Trait` result: it may borrow from any input.
     for (const a of inputRegions) for (const b of regionsOf(actual)) edge(a, b);
@@ -251,10 +251,10 @@ export class SignatureInstance {
   }
 
   /** A `dyn Trait` result also borrows from what its trait names (`Box<dyn Fn(&'b i32) -> i32>`). */
-  private bindDynTrait(trait: TraitRef, lifetime: string | undefined, actual: Layout): void {
-    const named = this.namedOutliving([trait], lifetime ? [lifetime] : []).filter(
-      (name): name is string => name !== undefined && name !== "'_"
-    );
+  private bindDynTrait(trait: TraitRef, actual: Layout): void {
+    // A trait object holds its trait's arguments as part of its type, so every lifetime they name binds it, unlike an
+    // `impl Trait`'s, which may shrink to the result's (`namedOutliving`).
+    const named = boundLifetimes(trait).filter((name): name is string => name !== undefined && name !== "'_");
     // The named lifetimes only outlive the result, which an invariant edge would make them equal to (and so `'static`
     // for a `dyn` whose object lifetime is the default).
     for (const name of named) for (const region of regionsOf(actual)) this.outlives(this.lifetime(name), region);
@@ -424,7 +424,7 @@ export class SignatureInstance {
   }
 
   /**
-   * The lifetimes the types of an `impl Trait`'s or a `dyn`'s bounds name (`Item = &'b i32`, `Fn(&'b i32)`) that bind
+   * The lifetimes the types of an `impl Trait`'s bounds name (`Item = &'b i32`, `Fn(&'b i32)`) that bind
    * the result: an elided one, which is an input's, and a named one the function declares to outlive one of `shorter`
    * (`'b: 'a` for `+ 'a`), which the result living for `'a` keeps alive. Another named one may shrink to the result's
    * and so binds nothing.

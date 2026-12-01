@@ -8946,6 +8946,12 @@ fn main() { let base = 3; let f; { let label = String::from("x"); f = counter(&b
 fn main() { let base = 3; let f; { let label = String::from("x"); f = counter(&base, &label); } println!("{}", f("abc")); }`,
     undefined,
   ],
+  [
+    'a dyn result whose trait names an undeclared lifetime that goes first',
+    `fn f<'a, 'b>(_a: &'a i32, _w: &'b i32) -> Box<dyn Fn(&'b i32) -> i32 + 'a> { Box::new(|x: &i32| *x + 1) }
+fn main() { let a = 1; let g; { let w = 2; g = f(&a, &w); } println!("{}", g(&3)); }`,
+    undefined,
+  ],
 ])('an impl Trait + lifetime result borrows from what it names: %s', (_name, program, stdout) => {
   const execution = executeProgram('rust', program);
   if (stdout === undefined) expect(execution.kind).toBe('compileError');
