@@ -8,6 +8,7 @@ import { compileError } from './items';
 import {
   F32,
   F64,
+  freshVar,
   hasVars,
   INT_NAMES,
   intType,
@@ -38,7 +39,7 @@ export const BINARY_TRAITS: Record<string, [string, string]> = {
 export function ambiguousOperator(c: Checker, traitName: string, left: Type, right: Type): boolean {
   if (!hasVars(left) && !hasVars(right)) return false;
   const trait = c.program.traitDef(traitName);
-  let found = false;
+  let found = primitiveCandidate(traitName, left, right);
   for (const impl of c.program.impls) {
     if (impl.trait?.trait !== trait) continue;
     c.program.budget.spend();
@@ -50,6 +51,27 @@ export function ambiguousOperator(c: Checker, traitName: string, left: Type, rig
     found = true;
   }
   return false;
+}
+
+function primitiveCandidate(trait: string, left: Type, right: Type): boolean {
+  const lhs = sharedOperand(left);
+  const rhs = sharedOperand(right);
+  if (rhs.kind !== 'var' || rhs.v.literal) return false;
+  const kind = lhs.kind === 'var' ? lhs.v.literal : lhs.kind;
+  if (kind === 'bool') return trait.startsWith('Bit');
+  if (kind === 'float') return !trait.startsWith('Bit') && !trait.startsWith('Sh');
+  return kind === 'int';
+}
+
+function sharedOperand(type: Type): Type {
+  const t = normalize(shallow(type));
+  return t.kind === 'ref' && !t.mutable ? normalize(shallow(t.target)) : t;
+}
+
+export function primitiveOperandHint(c: Checker, trait: string, left: Type, rhs: Expr): Type | undefined {
+  const hint = sharedOperand(left);
+  if (rhs.kind === 'int' || rhs.kind === 'float' || rhs.kind === 'path') return hint;
+  return ambiguousOperator(c, trait, left, freshVar()) ? undefined : hint;
 }
 
 export function checkOperatorChoice(c: Checker, trait: string, left: Type, right: Type, span: Span): void {

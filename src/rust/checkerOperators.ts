@@ -15,6 +15,7 @@ import {
   literalSelf,
   operatorReferent,
   overloadedOperator,
+  primitiveOperandHint,
   stringAddition,
   unknownOperand,
 } from './operatorImpls';
@@ -200,7 +201,8 @@ function setOperand(left: Type, op: string): Extract<Type, { kind: 'adt' }> | un
 function checkShift(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, leftType: Type, left: Type): Type {
   const rightType = c.expr(expr.right, undefined);
   const right = numericOperand(rightType);
-  if (unknownOperand(rightType)) return pendingBinary(c, expr, leftType, rightType);
+  if (unknownOperand(rightType) || ambiguousOperator(c, BINARY_TRAITS[expr.op][0], leftType, rightType))
+    return pendingBinary(c, expr, leftType, rightType);
   const output = overloadedOutput(c, expr, leftType, rightType);
   if (output) return output;
   if (!isIntegral(left) || !isIntegral(right)) badOperands(expr, leftType, rightType);
@@ -210,7 +212,9 @@ function checkShift(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, leftTyp
 // code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.
 function arithmeticOrBitwise(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, leftType: Type, left: Type): Type {
   const { op } = expr;
-  const rightType = c.expr(expr.right, left.kind === 'var' && !left.v.literal ? undefined : left);
+  const trait = BINARY_TRAITS[op][0];
+  const rightType = c.expr(expr.right, primitiveOperandHint(c, trait, leftType, expr.right));
+  if (ambiguousOperator(c, trait, leftType, rightType)) return pendingBinary(c, expr, leftType, rightType);
   const right = numericOperand(rightType);
   const output = overloadedOutput(c, expr, leftType, rightType);
   if (output) return output;

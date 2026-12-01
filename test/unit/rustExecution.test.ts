@@ -9411,6 +9411,20 @@ test('the items a reborrowed iterator yields do not keep the iterator borrowed',
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('primitive arithmetic selects the right operand from a closure call', () => {
+  const source = `use std::ops::Add;
+struct A;
+struct B;
+impl Add<A> for i32 { type Output = i32; fn add(self, _: A) -> i32 { 10 } }
+impl Add<B> for i32 { type Output = i32; fn add(self, _: B) -> i32 { 20 } }
+fn main() {
+    let custom = |x| 1i32 + x;
+    let numeric = |x| 1i32 + x;
+    println!("{} {}", custom(B), numeric(2));
+}`;
+  expect(executeProgram('rust', source)).toMatchObject({ kind: 'executed', stdout: '20 3\n' });
+});
+
 test('operators call the impls of the operator traits, also through generic bounds', () => {
   const program = `use std::ops::{Add, AddAssign, Index, IndexMut, Mul, Neg};
 #[derive(Debug, Clone, Copy)]

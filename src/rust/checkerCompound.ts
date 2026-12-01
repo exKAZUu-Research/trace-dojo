@@ -12,6 +12,7 @@ import {
   isStringAddition,
   literalSelf,
   overloadedOperator,
+  primitiveOperandHint,
   stringAddition,
 } from './operatorImpls';
 import { rejectReferenceCastWrite } from './referenceCasting';
@@ -43,7 +44,11 @@ export function checkCompoundAssign(c: Checker, expr: Extract<Expr, { kind: 'com
     c.deferredChecks.push(() => deferredCompound(c, expr, targetType, early));
   } else {
     const shift = expr.op === '<<' || expr.op === '>>';
-    const value = c.expr(expr.value, shift || isOverloadable(t) ? undefined : t);
+    const hint =
+      shift || isOverloadable(t)
+        ? undefined
+        : primitiveOperandHint(c, `${BINARY_TRAITS[expr.op][0]}Assign`, t, expr.value);
+    const value = c.expr(expr.value, hint);
     checkKnownCompound(c, expr, targetType, value);
   }
   requireMutablePlace(c, expr.target, '書き換える');
