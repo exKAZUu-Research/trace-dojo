@@ -1925,6 +1925,21 @@ int main() { ${body} }`;
   });
 });
 
+test('steps ungetc back over the byte just read and rejects pushing back another one', () => {
+  const program = `#include <cstdio>
+int main() {
+  int c = getchar();
+  printf("%d ", ungetc(c, stdin));
+  printf("%c ", getchar());
+  ungetc('X', stdin);
+}`;
+  expect(executeProgram('cpp', program, { stdin: 'ab' })).toMatchObject({
+    kind: 'executed',
+    stdout: '97 a ',
+    uncaughtException: 'ungetc で、読み込んだものと違う文字を戻すことは、この採点環境では使えません。',
+  });
+});
+
 test('reads standard input through std::cin and the C functions in turn', () => {
   const program = fs.readFileSync(
     path.join(import.meta.dirname, '..', 'fixtures', 'cppInput', 'standardInput.cpp'),

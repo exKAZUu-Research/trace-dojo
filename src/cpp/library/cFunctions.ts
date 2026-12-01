@@ -443,7 +443,10 @@ function addInputFunctions(library: Library, add: (fn: FunctionInfo) => void, st
     native('ungetc', [INT, streamType], INT, ([char, file], { frame }) => {
       const stream = library.inputStream(file as Ptr, frame);
       const value = asNumber(char);
-      if (value === -1 || stream.position === 0) return -1;
+      if (value === -1) return -1;
+      // Pushing back the byte just read steps back over it; another byte would need a pushback buffer.
+      if (stream.position === 0 || byteAt(stream.buffer, stream.position - 1) !== (value & 0xff))
+        throw new CppRuntimeError('custom', unsupportedMessage('ungetc で、読み込んだものと違う文字を戻すこと'));
       stream.position--;
       stream.state &= ~IO_STATE.eofbit;
       return value & 0xff;
