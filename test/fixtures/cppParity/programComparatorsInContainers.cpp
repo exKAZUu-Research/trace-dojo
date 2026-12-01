@@ -1,3 +1,4 @@
+#include <functional>
 #include <iostream>
 #include <set>
 #include <map>
@@ -32,4 +33,9 @@ int main() {
   auto copied = ordered;
   for (int x : copied) std::cout << x;
   std::cout << nearest.top() << "\n";
+  std::priority_queue<int, std::vector<int>, std::function<bool(int, int)>> byFunction(
+      [](int a, int b) { return a > b; });
+  byFunction.push(4);
+  byFunction.push(2);
+  std::cout << byFunction.top() << "\n";
 }

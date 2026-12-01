@@ -769,9 +769,9 @@ export function functionObjectKeeper(
   compiler: ExpressionCompiler,
   type: Type
 ): <T extends Store>(frame: Frame, container: T, object: unknown) => T {
-  let operations: ElementOperations | undefined;
+  // The copy compiles now: a class template's members compile only when the compiler sees their use.
+  const operations = elementOperations(compiler, unqualified(type), 0, 'copy');
   return (frame, container, object) => {
-    operations ??= elementOperations(compiler, unqualified(type), 0);
     containerFunctionObjects.set(container, operations.copy(frame, (object as Ptr).read()));
     return container;
   };
@@ -822,12 +822,14 @@ export function functionObjectCall(
     Array.from({ length: arity }, (_, index) => operand(index)),
     row
   );
+  // A container constructed without a comparator value-initializes its own, which compiles now when it can.
+  const operations = cls.fields.length > 0 ? elementOperations(compiler, classType(cls), row) : undefined;
+  if (operations?.isDefaultConstructible) compiler.valueInitialized(classType(cls), row);
   const held = (frame: Frame, container: Store | undefined): Value => {
-    if (cls.fields.length === 0 || !container) return empty;
+    if (!operations || !container) return empty;
     let object = containerFunctionObjects.get(container);
     if (object === undefined) {
-      // A container constructed without a comparator value-initializes its own.
-      object = elementOperations(compiler, classType(cls), row).make(frame);
+      object = operations.make(frame);
       containerFunctionObjects.set(container, object);
     }
     return object;
