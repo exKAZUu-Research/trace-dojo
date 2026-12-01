@@ -4015,6 +4015,7 @@ export class Compiler extends CoroutineCompiler {
       return this.error(row, `${cls.name} は抽象クラス（純粋仮想関数があるクラス）なので、オブジェクトを作れません。`);
     const libraryDefault = cls.library?.defaultInitializer;
     if (libraryDefault) {
+      this.probeConstruction(cls, undefined, 'default', row);
       return {
         type: classType(cls),
         isLvalue: false,
@@ -4034,6 +4035,7 @@ export class Compiler extends CoroutineCompiler {
     }
     this.requireVirtualDefinitions(cls, row);
     if (cls.isDefaultConstructorDeleted) return this.error(row, deletedDefaultMessage(cls));
+    this.probeConstruction(cls, undefined, 'default', row);
     const implicit = this.implicitDefaults.get(cls)?.();
     return {
       type: classType(cls),
@@ -4608,6 +4610,11 @@ export class Compiler extends CoroutineCompiler {
         ? [unionMemberToInitialize(fields, supplied)]
         : []
       : fields.map((_, index) => index);
+    if (
+      this.noexceptProbe &&
+      fields.some((field, index) => !supplied[index] && made.includes(index) && field.initializer)
+    )
+      this.unsupported(row, 'noexcept 演算子の中での、既定のメンバ初期化子を使う集成体初期化');
     const defaults = fields.map((field, index) =>
       supplied[index] || !made.includes(index)
         ? undefined

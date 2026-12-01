@@ -525,6 +525,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       const selected = this.resolve(`コピーコンストラクタ ${cls.name}`, candidates, [expr], undefined, expr.row);
       return this.constructWith(cls, selected, [expr], expr.row);
     }
+    this.probeConstruction(cls, undefined, 'copy', expr.row);
     if (movesSource) this.checkMoveOperation(type, 'copy', expr.row, { access: this.accessClass, seen: new Set() });
     else this.checkCopySource(type, expr);
     const source = this.rvalue(expr);
@@ -950,6 +951,26 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   noexceptProbe: { mayThrow: boolean } | undefined;
 
   /**
+   * Notes in the `noexcept(e)` probe that the operand constructs an object of a class, by a constructor or, without
+   * one, by the implicit one of a kind; an implicit or library constructor whose exception specification depends on
+   * more than scalar members is rejected.
+   */
+  protected probeConstruction(
+    cls: ClassInfo,
+    constructor: FunctionInfo | undefined,
+    kind: 'default' | 'copy',
+    row: number
+  ): void {
+    if (!this.noexceptProbe) return;
+    if (constructor && !constructor.native && !constructor.isDefaulted) {
+      if (!constructor.isNoexcept) this.noexceptProbe.mayThrow = true;
+      return;
+    }
+    if (!constructsWithoutCalls(classType(cls), kind))
+      this.unsupported(row, 'noexcept 演算子の中での、暗黙のコンストラクタや標準ライブラリのコンストラクタによる生成');
+  }
+
+  /**
    * A call of a resolved function. A member function needs the object, as an lvalue or a prvalue; `isQualified`
    * calls the function itself rather than the final overrider of a virtual one.
    */
@@ -1065,6 +1086,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   /** A prvalue object of a class made by the resolved constructor. */
   constructWith(cls: ClassInfo, resolved: Resolved, args: Expr[], row: number): Expr {
     if (!cls.isComplete && cls.library) this.error(row, `クラス ${cls.name} はまだ定義されていません。`);
+    this.probeConstruction(cls, resolved.fn, isCopyConstructor(resolved.fn, cls) ? 'copy' : 'default', row);
     this.checkLibraryLayout(classType(cls), row);
     if (cls.isAbstract)
       this.error(row, `${cls.name} は抽象クラス（純粋仮想関数があるクラス）なので、オブジェクトを作れません。`);
@@ -1372,4 +1394,20 @@ function copyAs(
   const operations = cls.operations;
   if (!operations) throw new Error(`${cls.name} cannot be copied`);
   return operations.copy(frame, source, destination, sourceIsConst);
+}
+
+/** Whether constructing an object of a type implicitly runs no function: it holds scalars only, set without code. */
+function constructsWithoutCalls(type: Type, kind: 'default' | 'copy'): boolean {
+  if (type.kind === 'array') return constructsWithoutCalls(type.of, kind);
+  if (type.kind !== 'class') return true;
+  const { cls } = type;
+  if (cls.library) return false;
+  const runsConstructor = (fn: FunctionInfo): boolean =>
+    !fn.native && !fn.isDefaulted && (kind === 'copy' ? isCopyConstructor(fn, cls) : fn.params.length === 0);
+  return (
+    !cls.constructors.some(runsConstructor) &&
+    cls.ownFields.every(
+      (field) => (kind === 'copy' || field.initializer === undefined) && constructsWithoutCalls(field.type, kind)
+    )
+  );
 }
