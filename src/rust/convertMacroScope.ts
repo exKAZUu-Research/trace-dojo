@@ -8,6 +8,11 @@ import { ExpansionRows } from './macroExpansions';
 import { MacroError, type MacroRule, parseParts, tokensOf } from './macroRules';
 import { isStdMacroPath } from './stdNames';
 
+interface MacroImports {
+  names: Map<string, string | MacroRule[]>;
+  rootGlob: boolean;
+}
+
 export abstract class MacroScopeConverter extends PatternConverter {
   /** The `macro_rules!` macros defined so far, which later code may invoke, by name. */
   private userMacros = new Map<string, MacroRule[]>();
@@ -15,7 +20,7 @@ export abstract class MacroScopeConverter extends PatternConverter {
   protected readonly exportedMacros = new Map<string, MacroRule[]>();
   protected readonly expansionRows = new ExpansionRows();
 
-  private macroImports = new Map<string, string | MacroRule[]>();
+  private macroImports: MacroImports = { names: new Map(), rootGlob: false };
   private moduleImports = this.macroImports;
   private readonly predeclared = new Map<number, MacroRule[]>();
 
@@ -30,10 +35,13 @@ export abstract class MacroScopeConverter extends PatternConverter {
 
   private registerMacroImports(item: UseItem): void {
     for (const { alias, path, glob } of item.entries) {
-      if (glob) continue;
+      if (glob) {
+        this.macroImports.rootGlob ||= this.isRootPath(path);
+        continue;
+      }
       const name = path.at(-1)!;
       const target = isStdMacroPath(path) ? name : this.exportAtRoot(path);
-      if (target) this.macroImports.set(alias ?? name, target);
+      if (target) this.macroImports.names.set(alias ?? name, target);
     }
   }
 
@@ -46,7 +54,7 @@ export abstract class MacroScopeConverter extends PatternConverter {
     const aliases = this.macroImports;
     const outerModule = this.moduleImports;
     const body = node.childForFieldName('body');
-    this.macroImports = new Map(body ? [] : aliases);
+    this.macroImports = { names: new Map(body ? [] : aliases.names), rootGlob: !body && aliases.rootGlob };
     if (body) this.moduleImports = this.macroImports;
     if (!macroUse) this.userMacros = new Map(outer);
     try {
@@ -107,19 +115,22 @@ export abstract class MacroScopeConverter extends PatternConverter {
   }
 
   protected importedMacro(path: string[]): string | MacroRule[] | undefined {
-    if (path.length === 1) return this.macroImports.get(path[0]);
-    if (path.length === 2 && path[0] === 'self') return this.moduleImports.get(path[1]);
+    if (path.length === 1) return this.lookupImport(this.macroImports, path[0]);
+    if (path.length === 2 && path[0] === 'self') return this.lookupImport(this.moduleImports, path[1]);
     return undefined;
   }
 
+  private lookupImport(imports: MacroImports, name: string): string | MacroRule[] | undefined {
+    return imports.names.get(name) ?? (imports.rootGlob ? this.exportedMacros.get(name) : undefined);
+  }
+
   private exportAtRoot(path: string[]): MacroRule[] | undefined {
-    const parts = path.slice(0, -1);
-    const name = path.at(-1)!;
-    if (parts[0] === 'crate') return parts.length === 1 ? this.exportedMacros.get(name) : undefined;
-    if (parts[0] === 'self') parts.shift();
-    if (parts.length === this.modulePath.length && parts.every((part) => part === 'super')) {
-      return this.exportedMacros.get(name);
-    }
-    return undefined;
+    return this.isRootPath(path.slice(0, -1)) ? this.exportedMacros.get(path.at(-1)!) : undefined;
+  }
+
+  private isRootPath(path: string[]): boolean {
+    if (path[0] === 'crate') return path.length === 1;
+    const parts = path[0] === 'self' ? path.slice(1) : path;
+    return parts.length === this.modulePath.length && parts.every((part) => part === 'super');
   }
 }

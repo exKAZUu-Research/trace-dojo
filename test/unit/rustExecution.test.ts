@@ -9174,7 +9174,7 @@ fn main() { Rc::new(S).finish(); }`;
   expect(executeProgram('rust', mismatch)).toMatchObject({ kind: 'compileError' });
 });
 
-test('named and renamed imports of an exported macro respect textual shadowing', () => {
+test('exported macro imports respect named and textual shadowing', () => {
   const program = `mod a {
     use crate::show as alias;
     pub fn v() -> i32 {
