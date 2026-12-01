@@ -16,6 +16,7 @@ import {
 } from './numeric';
 import { sizeOf } from './pointers';
 import {
+  baseTypeOf,
   displayType,
   ERROR_TYPE,
   isDynamicType,
@@ -71,7 +72,9 @@ export abstract class OperatorBinder extends ConversionBinder {
         { fn: { typeContext: undefined } }
       );
     }
-    const userDefined = this.userOperator(UNARY_OPERATOR_NAMES[operator], [operand], row);
+    const userDefined =
+      this.userOperator(UNARY_OPERATOR_NAMES[operator], [operand], row) ??
+      this.throughImplicitConversions([operand], row, ([converted]) => this.bindUnary(operator, converted, row));
     if (userDefined) return userDefined;
     const underlying = nullableUnderlying(operand.type);
     const type = underlying ?? operand.type;
@@ -228,7 +231,11 @@ export abstract class OperatorBinder extends ConversionBinder {
     const special =
       this.utf8Concatenation(operator, left, right, row) ?? this.bindPointerOperator(operator, left, right, row);
     if (special) return special;
-    const userDefined = this.userOperator(OPERATOR_NAMES[operator], [left, right], row);
+    const userDefined =
+      this.userOperator(OPERATOR_NAMES[operator], [left, right], row) ??
+      this.throughImplicitConversions([left, right], row, ([a, b]) =>
+        this.bindBinary(operator, a, b, row, shownOperator)
+      );
     if (userDefined) return userDefined;
     if (operator === '+' && (this.isString(left.type) || this.isString(right.type)))
       return this.concatenation(left, right, row);
@@ -302,6 +309,61 @@ export abstract class OperatorBinder extends ConversionBinder {
       type: ERROR_TYPE,
       row,
     };
+  }
+
+  /**
+   * A predefined operator that applies once an operand of a program's type converts by one of its own implicit
+   * conversions to a library type, as overload resolution among the predefined operators takes them (C# spec
+   * §12.4.5): of the operand types that bind, the one that converts to each other wins, as `int` over `double`, and
+   * `string` over the `object` of a concatenation; when none does, the operands go on as they are.
+   */
+  private throughImplicitConversions(
+    operands: BoundExpression[],
+    row: number,
+    bind: (operands: BoundExpression[]) => BoundExpression
+  ): BoundExpression | undefined {
+    // Each operand of a program's type takes one of its conversions; the others go as they are.
+    const options = operands.map((operand) => {
+      const targets = this.implicitTargetsOf(operand.type);
+      return targets.length > 0 ? targets.map((target) => this.convert(operand, target, row)) : [operand];
+    });
+    if (options.every((choices, index) => choices[0] === operands[index])) return undefined;
+    const bound: { expression: BoundExpression; types: Type[] }[] = [];
+    for (const choice of combinations(options)) {
+      const count = this.diagnostics.length;
+      const expression = this.quietly(() => {
+        const result = bind(choice);
+        return this.diagnostics.length === count && result.type.kind !== 'error' ? result : undefined;
+      });
+      if (expression) bound.push({ expression, types: choice.map((operand) => operand.type) });
+    }
+    if (bound.length === 0) return undefined;
+    const best = bound.find((candidate) =>
+      bound.every((other) =>
+        candidate.types.every((type, index) => this.conversions.implicit(type, other.types[index]) !== undefined)
+      )
+    );
+    return best?.expression;
+  }
+
+  /** The library types that a program's type converts to by its own implicit conversion operators. */
+  private implicitTargetsOf(type: Type): Type[] {
+    if (type.kind !== 'named' || type.symbol.isLibrary) return [];
+    const targets: Type[] = [];
+    for (
+      let current: NamedType | undefined = type;
+      current && !current.symbol.isLibrary;
+      current = baseTypeOf(current)
+    ) {
+      const substitution = substitutionOf(current);
+      for (const method of current.symbol.methods) {
+        if (method.name !== 'op_Implicit') continue;
+        const target = substitute(method.returnType, substitution);
+        if (sameType(substitute(method.parameters[0].type, substitution), current) && isLibraryType(target))
+          targets.push(target);
+      }
+    }
+    return targets;
   }
 
   /** Reports a conditional whose branches have no common type and that no target type gives one either. */
@@ -730,4 +792,15 @@ function operandDisplay(operand: BoundExpression): string {
   return operand.kind === 'unbound' && operand.spanElement
     ? `Span<${displayType(operand.spanElement)}>`
     : displayType(operand.type);
+}
+
+/** Every choice of one value from each list, in order. */
+function combinations<T>(lists: T[][]): T[][] {
+  let chosen: T[][] = [[]];
+  for (const list of lists) chosen = chosen.flatMap((prefix) => list.map((value) => [...prefix, value]));
+  return chosen;
+}
+
+function isLibraryType(type: Type): boolean {
+  return type.kind === 'named' && type.symbol.isLibrary;
 }
