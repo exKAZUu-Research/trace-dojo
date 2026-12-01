@@ -48,4 +48,5 @@ int main() {
   std::cout << std::copy_constructible<int&> << std::copy_constructible<const int&> << std::copy_constructible<int&&>
             << "\n";
   std::cout << sizeKind(std::optional<int>{}) << sizeKind(std::string("ab")) << "\n";
+  std::cout << std::invocable<int, int> << std::predicate<int, int> << "\n";
 }

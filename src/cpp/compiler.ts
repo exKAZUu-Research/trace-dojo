@@ -4779,7 +4779,18 @@ export class Compiler extends CoroutineCompiler {
     const compile = fn.lazyCompile;
     if (compile) {
       fn.lazyCompile = undefined;
-      compile();
+      // The body is no unevaluated operand even when the use is (`decltype(f(x))` deduces f's return type from it),
+      // and a body that fails, as a constraint's probe may make it, fails again at the next use.
+      const wasUnevaluated = this.isUnevaluated;
+      this.isUnevaluated = false;
+      try {
+        compile();
+      } catch (error) {
+        fn.lazyCompile = compile;
+        throw error;
+      } finally {
+        this.isUnevaluated = wasUnevaluated;
+      }
     }
     if (this.isUnevaluated) return;
     if (fn.native) {
