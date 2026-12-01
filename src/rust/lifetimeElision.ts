@@ -1,4 +1,5 @@
 import type { FnItem, Span } from './ast';
+import { traitArgumentTypes } from './boundLifetimes';
 import { compileError, type Module } from './items';
 import { childTypes, type FnDef, shallow, type TraitRef, type Type } from './types';
 
@@ -57,11 +58,7 @@ function lifetimePlaces(type: Type, onlyElided: boolean): number {
 /** The types that the bounds of a trait object or an `impl Trait` name: their arguments and the associated types they set. */
 function boundTypes(t: Extract<Type, { kind: 'dyn' | 'opaque' }>): Type[] {
   const bounds = t.kind === 'dyn' ? [t.trait] : t.opaque.bounds;
-  return bounds.flatMap((bound) => [
-    ...bound.args,
-    ...(bound.item ? [bound.item] : []),
-    ...(bound.assoc?.values() ?? []),
-  ]);
+  return bounds.flatMap(traitArgumentTypes);
 }
 
 /**

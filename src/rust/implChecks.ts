@@ -1,5 +1,6 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { ImplItem, SelfParam } from './ast';
+import { traitBoundTypes } from './boundLifetimes';
 import { lifetimeOutlives } from './boundOutlives';
 import { compileError, lowerType, type Module, type TypeScope } from './items';
 import { childTypes, type FnDef, sameType, type TraitDef, type Type, typeToString } from './types';
@@ -66,11 +67,17 @@ function inputLifetimes(fn: FnDef, budget: ExecutionBudget): Set<string | undefi
   for (const type of types) {
     budget.spend();
     if (type.kind === 'adt' && type.def.projection) continue;
-    if (type.kind === 'ref' || type.kind === 'dyn') inputs.add(type.lifetime);
-    if (type.kind === 'adt') for (const name of type.lifetimes ?? []) inputs.add(name);
-    for (const child of childTypes(type)) types.add(child);
+    for (const name of directLifetimes(type)) inputs.add(name);
+    const children = type.kind === 'dyn' ? traitBoundTypes(type.trait) : childTypes(type);
+    budget.spend(children.length);
+    for (const child of children) types.add(child);
   }
   return inputs;
+}
+
+function directLifetimes(type: Type): (string | undefined)[] {
+  if (type.kind === 'ref' || type.kind === 'dyn') return [type.lifetime];
+  return type.kind === 'adt' ? (type.lifetimes ?? []) : [];
 }
 
 function acceptsReceiverLifetime(fn: FnDef, decl: FnDef, trait: TraitDef): boolean {

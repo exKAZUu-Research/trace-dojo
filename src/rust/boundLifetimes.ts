@@ -5,10 +5,20 @@ import { childTypes, shallow, type TraitRef, type Type } from './types';
  * parameters and result name (its own elided ones being the sugar's).
  */
 export function boundLifetimes(bound: TraitRef): (string | undefined)[] {
-  const types = [...bound.args, ...(bound.item ? [bound.item] : []), ...(bound.assoc?.values() ?? [])];
+  const types = traitArgumentTypes(bound);
   const sugarTypes = bound.fnSig ? [...bound.fnSig.params, bound.fnSig.ret] : [];
   const sugar = sugarTypes.flatMap(lifetimeNames).filter((name) => name !== undefined && name !== "'_");
   return [...types.flatMap(lifetimeNames), ...sugar];
+}
+
+export function traitArgumentTypes(bound: TraitRef): Type[] {
+  return [...bound.args, ...(bound.item ? [bound.item] : []), ...(bound.assoc?.values() ?? [])];
+}
+
+export function traitBoundTypes(bound: TraitRef): Type[] {
+  return bound.fnSig
+    ? [...traitArgumentTypes(bound), ...bound.fnSig.params, bound.fnSig.ret]
+    : traitArgumentTypes(bound);
 }
 
 /** The lifetimes a type names, with undefined for each it leaves out. */

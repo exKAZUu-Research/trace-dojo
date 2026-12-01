@@ -9217,6 +9217,20 @@ fn main() { println!("{}", S.f(())); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
 });
 
+test('trait-object outputs in method inputs constrain returned lifetimes', () => {
+  for (const bound of ["Iterator<Item = &'a str>", "Fn() -> &'a str"]) {
+    const signature = `fn get<'a>(&self, _: Box<dyn ${bound}>) -> &'a str`;
+    const program = `trait T { ${signature}; } struct S; impl T for S { ${signature} { "ok" } } fn main() {}`;
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed' });
+    expect(
+      executeProgram('rust', program.replace("impl T for S { fn get<'a>", "impl T for S { fn get<'a: 'a>"))
+    ).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0195') })],
+    });
+  }
+});
+
 test('exported macro imports respect named and textual shadowing', () => {
   const program = `mod a {
     use crate::show as alias;
