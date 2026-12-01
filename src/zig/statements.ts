@@ -134,6 +134,7 @@ type ForSource = ForRange | { kind: 'sequence'; value: TExpr };
 type InlineElement = TExpr | (() => TExpr);
 
 interface InlineWhileIteration {
+  condition?: (frame: Frame) => void;
   body: Exec;
   continuation?: Exec;
   binding?: LocalBinding;
@@ -1280,6 +1281,21 @@ export abstract class StatementCompiler extends CallCompiler {
     } finally {
       this.comptimeTraceSite = outer;
     }
+  }
+
+  private captureComptimeSteps<T>(lower: () => T): { result: T; replay?: (frame: Frame) => void } {
+    const steps = this.comptimeTraceSite?.steps;
+    const start = steps?.length ?? 0;
+    const result = lower();
+    const captured = steps && steps.length > start ? steps.splice(start) : undefined;
+    return {
+      result,
+      replay: captured
+        ? (frame) => {
+            for (const step of captured) step(frame);
+          }
+        : undefined,
+    };
   }
 
   protected createComptimeTraceSink(): ComptimeTraceSink | undefined {
@@ -2557,11 +2573,21 @@ export abstract class StatementCompiler extends CallCompiler {
     let noreturn = false;
     let exhausted = false;
     let otherwiseBinding: LocalBinding | undefined;
+    let terminalCondition: InlineWhileIteration['condition'];
     for (;;) {
-      const { matches, binding } = this.inlineWhileCondition(expression);
+      const { result, replay } = this.captureComptimeSteps(() => this.inlineWhileCondition(expression));
+      const { matches, binding, evaluate } = result;
+      const condition =
+        replay || evaluate
+          ? (frame: Frame) => {
+              replay?.(frame);
+              evaluate?.(frame);
+            }
+          : undefined;
       if (!matches) {
         exhausted = true;
         otherwiseBinding = binding;
+        terminalCondition = condition;
         break;
       }
       this.countUnrolledIteration(expression);
@@ -2581,6 +2607,7 @@ export abstract class StatementCompiler extends CallCompiler {
           return { body, continuation };
         });
         iterations.push({
+          condition,
           body: body.exec,
           continuation,
           binding: snapshot && binding ? { ...binding, value: snapshot } : binding,
@@ -2596,7 +2623,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const row = this.stepRow(expression);
     return this.unrolledLoop(
       expression,
-      { target, exhausted, noreturn, asStatement, otherwiseBinding },
+      { target, exhausted, noreturn, asStatement, otherwiseBinding, terminalCondition },
       iterations.length,
       (frame, index) => runInlineWhileIteration(frame, iterations[index], target.id, row)
     );
@@ -2606,35 +2633,46 @@ export abstract class StatementCompiler extends CallCompiler {
   private inlineWhileCondition(
     expression: ExpressionOf<'while'>,
     staged = false
-  ): { matches: boolean; binding?: LocalBinding } {
+  ): { matches: boolean; binding?: LocalBinding; evaluate?: TExpr['eval'] } {
     const source = this.compile(expression.condition);
     const operand = staged ? this.stageControlOperand(source, expression.capture?.byPointer) : source;
     const { type } = operand;
     const capturedType = nullablePayloadType(type);
-    if (type.kind === 'null' && expression.capture && !expression.elseCapture) return { matches: false };
+    if (type.kind === 'null' && expression.capture && !expression.elseCapture)
+      return { matches: false, evaluate: operand.known ? undefined : operand.eval };
     if (expression.elseCapture && type.kind !== 'error_union')
       this.error(expression.condition, 'エラーを受け取る while の条件には error union 型が必要です。');
     if (expression.capture && !expression.elseCapture && !capturedType)
       this.error(expression.condition, '値を受け取る while の条件には optional 型か C ポインタが必要です。');
     const captures = expression.capture ?? expression.elseCapture;
     const condition = captures ? operand : this.coerce(operand, BOOL, expression.condition);
+    const evaluate = condition.known ? undefined : condition.eval;
     this.checkMemoryHeader(condition, expression.condition);
     const fact = staticResultOf(condition);
     if (!fact) this.error(expression.condition, 'inline while の条件が、コンパイルのときに決まりません。');
     if (captures && capturedType) {
-      if (fact.value === NULL) return { matches: false };
+      if (fact.value === NULL) return { matches: false, evaluate };
       this.checkNullableCapture(expression.capture, type);
       return {
         matches: true,
         binding: this.knownWhileCapture(expression.capture, capturedType, optionalPayload(fact.value), operand),
+        evaluate,
       };
     }
     if (captures && type.kind === 'error_union') {
       if (fact.value instanceof ErrorValue)
-        return { matches: false, binding: this.knownWhileCapture(expression.elseCapture, type.errorSet, fact.value) };
-      return { matches: true, binding: this.knownWhileCapture(expression.capture, type.payload, fact.value, operand) };
+        return {
+          matches: false,
+          binding: this.knownWhileCapture(expression.elseCapture, type.errorSet, fact.value),
+          evaluate,
+        };
+      return {
+        matches: true,
+        binding: this.knownWhileCapture(expression.capture, type.payload, fact.value, operand),
+        evaluate,
+      };
     }
-    return { matches: fact.value === true };
+    return { matches: fact.value === true, evaluate };
   }
 
   private knownWhileCapture(
@@ -2712,18 +2750,21 @@ export abstract class StatementCompiler extends CallCompiler {
       noreturn: boolean;
       asStatement: boolean;
       otherwiseBinding?: LocalBinding;
+      terminalCondition?: InlineWhileIteration['condition'];
     },
     count: number,
     runIteration: (frame: Frame, index: number) => Jump | { value: Value } | undefined,
     prepare?: (frame: Frame) => void
   ): { stmt: Stmt; value: TExpr } {
-    const { target, exhausted, asStatement, otherwiseBinding } = loop;
+    const { target, exhausted, asStatement, otherwiseBinding, terminalCondition } = loop;
     const end = exhausted ? expression.otherwise : undefined;
-    const otherwise = end
-      ? this.withCapture(otherwiseBinding ? { binding: otherwiseBinding } : undefined, () =>
-          this.branch(end, undefined, target.resultType, asStatement, false)
-        )
-      : undefined;
+    const { result: otherwise, replay: otherwiseSteps } = this.captureComptimeSteps(() =>
+      end
+        ? this.withCapture(otherwiseBinding ? { binding: otherwiseBinding } : undefined, () =>
+            this.branch(end, undefined, target.resultType, asStatement, false)
+          )
+        : undefined
+    );
     const valueType = asStatement ? VOID : this.loopType(target, otherwise?.value, !exhausted, expression);
     const otherwiseExec = otherwise?.stmt?.exec;
     const otherwiseValue = otherwise?.value ? this.coerce(otherwise.value, valueType, expression).eval : undefined;
@@ -2734,12 +2775,11 @@ export abstract class StatementCompiler extends CallCompiler {
         const completion = runIteration(frame, index);
         if (completion) return completion;
       }
+      terminalCondition?.(frame);
+      otherwiseSteps?.(frame);
       if (otherwiseBinding) frame.slots[otherwiseBinding.slot] = otherwiseBinding.value;
       try {
-        if (otherwiseExec) {
-          const completion = otherwiseExec(frame);
-          if (completion) return completion;
-        }
+        if (otherwiseExec) return otherwiseExec(frame);
         return otherwiseValue ? { value: otherwiseValue(frame) } : undefined;
       } finally {
         if (otherwiseBinding) frame.slots[otherwiseBinding.slot] = UNASSIGNED;
@@ -4269,10 +4309,11 @@ function loopExit(completion: Jump | undefined, id: object): Jump | { value: Val
 
 function runInlineWhileIteration(
   frame: Frame,
-  { body, continuation, binding }: InlineWhileIteration,
+  { condition, body, continuation, binding }: InlineWhileIteration,
   id: object,
   row: number | undefined
 ): Jump | { value: Value } | undefined {
+  condition?.(frame);
   if (binding) {
     frame.slots[binding.slot] = binding.value;
     frame.runtime.steps.stepBinding(row, bindingStoresAnswer(binding, frame));

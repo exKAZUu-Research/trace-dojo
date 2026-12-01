@@ -615,6 +615,29 @@ test('compile-time block traces refresh aggregate-held aliases through calls and
   expect(result.finalVars).toMatchObject({ bytes: [122, 120], result: 7 });
 });
 
+test('inline while traces each compile-time condition before its body or else', () => {
+  const source = `const std = @import("std");
+  pub fn main() void {
+    comptime var n: u8 = 0;
+    const final = inline while (comptime condition: {
+      n += 1;
+      break :condition n < 3;
+    }) {
+      std.debug.print("{d}", .{n});
+    } else n;
+    std.debug.print(" {d}", .{final});
+  }`;
+  const result = traceProgram('zig', source, source);
+  expect(result).toMatchObject({ stderr: '12 3', finalVars: { n: 3, final: 3 } });
+  expect(result.traceItems.filter((item) => item.line === 5 || item.line === 8)).toMatchObject([
+    { line: 5, vars: { n: 1 } },
+    { line: 8, vars: { n: 1 } },
+    { line: 5, vars: { n: 2 } },
+    { line: 8, vars: { n: 2 } },
+    { line: 5, vars: { n: 3 } },
+  ]);
+});
+
 test('native memory calls trace grouped writes to their compile-time destinations', () => {
   const source = `const std = @import("std");
   pub fn main() void {
