@@ -481,17 +481,12 @@ export abstract class CallBinder extends OperatorBinder {
 
   private argumentFits(arg: ArgumentInfo, type: Type, refKind: 'ref' | 'out' | 'in' | undefined): boolean {
     // A receiver that is no variable still fits a `ref` receiver, which then reports it (CS1510).
-    if (arg.isReceiver && refKind === 'ref')
-      return sameType(arg.expression.type, type) || arg.expression.type.kind === 'error';
+    if (arg.isReceiver && refKind === 'ref') return isVariableOfType(arg, type);
     // A `ref` argument may stand for an `in` or `ref readonly` parameter (C# 12), which Roslyn only warns of for `in`.
-    if (refKind === 'in' && arg.refKind === 'ref')
-      return sameType(arg.expression.type, type) || arg.expression.type.kind === 'error';
+    if (refKind === 'in' && arg.refKind === 'ref') return isVariableOfType(arg, type);
     if (this.isHandlerForRef(arg, refKind, type)) return true;
-    if (refKind === 'ref' || refKind === 'out') {
-      if (arg.refKind !== refKind) return false;
-      if (arg.isOutVar) return true;
-      return sameType(arg.expression.type, type) || arg.expression.type.kind === 'error';
-    }
+    if (refKind === 'ref' || refKind === 'out')
+      return arg.refKind === refKind && (arg.isOutVar || isVariableOfType(arg, type));
     if (arg.refKind === 'ref' || arg.refKind === 'out') return false;
     return this.implicitConversionOf(arg.expression, type) !== undefined;
   }
@@ -1773,6 +1768,11 @@ function isBetterCollectionType(a: Type, b: Type, converts: (from: Type, to: Typ
   if (aSpan === 'System.ReadOnlySpan`1' && bSpan === 'System.Span`1') return true;
   if (aSpan) return b.kind === 'array' || (b.kind === 'named' && !bSpan && ARRAY_INTERFACES.has(b.symbol.fullName));
   return !bSpan && converts(a, b);
+}
+
+/** Whether a variable argument has exactly a by-reference parameter's type, as passing it by reference needs. */
+function isVariableOfType(arg: ArgumentInfo, type: Type): boolean {
+  return sameType(arg.expression.type, type) || arg.expression.type.kind === 'error';
 }
 
 /** A handler conversion is better than any other for an interpolated string that is not constant (C# 10). */
