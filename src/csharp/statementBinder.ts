@@ -2411,13 +2411,7 @@ export abstract class StatementBinder extends PatternBinder {
         const patternLocals = new Set(sectionScope.locals);
         // Labels in a section belong to the switch block, which every section's `goto` may reach.
         this.predeclare(section.statements, sectionContext, scope);
-        for (const sectionStatement of section.statements)
-          if (sectionStatement.kind === 'localDeclaration' && sectionStatement.using)
-            this.error(
-              sectionStatement,
-              'CS8647',
-              'using 変数を switch セクションで直接使用することはできません (波かっこの使用をご検討ください)。'
-            );
+        this.reportSectionUsings(section.statements);
         const statements = this.bindStatements(section.statements, sectionContext);
         // The sections of a switch share one scope for the locals their statements declare (C# spec §13.8.3), while
         // the variables of a case's patterns belong to its section.
@@ -2440,6 +2434,17 @@ export abstract class StatementBinder extends PatternBinder {
       value.type.kind !== 'error' &&
       this.patternSpaces.isSubsumed(seen.handled, { kind: 'any', local: undefined, inputType: value.type });
     return { kind: 'switch', value, sections, temporary, isComplete, row: statement.row, step: 'none' };
+  }
+
+  /** A `using` declaration directly in a switch section has no block to end its scope (CS8647). */
+  private reportSectionUsings(statements: Statement[]): void {
+    for (const statement of statements)
+      if (statement.kind === 'localDeclaration' && statement.using)
+        this.error(
+          statement,
+          'CS8647',
+          'using 変数を switch セクションで直接使用することはできません (波かっこの使用をご検討ください)。'
+        );
   }
 
   /** Points each `goto case` and `goto default` of a switch at the section with that label. */
