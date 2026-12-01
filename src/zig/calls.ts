@@ -361,12 +361,14 @@ export abstract class CallCompiler extends ReflectionCompiler {
         `引数の数が合いません（${fnType.params.length} 個が必要ですが、${argumentsOfCall.length} 個です）。`
       );
     }
-    const args = argumentsOfCall.map((arg, index) => {
+    const args = this.compileOperands(argumentsOfCall, expression, (arg, index) => {
       const compiled = isTExpr(arg) ? arg : this.compile(arg, fnType.params[index]);
+      if (compiled.type.kind === 'noreturn') return compiled;
       return index === 0 && receiver
         ? this.bindReceiver(compiled, fnType.params[index], expression)
         : this.coerce(compiled, fnType.params[index], isTExpr(arg) ? arg.span : arg);
     });
+    if (!Array.isArray(args)) return this.completeWithTerminalOperand(expression, [callee], args);
     for (const arg of args) this.refuseComptimeVarReference(arg, arg.span);
     const evaluateCallee = callee.eval;
     const evaluators = valueEvaluators(args);
@@ -382,8 +384,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
   }
 
   private compileArgument(arg: Expression, declared: Type | undefined): TExpr {
-    const compiled = this.compile(arg, declared);
-    return declared ? this.coerce(compiled, declared, arg) : compiled;
+    return declared ? this.compileValueOperand(arg, declared) : this.compile(arg);
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps one operation of the interpreter in one place.
@@ -431,20 +432,17 @@ export abstract class CallCompiler extends ReflectionCompiler {
       declaredTypes.push(declared);
       const expected = signature?.genericParams?.[index] ?? signature?.params[index];
       const argumentType = expected && expected !== ANYTYPE ? expected : declared;
-      const bind = (): TExpr => {
-        let bound: TExpr;
-        if (index === 0 && receiver)
-          bound = this.bindReceiver(isTExpr(arg) ? arg : this.compile(arg, argumentType), argumentType, expression);
-        else if (isTExpr(arg)) bound = argumentType ? this.coerce(arg, argumentType, arg.span) : arg;
-        else if (params[index].isComptime || implicitComptime)
-          bound = this.comptimeValue(() => this.compileArgument(arg, argumentType), arg);
-        else bound = this.compileArgument(arg, argumentType);
-        return declared && argumentType !== declared ? this.coerce(bound, declared, bound.span) : bound;
-      };
+      const bind = (): TExpr =>
+        this.bindDeclarationArgument(arg, argumentType, declared, expression, {
+          receiver: index === 0 && receiver !== undefined,
+          comptime: params[index].isComptime || implicitComptime,
+        });
       const lowered: { result: TExpr; conditionalExit: boolean } | undefined =
         inline && !atCompileTime ? this.collectOperandExits(bind, conditionalExit) : undefined;
       conditionalExit = lowered?.conditionalExit ?? false;
       const bound = lowered?.result ?? bind();
+      if (bound.type.kind === 'noreturn' && (!params[index].isComptime || this.readsComptimeVarLive()))
+        return this.completeWithTerminalOperand(expression, args, bound);
       if (params[index].isComptime && !staticResultOf(bound))
         this.error(
           bound.span,
@@ -501,6 +499,24 @@ export abstract class CallCompiler extends ReflectionCompiler {
     return signature && signature.returnType !== ANYTYPE
       ? this.coerce(result, signature.returnType, expression)
       : result;
+  }
+
+  private bindDeclarationArgument(
+    arg: Expression | TExpr,
+    expected: Type | undefined,
+    declared: Type | undefined,
+    span: Span,
+    options: { receiver: boolean; comptime: boolean }
+  ): TExpr {
+    let bound: TExpr;
+    if (options.receiver) bound = this.bindReceiver(isTExpr(arg) ? arg : this.compile(arg, expected), expected, span);
+    else if (isTExpr(arg))
+      bound = expected && arg.type.kind !== 'noreturn' ? this.coerce(arg, expected, arg.span) : arg;
+    else if (options.comptime) bound = this.comptimeValue(() => this.compileArgument(arg, expected), arg);
+    else bound = this.compileArgument(arg, expected);
+    return declared && expected !== declared && bound.type.kind !== 'noreturn'
+      ? this.coerce(bound, declared, bound.span)
+      : bound;
   }
 
   private checkImplicitComptimeCall(span: Span): void {
@@ -752,26 +768,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const { returnType, inferredErrors } = this.inParameterScope(
       decl,
       paramTypes,
-      () => {
-        const declared = this.specializedReturnType(this.declarationTypes.get(decl), signature);
-        const payload =
-          declared && declared !== ANYTYPE
-            ? syntax.inferredErrorSet && declared.kind === 'error_union'
-              ? declared.payload
-              : declared
-            : this.compileType(syntax.returnType);
-        if (!syntax.inferredErrorSet) return { returnType: payload, inferredErrors: undefined };
-        // A function that is not generic has one inferred error set, which its type and its body's analysis share.
-        if (declared && declared !== ANYTYPE && declared.kind === 'error_union' && declared.errorSet.resolved === false)
-          return { returnType: declared, inferredErrors: declared.errorSet };
-        const errors: ErrorSetType = {
-          kind: 'error_set',
-          names: new Set(),
-          inferredFrom: syntax.name,
-          resolved: false,
-        };
-        return { returnType: errorUnionOf(errors, payload), inferredErrors: errors };
-      },
+      () => this.instantiatedResultType(decl, signature),
       comptimeArgs
     );
     const instance = new FunctionInstance(syntax.name, paramTypes, returnType);
@@ -799,6 +796,26 @@ export abstract class CallCompiler extends ReflectionCompiler {
     if (!inlineCall && this.resolvingFields > 0) this.pendingBodies.push(analyze);
     else analyze();
     return instance;
+  }
+
+  private instantiatedResultType(
+    decl: Extract<Decl, { kind: 'fn' }>,
+    signature: FnType | undefined
+  ): { returnType: Type; inferredErrors?: ErrorSetType } {
+    const { syntax } = decl;
+    const declared = this.specializedReturnType(this.declarationTypes.get(decl), signature);
+    const type = declared && declared !== ANYTYPE ? declared : this.compileType(syntax.returnType);
+    if (!syntax.inferredErrorSet) return { returnType: type };
+    if (declared?.kind === 'error_union' && declared.errorSet.resolved === false)
+      return { returnType: declared, inferredErrors: declared.errorSet };
+    const payload = declared?.kind === 'error_union' ? declared.payload : type;
+    const errors: ErrorSetType = {
+      kind: 'error_set',
+      names: new Set(),
+      inferredFrom: syntax.name,
+      resolved: false,
+    };
+    return { returnType: errorUnionOf(errors, payload), inferredErrors: errors };
   }
 
   protected analyzeCompileTimeCall<T>(run: () => T): T {

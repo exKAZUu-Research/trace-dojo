@@ -10692,6 +10692,27 @@ pub fn main() void { run() catch {}; }`;
   }
 );
 
+test.each(['', 'var indirect: *const fn (u8, u8) error{Other}!void = work; _ = &indirect;'])(
+  'call arguments propagate before admitting the callee error set (%s)',
+  (functionPointer) => {
+    const source = `const std = @import("std");
+fn prefix() u8 { std.debug.print("prefix|", .{}); return 7; }
+fn work(_: u8, _: u8) error{Other}!void { return error.Other; }
+fn run() error{Bad}!void {
+    const missing: error{Bad}!u8 = error.Bad;
+    errdefer std.debug.print("cleanup|", .{});
+    ${functionPointer}
+    try ${functionPointer ? 'indirect' : 'work'}(prefix(), try missing);
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+    expect(executeProgram('zig', source)).toMatchObject({
+      kind: 'executed',
+      stderr: 'prefix|cleanup|Bad',
+      uncaughtException: undefined,
+    });
+  }
+);
+
 test('@call forwards compile-time and runtime tuple fields to supported library functions', () => {
   const program = `const std = @import("std");
 pub fn main() void {
