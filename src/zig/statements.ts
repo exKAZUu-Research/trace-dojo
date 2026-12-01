@@ -2804,13 +2804,7 @@ export abstract class StatementCompiler extends CallCompiler {
         if (otherwiseBinding) frame.slots[otherwiseBinding.slot] = UNASSIGNED;
       }
     };
-    const run = restore
-      ? (frame: Frame): Jump | { value: Value } | undefined => {
-          const result = runLoop(frame);
-          if (!(result instanceof Jump) || result.kind !== 'return') restore(frame);
-          return result;
-        }
-      : runLoop;
+    const run = restore ? (frame: Frame) => completeUnrolledTrace(frame, runLoop, restore) : runLoop;
     const stmt: Stmt = {
       exec: (frame) => {
         const result = run(frame);
@@ -4331,6 +4325,22 @@ function loopExit(completion: Jump | undefined, id: object): Jump | { value: Val
   if (!completion) return undefined;
   if (completion.target !== id) return completion;
   return completion.kind === 'break' ? { value: completion.value } : undefined;
+}
+
+function completeUnrolledTrace(
+  frame: Frame,
+  run: (frame: Frame) => Jump | { value: Value } | undefined,
+  restore: Exec
+): Jump | { value: Value } | undefined {
+  let completion: Jump | { value: Value } | undefined;
+  try {
+    completion = run(frame);
+  } catch (error) {
+    if (!(error instanceof Jump)) throw error;
+    completion = error;
+  }
+  if (!(completion instanceof Jump) || completion.kind !== 'return') restore(frame);
+  return completion;
 }
 
 function runInlineWhileIteration(

@@ -645,6 +645,28 @@ test('inline while traces each compile-time condition before its body or else', 
   ]);
 });
 
+test('an inline condition can jump to an enclosing block with its compile-time values intact', () => {
+  const source = `const std = @import("std");
+  fn run(stop: bool) void {
+    comptime var n: u8 = 0;
+    const selected = outer: {
+      inline while (check: {
+        if (stop) break :outer @as(u8, 9);
+        break :check comptime count: { n += 1; break :count n < 3; };
+      }) {}
+      break :outer @as(u8, 7);
+    };
+    std.debug.print("{d}/{d}|", .{selected, n});
+  }
+  pub fn main() void { run(true); run(false); }`;
+  const result = traceProgram('zig', source, source);
+  expect(result).toMatchObject({ stderr: '9/3|7/3|' });
+  expect(result.traceItems.filter((item) => item.line === 11)).toMatchObject([
+    { vars: { n: 3, selected: 9, stop: true } },
+    { vars: { n: 3, selected: 7, stop: false } },
+  ]);
+});
+
 test('native memory calls trace grouped writes to their compile-time destinations', () => {
   const source = `const std = @import("std");
   pub fn main() void {
