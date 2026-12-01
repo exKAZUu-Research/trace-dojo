@@ -26,7 +26,7 @@ import { ErrorValue, NativeHandle, Pointer, type Slice, type Value, ZArray, ZStr
 import { addDirMembers, DIR, FILE_KIND, FILE_STAT, fileDescriptor, openFileLength } from './dir';
 import { configureIo, FILE_READER, LIMIT, READER, readerValue } from './files';
 import { ALLOCATOR, allocatorMembers, ARENA_ALLOCATOR, arenaValue, heapNamespace } from './heap';
-import { asyncMember, futureType, GROUP } from './ioAsync';
+import { asyncMember, CANCELABLE, CONCURRENT_ERROR, futureType, GROUP } from './ioAsync';
 import { FILE_OPEN_ERROR, FILE_STAT_ERROR, fileSystemErrorSet } from './ioErrors';
 import {
   addMembers,
@@ -351,6 +351,8 @@ function addIoMembers(): void {
     Dir: typeMember(() => DIR),
     Limit: typeMember(() => LIMIT),
     Group: typeMember(() => GROUP),
+    Cancelable: typeMember(() => CANCELABLE),
+    ConcurrentError: typeMember(() => CONCURRENT_ERROR),
     Future: fnMember('std.Io.Future', (sema, call) => {
       const [result] = expectArgs(sema, call, 1, 'std.Io.Future');
       return known(TYPE, futureType(sema.compileType(result)), call.span);

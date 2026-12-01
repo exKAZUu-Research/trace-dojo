@@ -5,6 +5,9 @@ import { type Pointer, ZStruct } from '../values';
 import { IO_TYPE, receiverMethod } from './files';
 import { addMembers, compileArgs, expectArgs, fnMember, type Member, nativeStruct, receiverAddress } from './native';
 
+export const CANCELABLE = errorSetOf(['Canceled']);
+export const CONCURRENT_ERROR = errorSetOf(['ConcurrencyUnavailable']);
+
 // Asynchronous calls --------------------------------------------------------------------------------------------------
 
 const futures = new WeakMap<Type, StructType>();
@@ -53,7 +56,7 @@ export function asyncMember(name: 'async' | 'concurrent'): () => Member {
     const future = futureType(result.type);
     const evaluateIo = io.eval;
     const evaluate = result.eval;
-    const type = name === 'async' ? future : errorUnionOf(errorSetOf(['ConcurrencyUnavailable']), future);
+    const type = name === 'async' ? future : errorUnionOf(CONCURRENT_ERROR, future);
     return runtime(
       type,
       (frame) => {
@@ -66,7 +69,7 @@ export function asyncMember(name: 'async' | 'concurrent'): () => Member {
 }
 
 /** What a group's task returns: only `error.Canceled`, which the group drops, may fail it. */
-const GROUP_TASK_RESULT = errorUnionOf(errorSetOf(['Canceled']), VOID);
+const GROUP_TASK_RESULT = errorUnionOf(CANCELABLE, VOID);
 
 /** `std.Io.Group`, whose tasks `async` runs to their end when they start. */
 export const GROUP: StructType = nativeStruct('Io.Group', {}, [{ name: 'state', type: USIZE, hasDefault: false }]);
@@ -75,7 +78,7 @@ addMembers(GROUP, {
   init: () => ({ type: GROUP, value: new ZStruct([0n]) }),
   async: groupStart('async'),
   concurrent: groupStart('concurrent'),
-  await: groupFinish('await', errorUnionOf(errorSetOf(['Canceled']), VOID)),
+  await: groupFinish('await', GROUP_TASK_RESULT),
   cancel: groupFinish('cancel', VOID),
 });
 
@@ -89,7 +92,7 @@ function groupStart(name: 'async' | 'concurrent'): () => Member {
     const [io] = compileArgs(sema, [ioArg], [IO_TYPE()]);
     const result = startedCall(sema, functionArg, argsArg, call.span);
     const evaluators = [pointer, io, result].map((arg) => arg.eval);
-    const type = name === 'async' ? VOID : errorUnionOf(errorSetOf(['ConcurrencyUnavailable']), VOID);
+    const type = name === 'async' ? VOID : errorUnionOf(CONCURRENT_ERROR, VOID);
     sema.coerce(result, GROUP_TASK_RESULT, call.span);
     return runtime(
       type,
