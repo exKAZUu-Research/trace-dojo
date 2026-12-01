@@ -948,6 +948,20 @@ function listTransferMethods(
     method('splice', [constIterator, otherType], VOID, (self, [at, other]) => {
       spliceAll(self, positionOf(self, at), (other as Ptr).read() as SequenceValue);
     });
+    method('splice', [constIterator, otherType, constIterator], VOID, (self, [at, other, it]) => {
+      const source = (other as Ptr).read() as SequenceValue;
+      const from = positionOf(source, it, false);
+      spliceRange(self, positionOf(self, at), source, from, from + 1);
+    });
+    method(
+      'splice',
+      [constIterator, otherType, constIterator, constIterator],
+      VOID,
+      (self, [at, other, first, last]) => {
+        const source = (other as Ptr).read() as SequenceValue;
+        spliceRange(self, positionOf(self, at), source, ...rangePositions(source, first, last));
+      }
+    );
     method('merge', [otherType], VOID, (self, [other], frame) => {
       if (!less) throw new CppRuntimeError('custom', `${typeName(element)} の値は < で比べられません。`);
       const middle = self.length;
@@ -1001,11 +1015,20 @@ function listTransferMethods(
 
 /** Moves the nodes of another list before a position, keeping their elements' objects and iterators. */
 function spliceAll(self: SequenceValue, index: number, other: SequenceValue): void {
-  if (other === self || other.length === 0) return;
+  spliceRange(self, index, other, 0, other.length);
+}
+
+/** Moves the nodes `[from, to)` of a list, which may be this one, before a position of this list. */
+function spliceRange(self: SequenceValue, index: number, other: SequenceValue, from: number, to: number): void {
+  if (other === self) {
+    if (index < from) self.moveNodesBefore(from, to, index);
+    else if (index > to) self.moveNodesBefore(to, index, from);
+    return;
+  }
+  if (from === to) return;
   const start = self.length;
-  const count = other.length;
-  other.transferNodesTo(self, 0, count);
-  if (index < start) self.moveNodesBefore(start, start + count, index);
+  other.transferNodesTo(self, from, to - from);
+  if (index < start) self.moveNodesBefore(start, start + to - from, index);
 }
 
 function removeListRuns(
