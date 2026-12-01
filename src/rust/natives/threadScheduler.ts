@@ -1,14 +1,6 @@
-import type { Span } from '../ast';
-import { Deadlock, isProgramPanic, type Runtime, type RustPanic, UnsupportedAtRun } from '../runtime';
-import { type CellBox, type ChannelEnd, ThreadHandle, type Value } from '../values';
+import { Deadlock, isProgramPanic, type RustPanic, UnsupportedAtRun } from '../runtime';
+import { type CellBox, ThreadHandle, type Value } from '../values';
 import type { NativeContext } from './support';
-
-interface DeferredSend {
-  channel: ChannelEnd;
-  requiredReceives: number;
-  span: Span;
-  previous?: DeferredSend;
-}
 
 /**
  * The threads of a run, which run one at a time by a fixed rule, since the interpreter runs one thread of JavaScript:
@@ -33,46 +25,8 @@ export class Scheduler {
   panicked = false;
   /** The locks a thread has taken, of which those with holders are held. */
   readonly locks = new Set<CellBox>();
-  /**
-   * The threads that sent past a channel's bound while its receiver waited below, each with that send's place: in Rust
-   * the send waits for the receive, so subsequent I/O can expose an order this scheduler cannot preserve.
-   */
-  private readonly sentAhead = new Map<number, DeferredSend>();
-
   /** The spawned threads that have slept, whose next sleep is a polling loop's. */
   private readonly slept = new Set<number>();
-
-  constructor(private readonly runtime: Runtime) {}
-
-  /** Notes that the running thread sent past a channel's bound, at `span`. */
-  sendAhead(channel: ChannelEnd, bound: number, span: Span): void {
-    const current = this.running.at(-1) ?? 1;
-    const previous = this.sentAhead.get(current);
-    this.sentAhead.set(current, {
-      channel,
-      requiredReceives: channel.received + channel.queue.length + 1 - bound,
-      span,
-      previous: previous?.channel === channel ? previous.previous : previous,
-    });
-  }
-
-  /** Checks observable I/O after a send whose order against the receiver cannot be preserved. */
-  checkIoOrder(operation: '出力' | 'ファイルを操作'): void {
-    const current = this.running.at(-1) ?? 1;
-    let send = this.sentAhead.get(current);
-    while (send && send.channel.received >= send.requiredReceives) {
-      this.runtime.spend();
-      send = send.previous;
-    }
-    if (send) {
-      this.sentAhead.set(current, send);
-      throw new UnsupportedAtRun(
-        `上限を超えて送ったスレッドが、受け取られる前に${operation}することは、この採点環境では使えません。`,
-        send.span
-      );
-    }
-    this.sentAhead.delete(current);
-  }
 
   /** Whether the running thread is a spawned one sleeping for the first time, noting that it has slept. */
   firstSleep(): boolean {
@@ -90,6 +44,16 @@ export class Scheduler {
       else if (cell.holders.includes(current)) return true;
     }
     return false;
+  }
+
+  waitUntil(ctx: NativeContext, ready: () => boolean, unsupported: string, blocked: string): void {
+    this.waiting(ready, () => {
+      while (!ready()) {
+        if (this.runNext(ctx)) continue;
+        if (this.belowCouldGoOn()) throw new UnsupportedAtRun(unsupported, ctx.span);
+        deadlock(ctx, blocked);
+      }
+    });
   }
 
   /**
@@ -124,8 +88,6 @@ export class Scheduler {
 
   spawn(run: () => Value): ThreadHandle {
     const thread = new ThreadHandle(this.nextId++, run);
-    const send = this.sentAhead.get(this.running.at(-1) ?? 1);
-    if (send) this.sentAhead.set(thread.id, send);
     this.pending.set(thread.id, thread);
     return thread;
   }
@@ -147,7 +109,6 @@ export class Scheduler {
       thread.complete('panicked', error.message);
       ctx.runtime.write('stderr', this.panicText(error, thread.id));
     } finally {
-      this.sentAhead.delete(thread.id);
       ctx.runtime.unwinding = parentUnwinding;
       this.running.pop();
     }

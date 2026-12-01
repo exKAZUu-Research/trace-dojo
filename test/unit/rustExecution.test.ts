@@ -9451,6 +9451,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program; threads run in a fixed order.
+test.each([
+  ['the rendezvous channel', '', { kind: 'executed', stdout: 'sent\n7\n' }],
+  ['the start channel', 'ready.recv().unwrap();', { kind: 'compileError', diagnostics: [{ row: 6 }] }],
+])('a rendezvous send while the caller waits on %s', (_name, firstReceive, expected) => {
+  const program = `use std::sync::mpsc;
+fn main() {
+    let (start, ready) = mpsc::channel();
+    let (tx, rx) = mpsc::sync_channel(0);
+    let worker = std::thread::spawn(move || {
+        start.send(()).unwrap();
+        tx.send(7).unwrap();
+        println!("sent");
+    });
+    ${firstReceive}
+    println!("{}", rx.recv().unwrap());
+    worker.join().unwrap();
+}`;
+  expect(executeProgram('rust', program)).toMatchObject(expected);
+});
+
 test('threads run when joined, waited for on a channel, or let run by sleep, sharing data through Arc and Mutex', () => {
   const program = `use std::sync::{mpsc, Arc, Mutex};
 use std::thread;

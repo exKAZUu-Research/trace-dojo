@@ -33,7 +33,7 @@ import {
 import { deadlock, Scheduler } from './threadScheduler';
 
 function scheduler(ctx: NativeContext): Scheduler {
-  ctx.runtime.scheduler ??= new Scheduler(ctx.runtime);
+  ctx.runtime.scheduler ??= new Scheduler();
   return ctx.runtime.scheduler;
 }
 
@@ -150,7 +150,7 @@ export function withDebugLock<T>(runtime: Runtime, cell: CellBox, mutable: boole
 }
 
 function acquireAvailableLock(runtime: Runtime, target: CellBox, mutable: boolean): BorrowGuard {
-  const threads = (runtime.scheduler ??= new Scheduler(runtime));
+  const threads = (runtime.scheduler ??= new Scheduler());
   const current = threads.running.at(-1) ?? 1;
   target.borrows = mutable ? -1 : target.borrows + 1;
   target.holders.push(current);
@@ -196,20 +196,11 @@ function waitForNotification(ctx: NativeContext, condvar: StructValue): void {
   waiters.push(waiter);
   const threads = scheduler(ctx);
   try {
-    threads.waiting(
+    threads.waitUntil(
+      ctx,
       () => waiter.notified,
-      () => {
-        while (!waiter.notified) {
-          if (threads.runNext(ctx)) continue;
-          if (threads.belowCouldGoOn()) {
-            throw new UnsupportedAtRun(
-              '途中で待っているスレッドが通知するのを待つ Condvar は、この採点環境では使えません。',
-              ctx.span
-            );
-          }
-          deadlock(ctx, 'デッドロックしました（通知するスレッドがないまま、Condvar を待っています）。');
-        }
-      }
+      '途中で待っているスレッドが通知するのを待つ Condvar は、この採点環境では使えません。',
+      'デッドロックしました（通知するスレッドがないまま、Condvar を待っています）。'
     );
   } finally {
     if (!waiter.notified) waiters.splice(waiters.indexOf(waiter), 1);
@@ -229,43 +220,36 @@ function notifyCondvar(condvar: Value, all: boolean): Value {
 function receive(ctx: NativeContext, receiver: Value): Value | undefined {
   const channel = deref(receiver) as ChannelEnd;
   const threads = scheduler(ctx);
-  return threads.waiting(
-    () => channel.queue.length > 0 || channel.senders === 0,
-    () => {
-      while (channel.queue.length === 0) {
-        if (channel.senders === 0) return;
-        if (threads.runNext(ctx)) continue;
-        if (threads.belowCouldGoOn()) {
-          throw new UnsupportedAtRun(
-            '途中で待っているスレッドが送るのを待つ受信は、この採点環境では使えません。',
-            ctx.span
-          );
-        }
-        deadlock(ctx, 'デッドロックしました（送信側が残ったまま、送るスレッドがないチャンネルを待っています）。');
-      }
-      return channel.take();
-    }
+  if (channel.queue.length > 0) return channel.take();
+  channel.whileReceiving(() =>
+    threads.waitUntil(
+      ctx,
+      () => channel.queue.length > 0 || channel.senders === 0,
+      '途中で待っているスレッドが送るのを待つ受信は、この採点環境では使えません。',
+      'デッドロックしました（送信側が残ったまま、送るスレッドがないチャンネルを待っています）。'
+    )
   );
+  return channel.queue.length > 0 ? channel.take() : undefined;
 }
 
-/**
- * `SyncSender::send`: while the channel holds its bound, the threads waiting run, as one of them would receive; a
- * rendezvous (`sync_channel(0)`) waits until its message is taken. With no thread to run, the wait would never end;
- * with a thread below that could receive, the channel overfills and subsequent stream output or file access is checked.
- */
 function syncSend(ctx: NativeContext, channel: ChannelEnd, message: Value): Value {
   if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
   const bound = channel.bound ?? 0;
-  const roomy = (): boolean => channel.receiverDropped || channel.queue.length < Math.max(bound, 1);
+  const roomy = (): boolean => {
+    const reserved = channel.waitingReceipt === channel.received + 1 ? 1 : 0;
+    return channel.receiverDropped || channel.queue.length < Math.max(bound + reserved, 1);
+  };
   waitForReceiver(ctx, roomy);
-  if (!roomy()) scheduler(ctx).sendAhead(channel, bound, ctx.span);
   if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
   channel.queue.push(message);
   if (bound === 0) {
     const position = channel.received + channel.queue.length;
     channel.waitingSends.add(position);
     try {
-      waitForReceiver(ctx, () => channel.receiverDropped || channel.received >= position);
+      waitForReceiver(
+        ctx,
+        () => channel.receiverDropped || channel.received >= position || channel.waitingReceipt === position
+      );
       if (channel.received < position && channel.receiverDropped) {
         return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
       }
@@ -276,19 +260,13 @@ function syncSend(ctx: NativeContext, channel: ChannelEnd, message: Value): Valu
   return ok(ctx, UNIT_VALUE);
 }
 
-/**
- * Lets the waiting threads run until `ready`, or until a thread below could receive, which a thread running on top of
- * it cannot pause for. A rendezvous's message then counts as taken at once, which Rust's order allows.
- */
 function waitForReceiver(ctx: NativeContext, ready: () => boolean): void {
-  const threads = scheduler(ctx);
-  threads.waiting(ready, () => {
-    while (!ready()) {
-      if (threads.runNext(ctx)) continue;
-      if (threads.belowCouldGoOn()) return;
-      deadlock(ctx, 'デッドロックしました（受け取るスレッドがないまま、いっぱいのチャンネルに送ろうとしています）。');
-    }
-  });
+  scheduler(ctx).waitUntil(
+    ctx,
+    ready,
+    '途中で待っているスレッドの受信を待つ送信は、この採点環境では使えません。',
+    'デッドロックしました（受け取るスレッドがないまま、いっぱいのチャンネルに送ろうとしています）。'
+  );
 }
 
 export function receiverIter(ctx: NativeContext, receiver: Value, waits: boolean): IterValue {
@@ -472,9 +450,11 @@ define({
     const threads = scheduler(ctx);
     if (
       channel.senders > 0 &&
-      threads.waiting(
-        () => true,
-        () => threads.runNext(ctx)
+      channel.whileReceiving(() =>
+        threads.waiting(
+          () => true,
+          () => threads.runNext(ctx)
+        )
       ) &&
       queue.length > 0
     ) {

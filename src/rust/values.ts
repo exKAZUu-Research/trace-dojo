@@ -527,13 +527,9 @@ const BUF_WRITER_CAPACITY = 8 * 1024;
 
 export class BufferedWriter {
   private readonly pending: number[] = [];
-  constructor(
-    private readonly checkOrder: () => void,
-    private readonly writeInner: (bytes: Uint8Array) => Value | undefined
-  ) {}
+  constructor(private readonly writeInner: (bytes: Uint8Array) => Value | undefined) {}
 
   write(bytes: Uint8Array): Value | undefined {
-    if (bytes.length > 0) this.checkOrder();
     if (this.pending.length + bytes.length > BUF_WRITER_CAPACITY) {
       const error = this.flush();
       if (error) return error;
@@ -565,6 +561,17 @@ export class ChannelEnd {
     /** For a `sync_channel`, how many messages the channel holds before a send waits. */
     readonly bound?: number
   ) {}
+
+  waitingReceipt?: number;
+
+  whileReceiving<T>(wait: () => T): T {
+    this.waitingReceipt = this.received + 1;
+    try {
+      return wait();
+    } finally {
+      this.waitingReceipt = undefined;
+    }
+  }
 
   /** The next message, taken. */
   take(): Value {

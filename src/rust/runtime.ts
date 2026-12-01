@@ -312,18 +312,11 @@ export class Runtime implements TracedRuntime<Frame> {
     this.spend(Math.floor(length / 64) - Math.floor((length - written) / 64));
   }
 
-  get files(): ProgramIO['files'] {
-    this.scheduler?.checkIoOrder('ファイルを操作');
-    return this.io.files;
-  }
-
   write(stream: 'stdout' | 'stderr', text: string): void {
-    if (text !== '') this.scheduler?.checkIoOrder('出力');
     this.io[stream].write(this.outputDecoders[stream].decode() + text);
   }
 
   writeBytes(stream: 'stdout' | 'stderr', bytes: Uint8Array): void {
-    if (bytes.length > 0) this.scheduler?.checkIoOrder('出力');
     this.io[stream].write(this.outputDecoders[stream].decode(bytes, { stream: true }));
   }
 
