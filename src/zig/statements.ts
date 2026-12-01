@@ -2316,7 +2316,21 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   private tryReusableComptimeLoop<T>(expression: ExpressionOf<'while' | 'for'>, lower: () => T): T | undefined {
-    if (!reusableComptimeLoopSyntax(expression, () => this.spendCompilation())) return undefined;
+    const declared = new Set<string>();
+    const referenced = new Set<string>();
+    if (!reusableComptimeLoopSyntax(expression, declared, referenced, () => this.spendCompilation())) return undefined;
+    for (const name of referenced) {
+      if (declared.has(name)) continue;
+      const binding = this.lookup(name);
+      if (
+        binding?.kind !== 'local' ||
+        binding.comptimeCell ||
+        !isScalarType(binding.type) ||
+        binding.type.kind === 'enum' ||
+        binding.type.kind === 'error_set'
+      )
+        return undefined;
+    }
     try {
       return this.withUnstagedComptime(lower);
     } catch (error) {
@@ -4075,46 +4089,58 @@ function runInlineWhileIteration(
 }
 
 const reusableComptimeLoopKinds = new Set([
-  'arrayInit',
   'assign',
   'binary',
   'block',
+  'builtinType',
   'bool',
   'break',
   'continue',
-  'deref',
   'expression',
-  'field',
   'float',
   'for',
   'identifier',
   'if',
-  'index',
   'integer',
   'null',
   'paren',
-  'slice',
   'unary',
   'undefined',
-  'unwrap',
   'var',
   'while',
 ]);
 
-function reusableComptimeLoopSyntax(node: unknown, spend: () => void): boolean {
+function reusableComptimeLoopSyntax(
+  node: unknown,
+  declared: Set<string>,
+  referenced: Set<string>,
+  spend: () => void
+): boolean {
   if (!node || typeof node !== 'object') return true;
   spend();
   if ('kind' in node) {
     if (!reusableComptimeLoopKinds.has(String(node.kind))) return false;
     if ((node.kind === 'break' || node.kind === 'continue') && 'label' in node && node.label) return false;
+    if (node.kind === 'identifier') {
+      const identifier = node as ExpressionOf<'identifier'>;
+      if (!isDiscardName(identifier)) referenced.add(identifier.name);
+    }
     if (node.kind === 'var') {
       const declaration = node as Extract<Statement, { kind: 'var' }>;
       const type = declaration.type;
       if (declaration.isComptime || declaration.alignment || declaration.addressSpace) return false;
-      if (type && (type.kind !== 'identifier' || !primitiveType(type.name))) return false;
+      if (type) {
+        const primitive =
+          type.kind === 'identifier' || type.kind === 'builtinType' ? primitiveType(type.name) : undefined;
+        if (!primitive || !isScalarType(primitive)) return false;
+      }
+      declared.add(declaration.name);
+      return Object.entries(node).every(
+        ([key, child]) => key === 'type' || reusableComptimeLoopSyntax(child, declared, referenced, spend)
+      );
     }
   }
-  return Object.values(node).every((child) => reusableComptimeLoopSyntax(child, spend));
+  return Object.values(node).every((child) => reusableComptimeLoopSyntax(child, declared, referenced, spend));
 }
 
 function forIterationCount(operands: readonly ForOperand[], values: readonly Value[], frame: Frame): bigint {
