@@ -39,8 +39,9 @@ import {
  * run, as the process ends with `main`.
  */
 export class Scheduler {
-  private readonly threads: ThreadHandle[] = [];
+  private readonly pending = new Map<number, ThreadHandle>();
   private nextId = 2;
+  private nextPendingId = this.nextId;
   /** The ids of the threads running, the innermost last; `main` is thread 1. */
   readonly running: number[] = [1];
   /**
@@ -129,7 +130,7 @@ export class Scheduler {
 
   spawn(run: () => Value): ThreadHandle {
     const thread = new ThreadHandle(this.nextId++, run);
-    this.threads.push(thread);
+    this.pending.set(thread.id, thread);
     return thread;
   }
 
@@ -137,6 +138,8 @@ export class Scheduler {
   run(ctx: NativeContext, thread: ThreadHandle): void {
     if (thread.state === 'running') this.joinRunning(ctx, thread);
     if (thread.state !== 'pending') return;
+    this.pending.delete(thread.id);
+    if (this.pending.size === 0) this.nextPendingId = this.nextId;
     thread.state = 'running';
     this.running.push(thread.id);
     const parentUnwinding = ctx.runtime.unwinding;
@@ -172,10 +175,15 @@ export class Scheduler {
 
   /** Runs the thread spawned first among those waiting, telling whether there was one. */
   runNext(ctx: NativeContext): boolean {
-    const next = this.threads.find((thread) => thread.state === 'pending');
-    if (!next) return false;
-    this.run(ctx, next);
-    return true;
+    while (this.nextPendingId < this.nextId) {
+      ctx.runtime.spend();
+      const next = this.pending.get(this.nextPendingId++);
+      if (next) {
+        this.run(ctx, next);
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Runs every thread waiting, as a thread that sleeps or yields lets them, telling whether one ran. */
