@@ -10058,6 +10058,17 @@ pub fn main() void {
   expect(rows(quota)).toEqual([1]);
 });
 
+test('@call forwards compile-time and runtime tuple fields to supported library functions', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    var input = [_]u8{'a'};
+    const same = @call(.auto, std.mem.eql, .{ u8, &input, "a" });
+    const different = @call(.compile_time, std.mem.eql, .{ u8, "a", "b" });
+    std.debug.print("{} {}", .{ same, different });
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'true false' });
+});
+
 test('pointers into a comptime var read its value where they stand and store as the variable does', () => {
   const program = `const std = @import("std");
 const S = struct { a: i32, b: [3]u8 };

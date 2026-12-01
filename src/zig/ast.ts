@@ -1,3 +1,5 @@
+import type { TExpr } from './semaBase';
+
 /** Where a construct starts and ends in the source, by 0-based rows and columns. */
 export interface Span {
   row: number;
@@ -160,6 +162,7 @@ export interface PointerQualifiers {
 
 export type Expression = Span &
   (
+    | { kind: 'compiled'; expression: TExpr }
     | { kind: 'integer'; value: bigint }
     | { kind: 'float'; text: string }
     | { kind: 'character'; value: bigint }

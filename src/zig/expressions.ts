@@ -167,6 +167,9 @@ export abstract class ExpressionCompiler extends SemaBase {
   compile(expression: Expression, resultType?: Type): TExpr {
     this.compilationBudget.spend();
     switch (expression.kind) {
+      case 'compiled': {
+        return expression.expression;
+      }
       case 'integer':
       case 'character': {
         return known(COMPTIME_INT, expression.value, expression);

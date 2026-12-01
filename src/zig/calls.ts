@@ -38,7 +38,7 @@ import {
   typeName,
   VOID,
 } from './types';
-import { FnValue, Pointer, type Value } from './values';
+import { FnValue, Pointer, UNASSIGNED, type Value } from './values';
 
 /** The value of `std.lang.CallModifier.compile_time`, the seventh of its fields. */
 const COMPILE_TIME_MODIFIER = 6n;
@@ -79,39 +79,52 @@ export abstract class CallCompiler extends ReflectionCompiler {
       this.coerce(this.compile(args[0], modifierType), modifierType, args[0]),
       '呼び出し方'
     );
-    const tuple = this.compile(args[2]);
+    const compile = (): TExpr => this.compileTupleCall(args[1], args[2], expression, resultType);
+    return modifier === COMPILE_TIME_MODIFIER ? this.comptimeValue(compile, expression) : compile();
+  }
+
+  private compileTupleCall(
+    callee: Expression,
+    tupleSyntax: Expression,
+    span: Span,
+    resultType: Type | undefined
+  ): TExpr {
+    const target = this.compile(callee);
+    const tuple = this.compile(tupleSyntax);
     if (tuple.type.kind !== 'struct' || !tuple.type.isTuple)
-      return this.error(args[2], '@call の引数は、.{ 1, 2 } のようなタプルにしてください。');
-    const fields = this.structFields(tuple.type, args[2]);
-    // A runtime tuple is evaluated once into a slot that each argument reads, as Zig evaluates the tuple as one value.
+      return this.error(tupleSyntax, '@call の引数は、.{ 1, 2 } のようなタプルにしてください。');
+    const fields = this.structFields(tuple.type, tupleSyntax);
     const slot = tuple.known ? undefined : this.localSlot();
-    const source = slot === undefined ? tuple : runtime(tuple.type, (frame) => frame.slots[slot], args[2]);
-    const elements = fields.map((field, index) => this.tupleElement(source, index, field, args[2]));
+    const calleeSlot = slot === undefined || target.known ? undefined : this.localSlot();
+    const source = slot === undefined ? tuple : runtime(tuple.type, (frame) => frame.slots[slot], tupleSyntax);
+    const callable = calleeSlot === undefined ? target : { ...target, eval: (frame: Frame) => frame.slots[calleeSlot] };
     const call: ExpressionOf<'call'> = {
+      ...span,
       kind: 'call',
-      row: expression.row,
-      col: expression.col,
-      endRow: expression.endRow,
-      callee: args[1],
-      args: elements as unknown as Expression[],
+      callee,
+      args: fields.map((field, index) => ({
+        row: tupleSyntax.row,
+        col: tupleSyntax.col,
+        endRow: tupleSyntax.endRow,
+        kind: 'compiled',
+        expression: this.tupleElement(source, index, field, tupleSyntax),
+      })),
     };
-    const callee = this.compile(args[1]);
-    if (callee.value instanceof NativeFn)
-      return this.error(args[1], '@call では、標準ライブラリの関数は呼び出せません。');
-    // `.compile_time` runs the call while the compiler analyzes it; the other modifiers only hint at optimizations.
-    if (modifier === COMPILE_TIME_MODIFIER)
-      return this.comptimeValue(() => this.compileCall(call, resultType), expression);
-    const result = this.compileCall(call, resultType);
+    const result = this.callValue(callable, undefined, call, resultType);
     if (slot === undefined) return result;
-    const evaluateTuple = tuple.eval;
-    const evaluateCall = result.eval;
     return runtime(
       result.type,
       (frame) => {
-        frame.slots[slot] = evaluateTuple(frame);
-        return evaluateCall(frame);
+        if (calleeSlot !== undefined) frame.slots[calleeSlot] = target.eval(frame);
+        try {
+          frame.slots[slot] = tuple.eval(frame);
+          return result.eval(frame);
+        } finally {
+          frame.slots[slot] = UNASSIGNED;
+          if (calleeSlot !== undefined) frame.slots[calleeSlot] = UNASSIGNED;
+        }
       },
-      expression
+      span
     );
   }
 
