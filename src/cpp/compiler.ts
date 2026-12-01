@@ -1233,17 +1233,28 @@ export class Compiler extends CoroutineCompiler {
       (fn) => fn.isDefaulted && isDefaultableComparison(fn) && !fn.compiled
     );
     const spaceship = defaulted.find((fn) => fn.name === 'operator<=>');
-    if (spaceship && !cls.methods.has('operator==')) {
+    const declaresEqual =
+      cls.methods.has('operator==') || [...cls.friendFunctions].some((fn) => fn.name === 'operator==');
+    if (spaceship && !declaresEqual) {
       const equal: FunctionInfo = {
         ...spaceship,
         name: 'operator==',
-        displayName: `${cls.name}::operator==`,
+        displayName: spaceship.owner ? `${cls.name}::operator==` : 'operator==',
         ret: BOOL,
       };
-      cls.methods.set('operator==', [equal]);
+      if (spaceship.owner) cls.methods.set('operator==', [equal]);
+      else this.declareFriendEqual(cls, equal);
       defaulted.push(equal);
     }
     for (const fn of defaulted) this.defineDefaultedComparison(cls, fn);
+  }
+
+  /** Declares the `==` a defaulted friend `<=>` implies where a written friend `==` would be declared. */
+  private declareFriendEqual(cls: ClassInfo, equal: FunctionInfo): void {
+    cls.friendFunctions.add(equal);
+    const existing = this.globalScope.names.get(equal.name);
+    if (existing?.kind === 'functions') existing.functions.push(equal);
+    else if (!existing) this.globalScope.names.set(equal.name, { kind: 'functions', functions: [equal] });
   }
 
   private defineDefaultedComparison(cls: ClassInfo, fn: FunctionInfo): void {
