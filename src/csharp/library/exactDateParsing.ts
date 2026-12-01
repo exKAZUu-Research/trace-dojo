@@ -194,6 +194,11 @@ class ExactDateParser {
       if (this.styles.inner) return undefined;
       return this.literal(char);
     }
+    // `/` and `:` stand for the culture's date and time separators, which .NET reads as well as the characters.
+    if (char === '/' || char === ':') {
+      const separator = char === '/' ? this.culture.dateSeparator : this.culture.timeSeparator;
+      return this.text.startsWith(char, this.index) ? this.literal(char) : this.literal(separator);
+    }
     if (char === '.' && this.text[this.index] !== '.' && this.pattern[this.position] === 'F') {
       // A point before `F` digits may be left out with them, as `ss.FFF` reads `09`.
       this.repeatCount();
