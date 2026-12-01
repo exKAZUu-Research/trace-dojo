@@ -716,10 +716,6 @@ export class Compiler {
         return () => new FnValue((args) => construct(def, variant, args), def.variants[variant].name);
       }
       case 'const': {
-        if (res.def.ast.isMutable) {
-          const def = res.def;
-          return (frame) => this.support.staticPlace(def, frame).get();
-        }
         return compileConstant(this, res);
       }
       case 'builtinConst': {
@@ -751,22 +747,22 @@ export class Compiler {
     const fields = def.variants[variant].fields;
     const values = expr.fields.map((field) => ({
       index: fields.findIndex((f) => f.name === field.name),
-      value: this.value(field.value),
+      read: this.value(field.value),
     }));
     const subst = new Map(def.params.map((param, index) => [param, res.typeArgs[index]]));
     const base = expr.base && this.structBase(expr.base, fields, new Set(values.map((v) => v.index)), subst);
     return (frame) => {
       const result: Value[] = Array.from({ length: fields.length });
       return frame.runtime.withRoots(result, () => {
-        const evaluated: [Value, Eval][] = [];
+        let completed = 0;
         try {
-          for (const { index, value } of values) {
-            result[index] = value(frame);
-            evaluated.push([result[index], value]);
+          for (const { index, read } of values) {
+            result[index] = read(frame);
+            completed++;
           }
           base?.(frame, result);
         } catch (error) {
-          dropEvaluated(frame, error, evaluated);
+          dropEvaluated(frame, error, { values: result }, values.slice(0, completed));
           throw error;
         }
         frame.runtime.allocate(fields.length);
@@ -832,14 +828,15 @@ export class Compiler {
     return (frame) => {
       const v = value(frame);
       // Evaluating the place can run the program's code, during which only this assignment holds the value.
-      frame.runtime.withRoots([v], () => {
+      const values = [v];
+      frame.runtime.withRoots(values, () => {
         let old: Value;
         try {
           const target = place(frame);
           old = dropped ? target.get() : undefined;
           target.set(v);
         } catch (error) {
-          dropEvaluated(frame, error, [[v, value]]);
+          dropEvaluated(frame, error, { values }, [{ index: 0, read: value }]);
           throw error;
         }
         if (dropped) frame.runtime.dropper?.drop(old, dropped(frame));

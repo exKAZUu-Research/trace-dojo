@@ -438,6 +438,7 @@ function constMatcher(c: Compiler, res: PathRes, type: Type): (frame: Frame, val
 }
 
 export function compileConstant(c: Compiler, res: Extract<PathRes, { kind: 'const' }>): (frame: Frame) => Value {
+  if (res.def.ast.isStatic) return (frame) => c.support.staticPlace(res.def, frame).get();
   const typeArgs = res.typeArgs.map(runtimeType);
   return (frame) =>
     c.support.constValue(

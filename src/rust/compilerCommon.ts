@@ -26,18 +26,19 @@ export function withEvaluatedValues<T>(frame: Frame, reads: Eval[], use: (values
   const borrows: Value[] = [];
   return frame.runtime.withRoots([values, borrows], () => {
     try {
-      for (const read of reads) {
+      for (const [index, read] of reads.entries()) {
         const value = read(frame);
         values.push(value);
         if (frame.runtime.borrowCandidate(value, read.valueType, frame.typeArgs)) {
-          for (const root of frame.runtime.borrowRoots([value])) borrows.push(root);
+          borrows[index] = frame.runtime.borrowRoots([value]);
         }
       }
     } catch (error) {
       dropEvaluated(
         frame,
         error,
-        values.map((value, index) => [value, reads[index]])
+        { values, borrows },
+        values.map((_, index) => ({ index, read: reads[index] }))
       );
       throw error;
     }
@@ -49,7 +50,12 @@ export function withEvaluatedValues<T>(frame: Frame, reads: Eval[], use: (values
  * Drops, last first, the operands of a tuple, an array, a struct or a call evaluated before a `?`, `return`, `break` or
  * panic left it: they belonged to what was being built.
  */
-export function dropEvaluated(frame: Frame, error: unknown, evaluated: [Value, Eval][]): void {
+export function dropEvaluated(
+  frame: Frame,
+  error: unknown,
+  roots: { values: Value[]; borrows?: Value[] },
+  evaluated: { index: number; read: Eval }[]
+): void {
   const { dropper } = frame.runtime;
   if (!dropper || !(error instanceof ControlSignal || isProgramPanic(error))) return;
   frame.runtime.noteLeaving(error);
@@ -57,7 +63,10 @@ export function dropEvaluated(frame: Frame, error: unknown, evaluated: [Value, E
   frame.runtime.withOutgoingRoot(outgoing, () =>
     dropEach(
       evaluated.toReversed(),
-      ([value, read]) => {
+      ({ index, read }) => {
+        const value = roots.values[index];
+        roots.values[index] = undefined;
+        if (roots.borrows) roots.borrows[index] = undefined;
         if (read.valueType && !read.borrowed) dropper.drop(value, runtimeType(read.valueType)(frame));
       },
       frame

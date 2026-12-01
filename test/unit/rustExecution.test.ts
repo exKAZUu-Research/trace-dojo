@@ -2031,6 +2031,17 @@ fn main() { let _held = make(true); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'false\n' });
 });
 
+test('unwinding operands releases later turtles before earlier destructors', () => {
+  const program = `struct Check(Turtle);
+impl Drop for Check { fn drop(&mut self) { println!("{}", self.0.can_move_forward()); } }
+struct Pair { later: Turtle, first: Check, number: i32 }
+fn make(early: bool) {
+    let _ = Pair { first: Check(Turtle::new(1, 0)), later: Turtle::new(1, 1), number: if early { return; } else { 0 } };
+}
+fn main() { make(true); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\n' });
+});
+
 test('a borrowed temporary keeps its turtle until statement or extended-let cleanup', () => {
   const program = `struct Owner(Turtle, i32);
 impl Owner { fn value(&self) -> i32 { self.1 } }
