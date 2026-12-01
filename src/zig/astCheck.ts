@@ -69,6 +69,8 @@ interface NamespaceScope {
   kind: 'namespace';
   names: Set<string>;
   parent: Scope | undefined;
+  container?: Container;
+  captureOnly?: boolean;
 }
 
 interface BlockScope {
@@ -188,7 +190,8 @@ class AstChecker {
       }
       fieldSpans.set(field.name, field);
     }
-    const namespace: NamespaceScope = { kind: 'namespace', names, parent };
+    if (container) container.capturedNames ??= new Set();
+    const namespace: NamespaceScope = { kind: 'namespace', names, parent, container };
     const outer = this.scope;
     this.scope = namespace;
     try {
@@ -450,6 +453,7 @@ class AstChecker {
       return;
     }
     let crossedNamespace = false;
+    let crossesContainer = false;
     for (let scope = this.scope; scope; scope = scope.parent) {
       this.budget.spend();
       if (scope.kind === 'block') {
@@ -458,6 +462,7 @@ class AstChecker {
         if (crossedNamespace && local.category === 'local variable') {
           this.error(span, `変数「${name}」は、型の中の関数からは使えません。`);
         }
+        if (crossesContainer) this.recordCapture(scope, name);
         if (use === 'discard') local.discardSpan ??= span;
         else local.used = true;
         if (use === 'ref') local.usedAsLvalue = true;
@@ -465,10 +470,18 @@ class AstChecker {
       }
       if (scope.kind === 'namespace') {
         if (scope.names.has(name)) return;
-        crossedNamespace = true;
+        crossesContainer ||= scope.container !== undefined;
+        crossedNamespace ||= !scope.captureOnly;
       }
     }
     if (span.quotedName || primitiveType(name) === undefined) this.error(span, `「${name}」は宣言されていません。`);
+  }
+
+  private recordCapture(binding: BlockScope, name: string): void {
+    for (let scope = this.scope; scope && scope !== binding; scope = scope.parent) {
+      this.budget.spend();
+      if (scope.kind === 'namespace') scope.container?.capturedNames?.add(name);
+    }
   }
 
   private capture(capture: Capture | undefined): void {
@@ -763,7 +776,12 @@ class AstChecker {
       }
       case 'container': {
         this.checkContainer(expression, this.scope, expression);
-        if (expression.argument) this.expression(expression.argument, 'value');
+        const { argument } = expression;
+        if (argument)
+          this.withScope(
+            { kind: 'namespace', names: new Set(), parent: this.scope, container: expression, captureOnly: true },
+            () => this.expression(argument, 'value')
+          );
         break;
       }
       case 'paren': {

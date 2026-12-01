@@ -10165,7 +10165,8 @@ pub fn main() void {
         var sum: usize = 0;
         for (numbers[0..n], 2..) |value, index| {
             if (value > 2) {
-                sum += value * index;
+                const bytes: [index]u8 = @splat(0);
+                sum += value * bytes.len;
             } else {
                 sum += value;
             }
@@ -10175,6 +10176,24 @@ pub fn main() void {
     std.debug.print("{}", .{total});
 }`;
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '14' });
+});
+
+test('an ordinary while reevaluates dependent types on each compile-time function iteration', () => {
+  const program = `const std = @import("std");
+fn total(end: usize) usize {
+    var i: usize = 1;
+    var sum: usize = 0;
+    while (i < end) : (i += 1) {
+        const bytes: [i]u8 = @splat(0);
+        sum += bytes.len;
+    }
+    return sum;
+}
+pub fn main() void {
+    const sum = comptime total(4);
+    std.debug.print("{}", .{sum});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '6' });
 });
 
 test('@call forwards compile-time and runtime tuple fields to supported library functions', () => {

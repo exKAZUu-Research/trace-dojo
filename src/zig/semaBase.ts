@@ -66,6 +66,7 @@ import {
   type StructType,
   TYPE,
   type Type,
+  typeId,
   typeName,
   UNDEFINED_TYPE,
   type UnionType,
@@ -289,7 +290,7 @@ export abstract class SemaBase implements SemaApi {
   protected readonly storage = new CompilationStorage();
   protected scope: Scope;
   protected readonly namespaceTypes = new WeakMap<Namespace, Type>();
-  private readonly containerTypes = new WeakMap<Scope, Map<Container, Type>>();
+  private readonly containerTypes = new WeakMap<Scope | Namespace, Map<Container, Map<string, Type>>>();
   /** The container-level variables the program uses, as the trace shows them. */
   protected readonly globalVariables: { name: string; type: Type; cell: Slots }[] = [];
   private anonymousCount = 0;
@@ -543,6 +544,33 @@ export abstract class SemaBase implements SemaApi {
     }
   }
 
+  protected activeComptimeFrame(): Frame | undefined {
+    const active = this.context.comptimeFrame;
+    return active && !active.unstaged && active.conditionDepth === this.context.runtimeConditionDepth
+      ? active.frame
+      : undefined;
+  }
+
+  protected stageControlOperand(operand: TExpr, byPointer = false): TExpr {
+    const frame = this.activeComptimeFrame();
+    if (!frame || operand.known) return operand;
+    return this.runComptimeFrame(operand.span, () => {
+      const place = operand.place;
+      if (!byPointer || !place) return known(operand.type, operand.eval(frame), operand.span);
+      const address = this.addressOf(operand);
+      const pointer = address.eval(frame) as Pointer;
+      return {
+        ...known(operand.type, pointer.load(), operand.span),
+        place: {
+          ...place,
+          address: () => known(address.type, pointer, operand.span),
+          compileTimePointer: pointer,
+          locate: () => pointer,
+        },
+      };
+    });
+  }
+
   protected withUnstagedComptime<T>(run: () => T): T {
     const active = this.context.comptimeFrame;
     if (!active || active.unstaged) return run();
@@ -596,14 +624,22 @@ export abstract class SemaBase implements SemaApi {
 
   /** Creates the type of a container expression, whose fields the compiler resolves when the type is first used. */
   protected containerType(container: Container, name: string | undefined): Type {
-    let types = this.containerTypes.get(this.scope);
+    const parent = this.enclosingNamespace();
+    const captures = this.containerCaptures(container);
+    const owner = captures ? parent : this.scope;
+    let containers = this.containerTypes.get(owner);
+    if (!containers) {
+      containers = new Map();
+      this.containerTypes.set(owner, containers);
+    }
+    let types = containers.get(container);
     if (!types) {
       types = new Map();
-      this.containerTypes.set(this.scope, types);
+      containers.set(container, types);
     }
-    const existing = types.get(container);
+    const key = captures?.key ?? '';
+    const existing = types.get(key);
     if (existing) return existing;
-    const parent = this.enclosingNamespace();
     const qualified = name ?? `${parent.name}__${container.containerKind}_${++this.anonymousCount}`;
     const namespace: Namespace = {
       name: qualified,
@@ -611,7 +647,7 @@ export abstract class SemaBase implements SemaApi {
       parent,
       internal: parent.internal,
       syntax: container,
-      scope: this.scope,
+      scope: captures?.bindings.size ? { locals: captures.bindings, parent: this.scope } : this.scope,
     };
     let type: Type;
     if (container.containerKind === 'opaque') {
@@ -631,12 +667,35 @@ export abstract class SemaBase implements SemaApi {
         fields: undefined,
       };
     }
-    types.set(container, type);
+    types.set(key, type);
     this.namespaceTypes.set(namespace, type);
     addDecls(namespace, container.members);
     this.runComptimeBlocks(container.comptimeBlocks, namespace);
     return type;
   }
+
+  private containerCaptures(container: Container): { key: string; bindings: Map<string, LocalBinding> } | undefined {
+    if (!container.capturedNames) return undefined;
+    const bindings = new Map<string, LocalBinding>();
+    const keys: string[] = [];
+    for (const name of container.capturedNames) {
+      this.spendCompilation();
+      const binding = this.lookup(name);
+      if (binding?.kind !== 'local' || !binding.isConst) return undefined;
+      let captured = binding;
+      if (!binding.known) {
+        const frame = this.activeComptimeFrame();
+        if (!frame || binding.slot < 0 || !Object.hasOwn(frame.slots, binding.slot)) return undefined;
+        captured = { ...binding, known: true, value: frame.slots[binding.slot] };
+      }
+      const value = this.captureConstantKey(captured.value);
+      keys.push(JSON.stringify([name, typeId(captured.type), value]));
+      bindings.set(name, captured);
+    }
+    return { key: JSON.stringify(keys), bindings };
+  }
+
+  protected abstract captureConstantKey(value: Value): string;
 
   /** Runs `comptime { ... }` declarations, as Zig does when it analyzes their container. */
   protected runComptimeBlocks(blocks: readonly Expression[], namespace: Namespace): void {

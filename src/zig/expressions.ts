@@ -158,6 +158,10 @@ const RUNTIME_COMPTIME_VAR_POSITION = '実行時に決まる位置で、comptime
 export abstract class ExpressionCompiler extends SemaBase {
   private readonly constants = new Map<string, Constant>();
 
+  protected captureConstantKey(value: Value): string {
+    return constantKey(value, () => this.spendCompilation());
+  }
+
   // Abstract parts that later layers compile.
   protected abstract compileCall(expression: ExpressionOf<'call'>, resultType: Type | undefined): TExpr;
   protected abstract compileBuiltin(expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr;
@@ -1578,7 +1582,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   private logical(expression: ExpressionOf<'binary'>): TExpr {
-    const left = this.coerce(this.compile(expression.left, BOOL), BOOL, expression.left);
+    const left = this.stageControlOperand(this.coerce(this.compile(expression.left, BOOL), BOOL, expression.left));
     const isAnd = expression.operator === 'and';
     const leftResult = staticResultOf(left);
     if (leftResult && leftResult.value !== isAnd) return this.fixedResult(left, BOOL, !isAnd, expression);
@@ -1602,7 +1606,9 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   // code-gauge-allow functionNcss -- Keeps the known, constant, and runtime forms of one `orelse` together.
   private orelse(expression: ExpressionOf<'binary'>, resultType: Type | undefined): TExpr {
-    const left = this.compile(expression.left, resultType ? optionalOf(resultType) : undefined);
+    const left = this.stageControlOperand(
+      this.compile(expression.left, resultType ? optionalOf(resultType) : undefined)
+    );
     if (left.type.kind !== 'optional') {
       return this.error(expression, `orelse の左は optional にしてください（${typeName(left.type)} 型です）。`);
     }
@@ -1630,6 +1636,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       };
       return this.coerce(payload, type, expression);
     }
+    this.refuseComptimeVarReference(otherwise, expression.right);
     const evaluateLeft = left.eval;
     const evaluateRight = otherwise.eval;
     // The payload converts to the result type as a value of the child type would.
