@@ -126,12 +126,11 @@ const NESTED_FUNCTION_SCOPES = new Set([
   'enum_declaration',
 ]);
 
+/** Whether `node` is or contains a `yield` of the function whose body it is, not of a function nested in it. */
 export function containsYield(node: Node): boolean {
-  for (const child of node.namedChildren) {
-    if (child.type === 'yield_expression') return true;
-    if (!NESTED_FUNCTION_SCOPES.has(child.type) && containsYield(child)) return true;
-  }
-  return false;
+  if (node.type === 'yield_expression') return true;
+  if (NESTED_FUNCTION_SCOPES.has(node.type)) return false;
+  return node.namedChildren.some(containsYield);
 }
 
 /** Whether a generator may declare `type`, which must accept the Generator object a call returns. */

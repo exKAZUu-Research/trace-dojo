@@ -184,7 +184,7 @@ export abstract class DeclarationConverter extends ConverterBase {
     try {
       const returnType = this.scopedTypeDecl(returnTypeNode);
       this.fn.returnType = returnType;
-      this.fn.isGenerator = body !== null && (body.type === 'yield_expression' || containsYield(body));
+      this.fn.isGenerator = body !== null && containsYield(body);
       if (this.fn.isGenerator && returnType && !allowsGenerator(returnType))
         this.error(node, `Generator return type must be a supertype of Generator, ${typeToString(returnType)} given`);
       const attributes = this.attributeList(node, {
@@ -239,7 +239,7 @@ export abstract class DeclarationConverter extends ConverterBase {
 
   /** Makes a property hook whose body contains `yield` a generator, as PHP does for any function. */
   private markHookGenerator(hook: Node, body: Node | null): void {
-    if (!body || (body.type !== 'yield_expression' && !containsYield(body))) return;
+    if (!body || !containsYield(body)) return;
     this.fn.isGenerator = true;
     this.fn.isFunction = true;
     const returnType = this.fn.returnType;
