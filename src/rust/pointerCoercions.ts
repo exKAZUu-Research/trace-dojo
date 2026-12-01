@@ -3,7 +3,7 @@ import type { Checker } from './checker';
 import { normalize, type Unifier } from './infer';
 import { compileError } from './items';
 import { autoderefSteps, type DerefStep } from './methods';
-import { shallow, type Type } from './types';
+import { sameType, shallow, type Type } from './types';
 
 /**
  * How a value of type `a` coerces to the raw pointer type `t`: `'fromRef'` when a reference becomes the pointer
@@ -20,6 +20,19 @@ export function pointerCoercion(unifier: Unifier, a: Type, t: Type): 'fromRef' |
 
 export function isRawPointer(type: Type): type is Type & { kind: 'adt' } {
   return type.kind === 'adt' && (type.def.builtin === 'MutPtr' || type.def.builtin === 'ConstPtr');
+}
+
+export function pinnedReferenceUnsizes(
+  unifier: Unifier,
+  from: Type & { kind: 'ref' },
+  to: Type & { kind: 'ref' }
+): boolean {
+  if (to.mutable && !from.mutable) return false;
+  const source = normalize(shallow(from.target));
+  const target = normalize(shallow(to.target));
+  if (target.kind === 'dyn') return !sameType(source, target);
+  if (source.kind === 'array' && target.kind === 'slice') return unifier.tryUnify(source.elem, target.elem);
+  return unsizesCellArray(unifier, source, target);
 }
 
 export function referenceDerefSteps(
@@ -61,12 +74,24 @@ function pointsTo(unifier: Unifier, from: Type, to: Type): boolean {
 }
 
 /** The cells a `Box`, `Rc` or reference may unsize through (`Rc<RefCell<dyn Trait>>`, `&RefCell<[T]>`). */
-export const CELLS = new Set(['RefCell', 'Mutex', 'RwLock']);
+const CELLS = new Set(['RefCell', 'Mutex', 'RwLock']);
 
 /** Whether a `RefCell` or `Mutex` of an array unsizes to one of a slice (`&RefCell<[T; N]>` to `&RefCell<[T]>`). */
 function unsizesCellArray(unifier: Unifier, from: Type, to: Type): boolean {
-  const [a, t] = [normalize(shallow(from)), normalize(shallow(to))];
-  if (a.kind !== 'adt' || t.kind !== 'adt' || a.def !== t.def || !CELLS.has(t.def.builtin ?? '')) return false;
-  const [array, slice] = [normalize(shallow(a.args[0])), normalize(shallow(t.args[0]))];
-  return array.kind === 'array' && slice.kind === 'slice' && unifier.tryUnify(array.elem, slice.elem);
+  const { source, target, cell } = unsizedTargets(from, to);
+  return cell && source.kind === 'array' && target.kind === 'slice' && unifier.tryUnify(source.elem, target.elem);
+}
+
+export function unsizedTargets(from: Type, to: Type): { source: Type; target: Type; cell: boolean } {
+  const source = normalize(shallow(from));
+  const target = normalize(shallow(to));
+  if (
+    source.kind === 'adt' &&
+    target.kind === 'adt' &&
+    source.def === target.def &&
+    CELLS.has(source.def.builtin ?? '')
+  ) {
+    return { source: normalize(shallow(source.args[0])), target: normalize(shallow(target.args[0])), cell: true };
+  }
+  return { source, target, cell: false };
 }

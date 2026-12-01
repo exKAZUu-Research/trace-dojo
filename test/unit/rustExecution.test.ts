@@ -9878,6 +9878,28 @@ test('a future is Send when its Rc temporaries end before await', () => {
   }
 });
 
+function pinnedReferenceAssignment(value: string, target: string): string {
+  return `use std::pin::Pin;
+fn main() {
+    let mut v = ${value};
+    let p = Pin::new(&mut v);
+    let _: Pin<${target}> = p;
+}`;
+}
+
+test('pinned references coerce through array and trait unsizing', () => {
+  for (const target of ['&[i32]', '&mut [i32]', '&dyn std::fmt::Debug']) {
+    expect(executeProgram('rust', pinnedReferenceAssignment('[1i32]', target))).toMatchObject({ kind: 'executed' });
+  }
+  for (const [value, target] of [
+    ['vec![1i32]', '&mut [i32]'],
+    ['String::new()', '&str'],
+    ['1i32', '&i32'],
+  ]) {
+    expect(executeProgram('rust', pinnedReferenceAssignment(value, target))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('an executor reborrowing a future pinned through a reference returns its output', () => {
   const program = `use std::future::Future;
 use std::pin::Pin;

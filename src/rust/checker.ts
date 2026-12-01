@@ -32,7 +32,7 @@ import type { MacroNames } from './macroNames';
 import { checkMethodTypeOutlives } from './methodOutlives';
 import { derefOnce } from './methods';
 import { orderHint } from './orderingDiagnostics';
-import { CELLS, pointerCoercion, referenceDerefSteps } from './pointerCoercions';
+import { pinnedReferenceUnsizes, pointerCoercion, referenceDerefSteps, unsizedTargets } from './pointerCoercions';
 import { unsupportedStdHint } from './traitBuiltins';
 import { TraitSolver } from './traits';
 import {
@@ -1137,20 +1137,16 @@ export class Checker {
   private coerceBox(expr: Expr, a: Type, t: Type): boolean {
     if (a.kind !== 'adt' || t.kind !== 'adt' || a.def.builtin !== t.def.builtin) return false;
     if (a.def.builtin === 'Pin') {
-      this.coerce(expr, a.args[0], t.args[0]);
-      return true;
+      const from = normalize(shallow(a.args[0]));
+      const to = normalize(shallow(t.args[0]));
+      if (from.kind === 'ref' && to.kind === 'ref') {
+        return pinnedReferenceUnsizes(this.unifier, from, to) && this.coerceRef(expr, from, to);
+      }
+      return this.coerceBox(expr, from, to);
     }
     const shared = a.def.builtin === 'Rc' || a.def.builtin === 'Arc';
     if (a.def.builtin !== 'Box' && !shared) return false;
-    let target = shallow(t.args[0]);
-    let array = normalize(shallow(a.args[0]));
-    // A `RefCell` or `Mutex` in between unsizes too (`Rc<RefCell<dyn Trait>>`, `Rc<RefCell<[T]>>`).
-    const cell =
-      target.kind === 'adt' && array.kind === 'adt' && target.def === array.def && CELLS.has(target.def.builtin ?? '');
-    if (cell) {
-      target = shallow((target as Type & { kind: 'adt' }).args[0]);
-      array = normalize(shallow((array as Type & { kind: 'adt' }).args[0]));
-    }
+    const { source: array, target, cell } = unsizedTargets(a.args[0], t.args[0]);
     if (target.kind === 'slice' && array.kind === 'array' && this.unifier.tryUnify(array.elem, target.elem))
       return true;
     if (target.kind !== 'dyn') return false;
