@@ -1,10 +1,14 @@
 import { pointee } from '../compilerPlaces';
-import { copyValue } from '../ops';
-import { ElementPlace, PastEndPlace, RawPtr, sliceLength, UNIT_VALUE } from '../values';
+import { copyRepresentation } from '../ops';
+import { ElementPlace, PastEndPlace, RawPtr, sliceLength, UNIT_VALUE, type Value } from '../values';
 import { define, deref, type NativeContext, none, panic, some } from './support';
 
 function pointer(value: unknown): RawPtr {
   return deref(value as never) as RawPtr;
+}
+
+function read([p]: Value[], ctx: NativeContext): Value {
+  return copyRepresentation(pointee(pointer(p), ctx.span).get(), ctx.typeArgs[0]);
 }
 
 function moved(value: unknown, count: number, ctx: NativeContext): RawPtr {
@@ -38,8 +42,8 @@ define({
   'std::ptr::null_mut': () => new RawPtr(undefined),
   'ConstPtr<_>::is_null': ([p]) => !pointer(p).place,
   'MutPtr<_>::is_null': ([p]) => !pointer(p).place,
-  'ConstPtr<_>::read': ([p], ctx) => copyValue(pointee(pointer(p), ctx.span).get()),
-  'MutPtr<_>::read': ([p], ctx) => copyValue(pointee(pointer(p), ctx.span).get()),
+  'ConstPtr<_>::read': read,
+  'MutPtr<_>::read': read,
   'MutPtr<_>::write': ([p, value], ctx) => {
     pointee(pointer(p), ctx.span).set(value);
     return UNIT_VALUE;

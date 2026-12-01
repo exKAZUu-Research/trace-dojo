@@ -871,6 +871,36 @@ export function needsCopy(type: Type): boolean {
   return false;
 }
 
+/** A raw read duplicates inline fields, while an owning pointer keeps the allocation its bits designate. */
+export function copyRepresentation(value: Value, type: Type): Value {
+  if (value === undefined) return value;
+  const t = normalize(shallow(type));
+  if (t.kind === 'array') return cloneItems(value as Value[], (item) => copyRepresentation(item, t.elem));
+  if (t.kind === 'tuple')
+    return cloneItems(value as Value[], (item, index) => copyRepresentation(item, t.elems[index]));
+  if (t.kind === 'closure' && value instanceof FnValue) return value.duplicate?.(copyRepresentation) ?? value;
+  return t.kind === 'adt' ? copyAdtRepresentation(value, t) : value;
+}
+
+function copyAdtRepresentation(value: Value, t: Type & { kind: 'adt' }): Value {
+  if (value instanceof RangeValue && t.def.builtin?.startsWith('Range')) {
+    return copyRange(value, (item) => copyRepresentation(item, t.args[0]));
+  }
+  if ((t.def.builtin === 'Cell' || t.def.builtin === 'RefCell') && value instanceof CellBox) {
+    const cell = new CellBox(copyRepresentation(value.value, t.args[0]));
+    cell.borrows = value.borrows;
+    return cell;
+  }
+  if (!(value instanceof StructValue || value instanceof EnumValue) || value.def !== t.def) return value;
+  const types = fieldTypes(t.def, t.args, value instanceof EnumValue ? value.variant : 0);
+  const fields = cloneItems(value.fields, (item, index) =>
+    types[index] ? copyRepresentation(item, types[index]) : item
+  );
+  return value instanceof EnumValue
+    ? new EnumValue(t.def, value.variant, fields)
+    : new StructValue(t.def, fields, value.unionStorage);
+}
+
 /** A copy of a value of a `Copy` type, which shares nothing mutable with the original. */
 export function copyValue(value: Value): Value {
   if (Array.isArray(value)) return value.length === 0 ? value : cloneItems(value, copyValue);
@@ -894,7 +924,7 @@ function copyRange(range: RangeValue, copy: (item: Value) => Value): RangeValue 
   return hooks ? hooks.withRoots([start], finish) : finish();
 }
 
-function cloneItems(items: Value[], clone: (value: Value) => Value): Value[] {
+function cloneItems(items: Value[], clone: (value: Value, index: number) => Value): Value[] {
   hooks?.allocate(items.length);
   const copy = items.map(clone);
   hooks?.copyScalarStorage(items, copy);

@@ -72,7 +72,7 @@ export function assocTypeOf(
   // keeps its bound, which every use of the impl checks, and its `I::Item` is a projection.
   const ownParam = t.kind === 'param' && !t.param.isSelf && scope.ownParams?.includes(t.param) !== false;
   if (name === 'Item' && iteration && ownParam) {
-    const item = assocItem(t.param, scope);
+    const item = assocItem(t.param, scope, bound.trait);
     if (item) return item;
   }
   const set = (name === 'Item' ? bound.item : undefined) ?? bound.assoc?.get(name) ?? declaredAssocType(t, bound, name);
@@ -217,11 +217,11 @@ export function projectionOf(trait: TraitDef, name: string, self: Type, args?: T
 }
 
 /** `I::Item` of a type parameter bounded by `Iterator` or `IntoIterator`. */
-export function assocItem(param: TypeParam, scope: TypeScope): Type | undefined {
+export function assocItem(param: TypeParam, scope: TypeScope, requested?: TraitDef): Type | undefined {
   const paramType: Type = { kind: 'param', param };
   const bound = iterationBound(paramType);
-  if (!bound) return undefined;
-  const set = boundItem(param.bounds, paramType);
+  if (!bound || (requested?.builtin === 'Iterator' && bound.trait.builtin !== 'Iterator')) return undefined;
+  const set = boundItem(param.bounds, paramType, bound);
   if (set) return resolveDeclaredEqualities(set);
   // Only a bound the parameter itself has (not a supertrait's, made afresh) is checked at a call, which settles it.
   if (!bound.item && scope.assocParams && param.bounds.includes(bound)) {
@@ -236,14 +236,12 @@ export function assocItem(param: TypeParam, scope: TypeScope): Type | undefined 
  * The `Item` that a bound sets on an iteration trait or on a subtrait of one, which the first iteration bound need not
  * carry (`I: DoubleEndedIterator + ExactSizeIterator<Item = u8>`, `T: Mine<Item = u8>` where `Mine: Iterator`).
  */
-function boundItem(bounds: TraitRef[], self: Type): Type | undefined {
-  for (const ref of allSupertraits(bounds, self)) {
-    if (ITERATION_TRAITS.has(ref.trait.builtin ?? '')) {
-      if (ref.item) return ref.item;
-    } else if (!ref.trait.assocTypes.has('Item')) {
-      const set = ref.assoc?.get('Item');
-      if (set) return set;
-    }
+function boundItem(bounds: TraitRef[], self: Type, owner: TraitRef): Type | undefined {
+  const candidates = allSupertraits(bounds, self);
+  const declared = boundAssocType(candidates, self, owner, 'Item');
+  if (declared) return declared;
+  for (const ref of candidates) {
+    if (ref.item && allSupertraits([ref], self).some((parent) => parent.trait === owner.trait)) return ref.item;
   }
   return undefined;
 }

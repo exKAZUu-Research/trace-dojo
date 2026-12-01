@@ -104,7 +104,10 @@ function mapCapacityNatives(sorted: boolean): Record<string, Native> {
 
 function mapEntryNatives(): Record<string, Native> {
   return {
-    insert: ([self, k, v], ctx) => insertEntry(ctx, map(self), k, v),
+    insert: ([self, k, v], ctx) => {
+      const previous = insertEntry(ctx, map(self), k, v);
+      return option(ctx, previous?.value, previous !== undefined);
+    },
     get: ([self, k], ctx) => {
       const entry = mapEntry(ctx, map(self), k);
       return option(ctx, entry?.[1], entry !== undefined);
@@ -158,18 +161,29 @@ function mapEntry(ctx: NativeContext, m: MapValue, key: Value): [Value, Value] |
   return m.entries.get(entryKey(ctx, m.entries, key));
 }
 
-function insertEntry(ctx: NativeContext, m: MapValue, k: Value, v: Value): Value {
-  const key = entryKey(ctx, m.entries, k);
-  const existing = m.entries.get(key);
-  if (existing) {
-    const old = existing[1];
-    existing[1] = v;
-    // The map keeps its own key, so the one given goes now.
-    discard(ctx, k, ctx.typeArgs[0]);
-    return some(ctx, old);
+function insertEntry(ctx: NativeContext, m: MapValue, k: Value, v: Value): { value: Value } | undefined {
+  let existing: [Value, Value];
+  try {
+    const key = entryKey(ctx, m.entries, k);
+    const found = m.entries.get(key);
+    if (!found) {
+      storeNewEntry(ctx, m, key, k, v);
+      return;
+    }
+    existing = found;
+  } catch (error) {
+    if (isProgramPanic(error)) discard(ctx, [k, v], { kind: 'tuple', elems: ctx.typeArgs.slice(0, 2) });
+    throw error;
   }
-  storeNewEntry(ctx, m, key, k, v);
-  return none(ctx);
+  const old = existing[1];
+  existing[1] = v;
+  try {
+    ctx.runtime.withRoots([old], () => discard(ctx, k, ctx.typeArgs[0]));
+  } catch (error) {
+    if (isProgramPanic(error)) discard(ctx, old, ctx.typeArgs[1]);
+    throw error;
+  }
+  return { value: old };
 }
 
 function storeNewEntry(
@@ -245,21 +259,20 @@ function extendMap(ctx: NativeContext, m: MapValue, iterator: IterValue): Value 
   const parts = item.kind === 'tuple' ? item.elems : [itemType, itemType];
   const copyKey = extendedValue(keyType, parts[0]);
   const copyValue = extendedValue(valueType, parts[1]);
-  for (;;) {
-    ctx.runtime.spend();
-    const item = nextForFold(iterator);
-    if (item === DONE) break;
-    const [k, v] = [copyKey((item as Value[])[0]), copyValue((item as Value[])[1])];
-    // Finding the key can run the program's `Eq` or `Ord`, during which only this loop holds the entry.
-    ctx.runtime.withRoots([item], () => {
-      const key = entryKey(ctx, m.entries, k);
-      const existing = m.entries.get(key);
-      if (!existing) return storeNewEntry(ctx, m, key, k, v);
-      // As `insert` does, the map keeps its key and drops the key it is given and the value it replaces.
-      discard(ctx, k, ctx.typeArgs[0]);
-      discard(ctx, existing[1], ctx.typeArgs[1]);
-      existing[1] = v;
-    });
+  try {
+    for (;;) {
+      ctx.runtime.spend();
+      const item = nextForFold(iterator);
+      if (item === DONE) break;
+      const [k, v] = item as [Value, Value];
+      ctx.runtime.withRoots([item], () => {
+        const previous = insertEntry(ctx, m, copyKey(k), copyValue(v));
+        if (previous) discard(ctx, previous.value, valueType);
+      });
+    }
+  } catch (error) {
+    if (isProgramPanic(error)) ctx.interp.dropper.dropRest(iterator);
+    throw error;
   }
   return UNIT_VALUE;
 }

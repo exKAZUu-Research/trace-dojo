@@ -38,6 +38,7 @@ import {
   refTarget,
   relateArrayBorrow,
   relateBinaryOperands,
+  relateIteratorItem,
   storedElement,
   tupleElem,
   variantOf,
@@ -60,7 +61,6 @@ import {
   regionsOf,
   relate,
   relateBorrowedPath,
-  relateLoopItem,
   type RVar,
   typeAfter,
 } from './regions';
@@ -1133,11 +1133,16 @@ export class LoanBuilder {
     const iterable = this.value(expr.iterable);
     const iterator = this.newVarWithLayout('{iter}', this.layout(iterable));
     this.store(iterable, iterator);
-    const itemType = this.annotations.loops.get(expr)?.item;
+    const loop = this.annotations.loops.get(expr)!;
     return this.loop(expr.label, undefined, () => {
-      const item = this.temp(itemType);
+      const item = this.temp(loop.item);
       this.point({ uses: [iterator], defs: item === undefined ? [] : [item] });
-      relateLoopItem(this.outlives, this.layouts[iterator], this.layout(item));
+      relateIteratorItem(
+        { fresh: this.fresh, outlives: this.outlives, staticRegion: () => this.static() },
+        loop.from,
+        this.layouts[iterator],
+        this.layout(item)
+      );
       if (this.current !== undefined) this.loops.at(-1)?.breaks.push(this.current);
       this.patternScope(expr.pattern, expr.body, () => {
         this.bind(expr.pattern, this.valuePlace(item));

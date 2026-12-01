@@ -1,10 +1,53 @@
 import type { Annotations } from './annotations';
 import type { Expr, Pattern } from './ast';
 import { normalize } from './infer';
+import { userIteratorImpl } from './iterTypes';
 import type { Place } from './loanGraph';
-import { derefLayout, isNone, type Layout, NONE, type Outlives, ownedDerefLayout, relate } from './regions';
+import {
+  derefLayout,
+  isNone,
+  type Layout,
+  NONE,
+  type Outlives,
+  ownedDerefLayout,
+  relate,
+  relateLoopItem,
+} from './regions';
+import { type Regions, SignatureInstance } from './signatureInstance';
 import { arrayTryFrom } from './traitConversions';
 import { type FnDef, shallow, type Type } from './types';
+
+export function relateIteratorItem(regions: Regions, from: Type, iterator: Layout, item: Layout): void {
+  if (isNone(item)) return;
+  let type = normalize(shallow(from));
+  let source = iterator;
+  while ((type.kind === 'ref' && type.mutable) || (type.kind === 'adt' && type.def.builtin === 'Box')) {
+    source = source.kind === 'ref' ? source.target : ownedDerefLayout(source);
+    type = normalize(shallow(type.kind === 'ref' ? type.target : type.args[0]));
+  }
+  const found = userIteratorImpl(type);
+  const ret = found?.impl.assocTypes.get('Item');
+  if (!found || !ret) return relateLoopItem(regions.outlives, iterator, item);
+  const { impl, subst } = found;
+  const signature = new SignatureInstance(
+    {
+      params: impl.params,
+      paramTypes: [impl.selfType],
+      selfMode: undefined,
+      module: impl.module,
+      trait: undefined,
+      ast: undefined,
+      impl,
+      ret,
+    },
+    impl.params.map((param) => subst.get(param) ?? { kind: 'param', param }),
+    regions.fresh,
+    regions.outlives,
+    regions.staticRegion
+  );
+  signature.bindInputs([source]);
+  signature.bindOutput(item, [source]);
+}
 
 /** How a pattern binds variables: by value, or by a shared or a mutable reference (match ergonomics). */
 export type BindingMode = 'shared' | 'mut' | undefined;
