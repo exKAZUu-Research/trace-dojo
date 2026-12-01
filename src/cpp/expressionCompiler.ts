@@ -1114,8 +1114,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   private builtinBinary(operator: string, written: Expr, writtenRight: Expr, row: number): Expr {
-    const left = this.builtinOperand(written);
-    const right = this.builtinOperand(writtenRight);
+    let left = this.builtinOperand(written);
+    let right = this.builtinOperand(writtenRight);
+    if (COMPARISONS.has(operator)) [left, right] = this.withFunctionPointers(left, right, row);
     const libraryResult = this.libraryOperator(operator, [left, right], row);
     if (libraryResult) return libraryResult;
     if (operator === '&&' || operator === '||') return this.logical(operator, left, right, row);
@@ -1925,10 +1926,11 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   private conditionalOperands(
-    a: Expr,
-    b: Expr,
+    written: Expr,
+    writtenRight: Expr,
     row: number
   ): { left: Expr; right: Expr; type: Type; isLvalue: boolean } {
+    const [a, b] = this.withFunctionPointers(written, writtenRight, row);
     const glvalue = this.conditionalGlvalueType(a, b, row);
     if (glvalue) {
       const withBaseLocation = (expr: Expr): Expr =>
@@ -1976,6 +1978,19 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return { left: toRight.apply(a), right: this.convert(b, bv.type, row), type: bv.type, isLvalue: false };
     }
     return this.error(row, `条件演算子の2つの値の型（${typeName(a.type)} と ${typeName(b.type)}）が合いません。`);
+  }
+
+  /**
+   * The operands with a function's name converted to the other operand's pointer-to-function type, as a comparison
+   * and `?:` convert it (C++20 [expr.eq], [expr.cond]).
+   */
+  private withFunctionPointers(a: Expr, b: Expr, row: number): [Expr, Expr] {
+    const toPointer = (operand: Expr, other: Expr): Expr => {
+      if (!operand.functions || other.functions) return operand;
+      const type = unqualified(other.type);
+      return type.kind === 'pointer' && type.to.kind === 'function' ? this.convert(operand, type, row) : operand;
+    };
+    return [toPointer(a, b), toPointer(b, a)];
   }
 
   private conditionalGlvalueType(a: Expr, b: Expr, row: number): Type | undefined {

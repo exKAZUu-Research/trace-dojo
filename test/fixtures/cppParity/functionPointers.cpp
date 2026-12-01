@@ -33,4 +33,6 @@ int main() {
   int a[3] = {1, 2, 3};
   int (*pa)[3] = &a;
   std::cout << (*pa)[2] << sizeof(pa) << "\n";
+  UnOp op = twice;
+  std::cout << (op == twice) << (op == &square) << (square != op) << (true ? op : square)(5) << (false ? op : &square)(5) << "\n";
 }
