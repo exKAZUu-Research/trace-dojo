@@ -6,6 +6,7 @@ import { collectionKeyTraits } from './collectionBounds';
 import { normalize } from './infer';
 import { compileError, visibleFrom } from './items';
 import { autoderefSteps, derefOnce, lookupMethod } from './methods';
+import { unknownOperand } from './operatorImpls';
 import { indexesByBorrowedKey } from './traitBuiltins';
 import { RANGE_TYPES } from './traits';
 import {
@@ -329,9 +330,7 @@ function indexMap(
   step: DerefStep
 ): Type {
   const indexType = c.expr(expr.index, ref(map.args[0]));
-  const key = normalize(shallow(indexType));
-  const inner = key.kind === 'ref' ? normalize(shallow(key.target)) : key;
-  if (inner.kind !== 'var' || inner.v.literal) return selectMapIndex(c, expr, map, step, indexType);
+  if (!unknownOperand(indexType)) return selectMapIndex(c, expr, map, step, indexType);
   const result = freshVar();
   recordIndexImpl(c, expr, step, [map, indexType]);
   c.deferredChecks.push(() => c.unifyOrError(expr.span, result, selectMapIndex(c, expr, map, step, indexType)));

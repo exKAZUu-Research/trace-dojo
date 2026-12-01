@@ -1,3 +1,4 @@
+import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import { projectionOf } from './assocTypes';
 import type { Expr, Span } from './ast';
 import { lifetimeNames } from './boundLifetimes';
@@ -57,10 +58,23 @@ export function stringAddition(
 
 /** Whether an operand's type is one whose operators an impl of an operator trait gives, not the language. */
 export function isOverloadable(type: Type): boolean {
-  const t = normalize(shallow(type));
-  if (t.kind === 'ref') return isOverloadable(t.target);
+  const t = operatorReferent(type);
   if (t.kind === 'adt') return t.def.builtin !== 'String';
   return t.kind === 'param' || t.kind === 'opaque' || t.kind === 'tuple' || t.kind === 'array' || t.kind === 'dyn';
+}
+
+export function unknownOperand(type: Type): boolean {
+  const t = operatorReferent(type);
+  return t.kind === 'var' && !t.v.literal;
+}
+
+export function operatorReferent(type: Type): Type {
+  let t = normalize(shallow(type));
+  for (let depth = 0; t.kind === 'ref'; depth++) {
+    if (depth >= LIMITS.maxCallDepth) throw new ExecutionLimitError('operations');
+    t = normalize(shallow(t.target));
+  }
+  return t;
 }
 
 /**

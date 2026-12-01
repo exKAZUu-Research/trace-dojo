@@ -11,8 +11,10 @@ import {
   isOverloadable,
   isStringAddition,
   literalSelf,
+  operatorReferent,
   overloadedOperator,
   stringAddition,
+  unknownOperand,
 } from './operatorImpls';
 import { isRawPointer } from './pointerCoercions';
 import { rejectReferenceCastWrite } from './referenceCasting';
@@ -36,7 +38,7 @@ export function settleBinaries(c: Checker, final: boolean): boolean {
     }
     const left = normalize(shallow(final ? resolve(binary.leftType, true) : binary.leftType));
     // An untyped number on the right takes the left's type, as the one impl for it does.
-    if (!final && (numericOperand(left).kind === 'var' || unknownRightOperand(right))) {
+    if (!final && (numericOperand(left).kind === 'var' || unknownOperand(right))) {
       c.pendingBinaries.push(binary);
       continue;
     }
@@ -166,19 +168,13 @@ export function checkBinary(c: Checker, expr: Extract<Expr, { kind: 'binary' }>,
   const stringAdd = isStringAddition(op, left);
   if (isOverloadable(left) || stringAdd) {
     const rightType = c.expr(expr.right, undefined);
-    if (unknownRightOperand(rightType) && (stringAdd || setOperand(leftType, op))) {
+    if (unknownOperand(rightType) && (stringAdd || setOperand(leftType, op))) {
       return pendingBinary(c, expr, leftType, rightType);
     }
     return overloadedOutput(c, expr, leftType, rightType)!;
   }
   if (op === '<<' || op === '>>') return checkShift(c, expr, leftType, left);
   return arithmeticOrBitwise(c, expr, leftType, left);
-}
-
-function unknownRightOperand(type: Type): boolean {
-  const right = normalize(shallow(type));
-  const operand = right.kind === 'ref' && !right.mutable ? normalize(shallow(right.target)) : right;
-  return operand.kind === 'var' && !operand.v.literal;
 }
 
 function pendingBinary(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, leftType: Type, rightType: Type): Type {
@@ -198,7 +194,7 @@ function setOperand(left: Type, op: string): Extract<Type, { kind: 'adt' }> | un
 function checkShift(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, leftType: Type, left: Type): Type {
   const rightType = c.expr(expr.right, undefined);
   const right = numericOperand(rightType);
-  if (right.kind === 'var' && !right.v.literal) return pendingBinary(c, expr, leftType, rightType);
+  if (unknownOperand(rightType)) return pendingBinary(c, expr, leftType, rightType);
   const output = overloadedOutput(c, expr, leftType, rightType);
   if (output) return output;
   if (!isIntegral(left) || !isIntegral(right)) badOperands(expr, leftType, rightType);
@@ -467,7 +463,7 @@ function isNumber(t: Type): boolean {
 
 /** Whether the type is a sequence that compares with other sequence types, under any number of references. */
 function isSequence(type: Type): boolean {
-  const t = stripAll(type);
+  const t = operatorReferent(type);
   return (
     t.kind === 'array' ||
     t.kind === 'slice' ||
@@ -475,16 +471,8 @@ function isSequence(type: Type): boolean {
   );
 }
 
-function stripAll(type: Type): Type {
-  let t = normalize(shallow(type));
-  while (t.kind === 'ref') t = normalize(shallow(t.target));
-  return t;
-}
-
 export function isStrLike(type: Type): boolean {
-  let t = normalize(shallow(type));
-  while (t.kind === 'ref') t = normalize(shallow(t.target));
-  return t.kind === 'str';
+  return operatorReferent(type).kind === 'str';
 }
 
 export function isIntegral(type: Type): boolean {
