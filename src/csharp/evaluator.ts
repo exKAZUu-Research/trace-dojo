@@ -194,15 +194,20 @@ export class Evaluator extends PointerEvaluator {
         throw new PendingException('System.EntryPointNotFoundException', `Entry point was not found.`);
       return undefined;
     }
-    const frame = this.frameFor(method, self, args, typeEnvironment, callRow, captured);
-    if (method.isAsync && !method.iterator) return this.startAsync(method, frame);
-    // An async iterator's state machine is one an iterator's, whose MoveNextAsync also awaits.
-    if (method.iterator)
+    if (method.isAsync || method.iterator) {
+      // The state machine of a struct's method keeps a copy of `this` from the call, which each enumeration copies.
+      const thisAtCall = self instanceof CsStruct ? self.clone() : self;
+      const stateMachineThis = (): Value => (thisAtCall instanceof CsStruct ? thisAtCall.clone() : thisAtCall);
+      const frame = this.frameFor(method, stateMachineThis(), args, typeEnvironment, callRow, captured);
+      if (!method.iterator) return this.startAsync(method, frame);
+      // An async iterator's state machine is one an iterator's, whose MoveNextAsync also awaits.
       return this.startIterator(
         method.iterator,
-        () => this.frameFor(method, self, args, typeEnvironment, callRow, captured),
+        () => this.frameFor(method, stateMachineThis(), args, typeEnvironment, callRow, captured),
         frame
       );
+    }
+    const frame = this.frameFor(method, self, args, typeEnvironment, callRow, captured);
     // An instance constructor, a base class's called from a derived one's included, first runs its class's static
     // constructor, as .NET does before the class's first instance.
     if (method.kind === 'constructor' && !method.isStatic && method.owner.staticConstructor) {
