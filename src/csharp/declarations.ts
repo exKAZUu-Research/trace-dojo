@@ -1197,11 +1197,12 @@ export class DeclarationBinder extends BinderBase {
     method.declaration = member;
     method.callsAreRemoved = member.isRemovedPartial === true;
     const methodContext = this.methodContexts.get(method) as TypeContext;
+    // The receiver check of the signature tells an extension block's members by these.
+    method.isExtensionBlockMember = member.extension?.blockArity !== undefined;
+    method.extensionBlockArity = member.extension?.blockArity ?? 0;
     this.declareSignature(type.symbol, member, method, methodContext);
     method.isExtension = member.parameters[0]?.isThis === true;
     method.extensionProperty = member.extension?.property;
-    method.isExtensionBlockMember = member.extension?.blockArity !== undefined;
-    method.extensionBlockArity = member.extension?.blockArity ?? 0;
     if (member.extension?.staticReceiver)
       method.staticExtensionOf = this.resolveType(member.extension.staticReceiver, methodContext);
     if (member.extension?.accessor) this.declareExtensionAccessor(method, member, methodContext);
@@ -1304,21 +1305,49 @@ export class DeclarationBinder extends BinderBase {
       );
     } else if (!method.isStatic) {
       this.error(parameter, 'CS1105', '拡張メソッドはスタティックでなければなりません');
-    } else if (parameter.modifier === 'out') {
-      this.error(parameter, 'CS8328', " パラメーター修飾子 'out' は 'this' と一緒に使用することはできません");
+    } else {
+      this.checkReceiverPassing(parameter, type, method);
+    }
+  }
+
+  private readonly checkedReceivers = new Set<Parameter>();
+
+  /** How an extension method's or block's receiver may be passed, which an extension block reports with codes of its own. */
+  private checkReceiverPassing(parameter: Parameter, type: Type, method: MethodSymbol): void {
+    const isBlock = method.isExtensionBlockMember;
+    // The members of an extension block share its receiver, which Roslyn reports once.
+    if (isBlock && this.checkedReceivers.has(parameter)) return;
+    this.checkedReceivers.add(parameter);
+    if (parameter.modifier === 'out') {
+      const keyword = isBlock ? 'extension' : 'this';
+      this.error(parameter, 'CS8328', ` パラメーター修飾子 'out' は '${keyword}' と一緒に使用することはできません`);
     } else if (parameter.modifier === 'in' && (type.kind === 'typeParameter' || !isValueType(type))) {
       // `in` and `ref readonly` receivers must be concrete value types, which a type parameter is not.
-      this.error(
-        parameter,
-        'CS8338',
-        `拡張メソッド '${method.name}' の最初の 'in' または 'ref readonly' パラメーターは、具象 (非ジェネリック) の値型である必要があります。`
-      );
+      if (isBlock)
+        this.error(
+          parameter,
+          'CS9301',
+          "拡張の 'in' または 'ref readonly' レシーバー パラメーターは、具象 (非ジェネリック) 値型である必要があります。"
+        );
+      else
+        this.error(
+          parameter,
+          'CS8338',
+          `拡張メソッド '${method.name}' の最初の 'in' または 'ref readonly' パラメーターは、具象 (非ジェネリック) の値型である必要があります。`
+        );
     } else if (parameter.modifier === 'ref' && !isValueType(type)) {
-      this.error(
-        parameter,
-        'CS8337',
-        `ref' 拡張メソッド '${method.name}' の最初のパラメーターは、値型または構造体に制限されたジェネリック型でなければなりません。`
-      );
+      if (isBlock)
+        this.error(
+          parameter,
+          'CS9300',
+          "拡張ブロックの 'ref' レシーバー パラメーターは、構造体に制約された値型またはジェネリック型である必要があります。"
+        );
+      else
+        this.error(
+          parameter,
+          'CS8337',
+          `ref' 拡張メソッド '${method.name}' の最初のパラメーターは、値型または構造体に制限されたジェネリック型でなければなりません。`
+        );
     }
   }
 

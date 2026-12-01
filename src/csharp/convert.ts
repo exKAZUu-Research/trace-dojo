@@ -734,13 +734,7 @@ export class Converter extends ExpressionConverter {
     const modifiers = namedChildren(node)
       .filter((child) => child.type === 'modifier')
       .map((child) => child.text);
-    let modifier: Parameter['modifier'];
-    for (const text of modifiers) {
-      if (['ref', 'out', 'in', 'params'].includes(text)) modifier = text as Parameter['modifier'];
-    }
-    // A `ref readonly` parameter is passed by reference and read only, as an `in` parameter is.
-    const isRefReadonly = modifiers.includes('ref') && modifiers.includes('readonly');
-    if (isRefReadonly) modifier = 'in';
+    const { modifier, isRefReadonly } = passingOf(modifiers);
     const typeNode = field(node, 'type');
     // The grammar lets a parameter omit its type for lambdas, whose parameters convertLambda takes instead; Roslyn
     // reads the name of `int Add(int a, b)` as a type still waiting for its name.
@@ -788,15 +782,17 @@ export class Converter extends ExpressionConverter {
     const receiverNode = parts.find((part) => part.type === 'receiver_parameter') as Node;
     const receiverType = this.convertType(requiredField(receiverNode, 'type'));
     const receiverName = identifierText(field(receiverNode, 'name'));
-    const receiverModifier = namedChildren(receiverNode)
-      .filter((child) => child.type === 'modifier')
-      .map((child) => child.text)
-      .find((text) => text === 'ref' || text === 'in') as Parameter['modifier'];
+    const { modifier: receiverModifier, isRefReadonly } = passingOf(
+      namedChildren(receiverNode)
+        .filter((child) => child.type === 'modifier')
+        .map((child) => child.text)
+    );
     const body = parts.find((part) => part.type === 'extension_body') as Node;
     const receiver: Parameter = {
       name: receiverName ?? '',
       type: receiverType,
       modifier: receiverModifier,
+      ...(isRefReadonly ? { isRefReadonly: true as const } : {}),
       isThis: true,
       defaultValue: undefined,
       ...positionOf(receiverNode),
@@ -1449,4 +1445,14 @@ function foreachWithoutVariable(expression: Expression, row: number): { row: num
       : 'CS0230: foreach ステートメントには、型と識別子の両方が必要です';
   const misplacedRef = expression.kind === 'refExpression' ? ["CS1525: 'ref' は無効です"] : [];
   return [...misplacedRef, missing].map((message) => ({ row, message }));
+}
+
+/** How a parameter's modifiers pass it: a `ref readonly` one by reference and read only, as an `in` one is. */
+function passingOf(modifiers: readonly string[]): { modifier: Parameter['modifier']; isRefReadonly: boolean } {
+  let modifier: Parameter['modifier'];
+  for (const text of modifiers) {
+    if (['ref', 'out', 'in', 'params'].includes(text)) modifier = text as Parameter['modifier'];
+  }
+  const isRefReadonly = modifiers.includes('ref') && modifiers.includes('readonly');
+  return { modifier: isRefReadonly ? 'in' : modifier, isRefReadonly };
 }
