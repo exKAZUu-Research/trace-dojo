@@ -2699,9 +2699,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const target = this.bindLValue(node.operand, context, 'compound');
     if (target.type.kind === 'error') return { kind: 'default', type: ERROR_TYPE, row: node.row };
     if (isDynamicType(target.type)) {
+      // The runtime binder applies `++` or `--` to the value's own type, as a char stays a char.
       const operand: BoundExpression = { kind: 'compoundOperand', type: target.type, row: node.row };
-      const one = this.constant(1, this.intType, node.row);
-      const operation = this.bindBinary(node.operator === '++' ? '+' : '-', operand, one, node.row);
+      const operation = this.late({ ...node, prefix: true, operand: this.lateOperand(0, node) }, [operand], context);
       return { kind: 'increment', target, isPrefix: node.prefix, operation, type: target.type, row: node.row };
     }
     const operand: BoundExpression = { kind: 'compoundOperand', type: target.type, row: node.row };
