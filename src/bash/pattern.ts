@@ -364,7 +364,7 @@ export function nextLeftmostLongestMatch(
 ): { start: number; end: number } | undefined {
   if (glob.extended) {
     // A leading `*` already reaches every later start, so a pattern led by one that fails here fails everywhere.
-    const leadingStar = glob.extended.nodes[0]?.kind === 'star';
+    const leadingStar = startsWithStar(glob.extended.nodes);
     for (let start = from; start <= chars.length; start++) {
       const end = extremeOf(glob.extended.endsFrom(chars, start, chars.length, spend), Math.max);
       if (end !== undefined && (end > start || start < chars.length || chars.length === 0)) return { start, end };
@@ -395,6 +395,17 @@ export function nextLeftmostLongestMatch(
     if (best && !hasActiveStartAtOrBefore(starts, count, best.start)) break;
   }
   return best;
+}
+
+/**
+ * Whether every match of `nodes` starts with a `*`: the first is one, or an `@(...)` or `+(...)` group each of whose
+ * alternatives starts with one.
+ */
+function startsWithStar(nodes: readonly ExtendedNode[]): boolean {
+  const [first] = nodes;
+  if (first === undefined || first.kind === 'character') return false;
+  if (first.kind === 'star') return true;
+  return (first.operator === '@' || first.operator === '+') && first.alternatives.every(startsWithStar);
 }
 
 function reverseGlob(glob: CompiledGlob): CompiledGlob {
