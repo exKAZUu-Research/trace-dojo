@@ -119,7 +119,11 @@ export function executeDeclarationCommand(
       if (shell.options.xtrace) traceWords(shell, [builtin, ...optionWords, ...names]);
       const printsDeclarations = prepared.options.set.has('p');
       return {
-        status: withRedirects(() => printFunctionNames(shell, names, printsDeclarations)),
+        status: withRedirects(() => {
+          const status = printFunctionNames(shell, names, printsDeclarations);
+          shell.store.lastArgument = names.at(-1) ?? optionWords.at(-1) ?? state.lastArgText;
+          return status;
+        }),
         assignsAnswer: false,
       };
     }
@@ -243,7 +247,8 @@ function listsFunctionNames(builtin: string, options: ParsedOptions): boolean {
     (builtin === 'declare' || builtin === 'typeset') &&
     options.invalidOption === undefined &&
     options.set.has('F') &&
-    !options.set.has('f') &&
+    // Other attributes with `-F` give the functions those attributes instead of listing them.
+    [...options.set].every((flag) => flag === 'F' || flag === 'p' || flag === 'g') &&
     options.unset.size === 0
   );
 }

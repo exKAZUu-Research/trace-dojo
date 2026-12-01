@@ -314,9 +314,9 @@ export function rejectUnsupportedDeclarationOptions(
   unset: ReadonlySet<string>,
   hasPlusOption: boolean
 ): void {
-  if (set.has('f') || set.has('F') || unset.has('f') || unset.has('F')) {
-    throw new UnsupportedFeatureError(`${builtin} -f（関数の本文の表示）`);
-  }
+  if (set.has('f') || unset.has('f')) throw new UnsupportedFeatureError(`${builtin} -f（関数の本文の表示）`);
+  // `-F` reaches here only with attributes to give the functions, not to list them.
+  if (set.has('F') || unset.has('F')) throw new UnsupportedFeatureError(`${builtin} -F（関数の属性の変更）`);
   if (builtin === 'export' && unset.has('x') && !hasPlusOption) {
     throw new UnsupportedFeatureError('export -n（エクスポート属性の解除）');
   }
