@@ -555,9 +555,10 @@ function rejectRawDerefAutoref(expr: Extract<Expr, { kind: 'methodCall' }>, adju
         : undefined;
   const autoref = adjust.derefs.length === 0 && adjust.autoref !== 'none' && declaring !== undefined;
   if (!throughDeref && !(autoref && NO_IMPLICIT_AUTOREFS[declaring].has(expr.method))) return;
+  const explicit = adjust.autoref === 'mut' ? '(&mut *p)' : '(&*p)';
   compileError(
     expr.methodSpan,
-    `生ポインタの指す先を暗黙に借りて、メソッド ${expr.method} を呼ぶことはできません（(&*p).${expr.method}() のように参照を明示してください）。`
+    `生ポインタの指す先を暗黙に借りて、メソッド ${expr.method} を呼ぶことはできません（呼び出しの (*p) を ${explicit} に書き換えてください）。`
   );
 }
 
