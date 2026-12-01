@@ -1,4 +1,4 @@
-import type { BoundBlock, BoundCatch, BoundExpression, BoundStatement, BoundSwitchSection, LabelSymbol } from './bound';
+import type { BoundBlock, BoundExpression, BoundStatement, BoundSwitchSection, LabelSymbol } from './bound';
 import { NULL_REFERENCE } from './evaluatorBase';
 import { PendingException } from './numeric';
 import { variableOperands } from './operands';
@@ -354,13 +354,25 @@ export abstract class IteratorExecutor extends StatementExecutor {
 
   /**
    * A try statement around a suspension. An iterator's has no catch clauses (CS1626); an async function's may, whose
-   * filters run when its body throws, after the finally blocks inside it, as one pass over the handlers.
+   * catch clause an exception from its body finds as a synchronous try's does: at the throw, running the filters before
+   * any finally block inside.
    */
   private *trySteps(statement: Extract<BoundStatement, { kind: 'try' }>, frame: Frame): Steps<Completion> {
     let completion: Completion;
     let isExiting = false;
     try {
-      completion = yield* this.tryBodySteps(statement, frame);
+      let thrown: CsThrow | undefined;
+      try {
+        completion = yield* this.guardedSteps(statement, frame, this.executeBlockSteps(statement.body, frame));
+      } catch (error) {
+        thrown = this.asThrow(error);
+        if (!thrown) throw error;
+      }
+      if (thrown) {
+        const handled = yield* this.handleSteps(statement, thrown, frame);
+        if (handled === 'unhandled') throw thrown;
+        completion = handled;
+      }
     } catch (error) {
       // `Environment.Exit` ends the process without running finally blocks.
       isExiting = error instanceof ProgramExit;
@@ -374,26 +386,43 @@ export abstract class IteratorExecutor extends StatementExecutor {
     return completion;
   }
 
-  private *tryBodySteps(statement: Extract<BoundStatement, { kind: 'try' }>, frame: Frame): Steps<Completion> {
-    try {
-      return yield* this.executeBlockSteps(statement.body, frame);
-    } catch (error) {
-      const thrown = statement.catches.length > 0 ? this.asThrow(error) : undefined;
-      if (!thrown) throw error;
-      for (const clause of statement.catches) {
-        if (!this.isInstanceOf(thrown.exception, clause.type)) continue;
-        const handled = yield* this.catchSteps(clause, thrown, frame);
-        if (handled !== 'declined') return handled;
+  /**
+   * Runs a try body, with the try among the running handlers while the body runs but not while it is suspended, and
+   * finds the catch clause of an exception that leaves it before the finally blocks it leaves run.
+   */
+  private *guardedSteps<T>(statement: Extract<BoundStatement, { kind: 'try' }>, frame: Frame, run: Steps<T>): Steps<T> {
+    const handler = statement.catches.length > 0 ? { statement, frame } : undefined;
+    for (;;) {
+      if (handler) this.handlers.push(handler);
+      let result: IteratorResult<Suspension, T>;
+      try {
+        result = run.next();
+      } catch (error) {
+        const thrown = this.asThrow(error);
+        if (thrown) this.rememberCatcher(thrown);
+        throw error;
+      } finally {
+        if (handler) this.handlers.pop();
       }
-      throw thrown;
+      if (result.done) return result.value;
+      yield result.value;
     }
   }
 
-  private *catchSteps(clause: BoundCatch, thrown: CsThrow, frame: Frame): Steps<Completion | 'declined'> {
-    for (const local of clause.locals) frame.slots[local.slot] = local.isCaptured ? new Cell(UNASSIGNED) : UNASSIGNED;
+  /** Runs the catch clause of a try that an exception goes to, or tells that it goes elsewhere. */
+  private *handleSteps(
+    statement: Extract<BoundStatement, { kind: 'try' }>,
+    thrown: CsThrow,
+    frame: Frame
+  ): Steps<Completion | 'unhandled'> {
+    const catcher = this.takeCatcher(statement, thrown);
+    if (!catcher) return 'unhandled';
+    const { clause, filterSlots } = catcher;
+    // The filter's locals, cells included, carry into the body; a clause without a filter gets fresh ones.
+    for (const [index, local] of clause.locals.entries())
+      frame.slots[local.slot] = filterSlots[index] ?? (local.isCaptured ? new Cell(UNASSIGNED) : UNASSIGNED);
     try {
       if (clause.local) this.storeLocal(frame, clause.local, thrown.exception, true);
-      if (clause.filter && !((yield* this.valueSteps(clause.filter, frame)) as boolean)) return 'declined';
       return yield* this.withExceptionSteps(thrown, this.executeBlockSteps(clause.body, frame));
     } finally {
       for (const local of clause.locals) frame.slots[local.slot] = UNASSIGNED;

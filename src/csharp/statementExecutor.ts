@@ -60,7 +60,7 @@ type ForStatement = Extract<BoundStatement, { kind: 'for' }>;
 type ForeachStatement = Extract<BoundStatement, { kind: 'foreach' }>;
 
 /** The catch clause an exception goes to, with the slots its filter left for the clause's body. */
-interface Catcher {
+export interface Catcher {
   statement: BoundStatement;
   clause: BoundCatch;
   filterSlots: Slot[];
@@ -527,7 +527,7 @@ export abstract class StatementExecutor extends PatternMatcher {
   }
 
   /** The try statements whose bodies are running, innermost last, with their catch clauses. */
-  private readonly handlers: Handler[] = [];
+  protected readonly handlers: Handler[] = [];
 
   /** How many of the handlers outside a running catch filter an exception the filter throws cannot reach, as .NET discards it at the filter. */
   private filterFloor = 0;
@@ -543,7 +543,7 @@ export abstract class StatementExecutor extends PatternMatcher {
   >();
 
   /** Finds the catch clause of an exception unless it was found for this throw, which leaves the inner tries. */
-  private rememberCatcher(thrown: CsThrow): void {
+  protected rememberCatcher(thrown: CsThrow): void {
     const cached = this.catchers.get(thrown);
     if (cached && cached.throws === thrown.throws && isWithin(this.handlers, cached.handlers)) return;
     this.catchers.set(thrown, {
@@ -579,16 +579,36 @@ export abstract class StatementExecutor extends PatternMatcher {
 
   /** Whether a catch filter holds, counting an exception it throws as false, as .NET discards that exception. */
   private passesFilter(filter: BoundExpression, frame: Frame): boolean {
+    return this.beyondHandlers(() => {
+      try {
+        return this.evaluate(filter, frame) as boolean;
+      } catch (error) {
+        if (error instanceof CsThrow || error instanceof PendingException) return false;
+        throw error;
+      }
+    });
+  }
+
+  /**
+   * Runs code whose exceptions the running handlers do not catch, finding their catch clauses among its own: a catch
+   * filter's, which .NET discards, and an async body's, which go to its task.
+   */
+  protected beyondHandlers<T>(run: () => T): T {
     const outerFloor = this.filterFloor;
     this.filterFloor = this.handlers.length;
     try {
-      return this.evaluate(filter, frame) as boolean;
-    } catch (error) {
-      if (error instanceof CsThrow || error instanceof PendingException) return false;
-      throw error;
+      return run();
     } finally {
       this.filterFloor = outerFloor;
     }
+  }
+
+  /** The catch clause of a try that an exception goes to, taken so that a library that throws it again finds one anew. */
+  protected takeCatcher(statement: Extract<BoundStatement, { kind: 'try' }>, thrown: CsThrow): Catcher | undefined {
+    const catcher = this.catchers.get(thrown)?.catcher;
+    if (catcher?.statement !== statement) return undefined;
+    this.catchers.delete(thrown);
+    return catcher;
   }
 
   /** Runs the catch clause of this try that the exception goes to, or tells that it goes elsewhere. */
@@ -597,10 +617,8 @@ export abstract class StatementExecutor extends PatternMatcher {
     thrown: CsThrow,
     frame: Frame
   ): Completion | 'unhandled' {
-    const catcher = this.catchers.get(thrown)?.catcher;
-    if (catcher?.statement !== statement) return 'unhandled';
-    // A library that throws the exception again, as Lazy does for a failed factory, has it find its catch clause anew.
-    this.catchers.delete(thrown);
+    const catcher = this.takeCatcher(statement, thrown);
+    if (!catcher) return 'unhandled';
     const { clause, filterSlots } = catcher;
     const { local } = clause;
     this.currentExceptions.push(thrown);
@@ -673,7 +691,7 @@ function isStructType(type: Type): boolean {
   return type.kind === 'named' && type.symbol.kind === 'struct' && type.symbol.special === undefined;
 }
 
-interface Handler {
+export interface Handler {
   statement: Extract<BoundStatement, { kind: 'try' }>;
   frame: Frame;
 }

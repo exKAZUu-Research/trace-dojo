@@ -453,7 +453,8 @@ export abstract class AsyncExecutor extends IteratorExecutor {
     frame.isSuspended = false;
     this.runtime.pushFrame(frame);
     try {
-      const result = leaving ? steps.return(undefined as T) : steps.next();
+      // An exception leaving an async body goes to its task, so the handlers of the code that runs it do not catch it.
+      const result = this.beyondHandlers(() => (leaving ? steps.return(undefined as T) : steps.next()));
       if (!result.done) frame.isSuspended = true;
       return result;
     } finally {
