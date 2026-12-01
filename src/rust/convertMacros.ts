@@ -449,18 +449,28 @@ export abstract class MacroConverter extends MacroScopeConverter {
     const end = last?.type === ',' ? last.startIndex - tree.startIndex : tree.text.length - 1;
     const { comma, expression } = this.matchValue(tree, tokens, end, span);
     const value = this.expr(expression);
-    const patternText = tree.text.slice(comma + 1, end);
-    const pattern = this.reparse(`${this.matchHeadBefore(tree, comma + 1)}${patternText}\n => {} } }`, (root) => {
-      const arm = root.descendantsOfType('match_arm')[0];
-      if (!arm) syntaxError(span, 'matches! の書き方に誤りがあります。');
-      const matchPattern = this.field(arm, 'pattern');
-      const condition = matchPattern.childForFieldName('condition');
-      const patternNode = matchPattern.namedChildren.find((child) => !isComment(child) && child.id !== condition?.id);
-      return {
-        pattern: patternNode ? this.pattern(patternNode) : ({ kind: 'wild', span } as Pattern),
-        guard: condition ? [{ kind: 'expr', expr: this.expr(condition) }] : undefined,
-      };
-    }) as { pattern: Pattern; guard: Condition[] | undefined };
+    const start = comma + 1;
+    const head = this.matchHeadBefore(tree, start);
+    const pattern = this.reparse(
+      `${head}${tree.text.slice(start, end)}\n => {} } }`,
+      this.expansionRows.convertingFrom(
+        tree,
+        (root) => {
+          const arm = root.descendantsOfType('match_arm')[0];
+          if (!arm) syntaxError(span, 'matches! の書き方に誤りがあります。');
+          const matchPattern = this.field(arm, 'pattern');
+          const condition = matchPattern.childForFieldName('condition');
+          const patternNode = matchPattern.namedChildren.find(
+            (child) => !isComment(child) && child.id !== condition?.id
+          );
+          return {
+            pattern: patternNode ? this.pattern(patternNode) : ({ kind: 'wild', span } as Pattern),
+            guard: condition ? [{ kind: 'expr', expr: this.expr(condition) }] : undefined,
+          };
+        },
+        head.length - start
+      )
+    ) as { pattern: Pattern; guard: Condition[] | undefined };
     return { value, ...pattern };
   }
 

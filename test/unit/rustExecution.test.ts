@@ -9493,6 +9493,22 @@ fn main() { println!("{}", read!()); }`;
   });
 });
 
+test('matches! preserves macro binding origins in a nested match guard', () => {
+  const unsupported = `macro_rules! read { () => {
+    matches!((), () if match () { _ if let n = 1 => n == 1, _ => false })
+}; }
+fn main() { let n = 2; println!("{}", read!()); }`;
+  expect(executeProgram('rust', unsupported)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+  });
+  const caller = `macro_rules! read { ($p:pat, $ok:expr) => {
+    matches!((), () if { match () { _ if let $p = 1 => $ok, _ => false } })
+}; }
+fn main() { println!("{}", read!(n, n == 1)); }`;
+  expect(executeProgram('rust', caller)).toMatchObject({ kind: 'executed', stdout: 'true\n' });
+});
+
 test('macro guards accept caller-written bindings, named constants and ordinary guard expressions', () => {
   const program = `const ONE: i32 = 1;
 macro_rules! read { ($p:pat, $result:expr) => {
