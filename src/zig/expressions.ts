@@ -1757,6 +1757,8 @@ export abstract class ExpressionCompiler extends SemaBase {
     // Integers of any types compare by their values, without a common type.
     const type =
       isIntegerType(left.type) && isIntegerType(right.type) ? COMPTIME_INT : this.peerType([left, right], expression);
+    if (ordered && type.kind === 'pointer')
+      return this.error(expression, `${typeName(type)} 型の値には、演算子 ${operator} は使えません。`);
     if (type !== COMPTIME_INT) {
       left = this.coerce(left, type, expression.left);
       right = this.coerce(right, type, expression.right);
@@ -1825,7 +1827,8 @@ export abstract class ExpressionCompiler extends SemaBase {
         return (a, b) => (a === b ? 0 : 1);
       }
       case 'pointer': {
-        if (ordered || type.size === 'slice') this.error(span, `${typeName(type)} 型の値は、== で比べられません。`);
+        if (ordered || type.size === 'slice')
+          this.error(span, `${typeName(type)} 型の値は、${ordered ? '大小を' : '== で'}比べられません。`);
         return (a, b) => (scalarValuesEqual(a, b) ? 0 : 1);
       }
       case 'struct':
