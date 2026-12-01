@@ -238,11 +238,13 @@ function argumentCharacter(args: readonly unknown[]): string {
 
 /**
  * The numeric value of a character, which `char.GetNumericValue`'s table gives for the characters of the Basic
- * Multilingual Plane; the few numeric characters beyond it, such as the mathematical digits, are left out.
+ * Multilingual Plane; a numeric character beyond it, such as a mathematical digit, is rejected as unavailable.
  */
-function numericValueOfCharacter(char: string): number {
+function numericValueOfCharacter(call: NativeCall, char: string): number {
   const code = char.codePointAt(0) as number;
-  return code > 0xff_ff ? -1 : numericValueOf(code);
+  if (code <= 0xff_ff) return numericValueOf(code);
+  if (/\p{N}/u.test(char)) unsupportedCall(call, '基本多言語面の外の数字の数値');
+  return -1;
 }
 
 const categoryNative: NativeMethod = (_call, _receiver, args) => categoryOf(argumentCharacter(args));
@@ -261,10 +263,10 @@ defineNatives({
       );
     return categoryOf(String.fromCodePoint(code));
   },
-  [`${CHAR_UNICODE_INFO}.GetNumericValue`]: (_call, _receiver, args) =>
-    numericValueOfCharacter(argumentCharacter(args)),
-  [`${CHAR_UNICODE_INFO}.GetDecimalDigitValue`]: (_call, _receiver, args) => {
+  [`${CHAR_UNICODE_INFO}.GetNumericValue`]: (call, _receiver, args) =>
+    numericValueOfCharacter(call, argumentCharacter(args)),
+  [`${CHAR_UNICODE_INFO}.GetDecimalDigitValue`]: (call, _receiver, args) => {
     const char = argumentCharacter(args);
-    return categoryOf(char) === DECIMAL_DIGIT_NUMBER ? numericValueOfCharacter(char) : -1;
+    return categoryOf(char) === DECIMAL_DIGIT_NUMBER ? numericValueOfCharacter(call, char) : -1;
   },
 });
