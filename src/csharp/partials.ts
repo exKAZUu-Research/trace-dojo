@@ -262,6 +262,10 @@ function reportDuplicate(owner: TypeDeclaration, first: PartialMember, duplicate
     report(duplicate, 'CS0102', `型 '${owner.name}' は既に '${first.name}' の定義を含んでいます`);
     return;
   }
+  if (hasBody(duplicate)) {
+    report(duplicate, 'CS0757', '部分メソッドでは、複数の実装宣言を含むことができない場合があります');
+    return;
+  }
   report(duplicate, 'CS0756', '部分メソッドには、複数の定義宣言を指定することはできません');
   report(
     duplicate,
