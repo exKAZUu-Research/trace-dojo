@@ -1,4 +1,4 @@
-import { formatFixed, formatGeneral, formatHex, formatScientific } from '../../c/library/floatFormat';
+import { formatFixed, formatGeneral, formatHex, formatScientific } from '../../interpreter/floatFormat';
 import { byteArray } from '../bytes';
 import type { Expr } from '../expr';
 import { floatSignBit } from '../floatSign';
