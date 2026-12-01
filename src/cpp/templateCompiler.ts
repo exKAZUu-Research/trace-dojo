@@ -16,7 +16,6 @@ import {
   templateParameters,
   templateValue,
 } from './programTemplates';
-import type { Scope } from './scopes';
 import { fieldOf, fieldsOf, type Syntax } from './syntax';
 import { type Access, type ClassInfo, type FunctionInfo, type Type, VOID } from './types';
 
@@ -641,4 +640,4 @@ function defineTemplateMember(
   }
 }
 
-export type { FunctionTemplateInfo, Scope };
+export type { FunctionTemplateInfo };

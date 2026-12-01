@@ -10,7 +10,7 @@ import {
   type TemplateParameter,
 } from './programTemplates';
 import { fieldOf, type Syntax } from './syntax';
-import { isSigned, nonReference, referenceTo, sameType, type Type, typeName, unqualified, withConst } from './types';
+import { isSigned, nonReference, referenceTo, sameType, type Type, unqualified, withConst } from './types';
 
 /** A concept the program defines (`template <class T> concept C = ...;`). */
 export interface ConceptInfo extends ProgramTemplate {
@@ -303,5 +303,3 @@ export function constrainedParameters(compiler: Compiler, parameters: TemplatePa
     };
   });
 }
-
-export { typeName };

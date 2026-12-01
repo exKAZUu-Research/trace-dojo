@@ -9,7 +9,6 @@ import { fieldOf, hasToken, type Syntax } from './syntax';
 import {
   type ClassInfo,
   decay,
-  type FunctionInfo,
   type IntType,
   isConstType,
   nonReference,
@@ -18,7 +17,6 @@ import {
   type Type,
   typeName,
   unqualified,
-  withConst,
 } from './types';
 
 /** A parameter of a template the program declares. */
@@ -542,10 +540,3 @@ export interface ClassTemplateInfo extends ProgramTemplate {
 export function isSubstitutionFailure(error: unknown): boolean {
   return error instanceof CompileError && !(error instanceof UnsupportedFeatureError);
 }
-
-/** The type with the const qualifier its pattern adds. */
-export function withPatternConst(type: Type, isConst: boolean): Type {
-  return isConst ? withConst(type) : type;
-}
-
-export type { FunctionInfo };
