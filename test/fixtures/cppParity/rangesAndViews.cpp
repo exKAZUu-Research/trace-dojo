@@ -126,4 +126,8 @@ int main() {
             << std::ranges::random_access_range<decltype(conceptFiltered)>
             << std::ranges::random_access_range<decltype(conceptTransformed)>
             << (conceptTransformed.begin() + 2 > conceptTransformed.begin()) << "\n";
+  for (int x : conceptVector | std::views::take(2) | std::views::reverse) std::cout << x;
+  auto memberDropped = conceptVector | std::views::drop(1);
+  std::cout << " " << conceptTransformed[1] << conceptTransformed.back() << memberDropped.back() << memberDropped[0]
+            << memberDropped.size() << conceptFiltered.back() << std::views::iota(3, 8)[2] << "\n";
 }

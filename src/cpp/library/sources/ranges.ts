@@ -76,18 +76,6 @@ struct equal_to {
   using is_transparent = void;
 };
 
-struct view_base {};
-template <class D>
-struct view_interface : view_base {
-  constexpr bool empty() { return !(static_cast<D&>(*this).begin() != static_cast<D&>(*this).end()); }
-  constexpr explicit operator bool() { return !empty(); }
-  constexpr decltype(auto) front() { return *static_cast<D&>(*this).begin(); }
-};
-
-template <class T>
-inline constexpr bool __is_view =
-    is_base_of_v<view_base, remove_cvref_t<T>> || requires { typename remove_cvref_t<T>::__enable_view; };
-
 template <class R>
 concept range = is_array_v<remove_cvref_t<R>> || requires(R& r) {
   r.begin();
@@ -118,6 +106,37 @@ concept random_access_range = bidirectional_range<R> && requires(iterator_t<R> i
   i - i;
   { i < i } -> std::convertible_to<bool>;
 };
+template <class R>
+concept __common_range = range<R> && is_same_v<iterator_t<R>, sentinel_t<R>>;
+
+struct view_base {};
+template <class D>
+struct view_interface : view_base {
+  constexpr bool empty() { return !(static_cast<D&>(*this).begin() != static_cast<D&>(*this).end()); }
+  constexpr explicit operator bool() { return !empty(); }
+  constexpr decltype(auto) front() { return *static_cast<D&>(*this).begin(); }
+  constexpr decltype(auto) back()
+    requires bidirectional_range<D> && __common_range<D>
+  {
+    auto last = static_cast<D&>(*this).end();
+    --last;
+    return *last;
+  }
+  constexpr decltype(auto) operator[](long n)
+    requires random_access_range<D>
+  {
+    return static_cast<D&>(*this).begin()[n];
+  }
+  constexpr auto size()
+    requires random_access_range<D> && __common_range<D>
+  {
+    return static_cast<unsigned long>(static_cast<D&>(*this).end() - static_cast<D&>(*this).begin());
+  }
+};
+
+template <class T>
+inline constexpr bool __is_view =
+    is_base_of_v<view_base, remove_cvref_t<T>> || requires { typename remove_cvref_t<T>::__enable_view; };
 template <class T>
 concept view = range<T> && is_object_v<T> && __is_view<T>;
 
@@ -368,8 +387,16 @@ public:
   };
 
   constexpr take_view(V base, long count) : __base(std::move(base)), __count(count) {}
-  constexpr iterator begin() { return iterator(__base.begin(), __base.end(), __count); }
-  constexpr iterator end() { return iterator(__base.begin(), __base.end(), 0); }
+  // Over a sized random-access range, the view's iterators are the range's, as the standard's are.
+  static constexpr bool __uses_base_iterators = random_access_range<V> && sized_range<V>;
+  constexpr auto begin() {
+    if constexpr (__uses_base_iterators) return __base.begin();
+    else return iterator(__base.begin(), __base.end(), __count);
+  }
+  constexpr auto end() {
+    if constexpr (__uses_base_iterators) return __base.begin() + static_cast<long>(size());
+    else return iterator(__base.begin(), __base.end(), 0);
+  }
   constexpr auto size() {
     long whole = static_cast<long>(ranges::size(__base));
     return static_cast<unsigned long>(whole < __count ? whole : __count);
@@ -582,7 +609,11 @@ public:
     else
       return sentinel(__bound, __unbounded);
   }
-  constexpr unsigned long size() const { return static_cast<unsigned long>(__bound - __value); }
+  template <class B = Bound>
+    requires(!is_same_v<B, __unbounded_t>)
+  constexpr unsigned long size() const {
+    return static_cast<unsigned long>(__bound - __value);
+  }
 };
 
 template <class T>
@@ -710,7 +741,9 @@ struct __drop_while_fn {
 inline constexpr __drop_while_fn drop_while{};
 
 struct __reverse_fn {
+  // A take view of a range without random access has no bidirectional iterators here, unlike the standard's.
   template <class R>
+    requires bidirectional_range<__all_t<R>> && __common_range<__all_t<R>>
   constexpr auto operator()(R&& range) const {
     return reverse_view<__all_t<R>>(__all(std::forward<R>(range)));
   }
