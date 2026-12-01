@@ -891,6 +891,8 @@ export class Converter extends ExpressionConverter {
   private fnPointerType(node: Node, span: Span): TypeAst {
     const modifiers = functionModifiers(node);
     if (modifiers.includes('extern_modifier')) unavailable(span, '外部の関数のポインタ（extern "C" fn）');
+    if (modifiers.length > 0 && (modifiers.length !== 1 || modifiers[0] !== 'unsafe'))
+      syntaxError(span, '関数ポインタの型の修飾子の書き方に誤りがあります。');
     const params = this.withAttributes(this.field(node, 'parameters').namedChildren).map(({ node: child }) =>
       this.type(child.type === 'parameter' ? this.field(child, 'type') : child)
     );

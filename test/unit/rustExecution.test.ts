@@ -10313,6 +10313,14 @@ test('ordinary comments between function qualifiers preserve their parsed meanin
   );
 });
 
+test('function pointer types reject declaration-only qualifiers', () => {
+  const program = rustMain('    let p: fn() -> i32 = answer; println!("{}", p());', 'fn answer() -> i32 { 42 }');
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  for (const qualifier of ['async', 'const', 'unsafe unsafe']) {
+    expect(executeProgram('rust', program.replace('p: fn', `p: ${qualifier} fn`)).kind).toBe('compileError');
+  }
+});
+
 test('a safe callable bound accepts a closure wrapping an unsafe call', () => {
   const items = 'unsafe fn value() -> i32 { 7 } fn call<F: Fn() -> i32>(f: F) -> i32 { f() }';
   const run = (body: string): ReturnType<typeof executeProgram> => executeProgram('rust', rustMain(body, items));
