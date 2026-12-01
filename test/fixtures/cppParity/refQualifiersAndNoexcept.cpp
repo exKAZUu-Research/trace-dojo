@@ -8,6 +8,13 @@ struct S {
   int get() && { return v * 100; }
   void only() & { std::cout << "lvalue only\n"; }
 };
+struct Text {
+  std::string s;
+  std::string& value() &;
+  std::string value() &&;
+};
+std::string& Text::value() & { return s; }
+std::string Text::value() && { return s + "!"; }
 void safe() noexcept {}
 void risky() {}
 void old() throw() {}
@@ -16,6 +23,9 @@ int main() {
   S s;
   std::cout << s.get() << " " << S().get() << " " << std::move(s).get() << "\n";
   s.only();
+  Text text{"a"};
+  text.value() += "b";
+  std::cout << text.value() << Text{"c"}.value() << "\n";
   std::cout << noexcept(safe()) << noexcept(risky()) << noexcept(1 + 2) << noexcept(old()) << noexcept(twice(1)) << "\n";
 
   Tracker* t = new Tracker("heap");

@@ -2581,9 +2581,7 @@ export class Compiler extends CoroutineCompiler {
       if (nameNode.type === 'destructor_name') candidates = cls.destructor ? [cls.destructor] : [];
       else if (nameNode.text === cls.name && !typeNode) candidates = cls.constructors;
       else candidates = cls.methods.get(this.plainName(nameNode)) ?? [];
-      const fn = candidates.find(
-        (candidate) => sameParameters(candidate, probe) && candidate.isConst === probe.isConst
-      );
+      const fn = candidates.find((candidate) => sameSignature(candidate, probe));
       if (!fn)
         return this.error(
           node.row,
@@ -4766,7 +4764,12 @@ function hideUsingDeclaredOverloads(cls: ClassInfo): void {
 }
 
 function sameDeclaredSignature(a: FunctionInfo, b: FunctionInfo): boolean {
-  return !a.instantiate && !b.instantiate && a.refQualifier === b.refQualifier && sameParameters(a, b);
+  return !a.instantiate && !b.instantiate && sameSignature(a, b);
+}
+
+/** Whether two declarations of a function take the same parameters with the same cv- and ref-qualifiers. */
+function sameSignature(a: FunctionInfo, b: FunctionInfo): boolean {
+  return a.refQualifier === b.refQualifier && sameParameters(a, b);
 }
 
 function registerStaticTemporary(frame: Frame, box: Box): void {
