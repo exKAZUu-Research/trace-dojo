@@ -64,7 +64,12 @@ export const TYPE_TRAITS: Readonly<Record<string, Trait>> = {
     ),
   __is_assignable: (compiler, [target, source], row) =>
     compiles(compiler, () => compiler.assign('=', valueOf(target, row), valueOf(source, row), row)),
-  __is_destructible: (_, [type]) => type.kind !== 'void' && type.kind !== 'function',
+  __is_destructible: (compiler, [type], row) =>
+    type.kind === 'reference' ||
+    (type.kind !== 'void' &&
+      type.kind !== 'function' &&
+      !(type.kind === 'array' && type.length === undefined) &&
+      compiles(compiler, () => compiler.requireObjectUse(type, 'destroy', row))),
   __is_polymorphic: (_, [type]) => type.kind === 'class' && type.cls.isPolymorphic,
   __is_abstract: (_, [type]) => type.kind === 'class' && type.cls.isAbstract,
   __is_final: (_, [type]) => type.kind === 'class' && type.cls.isFinal === true,

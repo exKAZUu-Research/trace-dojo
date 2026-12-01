@@ -6,6 +6,8 @@ struct B : A {};
 struct E {};
 union U { int i; };
 enum class C { X };
+struct NoDestroy { ~NoDestroy() = delete; };
+class Hidden { ~Hidden() {} };
 template <class T>
 std::enable_if_t<std::is_integral_v<T>, const char*> kind(T) { return "integral"; }
 template <class T>
@@ -43,6 +45,8 @@ int main() {
             << std::is_copy_constructible_v<std::string> << std::is_trivially_copyable_v<E> << "\n";
   std::cout << std::is_copy_assignable_v<int> << std::is_assignable_v<int&, double> << std::is_assignable_v<int, int>
             << std::is_move_assignable_v<std::string> << std::is_copy_assignable_v<const int> << "\n";
+  std::cout << std::is_destructible_v<NoDestroy> << std::is_destructible_v<Hidden> << std::is_destructible_v<A>
+            << std::is_destructible_v<int[]> << "\n";
   std::integral_constant<int, 5> five;
   std::cout << five() << " " << decltype(five)::value << " " << std::true_type::value << "\n";
   static_assert(std::is_arithmetic_v<int>);
