@@ -3105,9 +3105,9 @@ export class Compiler extends CoroutineCompiler {
       const savedDefers = this.defersBodies;
       this.defersBodies = true;
       try {
-        // A static data member's definition (`template <class T> int Box<T>::count = 0;`) is a global declaration.
         if (member.node.type === 'function_definition') this.outOfClassDefinition(member.node, member.qualified);
-        else this.globalDeclaration(member.node);
+        else if (member.node.type === 'declaration') this.globalDeclaration(member.node);
+        else this.resolveTypeSpecifier(member.node);
       } finally {
         this.defersBodies = savedDefers;
       }

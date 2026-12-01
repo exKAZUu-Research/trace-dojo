@@ -25,6 +25,19 @@ private:
   int items[8] = {};
   int n = 0;
 };
+template <class T>
+struct Stack {
+  struct Node;
+  Node* top = nullptr;
+  void push(T v);
+};
+template <class T>
+struct Stack<T>::Node {
+  T value;
+  Node* below;
+};
+template <class T>
+void Stack<T>::push(T v) { top = new Node{v, top}; }
 int main() {
   Grid<3> g, h;
   Grid<4> four{};
@@ -35,4 +48,10 @@ int main() {
   list.add(4);
   for (List::Cursor c = list.begin(); !c.done(); c.next()) printf("%d ", c.value());
   printf("\n");
+  Stack<int> stack;
+  stack.push(1);
+  stack.push(2);
+  printf("%d %d\n", stack.top->value, stack.top->below->value);
+  delete stack.top->below;
+  delete stack.top;
 }

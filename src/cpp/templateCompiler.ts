@@ -306,6 +306,13 @@ function declareClassTemplate(
     });
     return;
   }
+  if (written.type === 'qualified_identifier') {
+    // `template <class T> struct List<T>::Node { ... };` defines a nested class of a class template.
+    if (fieldOf(written, 'scope')?.type !== 'template_type')
+      return compiler.unsupported(node.row, `テンプレートでの ${written.text} の定義`);
+    defineTemplateMember(compiler, parameters, [], node, written);
+    return;
+  }
   const nameNode = written;
   if (nameNode.type === 'template_type') {
     // `template <class T> class Box<T*>` or `template <> class Box<int>` specializes a declared template.
