@@ -2891,7 +2891,7 @@ export abstract class StatementCompiler extends CallCompiler {
     },
     count: number,
     runIteration: (frame: Frame, index: number) => Jump | { value: Value } | undefined,
-    prepare?: (frame: Frame) => void
+    operands?: { slots: readonly number[]; prepare: (frame: Frame) => void }
   ): { stmt: Stmt; value: TExpr } {
     const { target, exhausted, asStatement, otherwiseBinding, terminalCondition } = loop;
     const end = exhausted ? expression.otherwise : undefined;
@@ -2907,13 +2907,28 @@ export abstract class StatementCompiler extends CallCompiler {
     const otherwiseValue = otherwise?.value ? this.coerce(otherwise.value, valueType, expression).eval : undefined;
     const writes = this.unrolledComptimeWrites;
     const restore = writes?.size ? this.traceComptimeWrites(writes, expression, undefined).exec : undefined;
-    const runLoop = (frame: Frame): Jump | { value: Value } | undefined => {
-      prepare?.(frame);
+    const runIterations = (frame: Frame): Jump | { value: Value } | undefined => {
       for (let index = 0; index < count; index++) {
         frame.runtime.spend();
         const completion = runIteration(frame, index);
         if (completion) return completion;
       }
+      return undefined;
+    };
+    const runWithOperands = operands
+      ? clearingLocals(operands.slots, (frame) => {
+          const mark = frame.temporaries.length;
+          try {
+            operands.prepare(frame);
+            return runIterations(frame);
+          } finally {
+            frame.temporaries.length = mark;
+          }
+        })
+      : runIterations;
+    const runLoop = (frame: Frame): Jump | { value: Value } | undefined => {
+      const completion = runWithOperands(frame);
+      if (completion) return completion;
       terminalCondition?.(frame);
       otherwiseSteps?.(frame);
       if (otherwiseBinding) frame.slots[otherwiseBinding.slot] = otherwiseBinding.value;
@@ -3404,7 +3419,7 @@ export abstract class StatementCompiler extends CallCompiler {
       }
     }
     const evaluateOperands = operands.map((operand) => operand.evaluateOperand);
-    const run = this.unrolledLoop(
+    return this.unrolledLoop(
       expression,
       { target, exhausted, noreturn, asStatement },
       iterations.length,
@@ -3418,29 +3433,19 @@ export abstract class StatementCompiler extends CallCompiler {
         );
         return loopExit(runBody(iteration.body, frame, target.id), target.id);
       },
-      (frame) => {
-        for (const [index, evaluate] of evaluateOperands.entries()) {
-          if (!evaluate) continue;
-          const value = evaluate(frame);
-          frame.slots[operandSlots[index]] = value;
-          const source = sources[index];
-          if (source.kind === 'sequence') frame.temporaries.push({ value, type: source.value.type });
-        }
+      {
+        slots: operandSlots,
+        prepare: (frame) => {
+          for (const [index, evaluate] of evaluateOperands.entries()) {
+            if (!evaluate) continue;
+            const value = evaluate(frame);
+            frame.slots[operandSlots[index]] = value;
+            const source = sources[index];
+            if (source.kind === 'sequence') frame.temporaries.push({ value, type: source.value.type });
+          }
+        },
       }
     );
-    const clear = (exec: (frame: Frame) => Value): ((frame: Frame) => Value) =>
-      clearingLocals(operandSlots, (frame) => {
-        const mark = frame.temporaries.length;
-        try {
-          return exec(frame);
-        } finally {
-          frame.temporaries.length = mark;
-        }
-      });
-    return {
-      stmt: { ...run.stmt, exec: clear(run.stmt.exec) as Exec },
-      value: { ...run.value, eval: clear(run.value.eval) },
-    };
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Both operand representations yield the same indexed values while retaining capture types.

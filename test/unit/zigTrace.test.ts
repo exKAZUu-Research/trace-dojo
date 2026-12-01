@@ -758,13 +758,15 @@ fn check(t: Turtle) [1]bool { return .{t.canMoveForward()}; }
 pub fn main() !void {
     const observer = Turtle.init(4, 4);
     inline for (try place(), check(observer)) |p, clear| {
-        std.debug.print("{}", .{clear});
+        std.debug.print("{}|", .{clear});
         (p - 1)[0].turnRight();
+    } else {
+        std.debug.print("{}", .{observer.canMoveForward()});
     }
 }`;
   const result = traceProgram('zig', source, source);
-  expect(result.stderr).toBe('false');
-  expect(result.traceItems.at(-1)?.turtles).toContainEqual({ x: 4, y: 5, color: '#', dir: 'E' });
+  expect(result.stderr).toBe('false|true');
+  expect(result.traceItems.flatMap((step) => step.turtles)).toContainEqual({ x: 4, y: 5, color: '#', dir: 'E' });
   expect(result.finalTurtles).toEqual([{ x: 4, y: 4, color: '#', dir: 'N' }]);
 });
 
