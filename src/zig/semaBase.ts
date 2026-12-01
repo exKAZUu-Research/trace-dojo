@@ -213,6 +213,7 @@ export interface LibraryFunctionOptions {
 
 export interface SemaApi {
   compile(expression: Expression, resultType?: Type): TExpr;
+  compileNativeComptimeArgument(expression: Expression): TExpr;
   compileType(expression: Expression): Type;
   stringLiteral(bytes: readonly number[], span: Span): TExpr;
   comptimeValue(compileCode: () => TExpr, span: Span): TExpr;
@@ -222,6 +223,7 @@ export interface SemaApi {
   reserveStorage(type: Type, span: Span): void;
   resolveStorage(type: Type, span: Span): void;
   requiresComptime(type: Type, span: Span): boolean;
+  refuseComptimeVarReference(value: TExpr, span: Span): void;
   spendCompilation(cost?: number): void;
   nameSlice(text: string, frame?: Frame): Slice;
   libraryFunction(
@@ -417,6 +419,7 @@ export abstract class SemaBase implements SemaApi {
   }
 
   abstract compile(expression: Expression, resultType?: Type): TExpr;
+  abstract compileNativeComptimeArgument(expression: Expression): TExpr;
   abstract stringLiteral(bytes: readonly number[], span: Span): TExpr;
   abstract nameSlice(text: string, frame?: Frame): Slice;
   abstract valueComparator(type: Type, ordered: boolean, span: Span): (a: Value, b: Value) => number;
@@ -513,13 +516,19 @@ export abstract class SemaBase implements SemaApi {
   }
 
   /** Refuses a value that code running when the program runs would hold while it refers into a `comptime var`. */
-  protected refuseComptimeVarReference(value: TExpr, span: Span): void {
+  refuseComptimeVarReference(value: TExpr, span: Span, allowZeroSizedPointee = false): void {
     if (
       this.context.comptimeDepth === 0 &&
       !this.analyzedFunction()?.atCompileTime &&
       this.hasComptimeVarReference(value)
-    )
+    ) {
+      const { type } = value;
+      if (allowZeroSizedPointee && type.kind === 'pointer') {
+        const element = type.size === 'one' && type.child.kind === 'array' ? type.child.child : type.child;
+        if (singleValueOf(element, () => this.spendCompilation())) return;
+      }
       this.error(span, '実行時の値に、comptime var を指すポインタが入っています（実行時には使えません）。');
+    }
   }
 
   private hasComptimeVarReference(value: TExpr): boolean {

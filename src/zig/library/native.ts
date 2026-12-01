@@ -201,6 +201,7 @@ export function receiverAddress(
   const pointer = receiver.type === type ? sema.addressOf(receiver) : receiver;
   if (pointer.type.kind !== 'pointer' || pointer.type.size !== 'one' || pointer.type.child !== type)
     return sema.error(call.span, `${typeName(type)} の値に対して呼び出してください。`);
+  sema.refuseComptimeVarReference(pointer, pointer.span);
   if (mutable && pointer.type.isConst) return sema.error(call.span, `定数の ${typeName(type)} は変更できません。`);
   return pointer;
 }

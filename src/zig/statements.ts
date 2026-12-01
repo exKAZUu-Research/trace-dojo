@@ -191,7 +191,7 @@ export abstract class StatementCompiler extends CallCompiler {
 
   override compile(expression: Expression, resultType?: Type): TExpr {
     const destructure = this.destructureResults.get(expression);
-    return destructure ? destructure() : super.compile(expression, resultType);
+    return this.checkNativeArgument(expression, destructure ? destructure() : super.compile(expression, resultType));
   }
 
   protected override destructuringPayload(expression: Expression): ((value: TExpr) => TExpr) | undefined {

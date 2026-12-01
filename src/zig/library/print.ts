@@ -76,8 +76,8 @@ export function compilePrint(
   span: Span,
   comptimeArgs = false
 ): CompiledPrint {
-  const formatBytes = compileFormatBytes(sema, formatArg);
-  const args = sema.compile(argsArg);
+  const formatBytes = compileFormatBytes(sema, formatArg, comptimeArgs);
+  const args = comptimeArgs ? sema.compileNativeComptimeArgument(argsArg) : sema.compile(argsArg);
   const deferred = comptimeArgs && !sema.runsAtCompileTime(argsArg);
   const fact = deferred ? staticResultOf(args) : undefined;
   if (deferred && !fact) sema.error(argsArg, '書式の引数は、コンパイルのときに決まっていなければなりません。');
@@ -138,9 +138,10 @@ export function compilePrint(
   });
 }
 
-function compileFormatBytes(sema: SemaApi, span: Expression): Slice {
+function compileFormatBytes(sema: SemaApi, span: Expression, comptimeArgs: boolean): Slice {
   const compile = (): TExpr => sema.coerce(sema.compile(span, CONST_U8_SLICE), CONST_U8_SLICE, span);
   const compiled = sema.comptimeValue(compile, span);
+  if (!comptimeArgs) sema.refuseComptimeVarReference(compiled, span);
   if (!compiled.known)
     sema.error(
       span,

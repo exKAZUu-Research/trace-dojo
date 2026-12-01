@@ -61,6 +61,23 @@ export interface FunctionCompilation {
 const MAX_COMPILE_TIME_ANALYSIS_DEPTH = 64;
 
 export abstract class CallCompiler extends ReflectionCompiler {
+  private nativeArguments?: Set<Expression>;
+
+  compileNativeComptimeArgument(expression: Expression): TExpr {
+    const scope = this.nativeArguments;
+    const checked = scope?.delete(expression);
+    try {
+      return this.compile(expression);
+    } finally {
+      if (checked) scope?.add(expression);
+    }
+  }
+
+  protected checkNativeArgument(expression: Expression, value: TExpr): TExpr {
+    if (this.nativeArguments?.has(expression)) this.refuseComptimeVarReference(value, expression, true);
+    return value;
+  }
+
   private readonly instances = new Map<string, FunctionInstance>();
   private readonly parameterScopes = new Map<string, Scope>();
   private readonly instanceIds = new WeakMap<object, number>();
@@ -112,7 +129,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const fields = this.structFields(tuple.type, tupleSyntax);
     const slot = tuple.known ? undefined : this.localSlot();
     const calleeSlot = slot === undefined || target.known ? undefined : this.localSlot();
-    const source = slot === undefined ? tuple : runtime(tuple.type, (frame) => frame.slots[slot], tupleSyntax);
+    const source = slot === undefined ? tuple : { ...tuple, eval: (frame: Frame) => frame.slots[slot] };
     const callable = calleeSlot === undefined ? target : { ...target, eval: (frame: Frame) => frame.slots[calleeSlot] };
     const call: ExpressionOf<'call'> = {
       ...span,
@@ -218,14 +235,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
           expression,
           receiver
         );
-      const result = value.compileCall(this, {
-        span: expression,
-        args: expression.args,
-        receiver,
-        resultType,
-      });
-      if (result.known) return result;
-      return { ...result, eval: (frame) => copyForFrame(frame, result.eval(frame), result.type) };
+      return this.callNative(value, receiver, expression, resultType);
     }
     if (callee.known && value instanceof FnRef) {
       const declared = this.declarationType(value.decl, expression);
@@ -246,6 +256,25 @@ export abstract class CallCompiler extends ReflectionCompiler {
       type.kind === 'fn' ? type : type.kind === 'pointer' && type.child.kind === 'fn' ? type.child : undefined;
     if (!fnType) return this.error(expression, `${typeName(type)} 型の値は、呼び出せません。`);
     return this.callPointer(callee, fnType, expression, receiver);
+  }
+
+  private callNative(
+    native: NativeFn,
+    receiver: TExpr | undefined,
+    expression: ExpressionOf<'call'>,
+    resultType: Type | undefined
+  ): TExpr {
+    if (receiver) this.refuseComptimeVarReference(receiver, receiver.span, true);
+    const previous = this.nativeArguments;
+    this.nativeArguments = new Set(expression.args);
+    try {
+      const result = native.compileCall(this, { span: expression, args: expression.args, receiver, resultType });
+      return result.known
+        ? result
+        : { ...result, eval: (frame) => copyForFrame(frame, result.eval(frame), result.type) };
+    } finally {
+      this.nativeArguments = previous;
+    }
   }
 
   private callPointer(callee: TExpr, fnType: FnType, expression: ExpressionOf<'call'>, receiver?: TExpr): TExpr {

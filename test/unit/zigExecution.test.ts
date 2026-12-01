@@ -6145,6 +6145,37 @@ test.each(['std.debug.print', 'std.fmt.count'])('%s checks a format argument in 
   });
 });
 
+test.each([
+  'std.debug.print("{s}", .{&bytes});',
+  '@call(.auto, std.debug.print, .{"{s}{d}", .{&bytes, n}});',
+  '_ = std.mem.eql(u8, &bytes, "xi");',
+])('runtime native calls reject references to compile-time storage (%s)', (operation) => {
+  const source = `const std = @import("std");
+fn log(n: u8) void {
+    _ = &n;
+    comptime var bytes = [_]u8{'h', 'i'};
+    bytes[0] = 'x';
+    ${operation}
+}
+pub fn main() void { log(3); }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('comptime var を指すポインタ') }],
+  });
+});
+
+test('native calls evaluated at compile time can read compile-time storage', () => {
+  const source = `const std = @import("std");
+pub fn main() void {
+    comptime var bytes = [_]u8{'h', 'i'};
+    bytes[0] = 'x';
+    const copy = std.fmt.comptimePrint("{s}", .{&bytes});
+    const equal = comptime std.mem.eql(u8, &bytes, "xi");
+    std.debug.print("{s} {}", .{copy, equal});
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'xi true' });
+});
+
 test('fmt.comptimePrint returns constant byte arrays and supplies compile diagnostics', () => {
   const source = `const std = @import("std");
   fn check(comptime n: u8) void {
