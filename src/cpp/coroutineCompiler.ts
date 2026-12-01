@@ -39,6 +39,7 @@ const OPERAND_EXPRESSIONS = new Set([
   'unary_expression',
   'pointer_expression',
   'cast_expression',
+  'named_cast_expression',
   'field_expression',
   'subscript_expression',
   'subscript_argument_list',
@@ -604,7 +605,8 @@ export abstract class CoroutineCompiler extends StatementCompiler {
         );
       }
     }
-    const operands = node.children;
+    // The type of a cast is no operand.
+    const operands = node.children.filter((child) => child.type !== 'type_descriptor');
     const last = operands.findLastIndex((child) => isCoroutineCode(child));
     const replacements = new Map<Syntax, Syntax>();
     for (const [index, operand] of operands.entries()) {
@@ -678,7 +680,7 @@ export abstract class CoroutineCompiler extends StatementCompiler {
    */
   private evaluatedFirst(pieces: Resumable[], operand: Syntax, parent: Syntax): Syntax {
     if (parent.type === 'call_expression') {
-      if (isPure(operand)) return operand;
+      if (isPure(operand) || this.compileExpression(operand).functions) return operand;
       // The function a call calls: an object whose member it calls is evaluated first.
       if (operand.type === 'field_expression') {
         const object = fieldOf(operand, 'argument') as Syntax;
