@@ -1574,7 +1574,7 @@ export class Shell implements ArithmeticHost {
     const [command] = operands(args);
     if (command !== undefined) rejectUnsupportedFeature(`外部コマンド（exec ${command}）`);
     // The prefix assignments are expanded first, as for any command, and last only for `exec` itself.
-    this.expandPrefixes(statement.assignments);
+    if (statement.assignments.length > 0) this.store.popTemporaryScope(this.bindPrefixes(statement.assignments));
     const status = this.applyPermanentRedirects(statement.redirects);
     this.store.lastArgument = lastArg;
     return status;
@@ -1664,9 +1664,9 @@ export class Shell implements ArithmeticHost {
   }
 
   /**
-   * Runs a command with its prefix assignments and redirections in Bash's order: the values are expanded first, under
-   * the caller's descriptors and each seeing those before it, then the redirections are applied with the caller's
-   * variables, and the values are bound for the command only.
+   * Runs a command with its prefix assignments and redirections in Bash's order: the values are expanded and bound
+   * first, under the caller's descriptors and each seeing those before it, then the redirections are applied with the
+   * caller's variables, the bindings stepping aside meanwhile, and the command runs with the bindings.
    */
   private withPrefixesAndRedirects(
     assignments: Assignment[],
@@ -1674,53 +1674,45 @@ export class Shell implements ArithmeticHost {
     run: () => number
   ): number {
     if (assignments.length === 0) return this.withRedirects(redirects, run);
-    // Without redirections the values are bound as they are expanded, in one scope charged once.
+    const scopeIndex = this.bindPrefixes(assignments);
     if (redirects.length === 0) {
-      const scopeIndex = this.store.pushTemporaryScope();
       try {
-        for (const assignment of assignments) this.bindPrefixAssignment(scopeIndex, assignment);
         return run();
       } finally {
         this.store.popTemporaryScope(scopeIndex);
       }
     }
-    const values = this.expandPrefixes(assignments);
+    const scope = this.store.detachTemporaryScope(scopeIndex);
     return this.withRedirects(redirects, () => {
-      const scopeIndex = this.store.pushTemporaryScope();
+      const attached = this.store.attachTemporaryScope(scope);
       try {
-        for (const { assignment, value } of values) {
-          this.store.bindTemporaryScalar(scopeIndex, assignment.name, value, assignment.append);
-        }
         return run();
       } finally {
-        this.store.popTemporaryScope(scopeIndex);
+        this.store.popTemporaryScope(attached);
       }
     });
   }
 
-  /** Expands prefix assignments in order, each seeing those before it, returning the values of those that bind. */
-  private expandPrefixes(assignments: Assignment[]): { assignment: Assignment; value: string }[] {
-    if (assignments.length === 0) return [];
+  /** Expands and binds prefix assignments in order in a new temporary scope, returning its index. */
+  private bindPrefixes(assignments: Assignment[]): number {
     const scopeIndex = this.store.pushTemporaryScope();
     try {
-      return assignments.flatMap((assignment) => {
-        const value = this.bindPrefixAssignment(scopeIndex, assignment);
-        return value === undefined ? [] : [{ assignment, value }];
-      });
-    } finally {
+      for (const assignment of assignments) this.bindPrefixAssignment(scopeIndex, assignment);
+    } catch (error) {
       this.store.popTemporaryScope(scopeIndex);
+      throw error;
     }
+    return scopeIndex;
   }
 
-  /** Expands and binds one prefix assignment, returning its value, or `undefined` when it fails. */
-  private bindPrefixAssignment(scopeIndex: number, assignment: Assignment): string | undefined {
+  private bindPrefixAssignment(scopeIndex: number, assignment: Assignment): void {
     if (!isIdentifier(assignment.name)) {
       this.failures.handleStoreFailure('commandPrefix', {
         ok: false,
         reason: 'invalidIdentifier',
         message: `\`${assignment.text}': not a valid identifier`,
       });
-      return undefined;
+      return;
     }
     const existing = this.store.ownView(assignment.name);
     const isArray =
@@ -1731,9 +1723,7 @@ export class Shell implements ArithmeticHost {
     rejectUnsupportedPrefixAssignment(assignment, existing?.attributes, isArray);
     const value = assignment.value ? this.expander.expandAssignmentValue(assignment.value) : '';
     const failure = this.store.bindTemporaryScalar(scopeIndex, assignment.name, value, assignment.append);
-    if (!failure) return value;
-    this.failures.handleStoreFailure('commandPrefix', failure);
-    return undefined;
+    if (failure) this.failures.handleStoreFailure('commandPrefix', failure);
   }
 
   // ---------------------------------------------------------------- functions & child command substitutions

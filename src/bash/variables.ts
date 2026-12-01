@@ -68,7 +68,8 @@ interface Cell {
   nullReference: boolean;
 }
 
-interface ScopeEntry {
+/** A scope of variables; a temporary one may step aside from the stack and come back as it was. */
+export interface ScopeEntry {
   readonly kind: 'global' | 'function' | 'temp';
   readonly map: Map<string, Cell>;
   /** Where `getopts` was when the function was called, which a local `OPTIND` gets back as it returns. */
@@ -449,6 +450,16 @@ export class VariableStore {
   popTemporaryScope(scopeIndex: number): void {
     if (!this.scopes[scopeIndex]) return;
     this.scopes.splice(scopeIndex, 1);
+  }
+
+  /** Takes a temporary scope off the stack, keeping its bindings, to be put back by `attachTemporaryScope`. */
+  detachTemporaryScope(scopeIndex: number): ScopeEntry {
+    return this.scopes.splice(scopeIndex, 1)[0];
+  }
+
+  attachTemporaryScope(scope: ScopeEntry): number {
+    this.scopes.push(scope);
+    return this.scopes.length - 1;
   }
 
   bindTemporaryScalar(scopeIndex: number, name: string, value: string, append: boolean): StoreFailure | undefined {
