@@ -18,6 +18,8 @@ export class FunctionScope {
   catchDepth = 0;
   /** How many finally blocks enclose the statement being bound, which control may not leave. */
   finallyDepth = 0;
+  /** The scope around each finally block being bound, innermost last, which a `goto` out of the block leaves. */
+  readonly finallyScopes: LocalScope[] = [];
   /** How many lock statements enclose the statement being bound, where `await` may not stand. */
   lockDepth = 0;
   /** How many catch filters the code being bound is in, where `await` is an error (CS7094). */
@@ -57,6 +59,8 @@ export class FunctionScope {
 /** A switch statement being bound, with the `goto case` and `goto default` statements to aim once its sections exist. */
 export interface PendingSwitch {
   governingType: Type;
+  /** How many finally blocks the switch is in, which a `goto case` stays in. */
+  finallyDepth: number;
   gotos: { statement: Extract<BoundStatement, { kind: 'goto' }>; value: unknown; row: number; text: string }[];
 }
 

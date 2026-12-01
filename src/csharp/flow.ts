@@ -505,7 +505,8 @@ export class FlowAnalyzer {
     // A break, continue, or goto that leaves the try runs the finally block on its way out.
     const afterFinally = (left: State): State =>
       left === 'unreachable' ? left : this.silently(() => this.statement(finallyBlock, left));
-    this.applyToLeavingJumps(jumpsBefore, labelsWithin(statement.body), afterFinally);
+    // Jumps to targets in the try statement itself, its finally block's own among them, do not leave it.
+    this.applyToLeavingJumps(jumpsBefore, labelsWithin(statement), afterFinally);
     if (end === 'unreachable') return 'unreachable';
     return afterFinally(end);
   }
@@ -525,8 +526,10 @@ export class FlowAnalyzer {
     inside: Set<object>,
     apply: (state: State) => State
   ): void {
+    // Only the states recorded before: applying the finally block may record more, which already passed through it.
     const mapFrom = (states: State[], from: number): void => {
-      for (let index = from; index < states.length; index++) states[index] = apply(states[index]);
+      const end = states.length;
+      for (let index = from; index < end; index++) states[index] = apply(states[index]);
     };
     mapFrom(this.jumps.breaks, before.breaks);
     mapFrom(this.jumps.continues, before.continues);

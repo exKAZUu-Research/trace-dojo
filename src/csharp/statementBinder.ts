@@ -933,7 +933,7 @@ export abstract class StatementBinder extends PatternBinder {
     const { row } = statement;
     switch (statement.kind) {
       case 'labeled': {
-        const label = this.findLabel(statement.label, context) as LabelSymbol;
+        const label = (this.findLabel(statement.label, context) as { label: LabelSymbol }).label;
         return {
           kind: 'labeled',
           label,
@@ -1225,13 +1225,19 @@ export abstract class StatementBinder extends PatternBinder {
   }
 
   /** The label of a name that a `goto` in the context may jump to: one of its block's or an enclosing block's. */
-  private findLabel(name: string, context: BindContext): LabelSymbol | undefined {
+  private findLabel(name: string, context: BindContext): { label: LabelSymbol; scope: LocalScope } | undefined {
     for (const scope of context.scope.chain()) {
       if (scope.owner !== context.fn) return undefined;
       const label = scope.labels.get(name);
-      if (label) return label;
+      if (label) return { label, scope };
     }
     return undefined;
+  }
+
+  /** Whether a label's scope is inside the innermost finally block being bound, which a `goto` to it stays in. */
+  private isInFinally(scope: LocalScope, context: BindContext): boolean {
+    const boundary = context.fn.finallyScopes.at(-1);
+    return boundary !== undefined && scope !== boundary && [...scope.chain()].includes(boundary);
   }
 
   private bindGoto(statement: Extract<Statement, { kind: 'goto' }>, context: BindContext): BoundStatement {
@@ -1244,14 +1250,18 @@ export abstract class StatementBinder extends PatternBinder {
       );
       return { kind: 'empty', row, step: 'none' };
     };
-    if (context.fn.finallyDepth > 0) this.error(statement, 'CS0157', 'コントロールが finally 句の本体から出られません');
+    const leavesFinally = (): void => {
+      this.error(statement, 'CS0157', 'コントロールが finally 句の本体から出られません');
+    };
     if (target.kind === 'label') {
-      const label = this.findLabel(target.name, context);
-      if (!label) return missing(target.name);
-      label.isUsed = true;
-      return { kind: 'goto', target: label, row, step: 'none' };
+      const found = this.findLabel(target.name, context);
+      if (!found) return missing(target.name);
+      if (context.fn.finallyDepth > 0 && !this.isInFinally(found.scope, context)) leavesFinally();
+      found.label.isUsed = true;
+      return { kind: 'goto', target: found.label, row, step: 'none' };
     }
     const pending = context.fn.switches.at(-1);
+    if (context.fn.finallyDepth > 0 && pending?.finallyDepth !== context.fn.finallyDepth) leavesFinally();
     if (!pending) {
       this.error(statement, 'CS0153', 'goto は switch ステートメント内でのみ有効です');
       return { kind: 'empty', row, step: 'none' };
@@ -2460,7 +2470,7 @@ export abstract class StatementBinder extends PatternBinder {
     temporary.isHidden = true;
     context.fn.addLocal(temporary);
     const seen: SwitchLabelsSeen = { constants: [], hasDefault: false, handled: [] };
-    const pending: PendingSwitch = { governingType: value.type, gotos: [] };
+    const pending: PendingSwitch = { governingType: value.type, gotos: [], finallyDepth: context.fn.finallyDepth };
     context.fn.breakDepth++;
     context.fn.switches.push(pending);
     let sections: BoundSwitchSection[];
@@ -2695,6 +2705,7 @@ export abstract class StatementBinder extends PatternBinder {
     let finallyBlock: BoundBlock | undefined;
     if (statement.finally) {
       context.fn.finallyDepth++;
+      context.fn.finallyScopes.push(context.scope);
       const savedBreak = context.fn.breakDepth;
       const savedContinue = context.fn.continueDepth;
       context.fn.breakDepth = 0;
@@ -2703,6 +2714,7 @@ export abstract class StatementBinder extends PatternBinder {
         finallyBlock = this.bindBlock(statement.finally, context);
       } finally {
         context.fn.finallyDepth--;
+        context.fn.finallyScopes.pop();
         context.fn.breakDepth = savedBreak;
         context.fn.continueDepth = savedContinue;
       }
