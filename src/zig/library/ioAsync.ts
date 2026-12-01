@@ -81,8 +81,11 @@ addMembers(GROUP, {
 
 function groupStart(name: 'async' | 'concurrent'): () => Member {
   return fnMember(`Group.${name}`, (sema, call) => {
-    const pointer = receiverAddress(sema, call, GROUP);
-    const [ioArg, functionArg, argsArg] = expectArgs(sema, call, 3, name);
+    const args = expectArgs(sema, call, call.receiver ? 3 : 4, name);
+    const pointer = call.receiver
+      ? receiverAddress(sema, call, GROUP)
+      : compileArgs(sema, [args[0]], [pointerTo(GROUP, false)])[0];
+    const [ioArg, functionArg, argsArg] = args.slice(-3);
     const [io] = compileArgs(sema, [ioArg], [IO_TYPE()]);
     const result = startedCall(sema, functionArg, argsArg, call.span);
     const evaluators = [pointer, io, result].map((arg) => arg.eval);
