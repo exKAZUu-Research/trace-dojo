@@ -1,12 +1,12 @@
 import { comparePartialValues, testPartialOrder } from '../ops';
-import { MOVED } from '../runtime';
+import { dropEach, isProgramPanic, MOVED } from '../runtime';
 import { type IntName, intType, type Type } from '../types';
 import { ElementPlace, sliceItems, sliceSet, UNIT_VALUE, type Value } from '../values';
 import { sizeOf } from './layout';
 import type { SortElement } from './sort/shared';
 import { stableSort } from './sort/stable';
 import { unstableSort } from './sort/unstable';
-import { call, callForEach, libraryPanic, type NativeContext } from './support';
+import { call, libraryPanic, type NativeContext } from './support';
 
 export function sortSlice(
   ctx: NativeContext,
@@ -60,10 +60,34 @@ export function compareByKey(
   compare: (type: Type, a: Value, b: Value) => boolean
 ): (a: Value, b: Value) => boolean {
   const keyType = ctx.typeArgs[1];
-  return (a, b) => {
-    const first = call(ctx, f, [a]);
-    return ctx.runtime.withRoots([first], () => compare(keyType, first, call(ctx, f, [b])));
+  return (a, b) =>
+    withOwnedKeys(ctx, keyType, true, (keys) => {
+      keys.push(call(ctx, f, [a]));
+      keys.push(call(ctx, f, [b]));
+      return compare(keyType, keys[0], keys[1]);
+    });
+}
+
+function withOwnedKeys<T>(ctx: NativeContext, type: Type, reverse: boolean, use: (keys: Value[]) => T): T {
+  const keys: Value[] = [];
+  const release = (): void => {
+    if (reverse) keys.reverse();
+    dropEach(keys, (key) => ctx.interp.dropper.drop(key, type), ctx.frame);
   };
+  return ctx.runtime.withRoots([keys], () => {
+    let result: T;
+    try {
+      result = use(keys);
+    } catch (error) {
+      if (isProgramPanic(error)) {
+        ctx.runtime.noteLeaving(error);
+        release();
+      }
+      throw error;
+    }
+    release();
+    return result;
+  });
 }
 
 /**
@@ -110,13 +134,28 @@ export function sortByCachedKey(ctx: NativeContext, slice: Value, f: Value): voi
   const keyType = ctx.typeArgs[1];
   const items = [...sliceItems(slice)];
   if (items.length < 2) return;
-  const pairs = callForEach(ctx, items, (item, index) => [call(ctx, f, [item]), index]);
+  withOwnedKeys(ctx, keyType, false, (keys) => {
+    const pairs: [Value, number][] = [];
+    for (const [index, item] of items.entries()) {
+      const key = call(ctx, f, [item]);
+      keys.push(key);
+      pairs.push([key, index]);
+    }
+    sortCachedPairs(ctx, pairs, keyType);
+    for (const [position, [key, index]] of pairs.entries()) {
+      keys[position] = key;
+      sliceSet(slice, position, items[index]);
+    }
+  });
+}
+
+function sortCachedPairs(ctx: NativeContext, pairs: [Value, number][], keyType: Type): void {
   const pairType = (name: IntName): Type => ({ kind: 'tuple', elems: [keyType, intType(name)] });
   const names: IntName[] = ['u8', 'u16', 'u32', 'usize'];
   let index = 0;
   while (
     index < 3 &&
-    !(sizeOf(pairType(names[index])) < sizeOf(pairType(names[index + 1])) && items.length < 2 ** (8 << index))
+    !(sizeOf(pairType(names[index])) < sizeOf(pairType(names[index + 1])) && pairs.length < 2 ** (8 << index))
   ) {
     index++;
   }
@@ -126,13 +165,5 @@ export function sortByCachedKey(ctx: NativeContext, slice: Value, f: Value): voi
     const order = comparePartialValues(keyType, keyA, keyB);
     return order === 0 ? indexA < indexB : (order ?? 0) < 0;
   };
-  // The sort keeps pairs in buffers of its own while it overwrites the array, so a copy holds every key throughout.
-  ctx.runtime.nativeRoots.push([...pairs]);
-  try {
-    unstableSort(pairs, charged(ctx, isLess), sortElement(ctx, pairType(names[index])), () => ordViolation(ctx));
-  } finally {
-    ctx.runtime.nativeRoots.pop();
-  }
-  const order = pairs.map((pair) => (pair as [Value, number])[1]);
-  for (const [position, index] of order.entries()) sliceSet(slice, position, items[index]);
+  unstableSort(pairs, charged(ctx, isLess), sortElement(ctx, pairType(names[index])), () => ordViolation(ctx));
 }
