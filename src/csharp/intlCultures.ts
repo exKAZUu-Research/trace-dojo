@@ -301,7 +301,8 @@ function dateData(locale: string): DateData {
     otherCalendar: calendar === 'gregory' ? undefined : calendar,
     datePatterns,
     dateSeparator: separatorOf(shortDate, 'dMy'),
-    timeSeparator: separatorOf(longTime, 'Hhms'),
+    // .NET gives fr-CA `:`, as its time pattern (`HH 'h' mm` in some ICU data) has no separator to read.
+    timeSeparator: locale === 'fr-CA' ? ':' : separatorOf(longTime, 'Hhms'),
     dayNames: names.dayNames,
     abbreviatedDayNames: names.abbreviatedDayNames,
     monthNames,
@@ -389,7 +390,8 @@ function separatorOf(pattern: string, letters: string): string {
   const start = index;
   while (index < pattern.length && !isField(pattern[index])) index++;
   if (index >= pattern.length) return '';
-  return pattern.slice(start, index).replaceAll(/\\(.)/g, '$1');
+  // The separator is unescaped as .NET's is: a backslash escapes a character, and quotes go.
+  return pattern.slice(start, index).replaceAll(/\\(.)|'/g, (_, escaped: string | undefined) => escaped ?? '');
 }
 
 const currencySymbols = new Map<string, string[]>();
