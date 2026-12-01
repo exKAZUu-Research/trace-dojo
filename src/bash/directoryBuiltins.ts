@@ -185,17 +185,24 @@ function parseStackArguments(
       break;
     }
     if (arg === '-n') noChange = true;
-    else if (!arg.startsWith('-') || arg === '-' || STACK_INDEX.test(arg)) break;
-    else {
-      shell.reportError(`${builtin}: ${arg}: invalid option`);
-      shell.fd2.write(`${builtin}: usage: ${usage}\n`);
-      return 2;
-    }
+    else if (isMalformedStackIndex(arg)) return reportInvalidNumber(shell, builtin, arg, usage);
+    else break;
   }
   return { noChange, operands: args.slice(index) };
 }
 
 const STACK_INDEX = /^[+-]\d+$/;
+
+/** Whether an argument starts as `+N` or `-N` does, which Bash reads as a stack index, without being a number. */
+function isMalformedStackIndex(arg: string): boolean {
+  return /^[+-]./.test(arg) && !STACK_INDEX.test(arg);
+}
+
+function reportInvalidNumber(shell: Shell, builtin: string, arg: string, usage: string): number {
+  shell.reportError(`${builtin}: ${arg}: invalid number`);
+  shell.fd2.write(`${builtin}: usage: ${usage}\n`);
+  return 2;
+}
 
 /** The position in the directory stack (with the working directory at 0) that `+N` or `-N` names. */
 function stackIndex(shell: Shell, builtin: string, operand: string): number | 'invalid' | undefined {
@@ -214,22 +221,9 @@ function stackIndex(shell: Shell, builtin: string, operand: string): number | 'i
 
 /** `dirs`, which prints the directory stack, or with `+N` or `-N` the one directory that names. */
 export const dirsBuiltin: Builtin = (shell, args) => {
-  // `+N` and `-N` may come among the options, which a number never is.
-  const indexes = args.filter((arg) => STACK_INDEX.test(arg));
-  const parsed = parseBuiltinOptions(
-    shell,
-    'dirs',
-    args.filter((arg) => !STACK_INDEX.test(arg)),
-    'clpv',
-    DIRS_USAGE
-  );
+  const parsed = parseDirsArguments(shell, args);
   if (typeof parsed === 'number') return parsed;
-  const { options, operands } = parsed;
-  if (operands.length > 0) {
-    shell.reportError(`dirs: ${operands[0]}: invalid option`);
-    shell.fd2.write(`dirs: usage: ${DIRS_USAGE}\n`);
-    return 2;
-  }
+  const { options, indexes } = parsed;
   if (options.has('c')) {
     shell.store.directoryStack.length = 0;
     return 0;
@@ -243,6 +237,30 @@ export const dirsBuiltin: Builtin = (shell, args) => {
   shell.fd1.write(format === 'numbered' ? `${String(index).padStart(2)}  ${path}\n` : `${path}\n`);
   return 0;
 };
+
+/**
+ * Reads the arguments of `dirs` as Bash does: each of `-c`, `-l`, `-p`, and `-v` alone, `+N` and `-N` among them, any
+ * other word starting with `+` or `-` an invalid number, and any other word an invalid option.
+ */
+function parseDirsArguments(
+  shell: Shell,
+  args: readonly string[]
+): { options: Set<string>; indexes: string[] } | number {
+  const options = new Set<string>();
+  const indexes: string[] = [];
+  for (const arg of args) {
+    if (arg === '--') break;
+    if (/^-[clpv]$/.test(arg)) options.add(arg[1]);
+    else if (STACK_INDEX.test(arg)) indexes.push(arg);
+    else if (/^[+-]/.test(arg)) return reportInvalidNumber(shell, 'dirs', arg, DIRS_USAGE);
+    else {
+      shell.reportError(`dirs: ${arg}: invalid option`);
+      shell.fd2.write(`dirs: usage: ${DIRS_USAGE}\n`);
+      return 2;
+    }
+  }
+  return { options, indexes };
+}
 
 function printStack(shell: Shell, format: 'plain' | 'lines' | 'numbered'): number {
   const all = [shell.store.workingDirectory, ...shell.store.directoryStack];
