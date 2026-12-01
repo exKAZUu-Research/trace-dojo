@@ -352,7 +352,7 @@ export class Checker {
       const decl = trait.methods.get(fn.name);
       if (!decl || !fn.ast) continue;
       const span = fn.ast.span;
-      if (decl.selfMode !== fn.selfMode) {
+      if (decl.selfMode !== fn.selfMode || decl.selfWrapper !== fn.selfWrapper) {
         compileError(span, `メソッド ${fn.name} の self の受け取り方が、トレイト ${trait.name} の宣言と違います。`);
       }
       if (decl.paramTypes.length !== fn.paramTypes.length) {

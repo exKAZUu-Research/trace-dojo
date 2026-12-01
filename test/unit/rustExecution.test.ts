@@ -2566,6 +2566,12 @@ test.each([
     5,
   ],
   [
+    'a trait method implemented with another receiver type',
+    '',
+    3,
+    'trait State { fn finish(self: Box<Self>); }\nstruct S;\nimpl State for S { fn finish(self) {} }',
+  ],
+  [
     'a trait method implemented with another return type',
     '',
     6,
