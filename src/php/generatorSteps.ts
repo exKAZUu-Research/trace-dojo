@@ -140,10 +140,12 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
     return { ...e, items };
   },
   *idx(e, place) {
+    rejectNullsafeSuspension(e, [e.index]);
     const [base, index] = yield* hoistAll([[e.base, place], ...optionalSlot(e.index)]);
     return { ...e, base, index };
   },
   *prop(e, place) {
+    rejectNullsafeSuspension(e, [e.name]);
     const [obj, name] = yield* hoistAll([[e.obj, place], ...nameSlot(e.name)]);
     return { ...e, obj, name: typeof e.name === 'string' ? e.name : name };
   },
@@ -162,9 +164,7 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
     return { ...e, fn, args: withArgs(e.args, hoisted.slice(fnSlots.length)) };
   },
   *mcall(e) {
-    // A nullsafe chain skips the arguments when it short-circuits, which hoisting them before the receiver cannot keep.
-    if (e.args.some((arg) => suspends(arg.e)) && inNullsafeChain(e))
-      throw new UnsupportedFeatureError('?-> で呼ぶメソッドの引数の中の yield');
+    rejectNullsafeSuspension(e, [e.name, ...e.args.map((arg) => arg.e)]);
     const nameSlots = nameSlot(e.name);
     const hoisted = yield* hoistAll([[e.obj, false], ...nameSlots, ...argSlots(e.args)]);
     const name = typeof e.name === 'string' ? e.name : hoisted[1];
@@ -235,6 +235,15 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
 
 function* hoistOperand<E extends Extract<Expr, { e: Expr }>>(e: E): Steps<Expr> {
   return { ...e, e: yield* hoist(e.e, false) };
+}
+
+/**
+ * Rejects a yield in the parts of a nullsafe chain evaluated after its receiver (arguments, index, dynamic name), which
+ * PHP skips when the chain short-circuits but hoisting them before the receiver cannot.
+ */
+function rejectNullsafeSuspension(e: Expr, parts: (Expr | string | undefined)[]): void {
+  const suspending = parts.some((part) => typeof part === 'object' && suspends(part));
+  if (suspending && inNullsafeChain(e)) throw new UnsupportedFeatureError('?-> の連鎖の中の yield');
 }
 
 function inNullsafeChain(e: Expr): boolean {
