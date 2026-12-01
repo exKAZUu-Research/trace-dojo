@@ -42,7 +42,7 @@ function offsetAndLength(call: NativeCall, range: Value, length: number): [numbe
   const [start, end] = rangeParts(range);
   const offset = indexOffset(start, length);
   const stop = indexOffset(end, length);
-  if (stop > length || offset > stop)
+  if (offset < 0 || stop > length || offset > stop)
     failOutOfRange(call, 'length', 'Specified argument was out of the range of valid values.');
   return [offset, stop - offset];
 }
