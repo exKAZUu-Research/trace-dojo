@@ -6062,11 +6062,12 @@ test('fmt.comptimePrint returns constant byte arrays and supplies compile diagno
   }
   pub fn main() void {
     check(2);
-    const bytes = std.fmt.comptimePrint("{d}{s}", .{5, "\\xff"});
+    var calls: u8 = 0;
+    const bytes = std.fmt.comptimePrint("{d}{s}", .{blk: { calls += 1; break :blk 5; }, "\\xff"});
     const empty = std.fmt.comptimePrint("", .{});
-    std.debug.print("{}|{d}|{d}|{d}", .{@TypeOf(bytes), bytes[1], bytes[2], empty[0]});
+    std.debug.print("{}|{d}|{d}|{d}|{d}", .{@TypeOf(bytes), bytes[1], bytes[2], empty[0], calls});
   }`;
-  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '*const [2:0]u8|255|0|0' });
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '*const [2:0]u8|255|0|0|1' });
   expect(executeProgram('zig', source.replace('check(2)', 'check(4)'))).toMatchObject({
     kind: 'compileError',
     diagnostics: [{ message: 'n is 4' }],

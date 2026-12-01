@@ -1,7 +1,7 @@
 import { PANIC, panic } from '../arith';
 import { BigFloat, parseFloatLiteral, toNumber } from '../floats';
 import { spendIntegerOperation, spendIntegerWidth } from '../integerWork';
-import { runtime } from '../semaBase';
+import { runtime, staticResultOf } from '../semaBase';
 import {
   CONST_U8_SLICE,
   errorSetOf,
@@ -216,7 +216,20 @@ const MEMBERS: Record<string, () => Member> = {
       ),
       '書式の出力'
     );
-    return sema.stringLiteral(bytes, call.span);
+    const result = sema.stringLiteral(bytes, call.span);
+    const effects = print.argumentEffects;
+    if (!effects) return result;
+    return {
+      ...runtime(
+        result.type,
+        (frame) => {
+          effects(frame);
+          return result.eval(frame);
+        },
+        call.span
+      ),
+      staticResult: staticResultOf(result),
+    };
   }),
   bufPrint: fnMember('std.fmt.bufPrint', (sema, call) => {
     const [bufferArg, format, args] = expectArgs(sema, call, 3, 'std.fmt.bufPrint');

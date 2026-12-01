@@ -62,6 +62,7 @@ export interface CompiledPrint {
   (frame: Frame, destination?: WriterState): number[];
   prepare: (frame: Frame) => PreparedPrint;
   formatLength: number;
+  argumentEffects?: TExpr['eval'];
 }
 
 const templates = new WeakMap<SemaApi, WeakMap<object, Map<string, FormatTemplate>>>();
@@ -77,8 +78,9 @@ export function compilePrint(
 ): CompiledPrint {
   const formatBytes = compileFormatBytes(sema, formatArg);
   const args = sema.compile(argsArg);
-  if (comptimeArgs && !staticResultOf(args) && !sema.runsAtCompileTime(argsArg))
-    sema.error(argsArg, '書式の引数は、コンパイルのときに決まっていなければなりません。');
+  const deferred = comptimeArgs && !sema.runsAtCompileTime(argsArg);
+  const fact = deferred ? staticResultOf(args) : undefined;
+  if (deferred && !fact) sema.error(argsArg, '書式の引数は、コンパイルのときに決まっていなければなりません。');
   const type = args.type;
   if (type.kind !== 'struct') {
     return sema.error(argsArg, `書式の引数は .{ ... } で渡してください（${typeName(type)} 型です）。`);
@@ -107,7 +109,7 @@ export function compilePrint(
       throw error;
     }
   }
-  const evaluate = args.eval;
+  const evaluate = fact ? () => fact.value : args.eval;
   const prepare = (frame: Frame): PreparedPrint => {
     const args = copyForFrame(frame, evaluate(frame), type) as ZStruct;
     return {
@@ -132,6 +134,7 @@ export function compilePrint(
   return Object.assign((frame: Frame, destination?: WriterState) => prepare(frame).write(destination), {
     prepare,
     formatLength: template.length,
+    argumentEffects: fact && !args.known ? args.eval : undefined,
   });
 }
 
