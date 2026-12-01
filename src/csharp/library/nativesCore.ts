@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- The nativesCore module keeps one stage of the C# interpreter together.
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
 import { TURTLE_METHOD_NAMES } from '../../interpreter/turtleWorld';
-import { type Culture, isCultureInfo, providerCulture } from '../cultures';
+import { type Culture, providerCulture } from '../cultures';
 import { CsDecimal } from '../decimal';
 import { combineDelegates, removeDelegate } from '../delegates';
 import { MeteredText } from '../meteredText';
@@ -1068,7 +1068,9 @@ defineNativesKeepingStrings({
   // `ToString()` of the value, as the object it returns, or `ToString(provider)` with a culture of its own.
   'System.Convert.ToString': (call, _receiver, [value, provider]) => {
     const type = parameterType(call, 0);
-    if (!isCultureInfo(provider as Value)) return toStringValue(evaluatorOf(call), value as Value, type, call.frame);
+    if (provider === undefined) return toStringValue(evaluatorOf(call), value as Value, type, call.frame);
+    // Rejects a program's own provider; a CultureInfo or a format info formats in its culture.
+    providerCulture(call.frame.runtime, provider as Value);
     return freshString(formatValue(evaluatorOf(call), value as Value, type, undefined, call.frame, provider as Value));
   },
 });
