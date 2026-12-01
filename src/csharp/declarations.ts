@@ -376,9 +376,7 @@ export class DeclarationBinder extends BinderBase {
       return true;
     }
     joinPartialType(first.declaration, declaration, (position, code, message) => this.error(position, code, message));
-    const context: TypeContext = { ...first.context, usings: [] };
-    this.unimportedParts.push({ context, usingChain });
-    for (const part of [declaration.bases, ...declaration.members]) this.partContexts.set(part, context);
+    const context = this.partContext(first, declaration, usingChain);
     this.collectAttributes(declaration.attributes, typeTarget(declaration), first.symbol, context, {
       type: first.symbol,
     });
@@ -394,12 +392,7 @@ export class DeclarationBinder extends BinderBase {
    */
   private dropInvalidModifiers(member: Exclude<MemberDeclaration, DestructorDeclaration>): void {
     const kind = member.kind === 'field' && member.modifiers.set.has('const') ? 'const' : member.kind;
-    // An extension property's accessors report `required` once for the property.
-    const isExtensionAccessor = member.kind === 'method' && member.extension?.accessor !== undefined;
-    const invalid = new Set<Modifier>();
-    for (const [modifier, kinds] of MODIFIER_KINDS)
-      if (member.modifiers.set.has(modifier) && !kinds.has(kind) && !(modifier === 'required' && isExtensionAccessor))
-        invalid.add(modifier);
+    const invalid = invalidModifiers(member, kind);
     for (const modifier of invalid) {
       const position = member.modifiers.positions.get(modifier) ?? member;
       if (modifier === 'async' && kind === 'const')
@@ -417,6 +410,14 @@ export class DeclarationBinder extends BinderBase {
         set: new Set([...member.modifiers.set].filter((modifier) => !invalid.has(modifier))),
         positions: member.modifiers.positions,
       };
+  }
+
+  /** The context of a later part of a partial type, whose usings its members and bases resolve with. */
+  private partContext(first: DeclaredType, part: TypeDeclaration, usingChain: UsingLevel[]): TypeContext {
+    const context: TypeContext = { ...first.context, usings: [] };
+    this.unimportedParts.push({ context, usingChain });
+    for (const node of [part.bases, ...part.members]) this.partContexts.set(node, context);
+    return context;
   }
 
   private checkTypeModifiers(declaration: TypeDeclaration, containing: TypeSymbol | undefined): void {
@@ -768,8 +769,6 @@ export class DeclarationBinder extends BinderBase {
     }
   }
 
-  // code-gauge-allow functionNcss -- One case per kind of member declaration.
-  // code-gauge-allow functionCognitiveComplexity -- One case per kind of member declaration.
   private declareMembers(type: DeclaredType): void {
     const { symbol, declaration } = type;
     if (symbol.kind === 'enum') {
@@ -799,6 +798,7 @@ export class DeclarationBinder extends BinderBase {
     return context ? { ...type, context } : type;
   }
 
+  // code-gauge-allow functionNcss -- One case per kind of member declaration.
   private declareMember(type: DeclaredType, member: MemberDeclaration): void {
     const { symbol } = type;
     // A nested type's modifiers are checked with its declaration.
@@ -2992,6 +2992,17 @@ const MODIFIER_KINDS: ReadonlyMap<Modifier, ReadonlySet<string>> = new Map([
   ['required', new Set(['field', 'property'])],
   ['file', new Set(['type'])],
 ]);
+
+/** The modifiers of a declaration that its kind may not have. */
+function invalidModifiers(member: Exclude<MemberDeclaration, DestructorDeclaration>, kind: string): Set<Modifier> {
+  // An extension property's accessors report `required` once for the property.
+  const isExtensionAccessor = member.kind === 'method' && member.extension?.accessor !== undefined;
+  const invalid = new Set<Modifier>();
+  for (const [modifier, kinds] of MODIFIER_KINDS)
+    if (member.modifiers.set.has(modifier) && !kinds.has(kind) && !(modifier === 'required' && isExtensionAccessor))
+      invalid.add(modifier);
+  return invalid;
+}
 
 const OPERATOR_PAIRS: Record<string, string> = {
   '==': '!=',

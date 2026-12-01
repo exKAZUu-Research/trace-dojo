@@ -222,7 +222,6 @@ function readWithin(value: Value, valueType: Type, inner: number, type: Type, me
   return decode(encode(value, valueType).subarray(inner, inner + sizeOf(type)), type, memory);
 }
 
-// code-gauge-allow functionParameterCount -- The values that the operation needs, which share no object.
 function writeWithin(
   holder: Value,
   holderType: Type,
