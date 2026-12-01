@@ -54,4 +54,7 @@ int main() {
   TwoConstructors byInt(1, 2);
   TwoConstructors byString(1, std::string("x"));
   std::cout << "\n";
+  auto* heapPair = new std::pair(1, 2.5);
+  std::cout << heapPair->second << "\n";
+  delete heapPair;
 }

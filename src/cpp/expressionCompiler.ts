@@ -3256,11 +3256,21 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   private newExpression(node: Syntax): Expr {
     if (this.noexceptProbe) this.noexceptProbe.mayThrow = true;
     const placement = this.placementOf(node);
-    let baseType = this.specifiedType(node, true);
+    const argsNode = fieldOf(node, 'arguments');
+    const typeNode = fieldOf(node, 'type');
+    // `new V{1, 2}` deduces a class template's arguments from its initializer, as a declaration does.
+    let baseType =
+      typeNode && argsNode && !fieldOf(node, 'declarator')
+        ? this.withDeducedClass(
+            typeNode,
+            expandPacks(this, argsNode.children).map((arg) => this.argument(arg)),
+            () => this.specifiedType(node, true),
+            argsNode.type === 'initializer_list'
+          )
+        : this.specifiedType(node, true);
     let declarator = fieldOf(node, 'declarator');
     for (; declarator?.type === 'abstract_pointer_declarator'; declarator = fieldOf(declarator, 'declarator'))
       baseType = pointerTo(baseType, this.hasSpecifier(declarator, 'const'));
-    const argsNode = fieldOf(node, 'arguments');
     if (hasAuto(baseType)) {
       if (declarator || argsNode?.children.length !== 1)
         return this.error(node.row, 'new の auto 型には、初期値を1つ書いてください。');
