@@ -266,10 +266,12 @@ function renamedFormat(text: string, visible: Visible, alias: (name: string) => 
   return text.replaceAll(/\{\{|\{([^{}]*)\}/gu, (whole, inner: string | undefined) => {
     if (inner === undefined) return whole;
     const [argument, ...spec] = inner.split(':');
-    const named = /^[\p{L}_][\p{L}\p{N}_]*$/u.test(argument) ? rename(argument) : argument;
+    const named = /^[\p{XID_Start}_][\p{XID_Continue}]*$/u.test(argument) ? rename(argument) : argument;
     const counts = spec
       .join(':')
-      .replaceAll(/(?<![\p{L}\p{N}_])([\p{L}_][\p{L}\p{N}_]*)(?=\$)/gu, (name: string) => rename(name));
+      .replaceAll(/(?<![\p{XID_Continue}])([\p{XID_Start}_][\p{XID_Continue}]*)(?=\$)/gu, (name: string) =>
+        rename(name)
+      );
     return `{${[named, ...(spec.length > 0 ? [counts] : [])].join(':')}}`;
   });
 }
@@ -306,8 +308,10 @@ export function opensClosure(tokens: Token[], start: number, index: number): boo
   const previous = tokens[index - 1];
   if (previous.kind !== 'leaf') return false;
   // `break 'a |x| x + 1` breaks with a closure.
-  if (/^'[\p{L}_][\p{L}\p{N}_]*$/u.test(previous.text)) return leafText(tokens[index - 2]) === 'break';
-  return OPERAND_KEYWORDS.has(previous.text) || (/^[^\p{L}\p{N}_'"]/u.test(previous.text) && previous.text !== '?');
+  if (/^'[\p{XID_Start}_][\p{XID_Continue}]*$/u.test(previous.text)) return leafText(tokens[index - 2]) === 'break';
+  return (
+    OPERAND_KEYWORDS.has(previous.text) || (/^[^\p{XID_Continue}'"]/u.test(previous.text) && previous.text !== '?')
+  );
 }
 
 export function leafText(token: Token | undefined): string | undefined {

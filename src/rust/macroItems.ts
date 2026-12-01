@@ -74,8 +74,12 @@ export function beginsItem(tokens: Token[], start: number, budget?: ExecutionBud
   }
 }
 
+export function isIdent(text: string): boolean {
+  return /^(?:r#)?[\p{XID_Start}_]\p{XID_Continue}*$/u.test(text);
+}
+
 export function isPathStart(text: string | undefined): boolean {
-  return text !== undefined && (text === '::' || /^(?:r#)?[\p{L}_][\p{L}\p{N}_]*$/u.test(text));
+  return text !== undefined && (text === '::' || isIdent(text));
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import { leafText, opensClosure } from './macroHygiene';
-import { beginsItem, isPathStart, itemEnd, matchLiteral } from './macroItems';
+import { beginsItem, isIdent, isPathStart, itemEnd, matchLiteral } from './macroItems';
 import type { Part, Token } from './macroRules';
 
 /** What may follow each kind of fragment, where rustc ends the fragment. */
@@ -19,7 +19,7 @@ const STOPS: Record<string, ReadonlySet<string>> = {
 
 const SINGLE_TOKEN_FRAGMENTS: Record<string, (token: Token) => boolean> = {
   tt: () => true,
-  ident: (token) => token.kind === 'leaf' && /^(?:r#)?[\p{L}_][\p{L}\p{N}_]*$/u.test(token.text) && token.text !== '_',
+  ident: (token) => token.kind === 'leaf' && token.text !== '_' && isIdent(token.text),
   lifetime: (token) => token.kind === 'leaf' && token.type === 'lifetime',
   block: (token) => token.kind === 'group' && token.open === '{',
 };
