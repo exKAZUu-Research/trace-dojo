@@ -1576,7 +1576,7 @@ export function borrowedView(iter: IterValue): IterValue {
   const view = new IterValue(
     () => nextOf(iter),
     iter.nextBack && (() => iter.nextBack!()),
-    iter.remaining && (() => Number(lengthOf(iter))),
+    iter.remaining && (() => lengthOf(iter)),
     // The source's own roots come first, which `{:?}` reads (a range's bounds).
     [...iter.roots, iter]
   );
