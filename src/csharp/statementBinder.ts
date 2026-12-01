@@ -2787,7 +2787,8 @@ export abstract class StatementBinder extends PatternBinder {
 
   /**
    * Makes an async function's body bind to the type its return type wraps, which its `return` statements give, as
-   * C# spec §15.14 says; reports a return type that no async function has (CS1983) and reference parameters (CS1988).
+   * C# spec §15.14 says; reports a return type that no async function has (CS1983), reference parameters (CS1988),
+   * and ref struct parameters (CS4012).
    */
   private beginAsync(context: BindContext, returnType: Type): Type {
     const { fn } = context;
@@ -2811,6 +2812,12 @@ export abstract class StatementBinder extends PatternBinder {
           parameter.position ?? method.row,
           'CS1988',
           '非同期メソッドには ref、in、out パラメーターを指定できません'
+        );
+      else if (isRefLikeType(parameter.type))
+        this.error(
+          parameter.position ?? method.row,
+          'CS4012',
+          `'${displayType(parameter.type)}' 型のパラメーターは、非同期メソッドまたは非同期ラムダ式で宣言することができません。`
         );
     const valueType =
       method.async.kind === 'asyncEnumerable' || method.async.kind === 'asyncEnumerator'

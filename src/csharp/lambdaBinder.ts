@@ -14,6 +14,7 @@ import {
   type AsyncShape,
   displayType,
   ERROR_TYPE,
+  isRefLikeType,
   LocalSymbol,
   MethodSymbol,
   type NamedType,
@@ -427,6 +428,12 @@ export abstract class LambdaBinder extends MemberBinder {
     for (const [index, parameter] of node.parameters.entries()) {
       const type = parameterTypes[index] ?? ERROR_TYPE;
       if (parameter.isScoped) this.checkScoped(parameter, type, parameter.modifier);
+      if (node.isAsync && !parameter.modifier && isRefLikeType(type))
+        this.error(
+          parameter,
+          'CS4012',
+          `'${displayType(type)}' 型のパラメーターは、非同期メソッドまたは非同期ラムダ式で宣言することができません。`
+        );
       if (parameter.isParams) {
         if (index !== node.parameters.length - 1)
           this.error(
