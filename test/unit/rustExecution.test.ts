@@ -4413,6 +4413,15 @@ test('byte-string literal patterns cover empty and nonempty Rust byte arrays', (
   expect(executeProgram('rust', uncovered)).toMatchObject({ kind: 'compileError' });
 });
 
+test('exhaustive array field patterns use the instantiated const argument', () => {
+  const program = rustMain(
+    'println!("{}", classify(Flags([true])));',
+    `struct Flags<const N: usize>([bool; N]);
+     fn classify(flags: Flags<1>) -> u8 { match flags { Flags([true]) => 1, Flags([false]) => 0 } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
 test('array constants cover the same cases as written slice patterns in Rust matches', () => {
   const program = rustMain(
     `let a = match [true] { YES => 1, [false] => 2 };

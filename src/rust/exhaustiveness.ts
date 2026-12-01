@@ -5,7 +5,17 @@ import type { Expr, Pattern } from './ast';
 import type { Known } from './constLint';
 import { escapeDebug } from './fmt';
 import { normalize } from './infer';
-import { type AdtDef, intMax, intMin, type IntName, isSigned, shallow, stripRefs, type Type } from './types';
+import {
+  type AdtDef,
+  intMax,
+  intMin,
+  type IntName,
+  isSigned,
+  shallow,
+  stripRefs,
+  substitute,
+  type Type,
+} from './types';
 
 /**
  * A pattern reduced to what decides matching: a constructor with subpatterns, or anything (a wildcard or binding).
@@ -221,7 +231,7 @@ function constantFieldTypes(type: Type | undefined, ctor: string): Type[] {
   if (type?.kind !== 'adt') return [];
   const fields = type.def.variants[Number(ctor.slice(1))]?.fields ?? [];
   const subst = new Map(type.def.params.map((param, index) => [param, type.args[index]]));
-  return fields.map((field) => substituteParams(field.type, subst));
+  return fields.map((field) => substitute(field.type, subst));
 }
 
 /**
@@ -256,7 +266,7 @@ function constructorsOf(type: Type, behindRef = false): { ctor: string; types: T
       const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
       const variants = t.def.variants.map((variant) => ({
         ctor: `v${variant.index}`,
-        types: variant.fields.map((field) => substituteParams(field.type, subst)),
+        types: variant.fields.map((field) => substitute(field.type, subst)),
       }));
       // A variant with a field of no value (`Err` of `Result<u32, Infallible>`) has no value either, which rustc's
       // exhaustiveness leaves out of a place not behind a reference; a type being checked further out is taken as
@@ -277,16 +287,6 @@ function constructorsOf(type: Type, behindRef = false): { ctor: string; types: T
 
 /** The definitions whose variants are being checked for a field of no value, which a recursive type reaches again. */
 const emptinessChecks = new Set<AdtDef>();
-
-function substituteParams(type: Type, subst: Map<unknown, Type>): Type {
-  const t = shallow(type);
-  if (t.kind === 'param') return subst.get(t.param) ?? t;
-  if (t.kind === 'tuple') return { kind: 'tuple', elems: t.elems.map((elem) => substituteParams(elem, subst)) };
-  if (t.kind === 'ref') return { kind: 'ref', mutable: t.mutable, target: substituteParams(t.target, subst) };
-  if (t.kind === 'adt') return { kind: 'adt', def: t.def, args: t.args.map((arg) => substituteParams(arg, subst)) };
-  if (t.kind === 'array' || t.kind === 'slice') return { ...t, elem: substituteParams(t.elem, subst) };
-  return t;
-}
 
 function expandRow(row: Pat[]): Pat[][] {
   const [head, ...rest] = row;
@@ -469,7 +469,7 @@ function* segments(
 function arrayLength(type: Type): number | undefined {
   let t = normalize(shallow(type));
   while (t.kind === 'ref') t = normalize(shallow(t.target));
-  return t.kind === 'array' ? t.len : undefined;
+  return t.kind === 'array' && t.len >= 0 ? t.len : undefined;
 }
 
 function sliceElementType(type: Type): Type | undefined {
