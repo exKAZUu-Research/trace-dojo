@@ -137,22 +137,29 @@ pub fn main() void {
 });
 
 test('a discarded array checks each reached element while an addressed array converts as a value', () => {
+  const literal = '[2]*u8{ raw(), try missing }';
   const program = `const std = @import("std");
 fn raw() [*c]u8 { return null; }
 fn check() error{Missing}!void {
     const missing: error{Missing}!*u8 = error.Missing;
-    _ = [2]*u8{ raw(), try missing };
+    _ = ${literal};
 }
 pub fn main() void { check() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
-  expect(executeProgram('zig', program)).toMatchObject({
-    kind: 'executed',
-    stderr: '',
-    uncaughtException: 'panic: cast causes pointer to be null',
-  });
-  expect(executeProgram('zig', program.replace('_ = [2]*u8', '_ = &[2]*u8'))).toMatchObject({
+  const discarded = [literal, `.{ .element = .{ ${literal} } }`];
+  for (const expression of discarded) {
+    expect(executeProgram('zig', program.replace(literal, expression))).toMatchObject({
+      kind: 'executed',
+      stderr: '',
+      uncaughtException: 'panic: cast causes pointer to be null',
+    });
+  }
+  expect(executeProgram('zig', program.replace(literal, `&${literal}`))).toMatchObject({
     kind: 'executed',
     stderr: 'Missing',
     uncaughtException: undefined,
+  });
+  expect(executeProgram('zig', program.replace(literal, `&${literal.replace('[2]', '[3]')}`))).toMatchObject({
+    kind: 'compileError',
   });
 });
 

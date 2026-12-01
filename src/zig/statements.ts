@@ -4728,14 +4728,13 @@ function collectOrderedInitializers(
     spend();
     if (leaf.kind === 'comptime' || leaf.kind === 'nosuspend') {
       collectOrderedInitializers(leaf.operand, operands, spend, discard);
-    } else if (leaf.kind === 'arrayInit' && (discard || !leaf.type)) {
-      operands.add(leaf);
-      if (!discard) {
-        for (const element of leaf.elements) collectOrderedInitializers(element, operands, spend, false);
-      }
-    } else if (!discard && leaf.kind === 'structInit' && !leaf.type) {
-      for (const field of leaf.fields) collectOrderedInitializers(field.value, operands, spend, false);
+      continue;
     }
+    if (leaf.kind !== 'arrayInit' && leaf.kind !== 'structInit') continue;
+    if (leaf.kind === 'arrayInit' && (discard || !leaf.type)) operands.add(leaf);
+    if (leaf.type) continue;
+    const values = leaf.kind === 'arrayInit' ? leaf.elements : leaf.fields.map((field) => field.value);
+    for (const value of values) collectOrderedInitializers(value, operands, spend, discard);
   }
 }
 

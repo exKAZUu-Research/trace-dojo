@@ -2442,24 +2442,23 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
-  // code-gauge-allow functionNcss -- The result location and element coercion depend on the same initializer shape.
   protected arrayInit(expression: ExpressionOf<'arrayInit'>, resultType: Type | undefined): TExpr {
     const type = this.positionalInitializerType(expression, resultType);
     const deferCoercion = !this.orderedInitializers?.has(expression);
     if (type?.kind === 'array') {
       const array = type;
-      if (deferCoercion)
-        return this.coerce(
-          this.positionalTuple(expression, () => array.child),
-          array,
-          expression
-        );
       if (array.length !== BigInt(expression.elements.length)) {
         this.error(
           expression,
           `配列の長さが合いません（${array.length} 個が必要ですが、${expression.elements.length} 個です）。`
         );
       }
+      if (deferCoercion)
+        return this.coerce(
+          this.positionalTuple(expression, () => array.child),
+          array,
+          expression
+        );
       const elements = this.compileOperands(expression.elements, expression, (element) =>
         this.compileValueOperand(element, array.child)
       );
