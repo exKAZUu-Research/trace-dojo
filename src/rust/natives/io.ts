@@ -160,6 +160,21 @@ function pathOf(value: Value): string {
   return textOf(deref(value));
 }
 
+function fileSystemPath(value: Value): string {
+  const path = pathOf(value);
+  if (path === '') throw new FileSystemError('ENOENT', path);
+  return path;
+}
+
+function pathKind(
+  ctx: NativeContext,
+  value: Value,
+  errors: 'ignore' | 'propagate' = 'ignore'
+): 'directory' | 'file' | undefined {
+  const path = pathOf(value);
+  return path === '' ? undefined : ctx.runtime.io.files.kindOf(path, errors);
+}
+
 function textToWrite(value: Value, span: Span): string {
   const target = deref(value);
   if (typeof target === 'string' || target instanceof StringValue) return textOf(target);
@@ -369,7 +384,7 @@ function collectRead(
   return result;
 }
 
-function openFile(ctx: NativeContext, path: string, options: OpenOptionsValue): Value {
+function openFile(ctx: NativeContext, name: Value, options: OpenOptionsValue): Value {
   const writes = options.write || options.append;
   const invalid = invalidOptions(options);
   if (invalid) return err(ctx, ioError(ctx, { kind: 'InvalidInput', message: invalid }));
@@ -377,6 +392,7 @@ function openFile(ctx: NativeContext, path: string, options: OpenOptionsValue): 
     unsupportedAtRun(ctx, '読み込みと書き込みの両方ができるファイル（OpenOptions の read と append）');
   }
   return attempt(ctx, () => {
+    const path = fileSystemPath(name);
     if (!writes) return new IoStream(openInput(ctx, path), undefined, fileInfo(ctx, path));
     const create = options.createNew ? 'exclusive' : options.create ? 'always' : 'never';
     const handle = ctx.runtime.io.files.open(path, { create, truncate: options.truncate, append: options.append });
@@ -454,11 +470,11 @@ define({
       []
     );
   },
-  'File::open': ([path], ctx) => openFile(ctx, pathOf(path), Object.assign(new OpenOptionsValue(), { read: true })),
+  'File::open': ([path], ctx) => openFile(ctx, path, Object.assign(new OpenOptionsValue(), { read: true })),
   'File::create': ([path], ctx) =>
-    openFile(ctx, pathOf(path), Object.assign(new OpenOptionsValue(), { write: true, create: true, truncate: true })),
+    openFile(ctx, path, Object.assign(new OpenOptionsValue(), { write: true, create: true, truncate: true })),
   'File::create_new': ([path], ctx) =>
-    openFile(ctx, pathOf(path), Object.assign(new OpenOptionsValue(), { read: true, write: true, createNew: true })),
+    openFile(ctx, path, Object.assign(new OpenOptionsValue(), { read: true, write: true, createNew: true })),
   'File::options': () => new OpenOptionsValue() as unknown as Value,
   'OpenOptions::new': () => new OpenOptionsValue() as unknown as Value,
   'OpenOptions::read': ([self, flag]) => setOption(self, 'read', flag),
@@ -467,47 +483,47 @@ define({
   'OpenOptions::truncate': ([self, flag]) => setOption(self, 'truncate', flag),
   'OpenOptions::create': ([self, flag]) => setOption(self, 'create', flag),
   'OpenOptions::create_new': ([self, flag]) => setOption(self, 'createNew', flag),
-  'OpenOptions::open': ([self, path], ctx) => openFile(ctx, pathOf(path), options(self)),
+  'OpenOptions::open': ([self, path], ctx) => openFile(ctx, path, options(self)),
   'std::fs::read_to_string': ([path], ctx) =>
-    attempt(ctx, () => ownedInput(ctx, ctx.runtime.io.files.readFile(pathOf(path)))),
+    attempt(ctx, () => ownedInput(ctx, ctx.runtime.io.files.readFile(fileSystemPath(path)))),
   'std::fs::read': ([path], ctx) =>
-    attempt(ctx, () => utf8Bytes(ctx.runtime.io.files.readFile(pathOf(path)), ctx.runtime)),
+    attempt(ctx, () => utf8Bytes(ctx.runtime.io.files.readFile(fileSystemPath(path)), ctx.runtime)),
   'std::fs::write': ([path, contents], ctx) =>
     attempt(ctx, () => {
       ctx.runtime.io.files
-        .open(pathOf(path), { create: 'always', truncate: true, append: false })
+        .open(fileSystemPath(path), { create: 'always', truncate: true, append: false })
         .write(textToWrite(contents, ctx.span));
       return UNIT_VALUE;
     }),
   'std::fs::remove_file': ([path], ctx) =>
     attempt(ctx, () => {
-      ctx.runtime.io.files.remove(pathOf(path), 'file');
+      ctx.runtime.io.files.remove(fileSystemPath(path), 'file');
       return UNIT_VALUE;
     }),
   'std::fs::create_dir': ([path], ctx) =>
     attempt(ctx, () => {
-      ctx.runtime.io.files.createDirectory(pathOf(path), false);
+      ctx.runtime.io.files.createDirectory(fileSystemPath(path), false);
       return UNIT_VALUE;
     }),
   'std::fs::create_dir_all': ([path], ctx) =>
     attempt(ctx, () => {
-      ctx.runtime.io.files.createDirectory(pathOf(path), true);
+      const directory = pathOf(path);
+      if (directory) ctx.runtime.io.files.createDirectory(directory, true);
       return UNIT_VALUE;
     }),
   'std::fs::remove_dir': ([path], ctx) =>
     attempt(ctx, () => {
-      ctx.runtime.io.files.remove(pathOf(path), 'directory');
+      ctx.runtime.io.files.remove(fileSystemPath(path), 'directory');
       return UNIT_VALUE;
     }),
   'std::fs::rename': ([from, to], ctx) =>
     attempt(ctx, () => {
-      ctx.runtime.io.files.rename(pathOf(from), pathOf(to));
+      ctx.runtime.io.files.rename(fileSystemPath(from), fileSystemPath(to));
       return UNIT_VALUE;
     }),
   'std::fs::copy': ([from, to], ctx) => {
     const { files } = ctx.runtime.io;
-    const source = pathOf(from);
-    if (files.kindOf(source) === 'directory') {
+    if (pathKind(ctx, from) === 'directory') {
       return err(
         ctx,
         ioError(ctx, {
@@ -518,30 +534,30 @@ define({
       );
     }
     return attempt(ctx, () => {
-      const readSource = files.openForReading(source);
-      const destination = files.open(pathOf(to), { create: 'always', truncate: true, append: false });
+      const readSource = files.openForReading(fileSystemPath(from));
+      const destination = files.open(fileSystemPath(to), { create: 'always', truncate: true, append: false });
       const text = readSource();
       destination.write(text);
       return BigInt(utf8Length(text));
     });
   },
-  'std::fs::exists': ([path], ctx) =>
-    attempt(ctx, () => ctx.runtime.io.files.kindOf(pathOf(path), 'propagate') !== undefined),
+  'std::fs::exists': ([path], ctx) => attempt(ctx, () => pathKind(ctx, path, 'propagate') !== undefined),
   // The length of a file's bytes; a directory's, which depends on the platform, is given as 0.
   'std::fs::metadata': ([path], ctx) =>
     attempt(ctx, () => {
       const { files } = ctx.runtime.io;
-      const file = files.kindOf(pathOf(path)) !== 'directory';
-      const len = file ? BigInt(new TextEncoder().encode(files.readFile(pathOf(path))).length) : 0n;
+      const name = fileSystemPath(path);
+      const file = files.kindOf(name) !== 'directory';
+      const len = file ? BigInt(new TextEncoder().encode(files.readFile(name)).length) : 0n;
       return new StructValue(ctx.interp.program.adtDef('Metadata'), [len, file]);
     }),
   'Metadata::len': ([self]) => (deref(self) as StructValue).fields[0],
   'Metadata::is_file': ([self]) => (deref(self) as StructValue).fields[1],
   'Metadata::is_dir': ([self]) => !(deref(self) as StructValue).fields[1],
   'Path::new': ([s]) => pathOf(s),
-  'Path::exists': ([self], ctx) => ctx.runtime.io.files.kindOf(pathOf(self)) !== undefined,
-  'Path::is_file': ([self], ctx) => ctx.runtime.io.files.kindOf(pathOf(self)) === 'file',
-  'Path::is_dir': ([self], ctx) => ctx.runtime.io.files.kindOf(pathOf(self)) === 'directory',
+  'Path::exists': ([self], ctx) => pathKind(ctx, self) !== undefined,
+  'Path::is_file': ([self], ctx) => pathKind(ctx, self) === 'file',
+  'Path::is_dir': ([self], ctx) => pathKind(ctx, self) === 'directory',
   'Path::to_str': ([self], ctx) => some(ctx, pathOf(self)),
   'Path::display': ([self]) => pathOf(self),
   'Path::join': ([self, part]) => joinPath(pathOf(self), pathOf(part)),

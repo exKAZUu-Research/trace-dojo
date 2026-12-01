@@ -10979,6 +10979,20 @@ fn main() {
   });
 });
 
+test('Rust filesystem queries distinguish an empty pathname from the root', () => {
+  const program = rustMain(
+    `let empty = Path::new("");
+     println!("{} {} {} {}", fs::exists("").unwrap(), empty.exists(), empty.is_dir(), Path::new("/").is_dir());
+     println!("{:?} {:?} {:?}", fs::metadata("").err().unwrap().kind(), File::open("").unwrap_err().kind(), fs::create_dir("").unwrap_err().kind());
+     println!("{:?} {:?} {}", fs::copy("", "out").unwrap_err().kind(), fs::remove_dir("").unwrap_err().kind(), fs::create_dir_all("").is_ok());`,
+    'use std::fs::{self, File}; use std::path::Path;'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false false false true\nNotFound NotFound NotFound\nNotFound NotFound true\n',
+  });
+});
+
 test('a newly created Rust file shares its byte cursor between reads and writes', () => {
   const program = `use std::{fs::{self, File}, io::{Read, Write}};
 fn main() {
