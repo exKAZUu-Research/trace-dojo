@@ -1075,6 +1075,8 @@ export class VariableStore {
         containerAttributes(initialContainer ?? declaredArrayKind)
       );
       localMap.set(name, created);
+      // A local `OPTIND` starts a scan of its own, as Bash resets `getopts` when it is declared.
+      if (name === 'OPTIND') this.getopts.restart = true;
       return created;
     }
     const existing = intent === 'global' ? this.scopes[0].map.get(name) : this.findOwnCell(name);
