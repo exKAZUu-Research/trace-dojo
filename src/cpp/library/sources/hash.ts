@@ -20,8 +20,9 @@ struct __hash_base {
       return static_cast<unsigned long>(value);
     } else if constexpr (is_same_v<T, float>) {
       return std::__builtin_hash_float(value);
-    } else if constexpr (is_same_v<T, double>) {
-      return std::__builtin_hash_double(value);
+    } else if constexpr (is_same_v<T, double> || is_same_v<T, long double>) {
+      // long double is double on the reference platform (Apple clang on arm64).
+      return std::__builtin_hash_double(static_cast<double>(value));
     } else if constexpr (is_same_v<T, std::string> || is_same_v<T, std::string_view>) {
       return std::__builtin_hash_bytes(value.data(), value.size());
     } else if constexpr (is_same_v<T, decltype(nullptr)>) {

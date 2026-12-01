@@ -62,6 +62,7 @@ int main() {
   std::cout << "\n";
   std::cout << std::hash<std::string>{}("hello") << "\n";
   std::cout << std::hash<double>{}(1.5) << " " << std::hash<char>{}('a') << " " << std::hash<long>{}(-3) << "\n";
+  std::cout << std::hash<long double>{}(1.0L) << " " << std::hash<long double>{}(-0.0L) << "\n";
   std::cout << std::hash<std::string_view>{}("hello") << "\n";
   std::cout << std::hash<Point>{}(Point{1, 2}) << "\n";
   std::unordered_set<Point> points{{1, 2}, {3, 4}, {1, 2}};
