@@ -11250,6 +11250,24 @@ test('extending a vector stores yielded borrows and releases iterator callback b
   expect(executeProgram('rust', program.replace('D(&label)', 'D(&prefix)')).kind).toBe('compileError');
 });
 
+test('trait lifetime arguments allow callback elision and require the declared arity when written', () => {
+  const program = rustMain(
+    '',
+    "trait Pair<'a, 'b> {} type Callback = fn(&dyn Pair); type P<'a> = Box<dyn Pair<'a, 'a>>;"
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const [args, code] of [
+    ["<'a>", 'E0107'],
+    ["<'a, 'a, 'a>", 'E0107'],
+    ['', 'E0106'],
+  ]) {
+    expect(executeProgram('rust', program.replace("Pair<'a, 'a>", `Pair${args}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(code) })],
+    });
+  }
+});
+
 test('stored trait objects validate and substitute their explicit lifetime arguments', () => {
   const program = rustMain(
     '',

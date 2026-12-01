@@ -1338,8 +1338,14 @@ export function resolveTraitPath(path: PathAst, scope: TypeScope, self?: Type): 
     assocs.set(assoc.name, lowerType(assoc.type, scope));
   }
   const ref: TraitRef = item ? { trait: def, args, item } : { trait: def, args };
-  if (last?.lifetimes?.length) ref.lifetimes = last.lifetimes;
+  ref.lifetimes = traitLifetimeArgs(last?.lifetimes, def, path.span);
   return assocs.size > 0 ? { ...ref, assoc: assocs } : ref;
+}
+
+function traitLifetimeArgs(written: string[] | undefined, def: TraitDef, span: Span): string[] | undefined {
+  if (written?.length && written.length !== def.lifetimes.length)
+    compileError(span, `トレイト ${def.name} のライフタイム引数は ${def.lifetimes.length} 個必要です（E0107）。`);
+  return written?.length ? written : undefined;
 }
 
 function checkAssocBinding(ref: TraitRef, assoc: { name: string; span: Span }, self?: Type): void {

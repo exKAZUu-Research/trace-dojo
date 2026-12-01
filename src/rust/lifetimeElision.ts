@@ -140,6 +140,11 @@ export function checkFieldLifetimes(type: Type, span: Span, declared: string[], 
 
 function checkStoredTrait(trait: TraitRef, span: Span, declared: string[], what: string): void {
   const known = [...declared, ...(trait.boundLifetimes ?? [])];
+  if (!trait.lifetimes && trait.trait.lifetimes.length > 0)
+    compileError(
+      span,
+      `${what} の ${trait.trait.name} には、ライフタイムを ${trait.trait.lifetimes.length} 個書いてください（E0106）。`
+    );
   for (const lifetime of trait.lifetimes ?? []) checkFieldLifetime(lifetime, span, known, what);
   for (const child of traitArgumentTypes(trait)) checkFieldLifetimes(child, span, known, what);
   if (trait.fnSig) for (const part of [...trait.fnSig.params, trait.fnSig.ret]) checkNamedLifetimes(part, span, known);
