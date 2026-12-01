@@ -39,6 +39,7 @@ import { exportExpr, UnexportableSyntax } from './export';
 import { decodeLiteral, decodeSingleQuoted, parseIntegerLiteral } from './literals';
 import { builtinLiteralKey, compileConstant, nativeParameters } from './native';
 import { compiledOperandRow, operandAstRow, recordOperandRows } from './opcodeRows';
+import { suspends } from './suspension';
 import type { Param } from './values';
 
 export type { CompileNotice } from './converterBase';
@@ -187,8 +188,10 @@ export class Converter extends DeclarationConverter {
       switch (statement.k) {
         case 'echo': {
           const last = statement.args.length - 1;
+          // An echo containing a yield runs whole, as without ticks, so its ticks all follow it.
+          if (last === 0 || statement.args.some(suspends)) return [statement, tick(statement.args.length)];
           return statement.args.flatMap((arg, index): Stmt[] => [
-            last === 0 ? statement : { k: 'echo', args: [arg], row: statement.row, part: echoPart(index, last) },
+            { k: 'echo', args: [arg], row: statement.row, part: echoPart(index, last) },
             tick(1),
           ]);
         }
