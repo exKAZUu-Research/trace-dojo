@@ -14,6 +14,7 @@ const BODY_ITEMS = new Set(['fn', 'impl', 'trait', 'mod', 'enum', 'macro_rules']
  * called with braces) or after its `;` (`const C: i32 = 3;`, `struct S(i32);`, `use a::{b, c};`), or -1.
  */
 export function itemEnd(tokens: Token[], start: number, budget?: ExecutionBudget): number {
+  const bang = itemMacroBang(tokens, start, budget);
   let keyword: string | undefined;
   let angleDepth = 0;
   for (let index = start; index < tokens.length; index++) {
@@ -22,13 +23,22 @@ export function itemEnd(tokens: Token[], start: number, budget?: ExecutionBudget
     budget?.spend(1 + (text?.length ?? 0));
     if (text === ';') return index + 1;
     angleDepth = nextAngleDepth(text, angleDepth);
-    if (keyword === undefined && text !== undefined && /^[a-z_]+$/.test(text) && !QUALIFIERS.has(text)) keyword = text;
+    if (keyword === undefined && text !== undefined && isIdent(text) && !QUALIFIERS.has(text)) keyword = text;
     const isBody = token.kind === 'group' && token.open === '{';
     if (!isBody || angleDepth > 0) continue;
     const braced = keyword !== undefined && (BODY_ITEMS.has(keyword) || keyword === 'struct' || keyword === 'union');
-    if (braced || leafText(tokens[index - 1]) === '!') return index + 1;
+    if (braced || index - 1 === bang) return index + 1;
   }
   return -1;
+}
+
+function itemMacroBang(tokens: Token[], start: number, budget?: ExecutionBudget): number | undefined {
+  let head = start;
+  while (leafText(tokens[head]) === '#' && isAttributeBody(tokens[head + 1])) {
+    budget?.spend();
+    head += 2;
+  }
+  return macroBang(tokens, head, budget);
 }
 
 /** A literal, with a `-` before a number. */
@@ -65,13 +75,17 @@ const ITEM_KEYWORDS = new Set([
 export function beginsItem(tokens: Token[], start: number, budget?: ExecutionBudget): boolean {
   const first = leafText(tokens[start]);
   if (first === '#' || (first !== undefined && ITEM_KEYWORDS.has(first))) return true;
-  let index = first === '::' ? start + 1 : start;
+  return macroBang(tokens, start, budget) !== undefined;
+}
+
+function macroBang(tokens: Token[], start: number, budget?: ExecutionBudget): number | undefined {
+  let index = leafText(tokens[start]) === '::' ? start + 1 : start;
   for (;;) {
     const segment = leafText(tokens[index]);
     budget?.spend(1 + (segment?.length ?? 0));
-    if (segment === '::' || !isPathStart(segment)) return false;
+    if (segment === '::' || !isPathStart(segment)) return;
     const next = leafText(tokens[index + 1]);
-    if (next !== '::') return next === '!';
+    if (next !== '::') return next === '!' ? index + 1 : undefined;
     index += 2;
   }
 }

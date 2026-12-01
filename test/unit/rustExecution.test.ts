@@ -9729,6 +9729,14 @@ fn main() { let m = take!(&mut <HashMap<String, i32>>::new()); m.insert("a".into
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
 });
 
+test('an item fragment includes the semicolon after a braced initializer macro', () => {
+  const program = rustMain(
+    'println!("{}", MESSAGE);',
+    'macro_rules! forward { ($i:item) => { $i }; } forward! { const MESSAGE: &str = concat! { "a", "b" }; }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ab\n' });
+});
+
 test('an item fragment includes const argument braces in a function signature', () => {
   const program = rustMain(
     '    let _: Count<2> = marker();',
