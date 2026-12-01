@@ -842,11 +842,7 @@ export class FlowAnalyzer {
     const { receiver } = expression;
     if (receiver.kind !== 'local' || !isStructLocal(receiver.local)) return this.receiver(receiver, state);
     const local = receiver.local;
-    // A suspension took the whole local away, which its field reads report as uses of it across the suspension.
-    if (this.suspended.has(local) && !isAssigned(state, local)) {
-      this.read(local, state, expression.row);
-      return state;
-    }
+    if (this.usesSuspended(local, state, expression.row)) return state;
     const variable = this.fieldOf(local, expression.field);
     if (local.isHidden || isAssigned(state, local) || isAssigned(state, variable) || this.reported.has(variable))
       return state;
@@ -890,6 +886,16 @@ export class FlowAnalyzer {
       else kept.add(local);
     }
     return kept;
+  }
+
+  /**
+   * Reports a field read or store of a struct local that a suspension took away as a use of the local across it, and
+   * tells whether it did.
+   */
+  private usesSuspended(local: LocalSymbol, state: State, row: number): boolean {
+    if (!this.suspended.has(local) || isAssigned(state, local)) return false;
+    this.read(local, state, row);
+    return true;
   }
 
   private read(local: LocalSymbol, state: State, row: number): void {
@@ -968,6 +974,7 @@ export class FlowAnalyzer {
     if (target.kind === 'local') return assign(state, target.local);
     if (target.kind === 'field' && target.receiver.kind === 'local' && isStructLocal(target.receiver.local)) {
       const local = target.receiver.local;
+      if (this.usesSuspended(local, state, target.row)) return state;
       const assigned = assign(state, this.fieldOf(local, target.field));
       return this.fieldsAssigned(local, assigned) ? assign(assigned, local) : assigned;
     }
