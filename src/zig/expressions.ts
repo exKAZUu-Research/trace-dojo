@@ -1613,9 +1613,8 @@ export abstract class ExpressionCompiler extends SemaBase {
     const isAnd = expression.operator === 'and';
     const leftResult = staticResultOf(left);
     if (leftResult && leftResult.value !== isAnd) return this.fixedResult(left, BOOL, !isAnd, expression);
-    // The right side runs only when the left side lets it, a runtime condition unless the left side is known.
     const compileRight = (): TExpr => this.coerce(this.compile(expression.right, BOOL), BOOL, expression.right);
-    const right = left.known ? compileRight() : this.underRuntimeCondition(compileRight);
+    const right = leftResult ? compileRight() : this.underRuntimeCondition(compileRight);
     if (left.known) return right;
     const evaluateLeft = left.eval;
     const evaluateRight = right.eval;

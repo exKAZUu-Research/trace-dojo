@@ -4486,6 +4486,18 @@ test('constant branch facts preserve short-circuit effects', () => {
   });
 });
 
+test('reached short-circuit operands can update compile-time variables after runtime effects', () => {
+  const source = `const std = @import("std");
+  pub fn main() void {
+    comptime var c: u8 = 0;
+    var n: u8 = 0;
+    const a = (blk: { n += 1; break :blk true; }) and blk: { c += 1; break :blk false; };
+    const b = (blk: { n += 1; break :blk false; }) or blk: { c += 2; break :blk true; };
+    std.debug.print("{d} {d} {} {}", .{n, c, a, b});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '2 3 false true' });
+});
+
 test('runtime tuple conditionals merge error sets throughout their payloads', () => {
   const source = `const std = @import("std");
   fn show(flag: bool) void {
