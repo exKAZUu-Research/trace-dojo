@@ -126,6 +126,8 @@ public:
     T* p = __ptr;
     __ptr = other.__ptr;
     other.__ptr = p;
+    using std::swap;
+    swap(get_deleter(), other.get_deleter());
   }
 
   T* get() const noexcept { return __ptr; }
@@ -180,6 +182,8 @@ public:
     T* p = __ptr;
     __ptr = other.__ptr;
     other.__ptr = p;
+    using std::swap;
+    swap(get_deleter(), other.get_deleter());
   }
 
   T* get() const noexcept { return __ptr; }

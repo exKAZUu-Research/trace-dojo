@@ -36,6 +36,13 @@ struct CountingDeleter {
     delete p;
   }
 };
+struct TaggedDeleter {
+  int tag;
+  void operator()(int* p) const {
+    std::cout << "deleter" << tag << " " << *p << "\n";
+    delete p;
+  }
+};
 struct Shape {
   virtual ~Shape() = default;
   virtual double area() const = 0;
@@ -124,4 +131,10 @@ int main() {
     auto second = std::move(first);
     std::cout << *second; }
   std::cout << counting.calls << "\n";
+  {
+    std::unique_ptr<int, TaggedDeleter> first(new int(1), TaggedDeleter{10});
+    std::unique_ptr<int, TaggedDeleter> second(new int(2), TaggedDeleter{20});
+    first.swap(second);
+    std::cout << "swapped\n";
+  }
 }
