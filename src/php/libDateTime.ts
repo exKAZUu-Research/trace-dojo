@@ -608,6 +608,10 @@ export function intervalFromDateString(text: string): PhpObject | string {
 
 defineClass({
   name: 'DateInterval',
+  compare: () => {
+    warn('Cannot compare DateInterval objects');
+    return 1;
+  },
   methods: [
     {
       signature: '__construct(string $duration)',
