@@ -980,8 +980,23 @@ export class DeclarationBinder extends BinderBase {
   }
 
   /** Reports a required member less accessible than its type, which code creating the type could not set (CS9032). */
-  private checkRequiredAccess(member: FieldSymbol | PropertySymbol, position: Position): void {
-    if (ACCESS_RANKS[member.access] >= ACCESS_RANKS[member.owner.access]) return;
+  /**
+   * A required member must be settable (CS9034), and neither it nor its setter may be less visible than its type
+   * (CS9032); a field has no accessors.
+   */
+  private checkRequiredAccess(member: FieldSymbol | PropertySymbol, position: Position, accessors?: Accessor[]): void {
+    const setter = accessors?.find((accessor) => accessor.kind === 'set' || accessor.kind === 'init');
+    if (accessors && !setter) {
+      this.error(
+        position,
+        'CS9034',
+        `必要なメンバー '${displayTypeSymbol(member.owner)}.${member.name}' は設定可能である必要があります。`
+      );
+      return;
+    }
+    const setterAccess = setter ? accessibilityOf(setter.modifiers, member.access) : member.access;
+    const lowest = Math.min(ACCESS_RANKS[member.access], ACCESS_RANKS[setterAccess]);
+    if (lowest >= ACCESS_RANKS[member.owner.access]) return;
     this.error(
       position,
       'CS9032',
@@ -1479,7 +1494,7 @@ export class DeclarationBinder extends BinderBase {
       property.access = 'private';
       property.isAbstract = false;
     }
-    if (property.isRequired) this.checkRequiredAccess(property, member);
+    if (property.isRequired) this.checkRequiredAccess(property, member, member.accessors);
     this.checkPropertyModifiers(property, member, shownName);
     property.row = member.row;
     property.column = member.column;
