@@ -7,7 +7,7 @@ import { TraceViewer } from '../../src/app/(withAuth)/courses/[courseId]/lecture
 import { Variables } from '../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/Variables';
 import { traceProgram } from '../../src/interpreter/program';
 import type { InstantiatedProblem } from '../../src/problems/instantiateTemplate';
-import { instantiateProblem } from '../helpers/nodeProblems';
+import { instantiateProblem } from '../helpers/blankProblem';
 
 const problem = async (id: string): Promise<InstantiatedProblem> => await instantiateProblem(id, 'turtle-variables');
 

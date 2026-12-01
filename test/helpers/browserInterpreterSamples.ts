@@ -5,6 +5,10 @@ import type { ProgrammingLanguage } from '../../src/interpreter/program';
  * takes the 6 from a capture group and prints through a replacement.
  */
 export const SAMPLE_PROGRAMS: Record<ProgrammingLanguage, string> = {
+  bash: `[[ x=6 =~ x=([0-9]+) ]]
+x=$((BASH_REMATCH[1] * 7))
+s="<$x>"
+echo "\${s//[<>]/}"`,
   c: `#include <stdio.h>
 int main(void) {
   int x = 6;
@@ -18,6 +22,18 @@ int main() {
   x = x * 7;
   std::cout << x << std::endl;
   return 0;
+}`,
+  csharp: `using System;
+using System.Text.RegularExpressions;
+
+class Program
+{
+    static void Main()
+    {
+        int x = int.Parse(Regex.Match("x=6", @"x=(\\d+)").Groups[1].Value);
+        x = x * 7;
+        Console.WriteLine(Regex.Replace("<" + x + ">", "[<>]", ""));
+    }
 }`,
   dart: `void main() {
   var x = int.parse(RegExp(r'x=(\\d+)').firstMatch('x=6')!.group(1)!);
