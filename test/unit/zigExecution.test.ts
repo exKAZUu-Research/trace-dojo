@@ -10708,6 +10708,38 @@ pub fn main() void {
 });
 
 test.each([
+  ['u8', 'return @floatCast(try missing);', '', 'error{Bad}!u8'],
+  ['u8', 'return @mulAdd(f32, floatOperand(), try missing, 1);', 'float|', 'error{Bad}!u8'],
+  ['u8', 'return @mulAdd(u8, 1, try missing, 1);', '', 'error{Bad}!u8'],
+  ['u8', 'return floatOperand() <<| (try missing);', 'float|', 'error{Bad}!u8'],
+  ['[]u8', '@memset(try missing, 0);', '', 'error{Bad}!void'],
+  ['[:0]const u8', '_ = std.mem.span(try missing);', '', 'error{Bad}!void'],
+  ['u8', 'switch (try missing) { 0 => {}, else => {} }', '', 'error{Bad}!void'],
+  ['[1]u8', 'for (start()..1, try missing) |_, _| {}', 'start|', 'error{Bad}!void'],
+  ['u8', '_ = try std.fmt.bufPrint(buffer(), "{} {}", .{start(), try missing});', 'buffer|start|', 'anyerror!void'],
+])(
+  'a known error skips validation and execution of its enclosing operation (%s, %s)',
+  (payload, body, prefix, type) => {
+    const source = `const std = @import("std");
+var data: [8]u8 = undefined;
+fn buffer() []u8 { std.debug.print("buffer|", .{}); return &data; }
+fn floatOperand() f64 { std.debug.print("float|", .{}); return 7.0; }
+fn start() usize { std.debug.print("start|", .{}); return 0; }
+fn run() ${type} {
+    const missing: error{Bad}!${payload} = error.Bad;
+    errdefer std.debug.print("cleanup|", .{});
+    ${body}
+}
+pub fn main() void { _ = run() catch |err| { std.debug.print("{s}", .{@errorName(err)}); return; }; }`;
+    expect(executeProgram('zig', source)).toMatchObject({
+      kind: 'executed',
+      stderr: `${prefix}cleanup|Bad`,
+      uncaughtException: undefined,
+    });
+  }
+);
+
+test.each([
   'data[0] = value: { if (stop) break :outer 7; break :value 3; };',
   'data[index: { if (stop) break :outer 7; break :index 0; }] = 3;',
   'inline for (start: { if (stop) break :outer 7; break :start 0; }..1) |_| { comptime { data[0] = 3; } }',

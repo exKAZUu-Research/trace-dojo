@@ -204,6 +204,7 @@ const MEMBERS: Record<string, () => Member> = {
   comptimePrint: fnMember('std.fmt.comptimePrint', (sema, call) => {
     const [format, args] = expectArgs(sema, call, 2, 'std.fmt.comptimePrint');
     const print = compilePrint(sema, format, args, call.span, true);
+    if (typeof print !== 'function') return print;
     let bytes: number[] = [];
     sema.knownValue(
       runtime(
@@ -234,7 +235,9 @@ const MEMBERS: Record<string, () => Member> = {
   bufPrint: fnMember('std.fmt.bufPrint', (sema, call) => {
     const [bufferArg, format, args] = expectArgs(sema, call, 3, 'std.fmt.bufPrint');
     const buffer = mutableSlice(sema, bufferArg, U8);
+    if (buffer.type.kind === 'noreturn') return buffer;
     const print = compilePrint(sema, format, args, call.span);
+    if (typeof print !== 'function') return sema.completeWithTerminalOperand(call.span, [buffer], print);
     return nativeCall(
       errorUnionOf(errorSetOf(['NoSpaceLeft']), sliceOf(U8, false)),
       [buffer],
@@ -255,7 +258,9 @@ const MEMBERS: Record<string, () => Member> = {
   allocPrint: fnMember('std.fmt.allocPrint', (sema, call) => {
     const [allocatorArgument, format, args] = expectArgs(sema, call, 3, 'std.fmt.allocPrint');
     const allocator = allocatorArg(sema, allocatorArgument);
+    if (allocator.type.kind === 'noreturn') return allocator;
     const print = compilePrint(sema, format, args, call.span);
+    if (typeof print !== 'function') return sema.completeWithTerminalOperand(call.span, [allocator], print);
     return nativeCall(allocating(sliceOf(U8, false)), [allocator], call.span, ([value], frame) => {
       const allocator = allocatorState(value);
       const prepared = print.prepare(frame);
@@ -275,6 +280,7 @@ const MEMBERS: Record<string, () => Member> = {
   count: fnMember('std.fmt.count', (sema, call) => {
     const [format, args] = expectArgs(sema, call, 2, 'std.fmt.count');
     const print = compilePrint(sema, format, args, call.span);
+    if (typeof print !== 'function') return print;
     return runtime(
       USIZE,
       (frame) => {

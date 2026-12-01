@@ -1408,9 +1408,18 @@ export abstract class ExpressionCompiler extends SemaBase {
     );
   }
 
-  protected completeWithTerminalOperand(span: Span, before: readonly TExpr[], terminal: TExpr): TExpr {
-    const evaluators = valueEvaluators([...before, terminal], false);
-    return runtime(terminal.type, (frame) => evaluateHeld(frame, evaluators).at(-1), span);
+  protected compileOperands<T>(
+    args: readonly T[],
+    span: Span,
+    lower: (arg: T, index: number) => TExpr
+  ): TExpr[] | TExpr {
+    const operands: TExpr[] = [];
+    for (const [index, arg] of args.entries()) {
+      const value = lower(arg, index);
+      if (value.type.kind === 'noreturn') return this.completeWithTerminalOperand(span, operands, value);
+      operands.push(value);
+    }
+    return operands;
   }
 
   private deferredLoad(value: TExpr): { operand: TExpr; read: (value: Value) => Value } {
@@ -2071,11 +2080,14 @@ export abstract class ExpressionCompiler extends SemaBase {
     const left = this.compile(expression.left, resultType);
     const type = left.type;
     if (type.kind === 'noreturn') return left;
+    const saturatingCount = expression.operator === '<<|' ? this.compile(expression.right) : undefined;
+    if (saturatingCount?.type.kind === 'noreturn')
+      return this.completeWithTerminalOperand(expression, [left], saturatingCount);
     if (type.kind !== 'int' && type.kind !== 'comptime_int') {
       return this.error(expression, `シフトは整数の型にだけ使えます（${typeName(type)} 型です）。`);
     }
     if (type.kind !== 'int') {
-      const operand = this.compile(expression.right);
+      const operand = saturatingCount ?? this.compile(expression.right);
       if (operand.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], operand);
       const right = this.comptimeOperand(this.coerce(operand, COMPTIME_INT, expression.right));
       const source = this.comptimeOperand(left);
@@ -2095,14 +2107,13 @@ export abstract class ExpressionCompiler extends SemaBase {
 
     const int = type;
     const amountType = log2IntType(int);
-    const saturating = expression.operator === '<<|';
-    const rightOperand = saturating
-      ? this.unsignedShiftCount(expression.right)
-      : this.compile(expression.right, amountType);
+    const rightOperand = saturatingCount ?? this.compile(expression.right, amountType);
     if (rightOperand.type.kind === 'noreturn')
       return this.completeWithTerminalOperand(expression, [left], rightOperand);
-    const right = saturating ? rightOperand : this.coerce(rightOperand, amountType, expression.right);
-    if (expression.operator !== '<<|') this.checkKnownShift(right, int, expression.right);
+    const right = saturatingCount
+      ? this.unsignedShiftCount(rightOperand)
+      : this.coerce(rightOperand, amountType, expression.right);
+    if (!saturatingCount) this.checkKnownShift(right, int, expression.right);
     const operation =
       expression.operator === '<<'
         ? (a: Value, b: Value): Value => shiftLeft(a as bigint, b as bigint, int)
@@ -2129,15 +2140,13 @@ export abstract class ExpressionCompiler extends SemaBase {
     );
   }
 
-  private unsignedShiftCount(expression: Expression): TExpr {
-    const amount = this.compile(expression);
-    if (amount.type.kind === 'noreturn') return amount;
+  private unsignedShiftCount(amount: TExpr): TExpr {
     const fact = staticResultOf(amount);
     if (amount.type.kind === 'comptime_int' || (amount.type.kind === 'int' && fact)) {
       if (((fact?.value ?? this.knownValue(amount, 'シフト量')) as bigint) < 0n)
-        this.error(expression, 'シフトの量が負の数です。');
+        this.error(amount.span, 'シフトの量が負の数です。');
     } else if (amount.type.kind !== 'int' || amount.type.signed) {
-      this.error(expression, '飽和シフトの量は符号なし整数にしてください。');
+      this.error(amount.span, '飽和シフトの量は符号なし整数にしてください。');
     }
     return amount;
   }
@@ -2365,9 +2374,14 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (expression.fields.length === 0 && type.native && this.structFields(type, expression).length === 0)
       return this.nativeDefault(type, expression);
     const plan = this.structInitializerPlan(expression, type);
-    const elements = plan.map(({ field, value }) => {
+    const operands = this.compileOperands(plan, expression, ({ field, value }) => {
       if (!value) return known(field.type, field.defaultValue, expression);
-      const compiled = this.coerce(this.compile(value, field.type), field.type, value);
+      return this.compile(value, field.type);
+    });
+    if (!Array.isArray(operands)) return operands;
+    const elements = plan.map(({ field, value }, index) => {
+      if (!value) return operands[index];
+      const compiled = this.coerce(operands[index], field.type, value);
       if (field.comptimeValue) this.checkComptimeField(compiled, field, value);
       return compiled;
     });
@@ -2391,13 +2405,16 @@ export abstract class ExpressionCompiler extends SemaBase {
     const index = this.fieldIndexes(fields).get(init.name);
     if (index === undefined)
       return this.error(init, `${typeName(type)} 型には、フィールド「${init.name}」がありません。`);
-    const value = this.coerce(this.compile(init.value, fields[index].type), fields[index].type, init.value);
+    const operand = this.compile(init.value, fields[index].type);
+    if (operand.type.kind === 'noreturn') return operand;
+    const value = this.coerce(operand, fields[index].type, init.value);
     return this.materializeUnion(type, index, value, expression);
   }
 
   /** `.{ .x = 1 }` without a result type, whose type is an anonymous struct of the fields' types. */
   private anonymousStruct(expression: ExpressionOf<'structInit'>): TExpr {
-    const values = expression.fields.map((init) => this.compile(init.value));
+    const values = this.compileOperands(expression.fields, expression, (init) => this.compile(init.value));
+    if (!Array.isArray(values)) return values;
     const fields: StructField[] = expression.fields.map((init, index) => ({
       name: init.name,
       type: values[index].type,
@@ -2474,18 +2491,24 @@ export abstract class ExpressionCompiler extends SemaBase {
           `配列の長さが合いません（${array.length} 個が必要ですが、${expression.elements.length} 個です）。`
         );
       }
-      const elements = expression.elements.map((element) =>
-        this.coerce(this.compile(element, array.child), array.child, element)
+      const operands = this.compileOperands(expression.elements, expression, (element) =>
+        this.compile(element, array.child)
       );
+      if (!Array.isArray(operands)) return operands;
+      const elements = operands.map((operand, index) => this.coerce(operand, array.child, expression.elements[index]));
       return this.aggregate(array, elements, expression, (values) => newArray(values, array.sentinel), 'comptime');
     }
     if (type?.kind === 'struct' && type.isTuple) {
       const fields = this.structFields(type, expression);
       if (fields.length !== expression.elements.length) this.error(expression, 'タプルの要素の数が合いません。');
-      const elements = expression.elements.map((element, index) => {
+      const operands = this.compileOperands(expression.elements, expression, (element, index) =>
+        this.compile(element, fields[index].type)
+      );
+      if (!Array.isArray(operands)) return operands;
+      const elements = operands.map((operand, index) => {
         const field = fields[index];
-        const compiled = this.coerce(this.compile(element, field.type), field.type, element);
-        if (field.comptimeValue) this.checkComptimeField(compiled, field, element);
+        const compiled = this.coerce(operand, field.type, expression.elements[index]);
+        if (field.comptimeValue) this.checkComptimeField(compiled, field, expression.elements[index]);
         return compiled;
       });
       return this.aggregate(type, elements, expression, (values) => new ZStruct(values));
@@ -2494,7 +2517,8 @@ export abstract class ExpressionCompiler extends SemaBase {
       return this.error(expression, `${typeName(type)} 型は、{ 1, 2 } の形では初期化できません。`);
     }
     // A tuple, whose fields are the elements' types.
-    const values = expression.elements.map((element) => this.compile(element));
+    const values = this.compileOperands(expression.elements, expression, (element) => this.compile(element));
+    if (!Array.isArray(values)) return values;
     const fields: StructField[] = values.map((value, index) => ({
       name: String(index),
       type: value.type,

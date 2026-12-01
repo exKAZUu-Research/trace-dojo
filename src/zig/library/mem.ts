@@ -571,6 +571,7 @@ function sentinelSpan(name: string, kind: SentinelSpanKind): () => Member {
   return fnMember(name, (sema, call) => {
     const args = expectArgs(sema, call, kind === 'sliceTo' ? 2 : 1, name);
     const operand = sema.compile(args[0]);
+    if (operand.type.kind === 'noreturn') return operand;
     const pointer = pointerOperand(sema, operand.type, call.span, name);
     const { type, optionalDepth, array, child, sentinel } = pointer;
     const end =

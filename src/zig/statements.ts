@@ -3155,6 +3155,7 @@ export abstract class StatementCompiler extends CallCompiler {
       if (reusable) return reusable;
     }
     const { sources, conditionalExit } = this.compileForSources(expression);
+    if (!Array.isArray(sources)) return { stmt: this.valueStmt(sources), value: sources };
     const atCompileTime = !expression.isInline && this.runsAtCompileTime(expression);
     const tuple = sources.some(isTupleForSource);
     if (active && !tuple) return this.comptimeFor(expression, asStatement ? undefined : resultType, active, sources);
@@ -3340,7 +3341,10 @@ export abstract class StatementCompiler extends CallCompiler {
     });
   }
 
-  private compileForSources(expression: ExpressionOf<'for'>): { sources: ForSource[]; conditionalExit: boolean } {
+  private compileForSources(expression: ExpressionOf<'for'>): {
+    sources: ForSource[] | TExpr;
+    conditionalExit: boolean;
+  } {
     let conditionalExit = false;
     const compileOperand = (operand: Expression, type?: Type): TExpr => {
       const lower = (): TExpr => {
@@ -3352,13 +3356,24 @@ export abstract class StatementCompiler extends CallCompiler {
       conditionalExit = lowered.conditionalExit;
       return lowered.result;
     };
-    const lowerSources = (): ForSource[] =>
-      expression.operands.map((operand) => {
-        if (!operand.isRange) return { kind: 'sequence', value: compileOperand(operand.value) };
-        const start = compileOperand(operand.value, USIZE);
+    const lowerSources = (): ForSource[] | TExpr => {
+      const sources: ForSource[] = [];
+      const preceding: TExpr[] = [];
+      for (const operand of expression.operands) {
+        const start = compileOperand(operand.value, operand.isRange ? USIZE : undefined);
+        if (start.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, preceding, start);
+        preceding.push(start);
+        if (!operand.isRange) {
+          sources.push({ kind: 'sequence', value: start });
+          continue;
+        }
         const end = operand.rangeEnd ? compileOperand(operand.rangeEnd, USIZE) : undefined;
-        return { kind: 'range', start, end };
-      });
+        if (end?.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, preceding, end);
+        if (end) preceding.push(end);
+        sources.push({ kind: 'range', start, end });
+      }
+      return sources;
+    };
     if (expression.isInline) return { sources: lowerSources(), conditionalExit };
     const lowered = this.collectOperandExits(lowerSources);
     return { sources: lowered.result, conditionalExit: lowered.conditionalExit };
@@ -3691,6 +3706,7 @@ export abstract class StatementCompiler extends CallCompiler {
     asStatement: boolean
   ): { stmt: Stmt; value: TExpr } {
     const source = this.compile(expression.operand);
+    if (source.type.kind === 'noreturn') return { stmt: this.valueStmt(source), value: source };
     const operand = this.stageControlOperand(
       source,
       expression.cases.some((each) => each.capture?.byPointer)

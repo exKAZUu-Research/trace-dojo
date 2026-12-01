@@ -147,6 +147,7 @@ const DEBUG = nativeStruct('std.debug', {
   print: fnMember('std.debug.print', (sema, call) => {
     const [format, args] = expectArgs(sema, call, 2, 'std.debug.print');
     const print = compilePrint(sema, format, args, call.span);
+    if (typeof print !== 'function') return print;
     return runtime(
       VOID,
       (frame) => {
@@ -172,6 +173,7 @@ const DEBUG = nativeStruct('std.debug', {
   panic: fnMember('std.debug.panic', (sema, call) => {
     const [format, args] = expectArgs(sema, call, 2, 'std.debug.panic');
     const print = compilePrint(sema, format, args, call.span);
+    if (typeof print !== 'function') return print;
     return runtime(
       { kind: 'noreturn' },
       (frame) => {
@@ -379,6 +381,8 @@ function addWriterMembers(): void {
       const [format, args] = expectArgs(sema, call, 2, 'print');
       const writer = writerOf(sema, call);
       const print = compilePrint(sema, format, args, call.span);
+      if (typeof print !== 'function')
+        return sema.completeWithTerminalOperand(call.span, call.receiver ? [call.receiver] : [], print);
       return nativeStateCall(errorUnionOf(WRITE_ERROR, VOID), [], call.span, writer, (state, _, frame) =>
         printInto(frame, state, print)
       );

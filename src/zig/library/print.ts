@@ -75,9 +75,10 @@ export function compilePrint(
   argsArg: Expression,
   span: Span,
   comptimeArgs = false
-): CompiledPrint {
+): CompiledPrint | TExpr {
   const formatBytes = compileFormatBytes(sema, formatArg, comptimeArgs);
   const args = comptimeArgs ? sema.compileNativeComptimeArgument(argsArg) : sema.compile(argsArg);
+  if (args.type.kind === 'noreturn') return args;
   const deferred = comptimeArgs && !sema.runsAtCompileTime(argsArg);
   const fact = deferred ? staticResultOf(args) : undefined;
   if (deferred && !fact) sema.error(argsArg, '書式の引数は、コンパイルのときに決まっていなければなりません。');
