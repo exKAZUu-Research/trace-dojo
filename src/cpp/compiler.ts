@@ -2670,9 +2670,20 @@ export class Compiler extends CoroutineCompiler {
     if (this.defersBodies && this.defersBody(fn)) {
       // The body compiles where the program uses it, but sees the names of where it was defined, so a library body
       // never sees the program's `using namespace std;`.
-      const defined = { memberClass: this.memberClass, namespace: this.namespace, usesStd: this.usesStd };
+      // The body compiles with its own class's access, not that of the library code that first uses it.
+      const defined = {
+        memberClass: this.memberClass,
+        namespace: this.namespace,
+        usesStd: this.usesStd,
+        usingLibraryAccess: false,
+      };
       fn.lazyCompile = () => {
-        const saved = { memberClass: this.memberClass, namespace: this.namespace, usesStd: this.usesStd };
+        const saved = {
+          memberClass: this.memberClass,
+          namespace: this.namespace,
+          usesStd: this.usesStd,
+          usingLibraryAccess: this.usingLibraryAccess,
+        };
         Object.assign(this, defined);
         try {
           this.compileFunctionBody(fn, node);

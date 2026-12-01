@@ -1,3 +1,4 @@
+#include <map>
 #include <iostream>
 #include <memory>
 #include <vector>
@@ -12,6 +13,13 @@ struct Tree {
   std::unique_ptr<Tree> left, right;
   Tree(int x) : v(x) {}
   ~Tree() { std::cout << "~" << v; }
+};
+struct MoveOnlyValue {
+  std::unique_ptr<int> p;
+  MoveOnlyValue() = default;
+  MoveOnlyValue(int k) : p(std::make_unique<int>(k)) {}
+  MoveOnlyValue(MoveOnlyValue&&) = default;
+  MoveOnlyValue& operator=(MoveOnlyValue&&) = default;
 };
 struct Shape {
   virtual ~Shape() = default;
@@ -77,4 +85,9 @@ int main() {
   tree->right = std::make_unique<Tree>(3);
   tree.reset();
   std::cout << "\n";
+  std::map<int, MoveOnlyValue> byKey;
+  byKey.emplace(2, MoveOnlyValue(3));
+  std::pair<int, std::unique_ptr<int>> owned{1, std::make_unique<int>(2)};
+  auto movedPair = std::move(owned);
+  std::cout << *byKey[2].p << *movedPair.second << "\n";
 }

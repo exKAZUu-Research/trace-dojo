@@ -383,7 +383,7 @@ interface ObjectUseContext {
 
 /** Making, copying, and destroying objects, converting values, and calling functions. */
 export abstract class ObjectCompiler extends CompilerBase implements ConversionHost {
-  private usingLibraryAccess = false;
+  protected usingLibraryAccess = false;
 
   withLibraryAccess<T>(compile: () => T): T {
     const previous = this.usingLibraryAccess;
