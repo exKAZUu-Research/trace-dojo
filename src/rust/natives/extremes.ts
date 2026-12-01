@@ -1,67 +1,78 @@
 import { compareValues } from '../ops';
+import { dropEach, isProgramPanic } from '../runtime';
 import type { Type } from '../types';
-import { CellPlace, DONE, type IterValue, type Value } from '../values';
-import { dropItem, foldingView, nextOf } from './iterators';
+import { DONE, type IterValue, type Value } from '../values';
+import { foldingView, nextOf } from './iterators';
 import { call, type NativeContext, none, some } from './support';
 
-/**
- * `max_by` and `min_by`: `compare(the best so far, the next)` for each next element, as `cmp::max_by` and
- * `cmp::min_by` call it; `max` keeps the next on `Equal` and `min` keeps the best so far.
- */
+interface KeySelector {
+  fn: Value;
+  type: Type;
+}
+
+/** Rust compares the best so far with each next element. On equality max keeps the next and min keeps the first. */
 export function extreme(
   ctx: NativeContext,
   iter: IterValue,
   compare: (a: Value, b: Value) => number,
-  sign: 1 | -1
+  sign: 1 | -1,
+  key?: KeySelector
 ): Value {
   const first = nextOf(iter);
   if (first === DONE) return none(ctx);
-  const best = new CellPlace(first);
-  const rest = foldingView(iter);
-  return ctx.runtime.withRoots([best], () => {
-    for (;;) {
-      ctx.runtime.spend();
-      const item = nextOf(rest);
-      if (item === DONE) return some(ctx, best.value);
-      const keep = ctx.runtime.withRoots([item], () => keepsBest(compare(best.value, item), sign));
-      // The element that loses goes at once.
-      dropItem(ctx, keep ? item : best.value);
-      if (!keep) best.value = item;
-    }
-  });
-}
-
-/**
- * `max_by_key` and `min_by_key`: each key once, in order, compared as `extreme` compares the elements. As std pairs
- * each element with its key, a losing pair goes at once, key first, and the winner's key goes on return.
- */
-export function extremeByKey(ctx: NativeContext, iter: IterValue, f: Value, keyType: Type, sign: 1 | -1): Value {
-  const first = nextOf(iter);
-  if (first === DONE) return none(ctx);
-  let best = first;
-  let bestKey = ctx.runtime.withRoots([first], () => call(ctx, f, [first]));
-  const rest = foldingView(iter);
-  const retained = [best, bestKey];
-  return ctx.runtime.withRoots(retained, () => {
-    for (;;) {
-      ctx.runtime.spend();
-      const item = nextOf(rest);
-      if (item === DONE) {
-        ctx.interp.dropper.drop(bestKey, keyType);
-        return some(ctx, best);
+  const candidates: [Value[], Value[]] = [[first], []];
+  return ctx.runtime.withRoots(candidates, () => {
+    try {
+      return selectExtreme(ctx, iter, candidates, compare, sign, key);
+    } catch (error) {
+      if (isProgramPanic(error)) {
+        ctx.runtime.noteLeaving(error);
+        dropEach(candidates.toReversed(), (candidate) => dropCandidate(ctx, candidate, key), ctx.frame);
       }
-      const key = ctx.runtime.withRoots([item], () => call(ctx, f, [item]));
-      const keep = ctx.runtime.withRoots([item, key], () => keepsBest(compareValues(keyType, bestKey, key) ?? 0, sign));
-      const [loser, loserKey] = keep ? [item, key] : [best, bestKey];
-      if (!keep) [best, bestKey] = [item, key];
-      retained[0] = best;
-      retained[1] = bestKey;
-      ctx.interp.dropper.drop(loserKey, keyType);
-      dropItem(ctx, loser);
+      throw error;
     }
   });
 }
 
-function keepsBest(order: number, sign: 1 | -1): boolean {
-  return sign === 1 ? order > 0 : order <= 0;
+function selectExtreme(
+  ctx: NativeContext,
+  iter: IterValue,
+  candidates: [Value[], Value[]],
+  compare: (a: Value, b: Value) => number,
+  sign: 1 | -1,
+  key?: KeySelector
+): Value {
+  const index = key ? 1 : 0;
+  appendKey(ctx, candidates[0], key);
+  const rest = foldingView(iter);
+  for (;;) {
+    ctx.runtime.spend();
+    const item = nextOf(rest);
+    if (item === DONE) break;
+    const [best, current] = candidates;
+    current.push(item);
+    appendKey(ctx, current, key);
+    const order = compare(best[index], current[index]);
+    if (sign === 1 ? order <= 0 : order > 0) {
+      candidates[0] = current;
+      candidates[1] = best;
+    }
+    dropCandidate(ctx, candidates[1], key);
+  }
+  const [best] = candidates;
+  if (key) ctx.interp.dropper.drop(best.pop(), key.type);
+  return some(ctx, best.pop());
+}
+
+function appendKey(ctx: NativeContext, candidate: Value[], key?: KeySelector): void {
+  if (key) candidate.push(call(ctx, key.fn, [candidate[0]]));
+}
+
+function dropCandidate(ctx: NativeContext, candidate: Value[], key?: KeySelector): void {
+  if (key && candidate.length === 2) ctx.interp.dropper.drop(candidate.pop(), key.type);
+  if (candidate.length > 0) ctx.interp.dropper.drop(candidate.pop(), ctx.typeArgs[0]);
+}
+
+export function extremeByKey(ctx: NativeContext, iter: IterValue, f: Value, keyType: Type, sign: 1 | -1): Value {
+  return extreme(ctx, iter, (a, b) => compareValues(keyType, a, b) ?? 0, sign, { fn: f, type: keyType });
 }
