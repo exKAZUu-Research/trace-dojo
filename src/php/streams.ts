@@ -1,3 +1,4 @@
+import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import { type FileHandle, FileSystemError, type FileSystemErrorCode, resolvePath } from '../interpreter/programIo';
 import { dec, enc, stringToBytes } from './bytes';
 import { notice, throwError } from './errors';
@@ -307,6 +308,7 @@ class FileStore implements ByteStore {
 
   write(offset: number, data: string): void {
     const bytes = this.current();
+    ensureFileFits(bytes.length, offset + data.length);
     const text = offset === bytes.length ? decodeStrict(data) : undefined;
     if (text === undefined) this.replace(spliced(bytes, offset, data));
     else {
@@ -316,7 +318,9 @@ class FileStore implements ByteStore {
   }
 
   truncate(length: number): void {
-    this.replace(resized(this.current(), length));
+    const bytes = this.current();
+    ensureFileFits(bytes.length, length);
+    this.replace(resized(bytes, length));
   }
 
   private current(): string {
@@ -338,6 +342,13 @@ class FileStore implements ByteStore {
   private remember(bytes: string): void {
     encodedTexts.set(this.handle.file, { text: this.handle.content, bytes });
   }
+}
+
+/** Stops the run before a file's bytes grow to `end` beyond what the run may store, before they are built. */
+function ensureFileFits(length: number, end: number): void {
+  if (end <= length) return;
+  if (end > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+  rt().spend(Math.ceil((end - length + 1) / 64));
 }
 
 /** Bytes with `data` written at `offset`, past a gap of NUL bytes when the offset lies past their end. */
