@@ -123,6 +123,7 @@ import {
   Slice,
   type Slots,
   Some,
+  storageByteLocation,
   storageLocation,
   type Value,
   ZArray,
@@ -1501,11 +1502,14 @@ export abstract class ExpressionCompiler extends SemaBase {
       [left, right],
       USIZE,
       ([a, b]) => {
-        const [later, earlier] = [manyPointer(a), manyPointer(b)];
+        const first = manyPointer(a);
+        const second = manyPointer(b);
+        const later = storageByteLocation(first.target, first.index, Number(size));
+        const earlier = storageByteLocation(second.target, second.index, Number(size));
         // Pointers into different memory differ by their addresses, which the grader does not model.
-        if (later.target !== earlier.target) throw new UnavailableOperation('pointer:differentMemory');
+        if (later.storage !== earlier.storage) throw new UnavailableOperation('pointer:differentMemory');
         // Zig subtracts the addresses with wrapping, then divides by the element's size.
-        const bytes = BigInt.asUintN(64, BigInt(later.index - earlier.index) * size);
+        const bytes = BigInt.asUintN(64, BigInt(later.index - earlier.index));
         return bytes / size;
       },
       expression
