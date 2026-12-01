@@ -10,6 +10,7 @@ struct Counter {
     twice();
     return inc();
   }
+  int nested() { auto outer = [&] { auto inner = [&] { count++; return count; }; return inner(); }; return outer(); }
 };
 auto square = [](int v) { return v * v; };
 auto makeMultiplier(int k) { return [k](int x) { return x * k; }; }
@@ -32,7 +33,7 @@ int main() {
   std::cout << times3(7) << "\n";
   Counter c;
   auto f = c.adder();
-  std::cout << f(5) << " " << f(2) << " " << c.count << " " << c.run() << "\n";
+  std::cout << f(5) << " " << f(2) << " " << c.count << " " << c.run() << " " << c.nested() << "\n";
   const int K = 9;
   auto useK = [] { return K; };
   std::cout << useK() << "\n";

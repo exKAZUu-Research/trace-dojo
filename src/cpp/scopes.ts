@@ -70,6 +70,8 @@ export interface CaptureLookup {
   lookup(name: string): Entity | undefined;
   /** The enclosing object, which the body's `this` and implicit member accesses use, when the lambda captures it. */
   thisObject(row: number): Expr | undefined;
+  /** Whether the enclosing object the lambda's body uses is const, capturing it when the lambda may. */
+  isThisConst(row: number): boolean | undefined;
   readonly closure: ClassInfo;
 }
 

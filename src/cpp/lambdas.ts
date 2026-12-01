@@ -47,7 +47,8 @@ class LambdaCaptures implements CaptureLookup {
     private readonly enclosing: FunctionContext,
     private readonly enclosingClass: ClassInfo | undefined,
     private readonly defaultCapture: '=' | '&' | undefined,
-    private readonly thisAllowed: boolean
+    private readonly thisAllowed: boolean,
+    private readonly callOperatorIsConst: boolean
   ) {}
 
   /** Adds a capture the lambda names: `x`, `&x`, `x = e`, or `&x = e`. */
@@ -82,9 +83,11 @@ class LambdaCaptures implements CaptureLookup {
     if (!owner || this.enclosing.isStaticContext)
       this.compiler.error(row, 'this は、static でないメンバ関数の中のラムダ式でしか取り込めません。');
     if (this.thisCapture) this.compiler.error(row, 'this はすでに取り込んでいます。');
-    const type: Type = byCopy
-      ? classType(owner, this.enclosing.isConstMember)
-      : pointerTo(classType(owner, this.enclosing.isConstMember));
+    // In an enclosing lambda, the object is what that lambda captured, not its closure object.
+    const isConst = this.enclosing.captures
+      ? this.enclosing.captures.isThisConst(row) === true
+      : this.enclosing.isConstMember;
+    const type: Type = byCopy ? classType(owner, isConst) : pointerTo(classType(owner, isConst));
     const field = this.newField('\0this', type, row);
     this.thisCapture = { field, byCopy };
   }
@@ -173,12 +176,25 @@ class LambdaCaptures implements CaptureLookup {
 
   /** The enclosing object, which the body's implicit member accesses and `this` use. */
   thisObject(row: number): Expr | undefined {
+    const capture = this.capturedThis(row);
+    return capture && this.compiler.capturedThisObject(capture, row);
+  }
+
+  isThisConst(row: number): boolean | undefined {
+    const capture = this.capturedThis(row);
+    if (!capture) return undefined;
+    // A copy (`[*this]`) is a member of the closure, const unless the lambda is mutable.
+    if (capture.byCopy) return this.callOperatorIsConst;
+    return capture.field.type.kind === 'pointer' && isConstType(capture.field.type.to);
+  }
+
+  private capturedThis(row: number): { field: FieldInfo; byCopy: boolean } | undefined {
     if (!this.thisCapture) {
       if (!this.thisAllowed || !this.defaultCapture || !this.enclosingClass || this.enclosing.isStaticContext)
         return undefined;
       this.captureThis(false, row);
     }
-    return this.compiler.capturedThisObject(this.thisCapture as { field: FieldInfo; byCopy: boolean }, row);
+    return this.thisCapture;
   }
 
   private addField(name: string, type: Type, byReference: boolean, source: Syntax, row: number): Capture {
@@ -300,10 +316,18 @@ function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; 
   const captureList = fieldOf(node, 'captures') as Syntax;
   const defaultNode = captureList.children.find((child) => child.type === 'lambda_default_capture');
   const defaultCapture = defaultNode ? (defaultNode.text as '=' | '&') : undefined;
-  const captures = new LambdaCaptures(compiler, closure, enclosing, enclosingClass, defaultCapture, true);
-  readCaptureList(compiler, captures, captureList);
   const declarator = fieldOf(node, 'declarator');
   const isMutable = declarator?.children.some((child) => child.type === 'lambda_specifier' && child.text === 'mutable');
+  const captures = new LambdaCaptures(
+    compiler,
+    closure,
+    enclosing,
+    enclosingClass,
+    defaultCapture,
+    true,
+    isMutable !== true
+  );
+  readCaptureList(compiler, captures, captureList);
   const trailing = declarator?.children.find((child) => child.type === 'trailing_return_type');
   const parameters = declarator ? fieldOf(declarator, 'parameters') : undefined;
   const templateList = fieldOf(node, 'template_parameters');
