@@ -160,14 +160,14 @@ template <class T> struct type_identity { using type = T; };
 template <class T> using type_identity_t = typename type_identity<T>::type;
 
 template <class... B> struct conjunction : true_type {};
-template <class B> struct conjunction<B> : bool_constant<bool(B::value)> {};
-template <class B, class... R> struct conjunction<B, R...> : conditional_t<bool(B::value), conjunction<R...>, B> {};
+template <class B> struct conjunction<B> : B {};
+template <class B, class... R> struct conjunction<B, R...> : conditional_t<static_cast<bool>(B::value), conjunction<R...>, B> {};
 template <class... B> inline constexpr bool conjunction_v = conjunction<B...>::value;
 template <class... B> struct disjunction : false_type {};
-template <class B> struct disjunction<B> : bool_constant<bool(B::value)> {};
-template <class B, class... R> struct disjunction<B, R...> : conditional_t<bool(B::value), B, disjunction<R...>> {};
+template <class B> struct disjunction<B> : B {};
+template <class B, class... R> struct disjunction<B, R...> : conditional_t<static_cast<bool>(B::value), B, disjunction<R...>> {};
 template <class... B> inline constexpr bool disjunction_v = disjunction<B...>::value;
-template <class B> struct negation : bool_constant<!bool(B::value)> {};
+template <class B> struct negation : bool_constant<!static_cast<bool>(B::value)> {};
 template <class B> inline constexpr bool negation_v = negation<B>::value;
 
 template <class T> struct remove_const { using type = T; };

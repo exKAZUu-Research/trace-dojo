@@ -47,6 +47,11 @@ int main() {
             << std::is_move_assignable_v<std::string> << std::is_copy_assignable_v<const int> << "\n";
   std::cout << std::is_destructible_v<NoDestroy> << std::is_destructible_v<Hidden> << std::is_destructible_v<A>
             << std::is_destructible_v<int[]> << "\n";
+  std::cout << std::conjunction_v<std::is_integral<int>, std::is_signed<int>>
+            << std::conjunction_v<std::is_integral<int>, std::is_signed<unsigned>> << std::conjunction_v<>
+            << std::disjunction_v<std::false_type, std::true_type> << std::disjunction_v<>
+            << std::negation_v<std::is_pointer<int>> << " "
+            << std::disjunction<std::integral_constant<int, 0>, std::integral_constant<int, 7>>::value << "\n";
   std::integral_constant<int, 5> five;
   std::cout << five() << " " << decltype(five)::value << " " << std::true_type::value << "\n";
   static_assert(std::is_arithmetic_v<int>);
