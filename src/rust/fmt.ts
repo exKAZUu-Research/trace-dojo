@@ -282,7 +282,7 @@ export class Formatter {
       }
       case 'dyn': {
         // A thread's panic payload, `Box<dyn Any + Send>`, shows none of what it holds.
-        if (t.trait.trait.name === 'Any') return emit('Any { .. }', write);
+        if (t.trait.trait.builtin === 'Any') return emit('Any { .. }', write);
         const dynValue = v as DynValue;
         return this.debug(dynValue.value, dynValue.type, spec, indent, write);
       }
@@ -294,8 +294,6 @@ export class Formatter {
       }
     }
   }
-  /** An `io::Error`, the error it wraps showing its own `Debug` as it is printed, which a program's impl may print from. */
-  /** std's error types; an `io::Error` shows the error it wraps by that error's own `Display`, when it is printed. */
   private stdErrorDisplayText(builtin: string, v: Value, spec: Spec, write?: WriteChunk): string {
     const wrapped = builtin === 'IoError' ? ioErrorPayload(v).wrapped : undefined;
     if (wrapped) return this.display(wrapped.value, wrapped.type, spec, write);
