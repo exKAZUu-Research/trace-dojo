@@ -18,7 +18,24 @@ struct Temp {
   bool operator==(const Temp& o) const { return value == o.value; }
 };
 struct P { int x; friend bool operator==(const P&, const P&) = default; };
+struct Grid {
+  int cells[2][2];
+  auto operator<=>(const Grid&) const = default;
+};
+struct Keyed {
+  int id, cache;
+  bool operator==(const Keyed& other) const { return id == other.id; }
+  std::strong_ordering operator<=>(const Keyed& other) const { return other.id <=> id; }
+};
+struct Record : Keyed {
+  int value;
+  auto operator<=>(const Record&) const = default;
+};
 int main() {
+  Grid g{{{1, 2}, {3, 4}}}, h{{{1, 2}, {3, 4}}}, k{{{1, 2}, {3, 5}}};
+  std::cout << (g == h) << (g == k) << (g < k) << "\n";
+  Record r1{{1, 1}, 3}, r2{{1, 2}, 3}, r3{{2, 0}, 3};
+  std::cout << (r1 == r2) << (r1 < r3) << (r1 > r3) << "\n";
   Version a{1, 2}, b{1, 5};
   std::cout << (a < b) << (a > b) << (a == b) << (a != b) << (a <= a) << ((a <=> b) < 0) << "\n";
   auto c = 3 <=> 5;

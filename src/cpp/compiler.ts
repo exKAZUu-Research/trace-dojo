@@ -13,7 +13,7 @@ import {
   satisfiesConcept,
   satisfiesTypeConstraint,
 } from './concepts';
-import { convertArithmetic, implicitConversion } from './conversions';
+import { classLocation, convertArithmetic, implicitConversion } from './conversions';
 import { CoroutineCompiler, isCoroutineCode } from './coroutineCompiler';
 import { enumeratorEntity } from './enums';
 import { CppException, CppRuntimeError, NarrowingConversionError } from './errors';
@@ -1272,22 +1272,15 @@ export class Compiler extends CoroutineCompiler {
 
   private comparisonBody(cls: ClassInfo, fn: FunctionInfo, left: Expr, right: Expr): (frame: Frame) => void {
     const row = fn.row;
-    const members = cls.fields;
+    const operands = this.comparedSubobjects(cls, left, right, row);
     if (fn.name === 'operator==') {
-      const tests = members.map((field) =>
-        this.condition(
-          this.binary('==', this.fieldAccess(left, field, row), this.fieldAccess(right, field, row), row),
-          row
-        )
-      );
+      const tests = operands.map(([a, b]) => this.condition(this.binary('==', a, b, row), row));
       return (frame) => {
         frame.returnValue = Number(tests.every((test) => test(frame)));
       };
     }
     if (fn.name === 'operator<=>') {
-      const orders = members.map((field) =>
-        this.threeWay(this.fieldAccess(left, field, row), this.fieldAccess(right, field, row), row)
-      );
+      const orders = operands.map(([a, b]) => this.threeWay(a, b, row));
       // The result is the weakest category of the members' comparisons.
       let weakest: OrderingName = 'strong_ordering';
       for (const order of orders) {
@@ -1316,6 +1309,33 @@ export class Compiler extends CoroutineCompiler {
     return (frame) => {
       frame.returnValue = Number(test(frame));
     };
+  }
+
+  /**
+   * The pairs of subobjects a defaulted comparison compares, in order: each direct base with the base's own operators,
+   * then each member, an array element by element (C++20 [class.compare.default]).
+   */
+  private comparedSubobjects(cls: ClassInfo, left: Expr, right: Expr, row: number): [Expr, Expr][] {
+    const pairs: [Expr, Expr][] = [];
+    const bases = [
+      ...(cls.base ? [cls.base] : []),
+      ...cls.secondaryBases.filter((secondary) => !secondary.isVirtual).map((secondary) => secondary.cls),
+      ...cls.directVirtualBases.map((direct) => direct.cls),
+    ];
+    for (const base of bases) pairs.push([asBase(left, base), asBase(right, base)]);
+    const addElements = (a: Expr, b: Expr): void => {
+      if (a.type.kind !== 'array') {
+        pairs.push([a, b]);
+        return;
+      }
+      for (let index = 0; index < (a.type.length ?? 0); index++) {
+        const at = constantExpr(INT, index, row);
+        addElements(this.subscript(a, at, row), this.subscript(b, at, row));
+      }
+    };
+    for (const field of cls.ownFields)
+      if (!field.isBase) addElements(this.fieldAccess(left, field, row), this.fieldAccess(right, field, row));
+    return pairs;
   }
 
   /** Rejects `= default` on a function that is no special member function (C++20 [dcl.fct.def.default]). */
@@ -5083,4 +5103,9 @@ function hasConversionFunction(cls: ClassInfo): boolean {
   for (let current: ClassInfo | undefined = cls; current; current = current.base)
     for (const overloads of current.methods.values()) if (overloads.some((fn) => fn.isConversion)) return true;
   return false;
+}
+
+/** An object's base class subobject, as an expression of the base's type. */
+function asBase(side: Expr, base: ClassInfo): Expr {
+  return { ...classLocation(side, base), type: classType(base, isConstType(side.type)) };
 }
