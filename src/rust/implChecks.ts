@@ -24,9 +24,17 @@ export function checkMethodQualifiers(fn: FnDef, decl: FnDef, trait: TraitDef, b
 function checkMethodLifetimeBounds(fn: FnDef, decl: FnDef, trait: TraitDef, budget: ExecutionBudget): void {
   const actual = fn.ast?.generics;
   const declared = decl.ast?.generics;
+  const actualBinders = fn.ast?.earlyBoundLifetimes ?? [];
+  const declaredBinders = decl.ast?.earlyBoundLifetimes ?? [];
+  if (actualBinders.length !== declaredBinders.length) {
+    compileError(
+      fn.ast!.span,
+      `メソッド ${fn.name} のライフタイム引数が、トレイト ${trait.name} の宣言と違います（E0195）。`
+    );
+  }
   if (!actual?.lifetimeBounds?.length || !declared) return;
   const names = new Map(trait.lifetimes.map((name, index) => [name, fn.impl?.traitLifetimeArgs?.[index]]));
-  for (const [index, name] of declared.lifetimes.entries()) names.set(name, actual.lifetimes[index]);
+  for (const [index, name] of declaredBinders.entries()) names.set(name, actualBinders[index]);
   const rename = (name: string): string => names.get(name) ?? name;
   const permitted = (declared.lifetimeBounds ?? []).map(({ name, outlives }) => ({
     name: rename(name),
@@ -35,10 +43,9 @@ function checkMethodLifetimeBounds(fn: FnDef, decl: FnDef, trait: TraitDef, budg
   const holds = lifetimeOutlives([...permitted, ...(fn.impl?.lifetimeBounds ?? [])], budget);
   for (const bound of actual.lifetimeBounds) {
     if (bound.outlives.every((shorter) => holds(bound.name, shorter))) continue;
-    const code = permitted.length > 0 ? 'E0276' : 'E0195';
     compileError(
       fn.ast!.span,
-      `メソッド ${fn.name} のライフタイム境界は、トレイト ${trait.name} の宣言より厳しいです（${code}）。`
+      `メソッド ${fn.name} のライフタイム境界は、トレイト ${trait.name} の宣言より厳しいです（E0276）。`
     );
   }
 }

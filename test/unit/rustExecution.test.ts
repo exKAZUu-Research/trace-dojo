@@ -9200,7 +9200,12 @@ fn main() {}`;
     kind: 'compileError',
     diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0195') })],
   });
-  expect(executeProgram('rust', program.replace("fn f<'a>", "fn f<'a: 'static>"))).toMatchObject({ kind: 'executed' });
+  const bounded = program.replace("fn f<'a>", "fn f<'a: 'static>");
+  expect(executeProgram('rust', bounded)).toMatchObject({ kind: 'executed' });
+  expect(executeProgram('rust', bounded.replace(" where 'b: 'static", ''))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0195') })],
+  });
 });
 
 test('exported macro imports respect named and textual shadowing', () => {

@@ -296,6 +296,7 @@ export class Converter extends ExpressionConverter {
       vis: this.visibility(node),
       generics,
       selfParam,
+      earlyBoundLifetimes: earlyBoundLifetimes(node, generics.lifetimes, parametersNode, ret),
       captureWithoutElided: output?.captureWithoutElided,
       params,
       endRow: node.endPosition.row,
@@ -1088,6 +1089,21 @@ function rejectMisplacedDefaults(node: Node, generics: Generics): void {
 
 function genericNames(generics: Generics): string[] {
   return [...generics.lifetimes, ...generics.params.map(({ name }) => name)];
+}
+
+function earlyBoundLifetimes(node: Node, names: string[], parameters: Node, result: Node | null): string[] | undefined {
+  if (names.length === 0) return;
+  const predicates = node.namedChildren.filter((child) => child.type === 'where_clause');
+  for (const param of node.childForFieldName('type_parameters')?.namedChildren ?? []) {
+    const bounds = param.childForFieldName('bounds');
+    if (bounds) predicates.push(param.type === 'lifetime_parameter' ? param : bounds);
+  }
+  const bound = new Set(predicates.flatMap((part) => part.descendantsOfType('lifetime').map((leaf) => leaf.text)));
+  const inputs = new Set(parameters.descendantsOfType('lifetime').map((leaf) => leaf.text));
+  for (const life of result?.descendantsOfType('lifetime') ?? []) {
+    if (!inputs.has(life.text)) bound.add(life.text);
+  }
+  return names.filter((name) => bound.has(name));
 }
 
 function bindLifetimes(node: Node, bound: BoundAst): BoundAst {
