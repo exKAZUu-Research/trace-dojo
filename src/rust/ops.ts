@@ -781,7 +781,7 @@ function cloneShared(t: Type & { kind: 'adt' }, target: Value): Value {
     if (box) box.weak++;
     return new WeakRef(box);
   }
-  return new CellBox(clonePart(t.args[0], (target as CellBox).value));
+  return new CellBox(copyValue((target as CellBox).value));
 }
 
 function withCellPair<T>(

@@ -9104,6 +9104,16 @@ outer! { self::make!(Other); }`
   expect(executeProgram('rust', program).kind).toBe('executed');
 });
 
+test('cloning a Cell copies its contents without calling their custom Clone', () => {
+  const program = rustMain(
+    '    let c = std::cell::Cell::new(D(1)); let d = c.clone(); println!("{}", d.get().0);',
+    `struct D(i32);
+impl Copy for D {}
+impl Clone for D { fn clone(&self) -> Self { println!("inner clone"); *self } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
 test('qualified macro paths distinguish standard macros and exports at the crate root', () => {
   const program = `#[macro_export]
 macro_rules! println { () => { std::println!("root") }; }
