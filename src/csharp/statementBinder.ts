@@ -1872,11 +1872,7 @@ export abstract class StatementBinder extends PatternBinder {
   ): BoundStatement {
     const { initializer } = declarator;
     const saved = this.diagnostics.length;
-    const inferred: { type: Type; value?: BoundExpression } = declaredType
-      ? { type: declaredType }
-      : initializer?.kind === 'stackalloc' && initializer.isUnsafe && !initializer.isParenthesized
-        ? this.pointerStackalloc(initializer, context)
-        : this.inferLocalType(declarator, context);
+    const inferred = declaredType ? { type: declaredType, value: undefined } : this.implicitLocal(declarator, context);
     const { type } = inferred;
     let { value } = inferred;
     if (type.kind === 'named' && type.symbol.isStatic) {
@@ -1913,11 +1909,14 @@ export abstract class StatementBinder extends PatternBinder {
     return { kind: 'localDeclaration', local, value, row: declarator.row, step: 'none' };
   }
 
-  /** The pointer that `var p = stackalloc ...` declares in unsafe code (Roslyn types the local `T*` there). */
-  private pointerStackalloc(
-    initializer: Extract<Expression, { kind: 'stackalloc' }>,
-    context: BindContext
-  ): { type: Type; value: BoundExpression } {
+  /**
+   * The type of an implicitly typed local and its initializer's value when binding gives it: `var p = stackalloc ...`
+   * declares a pointer in unsafe code, as Roslyn types the local `T*` there.
+   */
+  private implicitLocal(declarator: VariableDeclarator, context: BindContext): { type: Type; value?: BoundExpression } {
+    const { initializer } = declarator;
+    if (initializer?.kind !== 'stackalloc' || !initializer.isUnsafe || initializer.isParenthesized)
+      return this.inferLocalType(declarator, context);
     const value = this.bindStackalloc(initializer, undefined, context);
     return { type: value.type, value };
   }
