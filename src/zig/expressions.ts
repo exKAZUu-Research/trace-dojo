@@ -452,7 +452,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     return undefined;
   }
 
-  protected stringLiteral(bytes: readonly number[], span: Span): TExpr {
+  stringLiteral(bytes: readonly number[], span: Span): TExpr {
     const type = arrayOf(bytes.length, U8, 0n);
     const value = new ZArray([...bytes.map(BigInt), 0n], 0, bytes.length, true);
     return known(pointerTo(type, true), this.constantPointer(type, value), span);

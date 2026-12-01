@@ -13,7 +13,7 @@ import {
   type TypeInfo,
 } from '../fmt';
 import { type Frame, withHeldValues } from '../runtime';
-import { copyForFrame, known, runtime, type SemaApi, staticResultOf } from '../semaBase';
+import { copyForFrame, known, runtime, type SemaApi, staticResultOf, type TExpr } from '../semaBase';
 import {
   arrayOf,
   CONST_U8_SLICE,
@@ -32,6 +32,7 @@ import {
 import {
   compileTimeReadable,
   ErrorValue,
+  isUndefinedMemory,
   NULL,
   Pointer,
   type Slice,
@@ -67,17 +68,29 @@ const templates = new WeakMap<SemaApi, WeakMap<object, Map<string, FormatTemplat
 
 // code-gauge-allow functionCognitiveComplexity -- Checks the complete format against its argument types.
 // code-gauge-allow functionNcss -- Keeps format checking and the resulting formatter together.
-export function compilePrint(sema: SemaApi, formatArg: Expression, argsArg: Expression, span: Span): CompiledPrint {
-  const compiled = sema.coerce(sema.compile(formatArg, CONST_U8_SLICE), CONST_U8_SLICE, formatArg);
+export function compilePrint(
+  sema: SemaApi,
+  formatArg: Expression,
+  argsArg: Expression,
+  span: Span,
+  comptime = false
+): CompiledPrint {
+  const compileFormat = (): TExpr => sema.coerce(sema.compile(formatArg, CONST_U8_SLICE), CONST_U8_SLICE, formatArg);
+  const compiled = comptime ? sema.comptimeValue(compileFormat, formatArg) : compileFormat();
   // A format built from constants, as `"x: " ++ spec` is, is known though its expression copies them at run time.
   const fact = staticResultOf(compiled);
   const format = fact && !compiled.known ? known(compiled.type, fact.value, formatArg) : compiled;
-  if (!format.known || !compileTimeReadable(format.value))
+  if (!format.known || (!comptime && !compileTimeReadable(format.value)))
     sema.error(
       formatArg,
       '書式の文字列は、コンパイルのときに決まっていなければなりません（文字列のリテラルを書いてください）。'
     );
+  const formatBytes = format.value as Slice;
+  if (formatBytes.undefinedHeader || (formatBytes.lengthValue !== 0n && isUndefinedMemory(formatBytes)))
+    sema.error(formatArg, 'undefined の書式の文字列は参照できません。');
   const args = sema.compile(argsArg);
+  if (comptime && !staticResultOf(args) && !sema.runsAtCompileTime(argsArg))
+    sema.error(argsArg, '書式の引数は、コンパイルのときに決まっていなければなりません。');
   const type = args.type;
   if (type.kind !== 'struct') {
     return sema.error(argsArg, `書式の引数は .{ ... } で渡してください（${typeName(type)} 型です）。`);
@@ -87,7 +100,8 @@ export function compilePrint(sema: SemaApi, formatArg: Expression, argsArg: Expr
   let segments: Segment[];
   let template: FormatTemplate;
   try {
-    template = templateOf(sema, format.value as Slice, formatArg);
+    const parse = (): FormatTemplate => templateOf(sema, formatBytes, formatArg);
+    template = comptime ? sema.runComptimeFrame(formatArg, parse) : parse();
     segments = parseFormat(template, names, (cost) => sema.spendCompilation(cost));
   } catch (error) {
     if (error instanceof FormatError) return sema.error(span, `書式の文字列に誤りがあります: ${error.message}`);
@@ -135,6 +149,12 @@ export function compilePrint(sema: SemaApi, formatArg: Expression, argsArg: Expr
 }
 
 function templateOf(sema: SemaApi, value: Slice, span: Span): FormatTemplate {
+  const parse = (): FormatTemplate => {
+    sema.reserveStorage(arrayOf(value.lengthValue, U8), span);
+    const spend = (cost?: number): void => sema.spendCompilation(cost);
+    return parseFormatTemplate(value.readBytes(spend), spend);
+  };
+  if (!compileTimeReadable(value)) return parse();
   let storage = templates.get(sema);
   if (!storage) {
     storage = new WeakMap();
@@ -149,9 +169,7 @@ function templateOf(sema: SemaApi, value: Slice, span: Span): FormatTemplate {
   const key = `${location.index}:${value.lengthValue}`;
   let template = views.get(key);
   if (!template) {
-    sema.reserveStorage(arrayOf(value.lengthValue, U8), span);
-    const spend = (cost?: number): void => sema.spendCompilation(cost);
-    template = parseFormatTemplate(value.readBytes(spend), spend);
+    template = parse();
     views.set(key, template);
   }
   return template;

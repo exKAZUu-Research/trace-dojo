@@ -217,7 +217,7 @@ class Compiler extends StatementCompiler {
     return frame;
   }
 
-  protected runComptimeFrame<T>(span: Span, run: () => T): T {
+  runComptimeFrame<T>(span: Span, run: () => T): T {
     this.compilePendingBodies();
     try {
       return duringComptime(run);

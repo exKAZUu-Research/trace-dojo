@@ -17,6 +17,7 @@ import {
   typeName,
   U8,
   USIZE,
+  VOID,
 } from '../types';
 import { createUtf8Decoder } from '../utf8';
 import { ErrorValue, Slice, type Value } from '../values';
@@ -200,6 +201,23 @@ const MEMBERS: Record<string, () => Member> = {
     },
     () => ({ type: fnType([U8, U8], errorUnionOf(errorSetOf(['InvalidCharacter']), U8)) })
   ),
+  comptimePrint: fnMember('std.fmt.comptimePrint', (sema, call) => {
+    const [format, args] = expectArgs(sema, call, 2, 'std.fmt.comptimePrint');
+    const print = compilePrint(sema, format, args, call.span, true);
+    let bytes: number[] = [];
+    sema.knownValue(
+      runtime(
+        VOID,
+        (frame) => {
+          bytes = print(frame);
+          return;
+        },
+        call.span
+      ),
+      '書式の出力'
+    );
+    return sema.stringLiteral(bytes, call.span);
+  }),
   bufPrint: fnMember('std.fmt.bufPrint', (sema, call) => {
     const [bufferArg, format, args] = expectArgs(sema, call, 3, 'std.fmt.bufPrint');
     const buffer = mutableSlice(sema, bufferArg, U8);

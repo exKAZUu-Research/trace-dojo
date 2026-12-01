@@ -5964,6 +5964,24 @@ test('shared format syntax binds each argument layout and backing view independe
   });
 });
 
+test('fmt.comptimePrint returns constant byte arrays and supplies compile diagnostics', () => {
+  const source = `const std = @import("std");
+  fn check(comptime n: u8) void {
+    if (n > 3) @compileError(std.fmt.comptimePrint("n is {d}", .{n}));
+  }
+  pub fn main() void {
+    check(2);
+    const bytes = std.fmt.comptimePrint("{d}{s}", .{5, "\\xff"});
+    const empty = std.fmt.comptimePrint("", .{});
+    std.debug.print("{}|{d}|{d}|{d}", .{@TypeOf(bytes), bytes[1], bytes[2], empty[0]});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '*const [2:0]u8|255|0|0' });
+  expect(executeProgram('zig', source.replace('check(2)', 'check(4)'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'n is 4' }],
+  });
+});
+
 test.each(['std.debug.print(&format,.{});', '_=std.fmt.count(&format,.{});'])(
   'format-template compilation meters a constant byte array for %s',
   (body) => {

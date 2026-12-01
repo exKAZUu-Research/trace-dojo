@@ -244,7 +244,7 @@ export abstract class StatementCompiler extends CallCompiler {
     }
   }
 
-  protected comptimeValue(compileCode: () => TExpr, span: Span): TExpr {
+  comptimeValue(compileCode: () => TExpr, span: Span): TExpr {
     const targets = this.fn?.targets ?? [];
     const saved = targets.map((target) => ({
       target,

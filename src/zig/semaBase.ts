@@ -214,6 +214,10 @@ export interface LibraryFunctionOptions {
 export interface SemaApi {
   compile(expression: Expression, resultType?: Type): TExpr;
   compileType(expression: Expression): Type;
+  stringLiteral(bytes: readonly number[], span: Span): TExpr;
+  comptimeValue(compileCode: () => TExpr, span: Span): TExpr;
+  runComptimeFrame<T>(span: Span, run: () => T): T;
+  runsAtCompileTime(span: Span): boolean;
   valueComparator(type: Type, ordered: boolean, span: Span): (a: Value, b: Value) => number;
   reserveStorage(type: Type, span: Span): void;
   resolveStorage(type: Type, span: Span): void;
@@ -413,6 +417,7 @@ export abstract class SemaBase implements SemaApi {
   }
 
   abstract compile(expression: Expression, resultType?: Type): TExpr;
+  abstract stringLiteral(bytes: readonly number[], span: Span): TExpr;
   abstract nameSlice(text: string, frame?: Frame): Slice;
   abstract valueComparator(type: Type, ordered: boolean, span: Span): (a: Value, b: Value) => number;
   abstract callFunction(fn: FunctionInstance, args: Value[], frame: Frame, callRow?: number): Value;
@@ -429,9 +434,9 @@ export abstract class SemaBase implements SemaApi {
   /** Evaluates a function call at compile time, as a container-level constant's initializer does. */
   protected abstract evaluateAtCompileTime(expression: TExpr, firstSlot?: number): Value;
   protected abstract createComptimeFrame(instance: FunctionInstance, firstSlot: number): Frame;
-  protected abstract runComptimeFrame<T>(span: Span, run: () => T): T;
+  abstract runComptimeFrame<T>(span: Span, run: () => T): T;
   /** Compiles code that the compiler runs as it analyzes, such as a `comptime` block, and gives its value. */
-  protected abstract comptimeValue(compileCode: () => TExpr, span: Span): TExpr;
+  abstract comptimeValue(compileCode: () => TExpr, span: Span): TExpr;
   /** Runs an analysis of its own, as Zig analyzes each function and declaration apart from the one that uses it. */
   protected abstract separateAnalysis<T>(run: () => T): T;
   /** The function whose body the compiler is analyzing, if any. */
@@ -467,7 +472,7 @@ export abstract class SemaBase implements SemaApi {
     return this.context.comptimeDepth > 0 || this.analyzedFunction()?.atCompileTime === true;
   }
 
-  protected runsAtCompileTime(span: Span): boolean {
+  runsAtCompileTime(span: Span): boolean {
     const instance = this.analyzedFunction();
     return (
       this.context.comptimeDepth > 0 ||
