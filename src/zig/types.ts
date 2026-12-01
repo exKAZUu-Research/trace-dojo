@@ -184,6 +184,7 @@ export interface FnType {
   readonly kind: 'fn';
   readonly params: readonly Type[];
   readonly returnType: Type;
+  readonly callingConvention?: 'inline';
   readonly noalias?: readonly boolean[];
   readonly comptimeParams?: readonly boolean[];
   /**
@@ -479,19 +480,19 @@ export function errorUnionOf(errorSet: ErrorSetType, payload: Type): ErrorUnionT
 export function fnType(
   params: readonly Type[],
   returnType: Type,
-  genericParams?: readonly (Type | undefined)[],
-  noalias?: readonly boolean[],
-  comptimeParams?: readonly boolean[]
+  options: Pick<FnType, 'genericParams' | 'noalias' | 'comptimeParams' | 'callingConvention'> = {}
 ): FnType {
+  const { genericParams, noalias, comptimeParams, callingConvention } = options;
   const generic = genericParams?.map((param) => (param ? typeId(param) : '?')).join(',') ?? '';
   const marked = noalias?.some(Boolean) ? noalias : undefined;
   const marks = marked?.map(Number).join('') ?? '';
   const comptime = comptimeParams?.some(Boolean) ? comptimeParams : undefined;
-  const key = `fn ${params.map((param) => typeId(param)).join(',')} ${typeId(returnType)} ${generic} ${marks} ${comptime?.map(Number).join('') ?? ''}`;
+  const key = `fn ${params.map((param) => typeId(param)).join(',')} ${typeId(returnType)} ${generic} ${marks} ${comptime?.map(Number).join('') ?? ''} ${callingConvention ?? ''}`;
   return intern(key, () => ({
     kind: 'fn',
     params,
     returnType,
+    ...(callingConvention ? { callingConvention } : {}),
     ...(marked ? { noalias: marked } : {}),
     ...(comptime ? { comptimeParams: comptime } : {}),
     ...(genericParams ? { genericParams } : {}),
@@ -697,7 +698,8 @@ export function typeName(type: Type): string {
         const comptime = type.comptimeParams?.[index] ? 'comptime ' : '';
         return `${comptime}${noalias}${typeName(type.genericParams?.[index] ?? param)}`;
       });
-      return `fn (${params.join(', ')}) ${typeName(type.returnType)}`;
+      const convention = type.callingConvention ? ` callconv(.@"${type.callingConvention}")` : '';
+      return `fn (${params.join(', ')})${convention} ${typeName(type.returnType)}`;
     }
     case 'enum_literal': {
       return '@EnumLiteral()';

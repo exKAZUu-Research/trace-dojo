@@ -27,7 +27,18 @@ import {
 } from './types';
 import { unavailableMessage } from './unavailable';
 import { decodeIdentifierBytes, decodeUtf8 } from './utf8';
-import { Cell, markConstantStorage, NULL, Pointer, Slice, type Value, ZArray, ZStruct, ZUnion } from './values';
+import {
+  Cell,
+  EnumLiteral,
+  markConstantStorage,
+  NULL,
+  Pointer,
+  Slice,
+  type Value,
+  ZArray,
+  ZStruct,
+  ZUnion,
+} from './values';
 
 /**
  * The builtins that inspect types and steer the compiler: `@typeName`, `@typeInfo`, `@field`,
@@ -420,8 +431,18 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   private fnInfo(type: FnType, fn: StructType, span: Span): Record<string, Value> {
     const attributes = this.memberType(fn, 'Attributes', span) as StructType;
     const paramAttributes = this.memberType(fn, 'ParamAttributes', span) as StructType;
+    const callconv = type.callingConvention;
+    const attrs = callconv
+      ? {
+          callconv: this.coerce(
+            known(ENUM_LITERAL, EnumLiteral.of(callconv), span),
+            this.langMember('CallingConvention', span),
+            span
+          ).value,
+        }
+      : {};
     return {
-      attrs: this.structValue(attributes, span, {}),
+      attrs: this.structValue(attributes, span, attrs),
       is_generic: false,
       return_type: optionalValue(type.returnType),
       param_types: this.constSlice(type.params.map((param) => optionalValue(param))),

@@ -100,9 +100,13 @@ export abstract class CallCompiler extends ReflectionCompiler {
     resultType: Type | undefined,
     inlineMode: FunctionDeclaration['inlineMode']
   ): TExpr {
-    const target = this.compile(callee);
+    const operand = this.compile(callee);
+    const target = inlineMode === 'inline' ? this.stageControlOperand(operand) : operand;
     if (inlineMode) {
-      const value = staticResultOf(target)?.value;
+      const fact = staticResultOf(target);
+      if (inlineMode === 'inline' && !fact)
+        this.error(callee, '@call の .always_inline には、コンパイルのときに決まる関数が必要です。');
+      const value = fact?.value;
       const declared =
         value instanceof FnRef
           ? value.decl.syntax.inlineMode
@@ -469,13 +473,12 @@ export abstract class CallCompiler extends ReflectionCompiler {
         result = errorUnionOf(errors, result);
       }
       const isGeneric = unknown.size > 0 || result === ANYTYPE;
-      const type = fnType(
-        params,
-        result,
-        isGeneric ? declared : undefined,
-        syntax.params.map((param) => param.isNoalias),
-        syntax.params.map((param) => param.isComptime)
-      );
+      const type = fnType(params, result, {
+        genericParams: isGeneric ? declared : undefined,
+        noalias: syntax.params.map((param) => param.isNoalias),
+        comptimeParams: syntax.params.map((param) => param.isComptime),
+        callingConvention: syntax.inlineMode === 'inline' ? 'inline' : undefined,
+      });
       this.declarationTypes.set(decl, type);
       return type;
     } finally {

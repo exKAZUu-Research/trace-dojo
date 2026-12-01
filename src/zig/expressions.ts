@@ -305,7 +305,11 @@ export abstract class ExpressionCompiler extends SemaBase {
         const noalias = expression.params.map((param) => param.isNoalias);
         return known(
           TYPE,
-          fnType(params, this.compileType(expression.returnType), generic ? declared : undefined, noalias, comptime),
+          fnType(params, this.compileType(expression.returnType), {
+            genericParams: generic ? declared : undefined,
+            noalias,
+            comptimeParams: comptime,
+          }),
           expression
         );
       }
@@ -963,8 +967,11 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   private functionType(expression: TExpr, span: Span): Type {
     const fn = this.functionOf(expression, span);
-    const noalias = expression.type.kind === 'fn' ? expression.type.noalias : undefined;
-    return fnType(fn.params, fn.returnType, undefined, noalias);
+    const type = expression.type.kind === 'fn' ? expression.type : undefined;
+    return fnType(fn.params, fn.returnType, {
+      noalias: type?.noalias,
+      callingConvention: type?.callingConvention,
+    });
   }
 
   knownFunctionValue(expression: TExpr, span: Span): FnValue {

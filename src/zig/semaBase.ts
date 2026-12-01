@@ -1197,7 +1197,7 @@ export abstract class SemaBase implements SemaApi {
           signature.returnType.kind === 'error_union' && signature.returnType.errorSet.resolved === false
             ? this.functionOf(expression, span)
             : signature;
-        if (!fnTypeCoercible(fn.params, fn.returnType, to, signature.noalias)) return undefined;
+        if (!fnTypeCoercible(fn.params, fn.returnType, signature, to)) return undefined;
         return { ...expression, type: to };
       }
       case 'pointer': {
@@ -1397,7 +1397,7 @@ export abstract class SemaBase implements SemaApi {
     if (from.kind === 'fn') {
       if (!to.isConst || to.size !== 'one' || to.child.kind !== 'fn') return undefined;
       const fn = this.functionOf(expression, span);
-      if (!fnTypeCoercible(fn.params, fn.returnType, to.child, from.noalias)) return undefined;
+      if (!fnTypeCoercible(fn.params, fn.returnType, from, to.child)) return undefined;
       return known(to, this.knownFunctionValue(expression, span), span);
     }
     if (to.size === 'c' && from.kind !== 'pointer') return this.coerceToCPointer(expression, to, span);
@@ -1901,7 +1901,7 @@ export function inMemoryCoercible(from: Type, to: Type): boolean {
     if (Boolean(sourcePointer) !== Boolean(targetPointer)) return false;
     return inMemoryCoercible(from.child, to.child);
   }
-  if (from.kind === 'fn' && to.kind === 'fn') return fnTypeCoercible(from.params, from.returnType, to, from.noalias);
+  if (from.kind === 'fn' && to.kind === 'fn') return fnTypeCoercible(from.params, from.returnType, from, to);
   if (from.kind === 'error_set' && to.kind === 'error_set') return errorSetIncludes(to, from);
   if (from.kind === 'error_union' && to.kind === 'error_union') {
     return errorSetIncludes(to.errorSet, from.errorSet) && inMemoryCoercible(from.payload, to.payload);
@@ -2045,26 +2045,23 @@ function elementOf(pointer: Extract<Type, { kind: 'pointer' }>): Type | undefine
   return pointer.child.kind === 'array' ? pointer.child.child : undefined;
 }
 
-function fnTypeCoercible(
-  params: readonly Type[],
-  returnType: Type,
-  fn: Extract<Type, { kind: 'fn' }>,
-  noalias?: readonly boolean[]
-): boolean {
+function fnTypeCoercible(params: readonly Type[], returnType: Type, from: FnType, to: FnType): boolean {
   return (
-    !fn.genericParams &&
-    params.length === fn.params.length &&
+    from.callingConvention === to.callingConvention &&
+    !to.genericParams &&
+    params.length === to.params.length &&
     params.every(
       (param, index) =>
-        Boolean(noalias?.[index]) === Boolean(fn.noalias?.[index]) && functionValueCoercible(fn.params[index], param)
+        Boolean(from.noalias?.[index]) === Boolean(to.noalias?.[index]) &&
+        functionValueCoercible(to.params[index], param)
     ) &&
-    (returnType.kind === 'noreturn' || functionValueCoercible(returnType, fn.returnType))
+    (returnType.kind === 'noreturn' || functionValueCoercible(returnType, to.returnType))
   );
 }
 
 function genericFunctionCoercible(from: FnType, to: FnType): boolean {
   if (from === to) return true;
-  if (!to.genericParams) return false;
+  if (!to.genericParams || from.callingConvention !== to.callingConvention) return false;
   return (
     from.params.length === to.params.length &&
     from.params.every((source, index) => {
