@@ -381,18 +381,9 @@ export class Compiler extends AttributeBinder {
     return this.runtimeBinderText(text, node).replaceAll(/'([^']*)'/g, (_, quoted: string) => `'${requalify(quoted)}'`);
   }
 
-  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
-  private runtimeBinderText(text: string, node: LateNode): string {
-    const code = /^(CS\d+): /.exec(text)?.[1];
-    const quoted = [...text.matchAll(/'([^']*)'/g)].map((match) => match[1]);
+  /** The runtime binder's message for an error of binding a call's arguments, or undefined for another error. */
+  private callBinderText(code: string | undefined, quoted: string[], node: LateNode): string | undefined {
     switch (code) {
-      case 'CS1061':
-      case 'CS0117': {
-        return `'${quoted[0]}' does not contain a definition for '${quoted[1]}'`;
-      }
-      case 'CS0122': {
-        return `'${quoted[0]}' is inaccessible due to its protection level`;
-      }
       case 'CS7036':
       case 'CS1593': {
         // A required parameter without an argument, or too many, which the runtime binder reports as the count that
@@ -424,6 +415,26 @@ export class Compiler extends AttributeBinder {
       case 'CS0272': {
         const accessor = code === 'CS0271' ? 'get' : 'set';
         return `The property or indexer '${quoted[0]}' cannot be used in this context because the ${accessor} accessor is inaccessible`;
+      }
+      default: {
+        return undefined;
+      }
+    }
+  }
+
+  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
+  private runtimeBinderText(text: string, node: LateNode): string {
+    const code = /^(CS\d+): /.exec(text)?.[1];
+    const quoted = [...text.matchAll(/'([^']*)'/g)].map((match) => match[1]);
+    const callText = this.callBinderText(code, quoted, node);
+    if (callText !== undefined) return callText;
+    switch (code) {
+      case 'CS1061':
+      case 'CS0117': {
+        return `'${quoted[0]}' does not contain a definition for '${quoted[1]}'`;
+      }
+      case 'CS0122': {
+        return `'${quoted[0]}' is inaccessible due to its protection level`;
       }
       case 'CS1615':
       case 'CS1620': {
