@@ -299,10 +299,17 @@ function extendedSuffixStart(
   shortest: boolean,
   spend: () => void
 ): number | undefined {
-  const extended = glob.extended as ExtendedPattern;
+  const { nodes } = glob.extended as ExtendedPattern;
+  // A leading `*` may match nothing, so the shortest suffix that `*R` matches is the shortest one `R` matches, and the
+  // longest is the whole text once any suffix matches `R`; this keeps the `*` from rescanning the text at every start.
+  const stars = nodes.findIndex((node) => node.kind !== 'star');
+  const leading = stars === -1 ? nodes.length : stars;
+  const rest = leading > 0 ? new ExtendedPattern(nodes.slice(leading)) : (glob.extended as ExtendedPattern);
+  const scansShortest = shortest || leading > 0;
   for (let offset = 0; offset <= chars.length; offset++) {
-    const start = shortest ? chars.length - offset : offset;
-    if (extended.endsFrom(chars, start, chars.length, spend).has(chars.length)) return start;
+    const start = scansShortest ? chars.length - offset : offset;
+    if (rest.endsFrom(chars, start, chars.length, spend).has(chars.length))
+      return shortest || leading === 0 ? start : 0;
   }
   return undefined;
 }
