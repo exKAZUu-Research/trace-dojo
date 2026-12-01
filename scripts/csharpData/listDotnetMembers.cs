@@ -66,8 +66,8 @@ static string OverloadText(MethodBase method)
     return $"{required}{(takesMore ? "+" : "")}:{types}";
 }
 
-// A parameter type by its metadata name, with `*` after a pointer's element: `*` alone for one that involves generics,
-// which may take any argument, and `!` for a span or a function pointer.
+// A parameter type by its metadata name, with `*` after a pointer's element and `~` after a span's: `*` alone for one
+// that involves generics, which may take any argument, and `!` for another ref struct or a function pointer.
 static string TypeText(Type type)
 {
     if (type.IsByRef) type = type.GetElementType()!;
@@ -75,6 +75,12 @@ static string TypeText(Type type)
     {
         var element = TypeText(type.GetElementType()!);
         return element is "*" or "!" ? element : $"{element}*";
+    }
+    if (type.IsGenericType && type.GetGenericTypeDefinition() is var definition &&
+        (definition == typeof(Span<>) || definition == typeof(ReadOnlySpan<>)))
+    {
+        var element = TypeText(type.GetGenericArguments()[0]);
+        return element is "*" or "!" ? element : $"{element}~";
     }
     if (type.IsByRefLike || type.IsFunctionPointer) return "!";
     if (type.ContainsGenericParameters || type.IsGenericType) return "*";

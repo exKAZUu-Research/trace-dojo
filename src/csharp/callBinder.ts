@@ -1291,7 +1291,11 @@ export abstract class CallBinder extends OperatorBinder {
   private dotnetParameterTakes(typeText: string, arg: ArgumentInfo): boolean {
     const { expression } = arg;
     if (typeText === '*' || expression.kind === 'unbound' || expression.type.kind === 'error') return true;
-    const type = this.dotnetType(typeText);
+    // A span takes an array of its elements, and a span of chars a string, as they convert to one.
+    const spanElement = typeText.endsWith('~') ? typeText.slice(0, -1) : undefined;
+    if (spanElement === 'System.Char' && this.implicitConversionOf(expression, this.stringType) !== undefined)
+      return true;
+    const type = this.dotnetType(spanElement === undefined ? typeText : `${spanElement}[]`);
     return type !== undefined && this.implicitConversionOf(expression, type) !== undefined;
   }
 
