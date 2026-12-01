@@ -26,7 +26,7 @@ import {
   withPointerAttributes,
 } from './types';
 import { unavailableMessage } from './unavailable';
-import { decodeUtf8 } from './utf8';
+import { decodeIdentifierBytes, decodeUtf8 } from './utf8';
 import { Cell, markConstantStorage, NULL, Pointer, Slice, type Value, ZArray, ZStruct, ZUnion } from './values';
 
 /**
@@ -124,7 +124,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   private builtinCompileError(expression: ExpressionOf<'builtinCall'>): TExpr {
     const { args } = expression;
     this.builtinArity(expression, 1);
-    const message = this.comptimeText(args[0]);
+    const message = decodeUtf8(this.comptimeElements(args[0], U8).map(Number));
     if (this.context.comptimeDepth === 0) return this.error(expression, message);
     // Code that the compiler runs reaches the call only on the path that runs it.
     return runtime(
@@ -171,7 +171,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const { name, args } = expression;
     this.builtinArity(expression, 2);
     const type = this.containerArgument(args[0], name);
-    const declName = this.comptimeText(args[1]);
+    const declName = this.comptimeName(args[1]);
     const decl = this.findDecl(type, declName);
     const exists = decl
       ? decl.kind === 'native' || decl.syntax.isPub
@@ -183,7 +183,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const { name, args } = expression;
     this.builtinArity(expression, 2);
     const type = this.containerArgument(args[0], name);
-    const fieldName = this.comptimeText(args[1]);
+    const fieldName = this.comptimeName(args[1]);
     const libraryField = type.kind === 'struct' && isPublicStdField(type.namespace.name, fieldName);
     return known(BOOL, libraryField || this.fieldNames(type, expression).includes(fieldName), expression);
   }
@@ -202,7 +202,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const { name, args } = expression;
     this.builtinArity(expression, 2);
     const type = this.containerArgument(args[0], name);
-    const fieldName = this.comptimeText(args[1]);
+    const fieldName = this.comptimeName(args[1]);
     this.refuseLeftOutField(type, fieldName, expression);
     const fields =
       type.kind === 'struct'
@@ -336,7 +336,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
       col: expression.col,
       endRow: expression.endRow,
       object: expression.args[0],
-      name: this.comptimeText(expression.args[1]),
+      name: this.comptimeName(expression.args[1]),
     };
   }
 
@@ -347,9 +347,8 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     return this.stringLiteral([...new TextEncoder().encode(text)], span);
   }
 
-  /** A string that the compiler knows, such as a field's name given to `@field`. */
-  protected comptimeText(arg: Expression): string {
-    return decodeUtf8(this.comptimeElements(arg, U8).map(Number));
+  private comptimeName(arg: Expression): string {
+    return decodeIdentifierBytes(this.comptimeElements(arg, U8).map(Number), (cost) => this.spendCompilation(cost));
   }
 
   /** The elements of an array or slice that the compiler knows, such as `@Tuple`'s types. */
@@ -366,11 +365,14 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   private logText(value: TExpr): string {
     const type = value.type;
     if (!value.known) return `@as(${typeName(type)}, [runtime value])`;
-    if (type.kind === 'pointer' && type.child.kind === 'array' && value.value instanceof Pointer) {
-      const array = value.value.load() as ZArray;
-      return `@as(${typeName(type)}, ${JSON.stringify(decodeUtf8(array.values().map(Number)))})`;
-    }
-    return `@as(${typeName(type)}, ${constantText(value.value, type, typeName)})`;
+    const contents =
+      type.kind === 'pointer' &&
+      type.child.kind === 'array' &&
+      type.child.child !== U8 &&
+      value.value instanceof Pointer
+        ? `&${constantText(value.value.load(), type.child, typeName)}`
+        : constantText(value.value, type, typeName);
+    return `@as(${typeName(type)}, ${contents})`;
   }
 
   private containerArgument(arg: Expression, name: string): Type {
