@@ -9182,6 +9182,13 @@ fn main() { let m = 'out: { take!(break 'out <HashMap<String, i32>>::new()); }; 
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0\n' });
 });
 
+test('a macro expression fragment can borrow a qualified constructor result mutably', () => {
+  const program = `use std::collections::HashMap;
+macro_rules! take { ($e:expr) => { $e } }
+fn main() { let m = take!(&mut <HashMap<String, i32>>::new()); m.insert("a".into(), 4); println!("{}", m.len()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
 test('an item fragment forwards a qualified macro invocation', () => {
   const program = rustMain(
     '    let _ = S; let _ = Other;',

@@ -38,7 +38,7 @@ function bindingsIn(tokens: Token[], budget?: ExecutionBudget): { bindings: Bind
     else if (token.text === 'match') {
       const body = conditionEnd(tokens, index, false, budget);
       if (body !== undefined) matchBodies.add(body);
-    } else if (token.text === '|' && opensClosure(tokens, 0, index)) {
+    } else if (token.text === '|' && opensClosure(tokens, 0, index, budget)) {
       const close = patternEnd(tokens, index + 1, ['|'], budget);
       closers.add(close);
       bindings.push(...closureBindings(tokens, index, close, budget));
@@ -78,7 +78,7 @@ function conditionEnd(tokens: Token[], start: number, atChain: boolean, budget?:
     budget?.spend();
     const text = leafText(tokens[at]);
     if (isBrace(tokens[at])) {
-      if (at === start + 1 || startsOperand(tokens, at - 1, budget)) continue;
+      if (startsOperand(tokens, start + 1, at, budget)) continue;
       if (open === 0) return at;
       open--;
     } else if (text && SCRUTINEE_BLOCK_WORDS.has(text)) {
@@ -91,14 +91,32 @@ function conditionEnd(tokens: Token[], start: number, atChain: boolean, budget?:
 }
 
 /** Whether the next token starts an operand after a keyword or operator. */
-export function startsOperand(tokens: Token[], index: number, budget?: ExecutionBudget): boolean {
-  const text = leafText(tokens[index]);
+export function startsOperand(tokens: Token[], start: number, index: number, budget?: ExecutionBudget): boolean {
+  if (index === start) return true;
+  const previous = index - 1;
+  const text = leafText(tokens[previous]);
   if (text === undefined) return false;
-  if ((text === '>' || text === '>>') && turbofishStart(tokens, index, budget) !== index) return false;
-  return BLOCK_OPERAND_PREFIXES.has(text) || (!startsWordOrQuote(text) && ![')', ']', '?'].includes(text));
+  if ((text === '>' || text === '>>') && turbofishStart(tokens, previous, budget) !== previous) return false;
+  return (
+    OPERAND_PREFIXES.has(text) ||
+    followsBreakLabel(tokens, previous) ||
+    (!startsWordOrQuote(text) && ![')', ']', '?'].includes(text))
+  );
 }
 
-const BLOCK_OPERAND_PREFIXES = new Set(['else', 'const', 'async', 'move', 'if', 'while', 'match', 'in']);
+const OPERAND_PREFIXES = new Set([
+  'else',
+  'const',
+  'mut',
+  'async',
+  'move',
+  'if',
+  'while',
+  'match',
+  'in',
+  'break',
+  'return',
+]);
 const SCRUTINEE_BLOCK_WORDS = new Set(['if', 'match', 'while', 'for', 'loop', 'unsafe']);
 
 /** A `for`'s names: in its pattern and its body, not in what it iterates. */
@@ -299,27 +317,13 @@ function turbofishStart(tokens: Token[], close: number, budget?: ExecutionBudget
   return close;
 }
 
-/** The keywords an operand follows, so that a `|` after one opens a closure (`break |x| x + 1`). */
-const OPERAND_KEYWORDS = new Set(['move', 'async']);
-
-export function followsJump(tokens: Token[], index: number): boolean {
-  const previous = tokens[index - 1];
-  if (previous?.kind !== 'leaf') return false;
-  if (previous.type === 'lifetime') return leafText(tokens[index - 2]) === 'break';
-  return previous.text === 'break' || previous.text === 'return';
+function followsBreakLabel(tokens: Token[], index: number): boolean {
+  const previous = tokens[index];
+  return previous?.kind === 'leaf' && previous.type === 'lifetime' && leafText(tokens[index - 1]) === 'break';
 }
 
-/** Whether the token at `index` is a `|` that opens a closure's parameters: one where an operand begins. */
-export function opensClosure(tokens: Token[], start: number, index: number): boolean {
-  if (leafText(tokens[index]) !== '|') return false;
-  if (index === start) return true;
-  const previous = tokens[index - 1];
-  if (previous.kind !== 'leaf') return false;
-  return (
-    followsJump(tokens, index) ||
-    OPERAND_KEYWORDS.has(previous.text) ||
-    (!startsWordOrQuote(previous.text) && previous.text !== '?')
-  );
+export function opensClosure(tokens: Token[], start: number, index: number, budget?: ExecutionBudget): boolean {
+  return leafText(tokens[index]) === '|' && startsOperand(tokens, start, index, budget);
 }
 
 export function leafText(token: Token | undefined): string | undefined {

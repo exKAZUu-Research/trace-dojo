@@ -1,5 +1,5 @@
 import type { ExecutionBudget } from '../interpreter/limits';
-import { followsJump, leafText, opensClosure, startsOperand } from './macroHygiene';
+import { leafText, opensClosure, startsOperand } from './macroHygiene';
 import { beginsItem, isIdent, isPathStart, itemEnd, matchLiteral } from './macroItems';
 import type { Part, Token } from './macroRules';
 
@@ -64,12 +64,12 @@ function matchUntilStop(
   let end = start;
   while (end < tokens.length && !(depth === 0 && stopsAt(tokens, start, end, stops, types))) {
     budget?.spend(1 + (leafText(tokens[end])?.length ?? 0));
-    if (EXPRESSIONS.has(fragment) && opensClosure(tokens, start, end)) {
+    if (EXPRESSIONS.has(fragment) && opensClosure(tokens, start, end, budget)) {
       end = closureParamsEnd(tokens, end, budget);
       continue;
     }
     const text = leafText(tokens[end]);
-    const opens = types || depth > 0 || (isAngleOpener(text) && qualifiedPathStart(tokens, start, end, budget));
+    const opens = types || depth > 0 || (isAngleOpener(text) && startsOperand(tokens, start, end, budget));
     depth = nextAngleDepth(text, depth, opens);
     end++;
   }
@@ -116,10 +116,6 @@ function nextAngleDepth(text: string | undefined, depth: number, opens: boolean)
 
 function isAngleOpener(text: string | undefined): text is '<' | '<<' {
   return text === '<' || text === '<<';
-}
-
-function qualifiedPathStart(tokens: Token[], start: number, end: number, budget?: ExecutionBudget): boolean {
-  return end === start || followsJump(tokens, end) || startsOperand(tokens, end - 1, budget);
 }
 
 function closureParamsEnd(tokens: Token[], index: number, budget?: ExecutionBudget): number {
