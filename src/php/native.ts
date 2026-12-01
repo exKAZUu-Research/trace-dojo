@@ -1,5 +1,5 @@
 import { enc, lower } from './bytes';
-import { deprecateNative, parseSignature, parseTypeText } from './calls';
+import { deprecateNative, markNativeNoDiscard, parseSignature, parseTypeText } from './calls';
 import { classConstant } from './classConstants';
 import { rt } from './runtime';
 import {
@@ -126,6 +126,8 @@ export interface NativeMethod {
   signature: string;
   acceptsNamed?: boolean;
   deprecation?: string;
+  /** The message of PHP's `#[\NoDiscard]` on the method, which a call that discards the result warns with. */
+  noDiscard?: string;
   impl: (ctx: NativeContext & { thisObj: PhpObject }) => Value;
   isStatic?: boolean;
   isFinal?: boolean;
@@ -262,6 +264,10 @@ export function createNativeMethod(cls: PhpClass, nativeMethod: NativeMethod): M
     impl: nativeMethod.impl as (ctx: NativeContext) => Value,
   };
   if (nativeMethod.deprecation) deprecateNative(fn, nativeMethod.deprecation);
+  if (nativeMethod.noDiscard) {
+    const warning = `The return value of method ${cls.name}::${name}() should either be used or intentionally ignored by casting it as (void), ${nativeMethod.noDiscard}`;
+    markNativeNoDiscard(fn, warning);
+  }
   return {
     name,
     lname: lower(name),

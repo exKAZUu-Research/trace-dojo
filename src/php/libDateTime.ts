@@ -430,6 +430,7 @@ function dateMethods(className: 'DateTime' | 'DateTimeImmutable'): NativeMethod[
     },
     {
       signature: `modify(string $modifier): ${className}`,
+      noDiscard: immutableResult(className, 'modify'),
       impl: ({ thisObj, args }) => {
         const result = modifyDate(momentOf(thisObj), args[0] as string);
         if (typeof result === 'string') throwError('DateMalformedStringException', `${className}::modify(): ${result}`);
@@ -438,6 +439,7 @@ function dateMethods(className: 'DateTime' | 'DateTimeImmutable'): NativeMethod[
     },
     ...MUTATIONS.map(([signature, change]): NativeMethod => ({
       signature: `${signature}: ${className}`,
+      noDiscard: immutableResult(className, signature.slice(0, signature.indexOf('('))),
       impl: ({ thisObj, args }) => {
         const method = `${className}::${signature.slice(0, signature.indexOf('('))}`;
         return mutate(thisObj, change(momentOf(thisObj), args, method));
@@ -461,6 +463,12 @@ function dateMethods(className: 'DateTime' | 'DateTimeImmutable'): NativeMethod[
       impl: ({ thisObj, args }) => diffObjects(thisObj, args[0] as PhpObject, args[1] === true),
     },
   ];
+}
+
+/** The `#[\NoDiscard]` message PHP gives DateTimeImmutable's methods that return a changed copy. */
+function immutableResult(className: string, method: string): string | undefined {
+  if (className !== 'DateTimeImmutable') return undefined;
+  return `as DateTimeImmutable::${method}() does not modify the object itself`;
 }
 
 function compareDates(a: PhpObject, b: PhpObject): number {

@@ -11,6 +11,7 @@ import {
   isCleanupException,
   notice,
   throwError,
+  warn,
   withCleanupExceptions,
   withPendingException,
 } from './errors';
@@ -340,6 +341,13 @@ export function deprecateNative(fn: NativeFunction, deprecation: string): void {
   nativeDeprecations.set(fn, deprecation);
 }
 
+const nativeNoDiscards = new WeakMap<NativeFunction, string>();
+
+/** Records the warning PHP's `#[\NoDiscard]` on a builtin reports when a call discards the builtin's result. */
+export function markNativeNoDiscard(fn: NativeFunction, warning: string): void {
+  nativeNoDiscards.set(fn, warning);
+}
+
 export function invokeNative(
   target: CallTarget,
   fn: NativeFunction,
@@ -349,6 +357,8 @@ export function invokeNative(
 ): Value {
   const deprecation = nativeDeprecations.get(fn);
   if (deprecation) deprecated(deprecation);
+  const noDiscard = discardResult ? nativeNoDiscards.get(fn) : undefined;
+  if (noDiscard) warn(noDiscard);
   const saved = enterNativeCall(target, fn, args, row);
   let result: Value = null;
   let returnedReference: Ref | undefined;
