@@ -131,9 +131,9 @@ function sameView(a: SpanView, b: SpanView): boolean {
 
 const ENCODING = 'System.Text.Encoding';
 
-/** Decodes UTF-8 as .NET does, putting U+FFFD for each invalid sequence. */
+/** Decodes UTF-8 as .NET's `GetString` does, putting U+FFFD for each invalid sequence and keeping a byte-order mark. */
 function decodeUtf8(bytes: readonly Value[]): string {
-  return new TextDecoder().decode(Uint8Array.from(bytes as number[]));
+  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(Uint8Array.from(bytes as number[]));
 }
 
 /** `Encoding.UTF8`, the library's one encoding, one object per run. */

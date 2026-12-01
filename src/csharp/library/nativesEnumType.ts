@@ -77,7 +77,9 @@ function memberOf(type: NamedType, number: bigint): FieldSymbol | undefined {
 function isDefined(type: NamedType, value: Value): boolean {
   if (value === undefined) failNull('value');
   if (isString(value)) return enumMembers(type).some((field) => field.name === plainString(value));
-  const valueType = boxedType(value) as NamedType;
+  // An object that is no box of a value, as `new object()`, has no enum or integral type either.
+  const valueType = boxedType(value) as NamedType | undefined;
+  if (!valueType) throw new PendingException('System.InvalidOperationException', 'Unknown enum type.');
   if (valueType.symbol.kind === 'enum') {
     if (valueType.symbol !== type.symbol)
       fail(
