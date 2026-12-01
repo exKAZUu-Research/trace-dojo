@@ -2,6 +2,7 @@ import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import { normalize } from '../infer';
 import { fieldTypes } from '../interpreter';
 import { type AdtDef, type IntName, shallow, type Type } from '../types';
+import { type NativeContext, unsupportedAtRun } from './support';
 
 /**
  * A type's size and alignment as rustc lays it out on a 64-bit target, with its largest niche: the invalid values of
@@ -66,9 +67,18 @@ export function sizeOf(type: Type): number {
   return layoutOf(type).size;
 }
 
-export function layoutOf(type: Type, check?: (def: AdtDef) => void): Layout {
+export function checkedSizeOf(type: Type, ctx: NativeContext): number {
+  return layoutOf(type, (def) => {
+    ctx.runtime.spend();
+    if (def?.isUnion) unsupportedAtRun(ctx, 'union を含む型の大きさ（size_of）');
+    if (def?.reprAdjustsLayout) unsupportedAtRun(ctx, '#[repr] で配置を変えた型の大きさ（size_of）');
+  }).size;
+}
+
+export function layoutOf(type: Type, check?: (def?: AdtDef) => void): Layout {
   const fieldLayout = (field: Type): Layout => layoutOf(field, check);
   const t = normalize(shallow(type));
+  check?.(t.kind === 'adt' ? t.def : undefined);
   switch (t.kind) {
     case 'int': {
       return scalar(intBytes(t.name));
@@ -100,7 +110,6 @@ export function layoutOf(type: Type, check?: (def: AdtDef) => void): Layout {
       return tupleLayout(t.elems.map(fieldLayout)).layout;
     }
     case 'adt': {
-      check?.(t.def);
       return builtinLayout(t.def.builtin, t.args, fieldLayout) ?? adtLayout(t.def, t.args, fieldLayout);
     }
     default: {

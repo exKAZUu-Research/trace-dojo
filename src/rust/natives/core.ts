@@ -36,7 +36,7 @@ import {
 import { intoStringBytes } from './capacityNatives';
 import { cloneFromDefault } from './cloning';
 import { collectInto } from './iterators';
-import { layoutOf, sizeOf } from './layout';
+import { checkedSizeOf, sizeOf } from './layout';
 import {
   call,
   callForEach,
@@ -51,7 +51,6 @@ import {
   panic,
   placeOf,
   some,
-  unsupportedAtRun,
 } from './support';
 
 function turtleOf(self: Value): TurtleState {
@@ -358,14 +357,7 @@ define({
     const isBytes = target.kind === 'slice' && (typeof value === 'string' || value instanceof StringValue);
     return isBytes ? utf8Reader.bytesView(textOf(value), ctx.runtime) : value;
   },
-  'std::mem::size_of': (_args, ctx) => {
-    const layout = layoutOf(ctx.typeArgs[0], (def) => {
-      ctx.runtime.spend();
-      if (def.isUnion) unsupportedAtRun(ctx, 'union を含む型の大きさ（size_of）');
-      if (def.reprAdjustsLayout) unsupportedAtRun(ctx, '#[repr] で配置を変えた型の大きさ（size_of）');
-    });
-    return BigInt(layout.size);
-  },
+  'std::mem::size_of': (_args, ctx) => BigInt(checkedSizeOf(ctx.typeArgs[0], ctx)),
   'std::mem::swap': ([x, y]) => {
     const a = placeOf(x);
     const b = placeOf(y);

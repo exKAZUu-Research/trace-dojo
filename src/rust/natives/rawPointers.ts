@@ -1,6 +1,7 @@
 import { pointee } from '../compilerPlaces';
 import { copyRepresentation } from '../ops';
 import { ElementPlace, PastEndPlace, RawPtr, sliceLength, UNIT_VALUE, type Value } from '../values';
+import { checkedSizeOf } from './layout';
 import { define, deref, type NativeContext, none, panic, some } from './support';
 
 function pointer(value: unknown): RawPtr {
@@ -12,8 +13,9 @@ function read([p]: Value[], ctx: NativeContext): Value {
 }
 
 function moved(value: unknown, count: number, ctx: NativeContext): RawPtr {
-  const { place } = pointer(value);
-  if (count === 0) return pointer(value);
+  const ptr = pointer(value);
+  if (count === 0 || checkedSizeOf(ctx.typeArgs[0], ctx) === 0) return ptr;
+  const { place } = ptr;
   // A single value is an array of one, so a pointer to it may move one past it and back.
   if (place instanceof PastEndPlace && count === -1) return new RawPtr(place.of);
   if (place && !(place instanceof ElementPlace) && !(place instanceof PastEndPlace) && count === 1) {
