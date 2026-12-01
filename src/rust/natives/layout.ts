@@ -289,3 +289,20 @@ function largestNiche(niches: (Niche | undefined)[]): Niche | undefined {
 function alignUp(offset: number, align: number): number {
   return Math.ceil(offset / align) * align;
 }
+
+/** Whether a type holds, inline, a value of a definition `test` picks (a union, a packed struct). */
+export function containsAdt(type: Type, test: (def: AdtDef) => boolean, seenDefs = new Set<unknown>()): boolean {
+  const t = normalize(shallow(type));
+  if (t.kind === 'array') return containsAdt(t.elem, test, seenDefs);
+  if (t.kind === 'tuple') return t.elems.some((elem) => containsAdt(elem, test, seenDefs));
+  if (t.kind !== 'adt') return false;
+  if (test(t.def)) return true;
+  // A pointer or a collection's header holds no value inline, whatever it points to (`Box<U>`, `Vec<U>`).
+  if (t.def.builtin && holdsArgsBehindPointer(t.def.builtin)) return false;
+  if (t.args.some((arg) => containsAdt(arg, test, seenDefs))) return true;
+  // Fields are walked unsubstituted, once per definition: a definition reached through a parameter is caught
+  // by the argument check above, and substituting would never end on a polymorphically recursive type.
+  if (seenDefs.has(t.def)) return false;
+  seenDefs.add(t.def);
+  return t.def.variants.some((variant) => variant.fields.some((field) => containsAdt(field.type, test, seenDefs)));
+}

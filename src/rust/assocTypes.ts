@@ -222,7 +222,7 @@ export function assocItem(param: TypeParam, scope: TypeScope): Type | undefined 
   const bound = iterationBound(paramType);
   if (!bound) return undefined;
   const set = boundItem(param.bounds, paramType);
-  if (set) return set;
+  if (set) return resolveDeclaredEqualities(set);
   // Only a bound the parameter itself has (not a supertrait's, made afresh) is checked at a call, which settles it.
   if (!bound.item && scope.assocParams && param.bounds.includes(bound)) {
     const item = newTypeParam(`${param.name}::Item`);

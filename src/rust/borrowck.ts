@@ -53,7 +53,14 @@ const BOTTOM: State = new Map();
  */
 export class BorrowChecker {
   private atAwait?: (block: Block, state: State) => void;
-  private loopStack: { label: string | undefined; isBlock: boolean; breaks: State[]; continues: State[] }[] = [];
+  private readonly constScopes: Block[] = [];
+  private loopStack: {
+    scopeDepth: number;
+    label: string | undefined;
+    isBlock: boolean;
+    breaks: State[];
+    continues: State[];
+  }[] = [];
   /** The captures that the closure being checked moves out, which it owns. */
   private ownedCaptures: readonly LocalVar[] = [];
   /** The program's types with a `Drop` impl, whose values a constant's initializer cannot drop. */
@@ -148,8 +155,20 @@ export class BorrowChecker {
     for (const local of context.locals) if (local.isSelf) state.set(local, initState());
     try {
       let current = state;
-      for (const param of item.params) current = this.bindValue(param.pattern, current);
-      this.block(body, current);
+      for (const { pattern } of item.params) {
+        current = this.bindValue(pattern, current);
+        if (this.constContext)
+          checkConstDrop(
+            pattern.ty,
+            undefined,
+            new Set(this.movedParts(pattern)),
+            pattern.span,
+            this.budget,
+            this.dropImpls
+          );
+      }
+      const end = this.block(body, current);
+      if (this.constContext && end !== BOTTOM) this.checkRemainingDrops(end);
       return undefined;
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
@@ -158,11 +177,15 @@ export class BorrowChecker {
   }
 
   private block(block: Block, state: State): State {
+    if (this.constContext) this.constScopes.push(block);
     let current = state;
     for (const stmt of block.stmts) current = this.stmt(stmt, current);
     if (block.isAwait) this.atAwait?.(block, current);
     if (block.tail) current = this.expr(block.tail, current, 'move');
-    if (this.constContext && current !== BOTTOM) this.checkScopeDrops(block, current);
+    if (this.constContext) {
+      this.constScopes.pop();
+      if (current !== BOTTOM) this.checkScopeDrops(block, current);
+    }
     return current;
   }
 
@@ -170,10 +193,20 @@ export class BorrowChecker {
     for (const stmt of block.stmts) {
       if (stmt.kind !== 'let') continue;
       for (const local of this.bindingsOf(stmt.pattern)) {
-        const current = state.get(local);
-        if (!current || current.init === 'no') continue;
-        checkConstDrop(local.type, current.known, current.partial, local.span, this.budget, this.dropImpls);
+        this.checkLocalDrop(local, state);
       }
+    }
+  }
+
+  private checkRemainingDrops(state: State): void {
+    this.budget.spend(1 + state.size);
+    for (const local of state.keys()) this.checkLocalDrop(local, state);
+  }
+
+  private checkLocalDrop(local: LocalVar, state: State): void {
+    const current = state.get(local);
+    if (current && current.init !== 'no' && local.mode === 'move') {
+      checkConstDrop(local.type, current.known, current.partial, local.span, this.budget, this.dropImpls);
     }
   }
 
@@ -451,12 +484,17 @@ export class BorrowChecker {
   }
 
   private jump(expr: Extract<Expr, { kind: 'break' | 'continue' | 'return' }>, state: State): void {
-    if (expr.kind === 'continue') {
-      this.findLoop(expr.label)?.continues.push(state);
+    const current = expr.kind !== 'continue' && expr.value ? this.expr(expr.value, state, 'move') : state;
+    if (expr.kind === 'return') {
+      if (this.constContext) this.checkRemainingDrops(current);
       return;
     }
-    const current = expr.value ? this.expr(expr.value, state, 'move') : state;
-    if (expr.kind === 'break') this.findLoop(expr.label)?.breaks.push(current);
+    const target = this.findLoop(expr.label);
+    if (!target) return;
+    if (this.constContext) {
+      for (const block of this.constScopes.slice(target.scopeDepth)) this.checkScopeDrops(block, current);
+    }
+    (expr.kind === 'break' ? target.breaks : target.continues).push(current);
   }
 
   /** A struct expression with `..base` moves the base's fields it does not give, which are not `Copy`. */
@@ -590,7 +628,7 @@ export class BorrowChecker {
     isBlock = false
   ): State {
     // The body runs again after itself: check it once from the entry, then from the join with its end.
-    this.loopStack.push({ label, isBlock, breaks: [], continues: [] });
+    this.loopStack.push({ scopeDepth: this.constScopes.length, label, isBlock, breaks: [], continues: [] });
     let head = state;
     for (let pass = 0; pass < 2; pass++) {
       const frame = this.loopStack.at(-1)!;
@@ -609,7 +647,7 @@ export class BorrowChecker {
     return this.loop(expr.label, afterIterable, (s) => this.block(expr.body, this.bindValue(expr.pattern, s)), true);
   }
 
-  private findLoop(label: string | undefined): { breaks: State[]; continues: State[] } | undefined {
+  private findLoop(label: string | undefined): { scopeDepth: number; breaks: State[]; continues: State[] } | undefined {
     for (let index = this.loopStack.length - 1; index >= 0; index--) {
       const loop = this.loopStack[index];
       if (label === undefined ? !loop.isBlock : loop.label === label) return loop;

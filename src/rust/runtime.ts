@@ -439,7 +439,7 @@ function reachedAmong<T extends object>(values: unknown[], targets: readonly T[]
 export class StackOverflow {}
 
 /** The size this interpreter counts for an element against {@link LIMITS.maxSlots}: a `usize` of a 64-bit target. */
-const SLOT_BYTES = 8;
+export const SLOT_BYTES = 8;
 
 /**
  * An allocation over this interpreter's memory limits, which aborts the program as Rust's default allocation error

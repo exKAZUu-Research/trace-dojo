@@ -99,18 +99,19 @@ function fieldPlace(c: Compiler, expr: ExprOf<'field'>, mutable: boolean): Place
   if (fields) {
     return (frame) => {
       const union = fields(frame);
+      const access = { runtime: frame.runtime, span: expr.span };
       const place = base(frame);
       const owner = place.get() as StructValue;
       return new AccessorPlace(
         () => {
-          const value = readUnionField(owner, union, index, expr.span);
+          const value = readUnionField(owner, union, index, access);
           if (mutable && typeof value === 'object') {
             place.checkWrite?.();
-            setUnionField(owner, union, index, value);
+            setUnionField(owner, union, index, value, access);
           }
           return value;
         },
-        (value) => setUnionField(owner, union, index, value),
+        (value) => setUnionField(owner, union, index, value, access),
         undefined,
         place.checkWrite
       );
@@ -349,7 +350,9 @@ export function compileField(c: Compiler, expr: ExprOf<'field'>): Eval {
     return (frame) => (base(frame) as RangeValue)[endpoint];
   }
   const fields = unionFields(field);
-  if (fields) return (frame) => readUnionField(base(frame) as StructValue, fields(frame), index, expr.span);
+  if (fields)
+    return (frame) =>
+      readUnionField(base(frame) as StructValue, fields(frame), index, { runtime: frame.runtime, span: expr.span });
   return (frame) => {
     const owner = base(frame);
     if (Array.isArray(owner)) return owner[index];

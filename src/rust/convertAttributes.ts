@@ -251,7 +251,6 @@ export class AttributeReader {
     return true;
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- One case per kind of attribute.
   // code-gauge-allow functionNcss -- One case per kind of attribute.
   private apply(node: Node, attrs: Attributes): boolean {
     const attribute = node.namedChildren.find((child) => child.type === 'attribute');

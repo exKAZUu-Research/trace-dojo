@@ -671,7 +671,7 @@ export class Checker {
     // A `const fn` may run while the program compiles, so its body may do only what constants may.
     if (item.isConst) checkConstOperations(body, this.annotations);
     this.checkBorrows(() =>
-      new BorrowChecker(this.annotations, this.solver, this.budget).checkFn(
+      new BorrowChecker(this.annotations, this.solver, this.budget, item.isConst).checkFn(
         item,
         this.body.fn,
         this.body.retType,
