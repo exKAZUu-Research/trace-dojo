@@ -338,19 +338,15 @@ export function typeNodeKey(node: TypeNode | undefined): string {
       return `delegate*<${[...node.parameters, node.returnType].map((part) => typeNodeKey(part)).join(',')}>`;
     }
     case 'namedType': {
-      if (!node.typeArgs) return SYSTEM_KEYWORDS[node.name] ?? node.name;
-      return `${node.name}<${node.typeArgs.map(typeNodeKey).join(', ')}>`;
+      return (!node.typeArgs && SYSTEM_KEYWORDS[node.name]) || nameKey(node);
     }
     case 'qualifiedType': {
       const left = typeNodeKey(node.left);
-      if (!node.typeArgs && (left === 'System' || left === 'global::System') && SYSTEM_KEYWORDS[node.name])
-        return SYSTEM_KEYWORDS[node.name];
-      const name = node.typeArgs ? `${node.name}<${node.typeArgs.map(typeNodeKey).join(', ')}>` : node.name;
-      return `${left}.${name}`;
+      const isSystem = left === 'System' || left === 'global::System';
+      return (isSystem && !node.typeArgs && SYSTEM_KEYWORDS[node.name]) || `${left}.${nameKey(node)}`;
     }
     case 'aliasQualifiedType': {
-      const name = node.typeArgs ? `${node.name}<${node.typeArgs.map(typeNodeKey).join(', ')}>` : node.name;
-      return `${node.alias}::${name}`;
+      return `${node.alias}::${nameKey(node)}`;
     }
     case 'arrayType': {
       return `${typeNodeKey(node.element)}[${','.repeat(node.rank - 1)}]`;
@@ -365,6 +361,10 @@ export function typeNodeKey(node: TypeNode | undefined): string {
       return 'var';
     }
   }
+}
+
+function nameKey(node: { name: string; typeArgs: TypeNode[] | undefined }): string {
+  return node.typeArgs ? `${node.name}<${node.typeArgs.map(typeNodeKey).join(', ')}>` : node.name;
 }
 
 /** The keywords of the System types that have one. */
