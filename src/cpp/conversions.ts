@@ -286,7 +286,12 @@ function referenceBinding(
   }
   const converted = implicitConversion(host, expr, unqualified(target), allowUser);
   if (!converted) return undefined;
-  return { ...converted, reference: { toConst, fromRvalue }, apply: (e) => host.materialize(converted.apply(e)) };
+  // The reference binds the temporary the conversion makes, which is an rvalue whatever the argument is.
+  return {
+    ...converted,
+    reference: { toConst, fromRvalue: true },
+    apply: (e) => host.materialize(converted.apply(e)),
+  };
 }
 
 /**
@@ -319,12 +324,13 @@ function rvalueReferenceBinding(
   target: Type,
   allowUser: boolean
 ): ConversionSequence | undefined {
-  if (expr.isLvalue && !expr.isXvalue) return undefined;
   const from = expr.type;
   const reference = { toConst: isConstType(target), isRvalue: true, fromRvalue: true };
-  if (isConstType(from) && !isConstType(target)) return undefined;
   const related = sameType(unqualified(from), unqualified(target), false) || baseDistance(from, target) > 0;
+  // An lvalue of another type binds to the temporary its conversion makes (C++20 [dcl.init.ref]p5.4).
+  if (expr.isLvalue && !expr.isXvalue && related) return undefined;
   if (related) {
+    if (isConstType(from) && !isConstType(target)) return undefined;
     const distance = baseDistance(from, target);
     return sequence(
       distance > 0 ? Rank.Conversion : Rank.Exact,
@@ -569,10 +575,13 @@ function baseDistance(from: Type, to: Type): number {
 export function compareSequences(a: ConversionSequence, b: ConversionSequence): number {
   if (a.isInitializerList !== b.isInitializerList) return a.isInitializerList ? 1 : -1;
   if (a.rank !== b.rank) return b.rank - a.rank;
-  if (a.rank === Rank.UserDefined)
-    return a.scalarSource === b.scalarSource && a.trailingStandard && b.trailingStandard
-      ? compareSequences(a.trailingStandard, b.trailingStandard)
-      : 0;
+  // User-defined conversions by the same function compare by their second standard conversions, where a reference
+  // binds the conversion's result.
+  if (a.rank === Rank.UserDefined) {
+    if (a.scalarSource !== b.scalarSource || a.user !== b.user) return 0;
+    if (a.trailingStandard && b.trailingStandard) return compareSequences(a.trailingStandard, b.trailingStandard);
+    return compareReferenceBindings(a, b);
+  }
   if (Boolean(a.promotesToFixedType) !== Boolean(b.promotesToFixedType)) return a.promotesToFixedType ? 1 : -1;
   if (a.isBoolean !== b.isBoolean) return a.isBoolean ? -1 : 1;
   if (a.baseDistance > 0 && b.convertsToVoidPointer) return 1;
@@ -582,6 +591,10 @@ export function compareSequences(a: ConversionSequence, b: ConversionSequence): 
   }
   const qualification = compareQualificationTargets(a.qualificationTarget, b.qualificationTarget);
   if (qualification) return qualification;
+  return compareReferenceBindings(a, b);
+}
+
+function compareReferenceBindings(a: ConversionSequence, b: ConversionSequence): number {
   // An rvalue binds an rvalue reference better than an lvalue reference.
   if (
     a.reference?.fromRvalue &&

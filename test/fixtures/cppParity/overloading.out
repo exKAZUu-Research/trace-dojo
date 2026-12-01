@@ -21,3 +21,6 @@ Box(int,int)
 Box(int)
 16
 int 3
+take &&
+keep &&
+keep const&

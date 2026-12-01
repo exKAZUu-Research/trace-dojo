@@ -22,6 +22,11 @@ class Box {
   int w, h;
 };
 void takeBox(Box b) { cout << b.area() << endl; }
+struct Big { int v; Big(int x) : v(x) {} };
+void take(const Big&) { cout << "take const&" << endl; }
+void take(Big&&) { cout << "take &&" << endl; }
+void keep(const string&) { cout << "keep const&" << endl; }
+void keep(string&&) { cout << "keep &&" << endl; }
 int main() {
   f(1); f(2.5); f("text"); f('c'); f(3.0f); f(true);
   g(5L); g(2.0f);
@@ -31,4 +36,8 @@ int main() {
   cout << b1.area() << b2.area() << b3.area() << b4.area() << b3.area(2) << endl;
   takeBox(4);
   short sh = 3; f(sh);
+  take(5);
+  keep("literal");
+  string name = "n";
+  keep(name);
 }
