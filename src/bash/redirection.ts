@@ -150,16 +150,17 @@ export function openPath(
   if (device.startsWith('/dev/')) shell.rejectDevice(device);
   const mode = MODES[operator];
   try {
-    if (mode === 'read') return { input: io.openReader(absolute) };
+    if (mode === 'read') return { input: io.openReader(absolute), path: absolute };
     const clobbers = operator === '>' || operator === '&>';
     if (clobbers && shell.options.noclobber && io.files.kindOf(absolute) === 'file') {
       throw new RedirectionError(`${path}: cannot overwrite existing file`);
     }
     const handle = io.files.open(absolute, mode);
-    if (operator !== '<>') return { output: handle };
+    if (operator !== '<>') return { output: handle, path: absolute };
     const input = io.openReader(absolute);
     return {
       input,
+      path: absolute,
       output: {
         write: (text) => {
           handle.writeAt(input.position, text);

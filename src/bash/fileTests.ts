@@ -56,10 +56,14 @@ export function descriptorOfPath(device: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
-/** A file operator on a descriptor's path, which exists while the descriptor is open. */
+/**
+ * A file operator on a descriptor's path, which exists while the descriptor is open and examines the file it opened,
+ * if any.
+ */
 function descriptorTest(shell: Shell, operator: string, fd: number): boolean {
   const file = shell.fds.get(fd);
   if (!file) return false;
+  if (file.path !== undefined) return fileTest(shell, operator, file.path);
   if (operator === '-a' || operator === '-e') return true;
   if (operator === '-r') return file.input !== undefined;
   if (operator === '-w') return file.output !== undefined;

@@ -12,6 +12,8 @@ export interface OutputTarget {
 export interface OpenFile {
   readonly output?: OutputTarget;
   readonly input?: TextReader;
+  /** The absolute path of the file it opened, which file tests on `/dev/fd/N` examine. */
+  readonly path?: string;
 }
 
 /** Writing to a descriptor that is closed or open only for reading, which Bash reports as `Bad file descriptor`. */
