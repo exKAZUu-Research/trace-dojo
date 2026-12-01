@@ -345,8 +345,9 @@ const DEFAULT_COST = 12;
 const BCRYPT_HASH = /^\$2y\$(\d\d)\$[./A-Za-z0-9]{53}$/;
 
 /**
- * The total bcrypt work (the sum of 2^cost) a run may do. bcrypt is slow by design, and bcryptjs takes about a second
- * for PHP's default cost 12, so its time does not count against the time limit, and this bounds it instead.
+ * The total bcrypt work (the sum of 2^cost) a run may do. bcrypt is slow by design, and bcryptjs takes about 0.2
+ * seconds or more for PHP's default cost 12, so its time does not count against the time limit, and this bounds it
+ * instead.
  */
 const MAX_BCRYPT_WORK = 6 * 2 ** DEFAULT_COST;
 const bcryptWork = new WeakMap<Runtime, number>();
