@@ -1033,8 +1033,10 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   protected payloadAddressType(operand: TExpr, child: Type): PointerType {
-    const offset = operand.type.kind === 'error_union' ? errorUnionOffsets(child).payload : 0;
-    return this.fieldAddressType(operand, child, undefined, offset);
+    const source = this.placePointerType(operand);
+    return projectedPointerType(source, 'one', child, 0n, {
+      alignment: operand.type.kind === 'error_union' ? undefined : source.alignment,
+    });
   }
 
   protected optionalPayloadPointer(pointer: Pointer, child: Type): Pointer {
@@ -2093,8 +2095,8 @@ export abstract class ExpressionCompiler extends SemaBase {
   // code-gauge-allow functionNcss -- Keeps tuple/array coercion with the corresponding concatenation representation.
   // code-gauge-allow functionCognitiveComplexity -- Keeps tuple/array coercion with the corresponding concatenation representation.
   private concatenate(expression: ExpressionOf<'binary'>): TExpr {
-    let left = this.compile(expression.left);
-    let right = this.compile(expression.right);
+    let left = this.compileArrayOperand(expression.left);
+    let right = this.compileArrayOperand(expression.right);
     const leftTuple = left.type.kind === 'struct' && left.type.isTuple ? left.type : undefined;
     const rightTuple = right.type.kind === 'struct' && right.type.isTuple ? right.type : undefined;
     if (leftTuple && rightTuple) {
@@ -2177,7 +2179,7 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   /** `a ** n`: repeats an array a number of times known at compile time. */
   private repeat(expression: ExpressionOf<'binary'>): TExpr {
-    const left = this.compile(expression.left);
+    const left = this.compileArrayOperand(expression.left);
     const count = Number(
       this.knownValue(
         this.coerce(this.compile(expression.right, USIZE), USIZE, expression.right),
@@ -2196,6 +2198,13 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (left.known) return known(resultType, build(a.read(left.value)), expression);
     const evaluate = left.eval;
     return runtime(resultType, (frame) => build(a.read(evaluate(frame))), expression);
+  }
+
+  private compileArrayOperand(expression: Expression): TExpr {
+    const operand = this.compile(expression);
+    return operand.type.kind === 'pointer' && operand.type.size === 'slice'
+      ? this.stageControlOperand(operand)
+      : operand;
   }
 
   private arrayOperand(
