@@ -750,13 +750,17 @@ export abstract class ExpressionConverter extends MacroConverter {
       if (child.type === 'shorthand_field_initializer') {
         const name = this.onlyChild(child);
         fields.push({
-          name: this.identifier(name),
+          name: this.macroNames.written(this.identifier(name)),
           value: { kind: 'path', path: this.exprPath(name), span: childSpan },
           span: childSpan,
         });
       } else if (child.type === 'field_initializer') {
         const field = this.field(child, 'field');
-        fields.push({ name: this.identifier(field), value: this.expr(this.field(child, 'value')), span: childSpan });
+        fields.push({
+          name: this.macroNames.written(this.identifier(field)),
+          value: this.expr(this.field(child, 'value')),
+          span: childSpan,
+        });
       } else if (child.type === 'base_field_initializer') {
         base = this.expr(this.onlyChild(child));
       }

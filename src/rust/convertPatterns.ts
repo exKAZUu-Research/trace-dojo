@@ -185,14 +185,19 @@ export abstract class PatternConverter extends SyntaxConverter {
   }
 
   private fieldPattern(node: Node): { name: string; pattern: Pattern; span: Span } {
-    const name = this.identifier(this.field(node, 'name'));
+    const binding = this.identifier(this.field(node, 'name'));
+    const name = this.macroNames.written(binding);
     const sub = node.childForFieldName('pattern');
     const span = this.span(node);
     if (sub) return { name, pattern: this.pattern(sub), span };
     // `P { mut x }` binds the field to a mutable variable of its name, and `P { ref x }` to a reference to it.
     const mutable = node.namedChildren.some((child) => child.type === 'mutable_specifier');
     const byRef = /^\s*ref\b/.test(node.text) ? (mutable ? 'refMut' : 'ref') : undefined;
-    return { name, pattern: { kind: 'binding', name, mutable: mutable && !byRef, byRef, sub: undefined, span }, span };
+    return {
+      name,
+      pattern: { kind: 'binding', name: binding, mutable: mutable && !byRef, byRef, sub: undefined, span },
+      span,
+    };
   }
 
   private referencePattern(node: Node, span: Span): Pattern {

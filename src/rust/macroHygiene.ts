@@ -213,28 +213,22 @@ function addPatternBinders(tokens: Token[], binders: Set<string>, budget?: Execu
   }
 }
 
-/**
- * Renames the rule's variables (`x` to `x__hyg2`) where its code uses them in their scope: not as fields, paths, or
- * macros, or as a struct expression's field name. Format captures keep their hygienic spelling alongside the literal
- * until a resolved formatting macro consumes it.
- */
-function renamed(tokens: Token[], outer: Visible, hygiene: Hygiene, context?: GroupContext): Token[] {
+function renamed(tokens: Token[], outer: Visible, hygiene: Hygiene, inMatch = false): Token[] {
   hygiene.budget?.spend(outer.size + tokens.length);
   const visible = new Map(outer);
   const { bindings, matchBodies } = bindingsIn(tokens, hygiene.budget);
   const changes = scopeChanges(
-    context === 'match' ? [...bindings, ...armBindings(tokens, hygiene.budget)] : bindings,
+    inMatch ? [...bindings, ...armBindings(tokens, hygiene.budget)] : bindings,
     hygiene.budget
   );
   const out: Token[] = [];
   for (const [index, token] of tokens.entries()) {
     for (const { name, delta } of changes.get(index) ?? []) visible.set(name, (visible.get(name) ?? 0) + delta);
     if (token.kind === 'group') {
-      const inner = matchBodies.has(index) ? 'match' : groupContext(tokens, index, hygiene);
-      out.push({ ...token, tokens: renamed(token.tokens, visible, hygiene, inner) });
+      out.push({ ...token, tokens: renamed(token.tokens, visible, hygiene, matchBodies.has(index)) });
     } else if (!token.fromRule) out.push(token);
     else if (isStringLiteral(token.type)) out.push(formatOrigin(token, visible, hygiene));
-    else out.push(...renamedLeaf(tokens, index, visible, hygiene.alias, context === 'struct'));
+    else out.push(renamedLeaf(tokens, index, visible, hygiene.alias));
   }
   return out;
 }
@@ -263,8 +257,6 @@ function scopeChanges(bindings: Binding[], budget?: ExecutionBudget): Map<number
   return changes;
 }
 
-type GroupContext = 'struct' | 'match';
-
 /**
  * A format string with its inline arguments (`{t}`, `{t:>3}`) and its width and precision arguments (`{:w$.p$}`)
  * renamed where they name the rule's variables.
@@ -282,95 +274,14 @@ function renamedFormat(text: string, visible: Visible, alias: (name: string) => 
   });
 }
 
-/** A leaf, renamed where it is one of the rule's variables; in a struct's fields, a field name stays as it is. */
-function renamedLeaf(
-  tokens: Token[],
-  index: number,
-  visible: Visible,
-  alias: (name: string) => string,
-  inStruct: boolean
-): Token[] {
+function renamedLeaf(tokens: Token[], index: number, visible: Visible, alias: (name: string) => string): Token {
   const token = tokens[index] as Token & { kind: 'leaf' };
   const before = leafText(tokens[index - 1]);
   const after = leafText(tokens[index + 1]);
   const name = identifierName(token);
   const named = name !== undefined && (visible.get(name) ?? 0) > 0;
   const isVariable = named && before !== '.' && before !== '::' && after !== '!' && after !== '::';
-  if (!isVariable) return [token];
-  const fieldPlace = inStruct && (index === 0 || before === ',');
-  if (fieldPlace && after === ':') return [token];
-  const variable = { ...token, text: alias(token.text) };
-  if (fieldPlace && (after === ',' || after === undefined)) {
-    return [token, { kind: 'leaf', text: ':', type: ':', fromRule: true }, variable];
-  }
-  return [variable];
-}
-
-function groupContext(tokens: Token[], index: number, hygiene: Hygiene): GroupContext | undefined {
-  const group = tokens[index] as Token & { kind: 'group' };
-  const before = leafText(tokens[index - 1]);
-  // Generic arguments may end in `>>`, which the lexer keeps one token (`Wrapper::<Vec<i32>> { v }`).
-  const closesGenerics = before === '>' || before === '>>';
-  const name = leafText(tokens[closesGenerics ? turbofishStart(tokens, index - 1, hygiene.budget) - 1 : index - 1]);
-  if (
-    group.open === '{' &&
-    name !== undefined &&
-    /^[\p{Lu}]/u.test(name) &&
-    !endsCondition(tokens, index, hygiene.budget) &&
-    !endsReturnType(tokens, index, hygiene.budget)
-  ) {
-    return 'struct';
-  }
-  return undefined;
-}
-
-/**
- * Whether a `{ }` group after an uppercase name is the body of an `if`, `while`, `match` or `for` whose header ends with
- * that name (`if s == State::Done { n }`), which Rust reads as a block, not a struct; a `let` pattern before any `=`
- * (`if let State::A { x } = s`) and a `for` pattern before `in` (`for P { x, y } in ps`) are struct patterns.
- */
-function endsCondition(tokens: Token[], index: number, budget?: ExecutionBudget): boolean {
-  let scrutinee = false;
-  for (let at = index - 1; at >= 0; at--) {
-    budget?.spend();
-    const token = tokens[at];
-    // A parenthesized or bracketed part belongs to the scrutinee (`if (v) == B`, `if Some(v) == B`); a block does not.
-    if (token.kind === 'group' && token.open !== '{') continue;
-    const text = leafText(token);
-    if (text === undefined || text === ';' || text === '=>') return false;
-    if (text === '=') scrutinee = true;
-    if ((text === 'let' && !scrutinee) || text === 'for') return false;
-    if (['if', 'while', 'match', 'in'].includes(text)) return true;
-  }
-  return false;
-}
-
-const ANGLE_DEPTHS = new Map([
-  ['>', 1],
-  ['>>', 2],
-  ['<', -1],
-]);
-
-/** The tokens that end an expression before any return type could begin. */
-const RETURN_TYPE_STOPS = new Set([';', '=', '=>', ',', '|', '||', 'let']);
-
-/**
- * Whether a `{ }` group follows the return type of a function or closure (`-> W { x }`, `-> Vec<W> { v }`), which makes
- * it a body, not a struct; the type is read back to its `->` across generic arguments and `( )`/`[ ]` groups.
- */
-function endsReturnType(tokens: Token[], index: number, budget?: ExecutionBudget): boolean {
-  let depth = 0;
-  for (let at = index - 1; at >= 0; at--) {
-    budget?.spend();
-    const token = tokens[at];
-    if (token.kind === 'group' && token.open === '{') return false;
-    const text = leafText(token) ?? '';
-    depth += ANGLE_DEPTHS.get(text) ?? 0;
-    if (depth > 0) continue;
-    if (text === '->') return true;
-    if (RETURN_TYPE_STOPS.has(text)) return false;
-  }
-  return false;
+  return isVariable ? { ...token, text: alias(token.text) } : token;
 }
 
 /** Where the `::<` of the generic arguments that the `>` at `close` ends begins (`W::<i32>`), or `close` itself. */
