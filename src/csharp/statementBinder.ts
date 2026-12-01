@@ -876,15 +876,15 @@ export abstract class StatementBinder extends PatternBinder {
       case 'localDeclaration': {
         const bound = this.bindLocalDeclaration(statement, context);
         if (statement.isIteration)
-          for (const declarator of statement.declarators) {
-            const local = context.scope.variables.get(declarator.name);
-            if (local) local.isReadonly = true;
-          }
+          this.markIterationVariables(
+            statement.declarators.map(({ name }) => name),
+            context
+          );
         return bound;
       }
       case 'deconstruction': {
         const bound = this.bindDeconstruction(statement, context);
-        if (statement.isIteration) this.markIterationVariables(statement.designation, context);
+        if (statement.isIteration) this.markIterationVariables(designatedNames(statement.designation), context);
         return bound;
       }
       case 'localFunction': {
@@ -1176,8 +1176,8 @@ export abstract class StatementBinder extends PatternBinder {
   }
 
   /** Makes the variables of an `await foreach` loop read-only, as the synchronous foreach's are. */
-  private markIterationVariables(designation: Designation, context: BindContext): void {
-    for (const name of designatedNames(designation)) {
+  private markIterationVariables(names: string[], context: BindContext): void {
+    for (const name of names) {
       const local = context.scope.variables.get(name);
       if (local) local.isReadonly = true;
     }
