@@ -10385,6 +10385,8 @@ test.each([
   'data[0] = value: { if (stop) break :outer 7; break :value 3; };',
   'data[index: { if (stop) break :outer 7; break :index 0; }] = 3;',
   'inline for (start: { if (stop) break :outer 7; break :start 0; }..1) |_| { comptime { data[0] = 3; } }',
+  'inline for (start: { if (stop) break :outer 7; break :start 0; }..end: { data[0] = 3; break :end 0; }) |_| {}',
+  'inline for (start: { if (stop) break :outer 7; break :start 0; }..1, items: { data[0] = 3; break :items .{1}; }) |_, _| {}',
 ])('compile-time stores require their runtime operands to reach the store', (operation) => {
   const source = `const std = @import("std");
   fn choose(stop: bool) u8 {
@@ -10397,9 +10399,35 @@ test.each([
   pub fn main() void { std.debug.print("{d}", .{choose(false)}); }`;
   expect(executeProgram('zig', source)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ message: expect.stringContaining('実行時に決まる条件') }],
+    diagnostics: [{ message: expect.stringContaining('comptime var「data」への代入が、実行時に決まる条件') }],
   });
 });
+
+test.each([
+  [0, '{}', { kind: 'executed', stderr: '9 7' }],
+  [1, '{ break; }', { kind: 'executed', stderr: '9 7' }],
+  [
+    1,
+    '{}',
+    {
+      kind: 'compileError',
+      diagnostics: [{ message: expect.stringContaining('inline for の反復が、実行時に決まる条件') }],
+    },
+  ],
+])(
+  'a conditional exit from an inline for operand only prevents a reached iteration advance (%s.., %s)',
+  (end, body, expected) => {
+    const source = `const std = @import("std");
+  fn choose(stop: bool) u8 {
+    return outer: {
+      inline for (start: { if (stop) break :outer 7; break :start 0; }..${end}) |_| ${body}
+      break :outer 9;
+    };
+  }
+  pub fn main() void { std.debug.print("{d} {d}", .{choose(false), choose(true)}); }`;
+    expect(executeProgram('zig', source)).toMatchObject(expected);
+  }
+);
 
 test('error propagation and function returns coexist with compile-time stores', () => {
   const source = `const std = @import("std");

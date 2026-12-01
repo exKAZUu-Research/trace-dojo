@@ -2946,9 +2946,7 @@ export abstract class StatementCompiler extends CallCompiler {
       );
       if (reusable) return reusable;
     }
-    const { result: sources, conditionalExit } = this.collectOperandExits(() =>
-      expression.operands.map((operand) => this.compileForSource(operand))
-    );
+    const { sources, conditionalExit } = this.compileForSources(expression);
     const atCompileTime = !expression.isInline && this.runsAtCompileTime(expression);
     const tuple = sources.some(isTupleForSource);
     if (active && !tuple) return this.comptimeFor(expression, asStatement ? undefined : resultType, active, sources);
@@ -2957,7 +2955,9 @@ export abstract class StatementCompiler extends CallCompiler {
       (atCompileTime && (!this.context.comptimeFrame?.unstaged || tuple) && sources.every(canUnrollForSource))
     ) {
       const lower = (): { stmt: Stmt; value: TExpr } =>
-        this.withUnrolledComptimeWrites(() => this.inlineFor(expression, sources, resultType, asStatement));
+        this.withUnrolledComptimeWrites(() =>
+          this.inlineFor(expression, sources, resultType, asStatement, expression.isInline && conditionalExit)
+        );
       return conditionalExit ? this.underRuntimeCondition(lower) : lower();
     }
     const target = this.loopTarget(expression, asStatement ? undefined : resultType);
@@ -3132,13 +3132,29 @@ export abstract class StatementCompiler extends CallCompiler {
     });
   }
 
-  private compileForSource(operand: ExpressionOf<'for'>['operands'][number]): ForSource {
-    if (!operand.isRange) return { kind: 'sequence', value: this.compile(operand.value) };
-    const start = this.coerce(this.compile(operand.value, USIZE), USIZE, operand.value);
-    const end = operand.rangeEnd
-      ? this.coerce(this.compile(operand.rangeEnd, USIZE), USIZE, operand.rangeEnd)
-      : undefined;
-    return { kind: 'range', start, end };
+  private compileForSources(expression: ExpressionOf<'for'>): { sources: ForSource[]; conditionalExit: boolean } {
+    let conditionalExit = false;
+    const compileOperand = (operand: Expression, type?: Type): TExpr => {
+      const lower = (): TExpr => {
+        const value = this.compile(operand, type);
+        return type ? this.coerce(value, type, operand) : value;
+      };
+      if (!expression.isInline) return lower();
+      if (conditionalExit) return this.underRuntimeCondition(lower);
+      const lowered = this.collectOperandExits(lower);
+      conditionalExit = lowered.conditionalExit;
+      return lowered.result;
+    };
+    const lowerSources = (): ForSource[] =>
+      expression.operands.map((operand) => {
+        if (!operand.isRange) return { kind: 'sequence', value: compileOperand(operand.value) };
+        const start = compileOperand(operand.value, USIZE);
+        const end = operand.rangeEnd ? compileOperand(operand.rangeEnd, USIZE) : undefined;
+        return { kind: 'range', start, end };
+      });
+    if (expression.isInline) return { sources: lowerSources(), conditionalExit };
+    const lowered = this.collectOperandExits(lowerSources);
+    return { sources: lowered.result, conditionalExit: lowered.conditionalExit };
   }
 
   private forOperand(compiled: TExpr, capture: Capture | undefined, span: Span, unrolled = false): ForOperand {
@@ -3252,7 +3268,8 @@ export abstract class StatementCompiler extends CallCompiler {
     expression: ExpressionOf<'for'>,
     sources: readonly ForSource[],
     resultType: Type | undefined,
-    asStatement: boolean
+    asStatement: boolean,
+    conditionalOperandExit: boolean
   ): { stmt: Stmt; value: TExpr } {
     const fn = this.currentFn(expression);
     const operandSlots = expression.operands.map(() => this.localSlot());
@@ -3325,6 +3342,7 @@ export abstract class StatementCompiler extends CallCompiler {
           exhausted = false;
           break;
         }
+        if (conditionalOperandExit) this.error(expression, 'inline for の反復が、実行時に決まる条件の中にあります。');
       } finally {
         fn.targets.pop();
       }
