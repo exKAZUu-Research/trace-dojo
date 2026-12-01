@@ -1082,11 +1082,15 @@ fn main() -> io::Result<()> {
     let mut out = stdout.lock();
     writeln!(out, "{}", 42)?;
     out.write_all(&[0xe3, 0x81])?;
+    let empty = "";
+    print!("{}", empty);
     out.write_all(&[0x82])?;
     assert_eq!(out.write(&[b'!'])?, 1);
     out.write_all(&[b'\n'])?;
     let mut err = io::BufWriter::new(io::stderr());
     err.write_all(&[0xe3, 0x81])?;
+    err.flush()?;
+    eprint!("{}", empty);
     err.write_all(&[0x82])?;
     writeln!(&mut err, "error: {}", 1)?;
     err.flush()?;

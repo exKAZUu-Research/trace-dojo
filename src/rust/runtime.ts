@@ -327,7 +327,7 @@ export class Runtime implements TracedRuntime<Frame> {
   }
 
   write(stream: 'stdout' | 'stderr', text: string): void {
-    this.io[stream].write(this.outputDecoders[stream].decode() + text);
+    if (text.length > 0) this.io[stream].write(this.outputDecoders[stream].decode() + text);
   }
 
   writeBytes(stream: 'stdout' | 'stderr', bytes: Uint8Array): void {
@@ -335,8 +335,8 @@ export class Runtime implements TracedRuntime<Frame> {
   }
 
   finishOutput(): void {
-    this.write('stdout', '');
-    this.write('stderr', '');
+    this.io.stdout.write(this.outputDecoders.stdout.decode());
+    this.io.stderr.write(this.outputDecoders.stderr.decode());
   }
 
   /** Drops the values of variables whose scope ends, for programs with `Drop` impls. */
