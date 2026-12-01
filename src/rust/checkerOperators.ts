@@ -52,8 +52,7 @@ function settleBinary(
     c.requireKnownTypes();
     compileError(expr.opSpan, `型が決まりません（${typeToString(resolve(leftType))} の型を書いてください）。`);
   }
-  const output =
-    setOperation(c, expr, left, right) ?? overloadedOutput(c, expr, left, right) ?? settledOutput(c, expr, l, r);
+  const output = overloadedOutput(c, expr, left, right) ?? settledOutput(c, expr, l, r);
   if (!output) badOperands(expr, leftType, rightType);
   if (!c.unifier.tryUnify(result, output)) {
     compileError(
@@ -70,7 +69,9 @@ function overloadedOutput(
   right: Type
 ): Type | undefined {
   const traits = BINARY_TRAITS[expr.op];
-  if (!traits || isSetOperand(left, expr.op)) return undefined;
+  if (!traits) return undefined;
+  const set = setOperation(c, expr, left, right);
+  if (set) return set;
   const lhs = numericOperand(left);
   if (!isOverloadable(lhs) && !isOverloadable(numericOperand(right))) return undefined;
   const self = lhs.kind === 'var' ? (literalSelf(c, lhs, traits[0], right) ?? resolve(lhs, true)) : left;
@@ -160,10 +161,13 @@ export function checkBinary(c: Checker, expr: Extract<Expr, { kind: 'binary' }>,
       '&str どうしは + でつなげません（String::from("...") + "..." や format! を使ってください）。'
     );
   }
-  if (isOverloadable(left) && !isSetOperand(leftType, op)) {
+  if (isOverloadable(left)) {
     const rightType = c.expr(expr.right, undefined);
-    const [trait, method] = BINARY_TRAITS[op];
-    return overloadedOperator(c, expr, trait, method, leftType, [rightType], expr.opSpan, op);
+    const right = numericOperand(rightType);
+    if (right.kind === 'var' && !right.v.literal && setOperand(leftType, op)) {
+      return pendingBinary(c, expr, leftType, rightType);
+    }
+    return overloadedOutput(c, expr, leftType, rightType)!;
   }
   if (op === '<<' || op === '>>') return checkShift(c, expr, leftType, left);
   return arithmeticOrBitwise(c, expr, leftType, left);
@@ -175,11 +179,11 @@ function pendingBinary(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, left
   return result;
 }
 
-function isSetOperand(left: Type, op: string): boolean {
+function setOperand(left: Type, op: string): Extract<Type, { kind: 'adt' }> | undefined {
   const l = normalize(shallow(left));
-  if (!['|', '&', '-', '^'].includes(op) || l.kind !== 'ref') return false;
+  if (!['|', '&', '-', '^'].includes(op) || l.kind !== 'ref' || l.mutable) return undefined;
   const set = normalize(shallow(l.target));
-  return set.kind === 'adt' && (set.def.builtin === 'HashSet' || set.def.builtin === 'BTreeSet');
+  return set.kind === 'adt' && (set.def.builtin === 'HashSet' || set.def.builtin === 'BTreeSet') ? set : undefined;
 }
 
 /** The two sides of a shift have types of their own, so a right one not known yet is checked once it is. */
@@ -198,8 +202,6 @@ function arithmeticOrBitwise(c: Checker, expr: Extract<Expr, { kind: 'binary' }>
   const { op } = expr;
   const rightType = c.expr(expr.right, left.kind === 'var' && !left.v.literal ? undefined : left);
   const right = numericOperand(rightType);
-  const set = setOperation(c, expr, leftType, rightType);
-  if (set) return set;
   const output = overloadedOutput(c, expr, leftType, rightType);
   if (output) return output;
   if ((op === '&' || op === '|' || op === '^') && left.kind === 'bool') {
@@ -230,12 +232,8 @@ function arithmeticOrBitwise(c: Checker, expr: Extract<Expr, { kind: 'binary' }>
 
 /** `&a | &b`, `&`, `-`, and `^` of two sets by reference: their union, intersection, and differences. */
 function setOperation(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, left: Type, right: Type): Type | undefined {
-  if (!['|', '&', '-', '^'].includes(expr.op)) return undefined;
-  const l = normalize(shallow(left));
-  if (l.kind !== 'ref') return undefined;
-  const set = normalize(shallow(l.target));
-  if (set.kind !== 'adt' || (set.def.builtin !== 'HashSet' && set.def.builtin !== 'BTreeSet')) return undefined;
-  c.unifyOrError(expr.right.span, l, right);
+  const set = setOperand(left, expr.op);
+  if (!set || !c.unifier.tryUnify(left, right)) return undefined;
   c.requireTrait(set.args[0], 'Clone', expr.span);
   for (const bound of collectionKeyTraits(set.def.builtin)) c.requireTrait(set.args[0], bound, expr.span);
   return set;
