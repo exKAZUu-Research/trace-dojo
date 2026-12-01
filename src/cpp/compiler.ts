@@ -4053,7 +4053,21 @@ export class Compiler extends CoroutineCompiler {
     if (elements[0].type === 'initializer_list')
       return this.error(row, `${typeName(type)} 型の値は、入れ子の {...} では初期化できません。`);
     const expr = this.compileExpression(elements[0]);
+    if (direct) {
+      const enumValue = this.enumFromUnderlying(type, expr, row);
+      if (enumValue) return this.copyInitializer(type, enumValue, row, true);
+    }
     return this.copyInitializer(type, direct ? this.directInitializerArgument(type, expr) : expr, row, true);
+  }
+
+  /** `E x{n}` and `E{n}` convert an integer to an enumeration with a fixed underlying type (C++20 [dcl.init.list]p3.8). */
+  private enumFromUnderlying(type: Type, expr: Expr, row: number): Expr | undefined {
+    const target = unqualified(type);
+    if (target.kind !== 'int' || !target.enumeration?.hasFixedType) return;
+    const value = this.rvalue(expr);
+    if (value.type.kind !== 'int' || value.type.enumeration?.isScoped) return;
+    this.checkNarrowing(value, target, row);
+    return convertArithmetic(value, target);
   }
 
   private initializeClassList(

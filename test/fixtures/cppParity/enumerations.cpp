@@ -39,4 +39,6 @@ int main() {
   Cell board[2] = {WALL, FLOOR};
   std::cout << board[0] << board[1] << +board[0] << " " << +LOW << "\n";
   mark(WALL);
+  Dir f{'p'};
+  std::cout << (f == Dir::S) << (Dir{'q'} == Dir::W) << "\n";
 }
