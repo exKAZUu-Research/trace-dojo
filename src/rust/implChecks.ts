@@ -1,6 +1,6 @@
-import type { ImplItem } from './ast';
-import { compileError, type Module } from './items';
-import type { TraitDef } from './types';
+import type { ImplItem, SelfParam } from './ast';
+import { compileError, lowerType, type Module, type TypeScope } from './items';
+import { type FnDef, sameType, type TraitDef, typeToString } from './types';
 
 /** An `unsafe trait` needs an `unsafe impl` (E0200), and only it may have one (E0199). */
 export function checkImplSafety(item: ImplItem, trait: TraitDef): void {
@@ -28,4 +28,30 @@ export function checkImplMethods(item: ImplItem, trait: TraitDef): void {
     }
     compileError(method.span, `メソッド ${method.name} は、トレイト ${trait.name} にありません。`);
   }
+}
+
+export function resolveReceiver(def: FnDef, receiver: SelfParam | undefined, scope: TypeScope): void {
+  const self = scope.selfType;
+  if (!receiver?.type || !self) return;
+  const type = lowerType(receiver.type, scope);
+  if (sameType(type, self)) return;
+  if (type.kind === 'ref' && sameType(type.target, self)) {
+    def.selfMode = type.mutable ? 'mutRef' : 'ref';
+    receiver.lifetime = type.lifetime;
+    return;
+  }
+  if (type.kind === 'adt') {
+    const wrapper = type.def.builtin;
+    const target = type.args[0];
+    if ((wrapper === 'Box' || wrapper === 'Rc' || wrapper === 'Arc') && sameType(target, self)) {
+      def.selfWrapper = wrapper;
+      return;
+    }
+    if (wrapper === 'Pin' && target.kind === 'ref' && target.mutable && sameType(target.target, self)) {
+      def.selfWrapper = wrapper;
+      receiver.lifetime = target.lifetime;
+      return;
+    }
+  }
+  compileError(receiver.span, `型を書いた self（self: ${typeToString(type)}）は、この採点環境では使えません。`);
 }

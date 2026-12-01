@@ -33,7 +33,7 @@ import { checkImplLifetimeBounds } from './boundOutlives';
 import { derivedTraits } from './derives';
 import { checkVariantNames, defaultVariant, discriminants } from './enumItems';
 import { argumentFor, deferDefault, lowerArrayType, lowerConstArg, withDefaultArgs, withDefaults } from './genericArgs';
-import { checkImplMethods, checkImplSafety } from './implChecks';
+import { checkImplMethods, checkImplSafety, resolveReceiver } from './implChecks';
 import { Unifier } from './infer';
 import { checkAssocTypeLifetimes, checkFnSugarElision } from './lifetimeElision';
 import { reprFlags } from './reprFlags';
@@ -692,7 +692,6 @@ export class ItemCollector {
       params: [...parentParams, ...own],
       parentParamCount: parentParams.length,
       selfMode: item.selfParam?.mode,
-      selfWrapper: item.selfParam?.wrapper,
       paramTypes: [],
       ret: UNIT,
       ast: item,
@@ -744,6 +743,7 @@ export class ItemCollector {
     ]);
     const implParams: TypeParam[] = [];
     const paramScope: TypeScope = { ...scope, implParams };
+    resolveReceiver(def, item.selfParam, paramScope);
     def.paramTypes = item.params.map((param) => lowerType(param.type, paramScope));
     def.params.push(...implParams);
     def.ret = item.ret ? lowerType(item.ret, { ...scope, returnOf: def }) : UNIT;

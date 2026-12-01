@@ -642,8 +642,8 @@ export class Checker {
     // In edition 2024 an `unsafe fn`'s body may still do unsafe operations, with a warning.
     if (item.isUnsafe) this.body.unsafeDepth = 1;
     if (item.selfParam && selfType) {
-      const mode = item.selfParam.mode;
-      const value = wrapSelf(this.program, item.selfParam.wrapper, selfType);
+      const mode = def.selfMode;
+      const value = wrapSelf(this.program, def.selfWrapper, selfType);
       const type: Type =
         mode === 'value'
           ? value

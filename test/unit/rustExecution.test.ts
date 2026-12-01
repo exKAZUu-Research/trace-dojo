@@ -9163,6 +9163,17 @@ impl Clone for D { fn clone(&self) -> Self { println!("inner clone"); *self } }`
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
 });
 
+test('compares Rust typed receivers by the types their imports resolve to', () => {
+  const program = `use std::sync::Arc as Rc;
+trait State { fn finish(self: std::sync::Arc<Self>); }
+struct S;
+impl State for S { fn finish(self: Rc<Self>) { println!("finished"); } }
+fn main() { Rc::new(S).finish(); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'finished\n' });
+  const mismatch = program.replace('std::sync::Arc as Rc', 'std::rc::Rc');
+  expect(executeProgram('rust', mismatch)).toMatchObject({ kind: 'compileError' });
+});
+
 test('qualified macro paths distinguish standard macros and exports at the crate root', () => {
   const program = `#[macro_export]
 macro_rules! println { () => { std::println!("root") }; }
@@ -9785,6 +9796,15 @@ fn len(s: Text) -> impl std::fmt::Debug + use<> { s.0.len() }`
     kind: 'compileError',
     diagnostics: [expect.objectContaining({ message: expect.stringContaining('use<...>') })],
   });
+});
+
+test('precise capture lists distinguish placeholder and default trait-object lifetimes', () => {
+  const program = rustMain('', "fn size(_: Box<dyn std::fmt::Debug + '_>) -> impl std::fmt::Debug + use<> { 1 }");
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('use<...>') })],
+  });
+  expect(executeProgram('rust', program.replace(" + '_", '')).kind).toBe('executed');
 });
 
 test('an abstract associated type substitutes its own arguments into its result bounds', () => {

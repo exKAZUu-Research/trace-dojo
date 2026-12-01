@@ -1,4 +1,4 @@
-import type { IntName, SelfWrapper, Type } from './types';
+import type { IntName, Type } from './types';
 
 /**
  * A 0-based source row and the 1-based scalar column used by `dbg!`. Panic locations use the display column. In a
@@ -106,8 +106,7 @@ export interface FnItem {
 
 export interface SelfParam {
   mode: 'value' | 'ref' | 'mutRef';
-  /** `self: Box<Self>` and the like, which take the receiver's pointer, and which a `Box<dyn Trait>` can call. */
-  wrapper?: SelfWrapper;
+  type?: TypeAst;
   mutable: boolean;
   lifetime?: string;
   span: Span;

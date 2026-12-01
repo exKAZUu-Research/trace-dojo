@@ -30,7 +30,6 @@ import type {
 import { checkEnumRepr, checkStructRepr, rejectLateInnerAttributes } from './convertAttributes';
 import { captureAsyncInputs, ExpressionConverter } from './convertExpressions';
 import { isComment, splitAttributes, syntaxError, unavailable } from './convertSyntax';
-import type { SelfWrapper } from './types';
 
 export { type Reparse, syntaxError, unavailable } from './convertSyntax';
 
@@ -319,17 +318,9 @@ export class Converter extends ExpressionConverter {
 
   private typedSelfParam(node: Node): SelfParam {
     const span = this.span(node);
-    const written = this.field(node, 'type').text;
-    const type = written.replaceAll(/\s+/g, '');
+    const type = this.type(this.field(node, 'type'));
     const mutable = node.namedChildren.some((child) => child.type === 'mutable_specifier');
-    if (type === 'Self') return { mode: 'value', mutable, span };
-    const reference = /^&\s*('[\p{L}\p{N}_]+)?\s*(mut\s+)?Self$/u.exec(written.trim());
-    if (reference) return { mode: reference[2] ? 'mutRef' : 'ref', mutable: false, lifetime: reference[1], span };
-    // The wrappers may be written with their std paths (`std::rc::Rc<Self>`, `::std::pin::Pin<&mut Self>`).
-    const bare = type.replace(/^(?:::)?(?:std|core|alloc)::(?:boxed|rc|sync|pin)::/, '');
-    const wrapper = /^(Box|Rc|Arc)<Self>$/.exec(bare)?.[1] ?? (/^Pin<&('\w+)?mutSelf>$/.test(bare) ? 'Pin' : undefined);
-    if (wrapper) return { mode: 'value', wrapper: wrapper as SelfWrapper, mutable, span };
-    return unavailable(span, `型を書いた self（self: ${type}）`);
+    return { mode: 'value', mutable, type, span };
   }
 
   private param(node: Node): Param {

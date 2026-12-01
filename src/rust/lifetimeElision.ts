@@ -26,7 +26,8 @@ export function checkElidedReturnLifetime(fn: FnDef, ast: FnItem): void {
 }
 
 function checkInputCapture(fn: FnDef, receiver: FnItem['selfParam'], span: Span): void {
-  const elidedSelf = receiver && receiver.mode !== 'value' && (!receiver.lifetime || receiver.lifetime === "'_");
+  const borrowsSelf = fn.selfMode === 'ref' || fn.selfMode === 'mutRef' || fn.selfWrapper === 'Pin';
+  const elidedSelf = borrowsSelf && (!receiver?.lifetime || receiver.lifetime === "'_");
   if (elidedSelf || fn.paramTypes.some((type) => lifetimePlaces(type, true) > 0)) {
     compileError(span, '一部のライフタイムや型引数だけを捕まえる use<...> の境界は、この採点環境では使えません。');
   }
@@ -38,7 +39,8 @@ function lifetimePlaces(type: Type, onlyElided: boolean): number {
   // A function pointer elides lifetimes by rules of its own, as the `Fn(..) -> ..` form of a bound does.
   if (t.kind === 'fn') return 0;
   if (t.kind === 'dyn' || t.kind === 'opaque') {
-    return boundTypes(t).reduce((places, part) => places + lifetimePlaces(part, onlyElided), 0);
+    const object = t.kind === 'dyn' && t.lifetime !== undefined && (!onlyElided || t.lifetime === "'_");
+    return boundTypes(t).reduce((places, part) => places + lifetimePlaces(part, onlyElided), Number(object));
   }
   const written =
     t.kind === 'ref'
