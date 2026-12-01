@@ -501,7 +501,9 @@ export abstract class StatementExecutor extends PatternMatcher {
         thrown = this.asThrow(error);
         if (!thrown) throw error;
         // .NET finds the catch clause, running the filters on the way, before it runs any finally block.
-        if (!this.catchers.has(thrown)) this.catchers.set(thrown, this.findCatcher(thrown));
+        const cached = this.catchers.get(thrown);
+        if (!cached || !isWithin(this.handlers, cached.handlers))
+          this.catchers.set(thrown, { catcher: this.findCatcher(thrown), handlers: [...this.handlers] });
       } finally {
         if (hasCatches) this.handlers.pop();
       }
@@ -528,13 +530,17 @@ export abstract class StatementExecutor extends PatternMatcher {
   }
 
   /** The try statements whose bodies are running, innermost last, with their catch clauses. */
-  private readonly handlers: { statement: Extract<BoundStatement, { kind: 'try' }>; frame: Frame }[] = [];
+  private readonly handlers: Handler[] = [];
 
   /** How many of the handlers outside a running catch filter an exception the filter throws cannot reach, as .NET discards it at the filter. */
   private filterFloor = 0;
 
-  /** The catch clause that each exception in flight goes to, or undefined when none takes it. */
-  private readonly catchers = new WeakMap<CsThrow, Catcher | undefined>();
+  /**
+   * The catch clause that each exception in flight goes to, or undefined when none takes it, found for the handlers
+   * running when it was thrown: the exception keeps it while it leaves those tries, and a library that throws it again
+   * under other handlers, as a task's `GetResult` does, has it found anew.
+   */
+  private readonly catchers = new WeakMap<CsThrow, { catcher: Catcher | undefined; handlers: readonly Handler[] }>();
 
   /** The first catch clause from the innermost try out that accepts an exception, its filter evaluated in its frame. */
   private findCatcher(thrown: CsThrow): Catcher | undefined {
@@ -580,7 +586,7 @@ export abstract class StatementExecutor extends PatternMatcher {
     thrown: CsThrow,
     frame: Frame
   ): Completion | 'unhandled' {
-    const catcher = this.catchers.get(thrown);
+    const catcher = this.catchers.get(thrown)?.catcher;
     if (catcher?.statement !== statement) return 'unhandled';
     // A library that throws the exception again, as Lazy does for a failed factory, has it find its catch clause anew.
     this.catchers.delete(thrown);
@@ -654,4 +660,14 @@ export function withoutStep(statement: BoundStatement): BoundStatement {
 
 function isStructType(type: Type): boolean {
   return type.kind === 'named' && type.symbol.kind === 'struct' && type.symbol.special === undefined;
+}
+
+interface Handler {
+  statement: Extract<BoundStatement, { kind: 'try' }>;
+  frame: Frame;
+}
+
+/** Whether the running handlers are those of a throw or the outer ones it reaches as it leaves the inner tries. */
+function isWithin(running: readonly Handler[], atThrow: readonly Handler[]): boolean {
+  return running.length <= atThrow.length && running.every((handler, index) => handler === atThrow[index]);
 }
