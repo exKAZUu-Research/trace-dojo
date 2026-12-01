@@ -7,6 +7,7 @@ import { CsObject, isString, type Value } from '../values';
 import { type ConsoleRedirection, forwardTo, redirectionOf } from './consoleRedirection';
 import { checkLock, holdLock } from './fileLocks';
 import { iterate } from './iteration';
+import { listAsyncEnumerable } from './nativesAsyncStreams';
 import { charBufferRange, writeText } from './nativesCore';
 import { fullPathOf, pathArgument, valueText } from './nativesPath';
 import { utf8Encoding } from './nativesSpan';
@@ -475,7 +476,8 @@ function writeFile(call: NativeCall, path: string, text: string, append: boolean
  * or `undefined` for an overload without one.
  */
 export function encodingArgument(call: NativeCall, args: readonly unknown[], index: number): Value {
-  if (call.method.parameters.length <= index) return undefined;
+  const parameter = call.method.parameters[index]?.type;
+  if (parameter?.kind !== 'named' || parameter.symbol.fullName !== 'System.Text.Encoding') return undefined;
   const encoding = args[index] as Value;
   if (encoding === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'encoding');
   return encoding;
@@ -549,6 +551,12 @@ defineNatives({
   'System.IO.File.ReadAllText': (call, _receiver, args) => readFile(call, args[0] as Value, args),
   'System.IO.File.ReadAllLines': (call, _receiver, args) =>
     stringArray(call, linesOf(call, readFile(call, args[0] as Value, args))),
+  'System.IO.File.ReadLinesAsync': (call, _receiver, args) =>
+    listAsyncEnumerable(
+      call,
+      libraryType(call, 'System.String'),
+      linesOf(call, readFile(call, args[0] as Value, args))
+    ),
   'System.IO.File.ReadLines': (call, _receiver, args) =>
     stringArray(call, linesOf(call, readFile(call, args[0] as Value, args))),
   'System.IO.File.WriteAllText': (call, _receiver, args) => {

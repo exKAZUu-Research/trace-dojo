@@ -1,7 +1,8 @@
 import type { IteratorState } from '../iterators';
 import { defineNatives, type NativeCall } from '../natives';
+import { taskObject } from '../tasks';
 import { type MethodSymbol, type NamedType, type Type } from '../types';
-import { Cell, type CsObject, CsStruct, type Value } from '../values';
+import { Cell, CsObject, CsStruct, type Value } from '../values';
 import { linkedSource, tokenOf, tokenSource } from './nativesCancellation';
 import { valueTaskObject } from './nativesTasks';
 import { callImplementation, evaluatorOf, failNull, libraryType, nullReference } from './support';
@@ -145,3 +146,53 @@ export function passEnumeratorToken(call: NativeCall, state: IteratorState, toke
   if (slot instanceof Cell) slot.value = value;
   else state.frame.slots[local.slot] = value;
 }
+
+const LIST_ASYNC = 'System.Linq.Internal.ListAsyncEnumerable';
+
+/** The position of a ListAsyncEnumerable in its values. */
+class ListAsyncState {
+  index = -1;
+  constructor(readonly values: readonly Value[]) {}
+
+  references(): readonly Value[] {
+    return this.values;
+  }
+}
+
+/** An async stream of values at hand, as the library's async counterparts of synchronous readers return. */
+export function listAsyncEnumerable(call: NativeCall, elementType: Type, values: readonly Value[]): CsObject {
+  const stream = new CsObject(libraryType(call, LIST_ASYNC, [elementType]), []);
+  stream.native = new ListAsyncState(values);
+  return stream;
+}
+
+function listStateOf(receiver: Value): ListAsyncState {
+  return (receiver as CsObject).native as ListAsyncState;
+}
+
+/** A ValueTask that is already done with a result, or without one when the type has no argument. */
+function doneValueTask(call: NativeCall, result: Value, resultType?: Type): CsStruct {
+  const state = call.frame.runtime.scheduler.newTask();
+  state.complete(result);
+  const task = resultType
+    ? libraryType(call, 'System.Threading.Tasks.Task', [resultType])
+    : libraryType(call, 'System.Threading.Tasks.Task');
+  const valueTask = resultType
+    ? libraryType(call, 'System.Threading.Tasks.ValueTask', [resultType])
+    : libraryType(call, 'System.Threading.Tasks.ValueTask');
+  return new CsStruct(valueTask, [taskObject(task, state)]);
+}
+
+defineNatives({
+  [`${LIST_ASYNC}\`1.GetAsyncEnumerator`]: (_call, receiver) => receiver,
+  [`${LIST_ASYNC}\`1.get_Current`]: (_call, receiver) => {
+    const state = listStateOf(receiver);
+    return state.values[state.index];
+  },
+  [`${LIST_ASYNC}\`1.MoveNextAsync`]: (call, receiver) => {
+    const state = listStateOf(receiver);
+    if (state.index < state.values.length) state.index++;
+    return doneValueTask(call, state.index < state.values.length, libraryType(call, 'System.Boolean'));
+  },
+  [`${LIST_ASYNC}\`1.DisposeAsync`]: (call) => doneValueTask(call, undefined),
+});

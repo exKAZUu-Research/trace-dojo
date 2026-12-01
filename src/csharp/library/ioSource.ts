@@ -149,6 +149,8 @@ namespace System.IO {
     public static string[] ReadAllLines(string path, System.Text.Encoding encoding);
     public static IEnumerable<string> ReadLines(string path);
     public static IEnumerable<string> ReadLines(string path, System.Text.Encoding encoding);
+    public static IAsyncEnumerable<string> ReadLinesAsync(string path, System.Threading.CancellationToken cancellationToken = default);
+    public static IAsyncEnumerable<string> ReadLinesAsync(string path, System.Text.Encoding encoding, System.Threading.CancellationToken cancellationToken = default);
     public static void WriteAllText(string path, string? contents);
     public static void WriteAllText(string path, string? contents, System.Text.Encoding encoding);
     public static void WriteAllLines(string path, string[] contents);
