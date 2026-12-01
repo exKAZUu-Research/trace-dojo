@@ -9376,6 +9376,22 @@ fn main() {}`;
   }
 });
 
+test('an inner inline placement diagnostic points to the expanded attribute', () => {
+  const program = `mod m {
+    #![allow(dead_code)]
+    #![cfg_attr(all(), cfg_attr(all(),
+        inline
+    ))]
+    fn f() {}
+}
+fn main() {}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 3, message: expect.stringContaining('#[inline]') })],
+  });
+  expect(executeProgram('rust', program.replace('mod m', 'fn m()')).kind).toBe('executed');
+});
+
 test('diagnostics inside nested cfg_attr identify the written attribute token', () => {
   const program = `fn helper() {}
 #[cfg_attr(

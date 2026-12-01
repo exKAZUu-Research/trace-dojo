@@ -253,11 +253,8 @@ export class AttributeReader {
     this.inner = true;
     try {
       const attrs = this.read(nodes, 'other');
-      if (attrs?.isInline && place !== 'function')
-        syntaxError(
-          this.span(nodes.find((node) => attributeName(node) === 'inline') ?? nodes[0]),
-          '#[inline] は、関数にだけ付けられます。'
-        );
+      if (attrs?.inlineSpan && place !== 'function')
+        syntaxError(attrs.inlineSpan, '#[inline] は、関数にだけ付けられます。');
       return attrs !== undefined;
     } finally {
       this.inner = false;
@@ -327,7 +324,7 @@ export class AttributeReader {
         return true;
       }
       case 'inline': {
-        attrs.isInline = true;
+        attrs.inlineSpan ??= span;
         return true;
       }
       case 'feature': {

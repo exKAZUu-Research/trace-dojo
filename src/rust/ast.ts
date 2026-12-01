@@ -48,7 +48,7 @@ export interface Attributes {
   /** The representations `#[repr(..)]` names (`C`, `packed`, `u8`, ...), or undefined when none is written. */
   reprHints?: string[];
   /** Whether `#[inline]` is written, which only functions take. */
-  isInline?: boolean;
+  inlineSpan?: Span;
   macroExport?: boolean;
   macroUse?: boolean;
 }
