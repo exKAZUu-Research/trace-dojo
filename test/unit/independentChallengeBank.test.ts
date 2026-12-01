@@ -1,15 +1,11 @@
 import { expect, test } from 'vitest';
 
-import { challengeBases } from '../../src/problems/challenge/definitions';
-import { challengeMetadata } from '../../src/problems/challenge/metadata';
-import { challengeTargets } from '../../src/problems/challenge/targets';
+import { challengeBases } from '../../src/problems/catalog/java/definitions';
 import { stripJavaTraceAnnotations } from '../../src/problems/fillInBlank/javaSource';
-import { javaChallengeDefinitions } from '../../src/problems/javaChallenges/definitions';
-import { instantiateJavaChallenge } from '../../src/problems/javaChallenges/instantiate';
 import { courseIdToLectureIndexToProblemIds } from '../../src/problems/problemData';
 import { instantiateProblem } from '../helpers/nodeProblems';
 
-test('all independent regular challenges render bounded traces that end in their generated targets', async () => {
+test('all independent regular challenges render bounded traces', async () => {
   expect(challengeBases).toHaveLength(160);
   for (const courseId of ['tuBeginner1', 'tuBeginner2'])
     for (let lectureIndex = 0; lectureIndex < 8; lectureIndex++)
@@ -21,48 +17,12 @@ test('all independent regular challenges render bounded traces that end in their
   for (const base of challengeBases) {
     expect(seen.has(base.id), base.id).toBe(false);
     seen.add(base.id);
-    const problem = await instantiateProblem(base.id, '');
-    expect(problem.displayProgram, base.id).toBe(base.java);
+    const problem = await instantiateProblem(base.id, 'regular');
+    if (!problem) throw new Error(`Missing regular projection: ${base.id}`);
     expect(problem.uncaughtException, base.id).toBeUndefined();
-    expect(challengeTargets[base.id], `${base.id}: run "bun run gen-code"`).toEqual({
-      finalBoard: problem.finalBoard,
-      finalTurtles: problem.finalTurtles,
-    });
     expect(problem.traceItems.length - 1, base.id).toBeGreaterThan(0);
     expect(problem.traceItems.length - 1, base.id).toBeLessThanOrEqual(30);
     expect(courseIdToLectureIndexToProblemIds[base.courseId].flat(), base.id).not.toContain(base.id);
-    for (const edits of [base.blanks, base.bugs])
-      expect(new Set(edits.map(({ before }) => before)).size, `${base.id}: distinct edit positions`).toBe(3);
-  }
-});
-
-test('generated metadata remains current and contains only public fields', () => {
-  for (const base of challengeBases) {
-    for (const [id, item] of Object.entries(challengeMetadata).filter(
-      ([id]) => id === base.id || id.startsWith(`${base.id}Blank`) || id.startsWith(`${base.id}Bug`)
-    )) {
-      expect(Object.keys(item).toSorted(), id).toEqual(['courseId', 'lectureIndex', 'problemFormat', 'title']);
-      expect(item).toMatchObject({ title: base.title, courseId: base.courseId, lectureIndex: base.lectureIndex });
-    }
-    expect(
-      Object.keys(challengeMetadata).filter(
-        (id) => id === base.id || id.startsWith(`${base.id}Blank`) || id.startsWith(`${base.id}Bug`)
-      )
-    ).toHaveLength(1 + base.blanks.length + base.bugs.length);
-  }
-});
-
-test('all independent blank and bug starters hide internal annotations while preserving source line positions', () => {
-  const variants = Object.entries(challengeMetadata).filter(([, item]) => item.problemFormat !== 'regular');
-  expect(variants).toHaveLength(960);
-  for (const [id, item] of variants) {
-    if (item.problemFormat === 'regular') throw new Error('Unexpected regular variant');
-    const problem = instantiateJavaChallenge(id, item.problemFormat);
-    expect(problem.displayProgram, id).not.toMatch(/\/\/\s*atomic\b/);
-    expect(problem.displayProgram.split('\n'), id).toHaveLength(
-      javaChallengeDefinitions[id].starterProgram.split('\n').length
-    );
-    if (item.problemFormat === 'fillInBlank') expect(problem.displayProgram, id).toContain('【1】');
   }
 });
 

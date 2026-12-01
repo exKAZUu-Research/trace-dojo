@@ -6,21 +6,17 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuthContextSelector } from '@/contexts/AuthContext';
 import { backendTrpcReact } from '@/infrastructures/trpcBackend/client';
 import { Center, Spinner, VStack } from '@/infrastructures/useClient/chakra';
-import type {
-  ExerciseDisplay,
-  JavaProblemPresentation,
-  JavaProblemSource,
-} from '@/problems/fillInBlank/exerciseProblem';
+import type { ExerciseDisplay, JavaProblemPresentation } from '@/problems/fillInBlank/exerciseProblem';
 import type { FillInBlankVerdict } from '@/problems/fillInBlank/grade';
 import { gradeInBrowser } from '@/problems/fillInBlank/gradeInBrowser';
+import { generateInBrowser } from '@/problems/generation/generateInBrowser';
+import { requestExercise } from '@/problems/generation/offer';
 import type { CourseId, ProblemId } from '@/problems/problemData';
 import type { RegularExerciseDisplay } from '@/problems/regular/exerciseProblem';
-import { useInstantiatedProblem } from '@/problems/useInstantiatedProblem';
 import { isChallengeSessionStale } from '@/utils/problemSessionError';
 
 import { FillInBlankBody } from '../problems/[problemId]/FillInBlankBody';
 import { ProblemPageHeader } from '../problems/[problemId]/ProblemPageHeader';
-import { ProblemPreparation } from '../problems/[problemId]/ProblemPreparation';
 import { ReloadNotice } from '../problems/[problemId]/ReloadNotice';
 import type { CompletionAction } from '../problems/[problemId]/ResultAlertDialog';
 import { type ChallengeProblemFormat } from './ChallengeSelection';
@@ -70,6 +66,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
   const requestRef = useRef<{ key: string; promise: Promise<Display | { status: 'noProblems' }> } | undefined>(
     undefined
   );
+  const activeGenerationKey = useRef<string | undefined>(undefined);
   const activeRequestRef = useRef(0);
   const activeSessionRef = useRef<{ sessionId: number; problemFormat: ChallengeProblemFormat } | undefined>(undefined);
   const previousInitialFormatRef = useRef(initialFormat);
@@ -103,10 +100,16 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
     let cancelled = false;
     const requestId = ++activeRequestRef.current;
     const key = `${courseId}:${lectureId}:${format}:${retryGeneration}`;
+    activeGenerationKey.current = key;
     if (requestRef.current?.key !== key) {
       requestRef.current = {
         key,
-        promise: start(exerciseRequest({ courseId, lectureId }, format)),
+        promise: requestExercise(
+          (confirmation) =>
+            start({ ...exerciseRequest({ courseId, lectureId }, format), ...(confirmation && { confirmation }) }),
+          generateInBrowser,
+          () => activeGenerationKey.current === key
+        ),
       };
     }
     pendingRef.current = true;
@@ -141,6 +144,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
       });
     return () => {
       cancelled = true;
+      activeGenerationKey.current = undefined;
       activeRequestRef.current += 1;
       activeSessionRef.current = undefined;
     };
@@ -203,7 +207,15 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
     let display: Display | { status: 'noProblems' };
     try {
       display = await detectStaleSession(
-        next.mutateAsync(exerciseRequest({ courseId, lectureId, sessionId }, problemFormat)),
+        requestExercise(
+          (confirmation) =>
+            next.mutateAsync({
+              ...exerciseRequest({ courseId, lectureId, sessionId }, problemFormat),
+              ...(confirmation && { confirmation }),
+            }),
+          generateInBrowser,
+          isCurrent
+        ),
         isCurrent
       );
     } catch {
@@ -299,49 +311,37 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
       {exercise && exercise.problemFormat !== 'regular' && exercise.problemFormat === format && (
         <VStack key={`${exercise.problemFormat}:${exercise.sessionId}`} align="stretch" spacing={4}>
           <ProblemPageHeader courseId={courseId} lectureId={lectureId} problemId={exercise.problemId as ProblemId} />
-          <JavaProblem source={exercise}>
-            {(problem) => (
-              <FillInBlankBody
-                draftContext={{
-                  userId,
-                  mode: 'challenge',
-                  ...(exercise.problemFormat === 'bugFix' ? { problemFormat: 'bugFix' as const } : {}),
-                  courseId,
-                  lectureId,
-                  problemId: exercise.problemId,
-                  sessionId: exercise.sessionId,
-                }}
-                problem={{ ...problem, problemFormat: exercise.problemFormat }}
-                gradeCode={async (code) => await gradeJava(problem, code)}
-                completionActions={actions}
-                completionMessage="正解です！次の問題へ進めます。"
-                isCompleted={exercise.completed}
-              />
-            )}
-          </JavaProblem>
+          <FillInBlankBody
+            draftContext={{
+              userId,
+              mode: 'challenge',
+              ...(exercise.problemFormat === 'bugFix' ? { problemFormat: 'bugFix' as const } : {}),
+              courseId,
+              lectureId,
+              problemId: exercise.problemId,
+              sessionId: exercise.sessionId,
+            }}
+            problem={exercise}
+            gradeCode={async (code) => await gradeJava(exercise, code)}
+            completionActions={actions}
+            completionMessage="正解です！次の問題へ進めます。"
+            isCompleted={exercise.completed}
+          />
         </VStack>
       )}
     </VStack>
   );
 };
 
-/** A regular exercise comes as a template, which this page says it traces itself. */
+/** This page says it traces a regular exercise's template and generates a blank or bug repair exercise itself. */
 const exerciseRequest = <T extends object>(
   request: T,
   problemFormat: ChallengeProblemFormat
-): T & ({ problemFormat: 'regular'; tracesInBrowser: true } | { problemFormat: 'fillInBlank' | 'bugFix' }) =>
-  problemFormat === 'regular' ? { ...request, problemFormat, tracesInBrowser: true } : { ...request, problemFormat };
-
-/** Shows a Java editing problem, after generating it in the browser when the server describes it by a template. */
-const JavaProblem: React.FC<{
-  source: JavaProblemSource;
-  children: (problem: JavaProblemPresentation) => React.ReactNode;
-}> = ({ source, children }) => {
-  const instantiation = useInstantiatedProblem('programTemplate' in source ? source : undefined);
-  if ('displayProgram' in source) return children(source);
-  return instantiation.status === 'ready' ? (
-    children(instantiation.problem)
-  ) : (
-    <ProblemPreparation failed={instantiation.status === 'failed'} />
-  );
-};
+): T &
+  (
+    | { problemFormat: 'regular'; tracesInBrowser: true }
+    | { problemFormat: 'fillInBlank' | 'bugFix'; generatesInBrowser: true }
+  ) =>
+  problemFormat === 'regular'
+    ? { ...request, problemFormat, tracesInBrowser: true }
+    : { ...request, problemFormat, generatesInBrowser: true };

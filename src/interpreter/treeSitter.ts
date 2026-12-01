@@ -1,4 +1,4 @@
-import { Language, type Node, Parser } from '@willbooster/web-tree-sitter';
+import { Language, type Node, Parser, type Tree } from '@willbooster/web-tree-sitter';
 
 import { readWasm } from '#interpreterWasm';
 
@@ -19,6 +19,7 @@ export async function loadParser(languageWasmSpecifier: string): Promise<Parser>
  *
  * @param missingTokenNames Names for learners of the grammar's named tokens that error recovery may insert;
  * punctuation names itself.
+ * @param options.isBenignError Tells the error nodes of constructs that the language rejects only when it runs them.
  */
 export function parseSource<T>(
   parser: Parser,
@@ -29,17 +30,45 @@ export function parseSource<T>(
     maxNestingDepth = MAX_NESTING_DEPTH,
     tooDeepMessage = NESTING_TOO_DEEP,
     locateErrors = (_root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] => errors,
+    isBenignError = (_node: Node): boolean => false,
     progress,
     acceptsMissing,
   }: {
     maxNestingDepth?: number;
     tooDeepMessage?: string;
     locateErrors?: (root: Node, errors: SourceDiagnostic[]) => SourceDiagnostic[];
+    isBenignError?: (node: Node) => boolean;
     progress?: (cost?: number) => void;
     /** Whether a token the parser inserted stands for something the language lets a program leave out. */
     acceptsMissing?: (node: Node) => boolean;
   } = {}
 ): T {
+  const tree = parseTree(parser, source, progress);
+  try {
+    assertNestingDepth(tree.rootNode, maxNestingDepth, tooDeepMessage, progress);
+    const syntaxErrors = locateErrors(
+      tree.rootNode,
+      collectSyntaxErrors(tree.rootNode, missingTokenNames, false, isBenignError, progress, acceptsMissing)
+    );
+    if (syntaxErrors.length > 0) throw new CompileError(syntaxErrors);
+    const converted = convert(tree.rootNode);
+    // The converter's own checks name the errors it recognizes better than an error only the tree's flags show.
+    const hiddenErrors = collectSyntaxErrors(
+      tree.rootNode,
+      missingTokenNames,
+      true,
+      isBenignError,
+      progress,
+      acceptsMissing
+    );
+    if (hiddenErrors.length > 0) throw new CompileError(hiddenErrors);
+    return converted;
+  } finally {
+    tree.delete();
+  }
+}
+
+export function parseTree(parser: Parser, source: string, progress?: (cost?: number) => void): Tree {
   let parsingFailure: { error: unknown } | undefined;
   const tree = parser.parse(
     source,
@@ -48,6 +77,7 @@ export function parseSource<T>(
           progressCallback: () => {
             try {
               progress();
+              return false;
             } catch (error) {
               parsingFailure = { error };
               return true;
@@ -62,21 +92,7 @@ export function parseSource<T>(
     if (parsingFailure) throw parsingFailure.error;
     throw new Error('The parser returned no tree');
   }
-  try {
-    assertNestingDepth(tree.rootNode, maxNestingDepth, tooDeepMessage, progress);
-    const syntaxErrors = locateErrors(
-      tree.rootNode,
-      collectSyntaxErrors(tree.rootNode, missingTokenNames, false, progress, acceptsMissing)
-    );
-    if (syntaxErrors.length > 0) throw new CompileError(syntaxErrors);
-    const converted = convert(tree.rootNode);
-    // The converter's own checks name the errors it recognizes better than an error only the tree's flags show.
-    const hiddenErrors = collectSyntaxErrors(tree.rootNode, missingTokenNames, true, progress, acceptsMissing);
-    if (hiddenErrors.length > 0) throw new CompileError(hiddenErrors);
-    return converted;
-  } finally {
-    tree.delete();
-  }
+  return tree;
 }
 
 /**
@@ -157,6 +173,7 @@ function collectSyntaxErrors(
   root: Node,
   missingTokenNames: Record<string, string>,
   includeHidden: boolean,
+  isBenignError: (node: Node) => boolean = () => false,
   progress?: (cost?: number) => void,
   acceptsMissing?: (node: Node) => boolean
 ): SourceDiagnostic[] {
@@ -167,13 +184,14 @@ function collectSyntaxErrors(
     (node.isMissing ? acceptsMissing(node) : node.children.every((child) => !child.hasError || isAccepted(child)));
   const visit = (node: Node): void => {
     if (errors.length >= 5) return;
+    if (isBenignError(node)) return;
     if (node.hasError && isAccepted(node)) return;
     const own = ownError(node, missingTokenNames);
     if (own) {
       errors.push(own);
       return;
     }
-    if (!node.hasError) return;
+    if (!node.hasError || isExplainedError(node, isBenignError)) return;
     const found = errors.length;
     progress?.(node.childCount);
     for (const child of node.children) visit(child);
@@ -183,6 +201,17 @@ function collectSyntaxErrors(
   };
   visit(root);
   return errors;
+}
+
+/** Whether `node`'s errors all lie in benign descendants; a hidden token missing in `node` itself is not benign. */
+export function isExplainedError(node: Node, isBenignError: (node: Node) => boolean): boolean {
+  return (
+    isBenignError(node) ||
+    (!node.isError &&
+      !node.isMissing &&
+      node.children.some((child) => child.hasError) &&
+      node.children.every((child) => !child.hasError || isExplainedError(child, isBenignError)))
+  );
 }
 
 /** The error a node is itself: a token the parser inserted, or text it could not parse. */

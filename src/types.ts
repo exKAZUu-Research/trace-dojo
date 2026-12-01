@@ -1,7 +1,5 @@
 import type React from 'react';
 
-import type { TurtleTrace } from './problems/trace';
-
 export interface LayoutProps {
   children: React.ReactNode;
 }
@@ -16,12 +14,9 @@ export interface SelectedCell {
   y: number;
 }
 
-export type ProblemType = 'executionResult' | 'step' | 'fillInBlank' | 'bugFix';
+export type ProblemType = 'executionResult' | 'step';
 
-export interface OrdinaryJavaProblemData {
-  problemFormat: 'bugFix';
-  problemId: string;
-  displayProgram: string;
-  finalBoard: string;
-  finalTurtles: TurtleTrace[];
+/** Problem sessions created before Java challenges moved to exercise sessions may also hold `fillInBlank` or `bugFix`. */
+export function isTraceProblemType(problemType: string): problemType is ProblemType {
+  return problemType === 'executionResult' || problemType === 'step';
 }

@@ -4,10 +4,28 @@ import { encodableText, formatDouble, stringOf } from '../format';
 import { HashStore } from '../hashStore';
 import type { Runtime } from '../runtime';
 import { coreTypes, vmTypeString } from '../types';
-import { DartClosure, DartList, DartObject, DartPackedList, DartRecord, DartTypeValue, type Value } from '../values';
+import {
+  DartClosure,
+  DartList,
+  DartObject,
+  DartPackedList,
+  DartRecord,
+  DartTypeValue,
+  type NativeState,
+  type Value,
+} from '../values';
 import { appendJsonQuoted, BoundedStringParts } from './boundedStringParts';
+import { requireFinishedCharacter } from './nativeOthers';
 import { appendRegExpDescription, isRegExp } from './nativeRegExp';
-import { define, defineConstructor, forEachValue, intArg, iterableValues, stringArg } from './nativeSupport';
+import {
+  define,
+  defineConstructor,
+  forEachValue,
+  intArg,
+  iterableValues,
+  stringArg,
+  throwUnavailable,
+} from './nativeSupport';
 import { sameVmType, vmTypeHash } from './vmTypeHash';
 
 // Object
@@ -201,12 +219,9 @@ define('Error.throwWithStackTrace', (runtime, _receiver, [error, stackTrace]) =>
   throw runtime.newThrow(error, stackTrace);
 });
 // The VM's stack traces show file paths and the VM's own frames, which the interpreter cannot reproduce.
-define('StackTrace.current', (runtime) =>
-  runtime.throwError('UnsupportedError', '', ['StackTrace.current は、この採点環境では使えません。'])
-);
-define('_StackTrace.toString', (runtime) =>
-  runtime.throwError('UnsupportedError', '', ['スタックトレースの中身は、この採点環境では使えません。'])
-);
+define('_unavailable', (runtime, _receiver, [what]) => throwUnavailable(runtime, what as string));
+define('StackTrace.current', (runtime) => throwUnavailable(runtime, 'StackTrace.current'));
+define('_StackTrace.toString', (runtime) => throwUnavailable(runtime, 'スタックトレースの中身'));
 
 function safeToStringOf(runtime: Runtime, root: Value): string {
   const output = new BoundedStringParts(runtime);
@@ -361,7 +376,10 @@ function appendInvocationArguments(runtime: Runtime, output: BoundedStringParts,
 // Top-level functions
 
 define('print', (runtime, _receiver, [value]) => {
-  runtime.io.stdout.write(`${stringOf(runtime, value)}\n`, encodableText);
+  const text = `${stringOf(runtime, value)}\n`;
+  requireFinishedCharacter(runtime, false);
+  // The VM's print still converts its argument once stdout is closed; the closed channel drops the text.
+  runtime.io.stdout.write(text, encodableText);
   return;
 });
 define('identical', (_runtime, _receiver, [a, b]) => identical(a, b));
@@ -450,3 +468,60 @@ defineTurtle('remove', (runtime, state) => {
 });
 
 export { asciiNames, formatDouble, identityOf };
+
+interface ExpandoEntries extends NativeState {
+  objects: WeakMap<DartObject, { ref: WeakRef<DartObject>; value: Value }>;
+  keys: Set<WeakRef<DartObject>>;
+  types: { type: DartTypeValue; value: Value }[];
+}
+
+function expandoEntriesOf(receiver: Value): ExpandoEntries {
+  const expando = receiver as DartObject;
+  const existing = expando.native as ExpandoEntries | undefined;
+  if (existing) return existing;
+  const entries: ExpandoEntries = {
+    objects: new WeakMap(),
+    keys: new Set(),
+    types: [],
+    *values() {
+      // Type values are recreated on each access, so their associations are held by type identity.
+      for (const { value } of entries.types) yield value;
+    },
+    *weakEntries() {
+      for (const ref of entries.keys) {
+        const key = ref.deref();
+        if (!key) entries.keys.delete(ref);
+        else yield [key, entries.objects.get(key)?.value] as const;
+      }
+    },
+  };
+  expando.native = entries;
+  return entries;
+}
+
+define('Expando._get', (_runtime, receiver, [object]) => {
+  const entries = expandoEntriesOf(receiver);
+  if (object instanceof DartTypeValue) return entries.types.find((entry) => identical(entry.type, object))?.value;
+  return entries.objects.get(object as DartObject)?.value;
+});
+define('Expando._set', (_runtime, receiver, [object, value]) => {
+  const entries = expandoEntriesOf(receiver);
+  if (object instanceof DartTypeValue) {
+    entries.types = entries.types.filter((entry) => !identical(entry.type, object));
+    if (value !== undefined) entries.types.push({ type: object, value });
+    return;
+  }
+  const key = object as DartObject;
+  const existing = entries.objects.get(key);
+  if (value === undefined) {
+    if (existing) entries.keys.delete(existing.ref);
+    entries.objects.delete(key);
+  } else if (existing) {
+    existing.value = value;
+  } else {
+    const ref = new WeakRef(key);
+    entries.objects.set(key, { ref, value });
+    entries.keys.add(ref);
+  }
+  return;
+});
