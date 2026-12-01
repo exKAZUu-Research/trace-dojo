@@ -8962,6 +8962,22 @@ fn main() { let v = 3; let f; { let t = String::from("x"); let h = Holder { data
     undefined,
   ],
   [
+    "a trait default method relies on its trait's bound",
+    `trait Tr<'a, 'b> where 'b: 'a { fn conv(&self, x: &'b str) -> &'a str { x } }
+struct H;
+impl<'a, 'b: 'a> Tr<'a, 'b> for H {}
+fn main() { let s = String::from("hi"); let r = H.conv(&s); println!("{}", r); }`,
+    'hi',
+  ],
+  [
+    "an impl leaves out its trait's bound",
+    `trait Tr<'a, 'b> where 'b: 'a { fn conv(&self, x: &'b str) -> &'a str { x } }
+struct H;
+impl<'a, 'b> Tr<'a, 'b> for H {}
+fn main() { let s = String::from("hi"); let r = H.conv(&s); println!("{}", r); }`,
+    undefined,
+  ],
+  [
     'a dyn result whose trait names an undeclared lifetime that goes first',
     `fn f<'a, 'b>(_a: &'a i32, _w: &'b i32) -> Box<dyn Fn(&'b i32) -> i32 + 'a> { Box::new(|x: &i32| *x + 1) }
 fn main() { let a = 1; let g; { let w = 2; g = f(&a, &w); } println!("{}", g(&3)); }`,

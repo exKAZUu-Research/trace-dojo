@@ -29,6 +29,7 @@ import type {
   UseItem,
   Visibility,
 } from './ast';
+import { checkImplLifetimeBounds } from './boundOutlives';
 import { derivedTraits } from './derives';
 import { checkVariantNames, defaultVariant, discriminants } from './enumItems';
 import { argumentFor, deferDefault, lowerArrayType, lowerConstArg, withDefaultArgs, withDefaults } from './genericArgs';
@@ -189,6 +190,7 @@ export class Program {
     builtin: 'Static',
     assocTypes: new Map(),
     consts: new Map(),
+    lifetimes: [],
   };
   readonly shapes = new Map<string, AdtDef>();
   /** The bodies to check after every item's signature is known. */
@@ -492,6 +494,7 @@ export class ItemCollector {
       module,
       assocTypes: new Map(),
       consts: new Map(),
+      lifetimes: item.generics.lifetimes,
       lifetimeBounds: item.generics.lifetimeBounds,
     };
     if (module.isStd && module.path !== 'std::io') {
@@ -619,6 +622,7 @@ export class ItemCollector {
   // code-gauge-allow functionCognitiveComplexity -- Follows Rust's name resolution case by case.
   private checkTraitImpl(item: ImplItem, impl: ImplDef, trait: TraitDef): void {
     checkImplMethods(item, trait);
+    checkImplLifetimeBounds(item, trait);
     checkImplConsts(item, impl, trait, (check) => this.bodies.push(check));
     for (const name of trait.assocTypes.keys()) {
       if (!impl.assocTypes.has(name))

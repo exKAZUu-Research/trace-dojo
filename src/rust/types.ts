@@ -279,6 +279,7 @@ export interface TraitDef {
   module?: unknown;
   assocTypes: Map<string, AssocTypeDef>;
   consts: Map<string, ConstDef>;
+  lifetimes: string[];
   lifetimeBounds?: { name: string; outlives: string[] }[];
 }
 

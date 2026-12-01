@@ -1,5 +1,7 @@
-import type { BoundAst, FnItem, Span, TypeAst } from './ast';
+import type { BoundAst, FnItem, ImplItem, Span, TypeAst } from './ast';
+import { compileError } from './items';
 import type { LoanError } from './loanGraph';
+import type { TraitDef } from './types';
 
 interface Outlives {
   param: string;
@@ -46,6 +48,27 @@ export function boundOutlivesError({ generics, params, ret }: FnItem): LoanError
       message: `型引数 ${missing.param} が ${missing.lifetime} のあいだ生きているとは限りません。${missing.param}: ${missing.lifetime} を書いてください（E0309）。`,
     }
   );
+}
+
+/**
+ * Rejects an impl that names lifetimes for a trait's lifetime parameters without declaring the bounds the trait
+ * declares between them (`impl<'a, 'b> Tr<'a, 'b>` for `trait Tr<'a, 'b: 'a>`), as rustc does (E0478).
+ */
+export function checkImplLifetimeBounds(item: ImplItem, trait: TraitDef): void {
+  const written = item.trait?.segments.at(-1)?.lifetimes ?? [];
+  const named = new Map(trait.lifetimes.map((name, index) => [name, written[index]]));
+  const holds = lifetimeOutlives(item.generics.lifetimeBounds ?? []);
+  for (const bound of trait.lifetimeBounds ?? []) {
+    for (const shorter of bound.outlives) {
+      const longer = named.get(bound.name);
+      const target = shorter === "'static" ? shorter : named.get(shorter);
+      if (!longer || !target || longer === "'_" || target === "'_" || holds(longer, target)) continue;
+      compileError(
+        item.span,
+        `ライフタイムが足りません。トレイト ${trait.name} は ${bound.name}: ${shorter} を求めているので、impl に ${longer}: ${target} を書いてください（E0478）。`
+      );
+    }
+  }
 }
 
 function declaredOutlives(param: string, bound: BoundAst): { param: string; lifetime: string }[] {
