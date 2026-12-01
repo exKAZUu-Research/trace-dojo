@@ -1310,7 +1310,10 @@ export abstract class ExpressionCompiler extends SemaBase {
     }
     const resultLength = first !== undefined && last !== undefined ? last - first : undefined;
     const offset = byteOffset(start, sizeOf(child));
-    const sliceQualifiers = type.size === 'c' ? { allowZero: false } : undefined;
+    const fromCPointer = type.size === 'c';
+    if (fromCPointer && staticResultOf(base)?.value === NULL)
+      this.error(expression, 'ヌルポインタからスライスは作れません。');
+    const sliceQualifiers = fromCPointer ? { allowZero: false } : undefined;
     const resultType =
       resultLength === undefined
         ? projectedPointerType(type, 'slice', child, offset, { ...sliceQualifiers, sentinel })
@@ -1342,6 +1345,7 @@ export abstract class ExpressionCompiler extends SemaBase {
         offset = array.offset;
         length = staticLen as bigint;
       } else if (many) {
+        if (fromCPointer && value === NULL) nullUnwrapPanic();
         const pointer = manyPointer(value);
         target = pointer.target;
         offset = pointer.index;

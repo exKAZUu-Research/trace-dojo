@@ -2178,6 +2178,25 @@ pub fn main() void {
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'abc|inner null|outer null|' });
 });
 
+test('bounded C pointer slices diagnose null at compile time or during execution', () => {
+  const knownNull = `pub fn main() void {
+    const p: [*c]const u8 = null;
+    _ = p[0..0];
+}`;
+  expect(executeProgram('zig', knownNull)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('ヌルポインタ') }],
+  });
+  const dynamic = `fn prefix(p: [*c]const u8, length: usize) []const u8 { return p[0..length]; }
+pub fn main() void { _ = prefix(null, LENGTH); }`;
+  for (const length of [0, 2]) {
+    expect(executeProgram('zig', dynamic.replace('LENGTH', String(length)))).toMatchObject({
+      kind: 'executed',
+      uncaughtException: 'panic: attempt to use null value',
+    });
+  }
+});
+
 test('an optional C pointer distinguishes a present null pointer from absence', () => {
   const program = `const std = @import("std");
 noinline fn asOptional(ptr: [*c]u8) ?[*c]u8 { return ptr; }
