@@ -255,13 +255,22 @@ export class FlowAnalyzer {
   private statements(statements: BoundStatement[], state: State): State {
     let current = state;
     for (const inner of statements) current = this.statement(inner, current);
-    const labels = statements.flatMap((inner, index) => (inner.kind === 'labeled' ? [{ inner, index }] : []));
-    this.untilSettled(labels, ({ inner, index }) =>
-      this.reanalyzeBackEdge(inner.label, this.labelEntries.get(inner.label), (again) => {
-        for (const later of statements.slice(index)) again = this.statement(later, again);
-      })
-    );
+    this.untilSettled(this.labelTargets(statements), (reanalyze) => reanalyze());
     return current;
+  }
+
+  /** The re-analyses of the labels among statements, each from its label to the statements' end. */
+  private labelTargets(statements: BoundStatement[]): (() => boolean)[] {
+    return statements.flatMap((inner, index) =>
+      inner.kind === 'labeled'
+        ? [
+            () =>
+              this.reanalyzeBackEdge(inner.label, this.labelEntries.get(inner.label), (again) => {
+                for (const later of statements.slice(index)) again = this.statement(later, again);
+              }),
+          ]
+        : []
+    );
   }
 
   /**
@@ -434,10 +443,14 @@ export class FlowAnalyzer {
         this.diagnostics.fallsThrough(labelText, index === statement.sections.length - 1, section.row);
       }
     }
-    // A `goto case` back to an earlier section carries a suspension back as a loop's back edge does.
-    this.untilSettled([...statement.sections.entries()], ([index, section]) =>
-      this.reanalyzeBackEdge(section, entries[index], (again) => this.statements(section.statements, again))
+    // A `goto case` back to an earlier section, or a `goto` back to a label in one, carries a suspension back as a
+    // loop's back edge does; the labels settle with the sections, as a later section's `goto` reaches them.
+    const sectionTargets = statement.sections.map(
+      (section, index) => () =>
+        this.reanalyzeBackEdge(section, entries[index], (again) => this.statements(section.statements, again))
     );
+    const labelTargets = statement.sections.flatMap((section) => this.labelTargets(section.statements));
+    this.untilSettled([...sectionTargets, ...labelTargets], (reanalyze) => reanalyze());
     const breaks = this.jumps.breaks;
     this.jumps = saved;
     const exit: State = hasDefault || statement.isComplete ? 'unreachable' : afterValue;
