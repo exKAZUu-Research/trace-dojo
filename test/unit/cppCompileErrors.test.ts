@@ -1467,3 +1467,10 @@ int main() { ${body} }`;
     });
   }
 );
+
+test.each(['#if __has_include(<optional>\n#endif', '#if __has_include\n#endif'])(
+  'a malformed __has_include is a compile error, not an endless loop: %s',
+  (directive) => {
+    expect(executeProgram('cpp', `${directive}\nint main() {}`)).toMatchObject({ kind: 'compileError' });
+  }
+);

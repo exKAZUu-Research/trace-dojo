@@ -298,6 +298,7 @@ class Preprocessor {
         let end: number;
         if (token.text === '__has_include') {
           const close = tokens.findIndex((candidate, at) => at > index && candidate.text === ')');
+          if (!parenthesized || close === -1) return this.fail('__has_include の後には (<ヘッダ>) を書いてください。');
           const header = tokens
             .slice(index + 2, close)
             .map((part) => part.text)
