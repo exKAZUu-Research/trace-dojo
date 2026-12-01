@@ -525,7 +525,7 @@ export function innerDocText(node: Node): string | undefined {
 }
 
 /** Whether a comment is a doc comment (`///`, `//!`, or a block comment opened with `/**` or `/*!`). */
-function isDocComment(node: Node): boolean {
+export function isDocComment(node: Node): boolean {
   if (node.type === 'line_comment') return /^\/\/[/!](?!\/)/.test(node.text);
   return node.type === 'block_comment' && /^\/\*[*!](?![*/])/.test(node.text);
 }

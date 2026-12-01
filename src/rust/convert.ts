@@ -27,7 +27,7 @@ import type {
   VariantAst,
   Visibility,
 } from './ast';
-import { checkEnumRepr, checkStructRepr, rejectLateInnerAttributes } from './convertAttributes';
+import { checkEnumRepr, checkStructRepr, isDocComment, rejectLateInnerAttributes } from './convertAttributes';
 import { captureAsyncInputs, ExpressionConverter } from './convertExpressions';
 import { crossModule } from './convertMacroScope';
 import { isComment, splitAttributes, syntaxError, unavailable } from './convertSyntax';
@@ -254,19 +254,13 @@ export class Converter extends ExpressionConverter {
   // code-gauge-allow functionNcss -- One case per kind of syntax node.
   private fnItem(node: Node, allowMissingBody = false): FnItem {
     const span = this.span(node);
-    const modifiers = node.namedChildren.find((child) => child.type === 'function_modifiers');
-    const words = modifiers?.text.split(/\s+/) ?? [];
+    const words = functionModifiers(node);
     const isConst = words.includes('const');
     const isUnsafe = words.includes('unsafe');
     const isAsync = words.includes('async');
     if (isAsync && isConst) syntaxError(span, '関数には const と async を同時に指定できません。');
-    if (modifiers) {
-      const text = modifiers.text;
-      if (words.includes('extern')) unavailable(span, '外部から呼べる関数（extern fn）');
-      if (words.some((word) => word && word !== 'const' && word !== 'unsafe' && word !== 'async')) {
-        unavailable(span, `関数の修飾子（${text}）`);
-      }
-    }
+    if (words.includes('extern_modifier')) unavailable(span, '外部から呼べる関数（extern fn）');
+    if (words.some((word) => !['const', 'unsafe', 'async'].includes(word))) unavailable(span, '関数の修飾子');
     const enclosingGenerics = this.enclosingGenerics;
     const parametersNode = this.field(node, 'parameters');
     let selfParam: SelfParam | undefined;
@@ -895,13 +889,13 @@ export class Converter extends ExpressionConverter {
   }
 
   private fnPointerType(node: Node, span: Span): TypeAst {
-    const modifiers = node.namedChildren.find((child) => child.type === 'function_modifiers');
-    if (modifiers?.text.includes('extern')) unavailable(span, '外部の関数のポインタ（extern "C" fn）');
+    const modifiers = functionModifiers(node);
+    if (modifiers.includes('extern_modifier')) unavailable(span, '外部の関数のポインタ（extern "C" fn）');
     const params = this.withAttributes(this.field(node, 'parameters').namedChildren).map(({ node: child }) =>
       this.type(child.type === 'parameter' ? this.field(child, 'type') : child)
     );
     const ret = node.childForFieldName('return_type');
-    const isUnsafe = modifiers?.text.includes('unsafe');
+    const isUnsafe = modifiers.includes('unsafe');
     const bound = functionBoundLifetimes(node);
     return { kind: 'fnPointer', params, ret: ret ? this.returnType(ret) : undefined, isUnsafe, bound, span };
   }
@@ -1111,6 +1105,13 @@ function methodLifetimeUses(node: Node, names: string[], result: Node | null): F
   const bound = new Set(predicates.flatMap((part) => part.descendantsOfType('lifetime').map((leaf) => leaf.text)));
   const returned = new Set(result?.descendantsOfType('lifetime').map((leaf) => leaf.text));
   return { bounds: names.filter((name) => bound.has(name)), output: names.filter((name) => returned.has(name)) };
+}
+
+function functionModifiers(node: Node): string[] {
+  const modifiers = node.namedChildren.find((child) => child.type === 'function_modifiers');
+  return (modifiers?.children ?? [])
+    .filter((child) => !isComment(child) || isDocComment(child))
+    .map((child) => child.type);
 }
 
 function functionBoundLifetimes(node: Node): string[] | undefined {

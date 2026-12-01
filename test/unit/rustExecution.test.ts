@@ -10267,6 +10267,17 @@ fn main() {
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('ordinary comments between function qualifiers preserve their parsed meaning', () => {
+  const program = rustMain(
+    '    println!("{}", unsafe { answer() });',
+    'const /* extern async */ unsafe fn answer() -> i32 { 42 }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  expect(executeProgram('rust', program.replace('/* extern async */', '/** Documentation */')).kind).toBe(
+    'compileError'
+  );
+});
+
 test('a safe callable bound accepts a closure wrapping an unsafe call', () => {
   const items = 'unsafe fn value() -> i32 { 7 } fn call<F: Fn() -> i32>(f: F) -> i32 { f() }';
   const run = (body: string): ReturnType<typeof executeProgram> => executeProgram('rust', rustMain(body, items));
