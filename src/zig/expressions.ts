@@ -1641,17 +1641,34 @@ export abstract class ExpressionCompiler extends SemaBase {
       return this.error(expression, `orelse の左は optional にしてください（${typeName(left.type)} 型です）。`);
     }
     this.checkMemoryHeader(left, expression);
-    if (left.known && left.value === NULL) return this.compile(expression.right, resultType);
+    const fact = staticResultOf(left);
+    if (fact?.value === NULL) {
+      const fallback = this.compile(expression.right, resultType);
+      if (left.known) return fallback;
+      return {
+        ...runtime(
+          fallback.type,
+          (frame) => {
+            left.eval(frame);
+            return fallback.eval(frame);
+          },
+          expression
+        ),
+        staticResult: staticResultOf(fallback),
+        knownLength: fallback.knownLength,
+        valueFacts: fallback.valueFacts,
+      };
+    }
     const forward = this.destructuringPayload(expression);
+    if (fact) {
+      const payload = this.derived(left, child, optionalPayload);
+      return forward ? forward(payload) : payload;
+    }
     if (forward) return this.forwardedOrelse(expression, left, child, forward);
-    if (left.known) return known(child, optionalPayload(left.value), expression);
     const right = this.underRuntimeCondition(() => this.compile(expression.right, child));
     const type =
       right.type.kind === 'noreturn' ? child : this.peerType([known(child, undefined, expression), right], expression);
     const otherwise = this.coerce(right, type, expression.right);
-    const leftResult = staticResultOf(left);
-    if (leftResult && leftResult.value !== NULL)
-      return this.coerce(this.derived(left, child, optionalPayload), type, expression);
     if (left.valueFacts?.payload) {
       const payload = {
         ...this.derived(left, child, optionalPayload),
@@ -1670,19 +1687,16 @@ export abstract class ExpressionCompiler extends SemaBase {
       type,
       expression
     ).eval;
-    return {
-      ...runtime(
-        type,
-        (frame) => {
-          const value = evaluateLeft(frame);
-          if (value === NULL) return evaluateRight(frame);
-          current = optionalPayload(value);
-          return convert(frame);
-        },
-        expression
-      ),
-      staticResult: leftResult ? staticResultOf(otherwise) : undefined,
-    };
+    return runtime(
+      type,
+      (frame) => {
+        const value = evaluateLeft(frame);
+        if (value === NULL) return evaluateRight(frame);
+        current = optionalPayload(value);
+        return convert(frame);
+      },
+      expression
+    );
   }
 
   private forwardedOrelse(
@@ -1691,8 +1705,6 @@ export abstract class ExpressionCompiler extends SemaBase {
     child: Type,
     forward: (value: TExpr) => TExpr
   ): TExpr {
-    const fact = staticResultOf(left);
-    if (fact && fact.value !== NULL) return forward(this.derived(left, child, optionalPayload));
     const right = this.underRuntimeCondition(() => this.compile(expression.right, child));
     const slot = this.localSlot();
     const ready = forward(runtime(child, (frame) => frame.slots[slot], expression.left));

@@ -4486,6 +4486,17 @@ test('constant branch facts preserve short-circuit effects', () => {
   });
 });
 
+test('orelse preserves effects before a statically selected operand', () => {
+  const source = `const std = @import("std");
+  pub fn main() void {
+    var count: u8 = 0;
+    const absent = (blk: { count += 1; break :blk @as(?u8, null); }) orelse false;
+    const present = (blk: { count += 1; break :blk @as(?u8, 7); }) orelse @compileError("unreachable fallback");
+    std.debug.print("{d} {} {d}", .{count, absent, present});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '2 false 7' });
+});
+
 test.each(['const u:T=t;_=u;', 'f(t);', 'const u=g();_=u;'])(
   'stored anonymous structs do not coerce to named structs: %s',
   (statement) => {
