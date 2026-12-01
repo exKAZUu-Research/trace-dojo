@@ -12,6 +12,7 @@ import {
   declareStaticVar,
   enterForeach,
   pushListFrame,
+  restartSplitEcho,
   type SuspendingLoopFrame,
 } from './statements';
 import { suspends } from './suspension';
@@ -36,7 +37,11 @@ export function enterSuspendingStatement(
     }
     case 'echo': {
       const recordsStep = statement.part === undefined || statement.part === 'last';
-      return pushPending(stack, echoSteps(statement.args, frame, held), recordsStep ? stepRow : () => {});
+      return pushPending(
+        stack,
+        echoSteps(statement.args, frame, held),
+        recordsStep ? stepRow : () => restartSplitEcho(runtime, frame)
+      );
     }
     case 'unset': {
       return pushPending(stack, unsetSteps(statement.targets), stepRow);

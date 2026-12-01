@@ -51,6 +51,12 @@ import {
 /** The step mark of the first piece of an echo that ticks split, which its last piece completes the statement with. */
 const splitEchoMarks = new WeakMap<Frame, number>();
 
+/** Measures the rest of an echo that ticks split from now, after a piece a generator suspended in has run. */
+export function restartSplitEcho(runtime: Runtime, frame: Frame): Completion {
+  splitEchoMarks.set(frame, runtime.steps.statementMark());
+  return undefined;
+}
+
 export type Completion =
   | undefined
   | { t: 'break' | 'continue'; depth: number }
