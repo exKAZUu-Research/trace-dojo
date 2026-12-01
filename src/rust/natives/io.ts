@@ -501,15 +501,26 @@ define({
       ctx.runtime.io.files.rename(pathOf(from), pathOf(to));
       return UNIT_VALUE;
     }),
-  'std::fs::copy': ([from, to], ctx) =>
-    attempt(ctx, () => {
-      const { files } = ctx.runtime.io;
-      const readSource = files.openForReading(pathOf(from));
+  'std::fs::copy': ([from, to], ctx) => {
+    const { files } = ctx.runtime.io;
+    const source = pathOf(from);
+    if (files.kindOf(source) === 'directory') {
+      return err(
+        ctx,
+        ioError(ctx, {
+          kind: 'InvalidInput',
+          message: 'the source path is neither a regular file nor a symlink to a regular file',
+        })
+      );
+    }
+    return attempt(ctx, () => {
+      const readSource = files.openForReading(source);
       const destination = files.open(pathOf(to), { create: 'always', truncate: true, append: false });
       const text = readSource();
       destination.write(text);
       return BigInt(utf8Length(text));
-    }),
+    });
+  },
   'std::fs::exists': ([path], ctx) =>
     attempt(ctx, () => ctx.runtime.io.files.kindOf(pathOf(path), 'propagate') !== undefined),
   // The length of a file's bytes; a directory's, which depends on the platform, is given as 0.
