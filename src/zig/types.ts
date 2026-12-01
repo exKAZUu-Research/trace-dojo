@@ -507,6 +507,18 @@ export function errorSetOf(names: Iterable<string>): ErrorSetType {
   }));
 }
 
+const nativeErrorOrders = new WeakMap<ErrorSetType, readonly string[]>();
+
+export function nativeErrorSetOf(names: readonly string[]): ErrorSetType {
+  const type = errorSetOf(names);
+  if (!nativeErrorOrders.has(type)) nativeErrorOrders.set(type, names);
+  return type;
+}
+
+export function nativeErrorOrder(type: ErrorSetType): readonly string[] | undefined {
+  return nativeErrorOrders.get(type);
+}
+
 export const STRING_LITERAL_CHILD = U8;
 export const CONST_U8_SLICE = sliceOf(U8, true);
 

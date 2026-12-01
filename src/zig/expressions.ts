@@ -1505,7 +1505,7 @@ export abstract class ExpressionCompiler extends SemaBase {
         if (left.kind !== 'error_set' || right.kind !== 'error_set')
           this.error(expression, '|| は、エラー集合の型どうしにだけ使えます。');
         if (left.names === undefined || right.names === undefined) return known(TYPE, ANYERROR, expression);
-        return known(TYPE, this.mergedErrors(left, right), expression);
+        return known(TYPE, this.mergedErrors(left, right, expression), expression);
       }
       case '<<':
       case '>>':

@@ -27,7 +27,7 @@ import { addDirMembers, DIR, FILE_KIND, FILE_STAT, fileDescriptor, openFileLengt
 import { configureIo, FILE_READER, LIMIT, READER, readerValue } from './files';
 import { ALLOCATOR, allocatorMembers, ARENA_ALLOCATOR, arenaValue, heapNamespace } from './heap';
 import { asyncMember, futureType, GROUP } from './ioAsync';
-import { FILE_OPEN_ERROR, FILE_STAT_ERROR } from './ioErrors';
+import { FILE_OPEN_ERROR, FILE_STAT_ERROR, fileSystemErrorSet } from './ioErrors';
 import {
   addMembers,
   compileArgs,
@@ -203,7 +203,7 @@ const FILE: StructType = nativeStruct('Io.File', {}, [], {
   byteAlignment: 4,
 });
 
-const FILE_WRITE_ERROR = errorSetOf([
+const FILE_WRITE_ERROR = fileSystemErrorSet([
   'AccessDenied',
   'BrokenPipe',
   'Canceled',

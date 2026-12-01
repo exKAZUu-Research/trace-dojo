@@ -55,6 +55,7 @@ import {
   intType,
   isComptimeOnly,
   type Namespace,
+  nativeErrorOrder,
   NULL_TYPE,
   optionalOf,
   pointerAllowsZero,
@@ -336,15 +337,31 @@ export abstract class SemaBase implements SemaApi {
   }
 
   protected errorNamesInOrder(type: ErrorSetType): readonly string[] {
-    return this.errorNameOrder.get(type) ?? [...(type.names ?? [])];
+    if (!type.names) return [];
+    if (type.resolved === false) return [...type.names];
+    const canonical = type.inferredFrom ? errorSetOf(type.names) : type;
+    const existing = this.errorNameOrder.get(canonical);
+    if (existing) return existing;
+    const order = nativeErrorOrder(type) ?? [...type.names];
+    this.errorNameOrder.set(canonical, order);
+    return order;
   }
 
-  protected mergedErrors(a: ErrorSetType, b: ErrorSetType): ErrorSetType {
+  protected mergedErrors(a: ErrorSetType, b: ErrorSetType, span: Span): ErrorSetType {
+    if (a === b || !a.names || !b.names) return mergeErrorSets(a, b);
+    this.resolveConsumedErrors(a, span);
+    this.resolveConsumedErrors(b, span);
     const merged = mergeErrorSets(a, b);
     if (merged !== a && merged !== b && !this.errorNameOrder.has(merged))
       this.errorNameOrder.set(merged, [...new Set([...this.errorNamesInOrder(a), ...this.errorNamesInOrder(b)])]);
     return merged;
   }
+
+  protected resolveConsumedErrors(type: ErrorSetType, span: Span): void {
+    if (!this.growsErrorSet(type)) this.resolveInferredErrorSet(type, span);
+  }
+
+  protected abstract resolveInferredErrorSet(type: ErrorSetType, span: Span): void;
 
   requiresComptime(type: Type, span: Span): boolean {
     this.resolveStorage(type, span);
@@ -1333,6 +1350,8 @@ export abstract class SemaBase implements SemaApi {
     const from = expression.type;
     if (from.kind !== 'error_set') return undefined;
     if (to.names === undefined) return { ...expression, type: to };
+    if (!expression.known) this.resolveConsumedErrors(from, span);
+    this.resolveConsumedErrors(to, span);
     if (this.growsErrorSet(to)) {
       addErrors(to, from, expression);
       return { ...expression, type: to };
@@ -1353,6 +1372,10 @@ export abstract class SemaBase implements SemaApi {
   ): TExpr | undefined {
     const from = expression.type;
     if (from.kind === 'error_union') {
+      if (from.errorSet !== to.errorSet && to.errorSet.names) {
+        this.resolveConsumedErrors(from.errorSet, span);
+        this.resolveConsumedErrors(to.errorSet, span);
+      }
       if (this.growsErrorSet(to.errorSet)) addErrors(to.errorSet, from.errorSet, undefined);
       if (!errorSetIncludes(to.errorSet, from.errorSet) || !inMemoryCoercible(from.payload, to.payload))
         return undefined;
@@ -1747,13 +1770,13 @@ export abstract class SemaBase implements SemaApi {
       const child = this.peerPair(a.kind === 'optional' ? a.child : a, b.kind === 'optional' ? b.child : b, all);
       return child ? optionalOf(child) : undefined;
     }
-    if (a.kind === 'error_set' && b.kind === 'error_set') return this.mergedErrors(a, b);
+    if (a.kind === 'error_set' && b.kind === 'error_set') return this.mergedErrors(a, b, all[0].span);
     if (a.kind === 'error_union' || b.kind === 'error_union' || a.kind === 'error_set' || b.kind === 'error_set') {
       const setA = a.kind === 'error_union' ? a.errorSet : a.kind === 'error_set' ? a : undefined;
       const setB = b.kind === 'error_union' ? b.errorSet : b.kind === 'error_set' ? b : undefined;
       const payloadA = a.kind === 'error_union' ? a.payload : a.kind === 'error_set' ? undefined : a;
       const payloadB = b.kind === 'error_union' ? b.payload : b.kind === 'error_set' ? undefined : b;
-      const set = setA && setB ? this.mergedErrors(setA, setB) : ((setA ?? setB) as ErrorSetType);
+      const set = setA && setB ? this.mergedErrors(setA, setB, all[0].span) : ((setA ?? setB) as ErrorSetType);
       const payload = payloadA && payloadB ? this.peerPair(payloadA, payloadB, all) : (payloadA ?? payloadB);
       return payload ? errorUnionOf(set, payload) : undefined;
     }

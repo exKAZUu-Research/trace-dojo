@@ -437,7 +437,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
   private readonly resolvingSignatures = new Set<Decl>();
   private readonly inferredErrorSetOwners = new WeakMap<ErrorSetType, FnRef>();
 
-  protected resolveReflectedErrorSet(type: ErrorSetType, span: Span): void {
+  protected resolveInferredErrorSet(type: ErrorSetType, span: Span): void {
     if (type.resolved !== false) return;
     const owner = this.inferredErrorSetOwners.get(type);
     if (owner) this.instantiate(owner, this.declarationType(owner.decl, span).params, span);

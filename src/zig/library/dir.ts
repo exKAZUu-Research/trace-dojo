@@ -1,7 +1,7 @@
 import { type DirectoryHandle, FileSystemError, UTF8_ENCODER } from '../../interpreter/programIo';
 import { PANIC, panic } from '../arith';
 import type { Frame } from '../runtime';
-import { known, mergeErrorSets, type NativeCall, runtime, type SemaApi, type TExpr } from '../semaBase';
+import { known, type NativeCall, runtime, type SemaApi, type TExpr } from '../semaBase';
 import {
   BOOL,
   CONST_U8_SLICE,
@@ -37,6 +37,7 @@ import {
   DIR_RENAME_ERROR,
   DIR_STAT_FILE_ERROR,
   FILE_OPEN_ERROR,
+  mergeFileSystemErrors,
 } from './ioErrors';
 import {
   addMembers,
@@ -246,7 +247,7 @@ function openPath(
 /** Adds the `std.Io.Dir` members, which need the `std.Io` and `std.Io.File` types that std.ts declares. */
 export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorSetType): void {
   const openError = errorUnionOf(FILE_OPEN_ERROR, file);
-  const writeFileError = mergeErrorSets(FILE_OPEN_ERROR, fileWriteError);
+  const writeFileError = mergeFileSystemErrors(FILE_OPEN_ERROR, fileWriteError);
   addMembers(DIR, {
     OpenFileOptions: typeMember(() => OPEN_FILE_OPTIONS),
     CreateFileOptions: typeMember(() => CREATE_FILE_OPTIONS),

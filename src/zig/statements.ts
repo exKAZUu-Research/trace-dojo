@@ -435,7 +435,10 @@ export abstract class StatementCompiler extends CallCompiler {
       this.fn = outerFn;
     }
     instance.state = 'compiled';
-    if (compilation.inferredErrors) compilation.inferredErrors.resolved = true;
+    if (compilation.inferredErrors) {
+      compilation.inferredErrors.resolved = true;
+      this.errorNamesInOrder(compilation.inferredErrors);
+    }
   }
 
   private typeFunctionFrame(compilation: FunctionCompilation): Frame | undefined {
@@ -1563,6 +1566,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (!inferred?.names) return;
     const set = type.kind === 'error_union' ? type.errorSet : type.kind === 'error_set' ? type : undefined;
     if (!set) return;
+    if (value && !value.known) this.resolveConsumedErrors(set, value.span);
     if (set.names === undefined) {
       inferred.names = undefined;
       return;
@@ -3119,6 +3123,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const unionFields = union ? this.unionFields(union) : undefined;
     if (union && !union.tagType) this.error(expression.operand, 'タグのない union は、switch で分けられません。');
     const tagType: Type = union ? (union.tagType as EnumType) : operandType;
+    if (tagType.kind === 'error_set') this.resolveConsumedErrors(tagType, operand.span);
     const enumTags = union ? this.enumFields(tagType as EnumType) : undefined;
     const tagsByName = enumTags ? this.fieldIndexes(enumTags) : undefined;
     const fieldsByTag = new Map<unknown, UnionField>();
@@ -3731,6 +3736,7 @@ export abstract class StatementCompiler extends CallCompiler {
       return this.error(expression, `try はエラー共用体の値にだけ使えます（${typeName(type)} 型です）。`);
     }
     const errorSet = type.kind === 'error_union' ? type.errorSet : type;
+    this.resolveConsumedErrors(errorSet, expression.operand);
     const returnType = fn.returnType;
     const neverFails = errorUnionCannotFail(operand);
     if (returnType.kind !== 'error_union' && !neverFails) {
@@ -3792,6 +3798,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (type.kind !== 'error_union') {
       return this.error(expression, `catch はエラー共用体の値にだけ使えます（${typeName(type)} 型です）。`);
     }
+    this.resolveConsumedErrors(type.errorSet, expression.operand);
     if (errorUnionCannotFail(operand)) {
       if (discarded) this.rejectDiscardedError(type.payload, expression.operand);
       const raw = { ...this.derived(operand, type.payload, (value) => value), valueFacts: payloadFacts(operand) };
