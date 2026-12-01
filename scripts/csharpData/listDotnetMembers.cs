@@ -76,8 +76,7 @@ static string TypeText(Type type)
         var element = TypeText(type.GetElementType()!);
         return element is "*" or "!" ? element : $"{element}*";
     }
-    if (type.IsGenericType && type.GetGenericTypeDefinition() is var definition &&
-        (definition == typeof(Span<>) || definition == typeof(ReadOnlySpan<>)))
+    if (IsSpan(type))
     {
         var element = TypeText(type.GetGenericArguments()[0]);
         return element is "*" or "!" ? element : $"{element}~";
@@ -91,3 +90,7 @@ static string TypeText(Type type)
     }
     return type.FullName!;
 }
+
+static bool IsSpan(Type type) =>
+    type.IsGenericType && type.GetGenericTypeDefinition() is var definition &&
+    (definition == typeof(Span<>) || definition == typeof(ReadOnlySpan<>));
