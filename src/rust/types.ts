@@ -295,6 +295,7 @@ export interface TraitRef {
 }
 
 export interface ImplDef {
+  traitLifetimeArgs?: string[];
   params: TypeParam[];
   trait: TraitRef | undefined;
   selfType: Type;

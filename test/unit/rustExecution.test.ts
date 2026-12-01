@@ -9175,6 +9175,23 @@ fn main() { Rc::new(S).finish(); }`;
   expect(executeProgram('rust', mismatch)).toMatchObject({ kind: 'compileError' });
 });
 
+test('trait methods accept the receiver lifetime promised to callers', () => {
+  const program = `struct S;
+type P = std::pin::Pin<&'static mut S>;
+trait Task { fn step(self: std::pin::Pin<&mut Self>); }
+impl Task for S { fn step(self: P) {} }
+fn main() {}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0308') })],
+  });
+  const named = `trait Task<'a> { fn step(&'a self); }
+struct S;
+impl<'b> Task<'b> for S { fn step(&'b self) {} }
+fn main() { S.step(); }`;
+  expect(executeProgram('rust', named)).toMatchObject({ kind: 'executed' });
+});
+
 test('exported macro imports respect named and textual shadowing', () => {
   const program = `mod a {
     use crate::show as alias;

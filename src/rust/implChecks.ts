@@ -1,4 +1,5 @@
 import type { ImplItem, SelfParam, Span } from './ast';
+import { lifetimeOutlives } from './boundOutlives';
 import { compileError, lowerType, type Module, type TypeScope } from './items';
 import { type FnDef, sameType, type TraitDef, typeToString } from './types';
 
@@ -6,9 +7,26 @@ export function checkMethodQualifiers(fn: FnDef, decl: FnDef, trait: TraitDef, s
   if (fn.selfMode !== decl.selfMode || fn.selfWrapper !== decl.selfWrapper) {
     compileError(span, `メソッド ${fn.name} の self の受け取り方が、トレイト ${trait.name} の宣言と違います。`);
   }
+  if (!acceptsReceiverLifetime(fn, decl, trait)) {
+    compileError(
+      span,
+      `メソッド ${fn.name} の self が要求するライフタイムは、トレイト ${trait.name} の宣言より長いです（E0308）。`
+    );
+  }
   if (Boolean(fn.ast?.isUnsafe) !== Boolean(decl.ast?.isUnsafe)) {
     compileError(span, `メソッド ${fn.name} の unsafe 指定が、トレイト ${trait.name} の宣言と違います（E0053）。`);
   }
+}
+
+function acceptsReceiverLifetime(fn: FnDef, decl: FnDef, trait: TraitDef): boolean {
+  const required = fn.ast?.selfParam?.lifetime;
+  if (!required || required === "'_" || fn.ast?.generics.lifetimes.includes(required)) return true;
+  const offered = decl.ast?.selfParam?.lifetime;
+  if (!offered || offered === "'_") return false;
+  if (lifetimeOutlives(decl.ast?.generics.lifetimeBounds ?? [])(offered, "'static")) return true;
+  const index = trait.lifetimes.indexOf(offered);
+  const actual = fn.impl?.traitLifetimeArgs?.[index];
+  return !!actual && lifetimeOutlives(fn.impl?.lifetimeBounds ?? [])(actual, required);
 }
 
 /** An `unsafe trait` needs an `unsafe impl` (E0200), and only it may have one (E0199). */

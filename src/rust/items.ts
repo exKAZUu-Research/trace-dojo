@@ -575,6 +575,7 @@ export class ItemCollector {
   // code-gauge-allow functionNcss -- Follows Rust's name resolution case by case.
   private implItem(item: ImplItem, module: Module): void {
     const impl: ImplDef = {
+      traitLifetimeArgs: item.trait?.segments.at(-1)?.lifetimes,
       params: declareTypeParams(item.generics, module),
       trait: undefined,
       selfType: UNIT,
