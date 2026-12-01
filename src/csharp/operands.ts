@@ -6,7 +6,6 @@ import type { BoundArgument, BoundDeconstructTarget, BoundExpression, BoundLValu
  * their operands themselves (`&&`, `?:`, `??`, `?.`, a switch, a compound assignment's operation) are run by the
  * suspending executor case by case, and the unsafe ones cannot contain an `await` (CS4004).
  */
-// code-gauge-allow functionNcss -- One case per kind of expression.
 export function operandsOf(expression: BoundExpression): BoundExpression[] {
   switch (expression.kind) {
     case 'field': {
@@ -82,6 +81,50 @@ export function operandsOf(expression: BoundExpression): BoundExpression[] {
     case 'implicitIndex': {
       return expression.setup;
     }
+    default: {
+      return withoutOperands(expression);
+    }
+  }
+}
+
+/** The expression kinds whose operands {@link operandsOf} lists. */
+type OperandKind =
+  | 'field'
+  | 'element'
+  | 'property'
+  | 'call'
+  | 'invokeDelegate'
+  | 'new'
+  | 'late'
+  | 'newArray'
+  | 'newDelegate'
+  | 'unary'
+  | 'convert'
+  | 'is'
+  | 'as'
+  | 'refType'
+  | 'refValue'
+  | 'binary'
+  | 'throw'
+  | 'with'
+  | 'switch'
+  | 'tuple'
+  | 'concat'
+  | 'interpolated'
+  | 'sequence'
+  | 'assign'
+  | 'eventAccessor'
+  | 'compoundAssign'
+  | 'increment'
+  | 'refAssign'
+  | 'makeRef'
+  | 'refFieldAssign'
+  | 'deconstructAssign'
+  | 'implicitIndex';
+
+/** The expressions with no operands to run before them, or that order their operands themselves. */
+function withoutOperands(expression: Exclude<BoundExpression, { kind: OperandKind }>): BoundExpression[] {
+  switch (expression.kind) {
     case 'await':
     case 'logical':
     case 'userLogical':
