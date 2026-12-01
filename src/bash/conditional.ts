@@ -30,9 +30,6 @@ export function conditionalStatus(shell: Shell, expression: TestExpression): num
     case 'not': {
       return conditionalStatus(shell, expression.expression) === 0 ? 1 : 0;
     }
-    case 'group': {
-      return conditionalStatus(shell, expression.expression);
-    }
     case 'and': {
       const left = conditionalStatus(shell, expression.left);
       return left === 0 ? conditionalStatus(shell, expression.right) : left;
