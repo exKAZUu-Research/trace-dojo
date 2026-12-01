@@ -7672,6 +7672,11 @@ test.each([
   [
     'shifts and set operators in closures typed by their calls',
     `use std::collections::{BTreeSet, HashSet};
+struct Flag;
+impl std::ops::BitAnd<&Flag> for &BTreeSet<i32> {
+    type Output = usize;
+    fn bitand(self, _: &Flag) -> usize { self.len() }
+}
 fn main() {
     let left = |x| x << 1;
     let right = |x, y| x >> y;
@@ -7681,9 +7686,10 @@ fn main() {
     let p = BTreeSet::from([1, 2]);
     let q = BTreeSet::from([2, 3]);
     let common = |x, y| x & y;
-    println!("{} {} {} {:?}", left(2u32), right(8i64, 1u8), union(&a, &b).len(), common(&p, &q));
+    let flagged = |rhs| &p & &rhs;
+    println!("{} {} {} {:?} {}", left(2u32), right(8i64, 1u8), union(&a, &b).len(), common(&p, &q), flagged(Flag));
 }`,
-    '4 4 3 {2}\n',
+    '4 4 3 {2} 2\n',
   ],
   [
     'a struct update that copies a borrowed field',

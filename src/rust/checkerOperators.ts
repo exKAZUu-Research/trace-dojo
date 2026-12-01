@@ -29,8 +29,7 @@ export function settleBinaries(c: Checker, final: boolean): boolean {
     }
     const left = normalize(shallow(final ? resolve(binary.leftType, true) : binary.leftType));
     // An untyped number on the right takes the left's type, as the one impl for it does.
-    const rightUnknown = numericOperand(right);
-    if (!final && (numericOperand(left).kind === 'var' || (rightUnknown.kind === 'var' && !rightUnknown.v.literal))) {
+    if (!final && (numericOperand(left).kind === 'var' || unknownRightOperand(right))) {
       c.pendingBinaries.push(binary);
       continue;
     }
@@ -163,14 +162,19 @@ export function checkBinary(c: Checker, expr: Extract<Expr, { kind: 'binary' }>,
   }
   if (isOverloadable(left)) {
     const rightType = c.expr(expr.right, undefined);
-    const right = numericOperand(rightType);
-    if (right.kind === 'var' && !right.v.literal && setOperand(leftType, op)) {
+    if (unknownRightOperand(rightType) && setOperand(leftType, op)) {
       return pendingBinary(c, expr, leftType, rightType);
     }
     return overloadedOutput(c, expr, leftType, rightType)!;
   }
   if (op === '<<' || op === '>>') return checkShift(c, expr, leftType, left);
   return arithmeticOrBitwise(c, expr, leftType, left);
+}
+
+function unknownRightOperand(type: Type): boolean {
+  const right = normalize(shallow(type));
+  const operand = right.kind === 'ref' && !right.mutable ? normalize(shallow(right.target)) : right;
+  return operand.kind === 'var' && !operand.v.literal;
 }
 
 function pendingBinary(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, leftType: Type, rightType: Type): Type {
