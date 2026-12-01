@@ -681,9 +681,17 @@ export abstract class SemaBase implements SemaApi {
     for (const name of container.capturedNames) {
       this.spendCompilation();
       const binding = this.lookup(name);
-      if (binding?.kind !== 'local' || !binding.isConst) return undefined;
+      if (binding?.kind !== 'local' || (!binding.isConst && !binding.comptimeCell)) return undefined;
       let captured = binding;
-      if (!binding.known) {
+      if (binding.comptimeCell) {
+        captured = {
+          ...binding,
+          isConst: true,
+          known: true,
+          value: this.copyForCompilation(binding.comptimeCell.slots[0], binding.type, container),
+          comptimeCell: undefined,
+        };
+      } else if (!binding.known) {
         const frame = this.activeComptimeFrame();
         if (!frame || binding.slot < 0 || !Object.hasOwn(frame.slots, binding.slot)) return undefined;
         captured = { ...binding, known: true, value: frame.slots[binding.slot] };

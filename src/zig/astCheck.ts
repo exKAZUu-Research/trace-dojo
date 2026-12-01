@@ -58,6 +58,7 @@ interface LocalBinding {
   kind: 'local';
   name: string;
   category: Category;
+  isComptime: boolean;
   span: Span;
   used: boolean;
   /** Where `_ = name;` discards the local, which Zig reports when the local is also used. */
@@ -370,7 +371,7 @@ class AstChecker {
 
   // Bindings --------------------------------------------------------------------------------------------------------
 
-  private declare(name: string, category: Category, span: NamedSpan): LocalBinding {
+  private declare(name: string, category: Category, span: NamedSpan, isComptime = false): LocalBinding {
     this.budget.spend();
     const what = CATEGORY_NAMES[category];
     if (!span.quotedName && primitiveType(name) !== undefined) {
@@ -393,6 +394,7 @@ class AstChecker {
       kind: 'local',
       name,
       category,
+      isComptime,
       span,
       used: false,
       discardSpan: undefined,
@@ -454,12 +456,13 @@ class AstChecker {
     }
     let crossedNamespace = false;
     let crossesContainer = false;
+    let functionInContainer = false;
     for (let scope = this.scope; scope; scope = scope.parent) {
       this.budget.spend();
       if (scope.kind === 'block') {
         const local = scope.locals.get(name);
         if (!local) continue;
-        if (crossedNamespace && local.category === 'local variable') {
+        if (crossedNamespace && local.category === 'local variable' && (!local.isComptime || functionInContainer)) {
           this.error(span, `変数「${name}」は、型の中の関数からは使えません。`);
         }
         if (crossesContainer) this.recordCapture(scope, name);
@@ -472,6 +475,8 @@ class AstChecker {
         if (scope.names.has(name)) return;
         crossesContainer ||= scope.container !== undefined;
         crossedNamespace ||= !scope.captureOnly;
+      } else if (scope.kind === 'function' && !crossedNamespace) {
+        functionInContainer = true;
       }
     }
     if (span.quotedName || primitiveType(name) === undefined) this.error(span, `「${name}」は宣言されていません。`);
@@ -530,10 +535,12 @@ class AstChecker {
           if (target.declaration) {
             if (target.declaration.type) this.typeExpression(target.declaration.type);
             if (!isDiscardName(target.declaration)) {
-              this.declare(target.declaration.name, target.declaration.isConst ? 'local constant' : 'local variable', {
-                ...target,
-                ...target.declaration,
-              });
+              this.declare(
+                target.declaration.name,
+                target.declaration.isConst ? 'local constant' : 'local variable',
+                { ...target, ...target.declaration },
+                statement.isComptime
+              );
             }
           } else if (target.target && !isDiscard(target.target)) {
             this.expression(target.target, 'ref');
@@ -575,7 +582,12 @@ class AstChecker {
       this.error(statement.type, '配列の長さを [_] で省くのは、[_]i32{ 1, 2 } のような初期化のときだけです。');
     }
     if (!isDiscardName(statement)) {
-      this.declare(statement.name, statement.isConst ? 'local constant' : 'local variable', statement);
+      this.declare(
+        statement.name,
+        statement.isConst ? 'local constant' : 'local variable',
+        statement,
+        statement.isComptime
+      );
     } else {
       this.error(statement, '「_」という名前の変数は宣言できません。');
     }
