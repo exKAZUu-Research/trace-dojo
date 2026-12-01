@@ -96,6 +96,12 @@ export interface Imports {
   staticUsings: readonly NamedType[];
 }
 
+/**
+ * Library types that only the library's own signatures name, as `Stream.Read(Span<byte>)` takes a program's array
+ * through the implicit conversion, while the rest of the type is not implemented.
+ */
+const LIBRARY_ONLY_TYPES = new Set(['System.Span`1']);
+
 /** The imports of a compilation unit or namespace while its using directives are read. */
 interface MutableImports extends Imports {
   aliases: Map<string, UsingAlias>;
@@ -565,11 +571,12 @@ export class BinderBase {
           return ERROR_TYPE;
         }
         const args = (node.typeArgs ?? []).map((arg) => this.resolveType(arg, context));
-        return this.resolveNamedType(node, node.name, args, context);
+        return this.nameableType(node, this.resolveNamedType(node, node.name, args, context), context);
       }
       case 'qualifiedType':
       case 'aliasQualifiedType': {
-        if (node.unboundArity === undefined) return this.resolveQualifiedType(node, context);
+        if (node.unboundArity === undefined)
+          return this.nameableType(node, this.resolveQualifiedType(node, context), context);
         if (this.resolveQualifiedType(node, context).kind !== 'error')
           this.error(node, 'CS7003', 'バインドされていないジェネリック名の予期しない使用方法です');
         return ERROR_TYPE;
@@ -592,6 +599,12 @@ export class BinderBase {
         );
       }
     }
+  }
+  /** A type a name resolved to, which a program may not name when only the library's signatures use it. */
+  private nameableType(position: Position, type: Type, context: TypeContext): Type {
+    if (type.kind !== 'named' || !LIBRARY_ONLY_TYPES.has(type.symbol.fullName) || context.type?.isLibrary) return type;
+    this.unsupported(position, type.symbol.fullName.replace(/`\d+$/, ''));
+    return ERROR_TYPE;
   }
 
   private resolvePredefinedType(node: Extract<TypeNode, { kind: 'predefinedType' }>): Type {

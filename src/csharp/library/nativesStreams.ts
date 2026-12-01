@@ -11,6 +11,7 @@ import {
   withFiles,
 } from './nativesIo';
 import { fullPathOf, pathArgument } from './nativesPath';
+import { viewOf } from './nativesSpan';
 import { fail, libraryType, newArray, unsupportedCall } from './support';
 
 /**
@@ -392,7 +393,7 @@ defineNatives({
     checkCanWrite(state);
     state.writeByte(call, value as number);
   },
-  'System.IO.Stream.Read': (call, receiver, [buffer, offset, count]) => {
+  'System.IO.Stream.Read(byte[], int, int)': (call, receiver, [buffer, offset, count]) => {
     const array = bufferArguments(buffer as Value, offset as number, count as number);
     const state = openStateOf(call, receiver);
     checkCanRead(state);
@@ -400,7 +401,22 @@ defineNatives({
     for (const [index, byte] of bytes.entries()) array.values[(offset as number) + index] = byte;
     return bytes.length;
   },
-  'System.IO.Stream.Write': (call, receiver, [buffer, offset, count]) => {
+  // The span overloads read into and write from the array that the span views, as the program converts one to a span.
+  'System.IO.Stream.Read(Span<byte>)': (call, receiver, [buffer]) => {
+    const view = viewOf(buffer as Value);
+    const state = openStateOf(call, receiver);
+    checkCanRead(state);
+    const bytes = state.read(call, view.length);
+    for (const [index, byte] of bytes.entries()) (view.values as Value[])[view.start + index] = byte;
+    return bytes.length;
+  },
+  'System.IO.Stream.Write(ReadOnlySpan<byte>)': (call, receiver, [buffer]) => {
+    const view = viewOf(buffer as Value);
+    const state = openStateOf(call, receiver);
+    checkCanWrite(state);
+    state.write(call, view.values.slice(view.start, view.start + view.length) as number[]);
+  },
+  'System.IO.Stream.Write(byte[], int, int)': (call, receiver, [buffer, offset, count]) => {
     const array = bufferArguments(buffer as Value, offset as number, count as number);
     const state = openStateOf(call, receiver);
     checkCanWrite(state);

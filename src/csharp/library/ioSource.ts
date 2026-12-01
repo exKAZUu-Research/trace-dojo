@@ -99,7 +99,9 @@ namespace System.IO {
     public virtual int ReadByte();
     public virtual void WriteByte(byte value);
     public virtual int Read(byte[] buffer, int offset, int count);
+    public virtual int Read(Span<byte> buffer);
     public virtual void Write(byte[] buffer, int offset, int count);
+    public virtual void Write(ReadOnlySpan<byte> buffer);
     public virtual long Seek(long offset, SeekOrigin origin);
     public virtual void Flush();
     public System.Threading.Tasks.Task FlushAsync();

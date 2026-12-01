@@ -24,7 +24,7 @@ export function newSpan(type: NamedType, view: SpanView): CsStruct {
   return span;
 }
 
-function viewOf(value: Value): SpanView {
+export function viewOf(value: Value): SpanView {
   return ((value as CsStruct).native as SpanView | undefined) ?? EMPTY;
 }
 
@@ -95,6 +95,8 @@ defineNatives({
   [`${SPAN}.op_Inequality`]: (_call, _receiver, [left, right]) =>
     !sameView(viewOf(left as Value), viewOf(right as Value)),
   [`${SPAN}.op_Implicit`]: (call, _receiver, [array]) => spanOf(call, arrayView(array as Value)),
+  'System.Span`1.op_Implicit': (call, _receiver, [array]) =>
+    newSpan(libraryType(call, 'System.Span`1', [typeArgument(call)]), arrayView(array as Value)),
   [`${SPAN}.GetEnumerator`]: (call, receiver) => {
     const enumerator = new CsStruct(libraryType(call, `${SPAN}+Enumerator`, [typeArgument(call)]), []);
     enumerator.native = { view: viewOf(receiver), index: -1 } satisfies SpanCursor;
