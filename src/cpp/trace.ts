@@ -184,15 +184,19 @@ class Snapshotter {
     cls: ClassInfo,
     seen: Set<unknown>,
     objectClass = cls,
-    owners = new Map<string, ClassInfo>()
+    owners = new Map<string, ClassInfo>(),
+    anonymousOwner?: ClassInfo
   ): void {
     for (const field of cls.fields) {
       if (field.owner.isLibrarySource) continue;
       const item = value.values[field.index];
+      // An anonymous member's members are members of the class that holds it, as the program names them.
+      const owner = anonymousOwner ?? field.owner;
       if (SUBOBJECT_FIELD.test(field.name)) {
         if (item instanceof CObject && !item.cls.isLibrarySource && !seen.has(item)) {
           seen.add(item);
-          this.addFieldEntries(entries, item, item.cls, seen, objectClass, owners);
+          const holder = field.name.startsWith(ANONYMOUS_FIELD) ? owner : undefined;
+          this.addFieldEntries(entries, item, item.cls, seen, objectClass, owners, holder);
         }
         continue;
       }
@@ -202,9 +206,9 @@ class Snapshotter {
       if (!node) continue;
       let shown = name;
       const earlier = owners.get(name);
-      if (earlier && field.owner === objectClass) entries[`${earlier.name}::${name}`] = entries[name] as DisplayNode;
-      else if (earlier) shown = `${field.owner.name}::${name}`;
-      if (shown === name) owners.set(name, field.owner);
+      if (earlier && owner === objectClass) entries[`${earlier.name}::${name}`] = entries[name] as DisplayNode;
+      else if (earlier) shown = `${owner.name}::${name}`;
+      if (shown === name) owners.set(name, owner);
       this.take(shown.length);
       entries[shown] = node;
     }
@@ -387,6 +391,7 @@ function activeLocals(frame: Frame, hidesArgs: boolean): Map<string, { slot: Sto
 
 /** The fields that hold a base class's or an anonymous member's subobject, whose members a trace shows in its place. */
 const SUBOBJECT_FIELD = /^\0(?:base |virtual base |anonymous#)/;
+const ANONYMOUS_FIELD = '\0anonymous#';
 
 /** The name a trace shows a field under, or undefined for the compiler's own fields (such as a closure's `this`). */
 function shownFieldName(name: string): string | undefined {
