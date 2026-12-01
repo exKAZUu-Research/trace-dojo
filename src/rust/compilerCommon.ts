@@ -53,12 +53,15 @@ export function dropEvaluated(frame: Frame, error: unknown, evaluated: [Value, E
   const { dropper } = frame.runtime;
   if (!dropper || !(error instanceof ControlSignal || isProgramPanic(error))) return;
   frame.runtime.noteLeaving(error);
-  dropEach(
-    evaluated.toReversed(),
-    ([value, read]) => {
-      if (read.valueType && !read.borrowed) dropper.drop(value, runtimeType(read.valueType)(frame));
-    },
-    frame
+  const outgoing = error instanceof ControlSignal ? error.value : undefined;
+  frame.runtime.withOutgoingRoot(outgoing, () =>
+    dropEach(
+      evaluated.toReversed(),
+      ([value, read]) => {
+        if (read.valueType && !read.borrowed) dropper.drop(value, runtimeType(read.valueType)(frame));
+      },
+      frame
+    )
   );
 }
 
