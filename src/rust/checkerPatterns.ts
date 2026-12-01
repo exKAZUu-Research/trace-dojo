@@ -265,7 +265,6 @@ function derefForMatch(type: Type, mode: LocalVar['mode']): { t: Type; bindingMo
   return { t, bindingMode };
 }
 
-// code-gauge-allow functionCognitiveComplexity -- Binding modes, ref and mut follow rustc rules case by case.
 function bindingPattern(
   c: Checker,
   pattern: Extract<Pattern, { kind: 'binding' }>,
@@ -285,23 +284,31 @@ function bindingPattern(
   else checkVariantBinding(pattern, matched, mode, c.macroNames.written(pattern.name));
   const byRef = pattern.byRef && ref(type, pattern.byRef === 'refMut');
   const localType = byRef ?? (mode === 'move' ? type : ref(t, mode === 'refMut'));
+  c.annotations.bindings.set(pattern, bindPatternLocal(c, pattern, localType, mode));
+  if (pattern.sub && pattern.sub.kind !== 'rest') checkPatternPart(c, pattern.sub, type, mode);
+}
+
+function bindPatternLocal(
+  c: Checker,
+  pattern: Extract<Pattern, { kind: 'binding' }>,
+  localType: Type,
+  mode: LocalVar['mode']
+): LocalVar {
   const existing = c.orBindings?.get(pattern.name);
   if (existing) {
-    if (existing.mode !== mode || existing.mutable !== pattern.mutable) {
+    if ((existing.explicitRef ?? existing.mode) !== (pattern.byRef ?? mode) || existing.mutable !== pattern.mutable) {
       compileError(pattern.span, `| の各パターンで、${pattern.name} を同じ方法で束縛してください。`);
     }
     c.unifyOrError(pattern.span, existing.type, localType);
-    c.annotations.bindings.set(pattern, existing);
     (c.body.scopes.at(-1) as Map<string, LocalVar>).set(pattern.name, existing);
-    if (pattern.sub && pattern.sub.kind !== 'rest') checkPatternPart(c, pattern.sub, type, mode);
-    return;
+    return existing;
   }
   const local = c.declareLocal(pattern.name, localType, pattern.mutable, pattern.span, mode);
+  if (pattern.byRef) local.explicitRef = pattern.byRef;
   if (pattern.mutable && mode !== 'move') {
     compileError(pattern.span, '参照に合わせたパターンの名前には、mut を付けられません。');
   }
-  c.annotations.bindings.set(pattern, local);
-  if (pattern.sub && pattern.sub.kind !== 'rest') checkPatternPart(c, pattern.sub, type, mode);
+  return local;
 }
 
 /** A binding a default binding mode borrows for: one `mut` or `ref` may not modify in edition 2024. */

@@ -12,6 +12,7 @@ export interface LocalVar {
   owner: FnContext;
   isSelf?: boolean;
   mode: 'move' | 'ref' | 'refMut';
+  explicitRef?: 'ref' | 'refMut';
 }
 
 export interface FnContext {
