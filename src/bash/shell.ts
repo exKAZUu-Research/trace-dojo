@@ -107,10 +107,18 @@ function redirectsStandardInput(redirect: Redirect): boolean {
   return redirect.kind !== 'duplicate' || redirect.operator === '<&';
 }
 
-/** Whether a `while` condition is a lone `read`, which fails only once its input ends. */
-function isLoneRead(condition: readonly Statement[]): boolean {
+/**
+ * Whether a `while` condition is a lone `read` builtin, which fails only once its input ends; a function named `read`
+ * would have more to run after it.
+ */
+function isLoneRead(shell: Shell, condition: readonly Statement[]): boolean {
   const [only] = condition;
-  return condition.length === 1 && only.kind === 'command' && only.words[0]?.text === 'read';
+  return (
+    condition.length === 1 &&
+    only.kind === 'command' &&
+    only.words[0]?.text === 'read' &&
+    !shell.store.hasFunction('read')
+  );
 }
 
 /**
@@ -1069,7 +1077,7 @@ export class Shell implements ArithmeticHost {
         error instanceof CoprocessWaitSignal &&
         error.waitingLoop === undefined &&
         !statement.until &&
-        isLoneRead(statement.condition)
+        isLoneRead(this, statement.condition)
       ) {
         error.waitingLoop = statement;
         error.loopStatus = last.status;
