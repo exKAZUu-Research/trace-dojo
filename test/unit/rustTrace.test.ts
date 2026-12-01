@@ -240,7 +240,10 @@ test('a stale Rust reference disappears from the trace when its referent moves',
 
 test('macro locals keep learner spellings distinct in the trace and macro output', () => {
   const program = `macro_rules! inspect {
-    ($caller:ident) => {{ let x = 11; println!("{} {} {}", x, $caller, stringify!($caller)); }};
+    ($caller:ident) => {{
+        let x = 11;
+        println!("{} {} {}", x, $caller, stringify!($caller));
+    }};
 }
 fn main() {
     let x = 1;
@@ -249,8 +252,10 @@ fn main() {
     inspect!(x__hyg1);
     println!("{}", x__hyg0_1);
 }`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '11 2 x__hyg1\n3\n' });
-  expect(traceProgram('rust', program, program).finalVars).toEqual({ x: 1, x__hyg1: 2, x__hyg0_1: 3 });
+  const { traceItems, finalVars, stdout } = traceProgram('rust', program, program);
+  expect(stdout).toBe('11 2 x__hyg1\n3\n');
+  expect(traceItems.map(({ vars }) => vars)).toContainEqual({ x: 11, x__hyg1: 2, x__hyg0_1: 3 });
+  expect(finalVars).toEqual({ x: 1, x__hyg1: 2, x__hyg0_1: 3 });
 });
 
 test('a shadowing Rust binding replaces the previous trace display', () => {
