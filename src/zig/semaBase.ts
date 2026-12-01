@@ -2026,9 +2026,9 @@ function pointerPeerShape(
   to: PointerType
 ): { size: PointerType['size']; from: Type; to: Type } | undefined {
   if (from.size === to.size) return { size: to.size, from: from.child, to: to.child };
-  const coercion = POINTER_COERCIONS[`${pointerShapeOf(from, to.size === 'c')} ${to.size}`];
+  const coercion = pointerCoercionOf(from, to);
   if (coercion?.convert === 'retype') return { size: to.size, from: from.child, to: to.child };
-  if (to.size === 'many' && coercion?.element === 'arrayChild' && from.child.kind === 'array')
+  if (coercion?.element === 'arrayChild' && from.child.kind === 'array')
     return { size: to.size, from: from.child.child, to: to.child };
   return undefined;
 }

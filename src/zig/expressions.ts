@@ -1641,17 +1641,14 @@ export abstract class ExpressionCompiler extends SemaBase {
       return this.error(expression, `orelse の左は optional にしてください（${typeName(left.type)} 型です）。`);
     }
     this.checkMemoryHeader(left, expression);
+    if (left.known && left.value === NULL) return this.compile(expression.right, resultType);
     const forward = this.destructuringPayload(expression);
     if (forward) return this.forwardedOrelse(expression, left, child, forward);
-    // Zig does not analyze the right side of an `orelse` whose left side it knows holds a value.
-    if (left.known && left.value !== NULL) return known(child, optionalPayload(left.value), expression);
-    const right = left.known
-      ? this.compile(expression.right, child)
-      : this.underRuntimeCondition(() => this.compile(expression.right, child));
+    if (left.known) return known(child, optionalPayload(left.value), expression);
+    const right = this.underRuntimeCondition(() => this.compile(expression.right, child));
     const type =
       right.type.kind === 'noreturn' ? child : this.peerType([known(child, undefined, expression), right], expression);
     const otherwise = this.coerce(right, type, expression.right);
-    if (left.known) return otherwise;
     const leftResult = staticResultOf(left);
     if (leftResult && leftResult.value !== NULL)
       return this.coerce(this.derived(left, child, optionalPayload), type, expression);
@@ -1696,7 +1693,6 @@ export abstract class ExpressionCompiler extends SemaBase {
   ): TExpr {
     const fact = staticResultOf(left);
     if (fact && fact.value !== NULL) return forward(this.derived(left, child, optionalPayload));
-    if (left.known) return this.compile(expression.right, child);
     const right = this.underRuntimeCondition(() => this.compile(expression.right, child));
     const slot = this.localSlot();
     const ready = forward(runtime(child, (frame) => frame.slots[slot], expression.left));
