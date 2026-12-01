@@ -7,7 +7,7 @@
 
 import type { StepMeter } from './budget';
 import { rejectUnsupportedBracketClass } from './capabilities';
-import { charactersOf, POSIX_CHARACTER_CLASSES } from './characters';
+import { charactersOf, lowerCase, POSIX_CHARACTER_CLASSES } from './characters';
 import { type ExtendedNode, ExtendedPattern } from './extendedPattern';
 
 type BracketSpec =
@@ -88,13 +88,8 @@ export function compileGlob(pattern: string, spend: StepMeter, mode: PatternMode
 
 /** An atom that also matches the other case of each character it matches. */
 function foldAtom(atom: GlobAtom): GlobAtom {
-  if (atom.kind === 'char') {
-    const specs: BracketSpec[] = [...new Set([atom.c, atom.c.toLowerCase(), atom.c.toUpperCase()])].map((c) => ({
-      kind: 'char',
-      c,
-    }));
-    return { kind: 'bracket', negated: false, specs };
-  }
+  if (atom.kind === 'char')
+    return { kind: 'bracket', negated: false, specs: [{ kind: 'char', c: atom.c }], fold: true };
   return atom.kind === 'bracket' ? { ...atom, fold: true } : atom;
 }
 
@@ -551,13 +546,14 @@ function matchesAtom(atom: GlobAtom, ch: string): boolean {
   if (atom.kind === 'any' || atom.kind === 'star') return true;
   if (atom.kind === 'char') return ch === atom.c;
   const candidates = atom.fold ? [ch, ch.toLowerCase(), ch.toUpperCase()] : [ch];
-  // Bash folds case for the characters and ranges of a bracket expression, but a class such as `[:upper:]` tests the
-  // character itself.
-  const hit = atom.specs.some((spec) =>
-    spec.kind === 'char' || spec.kind === 'range'
+  // Bash folds case for the characters and ranges of a bracket expression, comparing characters by their lowercase on
+  // both sides as its `towlower` does, but a class such as `[:upper:]` tests the character itself.
+  const hit = atom.specs.some((spec) => {
+    if (spec.kind === 'char' && atom.fold) return lowerCase(ch) === lowerCase(spec.c);
+    return spec.kind === 'char' || spec.kind === 'range'
       ? candidates.some((candidate) => matchesSpec(spec, candidate))
-      : matchesSpec(spec, ch)
-  );
+      : matchesSpec(spec, ch);
+  });
   return hit !== atom.negated;
 }
 
