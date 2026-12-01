@@ -89,10 +89,11 @@ export abstract class PointerEvaluator extends AsyncExecutor {
         const text = stringText(value as string);
         const block = this.runtime.memory.allocate({
           elementType: this.runtime.library.specials.get('char')?.declaredType as Type,
-          length: text.length,
+          // .NET keeps a '\0' after every string's characters, which a pointer to them may read.
+          length: text.length + 1,
           // A string's characters may be read through the pointer; this grader does not let a program change them.
           // oxlint-disable-next-line unicorn/prefer-code-point -- A char is one UTF-16 code unit.
-          get: (index) => text.charCodeAt(index),
+          get: (index) => (index < text.length ? text.charCodeAt(index) : 0),
           set: undefined,
         });
         return new CsPointer(block, 0);
