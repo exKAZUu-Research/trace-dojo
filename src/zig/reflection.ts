@@ -311,7 +311,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   }
 
   /** `@field(object, "name")` as the field access `object.name`, which may also be assigned to. */
-  protected fieldExpression(expression: ExpressionOf<'builtinCall'>): Expression {
+  protected fieldExpression(expression: ExpressionOf<'builtinCall'>): ExpressionOf<'field'> {
     return {
       kind: 'field',
       row: expression.row,

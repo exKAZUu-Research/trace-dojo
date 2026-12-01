@@ -164,6 +164,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   protected abstract compileCatch(expression: ExpressionOf<'catch'>, resultType: Type | undefined): TExpr;
   protected abstract localSlot(): number;
   protected abstract langMember(name: string, span: Span): Type;
+  protected abstract fieldExpression(expression: ExpressionOf<'builtinCall'>): ExpressionOf<'field'>;
 
   compile(expression: Expression, resultType?: Type): TExpr {
     this.compilationBudget.spend();
@@ -806,13 +807,22 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   private validateComptimeLoad(expression: TExpr, load = true): TExpr {
-    if (load && this.requiresComptime(expression.type, expression.span) && !staticResultOf(expression))
+    if (
+      load &&
+      !staticResultOf(expression) &&
+      this.requiresComptime(expression.type, expression.span) &&
+      !this.runsAtCompileTime(expression.span)
+    )
       this.error(expression.span, 'コンパイルのときだけの型は、実行時のポインタから読み出せません。');
     return expression;
   }
 
   protected compileLocation(expression: Expression, resultType?: Type): TExpr {
     if (expression.kind === 'paren') return this.compileLocation(expression.operand, resultType);
+    if (expression.kind === 'builtinCall' && expression.name === '@field' && expression.args.length === 2) {
+      this.spendCompilation();
+      return this.fieldAccess(this.fieldExpression(expression), false);
+    }
     if (expression.kind === 'field' || expression.kind === 'index') {
       this.compilationBudget.spend();
       return expression.kind === 'field' ? this.fieldAccess(expression, false) : this.index(expression, false);

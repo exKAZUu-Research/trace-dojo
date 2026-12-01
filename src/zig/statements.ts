@@ -575,7 +575,7 @@ export abstract class StatementCompiler extends CallCompiler {
         // Zig stores an anonymous literal reached through parentheses, branches, and block breaks element by element,
         // so its later elements see what earlier targets stored; any other value is computed once, as here.
         if (!reachesAnonymousLiteral(statement.value)) {
-          const { type } = this.compile(destination);
+          const { type } = this.compileLocation(destination);
           this.refuseComptimeStoreUnderRuntimeCondition(variable, target);
           const element = this.elementOf(value, index, elementTypes[index], isArray, statement);
           this.storeComptimeCell(destination, this.coerce(element, type, target), variable);
@@ -804,7 +804,7 @@ export abstract class StatementCompiler extends CallCompiler {
     type: Type;
     expression: TExpr;
   } {
-    const expression = this.compile(target);
+    const expression = this.compileLocation(target);
     const place = expression.place;
     if (!place) return this.error(target, 'この式には代入できません。');
     if (place.isConst) {
@@ -1015,7 +1015,7 @@ export abstract class StatementCompiler extends CallCompiler {
    * compile time: a call to a runtime function gives a runtime value even when its arguments are known.
    */
   private comptimeStoredValue(target: Expression, value: Expression, variable: LocalBinding): TExpr {
-    const { type } = this.compile(target);
+    const { type } = this.compileLocation(target);
     const stored = this.coerce(this.compile(value, type), type, value);
     this.requireComptimeOperand(stored, variable);
     // The value's own code may use locals of the function, such as a block's, which compile-time evaluation cannot read.
@@ -2985,17 +2985,6 @@ export abstract class StatementCompiler extends CallCompiler {
     if (!this.runsAtCompileTime(value.span) && !knownControl && !staticResultOf(value))
       this.rejectRuntimeComptime(value.type, value.span);
     return value;
-  }
-
-  /**
-   * Whether the code being compiled is code the compiler runs: a comptime block's, or the body of a function whose
-   * return type only the compiler holds, which every call runs at compile time.
-   */
-  private runsAtCompileTime(span: Span): boolean {
-    const instance = this.analyzedFunction();
-    return (
-      this.context.comptimeDepth > 0 || (instance !== undefined && this.requiresComptime(instance.returnType, span))
-    );
   }
 
   private rejectRuntimeComptime(type: Type, span: Span): void {

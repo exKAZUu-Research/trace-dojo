@@ -429,6 +429,13 @@ export abstract class SemaBase implements SemaApi {
     return this.context.comptimeDepth > 0 && (!this.context.comptimeStore || this.context.comptimeStore === variable);
   }
 
+  protected runsAtCompileTime(span: Span): boolean {
+    const instance = this.analyzedFunction();
+    return (
+      this.context.comptimeDepth > 0 || (instance !== undefined && this.requiresComptime(instance.returnType, span))
+    );
+  }
+
   /** The `comptime var` an expression lies in, or that the pointer or slice it is known to be refers into. */
   protected comptimeVarOf(expression: TExpr): LocalBinding | undefined {
     if (expression.place?.comptimeVar) return expression.place.comptimeVar;
