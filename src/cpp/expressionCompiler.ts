@@ -2571,7 +2571,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       if (expr.functions) {
         const [fn, ...others] = expr.functions.candidates;
         if (others.length > 0) return this.error(operand.row, `${expr.functions.name} はオーバーロードされています。`);
-        return functionTypeOf(fn);
+        // `&f` keeps the overload set of `f` until a target type chooses one, so its type is formed here.
+        const isAddress = operand.type === 'pointer_expression' && tokenOf(operand, ['&']) === '&';
+        return isAddress ? pointerTo(functionTypeOf(fn)) : functionTypeOf(fn);
       }
       return this.decltypeOfValue(expr);
     } finally {

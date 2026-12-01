@@ -35,8 +35,30 @@ struct default_delete<T[]> {
   void operator()(T* p) const { delete[] p; }
 };
 
+// A class deleter is a base, which takes no room when empty as libc++'s compressed pair does; a function pointer is a
+// member.
+template <class D, bool = is_class<D>::value>
+class __deleter_holder : private D {
+public:
+  constexpr __deleter_holder() = default;
+  template <class E>
+  constexpr __deleter_holder(E&& d) : D(std::forward<E>(d)) {}
+  constexpr D& __deleter() noexcept { return *this; }
+  constexpr const D& __deleter() const noexcept { return *this; }
+};
+template <class D>
+class __deleter_holder<D, false> {
+  D __d{};
+
+public:
+  constexpr __deleter_holder() = default;
+  constexpr __deleter_holder(D d) : __d(d) {}
+  constexpr D& __deleter() noexcept { return __d; }
+  constexpr const D& __deleter() const noexcept { return __d; }
+};
+
 template <class T, class D = default_delete<T>>
-class unique_ptr : private D {
+class unique_ptr : private __deleter_holder<D> {
   T* __ptr = nullptr;
   template <class, class> friend class unique_ptr;
 
@@ -48,11 +70,13 @@ public:
   constexpr unique_ptr() noexcept {}
   constexpr unique_ptr(nullptr_t) noexcept {}
   explicit unique_ptr(T* p) noexcept : __ptr(p) {}
-  unique_ptr(T* p, const D& d) noexcept : D(d), __ptr(p) {}
-  unique_ptr(unique_ptr&& other) noexcept : D(std::move(other.get_deleter())), __ptr(other.release()) {}
+  unique_ptr(T* p, const D& d) noexcept : __deleter_holder<D>(d), __ptr(p) {}
+  unique_ptr(unique_ptr&& other) noexcept
+      : __deleter_holder<D>(std::move(other.get_deleter())), __ptr(other.release()) {}
   template <class U, class E>
     requires(is_convertible_v<U*, T*>)
-  unique_ptr(unique_ptr<U, E>&& other) noexcept : D(std::move(other.get_deleter())), __ptr(other.release()) {}
+  unique_ptr(unique_ptr<U, E>&& other) noexcept
+      : __deleter_holder<D>(std::move(other.get_deleter())), __ptr(other.release()) {}
   unique_ptr(const unique_ptr&) = delete;
   ~unique_ptr() { reset(); }
 
@@ -94,15 +118,15 @@ public:
   }
 
   T* get() const noexcept { return __ptr; }
-  D& get_deleter() noexcept { return *this; }
-  const D& get_deleter() const noexcept { return *this; }
+  D& get_deleter() noexcept { return this->__deleter(); }
+  const D& get_deleter() const noexcept { return this->__deleter(); }
   explicit operator bool() const noexcept { return __ptr != nullptr; }
   add_lvalue_reference_t<T> operator*() const { return *__ptr; }
   T* operator->() const noexcept { return __ptr; }
 };
 
 template <class T, class D>
-class unique_ptr<T[], D> : private D {
+class unique_ptr<T[], D> : private __deleter_holder<D> {
   T* __ptr = nullptr;
 
 public:
@@ -113,7 +137,9 @@ public:
   constexpr unique_ptr() noexcept {}
   constexpr unique_ptr(nullptr_t) noexcept {}
   explicit unique_ptr(T* p) noexcept : __ptr(p) {}
-  unique_ptr(unique_ptr&& other) noexcept : D(std::move(other.get_deleter())), __ptr(other.release()) {}
+  unique_ptr(T* p, const D& d) noexcept : __deleter_holder<D>(d), __ptr(p) {}
+  unique_ptr(unique_ptr&& other) noexcept
+      : __deleter_holder<D>(std::move(other.get_deleter())), __ptr(other.release()) {}
   unique_ptr(const unique_ptr&) = delete;
   ~unique_ptr() { reset(); }
 
@@ -146,8 +172,8 @@ public:
   }
 
   T* get() const noexcept { return __ptr; }
-  D& get_deleter() noexcept { return *this; }
-  const D& get_deleter() const noexcept { return *this; }
+  D& get_deleter() noexcept { return this->__deleter(); }
+  const D& get_deleter() const noexcept { return this->__deleter(); }
   explicit operator bool() const noexcept { return __ptr != nullptr; }
   T& operator[](unsigned long i) const { return __ptr[i]; }
 };

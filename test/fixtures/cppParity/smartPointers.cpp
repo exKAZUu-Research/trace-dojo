@@ -25,6 +25,10 @@ struct Link {
   int v;
   std::unique_ptr<Link> next;
 };
+void closeLink(Link* link) {
+  std::cout << "close " << link->v << "\n";
+  delete link;
+}
 struct Shape {
   virtual ~Shape() = default;
   virtual double area() const = 0;
@@ -97,4 +101,10 @@ int main() {
   auto head = std::make_unique<Link>(Link{1, std::make_unique<Link>(Link{2, nullptr})});
   head = std::move(head->next);
   std::cout << head->v << (head->next == nullptr) << "\n";
+  {
+    std::unique_ptr<Link, decltype(&closeLink)> closing(new Link{3, nullptr}, closeLink);
+    std::unique_ptr<Link, void (*)(Link*)> other(new Link{4, nullptr}, &closeLink);
+    closing = std::move(other);
+    std::cout << closing->v << sizeof(closing) << "\n";
+  }
 }
