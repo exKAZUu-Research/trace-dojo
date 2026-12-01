@@ -31,7 +31,7 @@ import type {
 } from './ast';
 import { checkImplLifetimeBounds } from './boundOutlives';
 import { derivedTraits } from './derives';
-import { checkVariantNames, defaultVariant, discriminants } from './enumItems';
+import { checkVariantNames, defaultVariant, discriminants, importedVariant } from './enumItems';
 import { argumentFor, deferDefault, lowerArrayType, lowerConstArg, withDefaultArgs, withDefaults } from './genericArgs';
 import { checkImplMethods, checkImplSafety, resolveReceiver } from './implChecks';
 import { Unifier } from './infer';
@@ -1077,10 +1077,7 @@ function globBinding(
     if (!found || !visibleFrom(found.visibleWithin, module)) return undefined;
     return { ...found, visibleWithin: narrowerScope(found.visibleWithin, glob.visibleWithin) };
   }
-  if (target.kind !== 'adt' || target.def.kind !== 'enum' || ns !== 'value') return undefined;
-  const variant = variantOf(target.def, name, span);
-  if (!variant) return undefined;
-  return { binding: { kind: 'ctor', def: target.def, variant: variant.index }, visibleWithin: glob.visibleWithin };
+  return ns === 'value' ? importedVariant(target, name, span, glob.visibleWithin) : undefined;
 }
 
 function sameGlobBinding(a: TypeBinding | ValueBinding, b: TypeBinding | ValueBinding): boolean {
@@ -1115,6 +1112,7 @@ function resolveImport(module: Module, entry: Import): void {
       if (!types && !values && !macro && !isStdMacroPath(path)) {
         compileError(span, `use ${path.join('::')} の ${last} が見つかりません。`);
       }
+      if (macro) scopedImport(macro, entry);
       if (types) entry.types = scopedImport(types, entry);
       if (values) entry.values = scopedImport(values, entry);
     }
@@ -1136,7 +1134,7 @@ function scopedImport<T>(source: Entry<T>, target: Import): Entry<T> {
 function resolveImportedName(
   module: Module,
   entry: Import
-): { types?: Entry<TypeBinding>; values?: Entry<ValueBinding>; macro?: boolean } {
+): { types?: Entry<TypeBinding>; values?: Entry<ValueBinding>; macro?: Entry<true> } {
   const { path, span } = entry;
   const last = path.at(-1) as string;
   const parent = path.length > 1 ? resolveTypePath(path.slice(0, -1), module, span) : undefined;
@@ -1144,7 +1142,7 @@ function resolveImportedName(
     return {
       types: lookupTypeEntry(module, last, span, entry),
       values: lookupValueEntry(module, last, span, entry),
-      macro: module.macroExports?.has(last),
+      macro: module.macroExports?.has(last) ? { binding: true, visibleWithin: undefined } : undefined,
     };
   }
   if (parent.kind === 'mod') {
@@ -1154,22 +1152,16 @@ function resolveImportedName(
     const valueEntry = found && isInternalStdHelper(found.binding) ? undefined : found;
     if (!typeEntry && !valueEntry && parent.module.isStd && !isStdMacroPath(path))
       unavailableStdItem([...parent.module.path.split('::'), last], span);
-    checkVisible(typeEntry, module, last, span);
-    checkVisible(valueEntry, module, last, span);
-    return { types: typeEntry, values: valueEntry, macro: parent.module.macroExports?.has(last) };
+    const macro = parent.module.macroExports?.has(last)
+      ? { binding: true as const, visibleWithin: parent.module.imports.get(last)?.visibleWithin }
+      : undefined;
+    for (const binding of [typeEntry, valueEntry, macro]) checkVisible(binding, module, last, span);
+    return { types: typeEntry, values: valueEntry, macro };
   }
-  if (parent.kind === 'adt' && parent.def.kind === 'enum') {
-    const variant = variantOf(parent.def, last, span);
-    if (variant) {
-      return {
-        values: { binding: { kind: 'ctor', def: parent.def, variant: variant.index }, visibleWithin: undefined },
-      };
-    }
-  }
-  return {};
+  return { values: importedVariant(parent, last, span) };
 }
 
-function checkVisible<T>(entry: Entry<T> | undefined, from: Module, name: string, span: Span): void {
+function checkVisible(entry: Entry<unknown> | undefined, from: Module, name: string, span: Span): void {
   if (!entry || visibleFrom(entry.visibleWithin, from)) return;
   compileError(span, `${name} は非公開です（pub が付いていません）。`);
 }

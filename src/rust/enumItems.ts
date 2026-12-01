@@ -1,6 +1,6 @@
-import type { EnumItem } from './ast';
+import type { EnumItem, Span } from './ast';
 import { constInteger, refuseConstInType } from './constExpressions';
-import { compileError, type TypeScope } from './items';
+import { compileError, type Module, type TypeBinding, type TypeScope, type ValueBinding, variantOf } from './items';
 import { intMax, intMin, type IntName, intType } from './types';
 
 /** The variant that `#[derive(Default)]` makes, marked `#[default]`, checked as rustc does. */
@@ -77,4 +77,16 @@ function checkDiscriminantRange(variant: EnumItem['variants'][number], discrimin
     variant.discriminant?.span ?? variant.span,
     `列挙子 ${variant.name} の値が ${repr} の範囲外です${code}。`
   );
+}
+
+export function importedVariant(
+  target: TypeBinding,
+  name: string,
+  span: Span,
+  visibleWithin?: Module
+): { binding: ValueBinding; visibleWithin: Module | undefined } | undefined {
+  if (target.kind !== 'adt' || target.def.kind !== 'enum') return undefined;
+  const variant = variantOf(target.def, name, span);
+  if (!variant) return undefined;
+  return { binding: { kind: 'ctor', def: target.def, variant: variant.index }, visibleWithin };
 }
