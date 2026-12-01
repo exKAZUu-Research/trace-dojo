@@ -424,8 +424,13 @@ function duration(value: Value): bigint {
 
 const NANOS = 1_000_000_000n;
 
-/** `Duration`'s `Debug`: `1.5s`, `250ms`, `10µs`, or `7ns`, with no trailing zeros. */
-export function durationDebug(value: Value, precision: number | undefined): string {
+export function durationDebug(
+  value: Value,
+  precision: number | undefined,
+  plus: boolean,
+  checkLength: (length: number) => void
+): string {
+  const sign = plus ? '+' : '';
   const nanos = duration(value);
   const [unit, scale] =
     nanos >= NANOS
@@ -440,15 +445,19 @@ export function durationDebug(value: Value, precision: number | undefined): stri
       .toString()
       .padStart(scale.toString().length - 1, '0')
       .replace(/0+$/, '');
-    return `${nanos / scale}${fraction ? `.${fraction}` : ''}${unit}`;
+    return `${sign}${nanos / scale}${fraction ? `.${fraction}` : ''}${unit}`;
   }
   // The digits past the precision round half to even, as std's `Debug` does.
-  const step = 10n ** BigInt(precision);
+  const digits = Math.min(precision, scale.toString().length - 1);
+  const step = 10n ** BigInt(digits);
   const kept = (nanos * step) / scale;
   const twice = 2n * ((nanos * step) % scale);
   const rounded = twice > scale || (twice === scale && kept % 2n === 1n) ? kept + 1n : kept;
-  const fraction = (rounded % step).toString().padStart(precision, '0');
-  return `${rounded / step}${precision > 0 ? `.${fraction}` : ''}${unit}`;
+  const whole = sign + String(rounded / step);
+  checkLength(whole.length + unit.length + (precision > 0 ? 1 + precision : 0));
+  if (precision === 0) return whole + unit;
+  const fraction = (rounded % step).toString().padStart(digits, '0').padEnd(precision, '0');
+  return `${whole}.${fraction}${unit}`;
 }
 
 function threadId(ctx: NativeContext, id: number): Value {

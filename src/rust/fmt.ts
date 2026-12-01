@@ -449,9 +449,8 @@ export class Formatter {
         throw new UnsupportedFormat('生ポインタの {:?} による表示');
       }
       case 'Duration': {
-        // The precision is the number of fraction digits, which the text already has.
-        const sign = spec.sign === '+' ? '+' : '';
-        return padString(sign + durationDebug(v, spec.precision), { ...spec, precision: undefined }, write);
+        const text = durationDebug(v, spec.precision, spec.sign === '+', (length) => this.hooks.allocateString(length));
+        return pad(text, spec, '<', write);
       }
       case 'CStr': {
         // std writes it with `write_str`, which ignores the width and the precision.
