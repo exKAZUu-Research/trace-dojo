@@ -85,11 +85,12 @@ import { lowerGenericBounds, lowerInAnyOrder, typeParamBoundSteps, wherePredicat
 
 /** A trait's associated type as declared, before its bounds are lowered. */
 function assocTypeDef(assoc: TraitItem['assocTypes'][number], trait: TraitDef, module: Module): AssocTypeDef {
+  const params = declareTypeParams(assoc.generics, module, trait.params);
   return {
     name: assoc.name,
     bounds: [],
-    projection: projectionDef(trait, assoc.name, module),
-    params: declareTypeParams(assoc.generics, module, trait.params),
+    projection: projectionDef(trait, assoc.name, module, params),
+    params,
     maybeUnsized: assoc.bounds.some((bound) => bound.kind === 'maybeSized') || undefined,
     outlives: assoc.bounds.flatMap((bound) =>
       bound.kind === 'static' ? ["'static"] : bound.kind === 'lifetime' ? [bound.name] : []

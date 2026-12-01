@@ -193,14 +193,12 @@ export function boundAssocType(
 }
 
 /** The pseudo-type that stands for an associated type of a trait on a type. */
-export function projectionDef(trait: TraitDef, name: string, module: Module): AdtDef {
+export function projectionDef(trait: TraitDef, name: string, module: Module, associated: TypeParam[]): AdtDef {
   return {
     name: `${trait.name}::${name}`,
     path: `${trait.path}::${name}`,
     kind: 'struct',
-    // Its arguments are the type it is of and the trait's arguments, which every pass that reads an ADT's
-    // parameters then sees.
-    params: [trait.self, ...trait.params],
+    params: [trait.self, ...trait.params, ...associated],
     variants: [],
     derives: new Set(),
     span: trait.span ?? { row: 0, col: 1 },
@@ -213,7 +211,10 @@ export function projectionDef(trait: TraitDef, name: string, module: Module): Ad
 export function projectionOf(trait: TraitDef, name: string, self: Type, args?: Type[]): Type {
   const assoc = trait.assocTypes.get(name);
   if (!assoc) throw new Error(`Unknown associated type ${trait.name}::${name}`);
-  return adt(assoc.projection, [self, ...(args ?? trait.params.map((param): Type => ({ kind: 'param', param })))]);
+  return adt(assoc.projection, [
+    self,
+    ...(args ?? assoc.projection.params.slice(1).map((param): Type => ({ kind: 'param', param }))),
+  ]);
 }
 
 /** `I::Item` of a type parameter bounded by `Iterator` or `IntoIterator`. */
