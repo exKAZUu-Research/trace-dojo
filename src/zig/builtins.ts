@@ -256,6 +256,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       case '@floatCast': {
         const target = this.castTarget(expression, resultType, 'float');
         const operand = this.compile(args[0]);
+        if (operand.type.kind === 'noreturn') return operand;
         if (operand.type.kind !== 'float' && operand.type.kind !== 'comptime_float') {
           this.error(args[0], `@floatCast は浮動小数点数にだけ使えます（${typeName(operand.type)} 型です）。`);
         }
@@ -266,6 +267,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       case '@floatFromInt': {
         const target = this.castTarget(expression, resultType, 'float');
         const operand = this.compile(args[0]);
+        if (operand.type.kind === 'noreturn') return operand;
         if (operand.type.kind !== 'int' && operand.type.kind !== 'comptime_int') {
           this.error(args[0], `@floatFromInt は整数にだけ使えます（${typeName(operand.type)} 型です）。`);
         }
@@ -302,8 +304,9 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
         return this.derived(operand, target, (value) => intFromFloat(value as AnyFloat, target));
       }
       case '@intFromBool': {
-        const operand = this.coerce(this.compile(args[0], BOOL), BOOL, args[0]);
-        return this.derived(operand, intType(false, 1), (value) => (value ? 1n : 0n));
+        const operand = this.compile(args[0], BOOL);
+        if (operand.type.kind === 'noreturn') return operand;
+        return this.derived(this.coerce(operand, BOOL, args[0]), intType(false, 1), (value) => (value ? 1n : 0n));
       }
       case '@divTrunc':
       case '@divFloor':
@@ -358,6 +361,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       case '@intFromEnum': {
         const operand = this.compile(args[0]);
         const type = operand.type;
+        if (type.kind === 'noreturn') return operand;
         if (type.kind === 'union' && type.tagType) {
           const tagType = type.tagType;
           const tags = this.enumFields(tagType);
@@ -374,6 +378,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
         const fields = enumLookup(this.enumFields(target), () => this.spendCompilation()).byValue;
         const tagType = target.tagType as IntType;
         const operand = this.compile(args[0], tagType);
+        if (operand.type.kind === 'noreturn') return operand;
         if (!isIntegerType(operand.type)) this.error(args[0], '@enumFromInt の引数は整数にしてください。');
         if (operand.known && !fitsInt(operand.value as bigint, tagType))
           this.error(args[0], `enum ${typeName(target)} の整数型で値を表せません。`);
@@ -397,6 +402,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       }
       case '@errorName': {
         const operand = this.compile(args[0]);
+        if (operand.type.kind === 'noreturn') return operand;
         if (operand.type.kind !== 'error_set')
           this.error(args[0], `@errorName はエラーの値にだけ使えます（${typeName(operand.type)} 型です）。`);
         return this.derived(operand, NAME_SLICE, (value, frame) => this.nameSlice((value as ErrorValue).name, frame));
@@ -462,6 +468,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     if (!target || (target.kind !== 'error_set' && target.kind !== 'error_union'))
       return this.error(expression, '@errorCast には、結果の型が要ります。');
     const operand = this.compile(expression.args[0]);
+    if (operand.type.kind === 'noreturn') return operand;
     if (operand.type.kind !== 'error_set' && operand.type.kind !== 'error_union')
       return this.error(expression, '@errorCast には、エラー集合かエラー共用体の値を渡してください。');
     if (operand.type.kind === 'error_union') {
@@ -875,6 +882,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   private tagName(expression: ExpressionOf<'builtinCall'>): TExpr {
     const operand = this.compile(expression.args[0]);
     const type = operand.type;
+    if (type.kind === 'noreturn') return operand;
     if (type.kind === 'enum_literal') {
       return this.derived(operand, NAME_SLICE, (value, frame) =>
         this.nameSlice((value as { name: string }).name, frame)

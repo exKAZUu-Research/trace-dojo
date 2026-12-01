@@ -335,6 +335,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const { name, args } = expression;
     this.builtinArity(expression, 1);
     const operand = this.compile(args[0]);
+    if (operand.type.kind === 'noreturn') return operand;
     const pointer = operand.type.kind === 'optional' ? operand.type.child : operand.type;
     if (pointer.kind !== 'pointer')
       return this.error(args[0], `${name} にはポインタを渡してください（${typeName(operand.type)} 型です）。`);

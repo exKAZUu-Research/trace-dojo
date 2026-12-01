@@ -4711,6 +4711,25 @@ pub fn main() void {
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '4 4 3 2' });
 });
 
+test.each([
+  ['@floatCast', 'f32', 'f32'],
+  ['@floatFromInt', 'u8', 'f32'],
+  ['@enumFromInt', 'u8', 'E'],
+  ['@intFromBool', 'bool', 'u8'],
+  ['@constCast', '*const u8', '*u8'],
+])('%s propagates a terminal operand without converting it', (builtin, payload, result) => {
+  const source = `const std = @import("std");
+const E = enum(u8) { first };
+fn convert() error{Missing}!${result} {
+    const input: error{Missing}!${payload} = error.Missing;
+    return ${builtin}(try input);
+}
+pub fn main() void {
+    _ = convert() catch |err| { std.debug.print("{s}", .{@errorName(err)}); return; };
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
+});
+
 test('known floats coerce exactly to narrower floats and integral destinations', () => {
   const source = `const std=@import("std");const k:f64=0.25;fn f(x:f32)f32{return x;}pub fn main()void{const a:f64=0.5;const b:f32=a;const c:f64=3;const d:i32=c;var x:f16=k;x+=1;std.debug.print("{d} {d} {} {d} {d}",.{b,f(a),d,x,@as(f32,@as(f128,0.125))});}`;
   expect(executeProgram('zig', source)).toMatchObject({
