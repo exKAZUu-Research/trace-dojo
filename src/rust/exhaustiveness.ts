@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- Pattern lowering, specialization and witnesses share the private pattern representation.
 import { type ExecutionBudget, ExecutionLimitError } from '../interpreter/limits';
 import type { Annotations } from './annotations';
-import type { Pattern } from './ast';
+import type { Expr, Pattern } from './ast';
 import type { Known } from './constLint';
 import { escapeDebug } from './fmt';
 import { normalize } from './infer';
@@ -39,12 +39,7 @@ export function lowerPattern(pattern: Pattern, annotations: Annotations, budget:
       return pattern.sub ? lowerPattern(pattern.sub, annotations, budget) : ANY;
     }
     case 'lit': {
-      const { expr } = pattern;
-      if (expr.kind === 'bool') return { kind: 'ctor', ctor: String(expr.value), args: [] };
-      if (expr.kind === 'int') return { kind: 'range', lo: expr.value, hi: expr.value };
-      if (expr.kind === 'char') return pointRange(expr.value);
-      const value = expr.kind === 'float' || expr.kind === 'str' ? String(expr.value) : '';
-      return { kind: 'ctor', ctor: `lit:${value}`, args: [] };
+      return lowerLiteral(pattern.expr, budget);
     }
     case 'range': {
       return lowerRange(pattern, annotations);
@@ -96,6 +91,29 @@ export function lowerPattern(pattern: Pattern, annotations: Annotations, budget:
       return { kind: 'or', alts: pattern.alternatives.map((alt) => lowerPattern(alt, annotations, budget)) };
     }
   }
+}
+
+function lowerLiteral(expr: Expr, budget: ExecutionBudget): Pat {
+  if (expr.kind === 'bool') return { kind: 'ctor', ctor: String(expr.value), args: [] };
+  if (expr.kind === 'int') return { kind: 'range', lo: expr.value, hi: expr.value };
+  if (expr.kind === 'char') return pointRange(expr.value);
+  if (expr.kind === 'ref') {
+    const bytes = expr.operand;
+    if (bytes.kind === 'array') {
+      budget.spend(bytes.elems.length);
+      return {
+        kind: 'slice',
+        prefix: bytes.elems.map((byte) => lowerLiteral(byte, budget)),
+        suffix: [],
+        variable: false,
+      };
+    }
+    if (bytes.kind === 'arrayRepeat' && bytes.count.kind === 'int' && bytes.count.value === 0n) {
+      return { kind: 'slice', prefix: [], suffix: [], variable: false };
+    }
+  }
+  const value = expr.kind === 'float' || expr.kind === 'str' ? String(expr.value) : '';
+  return { kind: 'ctor', ctor: `lit:${value}`, args: [] };
 }
 
 /** A constant in a pattern (`MAX`, `u8::MAX`); a `char` one is a code point of the ranges a `char` match splits. */

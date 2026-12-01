@@ -4340,6 +4340,18 @@ test('drops an ordinary empty-array repeat operand before evaluating the next tu
   });
 });
 
+test('byte-string literal patterns cover empty and nonempty Rust byte arrays', () => {
+  const program = rustMain(
+    String.raw`let empty: &[u8; 0] = b"";
+     let b"" = empty;
+     println!("{} {}", classify(b"\0"), classify(b"A"));`,
+    String.raw`fn classify(bytes: &[u8; 1]) -> i32 { match bytes { b"\0" => 0, [1..=255] => 1 } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 1\n' });
+  const uncovered = rustMain('let bytes: &[u8] = b""; let b"" = bytes;');
+  expect(executeProgram('rust', uncovered)).toMatchObject({ kind: 'compileError' });
+});
+
 test('array constants cover the same cases as written slice patterns in Rust matches', () => {
   const program = rustMain(
     `let a = match [true] { YES => 1, [false] => 2 };
