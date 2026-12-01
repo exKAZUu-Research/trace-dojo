@@ -88,4 +88,9 @@ export interface ClassOperations {
   assign: (frame: Frame, target: Value, source: Value) => Value | void;
   /** Runs the destructor of an object and of its members, when one of them has any effect. */
   destroy?: (frame: Frame, object: Value) => void;
+  /**
+   * Moves an object that a member-wise move would not move: into a new object, as the move constructor does, or into
+   * an existing `target`, as the move assignment operator does.
+   */
+  move?: (source: Value, target?: Value) => Value;
 }

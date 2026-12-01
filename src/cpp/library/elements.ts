@@ -61,7 +61,7 @@ export interface ElementOperations {
 type ElementUse = 'copy' | 'assign' | 'relocate' | 'swap';
 
 type MoveConstruction =
-  | { kind: 'copy' | 'string' | 'sequence' | 'members' }
+  | { kind: 'copy' | 'string' | 'sequence' | 'members' | 'library' }
   | { kind: 'array'; array: NonNullable<LibraryClass['aggregateArray']> }
   /** A move constructor the program writes, which the library calls. */
   | { kind: 'program'; constructor: FunctionInfo };
@@ -215,7 +215,7 @@ export function canTransferElementStorage(type: Type): boolean {
   if (move.kind === 'program') return move.constructor.isNoexcept || cannotCopy;
   if (cannotCopy) return move.kind !== 'copy';
   if (move.kind === 'copy') return canCopyWithoutThrow(type);
-  if (move.kind === 'string' || move.kind === 'sequence') return true;
+  if (move.kind === 'string' || move.kind === 'sequence' || move.kind === 'library') return true;
   if (move.kind === 'array') return canTransferElementStorage(move.array.type);
   return (
     (!cls.base || canTransferElementStorage(classType(cls.base))) &&
@@ -229,6 +229,7 @@ export function moveConstruction(type: ClassType): MoveConstruction {
   if (cls.library?.kind === 'string') return { kind: 'string' };
   if (ownsMovableSequence(type)) return { kind: 'sequence' };
   if (cls.library?.aggregateArray) return { kind: 'array', array: cls.library.aggregateArray };
+  if (cls.operations?.move) return { kind: 'library' };
   const constructor = writtenMove(cls, cls.constructors);
   if (constructor) return { kind: 'program', constructor };
   return { kind: canMoveFields(cls) || cls.hasDefaultedMoveConstructor ? 'members' : 'copy' };
@@ -267,6 +268,7 @@ export function constructElementFromRvalue(frame: Frame, type: Type, source: Val
     return target;
   }
   if (construction.kind === 'sequence') return (source as SequenceValue).moveStorage();
+  if (construction.kind === 'library') return cls.operations?.move?.(source) ?? source;
   if (construction.kind === 'array')
     return constructMovedArray(frame, construction.array, (source as SequenceValue).items);
   const destination = target instanceof CObject ? target : undefined;
@@ -467,6 +469,8 @@ export function moveValue(frame: Frame, type: Type, target: Value, source: Value
   const { cls } = type;
   if (target instanceof StringValue && source instanceof StringValue) {
     target.moveFrom(source);
+  } else if (cls.operations?.move) {
+    cls.operations.move(source, target);
   } else if (target instanceof SequenceValue && source instanceof SequenceValue && ownsMovableSequence(type)) {
     cls.operations?.destroy?.(frame, target);
     target.takeItems(source);

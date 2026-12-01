@@ -137,7 +137,7 @@ export class StreamValue extends Store {
    * when opened and writes it through a separate position, so it may do only one of them.
    */
   private fileDirection: 'read' | 'write' | undefined;
-  private readonly decoder = new TextDecoder();
+  private decoder = new TextDecoder();
 
   constructor(
     private readonly kind: StreamKind,
@@ -190,6 +190,46 @@ export class StreamValue extends Store {
     this.file = undefined;
     this.isOpen = false;
     return true;
+  }
+
+  /**
+   * Takes another stream's formatting, state, and buffer or file, leaving it with an empty buffer and no file, as the
+   * move assignment of a string or file stream does after closing this stream's file (C++20 [filebuf.assign]).
+   */
+  moveFrom(source: StreamValue): void {
+    if (this.isOpen) this.closeFile();
+    this.width = source.width;
+    this.precision = source.precision;
+    this.fill = source.fill;
+    this.flags = source.flags;
+    this.content = source.content;
+    this.encoded = source.encoded;
+    this.position = source.position;
+    this.writePosition = source.writePosition;
+    this.state = source.state;
+    this.extracted = source.extracted;
+    this.tied = source.tied;
+    this.file = source.file;
+    this.isOpen = source.isOpen;
+    this.fileDirection = source.fileDirection;
+    this.decoder = source.decoder;
+    this.mode = source.mode;
+    source.content = new StringValue('');
+    source.encoded = undefined;
+    source.position = 0;
+    source.writePosition = 0;
+    source.tied = NULL_PTR;
+    source.file = undefined;
+    source.isOpen = false;
+    source.fileDirection = undefined;
+    source.decoder = new TextDecoder();
+  }
+
+  /** A new stream that the move constructor makes from this one. */
+  moved(): StreamValue {
+    const stream = new StreamValue(this.kind, this.target);
+    stream.moveFrom(this);
+    return stream;
   }
 
   override classView(location: Ptr, cls: ClassInfo): Ptr | undefined {
@@ -440,6 +480,8 @@ export class Streams {
         throw new Error('A stream cannot be copied');
       },
       assign: () => {},
+      // `std::istream` and `std::ostream` move only as the base of another stream, which moves them with it.
+      move: kind === 'istream' || kind === 'ostream' ? undefined : moveStream,
     };
     if (kind === 'istream') addInputMembers(cls);
     if (kind === 'ostream' || kind === 'istream') cls.isDefaultConstructorDeleted = true;
@@ -511,6 +553,7 @@ export class Streams {
         const stream = value as StreamValue;
         if (stream.isOpen) stream.closeFile();
       },
+      move: moveStream,
     };
     const defaultMode = (isInput ? OPEN_MODE.in : 0) | (isOutput ? OPEN_MODE.out : 0);
     const requiredMode = kind === 'fstream' ? 0 : defaultMode;
@@ -909,6 +952,12 @@ export class Streams {
       }),
     ];
   }
+}
+
+function moveStream(source: Value, target?: Value): Value {
+  if (!target) return (source as StreamValue).moved();
+  (target as StreamValue).moveFrom(source as StreamValue);
+  return target;
 }
 
 function streamInfo(
