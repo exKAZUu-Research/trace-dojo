@@ -37,6 +37,7 @@ import { MemoryFault, UNDEFINED_MEMORY } from './memoryFault';
 import { type BranchCount, type Frame, UnavailableOperation, ZigPanic } from './runtime';
 import { singleValueOf } from './singleValue';
 import {
+  ANYTYPE,
   arrayOf,
   type ArrayType,
   BOOL,
@@ -1078,6 +1079,7 @@ export abstract class SemaBase implements SemaApi {
       case 'fn': {
         if (from.kind !== 'fn' || (expression.value instanceof NativeFn && !expression.value.signature))
           return undefined;
+        if (from.genericParams) return genericFunctionCoercible(from, to) ? { ...expression, type: to } : undefined;
         const signature = this.functionSignature(expression, span);
         const fn =
           signature.returnType.kind === 'error_union' && signature.returnType.errorSet.resolved === false
@@ -1268,9 +1270,14 @@ export abstract class SemaBase implements SemaApi {
   // code-gauge-allow functionCognitiveComplexity -- Checks each rule of Zig's type coercion or container analysis in turn.
   private coerceToPointer(expression: TExpr, to: Extract<Type, { kind: 'pointer' }>, span: Span): TExpr | undefined {
     const from = expression.type;
+    const sourceSignature = from.kind === 'pointer' && from.size === 'one' ? from.child : from;
+    if (sourceSignature.kind === 'fn' && sourceSignature.genericParams && expression.value instanceof FnRef) {
+      if (!to.isConst || to.size !== 'one' || to.child.kind !== 'fn') return undefined;
+      if (from.kind === 'pointer' && !pointerQualifiersCoercible(from, to)) return undefined;
+      return genericFunctionCoercible(sourceSignature, to.child) ? { ...expression, type: to } : undefined;
+    }
     if (from.kind === 'fn') {
       if (!to.isConst || to.size !== 'one' || to.child.kind !== 'fn') return undefined;
-      if (from.genericParams) return from === to.child ? { ...expression, type: to } : undefined;
       const fn = this.functionOf(expression, span);
       if (!fnTypeCoercible(fn.params, fn.returnType, to.child, from.noalias)) return undefined;
       return known(to, this.knownFunctionValue(expression, span), span);
@@ -1934,6 +1941,28 @@ function fnTypeCoercible(
         Boolean(noalias?.[index]) === Boolean(fn.noalias?.[index]) && functionValueCoercible(fn.params[index], param)
     ) &&
     (returnType.kind === 'noreturn' || functionValueCoercible(returnType, fn.returnType))
+  );
+}
+
+function genericFunctionCoercible(from: FnType, to: FnType): boolean {
+  if (from === to) return true;
+  if (!to.genericParams) return false;
+  return (
+    from.params.length === to.params.length &&
+    from.params.every((source, index) => {
+      if (Boolean(from.noalias?.[index]) !== Boolean(to.noalias?.[index])) return false;
+      const fromComptime = from.comptimeParams?.[index] === true;
+      const toComptime = to.comptimeParams?.[index] === true;
+      const expected = to.genericParams?.[index] ?? to.params[index];
+      if (toComptime && !fromComptime) return false;
+      if (fromComptime && !toComptime && !isComptimeOnly(expected)) return false;
+      const declared = from.genericParams?.[index] ?? source;
+      return declared === ANYTYPE || functionValueCoercible(expected, declared);
+    }) &&
+    (from.returnType === ANYTYPE ||
+      to.returnType === ANYTYPE ||
+      from.returnType.kind === 'noreturn' ||
+      functionValueCoercible(from.returnType, to.returnType))
   );
 }
 

@@ -290,8 +290,10 @@ export abstract class ExpressionCompiler extends SemaBase {
           return type;
         });
         const comptime = expression.params.map((param) => param.isComptime);
-        const params = declared.map((param, index) => (comptime[index] ? ANYTYPE : (param ?? ANYTYPE)));
-        const generic = comptime.some(Boolean) || declared.includes(undefined);
+        const params = declared.map((param, index) =>
+          !param || comptime[index] || this.requiresComptime(param, expression.params[index]) ? ANYTYPE : param
+        );
+        const generic = params.includes(ANYTYPE);
         const noalias = expression.params.map((param) => param.isNoalias);
         return known(
           TYPE,

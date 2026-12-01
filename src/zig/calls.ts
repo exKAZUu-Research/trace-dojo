@@ -36,6 +36,7 @@ import {
   pointerTo,
   TYPE,
   type Type,
+  typeId,
   typeName,
   VOID,
 } from './types';
@@ -200,7 +201,11 @@ export abstract class CallCompiler extends ReflectionCompiler {
       return { ...result, eval: (frame) => copyForFrame(frame, result.eval(frame), result.type) };
     }
     if (callee.known && value instanceof FnRef) {
-      if (callee.type.kind === 'fn' && callee.type !== this.declarationType(value.decl, expression))
+      const declared = this.declarationType(value.decl, expression);
+      const signature = callee.type.kind === 'pointer' ? callee.type.child : callee.type;
+      if (signature.kind === 'fn' && signature !== declared && declared.genericParams)
+        return this.callDeclaration(value, receiver, expression, resultType, signature);
+      if (callee.type.kind === 'fn' && callee.type !== declared)
         return this.callPointer(
           known(callee.type, this.knownFunctionValue(callee, expression), expression),
           callee.type,
@@ -259,7 +264,8 @@ export abstract class CallCompiler extends ReflectionCompiler {
     ref: FnRef,
     receiver: TExpr | undefined,
     expression: ExpressionOf<'call'>,
-    resultType: Type | undefined
+    resultType: Type | undefined,
+    signature?: FnType
   ): TExpr {
     const syntax = ref.decl.syntax;
     const params = syntax.params;
@@ -274,7 +280,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     // Zig analyzes a call that the compiler runs for its argument values, so a branch they do not take is not analyzed.
     // Deeper calls share one analysis, which keeps nested analyses within the host's stack; their evaluation still
     // counts against the branch quota.
-    const declaredResult = this.declarationType(ref.decl, expression).returnType;
+    const declaredResult = this.specializedReturnType(this.declarationType(ref.decl, expression), signature);
     const implicitComptime = declaredResult !== ANYTYPE && this.requiresComptime(declaredResult, expression);
     if (implicitComptime) this.checkImplicitComptimeCall(expression);
     let atCompileTime =
@@ -289,17 +295,21 @@ export abstract class CallCompiler extends ReflectionCompiler {
         ref.decl,
         index,
         args.map((each) => each.type),
-        args.map((arg, position) => this.comptimeArgument(arg, params[position].isComptime || atCompileTime))
+        args.map((arg, position) => this.comptimeArgument(arg, params[position].isComptime || atCompileTime)),
+        signature
       );
       declaredTypes.push(declared);
+      const expected = signature?.genericParams?.[index] ?? signature?.params[index];
+      const argumentType = expected && expected !== ANYTYPE ? expected : declared;
       let bound: TExpr;
       if (index === 0 && receiver)
-        bound = this.bindReceiver(isTExpr(arg) ? arg : this.compile(arg, declared), declared, expression);
-      else if (isTExpr(arg)) bound = declared ? this.coerce(arg, declared, arg.span) : arg;
+        bound = this.bindReceiver(isTExpr(arg) ? arg : this.compile(arg, argumentType), argumentType, expression);
+      else if (isTExpr(arg)) bound = argumentType ? this.coerce(arg, argumentType, arg.span) : arg;
       else if (params[index].isComptime || implicitComptime)
         // Zig evaluates a comptime parameter's argument at compile time, as `comptime` before it would.
-        bound = this.comptimeValue(() => this.compileArgument(arg, declared), arg);
-      else bound = this.compileArgument(arg, declared);
+        bound = this.comptimeValue(() => this.compileArgument(arg, argumentType), arg);
+      else bound = this.compileArgument(arg, argumentType);
+      if (declared && argumentType !== declared) bound = this.coerce(bound, declared, bound.span);
       if (params[index].isComptime && !staticResultOf(bound))
         this.error(
           bound.span,
@@ -324,7 +334,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
         );
       }
     }
-    const instance = this.instantiate(ref, argTypes, expression, args, atCompileTime);
+    const instance = this.instantiate(ref, argTypes, expression, args, atCompileTime, signature);
     if (!this.requiresComptime(instance.returnType, expression)) this.refuseRuntimeArguments(params, args);
     const evaluators = valueEvaluators(args);
     const row = expression.row;
@@ -333,7 +343,12 @@ export abstract class CallCompiler extends ReflectionCompiler {
       (frame) => this.invoke(instance, evaluateHeld(frame, evaluators), row, frame, true),
       expression
     );
-    return this.requiresComptime(instance.returnType, expression) ? this.comptimeCall(ref, instance, args, call) : call;
+    const result = this.requiresComptime(instance.returnType, expression)
+      ? this.comptimeCall(ref, instance, args, call)
+      : call;
+    return signature && signature.returnType !== ANYTYPE
+      ? this.coerce(result, signature.returnType, expression)
+      : result;
   }
 
   private checkImplicitComptimeCall(span: Span): void {
@@ -461,9 +476,10 @@ export abstract class CallCompiler extends ReflectionCompiler {
       if (param.isVarargs)
         this.error(param, '可変個の引数（...）は、C の呼び出し規約（callconv(.c)）の関数にだけ書けます。');
       const dependent = !param.type || this.dependsOnParameters(param.type, unknown);
-      const generic = dependent || param.isComptime;
-      declared.push(dependent ? undefined : (this.parameterType(decl, index, params) as Type));
-      params.push(generic ? ANYTYPE : (declared[index] as Type));
+      const parameter = dependent ? undefined : this.parameterType(decl, index, params);
+      const generic = !parameter || param.isComptime || this.requiresComptime(parameter, param);
+      declared.push(parameter);
+      params.push(generic ? ANYTYPE : parameter);
       if (generic) unknown.add(param.name);
       const type = params[index];
       if (param.isNoalias && type !== ANYTYPE) checkNoalias(this, type, param);
@@ -485,11 +501,16 @@ export abstract class CallCompiler extends ReflectionCompiler {
     decl: Extract<Decl, { kind: 'fn' }>,
     index: number,
     previous: readonly Type[],
-    values: readonly (TExpr | undefined)[] = []
+    values: readonly (TExpr | undefined)[] = [],
+    signature?: FnType
   ): Type | undefined {
     const param = decl.syntax.params[index];
+    const declared = this.declarationTypes.get(decl);
+    const target = signature?.genericParams?.[index] ?? signature?.params[index];
+    if (target && target !== ANYTYPE && declared?.params[index] === ANYTYPE && !declared.genericParams?.[index])
+      return target;
     if (!param?.type) return undefined;
-    const fixed = this.declarationTypes.get(decl)?.params[index];
+    const fixed = declared?.params[index];
     if (fixed && fixed !== ANYTYPE) return fixed;
     const typeExpression = param.type;
     return this.inParameterScope(decl, previous, () => this.compileType(typeExpression), values);
@@ -535,7 +556,8 @@ export abstract class CallCompiler extends ReflectionCompiler {
     argTypes: readonly Type[],
     span: Span,
     args: readonly TExpr[] = [],
-    atCompileTime = false
+    atCompileTime = false,
+    signature?: FnType
   ): FunctionInstance {
     const { decl } = ref;
     const syntax = decl.syntax;
@@ -543,13 +565,13 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const comptimeArgs = args.map((arg, index) =>
       this.comptimeArgument(arg, syntax.params[index]?.isComptime || atCompileTime)
     );
-    for (const [index, param] of syntax.params.entries()) {
-      const type = param.type ? this.parameterType(decl, index, paramTypes, comptimeArgs) : argTypes[index];
+    for (const [index] of syntax.params.entries()) {
+      const type = this.parameterType(decl, index, paramTypes, comptimeArgs, signature) ?? argTypes[index];
       if (!type)
         this.error(span, `関数「${syntax.name}」は anytype の引数を持つので、呼び出さずに値としては使えません。`);
       paramTypes.push(type);
     }
-    const key = `${this.specializationKey(decl, paramTypes, comptimeArgs)}${atCompileTime ? ' at compile time' : ''}`;
+    const key = `${this.specializationKey(decl, paramTypes, comptimeArgs)}${atCompileTime ? ' at compile time' : ''}${signature ? ` as ${typeId(signature)}` : ''}`;
     const existing = this.instances.get(key);
     if (existing) {
       if (existing.state === 'pending' && this.resolvingFields === 0) this.compilePendingBodies();
@@ -559,7 +581,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
       decl,
       paramTypes,
       () => {
-        const declared = this.declarationTypes.get(decl)?.returnType;
+        const declared = this.specializedReturnType(this.declarationTypes.get(decl), signature);
         const payload =
           declared && declared !== ANYTYPE
             ? syntax.inferredErrorSet && declared.kind === 'error_union'
@@ -612,6 +634,13 @@ export abstract class CallCompiler extends ReflectionCompiler {
     } finally {
       this.compileTimeAnalyses--;
     }
+  }
+
+  private specializedReturnType(source: FnType, target?: FnType): Type;
+  private specializedReturnType(source: FnType | undefined, target?: FnType): Type | undefined;
+  private specializedReturnType(source: FnType | undefined, target?: FnType): Type | undefined {
+    const result = source?.returnType;
+    return result === ANYTYPE && target && target.returnType !== ANYTYPE ? target.returnType : result;
   }
 
   private comptimeArgument(argument: TExpr, isComptime = false): TExpr | undefined {
