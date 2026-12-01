@@ -709,6 +709,7 @@ export class Compiler extends CoroutineCompiler {
           }
         }
       }
+      hideUsingDeclaredOverloads(cls);
       this.completeVirtualBases(cls);
       this.completeClass(cls, isFinalClass);
       this.defineDefaultedComparisons(cls);
@@ -1429,11 +1430,10 @@ export class Compiler extends CoroutineCompiler {
 
   /** Adds a function to an overload set, rejecting a second declaration with the same parameters. */
   private addOverload(overloads: FunctionInfo[], fn: FunctionInfo, row: number): void {
-    const same = overloads.find((other) => !other.templatePattern && sameDeclaredSignature(other, fn));
-    // A member function hides a base's of the same signature that a using-declaration brought in.
-    if (same && fn.owner && same.owner && same.owner !== fn.owner) {
-      overloads.splice(overloads.indexOf(same), 1);
-    } else if (same) this.error(row, `${fn.displayName} は、同じ引数の型ですでに宣言されています。`);
+    const same = overloads.find(
+      (other) => !other.templatePattern && other.owner === fn.owner && sameDeclaredSignature(other, fn)
+    );
+    if (same) this.error(row, `${fn.displayName} は、同じ引数の型ですでに宣言されています。`);
     overloads.push(fn);
   }
 
@@ -4718,6 +4718,23 @@ export class Compiler extends CoroutineCompiler {
 }
 
 class TemporaryConstructorReferenceError extends CompileError {}
+
+/**
+ * Drops the base functions that using-declarations brought into a class where the class declares a member function of
+ * the same parameters and qualifiers, which hides it wherever either is written (C++20 [namespace.udecl]p14).
+ */
+function hideUsingDeclaredOverloads(cls: ClassInfo): void {
+  for (const [name, overloads] of cls.methods) {
+    const own = overloads.filter((fn) => fn.owner === cls && !fn.templatePattern);
+    const hidden = (fn: FunctionInfo): boolean =>
+      fn.owner !== cls && own.some((member) => sameDeclaredSignature(member, fn));
+    if (overloads.some(hidden))
+      cls.methods.set(
+        name,
+        overloads.filter((fn) => !hidden(fn))
+      );
+  }
+}
 
 function sameDeclaredSignature(a: FunctionInfo, b: FunctionInfo): boolean {
   return !a.instantiate && !b.instantiate && a.refQualifier === b.refQualifier && sameParameters(a, b);

@@ -15,9 +15,16 @@ struct Derived : Base {
   int extra = 5;
   void show(double) const { std::cout << "Derived::show(double)\n"; }
 };
+struct Overrider : Base {
+  Overrider() : Base(1) {}
+  void show(int) const { std::cout << "Overrider::show(int)\n"; }
+  using Base::show;
+};
 int main() {
   try { throw AppError("custom failure"); } catch (const std::exception& e) { std::cout << e.what() << "\n"; }
   Derived a(3), b(2, 4);
   std::cout << a.v << " " << b.v << " " << a.extra << "\n";
   a.show(1); a.show(std::string("s")); a.show(1.5);
+  Overrider o;
+  o.show(1); o.show(std::string("o"));
 }
