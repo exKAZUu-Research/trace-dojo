@@ -6,6 +6,7 @@ import { dropEach, isProgramPanic } from '../runtime';
 import { shallow, type Type } from '../types';
 import { DONE, ElementPlace, EntryValue, type IterValue, MapValue, SetValue, UNIT_VALUE, type Value } from '../values';
 import { checkTableCapacity } from './capacityNatives';
+import { insertEntry, insertSetMember } from './collectionInsertion';
 import { defaultValue } from './core';
 import {
   arrayIter,
@@ -159,42 +160,6 @@ function removeMapEntry(ctx: NativeContext, m: MapValue, k: Value): [Value, Valu
 
 function mapEntry(ctx: NativeContext, m: MapValue, key: Value): [Value, Value] | undefined {
   return m.entries.get(entryKey(ctx, m.entries, key));
-}
-
-function insertEntry(ctx: NativeContext, m: MapValue, k: Value, v: Value): { value: Value } | undefined {
-  let existing: [Value, Value];
-  try {
-    const key = entryKey(ctx, m.entries, k);
-    const found = m.entries.get(key);
-    if (!found) {
-      storeNewEntry(ctx, m, key, k, v);
-      return;
-    }
-    existing = found;
-  } catch (error) {
-    if (isProgramPanic(error)) discard(ctx, [k, v], { kind: 'tuple', elems: ctx.typeArgs.slice(0, 2) });
-    throw error;
-  }
-  const old = existing[1];
-  existing[1] = v;
-  try {
-    ctx.runtime.withRoots([old], () => discard(ctx, k, ctx.typeArgs[0]));
-  } catch (error) {
-    if (isProgramPanic(error)) discard(ctx, old, ctx.typeArgs[1]);
-    throw error;
-  }
-  return { value: old };
-}
-
-function storeNewEntry(
-  ctx: NativeContext,
-  map: MapValue,
-  key: CollectionKey<[Value, Value]>,
-  k: Value,
-  v: Value
-): void {
-  ctx.runtime.allocate(2);
-  map.entries.set(key, [k, v]);
 }
 
 function mapIterNatives(): Record<string, Native> {
@@ -365,18 +330,7 @@ function setEdge(ctx: NativeContext, collection: SetValue, first: boolean, take:
 
 function setEntryNatives(): Record<string, Native> {
   return {
-    insert: ([self, value], ctx) => {
-      const s = set(self);
-      const hash = entryKey(ctx, s.entries, value);
-      if (s.entries.has(hash)) {
-        // The set keeps the value it holds, so the one given goes now.
-        discard(ctx, value, ctx.typeArgs[0]);
-        return false;
-      }
-      ctx.runtime.allocate(1);
-      s.entries.set(hash, value);
-      return true;
-    },
+    insert: ([self, value], ctx) => insertSetMember(ctx, set(self), value, ctx.typeArgs[0]),
     replace: ([self, value], ctx) => {
       const { entries } = set(self);
       const key = entryKey(ctx, entries, value);
@@ -422,13 +376,7 @@ function extendSet(ctx: NativeContext, target: SetValue, iterator: IterValue): V
     ctx.runtime.spend();
     const item = nextForFold(iterator);
     if (item === DONE) return UNIT_VALUE;
-    ctx.runtime.withRoots([item], () => {
-      const hash = entryKey(ctx, target.entries, item);
-      // A set keeps the element it has and drops the one it is given again.
-      if (target.entries.has(hash)) return discard(ctx, item, ctx.typeArgs[0]);
-      ctx.runtime.allocate(1);
-      target.entries.set(hash, convert(item));
-    });
+    ctx.runtime.withRoots([item], () => insertSetMember(ctx, target, convert(item), ctx.typeArgs[0]));
   }
 }
 

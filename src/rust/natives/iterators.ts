@@ -18,7 +18,7 @@ import {
   valuesUnequal,
   withCloneResults,
 } from '../ops';
-import { MOVED } from '../runtime';
+import { isProgramPanic, MOVED } from '../runtime';
 import { iteratorCapability } from '../traits';
 import { canReachTurtle } from '../turtleTypes';
 import { intMax, sameType, shallow, type Type } from '../types';
@@ -43,6 +43,7 @@ import {
   type Value,
 } from '../values';
 import { checkTableCapacity, checkVecCapacity } from './capacityNatives';
+import { insertEntry, insertSetMember } from './collectionInsertion';
 import { defaultValue } from './core';
 import { dequeIterator } from './dequeHead';
 import { extreme, extremeByKey } from './extremes';
@@ -1645,10 +1646,10 @@ function collectIterator(ctx: NativeContext, iter: IterValue, target: Type, item
       return collectString(ctx, iter, item, shape);
     }
     case 'HashSet': {
-      return collectHashSet(ctx, iter, t.args[0], shape);
+      return collectHashSet(ctx, iter, t, shape);
     }
     case 'HashMap': {
-      return collectHashMap(ctx, iter, t.args, shape);
+      return collectHashMap(ctx, iter, t, shape);
     }
     case 'Option':
     case 'Result': {
@@ -1678,35 +1679,24 @@ function collectOutcome(
   );
 }
 
-function collectHashMap(ctx: NativeContext, iter: IterValue, types: Type[], shape?: Type): MapValue {
+function collectHashMap(ctx: NativeContext, iter: IterValue, type: Type & { kind: 'adt' }, shape?: Type): MapValue {
   const map = new MapValue(false);
-  sizeTable(map.entries.table, sizeOf({ kind: 'tuple', elems: types }));
+  sizeTable(map.entries.table, sizeOf({ kind: 'tuple', elems: type.args }));
   reserveHashInput(ctx, map.entries.table!, iter, shape);
-  return collectHash(ctx, iter, map, (item) => {
+  return collectHash(ctx, iter, map, type, (item) => {
     const [key, value] = item as Value[];
-    const lookup = map.entries.key(types[0], key);
-    const existing = map.entries.get(lookup);
-    if (existing) {
-      // As `insert` does, the map keeps its key and drops the key it is given and the value it replaces.
-      ctx.interp.dropper.drop(key, types[0]);
-      ctx.interp.dropper.drop(existing[1], types[1]);
-      existing[1] = value;
-    } else {
-      ctx.runtime.allocate(1);
-      map.entries.set(lookup, [key, value]);
-    }
+    const previous = insertEntry(ctx, map, key, value, type.args);
+    if (previous) ctx.interp.dropper.drop(previous.value, type.args[1]);
   });
 }
 
-function collectHashSet(ctx: NativeContext, iter: IterValue, itemType: Type, shape?: Type): SetValue {
+function collectHashSet(ctx: NativeContext, iter: IterValue, type: Type & { kind: 'adt' }, shape?: Type): SetValue {
   const set = new SetValue(false);
+  const [itemType] = type.args;
   sizeTable(set.entries.table, sizeOf(itemType));
   reserveHashInput(ctx, set.entries.table!, iter, shape);
-  return collectHash(ctx, iter, set, (item) => {
-    const lookup = set.entries.key(itemType, item);
-    if (set.entries.has(lookup)) return ctx.interp.dropper.drop(item, itemType);
-    ctx.runtime.allocate(1);
-    set.entries.set(lookup, item);
+  return collectHash(ctx, iter, set, type, (item) => {
+    insertSetMember(ctx, set, item, itemType);
   });
 }
 
@@ -1714,11 +1704,17 @@ function collectHash<T extends MapValue | SetValue>(
   ctx: NativeContext,
   iter: IterValue,
   collection: T,
+  type: Type,
   insert: (item: Value) => void
 ): T {
   return ctx.runtime.withRoots([collection], () => {
-    each(ctx, iter, (item) => ctx.runtime.withRoots([item], () => insert(item)), 'fold');
-    return collection;
+    try {
+      each(ctx, iter, (item) => ctx.runtime.withRoots([item], () => insert(item)), 'fold');
+      return collection;
+    } catch (error) {
+      if (isProgramPanic(error)) ctx.interp.dropper.drop(collection, type);
+      throw error;
+    }
   });
 }
 
