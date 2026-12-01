@@ -9632,6 +9632,19 @@ fn main() { let a = 1; let g; { let w = 2; g = f(&a, &w); } println!("{}", g(&3)
   else expect(execution).toMatchObject({ kind: 'executed', stdout: `${stdout}\n` });
 });
 
+test('repr align and packed accept comments surrounding a single integer token', () => {
+  const program = rustMain(
+    'let _ = Aligned(1); let _ = Packed(2); println!("ok");',
+    '#[repr(align(/* cache line */ 64))] struct Aligned(u8); #[repr(packed(2 /* alignment */))] struct Packed(u8);'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+  const invalid = rustMain('', '#[repr(align(1 /* separator */ 2))] struct Invalid;');
+  expect(executeProgram('rust', invalid)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0589') })],
+  });
+});
+
 test('comments spelled like macro fragment markers keep their ordinary Rust meaning', () => {
   const program = rustMain(
     'let n = (/*ty*/ 1); let p = /*path*/ Point { x: n }; println!("{} {}", p.x, stringify!((/*expr*/ 2)));',

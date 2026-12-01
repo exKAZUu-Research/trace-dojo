@@ -110,7 +110,8 @@ function checkReprArgs(args: Node | null, span: Span): void {
 
 /** `align(N)` and `packed(N)` take a power of two up to 2^29 (E0589). */
 function checkAlignment(args: Node, hint: string, span: Span): void {
-  const literal = args.text.slice(1, -1).trim();
+  const [first, extra] = argumentTokens(args);
+  const literal = first?.type === 'integer_literal' && !extra ? first.text : '';
   // An unsuffixed integer literal, which `Number` would also read from a float (`2.0`, `2e0`).
   const integer = /^(?:0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+|\d[\d_]*)$/.test(literal);
   const value = integer ? Number(literal.replaceAll('_', '')) : Number.NaN;
@@ -341,7 +342,7 @@ export class AttributeReader {
 
   private readLintLevel(level: string, args: Node | null): void {
     const deny = level === 'deny' || level === 'forbid';
-    const tokens = args ? cfgTokens(args) : [];
+    const tokens = args ? argumentTokens(args) : [];
     for (const [index, lint] of tokens.entries()) {
       if (lint.type !== 'identifier' || tokens[index - 1]?.type === '::') continue;
       const next = tokens[index + 1]?.type;
@@ -367,7 +368,7 @@ export class AttributeReader {
     const span = this.span(attribute.namedChildren[0]);
     checkedAttributePath(node, attribute, args);
     if (args?.firstChild?.type !== '(') syntaxError(span, '#[cfg_attr] には、条件と属性を丸括弧の中に書いてください。');
-    const tokens = cfgTokens(args);
+    const tokens = argumentTokens(args);
     const comma = topLevelComma(tokens);
     if (comma === -1) syntaxError(span, '#[cfg_attr] には、条件と属性を書いてください。');
     const parts = splitTopLevel(tokens.slice(comma + 1), span);
@@ -383,7 +384,7 @@ export class AttributeReader {
   }
 
   cfgMacro(tree: Node, span: Span): boolean {
-    const parts = splitTopLevel(cfgTokens(tree), span);
+    const parts = splitTopLevel(argumentTokens(tree), span);
     if (parts.length !== 1) invalidCfg(span);
     return cfgCondition(parts[0], span);
   }
@@ -398,7 +399,7 @@ function cfgCondition(tokens: Node[], span: Span): boolean {
   if (TARGET_OPTIONS.has(name)) unavailable(span, `OS や CPU によって変わる条件（cfg(${name})）`);
   if (tokens.length === 1) return name === 'debug_assertions';
   if (tokens.length === 2 && second.type === 'token_tree' && second.firstChild?.type === '(') {
-    return combinedCfg(name, splitTopLevel(cfgTokens(second), span), span);
+    return combinedCfg(name, splitTopLevel(argumentTokens(second), span), span);
   }
   if (second.type !== '=' || tokens.length !== 3) invalidCfg(span);
   if (!isCfgString(third)) syntaxError(span, 'cfg の条件の値は文字列で書いてください。');
@@ -428,7 +429,7 @@ function isCfgString(value: Node | undefined): boolean {
   );
 }
 
-function cfgTokens(tree: Node): Node[] {
+function argumentTokens(tree: Node): Node[] {
   return argumentNodes(tree.children.slice(1, -1));
 }
 
