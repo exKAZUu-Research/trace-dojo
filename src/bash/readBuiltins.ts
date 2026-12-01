@@ -13,6 +13,9 @@ const READ_USAGE =
 const MAPFILE_USAGE =
   'mapfile [-d delim] [-n count] [-O origin] [-s count] [-t] [-u fd] [-C callback] [-c quantum] [array]';
 const DEFAULT_IFS = ' \t\n';
+/** The largest counts and descriptors Bash takes, as its `int` and `unsigned int` hold. */
+const INT_MAX = 2_147_483_647n;
+const UINT_MAX = 4_294_967_295n;
 
 /** What `read` read: its characters, which of them a backslash quoted, and whether it reached its delimiter. */
 interface ReadText {
@@ -114,20 +117,23 @@ function assignAll(shell: Shell, names: readonly string[], values: readonly stri
 
 function readCount(shell: Shell, text: string | undefined): number | undefined | 'invalid' {
   if (text === undefined) return undefined;
-  const count = nonNegativeNumber(text);
+  const count = nonNegativeNumber(text, INT_MAX);
   if (count === undefined) shell.reportError(`read: ${text}: invalid number`);
   return count ?? 'invalid';
 }
 
-/** A number as Bash reads a count or descriptor: an integer with an optional sign and blanks around, not negative. */
-function nonNegativeNumber(text: string): number | undefined {
+/**
+ * A number as Bash reads a count or descriptor: an integer with an optional sign and blanks around, neither negative
+ * nor above `max`, the limit of the C type Bash stores it in.
+ */
+function nonNegativeNumber(text: string, max: bigint): number | undefined {
   const value = legalNumber(text);
-  return value === undefined || value < 0n ? undefined : Number(value);
+  return value === undefined || value < 0n || value > max ? undefined : Number(value);
 }
 
 /** The reader of the descriptor a builtin reads, reporting a descriptor that is closed or not open for reading. */
 function inputReader(shell: Shell, builtin: string, fdText: string | undefined): TextReader | undefined {
-  const fd = fdText === undefined ? 0 : nonNegativeNumber(fdText);
+  const fd = fdText === undefined ? 0 : nonNegativeNumber(fdText, INT_MAX);
   if (fd === undefined) {
     shell.reportError(`${builtin}: ${fdText}: invalid file descriptor specification`);
     return undefined;
@@ -316,7 +322,7 @@ function mapfileNumbers(
   for (const letter of ['n', 'O', 's']) {
     const text = options.get(letter);
     if (text === undefined) continue;
-    const value = nonNegativeNumber(text);
+    const value = nonNegativeNumber(text, UINT_MAX);
     if (value === undefined) {
       shell.reportError(`${name}: ${text}: invalid ${labels[letter]}`);
       return undefined;
