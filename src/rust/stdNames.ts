@@ -232,7 +232,6 @@ export function unavailableStdItem(segments: string[], span: Span): never {
   return compileError(span, `${segments.join('::')} は、この採点環境では使えません。`);
 }
 
-/** Rejects the modules of the standard library that touch the outside world or run concurrently (stage D). */
 export function checkUnavailableStd(segments: string[], span: Span): void {
   const [, module, name] = segments;
   const unavailable: Record<string, string> = {
