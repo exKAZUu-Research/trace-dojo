@@ -2717,18 +2717,7 @@ export class Compiler extends CoroutineCompiler {
   /** Compiles a function's body, binding its parameters to the first slots of its frame. */
   private compileFunction(fn: FunctionInfo, node: Syntax): void {
     if (this.defersBodies && this.defersBody(fn)) {
-      // The body compiles where the program uses it, but sees the names of where it was defined, so a library body
-      // never sees the program's `using namespace std;`.
-      const defined = { memberClass: this.memberClass, namespace: this.namespace, usesStd: this.usesStd };
-      fn.lazyCompile = () => {
-        const saved = { memberClass: this.memberClass, namespace: this.namespace, usesStd: this.usesStd };
-        Object.assign(this, defined);
-        try {
-          this.compileFunctionBody(fn, node);
-        } finally {
-          Object.assign(this, saved);
-        }
-      };
+      this.deferBody(fn, node);
       return;
     }
     if (fn.isInline && fn.name !== 'main') {
@@ -2739,6 +2728,23 @@ export class Compiler extends CoroutineCompiler {
       return;
     }
     this.compileFunctionBody(fn, node);
+  }
+
+  /**
+   * Compiles a function's body where the program first uses it ({@link checkDefined}), with the names of where it was
+   * defined, so a library body never sees the program's `using namespace std;`.
+   */
+  private deferBody(fn: FunctionInfo, node: Syntax): void {
+    const defined = { memberClass: this.memberClass, namespace: this.namespace, usesStd: this.usesStd };
+    fn.lazyCompile = () => {
+      const saved = { memberClass: this.memberClass, namespace: this.namespace, usesStd: this.usesStd };
+      Object.assign(this, defined);
+      try {
+        this.compileFunctionBody(fn, node);
+      } finally {
+        Object.assign(this, saved);
+      }
+    };
   }
 
   // Templates -------------------------------------------------------------------------------------------------------
@@ -2887,7 +2893,7 @@ export class Compiler extends CoroutineCompiler {
       if (node.type === 'function_definition') {
         fn.isDefined = true;
         fn.definition = node;
-        fn.lazyCompile = () => this.compileFunctionBody(fn, node);
+        this.deferBody(fn, node);
       }
       return fn;
     });
