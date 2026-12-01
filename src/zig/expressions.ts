@@ -374,7 +374,7 @@ export abstract class ExpressionCompiler extends SemaBase {
         alignment: binding.alignment,
       };
       // Code that the compiler runs reads the variable when it runs; other code, its value where the code stands.
-      if (this.readsComptimeVarLive(binding))
+      if (this.readsComptimeVarLive())
         return { ...runtime(binding.type, () => cell.slots[0], span, place), local: binding };
       // A value read here is a constant of the code that stands here, which later stores must not change: its parts
       // come from a copy, while stores still reach the variable.
@@ -782,7 +782,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   /** A read through a place in a `comptime var`, which takes the value where the code stands unless it runs at compile time. */
   protected comptimeVarRead(result: TExpr, place: Place): TExpr {
     const variable = place.comptimeVar;
-    if (!variable || this.readsComptimeVarLive(variable) || !place.compileTimePointer) return result;
+    if (!variable || this.readsComptimeVarLive() || !place.compileTimePointer) return result;
     return {
       ...known(result.type, copyForStorage(place.compileTimePointer.load()), result.span),
       place: { ...place, snapshot: true },
@@ -1508,13 +1508,19 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   /** `p + n` and `p - n` on a many-item pointer, which moves it by `n` elements. */
-  private pointerArithmetic(pointer: TExpr, expression: ExpressionOf<'binary'>): TExpr {
+  protected pointerArithmetic(pointer: TExpr, expression: ExpressionOf<'binary'>, offsetOnly = false): TExpr {
     const { operator } = expression;
     if (operator !== '+' && operator !== '-')
       return this.error(expression, `多要素のポインタには、${operator} は使えません（+ と - だけです）。`);
-    const right = this.compile(expression.right, operator === '-' ? undefined : USIZE);
+    const right = this.compile(expression.right, operator === '-' && !offsetOnly ? undefined : USIZE);
     const leftType = pointer.type as Extract<Type, { kind: 'pointer' }>;
-    if (operator === '-' && right.type.kind === 'pointer' && isManyOrC(right.type.size) && isManyOrC(leftType.size))
+    if (
+      !offsetOnly &&
+      operator === '-' &&
+      right.type.kind === 'pointer' &&
+      isManyOrC(right.type.size) &&
+      isManyOrC(leftType.size)
+    )
       return this.pointerDifference(pointer, right, expression);
     const offset = this.coerce(right, USIZE, expression.right);
     this.resolveStorage(leftType.child, expression);

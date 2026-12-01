@@ -271,11 +271,6 @@ export interface AnalysisContext {
   /** How deep the compiler is in code that it runs itself, such as a `comptime` block. */
   comptimeDepth: number;
   comptimeFrame?: { frame: Frame; conditionDepth: number };
-  /**
-   * The `comptime var` that the code the compiler runs stores to, when that code is such a store: it runs once where it
-   * stands, so the other `comptime var`s it reads have the values they hold there.
-   */
-  comptimeStore: LocalBinding | undefined;
   /** How many branches on runtime conditions and runtime loop bodies enclose the code being compiled. */
   runtimeConditionDepth: number;
   /** The backward branches that the analysis has evaluated, against the evaluation quota. */
@@ -285,7 +280,6 @@ export interface AnalysisContext {
 export function newAnalysisContext(): AnalysisContext {
   return {
     comptimeDepth: 0,
-    comptimeStore: undefined,
     runtimeConditionDepth: 0,
     evalBranches: { count: 0, quota: 1000 },
   };
@@ -416,7 +410,7 @@ export abstract class SemaBase implements SemaApi {
   protected abstract createComptimeFrame(instance: FunctionInstance, firstSlot: number): Frame;
   protected abstract runComptimeFrame<T>(span: Span, run: () => T): T;
   /** Compiles code that the compiler runs as it analyzes, such as a `comptime` block, and gives its value. */
-  protected abstract comptimeValue(compileCode: () => TExpr, span: Span, store?: LocalBinding): TExpr;
+  protected abstract comptimeValue(compileCode: () => TExpr, span: Span): TExpr;
   /** Runs an analysis of its own, as Zig analyzes each function and declaration apart from the one that uses it. */
   protected abstract separateAnalysis<T>(run: () => T): T;
   /** The function whose body the compiler is analyzing, if any. */
@@ -448,11 +442,8 @@ export abstract class SemaBase implements SemaApi {
   }
 
   /** Whether code here reads a `comptime var` when the compiler runs it, rather than as the value where it stands. */
-  protected readsComptimeVarLive(variable: LocalBinding): boolean {
-    return (
-      (this.context.comptimeDepth > 0 || this.analyzedFunction()?.atCompileTime === true) &&
-      (!this.context.comptimeStore || this.context.comptimeStore === variable)
-    );
+  protected readsComptimeVarLive(): boolean {
+    return this.context.comptimeDepth > 0 || this.analyzedFunction()?.atCompileTime === true;
   }
 
   protected runsAtCompileTime(span: Span): boolean {

@@ -227,18 +227,7 @@ export abstract class StatementCompiler extends CallCompiler {
     }
   }
 
-  /** @param store The `comptime var` that the code stores to, when it is a store, which reads the others' values. */
-  protected comptimeValue(compileCode: () => TExpr, span: Span, store?: LocalBinding): TExpr {
-    const outerStore = this.context.comptimeStore;
-    this.context.comptimeStore = store;
-    try {
-      return this.comptimeValueOf(compileCode, span);
-    } finally {
-      this.context.comptimeStore = outerStore;
-    }
-  }
-
-  private comptimeValueOf(compileCode: () => TExpr, span: Span): TExpr {
+  protected comptimeValue(compileCode: () => TExpr, span: Span): TExpr {
     const targets = this.fn?.targets ?? [];
     const saved = targets.map((target) => ({
       target,
@@ -1085,20 +1074,8 @@ export abstract class StatementCompiler extends CallCompiler {
       storeInto(pointer.target, pointer.index, this.requireComptimeOperand(stored, owner).value);
     } else {
       const current = known(type, copyForStorage(pointer.load()), expression.targets[0]);
-      const operator = expression.operator.slice(0, -1);
-      const operandType = compoundOperandType(type, operator);
-      const right = this.compile(value, operandType);
-      const operand: Expression = {
-        ...value,
-        kind: 'compiled',
-        expression: known(right.type, this.requireComptimeOperand(right, owner).value, value),
-      };
-      const result = this.comptimeValue(
-        () => this.compoundValue(current, operator, operand, expression),
-        expression,
-        owner
-      );
-      storeInto(pointer.target, pointer.index, result.value);
+      const result = this.compoundValue(current, expression.operator.slice(0, -1), value, expression);
+      storeInto(pointer.target, pointer.index, this.requireComptimeOperand(result, owner).value);
     }
     return { exec: () => {}, noreturn: false };
   }
@@ -1131,49 +1108,27 @@ export abstract class StatementCompiler extends CallCompiler {
    * amount has its own type.
    */
   private compoundValue(current: TExpr, operator: string, value: Expression, span: Span): TExpr {
-    const holder = '\u0000compound';
-    const binding = this.declareTemporary(holder, current);
-    const position = { row: span.row, col: span.col, endRow: span.endRow };
     const operandType = compoundOperandType(current.type, operator);
-    const right = operandType ? this.coerce(this.compile(value, operandType), operandType, value) : undefined;
-    const rightHolder = '\u0000compoundValue';
-    const rightBinding = right ? this.declareTemporary(rightHolder, right) : undefined;
-    const synthetic: Expression = {
+    const right = operandType
+      ? {
+          ...value,
+          kind: 'compiled' as const,
+          expression: this.coerce(this.compile(value, operandType), operandType, value),
+        }
+      : value;
+    const synthetic: ExpressionOf<'binary'> = {
+      ...span,
       kind: 'binary',
-      ...position,
       operator: operator as ExpressionOf<'binary'>['operator'],
-      left: { kind: 'identifier', ...position, name: holder },
-      right: rightBinding ? { kind: 'identifier', ...position, name: rightHolder } : value,
+      left: { ...current.span, kind: 'compiled', expression: current },
+      right,
     };
-    const locals = new Map([[holder, binding.binding]]);
-    if (rightBinding) locals.set(rightHolder, rightBinding.binding);
-    const result = this.withScope({ locals, parent: this.scope }, () =>
-      this.coerce(this.compile(synthetic, current.type), current.type, span)
-    );
-    const read = current.eval;
-    const readRight = right?.eval;
-    const slot = binding.binding.slot;
-    const rightSlot = rightBinding?.binding.slot;
-    const evaluate = result.eval;
-    return runtime(
-      current.type,
-      (frame) => {
-        frame.slots[slot] = read(frame);
-        if (readRight && rightSlot !== undefined) frame.slots[rightSlot] = readRight(frame);
-        const computed = evaluate(frame);
-        frame.slots[slot] = UNASSIGNED;
-        if (rightSlot !== undefined) frame.slots[rightSlot] = UNASSIGNED;
-        return computed;
-      },
-      span
-    );
-  }
-
-  private declareTemporary(name: string, value: TExpr): { binding: LocalBinding } {
-    const slot = this.localSlot();
-    return {
-      binding: { kind: 'local', name, slot, type: value.type, isConst: true, known: false },
-    };
+    const type = current.type;
+    const result =
+      type.kind === 'pointer' && (type.size === 'many' || type.size === 'c')
+        ? this.pointerArithmetic(current, synthetic, true)
+        : this.compile(synthetic, type);
+    return this.coerce(result, type, span);
   }
 
   /**
