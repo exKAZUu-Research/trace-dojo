@@ -9734,6 +9734,7 @@ test('a future is Send when its Rc temporaries end before await', () => {
     '(Rc::new(1), true && ready(true).await)',
     'match Rc::new(1) { _ => ready(true).await }',
     'println!("{:?} {}", Rc::new(1), ready(2).await);',
+    'use std::{cell::RefCell, fmt::Write}; let c = RefCell::new(String::new()); write!(c.borrow_mut(), "{}", ready(2).await).unwrap();',
   ]) {
     expect(checkSendFuture(body)).toMatchObject({
       kind: 'compileError',

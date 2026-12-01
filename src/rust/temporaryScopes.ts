@@ -6,6 +6,7 @@ import { isPlaceExpr } from './compilerCommon';
 import { constInteger } from './constExpressions';
 import { constantNeedsDrop } from './constLint';
 import { normalize } from './infer';
+import { writtenType } from './natives/io';
 import { typeAfter } from './regions';
 import { type AdtDef, integerConst, intMin, ref, shallow, type Type } from './types';
 
@@ -165,7 +166,7 @@ function hasChildScopes(expr: Expr): boolean {
 function operandBorrow(parent: Expr, child: Expr, annotations: Annotations): Type | undefined {
   if (!child.ty) return;
   if (parent.kind === 'ref') return ref(child.ty, parent.mutable);
-  if (parent.kind === 'macro' && borrowsFormatOperand(parent.macro, child)) return ref(child.ty);
+  if (parent.kind === 'macro') return formatOperandBorrow(parent.macro, child, child.ty);
   if (parent.kind === 'binary' && ['==', '!=', '<', '<=', '>', '>='].includes(parent.op)) return ref(child.ty);
   if (parent.kind !== 'methodCall' || parent.receiver !== child) return;
   const receiver = annotations.methods.get(parent)?.receiver;
@@ -174,10 +175,10 @@ function operandBorrow(parent: Expr, child: Expr, annotations: Annotations): Typ
   }
 }
 
-function borrowsFormatOperand(macro: MacroCall, child: Expr): boolean {
-  if (macro.kind === 'assert') return child !== macro.cond;
-  if (macro.kind === 'write') return child !== macro.target;
-  return 'format' in macro;
+function formatOperandBorrow(macro: MacroCall, child: Expr, type: Type): Type | undefined {
+  if (macro.kind === 'write' && macro.target === child) return ref(writtenType(type), true);
+  if (macro.kind === 'assert' && macro.cond === child) return;
+  if ('format' in macro) return ref(type);
 }
 
 function retainsPreviousOperands(expr: Expr): boolean {
