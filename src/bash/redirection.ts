@@ -63,10 +63,11 @@ function applyRedirect(shell: Shell, redirect: Redirect, changed: number[]): voi
       else shell.fds.set(fd, file);
     }
   }
-  // A move's source closes; Bash reopens it at the command's end only when the destination is a standard descriptor.
+  // A move's source closes; Bash reopens it at the command's end when the destination is a standard descriptor or one
+  // a `{name}` allocates, though not another numbered one.
   const movedFrom = target === 'close' ? undefined : target.movedFrom;
   if (movedFrom !== undefined) {
-    if (redirect.fd <= 2) changed.push(movedFrom);
+    if (redirect.fdVariable !== undefined || redirect.fd <= 2) changed.push(movedFrom);
     shell.fds.close(movedFrom);
   }
 }
