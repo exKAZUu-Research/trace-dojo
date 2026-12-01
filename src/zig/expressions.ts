@@ -2051,13 +2051,13 @@ export abstract class ExpressionCompiler extends SemaBase {
       });
     }
     const resultType = viaPointer ? pointerTo(arrayType, true) : arrayType;
-    const build = (x: Value[], y: Value[]): Value => {
+    const build = (x: Value[], y: Value[], compileTime = false): Value => {
       const array = newArray(
         [...x, ...y].map((value) => copyForStorage(value)),
         sentinel
       );
       if (!viaPointer) return array;
-      // `"a" ++ b` of strings is constant data, as Zig computes it at compile time.
+      if (compileTime && child === U8 && sentinel?.value === 0n) return this.constantPointer(arrayType, array);
       const storage = new Constant(array);
       markConstantStorage(storage, arrayType);
       return new Pointer(storage, 0);
@@ -2066,7 +2066,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       (!a.viaPointer || isConstantData(staticResultOf(left)?.value)) &&
       (!b.viaPointer || isConstantData(staticResultOf(right)?.value));
     if (left.known && right.known && readable)
-      return known(resultType, build(a.read(left.value), b.read(right.value)), expression);
+      return known(resultType, build(a.read(left.value), b.read(right.value), true), expression);
     const evaluators = valueEvaluators([left, right]);
     return {
       ...runtime(
@@ -2079,7 +2079,7 @@ export abstract class ExpressionCompiler extends SemaBase {
         expression
       ),
       staticResult: readable
-        ? this.constantResult([left, right], ([x, y]) => build(a.read(x), b.read(y)), expression)
+        ? this.constantResult([left, right], ([x, y]) => build(a.read(x), b.read(y), true), expression)
         : undefined,
     };
   }
