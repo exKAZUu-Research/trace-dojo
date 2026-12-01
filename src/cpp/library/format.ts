@@ -593,7 +593,8 @@ function shortest(value: number, isFloat32: boolean): string {
   const last = exponent - (length - 1);
   const [lower, upper] = length === 1 ? [-3, 4] : [-(length + 3), 5];
   if (lower <= last && last <= upper) {
-    if (last >= 0) return significand + '0'.repeat(last);
+    // An integral value is written exactly, beyond the digits that identify it.
+    if (last >= 0) return BigInt(value).toString();
     const point = length + last;
     if (point > 0) return `${significand.slice(0, point)}.${significand.slice(point)}`;
     return `0.${'0'.repeat(-point)}${significand}`;

@@ -42,4 +42,5 @@ int main() {
   } catch (const std::format_error& e) {
     std::cout << "format_error\n";
   }
+  std::cout << std::format("{} {}", 123456789.0f, 12345678901234567890.0) << "\n";
 }
