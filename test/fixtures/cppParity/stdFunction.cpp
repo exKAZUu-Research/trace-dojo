@@ -55,4 +55,7 @@ int main() {
   std::function<int()> movedShared = std::move(fromShared);
   std::function<int()> bound = std::bind(std::plus<int>(), 1, 2);
   std::cout << fromOptional() << movedShared() << bound() << "\n";
+  std::function<long(long)> emptyLong;
+  std::function<int(int)> fromEmpty = emptyLong;
+  std::cout << static_cast<bool>(fromEmpty) << "\n";
 }

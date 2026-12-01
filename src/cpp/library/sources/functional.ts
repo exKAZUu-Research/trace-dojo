@@ -31,6 +31,11 @@ concept __function_target = requires(F f, Args... args) { std::invoke(f, args...
 template <class>
 class function;
 
+template <class F>
+inline constexpr bool __is_function_wrapper = false;
+template <class S>
+inline constexpr bool __is_function_wrapper<function<S>> = true;
+
 template <class R, class... Args>
 class function<R(Args...)> {
   __callable<R, Args...>* __target = nullptr;
@@ -49,9 +54,12 @@ public:
   template <class F>
     requires(!is_same_v<remove_cvref_t<F>, function> && __function_target<F&, Args...>)
   function(F f) {
-    // A null function pointer or pointer to member leaves the function empty ([func.wrap.func.con]).
+    // A null function pointer or pointer to member, or an empty std::function, leaves the function empty
+    // ([func.wrap.func.con]).
     if constexpr (is_pointer_v<F> || is_member_pointer_v<F>) {
       if (f == nullptr) return;
+    } else if constexpr (__is_function_wrapper<F>) {
+      if (!f) return;
     }
     __target = new __callable_of<F, R, Args...>(std::move(f));
   }
