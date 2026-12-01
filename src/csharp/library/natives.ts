@@ -34,6 +34,7 @@ import './nativesLock';
 import './nativesCancellation';
 import './nativesClock';
 import './nativesString';
+import './nativesPointerStrings';
 import './nativesCollections';
 import './nativesArrayList';
 import './nativesNonGeneric';

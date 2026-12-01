@@ -19,6 +19,7 @@ import {
   isRefLikeType,
   type MethodSymbol,
   type NamedType,
+  namedType,
   nullableUnderlying,
   type ParameterSymbol,
   runtimeBinderTypeName,
@@ -1290,12 +1291,23 @@ export abstract class CallBinder extends OperatorBinder {
     return type !== undefined && this.implicitConversionOf(expression, type) !== undefined;
   }
 
-  /** The library's type of a .NET metadata name, such as `System.Int32[]`, or undefined when the library lacks it. */
+  /**
+   * The library's type of a .NET metadata name, such as `System.Int32[]` or the pointer `System.Char*`, or undefined
+   * when the library lacks it.
+   */
   private dotnetType(typeText: string): Type | undefined {
     const array = /^(.*)\[(,*)\]$/.exec(typeText);
     if (array) {
       const element = this.dotnetType(array[1]);
       return element && arrayType(element, array[2].length + 1);
+    }
+    if (typeText.endsWith('*')) {
+      const elementText = typeText.slice(0, -1);
+      const element =
+        elementText === 'System.Void'
+          ? namedType(this.library.typeNamed('System.Runtime.CompilerServices.__Void'))
+          : this.dotnetType(elementText);
+      return element && namedType(this.library.typeNamed('System.Runtime.CompilerServices.__Pointer', 1), [element]);
     }
     try {
       return this.library.typeNamed(typeText).declaredType;

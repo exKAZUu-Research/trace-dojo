@@ -1209,6 +1209,8 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'BeginInvoke,Clone,Combine,CreateDelegate,DynamicInvoke,EndInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Invoke,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
   'System.Action`9':
     'BeginInvoke,Clone,Combine,CreateDelegate,DynamicInvoke,EndInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Invoke,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
+  'System.AggregateException':
+    'Data,Equals,Flatten,GetBaseException,GetHashCode,GetObjectData,GetType,HResult,Handle,HelpLink,InnerException,InnerExceptions,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.ApplicationException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.ArgumentException':
@@ -1223,12 +1225,20 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'AsReadOnly,BinarySearch,Clear,Clone,ConstrainedCopy,ConvertAll,Copy,CopyTo,CreateInstance,CreateInstanceFromArrayType,Empty,Equals,Exists,Fill,Find,FindAll,FindIndex,FindLast,FindLastIndex,ForEach,GetEnumerator,GetHashCode,GetLength,GetLongLength,GetLowerBound,GetType,GetUpperBound,GetValue,IndexOf,Initialize,IsFixedSize,IsReadOnly,IsSynchronized,LastIndexOf,Length,LongLength,MaxLength,Rank,ReferenceEquals,Resize,Reverse,SetValue,Sort,SyncRoot,ToString,TrueForAll',
   'System.ArrayTypeMismatchException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
+  'System.Attribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.AttributeTargets':
+    'All,Assembly,Class,CompareTo,Constructor,Delegate,Enum,Equals,Event,Field,Format,GenericParameter,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,Interface,IsDefined,Method,Module,Parameter,Parse,Property,ReferenceEquals,ReturnValue,Struct,ToObject,ToString,TryFormat,TryParse,value__',
+  'System.AttributeUsageAttribute':
+    'AllowMultiple,Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,Inherited,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId,ValidOn',
   'System.BitConverter':
     'DoubleToInt64Bits,DoubleToUInt64Bits,Equals,GetBytes,GetHashCode,GetType,HalfToInt16Bits,HalfToUInt16Bits,Int16BitsToHalf,Int32BitsToSingle,Int64BitsToDouble,IsLittleEndian,ReferenceEquals,SingleToInt32Bits,SingleToUInt32Bits,ToBoolean,ToChar,ToDouble,ToHalf,ToInt128,ToInt16,ToInt32,ToInt64,ToSingle,ToString,ToUInt128,ToUInt16,ToUInt32,ToUInt64,TryWriteBytes,UInt16BitsToHalf,UInt32BitsToSingle,UInt64BitsToDouble',
   'System.Boolean':
     'CompareTo,Equals,FalseString,GetHashCode,GetType,GetTypeCode,Parse,ReferenceEquals,ToString,TrueString,TryFormat,TryParse',
   'System.Byte':
     'Clamp,CompareTo,CreateChecked,CreateSaturating,CreateTruncating,DivRem,Equals,GetHashCode,GetType,GetTypeCode,IsEvenInteger,IsOddInteger,IsPow2,LeadingZeroCount,Log2,Max,MaxValue,Min,MinValue,Parse,PopCount,ReferenceEquals,RotateLeft,RotateRight,Sign,ToString,TrailingZeroCount,TryFormat,TryParse',
+  'System.CLSCompliantAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsCompliant,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
   'System.Char':
     'CompareTo,ConvertFromUtf32,ConvertToUtf32,Equals,GetHashCode,GetNumericValue,GetType,GetTypeCode,GetUnicodeCategory,IsAscii,IsAsciiDigit,IsAsciiHexDigit,IsAsciiHexDigitLower,IsAsciiHexDigitUpper,IsAsciiLetter,IsAsciiLetterLower,IsAsciiLetterOrDigit,IsAsciiLetterUpper,IsBetween,IsControl,IsDigit,IsHighSurrogate,IsLetter,IsLetterOrDigit,IsLower,IsLowSurrogate,IsNumber,IsPunctuation,IsSeparator,IsSurrogate,IsSurrogatePair,IsSymbol,IsUpper,IsWhiteSpace,MaxValue,MinValue,Parse,ReferenceEquals,ToLower,ToLowerInvariant,ToString,ToUpper,ToUpperInvariant,TryParse',
   'System.CharEnumerator': 'Clone,Current,Dispose,Equals,GetHashCode,GetType,MoveNext,ReferenceEquals,Reset,ToString',
@@ -1242,9 +1252,23 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.Collections.Generic.Comparer`1': 'Compare,Create,Default,Equals,GetHashCode,GetType,ReferenceEquals,ToString',
   'System.Collections.Generic.Dictionary`2':
     'Add,AlternateLookup`1,Capacity,Clear,Comparer,ContainsKey,ContainsValue,Count,EnsureCapacity,Enumerator,Equals,GetAlternateLookup,GetEnumerator,GetHashCode,GetObjectData,GetType,Item,KeyCollection,Keys,OnDeserialization,ReferenceEquals,Remove,ToString,TrimExcess,TryAdd,TryGetAlternateLookup,TryGetValue,ValueCollection,Values',
+  'System.Collections.Generic.Dictionary`2+Enumerator':
+    'Current,Dispose,Equals,GetHashCode,GetType,MoveNext,ReferenceEquals,ToString',
+  'System.Collections.Generic.Dictionary`2+KeyCollection':
+    'Contains,CopyTo,Count,Enumerator,Equals,GetEnumerator,GetHashCode,GetType,ReferenceEquals,ToString',
+  'System.Collections.Generic.Dictionary`2+KeyCollection+Enumerator':
+    'Current,Dispose,Equals,GetHashCode,GetType,MoveNext,ReferenceEquals,ToString',
+  'System.Collections.Generic.Dictionary`2+ValueCollection':
+    'CopyTo,Count,Enumerator,Equals,GetEnumerator,GetHashCode,GetType,ReferenceEquals,ToString',
+  'System.Collections.Generic.Dictionary`2+ValueCollection+Enumerator':
+    'Current,Dispose,Equals,GetHashCode,GetType,MoveNext,ReferenceEquals,ToString',
   'System.Collections.Generic.EqualityComparer`1': 'Create,Default,Equals,GetHashCode,GetType,ReferenceEquals,ToString',
   'System.Collections.Generic.HashSet`1':
     'Add,AlternateLookup`1,Capacity,Clear,Comparer,Contains,CopyTo,Count,CreateSetComparer,EnsureCapacity,Enumerator,Equals,ExceptWith,GetAlternateLookup,GetEnumerator,GetHashCode,GetObjectData,GetType,IntersectWith,IsProperSubsetOf,IsProperSupersetOf,IsSubsetOf,IsSupersetOf,OnDeserialization,Overlaps,ReferenceEquals,Remove,RemoveWhere,SetEquals,SymmetricExceptWith,ToString,TrimExcess,TryGetAlternateLookup,TryGetValue,UnionWith',
+  'System.Collections.Generic.HashSet`1+Enumerator':
+    'Current,Dispose,Equals,GetHashCode,GetType,MoveNext,ReferenceEquals,ToString',
+  'System.Collections.Generic.IAsyncEnumerable`1': 'GetAsyncEnumerator',
+  'System.Collections.Generic.IAsyncEnumerator`1': 'Current,MoveNextAsync',
   'System.Collections.Generic.ICollection`1': 'Add,Clear,Contains,CopyTo,Count,IsReadOnly,Remove',
   'System.Collections.Generic.IComparer`1': 'Compare',
   'System.Collections.Generic.IDictionary`2': 'Add,ContainsKey,Item,Keys,Remove,TryGetValue,Values',
@@ -1270,10 +1294,18 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'AddAfter,AddBefore,AddFirst,AddLast,Clear,Contains,CopyTo,Count,Enumerator,Equals,Find,FindLast,First,GetEnumerator,GetHashCode,GetObjectData,GetType,Last,OnDeserialization,ReferenceEquals,Remove,RemoveFirst,RemoveLast,ToString',
   'System.Collections.Generic.List`1':
     'Add,AddRange,AsReadOnly,BinarySearch,Capacity,Clear,Contains,ConvertAll,CopyTo,Count,EnsureCapacity,Enumerator,Equals,Exists,Find,FindAll,FindIndex,FindLast,FindLastIndex,ForEach,GetEnumerator,GetHashCode,GetRange,GetType,IndexOf,Insert,InsertRange,Item,LastIndexOf,ReferenceEquals,Remove,RemoveAll,RemoveAt,RemoveRange,Reverse,Slice,Sort,ToArray,ToString,TrimExcess,TrueForAll',
+  'System.Collections.Generic.List`1+Enumerator':
+    'Current,Dispose,Equals,GetHashCode,GetType,MoveNext,ReferenceEquals,ToString',
   'System.Collections.Generic.PriorityQueue`2':
     'Capacity,Clear,Comparer,Count,Dequeue,DequeueEnqueue,Enqueue,EnqueueDequeue,EnqueueRange,EnsureCapacity,Equals,GetHashCode,GetType,Peek,ReferenceEquals,Remove,ToString,TrimExcess,TryDequeue,TryPeek,UnorderedItems,UnorderedItemsCollection',
+  'System.Collections.Generic.PriorityQueue`2+UnorderedItemsCollection':
+    'Count,Enumerator,Equals,GetEnumerator,GetHashCode,GetType,ReferenceEquals,ToString',
+  'System.Collections.Generic.PriorityQueue`2+UnorderedItemsCollection+Enumerator':
+    'Current,Dispose,Equals,GetHashCode,GetType,MoveNext,ReferenceEquals,ToString',
   'System.Collections.Generic.Queue`1':
     'Capacity,Clear,Contains,CopyTo,Count,Dequeue,Enqueue,EnsureCapacity,Enumerator,Equals,GetEnumerator,GetHashCode,GetType,Peek,ReferenceEquals,ToArray,ToString,TrimExcess,TryDequeue,TryPeek',
+  'System.Collections.Generic.Queue`1+Enumerator':
+    'Current,Dispose,Equals,GetHashCode,GetType,MoveNext,ReferenceEquals,ToString',
   'System.Collections.Generic.SortedDictionary`2':
     'Add,Clear,Comparer,ContainsKey,ContainsValue,CopyTo,Count,Enumerator,Equals,GetEnumerator,GetHashCode,GetType,Item,KeyCollection,Keys,KeyValuePairComparer,ReferenceEquals,Remove,ToString,TryGetValue,ValueCollection,Values',
   'System.Collections.Generic.SortedList`2':
@@ -1282,6 +1314,8 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Add,Clear,Comparer,Contains,CopyTo,Count,CreateSetComparer,Enumerator,Equals,ExceptWith,GetEnumerator,GetHashCode,GetType,GetViewBetween,IntersectWith,IsProperSubsetOf,IsProperSupersetOf,IsSubsetOf,IsSupersetOf,Max,Min,Overlaps,ReferenceEquals,Remove,RemoveWhere,Reverse,SetEquals,SymmetricExceptWith,ToString,TryGetValue,UnionWith',
   'System.Collections.Generic.Stack`1':
     'Capacity,Clear,Contains,CopyTo,Count,EnsureCapacity,Enumerator,Equals,GetEnumerator,GetHashCode,GetType,Peek,Pop,Push,ReferenceEquals,ToArray,ToString,TrimExcess,TryPeek,TryPop',
+  'System.Collections.Generic.Stack`1+Enumerator':
+    'Current,Dispose,Equals,GetHashCode,GetType,MoveNext,ReferenceEquals,ToString',
   'System.Collections.Hashtable':
     'Add,Clear,Clone,Contains,ContainsKey,ContainsValue,CopyTo,Count,Equals,GetEnumerator,GetHashCode,GetObjectData,GetType,IsFixedSize,IsReadOnly,IsSynchronized,Item,Keys,OnDeserialization,ReferenceEquals,Remove,SyncRoot,Synchronized,ToString,Values',
   'System.Collections.ICollection': 'CopyTo,Count,IsSynchronized,SyncRoot',
@@ -1302,6 +1336,10 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Contains,CopyTo,Count,Empty,Equals,GetEnumerator,GetHashCode,GetType,IndexOf,Item,ReferenceEquals,ToString',
   'System.Collections.ObjectModel.ReadOnlyDictionary`2':
     'ContainsKey,Count,Empty,Equals,GetEnumerator,GetHashCode,GetType,Item,KeyCollection,Keys,ReferenceEquals,ToString,TryGetValue,ValueCollection,Values',
+  'System.Collections.ObjectModel.ReadOnlyDictionary`2+KeyCollection':
+    'Contains,CopyTo,Count,Equals,GetEnumerator,GetHashCode,GetType,ReferenceEquals,ToString',
+  'System.Collections.ObjectModel.ReadOnlyDictionary`2+ValueCollection':
+    'CopyTo,Count,Equals,GetEnumerator,GetHashCode,GetType,ReferenceEquals,ToString',
   'System.Collections.Queue':
     'Clear,Clone,Contains,CopyTo,Count,Dequeue,Enqueue,Equals,GetEnumerator,GetHashCode,GetType,IsSynchronized,Peek,ReferenceEquals,SyncRoot,Synchronized,ToArray,ToString,TrimToSize',
   'System.Collections.SortedList':
@@ -1336,6 +1374,8 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'ChangeType,DBNull,Equals,FromBase64CharArray,FromBase64String,FromHexString,GetHashCode,GetType,GetTypeCode,IsDBNull,ReferenceEquals,ToBase64CharArray,ToBase64String,ToBoolean,ToByte,ToChar,ToDateTime,ToDecimal,ToDouble,ToHexString,ToHexStringLower,ToInt16,ToInt32,ToInt64,ToSByte,ToSingle,ToString,ToUInt16,ToUInt32,ToUInt64,TryFromBase64Chars,TryFromBase64String,TryToBase64Chars,TryToHexString,TryToHexStringLower',
   'System.Converter`2':
     'BeginInvoke,Clone,Combine,CreateDelegate,DynamicInvoke,EndInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Invoke,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
+  'System.DateOnly':
+    'AddDays,AddMonths,AddYears,CompareTo,Day,DayNumber,DayOfWeek,DayOfYear,Deconstruct,Equals,FromDateTime,FromDayNumber,GetHashCode,GetType,MaxValue,MinValue,Month,Parse,ParseExact,ReferenceEquals,ToDateTime,ToLongDateString,ToShortDateString,ToString,TryFormat,TryParse,TryParseExact,Year,op_Equality,op_GreaterThan,op_GreaterThanOrEqual,op_Inequality,op_LessThan,op_LessThanOrEqual',
   'System.DateTime':
     'Add,AddDays,AddHours,AddMicroseconds,AddMilliseconds,AddMinutes,AddMonths,AddSeconds,AddTicks,AddYears,Compare,CompareTo,Date,Day,DayOfWeek,DayOfYear,DaysInMonth,Deconstruct,Equals,FromBinary,FromFileTime,FromFileTimeUtc,FromOADate,GetDateTimeFormats,GetHashCode,GetType,GetTypeCode,Hour,IsDaylightSavingTime,IsLeapYear,Kind,MaxValue,Microsecond,Millisecond,Minute,MinValue,Month,Nanosecond,Now,op_Addition,op_Equality,op_GreaterThan,op_GreaterThanOrEqual,op_Inequality,op_LessThan,op_LessThanOrEqual,op_Subtraction,Parse,ParseExact,ReferenceEquals,Second,SpecifyKind,Subtract,Ticks,TimeOfDay,ToBinary,Today,ToFileTime,ToFileTimeUtc,ToLocalTime,ToLongDateString,ToLongTimeString,ToOADate,ToShortDateString,ToShortTimeString,ToString,ToUniversalTime,TryFormat,TryParse,TryParseExact,UnixEpoch,UtcNow,Year',
   'System.DateTimeKind':
@@ -1348,8 +1388,34 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Abs,Add,Ceiling,Clamp,Compare,CompareTo,ConvertToInteger,ConvertToIntegerNative,CopySign,CreateChecked,CreateSaturating,CreateTruncating,Divide,Equals,Floor,FromOACurrency,GetBits,GetHashCode,GetType,GetTypeCode,IsCanonical,IsEvenInteger,IsInteger,IsNegative,IsOddInteger,IsPositive,Max,MaxMagnitude,MaxValue,Min,MinMagnitude,MinusOne,MinValue,Multiply,Negate,One,op_Addition,op_Decrement,op_Division,op_Equality,op_Explicit,op_GreaterThan,op_GreaterThanOrEqual,op_Implicit,op_Increment,op_Inequality,op_LessThan,op_LessThanOrEqual,op_Modulus,op_Multiply,op_Subtraction,op_UnaryNegation,op_UnaryPlus,Parse,ReferenceEquals,Remainder,Round,Scale,Sign,Subtract,ToByte,ToDouble,ToInt16,ToInt32,ToInt64,ToOACurrency,ToSByte,ToSingle,ToString,ToUInt16,ToUInt32,ToUInt64,Truncate,TryFormat,TryGetBits,TryParse,Zero',
   'System.Delegate':
     'Clone,Combine,CreateDelegate,DynamicInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,HasSingleTarget,InvocationListEnumerator`1,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
+  'System.Diagnostics.CodeAnalysis.AllowNullAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Diagnostics.CodeAnalysis.DisallowNullAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Diagnostics.CodeAnalysis.DoesNotReturnAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Justification,Match,ReferenceEquals,ToString,TypeId',
+  'System.Diagnostics.CodeAnalysis.MaybeNullAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Diagnostics.CodeAnalysis.MaybeNullWhenAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ReturnValue,ToString,TypeId',
+  'System.Diagnostics.CodeAnalysis.NotNullAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Diagnostics.CodeAnalysis.NotNullWhenAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ReturnValue,ToString,TypeId',
+  'System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Diagnostics.ConditionalAttribute':
+    'ConditionString,Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
   'System.Diagnostics.Debug':
     'Assert,AssertInterpolatedStringHandler,AutoFlush,Close,Equals,Fail,Flush,GetHashCode,GetType,Indent,IndentLevel,IndentSize,Print,ReferenceEquals,SetProvider,ToString,Unindent,Write,WriteIf,WriteIfInterpolatedStringHandler,WriteLine,WriteLineIf',
+  'System.Diagnostics.DebuggerDisplayAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,Name,ReferenceEquals,Target,TargetTypeName,ToString,Type,TypeId,Value',
+  'System.Diagnostics.DebuggerHiddenAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Diagnostics.DebuggerStepThroughAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
   'System.Diagnostics.Stopwatch':
     'Elapsed,ElapsedMilliseconds,ElapsedTicks,Equals,Frequency,GetElapsedTime,GetHashCode,GetTimestamp,GetType,IsHighResolution,IsRunning,ReferenceEquals,Reset,Restart,Start,StartNew,Stop,ToString',
   'System.Diagnostics.Trace':
@@ -1384,8 +1450,12 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'BeginInvoke,Clone,Combine,CreateDelegate,DynamicInvoke,EndInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Invoke,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
   'System.Exception':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
+  'System.FlagsAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
   'System.FormatException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
+  'System.FormattableString':
+    'ArgumentCount,CurrentCulture,Equals,Format,GetArgument,GetArguments,GetHashCode,GetType,Invariant,ReferenceEquals,ToString',
   'System.Func`1':
     'BeginInvoke,Clone,Combine,CreateDelegate,DynamicInvoke,EndInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Invoke,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
   'System.Func`10':
@@ -1420,9 +1490,30 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'BeginInvoke,Clone,Combine,CreateDelegate,DynamicInvoke,EndInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Invoke,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
   'System.Func`9':
     'BeginInvoke,Clone,Combine,CreateDelegate,DynamicInvoke,EndInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Invoke,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
+  'System.Globalization.CharUnicodeInfo':
+    'Equals,GetDecimalDigitValue,GetDigitValue,GetHashCode,GetNumericValue,GetType,GetUnicodeCategory,ReferenceEquals,ToString',
+  'System.Globalization.CultureInfo':
+    'Calendar,ClearCachedData,Clone,CompareInfo,CreateSpecificCulture,CultureTypes,CurrentCulture,CurrentUICulture,DateTimeFormat,DefaultThreadCurrentCulture,DefaultThreadCurrentUICulture,DisplayName,EnglishName,Equals,GetConsoleFallbackUICulture,GetCultureInfo,GetCultureInfoByIetfLanguageTag,GetCultures,GetFormat,GetHashCode,GetType,IetfLanguageTag,InstalledUICulture,InvariantCulture,IsNeutralCulture,IsReadOnly,KeyboardLayoutId,LCID,Name,NativeName,NumberFormat,OptionalCalendars,Parent,ReadOnly,ReferenceEquals,TextInfo,ThreeLetterISOLanguageName,ThreeLetterWindowsLanguageName,ToString,TwoLetterISOLanguageName,UseUserOverride',
+  'System.Globalization.CultureNotFoundException':
+    'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HResult,HelpLink,InnerException,InvalidCultureId,InvalidCultureName,Message,ParamName,ReferenceEquals,Source,StackTrace,TargetSite,ThrowIfNullOrEmpty,ThrowIfNullOrWhiteSpace,ToString',
+  'System.Globalization.DateTimeFormatInfo':
+    'AMDesignator,AbbreviatedDayNames,AbbreviatedMonthGenitiveNames,AbbreviatedMonthNames,Calendar,CalendarWeekRule,Clone,CurrentInfo,DateSeparator,DayNames,Equals,FirstDayOfWeek,FullDateTimePattern,GetAbbreviatedDayName,GetAbbreviatedEraName,GetAbbreviatedMonthName,GetAllDateTimePatterns,GetDayName,GetEra,GetEraName,GetFormat,GetHashCode,GetInstance,GetMonthName,GetShortestDayName,GetType,InvariantInfo,IsReadOnly,LongDatePattern,LongTimePattern,MonthDayPattern,MonthGenitiveNames,MonthNames,NativeCalendarName,PMDesignator,RFC1123Pattern,ReadOnly,ReferenceEquals,SetAllDateTimePatterns,ShortDatePattern,ShortTimePattern,ShortestDayNames,SortableDateTimePattern,TimeSeparator,ToString,UniversalSortableDateTimePattern,YearMonthPattern',
+  'System.Globalization.DateTimeStyles':
+    'AdjustToUniversal,AllowInnerWhite,AllowLeadingWhite,AllowTrailingWhite,AllowWhiteSpaces,AssumeLocal,AssumeUniversal,CompareTo,Equals,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,NoCurrentDateDefault,None,Parse,ReferenceEquals,RoundtripKind,ToObject,ToString,TryFormat,TryParse,value__',
+  'System.Globalization.NumberFormatInfo':
+    'Clone,CurrencyDecimalDigits,CurrencyDecimalSeparator,CurrencyGroupSeparator,CurrencyGroupSizes,CurrencyNegativePattern,CurrencyPositivePattern,CurrencySymbol,CurrentInfo,DigitSubstitution,Equals,GetFormat,GetHashCode,GetInstance,GetType,InvariantInfo,IsReadOnly,NaNSymbol,NativeDigits,NegativeInfinitySymbol,NegativeSign,NumberDecimalDigits,NumberDecimalSeparator,NumberGroupSeparator,NumberGroupSizes,NumberNegativePattern,PerMilleSymbol,PercentDecimalDigits,PercentDecimalSeparator,PercentGroupSeparator,PercentGroupSizes,PercentNegativePattern,PercentPositivePattern,PercentSymbol,PositiveInfinitySymbol,PositiveSign,ReadOnly,ReferenceEquals,ToString',
+  'System.Globalization.NumberStyles':
+    'AllowBinarySpecifier,AllowCurrencySymbol,AllowDecimalPoint,AllowExponent,AllowHexSpecifier,AllowLeadingSign,AllowLeadingWhite,AllowParentheses,AllowThousands,AllowTrailingSign,AllowTrailingWhite,Any,BinaryNumber,CompareTo,Currency,Equals,Float,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,HexNumber,Integer,IsDefined,None,Number,Parse,ReferenceEquals,ToObject,ToString,TryFormat,TryParse,value__',
+  'System.Globalization.TextInfo':
+    'ANSICodePage,Clone,CultureName,EBCDICCodePage,Equals,GetHashCode,GetType,IsReadOnly,IsRightToLeft,LCID,ListSeparator,MacCodePage,OEMCodePage,ReadOnly,ReferenceEquals,ToLower,ToString,ToTitleCase,ToUpper',
+  'System.Globalization.TimeSpanStyles':
+    'AssumeNegative,CompareTo,Equals,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,None,Parse,ReferenceEquals,ToObject,ToString,TryFormat,TryParse,value__',
+  'System.Globalization.UnicodeCategory':
+    'ClosePunctuation,CompareTo,ConnectorPunctuation,Control,CurrencySymbol,DashPunctuation,DecimalDigitNumber,EnclosingMark,Equals,FinalQuotePunctuation,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,InitialQuotePunctuation,IsDefined,LetterNumber,LineSeparator,LowercaseLetter,MathSymbol,ModifierLetter,ModifierSymbol,NonSpacingMark,OpenPunctuation,OtherLetter,OtherNotAssigned,OtherNumber,OtherPunctuation,OtherSymbol,ParagraphSeparator,Parse,PrivateUse,ReferenceEquals,SpaceSeparator,SpacingCombiningMark,Surrogate,TitlecaseLetter,ToObject,ToString,TryFormat,TryParse,UppercaseLetter,value__',
   'System.Guid':
     'AllBitsSet,CompareTo,CreateVersion7,Empty,Equals,GetHashCode,GetType,NewGuid,Parse,ParseExact,ReferenceEquals,ToByteArray,ToString,TryFormat,TryParse,TryParseExact,TryWriteBytes,Variant,Version,op_Equality,op_GreaterThan,op_GreaterThanOrEqual,op_Inequality,op_LessThan,op_LessThanOrEqual',
   'System.HashCode': 'Add,AddBytes,Combine,Equals,GetHashCode,GetType,ReferenceEquals,ToHashCode,ToString',
+  'System.IAsyncDisposable': 'DisposeAsync',
   'System.ICloneable': 'Clone',
   'System.IComparable': 'CompareTo',
   'System.IComparable`1': 'CompareTo',
@@ -1430,17 +1521,14 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.IEquatable`1': 'Equals',
   'System.IFormatProvider': 'GetFormat',
   'System.IFormattable': 'ToString',
-  'System.IO.SearchOption':
-    'AllDirectories,CompareTo,Equals,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,Parse,ReferenceEquals,ToObject,ToString,TopDirectoryOnly,TryFormat,TryParse,value__',
-  'System.IObservable`1': 'Subscribe',
-  'System.IObserver`1': 'OnCompleted,OnError,OnNext',
-  'System.IProgress`1': 'Report',
-  'System.IO.TextReader':
-    'Close,Dispose,Equals,GetHashCode,GetLifetimeService,GetType,InitializeLifetimeService,Null,Peek,Read,ReadAsync,ReadBlock,ReadBlockAsync,ReadLine,ReadLineAsync,ReadToEnd,ReadToEndAsync,ReferenceEquals,Synchronized,ToString',
   'System.IO.Directory':
     'CreateDirectory,CreateSymbolicLink,CreateTempSubdirectory,Delete,EnumerateDirectories,EnumerateFileSystemEntries,EnumerateFiles,Equals,Exists,GetCreationTime,GetCreationTimeUtc,GetCurrentDirectory,GetDirectories,GetDirectoryRoot,GetFileSystemEntries,GetFiles,GetHashCode,GetLastAccessTime,GetLastAccessTimeUtc,GetLastWriteTime,GetLastWriteTimeUtc,GetLogicalDrives,GetParent,GetType,Move,ReferenceEquals,ResolveLinkTarget,SetCreationTime,SetCreationTimeUtc,SetCurrentDirectory,SetLastAccessTime,SetLastAccessTimeUtc,SetLastWriteTime,SetLastWriteTimeUtc,ToString',
   'System.IO.DirectoryInfo':
     'Attributes,Create,CreateAsSymbolicLink,CreateSubdirectory,CreationTime,CreationTimeUtc,Delete,EnumerateDirectories,EnumerateFileSystemInfos,EnumerateFiles,Equals,Exists,Extension,FullName,GetDirectories,GetFileSystemInfos,GetFiles,GetHashCode,GetLifetimeService,GetObjectData,GetType,InitializeLifetimeService,LastAccessTime,LastAccessTimeUtc,LastWriteTime,LastWriteTimeUtc,LinkTarget,MoveTo,Name,Parent,ReferenceEquals,Refresh,ResolveLinkTarget,Root,ToString,UnixFileMode',
+  'System.IO.DirectoryNotFoundException':
+    'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HResult,HelpLink,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
+  'System.IO.EndOfStreamException':
+    'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HResult,HelpLink,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.IO.File':
     'AppendAllBytes,AppendAllBytesAsync,AppendAllLines,AppendAllLinesAsync,AppendAllText,AppendAllTextAsync,AppendText,Copy,Create,CreateSymbolicLink,CreateText,Decrypt,Delete,Encrypt,Equals,Exists,GetAttributes,GetCreationTime,GetCreationTimeUtc,GetHashCode,GetLastAccessTime,GetLastAccessTimeUtc,GetLastWriteTime,GetLastWriteTimeUtc,GetType,GetUnixFileMode,Move,Open,OpenHandle,OpenRead,OpenText,OpenWrite,ReadAllBytes,ReadAllBytesAsync,ReadAllLines,ReadAllLinesAsync,ReadAllText,ReadAllTextAsync,ReadLines,ReadLinesAsync,ReferenceEquals,Replace,ResolveLinkTarget,SetAttributes,SetCreationTime,SetCreationTimeUtc,SetLastAccessTime,SetLastAccessTimeUtc,SetLastWriteTime,SetLastWriteTimeUtc,SetUnixFileMode,ToString,WriteAllBytes,WriteAllBytesAsync,WriteAllLines,WriteAllLinesAsync,WriteAllText,WriteAllTextAsync',
   'System.IO.FileAccess':
@@ -1449,14 +1537,20 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'AppendText,Attributes,CopyTo,Create,CreateAsSymbolicLink,CreateText,CreationTime,CreationTimeUtc,Decrypt,Delete,Directory,DirectoryName,Encrypt,Equals,Exists,Extension,FullName,GetHashCode,GetLifetimeService,GetObjectData,GetType,InitializeLifetimeService,IsReadOnly,LastAccessTime,LastAccessTimeUtc,LastWriteTime,LastWriteTimeUtc,Length,LinkTarget,MoveTo,Name,Open,OpenRead,OpenText,OpenWrite,ReferenceEquals,Refresh,Replace,ResolveLinkTarget,ToString,UnixFileMode',
   'System.IO.FileMode':
     'Append,CompareTo,Create,CreateNew,Equals,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,Open,OpenOrCreate,Parse,ReferenceEquals,ToObject,ToString,Truncate,TryFormat,TryParse,value__',
+  'System.IO.FileNotFoundException':
+    'Data,Equals,FileName,FusionLog,GetBaseException,GetHashCode,GetObjectData,GetType,HResult,HelpLink,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.IO.FileShare':
     'CompareTo,Delete,Equals,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,Inheritable,IsDefined,None,Parse,Read,ReadWrite,ReferenceEquals,ToObject,ToString,TryFormat,TryParse,Write,value__',
   'System.IO.FileStream':
     'BeginRead,BeginWrite,CanRead,CanSeek,CanTimeout,CanWrite,Close,CopyTo,CopyToAsync,Dispose,DisposeAsync,EndRead,EndWrite,Equals,Flush,FlushAsync,GetHashCode,GetLifetimeService,GetType,Handle,InitializeLifetimeService,IsAsync,Length,Lock,Name,Null,Position,Read,ReadAsync,ReadAtLeast,ReadAtLeastAsync,ReadByte,ReadExactly,ReadExactlyAsync,ReadTimeout,ReferenceEquals,SafeFileHandle,Seek,SetLength,Synchronized,ToString,Unlock,Write,WriteAsync,WriteByte,WriteTimeout',
   'System.IO.FileSystemInfo':
     'Attributes,CreateAsSymbolicLink,CreationTime,CreationTimeUtc,Delete,Equals,Exists,Extension,FullName,GetHashCode,GetLifetimeService,GetObjectData,GetType,InitializeLifetimeService,LastAccessTime,LastAccessTimeUtc,LastWriteTime,LastWriteTimeUtc,LinkTarget,Name,ReferenceEquals,Refresh,ResolveLinkTarget,ToString,UnixFileMode',
+  'System.IO.IOException':
+    'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HResult,HelpLink,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.IO.Path':
     'AltDirectorySeparatorChar,ChangeExtension,Combine,DirectorySeparatorChar,EndsInDirectorySeparator,Equals,Exists,GetDirectoryName,GetExtension,GetFileName,GetFileNameWithoutExtension,GetFullPath,GetHashCode,GetInvalidFileNameChars,GetInvalidPathChars,GetPathRoot,GetRandomFileName,GetRelativePath,GetTempFileName,GetTempPath,GetType,HasExtension,InvalidPathChars,IsPathFullyQualified,IsPathRooted,Join,PathSeparator,ReferenceEquals,ToString,TrimEndingDirectorySeparator,TryJoin,VolumeSeparatorChar',
+  'System.IO.SearchOption':
+    'AllDirectories,CompareTo,Equals,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,Parse,ReferenceEquals,ToObject,ToString,TopDirectoryOnly,TryFormat,TryParse,value__',
   'System.IO.SeekOrigin':
     'Begin,CompareTo,Current,End,Equals,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,Parse,ReferenceEquals,ToObject,ToString,TryFormat,TryParse,value__',
   'System.IO.Stream':
@@ -1469,8 +1563,15 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Close,Dispose,Equals,GetHashCode,GetLifetimeService,GetType,InitializeLifetimeService,Null,Peek,Read,ReadAsync,ReadBlock,ReadBlockAsync,ReadLine,ReadLineAsync,ReadToEnd,ReadToEndAsync,ReferenceEquals,Synchronized,ToString',
   'System.IO.StringWriter':
     'Close,CreateBroadcasting,Dispose,DisposeAsync,Encoding,Equals,Flush,FlushAsync,FormatProvider,GetHashCode,GetLifetimeService,GetStringBuilder,GetType,InitializeLifetimeService,NewLine,Null,ReferenceEquals,Synchronized,ToString,Write,WriteAsync,WriteLine,WriteLineAsync',
+  'System.IO.TextReader':
+    'Close,Dispose,Equals,GetHashCode,GetLifetimeService,GetType,InitializeLifetimeService,Null,Peek,Read,ReadAsync,ReadBlock,ReadBlockAsync,ReadLine,ReadLineAsync,ReadToEnd,ReadToEndAsync,ReferenceEquals,Synchronized,ToString',
   'System.IO.TextWriter':
     'Close,CreateBroadcasting,Dispose,DisposeAsync,Encoding,Equals,Flush,FlushAsync,FormatProvider,GetHashCode,GetLifetimeService,GetType,InitializeLifetimeService,NewLine,Null,ReferenceEquals,Synchronized,ToString,Write,WriteAsync,WriteLine,WriteLineAsync',
+  'System.IObservable`1': 'Subscribe',
+  'System.IObserver`1': 'OnCompleted,OnError,OnNext',
+  'System.IProgress`1': 'Report',
+  'System.Index':
+    'End,Equals,FromEnd,FromStart,GetHashCode,GetOffset,GetType,IsFromEnd,ReferenceEquals,Start,ToString,Value,op_Implicit',
   'System.IndexOutOfRangeException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.InsufficientExecutionStackException':
@@ -1485,6 +1586,7 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.InvalidOperationException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
+  'System.Lazy`1': 'Equals,GetHashCode,GetType,IsValueCreated,ReferenceEquals,ToString,Value',
   'System.Linq.Enumerable':
     'Aggregate,AggregateBy,All,Any,Append,AsEnumerable,Average,Cast,Chunk,Concat,Contains,Count,CountBy,DefaultIfEmpty,Distinct,DistinctBy,ElementAt,ElementAtOrDefault,Empty,Equals,Except,ExceptBy,First,FirstOrDefault,GetHashCode,GetType,GroupBy,GroupJoin,Index,InfiniteSequence,Intersect,IntersectBy,Join,Last,LastOrDefault,LeftJoin,LongCount,Max,MaxBy,Min,MinBy,OfType,Order,OrderBy,OrderByDescending,OrderDescending,Prepend,Range,ReferenceEquals,Repeat,Reverse,RightJoin,Select,SelectMany,Sequence,SequenceEqual,Shuffle,Single,SingleOrDefault,Skip,SkipLast,SkipWhile,Sum,Take,TakeLast,TakeWhile,ThenBy,ThenByDescending,ToArray,ToDictionary,ToHashSet,ToList,ToLookup,ToString,TryGetNonEnumeratedCount,Union,UnionBy,Where,Zip',
   'System.Linq.IGrouping`2': 'Key',
@@ -1494,12 +1596,18 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Abs,Acos,Acosh,Asin,Asinh,Atan,Atan2,Atanh,BigMul,BitDecrement,BitIncrement,Cbrt,Ceiling,Clamp,CopySign,Cos,Cosh,DivRem,E,Equals,Exp,Floor,FusedMultiplyAdd,GetHashCode,GetType,IEEERemainder,ILogB,Log,Log10,Log2,Max,MaxMagnitude,Min,MinMagnitude,PI,Pow,ReciprocalEstimate,ReciprocalSqrtEstimate,ReferenceEquals,Round,ScaleB,Sign,Sin,SinCos,Sinh,Sqrt,Tan,Tanh,Tau,ToString,Truncate',
   'System.MathF':
     'Abs,Acos,Acosh,Asin,Asinh,Atan,Atan2,Atanh,BitDecrement,BitIncrement,Cbrt,Ceiling,CopySign,Cos,Cosh,E,Equals,Exp,Floor,FusedMultiplyAdd,GetHashCode,GetType,IEEERemainder,ILogB,Log,Log10,Log2,Max,MaxMagnitude,Min,MinMagnitude,PI,Pow,ReciprocalEstimate,ReciprocalSqrtEstimate,ReferenceEquals,Round,ScaleB,Sign,Sin,SinCos,Sinh,Sqrt,Tan,Tanh,Tau,ToString,Truncate',
+  'System.MemberAccessException':
+    'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HResult,HelpLink,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.MemoryExtensions':
     'AsMemory,AsSpan,BinarySearch,CommonPrefixLength,CompareTo,Contains,ContainsAny,ContainsAnyExcept,ContainsAnyExceptInRange,ContainsAnyInRange,CopyTo,Count,CountAny,EndsWith,EnumerateLines,EnumerateRunes,Equals,GetHashCode,GetType,IndexOf,IndexOfAny,IndexOfAnyExcept,IndexOfAnyExceptInRange,IndexOfAnyInRange,IsWhiteSpace,LastIndexOf,LastIndexOfAny,LastIndexOfAnyExcept,LastIndexOfAnyExceptInRange,LastIndexOfAnyInRange,Overlaps,ReferenceEquals,Replace,ReplaceAny,ReplaceAnyExcept,Reverse,SequenceCompareTo,SequenceEqual,Sort,SpanSplitEnumerator`1,Split,SplitAny,StartsWith,ToLower,ToLowerInvariant,ToString,ToUpper,ToUpperInvariant,Trim,TrimEnd,TrimStart,TryWrite,TryWriteInterpolatedStringHandler',
   'System.MidpointRounding':
     'AwayFromZero,CompareTo,Equals,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,Parse,ReferenceEquals,ToEven,ToNegativeInfinity,ToObject,ToPositiveInfinity,ToString,ToZero,TryFormat,TryParse,value__',
+  'System.MissingMemberException':
+    'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HResult,HelpLink,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.MulticastDelegate':
     'Clone,Combine,CreateDelegate,DynamicInvoke,EnumerateInvocationList,Equals,GetHashCode,GetInvocationList,GetObjectData,GetType,Method,op_Equality,op_Inequality,ReferenceEquals,Remove,RemoveAll,Target,ToString',
+  'System.NonSerializedAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
   'System.NotFiniteNumberException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,OffendingNumber,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.NotImplementedException':
@@ -1512,9 +1620,13 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Compare,Equals,GetHashCode,GetType,GetUnderlyingType,GetValueRefOrDefaultRef,ReferenceEquals,ToString',
   'System.Nullable`1':
     'Equals,GetHashCode,GetType,GetValueOrDefault,HasValue,op_Explicit,op_Implicit,ReferenceEquals,ToString,Value',
+  'System.Numerics.BigInteger':
+    'Abs,Add,Clamp,Compare,CompareTo,CopySign,CreateChecked,CreateSaturating,CreateTruncating,DivRem,Divide,Equals,GetBitLength,GetByteCount,GetHashCode,GetType,GreatestCommonDivisor,IsEven,IsEvenInteger,IsNegative,IsOddInteger,IsOne,IsPositive,IsPow2,IsPowerOfTwo,IsZero,LeadingZeroCount,Log,Log10,Log2,Max,MaxMagnitude,Min,MinMagnitude,MinusOne,ModPow,Multiply,Negate,One,Parse,PopCount,Pow,ReferenceEquals,Remainder,RotateLeft,RotateRight,Sign,Subtract,ToByteArray,ToString,TrailingZeroCount,TryFormat,TryParse,TryWriteBytes,Zero,op_Addition,op_BitwiseAnd,op_BitwiseOr,op_Decrement,op_Division,op_Equality,op_ExclusiveOr,op_Explicit,op_GreaterThan,op_GreaterThanOrEqual,op_Implicit,op_Increment,op_Inequality,op_LeftShift,op_LessThan,op_LessThanOrEqual,op_Modulus,op_Multiply,op_OnesComplement,op_RightShift,op_Subtraction,op_UnaryNegation,op_UnaryPlus,op_UnsignedRightShift',
   'System.Object': 'Equals,GetHashCode,GetType,ReferenceEquals,ToString',
   'System.ObjectDisposedException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ObjectName,ReferenceEquals,Source,StackTrace,TargetSite,ThrowIf,ToString',
+  'System.ObsoleteAttribute':
+    'DiagnosticId,Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,IsError,Match,Message,ReferenceEquals,ToString,TypeId,UrlFormat',
   'System.OperationCanceledException':
     'CancellationToken,Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HResult,HelpLink,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.OutOfMemoryException':
@@ -1528,15 +1640,76 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.Progress`1': 'Equals,GetHashCode,GetType,ProgressChanged,ReferenceEquals,ToString',
   'System.Random':
     'Equals,GetHashCode,GetHexString,GetItems,GetString,GetType,Next,NextBytes,NextDouble,NextInt64,NextSingle,ReferenceEquals,Shared,Shuffle,ToString',
+  'System.Range': 'All,End,EndAt,Equals,GetHashCode,GetOffsetAndLength,GetType,ReferenceEquals,Start,StartAt,ToString',
   'System.RankException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.ReadOnlySpan`1':
     'BinarySearch,CastUp,CommonPrefixLength,CompareTo,Contains,ContainsAny,ContainsAnyExcept,ContainsAnyExceptInRange,ContainsAnyInRange,CopyTo,Count,CountAny,Empty,EndsWith,EnumerateLines,EnumerateRunes,Enumerator,Equals,GetEnumerator,GetHashCode,GetPinnableReference,GetType,IndexOf,IndexOfAny,IndexOfAnyExcept,IndexOfAnyExceptInRange,IndexOfAnyInRange,IsEmpty,IsWhiteSpace,Item,LastIndexOf,LastIndexOfAny,LastIndexOfAnyExcept,LastIndexOfAnyExceptInRange,LastIndexOfAnyInRange,Length,Overlaps,ReferenceEquals,Replace,ReplaceAny,ReplaceAnyExcept,SequenceCompareTo,SequenceEqual,Slice,Split,SplitAny,StartsWith,ToArray,ToLower,ToLowerInvariant,ToString,ToUpper,ToUpperInvariant,Trim,TrimEnd,TrimStart,TryCopyTo,op_Equality,op_Implicit,op_Inequality',
   'System.ReadOnlySpan`1+Enumerator': 'Current,Equals,GetHashCode,GetType,MoveNext,ReferenceEquals,ToString',
+  'System.Reflection.TargetInvocationException':
+    'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HResult,HelpLink,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
+  'System.Runtime.CompilerServices.CallerArgumentExpressionAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ParameterName,ReferenceEquals,ToString,TypeId',
+  'System.Runtime.CompilerServices.CallerFilePathAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Runtime.CompilerServices.CallerLineNumberAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Runtime.CompilerServices.CallerMemberNameAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Runtime.CompilerServices.CollectionBuilderAttribute':
+    'BuilderType,Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,MethodName,ReferenceEquals,ToString,TypeId',
+  'System.Runtime.CompilerServices.ConfiguredAsyncDisposable':
+    'DisposeAsync,Equals,GetHashCode,GetType,ReferenceEquals,ToString',
+  'System.Runtime.CompilerServices.ConfiguredCancelableAsyncEnumerable`1':
+    'ConfigureAwait,Enumerator,Equals,GetAsyncEnumerator,GetHashCode,GetType,ReferenceEquals,ToString,WithCancellation',
+  'System.Runtime.CompilerServices.ConfiguredCancelableAsyncEnumerable`1+Enumerator':
+    'Current,DisposeAsync,Equals,GetHashCode,GetType,MoveNextAsync,ReferenceEquals,ToString',
+  'System.Runtime.CompilerServices.ConfiguredTaskAwaitable':
+    'ConfiguredTaskAwaiter,Equals,GetAwaiter,GetHashCode,GetType,ReferenceEquals,ToString',
+  'System.Runtime.CompilerServices.ConfiguredTaskAwaitable+ConfiguredTaskAwaiter':
+    'Equals,GetHashCode,GetResult,GetType,IsCompleted,OnCompleted,ReferenceEquals,ToString,UnsafeOnCompleted',
+  'System.Runtime.CompilerServices.ConfiguredTaskAwaitable`1':
+    'ConfiguredTaskAwaiter,Equals,GetAwaiter,GetHashCode,GetType,ReferenceEquals,ToString',
+  'System.Runtime.CompilerServices.ConfiguredTaskAwaitable`1+ConfiguredTaskAwaiter':
+    'Equals,GetHashCode,GetResult,GetType,IsCompleted,OnCompleted,ReferenceEquals,ToString,UnsafeOnCompleted',
+  'System.Runtime.CompilerServices.EnumeratorCancellationAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Runtime.CompilerServices.FormattableStringFactory':
+    'Create,Equals,GetHashCode,GetType,ReferenceEquals,ToString',
+  'System.Runtime.CompilerServices.ICriticalNotifyCompletion': 'UnsafeOnCompleted',
+  'System.Runtime.CompilerServices.INotifyCompletion': 'OnCompleted',
+  'System.Runtime.CompilerServices.InterpolatedStringHandlerArgumentAttribute':
+    'Arguments,Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Runtime.CompilerServices.InterpolatedStringHandlerAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Runtime.CompilerServices.MethodImplAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,MethodCodeType,ReferenceEquals,ToString,TypeId,Value',
+  'System.Runtime.CompilerServices.MethodImplOptions':
+    'AggressiveInlining,AggressiveOptimization,Async,CompareTo,Equals,Format,ForwardRef,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,InternalCall,IsDefined,NoInlining,NoOptimization,Parse,PreserveSig,ReferenceEquals,Synchronized,ToObject,ToString,TryFormat,TryParse,Unmanaged,value__',
+  'System.Runtime.CompilerServices.ModuleInitializerAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
+  'System.Runtime.CompilerServices.OverloadResolutionPriorityAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,Priority,ReferenceEquals,ToString,TypeId',
+  'System.Runtime.CompilerServices.RuntimeHelpers':
+    'AllocateTypeAssociatedMemory,Box,CleanupCode,CreateSpan,EnsureSufficientExecutionStack,Equals,ExecuteCodeWithGuaranteedCleanup,GetHashCode,GetObjectValue,GetSubArray,GetType,GetUninitializedObject,InitializeArray,IsReferenceOrContainsReferences,OffsetToStringData,PrepareConstrainedRegions,PrepareConstrainedRegionsNoOP,PrepareContractedDelegate,PrepareDelegate,PrepareMethod,ProbeForSufficientStack,ReferenceEquals,RunClassConstructor,RunModuleConstructor,SizeOf,ToString,TryCode,TryEnsureSufficientExecutionStack',
   'System.Runtime.CompilerServices.SwitchExpressionException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString,UnmatchedValue',
+  'System.Runtime.CompilerServices.TaskAwaiter':
+    'Equals,GetHashCode,GetResult,GetType,IsCompleted,OnCompleted,ReferenceEquals,ToString,UnsafeOnCompleted',
+  'System.Runtime.CompilerServices.TaskAwaiter`1':
+    'Equals,GetHashCode,GetResult,GetType,IsCompleted,OnCompleted,ReferenceEquals,ToString,UnsafeOnCompleted',
+  'System.Runtime.CompilerServices.ValueTaskAwaiter':
+    'Equals,GetHashCode,GetResult,GetType,IsCompleted,OnCompleted,ReferenceEquals,ToString,UnsafeOnCompleted',
+  'System.Runtime.CompilerServices.ValueTaskAwaiter`1':
+    'Equals,GetHashCode,GetResult,GetType,IsCompleted,OnCompleted,ReferenceEquals,ToString,UnsafeOnCompleted',
+  'System.Runtime.CompilerServices.YieldAwaitable':
+    'Equals,GetAwaiter,GetHashCode,GetType,ReferenceEquals,ToString,YieldAwaiter',
+  'System.Runtime.CompilerServices.YieldAwaitable+YieldAwaiter':
+    'Equals,GetHashCode,GetResult,GetType,IsCompleted,OnCompleted,ReferenceEquals,ToString,UnsafeOnCompleted',
   'System.SByte':
     'Abs,Clamp,CompareTo,CopySign,CreateChecked,CreateSaturating,CreateTruncating,DivRem,Equals,GetHashCode,GetType,GetTypeCode,IsEvenInteger,IsNegative,IsOddInteger,IsPositive,IsPow2,LeadingZeroCount,Log2,Max,MaxMagnitude,MaxValue,Min,MinMagnitude,MinValue,Parse,PopCount,ReferenceEquals,RotateLeft,RotateRight,Sign,ToString,TrailingZeroCount,TryFormat,TryParse',
+  'System.SerializableAttribute':
+    'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
   'System.Single':
     'Abs,Acos,Acosh,AcosPi,Asin,Asinh,AsinPi,Atan,Atan2,Atan2Pi,Atanh,AtanPi,BitDecrement,BitIncrement,Cbrt,Ceiling,Clamp,ClampNative,CompareTo,ConvertToInteger,ConvertToIntegerNative,CopySign,Cos,Cosh,CosPi,CreateChecked,CreateSaturating,CreateTruncating,DegreesToRadians,E,Epsilon,Equals,Exp,Exp10,Exp10M1,Exp2,Exp2M1,ExpM1,Floor,FusedMultiplyAdd,GetHashCode,GetType,GetTypeCode,Hypot,Ieee754Remainder,ILogB,IsEvenInteger,IsFinite,IsInfinity,IsInteger,IsNaN,IsNegative,IsNegativeInfinity,IsNormal,IsOddInteger,IsPositive,IsPositiveInfinity,IsPow2,IsRealNumber,IsSubnormal,Lerp,Log,Log10,Log10P1,Log2,Log2P1,LogP1,Max,MaxMagnitude,MaxMagnitudeNumber,MaxNative,MaxNumber,MaxValue,Min,MinMagnitude,MinMagnitudeNumber,MinNative,MinNumber,MinValue,MultiplyAddEstimate,NaN,NegativeInfinity,NegativeZero,op_Equality,op_GreaterThan,op_GreaterThanOrEqual,op_Inequality,op_LessThan,op_LessThanOrEqual,Parse,Pi,PositiveInfinity,Pow,RadiansToDegrees,ReciprocalEstimate,ReciprocalSqrtEstimate,ReferenceEquals,RootN,Round,ScaleB,Sign,Sin,SinCos,SinCosPi,Sinh,SinPi,Sqrt,Tan,Tanh,TanPi,Tau,ToString,Truncate,TryFormat,TryParse',
   'System.String':
@@ -1551,6 +1724,8 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.Text.Encoding':
     'ASCII,BigEndianUnicode,BodyName,Clone,CodePage,Convert,CreateTranscodingStream,DecoderFallback,Default,EncoderFallback,EncodingName,Equals,GetByteCount,GetBytes,GetCharCount,GetChars,GetDecoder,GetEncoder,GetEncoding,GetEncodings,GetHashCode,GetMaxByteCount,GetMaxCharCount,GetPreamble,GetString,GetType,HeaderName,IsAlwaysNormalized,IsBrowserDisplay,IsBrowserSave,IsMailNewsDisplay,IsMailNewsSave,IsReadOnly,IsSingleByte,Latin1,Preamble,ReferenceEquals,RegisterProvider,ToString,TryGetBytes,TryGetChars,Unicode,UTF32,UTF7,UTF8,WebName,WindowsCodePage',
+  'System.Text.NormalizationForm':
+    'CompareTo,Equals,FormC,FormD,FormKC,FormKD,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,Parse,ReferenceEquals,ToObject,ToString,TryFormat,TryParse,value__',
   'System.Text.RegularExpressions.Capture':
     'Equals,GetHashCode,GetType,Index,Length,ReferenceEquals,ToString,Value,ValueSpan',
   'System.Text.RegularExpressions.CaptureCollection':
@@ -1579,18 +1754,43 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Dispose,DisposeAsync,Equals,GetHashCode,GetType,ReferenceEquals,ToString,Token,Unregister,op_Equality,op_Inequality',
   'System.Threading.CancellationTokenSource':
     'Cancel,CancelAfter,CancelAsync,CreateLinkedTokenSource,Dispose,Equals,GetHashCode,GetType,IsCancellationRequested,ReferenceEquals,ToString,Token,TryReset',
+  'System.Threading.LazyThreadSafetyMode':
+    'CompareTo,Equals,ExecutionAndPublication,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,None,Parse,PublicationOnly,ReferenceEquals,ToObject,ToString,TryFormat,TryParse,value__',
+  'System.Threading.Lock':
+    'Enter,EnterScope,Equals,Exit,GetHashCode,GetType,IsHeldByCurrentThread,ReferenceEquals,Scope,ToString,TryEnter',
+  'System.Threading.Lock+Scope': 'Dispose,Equals,GetHashCode,GetType,ReferenceEquals,ToString',
+  'System.Threading.SynchronizationLockException':
+    'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HResult,HelpLink,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.Threading.Tasks.Task':
     'AsyncState,CompletedTask,ConfigureAwait,ContinueWith,CreationOptions,CurrentId,Delay,Dispose,Equals,Exception,Factory,FromCanceled,FromException,FromResult,GetAwaiter,GetHashCode,GetType,Id,IsCanceled,IsCompleted,IsCompletedSuccessfully,IsFaulted,ReferenceEquals,Run,RunSynchronously,Start,Status,ToString,Wait,WaitAll,WaitAny,WaitAsync,WhenAll,WhenAny,WhenEach,Yield',
+  'System.Threading.Tasks.TaskAsyncEnumerableExtensions':
+    'ConfigureAwait,Equals,GetHashCode,GetType,ReferenceEquals,ToBlockingEnumerable,ToString,WithCancellation',
   'System.Threading.Tasks.TaskCanceledException':
     'CancellationToken,Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HResult,HelpLink,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,Task,ToString',
+  'System.Threading.Tasks.TaskCompletionSource':
+    'Equals,GetHashCode,GetType,ReferenceEquals,SetCanceled,SetException,SetFromTask,SetResult,Task,ToString,TrySetCanceled,TrySetException,TrySetFromTask,TrySetResult',
+  'System.Threading.Tasks.TaskCompletionSource`1':
+    'Equals,GetHashCode,GetType,ReferenceEquals,SetCanceled,SetException,SetFromTask,SetResult,Task,ToString,TrySetCanceled,TrySetException,TrySetFromTask,TrySetResult',
+  'System.Threading.Tasks.TaskContinuationOptions':
+    'AttachedToParent,CompareTo,DenyChildAttach,Equals,ExecuteSynchronously,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,HideScheduler,IsDefined,LazyCancellation,LongRunning,None,NotOnCanceled,NotOnFaulted,NotOnRanToCompletion,OnlyOnCanceled,OnlyOnFaulted,OnlyOnRanToCompletion,Parse,PreferFairness,ReferenceEquals,RunContinuationsAsynchronously,ToObject,ToString,TryFormat,TryParse,value__',
+  'System.Threading.Tasks.TaskCreationOptions':
+    'AttachedToParent,CompareTo,DenyChildAttach,Equals,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,HideScheduler,IsDefined,LongRunning,None,Parse,PreferFairness,ReferenceEquals,RunContinuationsAsynchronously,ToObject,ToString,TryFormat,TryParse,value__',
   'System.Threading.Tasks.TaskExtensions': 'Equals,GetHashCode,GetType,ReferenceEquals,ToString,Unwrap',
   'System.Threading.Tasks.TaskFactory':
     'CancellationToken,ContinuationOptions,ContinueWhenAll,ContinueWhenAny,CreationOptions,Equals,FromAsync,GetHashCode,GetType,ReferenceEquals,Scheduler,StartNew,ToString',
+  'System.Threading.Tasks.TaskStatus':
+    'Canceled,CompareTo,Created,Equals,Faulted,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,Parse,RanToCompletion,ReferenceEquals,Running,ToObject,ToString,TryFormat,TryParse,WaitingForActivation,WaitingForChildrenToComplete,WaitingToRun,value__',
   'System.Threading.Tasks.Task`1':
     'AsyncState,CompletedTask,ConfigureAwait,ContinueWith,CreationOptions,CurrentId,Delay,Dispose,Equals,Exception,Factory,FromCanceled,FromException,FromResult,GetAwaiter,GetHashCode,GetType,Id,IsCanceled,IsCompleted,IsCompletedSuccessfully,IsFaulted,ReferenceEquals,Result,Run,RunSynchronously,Start,Status,ToString,Wait,WaitAll,WaitAny,WaitAsync,WhenAll,WhenAny,WhenEach,Yield',
+  'System.Threading.Tasks.ValueTask':
+    'AsTask,CompletedTask,ConfigureAwait,Equals,FromCanceled,FromException,FromResult,GetAwaiter,GetHashCode,GetType,IsCanceled,IsCompleted,IsCompletedSuccessfully,IsFaulted,Preserve,ReferenceEquals,ToString,op_Equality,op_Inequality',
+  'System.Threading.Tasks.ValueTask`1':
+    'AsTask,ConfigureAwait,Equals,GetAwaiter,GetHashCode,GetType,IsCanceled,IsCompleted,IsCompletedSuccessfully,IsFaulted,Preserve,ReferenceEquals,Result,ToString,op_Equality,op_Inequality',
   'System.Threading.Thread':
     'Abort,AllocateDataSlot,AllocateNamedDataSlot,ApartmentState,BeginCriticalRegion,BeginThreadAffinity,CurrentCulture,CurrentPrincipal,CurrentThread,CurrentUICulture,DisableComObjectEagerCleanup,EndCriticalRegion,EndThreadAffinity,Equals,ExecutionContext,FreeNamedDataSlot,GetApartmentState,GetCompressedStack,GetCurrentProcessorId,GetData,GetDomain,GetDomainID,GetHashCode,GetNamedDataSlot,GetType,Interrupt,IsAlive,IsBackground,IsThreadPoolThread,Join,ManagedThreadId,MemoryBarrier,Name,Priority,ReferenceEquals,ResetAbort,Resume,SetApartmentState,SetCompressedStack,SetData,Sleep,SpinWait,Start,Suspend,ThreadState,ToString,TrySetApartmentState,UnsafeStart,VolatileRead,VolatileWrite,Yield',
   'System.Threading.Timeout': 'Equals,GetHashCode,GetType,Infinite,InfiniteTimeSpan,ReferenceEquals,ToString',
+  'System.TimeOnly':
+    'Add,AddHours,AddMinutes,CompareTo,Deconstruct,Equals,FromDateTime,FromTimeSpan,GetHashCode,GetType,Hour,IsBetween,MaxValue,Microsecond,Millisecond,MinValue,Minute,Nanosecond,Parse,ParseExact,ReferenceEquals,Second,Ticks,ToLongTimeString,ToShortTimeString,ToString,ToTimeSpan,TryFormat,TryParse,TryParseExact,op_Equality,op_GreaterThan,op_GreaterThanOrEqual,op_Inequality,op_LessThan,op_LessThanOrEqual,op_Subtraction',
   'System.TimeSpan':
     'Add,Compare,CompareTo,Days,Divide,Duration,Equals,FromDays,FromHours,FromMicroseconds,FromMilliseconds,FromMinutes,FromSeconds,FromTicks,GetHashCode,GetType,Hours,HoursPerDay,MaxValue,Microseconds,MicrosecondsPerDay,MicrosecondsPerHour,MicrosecondsPerMillisecond,MicrosecondsPerMinute,MicrosecondsPerSecond,Milliseconds,MillisecondsPerDay,MillisecondsPerHour,MillisecondsPerMinute,MillisecondsPerSecond,Minutes,MinutesPerDay,MinutesPerHour,MinValue,Multiply,Nanoseconds,NanosecondsPerTick,Negate,op_Addition,op_Division,op_Equality,op_GreaterThan,op_GreaterThanOrEqual,op_Inequality,op_LessThan,op_LessThanOrEqual,op_Multiply,op_Subtraction,op_UnaryNegation,op_UnaryPlus,Parse,ParseExact,ReferenceEquals,Seconds,SecondsPerDay,SecondsPerHour,SecondsPerMinute,Subtract,Ticks,TicksPerDay,TicksPerHour,TicksPerMicrosecond,TicksPerMillisecond,TicksPerMinute,TicksPerSecond,ToString,TotalDays,TotalHours,TotalMicroseconds,TotalMilliseconds,TotalMinutes,TotalNanoseconds,TotalSeconds,TryFormat,TryParse,TryParseExact,Zero',
   'System.TimeoutException':
@@ -1618,6 +1818,8 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'BigMul,Clamp,CompareTo,CreateChecked,CreateSaturating,CreateTruncating,DivRem,Equals,GetHashCode,GetType,GetTypeCode,IsEvenInteger,IsOddInteger,IsPow2,LeadingZeroCount,Log2,Max,MaxValue,Min,MinValue,Parse,PopCount,ReferenceEquals,RotateLeft,RotateRight,Sign,ToString,TrailingZeroCount,TryFormat,TryParse',
   'System.UInt64':
     'BigMul,Clamp,CompareTo,CreateChecked,CreateSaturating,CreateTruncating,DivRem,Equals,GetHashCode,GetType,GetTypeCode,IsEvenInteger,IsOddInteger,IsPow2,LeadingZeroCount,Log2,Max,MaxValue,Min,MinValue,Parse,PopCount,ReferenceEquals,RotateLeft,RotateRight,Sign,ToString,TrailingZeroCount,TryFormat,TryParse',
+  'System.UnauthorizedAccessException':
+    'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HResult,HelpLink,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.ValueTuple': 'CompareTo,Create,Equals,GetHashCode,GetType,ReferenceEquals,ToString',
   'System.ValueTuple`1': 'CompareTo,Equals,GetHashCode,GetType,Item1,ReferenceEquals,ToString',
   'System.ValueTuple`2': 'CompareTo,Equals,GetHashCode,GetType,Item1,Item2,ReferenceEquals,ToString',
@@ -1631,16 +1833,6 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.ValueTuple`8':
     'CompareTo,Equals,GetHashCode,GetType,Item1,Item2,Item3,Item4,Item5,Item6,Item7,ReferenceEquals,Rest,ToString',
   'System.ValueType': 'Equals,GetHashCode,GetType,ReferenceEquals,ToString',
-  'System.Globalization.CharUnicodeInfo':
-    'Equals,GetDecimalDigitValue,GetDigitValue,GetHashCode,GetNumericValue,GetType,GetUnicodeCategory,ReferenceEquals,ToString',
-  'System.Globalization.DateTimeFormatInfo':
-    'AMDesignator,AbbreviatedDayNames,AbbreviatedMonthGenitiveNames,AbbreviatedMonthNames,Calendar,CalendarWeekRule,Clone,CurrentInfo,DateSeparator,DayNames,Equals,FirstDayOfWeek,FullDateTimePattern,GetAbbreviatedDayName,GetAbbreviatedEraName,GetAbbreviatedMonthName,GetAllDateTimePatterns,GetDayName,GetEra,GetEraName,GetFormat,GetHashCode,GetInstance,GetMonthName,GetShortestDayName,GetType,InvariantInfo,IsReadOnly,LongDatePattern,LongTimePattern,MonthDayPattern,MonthGenitiveNames,MonthNames,NativeCalendarName,PMDesignator,RFC1123Pattern,ReadOnly,ReferenceEquals,SetAllDateTimePatterns,ShortDatePattern,ShortTimePattern,ShortestDayNames,SortableDateTimePattern,TimeSeparator,ToString,UniversalSortableDateTimePattern,YearMonthPattern',
-  'System.Globalization.NumberFormatInfo':
-    'Clone,CurrencyDecimalDigits,CurrencyDecimalSeparator,CurrencyGroupSeparator,CurrencyGroupSizes,CurrencyNegativePattern,CurrencyPositivePattern,CurrencySymbol,CurrentInfo,DigitSubstitution,Equals,GetFormat,GetHashCode,GetInstance,GetType,InvariantInfo,IsReadOnly,NaNSymbol,NativeDigits,NegativeInfinitySymbol,NegativeSign,NumberDecimalDigits,NumberDecimalSeparator,NumberGroupSeparator,NumberGroupSizes,NumberNegativePattern,PerMilleSymbol,PercentDecimalDigits,PercentDecimalSeparator,PercentGroupSeparator,PercentGroupSizes,PercentNegativePattern,PercentPositivePattern,PercentSymbol,PositiveInfinitySymbol,PositiveSign,ReadOnly,ReferenceEquals,ToString',
-  'System.Globalization.TextInfo':
-    'ANSICodePage,Clone,CultureName,EBCDICCodePage,Equals,GetHashCode,GetType,IsReadOnly,IsRightToLeft,LCID,ListSeparator,MacCodePage,OEMCodePage,ReadOnly,ReferenceEquals,ToLower,ToString,ToTitleCase,ToUpper',
-  'System.Globalization.TimeSpanStyles':
-    'AssumeNegative,CompareTo,Equals,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,IsDefined,None,Parse,ReferenceEquals,ToObject,ToString,TryFormat,TryParse,value__',
-  'System.Globalization.UnicodeCategory':
-    'ClosePunctuation,CompareTo,ConnectorPunctuation,Control,CurrencySymbol,DashPunctuation,DecimalDigitNumber,EnclosingMark,Equals,FinalQuotePunctuation,Format,GetHashCode,GetName,GetNames,GetType,GetTypeCode,GetUnderlyingType,GetValues,GetValuesAsUnderlyingType,HasFlag,InitialQuotePunctuation,IsDefined,LetterNumber,LineSeparator,LowercaseLetter,MathSymbol,ModifierLetter,ModifierSymbol,NonSpacingMark,OpenPunctuation,OtherLetter,OtherNotAssigned,OtherNumber,OtherPunctuation,OtherSymbol,ParagraphSeparator,Parse,PrivateUse,ReferenceEquals,SpaceSeparator,SpacingCombiningMark,Surrogate,TitlecaseLetter,ToObject,ToString,TryFormat,TryParse,UppercaseLetter,value__',
+  'System.Version':
+    'Build,Clone,CompareTo,Equals,GetHashCode,GetType,Major,MajorRevision,Minor,MinorRevision,Parse,ReferenceEquals,Revision,ToString,TryFormat,TryParse,op_Equality,op_GreaterThan,op_GreaterThanOrEqual,op_Inequality,op_LessThan,op_LessThanOrEqual',
 };

@@ -36,7 +36,7 @@ foreach (var name in names)
     if (listsOverloads)
     {
         // Each overload as `required:types`, with `+` after the count when a params array ends the types. Overloads
-        // taking a pointer or a span are left out, since no argument a learner writes can reach them.
+        // taking a span or a function pointer are left out, since no argument a learner writes can reach them.
         var overloads = type.GetMembers(flags)
             .OfType<MethodBase>()
             .Where((method) => method is ConstructorInfo || !method.IsSpecialName)
@@ -66,12 +66,17 @@ static string OverloadText(MethodBase method)
     return $"{required}{(takesMore ? "+" : "")}:{types}";
 }
 
-// A parameter type by its metadata name: `*` for one that involves generics, which may take any argument, and `!` for
-// a pointer or a span.
+// A parameter type by its metadata name, with `*` after a pointer's element: `*` alone for one that involves generics,
+// which may take any argument, and `!` for a span or a function pointer.
 static string TypeText(Type type)
 {
     if (type.IsByRef) type = type.GetElementType()!;
-    if (type.IsPointer || type.IsByRefLike || type.IsFunctionPointer) return "!";
+    if (type.IsPointer)
+    {
+        var element = TypeText(type.GetElementType()!);
+        return element is "*" or "!" ? element : $"{element}*";
+    }
+    if (type.IsByRefLike || type.IsFunctionPointer) return "!";
     if (type.ContainsGenericParameters || type.IsGenericType) return "*";
     if (type.IsArray)
     {

@@ -127,6 +127,8 @@ namespace System {
     public String(char c, int count);
     public String(char[]? value);
     public String(char[] value, int startIndex, int length);
+    public unsafe String(char* value);
+    public unsafe String(char* value, int startIndex, int length);
     public int Length { get; }
     public char this[int index] { get; }
     public object Clone();
