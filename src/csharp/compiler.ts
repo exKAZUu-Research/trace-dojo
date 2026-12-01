@@ -303,11 +303,11 @@ export class Compiler extends AttributeBinder {
       else if (bound.type.kind !== 'void' && bound.type.kind !== 'error')
         bound = this.convert(bound, this.dynamicType, node.syntax);
       const diagnostic = this.diagnostics[saved];
-      if (diagnostic) return { message: this.runtimeBinderMessage(diagnostic.message, types, target, node.row) };
+      if (diagnostic) return { message: this.runtimeBinderMessage(diagnostic.message, types, target, node) };
       return { bound, method };
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
-      return { message: this.runtimeBinderMessage(error.diagnostics.at(-1)?.message ?? '', types, target, node.row) };
+      return { message: this.runtimeBinderMessage(error.diagnostics.at(-1)?.message ?? '', types, target, node) };
     } finally {
       this.diagnostics.length = saved;
       this.isLateBinding = false;
@@ -364,7 +364,7 @@ export class Compiler extends AttributeBinder {
    * The runtime binder's message for the compile error that binding an operation to its runtime types gave, which names
    * the operands' types and the target type as the runtime binder does, where the compile error names them as Roslyn.
    */
-  private runtimeBinderMessage(text: string, types: Type[], target: Type | undefined, row: number): string {
+  private runtimeBinderMessage(text: string, types: Type[], target: Type | undefined, node: LateNode): string {
     // Roslyn's messages name a type with or without its namespace, depending on the error.
     const names = new Map(
       [...types, ...(target ? [target] : [])].flatMap((type) =>
@@ -378,11 +378,11 @@ export class Compiler extends AttributeBinder {
       }
       return quoted;
     };
-    return this.runtimeBinderText(text, row).replaceAll(/'([^']*)'/g, (_, quoted: string) => `'${requalify(quoted)}'`);
+    return this.runtimeBinderText(text, node).replaceAll(/'([^']*)'/g, (_, quoted: string) => `'${requalify(quoted)}'`);
   }
 
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
-  private runtimeBinderText(text: string, row: number): string {
+  private runtimeBinderText(text: string, node: LateNode): string {
     const code = /^(CS\d+): /.exec(text)?.[1];
     const quoted = [...text.matchAll(/'([^']*)'/g)].map((match) => match[1]);
     switch (code) {
@@ -392,6 +392,27 @@ export class Compiler extends AttributeBinder {
       }
       case 'CS0122': {
         return `'${quoted[0]}' is inaccessible due to its protection level`;
+      }
+      case 'CS7036': {
+        // A required parameter without an argument, which the runtime binder reports as the count no overload takes.
+        const count = node.syntax.kind === 'invocation' ? node.syntax.args.length : 0;
+        return `No overload for method '${methodName(quoted[1])}' takes ${count} arguments`;
+      }
+      case 'CS1739': {
+        return `The best overload for '${quoted[0]}' does not have a parameter named '${quoted[1]}'`;
+      }
+      case 'CS1620': {
+        return this.lastInconvertibleCall ?? this.unmappedBinderError(code, node.row);
+      }
+      case 'CS0176': {
+        return `Member '${quoted[0]}' cannot be accessed with an instance reference; qualify it with a type name instead`;
+      }
+      case 'CS0305': {
+        const count = /、(\d+) 型引数/.exec(text)?.[1];
+        return `Using the generic method '${quoted[0]}' requires '${count}' type arguments`;
+      }
+      case 'CS0411': {
+        return `The type arguments for method '${quoted[0]}' cannot be inferred from the usage. Try specifying the type arguments explicitly.`;
       }
       case 'CS1501': {
         const count = /引数 (\d+) /.exec(text)?.[1];
@@ -433,14 +454,18 @@ export class Compiler extends AttributeBinder {
         return `Property or indexer '${quoted[0]}' cannot be assigned to -- it is read only`;
       }
       default: {
-        // An error whose runtime binder message is not known here, or that the grader cannot run, ends the run as
-        // unavailable rather than showing the compiler's Japanese text as the exception's message.
-        const message = code
-          ? `実行時バインディングが ${code} になる dynamic 操作は、この採点環境では使えません。`
-          : text;
-        throw new CompileError([{ row, message }]);
+        return this.unmappedBinderError(code, node.row, text);
       }
     }
+  }
+
+  /**
+   * An error whose runtime binder message is not known here, or that the grader cannot run, ends the run as unavailable
+   * rather than showing the compiler's Japanese text as the exception's message.
+   */
+  private unmappedBinderError(code: string | undefined, row: number, text = ''): never {
+    const message = code ? `実行時バインディングが ${code} になる dynamic 操作は、この採点環境では使えません。` : text;
+    throw new CompileError([{ row, message }]);
   }
 
   private rootContext(unit: CompilationUnit): TypeContext {
@@ -1332,3 +1357,9 @@ function holdsByValue(
 
 const MAX_GENERIC_NESTING = 16;
 const MAX_LAYOUT_WORK = 1_000_000;
+
+/** A method's name in a diagnostic's display of it, as `M` in `P.M(int)`. */
+function methodName(display: string | undefined): string {
+  const name = (display ?? '').replace(/\(.*$/, '');
+  return name.slice(name.lastIndexOf('.') + 1).replace(/<.*$/, '');
+}

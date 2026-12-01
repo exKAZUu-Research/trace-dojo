@@ -1254,6 +1254,11 @@ export abstract class CallBinder extends OperatorBinder {
   ): void {
     const method = candidates[0]?.method;
     if (!method?.owner.isLibrary || method.kind === 'operator') return;
+    // The overload list has no parameter names, so an argument named as no declared parameter is the usual CS1739.
+    const isUnknownName = (arg: ArgumentInfo): boolean =>
+      arg.name !== undefined &&
+      !candidates.some((candidate) => candidate.method.parameters.some((parameter) => parameter.name === arg.name));
+    if (args.some(isUnknownName)) return;
     const isConstructor = method.kind === 'constructor';
     const name = isConstructor ? '.ctor' : method.name;
     const overloads = dotnetOverloadsOf(method.owner.fullName, name).filter(
@@ -1358,6 +1363,7 @@ export abstract class CallBinder extends OperatorBinder {
       const type = this.parameterType(method, mapping.parameterOf[index], expanded, substitution);
       const position = description.isExtension ? index : index + 1;
       if (this.reportRefKindMismatch(arg, parameter, position)) {
+        this.lastInconvertibleCall = invalidArgumentsMessage(candidate, description);
         hasBadArgument = true;
       } else if (!this.argumentFits(arg, type, parameter.refKind)) {
         if (description.isExtension && position === 0) {
@@ -1661,10 +1667,7 @@ export abstract class CallBinder extends OperatorBinder {
       // Converting reports why the lambda does not fit, as Roslyn reports the body's errors.
       this.convert(arg.expression, type, arg.row);
     } else {
-      this.lastInconvertibleCall =
-        description.kind === 'delegate'
-          ? `Delegate '${runtimeBinderTypeName(candidate.owner)}' has some invalid arguments`
-          : `The best overloaded method match for '${displayMethodIn(candidate.method, candidate.owner)}' has some invalid arguments`;
+      this.lastInconvertibleCall = invalidArgumentsMessage(candidate, description);
       this.error(
         arg.row,
         'CS1503',
@@ -1768,6 +1771,13 @@ function isBetterCollectionType(a: Type, b: Type, converts: (from: Type, to: Typ
   if (aSpan === 'System.ReadOnlySpan`1' && bSpan === 'System.Span`1') return true;
   if (aSpan) return b.kind === 'array' || (b.kind === 'named' && !bSpan && ARRAY_INTERFACES.has(b.symbol.fullName));
   return !bSpan && converts(a, b);
+}
+
+/** The runtime binder's message for a call whose best overload takes not the arguments as given. */
+function invalidArgumentsMessage(candidate: MethodCandidate, description: CallDescription): string {
+  return description.kind === 'delegate'
+    ? `Delegate '${runtimeBinderTypeName(candidate.owner)}' has some invalid arguments`
+    : `The best overloaded method match for '${displayMethodIn(candidate.method, candidate.owner)}' has some invalid arguments`;
 }
 
 /** Whether a variable argument has exactly a by-reference parameter's type, as passing it by reference needs. */
