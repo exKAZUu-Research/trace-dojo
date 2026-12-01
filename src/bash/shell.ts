@@ -1781,6 +1781,9 @@ export class Shell implements ArithmeticHost {
     // Its scope is a function's, so a `local -` in it restores the options as it ends.
     const setOptions = this.setOptionsToRestore;
     this.setOptionsToRestore = undefined;
+    // Bash traces its commands one level deeper, as it does those of `$(...)`.
+    const { traceLevel } = this;
+    this.traceLevel = traceLevel + 1;
     let status: number;
     let reply = '';
     try {
@@ -1795,6 +1798,7 @@ export class Shell implements ArithmeticHost {
       const restored = this.setOptionsToRestore;
       if (restored) for (const name of SET_OPTION_NAMES) this.options[name] = restored[name];
       this.setOptionsToRestore = setOptions;
+      this.traceLevel = traceLevel;
       this.options.errexit = errexit;
       this.store.popSubstitutionScope(scopeIndex);
       this.restoreDescriptors(saved, changed);
