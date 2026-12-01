@@ -101,7 +101,7 @@ function conditionEnd(
       if (conditionOperand(tokens, start + 1, at, beforeBody, budget)) continue;
       if (open > 0) open--;
       else if (armArrow === undefined) return at;
-    } else if (text && SCRUTINEE_BLOCK_WORDS.has(text)) {
+    } else if (opensBlockHeader(tokens, at, text)) {
       open++;
     } else if (atChain && text === '&&' && open === 0) {
       return at;
@@ -149,10 +149,19 @@ const OPERAND_PREFIXES = new Set([
 ]);
 const SCRUTINEE_BLOCK_WORDS = new Set(['if', 'match', 'while', 'for', 'loop', 'unsafe']);
 
+function opensBlockHeader(tokens: Token[], at: number, word: string | undefined): boolean {
+  return word !== undefined && SCRUTINEE_BLOCK_WORDS.has(word) && !(word === 'for' && hasForLifetimes(tokens, at));
+}
+
+function hasForLifetimes(tokens: Token[], at: number): boolean {
+  const first = tokens[at + 2];
+  return leafText(tokens[at + 1]) === '<' && first?.kind === 'leaf' && first.type === 'lifetime';
+}
+
 /** A `for`'s names: in its pattern and its body, not in what it iterates. */
 function forBindings(tokens: Token[], index: number, budget?: ExecutionBudget): Binding[] {
   // A `for` is no loop in `impl Trait for Type` or the `for<'a>` of a bound.
-  if (implFor(tokens, index, budget) || leafText(tokens[index + 1]) === '<') return [];
+  if (hasForLifetimes(tokens, index) || implFor(tokens, index, budget)) return [];
   const inIndex = patternEnd(tokens, index + 1, ['in', ';'], budget);
   if (leafText(tokens[inIndex]) !== 'in') return [];
   const names = patternNames(tokens.slice(index + 1, inIndex), budget);
@@ -221,7 +230,7 @@ function armBlock(tokens: Token[], at: number, word: string | undefined, budget?
   if (isBrace(tokens[at])) return at;
   if (word === 'async' && leafText(tokens[at + 1]) === 'move') at++;
   if (word && ['loop', 'unsafe', 'async', 'const'].includes(word)) return isBrace(tokens[at + 1]) ? at + 1 : undefined;
-  if (word && SCRUTINEE_BLOCK_WORDS.has(word)) return conditionEnd(tokens, at, false, budget);
+  if (opensBlockHeader(tokens, at, word)) return conditionEnd(tokens, at, false, budget);
 }
 
 function patternNames(tokens: Token[], budget?: ExecutionBudget): string[] {

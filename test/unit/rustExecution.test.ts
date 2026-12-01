@@ -9479,9 +9479,10 @@ fn main() { println!("{} {}", patterns!(Some(_)), literals!(3)); }`;
 });
 
 test('match guard chains see a macro binding after a nested open-ended for header', () => {
-  const program = `macro_rules! read { () => {
+  const program = `fn start<T>() -> usize { 1 }
+macro_rules! read { () => {
     match () {
-        _ if let n = for _ in 1usize.. { break; } && { let _ = n; true } => 1,
+        _ if let n = for _ in start::<for<'a> fn(&'a i32)>().. { break; } && { let _ = n; true } => 1,
         _ => 0,
     }
 }; }
