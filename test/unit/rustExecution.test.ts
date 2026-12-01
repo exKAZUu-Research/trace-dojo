@@ -9331,6 +9331,18 @@ fn main() { println!("{} {} {} {} {}", number!(3), relay!(3), pattern!(Some(_)),
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 3 0 1 4\n' });
 });
 
+test('private macro visibility stays an opaque token when forwarded and disappears on an item', () => {
+  const program = `macro_rules! shape { (()) => { 0 }; (($x:tt)) => { 1 }; }
+macro_rules! pair { ($x:tt $y:tt) => { 2 }; }
+macro_rules! relay { ($v:vis $name:ident) => {
+    $v fn $name() -> i32 { shape!(($v)) + pair!($v $v) }
+}; }
+relay!(private);
+relay!(pub public);
+fn main() { println!("{} {} {}", private(), public(), shape!((/*vis*/))); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 3 0\n' });
+});
+
 test('a forwarded Rust fragment skips macro arms that it cannot start', () => {
   const program = `macro_rules! choose_pat { ($n:literal) => { 1 }; ($p:pat) => { 2 }; }
 macro_rules! choose_lit { ($t:ty) => { 3 }; ($n:literal) => { 4 }; }

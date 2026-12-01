@@ -81,7 +81,6 @@ const DOC_ATTRIBUTE_START = [
 
 /** The tokens of a token tree, inside its outer delimiters, grouped by the delimiters within. */
 // code-gauge-allow functionCognitiveComplexity -- Recovers lifetimes and repetition separators that tree-sitter splits or leaves out.
-// code-gauge-allow functionNcss -- One walk recovers lifetimes and repetition separators; splitting it would only pass its state around.
 export function tokensOf(tree: Node, spanOf?: (node: Node) => TokenOrigin): Token[] {
   rejectAttributeDocComments(tree);
   const leaves: (Token & { kind: 'leaf' })[] = [];
@@ -92,15 +91,7 @@ export function tokensOf(tree: Node, spanOf?: (node: Node) => TokenOrigin): Toke
   };
   const visit = (node: Node): void => {
     if (node.type === 'line_comment' || node.type === 'block_comment') {
-      // Comments are not tokens, except the mark of an `expr` variable's parentheses and an inner doc comment, which
-      // rustc reads as `#![doc = "..."]` (where an inner attribute must stand, too).
-      if (MARKS.has(node.text)) leaves.push({ kind: 'leaf', text: node.text, type: 'block_comment' });
-      const doc = innerDocText(node);
-      if (doc === undefined) return;
-      const at = node.startIndex;
-      for (const [text, type] of DOC_ATTRIBUTE_START) push(text, type, at, at);
-      push(JSON.stringify(doc), 'string_literal', at, node.endIndex);
-      push(']', ']', node.endIndex, node.endIndex);
+      collectComment(node, leaves, push, spanOf);
       return;
     }
     if (node.childCount === 0 || LEAF_TYPES.has(node.type) || node.type.endsWith('_literal')) {
@@ -124,6 +115,26 @@ export function tokensOf(tree: Node, spanOf?: (node: Node) => TokenOrigin): Toke
   const [grouped] = group(leaves, 0);
   const outer = grouped[0];
   return outer?.kind === 'group' ? outer.tokens : grouped;
+}
+
+function collectComment(
+  node: Node,
+  leaves: (Token & { kind: 'leaf' })[],
+  push: (text: string, type: string, start: number, end: number, at?: TokenOrigin) => void,
+  spanOf?: (node: Node) => TokenOrigin
+): void {
+  if (node.text === EMPTY_VIS) {
+    const at = spanOf?.(node);
+    if (at?.fragment?.kind === 'vis') push(EMPTY_VIS, 'block_comment', node.startIndex, node.endIndex, at);
+    return;
+  }
+  if (MARKS.has(node.text)) leaves.push({ kind: 'leaf', text: node.text, type: 'block_comment' });
+  const doc = innerDocText(node);
+  if (doc === undefined) return;
+  const at = node.startIndex;
+  for (const [text, type] of DOC_ATTRIBUTE_START) push(text, type, at, at);
+  push(JSON.stringify(doc), 'string_literal', at, node.endIndex);
+  push(']', ']', node.endIndex, node.endIndex);
 }
 
 function group(leaves: (Token & { kind: 'leaf' })[], start: number, close?: string): [Token[], number] {
@@ -295,20 +306,36 @@ function matchPart(
       return matchParts(part.parts, token.tokens, 0, bindings, context) === token.tokens.length ? position + 1 : -1;
     }
     case 'var': {
-      const fragment = part.fragment ?? 'tt';
-      const end = matchFragment(fragment, tokens, position, following, context.budget);
-      if (end < 0) return -1;
-      context.budget?.spend(end - position);
-      const captured = tokens.slice(position, end);
-      chargeTokens(captured, context.budget);
-      if (!context.check(fragment, captured)) return -1;
-      bindings.set(part.name, { kind: 'one', tokens: captured, fragment });
-      return end;
+      return matchVariable(part, following, tokens, position, bindings, context);
     }
     case 'rep': {
       return matchRepetition(part, tokens, position, bindings, context);
     }
   }
+}
+
+function matchVariable(
+  part: Part & { kind: 'var' },
+  following: Part | undefined,
+  tokens: Token[],
+  position: number,
+  bindings: Map<string, Binding>,
+  context: ExpansionContext
+): number {
+  const fragment = part.fragment ?? 'tt';
+  const end = matchFragment(fragment, tokens, position, following, context.budget);
+  if (end < 0) return -1;
+  context.budget?.spend(end - position);
+  const captured = tokens.slice(position, end);
+  chargeTokens(captured, context.budget);
+  if (!context.check(fragment, captured)) return -1;
+  if (fragment === 'vis' && captured.length === 0) {
+    const at = tokens[position]?.at;
+    if (!at) return -1;
+    captured.push({ kind: 'leaf', text: EMPTY_VIS, type: 'block_comment', at });
+  }
+  bindings.set(part.name, { kind: 'one', tokens: captured, fragment });
+  return end;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Follows the macro_rules repetition matcher of rustc.
@@ -513,6 +540,7 @@ function tokenPart(token: Token, places: TokenPlace[] | undefined, start: number
   return `${open}${tokenText(token.tokens, true, places, start + open.length)}${token.closeSpaced ? ' ' : ''}${token.close}`;
 }
 
+const EMPTY_VIS = '/*vis*/';
 const EXPR_MARK = '/*expr*/';
 export const TYPE_MARK = '/*ty*/';
 /** The marks of a variable's invisible parentheses, which keep what `group` reads of them when its text is read again. */
