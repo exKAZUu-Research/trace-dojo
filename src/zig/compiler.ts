@@ -202,7 +202,7 @@ class Compiler extends StatementCompiler {
       ownSlots ? ownSlots.from + ownSlots.count : 0
     );
     const outsideOwn = (key: string | symbol): boolean =>
-      typeof key === 'string' && /^\d+$/.test(key) && Number(key) < firstOwnSlot;
+      typeof key === 'string' && /^-?\d+$/.test(key) && Number(key) < firstOwnSlot;
     frame.slots = new Proxy(frame.slots, {
       get: (target, key, receiver) => {
         if (outsideOwn(key)) panic('unable to resolve comptime value');
