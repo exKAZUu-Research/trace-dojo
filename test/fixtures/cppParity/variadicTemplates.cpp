@@ -10,6 +10,8 @@ void print() { std::cout << "end\n"; }
 template <class T, class... Rest> void print(T first, Rest... rest) { std::cout << first << " "; print(rest...); }
 template <class T> void list(const T& last) { std::cout << last << "\n"; }
 template <class T, class... Rest> void list(const T& first, const Rest&... rest) { std::cout << first << ", "; list(rest...); }
+template <int... N> int total() { return (N + ... + 100); }
+template <class T, int... N> T halfSum() { return (T(N) + ... + T(0)) / 2; }
 template <class... Ts> std::vector<int> toVector(Ts... xs) { return {static_cast<int>(xs)...}; }
 template <class... Ts> void each(Ts... xs) { ((std::cout << "[" << xs << "]"), ...); std::cout << "\n"; }
 template <class... Ts> struct Holder { static const int size = sizeof...(Ts); };
@@ -20,6 +22,7 @@ int main() {
   std::cout << allPositive(1, 2, 3) << allPositive(1, -2) << allPositive() << "\n";
   print(1, "two", 3.0);
   list(1);
+  std::cout << total<1, 2>() << " " << total<1, 1>() << " " << total<>() << " " << halfSum<double, 1, 2>() << "\n";
   list(1, "two", 3.5);
   std::vector<int> v = toVector(1.9, 2, 'A');
   for (int x : v) std::cout << x << " ";

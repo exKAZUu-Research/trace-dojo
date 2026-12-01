@@ -538,7 +538,10 @@ function bindExplicit(deduction: Deduction, parameters: readonly TemplateParamet
     const parameter = parameters[Math.min(index, parameters.length - 1)];
     if (!parameter?.name) return false;
     const value = templateValue(argument);
-    if (parameter.kind === 'value') {
+    if (parameter.kind === 'value' && parameter.isPack) {
+      if (value === undefined) return false;
+      deduction.packs.set(parameter.name, [...(deduction.packs.get(parameter.name) ?? []), argument]);
+    } else if (parameter.kind === 'value') {
       if (value === undefined || !deduction.bindValue(parameter.name, value)) return false;
       deduction.valueTypes.set(parameter.name, argument);
     } else if (value !== undefined || !deduction.bind(parameter.name, argument)) return false;
@@ -559,7 +562,15 @@ export function completeBindings(
   for (const parameter of info.parameters) {
     const name = parameter.name ?? '';
     if (parameter.isPack) {
-      bindings.bind(parameter, deduction.packs.get(name) ?? []);
+      const items = deduction.packs.get(name) ?? [];
+      bindings.bind(
+        parameter,
+        parameter.kind === 'value'
+          ? items.map((item) =>
+              compiler.valueTemplateArgument(info, bindings, parameter, templateValue(item) ?? 0, item)
+            )
+          : items
+      );
       continue;
     }
     let argument: TemplateArgument | undefined;
