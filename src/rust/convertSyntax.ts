@@ -1,10 +1,11 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 import { eastAsianWidth } from 'get-east-asian-width';
 
-import { CompileError } from '../interpreter/diagnostics';
+import { CompileError, diagnosticIndex } from '../interpreter/diagnostics';
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Attributes, Block, Expr, Item, PathAst, Pattern, Span, TypeAst } from './ast';
 import { AttributeReader } from './convertAttributes';
+import { ExpansionRows } from './macroExpansions';
 import { MacroNames } from './macroNames';
 
 /** Reparses the tokens of a macro's arguments as Rust code, keeping their rows and columns. */
@@ -19,6 +20,7 @@ export function syntaxError(span: Span, message: string): never {
 }
 
 export abstract class SyntaxConverter {
+  protected readonly expansionRows = new ExpansionRows();
   private readonly columns = new Map<number, SourceColumns>();
   /** The names of the modules around the code being converted, which `module_path!` gives. */
   protected readonly modulePath: string[] = [];
@@ -63,18 +65,27 @@ export abstract class SyntaxConverter {
     const row = at.errorRow ?? at.row;
     const column = Math.max(0, first.startPosition.column - 2);
     try {
-      return this.reparse(`${text}\nstruct CfgAttr;`, (root) =>
+      const emitted = (root: Node): Node[] =>
         root.tree
           .rootNodeWithOffset(0, { row, column })
           .namedChildren.flatMap((child) =>
             child.type === 'attributed_declaration'
               ? child.namedChildren.filter((part) => part.type === 'attribute_item')
               : []
-          )
-      ) as Node[];
+          );
+      return this.reparse(`${text}\nstruct CfgAttr;`, this.expansionRows.convertingFrom(first, emitted, 2)) as Node[];
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
-      throw new CompileError(error.diagnostics.map((diagnostic) => ({ ...diagnostic, row: row + diagnostic.row })));
+      throw new CompileError(
+        error.diagnostics.map((diagnostic) => {
+          const index = diagnosticIndex(diagnostic);
+          const original =
+            index !== undefined && index >= 2 && index < text.length - 1
+              ? this.expansionRows.row(first, first.startIndex + index - 2)
+              : undefined;
+          return { ...diagnostic, row: original ?? row + diagnostic.row };
+        })
+      );
     }
   }
 

@@ -9347,6 +9347,28 @@ fn main() { println!("{} {} {}", a(&1), b(&2), c(&3)); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 2 3\n' });
 });
 
+test('cfg_attr in a macro maps diagnostics to rule tokens and substituted arguments', () => {
+  const program = `macro_rules! make { ($d:ident) => {
+    #[cfg_attr(all(), cfg_attr(all(), derive(
+        $d
+    )))] struct S;
+}; }
+make!(
+    Unsupported
+);
+fn main() {}`;
+  for (const [source, row] of [
+    [program, 6],
+    [program.replace('        $d', '        Unsupported'), 2],
+    [program.replace('derive(\n        $d\n    )', 'unknown\n        $d').replace('Unsupported', 'Bad'), 5],
+  ] as const) {
+    expect(executeProgram('rust', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ row })],
+    });
+  }
+});
+
 test('diagnostics inside nested cfg_attr identify the written attribute token', () => {
   const program = `fn helper() {}
 #[cfg_attr(

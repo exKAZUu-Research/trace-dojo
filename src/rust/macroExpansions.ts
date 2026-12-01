@@ -44,18 +44,21 @@ export class ExpansionRows {
    * The `convert` of text that places a token tree's tokens at the same row and column, which keeps their places in
    * an expansion the tree is in.
    */
-  convertingFrom<T>(tree: Node, convert: (root: Node) => T): (root: Node) => T {
+  convertingFrom<T>(tree: Node, convert: (root: Node) => T, tokenOffset?: number): (root: Node) => T {
     const expansion = this.expansions.get(tree.tree);
     if (!expansion) return convert;
     const { row, column } = tree.startPosition;
-    return this.convertingIn({ ...expansion, base: expansion.base + row + column - tree.startIndex }, convert);
+    return this.convertingIn(
+      { ...expansion, base: expansion.base + (tokenOffset ?? row + column) - tree.startIndex },
+      convert
+    );
   }
 
   /** The row that a compile error at a node of an expansion names, if the node is in one. */
-  row(node: Node): number | undefined {
+  row(node: Node, index = node.startIndex): number | undefined {
     const expansion = this.expansions.get(node.tree);
     if (!expansion) return undefined;
-    const at = placeAt(expansion, node.startIndex)?.at;
+    const at = placeAt(expansion, index)?.at;
     return at?.errorRow ?? at?.row ?? expansion.errorRow;
   }
 

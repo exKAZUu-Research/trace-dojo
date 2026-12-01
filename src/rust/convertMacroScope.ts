@@ -4,7 +4,6 @@ import type { Span, UseItem, Visibility } from './ast';
 import { PatternConverter } from './convertPatterns';
 import { splitAttributes, syntaxError } from './convertSyntax';
 import { macroPath } from './macroChecks';
-import { ExpansionRows } from './macroExpansions';
 import { MacroError, type MacroRule, parseParts, tokensOf } from './macroRules';
 import { isStdMacroPath } from './stdNames';
 
@@ -26,7 +25,6 @@ export abstract class MacroScopeConverter extends PatternConverter {
   private userMacros = new Map<string, MacroRule[]>();
   /** The macros `#[macro_export]` puts at the crate's root, where any later code may invoke them. */
   protected readonly exportedMacros = new Map<string, MacroRule[]>();
-  protected readonly expansionRows = new ExpansionRows();
 
   private macroImports: MacroImports = { names: new Map(), globs: new Set() };
   private moduleImports = this.macroImports;
