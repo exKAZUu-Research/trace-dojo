@@ -212,15 +212,17 @@ function takeEntryField(ctx: NativeContext, entry: Value[], index: 0 | 1): Value
 
 function extendMap(ctx: NativeContext, m: MapValue, iterator: IterValue): Value {
   const [keyType, valueType, itemType, shape] = ctx.typeArgs;
-  if (m.entries.table) reserveHashInput(ctx, m.entries.table, iterator, shape);
   const item = normalize(shallow(itemType));
   const parts = item.kind === 'tuple' ? item.elems : [itemType, itemType];
   const copyKey = extendedValue(keyType, parts[0]);
   const copyValue = extendedValue(valueType, parts[1]);
-  return extendItems(ctx, iterator, (item) => {
-    const [k, v] = item as [Value, Value];
-    const previous = insertEntry(ctx, m, copyKey(k), copyValue(v));
-    if (previous) discard(ctx, previous.value, valueType);
+  return extendItems(ctx, iterator, () => {
+    if (m.entries.table) reserveHashInput(ctx, m.entries.table, iterator, shape);
+    return (item) => {
+      const [k, v] = item as [Value, Value];
+      const previous = insertEntry(ctx, m, copyKey(k), copyValue(v));
+      if (previous) discard(ctx, previous.value, valueType);
+    };
   });
 }
 
@@ -354,9 +356,11 @@ function removeSetEntry(ctx: NativeContext, target: SetValue, item: Value): Valu
 }
 
 function extendSet(ctx: NativeContext, target: SetValue, iterator: IterValue): Value {
-  if (target.entries.table) reserveHashInput(ctx, target.entries.table, iterator, ctx.typeArgs[2]);
   const convert = extendedValue(ctx.typeArgs[0], ctx.typeArgs[1]);
-  return extendItems(ctx, iterator, (item) => insertSetMember(ctx, target, convert(item), ctx.typeArgs[0]));
+  return extendItems(ctx, iterator, () => {
+    if (target.entries.table) reserveHashInput(ctx, target.entries.table, iterator, ctx.typeArgs[2]);
+    return (item) => insertSetMember(ctx, target, convert(item), ctx.typeArgs[0]);
+  });
 }
 
 /**

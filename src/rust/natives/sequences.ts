@@ -55,6 +55,7 @@ import {
   type NativeContext,
   none,
   ok,
+  onPanic,
   option,
   ordering,
   panic,
@@ -552,14 +553,23 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
     const iterator = deref(iter) as IterValue;
     const next = isTrustedLen(ctx.typeArgs[2]) ? nextForFold : nextOf;
     const convert = extendedValue(elemType(ctx), ctx.typeArgs[1]);
-    const room = extendRoom(ctx, items, iterator, ctx.typeArgs[2]);
     return extendItems(
       ctx,
       iterator,
-      (item) => {
-        room();
-        ctx.runtime.allocate(1);
-        items.push(convert(item));
+      () => {
+        const room = extendRoom(ctx, items, iterator, ctx.typeArgs[2]);
+        return (item) => {
+          const value = onPanic(
+            ctx,
+            () => {
+              room();
+              ctx.runtime.allocate(1);
+              return convert(item);
+            },
+            () => ctx.interp.dropper.drop(item, ctx.typeArgs[1])
+          );
+          items.push(value);
+        };
       },
       next
     );
