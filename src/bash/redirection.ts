@@ -63,10 +63,10 @@ function applyRedirect(shell: Shell, redirect: Redirect, changed: number[]): voi
       else shell.fds.set(fd, file);
     }
   }
-  // A move's source closes until the command's end, whatever its destination.
+  // A move's source closes; Bash reopens it at the command's end only when the destination is a standard descriptor.
   const movedFrom = target === 'close' ? undefined : target.movedFrom;
   if (movedFrom !== undefined) {
-    changed.push(movedFrom);
+    if (redirect.fd <= 2) changed.push(movedFrom);
     shell.fds.close(movedFrom);
   }
 }
