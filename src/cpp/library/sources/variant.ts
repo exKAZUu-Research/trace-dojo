@@ -285,13 +285,40 @@ constexpr decltype(auto) __visit_at(F&& f, V&& v) {
   }
   return std::forward<F>(f)(std::forward<V>(v).template __get<I>());
 }
-template <class F, class V>
-constexpr decltype(auto) visit(F&& f, V&& v) {
-  return __visit_at<0>(std::forward<F>(f), std::forward<V>(v));
+template <class F, class A>
+struct __bound_first {
+  remove_reference_t<F>* __f;
+  remove_reference_t<A>* __a;
+  template <class... R>
+  constexpr decltype(auto) operator()(R&&... rest) const {
+    return std::forward<F>(*__f)(std::forward<A>(*__a), std::forward<R>(rest)...);
+  }
+};
+// Several variants dispatch on the first and visit the rest with its alternative bound as the first argument.
+template <unsigned long I, class F, class V, class... Vs>
+constexpr decltype(auto) __visit_many(F&& f, V&& v, Vs&&... vs) {
+  if constexpr (I + 1 < variant_size_v<remove_cvref_t<V>>) {
+    if (v.index() != I) return __visit_many<I + 1>(std::forward<F>(f), std::forward<V>(v), std::forward<Vs>(vs)...);
+  }
+  using A = decltype(std::forward<V>(v).template __get<I>());
+  return visit(__bound_first<F, A>{std::addressof(f), std::addressof(v.template __get<I>())}, std::forward<Vs>(vs)...);
 }
-template <class R, class F, class V>
-constexpr R visit(F&& f, V&& v) {
-  return static_cast<R>(__visit_at<0>(std::forward<F>(f), std::forward<V>(v)));
+template <class F, class V, class... Vs>
+constexpr decltype(auto) visit(F&& f, V&& v, Vs&&... vs) {
+  if constexpr (sizeof...(Vs) == 0) return __visit_at<0>(std::forward<F>(f), std::forward<V>(v));
+  else return __visit_many<0>(std::forward<F>(f), std::forward<V>(v), std::forward<Vs>(vs)...);
+}
+template <class R, class F>
+struct __returning {
+  remove_reference_t<F>* __f;
+  template <class... A>
+  constexpr R operator()(A&&... args) const {
+    return static_cast<R>(std::forward<F>(*__f)(std::forward<A>(args)...));
+  }
+};
+template <class R, class F, class... Vs>
+constexpr R visit(F&& f, Vs&&... vs) {
+  return visit(__returning<R, F>{std::addressof(f)}, std::forward<Vs>(vs)...);
 }
 
 template <unsigned long I, class... T>

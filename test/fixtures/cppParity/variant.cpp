@@ -33,4 +33,7 @@ int main() {
   std::cout << len << " " << std::variant_size_v<decltype(c)> << "\n";
   v.emplace<std::string>("again");
   std::cout << std::get<2>(v) << "\n";
+  std::visit([](const auto& x, const auto& y) { std::cout << x << y << "\n"; }, a, c);
+  std::variant<int, double> whole = 2, half = 1.5;
+  std::cout << std::visit<double>([](auto p, auto q, auto r) { return p + q + r; }, whole, half, whole) << "\n";
 }
