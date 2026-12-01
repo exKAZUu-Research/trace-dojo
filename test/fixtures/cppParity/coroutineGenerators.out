@@ -5,4 +5,5 @@ alpha
 make inner
 beta
 drop inner
+10 11 -1 11 -1 12 33 -1 10 11 -1 11 -1 12 
 end

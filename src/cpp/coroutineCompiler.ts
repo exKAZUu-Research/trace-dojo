@@ -99,6 +99,8 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     statement: (node) => this.resumableStatement(node),
     statements: (nodes) => this.resumableStatements(nodes),
     scopeExit: (run, scope) => resumableScopeExit(run, scope),
+    exec: synchronous,
+    suspends: isCoroutineCode,
   };
 
   /**
@@ -301,6 +303,9 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       case 'try_statement': {
         return this.resumableTry(node);
       }
+      case 'switch_statement': {
+        return this.resumableSwitch(node);
+      }
       default: {
         return this.unsupported(node.row, 'この位置の co_await・co_yield・co_return');
       }
@@ -386,6 +391,28 @@ export abstract class CoroutineCompiler extends StatementCompiler {
         return;
       };
     });
+  }
+
+  private resumableSwitch(node: Syntax): Resumable {
+    this.rejectAwaitIn(fieldOf(node, 'condition'), 'switch 文の条件');
+    const mode = this.resumableMode;
+    return this.inScopeWith(mode, () =>
+      this.switchParts(
+        node,
+        mode,
+        (begin, statements) =>
+          function* (frame): Resumption {
+            const start = begin(frame);
+            if (start === undefined) return;
+            for (let index = start; index < statements.length; index++) {
+              const completion = yield* (statements[index] as Resumable)(frame);
+              if (completion === BREAK) return;
+              if (completion !== undefined) return completion;
+            }
+            return;
+          }
+      )
+    );
   }
 
   private resumableTry(node: Syntax): Resumable {

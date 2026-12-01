@@ -59,6 +59,25 @@ Generator<std::string> words() {
   co_yield "gamma";
 }
 
+Generator<int> dispatch(int count) {
+  for (int i = 0; i < count; i++) {
+    switch (i % 4) {
+      case 0:
+        co_yield 10;
+      case 1:
+        co_yield 11;
+        break;
+      case 2:
+        co_yield 12;
+        continue;
+      default:
+        if (i > 5) co_return;
+        co_yield 30 + i;
+    }
+    co_yield -1;
+  }
+}
+
 int main() {
   auto fib = fibonacci(8);
   while (fib.next()) std::cout << fib.value() << ' ';
@@ -70,5 +89,8 @@ int main() {
     w.next();
     std::cout << w.value() << '\n';
   }
+  auto d = dispatch(9);
+  while (d.next()) std::cout << d.value() << ' ';
+  std::cout << '\n';
   std::cout << "end\n";
 }

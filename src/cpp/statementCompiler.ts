@@ -103,6 +103,10 @@ export interface StatementMode<T> {
   statement: (node: Syntax) => T;
   statements: (nodes: readonly Syntax[]) => T;
   scopeExit: (run: T, scope: Scope) => T;
+  /** A statement compiled to run at once. */
+  exec: (exec: Exec) => T;
+  /** Whether a statement may suspend, which only `statement` compiles. */
+  suspends: (node: Syntax) => boolean;
 }
 
 /** Compiles statements to closures that run them and tell how they completed. */
@@ -125,6 +129,8 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     statement: (node) => this.compileStatement(node),
     statements: (nodes) => this.compileStatements(nodes),
     scopeExit: (exec, scope) => this.withScopeExit(exec, scope),
+    exec: (exec) => exec,
+    suspends: () => false,
   };
 
   /** Compiles statements in a new block scope, whose variables end their lifetime when the block completes. */
@@ -1662,10 +1668,29 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   }
 
   private switchStatement(node: Syntax): Exec {
-    return this.inScope(() => this.switchWithScope(node));
+    return this.inScope(() =>
+      this.switchParts(node, this.execMode, (begin, statements) => (frame) => {
+        const start = begin(frame);
+        if (start === undefined) return;
+        for (let index = start; index < statements.length; index++) {
+          const completion = (statements[index] as Exec)(frame);
+          if (completion === BREAK) return;
+          if (completion !== undefined) return completion;
+        }
+        return;
+      })
+    );
   }
 
-  private switchWithScope(node: Syntax): Exec {
+  /**
+   * A `switch` statement, compiled in the scope of its condition, which `run` makes from `begin`, which evaluates the
+   * condition and gives the index of the statement to start at, and the statements of its body.
+   */
+  protected switchParts<T>(
+    node: Syntax,
+    mode: StatementMode<T>,
+    run: (begin: Eval<number | undefined>, statements: T[]) => T
+  ): T {
     const conditionClause = fieldOf(node, 'condition') as Syntax;
     const init = this.initStatement(fieldOf(conditionClause, 'initializer'));
     const valueNode = fieldOf(conditionClause, 'value');
@@ -1686,37 +1711,40 @@ export abstract class StatementCompiler extends ExpressionCompiler {
         : evaluate;
     const body = fieldOf(node, 'body') as Syntax;
     const scoped = isScopedEnum(subject.type) ? subject.type : undefined;
-    return this.inScope(() => {
+    return this.inScopeWith(mode, () => {
       this.context.switchDepth++;
       try {
-        return this.compileSwitchBody(body, promoted, value, scoped);
+        const { begin, statements } = this.switchBody(mode, body, promoted, value, scoped);
+        return run(begin, statements);
       } finally {
         this.context.switchDepth--;
       }
     });
   }
 
-  private compileSwitchBody(
+  private switchBody<T>(
+    mode: StatementMode<T>,
     body: Syntax,
     promoted: Extract<Type, { kind: 'int' }>,
     value: Eval<unknown>,
     scoped: Type | undefined
-  ): Exec {
+  ): { begin: Eval<number | undefined>; statements: T[] } {
     const labels = new Map<string, number>();
     let defaultIndex: number | undefined;
-    const statements: Exec[] = [];
+    const statements: T[] = [];
     const uninitializedDeclarations: { index: number; execute: Exec }[] = [];
     let initializedBefore: Syntax | undefined;
     const compile = (nodes: readonly Syntax[]): void => {
       for (const node of nodes) {
         if (node.type !== 'case_statement') {
-          if (node.type === 'declaration') {
+          if (node.type === 'declaration' && !mode.suspends(node)) {
             const { exec, enter } = this.localDeclaration(node);
             if (enter === false) initializedBefore = node;
             else if (enter) uninitializedDeclarations.push({ index: statements.length, execute: enter });
-            statements.push(this.budgeted(exec));
+            statements.push(mode.exec(this.budgeted(exec)));
           } else {
-            statements.push(this.compileStatement(node));
+            if (node.type === 'declaration') initializedBefore = node;
+            statements.push(mode.statement(node));
           }
           continue;
         }
@@ -1748,7 +1776,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       }
     };
     compile(body.type === 'compound_statement' ? body.children : [body]);
-    return (frame) => {
+    const begin: Eval<number | undefined> = (frame) => {
       const key = String(value(frame) as number | bigint);
       const start = labels.get(key) ?? defaultIndex;
       if (start === undefined) return;
@@ -1756,13 +1784,9 @@ export abstract class StatementCompiler extends ExpressionCompiler {
         if (index >= start) break;
         execute(frame);
       }
-      for (let index = start; index < statements.length; index++) {
-        const completion = statements[index](frame);
-        if (completion === BREAK) return;
-        if (completion !== undefined) return completion;
-      }
-      return;
+      return start;
     };
+    return { begin, statements };
   }
 
   private returnStatement(node: Syntax): Exec {
