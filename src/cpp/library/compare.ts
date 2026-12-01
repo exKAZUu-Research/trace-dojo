@@ -129,7 +129,12 @@ function orderingOperator(
 }
 
 function isAnyOrdering(expr: Expr): boolean {
-  return expr.type.kind === 'class' && (ORDERINGS as readonly string[]).includes(expr.type.cls.library?.kind ?? '');
+  return expr.type.kind === 'class' && isOrderingClass(expr.type.cls);
+}
+
+/** Whether a class is `std::strong_ordering`, `std::weak_ordering`, or `std::partial_ordering`. */
+export function isOrderingClass(cls: ClassInfo): boolean {
+  return (ORDERINGS as readonly string[]).includes(cls.library?.kind ?? '');
 }
 
 function mirror(operator: string): string {

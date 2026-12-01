@@ -3,6 +3,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <optional>
 #include <algorithm>
 #include <vector>
 struct Version {
@@ -36,6 +37,11 @@ struct Record : Keyed {
   int value;
   auto operator<=>(const Record&) const = default;
 };
+struct Meter {
+  int value;
+  std::weak_ordering operator<=>(int other) const { return value <=> other; }
+  bool operator==(int other) const { return value == other; }
+};
 int main() {
   Grid g{{{1, 2}, {3, 4}}}, h{{{1, 2}, {3, 4}}}, k{{{1, 2}, {3, 5}}};
   std::cout << (g == h) << (g == k) << (g < k) << "\n";
@@ -62,4 +68,8 @@ int main() {
   std::string word = "b";
   std::string_view view = "b";
   std::cout << ((word <=> "abc") > 0) << (("c" <=> word) > 0) << ((view <=> "abc") > 0) << ((view <=> word) == 0) << "\n";
+  Meter meter{5};
+  std::cout << ((3 <=> meter) < 0) << ((7 <=> meter) > 0) << (3 < meter) << "\n";
+  std::optional<int> maybe = 3, empty;
+  std::cout << ((maybe <=> 2) > 0) << ((2 <=> maybe) < 0) << ((empty <=> std::nullopt) == 0) << ((std::nullopt <=> maybe) < 0) << ((empty <=> 1) < 0) << "\n";
 }

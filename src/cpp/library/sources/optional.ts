@@ -3,7 +3,8 @@ import { TYPE_TRAITS } from './typeTraits';
 
 /**
  * The operators that compare an optional with `nullopt` or a value, where an empty optional orders as `false` and a
- * value as `true` (C++20 [optional.nullops], [optional.comp.with.t]).
+ * value as `true` (C++20 [optional.nullops], [optional.comp.with.t]). `<=>` takes the optional first only, as the
+ * compiler rewrites `value <=> optional`.
  */
 const COMPARISONS = ['==', '!=', '<', '<=', '>', '>='];
 
@@ -171,6 +172,15 @@ template <class T, class U>
 bool operator<=(const optional<T>& a, const optional<U>& b) { return !(b < a); }
 template <class T, class U>
 bool operator>=(const optional<T>& a, const optional<U>& b) { return !(a < b); }
+
+template <class T>
+std::strong_ordering operator<=>(const optional<T>& a, nullopt_t) noexcept { return a.has_value() <=> false; }
+template <class T, class U>
+  requires(!__is_optional<U> && requires(const T& t, const U& u) { t <=> u; })
+decltype(declval<const T&>() <=> declval<const U&>()) operator<=>(const optional<T>& a, const U& b) {
+  if (a.has_value()) return *a <=> b;
+  return std::strong_ordering::less;
+}
 
 ${COMPARISONS.map(
   (op) => `template <class T>

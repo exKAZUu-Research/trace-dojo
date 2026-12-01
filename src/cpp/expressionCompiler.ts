@@ -35,7 +35,7 @@ import {
   zeroLiteral,
 } from './expr';
 import { type FloatingValue, fusedNaN, negateFloat } from './floatSign';
-import { orderingOf, UNORDERED } from './library/compare';
+import { isOrderingClass, orderingNumber, orderingOf, UNORDERED } from './library/compare';
 import { lessThan, moveValue } from './library/elements';
 import { cStringStore, throwLibrary } from './library/support';
 import { typeKey } from './library/templates';
@@ -1063,7 +1063,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const forward = overloadedOperator(this, '<=>', [left, right], row);
       if (forward) return this.binary(operator, forward.expr, zeroLiteral(row), row);
       const reversed = overloadedOperator(this, '<=>', [right, left], row);
-      if (reversed) return this.binary(operator, constantExpr(INT, 0, row), reversed.expr, row);
+      if (reversed) return this.binary(operator, zeroLiteral(row), reversed.expr, row);
     }
     return builtin();
   }
@@ -1071,12 +1071,15 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   /**
    * `a <=> b` (C++20 [expr.spaceship]): an operator function the program declares, or the built-in comparison of
    * arithmetic values (a `std::strong_ordering` for integers, a `std::partial_ordering` for floating-point values)
-   * and of pointers, or the library's three-way comparison of its classes.
+   * and of pointers, or the library's three-way comparison of its classes. An operator function that takes the
+   * operands the other way round gives `0 <=> (b <=> a)` (C++20 [over.match.oper]p3).
    */
   threeWay(writtenLeft: Expr, writtenRight: Expr, row: number): Expr {
     if (hasUserType(writtenLeft.type) || hasUserType(writtenRight.type)) {
       const overloaded = overloadedOperator(this, '<=>', [writtenLeft, writtenRight], row);
       if (overloaded) return overloaded.expr;
+      const reversed = overloadedOperator(this, '<=>', [writtenRight, writtenLeft], row);
+      if (reversed) return this.reversedOrdering(reversed.expr, row);
     }
     const [left, right] = this.stringComparisonOperands(writtenLeft, writtenRight, row);
     const a = promoteBitField(this.rvalue(left));
@@ -1124,6 +1127,20 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       );
     }
     return this.error(row, `演算子 <=> は ${typeName(left.type)} と ${typeName(right.type)} には使えません。`);
+  }
+
+  private reversedOrdering(order: Expr, row: number): Expr {
+    const { type } = order;
+    if (type.kind !== 'class' || !isOrderingClass(type.cls)) return this.threeWay(zeroLiteral(row), order, row);
+    const run = this.rvalue(order).run;
+    return orderingOf(
+      type.cls,
+      (frame) => {
+        const value = orderingNumber(run(frame) as Value);
+        return value === UNORDERED || value === 0 ? value : -value;
+      },
+      row
+    );
   }
 
   /**
