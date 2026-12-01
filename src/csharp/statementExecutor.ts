@@ -487,7 +487,6 @@ export abstract class StatementExecutor extends PatternMatcher {
     throw this.throwValue(this.evaluate(statement.value, frame));
   }
 
-  // code-gauge-allow functionNcss -- Each branch handles one case of the C# rule that the function applies.
   private executeTry(statement: Extract<BoundStatement, { kind: 'try' }>, frame: Frame): Completion {
     let completion: Completion;
     let isExiting = false;
