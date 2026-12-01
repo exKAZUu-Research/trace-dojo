@@ -115,7 +115,7 @@ function formatInstance(library: Library, args: readonly Expr[]): FunctionInfo |
     [CONST_CHAR_PTR, ...argumentParams(values)],
     library.stringType,
     ([, ...locations], { frame }) => {
-      const formatted = writeFormat(pieces, read(locations, frame));
+      const formatted = formatOrThrow(library, frame, () => writeFormat(pieces, read(locations, frame)));
       frame.runtime.spend(Math.ceil(formatted.length / 64));
       return makeString(frame, formatted);
     }
@@ -162,9 +162,9 @@ function vformat(library: Library, formatArgs: ClassInfo): FunctionInfo {
     ([text, store], { frame }) => {
       const bytes = stringBytes((text as Ptr).read(), frame);
       const values = storedArguments.get((store as Ptr).read() as CObject) ?? [];
-      try {
-        return makeString(
-          frame,
+      return makeString(
+        frame,
+        formatOrThrow(library, frame, () =>
           writeFormat(
             parseFormat(
               bytes,
@@ -172,15 +172,22 @@ function vformat(library: Library, formatArgs: ClassInfo): FunctionInfo {
             ),
             values
           )
-        );
-      } catch (error) {
-        if (error instanceof FormatError) return throwLibrary(frame, library.exception('format_error'), error.message);
-        throw error;
-      }
+        )
+      );
     }
   );
   // libc++ declares `std::vformat` as a function template, for its overloads that take a locale.
   return generic('vformat', (args) => (args.length === 2 ? run : undefined));
+}
+
+/** Runs `write`, throwing `std::format_error` for what only the values known at run time make wrong. */
+function formatOrThrow(library: Library, frame: Frame, write: () => string): string {
+  try {
+    return write();
+  } catch (error) {
+    if (error instanceof FormatError) return throwLibrary(frame, library.exception('format_error'), error.message);
+    throw error;
+  }
 }
 
 function argumentParams(values: readonly Expr[]): Type[] {

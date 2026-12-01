@@ -37,4 +37,9 @@ int main() {
   std::int8_t small = -5;
   std::uint8_t byte = 200;
   std::cout << std::format("{} {} {:x} [{:{}}]", small, byte, byte, 1, byte % 8) << "\n";
+  try {
+    std::cout << std::format("{:c}", 300);
+  } catch (const std::format_error& e) {
+    std::cout << "format_error\n";
+  }
 }
