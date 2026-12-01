@@ -4238,6 +4238,7 @@ export abstract class StatementCompiler extends CallCompiler {
       expression.operand.kind === 'call' && expression.operand.callee.kind === 'enumLiteral' ? resultType : undefined
     );
     const type = operand.type;
+    if (type.kind === 'noreturn') return operand;
     if (type.kind !== 'error_union') {
       return this.error(expression, `try はエラー共用体の値にだけ使えます（${typeName(type)} 型です）。`);
     }
@@ -4287,6 +4288,7 @@ export abstract class StatementCompiler extends CallCompiler {
   // code-gauge-allow functionNcss -- Keeps the success and error result conversions together.
   protected compileCatch(expression: ExpressionOf<'catch'>, resultType: Type | undefined, discarded = false): TExpr {
     const operand = this.stageControlOperand(this.compile(expression.operand));
+    if (operand.type.kind === 'noreturn') return operand;
     const operandResult = staticResultOf(operand);
     const type = operand.type;
     const forward = this.destructuringPayload(expression);

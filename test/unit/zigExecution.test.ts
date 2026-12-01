@@ -2211,19 +2211,24 @@ pub fn main() void { skip(); std.debug.print("done", .{}); }`;
   }
 );
 
-test.each(['0..(try length)', '(try length)..0', '(try length)..', '0..@as(usize, try length)'])(
-  'a slice bound propagates an exact error before inspecting the pointer (%s)',
-  (bounds) => {
-    const source = `const std = @import("std");
-fn run() error{Missing}!void {
+test.each([
+  ['0..(try length)', 'usize'],
+  ['(try length)..0', 'usize'],
+  ['(try length)..', 'usize'],
+  ['0..@as(usize, try length)', 'usize'],
+  ['0..(try (try length))', '(error{Other}!usize)'],
+  ['0..((try length) catch 0)', '(error{Other}!usize)'],
+  ['0..((try length) orelse 0)', '?usize'],
+])('a slice bound propagates an exact error before inspecting the pointer (%s)', (bounds, payload) => {
+  const source = `const std = @import("std");
+fn run() error{Missing,Other}!void {
     const p: [*c]const u8 = null;
-    const length: error{Missing}!usize = error.Missing;
+    const length: error{Missing}!${payload} = error.Missing;
     _ = p[${bounds}];
 }
 pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
-    expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
-  }
-);
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
+});
 
 test.each([
   '_ = (return)[@as(usize, @compileError("unreached"))..0];',

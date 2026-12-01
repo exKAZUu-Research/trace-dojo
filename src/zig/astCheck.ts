@@ -671,6 +671,7 @@ class AstChecker {
       case 'binary': {
         const { operator } = expression;
         this.expression(expression.left, 'value');
+        if (operator === 'orelse') this.checkReachableOperand(expression.left, expression.right);
         if (operator === 'orelse' || operator === 'and' || operator === 'or') this.branchBody(expression.right);
         else this.expression(expression.right, 'value');
         break;
@@ -679,10 +680,12 @@ class AstChecker {
         if (!this.inFunction()) this.error(expression, 'try は関数の中でだけ使えます。');
         if (this.inDefer()) this.error(expression, 'defer の中では try を使えません。');
         this.expression(expression.operand, 'value');
+        this.checkReachableOperand(expression.operand, expression);
         break;
       }
       case 'catch': {
         this.expression(expression.operand, 'value');
+        this.checkReachableOperand(expression.operand, expression.handler);
         this.withBlock(() => {
           if (expression.capture && isDiscardName(expression.capture)) {
             this.error(expression.capture, 'エラーを捨てる |_| は、書かずに省いてください。');
@@ -863,8 +866,12 @@ class AstChecker {
       return;
     }
     for (const arg of expression.args) this.expression(arg, 'value');
-    if (expression.name === '@as' && expression.args.length === 2 && divertsControl(unwrapParens(expression.args[1])))
-      this.minorError(expression, 'この式には、決して実行がたどり着きません。');
+    if (expression.name === '@as' && expression.args.length === 2)
+      this.checkReachableOperand(expression.args[1], expression);
+  }
+
+  private checkReachableOperand(operand: Expression, span: Span): void {
+    if (divertsControl(unwrapParens(operand))) this.minorError(span, 'この式には、決して実行がたどり着きません。');
   }
 
   private assignment(expression: Extract<Expression, { kind: 'assign' }>): void {

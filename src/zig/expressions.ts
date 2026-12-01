@@ -1651,6 +1651,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     const left = this.stageControlOperand(
       this.compile(expression.left, resultType ? optionalOf(resultType) : undefined)
     );
+    if (left.type.kind === 'noreturn') return left;
     const child = nullablePayloadType(left.type);
     if (!child) {
       return this.error(expression, `orelse の左は optional にしてください（${typeName(left.type)} 型です）。`);
