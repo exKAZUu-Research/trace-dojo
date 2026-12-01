@@ -564,7 +564,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
 
   private checkCopySource(type: ClassType, expr: Expr): void {
     const { cls } = type;
-    if (cls.isNoncopyable) {
+    if (cls.isNoncopyable || cls.isCopyDeletedByMove) {
       this.error(expr.row, `${cls.name} のオブジェクトはコピーできません（コピーコンストラクタが削除されています）。`);
     }
     if (!cls.implicitCopyFromConst && (!expr.isLvalue || expr.isXvalue || isConstType(expr.type)))
@@ -1274,7 +1274,11 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const sourceIsConst = context.sourceIsConst === true || isConstType(type);
     const hasWrittenCopy = !cls.hasDefaultedCopyConstructor && this.writtenCopyConstructors(cls).length > 0;
     const constructor = hasWrittenCopy ? this.selectCopyConstructor(cls, sourceIsConst, row) : undefined;
-    if (cls.isNoncopyable || (hasWrittenCopy ? !constructor : sourceIsConst && !cls.implicitCopyFromConst))
+    if (
+      cls.isNoncopyable ||
+      cls.isCopyDeletedByMove ||
+      (hasWrittenCopy ? !constructor : sourceIsConst && !cls.implicitCopyFromConst)
+    )
       this.error(row, `${cls.name} のオブジェクトはコピーできません。`);
     if (!constructor) return false;
     if (!isMemberAccessible(constructor.access, cls, cls, context.access, context.baseObject ?? cls))

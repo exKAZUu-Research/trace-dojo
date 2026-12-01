@@ -302,6 +302,12 @@ export class ClassInfo {
   /** Whether copying is deleted, as for `Turtle`. */
   isNoncopyable = false;
   implicitCopyFromConst = true;
+  /**
+   * Whether the class's implicit copy constructor, or copy assignment, is deleted because the class declares a move
+   * (C++20 [class.copy.ctor]p6); unlike `isNoncopyable` and `isAssignmentDeleted`, its moves stay usable.
+   */
+  isCopyDeletedByMove = false;
+  isCopyAssignmentDeletedByMove = false;
   /** Whether the class declares its copy constructor `= default`, which copies as the implicit one does. */
   hasDefaultedCopyConstructor = false;
   /** Whether the class declares its copy assignment `= default`, which assigns as the implicit one does. */

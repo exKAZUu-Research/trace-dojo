@@ -43,6 +43,9 @@ struct DefaultedMove {
   DefaultedMove(DefaultedMove&&) = default;
   DefaultedMove& operator=(DefaultedMove&&) = default;
 };
+struct HoldsDefaultedMove {
+  DefaultedMove inner;
+};
 struct CopyOnly {
   int v = 1;
   CopyOnly() = default;
@@ -100,4 +103,13 @@ int main() {
   std::cout << moveOnly.size() << *moveOnly[1].p << std::is_copy_constructible_v<MoveOnly>
             << std::is_copy_constructible_v<DefaultedMove> << std::is_copy_assignable_v<DefaultedMove>
             << std::is_move_constructible_v<DefaultedMove> << "\n";
+  std::vector<DefaultedMove> defaultedMoves;
+  defaultedMoves.push_back(DefaultedMove{});
+  defaultedMoves.emplace_back();
+  std::vector<HoldsDefaultedMove> holders(2);
+  holders.push_back(HoldsDefaultedMove{});
+  HoldsDefaultedMove firstHolder;
+  HoldsDefaultedMove secondHolder = std::move(firstHolder);
+  firstHolder = std::move(secondHolder);
+  std::cout << defaultedMoves.size() << holders.size() << "\n";
 }

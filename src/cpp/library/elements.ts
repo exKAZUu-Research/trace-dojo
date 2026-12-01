@@ -209,8 +209,9 @@ export function canTransferElementStorage(type: Type): boolean {
   if (!cls.isComplete) return false;
   const move = moveConstruction(type);
   // A container moves an element whose move may throw only when it cannot copy it (`std::move_if_noexcept`).
-  if (move.kind === 'program') return move.constructor.isNoexcept || cls.isNoncopyable;
-  if (cls.isNoncopyable) return false;
+  const cannotCopy = cls.isNoncopyable || cls.isCopyDeletedByMove;
+  if (move.kind === 'program') return move.constructor.isNoexcept || cannotCopy;
+  if (cannotCopy) return move.kind !== 'copy';
   if (move.kind === 'copy') return canCopyWithoutThrow(type);
   if (move.kind === 'string' || move.kind === 'sequence') return true;
   if (move.kind === 'array') return canTransferElementStorage(move.array.type);
@@ -235,7 +236,7 @@ function canCopyWithoutThrow(type: Type): boolean {
   if (type.kind === 'array') return type.length === 0 || canCopyWithoutThrow(type.of);
   if (type.kind !== 'class') return true;
   const { cls } = type;
-  if (!cls.isComplete || cls.isNoncopyable) return false;
+  if (!cls.isComplete || cls.isNoncopyable || cls.isCopyDeletedByMove) return false;
   const fixedArray = cls.library?.aggregateArray;
   if (fixedArray) return canCopyWithoutThrow(fixedArray.type);
   if (cls.library && cls.library.kind !== 'pair') return cls.operations?.copyIsNoexcept === true;

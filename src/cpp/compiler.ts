@@ -1728,7 +1728,7 @@ export class Compiler extends CoroutineCompiler {
     if (type.kind === 'array') return type.length === 0 || this.isCopyInitializable(type.of, owner);
     if (type.kind !== 'class') return true;
     const { cls } = type;
-    if (cls.isNoncopyable) return false;
+    if (cls.isNoncopyable || cls.isCopyDeletedByMove) return false;
     const object = isBase ? owner : cls;
     if (cls.destructor && !isMemberAccessible(cls.destructor.access, cls, cls, owner, object)) return false;
     const sourceIsConst = owner.implicitCopyFromConst || isConstType(type);
@@ -2284,7 +2284,7 @@ export class Compiler extends CoroutineCompiler {
 
   /** How objects of a class are copied, assigned, and destroyed. */
   /**
-   * Deletes the implicit copy constructor and copy assignment of a class that declares a move constructor or move
+   * Marks deleted the implicit copy constructor and copy assignment of a class that declares a move constructor or move
    * assignment and no copy operation of that kind (C++20 [class.copy.ctor]p6, [class.copy.assign]p2).
    */
   private deleteCopiesForDeclaredMoves(cls: ClassInfo): void {
@@ -2298,8 +2298,8 @@ export class Compiler extends CoroutineCompiler {
       constructors.some(takesRvalue) ||
       assignments.some(takesRvalue);
     if (!declaresMove) return;
-    if (!cls.hasDefaultedCopyConstructor && !constructors.some((fn) => !takesRvalue(fn))) cls.isNoncopyable = true;
-    if (!cls.hasDefaultedCopyAssignment && !assignments.some((fn) => !takesRvalue(fn))) cls.isAssignmentDeleted = true;
+    cls.isCopyDeletedByMove = !cls.hasDefaultedCopyConstructor && !constructors.some((fn) => !takesRvalue(fn));
+    cls.isCopyAssignmentDeletedByMove = !cls.hasDefaultedCopyAssignment && !assignments.some((fn) => !takesRvalue(fn));
   }
 
   /** The copy or move assignment a class writes, unless it declares its copy assignment `= default`. */
