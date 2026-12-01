@@ -39,10 +39,8 @@ import {
   typeName,
   VOID,
 } from './types';
+import { unavailableMessage } from './unavailable';
 import { FnValue, Pointer, UNASSIGNED, type Value } from './values';
-
-/** The value of `std.lang.CallModifier.compile_time`, the seventh of its fields. */
-const COMPILE_TIME_MODIFIER = 6n;
 
 /** What a function body's compilation needs to know about the function. */
 export interface FunctionCompilation {
@@ -80,8 +78,12 @@ export abstract class CallCompiler extends ReflectionCompiler {
       this.coerce(this.compile(args[0], modifierType), modifierType, args[0]),
       '呼び出し方'
     );
+    if (modifier === this.typeMember(modifierType, 'always_tail', expression).value)
+      return this.error(expression, unavailableMessage('@call:alwaysTail'));
     const compile = (): TExpr => this.compileTupleCall(args[1], args[2], expression, resultType);
-    return modifier === COMPILE_TIME_MODIFIER ? this.comptimeValue(compile, expression) : compile();
+    return modifier === this.typeMember(modifierType, 'compile_time', expression).value
+      ? this.comptimeValue(compile, expression)
+      : compile();
   }
 
   private compileTupleCall(

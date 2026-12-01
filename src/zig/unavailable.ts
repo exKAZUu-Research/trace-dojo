@@ -58,6 +58,7 @@ export const UNAVAILABLE: ReadonlyMap<string, Unavailable> = new Map<string, Una
   ['@fromBackingInt', { what: '@fromBackingInt（メモリの表現に依存する変換）' }],
   ['@typeInfo:opaque', { what: 'opaque 型の @typeInfo' }],
   ['@typeInfo:genericFn', { what: 'generic な関数の型の @typeInfo' }],
+  ['@call:alwaysTail', { what: '@call(.always_tail, ...)（CPU やコンパイラに依存する末尾呼び出しの指定）' }],
   ['testing:bitUnion', { what: 'packed union と extern union の std.testing.expectEqual' }],
   ['pointer:differentMemory', { what: '別々のメモリを指すポインタどうしの引き算' }],
   ['reflection:libraryFn', { what: '標準ライブラリの関数の型の @typeInfo と @typeName' }],
