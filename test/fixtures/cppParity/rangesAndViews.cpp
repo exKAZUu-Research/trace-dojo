@@ -1,3 +1,4 @@
+#include <set>
 #include <algorithm>
 #include <iostream>
 #include <map>
@@ -81,4 +82,7 @@ int main() {
   int firstThree = 0;
   for (int x : std::views::iota(1) | std::views::take(3)) firstThree += x;
   std::cout << materialized.size() << firstThree << "\n";
+  std::set<int> ordered{5, 6, 7};
+  for (int x : ordered | std::views::filter([](int x) { return x > 5; }) | std::views::reverse) std::cout << x;
+  std::cout << "\n";
 }

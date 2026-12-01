@@ -15,7 +15,8 @@ public:
   using iterator_type = It;
   using reference = decltype(*declval<It&>());
   using value_type = remove_cvref_t<reference>;
-  using difference_type = decltype(declval<It&>() - declval<It&>());
+  // std::ptrdiff_t, which every iterator's difference type is here; a bidirectional iterator has no operator-.
+  using difference_type = long;
 
   constexpr reverse_iterator() : current() {}
   constexpr explicit reverse_iterator(It it) : current(it) {}
