@@ -1017,7 +1017,13 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   }
 
   private staticDeclarator(base: Type, written: Syntax, declaration: Syntax): LocalDeclaration {
-    return this.withSharedClosures(() => this.staticVariable(base, written, declaration));
+    const savedVariable = this.allowsVariableLength;
+    this.allowsVariableLength = false;
+    try {
+      return this.withSharedClosures(() => this.staticVariable(base, written, declaration));
+    } finally {
+      this.allowsVariableLength = savedVariable;
+    }
   }
 
   private staticVariable(base: Type, written: Syntax, declaration: Syntax): LocalDeclaration {

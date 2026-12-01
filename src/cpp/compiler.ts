@@ -4892,6 +4892,8 @@ export class Compiler extends CoroutineCompiler {
     if (!isInteger(expr.type))
       return this.error(size.row, `配列の大きさには整数を書いてください（${typeName(expr.type)}）。`);
     const constant = this.constantValueOf(expr);
+    if (constant === undefined && this.allowsVariableLength === undefined && this.context.fn)
+      return this.unsupported(size.row, '型名の中の、大きさが定数でない配列（可変長配列）');
     if (constant === undefined) {
       return this.error(
         size.row,

@@ -55,8 +55,11 @@ export abstract class CompilerBase {
   context: FunctionContext = new FunctionContext(undefined, undefined, VOID);
   /** The class whose member declarations are being compiled, whose members are in scope. */
   memberClass: ClassInfo | undefined;
-  /** Whether an array declarator may have a length that is no constant, as a local variable's may (a clang extension). */
-  protected allowsVariableLength = false;
+  /**
+   * Whether an array declarator may have a length that is no constant, as a local variable's may (a clang extension),
+   * or undefined outside the declarator of a variable.
+   */
+  protected allowsVariableLength: boolean | undefined;
   /** The row of the program's statement or declaration compiled last, where errors in the library's code show. */
   protected userRow = 0;
   /** The class that a class template's name without arguments, at the type node, denotes after deduction. */
