@@ -372,9 +372,6 @@ export abstract class LambdaBinder extends MemberBinder {
     }
     const bodyReturnType = shape ? shape.resultType : returnType;
     if (report) this.checkLambdaParameters(node, parameterTypes, outer);
-    if (report && node.isAsync)
-      for (const [index, parameter] of node.parameters.entries())
-        this.checkAsyncParameterType(parameter, parameterTypes[index] ?? ERROR_TYPE, parameter.modifier);
     const context = this.lambdaContext(node, outer, parameterTypes, bodyReturnType);
     context.fn.method.returnsByRef = delegateType?.symbol.invoke?.returnsByRef;
     if (node.isAsync) {
@@ -426,6 +423,12 @@ export abstract class LambdaBinder extends MemberBinder {
   }
 
   /** Reports misplaced `params` parameters and optional parameters, and default values that are no constants. */
+  private checkAsyncLambdaParameters(node: LambdaExpression, parameterTypes: Type[]): void {
+    if (!node.isAsync) return;
+    for (const [index, parameter] of node.parameters.entries())
+      this.checkAsyncParameterType(parameter, parameterTypes[index] ?? ERROR_TYPE, parameter.modifier);
+  }
+
   /** An async method's or lambda's parameter cannot be of a ref struct type, which its state machine cannot keep. */
   protected checkAsyncParameterType(position: Position | number, type: Type, refKind: string | undefined): void {
     if (refKind === undefined && isRefLikeType(type))
@@ -437,6 +440,7 @@ export abstract class LambdaBinder extends MemberBinder {
   }
 
   private checkLambdaParameters(node: LambdaExpression, parameterTypes: Type[], outer: BindContext): void {
+    this.checkAsyncLambdaParameters(node, parameterTypes);
     let hasOptional = false;
     for (const [index, parameter] of node.parameters.entries()) {
       const type = parameterTypes[index] ?? ERROR_TYPE;
