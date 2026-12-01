@@ -672,10 +672,14 @@ export abstract class StatementBinder extends PatternBinder {
    * after it form the body that it disposes them after, as `using (...) { rest }` would (C# spec §13.14).
    */
   protected bindStatements(statements: Statement[], context: BindContext): BoundStatement[] {
-    const index = statements.findIndex((statement) => statement.kind === 'localDeclaration' && statement.using);
+    const index = statements.findIndex((statement) => usingDeclarationIn(statement));
     if (index === -1) return statements.map((statement) => this.bindStatement(statement, context));
-    const declaration = statements[index] as Extract<Statement, { kind: 'localDeclaration' }>;
-    this.reportGotosAcrossUsing(statements.slice(0, index), statements.slice(index + 1));
+    const declaration = usingDeclarationIn(statements[index] as Statement) as Extract<
+      Statement,
+      { kind: 'localDeclaration' }
+    >;
+    // A label of the declaration is before it, where a goto from after it may not jump back to (CS8649).
+    this.reportGotosAcrossUsing(statements.slice(0, index + 1), statements.slice(index + 1));
     const before = statements.slice(0, index).map((statement) => this.bindStatement(statement, context));
     const isAwait = declaration.using === 'await using';
     const resources = this.bindUsingResources(
@@ -694,7 +698,23 @@ export abstract class StatementBinder extends PatternBinder {
       row: restRow,
       step: 'none',
     };
-    return [...before, ...this.nestUsings(resources, body, isAwait)];
+    const disposing = this.nestUsings(resources, body, isAwait);
+    const labels = labeledChain(statements[index] as Statement);
+    if (labels.length === 0) return [...before, ...disposing];
+    const block: BoundStatement = {
+      kind: 'block',
+      statements: disposing,
+      capturedLocals: [],
+      locals: [],
+      row: declaration.row,
+      step: 'none',
+    };
+    let labeled: BoundStatement = block;
+    for (const { label, row } of labels.toReversed()) {
+      const symbol = (this.findLabel(label, context) as { label: LabelSymbol }).label;
+      labeled = { kind: 'labeled', label: symbol, statement: labeled, row, step: 'none' };
+    }
+    return [...before, labeled];
   }
 
   /**
@@ -3215,6 +3235,13 @@ function labelsOf(statements: Statement[]): Set<string> {
 }
 
 /** The labeled statements a statement starts with, as `L: M: statement` declares both labels. */
+/** The using declaration that a statement is, under any labels. */
+function usingDeclarationIn(statement: Statement): Extract<Statement, { kind: 'localDeclaration' }> | undefined {
+  const chain = labeledChain(statement);
+  const inner = chain.at(-1)?.statement ?? statement;
+  return inner.kind === 'localDeclaration' && inner.using ? inner : undefined;
+}
+
 function labeledChain(statement: Statement): Extract<Statement, { kind: 'labeled' }>[] {
   const chain: Extract<Statement, { kind: 'labeled' }>[] = [];
   for (let current = statement; current.kind === 'labeled'; current = current.statement) chain.push(current);
