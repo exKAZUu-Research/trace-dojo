@@ -2,6 +2,7 @@ import type { Compiler } from './compiler';
 import { AUTO } from './compilerBase';
 import type { Expr, Initializer } from './expr';
 import { initializeAt, newObject } from './objectCompiler';
+import { packElements, withPackElement } from './packs';
 import { templateParameters } from './programTemplates';
 import type { Eval, Frame } from './runtime';
 import type { CaptureLookup, Entity, FunctionContext } from './scopes';
@@ -59,21 +60,26 @@ class LambdaCaptures implements CaptureLookup {
   }
 
   /**
-   * Adds the captures of a pack's elements (`[args...]`, `[...xs = args]`), which the body names as a pack, each
-   * initialized from the element of `pack` at its position.
+   * Adds the captures of a pack's elements (`[args...]`, `[...xs = f(args)]`), which the body names as a pack, each
+   * initialized from its element expression in the enclosing scope.
    */
-  addPack(name: string, pack: Extract<Entity, { kind: 'pack' }>, byReference: boolean, source: Syntax): void {
+  addPack(name: string, elements: readonly (() => Expr)[], byReference: boolean, source: Syntax): void {
     if (this.explicit.has(name) || this.packs.has(name))
       this.compiler.error(source.row, `${name} はすでに取り込んでいます。`);
-    const captures = pack.items.map((item, index) => {
-      const element = (): Expr => this.compiler.entityExpr(item, source, false);
-      const value = element();
-      const type = byReference ? value.type : unqualified(this.compiler.deduceAuto(AUTO, value, source.row));
-      const capture = this.addField(`${name}#${index}`, type, byReference, source, source.row);
-      capture.element = element;
-      return capture;
-    });
-    this.packs.set(name, captures);
+    this.packs.set(
+      name,
+      elements.map((element, index) => {
+        const value = element();
+        const type = byReference ? value.type : unqualified(this.compiler.deduceAuto(AUTO, value, source.row));
+        return this.addPackElement(`${name}#${index}`, type, byReference, source, element);
+      })
+    );
+  }
+
+  private addPackElement(name: string, type: Type, byReference: boolean, source: Syntax, element: () => Expr): Capture {
+    const capture = this.addField(name, type, byReference, source, source.row);
+    capture.element = element;
+    return capture;
   }
 
   private readonly packs = new Map<string, Capture[]>();
@@ -96,8 +102,9 @@ class LambdaCaptures implements CaptureLookup {
     const capture = this.explicit.get(name);
     if (capture) return { kind: 'field', field: capture.field };
     const pack = this.packs.get(name);
-    if (pack) return { kind: 'pack', items: pack.map((element) => ({ kind: 'field', field: element.field })) };
+    if (pack) return capturedPack(pack);
     const outer = this.enclosing.lookupLocal(name) ?? this.enclosing.captures?.lookup(name);
+    if (outer?.kind === 'pack') return this.lookupPack(name, outer);
     const variableType = outer && capturableType(outer);
     if (!outer || !variableType) return outer;
     if (outer.kind === 'local') {
@@ -107,18 +114,42 @@ class LambdaCaptures implements CaptureLookup {
     }
     const implicit = this.implicitCaptures.get(name);
     if (implicit) return { kind: 'field', field: implicit.field };
-    if (!this.defaultCapture) {
-      return {
-        kind: 'value',
-        make: (row) =>
-          this.compiler.error(
-            row,
-            `ラムダ式の中では、取り込んでいない変数 ${name} は使えません（[${name}] や [&] で取り込んでください）。`
-          ),
-      };
-    }
-    const type = variableType;
-    const nameNode: Syntax = {
+    if (!this.defaultCapture) return uncaptured(this.compiler, name);
+    const added = this.addField(
+      name,
+      variableType,
+      this.defaultCapture === '&',
+      this.implicitSource(name),
+      this.closure.row
+    );
+    this.implicitCaptures.set(name, added);
+    return { kind: 'field', field: added.field };
+  }
+
+  private readonly implicitCaptures = new Map<string, Capture>();
+
+  /** A pack of the enclosing function, whose elements a default capture captures as `[xs...]` or `[&xs...]` does. */
+  private lookupPack(name: string, outer: Extract<Entity, { kind: 'pack' }>): Entity {
+    const types = outer.items.map((item) =>
+      item.kind === 'local' && item.staticStorage ? undefined : capturableType(item)
+    );
+    if (!types.every((type) => type !== undefined)) return outer;
+    // `sizeof...(xs)` names the pack without using its elements, so it needs no capture.
+    if (!this.defaultCapture) return { kind: 'pack', items: outer.items.map(() => uncaptured(this.compiler, name)) };
+    const source = this.implicitSource(name);
+    const byReference = this.defaultCapture === '&';
+    const captures = outer.items.map((item, index) =>
+      this.addPackElement(`${name}#${index}`, types[index] as Type, byReference, source, () =>
+        this.compiler.entityExpr(item, source, false)
+      )
+    );
+    this.packs.set(name, captures);
+    return capturedPack(captures);
+  }
+
+  /** The name an implicit capture's initializer reads in the enclosing scope. */
+  private implicitSource(name: string): Syntax {
+    return {
       type: 'identifier',
       text: name,
       row: this.closure.row,
@@ -130,12 +161,7 @@ class LambdaCaptures implements CaptureLookup {
       all: [],
       children: [],
     };
-    const added = this.addField(name, type, this.defaultCapture === '&', nameNode, this.closure.row);
-    this.implicitCaptures.set(name, added);
-    return { kind: 'field', field: added.field };
   }
-
-  private readonly implicitCaptures = new Map<string, Capture>();
 
   /**
    * Captures every variable of the enclosing scopes that a lambda's parameters and body name, except where its own
@@ -224,6 +250,22 @@ class LambdaCaptures implements CaptureLookup {
     this.closure.fields.push(field);
     return field;
   }
+}
+
+function capturedPack(captures: readonly Capture[]): Entity {
+  return { kind: 'pack', items: captures.map((element) => ({ kind: 'field', field: element.field })) };
+}
+
+/** A variable of the enclosing scopes that a lambda without a default capture names but did not capture. */
+function uncaptured(compiler: Compiler, name: string): Entity {
+  return {
+    kind: 'value',
+    make: (row) =>
+      compiler.error(
+        row,
+        `ラムダ式の中では、取り込んでいない変数 ${name} は使えません（[${name}] や [&] で取り込んでください）。`
+      ),
+  };
 }
 
 /** The syntax that opens a block scope, whose declarations hide outer names until it ends. */
@@ -379,6 +421,7 @@ function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; 
       row,
       isAtomic: false,
       isDefined: true,
+      templateScopes: [...compiler.templateScopes],
     };
     closure.methods.set('operator()', [call]);
     compiler.compileLambdaBody(call, node, captures);
@@ -449,17 +492,26 @@ function readCaptureList(compiler: Compiler, captures: LambdaCaptures, list: Syn
         const entity = compiler.findName(pattern.text);
         if (pattern.type !== 'identifier' || entity?.kind !== 'pack')
           return compiler.error(child.row, `${child.text} には、取り込む関数の引数のパックを書いてください。`);
-        captures.addPack(pattern.text, entity, byReference, pattern);
+        captures.addPack(
+          pattern.text,
+          entity.items.map((item) => () => compiler.entityExpr(item, pattern, false)),
+          byReference,
+          pattern
+        );
         break;
       }
       case 'lambda_capture_initializer': {
         const left = fieldOf(child, 'left') as Syntax;
         const right = fieldOf(child, 'right') as Syntax;
         const isReference = child.all.some((token) => token.type === '&');
-        // `[...xs = args]` captures each element of a pack.
-        const packEntity = child.all.some((token) => token.type === '...') ? compiler.findName(right.text) : undefined;
-        if (packEntity?.kind === 'pack') {
-          captures.addPack(left.text, packEntity, isReference, right);
+        // `[...xs = std::forward<Ts>(args)]` captures one element per element of the packs the initializer names.
+        if (child.all.some((token) => token.type === '...')) {
+          const elements = packElements(compiler, right, child.row).map(
+            (element) => () => withPackElement(compiler, element, (pattern) => compiler.compileExpression(pattern))
+          );
+          if (isReference && elements.some((element) => !element().isLvalue))
+            compiler.error(child.row, `参照で取り込む ${left.text} には、変数などの場所を持つ値を書いてください。`);
+          captures.addPack(left.text, elements, isReference, right);
           break;
         }
         const expr = compiler.compileExpression(right);
