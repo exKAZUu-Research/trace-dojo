@@ -1,6 +1,6 @@
 import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { AnonymousDelegates, hasDefault } from './anonymousDelegates';
-import type { Block, Expression, LambdaParameter } from './ast';
+import type { Block, Expression, LambdaParameter, Position } from './ast';
 import type { BoundBlock, BoundExpression, LambdaInfo } from './bound';
 import type { ArgumentInfo } from './callBinder';
 import type { BindContext } from './convertBinder';
@@ -423,17 +423,22 @@ export abstract class LambdaBinder extends MemberBinder {
   }
 
   /** Reports misplaced `params` parameters and optional parameters, and default values that are no constants. */
+  /** An async method's or lambda's parameter cannot be of a ref struct type, which its state machine cannot keep. */
+  protected checkAsyncParameterType(position: Position | number, type: Type): void {
+    if (isRefLikeType(type))
+      this.error(
+        position,
+        'CS4012',
+        `'${displayType(type)}' 型のパラメーターは、非同期メソッドまたは非同期ラムダ式で宣言することができません。`
+      );
+  }
+
   private checkLambdaParameters(node: LambdaExpression, parameterTypes: Type[], outer: BindContext): void {
     let hasOptional = false;
     for (const [index, parameter] of node.parameters.entries()) {
       const type = parameterTypes[index] ?? ERROR_TYPE;
       if (parameter.isScoped) this.checkScoped(parameter, type, parameter.modifier);
-      if (node.isAsync && !parameter.modifier && isRefLikeType(type))
-        this.error(
-          parameter,
-          'CS4012',
-          `'${displayType(type)}' 型のパラメーターは、非同期メソッドまたは非同期ラムダ式で宣言することができません。`
-        );
+      if (node.isAsync && !parameter.modifier) this.checkAsyncParameterType(parameter, type);
       if (parameter.isParams) {
         if (index !== node.parameters.length - 1)
           this.error(
