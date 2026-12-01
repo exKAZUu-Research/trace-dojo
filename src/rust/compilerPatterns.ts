@@ -2,12 +2,12 @@ import type { LocalVar, PathRes } from './annotations';
 import type { Expr, Pattern } from './ast';
 import { patternBindingParts } from './astWalk';
 import type { Compiler } from './compiler';
-import { derefAll, isPlaceExpr, isRefType, stripRefs } from './compilerCommon';
+import { copyForType, derefAll, isPlaceExpr, isRefType, stripRefs } from './compilerCommon';
 import { holdTemporary } from './compilerTemporaries';
 import { normalize } from './infer';
 import { projectedBindings } from './loanCaptures';
 import { derefOnce } from './methods';
-import { compareValues, copyValue, needsCopy, valuesEqual } from './ops';
+import { compareValues, copyValue, valuesEqual } from './ops';
 import { type Frame, MOVED } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { resolve, shallow, type Type } from './types';
@@ -314,18 +314,30 @@ function bindingMatcher(c: Compiler, pattern: PatternOf<'binding'>, type: Type):
   const local = c.annotations.bindings.get(pattern);
   if (!local) return () => true;
   const sub = pattern.sub ? compileProbe(c, pattern.sub) : undefined;
-  const copies = local.mode === 'move' && needsCopy(resolve(local.type, true)) && c.isCopy(local.type);
+  return localBindingMatcher(c, pattern, local, sub);
+}
+
+function localBindingMatcher(
+  c: Compiler,
+  pattern: PatternOf<'binding'>,
+  local: LocalVar,
+  sub: PatternProbe | undefined
+): PatternProbe {
+  const byValue = local.mode === 'move';
+  const isCopy = byValue && c.isCopy(local.type);
+  const copy = isCopy ? copyForType(resolve(local.type, true)) : undefined;
   const localType = normalize(shallow(local.type));
   // An explicit `ref mut`, or a default binding mode, borrows what it matches, even a value that is itself a reference.
   const mode = pattern.byRef === 'refMut' || pattern.inheritedRef === 'refMut' ? 'refMut' : local.mode;
   // Match ergonomics on a `&mut` value gives the parts of the value with `&mut` types, which are their places.
   const bindsPlace = mode === 'refMut' || (localType.kind === 'ref' && localType.mutable);
   // Binding a part of a variable by value moves it out, leaving the variable without it, as Rust does.
-  const movesOut = local.mode === 'move' && localType.kind !== 'ref' && !c.isCopy(local.type);
+  const movesOut = byValue && localType.kind !== 'ref' && !isCopy;
   return (frame, value, place, bindings) => {
-    if (sub && !sub(frame, value, place, bindings)) return false;
+    if (sub?.(frame, value, place, bindings) === false) return false;
     bindings.push(() => {
-      frame.locals[local.slot] = boundValue(value, place, mode, bindsPlace, copies);
+      const bound = boundValue(value, place, mode, bindsPlace);
+      frame.locals[local.slot] = copy ? copy(bound, frame) : bound;
     });
     if (movesOut && place) bindings.push(Object.assign(() => place().set(MOVED), { movesOut: true }));
     return true;
@@ -336,12 +348,11 @@ function boundValue(
   value: Value,
   place: (() => Place) | undefined,
   mode: LocalVar['mode'],
-  bindsPlace: boolean,
-  copies: boolean
+  bindsPlace: boolean
 ): Value {
   if (bindsPlace && !(mode === 'move' && isPlace(value))) return place ? place() : new CellPlace(value);
   if (mode === 'ref' && isPlace(value)) return value.get();
-  return copies ? copyValue(value) : value;
+  return value;
 }
 
 function tupleMatcher(c: Compiler, pattern: PatternOf<'tuple'>): PatternProbe {

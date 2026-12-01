@@ -119,17 +119,31 @@ export class PastEndPlace implements Place {
   }
 }
 
+const staticWriteChecks = new WeakMap<Value[], () => void>();
+
+export function guardStaticStorage(value: Value, check: () => void): Value {
+  if (Array.isArray(value)) staticWriteChecks.set(value, check);
+  else if (value instanceof StructValue || value instanceof EnumValue) staticWriteChecks.set(value.fields, check);
+  else if (value instanceof SliceView) staticWriteChecks.set(value.base, check);
+  return value;
+}
+
 export class ElementPlace implements Place {
   readonly isPlace = true;
   constructor(
     readonly array: Value[],
     readonly index: number,
-    readonly owner?: CellPlace | ElementPlace,
-    readonly checkWrite?: () => void
+    readonly owner?: CellPlace | ElementPlace
   ) {}
 
+  get checkWrite(): (() => void) | undefined {
+    return staticWriteChecks.get(this.array);
+  }
+
   get(): Value {
-    return this.array[this.index];
+    const value = this.array[this.index];
+    const check = this.checkWrite;
+    return check ? guardStaticStorage(value, check) : value;
   }
 
   set(value: Value): void {

@@ -2,10 +2,20 @@ import type { Annotations } from './annotations';
 import type { Expr } from './ast';
 import type { Eval } from './compiler';
 import { normalize } from './infer';
+import { copyValue, needsCopy } from './ops';
 import { ControlSignal, type Frame, isProgramPanic, UNASSIGNED } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { type AdtDef, shallow, type Type } from './types';
 import { EnumValue, isPlace, type Place, StructValue, type Value } from './values';
+
+export function copyForType(type: Type): ((value: Value, frame: Frame) => Value) | undefined {
+  const t = normalize(shallow(type));
+  if (t.kind === 'param' || (t.kind === 'adt' && t.def.projection)) {
+    const concrete = runtimeType(t);
+    return (value, frame) => (needsCopy(concrete(frame)) ? copyValue(value) : value);
+  }
+  return needsCopy(t) ? copyValue : undefined;
+}
 
 export function evaluateValues(frame: Frame, reads: Eval[]): Value[] {
   return withEvaluatedValues(frame, reads, (values) => values);

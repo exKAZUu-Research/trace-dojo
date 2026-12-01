@@ -118,7 +118,7 @@ function fieldPlace(c: Compiler, expr: ExprOf<'field'>, mutable: boolean): Place
     const place = base(frame);
     const value = place.get();
     const fields = Array.isArray(value) ? value : (value as StructValue).fields;
-    return new ElementPlace(fields, index, temporaryOwner(place), place.checkWrite);
+    return new ElementPlace(fields, index, temporaryOwner(place));
   };
 }
 
@@ -214,8 +214,7 @@ function indexPlace(c: Compiler, expr: ExprOf<'index'>, mutable: boolean): Place
 
 function sliceElementPlace(container: Value, position: number, place: Place): ElementPlace {
   const { base, start } = sliceBase(container);
-  const owner = container instanceof SliceView ? container.owner : undefined;
-  return new ElementPlace(base, start + position, temporaryOwner(place), place.checkWrite ?? owner?.checkWrite);
+  return new ElementPlace(base, start + position, temporaryOwner(place));
 }
 
 function strRangePlace(c: Compiler, base: PlaceEval, index: Eval, span: Span): PlaceEval {
@@ -457,12 +456,7 @@ function sliceRangeIndex(base: PlaceEval, index: Eval, span: Span): Eval {
     const container = place.get();
     return frame.runtime.withRoots([container], () => {
       const range = index(frame) as RangeValue | undefined;
-      return sliceRange(
-        container,
-        range,
-        frame.trackedCaller ?? span,
-        place.checkWrite ? place : temporaryOwner(place)
-      );
+      return sliceRange(container, range, frame.trackedCaller ?? span, temporaryOwner(place));
     });
   };
 }

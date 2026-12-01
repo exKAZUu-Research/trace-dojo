@@ -55,6 +55,7 @@ import {
   EnumValue,
   FnValue,
   FormatterValue,
+  guardStaticStorage,
   isPlace,
   IterValue,
   type Place,
@@ -378,6 +379,10 @@ export class Interpreter implements CallSupport {
     let place = this.statics.get(def);
     if (!place) {
       const storage = new CellPlace(this.constValue(def, frame, []));
+      const checkWrite = (): void => {
+        if (this.constContext)
+          compileError(this.constContext.span, '定数の評価中に static 変数を変更できません（E0080）。');
+      };
       place = new AccessorPlace(
         () => {
           if (this.constContext && def.ast.isMutable && !this.constContext.staticInitializer) {
@@ -386,14 +391,11 @@ export class Interpreter implements CallSupport {
               '定数の評価中に可変の static 変数の値にはアクセスできません（E0080）。'
             );
           }
-          return storage.get();
+          return guardStaticStorage(storage.get(), checkWrite);
         },
         (value) => storage.set(value),
         storage,
-        () => {
-          if (this.constContext)
-            compileError(this.constContext.span, '定数の評価中に static 変数を変更できません（E0080）。');
-        }
+        checkWrite
       );
       this.statics.set(def, place);
     }

@@ -409,7 +409,7 @@ export class Checker {
       }
     }
     checkAssocTypeBounds(this.solver, impl, trait, self);
-    if (trait.trait.builtin === 'Drop' && self.kind === 'adt') checkDropReceiver(this.solver, impl, self);
+    if (trait.trait.builtin === 'Drop' && self.kind === 'adt') checkDropReceiver(this.solver, impl, self, this.budget);
     if (trait.trait.builtin !== 'Copy' || self.kind !== 'adt') return;
     const subst = new Map(self.def.params.map((param, index) => [param, self.args[index]]));
     for (const field of self.def.variants.flatMap((variant) => variant.fields)) {

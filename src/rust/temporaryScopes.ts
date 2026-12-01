@@ -1,6 +1,6 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations } from './annotations';
-import type { Block, Expr } from './ast';
+import type { Block, Condition, Expr, MatchArm, Pattern } from './ast';
 import { forEachDirect } from './astWalk';
 import { isPlaceExpr } from './compilerCommon';
 import { constInteger } from './constExpressions';
@@ -33,6 +33,10 @@ interface SuspensionAnalysis {
 function visitSuspensions(expr: Expr, temporaries: Type[], analysis: SuspensionAnalysis): boolean {
   analysis.budget.spend();
   if (expr.kind === 'closure') return false;
+  if (expr.kind === 'match') return visitMatchSuspensions(expr, temporaries, analysis);
+  if ((expr.kind === 'if' || expr.kind === 'while') && expr.cond.kind === 'let') {
+    return visitLetSuspensions(expr.cond, expr, temporaries, analysis);
+  }
   const scoped = hasChildScopes(expr);
   let suspends = expr.kind === 'block' && analysis.sites.has(expr);
   const pending: Type[] = [];
@@ -49,6 +53,78 @@ function visitSuspensions(expr: Expr, temporaries: Type[], analysis: SuspensionA
   return suspends;
 }
 
+function visitMatchSuspensions(
+  expr: Extract<Expr, { kind: 'match' }>,
+  temporaries: Type[],
+  analysis: SuspensionAnalysis
+): boolean {
+  const source = expr.scrutinee;
+  let suspends = visitSuspensions(source, temporaries, analysis);
+  const owner = temporaryType(source, analysis.annotations);
+  const guarded = expr.arms.some((arm) => arm.guard);
+  let retained = false;
+  for (const arm of expr.arms) {
+    const keepsOwner = guarded || !movesWholePattern(arm.pattern, analysis.annotations);
+    retained ||= keepsOwner;
+    const held: Type[] = [];
+    const guard = visitGuardSuspensions(arm.guard, held, analysis);
+    const body = visitSuspensions(arm.body, [], analysis);
+    if (body) analysis.addTypes(held);
+    if (owner && (guard || (body && keepsOwner))) analysis.addTypes([owner]);
+    if (guard || body) analysis.addTypes(temporaries);
+    suspends ||= guard || body;
+  }
+  if (owner && retained) temporaries.push(owner);
+  return suspends;
+}
+
+function visitGuardSuspensions(guard: MatchArm['guard'], held: Type[], analysis: SuspensionAnalysis): boolean {
+  let suspends = false;
+  for (const cond of guard ?? []) {
+    const source = cond.kind === 'let' ? cond.value : cond.expr;
+    const nested = cond.kind === 'let' ? held : [];
+    if (visitSuspensions(source, nested, analysis)) {
+      analysis.addTypes(held);
+      suspends = true;
+    }
+    if (cond.kind === 'let' && !movesWholePattern(cond.pattern, analysis.annotations)) {
+      const owner = temporaryType(source, analysis.annotations);
+      if (owner) held.push(owner);
+    }
+  }
+  return suspends;
+}
+
+function visitLetSuspensions(
+  cond: Extract<Condition, { kind: 'let' }>,
+  expr: Extract<Expr, { kind: 'if' | 'while' }>,
+  temporaries: Type[],
+  analysis: SuspensionAnalysis
+): boolean {
+  const held: Type[] = [];
+  const condition = visitSuspensions(cond.value, held, analysis);
+  const body = visitSuspensions(expr.kind === 'if' ? expr.consequent : expr.body, [], analysis);
+  if (body) {
+    const owner = temporaryType(cond.value, analysis.annotations);
+    if (owner && !movesWholePattern(cond.pattern, analysis.annotations)) held.push(owner);
+    analysis.addTypes(held);
+  }
+  const otherwise = expr.kind === 'if' && expr.else && visitSuspensions(expr.else, [], analysis);
+  const suspends = Boolean(condition || body || otherwise);
+  if (suspends) analysis.addTypes(temporaries);
+  return suspends;
+}
+
+function temporaryType(source: Expr, annotations: Annotations): Type | undefined {
+  return isPlaceExpr(source, annotations) ? undefined : source.ty;
+}
+
+function movesWholePattern(pattern: Pattern, annotations: Annotations): boolean {
+  if (pattern.kind === 'or')
+    return pattern.alternatives.every((alternative) => movesWholePattern(alternative, annotations));
+  return pattern.kind === 'binding' && !pattern.byRef && annotations.bindings.has(pattern);
+}
+
 function retainOperand(
   parent: Expr,
   child: Expr,
@@ -63,6 +139,7 @@ function retainOperand(
 }
 
 function hasChildScopes(expr: Expr): boolean {
+  if (expr.kind === 'binary') return expr.op === '&&' || expr.op === '||';
   return ['block', 'loop', 'while', 'for', 'if', 'match'].includes(expr.kind);
 }
 

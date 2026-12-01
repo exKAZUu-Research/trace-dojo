@@ -1,5 +1,6 @@
 import type { Span } from './ast';
 // code-gauge-allow-file fileNcss -- Keeps type-directed arithmetic, comparison, and copying with their shared runtime hooks.
+import type { CollectionEntries } from './collectionEntries';
 import { floatNumber } from './floatBits';
 import { bigintToF32 } from './floatFormat';
 import { normalize } from './infer';
@@ -824,18 +825,24 @@ function cloneFields(t: Type & { kind: 'adt' }, value: Value): Value {
 
 function cloneElements(items: Value[], typeAt: (index: number) => Type, reverse: boolean): Value[] {
   hooks?.allocate(items.length);
-  const copy: Value[] = [];
-  const build = (): Value[] => {
-    try {
-      for (const [index, item] of items.entries()) copy.push(clonePart(typeAt(index), item));
-    } catch (error) {
-      if (isProgramPanic(error)) hooks?.dropPartialClone(copy, typeAt, reverse);
-      throw error;
-    }
+  return withPartialClone(typeAt, reverse, (copy) => {
+    for (const [index, item] of items.entries()) copy.push(clonePart(typeAt(index), item));
     hooks?.copyScalarStorage(items, copy);
     return copy;
+  });
+}
+
+function withPartialClone<T>(typeAt: (index: number) => Type, reverse: boolean, build: (initialized: Value[]) => T): T {
+  const initialized: Value[] = [];
+  const run = (): T => {
+    try {
+      return build(initialized);
+    } catch (error) {
+      if (isProgramPanic(error)) hooks?.dropPartialClone(initialized, typeAt, reverse);
+      throw error;
+    }
   };
-  return hooks ? hooks.withRoots([copy], build) : build();
+  return hooks ? hooks.withRoots([initialized], run) : run();
 }
 
 /** A clone of an iterator, which goes on from where the iterator is, on its own. */
@@ -895,18 +902,31 @@ function cloneItems(items: Value[], clone: (value: Value) => Value): Value[] {
 }
 
 function cloneCollection(args: Type[], source: MapValue | SetValue): MapValue | SetValue {
+  hooks?.allocate(source.entries.size);
   if (source instanceof MapValue) {
-    hooks?.allocate(source.entries.size * 2);
     const copy = new MapValue(source.sorted);
-    copy.entries.copyFrom(source.entries, ([key, item]) => [clonePart(args[0], key), clonePart(args[1], item)]);
+    cloneEntries(source.entries, copy.entries, { kind: 'tuple', elems: args });
     hooks?.copyScalarStorage(source, copy);
     return copy;
   }
-  hooks?.allocate(source.entries.size);
   const copy = new SetValue(source.sorted);
-  copy.entries.copyFrom(source.entries, (item) => clonePart(args[0], item));
+  cloneEntries(source.entries, copy.entries, args[0]);
   hooks?.copyScalarStorage(source, copy);
   return copy;
+}
+
+function cloneEntries<T extends Value>(source: CollectionEntries<T>, target: CollectionEntries<T>, type: Type): void {
+  withPartialClone(
+    () => type,
+    false,
+    (initialized) => {
+      target.copyFrom(source, (entry) => {
+        const clone = clonePart(type, entry) as T;
+        initialized.push(clone);
+        return clone;
+      });
+    }
+  );
 }
 
 function pointee(value: Value): Value {

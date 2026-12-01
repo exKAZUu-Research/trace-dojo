@@ -9343,6 +9343,25 @@ fn main() {
   });
 });
 
+function checkSendFuture(body: string): ReturnType<typeof executeProgram> {
+  return executeProgram(
+    'rust',
+    `use std::{future::ready, rc::Rc};
+fn require_send<T: Send>(_: T) { println!("accepted"); }
+fn main() { require_send(async { ${body} }); }`
+  );
+}
+
+test('a future is Send when its Rc temporaries end before await', () => {
+  expect(checkSendFuture('Rc::new(1) == Rc::new(2) || ready(true).await')).toMatchObject({ stdout: 'accepted\n' });
+  for (const body of ['(Rc::new(1), true && ready(true).await)', 'match Rc::new(1) { _ => ready(true).await }']) {
+    expect(checkSendFuture(body)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('Send') })],
+    });
+  }
+});
+
 test('an executor reborrowing a future pinned through a reference returns its output', () => {
   const program = `use std::future::Future;
 use std::pin::Pin;

@@ -6,6 +6,7 @@ import type { Checker } from './checker';
 import { compileCall, compileMethodCall } from './compilerCalls';
 import {
   construct,
+  copyForType,
   derefAll,
   dropEvaluated,
   evaluateValues,
@@ -579,7 +580,10 @@ export class Compiler {
 
   private valueFromPlace(expr: Expr, read: Eval, type: Type): Eval {
     if (!isPlaceExpr(expr, this.annotations)) return read;
-    if (this.isCopy(type)) return needsCopy(type) ? (frame) => copyValue(read(frame)) : read;
+    if (this.isCopy(type)) {
+      const copy = copyForType(type);
+      return copy ? (frame) => copy(read(frame), frame) : read;
+    }
     // Moving a whole variable out leaves it without a value, which the trace no longer shows. A `&mut` is not `Copy`,
     // so it moves too (where rustc reborrows it instead, `adjustedValue` has returned before this).
     if (expr.kind === 'path') {
