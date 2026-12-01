@@ -673,7 +673,13 @@ class AstChecker {
         this.expression(expression.left, 'value');
         if (operator === 'orelse') this.checkReachableOperand(expression.left, expression.right);
         if (operator === 'orelse' || operator === 'and' || operator === 'or') this.branchBody(expression.right);
-        else this.expression(expression.right, 'value');
+        else {
+          this.expression(expression.right, 'value');
+          if (operator !== '<<' && operator !== '>>' && operator !== '**') {
+            this.checkReachableOperand(expression.left, expression);
+            this.checkReachableOperand(expression.right, expression);
+          }
+        }
         break;
       }
       case 'try': {

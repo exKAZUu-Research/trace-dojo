@@ -563,7 +563,9 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   private divisionBuiltin(name: string, expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     const [leftSyntax, rightSyntax] = expression.args;
     let left = this.compile(leftSyntax, resultType);
+    if (left.type.kind === 'noreturn') return left;
     let right = this.compile(rightSyntax, left.type);
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
     if (left.type.kind.startsWith('comptime') && !right.type.kind.startsWith('comptime'))
       left = this.compile(leftSyntax, right.type);
     const type = this.peerType([left, right], expression);
@@ -637,11 +639,16 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   private minMax(name: string, expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     const { args } = expression;
     if (args.length < 2) this.error(expression, `${name} には2つ以上の引数が要ります。`);
-    let operands = args.map((arg) => this.compile(arg));
-    const runtimeType = operands.find((operand) => !operand.type.kind.startsWith('comptime'))?.type;
+    const initial = this.compileArithmeticArguments(args, expression, (arg) => this.compile(arg));
+    if (!Array.isArray(initial)) return initial;
+    const runtimeType = initial.find((operand) => !operand.type.kind.startsWith('comptime'))?.type;
     // Integers of any types combine by their ranges, so only other operands need a common type.
-    const integers = operands.every((operand) => operand.type.kind === 'int' || operand.type.kind === 'comptime_int');
-    if (runtimeType && !integers) operands = args.map((arg) => this.compile(arg, runtimeType));
+    const integers = initial.every((operand) => operand.type.kind === 'int' || operand.type.kind === 'comptime_int');
+    const operands =
+      runtimeType && !integers
+        ? this.compileArithmeticArguments(args, expression, (arg) => this.compile(arg, runtimeType))
+        : initial;
+    if (!Array.isArray(operands)) return operands;
     void resultType;
     const peer = integers && runtimeType ? runtimeType : this.peerType(operands, expression);
     if (
@@ -701,6 +708,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   private absBuiltin(expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     const operand = this.compile(expression.args[0], resultType);
     const type = operand.type;
+    if (type.kind === 'noreturn') return operand;
     if (type.kind === 'int' || type.kind === 'comptime_int') {
       const result = type.kind === 'int' && type.signed ? intType(false, type.bits) : type;
       return this.derived(operand, result, (value, frame) => {
@@ -721,6 +729,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   private floatMath(name: string, expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     const operand = this.compile(expression.args[0], resultType);
     const type = operand.type;
+    if (type.kind === 'noreturn') return operand;
     if (type.kind !== 'float' && type.kind !== 'comptime_float') {
       return this.error(expression, `${name} は浮動小数点数にだけ使えます（${typeName(type)} 型です）。`);
     }
@@ -741,10 +750,14 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     const type = this.compileType(args[0]);
     if (type.kind !== 'float' && type.kind !== 'comptime_float')
       this.error(args[0], '@mulAdd は浮動小数点数の型にだけ使えます。');
-    const [a, b, c] = args.slice(1).map((arg) => this.coerce(this.compile(arg, type), type, arg));
+    const operands = this.compileArithmeticArguments(args.slice(1), expression, (arg) => {
+      const operand = this.compile(arg, type);
+      return operand.type.kind === 'noreturn' ? operand : this.coerce(operand, type, arg);
+    });
+    if (!Array.isArray(operands)) return operands;
     const bits = type.kind === 'float' ? type.bits : 128;
     return this.combine(
-      [a, b, c],
+      operands,
       type,
       ([x, y, z], frame) =>
         fusedMultiplyAdd(
@@ -758,10 +771,26 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     );
   }
 
+  private compileArithmeticArguments(
+    args: readonly Expression[],
+    span: Span,
+    lower: (arg: Expression) => TExpr
+  ): TExpr[] | TExpr {
+    const operands: TExpr[] = [];
+    for (const arg of args) {
+      const value = lower(arg);
+      if (value.type.kind === 'noreturn') return this.completeWithTerminalOperand(span, operands, value);
+      operands.push(value);
+    }
+    return operands;
+  }
+
   private overflowBuiltin(name: string, expression: ExpressionOf<'builtinCall'>): TExpr {
     const [leftSyntax, rightSyntax] = expression.args;
     let left = this.compile(leftSyntax);
+    if (left.type.kind === 'noreturn') return left;
     let right = this.compile(rightSyntax, left.type);
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
     if (left.type.kind === 'comptime_int' && right.type.kind === 'int') left = this.compile(leftSyntax, right.type);
     const type = name === '@shlWithOverflow' ? left.type : this.peerType([left, right], expression);
     if (type.kind !== 'int')
@@ -788,10 +817,13 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   private exactShift(name: string, expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     const left = this.compile(expression.args[0], resultType);
     const type = left.type;
+    if (type.kind === 'noreturn') return left;
     if (type.kind !== 'int')
       return this.error(expression, `${name} は整数の型にだけ使えます（${typeName(type)} 型です）。`);
     const amountType = log2IntType(type);
-    const right = this.coerce(this.compile(expression.args[1], amountType), amountType, expression.args[1]);
+    const operand = this.compile(expression.args[1], amountType);
+    if (operand.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], operand);
+    const right = this.coerce(operand, amountType, expression.args[1]);
     this.checkKnownShift(right, type, expression.args[1]);
     return this.combine(
       [left, right],
@@ -825,6 +857,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   private bitBuiltin(name: string, expression: ExpressionOf<'builtinCall'>): TExpr {
     const operand = this.compile(expression.args[0]);
     const type = operand.type;
+    if (type.kind === 'noreturn') return operand;
     if (type.kind !== 'int')
       return this.error(expression, `${name} は整数の型にだけ使えます（${typeName(type)} 型です）。`);
     const { bits } = type;

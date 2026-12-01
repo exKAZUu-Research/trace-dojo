@@ -1461,6 +1461,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (expression.operator === '&') return this.addressOperand(expression, resultType);
     const operand = this.compile(expression.operand, expression.operator === '!' ? BOOL : resultType);
     const type = operand.type;
+    if (type.kind === 'noreturn') return operand;
     switch (expression.operator) {
       case '!': {
         const value = this.coerce(operand, BOOL, expression.operand);
@@ -1581,6 +1582,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (operator !== '+' && operator !== '-')
       return this.error(expression, `多要素のポインタには、${operator} は使えません（+ と - だけです）。`);
     const right = this.compile(expression.right, operator === '-' && !offsetOnly ? undefined : USIZE);
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [pointer], right);
     const leftType = pointer.type as Extract<Type, { kind: 'pointer' }>;
     if (
       !offsetOnly &&
@@ -1635,13 +1637,20 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   private logical(expression: ExpressionOf<'binary'>): TExpr {
-    const left = this.stageControlOperand(this.coerce(this.compile(expression.left, BOOL), BOOL, expression.left));
+    const leftOperand = this.compile(expression.left, BOOL);
+    if (leftOperand.type.kind === 'noreturn') return leftOperand;
+    const left = this.stageControlOperand(this.coerce(leftOperand, BOOL, expression.left));
     const isAnd = expression.operator === 'and';
     const leftResult = staticResultOf(left);
     if (leftResult && leftResult.value !== isAnd) return this.fixedResult(left, BOOL, !isAnd, expression);
-    const compileRight = (): TExpr => this.coerce(this.compile(expression.right, BOOL), BOOL, expression.right);
+    const compileRight = (): TExpr => {
+      const operand = this.compile(expression.right, BOOL);
+      return operand.type.kind === 'noreturn' ? operand : this.coerce(operand, BOOL, expression.right);
+    };
     const right = leftResult ? compileRight() : this.underRuntimeCondition(compileRight);
     if (left.known) return right;
+    if (leftResult && right.type.kind === 'noreturn')
+      return this.completeWithTerminalOperand(expression, [left], right);
     const evaluateLeft = left.eval;
     const evaluateRight = right.eval;
     return {
@@ -1754,7 +1763,9 @@ export abstract class ExpressionCompiler extends SemaBase {
   private comparison(expression: ExpressionOf<'binary'>): TExpr {
     const { operator } = expression;
     let left = this.compile(expression.left);
+    if (left.type.kind === 'noreturn') return left;
     let right = this.compile(expression.right, left.type.kind === 'null' ? undefined : unionTag(left.type));
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
     if (left.type.kind === 'enum_literal' && right.type.kind !== 'enum_literal')
       left = this.compile(expression.left, unionTag(right.type));
     // A tagged union compares with an enum value by its active tag.
@@ -1874,9 +1885,11 @@ export abstract class ExpressionCompiler extends SemaBase {
     // Zig gives the operands of arithmetic no result type, so `@floatFromInt(x) / 2` is an error.
     void resultType;
     let left = this.compile(expression.left);
+    if (left.type.kind === 'noreturn') return left;
     if (left.type.kind === 'pointer' && POINTER_OPERATIONS[pointerShapeOf(left.type)].unbounded)
       return this.pointerArithmetic(left, expression);
     let right = this.compile(expression.right);
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
     const bitwise = operator === '&' || operator === '|' || operator === '^';
     if (bitwise && (left.type.kind === 'bool' || right.type.kind === 'bool')) {
       this.error(expression, `bool の値には ${operator} ではなく and・or を使います。`);
@@ -2057,11 +2070,14 @@ export abstract class ExpressionCompiler extends SemaBase {
   private shift(expression: ExpressionOf<'binary'>, resultType: Type | undefined): TExpr {
     const left = this.compile(expression.left, resultType);
     const type = left.type;
+    if (type.kind === 'noreturn') return left;
     if (type.kind !== 'int' && type.kind !== 'comptime_int') {
       return this.error(expression, `シフトは整数の型にだけ使えます（${typeName(type)} 型です）。`);
     }
     if (type.kind !== 'int') {
-      const right = this.comptimeOperand(this.coerce(this.compile(expression.right), COMPTIME_INT, expression.right));
+      const operand = this.compile(expression.right);
+      if (operand.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], operand);
+      const right = this.comptimeOperand(this.coerce(operand, COMPTIME_INT, expression.right));
       const source = this.comptimeOperand(left);
       return this.combine(
         [source, right],
@@ -2079,10 +2095,13 @@ export abstract class ExpressionCompiler extends SemaBase {
 
     const int = type;
     const amountType = log2IntType(int);
-    const right =
-      expression.operator === '<<|'
-        ? this.unsignedShiftCount(expression.right)
-        : this.coerce(this.compile(expression.right, amountType), amountType, expression.right);
+    const saturating = expression.operator === '<<|';
+    const rightOperand = saturating
+      ? this.unsignedShiftCount(expression.right)
+      : this.compile(expression.right, amountType);
+    if (rightOperand.type.kind === 'noreturn')
+      return this.completeWithTerminalOperand(expression, [left], rightOperand);
+    const right = saturating ? rightOperand : this.coerce(rightOperand, amountType, expression.right);
     if (expression.operator !== '<<|') this.checkKnownShift(right, int, expression.right);
     const operation =
       expression.operator === '<<'
@@ -2112,6 +2131,7 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   private unsignedShiftCount(expression: Expression): TExpr {
     const amount = this.compile(expression);
+    if (amount.type.kind === 'noreturn') return amount;
     const fact = staticResultOf(amount);
     if (amount.type.kind === 'comptime_int' || (amount.type.kind === 'int' && fact)) {
       if (((fact?.value ?? this.knownValue(amount, 'シフト量')) as bigint) < 0n)
@@ -2135,7 +2155,9 @@ export abstract class ExpressionCompiler extends SemaBase {
   // code-gauge-allow functionCognitiveComplexity -- Keeps tuple/array coercion with the corresponding concatenation representation.
   private concatenate(expression: ExpressionOf<'binary'>): TExpr {
     let left = this.compileArrayOperand(expression.left);
+    if (left.type.kind === 'noreturn') return left;
     let right = this.compileArrayOperand(expression.right);
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
     const leftTuple = left.type.kind === 'struct' && left.type.isTuple ? left.type : undefined;
     const rightTuple = right.type.kind === 'struct' && right.type.isTuple ? right.type : undefined;
     if (leftTuple && rightTuple) {
@@ -2219,12 +2241,10 @@ export abstract class ExpressionCompiler extends SemaBase {
   /** `a ** n`: repeats an array a number of times known at compile time. */
   private repeat(expression: ExpressionOf<'binary'>): TExpr {
     const left = this.compileArrayOperand(expression.left);
-    const count = Number(
-      this.knownValue(
-        this.coerce(this.compile(expression.right, USIZE), USIZE, expression.right),
-        '** の回数'
-      ) as bigint
-    );
+    if (left.type.kind === 'noreturn') return left;
+    const right = this.compile(expression.right, USIZE);
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
+    const count = Number(this.knownValue(this.coerce(right, USIZE, expression.right), '** の回数') as bigint);
     const a = this.arrayOperand(left, expression.left);
     const arrayType = arrayOf(a.length * BigInt(count), a.child, a.sentinel);
     const resultType = a.viaPointer ? pointerTo(arrayType, true) : arrayType;

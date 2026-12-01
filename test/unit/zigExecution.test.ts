@@ -4744,6 +4744,25 @@ pub fn main() void {
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
 });
 
+test.each([
+  ['f32', '@sqrt(try missing)', 'Missing'],
+  ['u8', '~(try missing)', 'Missing'],
+  ['u8', '(try missing) + first()', 'Missing'],
+  ['u8', 'first() * (try missing)', 'first|Missing'],
+  ['u8', '@max(first(), try missing, 7)', 'first|Missing'],
+])('arithmetic preserves evaluation order when a known error propagates (%s, %s)', (type, operation, stderr) => {
+  const source = `const std = @import("std");
+fn first() u8 { std.debug.print("first|", .{}); return 7; }
+fn evaluate() error{Missing}!${type} {
+    const missing: error{Missing}!${type} = error.Missing;
+    return ${operation};
+}
+pub fn main() void {
+    _ = evaluate() catch |err| { std.debug.print("{s}", .{@errorName(err)}); return; };
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr });
+});
+
 test('known floats coerce exactly to narrower floats and integral destinations', () => {
   const source = `const std=@import("std");const k:f64=0.25;fn f(x:f32)f32{return x;}pub fn main()void{const a:f64=0.5;const b:f32=a;const c:f64=3;const d:i32=c;var x:f16=k;x+=1;std.debug.print("{d} {d} {} {d} {d}",.{b,f(a),d,x,@as(f32,@as(f128,0.125))});}`;
   expect(executeProgram('zig', source)).toMatchObject({
