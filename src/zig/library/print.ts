@@ -75,19 +75,7 @@ export function compilePrint(
   span: Span,
   comptime = false
 ): CompiledPrint {
-  const compileFormat = (): TExpr => sema.coerce(sema.compile(formatArg, CONST_U8_SLICE), CONST_U8_SLICE, formatArg);
-  const compiled = comptime ? sema.comptimeValue(compileFormat, formatArg) : compileFormat();
-  // A format built from constants, as `"x: " ++ spec` is, is known though its expression copies them at run time.
-  const fact = staticResultOf(compiled);
-  const format = fact && !compiled.known ? known(compiled.type, fact.value, formatArg) : compiled;
-  if (!format.known || (!comptime && !compileTimeReadable(format.value)))
-    sema.error(
-      formatArg,
-      '書式の文字列は、コンパイルのときに決まっていなければなりません（文字列のリテラルを書いてください）。'
-    );
-  const formatBytes = format.value as Slice;
-  if (formatBytes.undefinedHeader || (formatBytes.lengthValue !== 0n && isUndefinedMemory(formatBytes)))
-    sema.error(formatArg, 'undefined の書式の文字列は参照できません。');
+  const formatBytes = compileFormatBytes(sema, formatArg, comptime);
   const args = sema.compile(argsArg);
   if (comptime && !staticResultOf(args) && !sema.runsAtCompileTime(argsArg))
     sema.error(argsArg, '書式の引数は、コンパイルのときに決まっていなければなりません。');
@@ -146,6 +134,21 @@ export function compilePrint(
     prepare,
     formatLength: template.length,
   });
+}
+
+function compileFormatBytes(sema: SemaApi, span: Expression, comptime: boolean): Slice {
+  const compile = (): TExpr => sema.coerce(sema.compile(span, CONST_U8_SLICE), CONST_U8_SLICE, span);
+  const compiled = comptime ? sema.comptimeValue(compile, span) : compile();
+  const fact = staticResultOf(compiled);
+  if (!fact || (!comptime && !compileTimeReadable(fact.value)))
+    sema.error(
+      span,
+      '書式の文字列は、コンパイルのときに決まっていなければなりません（文字列のリテラルを書いてください）。'
+    );
+  const bytes = fact.value as Slice;
+  if (bytes.undefinedHeader || (bytes.lengthValue !== 0n && isUndefinedMemory(bytes)))
+    sema.error(span, 'undefined の書式の文字列は参照できません。');
+  return bytes;
 }
 
 function templateOf(sema: SemaApi, value: Slice, span: Span): FormatTemplate {

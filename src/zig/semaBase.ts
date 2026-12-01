@@ -555,15 +555,7 @@ export abstract class SemaBase implements SemaApi {
     if (value instanceof Some) return contains(value.value);
     if (value instanceof ZUnion) return contains(value.slots[0]);
     if (value instanceof ZStruct) return value.slots.some(contains);
-    if (value instanceof ZArray) {
-      const repeated = zeroArrayElement(value);
-      if (repeated) return contains(repeated.value);
-      const length = value.length + Number(value.hasSentinel);
-      for (let index = 0; index < length; index++) {
-        if (contains(value.get(index))) return true;
-      }
-    }
-    return false;
+    return value instanceof ZArray && this.sequenceContainsComptimeOwner(value, contains);
   }
 
   private referenceContainsComptimeOwner(
@@ -576,8 +568,14 @@ export abstract class SemaBase implements SemaApi {
     if (owner && (!owners || owners.has(owner))) return true;
     if (depth === 0 || !this.canReadComptimeTraceReference(value, owner)) return false;
     const contains = (child: Value): boolean => this.valueContainsComptimeReference(child, seen, owners, depth - 1);
-    if (value instanceof Pointer) return contains(value.load());
-    for (let index = 0; index < value.length; index++) {
+    return value instanceof Pointer ? contains(value.load()) : this.sequenceContainsComptimeOwner(value, contains);
+  }
+
+  private sequenceContainsComptimeOwner(value: ZArray | Slice, contains: (value: Value) => boolean): boolean {
+    const repeated = value instanceof ZArray && zeroArrayElement(value);
+    if (repeated) return contains(repeated.value);
+    const length = value.length + Number(value instanceof ZArray && value.hasSentinel);
+    for (let index = 0; index < length; index++) {
       if (contains(value.get(index))) return true;
     }
     return false;
@@ -2238,26 +2236,20 @@ function copyStoredValue(
   reference?: CopyReference
 ): Value {
   if (type?.kind === 'error_union') type = type.payload;
-  if (reference && type?.kind === 'optional' && !(value instanceof Some)) type = type.child;
+  const copy = (child: Value, type?: Type): Value => copyStoredValue(child, reserve, type, spend, reference);
+  if (value instanceof Some) {
+    reserve?.(1);
+    return new Some(copy(value.value, type?.kind === 'optional' ? type.child : undefined));
+  }
+  if (reference && type?.kind === 'optional') type = type.child;
   if (reference && type?.kind === 'pointer' && (value instanceof Pointer || value instanceof Slice))
     return reference(value, type);
   if (type && (value instanceof ZArray || value instanceof ZStruct || value instanceof ZUnion)) {
     const singleton = singleValueOf(type, spend);
     if (singleton) return singleton.value;
   }
-  const copy = (child: Value, type?: Type): Value => copyStoredValue(child, reserve, type, spend, reference);
   if (value instanceof ZArray) {
-    const child = type?.kind === 'array' ? type.child : undefined;
-    const virtual = copyZeroArray(value);
-    if (virtual) return virtual;
-    const length = value.length + (value.hasSentinel ? 1 : 0);
-    reserve?.(length);
-    return new ZArray(
-      Array.from({ length }, (_, index) => copy(value.get(index), child)),
-      0,
-      value.lengthValue,
-      value.hasSentinel
-    );
+    return copyArrayStorage(value, type?.kind === 'array' ? type.child : undefined, copy, reserve);
   }
   if (value instanceof ZStruct) {
     reserve?.(value.slots.length);
@@ -2272,15 +2264,29 @@ function copyStoredValue(
       value.withCopiedPayload(copy(value.slots[0], type?.kind === 'union' ? type.fields?.[value.tag]?.type : undefined))
     );
   }
-  if (value instanceof Some) {
-    reserve?.(1);
-    return new Some(copy(value.value, type?.kind === 'optional' ? type.child : undefined));
-  }
   if (value instanceof NativeHandle && typeof value.state.fresh === 'function') {
     reserve?.(1);
     return (value.state.fresh as () => Value)();
   }
   return value;
+}
+
+function copyArrayStorage(
+  value: ZArray,
+  child: Type | undefined,
+  copy: (value: Value, type?: Type) => Value,
+  reserve?: (slots: number) => void
+): ZArray {
+  const virtual = copyZeroArray(value);
+  if (virtual) return virtual;
+  const length = value.length + Number(value.hasSentinel);
+  reserve?.(length);
+  return new ZArray(
+    Array.from({ length }, (_, index) => copy(value.get(index), child)),
+    0,
+    value.lengthValue,
+    value.hasSentinel
+  );
 }
 
 // Undefined values ------------------------------------------------------------------------------------------------
