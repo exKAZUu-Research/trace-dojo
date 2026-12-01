@@ -43,4 +43,9 @@ int main() {
 #if __has_include(<vector>)
   std::cout << "has vector\n";
 #endif
+  std::cout << R"(
+#N N /* not a comment
+)" << N << "\n";
+#define OFFSET -1
+  std::cout << N-OFFSET << "\n";
 }

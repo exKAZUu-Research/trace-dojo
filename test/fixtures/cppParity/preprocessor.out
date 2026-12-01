@@ -4,3 +4,7 @@ debug3 3 37 202002
 plain
 5
 has vector
+
+#N N /* not a comment
+5
+6

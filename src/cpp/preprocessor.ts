@@ -125,13 +125,13 @@ class Preprocessor {
     const output: string[] = [];
     const conditionals: Conditional[] = [];
     const isActive = (): boolean => conditionals.every((conditional) => conditional.active);
-    for (const line of lines) {
+    for (const [index, line] of lines.entries()) {
       this.row = line.row;
       this.budget.spend(Math.ceil((line.text.length + 1) / 64));
       const blank = '\n'.repeat(line.rows - 1);
       const directive = /^[ \t]*#[ \t]*([A-Za-z_]*)(.*)$/s.exec(line.code);
       try {
-        if (directive && !line.startsInComment) {
+        if (directive && !line.startsInComment && line.rawContinuation === undefined) {
           const [, name, rest] = directive;
           const kept = this.directive(name, rest.trim(), conditionals, isActive());
           output.push((kept && isActive() ? line.text : '') + blank);
@@ -141,7 +141,7 @@ class Preprocessor {
           output.push(blank);
           continue;
         }
-        output.push(this.expandLine(line) + blank);
+        output.push(this.expandLine(line, lines[index + 1]) + blank);
       } catch (error) {
         if (!(error instanceof CompileError)) throw error;
         this.errors.push(...error.diagnostics);
@@ -161,17 +161,26 @@ class Preprocessor {
       case 'if':
       case 'ifdef':
       case 'ifndef': {
-        const value = active && this.condition(name, rest);
-        conditionals.push({ row: this.row, active: value, taken: value, parentActive: active, sawElse: false });
+        let value = false;
+        try {
+          value = active && this.condition(name, rest);
+        } finally {
+          // A condition in error still opens its group, so that its #else and #endif match.
+          conditionals.push({ row: this.row, active: value, taken: value, parentActive: active, sawElse: false });
+        }
         return false;
       }
       case 'elif':
       case 'elifdef':
       case 'elifndef': {
         if (!top || top.sawElse) return this.fail(`#${name} に対応する #if がありません。`);
-        const value = top.parentActive && !top.taken && this.condition(name.replace('el', ''), rest);
-        top.active = value;
-        top.taken ||= value;
+        let value = false;
+        try {
+          value = top.parentActive && !top.taken && this.condition(name.replace('el', ''), rest);
+        } finally {
+          top.active = value;
+          top.taken ||= value;
+        }
         return false;
       }
       case 'else': {
@@ -259,6 +268,9 @@ class Preprocessor {
     const tokens = this.resolveDefined(tokenize(rest));
     const expanded = this.expand(tokens).map((token): Token => {
       if (token.kind !== 'identifier') return token;
+      // The compiler, not the preprocessor, knows the values of the macros the headers define.
+      if (isLibcHeaderMacro(token.text, this.headers))
+        return unsupported(this.row, `#${kind} の条件での ${token.text} の値`);
       // The names left after expansion are 0, but for C++'s `true` (C++20 [cpp.cond]p12).
       return { ...token, kind: 'number', text: token.text === 'true' ? '1' : '0' };
     });
@@ -308,12 +320,24 @@ class Preprocessor {
     return result;
   }
 
-  private expandLine(line: LogicalLine): string {
-    const tokens = tokenize(line.code);
+  private expandLine(line: LogicalLine, next: LogicalLine | undefined): string {
+    const rawText = line.code.slice(0, line.rawContinuation ?? 0);
+    const tokens = tokenize(line.code.slice(rawText.length));
     if (!tokens.some((token) => token.kind === 'identifier' && (this.macros.has(token.text) || isDynamic(token.text))))
       return line.text;
-    const expanded = spell(this.removePragmaOperators(this.expand(tokens)));
-    return line.endsInComment ? `${expanded} /*` : expanded;
+    const expansion = this.expand(tokens);
+    const last = expansion.at(-1);
+    if (
+      last &&
+      this.isUnexpandedFunctionLike(last) &&
+      next &&
+      next.rawContinuation === undefined &&
+      /^\s*\(/.test(next.code)
+    )
+      return unsupported(this.row, `複数行にまたがるマクロ ${last.text} の呼び出し`);
+    const expanded = spell(this.removePragmaOperators(expansion));
+    const start = line.startsInComment ? '*/ ' : `${rawText}${rawText && tokens[0]?.space ? ' ' : ''}`;
+    return `${start}${expanded}${line.endsInComment ? ' /*' : ''}`;
   }
 
   /** Removes `_Pragma("...")`, which asks only for what the interpreter does anyway. */
@@ -351,7 +375,7 @@ class Preprocessor {
       const hide = new Set([...(token.hide ?? []), token.text]);
       if (!macro.params) {
         const body = macro.body.map((part, at) => ({ ...part, space: at === 0 ? token.space : part.space, hide }));
-        result.push(...this.expand(this.paste(body)));
+        result.push(...this.rescanned(this.expand(this.paste(body)), tokens[index + 1], token.text));
         continue;
       }
       if (tokens[index + 1]?.text !== '(') {
@@ -365,9 +389,27 @@ class Preprocessor {
         space: at === 0 ? token.space : part.space,
         hide: new Set([...(part.hide ?? []), ...hide]),
       }));
-      result.push(...this.expand(replaced));
+      result.push(...this.rescanned(this.expand(replaced), tokens[index + 1], token.text));
     }
     return result;
+  }
+
+  /**
+   * Rejects an expansion that ends in a function-like macro's name followed by `(`, whose invocation would take its
+   * arguments from the tokens after the expanded macro, as rescanning does (C++20 [cpp.rescan]).
+   */
+  private rescanned(expansion: Token[], next: Token | undefined, name: string): Token[] {
+    const last = expansion.at(-1);
+    if (next?.text === '(' && last && this.isUnexpandedFunctionLike(last))
+      return unsupported(
+        this.row,
+        `マクロ ${name} を展開してできた ${last.text} と、その後の ( によるマクロの呼び出し`
+      );
+    return expansion;
+  }
+
+  private isUnexpandedFunctionLike(token: Token): boolean {
+    return token.kind === 'identifier' && !token.hide?.has(token.text) && !!this.macros.get(token.text)?.params;
   }
 
   private dynamic(token: Token): Token {
@@ -394,7 +436,7 @@ class Preprocessor {
       }
       (args.at(-1) as Token[]).push(token);
     }
-    return this.fail(`マクロ ${name} の呼び出しに ) がありません（引数は1行に書いてください）。`);
+    return unsupported(this.row, `複数行にまたがるマクロ ${name} の呼び出し`);
   }
 
   /** The replacement of a function-like macro with its arguments: `#`, `##`, `__VA_ARGS__`, and `__VA_OPT__`. */
@@ -439,6 +481,10 @@ class Preprocessor {
       const arg = argumentOf(token);
       if (arg) {
         const isPasted = body[index - 1]?.text === '##' || body[index + 1]?.text === '##';
+        if (token.text === '__VA_ARGS__' && body[index - 1]?.text === '##' && body[index - 2]?.text === ',')
+          return unsupported(this.row, ', ##__VA_ARGS__（GNU の拡張）');
+        // Pasting an empty argument needs placemarker tokens.
+        if (isPasted && arg.length === 0) return unsupported(this.row, `マクロ ${name} の空の引数との ## による連結`);
         const replacement = isPasted ? arg : this.expand(arg);
         result.push(...replacement.map((part, at) => ({ ...part, space: at === 0 ? token.space : part.space })));
         continue;
@@ -465,8 +511,10 @@ class Preprocessor {
     for (let index = 0; index < tokens.length; index++) {
       if (tokens[index].text === '##' && result.length > 0 && tokens[index + 1]) {
         const left = result.pop() as Token;
-        const [joined] = tokenize(left.text + tokens[index + 1].text);
-        result.push({ ...(joined ?? left), space: left.space, hide: left.hide });
+        const joined = tokenize(left.text + tokens[index + 1].text);
+        if (joined.length !== 1)
+          return unsupported(this.row, `${left.text}${tokens[index + 1].text} のように1つの字句にならない ## の連結`);
+        result.push({ ...joined[0], space: left.space, hide: left.hide });
         index++;
         continue;
       }
@@ -504,8 +552,20 @@ function stringize(tokens: Token[]): string {
   return `"${text}"`;
 }
 
+/** The text of tokens, with a space between two that would otherwise lex as other tokens or open a comment. */
 function spell(tokens: Token[]): string {
-  return tokens.map((token, index) => (index > 0 && token.space ? ` ${token.text}` : token.text)).join('');
+  return tokens
+    .map((token, index) => {
+      const previous = tokens[index - 1];
+      if (!previous) return token.text;
+      return token.space || wouldMerge(previous.text, token.text) ? ` ${token.text}` : token.text;
+    })
+    .join('');
+}
+
+function wouldMerge(left: string, right: string): boolean {
+  if (left.endsWith('/') && /^[*/]/.test(right)) return true;
+  return tokenize(left + right)[0]?.text !== left;
 }
 
 /** A logical line: physical lines that backslashes join, with its text without comments. */
@@ -518,34 +578,59 @@ interface LogicalLine {
   startsInComment: boolean;
   /** Whether a block comment the line starts goes on past it, which an expansion must keep open. */
   endsInComment: boolean;
+  /** The length of the code's start that continues a raw string literal of an earlier line, which stays as written. */
+  rawContinuation?: number;
+}
+
+/** What goes on from one line to the next: a block comment, or a raw string literal with its delimiter. */
+interface LineState {
+  inComment: boolean;
+  rawDelimiter?: string;
 }
 
 function logicalLines(source: string): LogicalLine[] {
   const physical = source.split('\n');
   const lines: LogicalLine[] = [];
-  let inComment = false;
+  let state: LineState = { inComment: false };
   for (let row = 0; row < physical.length;) {
-    const startsInComment = inComment;
+    const startsInComment = state.inComment;
     let text = physical[row];
     let rows = 1;
     while (text.endsWith('\\') && row + rows < physical.length) {
       text = `${text.slice(0, -1)}${physical[row + rows]}`;
       rows++;
     }
-    const stripped = stripComments(text, inComment);
-    inComment = stripped.inComment;
+    const stripped = stripComments(text, state);
+    state = stripped.state;
     // A line continued with backslashes keeps its rows: its text goes on the first, and the others stay empty.
-    lines.push({ row, rows, text, code: stripped.code, startsInComment, endsInComment: inComment });
+    lines.push({
+      row,
+      rows,
+      text,
+      code: stripped.code,
+      startsInComment,
+      endsInComment: state.inComment,
+      rawContinuation: stripped.rawContinuation,
+    });
     row += rows;
   }
   return lines;
 }
 
-/** A line's code with its comments replaced by a space, and whether a block comment continues past it. */
-function stripComments(text: string, startsInComment: boolean): { code: string; inComment: boolean } {
+/** A line's code with its comments replaced by a space, and the comment or raw string literal that continues past it. */
+function stripComments(text: string, start: LineState): { code: string; state: LineState; rawContinuation?: number } {
   let code = '';
-  let inComment = startsInComment;
-  for (let index = 0; index < text.length; index++) {
+  let index = 0;
+  let inComment = start.inComment;
+  let rawContinuation: number | undefined;
+  if (start.rawDelimiter !== undefined) {
+    const close = text.indexOf(`)${start.rawDelimiter}"`);
+    if (close === -1) return { code: text, state: start, rawContinuation: text.length };
+    index = close + start.rawDelimiter.length + 2;
+    code = text.slice(0, index);
+    rawContinuation = index;
+  }
+  for (; index < text.length; index++) {
     if (inComment) {
       if (text.startsWith('*/', index)) {
         inComment = false;
@@ -555,6 +640,16 @@ function stripComments(text: string, startsInComment: boolean): { code: string; 
       continue;
     }
     const char = text[index];
+    const raw = char === '"' ? rawStringStart(text, index) : undefined;
+    if (raw) {
+      const close = text.indexOf(`)${raw.delimiter}"`, raw.contentStart);
+      if (close === -1)
+        return { code: code + text.slice(index), state: { inComment, rawDelimiter: raw.delimiter }, rawContinuation };
+      const end = close + raw.delimiter.length + 2;
+      code += text.slice(index, end);
+      index = end - 1;
+      continue;
+    }
     if (char === '"' || char === "'") {
       const end = literalEnd(text, index);
       code += text.slice(index, end);
@@ -569,7 +664,15 @@ function stripComments(text: string, startsInComment: boolean): { code: string; 
     }
     code += char;
   }
-  return { code, inComment };
+  return { code, state: { inComment }, rawContinuation };
+}
+
+/** The delimiter of the raw string literal whose `"` is at `quote`, and where its content starts, if it is one. */
+function rawStringStart(text: string, quote: number): { delimiter: string; contentStart: number } | undefined {
+  // The longest prefix, `u8R`, and the character before it fit in four characters.
+  if (!/(?<![\w$])(?:u8|[uUL])?R$/.test(text.slice(Math.max(0, quote - 4), quote))) return undefined;
+  const open = /^"([^()\\\s]{0,16})\(/.exec(text.slice(quote));
+  return open ? { delimiter: open[1], contentStart: quote + open[0].length } : undefined;
 }
 
 function literalEnd(text: string, start: number): number {
