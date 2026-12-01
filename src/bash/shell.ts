@@ -2082,14 +2082,19 @@ export class Shell implements ArithmeticHost {
 
   readTarget(target: ArithmeticTarget): string | undefined {
     const value = readResolvedTarget(this, target);
-    if (value === undefined && this.options.nounset && target.kind !== 'invalid' && target.kind !== 'randomSeed') {
-      const shown =
-        target.kind === 'indexedElement'
-          ? `${target.reportedName}[${target.index}]`
-          : target.kind === 'associativeElement'
-            ? `${target.reportedName}[${target.key}]`
-            : target.reportedName;
-      this.expander.failParameter(shown, 'unbound variable');
+    // Under `set -u` arithmetic reads a missing element of an existing array as 0, as Bash does.
+    const missingElement =
+      (target.kind === 'indexedElement' || target.kind === 'associativeElement') &&
+      this.store.hasMaterializedTarget(target.name);
+    if (
+      value === undefined &&
+      this.options.nounset &&
+      !missingElement &&
+      target.kind !== 'invalid' &&
+      target.kind !== 'randomSeed'
+    ) {
+      // What is unbound here is the array itself, which Bash names without the subscript.
+      this.expander.failParameter(target.reportedName, 'unbound variable');
     }
     return value;
   }

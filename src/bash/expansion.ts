@@ -479,6 +479,8 @@ export class Expander {
     if (rawSubscript.text === '') this.shell.discard(`${expansion.text}: bad substitution`);
     const resolved = resolveTargetName(this.shell, expansion.name);
     if (!this.shell.store.hasMaterializedTarget(resolved)) {
+      // An element of an array that does not exist is unbound under `set -u`, unlike a missing element of one that does.
+      if (this.shell.options.nounset) this.failParameter(`${expansion.name}[${rawSubscript.text}]`, 'unbound variable');
       return { kind: 'scalar', value: '0' };
     }
     const target = resolveSubscriptTarget(this.shell, {
