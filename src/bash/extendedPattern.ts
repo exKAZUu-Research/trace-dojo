@@ -70,10 +70,12 @@ class ExtendedMatch {
    */
   private groupEndsFrom(node: Extract<ExtendedNode, { kind: 'group' }>, positions: Set<number>): Set<number> {
     this.spend();
+    // `*(...)` repeats from the positions themselves, whose first pass the repetition makes.
+    if (node.operator === '*') return this.repeatedFrom(node, new Set(positions));
     const once = this.alternativesEndFrom(node, positions);
     if (node.operator === '@') return once;
     if (node.operator === '?') return new Set([...positions, ...once]);
-    return this.repeatedFrom(node, node.operator === '*' ? new Set([...positions, ...once]) : once);
+    return this.repeatedFrom(node, once);
   }
 
   private alternativesEndFrom(node: Extract<ExtendedNode, { kind: 'group' }>, positions: Set<number>): Set<number> {
