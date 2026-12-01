@@ -8,6 +8,7 @@ import { activeUnionIndex, physicalUnion } from './bufferMemory';
 import { CallCompiler, type FunctionCompilation } from './calls';
 import { constantText } from './constantText';
 import { enumLookup } from './enumLookup';
+import { unwrapResult } from './expressions';
 import { FunctionInstance } from './functions';
 import { hasValueDependentWrites, sizeOf } from './layout';
 import { memorySpace } from './memoryAccounting';
@@ -301,7 +302,10 @@ export abstract class StatementCompiler extends CallCompiler {
       target: {},
       recordsSteps: instance.recordsSteps,
       targets: [],
-      typeName: comptimeArgs.length > 0 ? `${namespace.name}.${syntax.name}(${comptimeArgs.join(',')})` : undefined,
+      typeName:
+        unwrapResult(compilation.returnType).kind === 'type' && comptimeArgs.length === syntax.params.length
+          ? `${namespace.name}.${syntax.name}(${comptimeArgs.join(',')})`
+          : undefined,
     };
     this.fn = fn;
     const locals = new Map<string, LocalBinding>();
@@ -1372,9 +1376,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const fn = this.currentFn(expression);
     const { target, returnType } = fn;
     // A type function names the container it returns after its call, as `main.List(i32)`, under `!` and `?` too.
-    let payload = returnType;
-    while (payload.kind === 'error_union' || payload.kind === 'optional')
-      payload = payload.kind === 'error_union' ? payload.payload : payload.child;
+    const payload = unwrapResult(returnType);
     if (expression.value?.kind === 'container' && fn.typeName && payload.kind === 'type') {
       const type = known(TYPE, this.containerType(expression.value, fn.typeName), expression.value);
       const value = this.coerce(type, returnType, expression.value);

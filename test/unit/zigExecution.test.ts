@@ -10058,6 +10058,19 @@ pub fn main() void {
   expect(rows(quota)).toEqual([1]);
 });
 
+test('implicit comptime type calls share their result across annotations and declarations', () => {
+  const program = `const std = @import("std");
+fn Box(n: usize) type { return struct { items: [n]u8 }; }
+fn size() usize { return 2; }
+const Pair = Box(2);
+fn count(box: Box(size())) usize { return box.items.len; }
+pub fn main() void {
+    const pair: Pair = .{ .items = .{ 8, 9 } };
+    std.debug.print("{}|{}", .{count(pair), Pair == Box(2)});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '2|true' });
+});
+
 test('a comptime break can supply the result of an enclosing labeled block', () => {
   const program = `const std = @import("std");
 pub fn main() void {

@@ -267,9 +267,12 @@ export abstract class CallCompiler extends ReflectionCompiler {
     // Zig analyzes a call that the compiler runs for its argument values, so a branch they do not take is not analyzed.
     // Deeper calls share one analysis, which keeps nested analyses within the host's stack; their evaluation still
     // counts against the branch quota.
+    const declaredResult = this.declarationType(ref.decl, expression).returnType;
+    const implicitComptime = declaredResult !== ANYTYPE && this.requiresComptime(declaredResult, expression);
     const atCompileTime =
-      (this.context.comptimeDepth > 0 || this.analyzedFunction()?.atCompileTime === true) &&
-      this.compileTimeAnalyses < MAX_COMPILE_TIME_ANALYSIS_DEPTH;
+      implicitComptime ||
+      ((this.context.comptimeDepth > 0 || this.analyzedFunction()?.atCompileTime === true) &&
+        this.compileTimeAnalyses < MAX_COMPILE_TIME_ANALYSIS_DEPTH);
     // A parameter's type may refer to earlier parameters, as `b: @TypeOf(a)` does.
     const declaredTypes: (Type | undefined)[] = [];
     const args: TExpr[] = [];
@@ -285,7 +288,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
       if (index === 0 && receiver)
         bound = this.bindReceiver(isTExpr(arg) ? arg : this.compile(arg, declared), declared, expression);
       else if (isTExpr(arg)) bound = declared ? this.coerce(arg, declared, arg.span) : arg;
-      else if (params[index].isComptime)
+      else if (params[index].isComptime || implicitComptime)
         // Zig evaluates a comptime parameter's argument at compile time, as `comptime` before it would.
         bound = this.comptimeValue(() => this.compileArgument(arg, declared), arg);
       else bound = this.compileArgument(arg, declared);
