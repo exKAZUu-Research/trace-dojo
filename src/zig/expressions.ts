@@ -31,7 +31,7 @@ import {
 } from './floats';
 import { integerOperationWork, type IntegerWork, spendIntegerOperation, spendIntegerShift } from './integerWork';
 import { errorUnionOffsets, fieldOffsets, optionalNicheBits, sizeOf, unionOffsets } from './layout';
-import { isPublicStdMember } from './library/native';
+import { isPublicStdField, isPublicStdMember } from './library/native';
 import { valuesEqual } from './library/valueEquality';
 import { memorySpace, spendMemory } from './memoryAccounting';
 import { MemoryFault } from './memoryFault';
@@ -598,7 +598,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       if (this.findDecl(type, name)) {
         this.error(span, `「${name}」はフィールドではなく宣言です。呼び出すときは ${name}(...) と書きます。`);
       }
-      if (type.native && isPublicStdMember(type.namespace.name, name))
+      if (isPublicStdField(type.namespace.name, name) || (type.native && isPublicStdMember(type.namespace.name, name)))
         return this.error(span, `${typeName(type)}.${name}は、この採点環境では使えません。`);
       return this.error(span, `${typeName(type)} 型には、フィールド「${name}」がありません。`);
     }

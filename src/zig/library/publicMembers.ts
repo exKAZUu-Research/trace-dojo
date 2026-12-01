@@ -1983,7 +1983,36 @@ export const PUBLIC_STD_MEMBERS: Record<string, readonly string[]> = {
 
 // Fields of Zig 0.17.1's library structs that the grader leaves out of a struct it provides.
 export const PUBLIC_STD_FIELDS: Record<string, readonly string[]> = {
+  Io: ['userdata', 'vtable'],
+  'Io.Dir': ['handle'],
   'Io.Dir.Entry': ['name', 'kind', 'inode'],
+  'Io.Dir.Iterator': ['reader', 'reader_buffer'],
+  'Io.Dir.OpenFileOptions': [
+    'mode',
+    'allow_directory',
+    'path_only',
+    'lock',
+    'lock_nonblocking',
+    'allow_ctty',
+    'follow_symlinks',
+    'resolve_beneath',
+  ],
+  'Io.Dir.CreateFileOptions': [
+    'read',
+    'truncate',
+    'exclusive',
+    'lock',
+    'lock_nonblocking',
+    'permissions',
+    'resolve_beneath',
+  ],
+  'Io.File': ['handle', 'flags'],
+  'Io.File.Reader': ['io', 'file', 'err', 'mode', 'pos', 'size', 'size_err', 'seek_err', 'interface'],
   'Io.File.Stat': ['inode', 'nlink', 'size', 'permissions', 'kind', 'atime', 'mtime', 'ctime', 'block_size'],
+  'Io.File.Writer': ['io', 'file', 'err', 'mode', 'pos', 'write_file_err', 'seek_err', 'interface'],
+  'Io.Future': ['any_future', 'result'],
+  'Io.Group': ['token', 'state'],
   'Io.Reader': ['vtable', 'buffer', 'seek', 'end'],
+  'Io.Writer': ['vtable', 'buffer', 'end'],
+  'process.Init': ['minimal', 'arena', 'gpa', 'io', 'environ_map', 'preopens'],
 };
