@@ -62,6 +62,9 @@ class AdtBounds {
   private add(owner: AdtDef, longer: string, shorter: string): void {
     this.budget.spend();
     if (longer === shorter || longer === "'static") return;
+    // Function pointer binders have their own names, which cannot become predicates of the containing ADT.
+    if (shorter !== "'static" && !owner.lifetimeParams?.includes(shorter)) return;
+    if (longer.startsWith("'") && !owner.lifetimeParams?.includes(longer)) return;
     const declared = this.bounds.get(owner) ?? new Map<string, Set<string>>();
     const outlives = declared.get(longer) ?? new Set<string>();
     if (outlives.has(shorter)) return;
@@ -85,7 +88,11 @@ function fieldBounds(
   require: (longer: string, shorter: string) => void,
   register: (type: Adt) => void
 ): void {
-  if (type.kind === 'fn') return;
+  if (type.kind === 'fn') {
+    if (outer) for (const name of signatureComponents(type)) require(name, outer);
+    for (const part of childTypes(type)) fieldBounds(part, undefined, require, register);
+    return;
+  }
   if (type.kind === 'adt') register(type);
   if (outer) for (const name of ownNames(type)) require(name, outer);
   const region = type.kind === 'ref' ? type.lifetime : outer;
@@ -105,9 +112,16 @@ function appliedNames(type: Adt, name: string): string[] {
 }
 
 function typeComponents(type: Type): string[] {
-  if (type.kind === 'fn') return [];
+  if (type.kind === 'fn') return signatureComponents(type);
   if (type.kind === 'ref' || type.kind === 'dyn') return ownNames(type);
   return [...ownNames(type), ...childTypes(type).flatMap(typeComponents)];
+}
+
+function signatureComponents(type: Type): string[] {
+  const names = [...ownNames(type), ...childTypes(type).flatMap(signatureComponents)];
+  return type.kind === 'fn' && type.boundLifetimes
+    ? names.filter((name) => !type.boundLifetimes?.includes(name))
+    : names;
 }
 
 function ownNames(type: Type): string[] {
