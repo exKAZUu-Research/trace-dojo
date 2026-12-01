@@ -264,7 +264,8 @@ export abstract class MacroConverter extends PatternConverter {
         return this.pinMacro(tree, span);
       }
       case 'matches': {
-        return tree && this.guardedMatches(tree, span);
+        if (!tree) syntaxError(span, 'matches! の引数が足りません。');
+        return this.matchesExpr(tree, span);
       }
       case 'line': {
         return { kind: 'int', value: BigInt(span.row + 1), suffix: 'u32', span };
@@ -375,9 +376,6 @@ export abstract class MacroConverter extends PatternConverter {
       }
       case 'vec': {
         return this.vecMacro(tree, span);
-      }
-      case 'matches': {
-        return this.matchesMacro(tree, span);
       }
       case 'dbg': {
         const args = this.macroArgs(tree);
@@ -497,20 +495,14 @@ export abstract class MacroConverter extends PatternConverter {
     return { kind: 'call', callee: { kind: 'path', path: { segments, span }, span }, args: [borrow], span };
   }
 
-  /** `matches!(v, p if g)` as the `match` it expands to; undefined without a guard, which the `matches` call takes. */
-  private guardedMatches(tree: Node, span: Span): Expr | undefined {
+  private matchesExpr(tree: Node, span: Span): Expr {
     const { value, pattern, guard } = this.matchesParts(tree, span);
-    if (!guard) return undefined;
+    if (!guard) return { kind: 'macro', macro: { kind: 'matches', value, pattern }, span };
     const arms: MatchArm[] = [
       { pattern, guard, body: { kind: 'bool', value: true, span }, span },
       { pattern: { kind: 'wild', span }, guard: undefined, body: { kind: 'bool', value: false, span }, span },
     ];
     return { kind: 'match', scrutinee: value, arms, endRow: span.row, span };
-  }
-
-  private matchesMacro(tree: Node, span: Span): MacroCall {
-    const { value, pattern } = this.matchesParts(tree, span);
-    return { kind: 'matches', value, pattern };
   }
 
   private matchesParts(tree: Node, span: Span): { value: Expr; pattern: Pattern; guard: Condition[] | undefined } {
