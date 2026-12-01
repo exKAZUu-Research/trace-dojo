@@ -1,5 +1,5 @@
 import { CompileError } from '../interpreter/diagnostics';
-import type { BoundArgument, BoundBlock, BoundExpression, BoundInitializerEntry, BoundLValue } from './bound';
+import type { BoundBlock, BoundExpression, BoundInitializerEntry } from './bound';
 import { NULL_REFERENCE } from './evaluatorBase';
 import {
   type Awaiting,
@@ -10,6 +10,7 @@ import {
   type Suspension,
 } from './iterators';
 import type { PendingException } from './numeric';
+import { operandsOf, variableOperands } from './operands';
 import type { Frame } from './runtime';
 import { cancellationTokenOf, isCancellationException, taskObject, TaskState, UnhandledAsyncException } from './tasks';
 import { type AsyncShape, type MethodSymbol, type NamedType, namedType } from './types';
@@ -56,6 +57,19 @@ export abstract class AsyncExecutor extends IteratorExecutor {
         const left = (yield* this.evaluateSteps(expression.left, frame)) as boolean;
         if (expression.operator === '&&' ? !left : left) return left;
         return yield* this.evaluateSteps(expression.right, frame);
+      }
+      case 'userLogical': {
+        // A user-defined `&&` or `||` gives its left value when `operator false` or `true` holds for it, and otherwise
+        // combines it with its right operand, which runs only then.
+        const left = yield* this.evaluateSteps(expression.left, frame);
+        const { test, combine } = expression;
+        if (this.withOperand(frame, left, () => this.evaluate(test, frame))) return left;
+        frame.operands.push(left);
+        try {
+          return yield* this.evaluateSteps(combine, frame);
+        } finally {
+          frame.operands.pop();
+        }
       }
       case 'conditional': {
         return (yield* this.evaluateSteps(expression.condition, frame))
@@ -475,118 +489,4 @@ function hasSuspension(node: unknown): boolean {
   if (Array.isArray(node)) return node.some(hasSuspension);
   if (Object.getPrototypeOf(node) !== Object.prototype) return false;
   return Object.entries(node).some(([key, value]) => key !== 'type' && hasSuspension(value));
-}
-
-/**
- * The operands an expression evaluates through `evaluate`, in the order it evaluates them, which an `await` among
- * them must keep. A variable's operands are those that finding its storage evaluates.
- */
-// code-gauge-allow functionNcss -- One case per kind of expression.
-function operandsOf(expression: BoundExpression): BoundExpression[] {
-  switch (expression.kind) {
-    case 'field': {
-      return [expression.receiver];
-    }
-    case 'element': {
-      return [expression.array, ...expression.indices];
-    }
-    case 'property': {
-      return [...(expression.receiver ? [expression.receiver] : []), ...argumentOperands(expression.args)];
-    }
-    case 'call': {
-      return [...(expression.receiver ? [expression.receiver] : []), ...argumentOperands(expression.args)];
-    }
-    case 'invokeDelegate': {
-      return [expression.target, ...argumentOperands(expression.args)];
-    }
-    case 'new': {
-      return argumentOperands(expression.args);
-    }
-    case 'late': {
-      return argumentOperands(expression.operands);
-    }
-    case 'newArray': {
-      return [...expression.sizes, ...(expression.elements ?? [])];
-    }
-    case 'newDelegate': {
-      return expression.receiver ? [expression.receiver] : [];
-    }
-    case 'unary':
-    case 'convert':
-    case 'is':
-    case 'as': {
-      return [expression.operand];
-    }
-    case 'binary': {
-      return [expression.left, expression.right];
-    }
-    case 'throw': {
-      return [expression.value];
-    }
-    case 'tuple': {
-      return expression.elements;
-    }
-    case 'concat': {
-      return expression.parts;
-    }
-    case 'interpolated': {
-      return expression.parts.flatMap((part) => (typeof part === 'string' ? [] : [part.value]));
-    }
-    case 'sequence': {
-      return [...expression.sideEffects, expression.value];
-    }
-    case 'assign': {
-      return [...variableOperands(expression.target), expression.value];
-    }
-    case 'compoundAssign':
-    case 'increment': {
-      return variableOperands(expression.target);
-    }
-    case 'deconstructAssign': {
-      return [expression.value];
-    }
-    case 'eventAccessor': {
-      return [...variableOperands(expression.target), expression.value];
-    }
-    case 'with': {
-      return [expression.value];
-    }
-    case 'switch': {
-      return [expression.value];
-    }
-    case 'implicitIndex': {
-      return expression.setup;
-    }
-    default: {
-      return [];
-    }
-  }
-}
-
-function argumentOperands(args: BoundArgument[]): BoundExpression[] {
-  const order = (args as { sourceOrder?: readonly number[] }).sourceOrder;
-  const ordered = order
-    ? [...order.map((index) => args[index]), ...args.filter((_arg, index) => !order.includes(index))]
-    : args;
-  return ordered.flatMap((arg) => (arg.kind === 'refArgument' ? variableOperands(arg.target) : [arg]));
-}
-
-function variableOperands(target: BoundLValue): BoundExpression[] {
-  switch (target.kind) {
-    case 'field': {
-      return [target.receiver];
-    }
-    case 'element': {
-      return [target.array, ...target.indices];
-    }
-    case 'property': {
-      return [...(target.receiver ? [target.receiver] : []), ...argumentOperands(target.args)];
-    }
-    case 'implicitIndex': {
-      return target.setup;
-    }
-    default: {
-      return [];
-    }
-  }
 }

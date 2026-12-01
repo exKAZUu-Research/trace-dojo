@@ -107,7 +107,7 @@ export abstract class StatementExecutor extends PatternMatcher {
   }
 
   /** Gives a declared local its value, a ref local its variable, or a struct local its default fields. */
-  private declareLocalValue(statement: Extract<BoundStatement, { kind: 'localDeclaration' }>, frame: Frame): void {
+  protected declareLocalValue(statement: Extract<BoundStatement, { kind: 'localDeclaration' }>, frame: Frame): void {
     if (statement.refTarget) this.bindReference(frame, statement.local, this.referenceTo(statement.refTarget, frame));
     else if (statement.value) this.storeLocal(frame, statement.local, copyValue(this.evaluate(statement.value, frame)));
     // A struct local without a value has its fields, which the program may assign one by one.

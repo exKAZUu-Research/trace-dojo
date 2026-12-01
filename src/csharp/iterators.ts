@@ -1,6 +1,7 @@
 import type { BoundBlock, BoundCatch, BoundExpression, BoundStatement, BoundSwitchSection, LabelSymbol } from './bound';
 import { NULL_REFERENCE } from './evaluatorBase';
 import { PendingException } from './numeric';
+import { variableOperands } from './operands';
 import { type CsThrow, type Frame, ProgramExit } from './runtime';
 import {
   BREAK,
@@ -122,12 +123,7 @@ export abstract class IteratorExecutor extends StatementExecutor {
         return undefined;
       }
       case 'localDeclaration': {
-        const { local, value } = statement;
-        yield* this.stepSteps(
-          statement.row,
-          statement.step,
-          this.declarationSteps(local, value as BoundExpression, frame)
-        );
+        yield* this.stepSteps(statement.row, statement.step, this.declarationSteps(statement, frame));
         return undefined;
       }
       case 'return': {
@@ -203,8 +199,26 @@ export abstract class IteratorExecutor extends StatementExecutor {
     return result;
   }
 
-  private *declarationSteps(local: LocalSymbol, value: BoundExpression, frame: Frame): Steps<undefined> {
-    this.storeLocal(frame, local, copyValue(yield* this.valueSteps(value, frame)));
+  /**
+   * A local declaration whose initializer suspends: the operands of a ref local's target, or the value, run first, and
+   * the declaration then takes them as `declareLocalValue` does without a suspension.
+   */
+  private *declarationSteps(
+    statement: Extract<BoundStatement, { kind: 'localDeclaration' }>,
+    frame: Frame
+  ): Steps<undefined> {
+    const operands = statement.refTarget
+      ? variableOperands(statement.refTarget)
+      : statement.value
+        ? [statement.value]
+        : [];
+    const memo = (frame.memo ??= new Map());
+    try {
+      for (const operand of operands) memo.set(operand, yield* this.valueSteps(operand, frame));
+      this.declareLocalValue(statement, frame);
+    } finally {
+      for (const operand of operands) frame.memo?.delete(operand);
+    }
     return undefined;
   }
 

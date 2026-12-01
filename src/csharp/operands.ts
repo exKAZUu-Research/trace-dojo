@@ -1,0 +1,151 @@
+import type { BoundArgument, BoundDeconstructTarget, BoundExpression, BoundLValue } from './bound';
+
+/**
+ * The operands an expression evaluates through `evaluate`, in the order it evaluates them, which an `await` among
+ * them must keep. A variable's operands are those that finding its storage evaluates. The expressions that order
+ * their operands themselves (`&&`, `?:`, `??`, `?.`, a switch, a compound assignment's operation) are run by the
+ * suspending executor case by case, and the unsafe ones cannot contain an `await` (CS4004).
+ */
+// code-gauge-allow functionNcss -- One case per kind of expression.
+// code-gauge-allow functionCognitiveComplexity -- One case per kind of expression.
+export function operandsOf(expression: BoundExpression): BoundExpression[] {
+  switch (expression.kind) {
+    case 'field': {
+      return [expression.receiver];
+    }
+    case 'element': {
+      return [expression.array, ...expression.indices];
+    }
+    case 'property':
+    case 'call': {
+      return [...(expression.receiver ? [expression.receiver] : []), ...argumentOperands(expression.args)];
+    }
+    case 'invokeDelegate': {
+      return [expression.target, ...argumentOperands(expression.args)];
+    }
+    case 'new': {
+      return argumentOperands(expression.args);
+    }
+    case 'late': {
+      return argumentOperands(expression.operands);
+    }
+    case 'newArray': {
+      return [...expression.sizes, ...(expression.elements ?? [])];
+    }
+    case 'newDelegate': {
+      return expression.receiver ? [expression.receiver] : [];
+    }
+    case 'unary':
+    case 'convert':
+    case 'is':
+    case 'as':
+    case 'refType':
+    case 'refValue': {
+      return [expression.operand];
+    }
+    case 'binary': {
+      return [expression.left, expression.right];
+    }
+    case 'throw':
+    case 'with':
+    case 'switch': {
+      return [expression.value];
+    }
+    case 'tuple': {
+      return expression.elements;
+    }
+    case 'concat': {
+      return expression.parts;
+    }
+    case 'interpolated': {
+      return expression.parts.flatMap((part) => (typeof part === 'string' ? [] : [part.value]));
+    }
+    case 'sequence': {
+      return [...expression.sideEffects, expression.value];
+    }
+    case 'assign':
+    case 'eventAccessor': {
+      return [...variableOperands(expression.target), expression.value];
+    }
+    case 'compoundAssign':
+    case 'increment':
+    case 'refAssign':
+    case 'makeRef': {
+      return variableOperands(expression.target);
+    }
+    case 'refFieldAssign': {
+      return [expression.field.receiver, ...variableOperands(expression.target)];
+    }
+    // C# evaluates a deconstruction's targets before its value, which every target is assigned from afterwards.
+    case 'deconstructAssign': {
+      return [...deconstructionOperands(expression.targets), expression.value];
+    }
+    case 'implicitIndex': {
+      return expression.setup;
+    }
+    case 'await':
+    case 'logical':
+    case 'userLogical':
+    case 'conditional':
+    case 'coalesce':
+    case 'conditionalAccess':
+    case 'refConditional':
+    case 'lambda':
+    case 'constant':
+    case 'default':
+    case 'local':
+    case 'staticField':
+    case 'this':
+    case 'typeOf':
+    case 'utf8':
+    case 'compoundOperand':
+    case 'unbound':
+    case 'addressOf':
+    case 'deref':
+    case 'fixedAddress':
+    case 'pointerArith':
+    case 'pointerCompare':
+    case 'pointerDiff':
+    case 'stackalloc': {
+      return [];
+    }
+    default: {
+      const unknown: never = expression;
+      return unknown;
+    }
+  }
+}
+
+export function argumentOperands(args: BoundArgument[]): BoundExpression[] {
+  const order = (args as { sourceOrder?: readonly number[] }).sourceOrder;
+  const ordered = order
+    ? [...order.map((index) => args[index]), ...args.filter((_arg, index) => !order.includes(index))]
+    : args;
+  return ordered.flatMap((arg) => (arg.kind === 'refArgument' ? variableOperands(arg.target) : [arg]));
+}
+
+export function variableOperands(target: BoundLValue): BoundExpression[] {
+  switch (target.kind) {
+    case 'field': {
+      return [target.receiver];
+    }
+    case 'element': {
+      return [target.array, ...target.indices];
+    }
+    case 'property': {
+      return [...(target.receiver ? [target.receiver] : []), ...argumentOperands(target.args)];
+    }
+    case 'implicitIndex': {
+      return target.setup;
+    }
+    default: {
+      return [];
+    }
+  }
+}
+
+/** The operands of a deconstruction's targets, from left to right, nested ones included. */
+export function deconstructionOperands(targets: BoundDeconstructTarget): BoundExpression[] {
+  if (targets.kind === 'single') return targets.target ? variableOperands(targets.target) : [];
+  return targets.elements.flatMap((element) => deconstructionOperands(element));
+}

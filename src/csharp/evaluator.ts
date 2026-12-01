@@ -29,6 +29,7 @@ import {
   unaryNumeric,
 } from './numeric';
 import { environmentOf, exceptionMessage, recordMember, stringOf, toStringValue } from './objects';
+import { deconstructionOperands } from './operands';
 import { isPointerExpression, PointerEvaluator } from './pointerEvaluator';
 import { readAt, writeAt } from './pointers';
 import { CsThrow, Frame, type Runtime, type Slot, StackOverflow } from './runtime';
@@ -537,7 +538,9 @@ export class Evaluator extends PointerEvaluator {
       case 'eventAccessor': {
         return this.evaluateAssignment(expression, frame);
       }
-      case 'unbound': {
+      case 'unbound':
+      // The suspending executor runs every `await`, taking the operands around one before the expression.
+      case 'await': {
         throw new Error(`Cannot evaluate ${expression.kind}`);
       }
     }
@@ -766,12 +769,20 @@ export class Evaluator extends PointerEvaluator {
         return expression.isPrefix ? next : current;
       }
       case 'deconstructAssign': {
-        const value = this.evaluate(expression.value, frame);
-        frame.temporaries.push(value);
+        // The targets' operands, as an element's array and index, come before the value (C# spec §12.21.2).
+        const operands = deconstructionOperands(expression.targets);
+        const memo = (frame.memo ??= new Map());
         try {
-          this.deconstruct(expression.targets, value, frame);
+          for (const operand of operands) memo.set(operand, this.evaluate(operand, frame));
+          const value = this.evaluate(expression.value, frame);
+          frame.temporaries.push(value);
+          try {
+            this.deconstruct(expression.targets, value, frame);
+          } finally {
+            frame.temporaries.pop();
+          }
         } finally {
-          frame.temporaries.pop();
+          for (const operand of operands) frame.memo?.delete(operand);
         }
         return undefined;
       }
