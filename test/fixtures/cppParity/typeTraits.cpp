@@ -41,6 +41,8 @@ int main() {
             << std::extent_v<int[2][3], 1> << "\n";
   std::cout << std::is_same_v<std::make_unsigned_t<int>, unsigned> << std::is_default_constructible_v<std::string>
             << std::is_copy_constructible_v<std::string> << std::is_trivially_copyable_v<E> << "\n";
+  std::cout << std::is_copy_assignable_v<int> << std::is_assignable_v<int&, double> << std::is_assignable_v<int, int>
+            << std::is_move_assignable_v<std::string> << std::is_copy_assignable_v<const int> << "\n";
   std::integral_constant<int, 5> five;
   std::cout << five() << " " << decltype(five)::value << " " << std::true_type::value << "\n";
   static_assert(std::is_arithmetic_v<int>);
