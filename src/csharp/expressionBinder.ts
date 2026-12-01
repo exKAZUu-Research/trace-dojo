@@ -1572,24 +1572,10 @@ export abstract class ExpressionBinder extends LambdaBinder {
       );
       return { kind: 'default', type: ERROR_TYPE, row };
     }
-    const listItems = namedType(this.library.typeNamed('System.Collections.Generic.IEnumerable', 1), [elementType]);
     for (const element of elements) {
-      // A list adds a spread of its own element type by AddRange, and any other spread one element at a time.
-      if (element.spread && (!isList || !this.implicitConversionOf(element.value, listItems))) {
-        const added = this.addSpread(receiver, element.value, elementType, node, context);
-        if (!added) return { kind: 'default', type: ERROR_TYPE, row };
-        sideEffects.push(added);
-        continue;
-      }
-      const group = this.bindInstanceMember(receiver, element.spread ? 'AddRange' : 'Add', undefined, node, context);
-      if (group.kind !== 'methodGroup') return { kind: 'default', type: ERROR_TYPE, row };
-      sideEffects.push(
-        this.invokeMethodGroup(
-          group,
-          [{ expression: element.value, name: undefined, refKind: undefined, row, target: undefined }],
-          node
-        )
-      );
+      const added = this.addElement(receiver, element, elementType, isList, node, context);
+      if (!added) return { kind: 'default', type: ERROR_TYPE, row };
+      sideEffects.push(added);
     }
     let value: BoundExpression = receiver;
     if (target.kind === 'array') {
@@ -1726,6 +1712,28 @@ export abstract class ExpressionBinder extends LambdaBinder {
         return { method, typeArgs };
     }
     return undefined;
+  }
+
+  /** The call that adds an element or a spread to a collection expression's collection, or undefined after an error. */
+  private addElement(
+    receiver: BoundExpression,
+    element: { spread: boolean; value: BoundExpression },
+    elementType: Type,
+    isList: boolean,
+    node: Extract<Expression, { kind: 'collection' }>,
+    context: BindContext
+  ): BoundExpression | undefined {
+    const listItems = namedType(this.library.typeNamed('System.Collections.Generic.IEnumerable', 1), [elementType]);
+    // A list adds a spread of its own element type by AddRange, and any other spread one element at a time.
+    if (element.spread && (!isList || !this.implicitConversionOf(element.value, listItems)))
+      return this.addSpread(receiver, element.value, elementType, node, context);
+    const group = this.bindInstanceMember(receiver, element.spread ? 'AddRange' : 'Add', undefined, node, context);
+    if (group.kind !== 'methodGroup') return undefined;
+    return this.invokeMethodGroup(
+      group,
+      [{ expression: element.value, name: undefined, refKind: undefined, row: node.row, target: undefined }],
+      node
+    );
   }
 
   /**
