@@ -593,6 +593,8 @@ export interface TypeDeclaration extends Position, Attributed {
   /** The primary constructor's parameters (`record P(int X)`, `class C(int x)`). */
   primaryParameters: Parameter[] | undefined;
   bases: TypeNode[];
+  /** The base lists of a partial type's later parts, each checked on its own as written. */
+  laterPartBases?: TypeNode[][];
   /** The arguments that a primary constructor passes to the base class (`: Base(x)`). */
   baseArguments: Argument[] | undefined;
   members: MemberDeclaration[];

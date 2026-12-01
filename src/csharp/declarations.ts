@@ -35,7 +35,7 @@ import {
   UNARY_OPERATOR_NAMES,
 } from './natives';
 import { paramsCollectionOf } from './paramsCollections';
-import { joinPartialMembers, joinPartialType, laterPartBases, typeNodeKey } from './partials';
+import { joinPartialMembers, joinPartialType, typeNodeKey } from './partials';
 import {
   type Accessibility,
   baseTypeOf,
@@ -409,8 +409,12 @@ export class DeclarationBinder extends BinderBase {
       symbol.baseType = this.wellKnown.multicastDelegate;
       return;
     }
-    const bases = declaration.bases.map((node) => ({ node, type: this.resolveType(node, context) }));
-    for (const [index, { node, type: baseType }] of bases.entries()) this.addBase(symbol, node, baseType, index);
+    // Each part's list is checked as written, and a base that another part names too is the same base.
+    for (const [part, nodes] of [declaration.bases, ...(declaration.laterPartBases ?? [])].entries()) {
+      const own: BaseListPart = { isLater: part > 0, interfaces: [], hasClass: false };
+      for (const [index, node] of nodes.entries())
+        this.addBase(symbol, node, this.resolveType(node, context), index, own);
+    }
     if (symbol.kind === 'struct') symbol.baseType = this.wellKnown.valueType;
     else if (symbol.kind === 'class' && !symbol.baseType && symbol !== this.library.specials.get('object'))
       symbol.baseType = this.objectType;
@@ -444,7 +448,7 @@ export class DeclarationBinder extends BinderBase {
   }
 
   /** Adds one type of a declaration's base list as an interface or the base class, reporting an invalid one. */
-  private addBase(symbol: TypeSymbol, node: TypeNode, baseType: Type, index: number): void {
+  private addBase(symbol: TypeSymbol, node: TypeNode, baseType: Type, index: number, part: BaseListPart): void {
     if (baseType.kind === 'error') return;
     if (baseType.kind !== 'named') {
       this.error(
@@ -455,33 +459,50 @@ export class DeclarationBinder extends BinderBase {
       return;
     }
     if (baseType.symbol.kind === 'interface') {
-      if (symbol.interfaces.some((existing) => sameType(existing, baseType))) {
-        if (laterPartBases.has(node)) return;
+      const isRepeated = part.interfaces.some((existing) => sameType(existing, baseType));
+      part.interfaces.push(baseType);
+      if (isRepeated)
         this.error(node, 'CS0528', `'${displayType(baseType)}' は既にインターフェイス リストに存在します`);
-      }
+      else if (symbol.interfaces.some((existing) => sameType(existing, baseType))) return;
       symbol.interfaces.push(baseType);
       return;
     }
-    if (laterPartBases.has(node) && symbol.baseType && sameType(symbol.baseType, baseType)) return;
-    if (this.reportsInvalidBaseClass(symbol, node, baseType, index)) return;
+    if (part.isLater && index === 0 && symbol.baseType && sameType(symbol.baseType, baseType)) return;
+    if (this.reportsInvalidBaseClass(symbol, node, baseType, index, part)) return;
+    part.hasClass = true;
     symbol.baseType = baseType;
   }
 
-  private reportsInvalidBaseClass(symbol: TypeSymbol, node: TypeNode, baseType: NamedType, index: number): boolean {
-    if (symbol.kind === 'class' && index > 0 && symbol.declaration?.modifiers.set.has('partial') && symbol.baseType) {
-      // The parts of a partial class each name a base class of their own.
+  // code-gauge-allow functionNcss -- One case per rule that a base class breaks.
+  private reportsInvalidBaseClass(
+    symbol: TypeSymbol,
+    node: TypeNode,
+    baseType: NamedType,
+    index: number,
+    part: BaseListPart
+  ): boolean {
+    if (symbol.kind === 'class' && index > 0 && part.hasClass) {
       this.error(
-        symbol.row,
-        'CS0263',
-        `'${displayTypeSymbol(symbol)}' の partial 宣言では、異なる基底クラスを指定してはいけません`
+        node,
+        'CS1721',
+        `クラス '${displayTypeSymbol(symbol)}' は複数の基底クラス ('${displayType(symbol.baseType ?? this.objectType)}' と '${displayType(baseType)}') を持つことができません`
       );
       return true;
     }
     if (symbol.kind === 'class' && index > 0) {
       this.error(
         node,
-        'CS1721',
-        `クラス '${displayTypeSymbol(symbol)}' は複数の基底クラス ('${displayType(symbol.baseType ?? this.objectType)}' と '${displayType(baseType)}') を持つことができません`
+        'CS1722',
+        `基底クラス '${displayType(baseType)}' は、すべてのインターフェイスより前に指定する必要があります`
+      );
+      return true;
+    }
+    if (symbol.kind === 'class' && part.isLater && symbol.baseType) {
+      // The parts of a partial class each name a base class of their own.
+      this.error(
+        symbol.row,
+        'CS0263',
+        `'${displayTypeSymbol(symbol)}' の partial 宣言では、異なる基底クラスを指定してはいけません`
       );
       return true;
     }
@@ -2967,4 +2988,11 @@ function isConversionOperator(method: MethodSymbol): boolean {
  */
 function clashesByParametersAlone(a: MethodSymbol, b: MethodSymbol): boolean {
   return !isConversionOperator(a) || !isConversionOperator(b);
+}
+
+/** The base list of one part of a type as checked: whether it is a later part's, and what it named so far. */
+interface BaseListPart {
+  isLater: boolean;
+  interfaces: Type[];
+  hasClass: boolean;
 }

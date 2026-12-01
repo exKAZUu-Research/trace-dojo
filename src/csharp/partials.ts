@@ -21,12 +21,6 @@ const ACCESS_MODIFIERS: readonly Modifier[] = ['public', 'private', 'protected',
  * of every part, and the modifiers and constraints that any part writes. The first part's names resolve the members of
  * every part, which differs from Roslyn only when the parts sit in namespace blocks with different usings.
  */
-/**
- * The base types that a later part of a partial type adds to the first part's list, which may name a base of another
- * part another way, as `IDisposable` and `System.IDisposable`: once resolved, such a repeat is no error.
- */
-export const laterPartBases = new WeakSet<TypeNode>();
-
 export function joinPartialType(first: TypeDeclaration, part: TypeDeclaration, report: Report): void {
   const display = first.name;
   if (first.typeKind !== part.typeKind || first.isRecord !== part.isRecord) {
@@ -57,11 +51,7 @@ export function joinPartialType(first: TypeDeclaration, part: TypeDeclaration, r
     if (!positions.has(modifier)) positions.set(modifier, part.modifiers.positions.get(modifier) as Position);
   }
   first.modifiers = { set, positions };
-  for (const base of part.bases)
-    if (!first.bases.some((other) => sameTypeNode(other, base))) {
-      first.bases.push(base);
-      laterPartBases.add(base);
-    }
+  (first.laterPartBases ??= []).push(part.bases);
   if (first.constraints.length === 0) first.constraints = part.constraints;
   first.primaryParameters ??= part.primaryParameters;
   first.baseArguments ??= part.baseArguments;
@@ -324,13 +314,9 @@ function parameterText(parameters: Parameter[]): string {
   return parameters.map((parameter) => typeNodeKey(parameter.type)).join(', ');
 }
 
-function sameTypeNode(a: TypeNode, b: TypeNode): boolean {
-  return typeNodeKey(a) === typeNodeKey(b);
-}
-
 /**
- * A type as written, without positions, which tells two declarations' types apart before they are resolved, as the
- * base lists of a type's parts are: a keyword and its System type's name are one, as `int` and `System.Int32`.
+ * A type as written, without positions, which tells two declarations' types apart where they cannot be resolved: a
+ * keyword and its System type's name are one, as `int` and `System.Int32`.
  */
 export function typeNodeKey(node: TypeNode | undefined): string {
   if (!node) return '';
