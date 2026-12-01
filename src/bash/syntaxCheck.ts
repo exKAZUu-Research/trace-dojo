@@ -999,16 +999,19 @@ class ShellGrammarValidator {
       return;
     }
     const pipelineStart = this.lineExtglob.length;
+    let lastStart: number | undefined;
     this.parseCommand();
-    let commandCount = 1;
     while (this.hasOperator(this.peek(), '|') || this.hasOperator(this.peek(), '|&')) {
       this.advance();
       this.consumeNewlines();
+      lastStart = this.lineExtglob.length;
       this.parseCommand();
-      commandCount++;
     }
-    // The commands of a pipeline run in subshells, as a script has `lastpipe` off when it is read.
-    if (commandCount > 1) this.lineExtglob.length = pipelineStart;
+    if (lastStart === undefined) return;
+    // The commands of a pipeline run in subshells, except the last one under `lastpipe`, which only the run can tell.
+    const last = this.lineExtglob.splice(lastStart);
+    this.lineExtglob.length = pipelineStart;
+    this.lineExtglob.push(...last.map((setting) => ({ ...setting, uncertain: true })));
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Dispatches function definitions, coprocesses, compound constructs, and simple commands.
@@ -1324,6 +1327,7 @@ class ShellGrammarValidator {
     this.advance();
     const fnName = this.peek();
     if (fnName.kind !== 'word' || this.isKeywordToken(fnName)) this.failUnexpected(fnName);
+    if (fnName.value === 'shopt') this.text.shoptShadowed = true;
     if (DECLARATION_NAMES.has(fnName.value) || !isIdentifier(fnName.value)) {
       this.maskWordToken(fnName);
     }
@@ -1378,6 +1382,7 @@ class ShellGrammarValidator {
       commandName ??= isAssignmentWord(token.value) ? undefined : token.value;
       if (commandName !== undefined) words.push(token.value);
       if (position === 0 && commandName !== undefined && this.hasOperator(this.peek(), '(')) {
+        if (token.value === 'shopt') this.text.shoptShadowed = true;
         if (DECLARATION_NAMES.has(token.value) || !isIdentifier(token.value)) {
           this.maskWordToken(token);
         }
@@ -1394,7 +1399,9 @@ class ShellGrammarValidator {
   private recordExtglobSetting(words: readonly string[]): void {
     const setting = this.separateShellDepth === 0 ? extglobSetBy(words) : undefined;
     if (setting !== undefined) {
-      this.lineExtglob.push({ on: setting, uncertain: this.conditionalDepth > 0, inFunction: this.functionDepth > 0 });
+      // A function named `shopt` may take the call instead of the builtin.
+      const uncertain = this.conditionalDepth > 0 || this.text.shoptShadowed;
+      this.lineExtglob.push({ on: setting, uncertain, inFunction: this.functionDepth > 0 });
     }
   }
 
