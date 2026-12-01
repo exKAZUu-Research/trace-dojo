@@ -104,12 +104,15 @@ const DIR_ITERATOR = nativeStruct('Io.Dir.Iterator', {}, [], {
   byteSize: 2088,
 });
 const ITERATOR_ERROR = errorSetOf(['AccessDenied', 'PermissionDenied', 'SystemResources', 'Unexpected', 'Canceled']);
-const ACCESS_OPTIONS = optionsStruct('Io.Dir.AccessOptions', [
-  { name: 'follow_symlinks', type: BOOL, hasDefault: true, defaultValue: true },
-  { name: 'read', type: BOOL, hasDefault: true, defaultValue: false },
-  { name: 'write', type: BOOL, hasDefault: true, defaultValue: false },
-  { name: 'execute', type: BOOL, hasDefault: true, defaultValue: false },
-]);
+const ACCESS_OPTIONS: StructType = {
+  ...optionsStruct('Io.Dir.AccessOptions', [
+    { name: 'follow_symlinks', type: BOOL, hasDefault: true, defaultValue: true },
+    { name: 'read', type: BOOL, hasDefault: true, defaultValue: false },
+    { name: 'write', type: BOOL, hasDefault: true, defaultValue: false },
+    { name: 'execute', type: BOOL, hasDefault: true, defaultValue: false },
+  ]),
+  layout: 'packed',
+};
 const OPEN_DIR_OPTIONS = optionsStruct('Io.Dir.OpenOptions', [
   { name: 'access_sub_paths', type: BOOL, hasDefault: true, defaultValue: true },
   { name: 'iterate', type: BOOL, hasDefault: true, defaultValue: false },
