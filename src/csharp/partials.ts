@@ -308,7 +308,11 @@ function sameTypeNode(a: TypeNode, b: TypeNode): boolean {
   return typeNodeKey(a) === typeNodeKey(b);
 }
 
-/** A type as written, without positions, which tells two declarations' types apart before they are resolved. */
+/**
+ * A type as written, without positions, which tells two declarations' types apart before they are resolved: a keyword
+ * and its System type's name are one, as `int` and `System.Int32`, and a qualified name is its last name, so that
+ * parts spelling a type differently still join.
+ */
 function typeNodeKey(node: TypeNode | undefined): string {
   if (!node) return '';
   switch (node.kind) {
@@ -324,16 +328,11 @@ function typeNodeKey(node: TypeNode | undefined): string {
     case 'functionPointerType': {
       return `delegate*<${[...node.parameters, node.returnType].map((part) => typeNodeKey(part)).join(',')}>`;
     }
-    case 'namedType': {
-      return node.typeArgs ? `${node.name}<${node.typeArgs.map(typeNodeKey).join(', ')}>` : node.name;
-    }
-    case 'qualifiedType': {
-      const name = node.typeArgs ? `${node.name}<${node.typeArgs.map(typeNodeKey).join(', ')}>` : node.name;
-      return `${typeNodeKey(node.left)}.${name}`;
-    }
+    case 'namedType':
+    case 'qualifiedType':
     case 'aliasQualifiedType': {
-      const name = node.typeArgs ? `${node.name}<${node.typeArgs.map(typeNodeKey).join(', ')}>` : node.name;
-      return `${node.alias}::${name}`;
+      if (!node.typeArgs) return SYSTEM_KEYWORDS[node.name] ?? node.name;
+      return `${node.name}<${node.typeArgs.map(typeNodeKey).join(', ')}>`;
     }
     case 'arrayType': {
       return `${typeNodeKey(node.element)}[${','.repeat(node.rank - 1)}]`;
@@ -349,3 +348,22 @@ function typeNodeKey(node: TypeNode | undefined): string {
     }
   }
 }
+
+/** The keywords of the System types that have one. */
+const SYSTEM_KEYWORDS: Record<string, string> = {
+  Boolean: 'bool',
+  Byte: 'byte',
+  SByte: 'sbyte',
+  Char: 'char',
+  Decimal: 'decimal',
+  Double: 'double',
+  Single: 'float',
+  Int16: 'short',
+  UInt16: 'ushort',
+  Int32: 'int',
+  UInt32: 'uint',
+  Int64: 'long',
+  UInt64: 'ulong',
+  Object: 'object',
+  String: 'string',
+};
