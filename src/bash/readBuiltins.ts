@@ -2,6 +2,7 @@ import type { TextReader } from '../interpreter/programIo';
 import { isVariableReference } from './arithmetic';
 import { parseBuiltinOptions } from './builtinOptions';
 import { rejectControlVariable, rejectUnsupportedFeature } from './capabilities';
+import { legalNumber } from './characters';
 import { DeadlockError } from './runtime';
 import type { Shell } from './shell';
 import type { Builtin } from './turtle';
@@ -113,20 +114,24 @@ function assignAll(shell: Shell, names: readonly string[], values: readonly stri
 
 function readCount(shell: Shell, text: string | undefined): number | undefined | 'invalid' {
   if (text === undefined) return undefined;
-  if (!/^\d+$/.test(text)) {
-    shell.reportError(`read: ${text}: invalid number`);
-    return 'invalid';
-  }
-  return Number(text);
+  const count = nonNegativeNumber(text);
+  if (count === undefined) shell.reportError(`read: ${text}: invalid number`);
+  return count ?? 'invalid';
+}
+
+/** A number as Bash reads a count or descriptor: an integer with an optional sign and blanks around, not negative. */
+function nonNegativeNumber(text: string): number | undefined {
+  const value = legalNumber(text);
+  return value === undefined || value < 0n ? undefined : Number(value);
 }
 
 /** The reader of the descriptor a builtin reads, reporting a descriptor that is closed or not open for reading. */
 function inputReader(shell: Shell, builtin: string, fdText: string | undefined): TextReader | undefined {
-  if (fdText !== undefined && !/^\d+$/.test(fdText)) {
+  const fd = fdText === undefined ? 0 : nonNegativeNumber(fdText);
+  if (fd === undefined) {
     shell.reportError(`${builtin}: ${fdText}: invalid file descriptor specification`);
     return undefined;
   }
-  const fd = fdText === undefined ? 0 : Number(fdText);
   const file = shell.fds.get(fd);
   if (!file && fdText !== undefined) {
     shell.reportError(`${builtin}: ${fd}: invalid file descriptor: Bad file descriptor`);
@@ -311,11 +316,12 @@ function mapfileNumbers(
   for (const letter of ['n', 'O', 's']) {
     const text = options.get(letter);
     if (text === undefined) continue;
-    if (!/^\d+$/.test(text)) {
+    const value = nonNegativeNumber(text);
+    if (value === undefined) {
       shell.reportError(`${name}: ${text}: invalid ${labels[letter]}`);
       return undefined;
     }
-    values[letter] = Number(text);
+    values[letter] = value;
   }
   return { count: values.n, origin: values.O, skip: values.s };
 }
