@@ -843,9 +843,16 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         functions: { name, candidates: [], object },
       };
     }
-    const inSecondary = this.secondaryMember(object, cls, name, row);
+    const inSecondary = this.secondaryMember(object, cls, name, row) ?? this.libraryBaseMember(object, cls, name, row);
     if (inSecondary) return inSecondary;
     return this.missingMember(cls, name, row);
+  }
+
+  /** A member of a library class's base after its first, as `std::istream`'s members of `std::stringstream`. */
+  private libraryBaseMember(object: Expr, cls: ClassInfo, name: string, row: number): Expr | undefined {
+    for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base)
+      for (const base of owner.library?.additionalPublicBases ?? [])
+        if (hasMemberNamed(base, name)) return this.member(object, name, row, base);
   }
 
   /** A member that a secondary base of the class (or of its bases) declares, through the base's subobject. */
