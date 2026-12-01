@@ -8,7 +8,7 @@ import {
   UNIT_VALUE,
   type Value,
 } from '../values';
-import { appendByteValues, writeTarget, writeToStream, writtenText, writtenType } from './io';
+import { appendByteValues, writeTarget, writeToStream, writtenType } from './io';
 import { define, deref, err, type NativeContext, ok } from './support';
 
 define({
@@ -36,26 +36,24 @@ function write(ctx: NativeContext, input: Value, writerValue: Value, written: Va
   ctx.runtime.allocateString(bytes.length);
   const { type, value: target } = concreteWriter(ctx.typeArgs[0], writerValue);
   const kind = writeTarget(type);
-  if (kind === 'buffered') {
-    const error = (deref(target) as BufferedWriter).write(writtenText(bytes, ctx.span));
-    return error ? err(ctx, error) : ok(ctx, written);
-  }
-  if (kind === 'file') {
-    if (written === UNIT_VALUE && bytes.length === 0) return ok(ctx, written);
-    const error = writeToStream(ctx.interp.program, target, bytes, ctx.span);
-    return error ? err(ctx, error) : ok(ctx, written);
-  }
   if (kind === 'bytes') {
     ctx.runtime.allocate(bytes.length);
     appendByteValues(target, bytes);
     return ok(ctx, written);
   }
+  const data = Uint8Array.from(bytes, (byte) => Number(byte as bigint));
+  if (kind === 'buffered') {
+    const error = (deref(target) as BufferedWriter).write(data);
+    return error ? err(ctx, error) : ok(ctx, written);
+  }
+  if (kind === 'file') {
+    if (written === UNIT_VALUE && bytes.length === 0) return ok(ctx, written);
+    const error = writeToStream(ctx.interp.program, target, data, ctx.span);
+    return error ? err(ctx, error) : ok(ctx, written);
+  }
   const stream = outputStream(type);
   if (!stream) throw new Error('Expected an output stream');
-  ctx.runtime.writeBytes(
-    stream,
-    Uint8Array.from(bytes, (byte) => Number(byte as bigint))
-  );
+  ctx.runtime.writeBytes(stream, data);
   return ok(ctx, written);
 }
 

@@ -508,35 +508,24 @@ export class IoStream {
 /** std's default capacity of a `BufWriter`, in bytes. */
 const BUF_WRITER_CAPACITY = 8 * 1024;
 
-/**
- * A `BufWriter`: the text written to it that it has not passed on yet to the writer it wraps, which a full buffer,
- * `flush`, and its drop pass on, as std's buffers bytes up to its capacity. `writeInner` gives the `io::Error` of a
- * failed write.
- */
 export class BufferedWriter {
-  private pending = '';
-  private pendingBytes = 0;
-  constructor(private readonly writeInner: (text: string) => Value | undefined) {}
+  private readonly pending: number[] = [];
+  constructor(private readonly writeInner: (bytes: Uint8Array) => Value | undefined) {}
 
-  write(text: string): Value | undefined {
-    const bytes = new TextEncoder().encode(text).length;
-    if (this.pendingBytes + bytes > BUF_WRITER_CAPACITY) {
+  write(bytes: Uint8Array): Value | undefined {
+    if (this.pending.length + bytes.length > BUF_WRITER_CAPACITY) {
       const error = this.flush();
       if (error) return error;
     }
-    if (bytes >= BUF_WRITER_CAPACITY) return this.writeInner(text);
-    this.pending += text;
-    this.pendingBytes += bytes;
+    if (bytes.length >= BUF_WRITER_CAPACITY) return this.writeInner(bytes);
+    for (const byte of bytes) this.pending.push(byte);
     return undefined;
   }
 
   flush(): Value | undefined {
-    if (!this.pending) return undefined;
-    const error = this.writeInner(this.pending);
-    if (!error) {
-      this.pending = '';
-      this.pendingBytes = 0;
-    }
+    if (this.pending.length === 0) return undefined;
+    const error = this.writeInner(Uint8Array.from(this.pending));
+    if (!error) this.pending.length = 0;
     return error;
   }
 }

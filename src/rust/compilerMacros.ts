@@ -185,7 +185,7 @@ function writeToFile(program: Program, writer: Value, kind: WriterKind, frame: F
   }
   const sink =
     kind === 'buffered'
-      ? (chunk: string) => (writer as BufferedWriter).write(chunk)
+      ? (chunk: string) => (writer as BufferedWriter).write(new TextEncoder().encode(chunk))
       : (chunk: string) => writeToStream(program, writer, chunk, span);
   const error = writeChunks(sink, format, frame, newline, span);
   return error ? new EnumValue(program.adtDef('Result'), 1, [error]) : writeResult(program, false);

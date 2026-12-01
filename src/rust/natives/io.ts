@@ -424,9 +424,9 @@ define({
     if (!stream && writeTarget(ctx.typeArgs[0]) !== 'file') {
       unsupportedAtRun(ctx, `BufWriter<${typeToString(writtenType(ctx.typeArgs[0]))}> を作ること`);
     }
-    return new BufferedWriter((text) => {
-      if (!stream) return writeToStream(ctx.interp.program, inner, text, span);
-      runtime.write(stream, text);
+    return new BufferedWriter((bytes) => {
+      if (!stream) return writeToStream(ctx.interp.program, inner, bytes, span);
+      runtime.writeBytes(stream, bytes);
       return;
     });
   },
@@ -564,14 +564,13 @@ const fileDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 export function writeToStream(
   program: Program,
   target: Value,
-  data: string | readonly Value[],
+  data: string | Uint8Array,
   span: Span
 ): Value | undefined {
   const { writer } = stream(target);
   if (!writer) return badDescriptor(program);
   try {
-    const bytes =
-      typeof data === 'string' ? fileEncoder.encode(data) : Uint8Array.from(data, (v) => Number(v as bigint));
+    const bytes = typeof data === 'string' ? fileEncoder.encode(data) : data;
     writer.writeBytes(bytes, fileDecoder);
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
@@ -581,7 +580,7 @@ export function writeToStream(
 }
 
 /** The text bytes stand for, which must be UTF-8 as the file system holds text. */
-export function writtenText(bytes: readonly Value[], span: Span): string {
+function writtenText(bytes: readonly Value[], span: Span): string {
   const array = Uint8Array.from(bytes, (byte) => Number(byte as bigint));
   try {
     return decodeUtf8(array, true);

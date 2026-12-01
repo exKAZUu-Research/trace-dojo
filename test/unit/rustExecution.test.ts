@@ -1043,7 +1043,9 @@ fn main() -> io::Result<()> {
     out.write_all(&[0x82])?;
     assert_eq!(out.write(&[b'!'])?, 1);
     out.write_all(&[b'\n'])?;
-    let mut err = io::stderr().lock();
+    let mut err = io::BufWriter::new(io::stderr());
+    err.write_all(&[0xe3, 0x81])?;
+    err.write_all(&[0x82])?;
     writeln!(&mut err, "error: {}", 1)?;
     err.flush()?;
     Ok(())
@@ -1052,7 +1054,7 @@ fn main() -> io::Result<()> {
     kind: 'executed',
     stdout: 'prompt> 42\nあ!\n',
     uncaughtException: undefined,
-    stderr: 'error: 1\n',
+    stderr: 'あerror: 1\n',
   });
 });
 
