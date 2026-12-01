@@ -38,6 +38,12 @@ struct Stack<T>::Node {
 };
 template <class T>
 void Stack<T>::push(T v) { top = new Node{v, top}; }
+struct Outer {
+  struct Inner {
+    static int twice(int x) { return 2 * x; }
+    static constexpr int limit = 4;
+  };
+};
 int main() {
   Grid<3> g, h;
   Grid<4> four{};
@@ -54,4 +60,5 @@ int main() {
   printf("%d %d\n", stack.top->value, stack.top->below->value);
   delete stack.top->below;
   delete stack.top;
+  std::printf("%d%d\n", Outer::Inner::twice(3), Outer::Inner::limit);
 }

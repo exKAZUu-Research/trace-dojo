@@ -591,11 +591,22 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   /** The class a member's name was looked up in: `C` of `C::name`, else the class of the code compiled now. */
+  /** The class a qualified name names its member in: the innermost class of its nested-name-specifier. */
   private namingClass(node: Syntax, owner: ClassInfo): ClassInfo {
     const scope = node.type === 'qualified_identifier' ? fieldOf(node, 'scope') : undefined;
     if (!scope) return this.enclosingClass ?? owner;
     const resolved = this.resolveScope(scope);
-    return resolved.kind === 'class' ? resolved.cls : owner;
+    let naming = resolved.kind === 'class' ? resolved.cls : undefined;
+    // `Outer::Inner::member` names the member in `Inner`, a member type of `Outer`.
+    for (
+      let rest = fieldOf(node, 'name');
+      naming && rest?.type === 'qualified_identifier';
+      rest = fieldOf(rest, 'name')
+    ) {
+      const inner = naming.memberTypes.get(fieldOf(rest, 'scope')?.text ?? '');
+      naming = inner?.kind === 'class' ? inner.cls : undefined;
+    }
+    return naming ?? owner;
   }
 
   private templateFunction(node: Syntax): Expr {
