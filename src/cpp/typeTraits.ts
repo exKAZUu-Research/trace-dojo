@@ -1,6 +1,7 @@
 import { CompileError } from '../interpreter/diagnostics';
 import { type Compiler, isNarrowing } from './compiler';
 import { implicitConversion } from './conversions';
+import { unsupported } from './errors';
 import type { Expr } from './expr';
 import { isSubstitutionFailure } from './programTemplates';
 import {
@@ -13,6 +14,7 @@ import {
   isStandardLayout,
   nonReference,
   type Type,
+  typeName,
   unqualified,
 } from './types';
 
@@ -77,8 +79,8 @@ export const TYPE_TRAITS: Readonly<Record<string, Trait>> = {
   __is_aggregate: (compiler, [type]) =>
     type.kind === 'array' || (type.kind === 'class' && compiler.isAggregateClass(type.cls)),
   __is_standard_layout: (_, [type]) => type.kind !== 'class' || (type.cls.isComplete && isStandardLayout(type.cls)),
-  __is_trivially_copyable: (_, [type]) => isTriviallyCopyable(type),
-  __is_trivial: (_, [type]) => isTriviallyCopyable(type) && hasVacuousInitialization(unqualified(type)),
+  __is_trivially_copyable: (_, [type], row) => isTriviallyCopyable(type, row),
+  __is_trivial: (_, [type], row) => isTriviallyCopyable(type, row) && hasVacuousInitialization(unqualified(type)),
 };
 
 /** The builtins the library's code asks the compiler for a number with, by name. */
@@ -138,19 +140,21 @@ function isEmpty(cls: ClassInfo): boolean {
   return !cls.library && !cls.isPolymorphic && cls.fields.length === 0 && (!cls.base || isEmpty(cls.base));
 }
 
-function isTriviallyCopyable(type: Type): boolean {
-  if (type.kind === 'array') return isTriviallyCopyable(type.of);
+function isTriviallyCopyable(type: Type, row: number): boolean {
+  if (type.kind === 'array') return isTriviallyCopyable(type.of, row);
   if (type.kind === 'reference' || type.kind === 'void' || type.kind === 'function') return false;
   if (type.kind !== 'class') return true;
   const { cls } = type;
-  if (cls.library) return cls.library.kind === 'array' && isTriviallyCopyable(cls.library.args[0]);
+  if (cls.library) return cls.library.kind === 'array' && isTriviallyCopyable(cls.library.args[0], row);
+  // The library's C++ source writes its classes' copies by hand where libc++ makes them trivial for some arguments.
+  if (cls.row < 0 && !cls.isLambda) return unsupported(row, `${typeName(type)} のトリビアルなコピーの判定`);
   return (
     !cls.isPolymorphic &&
     !cls.hasUserDestructor &&
     !cls.constructors.some((fn) => !fn.native && !fn.isDefaulted && copiesOrMoves(fn.params[0]?.type, cls)) &&
     !(cls.methods.get('operator=') ?? []).some((fn) => !fn.isDefaulted && copiesOrMoves(fn.params[0]?.type, cls)) &&
-    (!cls.base || isTriviallyCopyable(classType(cls.base))) &&
-    cls.ownFields.every((field) => isTriviallyCopyable(field.type))
+    (!cls.base || isTriviallyCopyable(classType(cls.base), row)) &&
+    cls.ownFields.every((field) => isTriviallyCopyable(field.type, row))
   );
 }
 
