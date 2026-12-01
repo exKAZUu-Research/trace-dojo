@@ -9175,6 +9175,13 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 true\n' });
 });
 
+test('a macro expression fragment accepts a qualified path after a labeled break', () => {
+  const program = `use std::collections::HashMap;
+macro_rules! take { ($e:expr) => { $e } }
+fn main() { let m = 'out: { take!(break 'out <HashMap<String, i32>>::new()); }; println!("{}", m.len()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0\n' });
+});
+
 test('an item fragment forwards a qualified macro invocation', () => {
   const program = rustMain(
     '    let _ = S; let _ = Other;',

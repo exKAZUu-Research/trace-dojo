@@ -300,7 +300,14 @@ function turbofishStart(tokens: Token[], close: number, budget?: ExecutionBudget
 }
 
 /** The keywords an operand follows, so that a `|` after one opens a closure (`break |x| x + 1`). */
-const OPERAND_KEYWORDS = new Set(['move', 'async', 'return', 'break']);
+const OPERAND_KEYWORDS = new Set(['move', 'async']);
+
+export function followsJump(tokens: Token[], index: number): boolean {
+  const previous = tokens[index - 1];
+  if (previous?.kind !== 'leaf') return false;
+  if (previous.type === 'lifetime') return leafText(tokens[index - 2]) === 'break';
+  return previous.text === 'break' || previous.text === 'return';
+}
 
 /** Whether the token at `index` is a `|` that opens a closure's parameters: one where an operand begins. */
 export function opensClosure(tokens: Token[], start: number, index: number): boolean {
@@ -308,9 +315,11 @@ export function opensClosure(tokens: Token[], start: number, index: number): boo
   if (index === start) return true;
   const previous = tokens[index - 1];
   if (previous.kind !== 'leaf') return false;
-  // `break 'a |x| x + 1` breaks with a closure.
-  if (previous.type === 'lifetime') return leafText(tokens[index - 2]) === 'break';
-  return OPERAND_KEYWORDS.has(previous.text) || (!startsWordOrQuote(previous.text) && previous.text !== '?');
+  return (
+    followsJump(tokens, index) ||
+    OPERAND_KEYWORDS.has(previous.text) ||
+    (!startsWordOrQuote(previous.text) && previous.text !== '?')
+  );
 }
 
 export function leafText(token: Token | undefined): string | undefined {

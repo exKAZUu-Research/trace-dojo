@@ -1,5 +1,5 @@
 import type { ExecutionBudget } from '../interpreter/limits';
-import { leafText, opensClosure, startsOperand } from './macroHygiene';
+import { followsJump, leafText, opensClosure, startsOperand } from './macroHygiene';
 import { beginsItem, isIdent, isPathStart, itemEnd, matchLiteral } from './macroItems';
 import type { Part, Token } from './macroRules';
 
@@ -119,10 +119,7 @@ function isAngleOpener(text: string | undefined): text is '<' | '<<' {
 }
 
 function qualifiedPathStart(tokens: Token[], start: number, end: number, budget?: ExecutionBudget): boolean {
-  if (end === start) return true;
-  const previous = leafText(tokens[end - 1]);
-  if (previous === 'return' || previous === 'break') return true;
-  return startsOperand(tokens, end - 1, budget);
+  return end === start || followsJump(tokens, end) || startsOperand(tokens, end - 1, budget);
 }
 
 function closureParamsEnd(tokens: Token[], index: number, budget?: ExecutionBudget): number {
