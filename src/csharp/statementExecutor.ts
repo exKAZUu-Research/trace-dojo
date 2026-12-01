@@ -501,13 +501,7 @@ export abstract class StatementExecutor extends PatternMatcher {
         thrown = this.asThrow(error);
         if (!thrown) throw error;
         // .NET finds the catch clause, running the filters on the way, before it runs any finally block.
-        const cached = this.catchers.get(thrown);
-        if (!cached || cached.throws !== thrown.throws || !isWithin(this.handlers, cached.handlers))
-          this.catchers.set(thrown, {
-            catcher: this.findCatcher(thrown),
-            handlers: [...this.handlers],
-            throws: thrown.throws,
-          });
+        this.rememberCatcher(thrown);
       } finally {
         if (hasCatches) this.handlers.pop();
       }
@@ -548,6 +542,17 @@ export abstract class StatementExecutor extends PatternMatcher {
     CsThrow,
     { catcher: Catcher | undefined; handlers: readonly Handler[]; throws: number }
   >();
+
+  /** Finds the catch clause of an exception unless it was found for this throw, which leaves the inner tries. */
+  private rememberCatcher(thrown: CsThrow): void {
+    const cached = this.catchers.get(thrown);
+    if (cached && cached.throws === thrown.throws && isWithin(this.handlers, cached.handlers)) return;
+    this.catchers.set(thrown, {
+      catcher: this.findCatcher(thrown),
+      handlers: [...this.handlers],
+      throws: thrown.throws,
+    });
+  }
 
   /** The first catch clause from the innermost try out that accepts an exception, its filter evaluated in its frame. */
   private findCatcher(thrown: CsThrow): Catcher | undefined {
