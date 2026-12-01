@@ -10308,6 +10308,17 @@ test('a match on a reference to Infallible still needs an arm', () => {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'compileError' });
 });
 
+test('or-patterns compare the borrowed binding mode with an inherited reference', () => {
+  const program = `enum E<'a> { Pair(&'a (i32,)), Number(i32) }
+fn main() {
+    let pair = (7,);
+    match E::Pair(&pair) { E::Pair((x,)) | E::Number(ref x) => println!("{}", x) }
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7\n' });
+  const movedRef = program.replace('Number(i32)', "Number(&'a i32)").replace('ref x', 'x');
+  expect(executeProgram('rust', movedRef).kind).toBe('compileError');
+});
+
 test('retries nested or-pattern bindings when the first matching alternative fails its guard', () => {
   const program = `fn main() {
     match Some((1, 2)) {

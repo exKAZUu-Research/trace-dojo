@@ -294,9 +294,10 @@ function bindPatternLocal(
   localType: Type,
   mode: LocalVar['mode']
 ): LocalVar {
+  const patternRef = pattern.byRef ?? pattern.inheritedRef;
   const existing = c.orBindings?.get(pattern.name);
   if (existing) {
-    if ((existing.explicitRef ?? existing.mode) !== (pattern.byRef ?? mode) || existing.mutable !== pattern.mutable) {
+    if ((existing.patternRef ?? existing.mode) !== (patternRef ?? mode) || existing.mutable !== pattern.mutable) {
       compileError(pattern.span, `| の各パターンで、${pattern.name} を同じ方法で束縛してください。`);
     }
     c.unifyOrError(pattern.span, existing.type, localType);
@@ -304,7 +305,7 @@ function bindPatternLocal(
     return existing;
   }
   const local = c.declareLocal(pattern.name, localType, pattern.mutable, pattern.span, mode);
-  if (pattern.byRef) local.explicitRef = pattern.byRef;
+  if (patternRef) local.patternRef = patternRef;
   if (pattern.mutable && mode !== 'move') {
     compileError(pattern.span, '参照に合わせたパターンの名前には、mut を付けられません。');
   }
