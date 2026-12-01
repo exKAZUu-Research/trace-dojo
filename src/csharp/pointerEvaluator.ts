@@ -7,6 +7,8 @@ import type { Frame } from './runtime';
 import { isValueType, type Type } from './types';
 import { copyValue, CsArray, CsObject, stringText, type Value } from './values';
 
+const NULL_POINTER = new CsPointer(undefined, 0);
+
 export type PointerExpression = Extract<
   BoundExpression,
   { kind: 'addressOf' | 'deref' | 'pointerArith' | 'pointerDiff' | 'pointerCompare' | 'stackalloc' | 'fixedAddress' }
@@ -41,15 +43,16 @@ export abstract class PointerEvaluator extends AsyncExecutor {
   protected evaluatePointer(expression: PointerExpression, frame: Frame): Value {
     switch (expression.kind) {
       case 'addressOf': {
-        return this.addressOf(expression.target, frame);
+        return this.unboundPointerAt(this.addressOf(expression.target, frame));
       }
       case 'deref': {
         return readAt(this.pointerValue(expression.pointer, frame), frame.resolve(expression.type));
       }
       case 'pointerArith': {
-        const pointer = this.pointerValue(expression.pointer, frame);
+        // Arithmetic reads no storage, so a null pointer moves as address 0 does.
+        const pointer = (this.evaluate(expression.pointer, frame) as CsPointer | undefined) ?? NULL_POINTER;
         const count = Number(this.evaluate(expression.offset, frame));
-        return pointer.moved((expression.isSubtract ? -count : count) * expression.elementSize);
+        return this.unboundPointerAt(pointer.moved((expression.isSubtract ? -count : count) * expression.elementSize));
       }
       case 'pointerDiff': {
         const left = this.evaluate(expression.left, frame) as CsPointer | undefined;
@@ -101,6 +104,11 @@ export abstract class PointerEvaluator extends AsyncExecutor {
     }
   }
 
+  /** A pointer of no block as a cast from its address gives it: null at 0, else into the block there, if any. */
+  private unboundPointerAt(pointer: CsPointer): CsPointer | undefined {
+    return pointer.block ? pointer : this.runtime.memory.pointerAt(pointer.address);
+  }
+
   private arrayBlock(array: CsArray): MemoryBlock {
     return this.runtime.memory.blockOf(array, 'elements', () => ({
       elementType: array.type.element,
@@ -128,13 +136,17 @@ export abstract class PointerEvaluator extends AsyncExecutor {
         return new CsPointer(block, 0);
       }
       case 'deref': {
-        return this.pointerValue(target.pointer, frame);
+        // `&*p` and `&p->f` read no storage, so a null `p` gives an address from 0.
+        return (this.evaluate(target.pointer, frame) as CsPointer | undefined) ?? NULL_POINTER;
       }
       case 'field': {
         const receiverType = frame.resolve(target.receiver.type);
         if (isValueType(receiverType)) {
           const field = layoutOf(receiverType).fields.find((candidate) => candidate.slot === target.field.slot);
-          return this.addressOf(target.receiver as BoundLValue, frame).moved(field?.offset ?? 0);
+          const receiver = this.addressOf(target.receiver as BoundLValue, frame);
+          // .NET checks a null pointer before taking a field's address, as `&p->f` shows.
+          if (receiver === NULL_POINTER) throw NULL_REFERENCE();
+          return receiver.moved(field?.offset ?? 0);
         }
         const object = this.evaluate(target.receiver, frame);
         if (!(object instanceof CsObject)) throw NULL_REFERENCE();
