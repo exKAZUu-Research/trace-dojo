@@ -839,9 +839,10 @@ class AstChecker {
         break;
       }
       case 'async': {
-        if (!expression.operand && this.nosuspendScope())
+        if (expression.syntax === 'suspend' && this.nosuspendScope())
           this.error(expression, 'nosuspend の中には suspend を書けません。');
-        if (expression.operand) this.expression(expression.operand, 'value');
+        if (expression.operand)
+          this.expression(expression.operand, expression.syntax === 'suspend' ? 'discard' : 'value');
         break;
       }
     }

@@ -244,8 +244,7 @@ export type Expression = Span &
     | { kind: 'paren'; operand: Expression }
     | { kind: 'comptime'; operand: Expression }
     | { kind: 'nosuspend'; operand: Expression }
-    /** `suspend`, `resume`, and `anyframe`, which Zig 0.17 rejects when it analyzes them. */
-    | { kind: 'async'; operand?: Expression }
+    | { kind: 'async'; syntax: 'suspend' | 'resume' | 'anyframe'; operand?: Expression }
     | { kind: 'assign'; operator: AssignOperator; targets: Expression[]; value: Expression }
   );
 

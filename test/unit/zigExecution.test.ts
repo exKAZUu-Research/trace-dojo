@@ -10498,6 +10498,18 @@ test('error propagation and function returns coexist with compile-time stores', 
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '6' });
 });
 
+test.each([
+  ['test "task" { suspend { _ = misspelled; } }', 'misspelled'],
+  ['fn task() void { suspend { const unused: u8 = 7; } }', 'unused'],
+  ['test "task" { const frame: anyframe->Misspelled = undefined; _ = frame; }', 'Misspelled'],
+])('checks names and local uses inside dormant async syntax (%s)', (declaration, name) => {
+  const source = `${declaration}\npub fn main() void {}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining(name) }],
+  });
+});
+
 test('compile-time stores preserve runtime address and operand effects in order', () => {
   const source = `const std = @import("std");
   pub fn main() void {

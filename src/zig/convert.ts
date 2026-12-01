@@ -359,7 +359,12 @@ function statement(node: Node): Statement {
       };
     }
     case 'suspend_statement': {
-      return { kind: 'expression', ...spanOf(node), expression: { kind: 'async', ...spanOf(node) } };
+      const span = spanOf(node);
+      return {
+        kind: 'expression',
+        ...span,
+        expression: { kind: 'async', syntax: 'suspend', ...span, operand: deferBody(node) },
+      };
     }
     default: {
       return { kind: 'expression', ...spanOf(node), expression: expression(node) };
@@ -502,7 +507,7 @@ export function expression(node: Node): Expression {
         return { kind: 'unreachable', ...span };
       }
       case 'anyframe': {
-        return { kind: 'async', ...span };
+        return { kind: 'async', syntax: 'anyframe', ...span };
       }
       default: {
         fail(node, '書き方に誤りがあります。');
@@ -717,10 +722,12 @@ export function expression(node: Node): Expression {
       return { kind: 'nosuspend', ...span, operand: onlyChild(node) };
     }
     case 'resume_expression': {
-      return { kind: 'async', ...span, operand: onlyChild(node) };
+      return { kind: 'async', syntax: 'resume', ...span, operand: onlyChild(node) };
     }
     case 'anyframe_type': {
-      return { kind: 'async', ...span };
+      const result = node.namedChildren.find((child) => !isComment(child));
+      if (!result) fail(node, '書き方に誤りがあります。');
+      return { kind: 'async', syntax: 'anyframe', ...span, operand: typeExpression(result) };
     }
     case 'asm_expression': {
       unavailable(node, 'syntax:asm');
