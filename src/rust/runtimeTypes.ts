@@ -72,8 +72,7 @@ export function typeShapeKey(type: Type, child: (type: Type) => string): string 
       return `dyn ${concreteTraitKey(t.trait, child)}`;
     }
     case 'fn': {
-      const item = t.item ? `item${typeIdentity(t.item)}:` : '';
-      return item + (isUnsafeFn(t) ? 'unsafe ' : '') + signatureKey(t, child);
+      return functionTypeKey(t, child);
     }
     case 'closure': {
       return `closure${t.closure.id}`;
@@ -82,12 +81,17 @@ export function typeShapeKey(type: Type, child: (type: Type) => string): string 
       return t.opaque.hidden ? child(t.opaque.hidden) : `opaque${t.opaque.id}`;
     }
     case 'var': {
-      return t.v.binding ? child(t.v.binding) : '_';
+      return '_';
     }
     default: {
       return t.kind;
     }
   }
+}
+
+function functionTypeKey(t: Type & { kind: 'fn' }, child: (type: Type) => string): string {
+  const item = t.item ? `item${typeIdentity(t.item)}:` : '';
+  return item + (isUnsafeFn(t) ? 'unsafe ' : '') + signatureKey(t, child);
 }
 
 function concreteTraitKey(ref: TraitRef, child: (type: Type) => string): string {

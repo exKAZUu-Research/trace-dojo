@@ -9331,6 +9331,15 @@ fn main() { println!("{} {} {} {} {}", number!(3), relay!(3), pattern!(Some(_)),
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 3 0 1 4\n' });
 });
 
+test('a forwarded Rust fragment skips macro arms that it cannot start', () => {
+  const program = `macro_rules! choose_pat { ($n:literal) => { 1 }; ($p:pat) => { 2 }; }
+macro_rules! choose_lit { ($t:ty) => { 3 }; ($n:literal) => { 4 }; }
+macro_rules! patterns { ($p:pat) => { choose_pat!($p) }; }
+macro_rules! literals { ($n:literal) => { choose_lit!($n) }; }
+fn main() { println!("{} {}", patterns!(Some(_)), literals!(3)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2 4\n' });
+});
+
 test('keeps macro closure parameters after nested generic types separate from caller variables', () => {
   const program = `macro_rules! add {
     ($value:expr) => {{

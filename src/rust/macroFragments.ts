@@ -98,8 +98,9 @@ function matchForwarded(
   if (fragment === 'tt' || (fragment === opaque.kind && ['literal', 'block', 'item', 'vis'].includes(fragment)))
     return forwardedEnd(tokens, start, budget);
   if (fragment === 'ident' || fragment === 'lifetime') return -1;
-  if (!acceptsForwarded(fragment, opaque.kind))
-    throw new MacroError('異なる種類として受け取り直すマクロの構文片は、この採点環境では使えません。');
+  if (acceptsForwarded(fragment, opaque.kind)) return;
+  if (!mayReinterpret(fragment, opaque.kind, tokens[start], budget)) return -1;
+  throw new MacroError('異なる種類として受け取り直すマクロの構文片は、この採点環境では使えません。');
 }
 
 function acceptsForwarded(fragment: string, original: string): boolean {
@@ -107,6 +108,44 @@ function acceptsForwarded(fragment: string, original: string): boolean {
   if (EXPRESSIONS.has(fragment)) return ['expr', 'expr_2021', 'literal', 'block', 'path'].includes(original);
   if (fragment === 'pat' || fragment === 'pat_param') return ['literal', 'path', 'pat', 'pat_param'].includes(original);
   return fragment === 'ty' && original === 'path';
+}
+
+/** Whether rustc would enter the parser for a forwarded kind we cannot reinterpret. */
+function mayReinterpret(fragment: string, original: string, token: Token, budget?: ExecutionBudget): boolean {
+  const expr = original === 'expr' || original === 'expr_2021';
+  switch (fragment) {
+    case 'literal': {
+      return expr && startsWithLiteral(token, budget);
+    }
+    case 'expr':
+    case 'expr_2021':
+    case 'ty': {
+      return false;
+    }
+    case 'pat':
+    case 'pat_param': {
+      return expr || original === 'ty' || original === 'meta';
+    }
+    case 'block': {
+      return expr || original === 'literal' || original === 'stmt';
+    }
+    case 'path':
+    case 'meta': {
+      return !['item', 'block', 'vis'].includes(original);
+    }
+    default: {
+      return true;
+    }
+  }
+}
+
+function startsWithLiteral(token: Token, budget?: ExecutionBudget): boolean {
+  let first = token;
+  while (first.kind === 'group' && first.invisible && first.tokens.length > 0) {
+    budget?.spend();
+    first = first.tokens[0];
+  }
+  return leafText(first) === '-' || matchLiteral([first], 0) !== -1;
 }
 
 function forwardedEnd(tokens: Token[], start: number, budget?: ExecutionBudget): number {
