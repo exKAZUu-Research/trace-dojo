@@ -1628,15 +1628,16 @@ export class Shell implements ArithmeticHost {
       this.performAssignment(assignment, 'scriptAssignment');
     }
     this.store.lastArgument = '';
-    const status = this.expander.lastSubstitutionStatus;
+    // The status is that of the last command substitution, including those in the redirections' targets.
     if (!statement.redirects.some((redirect) => redirect.fdVariable !== undefined)) {
-      return this.withRedirects(statement.redirects, () => status);
+      return this.withRedirects(statement.redirects, () => this.expander.lastSubstitutionStatus);
     }
-    // Without a command word, Bash keeps neither the descriptor nor the variable of a `{name}` redirection, as if
-    // it were performed in a subshell; files it opens are still created and its errors still reported.
+    // Without a command word, Bash keeps neither the descriptor nor the variable of a `{name}` redirection, as it
+    // performs them in a subshell, whose success is the status; files it opens are still created and its errors
+    // still reported.
     const child = this.forkSubshell(this.fds.clone(), undefined, 0);
     child.shell.currentRow = this.currentRow;
-    return child.runWith(() => child.shell.withRedirects(statement.redirects, () => status));
+    return child.runWith(() => child.shell.withRedirects(statement.redirects, () => 0));
   }
 
   private withTemporaryScope(assignments: Assignment[], run: () => number): number {
