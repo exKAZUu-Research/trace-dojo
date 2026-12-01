@@ -23,6 +23,10 @@ class Box {
 };
 template <class T> T Box<T>::get() const { return value; }
 template <class T> Box<T>::operator bool() const { return value != T(); }
+template <>
+std::string Box<std::string>::get() const {
+  return value + "!";
+}
 template <class T> int Box<T>::count = 10;
 template <class T> struct Pair { T first, second; T sum() const { return first + second; } };
 template <class T> struct Traits { static const char* name() { return "other"; } };

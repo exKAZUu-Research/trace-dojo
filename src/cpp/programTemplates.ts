@@ -581,6 +581,8 @@ export interface ClassTemplateInfo extends ProgramTemplate {
     memberParameters: TemplateParameter[];
     node: Syntax;
     qualified: Syntax;
+    /** The arguments' key of the one instance whose member an explicit specialization (`template <> void Box<int>::f()`) defines. */
+    instanceKey?: string;
   }[];
 }
 

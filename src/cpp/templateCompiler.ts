@@ -727,7 +727,13 @@ function defineTemplateMember(
     return;
   }
   const info = compiler.classTemplateNamed(fieldOf(scope, 'name') as Syntax);
-  const member = { parameters, node, qualified, memberParameters };
+  let instanceKey: string | undefined;
+  if (parameters.length === 0) {
+    if (node.type !== 'function_definition')
+      return compiler.unsupported(node.row, `クラステンプレートのメンバ ${qualified.text} の明示的特殊化`);
+    instanceKey = argumentsKey(compiler.templateArguments(fieldOf(scope, 'arguments') as Syntax));
+  }
+  const member = { parameters, node, qualified, memberParameters, instanceKey };
   info.outOfClassMembers.push(member);
   for (const instance of info.instances.values()) {
     if (instance.kind === 'class' && instance.cls.isComplete) compiler.defineTemplateMember(instance.cls, member);

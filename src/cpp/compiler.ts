@@ -175,6 +175,7 @@ export class Compiler extends CoroutineCompiler {
   private pendingObjectUses: (() => void)[] | undefined = [];
   private readonly programComparisons = new Map<string, ValueComparison<boolean> | undefined>();
   private readonly lambdaCaptures = new WeakMap<ClassInfo, CaptureLookup>();
+  private readonly explicitlySpecialized = new WeakSet<FunctionInfo>();
   /** The defaulted comparison operators that are friends of a class, which compare its objects. */
   private readonly defaultedFriends = new Map<FunctionInfo, ClassInfo>();
   /** The variables an `extern` declaration declares, which a later declaration may define. */
@@ -2630,7 +2631,7 @@ export class Compiler extends CoroutineCompiler {
     }
   }
 
-  private outOfClassDefinition(node: Syntax, qualified: Syntax): void {
+  private outOfClassDefinition(node: Syntax, qualified: Syntax, isExplicitSpecialization = false): void {
     const scopeNode = fieldOf(qualified, 'scope') as Syntax;
     const scope = this.resolveScope(scopeNode);
     if (scope.kind === 'namespace' && scope.ns) {
@@ -2671,7 +2672,12 @@ export class Compiler extends CoroutineCompiler {
           node.row,
           `${cls.name} に ${qualified.text} という（この引数の）メンバ関数は宣言されていません。`
         );
-      if (fn.isDefined) return this.error(node.row, `${fn.displayName} はすでに定義されています。`);
+      if (this.explicitlySpecialized.has(fn) && !isExplicitSpecialization) return;
+      // An explicit specialization (`template <> void Box<int>::f()`) replaces its instance's member definition.
+      if (isExplicitSpecialization && !this.explicitlySpecialized.has(fn)) {
+        if (fn.compiled) return this.unsupported(node.row, `使った後の ${fn.displayName} の明示的特殊化`);
+        this.explicitlySpecialized.add(fn);
+      } else if (fn.isDefined) return this.error(node.row, `${fn.displayName} はすでに定義されています。`);
       this.checkExceptionSpecifier(fn, probe, node.row);
       if (typeNode && !sameType(fn.ret, probe.ret))
         return this.error(node.row, `${fn.displayName} の戻り値の型が宣言と違います。`);
@@ -3202,10 +3208,8 @@ export class Compiler extends CoroutineCompiler {
   }
 
   /** Defines a class template's member that the program defines outside the class, for one instance. */
-  defineTemplateMember(
-    cls: ClassInfo,
-    member: { parameters: TemplateParameter[]; memberParameters: TemplateParameter[]; node: Syntax; qualified: Syntax }
-  ): void {
+  defineTemplateMember(cls: ClassInfo, member: ClassTemplateInfo['outOfClassMembers'][number]): void {
+    if (member.instanceKey !== undefined && member.instanceKey !== argumentsKey(cls.templateArgs ?? [])) return;
     const scope = fieldOf(member.qualified, 'scope') as Syntax;
     const list = fieldOf(scope, 'arguments') as Syntax;
     const classParameters = member.parameters.slice(0, member.parameters.length - member.memberParameters.length);
@@ -3261,7 +3265,8 @@ export class Compiler extends CoroutineCompiler {
       const savedDefers = this.defersBodies;
       this.defersBodies = true;
       try {
-        if (member.node.type === 'function_definition') this.outOfClassDefinition(member.node, member.qualified);
+        if (member.node.type === 'function_definition')
+          this.outOfClassDefinition(member.node, member.qualified, member.instanceKey !== undefined);
         else if (member.node.type === 'declaration') this.globalDeclaration(member.node);
         else this.resolveTypeSpecifier(member.node);
       } finally {
