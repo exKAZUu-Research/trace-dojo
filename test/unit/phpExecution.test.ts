@@ -120,6 +120,16 @@ test.each([
   expect(run(`<?php\n${statement}`)).toMatchObject({ kind: 'compileError', diagnostics: [{ row, message }] });
 });
 
+test.each(['string', 'int'])(
+  'reports a property in an enum backed by %s instead of parsing it again forever',
+  (type) => {
+    expect(run(`<?php\nenum Suit: ${type} {\n    public $label;\n}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 2, message: 'Enum Suit cannot include properties' }],
+    });
+  }
+);
+
 test.each([
   ['$x = new {;', 'token "{"', 'class'],
   ['var_dump(new {);', 'token "{"', ':'],

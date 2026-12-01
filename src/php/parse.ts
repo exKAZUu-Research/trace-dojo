@@ -67,8 +67,14 @@ export function parsePhp(source: string, trace?: TraceOptions): ParsedProgram {
         { locateErrors: (root, diagnostics) => locatePhpErrors(root, diagnostics, rewrites) }
       );
     } catch (error) {
-      if (!(error instanceof CompileError) || rewrites.length === 0) throw error;
-      for (const { start, end, replacement } of rewrites) text = text.slice(0, start) + replacement + text.slice(end);
+      if (!(error instanceof CompileError)) throw error;
+      const rewritten = rewrites.reduce(
+        (current, { start, end, replacement }) => current.slice(0, start) + replacement + current.slice(end),
+        text
+      );
+      // A pass whose rewrites change nothing would find the same error again.
+      if (rewritten === text) throw error;
+      text = rewritten;
     }
   }
 }
@@ -237,6 +243,7 @@ function enumHeaderError(
   const type = typeToString(parseTypeText(typeText[1].replaceAll(/\s+/g, '')));
   if (type !== 'int' && type !== 'string')
     return { row, message: `Enum backing type must be int or string, ${type} given` };
+  if (typeText[1] === type) return undefined;
   const start = following.endIndex + typeText[0].indexOf(typeText[1]);
   rewrites.push({ start, end: start + typeText[1].length, replacement: type });
   return { row, message: 'syntax error' };
