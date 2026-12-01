@@ -8,16 +8,8 @@ import { DONE, ElementPlace, EntryValue, type IterValue, MapValue, SetValue, UNI
 import { checkTableCapacity } from './capacityNatives';
 import { insertEntry, insertSetMember } from './collectionInsertion';
 import { defaultValue } from './core';
-import {
-  arrayIter,
-  extendedValue,
-  mapIter,
-  nextForFold,
-  ownedIter,
-  reserveHashInput,
-  setIter,
-  snapshotIter,
-} from './iterators';
+import { extendItems } from './extendItems';
+import { arrayIter, extendedValue, mapIter, ownedIter, reserveHashInput, setIter, snapshotIter } from './iterators';
 import { sizeOf } from './layout';
 import { boundsOf } from './ranges';
 import { btreeSetOp, hashSetIter, type SetOp } from './setOps';
@@ -230,25 +222,6 @@ function extendMap(ctx: NativeContext, m: MapValue, iterator: IterValue): Value 
     const previous = insertEntry(ctx, m, copyKey(k), copyValue(v));
     if (previous) discard(ctx, previous.value, valueType);
   });
-}
-
-function extendItems(ctx: NativeContext, iterator: IterValue, insert: (item: Value) => void): Value {
-  try {
-    for (;;) {
-      ctx.runtime.spend();
-      const item = nextForFold(iterator);
-      if (item === DONE) break;
-      ctx.runtime.withRoots([item], () => insert(item));
-    }
-  } catch (error) {
-    if (isProgramPanic(error)) {
-      ctx.runtime.noteLeaving(error);
-      ctx.interp.dropper.dropRest(iterator);
-    }
-    throw error;
-  }
-  ctx.interp.dropper.dropRest(iterator);
-  return UNIT_VALUE;
 }
 
 function mapEndNatives(): Record<string, Native> {

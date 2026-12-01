@@ -21,7 +21,6 @@ import {
 import { dropEach, isProgramPanic, MOVED, RustPanic } from '../runtime';
 import { shallow, type Type } from '../types';
 import {
-  DONE,
   ElementPlace,
   type IterValue,
   RangeValue,
@@ -40,6 +39,7 @@ import { heapIntoSortedVec, heapPop, heapPush, rebuildHeapTail } from './binaryH
 import { allocVecElements, checkVecCapacity, extendRoom, repeatedLength, withCapacity } from './capacityNatives';
 import { cloneInto } from './cloning';
 import { dequeDrain, dequeIterator, dequeRange, dequeSlices, withDequeHead } from './dequeHead';
+import { extendItems } from './extendItems';
 import { collectVec, extendedValue, isTrustedLen, nextForFold, nextOf, ownedIter, sliceIter } from './iterators';
 import { layoutOf, sizeOf } from './layout';
 import { checkedRangeBounds } from './ranges';
@@ -550,15 +550,16 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
     const next = isTrustedLen(ctx.typeArgs[2]) ? nextForFold : nextOf;
     const convert = extendedValue(elemType(ctx), ctx.typeArgs[1]);
     const room = extendRoom(ctx, items, iterator, ctx.typeArgs[2]);
-    for (;;) {
-      ctx.runtime.spend();
-      const item = next(iterator);
-      if (item === DONE) break;
-      room();
-      ctx.runtime.allocate(1);
-      items.push(convert(item));
-    }
-    return UNIT_VALUE;
+    return extendItems(
+      ctx,
+      iterator,
+      (item) => {
+        room();
+        ctx.runtime.allocate(1);
+        items.push(convert(item));
+      },
+      next
+    );
   },
   extend_from_slice: ([self, other], ctx) => {
     const source = deref(other);
