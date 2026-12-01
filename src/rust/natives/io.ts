@@ -146,11 +146,26 @@ function ioError(ctx: NativeContext, payload: IoErrorPayload): Value {
   return new IoErrorValue(ctx.interp.program.adtDef('IoError'), payload);
 }
 
+class InvalidInput extends Error {
+  constructor(
+    message: string,
+    readonly staticMessage?: true
+  ) {
+    super(message);
+  }
+}
+
 function attempt(ctx: NativeContext, run: () => Value): Value {
   try {
     return ok(ctx, run());
   } catch (error) {
     if (error instanceof InvalidUtf8) return invalidData(ctx);
+    if (error instanceof InvalidInput) {
+      return err(
+        ctx,
+        ioError(ctx, { kind: 'InvalidInput', message: error.message, staticMessage: error.staticMessage })
+      );
+    }
     if (!(error instanceof FileSystemError)) throw error;
     return err(ctx, ioError(ctx, { code: error.code, kind: OS_ERRORS[error.code][2] }));
   }
@@ -160,10 +175,20 @@ function pathOf(value: Value): string {
   return textOf(deref(value));
 }
 
-function fileSystemPath(value: Value): string {
+function checkedPath(value: Value, ignoreInvalid = false): string {
   const path = pathOf(value);
+  if (!path.includes('\0')) return path;
+  if (ignoreInvalid) return '';
+  throw new InvalidInput('file name contained an unexpected NUL byte', true);
+}
+
+function nonemptyPath(path: string): string {
   if (path === '') throw new FileSystemError('ENOENT', path);
   return path;
+}
+
+function fileSystemPath(value: Value): string {
+  return nonemptyPath(checkedPath(value));
 }
 
 function pathKind(
@@ -171,7 +196,7 @@ function pathKind(
   value: Value,
   errors: 'ignore' | 'propagate' = 'ignore'
 ): 'directory' | 'file' | undefined {
-  const path = pathOf(value);
+  const path = checkedPath(value, errors === 'ignore');
   return path === '' ? undefined : ctx.runtime.io.files.kindOf(path, errors);
 }
 
@@ -385,14 +410,15 @@ function collectRead(
 }
 
 function openFile(ctx: NativeContext, name: Value, options: OpenOptionsValue): Value {
-  const writes = options.write || options.append;
-  const invalid = invalidOptions(options);
-  if (invalid) return err(ctx, ioError(ctx, { kind: 'InvalidInput', message: invalid }));
-  if (options.read && options.append) {
-    unsupportedAtRun(ctx, '読み込みと書き込みの両方ができるファイル（OpenOptions の read と append）');
-  }
   return attempt(ctx, () => {
-    const path = fileSystemPath(name);
+    const checked = checkedPath(name);
+    const writes = options.write || options.append;
+    const invalid = invalidOptions(options);
+    if (invalid) throw new InvalidInput(invalid);
+    const path = nonemptyPath(checked);
+    if (options.read && options.append) {
+      unsupportedAtRun(ctx, '読み込みと書き込みの両方ができるファイル（OpenOptions の read と append）');
+    }
     if (!writes) return new IoStream(openInput(ctx, path), undefined, fileInfo(ctx, path));
     const create = options.createNew ? 'exclusive' : options.create ? 'always' : 'never';
     const handle = ctx.runtime.io.files.open(path, { create, truncate: options.truncate, append: options.append });
@@ -507,7 +533,7 @@ define({
     }),
   'std::fs::create_dir_all': ([path], ctx) =>
     attempt(ctx, () => {
-      const directory = pathOf(path);
+      const directory = checkedPath(path);
       if (directory) ctx.runtime.io.files.createDirectory(directory, true);
       return UNIT_VALUE;
     }),
@@ -518,7 +544,9 @@ define({
     }),
   'std::fs::rename': ([from, to], ctx) =>
     attempt(ctx, () => {
-      ctx.runtime.io.files.rename(fileSystemPath(from), fileSystemPath(to));
+      const source = checkedPath(from);
+      const destination = checkedPath(to);
+      ctx.runtime.io.files.rename(nonemptyPath(source), nonemptyPath(destination));
       return UNIT_VALUE;
     }),
   'std::fs::copy': ([from, to], ctx) => {

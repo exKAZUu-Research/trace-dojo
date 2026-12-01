@@ -11029,6 +11029,25 @@ fn main() {
   });
 });
 
+test('Rust filesystem operations reject embedded NULs in input paths', () => {
+  const program = rustMain(
+    String.raw`let raw = "a\0b";
+     let path = Path::new(raw);
+     println!("{} {} {}", path.exists(), path.is_file(), path.is_dir());
+     let error = fs::write(path, "value").unwrap_err();
+     println!("{:?} {}", error.kind(), error);
+     println!("{:?} {:?} {:?}", fs::exists(raw).unwrap_err().kind(), fs::create_dir_all(raw).unwrap_err().kind(), fs::rename("", raw).unwrap_err().kind());`,
+    'use std::fs; use std::path::Path;'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout:
+      'false false false\nInvalidInput file name contained an unexpected NUL byte\nInvalidInput InvalidInput InvalidInput\n',
+    finalFiles: {},
+  });
+});
+
 test('Rust filesystem queries distinguish an empty pathname from the root', () => {
   const program = rustMain(
     `let empty = Path::new("");
