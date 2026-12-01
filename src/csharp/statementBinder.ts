@@ -24,6 +24,7 @@ import type {
   StepKind,
 } from './bound';
 import { LabelSymbol } from './bound';
+import { isEnum } from './conversions';
 import type { BindContext } from './convertBinder';
 import { constantText } from './convertBinder';
 import { displayExtensionMember } from './declarations';
@@ -2420,8 +2421,21 @@ export abstract class StatementBinder extends PatternBinder {
     return undefined;
   }
 
+  /**
+   * A switch statement's value converted to its governing type (C# spec §13.8.3): a value of a type that has exactly
+   * one user-defined implicit conversion to an integral type, char, or string, or a nullable one of them, goes through
+   * it; any other value stays as it is, switched on by patterns.
+   */
+  private governingValue(value: BoundExpression, row: number): BoundExpression {
+    if (value.kind === 'unbound' || isGoverningType(value.type) || value.type.kind !== 'named') return value;
+    const targets = this.lookupOperators(value.type, 'op_Implicit')
+      .map(({ method, owner }) => substitute(method.returnType, substitutionOf(owner)))
+      .filter((type) => isConvertedGoverningType(type));
+    return targets.length === 1 ? this.convert(value, targets[0], row) : value;
+  }
+
   private bindSwitch(statement: Extract<Statement, { kind: 'switch' }>, context: BindContext): BoundStatement {
-    const value = this.bindTypedValue(statement.value, context);
+    const value = this.governingValue(this.bindTypedValue(statement.value, context), statement.value.row);
     const scope = new LocalScope(context.scope, context.fn);
     const temporary = new LocalSymbol('\0switch', value.type, statement.row, statement.column);
     temporary.isHidden = true;
@@ -3043,3 +3057,28 @@ function visitNode(
     found.push({ label: jump.target.name, position: jump as Position });
   else if (node.kind !== 'goto') for (const value of Object.values(node)) visit(value);
 }
+
+/** Whether a type governs a switch statement without a conversion: an integral, char, string, bool, or enum type, or a nullable one. */
+function isGoverningType(type: Type): boolean {
+  const underlying = nullableUnderlying(type) ?? type;
+  return isEnum(underlying) || specialOf(underlying) === 'bool' || isConvertedGoverningType(type);
+}
+
+/** Whether a user-defined conversion to a type gives a switch statement its governing type: an integral type, char, or string, or a nullable one. */
+function isConvertedGoverningType(type: Type): boolean {
+  const special = specialOf(nullableUnderlying(type) ?? type);
+  return special !== undefined && CONVERTED_GOVERNING_SPECIALS.has(special);
+}
+
+const CONVERTED_GOVERNING_SPECIALS = new Set<string>([
+  'sbyte',
+  'byte',
+  'short',
+  'ushort',
+  'int',
+  'uint',
+  'long',
+  'ulong',
+  'char',
+  'string',
+]);
