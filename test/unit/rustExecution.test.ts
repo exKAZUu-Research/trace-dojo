@@ -9635,7 +9635,7 @@ fn main() { let a = 1; let g; { let w = 2; g = f(&a, &w); } println!("{}", g(&3)
 test('repr align and packed accept comments surrounding a single integer token', () => {
   const program = rustMain(
     'let _ = Aligned(1); let _ = Packed(2); println!("ok");',
-    '#[repr(align(/* cache line */ 64))] struct Aligned(u8); #[repr(packed(2 /* alignment */))] struct Packed(u8);'
+    '#[repr(align(/* cache line */ 64,))] struct Aligned(u8); #[repr(packed(2 /* alignment */,))] struct Packed(u8);'
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
   const invalid = rustMain('', '#[repr(align(1 /* separator */ 2))] struct Invalid;');

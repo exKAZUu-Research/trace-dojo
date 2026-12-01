@@ -110,7 +110,9 @@ function checkReprArgs(args: Node | null, span: Span): void {
 
 /** `align(N)` and `packed(N)` take a power of two up to 2^29 (E0589). */
 function checkAlignment(args: Node, hint: string, span: Span): void {
-  const [first, extra] = argumentTokens(args);
+  const tokens = argumentTokens(args);
+  if (tokens.at(-1)?.type === ',') tokens.pop();
+  const [first, extra] = tokens;
   const literal = first?.type === 'integer_literal' && !extra ? first.text : '';
   // An unsuffixed integer literal, which `Number` would also read from a float (`2.0`, `2e0`).
   const integer = /^(?:0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+|\d[\d_]*)$/.test(literal);
