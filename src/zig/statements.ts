@@ -4705,7 +4705,7 @@ function comptimeTraceRow(frame: Frame, trace: ComptimeTraceSite, row: number | 
 function resultLocationLeaves(expression: Expression, spend: () => void, payloads?: Expression[]): Expression[] {
   const value = unwrapParens(expression);
   const leaves = (child: Expression): Expression[] => resultLocationLeaves(child, spend, payloads);
-  if (value.kind === 'if' && value.otherwise) return [value.consequent, value.otherwise].flatMap(leaves);
+  if (value.kind === 'if') return resultOperands(value).flatMap(leaves);
   if (value.kind === 'switch') return value.cases.flatMap((each) => leaves(each.body));
   if (value.kind === 'block' && value.label) return breakValues(value, value.label.name, false, spend).flatMap(leaves);
   if (value.kind === 'while' || value.kind === 'for') {
@@ -4718,6 +4718,7 @@ function resultLocationLeaves(expression: Expression, spend: () => void, payload
   return [value];
 }
 
+// code-gauge-allow functionCognitiveComplexity -- The same syntax walk carries discard and destination initialization through aggregate result operands.
 function collectOrderedInitializers(
   expression: Expression,
   operands: Set<Expression>,

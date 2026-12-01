@@ -161,6 +161,19 @@ pub fn main() void { check() catch |err| std.debug.print("{s}", .{@errorName(err
   expect(executeProgram('zig', program.replace(literal, `&${literal.replace('[2]', '[3]')}`))).toMatchObject({
     kind: 'compileError',
   });
+  const conditional = program
+    .replace('fn check()', 'fn check(flag: bool)')
+    .replace(literal, `if (flag) ${literal}`)
+    .replace('check() catch', 'check(true) catch');
+  expect(executeProgram('zig', conditional)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: 'panic: cast causes pointer to be null',
+  });
+  expect(executeProgram('zig', conditional.replace('check(true)', 'check(false)'))).toMatchObject({
+    kind: 'executed',
+    stderr: '',
+    uncaughtException: undefined,
+  });
 });
 
 test.each([
