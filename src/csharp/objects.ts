@@ -7,7 +7,7 @@ import { decimalText, formatFloat, integerText } from './format';
 import { linqDisplayName } from './library/nativesLinq';
 import type { NativeCall } from './natives';
 import { PendingException } from './numeric';
-import { recordText } from './recordText';
+import { printMembers, recordText } from './recordText';
 import type { ExceptionState, Frame, Runtime } from './runtime';
 import {
   type FieldSymbol,
@@ -520,6 +520,9 @@ export function recordMember(
           : (recordMember(evaluator, call, 'Equals', left, [right]) as boolean);
       return name === 'op_Equality' ? equal : !equal;
     }
+    case 'PrintMembers': {
+      return printMembers(evaluator, call, receiver, args[0]);
+    }
     case 'Deconstruct': {
       deconstructRecord(call.method.owner, receiver as CsObject | CsStruct, args);
       return undefined;
@@ -530,10 +533,28 @@ export function recordMember(
   }
 }
 
+/**
+ * A record's or an anonymous object's `Equals`: a record struct or an anonymous object equals one of its type, and a
+ * record class an object of its own run-time type
+ * whose `EqualityContract` is the same as its own, with the same values in its fields, which come first in a derived
+ * object's.
+ */
 function recordEquals(evaluator: Evaluator, frame: Frame, value: CsObject | CsStruct, other: Value): boolean {
   if (other === undefined || !(other instanceof CsObject || other instanceof CsStruct)) return false;
-  if (!sameType(value.type, other.type)) return false;
+  if (value instanceof CsObject && value.type.symbol.isRecord) {
+    if (!evaluator.isInstanceOf(other, value.type)) return false;
+    if (equalityContractOf(evaluator, frame, value) !== equalityContractOf(evaluator, frame, other)) return false;
+  } else if (!sameType(value.type, other.type)) return false;
   return value.fields.every((field, index) => valuesEqual(evaluator, field, other.fields[index], frame));
+}
+
+function equalityContractOf(evaluator: Evaluator, frame: Frame, value: CsObject | CsStruct): Value {
+  let getter: MethodSymbol | undefined;
+  for (let current: TypeSymbol | undefined = value.type.symbol; current && !getter; current = current.baseType?.symbol)
+    getter = current.properties.find((property) => property.name === 'EqualityContract')?.getter;
+  if (!getter) throw new Error('A record class has no EqualityContract');
+  const method = evaluator.runtime.dispatch(getter, value);
+  return evaluator.invoke(frame, method, value, [], undefined, environmentOf(evaluator, method, value));
 }
 
 /**

@@ -1942,7 +1942,7 @@ export class DeclarationBinder extends BinderBase {
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   private declareRecordMembers(type: DeclaredType): void {
-    const { symbol, context } = type;
+    const { symbol } = type;
     for (const [index, parameter] of (symbol.primaryParameters ?? []).entries()) {
       const existing = this.ownMembers(symbol, parameter.name);
       if (existing.length > 0 || this.inheritsProperty(symbol, parameter.name)) continue;
@@ -1971,13 +1971,20 @@ export class DeclarationBinder extends BinderBase {
       this.addMember(symbol, property, { row: symbol.row, column: 0 });
       symbol.properties.push(property);
     }
-    void context;
-    if (symbol.kind === 'class') this.declareEqualityContract(symbol);
+    // A record class that derives from another record overrides its base's EqualityContract and PrintMembers; one that
+    // derives from object declares them virtual, or private when it is sealed, as a record struct does.
+    const derivesFromRecord = symbol.kind === 'class' && symbol.baseType?.symbol.isRecord === true;
+    const contractModifiers = derivesFromRecord
+      ? { isOverride: true, access: 'protected' as const }
+      : symbol.kind === 'struct' || symbol.isSealed
+        ? { access: 'private' as const }
+        : { isVirtual: true, access: 'protected' as const };
+    if (symbol.kind === 'class') this.declareEqualityContract(symbol, contractModifiers);
     const synthesize = (
       name: string,
       parameters: ParameterSymbol[],
       returnType: Type,
-      modifiers: { isOverride?: boolean; isVirtual?: boolean; isStatic?: boolean },
+      modifiers: { isOverride?: boolean; isVirtual?: boolean; isStatic?: boolean; access?: Accessibility },
       operatorToken?: string
     ): void => {
       if (
@@ -1990,7 +1997,7 @@ export class DeclarationBinder extends BinderBase {
       )
         return;
       const method = new MethodSymbol(name, symbol, operatorToken ? 'operator' : 'method');
-      method.access = 'public';
+      method.access = modifiers.access ?? 'public';
       method.parameters = parameters;
       method.returnType = returnType;
       method.isOverride = modifiers.isOverride === true;
@@ -2020,6 +2027,12 @@ export class DeclarationBinder extends BinderBase {
       { isStatic: true },
       '!='
     );
+    synthesize(
+      'PrintMembers',
+      [parameter('builder', namedType(this.library.typeNamed('System.Text.StringBuilder')))],
+      this.boolType,
+      contractModifiers
+    );
     if (symbol.primaryParameters && symbol.primaryParameters.length > 0) {
       synthesize(
         'Deconstruct',
@@ -2031,18 +2044,25 @@ export class DeclarationBinder extends BinderBase {
   }
 
   /**
-   * A record class's `EqualityContract`, the type that its equality compares, which is protected, or private in a
-   * sealed record; its getter gives the object's own type, as each record's override does in .NET.
+   * A record class's `EqualityContract`, the type that its equality compares; its getter gives the object's own type, as
+   * each record's override does in .NET.
    */
-  private declareEqualityContract(symbol: TypeSymbol): void {
+  private declareEqualityContract(
+    symbol: TypeSymbol,
+    modifiers: { isOverride?: boolean; isVirtual?: boolean; access: Accessibility }
+  ): void {
     if (this.ownMembers(symbol, 'EqualityContract').length > 0) return;
     const typeType = namedType(this.library.typeNamed('System.Type'));
     const property = new PropertySymbol('EqualityContract', typeType, symbol, false);
-    property.access = symbol.isSealed ? 'private' : 'protected';
+    property.access = modifiers.access;
+    property.isVirtual = modifiers.isVirtual === true;
+    property.isOverride = modifiers.isOverride === true;
     property.row = symbol.row;
     const getter = new MethodSymbol('get_EqualityContract', symbol, 'getter');
     getter.property = property;
     getter.access = property.access;
+    getter.isVirtual = property.isVirtual;
+    getter.isOverride = property.isOverride;
     getter.returnType = typeType;
     getter.row = symbol.row;
     getter.native = (call, receiver) =>

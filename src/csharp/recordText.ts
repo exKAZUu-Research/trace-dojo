@@ -1,5 +1,8 @@
 import type { Evaluator } from './evaluator';
+import { NULL_REFERENCE } from './evaluatorBase';
+import { appendToBuilder } from './library/nativesString';
 import { MeteredText } from './meteredText';
+import type { NativeCall } from './natives';
 import { environmentOf, stringOf } from './objects';
 import type { Frame, NativeState } from './runtime';
 import {
@@ -58,16 +61,51 @@ function customRecordText(
   text.append(printedAny ? ' }' : '}');
 }
 
+/**
+ * The synthesized `PrintMembers(StringBuilder)` of the record level that declares it: its base record's, called without
+ * dispatch as `base.PrintMembers` is, then the level's own members; returns whether it printed any.
+ */
+export function printMembers(evaluator: Evaluator, call: NativeCall, receiver: Value, builder: Value): boolean {
+  const value = receiver as CsObject | CsStruct;
+  const chain = typeChain(value.type);
+  const index = chain.findIndex((type) => type.symbol === call.method.owner);
+  const level = chain[index];
+  const base = index > 0 && chain[index - 1].symbol.isRecord ? chain[index - 1] : undefined;
+  let printedAny = false;
+  if (base) {
+    const method = printMembersMethod(base.symbol);
+    printedAny =
+      evaluator.invoke(call.frame, method, value, [builder], undefined, environmentOf(evaluator, method, value)) ===
+      true;
+  }
+  for (const member of ownPrintedMembers(level)) {
+    if (!(builder instanceof CsObject)) throw NULL_REFERENCE();
+    const text = new MeteredText(evaluator.runtime);
+    if (printedAny) text.append(', ');
+    appendMember(evaluator, call.frame, value, member, text);
+    appendToBuilder(call, builder, text.toString());
+    printedAny = true;
+  }
+  return printedAny;
+}
+
+/** The `PrintMembers(StringBuilder)` that a record type declares, its own or the synthesized one. */
+function printMembersMethod(symbol: TypeSymbol): MethodSymbol {
+  return symbol.methods.find(isPrintMembers) as MethodSymbol;
+}
+
 /** The program's own `PrintMembers(StringBuilder)` that a record type declares, if any. */
 function ownPrintMembers(symbol: TypeSymbol): MethodSymbol | undefined {
-  return symbol.methods.find(
-    (method) =>
-      method.name === 'PrintMembers' &&
-      !method.isStatic &&
-      method.declaration !== undefined &&
-      method.parameters.length === 1 &&
-      method.parameters[0].type.kind === 'named' &&
-      method.parameters[0].type.symbol.fullName === 'System.Text.StringBuilder'
+  return symbol.methods.find((method) => isPrintMembers(method) && method.declaration !== undefined);
+}
+
+function isPrintMembers(method: MethodSymbol): boolean {
+  return (
+    method.name === 'PrintMembers' &&
+    !method.isStatic &&
+    method.parameters.length === 1 &&
+    method.parameters[0].type.kind === 'named' &&
+    method.parameters[0].type.symbol.fullName === 'System.Text.StringBuilder'
   );
 }
 
