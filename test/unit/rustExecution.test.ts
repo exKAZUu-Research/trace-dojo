@@ -9651,7 +9651,6 @@ test('a folding iterator drops its accumulator once when fetching or folding pan
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'drop 1\ndrop 2\n' });
 });
 
-// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
 test('flatten drops exhausted owned iterators and keeps borrowed iterators alive', () => {
   const program = rustMain(
     `    let mut borrowed = I(3);
@@ -9670,6 +9669,7 @@ impl Drop for I { fn drop(&mut self) { println!("drop {}", self.0); } }`
   });
 });
 
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
 test('seeded iterators drop pending elements and transfer the ones they yield', () => {
   const program = rustMain(
     `    drop(std::iter::repeat(D(1)));
