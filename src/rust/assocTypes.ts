@@ -74,7 +74,7 @@ export function assocTypeOf(
     if (item) return item;
   }
   if (bound.item && name === 'Item') return bound.item;
-  const set = bound.assoc?.get(name);
+  const set = bound.assoc?.get(name) ?? declaredAssocType(t, bound, name);
   if (set) return set;
   // The iterator types std's collections make are pseudo-types of this environment, which no projection names.
   if (bound.trait.builtin === 'IntoIterator' && name === 'IntoIter') {
@@ -93,6 +93,11 @@ export function assocTypeOf(
     return assocParam(t.param, bound, assoc, scope.assocParams);
   }
   return projectionOf(bound.trait, name, self, bound.args);
+}
+
+function declaredAssocType(self: Type, bound: TraitRef, name: string): Type | undefined {
+  if (self.kind !== 'param') return undefined;
+  return boundAssocType(allSupertraits(self.param.bounds, self), self, bound, name);
 }
 
 /** The one bound of the type (or the impl's trait for `Self`) whose trait has the associated type. */

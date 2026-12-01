@@ -21,10 +21,10 @@ export function relateBinaryOperands(
   left: Layout,
   right: Layout,
   result: Layout,
-  borrowsRightForCall = false
+  callBorrows?: { left: boolean; right: boolean }
 ): void {
-  relate(outlives, left, result);
-  relate(outlives, borrowsRightForCall ? derefLayout(right) : right, result);
+  relate(outlives, callBorrows?.left ? derefLayout(left) : left, result);
+  relate(outlives, callBorrows?.right ? derefLayout(right) : right, result);
 }
 
 /**

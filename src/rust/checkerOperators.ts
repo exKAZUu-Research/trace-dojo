@@ -1,6 +1,7 @@
 import type { PathRes } from './annotations';
 import { projectionOf } from './assocTypes';
 import type { Expr, Span } from './ast';
+import { lifetimeNames } from './boundLifetimes';
 import type { Checker } from './checker';
 import { isGuardMutBinding, isPlaceExpr, rejectMutTarget, requireMutablePlace } from './checkerPlaces';
 import { collectionKeyTraits } from './collectionBounds';
@@ -142,29 +143,35 @@ export function overloadedOperator(
     );
   }
   c.require(self, ref, span);
+  const assumption = operatorAssumption(c, normalize(shallow(self)), ref);
+  const output = assumption?.bound.assoc?.get('Output');
   c.annotations.operators.set(expr, {
     fn: trait.methods.get(method)!,
     typeArgs: [self, ...args],
-    borrowsRightForCall: borrowsRightForCall(normalize(shallow(self)), ref),
+    callBorrows: assumption &&
+      output && {
+        left: borrowEndsAtCall(assumption.type, assumption.bound, output),
+        right: borrowEndsAtCall(assumption.bound.args[0], assumption.bound, output),
+      },
   });
-  return trait.assocTypes.has('Output') ? projectionOf(trait, 'Output', self, args) : UNIT;
+  return output ?? (trait.assocTypes.has('Output') ? projectionOf(trait, 'Output', self, args) : UNIT);
 }
 
-/** With `for<'a> Add<&'a T, Output=T>`, the result may carry borrows from the pointee, but the borrow of it ends at the call. */
-function borrowsRightForCall(self: Type, requested: TraitRef): boolean {
-  if (self.kind !== 'param') return false;
-  return self.param.bounds.some((bound) => {
-    const arg = bound.args[0];
-    const result = bound.assoc?.get('Output');
-    return (
-      sameTraitInputs(bound, requested) &&
-      arg?.kind === 'ref' &&
-      !!arg.lifetime &&
-      !!bound.boundLifetimes?.includes(arg.lifetime) &&
-      !!result &&
-      sameType(result, self)
-    );
-  });
+function operatorAssumption(c: Checker, self: Type, requested: TraitRef): { type: Type; bound: TraitRef } | undefined {
+  const own = self.kind === 'param' ? self.param.bounds.map((bound) => ({ type: self, bound })) : [];
+  return [...own, ...c.solver.assumptions].find(
+    ({ type, bound }) => sameType(type, self) && sameTraitInputs(bound, requested) && bound.assoc?.has('Output')
+  );
+}
+
+/** A borrow quantified by the operator bound can end at the call if its output does not mention that lifetime. */
+function borrowEndsAtCall(type: Type | undefined, bound: TraitRef, output: Type): boolean {
+  return (
+    type?.kind === 'ref' &&
+    !!type.lifetime &&
+    !!bound.boundLifetimes?.includes(type.lifetime) &&
+    !lifetimeNames(output).includes(type.lifetime)
+  );
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.

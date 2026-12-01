@@ -922,7 +922,7 @@ export class LoanBuilder {
       this.layout(values[0]),
       this.layout(values[1]),
       this.layout(result),
-      this.annotations.operators.get(expr)?.borrowsRightForCall
+      this.annotations.operators.get(expr)?.callBorrows
     );
     return result;
   }
