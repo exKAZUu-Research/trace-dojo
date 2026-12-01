@@ -10077,6 +10077,15 @@ test('pinned references coerce through array and trait unsizing', () => {
   }
 });
 
+test('unchecked pinning requires a pointer to the future', () => {
+  const program = `use std::pin::Pin;
+fn main() { let f = async {}; let _p = unsafe { Pin::new_unchecked(f) }; }`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Deref') })],
+  });
+});
+
 test('an executor reborrowing a future pinned through a reference returns its output', () => {
   const program = `use std::future::Future;
 use std::pin::Pin;
