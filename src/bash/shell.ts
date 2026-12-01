@@ -1317,14 +1317,21 @@ export class Shell implements ArithmeticHost {
     };
   }
 
-  /** Applies redirections to the shell itself, as `exec` without a command does. */
+  /**
+   * Applies redirections to the shell itself, as `exec` without a command does. When one fails, Bash reports it to the
+   * standard error redirected so far and then undoes the descriptors the list changed.
+   */
   applyPermanentRedirects(redirects: readonly Redirect[]): number {
+    const saved = this.saveDescriptors();
+    const changed: number[] = [];
     try {
-      applyRedirects(this, redirects);
+      applyRedirects(this, redirects, changed);
+      this.savedDescriptors.splice(this.savedDescriptors.lastIndexOf(saved), 1);
       return 0;
     } catch (error) {
       if (!(error instanceof RedirectionError)) throw error;
       this.reportError(error.message);
+      this.restoreDescriptors(saved, changed);
       return 1;
     }
   }
