@@ -163,6 +163,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   protected abstract compileTry(expression: ExpressionOf<'try'>, resultType: Type | undefined): TExpr;
   protected abstract compileCatch(expression: ExpressionOf<'catch'>, resultType: Type | undefined): TExpr;
   protected abstract localSlot(): number;
+  protected abstract langMember(name: string, span: Span): Type;
 
   compile(expression: Expression, resultType?: Type): TExpr {
     this.compilationBudget.spend();
@@ -326,8 +327,10 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   /** `addrspace(.generic)`; the others name address spaces of particular CPUs. */
   protected addressSpace(expression: Expression): void {
-    if (expression.kind !== 'enumLiteral' || expression.name !== 'generic')
-      this.error(expression, unavailableMessage('syntax:addrspace'));
+    const type = this.langMember('AddressSpace', expression);
+    const value = this.comptimeValue(() => this.coerce(this.compile(expression, type), type, expression), expression);
+    const generic = this.typeMember(type, 'generic', expression);
+    if (value.value !== generic.value) this.error(expression, unavailableMessage('syntax:addrspace'));
   }
 
   // Names -----------------------------------------------------------------------------------------------------------
