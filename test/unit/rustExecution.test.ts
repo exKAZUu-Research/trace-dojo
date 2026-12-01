@@ -9394,6 +9394,19 @@ fn main() { println!("{}", cat!("a", 2)); }`;
   });
 });
 
+test('a module can re-export standard macros for qualified calls and imports', () => {
+  const program = `mod m { pub use std::{concat as cat, compile_error as fail}; }
+use m::cat as text;
+#[cfg(any())] m::fail!("configured error");
+fn main() { println!("{} {}", text!("a", 2), m::cat!("b", 3)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'a2 b3\n' });
+  const selected = program.replace('cfg(any())', 'cfg(all())');
+  expect(executeProgram('rust', selected)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 2, message: 'configured error' })],
+  });
+});
+
 test('a root module can publicly re-export a macro for imports and qualified calls', () => {
   const program = `mod n { use crate::m::alias; pub fn f() -> i32 { alias!() } }
 mod m { pub use crate::show as alias; }

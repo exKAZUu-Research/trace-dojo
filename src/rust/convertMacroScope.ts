@@ -8,13 +8,16 @@ import { ExpansionRows } from './macroExpansions';
 import { MacroError, type MacroRule, parseParts, tokensOf } from './macroRules';
 import { isStdMacroPath } from './stdNames';
 
+type MacroTarget = string | MacroRule[];
+
 interface MacroAlias {
+  standard: boolean;
   source: string;
   crateVisible: boolean;
 }
 
 interface MacroImports {
-  names: Map<string, string | MacroRule[]>;
+  names: Map<string, MacroTarget>;
   globs: Set<string>;
 }
 
@@ -42,9 +45,8 @@ export abstract class MacroScopeConverter extends PatternConverter {
 
   protected exportedModuleNames(module: string): ReadonlySet<string> | undefined {
     const names = this.reexports.get(module);
-    if (names)
-      return new Set([...names].filter(([, alias]) => this.exportedMacros.has(alias.source)).map(([name]) => name));
-    return undefined;
+    if (!names) return undefined;
+    return new Set([...names].filter(([, alias]) => this.aliasTarget(alias)).map(([name]) => name));
   }
 
   private *importDeclarations(scope: Node): Iterable<UseItem> {
@@ -135,21 +137,20 @@ export abstract class MacroScopeConverter extends PatternConverter {
       if (textual) return textual;
     }
     const imported = this.importedMacro(path, span);
-    if (imported) return typeof imported === 'string' ? undefined : imported;
-    return this.exportedMacro(path);
+    return typeof imported === 'string' ? undefined : imported;
   }
 
-  protected importedMacro(path: string[], span: Span): string | MacroRule[] | undefined {
+  protected importedMacro(path: string[], span: Span): MacroTarget | undefined {
     if (isStdMacroPath(path)) return path.at(-1);
-    if (path.length === 1) return this.lookupImport(this.macroImports, path[0], span);
-    if (path.length === 2 && path[0] === 'self') return this.lookupImport(this.moduleImports, path[1], span);
-    return undefined;
+    const imports =
+      path.length === 1 ? this.macroImports : path.length === 2 && path[0] === 'self' ? this.moduleImports : undefined;
+    return (imports && this.lookupImport(imports, path.at(-1)!, span)) ?? this.exportedMacro(path);
   }
 
-  private lookupImport(imports: MacroImports, name: string, span: Span): string | MacroRule[] | undefined {
+  private lookupImport(imports: MacroImports, name: string, span: Span): MacroTarget | undefined {
     const explicit = imports.names.get(name);
     if (explicit) return explicit;
-    let candidate: MacroRule[] | undefined;
+    let candidate: MacroTarget | undefined;
     for (const module of imports.globs) {
       this.budget?.spend();
       const found = this.macroInModule(module, name);
@@ -161,14 +162,18 @@ export abstract class MacroScopeConverter extends PatternConverter {
     return candidate;
   }
 
-  private macroInModule(module: string, name: string): MacroRule[] | undefined {
+  private macroInModule(module: string, name: string): MacroTarget | undefined {
     if (module === '') return this.exportedMacros.get(name);
     const alias = this.reexports.get(module)?.get(name);
-    if (alias && (alias.crateVisible || this.modulePath[0] === module)) return this.exportedMacros.get(alias.source);
+    if (alias && (alias.crateVisible || this.modulePath[0] === module)) return this.aliasTarget(alias);
     return undefined;
   }
 
-  private exportedMacro(path: string[]): MacroRule[] | undefined {
+  private aliasTarget(alias: MacroAlias): MacroTarget | undefined {
+    return alias.standard ? alias.source : this.exportedMacros.get(alias.source);
+  }
+
+  private exportedMacro(path: string[]): MacroTarget | undefined {
     const module = this.globModule(path.slice(0, -1));
     return module === undefined ? undefined : this.macroInModule(module, path.at(-1)!);
   }
@@ -196,11 +201,12 @@ function visibleThroughoutCrate(vis: Visibility): boolean {
   return typeof vis === 'object' && vis.in.length === 1 && (vis.in[0] === 'crate' || vis.in[0] === 'super');
 }
 
-/** A direct import from the crate root through one of its child modules. */
 function collectRootAliases(item: UseItem, names: Map<string, MacroAlias>): void {
   for (const { alias, path, glob } of item.entries) {
-    if (!glob && path.length === 2 && (path[0] === 'crate' || path[0] === 'super')) {
-      names.set(alias ?? path[1], { source: path[1], crateVisible: visibleThroughoutCrate(item.vis) });
-    }
+    if (glob) continue;
+    const standard = isStdMacroPath(path);
+    if (!standard && !(path.length === 2 && (path[0] === 'crate' || path[0] === 'super'))) continue;
+    const source = path.at(-1)!;
+    names.set(alias ?? source, { source, standard, crateVisible: visibleThroughoutCrate(item.vis) });
   }
 }
