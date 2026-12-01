@@ -37,6 +37,14 @@ class ExtendedMatch {
   sequenceEnds(nodes: readonly ExtendedNode[], start: number): Set<number> {
     let positions = new Set([start]);
     for (const node of nodes) {
+      // A `*` from any of the positions reaches every position from the earliest of them on, listed once.
+      if (node.kind === 'star') {
+        this.spend();
+        let earliest = this.limit;
+        for (const position of positions) earliest = Math.min(earliest, position);
+        positions = new Set(this.positionsFrom(earliest));
+        continue;
+      }
       const next = new Set<number>();
       for (const position of positions) {
         for (const end of this.nodeEnds(node, position)) next.add(end);
