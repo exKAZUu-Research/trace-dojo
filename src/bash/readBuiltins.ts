@@ -318,7 +318,7 @@ function mapfileNumbers(
     if (text === undefined) continue;
     const labels: Record<string, string> = {
       n: 'line count',
-      O: 'array index',
+      O: 'array origin',
       s: 'line count',
       c: 'callback quantum',
     };
