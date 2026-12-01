@@ -1203,7 +1203,7 @@ export class DeclarationBinder extends BinderBase {
     method.isExtension = member.parameters[0]?.isThis === true;
     method.extensionProperty = member.extension?.property;
     if (member.extension?.staticReceiver)
-      method.staticExtensionOf = this.resolveType(member.extension.staticReceiver, methodContext);
+      method.staticExtensionOf = this.resolveReceiverType(member.extension.staticReceiver, methodContext);
     if (member.extension?.accessor) this.declareExtensionAccessor(method, member, methodContext);
     this.collectAttributes(
       member.attributes,
@@ -1245,7 +1245,10 @@ export class DeclarationBinder extends BinderBase {
   private declareExtensionAccessor(method: MethodSymbol, member: MethodDeclaration, context: TypeContext): void {
     const extension = member.extension as ExtensionMember;
     const name = extension.property as string;
-    const block = this.extensionOwnerName(method.owner, this.resolveType(extension.receiver as TypeNode, context));
+    const block = this.extensionOwnerName(
+      method.owner,
+      this.resolveReceiverType(extension.receiver as TypeNode, context)
+    );
     if (extension.accessor === 'init')
       this.error(member, 'CS9304', `'${block}.${name}': 拡張ブロックで init のみのアクセサーを宣言できません`);
     const key = extension.propertyKey as string;
@@ -1310,6 +1313,16 @@ export class DeclarationBinder extends BinderBase {
   }
 
   private readonly checkedReceivers = new Set<Parameter>();
+  private readonly resolvedReceiverTypes = new Set<TypeNode>();
+
+  /** An extension receiver's type, which every member of an extension block resolves and Roslyn reports once. */
+  private resolveReceiverType(node: TypeNode, context: TypeContext): Type {
+    if (!this.resolvedReceiverTypes.has(node)) {
+      this.resolvedReceiverTypes.add(node);
+      return this.resolveType(node, context);
+    }
+    return this.quietly(() => this.resolveType(node, context)) ?? ERROR_TYPE;
+  }
 
   /** How an extension method's or block's receiver may be passed, which an extension block reports with codes of its own. */
   private checkReceiverPassing(parameter: Parameter, type: Type, method: MethodSymbol): void {
@@ -1773,7 +1786,8 @@ export class DeclarationBinder extends BinderBase {
       method.extensionAssignmentOf = receiver.type;
       return receiver.type;
     }
-    if (extension?.staticReceiver) method.staticExtensionOf = this.resolveType(extension.staticReceiver, context);
+    if (extension?.staticReceiver)
+      method.staticExtensionOf = this.resolveReceiverType(extension.staticReceiver, context);
     return method.staticExtensionOf;
   }
 
@@ -1970,7 +1984,11 @@ export class DeclarationBinder extends BinderBase {
   ): ParameterSymbol[] {
     const result: ParameterSymbol[] = [];
     for (const [index, parameter] of parameters.entries()) {
-      const type = parameter.type ? this.resolveType(parameter.type, context) : ERROR_TYPE;
+      const type = parameter.type
+        ? parameter.isThis
+          ? this.resolveReceiverType(parameter.type, context)
+          : this.resolveType(parameter.type, context)
+        : ERROR_TYPE;
       if (result.some((other) => other.name === parameter.name)) {
         this.error(parameter, 'CS0100', `パラメーター名 '${parameter.name}' が重複しています`);
       }
