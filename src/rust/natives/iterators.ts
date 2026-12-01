@@ -315,15 +315,13 @@ const PRESERVES_LOWER_BOUND = new Set([
   'PeekableShape',
 ]);
 
-const SIZED_ADAPTERS = new Set(['FuseShape', 'TakeShape', 'SkipShape', 'StepByShape', 'ChainShape', 'ZipShape']);
+const SIZED_ADAPTERS = new Set(['FuseShape', 'TakeShape', 'SkipShape', 'StepByShape', 'ZipShape']);
 
-// code-gauge-allow functionCognitiveComplexity -- The adapters make size-hint adjustments from their current state.
 function adapterLowerBound(iter: IterValue, name: string, first: bigint, otherShape?: Type): bigint {
   if (PRESERVES_LOWER_BOUND.has(name)) return first;
   const state = iter.roots[1] as
     | {
         second?: IterValue;
-        firstDone?: boolean;
         left?: bigint;
         toSkip?: bigint;
         done?: boolean;
@@ -335,9 +333,9 @@ function adapterLowerBound(iter: IterValue, name: string, first: bigint, otherSh
   if (name === 'TakeShape' && state?.left !== undefined) return shorterLength(first, state.left);
   if (name === 'SkipShape' && state?.toSkip !== undefined) return positiveLength(first - state.toSkip);
   if (name === 'StepByShape' && state?.step) return (first + (state.first ? state.step - 1n : 0n)) / state.step;
-  if ((name === 'ChainShape' || name === 'ZipShape') && state?.second) {
+  if (name === 'ZipShape' && state?.second) {
     const second = iteratorLowerBound(state.second, otherShape);
-    return name === 'ChainShape' ? (state.firstDone ? 0n : first) + second : shorterLength(first, second);
+    return shorterLength(first, second);
   }
   return 0n;
 }
@@ -400,7 +398,7 @@ class IteratorCallback {
     private readonly ctx: NativeContext,
     readonly value: Value,
     readonly type: Type,
-    private readonly cloned = false
+    private readonly ownsValue = false
   ) {}
 
   clone(): IteratorCallback {
@@ -408,7 +406,7 @@ class IteratorCallback {
   }
 
   attach(iter: IterValue): void {
-    if (this.cloned) (iter.releases ??= []).push(() => this.ctx.interp.dropper.drop(this.value, this.type));
+    if (this.ownsValue) (iter.releases ??= []).push(() => this.ctx.interp.dropper.drop(this.value, this.type));
   }
 }
 
@@ -466,10 +464,10 @@ function adapter<S extends object>(
 }
 
 /** Clones an adapter's fields in declaration order. Until the adapter exists, the initialized fields own their copies. */
-function forkAdapter<S extends object>(
-  source: IterValue,
+function forkAdapter<I extends IterValue | undefined, S extends object>(
+  source: I,
   state: S,
-  build: (source: IterValue, state: S) => IterValue
+  build: (source: I, state: S) => IterValue
 ): IterValue {
   const types: (Type | 'iterator')[] = [];
   return withPartialClone(
@@ -484,7 +482,7 @@ function forkAdapter<S extends object>(
         }
         return copied;
       };
-      const src = copyIter(source);
+      const src = (source && copyIter(source)) as I;
       const fields = Object.entries(state).map(([name, part]: [string, unknown]) => {
         if (part instanceof IterValue) return [name, copyIter(part)];
         if (part instanceof IteratorCallback || part instanceof ScanState) {
@@ -655,7 +653,7 @@ function fromEnd(iter: IterValue, end: End): Next {
   return end === 'front' ? nextOf(iter) : iter.nextBack!();
 }
 
-function takeInner(ctx: NativeContext, state: FlattenState, slot: End, direction = slot): Next {
+function takeInner(ctx: NativeContext, state: Pick<FlattenState, End>, slot: End, direction = slot): Next {
   const current = state[slot];
   if (!current) return DONE;
   const item = fromEnd(current, direction);
@@ -664,6 +662,33 @@ function takeInner(ctx: NativeContext, state: FlattenState, slot: End, direction
     ctx.runtime.withRoots([current], () => ctx.interp.dropper.dropRest(current));
   }
   return item;
+}
+
+function chained(ctx: NativeContext, state: Pick<FlattenState, End>): IterValue {
+  const next = (end: End, other: End): Next => {
+    const item = takeInner(ctx, state, end);
+    const rest = state[other];
+    return item === DONE && rest ? fromEnd(rest, end) : item;
+  };
+  const iter = new IterValue(
+    () => next('front', 'back'),
+    () => next('back', 'front')
+  );
+  iter.adapterState = state;
+  iter.stateRoots = () => Object.values(state);
+  iter.fork = () => forkAdapter(undefined, state, (_, copy) => chained(ctx, copy));
+  const [item, frontShape, backShape] = ctx.typeArgs;
+  iter.sizeHintLower = () =>
+    (state.front ? iteratorLowerBound(state.front, frontShape) : 0n) +
+    (state.back ? iteratorLowerBound(state.back, backShape) : 0n);
+  return described(iter, (show) => {
+    const part = (from: IterValue | undefined, shape: Type): DebugPart =>
+      optionPart(from && ((indent, sink) => iteratorDebug(from, item, shape, show, indent, sink)));
+    return fieldsPart('Chain', [
+      ['a', part(state.front, frontShape)],
+      ['b', part(state.back, backShape)],
+    ]);
+  });
 }
 
 function innerIter(ctx: NativeContext, value: Value, type: Type): IterValue {
@@ -768,21 +793,7 @@ define({
     zipped(ctx, iterOf(self), iterOf(other), [ctx.typeArgs[1], ctx.typeArgs[3]], [ctx.typeArgs[0], ctx.typeArgs[2]]),
   'std::iter::zip': ([a, b], ctx) =>
     zipped(ctx, iterOf(a), iterOf(b), [ctx.typeArgs[2], ctx.typeArgs[3]], [ctx.typeArgs[0], ctx.typeArgs[1]]),
-  'IterImpl<_, _>::chain': ([self, other]) =>
-    adapter(iterOf(self), { second: iterOf(other), firstDone: false }, (src, state) => ({
-      next: () => {
-        if (!state.firstDone) {
-          const item = nextOf(src);
-          if (item !== DONE) return item;
-          state.firstDone = true;
-        }
-        return nextOf(state.second);
-      },
-      nextBack: () => {
-        const item = state.second.nextBack!();
-        return item === DONE ? src.nextBack!() : item;
-      },
-    })),
+  'IterImpl<_, _>::chain': ([self, other], ctx) => chained(ctx, { front: iterOf(self), back: iterOf(other) }),
   'IterImpl<_, _>::rev': ([self]) =>
     adapter(iterOf(self), {}, (src) => ({
       next: () => src.nextBack!(),
@@ -927,37 +938,36 @@ define({
     ),
   'IterImpl<_, _>::cycle': ([self], ctx) => {
     // `Cycle` keeps a clone of the iterator as it was, which it clones again to go round once more.
-    const iter = adapter(
-      iterOf(self),
-      { original: cloneIterator(iterOf(self)), current: undefined as IterValue | undefined },
-      (src, state) => ({
-        sizeHintLower: () => (iteratorLowerBound(state.original, ctx.typeArgs[1]) > 0n ? intMax('usize') : 0n),
-        next: () => {
-          ctx.runtime.spend();
-          const item = nextOf(state.current ?? src);
-          if (item !== DONE) return item;
-          state.current = cloneIterator(state.original);
-          return nextOf(state.current);
-        },
-      })
-    );
+    const current = iterOf(self);
+    const iter = adapter(cloneIterator(current), { current }, (original, state) => ({
+      sizeHintLower: () => (iteratorLowerBound(original, ctx.typeArgs[1]) > 0n ? intMax('usize') : 0n),
+      next: () => {
+        ctx.runtime.spend();
+        const item = nextOf(state.current);
+        if (item !== DONE) return item;
+        const previous = state.current;
+        state.current = cloneIterator(original);
+        ctx.interp.dropper.dropRest(previous);
+        return nextOf(state.current);
+      },
+    }));
     // `Cycle` shows the iterator as it was and the one it takes from now.
     const [item, shape] = ctx.typeArgs;
     return described(iter, (show, _item, target) => {
-      const state = target.roots[1] as { original: IterValue; current: IterValue | undefined };
-      const current = state.current ?? (target.roots[0] as IterValue);
+      const original = target.roots[0] as IterValue;
+      const state = target.roots[1] as { current: IterValue };
       const part =
         (from: IterValue): DebugPart =>
         (indent, sink) =>
           iteratorDebug(from, item, shape, show, indent, sink);
       return fieldsPart('Cycle', [
-        ['orig', part(state.original)],
-        ['iter', part(current)],
+        ['orig', part(original)],
+        ['iter', part(state.current)],
       ]);
     });
   },
   'IterImpl<_, _>::scan': ([self, initial, f], ctx) => {
-    const state = { callback: new IteratorCallback(ctx, f, ctx.typeArgs[4]), place: new ScanState(ctx, initial) };
+    const state = { callback: new IteratorCallback(ctx, f, ctx.typeArgs[4], true), place: new ScanState(ctx, initial) };
     const iter = adapter(iterOf(self), state, (src, current) => ({
       next: () => {
         const item = nextOf(src);

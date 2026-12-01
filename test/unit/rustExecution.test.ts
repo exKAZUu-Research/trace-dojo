@@ -651,6 +651,39 @@ impl std::ops::AddAssign<String> for Count { fn add_assign(&mut self, s: String)
   expect(executeProgram('rust', program).kind).toBe('executed');
 });
 
+test('chain releases the exhausted end before yielding from the other end', () => {
+  const program = rustMain(
+    `    let mut forward = std::iter::once(D(1)).take(0).chain(std::iter::once(D(2)));
+    let a = forward.next(); println!("forward"); drop(a);
+    let mut backward = std::iter::once(D(3)).chain(std::iter::once(D(4)).take(0));
+    let b = backward.next_back(); println!("backward"); drop(b);`,
+    'struct D(i32); impl Drop for D { fn drop(&mut self) { println!("{}", self.0); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\nforward\n2\n4\nbackward\n3\n',
+  });
+});
+
+test('cycle replaces the current iterator and releases its retained values', () => {
+  const program = rustMain(`    let owner = std::rc::Rc::new(1);
+    let mut it = std::iter::once(owner.clone()).take(0).cycle();
+    assert!(it.next().is_none()); assert!(it.next().is_none());
+    assert_eq!(std::rc::Rc::strong_count(&owner), 3);
+    drop(it); assert_eq!(std::rc::Rc::strong_count(&owner), 1);`);
+  expect(executeProgram('rust', program).kind).toBe('executed');
+});
+
+test('scan drops its callback captures before its state', () => {
+  const program = rustMain(
+    `    let captured = D("callback");
+    drop((0..1).scan(D("state"), move |_: &mut D, x| { captured.touch(); Some(x) }));`,
+    `struct D(&'static str); impl D { fn touch(&self) {} }
+impl Drop for D { fn drop(&mut self) { println!("{}", self.0); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'callback\nstate\n' });
+});
+
 test('Rust constant checks follow compound assignments', () => {
   const program = `fn main() {
     let mut divisor = 0;

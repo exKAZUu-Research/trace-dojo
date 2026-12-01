@@ -176,7 +176,6 @@ function patternHasDebug(pattern: Type): boolean {
   return kind !== 'closure' && kind !== 'fn' && kind !== 'var';
 }
 
-// code-gauge-allow functionCognitiveComplexity -- One case per iterator type of std.
 // code-gauge-allow functionNcss -- One case per iterator type of std.
 export function iteratorDebug(
   iter: IterValue,
@@ -223,13 +222,6 @@ export function iteratorDebug(
     case 'FuseShape': {
       // std's iterators are fused, so `Fuse` keeps the iterator after it ends.
       fields.push(['iter', tuplePart('Some', [inner])]);
-      break;
-    }
-    case 'ChainShape': {
-      const second = state.second as IterValue;
-      const b: DebugPart = (depth, sink) => iteratorDebug(second, item, t.args[1], debug, depth, sink);
-      fields.push(['a', state.firstDone ? () => 'None' : tuplePart('Some', [inner])]);
-      fields.push(['b', tuplePart('Some', [b])]);
       break;
     }
     default: {
