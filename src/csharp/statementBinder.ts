@@ -1469,8 +1469,6 @@ export abstract class StatementBinder extends PatternBinder {
   private bindEmbedded(statement: Statement, context: BindContext): BoundStatement {
     const scope = new LocalScope(context.scope, context.fn);
     const bound = this.bindStatement(statement, { scope, fn: context.fn });
-    if (statement.kind === 'expression' && bound.kind === 'expression' && bound.expression.kind === 'assign' && false)
-      return bound;
     if (scope.locals.length === 0) return bound;
     return {
       kind: 'block',

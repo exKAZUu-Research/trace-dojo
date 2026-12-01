@@ -45,8 +45,6 @@ import {
 } from './convertBase';
 import { ExpressionConverter } from './convertExpression';
 
-const UNSUPPORTED_STATEMENTS: Record<string, string> = {};
-
 const MODIFIERS: ReadonlySet<string> = new Set<Modifier>([
   'unsafe',
   'public',
@@ -1084,8 +1082,6 @@ export class Converter extends ExpressionConverter {
         return { kind: 'fixed', type, declarators, body: this.convertStatement(parts.at(-1) as Node), ...position };
       }
       default: {
-        const what = UNSUPPORTED_STATEMENTS[node.type];
-        if (what) unsupported(node, what);
         throw new CompileError([
           { row: node.startPosition.row, message: `CS1525: '${node.text.split(/\s/)[0]}' は無効です` },
         ]);

@@ -1561,11 +1561,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const receiver: BoundExpression = { kind: 'local', local: temporary, type: createType, row };
     const sideEffects: BoundExpression[] = [];
     // Roslyn reports a lone constructor that needs arguments as the collection's, rather than the call's CS7036.
-    const constructors =
-      createType.kind === 'named' && createType.symbol.kind === 'class'
-        ? createType.symbol.constructors.filter((constructor) => constructor.access === 'public')
-        : [];
-    if (constructors.length === 1 && !constructors[0].parameters.every(isOptionalParameter)) {
+    if (needsConstructorArguments(createType)) {
       this.error(
         node,
         'CS9214',
@@ -1613,11 +1609,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     if (collection?.kind !== 'constructible') return;
     const { type } = collection;
     const position = parameter.position ?? { row: 0, column: 0 };
-    const constructors =
-      type.symbol.kind === 'class'
-        ? type.symbol.constructors.filter((constructor) => constructor.access === 'public')
-        : [];
-    if (constructors.length === 1 && !constructors[0].parameters.every(isOptionalParameter)) {
+    if (needsConstructorArguments(type)) {
       this.error(
         position,
         'CS9228',
@@ -3444,4 +3436,11 @@ function interpolatedChain(node: Expression): Extract<Expression, { kind: 'inter
   const left = interpolatedChain(node.left);
   const right = left && interpolatedChain(node.right);
   return left && right ? [...left, ...right] : undefined;
+}
+
+/** Whether a class has a lone public constructor that needs arguments, which a collection cannot be created by. */
+function needsConstructorArguments(type: Type): boolean {
+  if (type.kind !== 'named' || type.symbol.kind !== 'class') return false;
+  const constructors = type.symbol.constructors.filter((constructor) => constructor.access === 'public');
+  return constructors.length === 1 && !constructors[0].parameters.every(isOptionalParameter);
 }

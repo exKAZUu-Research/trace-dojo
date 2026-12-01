@@ -514,6 +514,18 @@ for (const name of ['KeyList', 'ValueList'] as const) {
 
 // ---- Queue and Stack ----
 
+// Only Queue has a growth factor.
+defineNatives({
+  'System.Collections.Queue..ctor(int, float)': (call, receiver, [capacity, growFactor]) => {
+    if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
+    const factor = textOf(call, growFactor as Value, libraryType(call, 'System.Single'));
+    if ((growFactor as number) < 1)
+      failOutOfRange(call, 'growFactor', `growFactor ('${factor}') must be greater than or equal to '1'.`, factor);
+    if ((growFactor as number) > 10) failGreater(call, 'growFactor', growFactor as number, 10);
+    return setNative(receiver, new SequenceState([], false, objectType(call), collectionModifiedAfterStart));
+  },
+});
+
 for (const name of ['Queue', 'Stack'] as const) {
   const prefix = `System.Collections.${name}`;
   const isStack = name === 'Stack';
@@ -524,14 +536,6 @@ for (const name of ['Queue', 'Stack'] as const) {
     [`${prefix}..ctor()`]: (call, receiver) => setNative(receiver, newSequence(call, [])),
     [`${prefix}..ctor(int)`]: (call, receiver, [capacity]) => {
       if ((capacity as number) < 0) failNegative(call, capacityName, capacity as number);
-      return setNative(receiver, newSequence(call, []));
-    },
-    [`${prefix}..ctor(int, float)`]: (call, receiver, [capacity, growFactor]) => {
-      if ((capacity as number) < 0) failNegative(call, capacityName, capacity as number);
-      const factor = textOf(call, growFactor as Value, libraryType(call, 'System.Single'));
-      if ((growFactor as number) < 1)
-        failOutOfRange(call, 'growFactor', `growFactor ('${factor}') must be greater than or equal to '1'.`, factor);
-      if ((growFactor as number) > 10) failGreater(call, 'growFactor', growFactor as number, 10);
       return setNative(receiver, newSequence(call, []));
     },
     [`${prefix}..ctor(ICollection)`]: (call, receiver, [collection]) =>

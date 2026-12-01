@@ -39,8 +39,6 @@ import {
   withoutVerbatimPrefix,
 } from './convertBase';
 
-const UNSUPPORTED_TYPES: Record<string, string> = {};
-
 /** The keywords that name types, which the grammar reads as names after `scoped`. */
 const PREDEFINED_TYPE_NAMES = new Set([
   'bool',
@@ -184,8 +182,6 @@ export class ExpressionConverter {
         return this.convertType(inner);
       }
       default: {
-        const what = UNSUPPORTED_TYPES[node.type];
-        if (what) unsupported(node, what);
         throw new CompileError([{ row: node.startPosition.row, message: 'CS1031: 型が必要です' }]);
       }
     }
