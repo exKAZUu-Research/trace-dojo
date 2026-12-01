@@ -248,8 +248,11 @@ export class CObject extends Store {
   private receiverStorage?: Store;
   private baseLocations?: Map<ClassInfo, Ptr>;
   private memberStorage?: Map<number, MemberStorage>;
-  /** The object whose secondary base this object is, which virtual calls and downcasts reach. */
-  secondaryOwner?: CObject;
+  /**
+   * How many of the object's secondary bases' subobjects are being constructed or destroyed now, which virtual calls
+   * through them see as objects of their own classes (C++20 [class.cdtor]).
+   */
+  basesInProgress = 0;
   /** The member of a union that was written last, or undefined while no access has decided one. */
   activeMember?: number;
 
@@ -288,6 +291,17 @@ export class CObject extends Store {
     return this.values.length;
   }
 
+  /** The object that holds this object as a secondary base in a member, which virtual calls and downcasts reach. */
+  get secondaryOwner(): CObject | undefined {
+    const location = this.completeLocation;
+    const store = location?.store;
+    // A member's location is either the object's own slot or the storage that views the member.
+    const [container, index] =
+      store instanceof MemberStorage ? [store.owner, store.field] : [store, location?.index ?? 0];
+    if (!(container instanceof CObject) || container.values[index] !== this) return undefined;
+    return container.completeClass.fields[index]?.isBase ? container : undefined;
+  }
+
   receiver(asClass = this.cls): Ptr {
     if (this.completeClass === asClass)
       return new CompleteObjectPointer(this.receiverLocation, this.fallbackReceiver());
@@ -295,12 +309,9 @@ export class CObject extends Store {
     // base's subobject is the complete object's.
     if (!isFirstBase(this.completeClass, asClass)) {
       const secondary = secondaryBaseReaching(this.completeClass, asClass);
-      if (secondary?.isVirtual && this.secondaryOwner) return outermostObject(this).receiver(asClass);
+      if (secondary?.isVirtual && this.secondaryOwner) return completeObject(this).receiver(asClass);
       const subobject = secondary && this.values[secondary.field.index];
-      if (subobject instanceof CObject) {
-        subobject.secondaryOwner = this;
-        return subobject.receiver(asClass);
-      }
+      if (subobject instanceof CObject) return subobject.receiver(asClass);
     }
     if (this.secondaryOwner && !this.completeClass.isDerivedFrom(asClass)) return this.secondaryOwner.receiver(asClass);
     this.baseLocations ??= new Map();
@@ -613,8 +624,7 @@ export class Ptr {
     // A secondary base's subobject belongs to the object it is a base of, which `new` allocated.
     const object = this.isNull ? undefined : this.addressedValue();
     if (object instanceof CObject && object.secondaryOwner) {
-      let owner = object.secondaryOwner;
-      while (owner.secondaryOwner) owner = owner.secondaryOwner;
+      const owner = completeObject(object);
       if (owner.completeLocation) return owner.completeLocation;
     }
     const store = this.store;
@@ -770,7 +780,7 @@ export class MemberPointer {
 export const NULL_MEMBER = new MemberPointer();
 
 /** Whether a class is a base of another through first bases only, whose subobjects begin at their object. */
-function isFirstBase(cls: ClassInfo, base: ClassInfo): boolean {
+export function isFirstBase(cls: ClassInfo, base: ClassInfo): boolean {
   for (let current: ClassInfo | undefined = cls; current; current = current.base) if (current === base) return true;
   return false;
 }
@@ -790,9 +800,22 @@ function secondaryBaseReaching(cls: ClassInfo, base: ClassInfo): SecondaryBase |
   return undefined;
 }
 
-/** The complete object an object is a subobject of, through the members that hold its secondary bases. */
+/**
+ * The object whose dynamic type virtual calls through an object see: the complete object it is a subobject of, short
+ * of an object that is constructing or destroying its secondary bases.
+ */
 export function outermostObject(object: CObject): CObject {
   let owner = object;
-  while (owner.secondaryOwner && owner.secondaryOwner.liveness === Liveness.Alive) owner = owner.secondaryOwner;
+  for (let next = owner.secondaryOwner; next?.liveness === Liveness.Alive && next.basesInProgress === 0;) {
+    owner = next;
+    next = owner.secondaryOwner;
+  }
+  return owner;
+}
+
+/** The complete object an object is a subobject of, through the members that hold its secondary bases. */
+function completeObject(object: CObject): CObject {
+  let owner = object;
+  for (let next = owner.secondaryOwner; next; next = owner.secondaryOwner) owner = next;
   return owner;
 }

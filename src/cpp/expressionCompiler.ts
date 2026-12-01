@@ -803,7 +803,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         owner.anonymousFields.find((candidate) => candidate.name === name);
       if (field) {
         this.checkAccess(field.access, owner, cls, row, name, type.cls);
-        return this.fieldAccess(object, field, row);
+        return this.fieldAccess(this.subobject(object, owner, row), field, row);
       }
       const methods = owner.methods.get(name);
       if (methods) {

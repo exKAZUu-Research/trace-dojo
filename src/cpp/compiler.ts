@@ -106,6 +106,7 @@ import {
   type ParamInfo,
   sameParameters,
   sameType,
+  type SecondaryBase,
   sizeOf,
   type Type,
   typeName,
@@ -914,6 +915,7 @@ export class Compiler extends CoroutineCompiler {
         access: 'public',
         owner: cls,
         row: cls.row,
+        isBase: true,
       };
       cls.fields.push(field);
       cls.secondaryBases.push({ cls: base, access, field, isVirtual: true });
@@ -940,6 +942,7 @@ export class Compiler extends CoroutineCompiler {
       access: 'public',
       owner: cls,
       row: clause.row,
+      isBase: true,
     };
     cls.fields.push(field);
     cls.secondaryBases.push({ cls: base, access, field });
@@ -1664,7 +1667,9 @@ export class Compiler extends CoroutineCompiler {
     else if (cls.constructors.length === 0) {
       cls.isDefaultConstructorDeleted =
         (cls.base !== undefined && !this.isDefaultInitializable(classType(cls.base), cls, true)) ||
-        cls.ownFields.some((field) => !field.initializer && !this.isDefaultInitializable(field.type, cls)) ||
+        cls.ownFields.some(
+          (field) => !field.initializer && !this.isDefaultInitializable(field.type, cls, field.isBase)
+        ) ||
         (cls.isUnion &&
           cls.ownFields.every((field) => !field.initializer) &&
           cls.ownFields.some((field) => !isTrivialUnionMember(field.type)));
@@ -1683,7 +1688,8 @@ export class Compiler extends CoroutineCompiler {
     cls.isNoncopyable =
       (base !== undefined && !this.isCopyInitializable(base, cls, true)) ||
       cls.ownFields.some(
-        (field) => !this.isCopyInitializable(field.type, cls) || (cls.isUnion && !isTrivialUnionMember(field.type))
+        (field) =>
+          !this.isCopyInitializable(field.type, cls, field.isBase) || (cls.isUnion && !isTrivialUnionMember(field.type))
       );
   }
 
@@ -1740,7 +1746,7 @@ export class Compiler extends CoroutineCompiler {
     }
     const isDeleted =
       (cls.base !== undefined && !this.isDefaultInitializable(classType(cls.base), cls, true)) ||
-      cls.ownFields.some((field) => !field.initializer && !this.isDefaultInitializable(field.type, cls));
+      cls.ownFields.some((field) => !field.initializer && !this.isDefaultInitializable(field.type, cls, field.isBase));
     if (isDeleted) {
       fn.isDeleted = true;
       return;
@@ -1898,7 +1904,7 @@ export class Compiler extends CoroutineCompiler {
     const base = cls.base;
     const virtualPart = this.virtualBaseInitialization(cls, virtualInitializers);
     if (base) {
-      const baseInitialization = this.baseInitialization(cls, base, baseInitializer);
+      const baseInitialization = this.baseInitialization(base, baseInitializer, baseInitializer?.row ?? cls.row);
       parts.push(
         virtualPart
           ? (frame) => {
@@ -1920,22 +1926,11 @@ export class Compiler extends CoroutineCompiler {
       if (cls.isUnion && !explicit && !field.initializer && !isTrivialUnionMember(field.type)) continue;
       const secondary = cls.secondaryBases.find((candidate) => candidate.field === field);
       if (secondary?.isVirtual) continue;
-      const part = this.fieldInitialization(field, explicit);
+      const part = secondary
+        ? this.secondaryBaseInitialization(secondary, explicit)
+        : this.fieldInitialization(field, explicit);
       if (part) {
-        // A secondary base's constructor runs for a subobject, which initializes no virtual base of its own.
-        parts.push(
-          secondary
-            ? (frame) => {
-                const owners = frame.runtime.constructionOwners;
-                owners.push(frame.self?.read() as CObject);
-                try {
-                  return part(frame);
-                } finally {
-                  owners.pop();
-                }
-              }
-            : part
-        );
+        parts.push(part);
         hasWork = true;
       }
     }
@@ -1959,13 +1954,46 @@ export class Compiler extends CoroutineCompiler {
     const bases = cls.virtualBases;
     if (bases.length === 0) return undefined;
     const parts = bases.map((base) =>
-      this.fieldInitialization(cls.virtualBaseField(base) as FieldInfo, initializers.get(base))
+      this.secondaryBaseInitialization(
+        { cls: base, access: 'public', field: cls.virtualBaseField(base) as FieldInfo, isVirtual: true },
+        initializers.get(base)
+      )
     );
     return (frame) => {
-      if (!isCompleteObject(frame.runtime, frame.self?.read() as CObject, cls)) return;
-      for (const part of parts) part?.(frame);
+      const object = frame.self?.read() as CObject;
+      if (object.completeClass !== cls || object.secondaryOwner) return;
+      for (const part of parts) part(frame);
       return;
     };
+  }
+
+  /**
+   * Initializes the subobject of a base after the first, or of a virtual base, in the member that holds it, as a base
+   * is initialized: an abstract base and a protected constructor are allowed, and the subobject initializes no virtual
+   * base of its own.
+   */
+  private secondaryBaseInitialization(secondary: SecondaryBase, initializer: Syntax | undefined): Exec {
+    const { cls: base, field } = secondary;
+    const { index, type } = field;
+    const row = initializer?.row ?? field.row;
+    const subobjectOf = (frame: Frame): Ptr => ((frame.self?.read() as CObject).values[index] as CObject).receiver();
+    const initialize = this.baseInitialization(base, initializer, row, subobjectOf);
+    const exec: Exec = (frame) => {
+      const object = frame.self?.read() as CObject;
+      object.basesInProgress++;
+      try {
+        initializeAt(frame, type, object.location(index), object.values[index], (target) => {
+          const subobject = newObject(frame, base, object.zeroInitialized, asObject(target));
+          initialize(frame);
+          subobject.needsConstruction = false;
+          return subobject;
+        });
+      } finally {
+        object.basesInProgress--;
+      }
+      return;
+    };
+    return this.withStep(row, exec, true);
   }
 
   /**
@@ -2044,12 +2072,17 @@ export class Compiler extends CoroutineCompiler {
     return expandPacks(this, argumentsNode?.children ?? []).map((arg) => this.argument(arg));
   }
 
-  private baseInitialization(cls: ClassInfo, base: ClassInfo, initializer: Syntax | undefined): Exec {
-    const row = initializer?.row ?? cls.row;
+  /** Initializes the base subobject `receiver` designates, the object under construction itself by default. */
+  private baseInitialization(
+    base: ClassInfo,
+    initializer: Syntax | undefined,
+    row: number,
+    receiver: (frame: Frame) => Ptr = (frame) => frame.self as Ptr
+  ): Exec {
     this.requireVirtualDefinitions(base, row);
     const braces = initializer?.children[1];
     if (braces?.type === 'initializer_list' && this.isAggregate(base)) {
-      return this.initializeBaseInPlace(base, this.listInitializer(classType(base), braces, row));
+      return this.initializeBaseInPlace(base, this.listInitializer(classType(base), braces, row), receiver);
     }
     const args = initializer ? this.initializerArguments(initializer) : [];
     if (base.constructors.length === 0) {
@@ -2060,12 +2093,13 @@ export class Compiler extends CoroutineCompiler {
             ? this.copyObject(source, base)
             : this.parenthesizedAggregate(base, args, row);
         if (!object) return this.error(row, `${base.name} には引数をとるコンストラクタがありません。`);
-        return this.initializeBaseInPlace(base, this.objectInitializer(object));
+        return this.initializeBaseInPlace(base, this.objectInitializer(object), receiver);
       }
       if (base.isDefaultConstructorDeleted) this.error(row, deletedDefaultMessage(base));
       const implicit = this.implicitDefaults.get(base)?.();
       return (frame) => {
-        const object = frame.self?.read() as CObject;
+        const self = receiver(frame);
+        const object = self.read() as CObject;
         object.cls = base;
         const zeroInitialized = object.zeroInitialized;
         if (initializer && !zeroInitialized) {
@@ -2073,7 +2107,7 @@ export class Compiler extends CoroutineCompiler {
           object.zeroInitialized = true;
         }
         try {
-          if (implicit) invoke(frame, implicit, [], frame.self, row);
+          if (implicit) invoke(frame, implicit, [], self, row);
         } finally {
           object.zeroInitialized = zeroInitialized;
         }
@@ -2088,7 +2122,7 @@ export class Compiler extends CoroutineCompiler {
       source.type.cls.isDerivedFrom(base) &&
       base.constructors.every((ctor) => ctor.native !== undefined || !isCopyConstructor(ctor, base))
     )
-      return this.initializeBaseInPlace(base, this.objectInitializer(this.copyObject(source, base)));
+      return this.initializeBaseInPlace(base, this.objectInitializer(this.copyObject(source, base)), receiver);
     const resolved = this.resolveConstructor(base, args, row, initializer?.children[1]?.type === 'initializer_list');
     this.checkDefined(resolved.fn, row);
     if (!resolved.fn.native && resolved.fn.access === 'private')
@@ -2096,16 +2130,17 @@ export class Compiler extends CoroutineCompiler {
     const runs = this.callArguments(resolved.fn, this.convertArguments(resolved, args), row);
     return this.fullExpression<undefined>((frame) =>
       holdAll<undefined>(frame, runs, (values) => {
-        (frame.self?.read() as CObject).cls = base;
-        invoke(frame, resolved.fn, values, frame.self, row, true);
+        const self = receiver(frame);
+        (self.read() as CObject).cls = base;
+        invoke(frame, resolved.fn, values, self, row, true);
         return;
       })
     );
   }
 
-  private initializeBaseInPlace(base: ClassInfo, initialize: Initializer): Exec {
+  private initializeBaseInPlace(base: ClassInfo, initialize: Initializer, receiver: (frame: Frame) => Ptr): Exec {
     return this.fullExpression<undefined>((frame) => {
-      const target = frame.self?.read() as CObject;
+      const target = receiver(frame).read() as CObject;
       target.cls = base;
       installBaseValue(base, target, initialize(frame, target) as CObject);
       return;
@@ -2343,18 +2378,23 @@ export class Compiler extends CoroutineCompiler {
       if (object.liveness !== Liveness.Alive || object.needsConstruction) return;
       object.cls = cls;
       if (destructor?.compiled) invoke(frame, destructor, [], object.receiver(), undefined as unknown as number);
-      for (const { index, destroy } of members) {
-        const member = object.values[index];
-        if (member !== UNINIT) destroy?.(frame, member);
-        endLifetime(member);
-      }
-      if (baseDestroy) baseDestroy(frame, object);
-      if (object.completeClass === cls && !object.secondaryOwner) {
-        for (const { index, destroy } of virtualBases) {
+      object.basesInProgress++;
+      try {
+        for (const { index, destroy } of members) {
           const member = object.values[index];
           if (member !== UNINIT) destroy?.(frame, member);
           endLifetime(member);
         }
+        if (baseDestroy) baseDestroy(frame, object);
+        if (object.completeClass === cls && !object.secondaryOwner) {
+          for (const { index, destroy } of virtualBases) {
+            const member = object.values[index];
+            if (member !== UNINIT) destroy?.(frame, member);
+            endLifetime(member);
+          }
+        }
+      } finally {
+        object.basesInProgress--;
       }
       object.destroyReferenceTemporaries(frame);
     };
@@ -5010,11 +5050,4 @@ function hasConversionFunction(cls: ClassInfo): boolean {
   for (let current: ClassInfo | undefined = cls; current; current = current.base)
     for (const overloads of current.methods.values()) if (overloads.some((fn) => fn.isConversion)) return true;
   return false;
-}
-
-/** Whether a constructor of a class runs for a complete object of it, not for a subobject of another class's. */
-function isCompleteObject(runtime: Runtime, object: CObject, cls: ClassInfo): boolean {
-  if (object.completeClass !== cls || object.secondaryOwner) return false;
-  const owner = runtime.constructionOwners.at(-1);
-  return !owner || owner === object || !owner.completeClass.isDerivedFrom(cls);
 }

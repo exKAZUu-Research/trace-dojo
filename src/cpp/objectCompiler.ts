@@ -2,6 +2,7 @@ import { accessAsMemberOf, isBaseAccessible, isMemberAccessible } from './access
 import { CompilerBase } from './compilerBase';
 import {
   bestOf,
+  classLocation,
   compareSequences,
   type ConversionHost,
   type ConversionSequence,
@@ -49,6 +50,7 @@ import {
   CObject,
   endLifetime,
   holdValues,
+  isFirstBase,
   Liveness,
   NULL_PTR,
   outermostObject,
@@ -507,8 +509,9 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     };
   }
 
-  copyObject(expr: Expr, cls: ClassInfo): Expr {
-    if (expr.type.kind === 'class') this.checkBaseConversion(expr.type.cls, cls, expr.row);
+  copyObject(object: Expr, cls: ClassInfo): Expr {
+    if (object.type.kind === 'class') this.checkBaseConversion(object.type.cls, cls, object.row);
+    const expr = this.baseSource(object, cls);
     const candidates = this.writtenCopyConstructors(cls);
     if (candidates.length > 0) {
       const selected = this.resolve(`コピーコンストラクタ ${cls.name}`, candidates, [expr], undefined, expr.row);
@@ -535,6 +538,22 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
           ? constructElementFromRvalue(frame, type, value, destination)
           : copyAs(frame, cls, value, destination, sourceIsConst);
       },
+    };
+  }
+
+  /**
+   * The subobject of a base off an object's chain of first bases, which a copy into that base copies; an object of the
+   * class or of a class whose first bases lead to it as it is.
+   */
+  private baseSource(expr: Expr, cls: ClassInfo): Expr {
+    if (expr.type.kind !== 'class' || isFirstBase(expr.type.cls, cls)) return expr;
+    const object = this.materialize(expr);
+    return {
+      ...classLocation(object, cls),
+      type: classType(cls, isConstType(expr.type)),
+      isXvalue: object.isXvalue,
+      constantInitialization: undefined,
+      constantStringLength: undefined,
     };
   }
 
@@ -1192,7 +1211,8 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     if (operation === 'destroy' && destructor && !accessOnly) this.checkDefined(destructor, row);
     const nested = { access: cls, seen, sourceIsConst: cls.implicitCopyFromConst, requiresComplete, accessOnly };
     if (cls.base) this.checkObjectUse(classType(cls.base), operation, row, { ...nested, baseObject: cls });
-    for (const field of cls.ownFields) this.checkObjectUse(field.type, operation, row, nested);
+    for (const field of cls.ownFields)
+      this.checkObjectUse(field.type, operation, row, field.isBase ? { ...nested, baseObject: cls } : nested);
     for (const owned of cls.library?.ownedTypes ?? []) {
       const library = { seen, sourceIsConst: cls.library?.ownedCopyFromConst ?? true, requiresComplete: true };
       if (operation === 'assign' && cls.library?.elementUseOnAssignment === 'assign-and-copy')
@@ -1266,7 +1286,11 @@ export function newObject(frame: Frame, cls: ClassInfo, zeroInitialize = false, 
 export function installBaseValue(base: ClassInfo, target: CObject, initialized: CObject): void {
   if (initialized === target) return;
   target.takeMessageFrom(initialized);
-  for (const field of base.fields) target.values[field.index] = initialized.values[field.index];
+  for (const field of base.fields) {
+    const value = initialized.values[field.index];
+    target.values[field.index] = value;
+    if (value instanceof CObject) value.completeLocation = target.location(field.index);
+  }
 }
 
 function allocateObject(runtime: Frame['runtime'], cls: ClassInfo, zeroInitialize: boolean): CObject {

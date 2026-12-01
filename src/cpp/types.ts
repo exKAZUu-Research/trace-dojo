@@ -121,6 +121,8 @@ export interface FieldInfo {
   path?: readonly FieldInfo[];
   /** The width in bits of a bit-field. */
   bitWidth?: number;
+  /** Whether the member holds the subobject of a base after the first or of a virtual base. */
+  isBase?: boolean;
 }
 
 /** A base that the objects of a class hold in a member: a base after the first, or a virtual base. */

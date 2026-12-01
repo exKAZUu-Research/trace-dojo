@@ -15,6 +15,15 @@ struct Winged : virtual public Animal {
   ~Winged() override { std::cout << "~Winged\n"; }
   const char* sound() const override { return "flap"; }
 };
+struct Walker : virtual Animal {
+  void grow() { legs++; }
+};
+struct Swimmer : virtual Animal {
+  int count() const { return legs; }
+};
+struct Duck : Walker, Swimmer {
+  Duck() : Animal(2) {}
+};
 struct Bat : Mammal, Winged {
   Bat() : Animal(5) { std::cout << "Bat\n"; }
   ~Bat() override { std::cout << "~Bat\n"; }
@@ -32,6 +41,12 @@ int main() {
   }
   Mammal solo;
   std::cout << solo.legs << " " << solo.sound() << "\n";
+  {
+    Duck d;
+    d.grow();
+    const Swimmer& s = d;
+    std::cout << d.count() << " " << s.count() << " " << s.legs << "\n";
+  }
   Animal* p = new Bat;
   std::cout << p->sound() << "\n";
   delete p;
