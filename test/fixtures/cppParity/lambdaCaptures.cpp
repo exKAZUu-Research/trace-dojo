@@ -14,6 +14,17 @@ struct Counter {
 };
 auto square = [](int v) { return v * v; };
 auto makeMultiplier(int k) { return [k](int x) { return x * k; }; }
+struct Nested {
+  int n = 5;
+  int get() { return n; }
+  int run() {
+    auto outer = [this] {
+      auto inner = [this] { return this->get(); };
+      return inner();
+    };
+    return outer();
+  }
+};
 int main() {
   int a = 3, b = 4;
   auto add = [](int x, int y) { return x + y; };
@@ -51,4 +62,6 @@ int main() {
   auto corner = [=]() mutable { grid[1][1] += "!"; return grid[1][1] + std::to_string(digits[0]); };
   digits[2] = 30;
   std::cout << last() << " " << corner() << corner() << grid[1][1] << "\n";
+  Nested withNestedThis;
+  std::cout << withNestedThis.run() << "\n";
 }

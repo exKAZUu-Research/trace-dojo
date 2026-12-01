@@ -45,7 +45,7 @@ class LambdaCaptures implements CaptureLookup {
     private readonly compiler: Compiler,
     readonly closure: ClassInfo,
     private readonly enclosing: FunctionContext,
-    private readonly enclosingClass: ClassInfo | undefined,
+    readonly enclosingClass: ClassInfo | undefined,
     private readonly defaultCapture: '=' | '&' | undefined,
     private readonly thisAllowed: boolean,
     private readonly callOperatorIsConst: boolean
@@ -316,7 +316,8 @@ function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; 
   closure.row = row;
   closure.isLambda = true;
   const enclosing = compiler.context;
-  const enclosingClass = enclosing.cls;
+  // In an enclosing lambda's body, `this` is the object that lambda captured, not its closure object.
+  const enclosingClass = enclosing.captures ? enclosing.captures.enclosingClass : enclosing.cls;
   closure.outer = enclosingClass;
   const captureList = fieldOf(node, 'captures') as Syntax;
   const defaultNode = captureList.children.find((child) => child.type === 'lambda_default_capture');
