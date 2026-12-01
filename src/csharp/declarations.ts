@@ -35,7 +35,7 @@ import {
   UNARY_OPERATOR_NAMES,
 } from './natives';
 import { paramsCollectionOf } from './paramsCollections';
-import { joinPartialMembers, joinPartialType, typeNodeKey } from './partials';
+import { joinPartialMembers, joinPartialType, laterPartBases, typeNodeKey } from './partials';
 import {
   type Accessibility,
   baseTypeOf,
@@ -456,11 +456,13 @@ export class DeclarationBinder extends BinderBase {
     }
     if (baseType.symbol.kind === 'interface') {
       if (symbol.interfaces.some((existing) => sameType(existing, baseType))) {
+        if (laterPartBases.has(node)) return;
         this.error(node, 'CS0528', `'${displayType(baseType)}' は既にインターフェイス リストに存在します`);
       }
       symbol.interfaces.push(baseType);
       return;
     }
+    if (laterPartBases.has(node) && symbol.baseType && sameType(symbol.baseType, baseType)) return;
     if (this.reportsInvalidBaseClass(symbol, node, baseType, index)) return;
     symbol.baseType = baseType;
   }
