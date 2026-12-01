@@ -49,8 +49,11 @@ function applyRedirect(shell: Shell, redirect: Redirect, changed: number[]): voi
   }
   const target = openRedirectTarget(shell, redirect);
   const file = target === 'close' ? target : target.file;
-  if (redirect.fdVariable && file !== 'close') openDescriptorVariable(shell, redirect.fdVariable, file);
-  else {
+  if (redirect.fdVariable) {
+    // A target that expands to `-` closes the descriptor the variable names, as a written `-` does.
+    if (file === 'close') shell.fds.close(descriptorOfVariable(shell, redirect.fdVariable));
+    else openDescriptorVariable(shell, redirect.fdVariable, file);
+  } else {
     const sendsStandardError = target !== 'close' && target.withStandardError;
     for (const fd of sendsStandardError ? [redirect.fd, 2] : [redirect.fd]) {
       changed.push(fd);
