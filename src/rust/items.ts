@@ -815,6 +815,7 @@ function lowerImplAssocTypes(item: ImplItem, impl: ImplDef, trait: TraitRef, sco
 function checkMainSignature(item: FnItem): void {
   if (item.generics.params.length > 0) compileError(item.span, 'main 関数には型引数を書けません。');
   if (item.params.length > 0) compileError(item.span, 'main 関数には引数を書けません。');
+  if (item.isUnsafe) compileError(item.span, 'main 関数を unsafe にはできません（E0580）。');
   if (item.isAsync) compileError(item.span, 'main 関数を async にはできません（E0752）。');
 }
 
