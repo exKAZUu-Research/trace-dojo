@@ -1,4 +1,5 @@
 import { FileSystemError, type FileSystemErrorCode } from '../../interpreter/programIo';
+import { PANIC, panic } from '../arith';
 import type { Frame } from '../runtime';
 import { known, type NativeCall, runtime, type SemaApi, type TExpr } from '../semaBase';
 import {
@@ -13,6 +14,7 @@ import {
   type Type,
   U8,
   USIZE,
+  VOID,
 } from '../types';
 import { ErrorValue, NULL, type Pointer, Slice, type Value, ZStruct } from '../values';
 import { allocatingWriter, freeWriter, ownWriterSlice } from './allocatingWriter';
@@ -176,7 +178,21 @@ addMembers(READER, {
   Error: typeMember(() => READ_ERROR),
   DelimiterError: typeMember(() => DELIMITER_ERROR),
   LimitedAllocError: typeMember(() => LIMITED_ALLOC_ERROR),
-  // Zig's exclusive take leaves the delimiter to the next read.
+  toss: receiverMethod(
+    'Reader.toss',
+    pointerTo(READER, false),
+    (sema, call) => receiverAddress(sema, call, READER),
+    [USIZE],
+    VOID,
+    (_frame, target, [count]) => {
+      const slots = ((target as Pointer).load() as ZStruct).slots as ReaderSlots;
+      const next = BigInt(slots[3]) + (count as bigint);
+      if (next > UNLIMITED) panic(PANIC.overflow);
+      if (next > BigInt(slots[4])) panic(PANIC.unreachable);
+      slots[3] = Number(next);
+      return;
+    }
+  ),
   takeDelimiterExclusive: delimiterMethod(
     'takeDelimiterExclusive',
     errorUnionOf(DELIMITER_ERROR, SLICE),
