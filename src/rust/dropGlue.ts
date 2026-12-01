@@ -1,6 +1,7 @@
 import { LIMITS } from '../interpreter/limits';
-import { normalize } from './infer';
-import { type AdtDef, childTypes, type ClosureType, type ImplDef, shallow, type Type, type TypeParam } from './types';
+import { isPseudo, normalize } from './infer';
+import { typeIdentity } from './runtimeTypes';
+import { type AdtDef, childTypes, type ClosureType, type ImplDef, shallow, substitute, type Type } from './types';
 
 /**
  * The parts of a value whose drop uses what they borrow: an `impl Trait`, a `dyn` in a `Box`, and what runs a `Drop`
@@ -19,7 +20,7 @@ export function dropSlots(type: Type, dropImpls: ReadonlySet<AdtDef>, proj: stri
     const target = normalize(shallow(t.args[0]));
     return target.kind === 'dyn' ? [proj] : slots(target, [...proj, '#']);
   }
-  return new DropLiveness(dropImpls).owns(t) ? [proj] : [];
+  return new DropLiveness(dropImpls, 'liveness').owns(t) ? [proj] : [];
 }
 
 /** The types of what a closure owns: the variables (or their parts) it captures by value. */
@@ -32,27 +33,52 @@ class DropLiveness {
   private cycleVisits = 0;
   private readonly states = new Map<AdtDef, Map<string, boolean | 'active'>>();
 
-  constructor(private readonly dropImpls: ReadonlySet<AdtDef>) {}
+  constructor(
+    private readonly dropImpls: ReadonlySet<AdtDef>,
+    private readonly mode: 'liveness' | 'glue'
+  ) {}
 
-  owns(type: Type, params: ReadonlyMap<TypeParam, boolean> = new Map(), depth = 0): boolean {
+  owns(type: Type, depth = 0): boolean {
     if (--this.remaining < 0 || depth >= LIMITS.maxCallDepth) return true;
-    const t = normalize(shallow(type));
-    if (t.kind === 'param') return params.get(t.param) ?? false;
+    const raw = shallow(type);
+    if (raw.kind === 'adt' && isPseudo(raw.def) && !this.canNormalize(raw, depth)) return true;
+    const t = normalize(raw);
     if (t.kind === 'ref' || t.kind === 'fn') return false;
     if (t.kind === 'opaque' || t.kind === 'dyn') return true;
-    const inner = (part: Type): boolean => this.owns(part, params, depth + 1);
+    const inner = (part: Type): boolean => this.owns(part, depth + 1);
     if (t.kind === 'closure') return valueCaptures(t.closure).some(inner);
-    if (t.kind === 'array' && t.len === 0) return false;
+    if (t.kind === 'array' && t.len === 0 && this.mode === 'liveness') return false;
+    if (t.kind === 'slice' && this.mode === 'glue') return false;
     if (t.kind !== 'adt') return childTypes(t).some(inner);
-    // An unresolved associated type can own a destructor even if its type arguments only borrow.
-    if (t.def.projection || this.dropImpls.has(t.def)) return true;
-    if (t.def.builtin) return GUARDS.has(t.def.builtin) || t.args.some(inner);
-    return this.ownsField(t.def, t.args.map(inner), depth + 1);
+    return this.ownsAdt(t, depth);
   }
 
-  private ownsField(def: AdtDef, args: boolean[], depth: number): boolean {
-    // Equal argument liveness gives the same answer, even when recursive fields nest their concrete types differently.
-    const key = args.map(Number).join('');
+  private ownsAdt(t: Type & { kind: 'adt' }, depth: number): boolean {
+    // An unresolved associated type can own a destructor even if its type arguments only borrow.
+    if (t.def.projection || this.dropImpls.has(t.def)) return true;
+    if (t.def.builtin) {
+      const owning = this.mode === 'glue' ? OWNING : GUARDS;
+      return owning.has(t.def.builtin) || t.args.some((part) => this.owns(part, depth + 1));
+    }
+    return this.ownsField(t.def, t.args, depth + 1);
+  }
+
+  private canNormalize(type: Type, depth: number): boolean {
+    if (--this.remaining < 0 || depth >= LIMITS.maxCallDepth) return false;
+    const t = shallow(type);
+    const fits = (child: Type): boolean => this.canNormalize(child, depth + 1);
+    if (t.kind === 'dyn') {
+      if (t.trait.item && !fits(t.trait.item)) return false;
+      if (t.trait.fnSig && !fits(t.trait.fnSig.ret)) return false;
+      for (const value of t.trait.assoc?.values() ?? []) if (!fits(value)) return false;
+    }
+    return childTypes(t).every(fits);
+  }
+
+  private ownsField(def: AdtDef, args: Type[], depth: number): boolean {
+    if (args.length > this.remaining) return true;
+    this.remaining -= args.length;
+    const key = args.map(typeIdentity).join(',');
     const states = this.states.get(def) ?? new Map<string, boolean | 'active'>();
     const previous = states.get(key);
     if (previous === 'active') {
@@ -64,7 +90,12 @@ class DropLiveness {
     this.states.set(def, states);
     const cycleVisits = this.cycleVisits;
     const params = new Map(def.params.map((param, index) => [param, args[index]]));
-    const live = def.variants.some((variant) => variant.fields.some((field) => this.owns(field.type, params, depth)));
+    const live = def.variants.some((variant) =>
+      variant.fields.some(({ type }) => {
+        if (params.size > 0 && !this.canNormalize(type, depth)) return true;
+        return this.owns(substitute(type, params), depth);
+      })
+    );
     // A cycle may lead back to an ancestor whose other fields have yet to be visited.
     if (live || cycleVisits === this.cycleVisits) states.set(key, live);
     else states.delete(key);
@@ -86,19 +117,8 @@ export function dropImplTypes(impls: readonly ImplDef[]): Set<AdtDef> {
  * Whether a value of a type owns something its drop frees or has a `Drop` impl (`dropImpls`), so that rustc drops it
  * with a `Drop` terminator.
  */
-export function hasDropGlue(type: Type, dropImpls: ReadonlySet<AdtDef>, visited = new Set<AdtDef>()): boolean {
-  const t = normalize(shallow(type));
-  if (t.kind === 'dyn' || t.kind === 'opaque') return true;
-  const inner = (part: Type): boolean => hasDropGlue(part, dropImpls, visited);
-  if (t.kind === 'tuple' || t.kind === 'array') return childTypes(t).some(inner);
-  if (t.kind === 'closure') return valueCaptures(t.closure).some(inner);
-  if (t.kind !== 'adt') return false;
-  if (t.def.projection || OWNING.has(t.def.builtin ?? '') || dropImpls.has(t.def)) return true;
-  if (t.args.some(inner)) return true;
-  // Only a program's type can hold itself through its fields; std's (`Option<Option<String>>`) are walked each time.
-  if (t.def.builtin || visited.has(t.def)) return false;
-  visited.add(t.def);
-  return t.def.variants.some((variant) => variant.fields.some((field) => inner(field.type)));
+export function hasDropGlue(type: Type, dropImpls: ReadonlySet<AdtDef>): boolean {
+  return new DropLiveness(dropImpls, 'glue').owns(type);
 }
 
 /**
