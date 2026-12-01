@@ -25,7 +25,7 @@ export class ExtendedPattern {
 }
 
 class ExtendedMatch {
-  /** The ends of each group's alternatives by start position, which `*(...)` and `!(...)` revisit. */
+  /** The ends of an `!(...)` group's alternatives by start position, which later starts revisit. */
   private readonly groupEnds = new Map<ExtendedNode, Map<number, Set<number>>>();
 
   constructor(
@@ -50,15 +50,14 @@ class ExtendedMatch {
         positions = new Set(this.positionsFrom(earliest));
         continue;
       }
-      // An `@(...)` or `?(...)` group ends where one of its alternatives does from any of the positions, which each
-      // alternative works out for all of them at once.
-      if (node.kind === 'group' && (node.operator === '@' || node.operator === '?')) {
+      // A group other than `!(...)` ends where its alternatives do from any of the positions, which each alternative
+      // works out for all of them at once; `*(...)` and `+(...)` repeat that from the positions newly reached.
+      if (node.kind === 'group' && node.operator !== '!') {
         this.spend();
-        const next = new Set(node.operator === '?' ? positions : []);
-        for (const alternative of node.alternatives) {
-          for (const end of this.sequenceEndsFrom(alternative, positions)) next.add(end);
-        }
-        positions = next;
+        const once = this.alternativesEndFrom(node, positions);
+        if (node.operator === '@') positions = once;
+        else if (node.operator === '?') positions = new Set([...positions, ...once]);
+        else positions = this.repeatedFrom(node, node.operator === '*' ? new Set([...positions, ...once]) : once);
         if (positions.size === 0) break;
         continue;
       }
@@ -72,58 +71,44 @@ class ExtendedMatch {
     return positions;
   }
 
+  private alternativesEndFrom(node: Extract<ExtendedNode, { kind: 'group' }>, positions: Set<number>): Set<number> {
+    const ends = new Set<number>();
+    for (const alternative of node.alternatives) {
+      for (const end of this.sequenceEndsFrom(alternative, positions)) ends.add(end);
+    }
+    return ends;
+  }
+
+  /** The positions `reached` and every one further repetitions of the group's alternatives reach from them. */
+  private repeatedFrom(node: Extract<ExtendedNode, { kind: 'group' }>, reached: Set<number>): Set<number> {
+    let frontier = reached;
+    while (frontier.size > 0) {
+      const next = new Set<number>();
+      for (const end of this.alternativesEndFrom(node, frontier)) {
+        if (!reached.has(end)) {
+          reached.add(end);
+          next.add(end);
+        }
+      }
+      frontier = next;
+    }
+    return reached;
+  }
+
+  /** Where a character or an `!(...)` group starting at `start` can end; the other elements are matched by sets. */
   private nodeEnds(node: ExtendedNode, start: number): Iterable<number> {
     this.spend();
-    switch (node.kind) {
-      case 'character': {
-        return start < this.limit && node.matcher.matches(this.chars[start]) ? [start + 1] : [];
-      }
-      case 'star': {
-        return this.positionsFrom(start);
-      }
-      case 'group': {
-        return this.groupMatchEnds(node, start);
-      }
+    if (node.kind === 'character') {
+      return start < this.limit && node.matcher.matches(this.chars[start]) ? [start + 1] : [];
     }
+    if (node.kind === 'star') return this.positionsFrom(start);
+    // `!(...)` matches any text that none of its alternatives matches.
+    const once = this.alternativeEnds(node, start);
+    return this.positionsFrom(start).filter((end) => !once.has(end));
   }
 
   private positionsFrom(start: number): number[] {
     return Array.from({ length: this.limit - start + 1 }, (_, offset) => start + offset);
-  }
-
-  private groupMatchEnds(node: Extract<ExtendedNode, { kind: 'group' }>, start: number): Iterable<number> {
-    const once = this.alternativeEnds(node, start);
-    switch (node.operator) {
-      case '@': {
-        return once;
-      }
-      case '?': {
-        return new Set([start, ...once]);
-      }
-      case '*': {
-        return this.repeated(node, new Set([start]));
-      }
-      case '+': {
-        return this.repeated(node, once);
-      }
-      case '!': {
-        return this.positionsFrom(start).filter((end) => !once.has(end));
-      }
-    }
-  }
-
-  /** The positions reached from `from` by repeating a group's alternatives any number of times. */
-  private repeated(node: ExtendedNode & { kind: 'group' }, from: Set<number>): Set<number> {
-    const reached = new Set(from);
-    const pending = [...from];
-    for (let position = pending.pop(); position !== undefined; position = pending.pop()) {
-      for (const end of this.alternativeEnds(node, position)) {
-        if (reached.has(end)) continue;
-        reached.add(end);
-        pending.push(end);
-      }
-    }
-    return reached;
   }
 
   private alternativeEnds(node: ExtendedNode & { kind: 'group' }, start: number): Set<number> {
