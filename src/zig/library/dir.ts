@@ -314,6 +314,7 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       (frame, dir, [, path, buffer]) => {
         const destination = buffer as Slice;
         const bytes = wholeFileBytes(frame, joined(dir, text(path, frame))).subarray(0, destination.length);
+        frame.runtime.spend(bytes.length);
         for (const [index, byte] of bytes.entries()) destination.set(index, BigInt(byte));
         return new Slice(destination.target, destination.start, bytes.length);
       }
