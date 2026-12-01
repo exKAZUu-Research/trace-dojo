@@ -22,4 +22,5 @@ int main() {
   printf("%d %d\n", m == &P::y, m != nullptr);
   int P::*none = nullptr;
   printf("%d %zu %zu\n", none == nullptr, sizeof(m), sizeof(f));
+  if (f && !none) printf("%d %d\n", none ? 1 : 2, (p.*f)());
 }

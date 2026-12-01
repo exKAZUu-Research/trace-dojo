@@ -2222,7 +2222,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         const v = run(frame);
         return v !== 0 && v !== 0n;
       };
-    if (type.kind === 'pointer' || type.kind === 'nullptr') return (frame) => !(run(frame) as Ptr).isNull;
+    if (type.kind === 'pointer' || type.kind === 'nullptr' || type.kind === 'memberPointer')
+      return (frame) => !(run(frame) as Ptr | MemberPointer).isNull;
     if (type.kind === 'class' && !type.cls.library) {
       // A condition converts to `bool` contextually, which may use an explicit conversion function.
       const conversion = implicitConversion(this, expr, BOOL, true, true);
