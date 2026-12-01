@@ -367,6 +367,9 @@ export function declareFunctionTemplate(
   const name = compiler.plainName(nameNode);
   if (parameters.length === 0 || nameNode.type === 'template_function') {
     const pattern = compiler.functionTemplateNamed(name, owner, nameNode.row);
+    // A specialization's arguments are matched against an instance's without binding a pack's elements.
+    if (pattern.parameters.some((parameter) => parameter.isPack))
+      return compiler.unsupported(node.row, `可変長の関数テンプレート ${name} の明示的特殊化`);
     pattern.specializations.push(node);
     return;
   }
@@ -626,6 +629,8 @@ function defineTemplateMember(
     const cls = compiler.resolveScope(scope);
     if (cls.kind !== 'class') return compiler.error(node.row, `${scope.text} はクラスではありません。`);
     const name = compiler.plainName(fieldOf(qualified, 'name') as Syntax);
+    if (parameters.length === 0)
+      return compiler.unsupported(node.row, `メンバ関数テンプレート ${cls.cls.name}::${name} の明示的特殊化`);
     const pattern = compiler.functionTemplateIfAny(name, cls.cls, parameters, node);
     if (!pattern)
       return compiler.error(node.row, `${cls.cls.name} にメンバ関数テンプレート ${name} は宣言されていません。`);
