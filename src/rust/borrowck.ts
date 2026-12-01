@@ -381,14 +381,11 @@ export class BorrowChecker {
     // A false guard passes the value on to the later arms, which see what the guard did but no move by the pattern.
     let next = afterScrutinee;
     for (const arm of expr.arms) {
-      const bound = this.bindPattern(arm.pattern, expr.scrutinee, next);
+      const { bound, moves } = this.preparePattern(arm.pattern, expr.scrutinee, next);
       const { armState, failed } = this.guard(arm, bound);
-      result = join(result, this.expr(arm.body, armState, 'move'));
-      if (arm.guard) {
-        const passed = new Map(failed);
-        for (const [local, varState] of next) if (bound.get(local) !== varState) passed.set(local, varState);
-        next = join(next, passed);
-      }
+      const taken = this.applyPatternMoves(armState, moves, expr.scrutinee.span);
+      result = join(result, this.expr(arm.body, taken, 'move'));
+      if (arm.guard) next = join(next, failed);
     }
     return expr.arms.length === 0 ? afterScrutinee : result;
   }
@@ -539,14 +536,17 @@ export class BorrowChecker {
   }
 
   /** Binds a pattern's variables, moving the parts of a place they bind by value. */
-  // code-gauge-allow functionCognitiveComplexity -- Pattern matching coordinates reads, partial moves and new bindings.
   private bindPattern(pattern: Pattern, scrutinee: Expr, state: State): State {
+    const { bound, moves } = this.preparePattern(pattern, scrutinee, state);
+    return this.applyPatternMoves(bound, moves, scrutinee.span);
+  }
+
+  private preparePattern(pattern: Pattern, scrutinee: Expr, state: State): { bound: State; moves: PlacePath[] } {
     const place = this.placeOf(scrutinee);
     if (pattern.kind === 'wild') {
       if (this.constContext && !place) this.checkTemporaryDrop(scrutinee, state);
-      return state;
+      return { bound: state, moves: [] };
     }
-    let current = state;
     const moved = this.movedParts(pattern);
     const known = this.constantValue(scrutinee, state);
     const bindings = this.constContext ? ConstLint.bindingsOf(pattern, known, this.annotations) : undefined;
@@ -563,12 +563,13 @@ export class BorrowChecker {
         );
       }
     }
-    if (place && place.root.mode === 'move') {
-      for (const path of moved) {
-        current = this.markMoved(current, { ...place, path: `${place.path}${path}` }, scrutinee.span, false);
-      }
-    }
-    return this.bindValue(pattern, current, bindings);
+    const moves = place?.root.mode === 'move' ? moved.map((path) => ({ ...place, path: place.path + path })) : [];
+    return { bound: this.bindValue(pattern, state, bindings), moves };
+  }
+
+  private applyPatternMoves(state: State, moves: PlacePath[], span: Span): State {
+    for (const place of moves) state = this.markMoved(state, place, span, false);
+    return state;
   }
 
   /** Binds a pattern's variables to a value that it destructures, as every pattern does after reading its place. */
