@@ -9489,6 +9489,26 @@ fn main() {
   });
 });
 
+test('requires sendable, shareable, owned custom Rust I/O errors and accepts borrowed text', () => {
+  for (const [declaration, errorType, value, result] of [
+    ['struct E(std::rc::Rc<i32>);', 'E', 'E(std::rc::Rc::new(1))', 'compileError'],
+    ["struct E<'a>(&'a str);", "E<'_>", 'E(text.as_str())', 'compileError'],
+    ["struct E<'a>(&'a str);", "E<'_>", 'E("static")', 'executed'],
+  ]) {
+    const program = `use std::fmt;
+#[derive(Debug)]
+${declaration}
+impl fmt::Display for ${errorType} {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "error") }
+}
+impl std::error::Error for ${errorType} {}
+fn main() { let text = String::from("local"); let _error = std::io::Error::other(${value}); }`;
+    expect(executeProgram('rust', program)).toMatchObject({ kind: result });
+  }
+  const text = 'let error = { let s = String::from("local"); std::io::Error::other(s.as_str()) }; println!("{error}");';
+  expect(executeProgram('rust', rustMain(text))).toMatchObject({ kind: 'executed', stdout: 'local\n' });
+});
+
 test('diagnoses futures borrowing an async closure’s owned capture before executing it', () => {
   const program = `struct D(String);
 impl D { fn len(&self) -> usize { self.0.len() } }

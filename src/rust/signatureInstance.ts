@@ -19,7 +19,17 @@ import {
   type RVar,
   type Subst,
 } from './regions';
-import { childTypes, type FnDef, shallow, type TraitRef, type Type, type TypeParam, UNIT } from './types';
+import {
+  childTypes,
+  type FnDef,
+  REF_STR,
+  sameType,
+  shallow,
+  type TraitRef,
+  type Type,
+  type TypeParam,
+  UNIT,
+} from './types';
 
 export interface Regions {
   readonly fresh: () => RVar;
@@ -414,8 +424,7 @@ export class SignatureInstance {
       const outlived = this.lifetimeBounds(param).map((name) => this.lifetime(name));
       const bounds = [...param.bounds, ...extra];
       const typeArg = this.typeArgs[fn.params.indexOf(param)];
-      const isStatic = bounds.some((bound) => bound.trait.builtin === 'Static');
-      if (isStatic && !declaredStatic(typeArg)) outlived.push(this.staticRegion());
+      if (requiresStatic(bounds, typeArg) && !declaredStatic(typeArg)) outlived.push(this.staticRegion());
       for (const bound of bounds.filter(({ trait }) => trait.builtin !== 'Static')) {
         if (bound.fnSig) this.relateClosureBound(bound.fnSig, typeArg, layout, applyClosure);
         else this.relateBoundArgs(bound, layout);
@@ -674,6 +683,13 @@ function namesLifetime(type: Type): boolean {
   if (type.kind === 'tuple') return type.elems.some(namesLifetime);
   if (type.kind === 'array' || type.kind === 'slice') return namesLifetime(type.elem);
   return false;
+}
+
+function requiresStatic(bounds: TraitRef[], type: Type): boolean {
+  return bounds.some(
+    ({ trait }) =>
+      trait.builtin === 'Static' || (trait.builtin === 'IntoBoxedError' && !sameType(normalize(shallow(type)), REF_STR))
+  );
 }
 
 /** Whether a type argument is `'static` by an associated type's declaration (`type R: 'static;`) that it projects. */

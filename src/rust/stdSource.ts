@@ -2054,7 +2054,7 @@ pub mod pseudo {
     impl IntoBoxedError for &str {}
     impl IntoBoxedError for super::string::String {}
     impl IntoBoxedError for Box<dyn super::error::Error + Send + Sync> {}
-    impl<E: super::error::Error> IntoBoxedError for E {}
+    impl<E: super::error::Error + Send + Sync + 'static> IntoBoxedError for E {}
     pub trait Integer {}
     pub trait SignedInteger {}
     pub trait UnsignedInteger {}
