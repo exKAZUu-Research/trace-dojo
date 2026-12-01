@@ -10,6 +10,7 @@ import type {
   ExtensionMember,
   FieldDeclaration,
   IndexerDeclaration,
+  MemberDeclaration,
   MethodDeclaration,
   Modifiers,
   NamespaceDeclaration,
@@ -131,6 +132,7 @@ export class DeclarationBinder extends BinderBase {
     // Usings resolve once every namespace exists, since a using may name a namespace declared later.
     if (!isLibrary && unit.options) this.implicitUsings = unit.options.implicitUsings;
     for (const type of declared) this.importInto(type.context, this.namespaceUsings.get(type) ?? [], unit.usings);
+    for (const part of this.unimportedParts.splice(0)) this.importInto(part.context, part.usingChain, unit.usings);
     for (const type of declared) this.resolveBases(type);
     this.breakInheritanceCycles(declared);
     const ordered = this.orderByInheritance(declared);
@@ -219,6 +221,13 @@ export class DeclarationBinder extends BinderBase {
 
   /** The `using` directives of the namespaces around each type, outermost first. */
   private readonly namespaceUsings = new Map<DeclaredType, UsingLevel[]>();
+  /**
+   * The context of each later part of a partial type, by its members and its base list, since each part's names resolve
+   * with the usings of its own namespace declarations.
+   */
+  private readonly partContexts = new WeakMap<object, TypeContext>();
+  /** The later parts' contexts that the unit being declared has yet to import its usings into. */
+  private readonly unimportedParts: { context: TypeContext; usingChain: UsingLevel[] }[] = [];
 
   private collectMembers(
     members: (TypeDeclaration | NamespaceDeclaration)[],
@@ -365,7 +374,10 @@ export class DeclarationBinder extends BinderBase {
       return true;
     }
     joinPartialType(first.declaration, declaration, (position, code, message) => this.error(position, code, message));
-    this.collectAttributes(declaration.attributes, typeTarget(declaration), first.symbol, first.context, {
+    const context: TypeContext = { ...first.context, usings: [] };
+    this.unimportedParts.push({ context, usingChain });
+    for (const part of [declaration.bases, ...declaration.members]) this.partContexts.set(part, context);
+    this.collectAttributes(declaration.attributes, typeTarget(declaration), first.symbol, context, {
       type: first.symbol,
     });
     for (const member of declaration.members) {
@@ -411,8 +423,9 @@ export class DeclarationBinder extends BinderBase {
     // Each part's list is checked as written, and a base that another part names too is the same base.
     for (const [part, nodes] of [declaration.bases, ...(declaration.laterPartBases ?? [])].entries()) {
       const own: BaseListPart = { isLater: part > 0, interfaces: [], hasClass: false };
+      const partContext = this.partContexts.get(nodes) ?? context;
       for (const [index, node] of nodes.entries())
-        this.addBase(symbol, node, this.resolveType(node, context), index, own);
+        this.addBase(symbol, node, this.resolveType(node, partContext), index, own);
     }
     if (symbol.kind === 'struct') symbol.baseType = this.wellKnown.valueType;
     else if (symbol.kind === 'class' && !symbol.baseType && symbol !== this.library.specials.get('object'))
@@ -740,49 +753,58 @@ export class DeclarationBinder extends BinderBase {
         (member, node) => this.partialParameterKey(type, member, node)
       );
     if (declaration.primaryParameters) this.declarePrimaryParameters(type);
-    for (const member of declaration.members) {
-      switch (member.kind) {
-        case 'field': {
-          for (const declarator of member.declarators) this.declareField(type, member, declarator);
-          break;
-        }
-        case 'event': {
-          for (const declarator of member.declarators) this.declareEvent(type, member, declarator);
-          break;
-        }
-        case 'eventAccessors': {
-          this.declareEventAccessors(type, member);
-          break;
-        }
-        case 'method': {
-          this.declareMethodMember(type, member);
-          break;
-        }
-        case 'constructor': {
-          this.declareConstructor(type, member);
-          break;
-        }
-        case 'destructor': {
-          if (symbol.kind !== 'class') this.error(member, 'CS0575', 'クラスのみがデストラクターを含むことができます');
-          break;
-        }
-        case 'property':
-        case 'indexer': {
-          this.declareProperty(type, member);
-          break;
-        }
-        case 'operator': {
-          this.declareOperator(type, member);
-          break;
-        }
-        case 'type': {
-          break;
-        }
-      }
-    }
+    for (const member of declaration.members) this.declareMember(this.partOf(type, member), member);
     if (!this.isLibraryUnit) this.checkOperatorPairs(symbol);
     if (symbol.isRecord) this.declareRecordMembers(type);
     this.declareImplicitConstructors(type);
+  }
+
+  /** A type as the part that declares a member sees it, whose usings may be its own. */
+  private partOf(type: DeclaredType, member: MemberDeclaration): DeclaredType {
+    const context = this.partContexts.get(member);
+    return context ? { ...type, context } : type;
+  }
+
+  private declareMember(type: DeclaredType, member: MemberDeclaration): void {
+    const { symbol } = type;
+    switch (member.kind) {
+      case 'field': {
+        for (const declarator of member.declarators) this.declareField(type, member, declarator);
+        break;
+      }
+      case 'event': {
+        for (const declarator of member.declarators) this.declareEvent(type, member, declarator);
+        break;
+      }
+      case 'eventAccessors': {
+        this.declareEventAccessors(type, member);
+        break;
+      }
+      case 'method': {
+        this.declareMethodMember(type, member);
+        break;
+      }
+      case 'constructor': {
+        this.declareConstructor(type, member);
+        break;
+      }
+      case 'destructor': {
+        if (symbol.kind !== 'class') this.error(member, 'CS0575', 'クラスのみがデストラクターを含むことができます');
+        break;
+      }
+      case 'property':
+      case 'indexer': {
+        this.declareProperty(type, member);
+        break;
+      }
+      case 'operator': {
+        this.declareOperator(type, member);
+        break;
+      }
+      case 'type': {
+        break;
+      }
+    }
   }
 
   /**
