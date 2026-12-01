@@ -512,13 +512,13 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   copyObject(object: Expr, cls: ClassInfo): Expr {
     if (object.type.kind === 'class') this.checkBaseConversion(object.type.cls, cls, object.row);
     const expr = this.baseSource(object, cls);
+    const type = classType(cls);
+    const movesSource = isMovable(expr);
     const candidates = this.writtenCopyConstructors(cls);
-    if (candidates.length > 0) {
+    if (candidates.length > 0 && !(movesSource && cls.hasDefaultedMoveConstructor)) {
       const selected = this.resolve(`コピーコンストラクタ ${cls.name}`, candidates, [expr], undefined, expr.row);
       return this.constructWith(cls, selected, [expr], expr.row);
     }
-    const type = classType(cls);
-    const movesSource = (!expr.isLvalue || expr.isXvalue === true) && !isConstType(expr.type);
     if (movesSource) this.checkMoveOperation(type, 'copy', expr.row, { access: this.accessClass, seen: new Set() });
     else this.checkCopySource(type, expr);
     const source = this.rvalue(expr);
@@ -1120,7 +1120,9 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     sourceIsConst = true
   ): void {
     const context: ObjectUseContext = { seen: new Set(), sourceIsConst, requiresComplete: true };
-    if (operation === 'assign' || operation === 'move-assign') this.checkLibraryAssignment(type, row);
+    const movesByDefault = operation === 'move-assign' && type.kind === 'class' && type.cls.hasDefaultedMoveAssignment;
+    if ((operation === 'assign' || operation === 'move-assign') && !movesByDefault)
+      this.checkLibraryAssignment(type, row);
     if (operation === 'move' || operation === 'move-assign') {
       this.checkMoveOperation(type, operation === 'move' ? 'copy' : 'assign', row, context);
       return;
@@ -1270,6 +1272,11 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     }
     return true;
   }
+}
+
+/** Whether an expression designates an object that initialization or assignment from it may move from. */
+export function isMovable(expr: Expr): boolean {
+  return (!expr.isLvalue || expr.isXvalue === true) && !isConstType(expr.type);
 }
 
 /** A new object of a class, whose members its constructor initializes. */

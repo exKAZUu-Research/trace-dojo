@@ -228,7 +228,7 @@ export function moveConstruction(type: ClassType): MoveConstruction {
   if (cls.library?.aggregateArray) return { kind: 'array', array: cls.library.aggregateArray };
   const constructor = writtenMove(cls, cls.constructors);
   if (constructor) return { kind: 'program', constructor };
-  return { kind: canMoveFields(cls) ? 'members' : 'copy' };
+  return { kind: canMoveFields(cls) || cls.hasDefaultedMoveConstructor ? 'members' : 'copy' };
 }
 
 function canCopyWithoutThrow(type: Type): boolean {
@@ -478,7 +478,7 @@ export function moveValue(frame: Frame, type: Type, target: Value, source: Value
     withTemporaries(frame, () =>
       invoke(frame, assignment, [(source as CObject).receiver()], (target as CObject).receiver(), cls.row)
     );
-  } else if (canMoveFields(cls)) {
+  } else if (canMoveFields(cls) || cls.hasDefaultedMoveAssignment) {
     const to = target as CObject;
     const from = source as CObject;
     if (cls.base) moveValue(frame, classType(cls.base), to, from);

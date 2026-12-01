@@ -48,7 +48,7 @@ import {
   numberLiteral,
   utf8,
 } from './literals';
-import { constructArray, initializeAt, invoke, ObjectCompiler, zeroOf } from './objectCompiler';
+import { constructArray, initializeAt, invoke, isMovable, ObjectCompiler, zeroOf } from './objectCompiler';
 import { hasUserType, memberOperators, overloadedOperator, withOverloads } from './operatorOverloads';
 import { expandPacks, PACK_ELEMENT, packElements, packsIn, withPackElement } from './packs';
 import { erasePointee, recoverPointee } from './pointerCasts';
@@ -1740,7 +1740,14 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   // code-gauge-allow functionNcss -- Both assignments share storage tracking and preserve C++ operand order.
   assign(operator: string, target: Expr, source: Expr, row: number): Expr {
     if (target.type.kind === 'class' && !target.type.cls.library) {
-      const overloaded = overloadedOperator(this, operator, [target, source], row);
+      const { cls } = target.type;
+      const movesDefaulted =
+        operator === '=' &&
+        cls.hasDefaultedMoveAssignment &&
+        source.type.kind === 'class' &&
+        source.type.cls.isDerivedFrom(cls) &&
+        isMovable(source);
+      const overloaded = movesDefaulted ? undefined : overloadedOperator(this, operator, [target, source], row);
       if (overloaded) return overloaded.expr;
     } else if (hasUserType(source.type) || (target.type.kind === 'int' && target.type.enumeration)) {
       const overloaded = overloadedOperator(this, operator, [target, source], row);
@@ -1806,10 +1813,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   private assignObject(target: Expr, source: Expr, row: number): Expr {
     this.checkAssignable(target, row, '=');
     const cls = (target.type as Extract<Type, { kind: 'class' }>).cls;
-    if (cls.isAssignmentDeleted)
-      return this.error(row, `${cls.name} のオブジェクトには代入できません（代入演算子が削除されています）。`);
     const bound = this.convert(source, { kind: 'reference', to: classType(cls, true) }, row);
     const moves = bound.isXvalue && !isConstType(bound.type);
+    if (cls.isAssignmentDeleted && !(moves && cls.hasDefaultedMoveAssignment))
+      return this.error(row, `${cls.name} のオブジェクトには代入できません（代入演算子が削除されています）。`);
     this.requireObjectUse(target.type, moves ? 'move-assign' : 'assign', row);
     const location = target.run;
     return {
@@ -3155,7 +3162,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (args.length === 1 && args[0].type.kind === 'class' && args[0].type.cls.isDerivedFrom(cls) && !isBraced) {
       const source = args[0];
       if (source.type.kind === 'class' && source.type.cls === cls && source.isTemporaryObject) return source;
-      if (cls.constructors.every((ctor) => ctor.native !== undefined || !isCopyConstructor(ctor, cls)))
+      if (
+        cls.constructors.every((ctor) => ctor.native !== undefined || !isCopyConstructor(ctor, cls)) ||
+        (cls.hasDefaultedMoveConstructor && isMovable(source))
+      )
         return this.copyObject(source, cls);
     }
     if (cls.constructors.length === 0 && !cls.library) {

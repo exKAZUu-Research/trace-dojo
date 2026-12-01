@@ -11,6 +11,22 @@ struct Buffer {
   Buffer& operator=(Buffer&& o) noexcept { data = std::move(o.data); name = std::move(o.name); std::cout << "move-assign\n"; return *this; }
   Buffer& operator=(const Buffer& o) { data = o.data; name = o.name; std::cout << "copy-assign\n"; return *this; }
 };
+struct Handle {
+  std::vector<int> items{4};
+  Handle() = default;
+  Handle(const Handle&) = delete;
+  Handle& operator=(const Handle&) = delete;
+  Handle(Handle&&) = default;
+  Handle& operator=(Handle&&) = default;
+};
+struct Logged {
+  int n = 1;
+  Logged() = default;
+  Logged(const Logged& o) : n(o.n + 10) { std::cout << "logged copy\n"; }
+  Logged(Logged&&) = default;
+  Logged& operator=(Logged&&) = default;
+  Logged& operator=(const Logged&) = default;
+};
 void take(std::string&& s) { std::cout << "rvalue " << s << "\n"; }
 void take(const std::string& s) { std::cout << "lvalue " << s << "\n"; }
 template <class T> void relay(T&& x) { take(std::forward<T>(x)); }
@@ -38,4 +54,18 @@ int main() {
   std::cout << v[0] << "[" << t << "]\n";
   Buffer m = make();
   std::cout << m.name << "\n";
+  Handle h1;
+  Handle h2 = std::move(h1);
+  Handle h3;
+  h3 = std::move(h2);
+  std::vector<Handle> handles;
+  handles.push_back(std::move(h3));
+  std::cout << h1.items.size() << h2.items.size() << handles[0].items[0] << "\n";
+  Logged l1;
+  l1.n = 5;
+  Logged l2 = std::move(l1);
+  Logged l3 = l2;
+  Logged l4;
+  l4 = std::move(l3);
+  std::cout << l2.n << " " << l4.n << "\n";
 }

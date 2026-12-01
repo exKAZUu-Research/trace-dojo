@@ -1185,8 +1185,13 @@ export class Compiler extends CoroutineCompiler {
       fn.isDefaulted = true;
       fn.isDefined = true;
       this.checkDefaultable(cls, fn, node.row);
-      // A defaulted copy constructor or copy assignment behaves as the implicit one, which the class keeps.
+      // A defaulted copy or move operation behaves as the implicit one, which the class keeps.
       if ((isConstructor && fn.params.length > 0) || rawName === 'operator=') {
+        const [param] = fn.params;
+        if (param?.type.kind === 'reference' && param.type.isRvalue) {
+          if (isConstructor) cls.hasDefaultedMoveConstructor = true;
+          else cls.hasDefaultedMoveAssignment = true;
+        }
         cls.declaresConstructor ||= isConstructor;
         return fn;
       }
