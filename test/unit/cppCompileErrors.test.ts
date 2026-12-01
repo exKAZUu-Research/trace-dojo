@@ -313,6 +313,16 @@ int main() { return f<int>(); }`;
   });
 });
 
+test('rejects a template template parameter', () => {
+  const program = `template <class T> struct Box { T v; };
+template <template <class> class C, class T> T unbox(const C<T>& c) { return c.v; }
+int main() { return unbox(Box<int>{3}); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects choosing between differently constrained templates by subsumption', () => {
   const program = `#include <concepts>
 template <std::integral T> int h(T) { return 1; }

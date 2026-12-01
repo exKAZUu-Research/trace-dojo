@@ -40,7 +40,7 @@ interface FunctionTemplateInfo extends ProgramTemplate {
  * template, a specialization, or the out-of-class definition of a class template's member.
  */
 export function declareTemplate(compiler: Compiler, node: Syntax, owner?: ClassInfo, access: Access = 'public'): void {
-  const parameters = constrainedParameters(compiler, templateParameters(fieldOf(node, 'parameters') as Syntax));
+  const parameters = declaredParameters(compiler, fieldOf(node, 'parameters') as Syntax);
   const constraint = node.children.find((child) => child.type === 'requires_clause');
   let inner = node.children.find((child) => child.field !== 'parameters' && child.type !== 'requires_clause');
   if (!inner) return compiler.error(node.row, 'template の後に宣言を書いてください。');
@@ -48,7 +48,7 @@ export function declareTemplate(compiler: Compiler, node: Syntax, owner?: ClassI
   const outer: TemplateParameter[][] = [];
   while (inner.type === 'template_declaration') {
     outer.push(parameters.splice(0));
-    parameters.push(...constrainedParameters(compiler, templateParameters(fieldOf(inner, 'parameters') as Syntax)));
+    parameters.push(...declaredParameters(compiler, fieldOf(inner, 'parameters') as Syntax));
     inner = inner.children.find((child) => child.field !== 'parameters' && child.type !== 'requires_clause') as Syntax;
   }
   switch (inner.type) {
@@ -113,6 +113,13 @@ export function declareTemplate(compiler: Compiler, node: Syntax, owner?: ClassI
       return compiler.error(inner.row, `${inner.text.split('\n')[0]} はテンプレートにできません。`);
     }
   }
+}
+
+function declaredParameters(compiler: Compiler, list: Syntax): TemplateParameter[] {
+  const parameters = constrainedParameters(compiler, templateParameters(list));
+  if (parameters.some((parameter) => parameter.kind === 'template'))
+    return compiler.unsupported(list.row, 'テンプレートを受け取るテンプレート引数（template <class> class C）');
+  return parameters;
 }
 
 /**
