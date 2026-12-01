@@ -1834,6 +1834,12 @@ defineNatives({
 });
 
 defineNatives({
+  // A collection expression's spread into a type with `Add` but no ICollection<T>, which takes each element in turn.
+  'System.Linq.Internal.CollectionBuilder.AddEach': (call, _receiver, [items, add]) => {
+    const evaluator = evaluatorOf(call);
+    for (const item of iterate(call, items as Value, 'items'))
+      evaluator.invokeDelegate(call.frame, add as Value, [item], undefined);
+  },
   'System.Linq.Internal.CollectionBuilder.AddAll': (call, _receiver, [target, items]) => {
     const evaluator = evaluatorOf(call);
     const collection = evaluator.runtime.library.typeNamed('System.Collections.Generic.ICollection', 1);

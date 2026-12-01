@@ -1563,7 +1563,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
     }
     for (const element of elements) {
       if (element.spread && !isList) {
-        sideEffects.push(this.addAll(receiver, element.value, elementType, node));
+        const added = this.addSpread(receiver, element.value, elementType, node, context);
+        if (!added) return { kind: 'default', type: ERROR_TYPE, row };
+        sideEffects.push(added);
         continue;
       }
       const group = this.bindInstanceMember(receiver, element.spread ? 'AddRange' : 'Add', undefined, node, context);
@@ -1713,7 +1715,44 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return undefined;
   }
 
-  /** Adds a spread's elements to a collection other than a list one by one, as Roslyn's `foreach` with `Add` does. */
+  /**
+   * Adds a spread's elements to a collection other than a list one by one, as Roslyn's `foreach` with `Add` does: an
+   * ICollection<T> through its own `Add`, and another collection through the `Add` that a delegate of the element type
+   * takes; one whose `Add` no such delegate takes is unavailable.
+   */
+  private addSpread(
+    collection: BoundExpression,
+    items: BoundExpression,
+    elementType: Type,
+    node: Expression,
+    context: BindContext
+  ): BoundExpression | undefined {
+    const target = namedType(this.library.typeNamed('System.Collections.Generic.ICollection', 1), [elementType]);
+    if (this.implicitConversionOf(collection, target)) return this.addAll(collection, items, elementType, node);
+    const action = namedType(this.library.typeNamed('System.Action', 1), [elementType]);
+    const group = this.bindInstanceMember(collection, 'Add', undefined, node, context);
+    const add =
+      group.kind === 'methodGroup' ? this.bindMethodGroupConversion(group, action, false, node.row) : undefined;
+    if (!add) {
+      this.unsupported(node, 'Add が要素の型を直接受け取らないコレクションへのスプレッド');
+      return undefined;
+    }
+    const builder = this.library.typeNamed('System.Linq.Internal.CollectionBuilder');
+    const method = builder.methods.find((candidate) => candidate.name === 'AddEach') as MethodSymbol;
+    const enumerable = namedType(this.library.typeNamed('System.Collections.Generic.IEnumerable', 1), [elementType]);
+    return {
+      kind: 'call',
+      method,
+      receiver: undefined,
+      args: [this.convert(items, enumerable, node), add],
+      typeArgs: [elementType],
+      owner: builder.declaredType,
+      isVirtual: false,
+      type: VOID_TYPE,
+      row: node.row,
+    };
+  }
+
   private addAll(
     collection: BoundExpression,
     items: BoundExpression,

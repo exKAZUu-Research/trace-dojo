@@ -740,7 +740,7 @@ namespace System.Linq.Internal {
     public bool Remove(T item);
     public void RemoveAt(int index);
   }
-  public static class CollectionBuilder { public static void AddAll<T>(ICollection<T> target, IEnumerable<T> items); }
+  public static class CollectionBuilder { public static void AddAll<T>(ICollection<T> target, IEnumerable<T> items); public static void AddEach<T>(IEnumerable<T> items, Action<T> add); }
   public sealed class Iterator<T> : IOrderedEnumerable<T> { public IEnumerator<T> GetEnumerator(); }
   public sealed class Enumerator<T> : IEnumerator<T> { public T Current { get; } public bool MoveNext(); public void Reset(); public void Dispose(); }
   /** What an iterator method returns, which runs the method's body as \`MoveNext\` asks for its values. */
