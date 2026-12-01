@@ -2231,6 +2231,20 @@ pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}
 });
 
 test.each([
+  ['?usize', 'const p: [*c]const u8 = null; _ = p[0..(try value).?];'],
+  ['?[*c]const u8', '_ = (try value).?[0..0];'],
+])('optional projection preserves error propagation and cleanup from %s', (type, operation) => {
+  const source = `const std = @import("std");
+fn run() error{Missing}!void {
+    const value: error{Missing}!${type} = error.Missing;
+    errdefer std.debug.print("cleanup|", .{});
+    ${operation}
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'cleanup|Missing' });
+});
+
+test.each([
   '_ = (return)[@as(usize, @compileError("unreached"))..0];',
   'while (true) { const p: [*c]const u8 = null; _ = p[(continue)..@as(usize, @compileError("unreached"))]; }',
 ])('lexical cast diagnostics still apply after a terminal slice operand (%s)', (statement) => {

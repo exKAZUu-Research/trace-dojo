@@ -481,6 +481,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     object = this.compileLocation(expression.object)
   ): TExpr {
     const { name } = expression;
+    if (object.type.kind === 'noreturn') return object;
     if (object.type.kind === 'type') {
       return this.typeMember(this.knownValue(object, '型') as Type, name, expression);
     }
@@ -820,6 +821,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   // code-gauge-allow functionCognitiveComplexity -- Checks each kind of pointer that `.*` may go through.
   protected dereferenced(pointer: TExpr, span: Span, load = true): TExpr {
     const type = pointer.type;
+    if (type.kind === 'noreturn') return pointer;
     if (type.kind === 'pointer' && type.size === 'c') {
       const single = this.derived(
         this.nullCPointerAtRuntime(pointer),
@@ -924,6 +926,7 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   /** `&x`: a pointer to what an expression names, or to a temporary that holds its value. */
   addressOf(expression: TExpr): TExpr {
+    if (expression.type.kind === 'noreturn') return expression;
     const address = this.placeAddress(expression);
     const pointer = expression.place?.compileTimePointer;
     // A place in a `comptime var` is where the compiler keeps it, which its address is known to be.
@@ -1000,6 +1003,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   private unwrapOptional(expression: ExpressionOf<'unwrap'>, location = false): TExpr {
     const operand = location ? this.compileLocation(expression.operand) : this.compile(expression.operand);
     const type = operand.type;
+    if (type.kind === 'noreturn') return operand;
     // `.?` checks a C pointer for null and keeps its type, though Zig refuses it where the result is a place.
     if (type.kind === 'pointer' && POINTER_OPERATIONS[pointerShapeOf(type)].unwrap && !location) {
       // Zig checks a known C pointer only where the program uses what `.?` gives.
@@ -1091,7 +1095,11 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   protected index(expression: ExpressionOf<'index'>, load = true): TExpr {
     const object = this.nullCPointerAtRuntime(this.compileLocation(expression.object));
-    const index = this.coerce(this.compile(expression.index, USIZE), USIZE, expression.index);
+    if (object.type.kind === 'noreturn') return object;
+    const indexOperand = this.compile(expression.index, USIZE);
+    if (indexOperand.type.kind === 'noreturn')
+      return this.completeWithTerminalOperand(expression, [object], indexOperand);
+    const index = this.coerce(indexOperand, USIZE, expression.index);
     // A runtime index reads through a pointer or slice into a comptime var when the program runs, which Zig refuses.
     const type = object.type;
     if (type.kind === 'pointer' && !staticResultOf(index)) this.refuseComptimeVarReference(object, expression);
@@ -1242,10 +1250,11 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (operand.type.kind === 'noreturn') return operand;
     let type = operand.type;
     const lowerStart = this.compile(expression.start, USIZE);
-    if (lowerStart.type.kind === 'noreturn') return this.sliceExit(expression, [operand], lowerStart);
+    if (lowerStart.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [operand], lowerStart);
     const start = this.coerce(lowerStart, USIZE, expression.start);
     const lowerEnd = expression.end ? this.compile(expression.end, USIZE) : undefined;
-    if (lowerEnd?.type.kind === 'noreturn') return this.sliceExit(expression, [operand, start], lowerEnd);
+    if (lowerEnd?.type.kind === 'noreturn')
+      return this.completeWithTerminalOperand(expression, [operand, start], lowerEnd);
     const end = lowerEnd && this.coerce(lowerEnd, USIZE, expression.end);
     const first = staticResultOf(start)?.value as bigint | undefined;
     // Slicing an array slices it where it lives, as through a pointer to it.
@@ -1399,7 +1408,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     );
   }
 
-  private sliceExit(span: Span, before: readonly TExpr[], terminal: TExpr): TExpr {
+  protected completeWithTerminalOperand(span: Span, before: readonly TExpr[], terminal: TExpr): TExpr {
     const evaluators = valueEvaluators([...before, terminal], false);
     return runtime(terminal.type, (frame) => evaluateHeld(frame, evaluators).at(-1), span);
   }
@@ -1509,6 +1518,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       operandType = arrayOf(0, many.child, many.sentinel);
     }
     let operand = this.compileLocation(expression.operand, operandType);
+    if (operand.type.kind === 'noreturn') return operand;
     // A pointer to many elements takes the operand's own type, which it then coerces from.
     const valueType = pointerType?.kind === 'pointer' && pointerType.size !== 'one' ? undefined : operandType;
     if (!operand.place && valueType && operand.type !== valueType)
