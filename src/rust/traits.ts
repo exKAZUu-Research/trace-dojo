@@ -446,6 +446,16 @@ export class TraitSolver {
     return answer;
   }
 
+  withAssumptions<T>(predicates: TraitSolver['assumptions'] | undefined, action: () => T): T {
+    const outer = this.assumptions;
+    this.assumptions = predicates ?? [];
+    try {
+      return action();
+    } finally {
+      this.assumptions = outer;
+    }
+  }
+
   isCopy(type: Type): boolean {
     return this.implements(type, { trait: this.program.traitDef('Copy'), args: [] }) === 'yes';
   }

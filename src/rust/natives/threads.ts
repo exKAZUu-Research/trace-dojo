@@ -127,14 +127,6 @@ export class Scheduler {
     return this.running.slice(0, -1).some((id) => this.waits.get(id)?.() === true);
   }
 
-  spawnedSince(count: number): readonly ThreadHandle[] {
-    return this.threads.slice(count);
-  }
-
-  get spawnedCount(): number {
-    return this.threads.length;
-  }
-
   spawn(run: () => Value): ThreadHandle {
     const thread = new ThreadHandle(this.nextId++, run);
     this.threads.push(thread);
@@ -147,14 +139,16 @@ export class Scheduler {
     if (thread.state !== 'pending') return;
     thread.state = 'running';
     this.running.push(thread.id);
+    const parentUnwinding = ctx.runtime.unwinding;
+    ctx.runtime.unwinding = false;
     try {
       thread.complete('done', thread.run());
     } catch (error) {
       if (!isProgramPanic(error)) throw error;
-      ctx.runtime.unwinding = false;
       thread.complete('panicked', error.message);
       ctx.runtime.write('stderr', this.panicText(error, thread.id));
     } finally {
+      ctx.runtime.unwinding = parentUnwinding;
       this.running.pop();
     }
   }
@@ -250,33 +244,29 @@ function deadlock(ctx: NativeContext, message: string): never {
   throw new Deadlock(message, ctx.span);
 }
 
-/** The threads a scope's `spawn` started, which the scope waits for, unlike those `std::thread::spawn` detaches. */
-const scopedThreads = new WeakSet<ThreadHandle>();
-
 /** `thread::scope`: waits for the threads it spawned, and panics if one that no thread joined panicked. */
 function threadScope(ctx: NativeContext, f: Value): Value {
   const threads = scheduler(ctx);
-  const count = threads.spawnedCount;
+  const scoped: ThreadHandle[] = [];
+  const settle = (): void => {
+    for (const thread of scoped) {
+      threads.waiting(
+        () => ended(thread),
+        () => threads.runUntilStarted(ctx, thread),
+        thread.id
+      );
+    }
+  };
   let result: Value;
   try {
-    result = call(ctx, f, [UNIT_VALUE]);
+    result = call(ctx, f, [scoped]);
   } catch (error) {
     // The scope waits for its threads when its body panics too, before the panic goes on, but not when the process
     // exits. The body's unwinding is not theirs, so a lock they let go stays unpoisoned.
-    if (!(error instanceof ProcessExit)) {
-      const { runtime } = ctx;
-      const unwinding = runtime.unwinding;
-      runtime.unwinding = false;
-      try {
-        threads.runAll(ctx);
-      } finally {
-        runtime.unwinding = unwinding;
-      }
-    }
+    if (!(error instanceof ProcessExit)) threads.runAll(ctx);
     throw error;
   }
-  threads.runAll(ctx);
-  const scoped = threads.spawnedSince(count).filter((thread) => scopedThreads.has(thread));
+  settle();
   if (scoped.some((thread) => thread.state === 'panicked' && !thread.joined)) {
     panic(ctx, 'a scoped thread panicked');
   }
@@ -511,9 +501,9 @@ define({
   'JoinHandle<_>::thread': ([handle]) => (deref(handle) as ThreadHandle).id,
   'ScopedJoinHandle<_>::join': ([handle], ctx) => join(ctx, handle),
   'ScopedJoinHandle<_>::is_finished': (_args, ctx) => refuseIsFinished(ctx),
-  'Scope::spawn': ([, f], ctx) => {
+  'Scope::spawn': ([scope, f], ctx) => {
     const thread = spawn(ctx, f);
-    scopedThreads.add(thread);
+    (deref(scope) as ThreadHandle[]).push(thread);
     return thread;
   },
   'std::thread::scope': ([f], ctx) => threadScope(ctx, f),

@@ -132,3 +132,19 @@ export function macroInvocationOf(statement: Node): Node | undefined {
   const inner = statement.namedChildren.find((child) => !isComment(child));
   return inner?.type === 'macro_invocation' ? inner : undefined;
 }
+
+export function firstExpression(root: Node): Node | undefined {
+  const statement = root.namedChildren.find((child) => !isComment(child));
+  return statement?.type === 'expression_statement'
+    ? statement.namedChildren.find((child) => !isComment(child))
+    : statement;
+}
+
+export function hasOuterAttribute(node: Node, name: string): boolean {
+  for (let sibling = node.previousNamedSibling; sibling; sibling = sibling.previousNamedSibling) {
+    if (isComment(sibling)) continue;
+    if (sibling.type !== 'attribute_item') return false;
+    if (sibling.text.replaceAll(/\s/g, '') === `#[${name}]`) return true;
+  }
+  return false;
+}

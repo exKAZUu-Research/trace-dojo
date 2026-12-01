@@ -6,7 +6,7 @@ import { call, define, deref, libraryPanic, type NativeContext, placeOf } from '
 const identity = ([value]: Value[]): Value => value;
 
 define({
-  'AsyncFuture<_>::poll': pollFuture,
+  'AsyncFuture<_, _>::poll': pollFuture,
   'Ready<_>::poll': pollFuture,
   'Pending<_>::poll': pollFuture,
   // A `Box<F>` (or a `Pin<Box<F>>`) is the future it holds, which a pinned reference to it refers to.
@@ -61,7 +61,7 @@ define({
   },
   'Box<_>::pin': identity,
   'Box<_>::into_pin': identity,
-  'std::pin::pin_value': ([value]) => new CellPlace(value),
+  'std::pin::pin_value': identity,
 });
 
 /** Polls a future the library makes: an `async` block's, or `ready`'s or `pending`'s. */

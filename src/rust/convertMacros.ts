@@ -3,13 +3,22 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import { CompileError } from '../interpreter/diagnostics';
 import type { Block, Condition, Expr, FormatArgs, Item, MacroCall, MatchArm, Pattern, Span, TypeAst } from './ast';
 import { PatternConverter } from './convertPatterns';
-import { isComment, syntaxError, unavailable } from './convertSyntax';
+import { isComment, splitAttributes, syntaxError, unavailable } from './convertSyntax';
 import { parseFormatString } from './formatString';
 import { parseRawStringLiteral, parseStringLiteral } from './literals';
-import { checkFragment, expressionExpansion, macroInvocationOf, missingMacro, userMacroName } from './macroChecks';
+import {
+  checkFragment,
+  expressionExpansion,
+  firstExpression,
+  hasOuterAttribute,
+  macroInvocationOf,
+  missingMacro,
+  userMacroName,
+} from './macroChecks';
 import { ExpansionRows, expansionText } from './macroExpansions';
 import { expand, MacroError, type MacroRule, parseParts, tokensOf } from './macroRules';
 import { concatPiece, fragmentLiteral, tokenText } from './macroText';
+import { isStdMacroPath } from './stdNames';
 
 const MAX_MACRO_DEPTH = 128;
 
@@ -22,18 +31,36 @@ export abstract class MacroConverter extends PatternConverter {
   /** How deep the expansion being converted is, and how many expansions the program has made. */
   private readonly macros = { depth: 0, expansions: 0 };
 
+  private stdMacroAliases = new Map<string, string>();
+
+  protected collectMacroImports(scope: Node): void {
+    for (const child of scope.namedChildren) {
+      const { attributes, target } = splitAttributes(child);
+      if (target?.type !== 'use_declaration' || !this.attributes.read(attributes, 'item')) continue;
+      const item = this.item(target);
+      if (item?.kind !== 'use') continue;
+      for (const { alias, path } of item.entries) {
+        if (alias && isStdMacroPath(path)) this.stdMacroAliases.set(alias, path.at(-1) as string);
+      }
+    }
+  }
+
   /**
    * Runs the conversion of a module or a block, after which the macros defined in it are out of scope, as rustc scopes
    * `macro_rules!` by the text that contains it; `#[macro_use]` on a module keeps them.
    */
   protected inMacroScope<T>(node: Node, run: () => T): T {
-    if (hasOuterAttribute(node, 'macro_use')) return run();
     const outer = this.userMacros;
-    this.userMacros = new Map(outer);
+    const aliases = this.stdMacroAliases;
+    const body = node.childForFieldName('body');
+    this.stdMacroAliases = new Map(body ? [] : aliases);
+    if (!hasOuterAttribute(node, 'macro_use')) this.userMacros = new Map(outer);
     try {
+      this.collectMacroImports(body ?? node);
       return run();
     } finally {
       this.userMacros = outer;
+      this.stdMacroAliases = aliases;
     }
   }
 
@@ -218,19 +245,21 @@ export abstract class MacroConverter extends PatternConverter {
   }
   protected macro(node: Node): MacroCall {
     const span = this.span(node);
-    const macroNode = this.field(node, 'macro');
-    const name = macroNode.text.replace(/^(?:r#)?(?:std|core|alloc)::/, '').replace(/^r#/, '');
+    const name = this.builtinMacroName(node);
     const tree = node.namedChildren.find((child) => child.type === 'token_tree');
     if (!tree) syntaxError(span, `${name}! の引数が足りません。`);
     return this.macroCall(name, tree, span);
   }
 
+  private builtinMacroName(node: Node): string {
+    const path = this.field(node, 'macro').text.replace(/^r#/, '');
+    return this.stdMacroAliases.get(path) ?? path.replace(/^(?:::)?(?:std|core|alloc)::/, '');
+  }
+
   // code-gauge-allow functionNcss -- One case per macro.
   protected literalMacro(node: Node): Expr | undefined {
     const span = this.span(node);
-    const name = this.field(node, 'macro')
-      .text.replace(/^(?:r#)?(?:::)?(?:std|core|alloc)::/, '')
-      .replace(/^r#/, '');
+    const name = this.builtinMacroName(node);
     const tree = node.namedChildren.find((child) => child.type === 'token_tree');
     switch (name) {
       case 'cfg': {
@@ -471,7 +500,9 @@ export abstract class MacroConverter extends PatternConverter {
       span,
       internal: true as const,
     }));
-    return { kind: 'call', callee: { kind: 'path', path: { segments, span }, span }, args: [this.expr(args[0])], span };
+    const storage: Block = { kind: 'block', stmts: [], items: [], tail: this.expr(args[0]), endRow: span.row, span };
+    const borrow: Expr = { kind: 'ref', mutable: true, operand: storage, span };
+    return { kind: 'call', callee: { kind: 'path', path: { segments, span }, span }, args: [borrow], span };
   }
 
   /** `matches!(v, p if g)` as the `match` it expands to; undefined without a guard, which the `matches` call takes. */
@@ -592,20 +623,4 @@ export abstract class MacroConverter extends PatternConverter {
     if (text === undefined) syntaxError(this.span(formatNode), '文字列の書き方に誤りがあります。');
     return text;
   }
-}
-
-function firstExpression(root: Node): Node | undefined {
-  const statement = root.namedChildren.find((child) => !isComment(child));
-  return statement?.type === 'expression_statement'
-    ? statement.namedChildren.find((child) => !isComment(child))
-    : statement;
-}
-
-function hasOuterAttribute(node: Node, name: string): boolean {
-  for (let sibling = node.previousNamedSibling; sibling; sibling = sibling.previousNamedSibling) {
-    if (isComment(sibling)) continue;
-    if (sibling.type !== 'attribute_item') return false;
-    if (sibling.text.replaceAll(/\s/g, '') === `#[${name}]`) return true;
-  }
-  return false;
 }

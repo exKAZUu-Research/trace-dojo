@@ -232,27 +232,33 @@ function readInto(reader: InputReader, buf: Value): number {
   const target = deref(buf) as Value[] | SliceView;
   const capacity = sliceLength(target);
   const { base, start } = sliceBase(target);
-  if (typeof reader === 'function') {
-    const bytes = reader(capacity);
-    for (const [index, byte] of bytes.entries()) base[start + index] = BigInt(byte);
-    return bytes.length;
-  }
+  const bytes = typeof reader === 'function' ? reader(capacity) : textBytes(reader, capacity);
+  for (const [index, byte] of bytes.entries()) base[start + index] = BigInt(byte);
+  return bytes.length;
+}
+
+function textBytes(reader: TextReader, capacity: number): Uint8Array {
   const pending = splitBytes.get(reader) ?? [];
-  if (capacity === 0 || (pending.length === 0 && reader.isAtEnd)) return 0;
+  if (capacity === 0 || (pending.length === 0 && reader.isAtEnd)) return new Uint8Array();
+  const text = reader.text.slice(reader.position);
+  const bytes = new Uint8Array(Math.min(capacity, pending.length + 3 * text.length));
+  const initial = Math.min(pending.length, bytes.length);
+  bytes.set(pending.slice(0, initial));
+  splitBytes.set(reader, pending.slice(initial));
   const encoder = new TextEncoder();
-  let written = 0;
-  const put = (bytes: readonly number[]): void => {
-    const fits = bytes.slice(0, capacity - written);
-    for (const byte of fits) base[start + written++] = BigInt(byte);
-    splitBytes.set(reader, bytes.slice(fits.length));
-  };
-  put(pending);
-  for (const char of reader.text.slice(reader.position)) {
-    if (written === capacity) break;
-    put([...encoder.encode(char)]);
+  const { read, written } = encoder.encodeInto(text, bytes.subarray(initial));
+  reader.position += read;
+  const length = initial + written;
+  if (length < bytes.length && read < text.length) {
+    const char = String.fromCodePoint(text.codePointAt(read)!);
+    const next = encoder.encode(char);
+    const fits = bytes.length - length;
+    bytes.set(next.subarray(0, fits), length);
+    splitBytes.set(reader, [...next.subarray(fits)]);
     reader.position += char.length;
+    return bytes;
   }
-  return written;
+  return bytes.subarray(0, length);
 }
 
 function readText(ctx: NativeContext, reader: InputReader, line = false): string {
@@ -301,6 +307,56 @@ function readRemaining(reader: InputReader): Uint8Array | number[] {
   splitBytes.delete(reader);
   const rest = new TextEncoder().encode(reader.readRest());
   return pending.length > 0 ? [...pending, ...rest] : rest;
+}
+
+/** The default capacity of std's buffered reader. */
+const READER_CAPACITY = 8192;
+
+function bufferedReader(source: InputReader): Exclude<InputReader, TextReader> {
+  const read = typeof source === 'function' ? source : (count: number) => textBytes(source, count);
+  let buffer: Uint8Array = new Uint8Array();
+  const take = (count: number, delimiter?: number): Uint8Array => {
+    if (count === 0) return new Uint8Array();
+    if (buffer.length === 0) buffer = read(READER_CAPACITY);
+    const part = throughDelimiter(buffer.subarray(0, count), delimiter);
+    buffer = buffer.subarray(part.length);
+    return part;
+  };
+  return (count, delimiter) => {
+    if (Number.isFinite(count) && delimiter === undefined) {
+      return buffer.length === 0 && count >= READER_CAPACITY ? read(count) : take(count);
+    }
+    return collectRead(count, delimiter, take);
+  };
+}
+
+function throughDelimiter(bytes: Uint8Array, delimiter?: number): Uint8Array {
+  const end = delimiter === undefined ? -1 : bytes.indexOf(delimiter);
+  return end < 0 ? bytes : bytes.subarray(0, end + 1);
+}
+
+function collectRead(
+  count: number,
+  delimiter: number | undefined,
+  take: (length: number, delimiter?: number) => Uint8Array
+): Uint8Array {
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  while (length < count) {
+    const part = take(count - length, delimiter);
+    if (part.length === 0) break;
+    parts.push(part);
+    length += part.length;
+    if (part.at(-1) === delimiter) break;
+  }
+  if (parts.length === 1) return parts[0];
+  const result = new Uint8Array(length);
+  let start = 0;
+  for (const part of parts) {
+    result.set(part, start);
+    start += part.length;
+  }
+  return result;
 }
 
 /**
@@ -356,7 +412,10 @@ define({
   'std::io::BufRead::read_line': ([self, buf], ctx) => reading(ctx, self, (reader) => readLineInto(ctx, reader, buf)),
   'std::io::BufRead::lines': ([self], ctx) => linesOf(ctx, self),
   'std::io::read_to_string': ([reader], ctx) => reading(ctx, reader, (source) => readText(ctx, source)),
-  'BufReader<_>::new': ([inner]) => inner,
+  'BufReader<_>::new': ([inner]) => {
+    const { reader } = stream(inner);
+    return new IoStream(reader && bufferedReader(reader), undefined);
+  },
   'BufWriter<_>::new': ([inner], ctx) => {
     // Its drop passes on what it holds.
     ctx.interp.dropper.activate();

@@ -144,34 +144,19 @@ export function wrap(name: IntName, value: bigint): bigint {
   return name.startsWith('i') ? BigInt.asIntN(bits, value) : BigInt.asUintN(bits, value);
 }
 
+const floatOperators = new Map<string, (a: number, b: number) => number>([
+  ['+', (a, b) => a + b],
+  ['-', (a, b) => a - b],
+  ['*', (a, b) => a * b],
+  ['/', (a, b) => a / b],
+  ['%', (a, b) => a % b],
+]);
+
 export function floatArith(op: string, a: number, b: number, f32: boolean): number {
-  let result: number;
-  switch (op) {
-    case '+': {
-      result = a + b;
-      break;
-    }
-    case '-': {
-      result = a - b;
-      break;
-    }
-    case '*': {
-      result = a * b;
-      break;
-    }
-    case '/': {
-      result = a / b;
-      break;
-    }
-    case '%': {
-      result = a % b;
-      break;
-    }
-    default: {
-      throw new Error(`Unknown operator ${op}`);
-    }
-  }
-  return f32 ? Math.fround(result) : result;
+  const operation = floatOperators.get(op);
+  if (!operation) throw new Error(`Unknown operator ${op}`);
+  const value = operation(a, b);
+  return f32 ? Math.fround(value) : value;
 }
 
 /** `value as target`, with Rust's saturating float-to-int conversion and wrapping int conversions. */

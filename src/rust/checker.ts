@@ -4,6 +4,7 @@ import type { ExecutionBudget } from '../interpreter/limits';
 import { misplacedAtomicMessage } from '../interpreter/traceAnnotations';
 import { AdtStorage } from './adtStorage';
 import { Annotations, type Coercion, type FnContext, type LocalVar, type PathRes } from './annotations';
+import { checkAssocTypeBounds } from './assocTypes';
 import type { Block, Expr, FnItem, Pattern, Span, Stmt, TypeAst } from './ast';
 import { forEachResult } from './astWalk';
 import { BorrowChecker } from './borrowck';
@@ -14,7 +15,7 @@ import { settleBinaries } from './checkerOperators';
 import { hasOpaque, opaqueResultsFirst } from './checkerOrder';
 import { checkLetInitializer, checkParamPatterns, checkPattern } from './checkerPatterns';
 import { checkConstOperations, ConstLint } from './constLint';
-import { checkCopyImpls } from './copyImpls';
+import { checkCopyImpls, checkDropReceiver } from './copyImpls';
 import { derivedFields } from './derives';
 import { neverCompletes } from './divergence';
 import { checkDynAssocTypes } from './dynAssocTypes';
@@ -26,9 +27,9 @@ import { checkInherentItems } from './inherentItems';
 import { compileError, ItemCollector, lowerType, Module, type Program, resolveImports, type TypeScope } from './items';
 import { intoIterItem, intoIterShape } from './iterTypes';
 import { checkElidedReturnLifetime, checkFieldLifetimes, checkFnTypeElision } from './lifetimeElision';
-import { autoderefSteps, derefOnce } from './methods';
+import { derefOnce } from './methods';
 import { orderHint } from './orderingDiagnostics';
-import { CELLS, pointerCoercion, unsizesCellArray } from './pointerCoercions';
+import { CELLS, pointerCoercion, referenceDerefSteps } from './pointerCoercions';
 import { unsupportedStdHint } from './traitBuiltins';
 import { TraitSolver } from './traits';
 import {
@@ -83,6 +84,8 @@ export interface LoopContext {
   isBlock?: boolean;
   /** The type `break` values give a `loop`, or undefined for `while` and `for`, whose breaks carry no value. */
   breakType: Type | undefined;
+  breakValues?: [Expr, Type][];
+  broke?: boolean;
   context: FnContext;
 }
 
@@ -405,33 +408,14 @@ export class Checker {
         );
       }
     }
-    this.checkAssocTypeBounds(impl, trait, self);
+    checkAssocTypeBounds(this.solver, impl, trait, self);
+    if (trait.trait.builtin === 'Drop' && self.kind === 'adt') checkDropReceiver(this.solver, impl, self);
     if (trait.trait.builtin !== 'Copy' || self.kind !== 'adt') return;
     const subst = new Map(self.def.params.map((param, index) => [param, self.args[index]]));
     for (const field of self.def.variants.flatMap((variant) => variant.fields)) {
       const type = substitute(field.type, subst);
       if (this.solver.implements(type, trait) === 'no') {
         compileError(impl.span, `フィールド ${field.name} の型 ${typeToString(type)} は Copy ではありません。`);
-      }
-    }
-  }
-
-  private checkAssocTypeBounds(impl: ImplDef, trait: TraitRef, self: Type): void {
-    const subst: Subst = new Map([
-      ...trait.trait.params.map((param, index): [TypeParam, Type] => [param, trait.args[index]]),
-      [trait.trait.self, self],
-    ]);
-    for (const [name, assoc] of trait.trait.assocTypes) {
-      const type = impl.assocTypes.get(name);
-      if (!type || assoc.params.length > 0) continue;
-      for (const bound of assoc.bounds) {
-        const required = substituteTraitRef(bound, subst);
-        if (this.solver.implements(type, required) === 'no') {
-          compileError(
-            impl.span,
-            `関連型 ${name} の ${typeToString(type)} に ${traitRefToString(required)} が実装されていません（E0277）。`
-          );
-        }
       }
     }
   }
@@ -622,7 +606,8 @@ export class Checker {
       this.bodyBounds.add(bound);
     }
     try {
-      this.checkFnBody(def, item, item.body);
+      const body = item.body;
+      this.solver.withAssumptions(def.wherePredicates, () => this.checkFnBody(def, item, body));
     } finally {
       for (const { param, bound } of bounds) {
         param.bounds.pop();
@@ -669,26 +654,19 @@ export class Checker {
       item.params.map((param) => param.pattern),
       def.paramTypes
     );
-    // The body assumes its `where` bounds on other types (`Vec<T>: Debug`), as rustc does.
-    const enclosing = this.solver.assumptions;
-    this.solver.assumptions = def.wherePredicates ?? [];
-    try {
-      const bodyType = this.checkBlock(body, this.body.retType);
-      if (body.tail) {
-        this.coerceReturned(body.tail, bodyType, this.body.retType);
-        this.markReborrows(body.tail, def.ret);
-      }
-      this.coerceTail(body, bodyType, this.body.retType, item);
-      for (const [opaque, type] of resultTypes) {
-        opaque.hidden = type;
-        for (const bound of opaque.bounds) {
-          this.obligations.push({ type, ref: bound, span: item.span });
-        }
-      }
-      this.finishBody(item.span);
-    } finally {
-      this.solver.assumptions = enclosing;
+    const bodyType = this.checkBlock(body, this.body.retType);
+    if (body.tail) {
+      this.coerceReturned(body.tail, bodyType, this.body.retType);
+      this.markReborrows(body.tail, def.ret);
     }
+    this.coerceTail(body, bodyType, this.body.retType, item);
+    for (const [opaque, type] of resultTypes) {
+      opaque.hidden = type;
+      for (const bound of opaque.bounds) {
+        this.obligations.push({ type, ref: bound, span: item.span });
+      }
+    }
+    this.finishBody(item.span);
     this.requireKnownTypes();
     // A `const fn` may run while the program compiles, so its body may do only what constants may.
     if (item.isConst) checkConstOperations(body, this.annotations);
@@ -1189,17 +1167,9 @@ export class Checker {
 
   /** `&T` → `&U` through derefs, `&mut T` → `&T`, and `&T` → `&dyn Trait`; false when none applies. */
   private coerceRef(expr: Expr, a: Type & { kind: 'ref' }, t: Type & { kind: 'ref' }): boolean {
-    // rustc coerces to a trait object by unsizing alone, without deref (`&Box<dyn S>` is no `&dyn S`).
     const target = shallow(t.target);
-    const steps = autoderefSteps(this.program, a.target).slice(0, target.kind === 'dyn' ? 1 : undefined);
-    for (const step of steps) {
-      if (!this.unifier.tryUnify(step.type, t.target) && !unsizesCellArray(this.unifier, step.type, t.target)) continue;
-      if (t.mutable) {
-        for (const [index, deref] of step.derefs.entries()) {
-          if (deref === 'ref') compileError(expr.span, '共有参照の先は書き換えられません。');
-          if (deref === 'user') this.requireTrait(steps[index].type, 'DerefMut', expr.span);
-        }
-      }
+    const step = referenceDerefSteps(this, a, t, expr.span);
+    if (step) {
       if (step.derefs.length > 0 || (a.mutable && !t.mutable)) {
         this.setCoercion(expr, {
           kind: 'deref',
@@ -1303,6 +1273,11 @@ export class Checker {
       let diverges = false;
       for (const stmt of block.stmts) {
         if (this.checkStmt(stmt)) diverges = true;
+      }
+      if (block.isAwait) {
+        const { fn, scopes } = this.body;
+        const locals = scopes.flatMap((scope) => [...scope.values()].filter((local) => local.owner === fn));
+        (fn.awaitLocals ??= new Map()).set(block, locals);
       }
       if (block.tail) return this.expr(block.tail, expected);
       return diverges ? NEVER : UNIT;

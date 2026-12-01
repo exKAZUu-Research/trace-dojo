@@ -534,8 +534,12 @@ export class ItemCollector {
       this.lowering.push(() => {
         // A `'static` bound is kept in `outlives`: as a bound it would give a signature's `T::R` the `'static` region,
         // while `t.get()` of type `<T as Trait>::R` holds what `T` holds (`bindProjection`).
-        (def.assocTypes.get(assoc.name) as AssocTypeDef).bounds = assoc.bounds.flatMap((bound) =>
-          bound.kind === 'static' ? [] : lowerBoundIfTrait(bound, scope, projectionOf(def, assoc.name, selfType))
+        const associated = def.assocTypes.get(assoc.name) as AssocTypeDef;
+        const params = new Map([...scope.params, ...associated.params.map((p): [string, TypeParam] => [p.name, p])]);
+        const inner = { ...scope, params };
+        lowerGenericBounds(associated.params, assoc.generics, inner);
+        associated.bounds = assoc.bounds.flatMap((bound) =>
+          bound.kind === 'static' ? [] : lowerBoundIfTrait(bound, inner, projectionOf(def, assoc.name, selfType))
         );
       });
     }

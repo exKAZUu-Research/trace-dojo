@@ -1,18 +1,23 @@
 import type { PathAst, Span } from './ast';
 import { compileError, lowerType, type Module, resolveTraitPath, type TypeScope } from './items';
 import { intoIterItem, iterationBound } from './iterTypes';
+import type { TraitSolver } from './traits';
 import {
   adt,
   type AdtDef,
   allSupertraits,
   type AssocTypeDef,
   freshVar,
+  type ImplDef,
   newTypeParam,
   sameTraitInputs,
   shallow,
+  type Subst,
+  substitute,
   substituteTraitRef,
   type TraitDef,
   type TraitRef,
+  traitRefToString,
   type Type,
   type TypeParam,
   typeToString,
@@ -241,4 +246,27 @@ export function bindsIteratorItem(def: TraitDef): boolean {
       (bound) => bound.trait.builtin === 'Iterator'
     )
   );
+}
+
+export function checkAssocTypeBounds(solver: TraitSolver, impl: ImplDef, trait: TraitRef, self: Type): void {
+  const subst: Subst = new Map([
+    ...trait.trait.params.map((param, i): [TypeParam, Type] => [param, trait.args[i]]),
+    [trait.trait.self, self],
+  ]);
+  for (const [name, assoc] of trait.trait.assocTypes) {
+    const written = impl.assocTypes.get(name);
+    if (!written || assoc.bounds.length === 0) continue;
+    const params = impl.assocTypeParams?.get(name) ?? [];
+    const renamed: Subst = new Map(params.map((p, i) => [p, { kind: 'param', param: assoc.params[i] }]));
+    const type = substitute(written, renamed);
+    for (const bound of assoc.bounds) {
+      const required = substituteTraitRef(bound, subst);
+      if (solver.implements(type, required) === 'no') {
+        compileError(
+          impl.span,
+          `関連型 ${name} の ${typeToString(type)} に ${traitRefToString(required)} が実装されていません（E0277）。`
+        );
+      }
+    }
+  }
 }

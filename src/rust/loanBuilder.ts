@@ -1328,13 +1328,13 @@ export class LoanBuilder {
   private closure(expr: Extract<Expr, { kind: 'closure' }>): Value {
     const info = this.annotations.closures.get(expr);
     const type = expr.ty && normalize(shallow(expr.ty));
-    if (!info || type?.kind !== 'closure') return undefined;
-    const { context } = info;
+    if (!info || !type) return undefined;
+    const { context, signature } = info;
     const body = new LoanBuilder(this.annotations, this.solver, context, this.shared);
-    const params = expr.params.map((param, index) => ({ pattern: param.pattern, type: type.closure.params[index] }));
+    const params = expr.params.map((param, index) => ({ pattern: param.pattern, type: signature.params[index] }));
     const end = expr.body.kind === 'block' ? { row: expr.body.endRow, col: 0 } : expr.body.span;
-    const paramVars = body.build(params, expr.body, type.closure.ret, end);
-    this.shared.summaries.set(type.closure, body.summarize(paramVars, expr, info.expectedSignature));
+    const paramVars = body.build(params, expr.body, signature.ret, end);
+    this.shared.summaries.set(signature, body.summarize(paramVars, expr, info.expectedSignature));
     const temp = this.newVar('{closure}', type);
     const closureRegion = (this.layouts[temp] as Layout & { kind: 'opaque' }).region;
     const uses: Var[] = [];

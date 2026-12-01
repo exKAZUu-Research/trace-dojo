@@ -1538,6 +1538,8 @@ pub mod io {
         pub fn read_line(&self, buf: &mut String) -> Result<usize>;
         pub fn lines(self) -> IterImpl<Result<String>, super::iter::shape::IoLinesShape>;
     }
+    impl<R: Read + ?Sized> Read for &mut R {}
+    impl<R: BufRead + ?Sized> BufRead for &mut R {}
     impl Read for Stdin {}
     impl Read for StdinLock {}
     impl BufRead for StdinLock {}
@@ -1590,8 +1592,8 @@ pub mod future {
         fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<Self::Output>;
     }
     /** The future of an \`async\` block or function. */
-    pub struct AsyncFuture<T>;
-    impl<T> Future for AsyncFuture<T> {
+    pub struct AsyncFuture<T, State>;
+    impl<T, State> Future for AsyncFuture<T, State> {
         type Output = T;
         fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<T>;
     }
@@ -1675,7 +1677,7 @@ pub mod pin {
     impl<P: super::ops::DerefMut> Pin<P> {
         pub fn as_mut(&mut self) -> Pin<&mut P::Target>;
     }
-    pub fn pin_value<T>(value: T) -> Pin<&'static mut T>;
+    pub fn pin_value<T>(value: &mut T) -> Pin<&mut T>;
 }
 pub mod time {
     pub struct Duration { inner: () }
@@ -1722,10 +1724,10 @@ pub mod thread {
     // Invariant in 'scope as std's is, so that what a spawned closure borrows outlives the closure given to scope.
     pub struct Scope<'scope> { inner: &'scope mut &'scope () }
     impl<'scope> Scope<'scope> {
-        pub fn spawn<F: FnOnce() -> T + Send + 'scope, T: Send + 'scope>(&'scope self, f: F) -> ScopedJoinHandle<T>;
+        pub fn spawn<F: FnOnce() -> T + Send + 'scope, T: Send + 'scope>(&'scope self, f: F) -> ScopedJoinHandle<'scope, T>;
     }
-    pub struct ScopedJoinHandle<T> { inner: () }
-    impl<T> ScopedJoinHandle<T> {
+    pub struct ScopedJoinHandle<'scope, T> { inner: &'scope mut &'scope () }
+    impl<'scope, T> ScopedJoinHandle<'scope, T> {
         pub fn join(self) -> Result<T, Box<dyn Any + Send>>;
         pub fn is_finished(&self) -> bool;
     }

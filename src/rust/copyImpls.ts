@@ -1,6 +1,15 @@
 import type { Span } from './ast';
 import { compileError, type Module, type Program } from './items';
-import { type AdtDef, type ImplDef, shallow } from './types';
+import type { TraitSolver } from './traits';
+import {
+  type AdtDef,
+  type ImplDef,
+  shallow,
+  type Subst,
+  substituteTraitRef,
+  traitRefToString,
+  type Type,
+} from './types';
 
 /**
  * Rejects a type that implements both `Copy` and `Drop`, derived or written (E0184), and a union that derives `Clone`
@@ -36,4 +45,31 @@ function isImplOf(impl: ImplDef, trait: string): boolean {
 function selfAdt(impl: ImplDef): AdtDef | undefined {
   const self = shallow(impl.selfType);
   return self.kind === 'adt' ? self.def : undefined;
+}
+
+export function checkDropReceiver(solver: TraitSolver, impl: ImplDef, self: Extract<Type, { kind: 'adt' }>): void {
+  const declared: Subst = new Map();
+  for (const [i, arg] of self.args.entries()) {
+    const type = shallow(arg);
+    if (type.kind !== 'param' || !impl.params.includes(type.param) || declared.has(type.param)) {
+      compileError(impl.span, 'Drop の実装は型の一部にだけ特殊化できません（E0366）。');
+    }
+    declared.set(type.param, { kind: 'param', param: self.def.params[i] });
+  }
+  const lifetimes = self.lifetimes?.filter((name) => name !== "'_") ?? [];
+  if (lifetimes.includes("'static") || new Set(lifetimes).size !== lifetimes.length) {
+    compileError(impl.span, 'Drop の実装は特定のライフタイムに特殊化できません（E0366）。');
+  }
+  for (const [param, type] of declared) {
+    const bounds = param.bounds.map((bound) => substituteTraitRef(bound, declared));
+    if (!param.maybeUnsized) bounds.push({ trait: solver.program.traitDef('Sized'), args: [] });
+    for (const bound of bounds) {
+      if (solver.implements(type, bound) !== 'yes') {
+        compileError(
+          impl.span,
+          `Drop の実装が必要とする ${traitRefToString(bound)} 境界は型の宣言にも必要です（E0367）。`
+        );
+      }
+    }
+  }
 }

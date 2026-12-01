@@ -101,10 +101,14 @@ export class CollectionEntries<V> {
     return this.tree!.entryAt(rank);
   }
 
-  retain(keep: (value: V) => boolean): void {
+  retain(keep: (value: V) => boolean, discard: (value: V) => void): void {
     if (this.table) {
-      for (const [key, value] of this.table) if (!keep(value)) this.delete(key);
-    } else this.tree!.retain(keep);
+      for (const [key, value] of this.table) {
+        if (keep(value)) continue;
+        this.delete(key);
+        discard(value);
+      }
+    } else this.tree!.retain(keep, discard);
   }
 
   getEdge(first: boolean): V | undefined {

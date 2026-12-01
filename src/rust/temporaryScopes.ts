@@ -30,7 +30,8 @@ export function markExtendedTemporaries(expr: Expr, annotations: Annotations, ma
       return;
     }
     case 'call': {
-      if (annotations.paths.get(expr.callee)?.kind === 'ctor') {
+      const callee = annotations.paths.get(expr.callee);
+      if (callee?.kind === 'ctor' || (callee?.kind === 'fn' && callee.fn.nativeKey === 'std::pin::pin_value')) {
         for (const child of expr.args) visit(child);
       }
       return;

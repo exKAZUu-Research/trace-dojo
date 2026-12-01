@@ -287,8 +287,21 @@ function indexes({ solver, t, ref }: Goal, mutable: boolean): Answer {
   const sliceLike = t.kind === 'array' || t.kind === 'slice' || isBuiltin(t, 'Vec');
   if (index && isUsizeRange(solver, index) && (sliceLike || t.kind === 'str' || isBuiltin(t, 'String'))) return 'yes';
   if (sliceLike || isBuiltin(t, 'VecDeque')) return indexesByUsize(solver, index);
-  const map = isBuiltin(t, 'HashMap') || isBuiltin(t, 'BTreeMap');
-  return map && !mutable && (!index || index.kind === 'ref' || index.kind === 'var') ? 'yes' : 'no';
+  if (mutable || t.kind !== 'adt' || (t.def.builtin !== 'HashMap' && t.def.builtin !== 'BTreeMap')) return 'no';
+  return indexesByBorrowedKey(solver, t, index);
+}
+
+function indexesByBorrowedKey(solver: TraitSolver, t: AdtType, index: Type | undefined): Answer {
+  if (!index || index.kind === 'var') return 'unknown';
+  if (index.kind !== 'ref' || index.mutable) return 'no';
+  const key = t.args[0];
+  const answers = new Set([
+    collectionKeyAnswer(solver, t),
+    collectionKeyAnswer(solver, t, index.target),
+    solver.implements(key, { trait: solver.program.traitDef('Borrow'), args: [index.target] }),
+  ]);
+  if (answers.has('no')) return 'no';
+  return answers.has('unknown') ? 'unknown' : 'yes';
 }
 
 function isUsizeRange(solver: TraitSolver, index: Type): boolean {
@@ -440,6 +453,11 @@ function autoTrait({ solver, t, name, all }: Goal): Answer {
   // An `impl Trait` leaks the auto traits of its hidden type, as `unpin` explains.
   if (t.kind === 'opaque') return t.opaque.hidden ? all([t.opaque.hidden]) : 'yes';
   if (t.kind !== 'adt') return 'yes';
+  return adtAutoTrait(solver, t, name, all);
+}
+
+function adtAutoTrait(solver: TraitSolver, t: AdtType, name: string, all: Goal['all']): Answer {
+  if (t.def.builtin === 'AsyncFuture') return all([t.args[1]]);
   if (t.def.builtin) return builtinAutoTrait(solver, t, name, all);
   // std's types written here without fields, such as an iterator's shape (`MapShape<S, F>`), hold their arguments.
   if ((t.def.module as Module | undefined)?.isStd) return all(t.args);
@@ -453,11 +471,9 @@ function builtinAutoTrait(solver: TraitSolver, t: AdtType, name: string, all: Go
   if (builtin === 'Arc' || syncWeak) return implementsAll(solver, t.args[0], ['Send', 'Sync']);
   // `Rc` shares its count between threads unsynchronized, and `Cell`, `RefCell`, and their guards may not be shared.
   if (['Rc', 'Weak', 'ConstPtr', 'MutPtr'].includes(builtin)) return 'no';
-  if (builtin === 'Mutex' || builtin === 'RwLock') {
-    // `RwLock<T>` lends `&T` to several threads at once, so sharing it also needs `T: Sync`.
-    const bounds = name === 'Sync' && builtin === 'RwLock' ? ['Send', 'Sync'] : ['Send'];
-    return implementsAll(solver, t.args[0], bounds);
-  }
+  // `RwLock<T>` lends `&T` to several threads at once, so sharing it also needs `T: Sync`.
+  if (builtin === 'RwLock' && name === 'Sync') return implementsAll(solver, t.args[0], ['Send', 'Sync']);
+  if (['Mutex', 'RwLock'].includes(builtin)) return implementsAll(solver, t.args[0], ['Send']);
   if (name === 'Send' && ['MutexGuard', 'RwLockReadGuard', 'RwLockWriteGuard', 'Ref', 'RefMut'].includes(builtin)) {
     return 'no';
   }

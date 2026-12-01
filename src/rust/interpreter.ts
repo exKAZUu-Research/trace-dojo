@@ -1,5 +1,6 @@
 // code-gauge-allow-file fileNcss -- The runtime entry points share one interpreter.
-import type { Span } from './ast';
+import type { FnContext } from './annotations';
+import type { Block, Span } from './ast';
 import type { Checker } from './checker';
 import { type CallSupport, type ClosureCapture, type CompiledFn, Compiler } from './compiler';
 import { derefAll, stripRefs } from './compilerCommon';
@@ -64,6 +65,7 @@ import {
   textOf,
   TurtleValue,
   UNIT_VALUE,
+  UnmodeledAddress,
   type Value,
 } from './values';
 
@@ -310,8 +312,7 @@ export class Interpreter implements CallSupport {
         const borrowers = args.filter((arg, index) => this.runtime.borrowCandidate(arg, types[index]));
         return this.runtime.withActiveBorrows(borrowers, () => native(args, context));
       });
-    const result = callWithIteratorCleanup(context, def, args, invoke);
-    releaseConsumed(def, typeArgs, args, result);
+    const result = callWithCleanup(context, def, args, invoke);
     // Library functions build `String`s through these two ways out: a result, and a receiver they write to.
     if ((typeof result === 'string' || result instanceof StringValue) && shallow(def.ret).kind !== 'ref') {
       this.runtime.allocateString(textOf(result).length);
@@ -364,12 +365,31 @@ export class Interpreter implements CallSupport {
     return fn;
   }
 
+  private constContext: { span: Span; staticInitializer: boolean } | undefined;
+
   private readonly statics = new Map<ConstDef, Place>();
 
   staticPlace(def: ConstDef, frame: Frame): Place {
     let place = this.statics.get(def);
     if (!place) {
-      place = new CellPlace(this.constValue(def, frame, []));
+      const storage = new CellPlace(this.constValue(def, frame, []));
+      place = new AccessorPlace(
+        () => {
+          if (this.constContext && def.ast.isMutable && !this.constContext.staticInitializer) {
+            compileError(
+              this.constContext.span,
+              '定数の評価中に可変の static 変数の値にはアクセスできません（E0080）。'
+            );
+          }
+          return storage.get();
+        },
+        (value) => {
+          if (this.constContext)
+            compileError(this.constContext.span, '定数の評価中に static 変数を変更できません（E0080）。');
+          storage.set(value);
+        },
+        storage
+      );
       this.statics.set(def, place);
     }
     return place;
@@ -386,7 +406,10 @@ export class Interpreter implements CallSupport {
     if (receiver.kind === 'adt' && receiver.def.builtin === 'Receiver') {
       const frame = this.runtime.frames.at(-1) as Frame;
       const ctx = { interp: this, runtime: this.runtime, frame, span, typeArgs: [] };
-      return receiverIter(ctx, value, true);
+      const iter = receiverIter(ctx, value, true);
+      iter.borrowedRoots.push(value);
+      if (normalize(shallow(type)).kind !== 'ref') iter.releases = [() => this.dropper.drop(value, receiver)];
+      return iter;
     }
     return toIterator(value, type);
   }
@@ -455,9 +478,29 @@ export class Interpreter implements CallSupport {
       this.constValues.set(def, instances);
     }
     if (instances.has(key)) return instances.get(key);
-    const value = this.evaluateConst(def, frame, types);
+    const value = this.inConstContext(def.ast.span, () => this.evaluateConst(def, frame, types), def.ast.isStatic);
     if (typeof value !== 'object' || def.ast.isStatic) instances.set(key, value);
     return value;
+  }
+
+  evaluateInlineConstant(block: Block, context: FnContext, types: ReadonlyMap<TypeParam, Type>): void {
+    const compiled = this.compiler.compileConst(block, context);
+    try {
+      this.inConstContext(block.span, () => this.invoke(compiled, types, [], undefined, []));
+    } catch (error) {
+      if (error instanceof RustPanic) compileError(error.span, `定数の計算中にエラーが起きました。 ${error.message}`);
+      throw error;
+    }
+  }
+
+  inConstContext(span: Span, run: () => Value, staticInitializer = false): Value {
+    const previous = this.constContext;
+    this.constContext = { span, staticInitializer };
+    try {
+      return run();
+    } finally {
+      this.constContext = previous;
+    }
   }
 
   evaluateCheckedConstant(def: ConstDef, typeArgs: Type[]): Value {
@@ -740,25 +783,34 @@ function receiverText(receiver: Value | undefined): string | undefined {
   return value instanceof FormatterValue ? value.text : undefined;
 }
 
-function callWithIteratorCleanup(ctx: NativeContext, def: FnDef, args: Value[], call: () => Value): Value {
-  const receiver = args[0];
-  if (!(receiver instanceof IterValue) || def.selfMode !== 'value' || !def.impl) return call();
-  const self = shallow(def.impl.selfType);
-  if (self.kind !== 'adt' || self.def.builtin !== 'Iter') return call();
+function callWithCleanup(ctx: NativeContext, def: FnDef, args: Value[], call: () => Value): Value {
+  const receiver = ownedIteratorReceiver(def, args[0]);
   let result: Value;
   try {
     result = call();
   } catch (error) {
+    if (error instanceof UnmodeledAddress) throw new UnsupportedAtRun(error.message, ctx.span);
     if (isProgramPanic(error)) {
-      ctx.interp.dropper.dropRest(receiver);
-      releaseConsumed(def, ctx.typeArgs, args, undefined);
+      ctx.runtime.noteLeaving(error);
+      dropInTurn(ctx.frame, [
+        () => {
+          if (receiver) ctx.interp.dropper.dropRest(receiver);
+        },
+        () => releaseConsumed(def, ctx.typeArgs, args, undefined),
+      ]);
     }
     throw error;
   }
-  // Adapters take ownership of their source, including the identity adapter into_iter.
   const ret = shallow(def.ret);
-  if (ret.kind !== 'adt' || ret.def.builtin !== 'Iter') ctx.interp.dropper.dropRest(receiver);
+  if (receiver && (ret.kind !== 'adt' || ret.def.builtin !== 'Iter')) ctx.interp.dropper.dropRest(receiver);
+  releaseConsumed(def, ctx.typeArgs, args, result);
   return result;
+}
+
+function ownedIteratorReceiver(def: FnDef, receiver: Value): IterValue | undefined {
+  if (!(receiver instanceof IterValue) || def.selfMode !== 'value' || !def.impl) return;
+  const self = shallow(def.impl.selfType);
+  return self.kind === 'adt' && self.def.builtin === 'Iter' ? receiver : undefined;
 }
 
 /**

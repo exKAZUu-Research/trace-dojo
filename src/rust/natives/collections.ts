@@ -1,7 +1,9 @@
 import type { TableMap } from '../capacity';
 import type { CollectionEntries, CollectionKey } from '../collectionEntries';
+import { dropEach } from '../drops';
 import { normalize } from '../infer';
 import { cloneValue, compareValues, testPartialOrder, valuesEqual } from '../ops';
+import { isProgramPanic } from '../runtime';
 import { shallow, type Type } from '../types';
 import { DONE, ElementPlace, EntryValue, type IterValue, MapValue, SetValue, UNIT_VALUE, type Value } from '../values';
 import { checkTableCapacity } from './capacityNatives';
@@ -191,8 +193,8 @@ function mapIterNatives(): Record<string, Native> {
     keys: ([self], ctx) => mapProjection(map(self), ctx.typeArgs, (entry) => entry[0]),
     values: ([self], ctx) => mapProjection(map(self), ctx.typeArgs, (entry) => entry[1]),
     values_mut: ([self], ctx) => mapProjection(map(self), ctx.typeArgs, (entry) => new ElementPlace(entry, 1)),
-    into_keys: ([self], ctx) => mapProjection(map(self), ctx.typeArgs, (entry) => entry[0], 0),
-    into_values: ([self], ctx) => mapProjection(map(self), ctx.typeArgs, (entry) => entry[1], 1),
+    into_keys: ([self], ctx) => ownedProjection(ctx, map(self), 0),
+    into_values: ([self], ctx) => ownedProjection(ctx, map(self), 1),
     drain: ([self], ctx) => {
       const entries = map(self).entries.snapshot();
       map(self).entries.clear();
@@ -201,28 +203,43 @@ function mapIterNatives(): Record<string, Native> {
     retain: ([self, f], ctx) => {
       const m = map(self);
       const entryType: Type = { kind: 'tuple', elems: ctx.typeArgs };
-      m.entries.retain((entry) => {
-        if (deref(call(ctx, f, [entry[0], new ElementPlace(entry, 1)]))) return true;
-        // An entry `retain` removes goes at once, as std's does.
-        ctx.interp.dropper.drop(entry, entryType);
-        return false;
-      });
+      m.entries.retain(
+        (entry) => Boolean(deref(call(ctx, f, [entry[0], new ElementPlace(entry, 1)]))),
+        (entry) => ctx.interp.dropper.drop(entry, entryType)
+      );
       return UNIT_VALUE;
     },
     extend: ([self, iter], ctx) => extendMap(ctx, map(self), deref(iter) as IterValue),
   };
 }
 
-function mapProjection(
-  map: MapValue,
-  types: Type[],
-  project: (entry: [Value, Value]) => Value,
-  owned?: 0 | 1
-): IterValue {
+function mapProjection(map: MapValue, types: Type[], project: (entry: [Value, Value]) => Value): IterValue {
   const entries = map.entries.snapshot();
   const storageType: Type = { kind: 'tuple', elems: types };
-  if (owned === undefined) return snapshotIter(entries, storageType, project);
-  return ownedIter(entries, types[owned], { map: (entry) => project(entry as [Value, Value]), storageType });
+  return snapshotIter(entries, storageType, project);
+}
+
+function ownedProjection(ctx: NativeContext, map: MapValue, index: 0 | 1): IterValue {
+  const other = 1 - index;
+  return ownedIter(
+    map.entries.snapshot(),
+    { kind: 'tuple', elems: ctx.typeArgs },
+    {
+      view: (entry) => (entry as Value[])[index],
+      take: (value) => {
+        const entry = value as Value[];
+        return ctx.runtime.withRoots([entry], () => {
+          try {
+            discard(ctx, entry[other], ctx.typeArgs[other]);
+          } catch (error) {
+            if (isProgramPanic(error)) discard(ctx, entry[index], ctx.typeArgs[index]);
+            throw error;
+          }
+          return entry[index];
+        });
+      },
+    }
+  );
 }
 
 function extendMap(ctx: NativeContext, m: MapValue, iterator: IterValue): Value {
@@ -283,7 +300,6 @@ function edgeEntry(ctx: NativeContext, value: MapValue, first: boolean): Value {
   return some(ctx, new EntryValue(value, lookup, key));
 }
 
-// code-gauge-allow functionNcss -- One native per method of std's sets.
 function setNatives(sorted: boolean): Record<string, (args: Value[], ctx: NativeContext) => Value> {
   return {
     new: (_args, ctx) => withTable(new SetValue(sorted), sizeOf(ctx.typeArgs[0])),
@@ -292,6 +308,54 @@ function setNatives(sorted: boolean): Record<string, (args: Value[], ctx: Native
     reserve: ([self, additional], ctx) => reserveTable(ctx, set(self), additional, sizeOf(ctx.typeArgs[0])),
     shrink_to_fit: ([self]) => resize(set(self), (table) => table.shrinkTo(0)),
     shrink_to: ([self, min]) => resize(set(self), (table) => table.shrinkTo(Number(min as bigint))),
+    ...setEntryNatives(),
+    len: ([self]) => BigInt(set(self).entries.size),
+    is_empty: ([self]) => set(self).entries.size === 0,
+    clear: ([self], ctx) => {
+      const { entries } = set(self);
+      const removed = entries.snapshot();
+      entries.clear();
+      discardAll(ctx, removed, ctx.typeArgs[0]);
+      return UNIT_VALUE;
+    },
+    iter: ([self], ctx) => setIter(set(self), keyType(ctx)),
+    union: ([self, other], ctx) => setOp(ctx, sorted, 'union', self, other),
+    intersection: ([self, other], ctx) => setOp(ctx, sorted, 'intersection', self, other),
+    difference: ([self, other], ctx) => setOp(ctx, sorted, 'difference', self, other),
+    symmetric_difference: ([self, other], ctx) => setOp(ctx, sorted, 'symmetric_difference', self, other),
+    is_subset: ([self, other], ctx) => isSubset(ctx, set(self), set(other)),
+    is_superset: ([self, other], ctx) => isSubset(ctx, set(other), set(self)),
+    is_disjoint: ([self, other], ctx) =>
+      sorted ? btree(ctx, 'intersection', self, other).next() === DONE : disjointHashSets(ctx, set(self), set(other)),
+    retain: ([self, f], ctx) => {
+      const s = set(self);
+      s.entries.retain(
+        (value) => Boolean(deref(call(ctx, f, [value]))),
+        (value) => ctx.interp.dropper.drop(value, ctx.typeArgs[0])
+      );
+      return UNIT_VALUE;
+    },
+    extend: ([self, iter], ctx) => extendSet(ctx, set(self), deref(iter) as IterValue),
+    drain: ([self], ctx) => {
+      const values = set(self).entries.snapshot();
+      set(self).entries.clear();
+      return ownedIter(values, ctx.typeArgs[0]);
+    },
+    into_iter: ([self], ctx) => setIter(set(self), keyType(ctx), true),
+    first: ([self], ctx) => setEdge(ctx, set(self), true, false),
+    last: ([self], ctx) => setEdge(ctx, set(self), false, false),
+    pop_first: ([self], ctx) => setEdge(ctx, set(self), true, true),
+    pop_last: ([self], ctx) => setEdge(ctx, set(self), false, true),
+  };
+}
+
+function setEdge(ctx: NativeContext, collection: SetValue, first: boolean, take: boolean): Value {
+  const value = take ? collection.entries.takeEdge(first) : collection.entries.getEdge(first);
+  return option(ctx, value, value !== undefined);
+}
+
+function setEntryNatives(): Record<string, Native> {
+  return {
     insert: ([self, value], ctx) => {
       const s = set(self);
       const hash = entryKey(ctx, s.entries, value);
@@ -318,19 +382,13 @@ function setNatives(sorted: boolean): Record<string, (args: Value[], ctx: Native
       return entries.has(entryKey(ctx, entries, value));
     },
     remove: ([self, value], ctx) => {
-      const { entries } = set(self);
-      const key = entryKey(ctx, entries, value);
-      const stored = entries.get(key);
+      const stored = removeSetEntry(ctx, set(self), value);
       if (stored === undefined) return false;
-      entries.delete(key);
       discard(ctx, stored, ctx.typeArgs[0]);
       return true;
     },
     take: ([self, value], ctx) => {
-      const s = set(self);
-      const hash = entryKey(ctx, s.entries, value);
-      const found = s.entries.get(hash);
-      s.entries.delete(hash);
+      const found = removeSetEntry(ctx, set(self), value);
       return option(ctx, found, found !== undefined);
     },
     get: ([self, value], ctx) => {
@@ -338,57 +396,14 @@ function setNatives(sorted: boolean): Record<string, (args: Value[], ctx: Native
       const found = entries.get(entryKey(ctx, entries, value));
       return option(ctx, found, found !== undefined);
     },
-    len: ([self]) => BigInt(set(self).entries.size),
-    is_empty: ([self]) => set(self).entries.size === 0,
-    clear: ([self], ctx) => {
-      const { entries } = set(self);
-      const removed = entries.snapshot();
-      entries.clear();
-      discardAll(ctx, removed, ctx.typeArgs[0]);
-      return UNIT_VALUE;
-    },
-    iter: ([self], ctx) => setIter(set(self), keyType(ctx)),
-    union: ([self, other], ctx) => setOp(ctx, sorted, 'union', self, other),
-    intersection: ([self, other], ctx) => setOp(ctx, sorted, 'intersection', self, other),
-    difference: ([self, other], ctx) => setOp(ctx, sorted, 'difference', self, other),
-    symmetric_difference: ([self, other], ctx) => setOp(ctx, sorted, 'symmetric_difference', self, other),
-    is_subset: ([self, other], ctx) => isSubset(ctx, set(self), set(other)),
-    is_superset: ([self, other], ctx) => isSubset(ctx, set(other), set(self)),
-    is_disjoint: ([self, other], ctx) =>
-      sorted ? btree(ctx, 'intersection', self, other).next() === DONE : disjointHashSets(ctx, set(self), set(other)),
-    retain: ([self, f], ctx) => {
-      const s = set(self);
-      s.entries.retain((value) => {
-        if (deref(call(ctx, f, [value]))) return true;
-        ctx.interp.dropper.drop(value, ctx.typeArgs[0]);
-        return false;
-      });
-      return UNIT_VALUE;
-    },
-    extend: ([self, iter], ctx) => extendSet(ctx, set(self), deref(iter) as IterValue),
-    drain: ([self], ctx) => {
-      const values = set(self).entries.snapshot();
-      set(self).entries.clear();
-      return ownedIter(values, ctx.typeArgs[0]);
-    },
-    into_iter: ([self], ctx) => setIter(set(self), keyType(ctx), true),
-    first: ([self], ctx) => {
-      const first = set(self).entries.getEdge(true);
-      return option(ctx, first, first !== undefined);
-    },
-    last: ([self], ctx) => {
-      const last = set(self).entries.getEdge(false);
-      return option(ctx, last, last !== undefined);
-    },
-    pop_first: ([self], ctx) => {
-      const value = set(self).entries.takeEdge(true);
-      return option(ctx, value, value !== undefined);
-    },
-    pop_last: ([self], ctx) => {
-      const value = set(self).entries.takeEdge(false);
-      return option(ctx, value, value !== undefined);
-    },
   };
+}
+
+function removeSetEntry(ctx: NativeContext, target: SetValue, item: Value): Value {
+  const key = entryKey(ctx, target.entries, item);
+  const stored = target.entries.get(key);
+  target.entries.delete(key);
+  return stored;
 }
 
 function extendSet(ctx: NativeContext, target: SetValue, iterator: IterValue): Value {
@@ -583,7 +598,7 @@ void cloneValue;
 define(natives);
 
 function discardAll(ctx: NativeContext, values: readonly Value[], type: Type | undefined): void {
-  for (const value of values) discard(ctx, value, type);
+  dropEach(values, (value) => discard(ctx, value, type));
 }
 
 /** Drops a value a native was given and does not keep, as std drops it. */

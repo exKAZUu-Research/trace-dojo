@@ -60,6 +60,7 @@ export function layoutOf(
       return refLayout(t, scope, inner, fresh, staticRegion);
     }
     case 'adt': {
+      if (t.def.builtin === 'AsyncFuture') return { kind: 'opaque', region: fresh() };
       const own = Array.from({ length: lifetimeCount(t) }, () => fresh());
       const args = t.args.map((arg) => inner(arg));
       return adtLayout(t.def, own, args, elidedOwn(own, t.lifetimes, scope));
@@ -77,14 +78,7 @@ export function layoutOf(
       return { kind: 'opaque', region: fresh(), closure: t.closure };
     }
     case 'dyn': {
-      return {
-        kind: 'opaque',
-        region: t.objectLifetime === 'static' ? staticRegion() : fresh(),
-        object: true,
-        referenceObject: t.objectLifetime === 'reference',
-        unwrittenObject: t.objectLifetime === undefined && t.lifetime === undefined,
-        ...(namesBoundLifetime(t.trait) && { borrows: fresh() }),
-      };
+      return dynLayout(t, fresh, staticRegion);
     }
     case 'param':
     case 'opaque': {
@@ -96,6 +90,17 @@ export function layoutOf(
       return NONE;
     }
   }
+}
+
+function dynLayout(t: Extract<Type, { kind: 'dyn' }>, fresh: () => RVar, staticRegion: () => RVar): Layout {
+  return {
+    kind: 'opaque',
+    region: t.objectLifetime === 'static' ? staticRegion() : fresh(),
+    object: true,
+    referenceObject: t.objectLifetime === 'reference',
+    unwrittenObject: t.objectLifetime === undefined && t.lifetime === undefined,
+    ...(namesBoundLifetime(t.trait) && { borrows: fresh() }),
+  };
 }
 
 function refLayout(
@@ -453,7 +458,7 @@ export function instantiate(declared: Type, subst: Subst, fresh: () => RVar): La
     }
     case 'adt': {
       // An associated type is a type of its own, which borrows nothing from the value of the type it belongs to.
-      if (t.def.projection) return { kind: 'opaque', region: fresh() };
+      if (t.def.projection || t.def.builtin === 'AsyncFuture') return { kind: 'opaque', region: fresh() };
       const written = t.lifetimes ?? [];
       const own = Array.from({ length: lifetimeCount(t) }, (_, index) => subst.lifetime(written[index]));
       const args = t.args.map((arg) => instantiate(arg, subst, fresh));

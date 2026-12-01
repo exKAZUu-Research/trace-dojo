@@ -99,31 +99,32 @@ export function arrayIter(
  */
 export function ownedIter(
   items: Value[],
-  itemType: Type,
-  projection?: { map: (item: Value) => Value; storageType: Type }
+  storageType: Type,
+  projection?: { view: (item: Value) => Value; take: (item: Value) => Value }
 ): IterValue {
-  const map = projection?.map ?? ((item: Value) => item);
   let front = 0;
   let back = items.length;
   const take = (index: number): Value => {
     const value = items[index];
     items[index] = MOVED;
-    return map(value);
+    return projection ? projection.take(value) : value;
   };
   const iter = new IterValue(
     () => (front < back ? take(front++) : DONE),
     () => (front < back ? take(--back) : DONE),
     () => back - front,
-    canReachTurtle(projection?.storageType ?? itemType) ? [items] : []
+    canReachTurtle(storageType) ? [items] : []
   );
-  iter.rest = () => Array.from({ length: back - front }, (_, offset) => map(items[front + offset]));
-  iter.ownedItemType = itemType;
+  const remaining = (): Value[] => items.slice(front, back);
+  iter.rest = projection ? () => remaining().map(projection.view) : remaining;
+  iter.ownedRest = remaining;
+  iter.ownedItemType = storageType;
   iter.fork = () => {
     allocateCollectionSnapshot(back - front);
     const cloned = withCloneResults(() =>
-      Array.from({ length: back - front }, (_, offset) => cloneValue(itemType, map(items[front + offset])))
+      Array.from({ length: back - front }, (_, offset) => cloneValue(storageType, items[front + offset]))
     );
-    return ownedIter(cloned, itemType);
+    return ownedIter(cloned, storageType, projection);
   };
   return iter;
 }

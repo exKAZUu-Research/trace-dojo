@@ -51,6 +51,7 @@ const BOTTOM: State = new Map();
  * places, and assignments to immutable variables here, and the conflicts of borrows with a {@link LoanBuilder}.
  */
 export class BorrowChecker {
+  private atAwait?: (block: Block, state: State) => void;
   private loopStack: { label: string | undefined; isBlock: boolean; breaks: State[]; continues: State[] }[] = [];
   /** The captures that the closure being checked moves out, which it owns. */
   private ownedCaptures: readonly LocalVar[] = [];
@@ -64,6 +65,28 @@ export class BorrowChecker {
     private readonly constContext = false
   ) {
     this.dropImpls = dropImplTypes(solver.program.impls);
+  }
+
+  suspendedTypes(
+    expr: Extract<Expr, { kind: 'closure' }>,
+    context: FnContext,
+    sites: Map<Block, LocalVar[]>
+  ): Set<Type> {
+    const types = new Set<Type>();
+    this.atAwait = (block, state) => {
+      for (const local of sites.get(block) ?? []) {
+        const value = state.get(local);
+        if (value && value.init !== 'no') types.add(local.type);
+      }
+    };
+    try {
+      this.checkClosureBody(expr, context);
+    } catch (error) {
+      if (!(error instanceof CompileError)) throw error;
+      // Type inference may still be settling. The regular move pass reports its diagnostics after inference.
+      for (const locals of sites.values()) for (const local of locals) types.add(local.type);
+    }
+    return types;
   }
 
   checkConst(expr: Expr, context: FnContext): void {
@@ -129,6 +152,7 @@ export class BorrowChecker {
   private block(block: Block, state: State): State {
     let current = state;
     for (const stmt of block.stmts) current = this.stmt(stmt, current);
+    if (block.isAwait) this.atAwait?.(block, current);
     if (block.tail) current = this.expr(block.tail, current, 'move');
     if (this.constContext && current !== BOTTOM) this.checkScopeDrops(block, current);
     return current;
@@ -588,7 +612,8 @@ export class BorrowChecker {
   private closure(expr: Extract<Expr, { kind: 'closure' }>, state: State): State {
     const info = this.annotations.closures.get(expr);
     if (!info) return state;
-    this.checkClosureBody(expr, info.context);
+    if (!this.atAwait)
+      new BorrowChecker(this.annotations, this.solver, this.budget).checkClosureBody(expr, info.context);
     let current = state;
     for (const local of info.context.captures) {
       const varState = current.get(local);
@@ -613,8 +638,7 @@ export class BorrowChecker {
 
   /** Checks a closure's body on its own, where its parameters and captured variables hold values. */
   private checkClosureBody(expr: Extract<Expr, { kind: 'closure' }>, context: FnContext): void {
-    const checker = new BorrowChecker(this.annotations, this.solver, this.budget);
-    checker.ownedCaptures = context.movedCaptures ?? [];
+    this.ownedCaptures = context.movedCaptures ?? [];
     const body: Block =
       expr.body.kind === 'block'
         ? expr.body
@@ -622,8 +646,8 @@ export class BorrowChecker {
     let state: State = new Map();
     for (const local of context.locals) state.set(local, { init: 'no', movedAt: undefined, partial: new Set() });
     for (const local of context.captures) state.set(local, initState());
-    for (const param of expr.params) state = checker.bindValue(param.pattern, state);
-    checker.block(body, state);
+    for (const param of expr.params) state = this.bindValue(param.pattern, state);
+    this.block(body, state);
   }
 
   /** Checks the message of an assertion, which is formatted only where the assertion fails and panics. */

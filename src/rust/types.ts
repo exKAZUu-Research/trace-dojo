@@ -394,7 +394,7 @@ export function newTypeParam(name: string, isSelf = false): TypeParam {
 }
 
 let nextClosureId = 0;
-export function newClosureType(params: Type[], ret: Type): Type {
+export function newClosureType(params: Type[], ret: Type): Extract<Type, { kind: 'closure' }> {
   return { kind: 'closure', closure: { id: nextClosureId++, params, ret, kind: 'Fn' } };
 }
 

@@ -1,4 +1,8 @@
+import type { Span } from './ast';
+import type { Checker } from './checker';
 import { normalize, type Unifier } from './infer';
+import { compileError } from './items';
+import { autoderefSteps, type DerefStep } from './methods';
 import { shallow, type Type } from './types';
 
 /**
@@ -16,6 +20,26 @@ export function pointerCoercion(unifier: Unifier, a: Type, t: Type): 'fromRef' |
 
 export function isRawPointer(type: Type): type is Type & { kind: 'adt' } {
   return type.kind === 'adt' && (type.def.builtin === 'MutPtr' || type.def.builtin === 'ConstPtr');
+}
+
+export function referenceDerefSteps(
+  c: Checker,
+  from: Type & { kind: 'ref' },
+  to: Type & { kind: 'ref' },
+  span: Span
+): DerefStep | undefined {
+  // Trait object coercions use unsizing alone, without deref.
+  const steps = autoderefSteps(c.program, from.target).slice(0, shallow(to.target).kind === 'dyn' ? 1 : undefined);
+  const step = steps.find(
+    ({ type }) => c.unifier.tryUnify(type, to.target) || unsizesCellArray(c.unifier, type, to.target)
+  );
+  if (step && to.mutable) {
+    for (const [index, deref] of step.derefs.entries()) {
+      if (deref === 'ref') compileError(span, '共有参照の先は書き換えられません。');
+      if (deref === 'user') c.requireTrait(steps[index].type, 'DerefMut', span);
+    }
+  }
+  return step;
 }
 
 /** Whether a raw pointer coerces to another: `*mut` to `*const`, or to a slice of the array it points to. */
@@ -40,7 +64,7 @@ function pointsTo(unifier: Unifier, from: Type, to: Type): boolean {
 export const CELLS = new Set(['RefCell', 'Mutex', 'RwLock']);
 
 /** Whether a `RefCell` or `Mutex` of an array unsizes to one of a slice (`&RefCell<[T; N]>` to `&RefCell<[T]>`). */
-export function unsizesCellArray(unifier: Unifier, from: Type, to: Type): boolean {
+function unsizesCellArray(unifier: Unifier, from: Type, to: Type): boolean {
   const [a, t] = [normalize(shallow(from)), normalize(shallow(to))];
   if (a.kind !== 'adt' || t.kind !== 'adt' || a.def !== t.def || !CELLS.has(t.def.builtin ?? '')) return false;
   const [array, slice] = [normalize(shallow(a.args[0])), normalize(shallow(t.args[0]))];

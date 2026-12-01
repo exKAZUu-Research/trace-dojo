@@ -21,8 +21,8 @@ export function rejectReferenceCastWrite(c: Checker, place: Expr, write: 'assign
   compileError(
     place.span,
     write === 'assign'
-      ? '& の参照から作った生ポインタを通して書き換えることは、未定義動作です（invalid_reference_casting）。UnsafeCell を使ってください。'
-      : '& の参照から作った生ポインタを &mut の参照にすることは、未定義動作です（invalid_reference_casting）。UnsafeCell を使ってください。'
+      ? '& の参照から作った生ポインタを通して書き換えることは、未定義動作です（invalid_reference_casting）。'
+      : '& の参照から作った生ポインタを &mut の参照にすることは、未定義動作です（invalid_reference_casting）。'
   );
 }
 

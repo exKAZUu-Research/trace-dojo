@@ -8,6 +8,7 @@ import {
   vecCapacity,
 } from '../capacity';
 import { sliceRange } from '../compiler';
+import { dropEach } from '../drops';
 import { normalize } from '../infer';
 import {
   cloneValue,
@@ -87,11 +88,11 @@ function retainElements(items: Value[], keep: (item: ElementPlace) => boolean, d
   let write = 0;
   let read = 0;
   try {
-    for (; read < items.length; read++) {
-      if (keep(new ElementPlace(items, read))) swapOwnedElements(items, write++, read);
+    while (read < items.length) {
+      if (keep(new ElementPlace(items, read))) swapOwnedElements(items, write++, read++);
       else {
         const removed = items[read];
-        items[read] = MOVED;
+        items[read++] = MOVED;
         drop(removed);
       }
     }
@@ -506,7 +507,7 @@ function dropRemoved(ctx: NativeContext, removed: Value[]): void {
   const { dropper } = ctx.interp;
   if (!dropper.active) return;
   const type = elemType(ctx);
-  for (const item of removed) dropper.drop(item, type);
+  dropEach(removed, (item) => dropper.drop(item, type));
 }
 
 const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
@@ -749,7 +750,7 @@ function retainDeque(items: Value[], keep: (item: ElementPlace) => boolean, drop
   for (let read = 0; read < items.length; read++) {
     if (keep(new ElementPlace(items, read))) swapOwnedElements(items, retained++, read);
   }
-  for (const removed of items.splice(retained)) drop(removed);
+  dropEach(items.splice(retained), drop);
   return UNIT_VALUE;
 }
 

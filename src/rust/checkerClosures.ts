@@ -1,6 +1,7 @@
 import { type Annotations, type FnContext, type LocalVar } from './annotations';
 import type { Expr, MacroCall, Pattern, Span } from './ast';
 import { forEachDirect, patternBindingParts } from './astWalk';
+import { BorrowChecker } from './borrowck';
 import type { Checker } from './checker';
 import { checkParamPatterns } from './checkerPatterns';
 import { neverCompletes } from './divergence';
@@ -16,6 +17,7 @@ import {
   freshVar,
   NEVER,
   newClosureType,
+  ref,
   resolve,
   settleClosure,
   shallow,
@@ -73,15 +75,17 @@ export function checkClosure(c: Checker, expr: Extract<Expr, { kind: 'closure' }
   } finally {
     c.body = parentBody;
   }
-  analyzeCaptures(c, fn, expr, (closureType as Type & { kind: 'closure' }).closure);
+  const state: Type[] = [];
+  analyzeCaptures(c, fn, expr, closureType.closure, expr.isAsync ? state : undefined);
   c.annotations.closures.set(expr, {
     context: fn,
+    signature: closureType.closure,
     expectedSignature: expectedSig !== undefined,
     params: expr.params.flatMap((param) =>
       c.annotations.bindings.get(param.pattern) ? [c.annotations.bindings.get(param.pattern)!] : []
     ),
   });
-  return expr.isAsync ? c.program.builtinType('AsyncFuture', [retType]) : closureType;
+  return expr.isAsync ? c.program.builtinType('AsyncFuture', [retType, { kind: 'tuple', elems: state }]) : closureType;
 }
 
 function futureOutput(expected: Type): Type | undefined {
@@ -94,18 +98,34 @@ function analyzeCaptures(
   c: Checker,
   fn: FnContext,
   expr: Extract<Expr, { kind: 'closure' }>,
-  closure: ClosureType
+  closure: ClosureType,
+  futureState?: Type[]
 ): void {
   closure.span = expr.span;
   const analyze = (): boolean => {
     const { isSettled, ...captureInfo } = closureKindOf(fn, expr.body, c.annotations, c.solver);
     fn.closureKind = captureInfo.kind;
     Object.assign(closure, captureInfo);
+    if (futureState) updateFutureState(c, fn, expr, closure, futureState);
     return isSettled;
   };
   if (analyze()) return;
   closure.unsettled = [];
   c.unsettledClosures.push({ closure, analyze });
+}
+
+function updateFutureState(
+  c: Checker,
+  fn: FnContext,
+  expr: Extract<Expr, { kind: 'closure' }>,
+  closure: ClosureType,
+  state: Type[]
+): void {
+  state.length = 0;
+  for (const { type, mode } of closure.captures ?? []) state.push(mode === 'value' ? type : ref(type, mode === 'mut'));
+  if (!fn.awaitLocals) return;
+  const moves = new BorrowChecker(c.annotations, c.solver, c.budget);
+  for (const type of moves.suspendedTypes(expr, fn, fn.awaitLocals)) state.push(type);
 }
 
 /** Repeats the capture analysis of closures that waited for a type, and returns whether one became final. */

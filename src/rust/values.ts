@@ -256,6 +256,7 @@ export class IterValue {
 
   fork: (() => IterValue) | undefined;
   ownedItemType?: Type;
+  ownedRest?: () => Value[];
   /** An adapter's source and own state, whose iterators (`chain`'s second, `zip`'s other) go when the adapter does. */
   adapterSource?: IterValue;
   adapterState?: object;
@@ -366,6 +367,7 @@ export class CellBox {
 }
 
 export class BorrowGuard {
+  private readonly acquiredWhilePanicking: boolean;
   released = false;
   constructor(
     readonly cell: CellBox,
@@ -373,13 +375,15 @@ export class BorrowGuard {
     /** For a lock's guard, whether a panic is unwinding the thread, which poisons a lock held for writing. */
     readonly unwinding?: () => boolean,
     readonly holder?: number
-  ) {}
+  ) {
+    this.acquiredWhilePanicking = Boolean(unwinding?.());
+  }
 
   release(): void {
     if (this.released) return;
     this.released = true;
     if (this.holder !== undefined) this.cell.holders.splice(this.cell.holders.indexOf(this.holder), 1);
-    if (this.mutable && this.unwinding?.()) this.cell.poisoned = true;
+    if (this.mutable && !this.acquiredWhilePanicking && this.unwinding?.()) this.cell.poisoned = true;
     if (this.mutable) this.cell.borrows = 0;
     else this.cell.borrows--;
   }

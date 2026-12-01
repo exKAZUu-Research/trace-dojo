@@ -257,6 +257,7 @@ export interface Block {
   isUnsafe?: boolean;
   /** The block a destructuring assignment runs as, which records the assignment's step as one statement. */
   isAssignment?: boolean;
+  isAwait?: boolean;
 }
 
 export type Stmt =

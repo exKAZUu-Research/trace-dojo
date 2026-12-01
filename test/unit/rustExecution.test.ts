@@ -2196,6 +2196,25 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\n'.repeat(6) });
 });
 
+test('drops both fields of a partially consumed owning Rust map projection', () => {
+  const source = `use std::collections::BTreeMap;
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Label(i32);
+impl Drop for Label { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() {
+    let map = BTreeMap::from([(Label(1), Label(2)), (Label(3), Label(4))]);
+    let mut keys = map.into_keys();
+    let key = keys.next().unwrap();
+    println!("key {}", key.0);
+    drop(keys);
+    drop(key);
+}`;
+  expect(executeProgram('rust', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 2\nkey 1\ndrop 3\ndrop 4\ndrop 1\n',
+  });
+});
+
 test('accumulates Rust outcomes before pulling the next iterator item', () => {
   const sum = rustMain(`let values = [Some(127_i8), Some(1), None];
     let total: Option<i8> = values.into_iter().map(|item| { print!("x"); item }).sum();

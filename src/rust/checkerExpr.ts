@@ -16,7 +16,7 @@ import { placeType } from './exhaustivePlaces';
 import { constParamOf } from './genericArgs';
 import { isPseudo, normalize } from './infer';
 import { compileError } from './items';
-import { intoIterItem } from './iterTypes';
+import { inferredIteratorItem, intoIterItem } from './iterTypes';
 import { RANGE_TYPES } from './traits';
 import {
   arrayOfLength,
@@ -152,6 +152,7 @@ function constBlock(c: Checker, block: Block, expected: Type | undefined): Type 
   };
   visit(block);
   checkConstOperations(block, c.annotations);
+  c.annotations.inlineConstants.set(block, c.body.fn);
   return type;
 }
 
@@ -181,7 +182,7 @@ function controlFlowExpr(
       return matchExpr(c, expr, expected);
     }
     case 'loop': {
-      return loopExpr(c, expr);
+      return loopExpr(c, expr, expected);
     }
     case 'while': {
       return whileExpr(c, expr);
@@ -282,10 +283,26 @@ function requireRepeatable(c: Checker, expr: Extract<Expr, { kind: 'arrayRepeat'
   }
 }
 
-function loopExpr(c: Checker, expr: Extract<Expr, { kind: 'loop' }>): Type {
-  const breakType = freshVar();
-  inLoop(c, expr.label, breakType, () => blockUnit(c, expr.body), expr.isBlock);
-  return loopBroke(c, expr) ? breakType : NEVER;
+function loopExpr(c: Checker, expr: Extract<Expr, { kind: 'loop' }>, expected: Type | undefined): Type {
+  const breakType = expected ?? freshVar();
+  const breakValues: [Expr, Type][] | undefined = shallow(breakType).kind === 'var' ? [] : undefined;
+  const broke = inLoop(
+    c,
+    expr.label,
+    breakType,
+    (loop) => {
+      loop.breakValues = breakValues;
+      blockUnit(c, expr.body);
+      return loop.broke;
+    },
+    expr.isBlock
+  );
+  if (!broke) return NEVER;
+  if (breakValues?.length) {
+    const merged = c.mergeTypes(breakValues, (value, a, b) => c.mismatch(value.span, a, b));
+    if (merged) c.unifyOrError(expr.span, breakType, merged);
+  }
+  return breakType;
 }
 
 function whileExpr(c: Checker, expr: Extract<Expr, { kind: 'while' }>): Type {
@@ -301,11 +318,12 @@ function breakExpr(c: Checker, expr: Extract<Expr, { kind: 'break' }>): Type {
   if (expr.value) {
     if (!loop.breakType)
       compileError(expr.span, 'while や for の break には値を書けません（値を返せるのは loop だけです）。');
-    c.coerceExpr(expr.value, loop.breakType);
+    if (loop.breakValues) loop.breakValues.push([expr.value, c.expr(expr.value, undefined)]);
+    else c.coerceAtReferenceSite(expr.value, loop.breakType);
   } else if (loop.breakType) {
     c.unifyOrError(expr.span, loop.breakType, UNIT);
   }
-  (loop as LoopContext & { broke?: boolean }).broke = true;
+  loop.broke = true;
   return NEVER;
 }
 
@@ -351,33 +369,23 @@ function inLoop<T>(
   c: Checker,
   label: string | undefined,
   breakType: Type | undefined,
-  run: () => T,
+  run: (loop: LoopContext) => T,
   isBlock = false
 ): T {
   const loop: LoopContext = { label, breakType, context: c.body.fn, isBlock };
   c.body.loops.push(loop);
   try {
-    return run();
+    return run(loop);
   } finally {
     c.body.loops.pop();
-    (c as { lastLoop?: LoopContext }).lastLoop = loop;
   }
 }
 
-function loopBroke(c: Checker, _expr: Expr): boolean {
-  const loop = (c as { lastLoop?: LoopContext & { broke?: boolean } }).lastLoop;
-  return loop?.broke ?? false;
-}
-
-// code-gauge-allow functionCognitiveComplexity -- Labeled blocks and loops resolve break and continue by rustc rules.
 function findLoop(c: Checker, label: string | undefined, span: Span, keyword: string): LoopContext {
   for (let index = c.body.loops.length - 1; index >= 0; index--) {
     const loop = c.body.loops[index];
     if (loop.context !== c.body.fn) break;
     if (label === undefined ? !loop.isBlock : loop.label === label) {
-      if (label !== undefined)
-        (loop as LoopContext & { broke?: boolean }).broke =
-          keyword === 'break' ? true : (loop as { broke?: boolean }).broke;
       return loop;
     }
   }
@@ -513,7 +521,7 @@ function forExpr(c: Checker, expr: Extract<Expr, { kind: 'for' }>): Type {
   const iterable = c.expr(expr.iterable, undefined);
   const resolved = normalize(shallow(iterable));
   if (resolved.kind === 'var') compileError(expr.iterable.span, '繰り返すものの型が決まりません。');
-  const item = intoIterItem(resolved);
+  const item = inferredIteratorItem(c, resolved, expr.iterable.span) ?? intoIterItem(resolved);
   if (!item) {
     const t = typeToString(resolve(iterable));
     if (resolved.kind === 'adt' && resolved.def.builtin === 'String') {

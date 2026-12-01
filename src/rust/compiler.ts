@@ -109,6 +109,7 @@ export interface CallSupport {
   convertError(value: Value, from: Type, to: Type, frame: Frame): Value;
   strSlice(text: string, range: RangeValue | undefined, span: Span): string;
   dropper: Dropper;
+  inConstContext(span: Span, run: () => Value): Value;
   staticPlace(def: ConstDef, frame: Frame): Place;
 }
 
@@ -185,20 +186,24 @@ export class Compiler {
     };
     const compiled: CompiledFn = { info, bind: () => {}, body: () => {} };
     this.compiled.set(context, compiled);
-    this.withFn(context, () => {
-      const params: { local: LocalVar | undefined; pattern: Pattern | undefined }[] = [];
-      if (item.selfParam) params.push({ local: context.locals.find((local) => local.isSelf), pattern: undefined });
-      for (const param of item.params) params.push({ local: undefined, pattern: param.pattern });
-      const binders = params.map(({ local, pattern }, index) => this.paramBinder(local, pattern, index));
-      compiled.bind = (frame, args) => {
-        for (const [index, binder] of binders.entries()) binder(frame, args[index]);
-      };
-      compiled.paramSlots = params.map(({ local, pattern }) => (local ? [local.slot] : this.patternSlots(pattern!)));
-      const body = item.body!;
-      compiled.body = this.compileBlock(body, isUnit(resolve(def.ret, true)), false);
-      compiled.bodySlots = this.declaredSlots(body);
-      this.fillInfo(info, context);
-    });
+    this.withFn(
+      context,
+      () => {
+        const params: { local: LocalVar | undefined; pattern: Pattern | undefined }[] = [];
+        if (item.selfParam) params.push({ local: context.locals.find((local) => local.isSelf), pattern: undefined });
+        for (const param of item.params) params.push({ local: undefined, pattern: param.pattern });
+        const binders = params.map(({ local, pattern }, index) => this.paramBinder(local, pattern, index));
+        compiled.bind = (frame, args) => {
+          for (const [index, binder] of binders.entries()) binder(frame, args[index]);
+        };
+        compiled.paramSlots = params.map(({ local, pattern }) => (local ? [local.slot] : this.patternSlots(pattern!)));
+        const body = item.body!;
+        compiled.body = this.compileBlock(body, isUnit(resolve(def.ret, true)), false);
+        compiled.bodySlots = this.declaredSlots(body);
+        this.fillInfo(info, context);
+      },
+      def.wherePredicates ?? []
+    );
     return compiled;
   }
 
@@ -226,13 +231,13 @@ export class Compiler {
     info.captures = context.captures.map((local) => ({ name: local.name, type: runtimeTypeStatic(local.type) }));
   }
 
-  private withFn<T>(context: FnContext, run: () => T): T {
+  private withFn<T>(context: FnContext, run: () => T, assumptions = this.checker.solver.assumptions): T {
     const savedFn = this.fn;
     const savedSteps = this.recordsSteps;
     this.fn = context;
     this.recordsSteps = this.tracing && !context.isAtomic;
     try {
-      return run();
+      return this.checker.solver.withAssumptions(assumptions, run);
     } finally {
       this.fn = savedFn;
       this.recordsSteps = savedSteps;
@@ -267,8 +272,8 @@ export class Compiler {
       for (let index = 0; index < count; index++) stmts[index](frame);
       return tail ? tail(frame) : UNIT_VALUE;
     };
-    if (!clearsLocals || (!tail && declared.length === 0)) return run;
-    return scoped(run, declared);
+    const evaluate = clearsLocals && (tail || declared.length > 0) ? scoped(run, declared) : run;
+    return block.isConst ? (frame) => this.support.inConstContext(block.span, () => evaluate(frame)) : evaluate;
   }
 
   /** The slots of a block's variables, and of the temporaries a `let` that binds none extends, in order. */
@@ -841,9 +846,15 @@ export class Compiler {
       const v = value(frame);
       // Evaluating the place can run the program's code, during which only this assignment holds the value.
       frame.runtime.withRoots([v], () => {
-        const target = place(frame);
-        const old = dropped ? target.get() : undefined;
-        target.set(v);
+        let old: Value;
+        try {
+          const target = place(frame);
+          old = dropped ? target.get() : undefined;
+          target.set(v);
+        } catch (error) {
+          dropEvaluated(frame, error, [[v, value]]);
+          throw error;
+        }
         if (dropped) frame.runtime.dropper?.drop(old, dropped(frame));
       });
       return UNIT_VALUE;

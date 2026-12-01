@@ -972,30 +972,35 @@ function awaitLoop(future: Expr, span: Span): Expr {
   const value = `ready#${span.row}:${span.col}`;
   const local: Expr = pathExpr([name], span);
   const pin = callExpr(
-    ['std', 'pin', 'Pin', 'new_unchecked'],
+    ['', 'std', 'pin', 'Pin', 'new_unchecked'],
     [{ kind: 'ref', mutable: true, operand: local, span }],
     span
   );
   const pinned: Expr = { ...blockOf([], pin, span), isUnsafe: true };
-  const waker = callExpr(['std', 'task', 'Waker', 'noop'], [], span);
-  const context = callExpr(['std', 'task', 'Context', 'from_waker'], [waker], span);
+  const waker = callExpr(['', 'std', 'task', 'Waker', 'noop'], [], span);
+  const context = callExpr(['', 'std', 'task', 'Context', 'from_waker'], [waker], span);
   const poll = callExpr(
-    ['std', 'future', 'Future', 'poll'],
+    ['', 'std', 'future', 'Future', 'poll'],
     [pinned, { kind: 'ref', mutable: true, operand: context, span }],
     span
   );
   const binding: Pattern = { kind: 'binding', name: value, mutable: false, sub: undefined, span };
   const arms: MatchArm[] = [
     {
-      pattern: { kind: 'tupleStruct', path: pathAst(['std', 'task', 'Poll', 'Ready'], span), elems: [binding], span },
+      pattern: {
+        kind: 'tupleStruct',
+        path: pathAst(['', 'std', 'task', 'Poll', 'Ready'], span),
+        elems: [binding],
+        span,
+      },
       guard: undefined,
       body: { kind: 'break', label: undefined, value: pathExpr([value], span), span },
       span,
     },
     {
-      pattern: { kind: 'path', path: pathAst(['std', 'task', 'Poll', 'Pending'], span), span },
+      pattern: { kind: 'path', path: pathAst(['', 'std', 'task', 'Poll', 'Pending'], span), span },
       guard: undefined,
-      body: callExpr(['std', 'thread', 'yield_now'], [], span),
+      body: callExpr(['', 'std', 'thread', 'yield_now'], [], span),
       span,
     },
   ];
@@ -1006,12 +1011,12 @@ function awaitLoop(future: Expr, span: Span): Expr {
     kind: 'let',
     pattern: binder,
     type: undefined,
-    init: callExpr(['std', 'future', 'IntoFuture', 'into_future'], [future], span),
+    init: callExpr(['', 'std', 'future', 'IntoFuture', 'into_future'], [future], span),
     else: undefined,
     span,
     hidden: true,
   };
-  return blockOf([let_], loop, span);
+  return { ...blockOf([let_], loop, span), isAwait: true };
 }
 
 function blockOf(stmts: Stmt[], tail: Expr, span: Span): Block {
@@ -1084,7 +1089,7 @@ function byteStringExpr(bytes: number[], span: Span): Expr {
 
 /** `c"..."` as the `&CStr` of its bytes. */
 function cStringExpr(bytes: number[], span: Span): Expr {
-  const segments = ['std', 'ffi', 'c_str_literal'].map((name) => ({
+  const segments = ['', 'std', 'ffi', 'c_str_literal'].map((name) => ({
     name,
     args: undefined,
     span,

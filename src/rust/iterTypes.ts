@@ -1,5 +1,7 @@
+import type { Span } from './ast';
+import type { Checker } from './checker';
 import { normalize, Unifier } from './infer';
-import type { Module, Program } from './items';
+import { compileError, type Module, type Program } from './items';
 import { projectionBounds } from './methods';
 import { matchConcrete } from './runtimeTypes';
 import { TraitSolver } from './traits';
@@ -7,8 +9,11 @@ import {
   adt,
   allSupertraits,
   CHAR,
+  freshVar,
+  hasVars,
   type ImplDef,
   ref,
+  resolve,
   shallow,
   substitute,
   substituteTraitRef,
@@ -184,6 +189,44 @@ function borrowedIterShape(program: Program, type: Type, mutable: boolean): Type
   const name = COLLECTION_SHAPES[target.def.builtin as string]?.[mutable ? 1 : 0];
   if (!name) return;
   return program.shapeType(name, name === 'OptionIterShape' ? [ref(target.args[0], mutable)] : []);
+}
+
+export function inferredIteratorItem(c: Checker, type: Type, span: Span): Type | undefined {
+  if (!hasVars(type)) return;
+  const self = userIteratorTarget(type);
+  if (!self) return;
+  const candidates = iteratorCandidates(c, self);
+  const item = freshVar();
+  const apply = (impl: ImplDef): boolean => {
+    const subst = c.solver.matchImpl(impl, self);
+    const associated = impl.assocTypes.get('Item');
+    if (!subst || !associated) return false;
+    c.unifyOrError(span, item, substitute(associated, subst));
+    return true;
+  };
+  if (candidates.length === 1) return apply(candidates[0]) ? item : undefined;
+  if (candidates.length === 0) return;
+  c.fallbackChecks.push(() => {
+    resolve(self, true);
+    if (hasVars(self) || !candidates.some(apply)) compileError(span, '繰り返すものの Iterator 実装が決まりません。');
+  });
+  return item;
+}
+
+function userIteratorTarget(type: Type): Type | undefined {
+  const target = type.kind === 'ref' && type.mutable ? shallow(type.target) : type;
+  const self = target.kind === 'adt' && target.def.builtin === 'Box' ? shallow(target.args[0]) : target;
+  return self.kind === 'adt' && !self.def.builtin ? self : undefined;
+}
+
+function iteratorCandidates(c: Checker, self: Type): ImplDef[] {
+  return c.program.impls.filter((impl) => {
+    if (impl.trait?.trait.builtin !== 'Iterator') return false;
+    const snapshot = c.unifier.snapshot();
+    const matches = c.solver.matchImpl(impl, self) !== undefined;
+    c.unifier.rollback(snapshot);
+    return matches;
+  });
 }
 
 /** The `Iterator` impl the program writes for a type of its own, with the impl's parameters bound for the type. */

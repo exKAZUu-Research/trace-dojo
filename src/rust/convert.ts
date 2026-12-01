@@ -46,6 +46,7 @@ export class Converter extends ExpressionConverter {
     rejectLateInnerAttributes(root.namedChildren);
     // An inner `#![cfg(..)]` at the top that does not hold removes the whole program.
     if (!this.innerCfgHolds(root, 'module')) return { items };
+    this.collectMacroImports(root);
     for (const child of root.namedChildren) {
       if (isComment(child) || child.type === 'inner_attribute_item') continue;
       const isMacro =
@@ -1024,8 +1025,8 @@ function asyncFunction(
   span: Span
 ): Pick<FnItem, 'ret' | 'body'> {
   const output: TypeAst = ret ?? { kind: 'tuple', elems: [], span };
-  const segments: PathSegment[] = ['std', 'future', 'Future'].map((name) => ({ name, args: undefined, span }));
-  segments[2] = { ...segments[2], args: [], bindings: [{ name: 'Output', type: output, span }] };
+  const segments: PathSegment[] = ['', 'std', 'future', 'Future'].map((name) => ({ name, args: undefined, span }));
+  segments[3] = { ...segments[3], args: [], bindings: [{ name: 'Output', type: output, span }] };
   const future: TypeAst = { kind: 'impl', bounds: [{ kind: 'trait', path: { segments, span }, span }], span };
   if (!body) return { ret: future, body };
   const receiver: Pattern | undefined = self && {

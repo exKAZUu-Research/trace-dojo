@@ -1,4 +1,4 @@
-import type { Expr, Pattern, Span } from './ast';
+import type { Block, Expr, Pattern, Span } from './ast';
 import type { Known } from './constLint';
 import type { ProjectedCapture } from './loanCaptures';
 import type { AdtDef, ClosureType, ConstDef, DerefKind, FnDef, TraitRef, Type, TypeParam } from './types';
@@ -28,6 +28,7 @@ export interface FnContext {
   /** For a closure, the captured variables it moves out, which it captures by value even without `move`. */
   movedCaptures?: LocalVar[];
   projectedCaptures?: Map<LocalVar, ProjectedCapture[]>;
+  awaitLocals?: Map<Block, LocalVar[]>;
   reborrowedCaptures?: Set<LocalVar>;
 }
 
@@ -96,6 +97,7 @@ export interface TryRes {
 }
 
 export interface ClosureInfo {
+  signature: ClosureType;
   context: FnContext;
   params: LocalVar[];
   /** Whether the closure takes its signature from where it is written (a bound, a typed binding), as rustc does. */
@@ -105,6 +107,7 @@ export interface ClosureInfo {
 /** What the type checker learned about a function body, which the borrow checker and the compiler read. */
 export class Annotations {
   readonly paths = new Map<Expr | Pattern, PathRes>();
+  readonly inlineConstants = new Map<Block, FnContext>();
   readonly constPatterns = new Map<Pattern, Known | undefined>();
   readonly unevaluatedRepeatOperands = new Set<Expr | Pattern>();
   readonly functionInitializers = new Map<Expr, LocalVar | undefined>();

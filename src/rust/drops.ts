@@ -149,15 +149,16 @@ export class Dropper {
    * an adapter drops its source and the iterators its state holds.
    */
   dropRest(iter: IterValue): void {
-    const { rest, ownedItemType, peeked, peekedType, adapterSource, adapterState } = iter;
+    const { ownedRest, ownedItemType, peeked, peekedType, adapterSource, adapterState } = iter;
     iter.rest = undefined;
+    iter.ownedRest = undefined;
     iter.peeked = undefined;
     iter.adapterSource = undefined;
     iter.adapterState = undefined;
     const drops = [
       () => {
-        if (rest && ownedItemType && this.needsDrop(ownedItemType)) {
-          dropEach(rest(), (item) => this.drop(item, ownedItemType));
+        if (ownedRest && ownedItemType && this.needsDrop(ownedItemType)) {
+          dropEach(ownedRest(), (item) => this.drop(item, ownedItemType));
         }
       },
       () => {
@@ -306,7 +307,7 @@ export function dropInTurn(frame: Frame, drops: readonly (() => void)[]): void {
   dropEach(drops, (drop) => drop(), frame);
 }
 
-function dropEach<T>(items: Iterable<T>, drop: (item: T) => void, frame?: Frame): void {
+export function dropEach<T>(items: Iterable<T>, drop: (item: T) => void, frame?: Frame): void {
   let panic: RustPanic | undefined;
   for (const item of items) {
     try {
