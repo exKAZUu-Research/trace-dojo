@@ -45,7 +45,7 @@ export class SourceText {
    * Bash reads the substitution with the options of the line it is on.
    */
   readingExtglob = { on: false, uncertain: false };
-  /** Whether the program has defined a function named `shopt`, which a later `shopt` may call instead. */
+  /** Whether the program has defined a function that a later `shopt`, or `command`/`builtin` before it, may call. */
   shoptShadowed = false;
   /**
    * The values `extglob` may have after a `${ ...; }` read in the line being read, which runs in this shell, so the

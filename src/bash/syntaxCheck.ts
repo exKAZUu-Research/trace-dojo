@@ -569,6 +569,9 @@ function startsCompoundCommand(source: string, index: number): boolean {
   );
 }
 
+/** The names through which `shopt` runs, which a function of the same name would take the call from. */
+const SHOPT_DISPATCHERS = new Set(['shopt', 'command', 'builtin']);
+
 /**
  * What a simple command's words set `extglob` to, as `shopt -s extglob` or `shopt -u extglob` does, written with
  * quotes, grouped flags such as `-sq`, or after `builtin` or `command`; uncertain when an operand that expands may
@@ -1330,7 +1333,7 @@ class ShellGrammarValidator {
     this.advance();
     const fnName = this.peek();
     if (fnName.kind !== 'word' || this.isKeywordToken(fnName)) this.failUnexpected(fnName);
-    if (fnName.value === 'shopt') this.text.shoptShadowed = true;
+    if (SHOPT_DISPATCHERS.has(fnName.value)) this.text.shoptShadowed = true;
     if (DECLARATION_NAMES.has(fnName.value) || !isIdentifier(fnName.value)) {
       this.maskWordToken(fnName);
     }
@@ -1385,7 +1388,7 @@ class ShellGrammarValidator {
       commandName ??= isAssignmentWord(token.value) ? undefined : token.value;
       if (commandName !== undefined) words.push(token.value);
       if (position === 0 && commandName !== undefined && this.hasOperator(this.peek(), '(')) {
-        if (token.value === 'shopt') this.text.shoptShadowed = true;
+        if (SHOPT_DISPATCHERS.has(token.value)) this.text.shoptShadowed = true;
         if (DECLARATION_NAMES.has(token.value) || !isIdentifier(token.value)) {
           this.maskWordToken(token);
         }
@@ -1402,7 +1405,7 @@ class ShellGrammarValidator {
   private recordExtglobSetting(words: readonly string[]): void {
     const setting = this.separateShellDepth === 0 ? extglobSetBy(words) : undefined;
     if (setting !== undefined) {
-      // A function named `shopt` may take the call instead of the builtin.
+      // A function named `shopt`, `command`, or `builtin` may take the call instead of the builtin.
       const uncertain = setting.uncertain || this.conditionalDepth > 0 || this.text.shoptShadowed;
       this.lineExtglob.push({ on: setting.on, uncertain, inFunction: this.functionDepth > 0 });
     }
