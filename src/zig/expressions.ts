@@ -1,4 +1,4 @@
-import { alignmentOperand } from './admissibility';
+import { alignmentOperand, checkNoalias } from './admissibility';
 import { valueSlots } from './allocation';
 import {
   checked,
@@ -275,9 +275,12 @@ export abstract class ExpressionCompiler extends SemaBase {
       case 'fnType': {
         const params = expression.params.map((param) => {
           if (!param.type) this.error(param, '関数の型の引数に anytype は書けません。');
-          return this.compileType(param.type);
+          const type = this.compileType(param.type);
+          if (param.isNoalias) checkNoalias(this, type, param);
+          return type;
         });
-        return known(TYPE, fnType(params, this.compileType(expression.returnType)), expression);
+        const noalias = expression.params.map((param) => param.isNoalias);
+        return known(TYPE, fnType(params, this.compileType(expression.returnType), undefined, noalias), expression);
       }
       case 'container': {
         return known(TYPE, this.containerType(expression, undefined), expression);
@@ -896,7 +899,8 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   private functionType(expression: TExpr, span: Span): Type {
     const fn = this.functionOf(expression, span);
-    return fnType(fn.params, fn.returnType);
+    const noalias = expression.type.kind === 'fn' ? expression.type.noalias : undefined;
+    return fnType(fn.params, fn.returnType, undefined, noalias);
   }
 
   knownFunctionValue(expression: TExpr, span: Span): FnValue {

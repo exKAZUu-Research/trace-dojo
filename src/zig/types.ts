@@ -184,6 +184,7 @@ export interface FnType {
   readonly kind: 'fn';
   readonly params: readonly Type[];
   readonly returnType: Type;
+  readonly noalias?: readonly boolean[];
   /**
    * For a generic function, each parameter's declared type, or undefined for `anytype` and for a type that depends on an
    * earlier parameter; a `comptime` parameter, which `params` holds as anytype, keeps the type it declares.
@@ -460,14 +461,18 @@ export function errorUnionOf(errorSet: ErrorSetType, payload: Type): ErrorUnionT
 export function fnType(
   params: readonly Type[],
   returnType: Type,
-  genericParams?: readonly (Type | undefined)[]
+  genericParams?: readonly (Type | undefined)[],
+  noalias?: readonly boolean[]
 ): FnType {
   const generic = genericParams?.map((param) => (param ? typeId(param) : '?')).join(',') ?? '';
-  const key = `fn ${params.map((param) => typeId(param)).join(',')} ${typeId(returnType)} ${generic}`;
+  const marked = noalias?.some(Boolean) ? noalias : undefined;
+  const marks = marked?.map(Number).join('') ?? '';
+  const key = `fn ${params.map((param) => typeId(param)).join(',')} ${typeId(returnType)} ${generic} ${marks}`;
   return intern(key, () => ({
     kind: 'fn',
     params,
     returnType,
+    ...(marked ? { noalias: marked } : {}),
     ...(genericParams ? { genericParams } : {}),
   }));
 }
@@ -654,7 +659,8 @@ export function typeName(type: Type): string {
       return type.namespace.name;
     }
     case 'fn': {
-      return `fn (${type.params.map((param) => typeName(param)).join(', ')}) ${typeName(type.returnType)}`;
+      const params = type.params.map((param, index) => `${type.noalias?.[index] ? 'noalias ' : ''}${typeName(param)}`);
+      return `fn (${params.join(', ')}) ${typeName(type.returnType)}`;
     }
     case 'enum_literal': {
       return '@EnumLiteral()';

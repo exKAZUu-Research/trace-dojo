@@ -2,6 +2,12 @@ import type { Expression, Span } from './ast';
 import type { SemaApi } from './semaBase';
 import { type Type, typeName, USIZE } from './types';
 
+export function checkNoalias(sema: SemaApi, type: Type, span: Span): void {
+  const pointee = type.kind === 'optional' ? type.child : type;
+  if (pointee.kind !== 'pointer' || (type.kind === 'optional' && pointee.size === 'c'))
+    sema.error(span, 'noalias は、ポインタの引数にだけ書けます。');
+}
+
 /** An alignment, as `align(n)` on a variable, a field, a function, or a pointer type writes it; Zig's Sema checks it the same way wherever it stands. */
 export function alignmentOperand(sema: SemaApi, expression: Expression): number {
   const value = sema.knownValue(sema.coerce(sema.compile(expression, USIZE), USIZE, expression), '整列') as bigint;

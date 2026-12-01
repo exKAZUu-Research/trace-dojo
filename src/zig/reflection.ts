@@ -432,7 +432,11 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
       is_generic: false,
       return_type: optionalValue(type.returnType),
       param_types: this.constSlice(type.params.map((param) => optionalValue(param))),
-      param_attrs: this.constSlice(type.params.map(() => this.structValue(paramAttributes, span, {}))),
+      param_attrs: this.constSlice(
+        type.params.map((_, index) =>
+          this.structValue(paramAttributes, span, { noalias: type.noalias?.[index] ?? false })
+        )
+      ),
     };
   }
 

@@ -1,4 +1,4 @@
-import { alignmentOperand } from './admissibility';
+import { alignmentOperand, checkNoalias } from './admissibility';
 import { PANIC, panic } from './arith';
 import { isDiscardName } from './ast';
 import type { Expression, ExpressionOf, FunctionDeclaration, SourceFile, Span } from './ast';
@@ -377,7 +377,12 @@ export abstract class CallCompiler extends ReflectionCompiler {
           result
         );
       const isGeneric = unknown.size > 0 || result === ANYTYPE;
-      const type = fnType(params, result, isGeneric ? declared : undefined);
+      const type = fnType(
+        params,
+        result,
+        isGeneric ? declared : undefined,
+        syntax.params.map((param) => param.isNoalias)
+      );
       this.declarationTypes.set(decl, type);
       return type;
     } finally {
@@ -406,11 +411,8 @@ export abstract class CallCompiler extends ReflectionCompiler {
       declared.push(dependent ? undefined : (this.parameterType(decl, index, params) as Type));
       params.push(generic ? ANYTYPE : (declared[index] as Type));
       if (generic) unknown.add(param.name);
-      const type = params[index] === ANYTYPE ? undefined : params[index];
-      // An optional C pointer is no pointer to Zig, since a C pointer already holds null.
-      const pointee = type?.kind === 'optional' ? type.child : type;
-      const isPointer = pointee?.kind === 'pointer' && !(type?.kind === 'optional' && pointee.size === 'c');
-      if (param.isNoalias && pointee && !isPointer) this.error(param, 'noalias は、ポインタの引数にだけ書けます。');
+      const type = params[index];
+      if (param.isNoalias && type !== ANYTYPE) checkNoalias(this, type, param);
     }
     return { params, declared, unknown };
   }
