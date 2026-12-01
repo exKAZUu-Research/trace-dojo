@@ -590,6 +590,20 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       return replaceChild(node, first, this.lowerExpression(pieces, first));
     }
     if (!OPERAND_EXPRESSIONS.has(node.type)) return this.unsupported(node.row, 'この位置の co_await');
+    if (node.type === 'call_expression') {
+      const callee = fieldOf(node, 'function') as Syntax;
+      const args = fieldOf(node, 'arguments') as Syntax;
+      if (isCoroutineCode(args)) {
+        const first = this.evaluatedFirst(pieces, this.lowerExpression(pieces, callee), node);
+        return replaceChildren(
+          node,
+          new Map([
+            [callee, first],
+            [args, this.lowerArguments(pieces, args, first)],
+          ])
+        );
+      }
+    }
     const operands = node.children;
     const last = operands.findLastIndex((child) => isCoroutineCode(child));
     const replacements = new Map<Syntax, Syntax>();
@@ -601,10 +615,70 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     return replaceChildren(node, replacements);
   }
 
-  /** An operand that is evaluated before an operand that awaits, evaluated into a hidden variable unless pure. */
+  /**
+   * The arguments of a call that awaits in an argument other than the first. An argument evaluated before one that
+   * awaits and passed by value copies its value then, unless it is an object of class type.
+   */
+  private lowerArguments(pieces: Resumable[], args: Syntax, callee: Syntax): Syntax {
+    const operands = args.children;
+    const last = operands.findLastIndex((child) => isCoroutineCode(child));
+    const replacements = new Map<Syntax, Syntax>();
+    const reads: { index: number; at: number }[] = [];
+    for (const [index, operand] of operands.entries()) {
+      if (index > last) break;
+      const lowered = this.lowerExpression(pieces, operand);
+      const first = index < last ? this.evaluatedFirst(pieces, lowered, args) : lowered;
+      replacements.set(operand, first);
+      if (index < last && this.isScalarLvalue(first)) reads.push({ index, at: pieces.length });
+    }
+    if (reads.length > 0) {
+      const lowered = operands.map((operand) => replacements.get(operand) ?? operand);
+      const byValue = this.passesByValue(callee, lowered);
+      for (const { index, at } of reads.toReversed()) {
+        const passing = byValue(index);
+        if (passing === undefined)
+          return this.unsupported(args.row, 'co_await を引数に書いた、引数の渡し方が決まらない関数呼び出し');
+        if (passing) replacements.set(operands[index] as Syntax, this.capturedValue(pieces, lowered[index], at));
+      }
+    }
+    return replaceChildren(args, replacements);
+  }
+
+  /**
+   * Whether a call passes each argument by value rather than by reference, as every function it may call does, or
+   * undefined when they differ or the call's functions are unknown.
+   */
+  private passesByValue(callee: Syntax, args: readonly Syntax[]): (index: number) => boolean | undefined {
+    const calleeExpr = this.compileExpression(callee);
+    const argExprs = args.map((arg) => this.compileExpression(arg));
+    const viable = (fn: FunctionInfo): FunctionInfo | undefined => {
+      const instance = fn.instantiate ? fn.instantiate(argExprs, calleeExpr.functions?.templateArgs) : fn;
+      if (!instance || (args.length > instance.params.length && !instance.isVariadic)) return undefined;
+      return instance;
+    };
+    const type = unqualified(nonReference(calleeExpr.type));
+    const target = type.kind === 'pointer' ? unqualified(type.to) : type;
+    const paramLists: (readonly Type[] | undefined)[] = calleeExpr.functions
+      ? calleeExpr.functions.candidates.map((fn) => viable(fn)?.params.map((param) => param.type))
+      : target.kind === 'function'
+        ? [target.params]
+        : target.kind === 'class'
+          ? (target.cls.methods.get('operator()') ?? []).map((fn) => viable(fn)?.params.map((param) => param.type))
+          : [];
+    const lists = paramLists.filter((list) => list !== undefined);
+    return (index) => {
+      const passings = new Set(lists.map((params) => params[index]?.kind !== 'reference'));
+      return passings.size === 1 ? passings.has(true) : undefined;
+    };
+  }
+
+  /**
+   * An operand that is evaluated before an operand that awaits: evaluated into a hidden variable unless pure, and
+   * then read into one when the expression reads its value, since resuming the coroutine may change it.
+   */
   private evaluatedFirst(pieces: Resumable[], operand: Syntax, parent: Syntax): Syntax {
-    if (isPure(operand)) return operand;
     if (parent.type === 'call_expression') {
+      if (isPure(operand)) return operand;
       // The function a call calls: an object whose member it calls is evaluated first.
       if (operand.type === 'field_expression') {
         const object = fieldOf(operand, 'argument') as Syntax;
@@ -612,10 +686,30 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       }
       return this.unsupported(operand.row, 'co_await を引数に書いた、この形の関数呼び出し');
     }
-    if (operand.type === 'initializer_list') return this.unsupported(operand.row, 'co_await の前の {...}');
+    let first = operand;
+    if (!isPure(operand)) {
+      if (operand.type === 'initializer_list') return this.unsupported(operand.row, 'co_await の前の {...}');
+      const name = this.hiddenName('operand');
+      pieces.push(this.retainingPiece(`auto&& ${name} = ${HIDDEN_PREFIX}value;`, { value: operand }));
+      first = this.forwarded(name, operand.row);
+    }
+    // The object of a member access and the arguments of a call keep designating the object.
+    if (parent.type === 'field_expression' || parent.type === 'argument_list' || !this.isScalarLvalue(first))
+      return first;
+    return this.capturedValue(pieces, first, pieces.length);
+  }
+
+  private isScalarLvalue(node: Syntax): boolean {
+    const expr = this.compileExpression(node);
+    const { kind } = unqualified(nonReference(expr.type));
+    return expr.isLvalue && !expr.functions && kind !== 'class' && kind !== 'array' && kind !== 'function';
+  }
+
+  /** The value of an lvalue, read into a hidden variable by a statement inserted into `pieces` at `at`. */
+  private capturedValue(pieces: Resumable[], lvalue: Syntax, at: number): Syntax {
     const name = this.hiddenName('operand');
-    pieces.push(this.retainingPiece(`auto&& ${name} = ${HIDDEN_PREFIX}value;`, { value: operand }));
-    return this.forwarded(name, operand.row);
+    pieces.splice(at, 0, this.hiddenPiece(`auto ${name} = ${HIDDEN_PREFIX}value;`, { value: lvalue }));
+    return this.hiddenExpressionSyntax(name, {}, lvalue.row);
   }
 
   /**
