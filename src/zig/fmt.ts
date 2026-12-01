@@ -367,13 +367,12 @@ function isU8(child: Type): boolean {
 
 function isByteString(type: Type, zeroTerminatedSpan = true): boolean {
   if (type.kind === 'array') return isU8(type.child);
-  if (type.kind !== 'pointer' || type.isVolatile || (type.allowZero && type.size !== 'c')) return false;
+  if (type.kind !== 'pointer' || type.isVolatile) return false;
+  if (type.size === 'one') return type.child.kind === 'array' && isU8(type.child.child);
+  if (type.allowZero && type.size !== 'c') return false;
   if (type.size === 'slice') return isU8(type.child);
-  if (type.size === 'many' || type.size === 'c') {
-    const sentinel = sentinelOf(type);
-    return isU8(type.child) && (zeroTerminatedSpan ? sentinel === 0n : sentinel !== undefined);
-  }
-  return type.child.kind === 'array' && isU8(type.child.child);
+  const sentinel = sentinelOf(type);
+  return isU8(type.child) && (zeroTerminatedSpan ? sentinel === 0n : sentinel !== undefined);
 }
 
 /** Where `std.mem.span` ends an unbounded pointer: at its sentinel, and a C pointer at 0. */
