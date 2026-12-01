@@ -6,10 +6,12 @@ import {
   BREAK,
   type Completion,
   GotoCompletion,
+  headerStep,
   labelIndexIn,
   loopOutcome,
   NEXT,
   StatementExecutor,
+  withoutStep,
 } from './statementExecutor';
 import type { TaskState } from './tasks';
 import type { LocalSymbol, MethodSymbol, Type } from './types';
@@ -250,13 +252,30 @@ export abstract class IteratorExecutor extends StatementExecutor {
     );
   }
 
+  /** A `for` loop, whose header parts may suspend as its condition and body may, each recording its step. */
   private *forLoopSteps(statement: Extract<BoundStatement, { kind: 'for' }>, frame: Frame): Steps<Completion> {
-    this.runForInitializers(statement, frame);
+    if (statement.initializers.length > 0)
+      yield* this.stepSteps(
+        statement.row,
+        headerStep(statement.initializers),
+        this.forInitializerSteps(statement, frame)
+      );
     while (!statement.condition || ((yield* this.valueSteps(statement.condition, frame)) as boolean)) {
       const outcome = loopOutcome(yield* this.executeSteps(statement.body, frame));
       if (outcome !== NEXT) return outcome;
-      this.runForUpdates(statement, frame);
+      if (statement.updates.length > 0)
+        yield* this.stepSteps(statement.row, 'step', this.forUpdateSteps(statement, frame));
     }
+    return undefined;
+  }
+
+  private *forInitializerSteps(statement: Extract<BoundStatement, { kind: 'for' }>, frame: Frame): Steps<undefined> {
+    for (const initializer of statement.initializers) yield* this.executeSteps(withoutStep(initializer), frame);
+    return undefined;
+  }
+
+  private *forUpdateSteps(statement: Extract<BoundStatement, { kind: 'for' }>, frame: Frame): Steps<undefined> {
+    for (const update of statement.updates) yield* this.valueSteps(update, frame);
     return undefined;
   }
 
@@ -301,7 +320,9 @@ export abstract class IteratorExecutor extends StatementExecutor {
     value: Value,
     frame: Frame
   ): Steps<Completion> {
-    let section = this.chooseSection(statement.sections, value, frame);
+    let section = yield* this.chooseSectionSteps(statement.sections, value, frame, (guard) =>
+      this.valueSteps(guard, frame)
+    );
     let start = 0;
     while (section) {
       const completion = yield* this.runStatementSteps(section.statements, frame, start);

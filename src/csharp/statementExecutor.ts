@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- The statement executor runs every kind of statement, which the suspending executor extends.
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
 import type {
   BoundBlock,
@@ -10,6 +11,7 @@ import type {
   LabelSymbol,
 } from './bound';
 import { NULL_REFERENCE, Reference } from './evaluatorBase';
+import type { Steps } from './iterators';
 import { PendingException } from './numeric';
 import { PatternMatcher } from './patternMatcher';
 import { CsThrow, type ExceptionState, type Frame, ProgramExit, type Slot } from './runtime';
@@ -411,7 +413,6 @@ export abstract class StatementExecutor extends PatternMatcher {
     return this.invoke(frame, method, receiver, [], row, this.environmentFor(method, receiverType));
   }
 
-  // code-gauge-allow duplicateLines -- The statement executor and the suspending one run a switch section each in their own way.
   private executeSwitch(statement: Extract<BoundStatement, { kind: 'switch' }>, frame: Frame): Completion {
     const value = this.evaluate(statement.value, frame);
     // Choosing the section binds the patterns' variables, so it runs in the switch block's scope.
@@ -441,6 +442,21 @@ export abstract class StatementExecutor extends PatternMatcher {
 
   /** The section of the first label that matches, or else the default section. */
   protected chooseSection(sections: BoundSwitchSection[], value: Value, frame: Frame): BoundSwitchSection | undefined {
+    const evaluate = (guard: BoundExpression): Value => this.evaluate(guard, frame);
+    // oxlint-disable-next-line require-yield -- A guard of a statement that does not suspend is evaluated at once.
+    const choice = this.chooseSectionSteps(sections, value, frame, function* (guard) {
+      return evaluate(guard);
+    }).next();
+    return choice.value as BoundSwitchSection | undefined;
+  }
+
+  /** {@link chooseSection} with the `when` clauses evaluated by `guardSteps`, which may suspend at an `await`. */
+  protected *chooseSectionSteps(
+    sections: BoundSwitchSection[],
+    value: Value,
+    frame: Frame,
+    guardSteps: (guard: BoundExpression) => Steps<Value>
+  ): Steps<BoundSwitchSection | undefined> {
     let defaultSection: BoundSwitchSection | undefined;
     for (const section of sections) {
       for (const label of section.labels) {
@@ -450,7 +466,7 @@ export abstract class StatementExecutor extends PatternMatcher {
         }
         if (
           this.matches(label.pattern, value, frame) &&
-          (!label.guard || (this.evaluate(label.guard, frame) as boolean))
+          (!label.guard || ((yield* guardSteps(label.guard)) as boolean))
         )
           return section;
         // A rejected label's pattern variables belong to its section, which is not entered, so the trace drops them.
