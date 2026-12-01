@@ -164,11 +164,16 @@ export abstract class StatementCompiler extends CallCompiler {
   protected fn: FnContext | undefined;
   private slotCounter = 0;
   private destructureResults = new Map<Expression, () => TExpr>();
+  private destructurePayloads = new Map<Expression, (value: TExpr) => TExpr>();
   private readonly deferScopes = new WeakMap<Scope, LexicalDefer[]>();
 
   override compile(expression: Expression, resultType?: Type): TExpr {
     const destructure = this.destructureResults.get(expression);
     return destructure ? destructure() : super.compile(expression, resultType);
+  }
+
+  protected override destructuringPayload(expression: Expression): ((value: TExpr) => TExpr) | undefined {
+    return this.destructurePayloads.get(expression);
   }
 
   /** The atomic annotations' rows, when the program is traced. */
@@ -778,6 +783,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (forwarded) return this.valueStmt(forwarded);
     const value = this.compile(statement.value);
     const type = value.type;
+    if (type.kind === 'noreturn') return this.valueStmt(value);
     const count = statement.targets.length;
     let elementTypes: Type[];
     if (type.kind === 'struct' && type.isTuple) elementTypes = (type.fields ?? []).map((field) => field.type);
@@ -822,26 +828,28 @@ export abstract class StatementCompiler extends CallCompiler {
 
   private forwardDestructureResult(statement: Extract<Statement, { kind: 'destructure' }>): TExpr | undefined {
     if (statement.targets.some((target) => target.declaration)) return undefined;
-    const results = destructureLeaves(statement.value);
+    const payloads: Expression[] = [];
+    const results = destructureLeaves(statement.value, payloads);
     if (results.length <= 1 && results[0] === unwrapParens(statement.value)) return undefined;
     if (!results.some((result) => result.kind === 'arrayInit' && !result.type)) return undefined;
     const previous = this.destructureResults;
+    const previousPayloads = this.destructurePayloads;
     this.destructureResults = new Map(previous);
+    this.destructurePayloads = new Map(previousPayloads);
     try {
+      for (const payload of payloads) {
+        this.destructurePayloads.set(payload, (value) =>
+          this.destructureResultValue(
+            this.destructure({ ...statement, value: { ...value.span, kind: 'compiled', expression: value } }),
+            value.span
+          )
+        );
+      }
       for (const result of results) {
         const compileResult = (): TExpr => {
           this.destructureResults.delete(result);
           try {
-            const { exec } = this.destructure({ ...statement, value: result });
-            return runtime(
-              VOID,
-              (frame) => {
-                const jump = exec(frame);
-                if (jump) throw jump;
-                return;
-              },
-              result
-            );
+            return this.destructureResultValue(this.destructure({ ...statement, value: result }), result);
           } finally {
             this.destructureResults.set(result, compileResult);
           }
@@ -851,7 +859,20 @@ export abstract class StatementCompiler extends CallCompiler {
       return this.compile(statement.value, VOID);
     } finally {
       this.destructureResults = previous;
+      this.destructurePayloads = previousPayloads;
     }
+  }
+
+  private destructureResultValue(stmt: Stmt, span: Span): TExpr {
+    return runtime(
+      stmt.noreturn ? NORETURN : VOID,
+      (frame) => {
+        const jump = stmt.exec(frame);
+        if (jump) throw jump;
+        return;
+      },
+      span
+    );
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Prepares all initializer scopes before publishing sequential declarations.
@@ -3728,6 +3749,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const operand = this.stageControlOperand(this.compile(expression.operand));
     const operandResult = staticResultOf(operand);
     const type = operand.type;
+    const forward = this.destructuringPayload(expression);
     if (type.kind === 'error_set' && !expression.capture) {
       const handler = this.compile(expression.handler, resultType);
       return handler.known
@@ -3746,7 +3768,8 @@ export abstract class StatementCompiler extends CallCompiler {
     }
     if (errorUnionCannotFail(operand)) {
       if (discarded) this.rejectDiscardedError(type.payload, expression.operand);
-      const payload = { ...this.derived(operand, type.payload, (value) => value), valueFacts: payloadFacts(operand) };
+      const raw = { ...this.derived(operand, type.payload, (value) => value), valueFacts: payloadFacts(operand) };
+      const payload = forward ? forward(raw) : raw;
       return discarded
         ? this.derived(payload, VOID, () => {})
         : resultType
@@ -3764,7 +3787,7 @@ export abstract class StatementCompiler extends CallCompiler {
         );
       }
       const evaluateOperand = operand.eval;
-      return runtime(
+      const payload = runtime(
         type.payload,
         (frame) => {
           const value = evaluateOperand(frame);
@@ -3773,6 +3796,7 @@ export abstract class StatementCompiler extends CallCompiler {
         },
         expression
       );
+      return forward ? forward(payload) : payload;
     }
     if (operandResult?.value instanceof ErrorValue) {
       const handler = this.selectedBranch(
@@ -3801,14 +3825,15 @@ export abstract class StatementCompiler extends CallCompiler {
       this.rejectDiscardedError(handler.type, expression.handler);
     }
     const payloadSlot = this.localSlot();
-    const payloadValue = {
+    const rawPayload = {
       ...runtime(type.payload, (frame) => frame.slots[payloadSlot], expression),
       valueFacts: payloadFacts(operand),
     };
+    const payloadValue = forward ? forward(rawPayload) : rawPayload;
     const resultTypeOf = discarded
       ? VOID
       : handler.type.kind === 'noreturn'
-        ? type.payload
+        ? payloadValue.type
         : this.peerType([payloadValue, handler], expression);
     const otherwise = discarded ? handler : this.coerce(handler, resultTypeOf, expression.handler);
     const evaluate = operand.eval;
@@ -3851,11 +3876,16 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 }
 
-function destructureLeaves(expression: Expression): Expression[] {
+function destructureLeaves(expression: Expression, payloads: Expression[]): Expression[] {
   const value = unwrapParens(expression);
-  if (value.kind === 'if' && value.otherwise) return [value.consequent, value.otherwise].flatMap(destructureLeaves);
-  if (value.kind === 'switch') return value.cases.flatMap((each) => destructureLeaves(each.body));
-  if (value.kind === 'block' && value.label) return breakValues(value, value.label.name).flatMap(destructureLeaves);
+  const leaves = (child: Expression): Expression[] => destructureLeaves(child, payloads);
+  if (value.kind === 'if' && value.otherwise) return [value.consequent, value.otherwise].flatMap(leaves);
+  if (value.kind === 'switch') return value.cases.flatMap((each) => leaves(each.body));
+  if (value.kind === 'block' && value.label) return breakValues(value, value.label.name).flatMap(leaves);
+  if (value.kind === 'catch' || (value.kind === 'binary' && value.operator === 'orelse')) {
+    payloads.push(value);
+    return resultOperands(value).flatMap(leaves);
+  }
   return [value];
 }
 

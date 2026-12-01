@@ -104,6 +104,7 @@ import {
   U8,
   UNDEFINED_TYPE,
   USIZE,
+  VOID,
   wrapInt,
 } from './types';
 import { unavailableMessage } from './unavailable';
@@ -127,6 +128,7 @@ import {
   Some,
   storageByteLocation,
   storageLocation,
+  UNASSIGNED,
   type Value,
   ZArray,
   zeroArrayElement,
@@ -172,6 +174,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   protected abstract localSlot(): number;
   protected abstract langMember(name: string, span: Span): Type;
   protected abstract fieldExpression(expression: ExpressionOf<'builtinCall'>): ExpressionOf<'field'>;
+  protected abstract destructuringPayload(expression: Expression): ((value: TExpr) => TExpr) | undefined;
 
   compile(expression: Expression, resultType?: Type): TExpr {
     this.compilationBudget.spend();
@@ -1614,6 +1617,8 @@ export abstract class ExpressionCompiler extends SemaBase {
     }
     this.checkMemoryHeader(left, expression);
     const child = left.type.child;
+    const forward = this.destructuringPayload(expression);
+    if (forward) return this.forwardedOrelse(expression, left, child, forward);
     // Zig does not analyze the right side of an `orelse` whose left side it knows holds a value.
     if (left.known && left.value !== NULL) return known(child, optionalPayload(left.value), expression);
     const right = left.known
@@ -1659,6 +1664,34 @@ export abstract class ExpressionCompiler extends SemaBase {
       ),
       staticResult: leftResult ? staticResultOf(otherwise) : undefined,
     };
+  }
+
+  private forwardedOrelse(
+    expression: ExpressionOf<'binary'>,
+    left: TExpr,
+    child: Type,
+    forward: (value: TExpr) => TExpr
+  ): TExpr {
+    const fact = staticResultOf(left);
+    if (fact && fact.value !== NULL) return forward(this.derived(left, child, optionalPayload));
+    if (left.known) return this.compile(expression.right, child);
+    const right = this.underRuntimeCondition(() => this.compile(expression.right, child));
+    const slot = this.localSlot();
+    const ready = forward(runtime(child, (frame) => frame.slots[slot], expression.left));
+    return runtime(
+      VOID,
+      (frame) => {
+        const value = left.eval(frame);
+        if (value === NULL) return right.eval(frame);
+        frame.slots[slot] = optionalPayload(value);
+        try {
+          return ready.eval(frame);
+        } finally {
+          frame.slots[slot] = UNASSIGNED;
+        }
+      },
+      expression
+    );
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps one operation of the interpreter in one place.
