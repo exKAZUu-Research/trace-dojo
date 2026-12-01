@@ -153,7 +153,7 @@ interface JumpTarget {
   readonly scope: Scope;
   readonly conditionDepth: number;
   readonly label?: string;
-  readonly kind: 'loop' | 'block' | 'switch';
+  readonly kind: 'for' | 'while' | 'block' | 'switch';
   readonly resultType?: Type;
   /** The values that `break`s give, for the type of a labeled block or loop without a result type. */
   readonly breaks: BreakSite[];
@@ -1309,10 +1309,11 @@ export abstract class StatementCompiler extends CallCompiler {
     }
   }
 
-  private recordOperandExit(target: object): void {
+  private recordOperandExit(target: JumpTarget, kind: 'break' | 'continue'): void {
+    if (target.kind === 'for' || (target.kind === 'while' && kind === 'break')) return;
     const depth = this.context.runtimeConditionDepth;
     for (let scope = this.operandExitScope; scope; scope = scope.parent) {
-      if (depth > scope.conditionDepth && scope.targets.has(target)) scope.conditionalExit = true;
+      if (depth > scope.conditionDepth && scope.targets.has(target.id)) scope.conditionalExit = true;
     }
   }
 
@@ -1729,7 +1730,7 @@ export abstract class StatementCompiler extends CallCompiler {
       const target = fn.targets[index];
       if (label) {
         if (target.label === label.name) return target;
-      } else if (target.kind === 'loop') {
+      } else if (target.kind === 'for' || target.kind === 'while') {
         return target;
       }
     }
@@ -1749,7 +1750,7 @@ export abstract class StatementCompiler extends CallCompiler {
     }
     const target = this.findTarget(expression.label, expression.kind, expression);
     const { id } = target;
-    this.recordOperandExit(id);
+    this.recordOperandExit(target, expression.kind);
     if (expression.kind === 'continue') {
       // An inline loop decides each iteration while it unrolls, so a runtime condition cannot choose to continue it.
       if (target.unrollDepth !== undefined && this.context.runtimeConditionDepth > target.unrollDepth)
@@ -1772,7 +1773,11 @@ export abstract class StatementCompiler extends CallCompiler {
     if (!expression.value) {
       const site: BreakSite = { value: known(VOID, undefined, expression) };
       target.breaks.push(site);
-      if (target.resultType && target.resultType.kind !== 'void' && target.kind !== 'loop') {
+      if (
+        target.resultType &&
+        target.resultType.kind !== 'void' &&
+        (target.kind === 'block' || target.kind === 'switch')
+      ) {
         this.coerce(site.value, target.resultType, expression);
       }
       const defers = this.compileExitDefers(expression, target.scope);
@@ -2907,7 +2912,7 @@ export abstract class StatementCompiler extends CallCompiler {
       scope: this.scope,
       conditionDepth: this.context.runtimeConditionDepth,
       label: expression.label?.name,
-      kind: 'loop',
+      kind: expression.kind,
       resultType,
       breaks: [],
       broken: false,

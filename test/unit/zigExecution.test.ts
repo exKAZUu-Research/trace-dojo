@@ -10429,6 +10429,25 @@ test.each([
   }
 );
 
+test.each([
+  ['for (0..2) |i|', 'continue', { kind: 'executed', stderr: '1:1|0:1|1:1|' }],
+  ['while (i < 2) : (i += 1)', 'break', { kind: 'executed', stderr: '0:1|1:1|' }],
+  ['while (i < 2) : (i += 1)', 'continue', { kind: 'compileError' }],
+])('inline for bounds respect comptime reachability across %s with %s', (loop, jump, expected) => {
+  const index = loop.startsWith('while') ? 'var i: usize = 0;' : '';
+  const source = `const std = @import("std");
+  fn run(stop: bool) void {
+    ${index}
+    outer: ${loop} {
+      comptime var n: u8 = 0;
+      inline for (lo: { if (stop and i == 0) ${jump} :outer; break :lo 0; }..1) |_| { n += 1; }
+      std.debug.print("{d}:{d}|", .{i, n});
+    }
+  }
+  pub fn main() void { run(true); run(false); }`;
+  expect(executeProgram('zig', source)).toMatchObject(expected);
+});
+
 test('error propagation and function returns coexist with compile-time stores', () => {
   const source = `const std = @import("std");
   fn check(fail: bool) error{Fail}!void { if (fail) return error.Fail; }
