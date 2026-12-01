@@ -106,6 +106,8 @@ export const pushdBuiltin: Builtin = (shell, args) => {
   if (operand === undefined) {
     const [next] = stack;
     if (next === undefined) {
+      // With `-n` there is nothing to swap, which Bash lets pass silently.
+      if (noChange) return 0;
       shell.reportError('pushd: no other directory');
       return 1;
     }

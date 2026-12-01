@@ -118,10 +118,11 @@ function readGroup(text: string): { alternatives: string[]; length: number } | u
 
 /**
  * What `**` matches under `globstar`: the directory itself (as an empty path) and every directory below it, or as the
- * last part every file and directory below it, as paths relative to the directory.
+ * last part also every file below it, as paths relative to the directory; a last `**` leaves out the working
+ * directory, though not a named one.
  */
 function descendants(shell: Shell, directory: string, isLast: boolean): string[] {
-  const found: string[] = isLast ? [] : [''];
+  const found: string[] = isLast && directory === '' ? [] : [''];
   const pending: string[] = [''];
   for (let relative = pending.pop(); relative !== undefined; relative = pending.pop()) {
     for (const name of listNames(shell, joinPath(directory, relative))) {

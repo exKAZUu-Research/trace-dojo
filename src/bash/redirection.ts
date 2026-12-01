@@ -32,7 +32,7 @@ export function fileSystemMessage(error: FileSystemError): string {
 /**
  * Applies redirections to the shell's descriptors in order, as Bash does after expanding a command's words, throwing
  * a `RedirectionError` at the first that fails. Adds to `changed` each descriptor that the command's end restores:
- * all but those a `{name}` redirection opens or closes, which Bash leaves as they are.
+ * all but those a `{name}` redirection opens, which Bash leaves open.
  */
 export function applyRedirects(shell: Shell, redirects: readonly Redirect[], changed: number[] = []): void {
   for (const redirect of redirects) applyRedirect(shell, redirect, changed);
