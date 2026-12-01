@@ -772,10 +772,10 @@ defineClass({
         const flags = typeof options === 'bigint' ? options : 0n;
         const endMoment = end instanceof PhpObject ? { ...momentOf(end) } : undefined;
         const recurrences = typeof end === 'bigint' ? Number(end) : 0;
-        if (!endMoment && recurrences < 1)
+        if (!endMoment && (recurrences < 1 || recurrences >= 2_147_483_640))
           throwError(
             'DateMalformedPeriodStringException',
-            `DatePeriod::__construct(): Recurrence count must be greater than 0`
+            'DatePeriod::__construct(): Recurrence count must be greater or equal to 1 and lower than 2147483640'
           );
         const includeStart = (flags & EXCLUDE_START_DATE) === 0n;
         (thisObj.internal as PeriodHolder).period = {
