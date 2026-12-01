@@ -528,10 +528,19 @@ export class Runtime {
   /** The values `ini_set` gave settings, by name. */
   readonly iniSettings = new Map<string, string>();
 
-  /** Prints an error message that starts with a newline, as the `display_errors` setting asks. */
+  /**
+   * Prints an error message that starts with a newline, as the `display_errors` setting asks. A message that no longer
+   * fits in a full output buffer, as after the buffer exhausted the memory limit, goes past the buffers.
+   */
   displayError(text: string): void {
-    if (this.displayErrors === 'stdout') this.echo(text);
-    else if (this.displayErrors === 'stderr') this.echoError(text.slice(1));
+    if (this.displayErrors === 'stderr') this.echoError(text.slice(1));
+    if (this.displayErrors !== 'stdout') return;
+    try {
+      this.echo(text);
+    } catch (error) {
+      if (!(error instanceof FatalError)) throw error;
+      this.echo(text, false);
+    }
   }
 
   /** The autoloaders `spl_autoload_register` registered, in the order PHP calls them. */
