@@ -95,8 +95,8 @@ export function tokensOf(tree: Node, spanOf?: (node: Node) => TokenOrigin): Toke
       return;
     }
     if (node.childCount === 0 || LEAF_TYPES.has(node.type) || node.type.endsWith('_literal')) {
-      if (!mergedLifetime(leaves, node)) push(node.text, node.type, node.startIndex, node.endIndex, spanOf?.(node));
-      else lastEnd = node.endIndex;
+      if (mergedLifetime(leaves, node, lastEnd)) lastEnd = node.endIndex;
+      else push(node.text, node.type, node.startIndex, node.endIndex, spanOf?.(node));
       return;
     }
     let end = node.startIndex;

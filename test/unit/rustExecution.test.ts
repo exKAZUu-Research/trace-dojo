@@ -9212,6 +9212,15 @@ fn main() { let value = 3; println!("{:?}", labels!(value)); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '(3, 7, 8)\n' });
 });
 
+test('macro lifetime fragments preserve Unicode and raw names in borrowed signatures', () => {
+  const program = `macro_rules! make { ($name:ident, $lt:lifetime) => { fn $name<$lt>(x: &$lt i32) -> &$lt i32 { x } }; }
+make!(a, 'α);
+make!(b, 'x̄);
+make!(c, 'r#loop);
+fn main() { println!("{} {} {}", a(&1), b(&2), c(&3)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 2 3\n' });
+});
+
 test('a root module can publicly re-export a macro for imports and qualified calls', () => {
   const program = `mod n { use crate::m::alias; pub fn f() -> i32 { alias!() } }
 mod m { pub use crate::show as alias; }

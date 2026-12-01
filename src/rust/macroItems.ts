@@ -115,9 +115,9 @@ export function barePathTokens(group: Token & { kind: 'group' }, next: Token | u
 export const PATH_BODY_MARK = '/*path*/';
 
 /** In a token tree, tree-sitter splits a lifetime (`'a`) into a quote and a name, which this joins again. */
-export function mergedLifetime(leaves: (Token & { kind: 'leaf' })[], node: Node): boolean {
+export function mergedLifetime(leaves: (Token & { kind: 'leaf' })[], node: Node, lastEnd: number | undefined): boolean {
   const previous = leaves.at(-1);
-  if (previous?.type !== "'" || !/^\w+$/.test(node.text)) return false;
+  if (lastEnd !== node.startIndex || previous?.type !== "'" || !isIdent(node.text)) return false;
   leaves[leaves.length - 1] = { ...previous, text: `'${node.text}`, type: 'lifetime' };
   return true;
 }

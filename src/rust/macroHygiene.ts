@@ -308,7 +308,7 @@ export function opensClosure(tokens: Token[], start: number, index: number): boo
   const previous = tokens[index - 1];
   if (previous.kind !== 'leaf') return false;
   // `break 'a |x| x + 1` breaks with a closure.
-  if (/^'[\p{XID_Start}_][\p{XID_Continue}]*$/u.test(previous.text)) return leafText(tokens[index - 2]) === 'break';
+  if (previous.type === 'lifetime') return leafText(tokens[index - 2]) === 'break';
   return (
     OPERAND_KEYWORDS.has(previous.text) || (/^[^\p{XID_Continue}'"]/u.test(previous.text) && previous.text !== '?')
   );
