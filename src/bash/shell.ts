@@ -1778,6 +1778,9 @@ export class Shell implements ArithmeticHost {
     // As in `$(...)`, `set -e` is off inside unless `inherit_errexit` is on, and the caller's setting comes back.
     const errexit = this.options.errexit;
     this.options.errexit = errexit && this.options.inherit_errexit;
+    // Its scope is a function's, so a `local -` in it restores the options as it ends.
+    const setOptions = this.setOptionsToRestore;
+    this.setOptionsToRestore = undefined;
     let status: number;
     let reply = '';
     try {
@@ -1789,6 +1792,9 @@ export class Shell implements ArithmeticHost {
       }
       if (mode === 'reply') reply = this.store.readScalar('REPLY') ?? '';
     } finally {
+      const restored = this.setOptionsToRestore;
+      if (restored) for (const name of SET_OPTION_NAMES) this.options[name] = restored[name];
+      this.setOptionsToRestore = setOptions;
       this.options.errexit = errexit;
       this.store.popSubstitutionScope(scopeIndex);
       this.restoreDescriptors(saved, changed);
