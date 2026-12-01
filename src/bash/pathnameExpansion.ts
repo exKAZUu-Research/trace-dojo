@@ -15,10 +15,7 @@ export function expandPathname(shell: Shell, pattern: string): string[] {
   rejectControlVariable(shell.store.readScalar('GLOBIGNORE'), 'GLOBIGNORE', 'パス名展開');
   rejectControlVariable(shell.store.readScalar('GLOBSORT'), 'GLOBSORT', 'パス名展開の並び順');
   const absolute = pattern.startsWith('/');
-  // Bash reads successive `**` parts as one, so each path they reach is listed once.
-  const parts = pattern
-    .split('/')
-    .filter((part, index, all) => !(shell.options.globstar && part === '**' && all[index - 1] === '**'));
+  const parts = patternParts(shell, pattern);
   if (absolute) parts.shift();
   let paths: string[] = [absolute ? '/' : ''];
   for (const [index, part] of parts.entries()) {
@@ -39,6 +36,13 @@ export function expandPathname(shell: Shell, pattern: string): string[] {
     if (paths.length === 0) return [];
   }
   return paths.toSorted(compareCollated);
+}
+
+/** The `/`-separated parts of a pattern, where Bash reads successive `**` parts as one, listing each path once. */
+function patternParts(shell: Shell, pattern: string): string[] {
+  const parts = pattern.split('/');
+  if (!shell.options.globstar) return parts;
+  return parts.filter((part, index) => part !== '**' || parts[index - 1] !== '**');
 }
 
 function expandPart(shell: Shell, directory: string, part: string, isLast: boolean): string[] {

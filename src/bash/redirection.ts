@@ -46,14 +46,8 @@ function applyRedirect(shell: Shell, redirect: Redirect, changed: number[]): voi
   }
   const target = openRedirectTarget(shell, redirect);
   const file = target === 'close' ? target : target.file;
-  if (redirect.fdVariable && file !== 'close') {
-    // The descriptor a `{name}` redirection allocates stays after the command, so it is not recorded.
-    const fd = shell.fds.allocate();
-    if (!shell.assignVariable(redirect.fdVariable, String(fd))) {
-      throw new RedirectionError(`${redirect.fdVariable}: cannot assign fd to variable`);
-    }
-    shell.fds.set(fd, file);
-  } else {
+  if (redirect.fdVariable && file !== 'close') openDescriptorVariable(shell, redirect.fdVariable, file);
+  else {
     const sendsStandardError = target !== 'close' && target.withStandardError;
     for (const fd of sendsStandardError ? [redirect.fd, 2] : [redirect.fd]) {
       changed.push(fd);
@@ -67,6 +61,13 @@ function applyRedirect(shell: Shell, redirect: Redirect, changed: number[]): voi
     changed.push(movedFrom);
     shell.fds.close(movedFrom);
   }
+}
+
+/** Opens `file` on a new descriptor that `{name}` names, which stays after the command, so it is not recorded. */
+function openDescriptorVariable(shell: Shell, name: string, file: OpenFile): void {
+  const fd = shell.fds.allocate();
+  if (!shell.assignVariable(name, String(fd))) throw new RedirectionError(`${name}: cannot assign fd to variable`);
+  shell.fds.set(fd, file);
 }
 
 // code-gauge-allow functionCognitiveComplexity -- One case per redirection operator, as Bash's `do_redirection_internal` has.
