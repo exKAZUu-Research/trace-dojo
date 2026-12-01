@@ -18,6 +18,7 @@ import {
   referenceTo,
   type Type,
   unqualified,
+  withConst,
 } from './types';
 import type { Value } from './values';
 
@@ -49,7 +50,7 @@ class LambdaCaptures implements CaptureLookup {
     readonly enclosingClass: ClassInfo | undefined,
     private readonly defaultCapture: '=' | '&' | undefined,
     private readonly thisAllowed: boolean,
-    private readonly callOperatorIsConst: boolean
+    readonly callOperatorIsConst: boolean
   ) {}
 
   /** Adds a capture the lambda names: `x`, `&x`, `x = e`, or `&x = e`. */
@@ -105,7 +106,7 @@ class LambdaCaptures implements CaptureLookup {
     if (pack) return capturedPack(pack);
     const outer = this.enclosing.lookupLocal(name) ?? this.enclosing.captures?.lookup(name);
     if (outer?.kind === 'pack') return this.lookupPack(name, outer);
-    const variableType = outer && capturableType(outer);
+    const variableType = outer && capturableType(outer, this.enclosing.captures);
     if (!outer || !variableType) return outer;
     if (outer.kind === 'local') {
       if (outer.staticStorage) return outer;
@@ -131,7 +132,7 @@ class LambdaCaptures implements CaptureLookup {
   /** A pack of the enclosing function, whose elements a default capture captures as `[xs...]` or `[&xs...]` does. */
   private lookupPack(name: string, outer: Extract<Entity, { kind: 'pack' }>): Entity {
     const types = outer.items.map((item) =>
-      item.kind === 'local' && item.staticStorage ? undefined : capturableType(item)
+      item.kind === 'local' && item.staticStorage ? undefined : capturableType(item, this.enclosing.captures)
     );
     if (!types.every((type) => type !== undefined)) return outer;
     // `sizeof...(xs)` names the pack without using its elements, so it needs no capture.
@@ -306,13 +307,15 @@ function declaredNames(declarator: Syntax): string[] {
 
 /**
  * The type of the variable a name denotes when a lambda can capture it: a local variable, or what an enclosing
- * lambda captured.
+ * lambda captured, whose copy is const in that lambda's const call operator.
  */
-function capturableType(entity: Entity): Type | undefined {
+function capturableType(entity: Entity, enclosing: CaptureLookup | undefined): Type | undefined {
   if (entity.kind === 'local') return nonReference(entity.local.type);
-  if (entity.kind === 'field' && entity.field.owner.isLambda && entity.field.name.startsWith('\0capture '))
-    return nonReference(entity.field.type);
-  return undefined;
+  if (entity.kind !== 'field' || !entity.field.owner.isLambda || !entity.field.name.startsWith('\0capture '))
+    return undefined;
+  const { type, owner } = entity.field;
+  const isConstCopy = type.kind !== 'reference' && owner === enclosing?.closure && enclosing.callOperatorIsConst;
+  return isConstCopy ? withConst(type) : nonReference(type);
 }
 
 /**
@@ -481,7 +484,7 @@ function readCaptureList(compiler: Compiler, captures: LambdaCaptures, list: Syn
       }
       case 'identifier': {
         const entity = compiler.findName(child.text);
-        const type = entity && capturableType(entity);
+        const type = entity && capturableType(entity, compiler.context.captures);
         if (!type || (entity.kind === 'local' && entity.staticStorage))
           return compiler.error(child.row, `${child.text} は、取り込める変数（関数の中の変数）ではありません。`);
         captures.addExplicit(child.text, type, byReference, child, child.row);

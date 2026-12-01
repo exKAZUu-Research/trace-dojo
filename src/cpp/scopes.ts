@@ -75,6 +75,8 @@ export interface CaptureLookup {
   /** Whether the enclosing object the lambda's body uses is const, capturing it when the lambda may. */
   isThisConst(row: number): boolean | undefined;
   readonly closure: ClassInfo;
+  /** Whether the lambda's call operator is const, which makes its copies of captured variables const. */
+  readonly callOperatorIsConst: boolean;
   /** The class of the object `this` denotes in the lambda, which enclosing lambdas pass on from a member function. */
   readonly enclosingClass: ClassInfo | undefined;
 }

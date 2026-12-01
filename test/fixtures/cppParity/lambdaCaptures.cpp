@@ -48,6 +48,9 @@ int main() {
   const int K = 9;
   auto useK = [] { return K; };
   std::cout << useK() << "\n";
+  auto copyThenRef = [=] { auto in = [&] { return a + b; }; return in(); };
+  auto mutableCopy = [=]() mutable { auto in = [&] { return ++a; }; in(); return a; };
+  std::cout << copyThenRef() << " " << mutableCopy() << " " << a << "\n";
   auto nested = [a](int x) { return [a, x](int y) { return a + x + y; }; };
   std::cout << nested(1)(2) << "\n";
   [] { std::cout << "immediate\n"; }();
