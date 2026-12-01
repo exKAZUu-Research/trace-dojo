@@ -69,6 +69,13 @@ import { isFixedBufferAccess, isFixedVariable } from './variables';
 
 type Unbound = Extract<BoundExpression, { kind: 'unbound' }>;
 
+/** The elements that a tuple equality compares of one operand, with the hidden locals that evaluate it first. */
+export interface TupleEqualityOperand {
+  elements: BoundExpression[];
+  locals: LocalSymbol[];
+  sideEffects: BoundExpression[];
+}
+
 /**
  * The types of a deconstruction's targets: a type, the targets of a nested tuple, or undefined for one that takes the
  * value's (`var x`, `_`).
@@ -819,8 +826,23 @@ export abstract class ExpressionBinder extends LambdaBinder {
     row: number,
     context: BindContext
   ): BoundExpression {
-    const leftOperand = this.tupleEqualityOperand(left, row, context);
-    const rightOperand = this.tupleEqualityOperand(right, row, context);
+    return this.compareTupleOperands(
+      operator,
+      this.tupleEqualityOperand(left, row, context),
+      this.tupleEqualityOperand(right, row, context),
+      row,
+      context
+    );
+  }
+
+  /** Compares the elements of two tuple equality operands, after evaluating what each operand still has to. */
+  compareTupleOperands(
+    operator: '==' | '!=',
+    leftOperand: TupleEqualityOperand,
+    rightOperand: TupleEqualityOperand,
+    row: number,
+    context: BindContext
+  ): BoundExpression {
     if (leftOperand.elements.length !== rightOperand.elements.length) {
       this.error(
         row,
@@ -874,11 +896,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
    * The elements that a tuple equality compares of one operand, which it evaluates first into hidden locals: a tuple's
    * fields, or each element of a tuple literal without a natural type, whose typeless elements stay unbound.
    */
-  private tupleEqualityOperand(
-    operand: BoundExpression,
-    row: number,
-    context: BindContext
-  ): { elements: BoundExpression[]; locals: LocalSymbol[]; sideEffects: BoundExpression[] } {
+  tupleEqualityOperand(operand: BoundExpression, row: number, context: BindContext): TupleEqualityOperand {
     const locals: LocalSymbol[] = [];
     const sideEffects: BoundExpression[] = [];
     const temporaryOf = (value: BoundExpression): BoundExpression => {

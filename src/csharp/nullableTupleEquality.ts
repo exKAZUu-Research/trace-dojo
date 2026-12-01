@@ -1,6 +1,6 @@
 import type { BoundExpression, BoundLValue } from './bound';
 import type { BindContext } from './convertBinder';
-import type { ExpressionBinder } from './expressionBinder';
+import type { ExpressionBinder, TupleEqualityOperand } from './expressionBinder';
 import { LocalSymbol, nullableUnderlying, type Type } from './types';
 
 /** Whether a type is a nullable tuple, `(int, int)?`. */
@@ -24,8 +24,9 @@ export function bindTupleEqualityOperator(
 }
 
 /**
- * `==` or `!=` of tuples of which one or both are nullable (C# spec §12.12.11): each operand is evaluated once; when
- * both have a value, their elements compare as tuples do; otherwise two nulls are equal and a null and a value are not.
+ * `==` or `!=` of tuples of which one or both are nullable (C# spec §12.12.11): each operand is evaluated once, in
+ * order, whatever the other's value; when both have a value, their elements compare as tuples do; otherwise two nulls
+ * are equal and a null and a value are not.
  */
 function bindNullableTupleEquality(
   binder: ExpressionBinder,
@@ -37,8 +38,16 @@ function bindNullableTupleEquality(
 ): BoundExpression {
   const locals: LocalSymbol[] = [];
   const sideEffects: BoundExpression[] = [];
-  const operandOf = (value: BoundExpression): { value: BoundExpression; hasValue: BoundExpression | undefined } => {
-    if (!isNullableTuple(value.type)) return { value, hasValue: undefined };
+  // A nullable operand's elements are evaluated only once it has a value; the other's before either is tested.
+  const operandOf = (
+    value: BoundExpression
+  ): { operand: TupleEqualityOperand; hasValue: BoundExpression | undefined } => {
+    if (!isNullableTuple(value.type)) {
+      const operand = binder.tupleEqualityOperand(value, row, context);
+      locals.push(...operand.locals);
+      sideEffects.push(...operand.sideEffects);
+      return { operand: { elements: operand.elements, locals: [], sideEffects: [] }, hasValue: undefined };
+    }
     const local = new LocalSymbol('\0tuple', value.type, row, 0);
     local.isHidden = true;
     context.fn.addLocal(local);
@@ -46,8 +55,9 @@ function bindNullableTupleEquality(
     const temporary: BoundExpression = { kind: 'local', local, type: value.type, row };
     sideEffects.push({ kind: 'assign', target: temporary as BoundLValue, value, type: value.type, row });
     const nullValue: BoundExpression = { kind: 'constant', value: undefined, type: { kind: 'null' }, row };
+    const underlying = binder.convert(temporary, nullableUnderlying(value.type) as Type, row, 'explicit');
     return {
-      value: binder.convert(temporary, nullableUnderlying(value.type) as Type, row, 'explicit'),
+      operand: binder.tupleEqualityOperand(underlying, row, context),
       hasValue: binder.bindBinary('!=', temporary, nullValue, row),
     };
   };
@@ -70,7 +80,7 @@ function bindNullableTupleEquality(
     value: {
       kind: 'conditional',
       condition: hasBoth,
-      whenTrue: binder.bindTupleEquality(operator, a.value, b.value, row, context),
+      whenTrue: binder.compareTupleOperands(operator, a.operand, b.operand, row, context),
       whenFalse: whenNull,
       type: binder.boolType,
       row,
