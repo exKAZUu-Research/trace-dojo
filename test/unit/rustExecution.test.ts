@@ -9153,8 +9153,8 @@ mod inner {
     pub fn run() {
         macro_rules! println { () => { std::println!("local") }; }
         println!();
-        super::println!();
-        std::println!("standard");
+        super /* parent */ :: println!();
+        std :: println!("standard");
     }
 }
 fn main() { inner::run(); }`;

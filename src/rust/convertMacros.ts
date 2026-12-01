@@ -6,7 +6,14 @@ import { PatternConverter } from './convertPatterns';
 import { isComment, splitAttributes, syntaxError, unavailable } from './convertSyntax';
 import { parseFormatString } from './formatString';
 import { parseRawStringLiteral, parseStringLiteral } from './literals';
-import { checkFragment, expressionExpansion, firstExpression, macroInvocationOf, missingMacro } from './macroChecks';
+import {
+  checkFragment,
+  expressionExpansion,
+  firstExpression,
+  macroInvocationOf,
+  macroPath,
+  missingMacro,
+} from './macroChecks';
 import { ExpansionRows, expansionText } from './macroExpansions';
 import { expand, MacroError, type MacroRule, parseParts, tokensOf } from './macroRules';
 import { concatPiece, fragmentLiteral, stringifyInput, tokenText } from './macroText';
@@ -79,12 +86,12 @@ export abstract class MacroConverter extends PatternConverter {
   }
 
   protected isUserMacro(node: Node): boolean {
-    return this.userMacro(this.field(node, 'macro').text) !== undefined;
+    return this.userMacro(macroPath(this.field(node, 'macro'), this.budget)) !== undefined;
   }
 
-  private userMacro(path: string): MacroRule[] | undefined {
-    const parts = path.split('::');
-    const name = parts.pop()!.replace(/^r#/, '');
+  private userMacro(path: string[]): MacroRule[] | undefined {
+    const parts = path.slice(0, -1);
+    const name = path.at(-1)!;
     if (parts.length === 0) {
       return this.userMacros.get(name) ?? (this.modulePath.length === 0 ? this.exportedMacros.get(name) : undefined);
     }
@@ -116,10 +123,10 @@ export abstract class MacroConverter extends PatternConverter {
    */
   protected expandUserMacro<T>(node: Node, wrap: (code: string) => string, convert: (root: Node) => T): T {
     const span = this.span(node);
-    const path = this.field(node, 'macro').text;
-    const name = path.split('::').at(-1)!;
+    const path = macroPath(this.field(node, 'macro'), this.budget);
+    const name = path.at(-1)!;
     const tree = node.namedChildren.find((child) => child.type === 'token_tree');
-    const rules = this.userMacro(path) ?? missingMacro(path, span);
+    const rules = this.userMacro(path) ?? missingMacro(path.join('::'), span);
     if (this.macros.depth >= MAX_MACRO_DEPTH)
       syntaxError(span, `マクロ ${name}! の展開が深すぎます（再帰の上限を超えました）。`);
     const number = ++this.macros.expansions;
@@ -245,7 +252,7 @@ export abstract class MacroConverter extends PatternConverter {
   }
 
   private builtinMacroName(node: Node): string {
-    const path = this.field(node, 'macro').text.replace(/^r#/, '');
+    const path = macroPath(this.field(node, 'macro'), this.budget).join('::');
     return this.stdMacroAliases.get(path) ?? path.replace(/^(?:::)?(?:std|core|alloc)::/, '');
   }
 

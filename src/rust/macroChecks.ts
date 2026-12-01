@@ -1,5 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import type { ExecutionBudget } from '../interpreter/limits';
 import type { Span } from './ast';
 import { isComment, type Reparse, syntaxError, unavailable } from './convertSyntax';
 import { type Token, tokenText } from './macroRules';
@@ -63,6 +64,18 @@ const STD_MACROS = new Set([
   'write',
   'writeln',
 ]);
+
+export function macroPath(node: Node, budget?: ExecutionBudget): string[] {
+  const parts: string[] = [];
+  let path: Node | null = node;
+  while (path?.type === 'scoped_identifier') {
+    budget?.spend();
+    parts.push(path.childForFieldName('name')!.text.replace(/^r#/, ''));
+    path = path.childForFieldName('path');
+  }
+  parts.push(path?.text.replace(/^r#/, '') ?? '');
+  return parts.toReversed();
+}
 
 /** Reports a macro that no `macro_rules!` in scope defines: one of the standard library's is unavailable here. */
 export function missingMacro(name: string, span: Span): never {
