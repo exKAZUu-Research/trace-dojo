@@ -66,7 +66,7 @@ import {
   VOID_TYPE,
 } from './types';
 import type { CsObject } from './values';
-import { isFixedBufferAccess, isFixedVariable } from './variables';
+import { isFixedBufferAccess, isFixedVariable, isVariable } from './variables';
 
 type Unbound = Extract<BoundExpression, { kind: 'unbound' }>;
 
@@ -2606,8 +2606,21 @@ export abstract class ExpressionBinder extends LambdaBinder {
       });
       return { kind: 'name', name: local.name, typeArgs: undefined, row: node.row, column: node.column };
     };
+    // A struct variable is held by reference, so that the indexer or Slice changes it rather than a copy.
+    const holdByReference = (held: BoundExpression): Expression => {
+      const local = new LocalSymbol('\0receiver', held.type, node.row, node.column);
+      local.isHidden = true;
+      local.isRefLocal = true;
+      local.refKind = 'ref';
+      context.fn.addLocal(local);
+      scope.variables.set(local.name, local);
+      locals.push(local);
+      setup.push({ kind: 'refAssign', local, target: held as BoundLValue, type: held.type, row: node.row });
+      return { kind: 'name', name: local.name, typeArgs: undefined, row: node.row, column: node.column };
+    };
     const position = { row: node.row, column: node.column };
-    const receiver = hold('receiver', target);
+    const receiver =
+      isValueType(target.type) && isVariable(target, true) ? holdByReference(target) : hold('receiver', target);
     const index = hold('index', value);
     const member = (on: Expression, name: string): Expression => ({
       kind: 'memberAccess',
@@ -2697,6 +2710,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const name = ASSIGNMENT_OPERATOR_NAMES[operator];
     const type = target.type;
     if (!name || type.kind !== 'named' || type.symbol.special !== undefined) return undefined;
+    // An instance operator changes its target in place, which C# 14 offers to a variable only, of a class or struct.
+    if (!isVariable(target as BoundExpression, false)) return undefined;
     const find = (candidateName: string): MethodCandidate[] => {
       const own = this.lookupOperators(type, candidateName).filter((candidate) => !candidate.method.isStatic);
       return own.length > 0 ? own : this.lookupExtensionAssignmentOperators(type, candidateName);
