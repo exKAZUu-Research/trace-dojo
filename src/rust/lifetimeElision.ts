@@ -1,5 +1,5 @@
 import type { FnItem, Span } from './ast';
-import { traitArgumentTypes } from './boundLifetimes';
+import { traitArgumentTypes, traitBoundTypes } from './boundLifetimes';
 import { compileError, type Module } from './items';
 import { borrowsSelf, childTypes, type FnDef, shallow, type TraitRef, type Type } from './types';
 
@@ -123,14 +123,7 @@ export function checkFieldLifetimes(type: Type, span: Span, declared: string[], 
   const t = shallow(type);
   if (t.kind === 'ref') checkFieldLifetime(t.lifetime, span, declared, what);
   if (t.kind === 'dyn' && t.lifetime) checkFieldLifetime(t.lifetime, span, declared, what);
-  if (t.kind === 'adt' && !(t.def.module as Module | undefined)?.isStd) {
-    const expected = t.def.lifetimeParams?.length ?? 0;
-    const lifetimes = t.lifetimes ?? [];
-    if (lifetimes.length !== expected) {
-      compileError(span, `${what} ${t.def.name} には、ライフタイムを ${expected} 個書いてください（E0106）。`);
-    }
-    for (const lifetime of lifetimes) checkFieldLifetime(lifetime, span, declared, what);
-  }
+  if (t.kind === 'adt') checkAdtLifetimes(t, span, declared, what);
   // A function pointer's references are its own parameters' and result's, which it elides by its own rules; a lifetime
   // it names is one its `for<'a>` binds or the item declares.
   if (t.kind === 'fn') {
@@ -138,18 +131,42 @@ export function checkFieldLifetimes(type: Type, span: Span, declared: string[], 
     for (const part of [...t.params, t.ret]) checkNamedLifetimes(part, span, known);
     return;
   }
-  const stored = t.kind === 'dyn' ? t.trait.args : childTypes(t);
-  for (const child of stored) checkFieldLifetimes(child, span, declared, what);
+  if (t.kind === 'dyn') {
+    checkStoredTrait(t.trait, span, declared, what);
+    return;
+  }
+  for (const child of childTypes(t)) checkFieldLifetimes(child, span, declared, what);
+}
+
+function checkStoredTrait(trait: TraitRef, span: Span, declared: string[], what: string): void {
+  const known = [...declared, ...(trait.boundLifetimes ?? [])];
+  for (const child of traitArgumentTypes(trait)) checkFieldLifetimes(child, span, known, what);
+  if (trait.fnSig) for (const part of [...trait.fnSig.params, trait.fnSig.ret]) checkNamedLifetimes(part, span, known);
+}
+
+function checkAdtLifetimes(t: Extract<Type, { kind: 'adt' }>, span: Span, declared: string[], what: string): void {
+  if ((t.def.module as Module | undefined)?.isStd) return;
+  const expected = t.def.lifetimeParams?.length ?? 0;
+  const lifetimes = t.lifetimes ?? [];
+  if (lifetimes.length !== expected) {
+    compileError(span, `${what} ${t.def.name} には、ライフタイムを ${expected} 個書いてください（E0106）。`);
+  }
+  for (const lifetime of lifetimes) checkFieldLifetime(lifetime, span, declared, what);
 }
 
 /** Requires each lifetime a type names to be declared, leaving those it leaves out alone. */
 function checkNamedLifetimes(type: Type, span: Span, declared: string[]): void {
   const t = shallow(type);
-  const named = t.kind === 'ref' ? [t.lifetime] : t.kind === 'adt' ? (t.lifetimes ?? []) : [];
+  const named = t.kind === 'ref' || t.kind === 'dyn' ? [t.lifetime] : t.kind === 'adt' ? (t.lifetimes ?? []) : [];
   for (const lifetime of named) if (lifetime && lifetime !== "'_") checkFieldLifetime(lifetime, span, declared);
   if (t.kind === 'fn') {
     const known = [...declared, ...(t.boundLifetimes ?? [])];
     for (const part of [...t.params, t.ret]) checkNamedLifetimes(part, span, known);
+    return;
+  }
+  if (t.kind === 'dyn') {
+    const known = [...declared, ...(t.trait.boundLifetimes ?? [])];
+    for (const child of traitBoundTypes(t.trait)) checkNamedLifetimes(child, span, known);
     return;
   }
   for (const child of childTypes(t)) checkNamedLifetimes(child, span, declared);

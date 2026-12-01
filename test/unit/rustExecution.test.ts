@@ -11138,6 +11138,15 @@ test('extending a vector stores yielded borrows and releases iterator callback b
   expect(executeProgram('rust', program.replace('D(&label)', 'D(&prefix)')).kind).toBe('compileError');
 });
 
+test('stored callback types validate free and bound lifetime names', () => {
+  const type = "type Handler = Box<dyn for<'a> Fn(&'a i32, &str)>;";
+  expect(executeProgram('rust', rustMain('', type)).kind).toBe('executed');
+  expect(executeProgram('rust', rustMain('', type.replace("&'a i32", "&'missing i32")))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining("'missing") })],
+  });
+});
+
 test('an abstract associated type substitutes its own arguments into its result bounds', () => {
   const program = rustMain(
     '',
