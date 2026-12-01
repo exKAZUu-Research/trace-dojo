@@ -4433,6 +4433,18 @@ test('array constants cover the same cases as written slice patterns in Rust mat
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 4\n' });
 });
 
+test('inline constants allow closures to capture bindings declared inside the constant', () => {
+  const program = rustMain(
+    'let f: fn() -> i32 = const { || { let n = 3; let inner = || n; inner() } }; println!("{}", f());'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  const outside = rustMain('let n = 3; let f = || const { || n }; let _ = f;');
+  expect(executeProgram('rust', outside)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0435') })],
+  });
+});
+
 test('inline Rust constants have their own control-flow boundaries', () => {
   for (const body of [
     'let _ = const { return; };',

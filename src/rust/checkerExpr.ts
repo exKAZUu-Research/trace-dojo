@@ -142,7 +142,7 @@ function literalExpr(
 /** `const { ... }`, which may use no variable from outside it (E0435) and only what constants may do. */
 function constBlock(c: Checker, block: Block, expected: Type | undefined): Type {
   const parent = c.body;
-  const outer = new Set(parent.fn.locals);
+  const outer = new Set(parent.scopes.flatMap((scope) => [...scope.values()]));
   c.body = { ...parent, constInitializer: parent.fn, loops: [] };
   let type: Type;
   try {
@@ -152,7 +152,7 @@ function constBlock(c: Checker, block: Block, expected: Type | undefined): Type 
   }
   const visit = (expr: Expr): void => {
     const res = expr.kind === 'path' ? c.annotations.paths.get(expr) : undefined;
-    if ((res?.kind === 'local' && outer.has(res.local)) || res?.kind === 'capture') {
+    if ((res?.kind === 'local' || res?.kind === 'capture') && outer.has(res.local)) {
       compileError(expr.span, `const ブロックの中では、外の変数 ${res.local.name} を使えません（E0435）。`);
     }
     forEachDirect(expr, visit);
