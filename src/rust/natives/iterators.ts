@@ -1283,28 +1283,7 @@ define({
   'FromIterator::from_iter': ([source], ctx) => {
     const [target, item, from] = ctx.typeArgs;
     const iter = ctx.interp.toIter(source, from) as IterValue;
-    return ctx.runtime.withRoots([iter], () => {
-      let result: Value;
-      try {
-        result = collectIterator(ctx, iter, target, item, intoIterShape(ctx.interp.program, from));
-      } catch (error) {
-        if (isProgramPanic(error)) {
-          ctx.runtime.noteLeaving(error);
-          ctx.interp.dropper.dropRest(iter);
-        }
-        throw error;
-      }
-      try {
-        ctx.runtime.withRoots([result], () => ctx.interp.dropper.dropRest(iter));
-      } catch (error) {
-        if (isProgramPanic(error)) {
-          ctx.runtime.noteLeaving(error);
-          ctx.interp.dropper.drop(result, target);
-        }
-        throw error;
-      }
-      return result;
-    });
+    return collectOwnedIterator(ctx, iter, target, item, intoIterShape(ctx.interp.program, from));
   },
   'IterImpl<_, _>::collect': ([self], ctx) =>
     collectIterator(ctx, iterOf(self), ctx.typeArgs[2], ctx.typeArgs[0], ctx.typeArgs[1]),
@@ -1764,7 +1743,25 @@ function collectionColumn(
 }
 
 export function collectInto(ctx: NativeContext, items: Value[], target: Type, item: Type): Value {
-  return ctx.runtime.withRoots(items, () => collectIterator(ctx, arrayIter(items), target, item));
+  return collectOwnedIterator(ctx, ownedIter(items, item), target, item);
+}
+
+function collectOwnedIterator(ctx: NativeContext, iter: IterValue, target: Type, item: Type, shape?: Type): Value {
+  return ctx.runtime.withRoots([iter], () => {
+    const result = onPanic(
+      ctx,
+      () => collectIterator(ctx, iter, target, item, shape),
+      () => ctx.interp.dropper.dropRest(iter)
+    );
+    ctx.runtime.withRoots([result], () =>
+      onPanic(
+        ctx,
+        () => ctx.interp.dropper.dropRest(iter),
+        () => ctx.interp.dropper.drop(result, target)
+      )
+    );
+    return result;
+  });
 }
 
 function collectIterator(ctx: NativeContext, iter: IterValue, target: Type, item: Type, shape?: Type): Value {
@@ -1840,13 +1837,15 @@ function collectHash<T extends MapValue | SetValue>(
   insert: (item: Value) => void
 ): T {
   return ctx.runtime.withRoots([collection], () => {
-    try {
-      each(ctx, iter, (item) => ctx.runtime.withRoots([item], () => insert(item)), 'fold');
-      return collection;
-    } catch (error) {
-      if (isProgramPanic(error)) ctx.interp.dropper.drop(collection, type);
-      throw error;
-    }
+    onPanic(
+      ctx,
+      () => each(ctx, iter, (item) => ctx.runtime.withRoots([item], () => insert(item)), 'fold'),
+      () => {
+        ctx.interp.dropper.dropRest(iter);
+        ctx.interp.dropper.drop(collection, type);
+      }
+    );
+    return collection;
   });
 }
 

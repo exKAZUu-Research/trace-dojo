@@ -6318,7 +6318,10 @@ fn main() {
   });
 });
 
-test('drops the remaining Rust FromIterator input when collection panics', () => {
+test.each([
+  'HashMap::from([(0, D(0)), (0, D(1)), (1, D(2))])',
+  'HashMap::<_, _>::from_iter(vec![(0, D(0)), (0, D(1)), (1, D(2))])',
+])('drops the remaining Rust collection input when %s panics', (constructor) => {
   const program = `use std::collections::HashMap;
 struct D(i32);
 impl Drop for D {
@@ -6328,9 +6331,9 @@ impl Drop for D {
     }
 }
 fn main() {
-    let _map = HashMap::from_iter(vec![(0, D(0)), (0, D(1)), (1, D(2))]);
+    let _map = ${constructor};
 }`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0\n1\n2\n' });
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0\n2\n1\n' });
 });
 
 test('leaves the rest of a borrowed Rust iterator with its owner after FromIterator stops early', () => {
