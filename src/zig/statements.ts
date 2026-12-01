@@ -233,6 +233,20 @@ export abstract class StatementCompiler extends CallCompiler {
     return this.checkNativeArgument(expression, value);
   }
 
+  protected compileExplicitCoercion(expression: Expression, type: Type): TExpr {
+    const target = unwrapResult(type);
+    if (target.kind !== 'array' && (target.kind !== 'struct' || !target.isTuple))
+      return this.compileValueOperand(expression, type);
+    const previous = this.aggregateCoercionOperands;
+    const operands = resultLocationLeaves(expression, () => this.spendCompilation());
+    this.aggregateCoercionOperands = new Set([...(previous ?? []), ...operands]);
+    try {
+      return this.compileValueOperand(expression, type);
+    } finally {
+      this.aggregateCoercionOperands = previous;
+    }
+  }
+
   protected override destructuringPayload(expression: Expression): ((value: TExpr) => TExpr) | undefined {
     return this.destructurePayloads.get(expression);
   }
@@ -1025,7 +1039,7 @@ export abstract class StatementCompiler extends CallCompiler {
   private forwardDestructureResult(statement: Destructure, places: DestructurePlaces): TExpr | undefined {
     if (statement.targets.some((target) => target.declaration)) return undefined;
     const payloads: Expression[] = [];
-    const results = destructureLeaves(statement.value, payloads, () => this.spendCompilation());
+    const results = resultLocationLeaves(statement.value, () => this.spendCompilation(), payloads);
     if (results.length <= 1 && results[0] === unwrapParens(statement.value)) return undefined;
     if (!results.some((result) => result.kind === 'arrayInit' && !result.type)) return undefined;
     const previous = this.destructureResults;
@@ -4647,9 +4661,9 @@ function comptimeTraceRow(frame: Frame, trace: ComptimeTraceSite, row: number | 
   return frame.runtime.frames[0]?.callRow ?? frame.callRow;
 }
 
-function destructureLeaves(expression: Expression, payloads: Expression[], spend: () => void): Expression[] {
+function resultLocationLeaves(expression: Expression, spend: () => void, payloads?: Expression[]): Expression[] {
   const value = unwrapParens(expression);
-  const leaves = (child: Expression): Expression[] => destructureLeaves(child, payloads, spend);
+  const leaves = (child: Expression): Expression[] => resultLocationLeaves(child, spend, payloads);
   if (value.kind === 'if' && value.otherwise) return [value.consequent, value.otherwise].flatMap(leaves);
   if (value.kind === 'switch') return value.cases.flatMap((each) => leaves(each.body));
   if (value.kind === 'block' && value.label) return breakValues(value, value.label.name, false, spend).flatMap(leaves);
@@ -4657,7 +4671,7 @@ function destructureLeaves(expression: Expression, payloads: Expression[], spend
     return [...breakValues(value.body, value.label?.name, true, spend), ...resultOperands(value)].flatMap(leaves);
   }
   if (value.kind === 'catch' || (value.kind === 'binary' && value.operator === 'orelse')) {
-    payloads.push(value);
+    payloads?.push(value);
     return resultOperands(value).flatMap(leaves);
   }
   return [value];

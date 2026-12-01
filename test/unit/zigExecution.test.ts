@@ -126,6 +126,38 @@ pub fn main() void { check() catch |err| std.debug.print("{s}", .{@errorName(err
   });
 });
 
+test('@as converts a completed tuple while a declaration checks each reached element', () => {
+  const program = `const std = @import("std");
+const Pair = struct { u8, u8 };
+fn check() error{Missing}!void {
+    const missing: error{Missing}!u8 = error.Missing;
+    _ = @as(Pair, result: { break :result .{ "invalid", try missing }; });
+}
+pub fn main() void { check() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
+  const declaration = program.replace(
+    '_ = @as(Pair, result: { break :result .{ "invalid", try missing }; });',
+    'const pair: Pair = .{ "invalid", try missing }; _ = pair;'
+  );
+  expect(executeProgram('zig', declaration)).toMatchObject({ kind: 'compileError' });
+});
+
+test('slice equality checks the comparison domain of a nested union', () => {
+  const program = `const std = @import("std");
+const Value = union { number: u8, flag: bool };
+const Element = struct { value: Value };
+pub fn main() !void {
+    const entries = [_]Element{.{ .value = .{ .number = 1 } }};
+    try std.testing.expectEqualSlices(Element, &entries, &entries);
+    std.debug.print("pass", .{});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('zig', program.replace('union {', 'union(enum) {'))).toMatchObject({
+    kind: 'executed',
+    stderr: 'pass',
+  });
+});
+
 test('std.debug.print writes to standard error and a stdout writer only what it flushed', () => {
   const program = `const std = @import("std");
 pub fn main(init: std.process.Init) !void {

@@ -32,7 +32,6 @@ import {
 import { integerOperationWork, type IntegerWork, spendIntegerOperation, spendIntegerShift } from './integerWork';
 import { alignOf, errorUnionOffsets, fieldOffsets, optionalNicheBits, sizeOf, unionOffsets } from './layout';
 import { isPublicStdField, isPublicStdMember } from './library/native';
-import { valuesEqual } from './library/valueEquality';
 import { memorySpace, spendMemory } from './memoryAccounting';
 import { MemoryFault } from './memoryFault';
 import { callableNative } from './nativeAdapter';
@@ -177,7 +176,10 @@ export abstract class ExpressionCompiler extends SemaBase {
   protected abstract localSlot(): number;
   protected abstract langMember(name: string, span: Span): Type;
   protected abstract dynamicFieldAccess(expression: ExpressionOf<'builtinCall'>, load: boolean): TExpr;
+  protected abstract compileExplicitCoercion(expression: Expression, type: Type): TExpr;
   protected abstract destructuringPayload(expression: Expression): ((value: TExpr) => TExpr) | undefined;
+
+  protected aggregateCoercionOperands?: ReadonlySet<Expression>;
 
   compile(expression: Expression, resultType?: Type): TExpr {
     this.compilationBudget.spend();
@@ -2339,14 +2341,6 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   // Initializers ----------------------------------------------------------------------------------------------------
 
-  /** A comptime field takes only its own value, which Zig checks where a literal gives it. */
-  protected checkComptimeField(compiled: TExpr, field: StructField, span: Span): void {
-    const fact = staticResultOf(compiled);
-    const expected = field.comptimeValue?.value;
-    if (!fact || !valuesEqual(field.type, fact.value, expected, () => this.spendCompilation()))
-      this.error(span, `comptime のフィールド「${field.name}」には、既定の値と同じ値しか入れられません。`);
-  }
-
   // code-gauge-allow functionCognitiveComplexity -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
   // code-gauge-allow functionNcss -- The field plan and the creation of initialized storage share one evaluation order.
   protected structInit(expression: ExpressionOf<'structInit'>, resultType: Type | undefined): TExpr {
@@ -2476,8 +2470,15 @@ export abstract class ExpressionCompiler extends SemaBase {
     } else if (resultType) {
       type = unwrapResult(resultType);
     }
+    const deferCoercion = !expression.type && this.aggregateCoercionOperands?.has(expression);
     if (type?.kind === 'array') {
       const array = type;
+      if (deferCoercion)
+        return this.coerce(
+          this.positionalTuple(expression, () => array.child),
+          array,
+          expression
+        );
       if (array.length !== BigInt(expression.elements.length)) {
         this.error(
           expression,
@@ -2492,6 +2493,12 @@ export abstract class ExpressionCompiler extends SemaBase {
     }
     if (type?.kind === 'struct' && type.isTuple) {
       const fields = this.structFields(type, expression);
+      if (deferCoercion)
+        return this.coerce(
+          this.positionalTuple(expression, (index) => fields[index]?.type),
+          type,
+          expression
+        );
       if (fields.length !== expression.elements.length) this.error(expression, 'タプルの要素の数が合いません。');
       const elements = this.compileOperands(expression.elements, expression, (element, index) =>
         this.compileValueOperand(element, fields[index].type)
@@ -2506,8 +2513,13 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (type && type.kind !== 'struct') {
       return this.error(expression, `${typeName(type)} 型は、{ 1, 2 } の形では初期化できません。`);
     }
-    // A tuple, whose fields are the elements' types.
-    const values = this.compileOperands(expression.elements, expression, (element) => this.compile(element));
+    return this.positionalTuple(expression);
+  }
+
+  private positionalTuple(expression: ExpressionOf<'arrayInit'>, typeAt?: (index: number) => Type | undefined): TExpr {
+    const values = this.compileOperands(expression.elements, expression, (element, index) =>
+      this.compile(element, typeAt?.(index))
+    );
     if (!Array.isArray(values)) return values;
     const fields: StructField[] = values.map((value, index) => ({
       name: String(index),

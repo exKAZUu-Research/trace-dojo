@@ -33,6 +33,7 @@ import {
 import { FunctionInstance } from './functions';
 import { alignOf, bitSizeOf, hasResolvedLayout, resolveTypeLayout, sizeOf } from './layout';
 import { isPublicStdField } from './library/native';
+import { valuesEqual } from './library/valueEquality';
 import { spendMemory } from './memoryAccounting';
 import { MemoryFault, UNDEFINED_MEMORY } from './memoryFault';
 import { type BranchCount, type Frame, UnavailableOperation, ZigPanic } from './runtime';
@@ -1632,9 +1633,18 @@ export abstract class SemaBase implements SemaApi {
     if (sourceFields.length !== targetFields.length) return undefined;
     const elements = targetFields.map((field, index) => {
       this.compilationBudget.spend();
-      return this.coerce(this.tupleElement(expression, index, sourceFields[index], span), field.type, span);
+      const value = this.coerce(this.tupleElement(expression, index, sourceFields[index], span), field.type, span);
+      if (field.comptimeValue) this.checkComptimeField(value, field, span);
+      return value;
     });
     return this.aggregate(to, elements, span, (values) => new ZStruct(values));
+  }
+
+  protected checkComptimeField(compiled: TExpr, field: StructField, span: Span): void {
+    const fact = staticResultOf(compiled);
+    const expected = field.comptimeValue?.value;
+    if (!fact || !valuesEqual(field.type, fact.value, expected, () => this.spendCompilation()))
+      this.error(span, `comptime のフィールド「${field.name}」には、既定の値と同じ値しか入れられません。`);
   }
 
   protected structInitializerPlan(

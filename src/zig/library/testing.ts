@@ -43,7 +43,7 @@ import {
 import { approximatelyEqual } from './math';
 import { expectArgs, fnMember, type Member, nativeStruct } from './native';
 import { typeInfo } from './print';
-import { valuesEqual } from './valueEquality';
+import { validateEquality, valuesEqual } from './valueEquality';
 
 /**
  * `std.testing`, whose checks a program may call outside a test as Zig's library allows. A failure prints Zig's report
@@ -358,6 +358,7 @@ function unionCheck(sema: SemaApi, type: Extract<Type, { kind: 'union' }>, span:
 
 /** `expectEqualSlices`: the elements compare as `std.meta.eql` does, and a difference prints both windows. */
 function slicesCheck(sema: SemaApi, element: Type, span: Span): Check {
+  validateEquality(sema, element, span);
   const format = formatter(sema, span);
   checkFormatOf(sema, 'any', element, span);
   return (e, a, frame) => {
