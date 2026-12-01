@@ -7,7 +7,7 @@ import { FunctionInstance } from './functions';
 import { isPublicStdMember } from './library/native';
 import { callableNative } from './nativeAdapter';
 import { ReflectionCompiler } from './reflection';
-import { type Frame, Jump } from './runtime';
+import { BranchQuotaExceeded, type Frame, Jump } from './runtime';
 import {
   addDecls,
   copyForFrame,
@@ -276,6 +276,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     // counts against the branch quota.
     const declaredResult = this.declarationType(ref.decl, expression).returnType;
     const implicitComptime = declaredResult !== ANYTYPE && this.requiresComptime(declaredResult, expression);
+    if (implicitComptime) this.checkImplicitComptimeCall(expression);
     let atCompileTime =
       implicitComptime ||
       ((this.context.comptimeDepth > 0 || this.analyzedFunction()?.atCompileTime === true) &&
@@ -307,6 +308,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
       args.push(bound);
     }
     if (!atCompileTime && declaredResult === ANYTYPE && this.specializationRequiresComptime(ref, args, expression)) {
+      this.checkImplicitComptimeCall(expression);
       atCompileTime = true;
       for (const [index, arg] of args.entries()) {
         if (!staticResultOf(arg)) args[index] = this.comptimeValue(() => arg, arg.span);
@@ -332,6 +334,16 @@ export abstract class CallCompiler extends ReflectionCompiler {
       expression
     );
     return this.requiresComptime(instance.returnType, expression) ? this.comptimeCall(ref, instance, args, call) : call;
+  }
+
+  private checkImplicitComptimeCall(span: Span): void {
+    const { count, quota } = this.context.evalBranches;
+    if (count + this.compileTimeAnalyses >= quota) this.error(span, new BranchQuotaExceeded(span.row, quota).message);
+    if (this.compileTimeAnalyses >= MAX_COMPILE_TIME_ANALYSIS_DEPTH)
+      this.error(
+        span,
+        `コンパイルのときの関数の解析が ${MAX_COMPILE_TIME_ANALYSIS_DEPTH} 段の深さを超えました（この採点環境の上限です）。`
+      );
   }
 
   private specializationRequiresComptime(ref: FnRef, args: readonly TExpr[], span: Span): boolean {

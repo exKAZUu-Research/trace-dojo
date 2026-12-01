@@ -167,7 +167,9 @@ export abstract class StatementCompiler extends CallCompiler {
   // Functions -------------------------------------------------------------------------------------------------------
 
   protected compileFunctionBody(compilation: FunctionCompilation): void {
+    const { evalBranches } = this.context;
     this.separateAnalysis(() => {
+      if (compilation.instance.atCompileTime) this.context.evalBranches = evalBranches;
       this.compileFunctionBodyAlone(compilation);
     });
   }
