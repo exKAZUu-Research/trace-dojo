@@ -1572,9 +1572,9 @@ export class Shell implements ArithmeticHost {
   private executeExec(statement: Extract<Statement, { kind: 'command' }>, args: string[], lastArg: string): number {
     const [command] = operands(args);
     if (command !== undefined) rejectUnsupportedFeature(`外部コマンド（exec ${command}）`);
-    const status = this.withTemporaryScope(statement.assignments, () => {
-      return this.applyPermanentRedirects(statement.redirects);
-    });
+    // The redirections come before the prefix assignments, which last only for `exec` itself.
+    const status = this.applyPermanentRedirects(statement.redirects);
+    this.withTemporaryScope(statement.assignments, () => status);
     this.store.lastArgument = lastArg;
     return status;
   }
@@ -1596,8 +1596,9 @@ export class Shell implements ArithmeticHost {
       args.push(`${word.name}${subscript}${word.append ? '+=' : '='}${value}`);
     }
     const fn = this.store.getFunction(statement.name) as FunctionDefinition;
-    const status = this.withTemporaryScope(statement.assignments, () =>
-      this.withRedirects(statement.redirects, () => {
+    // Bash expands and applies the redirections before the prefix assignments take effect.
+    const status = this.withRedirects(statement.redirects, () =>
+      this.withTemporaryScope(statement.assignments, () => {
         this.deepenForElementCall(statement);
         return this.callFunction(fn, args, statement.row);
       })
