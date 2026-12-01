@@ -4,7 +4,6 @@ import { bytesToText, CONST_U8 } from '../builtins';
 import { rejectRuntimeEffect } from '../comptimeMemory';
 import { known, type NativeCall, runtime, type SemaApi, type TExpr } from '../semaBase';
 import {
-  ANYERROR,
   BOOL,
   CONST_U8_SLICE,
   errorSetOf,
@@ -24,10 +23,11 @@ import {
 } from '../types';
 import { decodeUtf8 } from '../utf8';
 import { ErrorValue, NativeHandle, Pointer, type Slice, type Value, ZArray, ZStruct } from '../values';
-import { addDirMembers, DIR, FILE_KIND, FILE_OPEN_ERROR, FILE_STAT, fileDescriptor, openFileLength } from './dir';
+import { addDirMembers, DIR, FILE_KIND, FILE_STAT, fileDescriptor, openFileLength } from './dir';
 import { configureIo, FILE_READER, LIMIT, READER, readerValue } from './files';
 import { ALLOCATOR, allocatorMembers, ARENA_ALLOCATOR, arenaValue, heapNamespace } from './heap';
 import { asyncMember, futureType, GROUP } from './ioAsync';
+import { FILE_OPEN_ERROR, FILE_STAT_ERROR } from './ioErrors';
 import { langNamespace } from './lang';
 import {
   addMembers,
@@ -308,7 +308,7 @@ function addIoMembers(): void {
         const file = fileOf(sema, call);
         const [io] = compileArgs(sema, expectArgs(sema, call, 1, 'length'), [IO]);
         return runtime(
-          errorUnionOf(ANYERROR, U64),
+          errorUnionOf(FILE_STAT_ERROR, U64),
           (frame) => {
             const fd = fileDescriptor(file.eval(frame));
             io.eval(frame);
@@ -317,7 +317,7 @@ function addIoMembers(): void {
           call.span
         );
       },
-      () => ({ type: fnType([FILE, IO], errorUnionOf(ANYERROR, U64)), receiver: true })
+      () => ({ type: fnType([FILE, IO], errorUnionOf(FILE_STAT_ERROR, U64)), receiver: true })
     ),
     Writer: typeMember(() => FILE_WRITER),
     writer: fnMember(
@@ -366,6 +366,8 @@ function addIoMembers(): void {
   addMembers(FILE, {
     Reader: typeMember(() => FILE_READER),
     OpenError: typeMember(() => FILE_OPEN_ERROR),
+    StatError: typeMember(() => FILE_STAT_ERROR),
+    LengthError: typeMember(() => FILE_STAT_ERROR),
     Kind: typeMember(() => FILE_KIND),
     Stat: typeMember(() => FILE_STAT),
   });

@@ -23,19 +23,21 @@ import {
 import { decodeUtf8 } from '../utf8';
 import { ErrorValue, type NativeHandle, NULL, type Pointer, Slice, type Value, ZArray, ZStruct } from '../values';
 import { allocatorArg } from './common';
-import {
-  attempt,
-  FILE_SYSTEM_ERROR_NAMES,
-  IO_TYPE,
-  LIMIT,
-  LIMITED_ALLOC_ERROR,
-  limitOf,
-  ownBytes,
-  receiverMethod,
-  SLICE,
-  UNLIMITED,
-} from './files';
+import { attempt, IO_TYPE, LIMIT, limitOf, ownBytes, receiverMethod, SLICE, UNLIMITED } from './files';
 import { nativeEnum } from './heap';
+import {
+  DIR_ACCESS_ERROR,
+  DIR_CREATE_ERROR,
+  DIR_CREATE_PATH_ERROR,
+  DIR_DELETE_ERROR,
+  DIR_DELETE_FILE_ERROR,
+  DIR_OPEN_ERROR,
+  DIR_READ_FILE_ALLOC_ERROR,
+  DIR_READ_FILE_ERROR,
+  DIR_RENAME_ERROR,
+  DIR_STAT_FILE_ERROR,
+  FILE_OPEN_ERROR,
+} from './ioErrors';
 import {
   addMembers,
   compileArgs,
@@ -51,33 +53,6 @@ import {
 /** `std.Io.Dir` and the types of `std.Io.File` it returns, over the run's virtual file system. */
 
 // std.Io.File types ----------------------------------------------------------------------------------------------------
-
-export const FILE_OPEN_ERROR: ErrorSetType = errorSetOf([
-  'SharingViolation',
-  'PipeBusy',
-  'NoDevice',
-  'PathAlreadyExists',
-  'FileNotFound',
-  'AccessDenied',
-  'PermissionDenied',
-  'FileTooBig',
-  'IsDir',
-  'SymLinkLoop',
-  'ProcessFdQuotaExceeded',
-  'SystemFdQuotaExceeded',
-  'NameTooLong',
-  'SystemResources',
-  'NoSpaceLeft',
-  'NotDir',
-  'DeviceBusy',
-  'FileLocksUnsupported',
-  'FileBusy',
-  'WouldBlock',
-  'BadPathName',
-  'NetworkNotFound',
-  'Unexpected',
-  'Canceled',
-]);
 
 export const FILE_KIND: EnumType = nativeEnum('Io.File.Kind', [
   'block_device',
@@ -110,9 +85,6 @@ function kindValue(name: 'directory' | 'file' | 'unknown'): bigint {
 
 // std.Io.Dir ----------------------------------------------------------------------------------------------------------
 
-const FS_ERROR = errorSetOf(Object.values(FILE_SYSTEM_ERROR_NAMES));
-const DIR_ERROR = mergeErrorSets(FS_ERROR, FILE_OPEN_ERROR);
-
 /** `std.Io.Dir`, whose value holds the path of the directory it names. */
 export const DIR: StructType = nativeStruct('Io.Dir', {}, [], { kind: 'dir', args: [], storageSlots: 1, byteSize: 4 });
 
@@ -132,7 +104,6 @@ const DIR_ITERATOR = nativeStruct('Io.Dir.Iterator', {}, [], {
   byteSize: 2088,
 });
 const ITERATOR_ERROR = errorSetOf(['AccessDenied', 'PermissionDenied', 'SystemResources', 'Unexpected', 'Canceled']);
-const ACCESS_ERROR = mergeErrorSets(FS_ERROR, errorSetOf(['AccessDenied']));
 const ACCESS_OPTIONS = optionsStruct('Io.Dir.AccessOptions', [
   { name: 'follow_symlinks', type: BOOL, hasDefault: true, defaultValue: true },
   { name: 'read', type: BOOL, hasDefault: true, defaultValue: false },
@@ -262,12 +233,21 @@ function openPath(
 
 /** Adds the `std.Io.Dir` members, which need the `std.Io` and `std.Io.File` types that std.ts declares. */
 export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorSetType): void {
-  const openError = errorUnionOf(DIR_ERROR, file);
+  const openError = errorUnionOf(FILE_OPEN_ERROR, file);
+  const writeFileError = mergeErrorSets(FILE_OPEN_ERROR, fileWriteError);
   addMembers(DIR, {
     OpenFileOptions: typeMember(() => OPEN_FILE_OPTIONS),
     CreateFileOptions: typeMember(() => CREATE_FILE_OPTIONS),
     WriteFileOptions: typeMember(() => WRITE_FILE_OPTIONS),
     Permissions: typeMember(() => PERMISSIONS),
+    WriteFileError: typeMember(() => writeFileError),
+    ReadFileError: typeMember(() => DIR_READ_FILE_ERROR),
+    ReadFileAllocError: typeMember(() => DIR_READ_FILE_ALLOC_ERROR),
+    DeleteFileError: typeMember(() => DIR_DELETE_FILE_ERROR),
+    DeleteDirError: typeMember(() => DIR_DELETE_ERROR),
+    CreateDirError: typeMember(() => DIR_CREATE_ERROR),
+    CreateDirPathError: typeMember(() => DIR_CREATE_PATH_ERROR),
+    StatFileError: typeMember(() => DIR_STAT_FILE_ERROR),
     cwd: fnMember(
       'std.Io.Dir.cwd',
       (sema, call) => {
@@ -304,7 +284,7 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
     writeFile: dirMethod(
       'writeFile',
       [io, WRITE_FILE_OPTIONS],
-      errorUnionOf(mergeErrorSets(DIR_ERROR, fileWriteError), VOID),
+      errorUnionOf(writeFileError, VOID),
       (frame, dir, [, options]) => {
         const [path, data, flags] = (options as ZStruct).slots;
         const opened = createFile(frame, joined(dir, text(path, frame)), flags as ZStruct);
@@ -322,7 +302,7 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
     readFile: dirMethod(
       'readFile',
       [io, CONST_U8_SLICE, SLICE],
-      errorUnionOf(mergeErrorSets(DIR_ERROR, errorSetOf(['ReadFailed'])), SLICE),
+      errorUnionOf(DIR_READ_FILE_ERROR, SLICE),
       (frame, dir, [, path, buffer]) => {
         const destination = buffer as Slice;
         const bytes = wholeFileBytes(frame, joined(dir, text(path, frame))).subarray(0, destination.length);
@@ -330,31 +310,41 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
         return new Slice(destination.target, destination.start, bytes.length);
       }
     ),
-    deleteFile: dirMethod('deleteFile', [io, CONST_U8_SLICE], errorUnionOf(FS_ERROR, VOID), (frame, dir, [, path]) => {
-      frame.runtime.io.files.remove(joined(dir, text(path, frame)), 'file');
-      return;
-    }),
-    deleteDir: dirMethod('deleteDir', [io, CONST_U8_SLICE], errorUnionOf(FS_ERROR, VOID), (frame, dir, [, path]) => {
-      frame.runtime.io.files.remove(joined(dir, text(path, frame)), 'directory');
-      return;
-    }),
+    deleteFile: dirMethod(
+      'deleteFile',
+      [io, CONST_U8_SLICE],
+      errorUnionOf(DIR_DELETE_FILE_ERROR, VOID),
+      (frame, dir, [, path]) => {
+        frame.runtime.io.files.remove(joined(dir, text(path, frame)), 'file');
+        return;
+      }
+    ),
+    deleteDir: dirMethod(
+      'deleteDir',
+      [io, CONST_U8_SLICE],
+      errorUnionOf(DIR_DELETE_ERROR, VOID),
+      (frame, dir, [, path]) => {
+        frame.runtime.io.files.remove(joined(dir, text(path, frame)), 'directory');
+        return;
+      }
+    ),
     createDir: dirMethod(
       'createDir',
       [io, CONST_U8_SLICE, PERMISSIONS],
-      errorUnionOf(FS_ERROR, VOID),
+      errorUnionOf(DIR_CREATE_ERROR, VOID),
       (frame, dir, [, path]) => makeDirectory(frame, joined(dir, text(path, frame)), false)
     ),
     createDirPath: dirMethod(
       'createDirPath',
       [io, CONST_U8_SLICE],
-      errorUnionOf(FS_ERROR, VOID),
+      errorUnionOf(DIR_CREATE_PATH_ERROR, VOID),
       (frame, dir, [, path]) => makeDirectory(frame, joined(dir, text(path, frame)), true)
     ),
     StatFileOptions: typeMember(() => STAT_FILE_OPTIONS),
     statFile: dirMethod(
       'statFile',
       [io, CONST_U8_SLICE, STAT_FILE_OPTIONS],
-      errorUnionOf(FS_ERROR, FILE_STAT),
+      errorUnionOf(DIR_STAT_FILE_ERROR, FILE_STAT),
       (frame, dir, [, path]) => {
         const target = joined(dir, text(path, frame));
         const files = frame.runtime.io.files;
@@ -371,15 +361,16 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
 function addDirectoryTraversal(io: Type): void {
   addMembers(DIR, {
     AccessOptions: typeMember(() => ACCESS_OPTIONS),
-    AccessError: typeMember(() => ACCESS_ERROR),
+    AccessError: typeMember(() => DIR_ACCESS_ERROR),
     OpenOptions: typeMember(() => OPEN_DIR_OPTIONS),
-    OpenError: typeMember(() => DIR_ERROR),
+    OpenError: typeMember(() => DIR_OPEN_ERROR),
+    RenameError: typeMember(() => DIR_RENAME_ERROR),
     Entry: typeMember(() => DIR_ENTRY),
     Iterator: typeMember(() => DIR_ITERATOR),
     access: dirMethod(
       'access',
       [io, CONST_U8_SLICE, ACCESS_OPTIONS],
-      errorUnionOf(ACCESS_ERROR, VOID),
+      errorUnionOf(DIR_ACCESS_ERROR, VOID),
       (frame, dir, [, path, flags]) => {
         const kind = frame.runtime.io.files.kindOf(joined(dir, text(path, frame)));
         if (!kind) return ErrorValue.of('FileNotFound');
@@ -390,7 +381,7 @@ function addDirectoryTraversal(io: Type): void {
     rename: dirMethod(
       'rename',
       [CONST_U8_SLICE, DIR, CONST_U8_SLICE, io],
-      errorUnionOf(FS_ERROR, VOID),
+      errorUnionOf(DIR_RENAME_ERROR, VOID),
       (frame, dir, [oldPath, newDir, newPath]) => {
         frame.runtime.io.files.rename(joined(dir, text(oldPath, frame)), joined(dirPath(newDir), text(newPath, frame)));
         return;
@@ -399,7 +390,7 @@ function addDirectoryTraversal(io: Type): void {
     openDir: dirMethod(
       'openDir',
       [io, CONST_U8_SLICE, OPEN_DIR_OPTIONS],
-      errorUnionOf(DIR_ERROR, DIR),
+      errorUnionOf(DIR_OPEN_ERROR, DIR),
       (frame, dir, [, path, flags]) => {
         const directory = frame.runtime.io.files.openDirectory(joined(dir, text(path, frame)));
         const [access, iterate] = (flags as ZStruct).slots;
@@ -472,7 +463,7 @@ function readFileAlloc(sema: SemaApi, call: NativeCall): TExpr {
   const [limit] = compileArgs(sema, [limitArg], [LIMIT]);
   const evaluators = [receiver, io, path, allocator, limit].map((arg) => arg.eval);
   return runtime(
-    errorUnionOf(mergeErrorSets(DIR_ERROR, LIMITED_ALLOC_ERROR), SLICE),
+    errorUnionOf(DIR_READ_FILE_ALLOC_ERROR, SLICE),
     (frame) => {
       const [directory, , name, gpa, count] = evaluators.map((evaluate) => evaluate(frame));
       return attempt(() => {
