@@ -905,10 +905,6 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   }
 
   /**
-   * A call of a resolved function. A member function needs the object, as an lvalue or a prvalue; `isQualified`
-   * calls the function itself rather than the final overrider of a virtual one.
-   */
-  /**
    * The value of a constant expression of arithmetic type: its folded constant, or the result of running it while
    * compiling, which succeeds when it uses only constants and constexpr functions (C++20 [expr.const]).
    */
@@ -952,6 +948,10 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   /** The calls of the `noexcept(e)` operand compiled now, which tells whether one of them may throw. */
   noexceptProbe: { mayThrow: boolean } | undefined;
 
+  /**
+   * A call of a resolved function. A member function needs the object, as an lvalue or a prvalue; `isQualified`
+   * calls the function itself rather than the final overrider of a virtual one.
+   */
   callExpr(resolved: Resolved, args: Expr[], object: Expr | undefined, row: number, isQualified = false): Expr {
     const { fn } = resolved;
     if (this.noexceptProbe && !fn.isNoexcept && !fn.isDestructor) this.noexceptProbe.mayThrow = true;

@@ -590,7 +590,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
   }
 
-  /** The class a member's name was looked up in: `C` of `C::name`, else the class of the code compiled now. */
   /** The class a qualified name names its member in: the innermost class of its nested-name-specifier. */
   private namingClass(node: Syntax, owner: ClassInfo): ClassInfo {
     const scope = node.type === 'qualified_identifier' ? fieldOf(node, 'scope') : undefined;
@@ -675,7 +674,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** `this` as the object it points to, for a member a member function names without `this->`. */
   /** The subobject of a class that an object of a class derived from it holds, through its secondary bases. */
   private subobject(object: Expr, owner: ClassInfo, row: number): Expr {
     let current = object;
@@ -701,6 +699,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return { ...view, type: classType(secondary.cls, isConstType(object.type)), isLvalue: true };
   }
 
+  /** `this` as the object it points to, for a member a member function names without `this->`. */
   private implicitThis(row: number, name: string, owner?: ClassInfo): Expr {
     const { captures } = this.context;
     if (captures && owner !== captures.closure) {
@@ -2943,7 +2942,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.callExpr(resolved, args, object, row, candidates.isQualified === true);
   }
 
-  /** Calls the function a pointer to a function points to, with the arguments its type takes. */
   /** `(object.*member)(args)`, which calls the member function the pointer designates, its final overrider. */
   private callThroughMemberPointer(bound: NonNullable<Expr['boundMember']>, args: Expr[], row: number): Expr {
     const memberType = bound.member.type as Extract<Type, { kind: 'memberPointer' }>;
@@ -2993,6 +2991,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
+  /** Calls the function a pointer to a function points to, with the arguments its type takes. */
   private callThroughPointer(callee: Expr, type: Extract<Type, { kind: 'function' }>, args: Expr[], row: number): Expr {
     const signature: FunctionInfo = {
       name: '(関数ポインタ)',

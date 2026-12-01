@@ -11,7 +11,7 @@ struct __callable {
   virtual ~__callable() {}
   virtual R __call(Args... args) = 0;
   virtual __callable* __clone() const = 0;
-  // libc++ keeps a small callable that copies without throwing in its own buffer, which a move copies.
+  // libc++ keeps a trivially copyable callable of at most three pointers in its own buffer, which a move copies.
   virtual bool __is_small() const = 0;
 };
 

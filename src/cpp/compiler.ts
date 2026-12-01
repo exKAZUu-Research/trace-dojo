@@ -4224,11 +4224,7 @@ export class Compiler extends CoroutineCompiler {
   }
 
   /** Whether a class is an aggregate, which braces initialize member by member (C++20 [dcl.init.aggr]). */
-  isAggregateClass(cls: ClassInfo): boolean {
-    return this.isAggregate(cls);
-  }
-
-  private isAggregate(cls: ClassInfo): boolean {
+  isAggregate(cls: ClassInfo): boolean {
     if (cls.library || cls.constructors.length > 0 || cls.isPolymorphic) return false;
     if (cls.base && cls.baseAccess !== 'public') return false;
     return cls.ownFields.every((field) => field.access === 'public');

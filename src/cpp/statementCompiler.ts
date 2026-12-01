@@ -362,9 +362,9 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   /** Brings `std` names into scope, for `using namespace std;` or `using std::cout;`. */
   abstract usingDeclaration(node: Syntax): void;
 
-  /** Declares a function in a block (`int f(int);`), which names a function of the enclosing namespace. */
   protected abstract tupleLikeSize(type: Type): number | undefined;
   protected abstract tupleLikeElement(source: Expr, index: number, row: number): Expr;
+  /** Declares a function in a block (`int f(int);`), which names a function of the enclosing namespace. */
   protected abstract localFunctionDeclaration(declaration: Syntax, declared: Declared): LocalDeclaration;
 
   // Declarations -----------------------------------------------------------------------------------------------------
@@ -2205,7 +2205,6 @@ export function endException(frame: Frame, exception: CppException): void {
   exception.endLifetime();
 }
 
-/** Destroys automatic objects in reverse order and clears the local bindings. */
 /**
  * The structured binding a declarator declares (`[a, b]`, `&[a, b]`), with its names and the declarator that declares
  * the hidden variable of the given name in its place.
@@ -2264,6 +2263,7 @@ function labelsIn(node: Syntax): string[] {
   return [];
 }
 
+/** Destroys automatic objects in reverse order and clears the local bindings. */
 export function endScope(
   frame: Frame,
   { slots, statics, destructibles }: Pick<Scope, 'slots' | 'statics' | 'destructibles'>

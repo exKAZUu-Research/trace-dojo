@@ -736,7 +736,6 @@ class CompleteObjectPointer extends Ptr {
   }
 }
 
-/** A function used as a value, which a library algorithm calls. */
 /** A function's name, or the value of a pointer to a function, which designates the first candidate. */
 export class FunctionRef {
   constructor(readonly candidates: FunctionInfo[]) {}
