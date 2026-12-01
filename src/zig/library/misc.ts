@@ -365,7 +365,7 @@ function priorityQueueType(element: Type, context: Type, compareExpression: TExp
   const existing = queueTypes.get(key);
   if (existing) return existing;
   const type = nativeStruct(`priority_queue.PriorityQueue(${typeName(element)})`, {}, [
-    { name: 'items', type: sliceOf(element, false), hasDefault: false },
+    { name: 'items', type: sliceOf(element, false), hasDefault: false, traceSliceElementsOnly: true },
     { name: 'cap', type: USIZE, hasDefault: false },
     { name: 'context', type: context, hasDefault: false },
   ]);

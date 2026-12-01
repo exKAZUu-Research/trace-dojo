@@ -106,6 +106,7 @@ export interface StructField {
   /** The default value, compiled when the struct is first used. */
   defaultValue?: Value;
   hasDefault: boolean;
+  traceSliceElementsOnly?: boolean;
   /** Whether a tuple's field holds a value known at compile time, which the tuple's type carries. */
   comptimeValue?: { value: Value };
   /** The alignment that `align(n)` gives the field. */

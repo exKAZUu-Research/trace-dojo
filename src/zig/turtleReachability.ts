@@ -208,14 +208,20 @@ export class TurtleReachability {
       if (value && typeof value === 'object') this.children(value, push, turtles);
       return;
     }
-    for (const [index, field] of type.fields.entries())
-      push(field.comptimeValue ? field.comptimeValue.value : value.slots[index], field.type);
+    for (const [index, field] of type.fields.entries()) {
+      const member = field.comptimeValue ? field.comptimeValue.value : value.slots[index];
+      if (field.traceSliceElementsOnly && member instanceof Slice && field.type.kind === 'pointer')
+        this.sequence(member, field.type.child, push);
+      else push(member, field.type);
+    }
     for (let index = type.fields.length; index < value.slots.length; index++) push(value.slots[index]);
   }
 
-  private sequence(value: ZArray, child: Type, push: Push): void {
-    if (!this.mayContainTurtles(child)) return;
-    for (let index = 0; index < value.length; index++) {
+  private sequence(value: ZArray | Slice, child: Type, push: Push): void {
+    if (!this.mayContainTurtles(child) || isUndefinedMemory(value)) return;
+    const length =
+      value instanceof Slice ? Math.min(value.length, value.target.slots.length - value.start) : value.length;
+    for (let index = 0; index < length; index++) {
       this.spend();
       push(value.get(index), child);
     }
@@ -224,8 +230,7 @@ export class TurtleReachability {
   // code-gauge-allow functionCognitiveComplexity -- Traverses untyped temporaries and native storage without recursive host calls.
   private children(item: object, push: Push, turtles: Set<unknown>): void {
     if (item instanceof ZUnion) this.unionChildren(item, push);
-    else if (item instanceof ZArray) this.untypedSequence(item, push);
-    else if (item instanceof Slice) push(item.target.slots);
+    else if (item instanceof ZArray || item instanceof Slice) this.untypedSequence(item, push);
     else if (item instanceof ZStruct) {
       for (const value of item.slots) push(value);
     } else if (item instanceof Pointer) push(item.load());
@@ -241,9 +246,10 @@ export class TurtleReachability {
       for (const value of (item as Slots).slots) push(value);
     }
   }
-  private untypedSequence(value: ZArray, push: Push): void {
+  private untypedSequence(value: ZArray | Slice, push: Push): void {
     if (value.lengthValue === 0n) return;
-    const singleton = zeroArrayElement(value);
+    const storage = value instanceof Slice ? value.target : value;
+    const singleton = storage instanceof ZArray ? zeroArrayElement(storage) : undefined;
     if (singleton) {
       push(singleton.value);
       return;

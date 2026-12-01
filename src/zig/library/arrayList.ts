@@ -77,7 +77,7 @@ export function arrayListType(child: Type): StructType {
     `array_list.Aligned(${typeName(child)},null)`,
     {},
     [
-      { name: 'items', type: sliceOf(child, false), hasDefault: false },
+      { name: 'items', type: sliceOf(child, false), hasDefault: false, traceSliceElementsOnly: true },
       { name: 'capacity', type: USIZE, hasDefault: false },
       {
         name: 'pointer_stability',
