@@ -2,6 +2,7 @@
 #include <compare>
 #include <set>
 #include <string>
+#include <string_view>
 #include <algorithm>
 #include <vector>
 struct Version {
@@ -58,4 +59,7 @@ int main() {
   std::strong_ordering strongResult = 1 <=> 2;
   std::partial_ordering widened = strongResult;
   std::cout << (widened == strongResult) << (std::strong_ordering::equal == std::weak_ordering::equivalent) << "\n";
+  std::string word = "b";
+  std::string_view view = "b";
+  std::cout << ((word <=> "abc") > 0) << (("c" <=> word) > 0) << ((view <=> "abc") > 0) << ((view <=> word) == 0) << "\n";
 }

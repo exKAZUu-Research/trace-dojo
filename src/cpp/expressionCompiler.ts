@@ -1073,11 +1073,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
    * arithmetic values (a `std::strong_ordering` for integers, a `std::partial_ordering` for floating-point values)
    * and of pointers, or the library's three-way comparison of its classes.
    */
-  threeWay(left: Expr, right: Expr, row: number): Expr {
-    if (hasUserType(left.type) || hasUserType(right.type)) {
-      const overloaded = overloadedOperator(this, '<=>', [left, right], row);
+  threeWay(writtenLeft: Expr, writtenRight: Expr, row: number): Expr {
+    if (hasUserType(writtenLeft.type) || hasUserType(writtenRight.type)) {
+      const overloaded = overloadedOperator(this, '<=>', [writtenLeft, writtenRight], row);
       if (overloaded) return overloaded.expr;
     }
+    const [left, right] = this.stringComparisonOperands(writtenLeft, writtenRight, row);
     const a = promoteBitField(this.rvalue(left));
     const b = promoteBitField(this.rvalue(right));
     if (isArithmetic(a.type) && isArithmetic(b.type) && !isScopedEnum(a.type)) {
@@ -1123,6 +1124,23 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       );
     }
     return this.error(row, `演算子 <=> は ${typeName(left.type)} と ${typeName(right.type)} には使えません。`);
+  }
+
+  /**
+   * The operands of `s <=> "abc"` and `view <=> s` converted to one string type, as libc++'s `operator<=>` overloads
+   * that take a `const CharT*` or a `type_identity_t<basic_string_view>` do.
+   */
+  private stringComparisonOperands(left: Expr, right: Expr, row: number): Expr[] {
+    const operands = [left, right];
+    const kinds = operands.map(({ type }) => stringKind(unqualified(type)));
+    const targetKind = kinds.includes('view') ? 'view' : kinds.includes('string') ? 'string' : undefined;
+    if (!targetKind) return operands;
+    const target = unqualified(operands[kinds.indexOf(targetKind)].type);
+    return operands.map((operand, index) =>
+      kinds[index] === 'cString' || (kinds[index] === 'string' && targetKind === 'view')
+        ? this.convert(operand, target, row)
+        : operand
+    );
   }
 
   private builtinBinary(operator: string, written: Expr, writtenRight: Expr, row: number): Expr {
@@ -3787,3 +3805,11 @@ function typeInfoObject(frame: Frame, cls: ClassInfo, type: Type): Ptr {
 
 /** The macros of `<cstdarg>` that the compiler gives the meaning of. */
 const VARIADIC_MACROS = new Set(['va_start', 'va_end', 'va_copy']);
+
+function stringKind(type: Type): 'string' | 'view' | 'cString' | undefined {
+  if (type.kind === 'array' || type.kind === 'pointer') return 'cString';
+  if (type.kind !== 'class') return undefined;
+  if (type.cls.library?.kind === 'string') return 'string';
+  if (type.cls.name === 'string_view' && type.cls.namespace?.name === 'std') return 'view';
+  return undefined;
+}
