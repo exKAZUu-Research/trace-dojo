@@ -133,6 +133,7 @@ export function builtinLayout(
 ): Layout | undefined {
   const collection = COLLECTION_LAYOUTS[builtin as string];
   if (collection) return collection;
+  if (builtin === 'Pin') return fieldLayout(args[0]);
   if (POINTER_BUILTINS.has(builtin as string))
     return pointerTo(args[0], builtin === 'ConstPtr' || builtin === 'MutPtr');
   const guard = guardLayout(builtin, args[0], fieldLayout);
