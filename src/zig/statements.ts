@@ -46,6 +46,7 @@ import {
   NORETURN,
   nullablePayloadType,
   pointerTo,
+  type PointerType,
   primitiveType,
   projectedPointerType,
   type StructField,
@@ -71,7 +72,6 @@ import {
   Pointer,
   Slice,
   type Slots,
-  Some,
   storeInto,
   type Value,
   ZArray,
@@ -1338,7 +1338,9 @@ export abstract class StatementCompiler extends CallCompiler {
         const { slot, type, comptimeCell } = binding;
         if (slot < 0) continue;
         if (comptimeCell && owners.has(binding)) {
-          snapshots.push({ slot, value: this.copyForCompilation(comptimeCell.slots[0], type, span) });
+          const value =
+            this.traceComptimeReference(binding, span) ?? this.copyForCompilation(comptimeCell.slots[0], type, span);
+          snapshots.push({ slot, value });
           continue;
         }
         const value = this.traceComptimeReference(binding, span, owners);
@@ -2655,25 +2657,18 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   private traceComptimeReference(binding: LocalBinding, span: Span, owners?: ReadonlySet<LocalBinding>): Value {
-    return this.tracing ? this.traceReferenceValue(binding.value, binding.type, span, owners) : undefined;
+    const value = binding.comptimeCell ? binding.comptimeCell.slots[0] : binding.value;
+    if (!this.tracing || !this.valueContainsComptimeReference(value, new WeakSet(), owners)) return undefined;
+    return this.copyForCompilation(value, binding.type, span, (reference, type) =>
+      this.snapshotTraceReference(reference, type, span)
+    );
   }
 
-  private traceReferenceValue(value: Value, type: Type, span: Span, owners?: ReadonlySet<LocalBinding>): Value {
-    if (type.kind === 'optional' && value !== NULL) {
-      this.spendCompilation();
-      const snapshot = this.traceReferenceValue(optionalPayload(value), type.child, span, owners);
-      return snapshot !== undefined && value instanceof Some ? new Some(snapshot) : snapshot;
-    }
-    if (type.kind === 'error_union' && !(value instanceof ErrorValue)) {
-      this.spendCompilation();
-      return this.traceReferenceValue(value, type.payload, span, owners);
-    }
-    if (type.kind !== 'pointer') return undefined;
-    const owner = this.comptimeReferenceOwner(value);
-    if (!owner || (owners && !owners.has(owner))) return undefined;
+  private snapshotTraceReference(value: Pointer | Slice, type: PointerType, span: Span): Value {
+    if (!this.comptimeReferenceOwner(value)) return value;
     if (value instanceof Pointer)
       return new Pointer(new Cell(this.copyForCompilation(value.load(), type.child, span)), 0);
-    if (!(value instanceof Slice) || isUndefinedMemory(value) || value.undefinedHeader) return undefined;
+    if (isUndefinedMemory(value) || value.undefinedHeader) return value;
     const arrayType = arrayOf(value.lengthValue, type.child, type.sentinel);
     const view = new ZArray(value.target.slots, value.start, value.lengthValue, type.sentinel !== undefined);
     const snapshot = this.copyForCompilation(view, arrayType, span) as ZArray;

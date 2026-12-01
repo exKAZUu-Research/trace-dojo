@@ -369,7 +369,7 @@ export abstract class SemaBase implements SemaApi {
     return isComptimeOnly(type);
   }
 
-  protected copyForCompilation(value: Value, type: Type, span: Span): Value {
+  protected copyForCompilation(value: Value, type: Type, span: Span, reference?: CopyReference): Value {
     this.resolveStorage(type, span);
     this.spendCompilation(sizeOf(type) === 0 ? 0 : 1);
     return copyStoredValue(
@@ -379,7 +379,8 @@ export abstract class SemaBase implements SemaApi {
         this.spendCompilation(slots);
       },
       type,
-      () => this.spendCompilation()
+      () => this.spendCompilation(),
+      reference
     );
   }
 
@@ -531,20 +532,29 @@ export abstract class SemaBase implements SemaApi {
     return false;
   }
 
-  private valueContainsComptimeReference(value: Value, seen: WeakSet<object>): boolean {
+  protected valueContainsComptimeReference(
+    value: Value,
+    seen: WeakSet<object>,
+    owners?: ReadonlySet<LocalBinding>
+  ): boolean {
+    if (!this.comptimeStorage) return false;
     this.spendCompilation();
     if (typeof value !== 'object' || seen.has(value)) return false;
     seen.add(value);
-    if (value instanceof Pointer || value instanceof Slice) return this.comptimeReferenceOwner(value) !== undefined;
-    if (value instanceof Some) return this.valueContainsComptimeReference(value.value, seen);
-    if (value instanceof ZUnion) return this.valueContainsComptimeReference(value.slots[0], seen);
-    if (value instanceof ZStruct) return value.slots.some((field) => this.valueContainsComptimeReference(field, seen));
+    if (value instanceof Pointer || value instanceof Slice) {
+      const owner = this.comptimeReferenceOwner(value);
+      return owner !== undefined && (!owners || owners.has(owner));
+    }
+    if (value instanceof Some) return this.valueContainsComptimeReference(value.value, seen, owners);
+    if (value instanceof ZUnion) return this.valueContainsComptimeReference(value.slots[0], seen, owners);
+    if (value instanceof ZStruct)
+      return value.slots.some((field) => this.valueContainsComptimeReference(field, seen, owners));
     if (value instanceof ZArray) {
       const repeated = zeroArrayElement(value);
-      if (repeated) return this.valueContainsComptimeReference(repeated.value, seen);
+      if (repeated) return this.valueContainsComptimeReference(repeated.value, seen, owners);
       const length = value.length + Number(value.hasSentinel);
       for (let index = 0; index < length; index++) {
-        if (this.valueContainsComptimeReference(value.get(index), seen)) return true;
+        if (this.valueContainsComptimeReference(value.get(index), seen, owners)) return true;
       }
     }
     return false;
@@ -2186,19 +2196,25 @@ export function copyIntoReservedStorage(value: Value): Value {
   return copyStoredValue(value, spendMemory);
 }
 
+type CopyReference = (value: Pointer | Slice, type: PointerType) => Value;
+
 // code-gauge-allow functionCognitiveComplexity -- Dispatches concrete value shapes while retaining type proofs and charging each mutable clone before allocation.
 function copyStoredValue(
   value: Value,
   reserve?: (slots: number) => void,
   type?: Type,
-  spend: () => void = () => {}
+  spend: () => void = () => {},
+  reference?: CopyReference
 ): Value {
   if (type?.kind === 'error_union') type = type.payload;
+  if (reference && type?.kind === 'optional' && !(value instanceof Some)) type = type.child;
+  if (reference && type?.kind === 'pointer' && (value instanceof Pointer || value instanceof Slice))
+    return reference(value, type);
   if (type && (value instanceof ZArray || value instanceof ZStruct || value instanceof ZUnion)) {
     const singleton = singleValueOf(type, spend);
     if (singleton) return singleton.value;
   }
-  const copy = (child: Value, type?: Type): Value => copyStoredValue(child, reserve, type, spend);
+  const copy = (child: Value, type?: Type): Value => copyStoredValue(child, reserve, type, spend, reference);
   if (value instanceof ZArray) {
     const child = type?.kind === 'array' ? type.child : undefined;
     const virtual = copyZeroArray(value);
@@ -2221,7 +2237,7 @@ function copyStoredValue(
   if (value instanceof ZUnion) {
     reserve?.(1);
     return (
-      value.copyBacking?.() ??
+      (reference ? undefined : value.copyBacking?.()) ??
       value.withCopiedPayload(copy(value.slots[0], type?.kind === 'union' ? type.fields?.[value.tag]?.type : undefined))
     );
   }

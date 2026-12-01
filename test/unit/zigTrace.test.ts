@@ -585,11 +585,11 @@ test('comptime destructuring records newly declared and overwritten values toget
   ]);
 });
 
-test('compile-time block traces refresh optional slice aliases through calls and jumps', () => {
+test('compile-time block traces refresh aggregate-held aliases through calls and jumps', () => {
   const source = `fn change(bytes: *[2]u8) void { bytes[0] = 'z'; }
   pub fn main() void {
     comptime var bytes = [2]u8{'a', 'b'};
-    const view: ?[]const u8 = &bytes;
+    const holder = struct { view: ?[]const u8 }{ .view = &bytes };
     comptime {
       change(&bytes);
     }
@@ -597,16 +597,20 @@ test('compile-time block traces refresh optional slice aliases through calls and
       bytes[1] = 'x';
       break :outer 7;
     };
-    _ = .{bytes, view, result};
+    _ = .{bytes, holder, result};
   }`;
   const result = traceProgram('zig', source, source);
   expect(result.uncaughtException).toBeUndefined();
-  expect(result.traceItems.filter((item) => [4, 6, 9].includes(item.line))).toMatchObject([
-    { line: 4, vars: { bytes: [97, 98], view: 'ab' } },
-    { line: 6, vars: { bytes: [122, 98], view: 'zb' } },
-    { line: 9, vars: { bytes: [122, 120], view: 'zx' } },
+  const steps = result.traceItems.filter((item) => [4, 6, 9].includes(item.line));
+  expect(steps.map((item) => item.vars.bytes)).toEqual([
+    [97, 98],
+    [122, 98],
+    [122, 120],
   ]);
-  expect(result.finalVars).toMatchObject({ bytes: [122, 120], view: 'zx', result: 7 });
+  expect(steps.map((item) => item.referenceVars.holder)).toMatchObject(
+    ['ab', 'zb', 'zx'].map((value) => ({ kind: 'object', entries: { view: { kind: 'value', value } } }))
+  );
+  expect(result.finalVars).toMatchObject({ bytes: [122, 120], result: 7 });
 });
 
 test('wide enum snapshots retain late names in scalars, arrays and optionals', () => {
