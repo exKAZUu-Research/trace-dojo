@@ -433,28 +433,10 @@ export abstract class ConversionBinder extends LookupBinder {
     const implicit = this.standardImplicitOf(expression, target);
     const standard = implicit ?? (mode === 'explicit' ? this.conversions.explicit(expression.type, target) : undefined);
     if (!standard) {
-      const user = this.userConversion(expression, target, mode === 'explicit');
-      if (user && 'ambiguous' in user) {
-        const [first, second] = user.ambiguous.map(
-          ({ method, owner }) =>
-            `${displayType(owner)}.${method.name === 'op_Implicit' ? 'implicit' : 'explicit'} operator ${displayType(method.returnType)}(${method.parameters.map((parameter) => displayType(parameter.type)).join(', ')})`
-        );
-        this.error(
-          row,
-          'CS0457',
-          `'${displayType(expression.type, true)}' から '${displayType(target, true)}' へ変換するときの、あいまいなユーザー定義の変換 '${first}' および '${second}' です`
-        );
-        return { ...expression, type: ERROR_TYPE };
-      }
-      if (user) return this.applyUserConversion(expression, target, user, mode === 'explicit', row);
+      const converted = this.convertWithoutStandard(expression, target, mode, row);
+      if (converted) return converted;
     }
     const kind = standard;
-    if (!kind && this.tupleElementsConvert(expression.type, target, mode === 'explicit', row)) {
-      // A tuple literal converts each element itself, as its constants fold or report as theirs.
-      if (expression.kind === 'tuple')
-        return this.applyConversion(expression, target, 'tuple', mode === 'explicit', row);
-      return this.convertTupleElements(expression, target as NamedType, mode, row);
-    }
     if (!kind) {
       this.reportMissingConversion(expression, target, row, mode);
       return {
@@ -468,6 +450,36 @@ export abstract class ConversionBinder extends LookupBinder {
       };
     }
     return this.applyConversion(expression, target, kind, mode === 'explicit' && !implicit, row);
+  }
+
+  /**
+   * A conversion that no standard conversion makes: a user-defined one, reporting an ambiguous one (CS0457), or a
+   * tuple's element by element; undefined when there is none.
+   */
+  private convertWithoutStandard(
+    expression: BoundExpression,
+    target: Type,
+    mode: ConversionMode,
+    row: number
+  ): BoundExpression | undefined {
+    const user = this.userConversion(expression, target, mode === 'explicit');
+    if (user && 'ambiguous' in user) {
+      const [first, second] = user.ambiguous.map(
+        ({ method, owner }) =>
+          `${displayType(owner)}.${method.name === 'op_Implicit' ? 'implicit' : 'explicit'} operator ${displayType(method.returnType)}(${method.parameters.map((parameter) => displayType(parameter.type)).join(', ')})`
+      );
+      this.error(
+        row,
+        'CS0457',
+        `'${displayType(expression.type, true)}' から '${displayType(target, true)}' へ変換するときの、あいまいなユーザー定義の変換 '${first}' および '${second}' です`
+      );
+      return { ...expression, type: ERROR_TYPE };
+    }
+    if (user) return this.applyUserConversion(expression, target, user, mode === 'explicit', row);
+    if (!this.tupleElementsConvert(expression.type, target, mode === 'explicit', row)) return undefined;
+    // A tuple literal converts each element itself, as its constants fold or report as theirs.
+    if (expression.kind === 'tuple') return this.applyConversion(expression, target, 'tuple', mode === 'explicit', row);
+    return this.convertTupleElements(expression, target as NamedType, mode, row);
   }
 
   private reportMissingConversion(expression: BoundExpression, target: Type, row: number, mode: ConversionMode): void {
