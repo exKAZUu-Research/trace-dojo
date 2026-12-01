@@ -13,7 +13,14 @@ import {
   ordinalDifference,
   ROOT,
 } from '../culture';
-import { collationLocale, type Culture, cultureSettingsOf, currentCulture, isCultureInfo } from '../cultures';
+import {
+  collationLocale,
+  type Culture,
+  cultureSettingsOf,
+  currentCulture,
+  isCultureInfo,
+  providerCulture,
+} from '../cultures';
 import { MeteredText } from '../meteredText';
 import { defineNatives, defineNativesKeepingStrings, type NativeCall, type NativeMethod } from '../natives';
 import { primitiveHash, toStringValue, unboxed } from '../objects';
@@ -579,16 +586,16 @@ const stringNatives: Record<string, NativeMethod> = {
         .map((unit) => unit.charCodeAt(0))
     );
   },
-  [`${STRING}.ToLower`]: (call, receiver) =>
-    caseMappedText(receiverText(receiver), false, casingOf(currentCulture(call.frame.runtime))),
+  [`${STRING}.ToLower`]: (call, receiver, [culture]) =>
+    caseMappedText(receiverText(receiver), false, casingArgument(call, culture as Value)),
   [`${STRING}.ToLowerInvariant`]: (_call, receiver) => caseMappedText(receiverText(receiver), false, 'invariant'),
   [`${STRING}.Normalize`]: (call, receiver, [form]) => normalizedText(call, receiverText(receiver), form, 'strInput'),
   [`${STRING}.IsNormalized`]: (call, receiver, [form]) => {
     const text = receiverText(receiver);
     return normalizedText(call, text, form, 'source') === text;
   },
-  [`${STRING}.ToUpper`]: (call, receiver) =>
-    caseMappedText(receiverText(receiver), true, casingOf(currentCulture(call.frame.runtime))),
+  [`${STRING}.ToUpper`]: (call, receiver, [culture]) =>
+    caseMappedText(receiverText(receiver), true, casingArgument(call, culture as Value)),
   [`${STRING}.ToUpperInvariant`]: (_call, receiver) => caseMappedText(receiverText(receiver), true, 'invariant'),
   [`${STRING}.ToString`]: (_call, receiver) => receiverText(receiver),
   [`${STRING}.Trim()`]: (_call, receiver) => trimWith(receiverText(receiver), undefined, true, true),
@@ -1025,11 +1032,11 @@ defineNatives({
   },
   [`${CHAR}.IsBetween`]: (_call, _receiver, [value, low, high]) =>
     (value as number) >= (low as number) && (value as number) <= (high as number),
-  [`${CHAR}.ToUpper`]: (call, _receiver, [value]) =>
-    caseMapped(value as number, true, casingOf(currentCulture(call.frame.runtime))),
+  [`${CHAR}.ToUpper`]: (call, _receiver, [value, culture]) =>
+    caseMapped(value as number, true, casingArgument(call, culture as Value)),
   [`${CHAR}.ToUpperInvariant`]: (_call, _receiver, [value]) => caseMapped(value as number, true, 'invariant'),
-  [`${CHAR}.ToLower`]: (call, _receiver, [value]) =>
-    caseMapped(value as number, false, casingOf(currentCulture(call.frame.runtime))),
+  [`${CHAR}.ToLower`]: (call, _receiver, [value, culture]) =>
+    caseMapped(value as number, false, casingArgument(call, culture as Value)),
   [`${CHAR}.ToLowerInvariant`]: (_call, _receiver, [value]) => caseMapped(value as number, false, 'invariant'),
   [`${CHAR}.GetNumericValue`]: (_call, _receiver, args) => {
     const [value, index] = args as Value[];
@@ -1109,6 +1116,16 @@ export function caseMappedText(text: string, upper: boolean, casing: Casing = 'c
 
 /** The case rules of a culture: the invariant culture's, Turkish ones, or the ones every other culture shares. */
 export type Casing = 'invariant' | 'turkish' | 'cultural';
+
+/**
+ * The casing of a `ToUpper` or `ToLower` call: its CultureInfo's, or the current culture's when it takes none or, for
+ * string's, null; char's rejects a null culture.
+ */
+function casingArgument(call: NativeCall, culture: Value): Casing {
+  const takesCulture = call.method.parameters.some((parameter) => parameter.name === 'culture');
+  if (takesCulture && culture === undefined && call.method.owner.name === 'Char') failNull('culture');
+  return casingOf(providerCulture(call.frame.runtime, culture));
+}
 
 export function casingOf(culture: Culture): Casing {
   if (culture.isInvariant) return 'invariant';
