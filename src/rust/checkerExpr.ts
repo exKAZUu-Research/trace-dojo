@@ -141,8 +141,15 @@ function literalExpr(
 
 /** `const { ... }`, which may use no variable from outside it (E0435) and only what constants may do. */
 function constBlock(c: Checker, block: Block, expected: Type | undefined): Type {
-  const outer = new Set(c.body.fn.locals);
-  const type = c.checkBlock(block, expected);
+  const parent = c.body;
+  const outer = new Set(parent.fn.locals);
+  c.body = { ...parent, constInitializer: parent.fn, loops: [] };
+  let type: Type;
+  try {
+    type = c.checkBlock(block, expected);
+  } finally {
+    c.body = parent;
+  }
   const visit = (expr: Expr): void => {
     const res = expr.kind === 'path' ? c.annotations.paths.get(expr) : undefined;
     if ((res?.kind === 'local' && outer.has(res.local)) || res?.kind === 'capture') {
@@ -259,8 +266,8 @@ function arrayRepeatExpr(c: Checker, expr: Extract<Expr, { kind: 'arrayRepeat' }
     return arrayOfLength(elem, { kind: 'param', param: lengthParam });
   }
   const len = constUsize(c, expr.count);
-  if (len === 0 && c.annotations.paths.get(expr.value)?.kind === 'const') {
-    c.annotations.unevaluatedRepeatOperands.add(expr.value);
+  if (len === 0 && c.annotations.isConstantRepeatOperand(expr.value)) {
+    c.annotations.markUnevaluatedRepeatOperand(expr.value, c.budget);
   }
   c.deferredChecks.push(() => {
     if (len !== 1 && len !== 0) requireRepeatable(c, expr, elem);
@@ -271,11 +278,7 @@ function arrayRepeatExpr(c: Checker, expr: Extract<Expr, { kind: 'arrayRepeat' }
 /** `[value; count]` copies its value unless the value is a constant (a `const` item or block), which is made anew. */
 function requireRepeatable(c: Checker, expr: Extract<Expr, { kind: 'arrayRepeat' }>, elem: Type): void {
   if (c.solver.isCopy(resolve(elem, true))) return;
-  const value = expr.value;
-  const res = value.kind === 'path' ? c.annotations.paths.get(value) : undefined;
-  // A `static` is one value, not a constant made anew at each use.
-  const constant = (value.kind === 'block' && value.isConst) || (res?.kind === 'const' && !res.def.ast.isStatic);
-  if (!constant) {
+  if (!c.annotations.isConstantRepeatOperand(expr.value)) {
     compileError(
       expr.span,
       `[値; 個数] の値は Copy の型にしてください（${typeToString(resolve(elem))} は Copy ではありません）。`
@@ -328,6 +331,7 @@ function breakExpr(c: Checker, expr: Extract<Expr, { kind: 'break' }>): Type {
 }
 
 function returnExpr(c: Checker, expr: Extract<Expr, { kind: 'return' }>): Type {
+  if (c.body.constInitializer === c.body.fn) compileError(expr.span, '定数の初期値では return を使えません（E0572）。');
   if (expr.value) c.coerceAtReferenceSite(expr.value, c.body.retType);
   else if (!c.unifier.tryUnify(c.body.retType, UNIT)) {
     compileError(expr.span, `return に値が要ります（${typeToString(c.body.retType)} を返してください）。`);

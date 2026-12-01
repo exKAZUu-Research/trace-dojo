@@ -1237,15 +1237,19 @@ function readArrayRepeat(c: Compiler, expr: ExprOf<'arrayRepeat'>): Eval {
   if (c.annotations.unevaluatedRepeatOperands.has(expr.value)) return () => [];
   const value = c.value(expr.value);
   const count = c.value(expr.count);
-  const constant =
-    c.annotations.paths.get(expr.value)?.kind === 'const' ||
-    (expr.value.kind === 'block' && expr.value.isConst === true);
+  const constant = c.annotations.isConstantRepeatOperand(expr.value);
+  const dropped = c.droppedType(expr.value.ty);
   return (frame) => {
     const length = Number(count(frame) as bigint);
     frame.runtime.allocate(length);
     frame.runtime.spend(Math.ceil(length / 16));
     if (constant) return Array.from({ length }, () => value(frame));
     const item = value(frame);
+    if (length === 0) {
+      if (dropped) frame.runtime.dropper?.drop(item, dropped(frame));
+      return [];
+    }
+    if (length === 1) return [item];
     return Array.from({ length }, () => copyValue(item));
   };
 }

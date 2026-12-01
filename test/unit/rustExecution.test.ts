@@ -4271,6 +4271,47 @@ test('checks Rust const array overwrites and zero-length drops', () => {
   expect(executeProgram('rust', valid)).toMatchObject({ kind: 'executed', stdout: '0 0\n' });
 });
 
+test('drops an ordinary empty-array repeat operand before evaluating the next tuple element', () => {
+  const program = rustMain(
+    `let pair = ([make(1); 0], make(2));
+     let _: [D; 0] = [const { D(3) }; 0];
+     println!("end");`,
+    `struct D(i32);
+     impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+     fn make(n: i32) -> D { println!("make {}", n); D(n) }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'make 1\ndrop 1\nmake 2\nend\ndrop 2\n',
+  });
+});
+
+test('inline Rust constants have their own control-flow boundaries', () => {
+  for (const body of [
+    'let _ = const { return; };',
+    'loop { const { break }; break; }',
+    "'top: loop { const { continue 'top }; break; }",
+  ]) {
+    expect(executeProgram('rust', rustMain(body)).kind).toBe('compileError');
+  }
+  const program = rustMain(
+    `let n = const { loop { break 3 } };
+     let f: fn() -> i32 = const { || { return 4; } };
+     println!("{} {}", n, f());`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 4\n' });
+});
+
+test('skips inline constants and their associated constant uses in empty Rust array repeats', () => {
+  const program = rustMain(
+    `let a: [u8; 0] = [const { panic!("skipped"); 1u8 }; 0];
+     let b = [const { S::<u8>::BAD }; 0];
+     println!("{} {}", a.len(), b.len());`,
+    'struct S<T>(T); impl<T> S<T> { const BAD: u8 = panic!("skipped"); }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 0\n' });
+});
+
 test('evaluates Rust repeated constants before each owned array element is used', () => {
   const program = rustMain(
     `let mut vectors = [EMPTY; 2];

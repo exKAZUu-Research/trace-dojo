@@ -1,4 +1,6 @@
+import type { ExecutionBudget } from '../interpreter/limits';
 import type { Block, Expr, Pattern, Span } from './ast';
+import { forEachDirect } from './astWalk';
 import type { Known } from './constLint';
 import { normalize } from './infer';
 import type { ProjectedCapture } from './loanCaptures';
@@ -134,6 +136,19 @@ export class Annotations {
   readonly callKinds = new Map<Expr, ClosureType['kind']>();
   /** `for` loops: the element type and how the iterable becomes an iterator. */
   readonly loops = new Map<Expr, { item: Type; from: Type }>();
+
+  isConstantRepeatOperand(expr: Expr): boolean {
+    if (expr.kind === 'block') return expr.isConst === true;
+    const path = this.paths.get(expr);
+    return path?.kind === 'const' && !path.def.ast.isStatic;
+  }
+
+  markUnevaluatedRepeatOperand(expr: Expr, budget: ExecutionBudget): void {
+    budget.spend();
+    if (this.unevaluatedRepeatOperands.has(expr)) return;
+    this.unevaluatedRepeatOperands.add(expr);
+    forEachDirect(expr, (child) => this.markUnevaluatedRepeatOperand(child, budget));
+  }
 
   compoundReceiverFirst(expr: Expr & { kind: 'compoundAssign' }): boolean {
     const type = expr.target.ty;
