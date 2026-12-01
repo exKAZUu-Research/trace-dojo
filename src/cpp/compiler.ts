@@ -12,6 +12,7 @@ import {
   evaluateConstraint,
   satisfiesConcept,
   satisfiesTypeConstraint,
+  splitConceptId,
 } from './concepts';
 import { classLocation, convertArithmetic, implicitConversion } from './conversions';
 import { CoroutineCompiler, isCoroutineCode } from './coroutineCompiler';
@@ -3256,15 +3257,13 @@ export class Compiler extends CoroutineCompiler {
   }
 
   protected conceptId(node: Syntax): Expr | undefined {
-    const named = node.type === 'qualified_identifier' ? fieldOf(node, 'name') : node;
+    let named: Syntax | undefined = node;
+    while (named?.type === 'qualified_identifier') named = fieldOf(named, 'name');
     if (named?.type !== 'template_function') return undefined;
-    const nameNode =
-      node.type === 'qualified_identifier'
-        ? { ...node, all: node.all.map((child) => (child === named ? (fieldOf(named, 'name') as Syntax) : child)) }
-        : (fieldOf(named, 'name') as Syntax);
+    const { nameNode, list } = splitConceptId(node);
     const concept = conceptNamed(this, nameNode);
     if (!concept) return undefined;
-    const args = this.templateArguments(fieldOf(named, 'arguments') as Syntax);
+    const args = this.templateArguments(list as Syntax);
     return constantExpr(BOOL, satisfiesConcept(this, concept, args, node.row) ? 1 : 0, node.row);
   }
 

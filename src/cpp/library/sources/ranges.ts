@@ -85,7 +85,41 @@ struct view_interface : view_base {
 };
 
 template <class T>
-inline constexpr bool __is_view = is_base_of_v<view_base, remove_cvref_t<T>>;
+inline constexpr bool __is_view =
+    is_base_of_v<view_base, remove_cvref_t<T>> || requires { typename remove_cvref_t<T>::__enable_view; };
+
+template <class R>
+concept range = is_array_v<remove_cvref_t<R>> || requires(R& r) {
+  r.begin();
+  r.end();
+};
+template <class R>
+concept sized_range = range<R> && (is_array_v<remove_cvref_t<R>> || requires(R& r) { r.size(); });
+template <class R>
+concept input_range = range<R> && requires(iterator_t<R> i) {
+  *i;
+  ++i;
+};
+template <class R>
+concept forward_range = input_range<R> && requires(iterator_t<R> i) {
+  i++;
+  { i == i } -> std::convertible_to<bool>;
+};
+template <class R>
+concept bidirectional_range = forward_range<R> && requires(iterator_t<R> i) {
+  --i;
+  i--;
+};
+template <class R>
+concept random_access_range = bidirectional_range<R> && requires(iterator_t<R> i, long n) {
+  i + n;
+  i - n;
+  i[n];
+  i - i;
+  { i < i } -> std::convertible_to<bool>;
+};
+template <class T>
+concept view = range<T> && is_object_v<T> && __is_view<T>;
 
 template <class R>
 class ref_view : public view_interface<ref_view<R>> {
@@ -155,10 +189,19 @@ public:
       ++*this;
       return old;
     }
-    constexpr iterator& operator--() {
+    constexpr iterator& operator--()
+      requires bidirectional_range<V>
+    {
       do --__current;
       while (!std::invoke(__parent->__pred, *__current));
       return *this;
+    }
+    constexpr iterator operator--(int)
+      requires bidirectional_range<V>
+    {
+      iterator old = *this;
+      --*this;
+      return old;
     }
     constexpr iterator_t<V> base() const { return __current; }
     friend constexpr bool operator==(const iterator& a, const iterator& b) { return a.__current == b.__current; }
@@ -203,14 +246,76 @@ public:
       ++__current;
       return old;
     }
-    constexpr iterator& operator--() {
+    constexpr iterator& operator--()
+      requires bidirectional_range<V>
+    {
       --__current;
       return *this;
     }
-    constexpr iterator operator+(long n) const { return iterator(*__parent, __current + n); }
-    constexpr iterator operator-(long n) const { return iterator(*__parent, __current - n); }
-    constexpr long operator-(const iterator& other) const { return __current - other.__current; }
-    constexpr decltype(auto) operator[](long n) const { return std::invoke(__parent->__f, __current[n]); }
+    constexpr iterator operator--(int)
+      requires bidirectional_range<V>
+    {
+      iterator old = *this;
+      --__current;
+      return old;
+    }
+    constexpr iterator& operator+=(long n)
+      requires random_access_range<V>
+    {
+      __current += n;
+      return *this;
+    }
+    constexpr iterator& operator-=(long n)
+      requires random_access_range<V>
+    {
+      __current -= n;
+      return *this;
+    }
+    constexpr iterator operator+(long n) const
+      requires random_access_range<V>
+    {
+      return iterator(*__parent, __current + n);
+    }
+    friend constexpr iterator operator+(long n, const iterator& it)
+      requires random_access_range<V>
+    {
+      return it + n;
+    }
+    constexpr iterator operator-(long n) const
+      requires random_access_range<V>
+    {
+      return iterator(*__parent, __current - n);
+    }
+    constexpr long operator-(const iterator& other) const
+      requires random_access_range<V>
+    {
+      return __current - other.__current;
+    }
+    constexpr decltype(auto) operator[](long n) const
+      requires random_access_range<V>
+    {
+      return std::invoke(__parent->__f, __current[n]);
+    }
+    friend constexpr bool operator<(const iterator& a, const iterator& b)
+      requires random_access_range<V>
+    {
+      return a.__current < b.__current;
+    }
+    friend constexpr bool operator>(const iterator& a, const iterator& b)
+      requires random_access_range<V>
+    {
+      return b.__current < a.__current;
+    }
+    friend constexpr bool operator<=(const iterator& a, const iterator& b)
+      requires random_access_range<V>
+    {
+      return !(b.__current < a.__current);
+    }
+    friend constexpr bool operator>=(const iterator& a, const iterator& b)
+      requires random_access_range<V>
+    {
+      return !(a.__current < b.__current);
+    }
     constexpr iterator_t<V> base() const { return __current; }
     friend constexpr bool operator==(const iterator& a, const iterator& b) { return a.__current == b.__current; }
     friend constexpr bool operator!=(const iterator& a, const iterator& b) { return !(a.__current == b.__current); }
@@ -426,6 +531,24 @@ public:
       --__value;
       return *this;
     }
+    constexpr iterator operator--(int) {
+      iterator old = *this;
+      --__value;
+      return old;
+    }
+    constexpr iterator& operator+=(long n) {
+      __value = static_cast<W>(__value + n);
+      return *this;
+    }
+    constexpr iterator& operator-=(long n) {
+      __value = static_cast<W>(__value - n);
+      return *this;
+    }
+    friend constexpr iterator operator+(long n, const iterator& it) { return it + n; }
+    friend constexpr bool operator<(const iterator& a, const iterator& b) { return a.__value < b.__value; }
+    friend constexpr bool operator>(const iterator& a, const iterator& b) { return b.__value < a.__value; }
+    friend constexpr bool operator<=(const iterator& a, const iterator& b) { return !(b.__value < a.__value); }
+    friend constexpr bool operator>=(const iterator& a, const iterator& b) { return !(a.__value < b.__value); }
     constexpr iterator operator+(long n) const { return iterator(static_cast<W>(__value + n)); }
     constexpr iterator operator-(long n) const { return iterator(static_cast<W>(__value - n)); }
     constexpr long operator-(const iterator& other) const { return static_cast<long>(__value - other.__value); }

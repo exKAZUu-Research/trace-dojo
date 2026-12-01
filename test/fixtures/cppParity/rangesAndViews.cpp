@@ -5,6 +5,23 @@
 #include <ranges>
 #include <string>
 #include <vector>
+template <std::ranges::range R>
+int rangeTotal(const R& r) {
+  int sum = 0;
+  for (int x : r) sum += x;
+  return sum;
+}
+int rangeTotal(int x) { return -x; }
+template <class R>
+  requires std::ranges::random_access_range<R>
+int rangeMiddle(const R& r) {
+  return r[r.size() / 2];
+}
+template <class R>
+  requires(!std::ranges::random_access_range<R>)
+int rangeMiddle(const R&) {
+  return -1;
+}
 struct Person {
   std::string name;
   int age;
@@ -97,4 +114,16 @@ int main() {
   auto bracedRange = std::ranges::minmax({3, 1, 4, 1, 5});
   std::cout << std::ranges::max({bracedLow, 5, bracedHigh}) << std::ranges::min({4, 2, 3}, std::ranges::greater{})
             << std::ranges::max({-7, 3, 5}, {}, [](int v) { return v * v; }) << bracedRange.min << bracedRange.max << "\n";
+  std::vector<int> conceptVector{1, 2, 3};
+  std::set<int> conceptSet{4, 5};
+  auto conceptFiltered = conceptVector | std::views::filter([](int v) { return v > 1; });
+  auto conceptTransformed = conceptVector | std::views::transform([](int v) { return v * 3; });
+  std::cout << rangeTotal(conceptVector) << rangeTotal(7) << rangeMiddle(conceptVector) << rangeMiddle(conceptSet)
+            << " " << std::ranges::sized_range<std::set<int>> << std::ranges::bidirectional_range<std::set<int>>
+            << (std::ranges::random_access_range<std::set<int>>) << std::ranges::view<decltype(conceptFiltered)>
+            << std::ranges::view<std::vector<int>> << std::ranges::view<std::string_view>
+            << std::ranges::bidirectional_range<decltype(conceptFiltered)>
+            << std::ranges::random_access_range<decltype(conceptFiltered)>
+            << std::ranges::random_access_range<decltype(conceptTransformed)>
+            << (conceptTransformed.begin() + 2 > conceptTransformed.begin()) << "\n";
 }

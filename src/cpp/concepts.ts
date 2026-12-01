@@ -95,8 +95,17 @@ export function conceptNamed(
     const library = plain && LIBRARY_CONCEPTS[plain.text];
     if (library) return (args, row) => library(compiler, args, row);
   }
-  const entity =
-    name.type === 'qualified_identifier' ? compiler.lookupQualified(name, true) : compiler.findName(name.text, true);
+  let entity;
+  try {
+    entity =
+      name.type === 'qualified_identifier' ? compiler.lookupQualified(name, true) : compiler.findName(name.text, true);
+  } catch (error) {
+    // A name the library leaves out of a namespace in std (`std::ranges::common_range`) would otherwise make the
+    // constraint fail silently, as a substitution failure does.
+    const written = name.text.split('<')[0];
+    if (isSubstitutionFailure(error) && /^std::\w+::/.test(written)) return compiler.unsupported(name.row, written);
+    throw error;
+  }
   if (entity?.kind === 'template' && entity.template.program?.kind === 'concept')
     return entity.template.program as unknown as ConceptInfo;
   // `integral` after `using namespace std;` names a concept of `std` that the type-only lookup does not see.
@@ -138,21 +147,29 @@ function typeConstraint(
   compiler: Compiler,
   node: Syntax
 ): { concept: ConceptInfo | ((args: Type[], row: number) => boolean); args: Type[] } | undefined {
-  const named = node.type === 'qualified_identifier' ? (fieldOf(node, 'name') as Syntax) : node;
-  const list =
-    named.type === 'template_type' || named.type === 'template_function' ? fieldOf(named, 'arguments') : undefined;
-  const nameNode =
-    node.type === 'qualified_identifier'
-      ? {
-          ...node,
-          all: node.all.map((child) => (child === named && list ? (fieldOf(named, 'name') as Syntax) : child)),
-        }
-      : list
-        ? (fieldOf(named, 'name') as Syntax)
-        : named;
+  const { nameNode, list } = splitConceptId(node);
   const concept = conceptNamed(compiler, nameNode);
   if (!concept) return undefined;
   return { concept, args: list ? compiler.templateArgumentsOf(list) : [] };
+}
+
+/**
+ * A concept-id's name without its template arguments, and the argument list; a qualified name nests each qualifier
+ * around the rest of the name (`std::ranges::range<R>`).
+ */
+export function splitConceptId(node: Syntax): { nameNode: Syntax; list: Syntax | undefined } {
+  if (node.type === 'qualified_identifier') {
+    const rest = fieldOf(node, 'name') as Syntax;
+    const inner = splitConceptId(rest);
+    if (!inner.list) return { nameNode: node, list: undefined };
+    return {
+      nameNode: { ...node, all: node.all.map((child) => (child === rest ? inner.nameNode : child)) },
+      list: inner.list,
+    };
+  }
+  const list =
+    node.type === 'template_type' || node.type === 'template_function' ? fieldOf(node, 'arguments') : undefined;
+  return { nameNode: list ? (fieldOf(node, 'name') as Syntax) : node, list };
 }
 
 /** Whether a type satisfies a type constraint (`std::integral` of `template <std::integral T>`). */
