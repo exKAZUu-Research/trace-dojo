@@ -13,7 +13,7 @@ import { unwrapResult } from './expressions';
 import { FunctionInstance } from './functions';
 import { hasValueDependentWrites, sizeOf } from './layout';
 import { memorySpace } from './memoryAccounting';
-import { type ComptimeTraceSink, type Frame, Jump, withHeldValues } from './runtime';
+import { type ComptimeTraceSink, type Frame, Jump, TRACE_REFERENCE_DEPTH, withHeldValues } from './runtime';
 import {
   copyForFrame,
   copyForStorage,
@@ -65,7 +65,6 @@ import {
   Cell,
   compileTimeReadable,
   ErrorValue,
-  isUndefinedMemory,
   NULL,
   optionalPayload,
   optionalSome,
@@ -2658,21 +2657,45 @@ export abstract class StatementCompiler extends CallCompiler {
 
   private traceComptimeReference(binding: LocalBinding, span: Span, owners?: ReadonlySet<LocalBinding>): Value {
     const value = binding.comptimeCell ? binding.comptimeCell.slots[0] : binding.value;
-    if (!this.tracing || !this.valueContainsComptimeReference(value, new WeakSet(), owners)) return undefined;
+    if (!this.tracing || !this.valueContainsComptimeReference(value, new WeakSet(), owners, TRACE_REFERENCE_DEPTH))
+      return undefined;
+    const snapshots = new WeakMap<Pointer | Slice, Value>();
     return this.copyForCompilation(value, binding.type, span, (reference, type) =>
-      this.snapshotTraceReference(reference, type, span)
+      this.snapshotTraceReference(reference, type, span, snapshots, TRACE_REFERENCE_DEPTH)
     );
   }
 
-  private snapshotTraceReference(value: Pointer | Slice, type: PointerType, span: Span): Value {
-    if (!this.comptimeReferenceOwner(value)) return value;
-    if (value instanceof Pointer)
-      return new Pointer(new Cell(this.copyForCompilation(value.load(), type.child, span)), 0);
-    if (isUndefinedMemory(value) || value.undefinedHeader) return value;
+  private snapshotTraceReference(
+    value: Pointer | Slice,
+    type: PointerType,
+    span: Span,
+    snapshots: WeakMap<Pointer | Slice, Value>,
+    depth: number
+  ): Value {
+    const previous = snapshots.get(value);
+    if (previous !== undefined) return previous;
+    if (
+      depth === 0 ||
+      !this.canReadComptimeTraceReference(value) ||
+      !this.valueContainsComptimeReference(value, new WeakSet(), undefined, depth)
+    )
+      return value;
+    const copy = (reference: Pointer | Slice, type: PointerType): Value =>
+      this.snapshotTraceReference(reference, type, span, snapshots, depth - 1);
+    if (value instanceof Pointer) {
+      const cell = new Cell(undefined);
+      const snapshot = new Pointer(cell, 0);
+      snapshots.set(value, snapshot);
+      cell.slots[0] = this.copyForCompilation(value.load(), type.child, span, copy);
+      return snapshot;
+    }
     const arrayType = arrayOf(value.lengthValue, type.child, type.sentinel);
     const view = new ZArray(value.target.slots, value.start, value.lengthValue, type.sentinel !== undefined);
-    const snapshot = this.copyForCompilation(view, arrayType, span) as ZArray;
-    return new Slice(snapshot, snapshot.offset, value.lengthValue);
+    const array = new ZArray([], 0, value.lengthValue, view.hasSentinel);
+    const snapshot = new Slice(array, 0, value.lengthValue);
+    snapshots.set(value, snapshot);
+    array.slots = (this.copyForCompilation(view, arrayType, span, copy) as ZArray).slots;
+    return snapshot;
   }
 
   /**

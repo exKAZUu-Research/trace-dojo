@@ -78,6 +78,7 @@ import {
 import { aggregateFacts, fieldFacts, staticResultOf, type ValueFacts, valueFactsOf } from './valueFacts';
 import {
   arrayPointerView,
+  compileTimeReadable,
   copyZeroArray,
   type EnumLiteral,
   ErrorValue,
@@ -535,29 +536,54 @@ export abstract class SemaBase implements SemaApi {
   protected valueContainsComptimeReference(
     value: Value,
     seen: WeakSet<object>,
-    owners?: ReadonlySet<LocalBinding>
+    owners?: ReadonlySet<LocalBinding>,
+    referenceDepth = 0
   ): boolean {
     if (!this.comptimeStorage) return false;
     this.spendCompilation();
     if (typeof value !== 'object' || seen.has(value)) return false;
     seen.add(value);
-    if (value instanceof Pointer || value instanceof Slice) {
-      const owner = this.comptimeReferenceOwner(value);
-      return owner !== undefined && (!owners || owners.has(owner));
-    }
-    if (value instanceof Some) return this.valueContainsComptimeReference(value.value, seen, owners);
-    if (value instanceof ZUnion) return this.valueContainsComptimeReference(value.slots[0], seen, owners);
-    if (value instanceof ZStruct)
-      return value.slots.some((field) => this.valueContainsComptimeReference(field, seen, owners));
+    if (value instanceof Pointer || value instanceof Slice)
+      return this.referenceContainsComptimeOwner(value, seen, owners, referenceDepth);
+    const contains = (child: Value): boolean =>
+      this.valueContainsComptimeReference(child, seen, owners, referenceDepth);
+    if (value instanceof Some) return contains(value.value);
+    if (value instanceof ZUnion) return contains(value.slots[0]);
+    if (value instanceof ZStruct) return value.slots.some(contains);
     if (value instanceof ZArray) {
       const repeated = zeroArrayElement(value);
-      if (repeated) return this.valueContainsComptimeReference(repeated.value, seen, owners);
+      if (repeated) return contains(repeated.value);
       const length = value.length + Number(value.hasSentinel);
       for (let index = 0; index < length; index++) {
-        if (this.valueContainsComptimeReference(value.get(index), seen, owners)) return true;
+        if (contains(value.get(index))) return true;
       }
     }
     return false;
+  }
+
+  private referenceContainsComptimeOwner(
+    value: Pointer | Slice,
+    seen: WeakSet<object>,
+    owners: ReadonlySet<LocalBinding> | undefined,
+    depth: number
+  ): boolean {
+    const owner = this.comptimeReferenceOwner(value);
+    if (owner && (!owners || owners.has(owner))) return true;
+    if (depth === 0 || !this.canReadComptimeTraceReference(value, owner)) return false;
+    const contains = (child: Value): boolean => this.valueContainsComptimeReference(child, seen, owners, depth - 1);
+    if (value instanceof Pointer) return contains(value.load());
+    for (let index = 0; index < value.length; index++) {
+      if (contains(value.get(index))) return true;
+    }
+    return false;
+  }
+
+  protected canReadComptimeTraceReference(value: Pointer | Slice, owner = this.comptimeReferenceOwner(value)): boolean {
+    return (
+      (owner !== undefined || compileTimeReadable(value)) &&
+      !isUndefinedMemory(value) &&
+      !(value instanceof Slice && value.undefinedHeader)
+    );
   }
 
   /** Compiles code inside a branch on a runtime condition or a runtime loop's body, where a `comptime var` is fixed. */

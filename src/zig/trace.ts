@@ -19,7 +19,7 @@ import {
 } from './floats';
 import { sizeOf } from './layout';
 import { MemoryFault } from './memoryFault';
-import { type Frame, Runtime } from './runtime';
+import { type Frame, Runtime, TRACE_REFERENCE_DEPTH } from './runtime';
 import { UNASSIGNED, undefinedValue } from './semaBase';
 import { isScalarType, type Type } from './types';
 import { decodeUtf8 } from './utf8';
@@ -186,7 +186,7 @@ function scalarOf(
   budget: PreviewBudget = previewBudget(MAX_SCALAR_EXPANSION),
   depth = 0
 ): Scalar | typeof NOT_SCALAR {
-  if (!budget.spend() || depth >= 128) return NOT_SCALAR;
+  if (!budget.spend() || depth >= TRACE_REFERENCE_DEPTH) return NOT_SCALAR;
   if (value === UNASSIGNED) return NOT_SCALAR;
   if (unreadableSnapshot(value, type)) return 'undefined';
   if (value instanceof BigFloat && !budget.spend(1 + Math.ceil(Math.abs(value.exponent) / 64))) return NOT_SCALAR;
@@ -339,7 +339,7 @@ function displayNodeOf(
   seen: Set<unknown>,
   budget: PreviewBudget = previewBudget(MAX_DISPLAY_EXPANSION)
 ): DisplayNode | undefined {
-  if (!budget.spend() || seen.size >= 128) return TRUNCATED;
+  if (!budget.spend() || seen.size >= TRACE_REFERENCE_DEPTH) return TRUNCATED;
   try {
     return guardedDisplayNode(value, type, seen, budget);
   } catch (error) {

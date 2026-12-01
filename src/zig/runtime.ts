@@ -51,6 +51,8 @@ export interface BranchCount {
   quota: number;
 }
 
+export const TRACE_REFERENCE_DEPTH = 128;
+
 export interface ComptimeTraceSink {
   store(frame: Frame, pointer: Pointer, owner: LocalBinding | undefined, span: Span, row: number | undefined): void;
   group(frame: Frame, span: Span, row: number | undefined, run: () => Jump | undefined): Jump | undefined;

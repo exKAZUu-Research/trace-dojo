@@ -589,7 +589,8 @@ test('compile-time block traces refresh aggregate-held aliases through calls and
   const source = `fn change(bytes: *[2]u8) void { bytes[0] = 'z'; }
   pub fn main() void {
     comptime var bytes = [2]u8{'a', 'b'};
-    const holder = struct { view: ?[]const u8 }{ .view = &bytes };
+    comptime var holder = struct { view: ?[]const u8 }{ .view = &bytes };
+    const pointer = &holder;
     comptime {
       change(&bytes);
     }
@@ -597,19 +598,20 @@ test('compile-time block traces refresh aggregate-held aliases through calls and
       @memset(bytes[1..], 'x');
       break :outer 7;
     };
-    _ = .{bytes, holder, result};
+    holder.view = &bytes;
+    _ = .{bytes, holder, pointer, result};
   }`;
   const result = traceProgram('zig', source, source);
   expect(result.uncaughtException).toBeUndefined();
-  const steps = result.traceItems.filter((item) => [4, 6, 9].includes(item.line));
+  const steps = result.traceItems.filter((item) => [5, 7, 10].includes(item.line));
   expect(steps.map((item) => item.vars.bytes)).toEqual([
     [97, 98],
     [122, 98],
     [122, 120],
   ]);
-  expect(steps.map((item) => item.referenceVars.holder)).toMatchObject(
-    ['ab', 'zb', 'zx'].map((value) => ({ kind: 'object', entries: { view: { kind: 'value', value } } }))
-  );
+  const holders = ['ab', 'zb', 'zx'].map((value) => ({ kind: 'object', entries: { view: { kind: 'value', value } } }));
+  expect(steps.map((item) => item.referenceVars.holder)).toMatchObject(holders);
+  expect(steps.map((item) => item.referenceVars.pointer)).toMatchObject(holders);
   expect(result.finalVars).toMatchObject({ bytes: [122, 120], result: 7 });
 });
 
