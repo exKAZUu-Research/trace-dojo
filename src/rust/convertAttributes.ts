@@ -324,7 +324,7 @@ export class AttributeReader {
         return true;
       }
       case 'inline': {
-        attrs.inlineSpan ??= span;
+        attrs.inlineSpan ??= this.span(attribute.namedChildren[0]);
         return true;
       }
       case 'feature': {

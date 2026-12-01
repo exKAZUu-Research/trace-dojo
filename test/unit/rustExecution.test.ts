@@ -9479,10 +9479,15 @@ test('an inner inline placement diagnostic points to the expanded attribute', ()
     fn f() {}
 }
 fn main() {}`;
-  expect(executeProgram('rust', program)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [expect.objectContaining({ row: 3, message: expect.stringContaining('#[inline]') })],
-  });
+  const generated = program
+    .replace('mod m', 'macro_rules! make { () => { mod m')
+    .replace('fn main()', '}; } make!(); fn main()');
+  for (const source of [program, generated]) {
+    expect(executeProgram('rust', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ row: 3, message: expect.stringContaining('#[inline]') })],
+    });
+  }
   expect(executeProgram('rust', program.replace('mod m', 'fn m()')).kind).toBe('executed');
 });
 
