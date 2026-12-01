@@ -340,6 +340,33 @@ test('cyclic slice graphs render without changing execution or losing later step
   expect(recorded.traceItems.length).toBeGreaterThan(1);
 });
 
+test.each([
+  ['[*]Turtle', 'a.ptr + 1', 'view'],
+  ['[*c]Turtle', 'a.ptr + 1', 'view'],
+  ['[]Turtle', 'a[1..]', 'view.ptr'],
+  ['*[0]Turtle', 'a[1..1]', 'view'],
+])('turtles reachable from an interior %s stay on the board', (viewType, view, pointer) => {
+  const source = `const std = @import("std");
+fn make(allocator: std.mem.Allocator) !${viewType} {
+    const a = try allocator.alloc(Turtle, 2);
+    a[0] = Turtle.init(4, 5);
+    a[1] = Turtle.init(4, 4);
+    return ${view};
+}
+pub fn main(init: std.process.Init) !void {
+    const view = try make(init.gpa);
+    const p: ${viewType === '[*c]Turtle' ? '[*c]Turtle' : '[*]Turtle'} = ${pointer};
+    std.debug.print("{}", .{p[0].canMoveForward()});
+    (p - 1)[0].turnRight();
+}`;
+  const result = traceProgram('zig', source, source);
+  expect(result.stderr).toBe('false');
+  expect(result.finalTurtles).toEqual([
+    { x: 4, y: 5, color: '#', dir: 'E' },
+    { x: 4, y: 4, color: '#', dir: 'N' },
+  ]);
+});
+
 test('optional and error union wrappers preserve aggregate and pointer trace children', () => {
   const source = `const Node=struct{v:u8,next:?*Node=null};pub fn main()void{var a=Node{.v=1};var b=Node{.v=2,.next=&a};const o:?*Node=&a;const s:?Node=.{.v=3,.next=&b};const e:error{Oops}!Node=.{.v=4,.next=&a};_=.{&b,o,s,e};}`;
   const result = traceProgram('zig', source, source);

@@ -59,7 +59,9 @@ export class TurtleReachability {
         reached.set(item, types);
       }
       types.add(type);
-      if (type) this.typedChildren(value as Value, type, push, turtles);
+      if (Array.isArray(item)) {
+        for (const element of item) push(element, type);
+      } else if (type) this.typedChildren(value as Value, type, push, turtles);
       else this.children(item, push, turtles);
     }
     return turtles;
@@ -100,7 +102,10 @@ export class TurtleReachability {
       case 'array': {
         return (type.length !== 0n || type.sentinel !== undefined) && this.contains(type.child, seen);
       }
-      case 'pointer':
+      case 'pointer': {
+        const child = type.size === 'one' && type.child.kind === 'array' ? type.child.child : type.child;
+        return this.contains(child, seen);
+      }
       case 'optional': {
         return this.contains(type.child, seen);
       }
@@ -165,15 +170,12 @@ export class TurtleReachability {
   }
 
   private pointerChildren(value: Value, type: Extract<Type, { kind: 'pointer' }>, push: Push): void {
-    if (value instanceof Slice) this.sequence(value, type.child, push);
-    else if (value instanceof Pointer) {
-      if (type.size === 'one') push(value.load(), type.child);
-      else {
-        const start = Math.max(0, value.index);
-        const length = Math.max(0, value.target.slots.length - start);
-        this.sequence(new Slice(value.target, start, length), type.child, push);
-      }
-    }
+    if (value instanceof Slice || (value instanceof Pointer && type.size !== 'one'))
+      return push(value.target.slots, type.child);
+    if (!(value instanceof Pointer)) return;
+    const pointee = value.load();
+    if (type.child.kind === 'array' && pointee instanceof ZArray) return push(pointee.slots, type.child.child);
+    push(pointee, type.child);
   }
 
   private unionChildren(union: ZUnion, push: Push, type?: Extract<Type, { kind: 'union' }>): void {
@@ -211,11 +213,9 @@ export class TurtleReachability {
     for (let index = type.fields.length; index < value.slots.length; index++) push(value.slots[index]);
   }
 
-  private sequence(value: ZArray | Slice, child: Type, push: Push): void {
+  private sequence(value: ZArray, child: Type, push: Push): void {
     if (!this.mayContainTurtles(child)) return;
-    const extent = value instanceof Slice ? value.target.slots.length - value.start : value.length;
-    const length = Math.min(value.length, extent);
-    for (let index = 0; index < length; index++) {
+    for (let index = 0; index < value.length; index++) {
       this.spend();
       push(value.get(index), child);
     }
@@ -224,7 +224,8 @@ export class TurtleReachability {
   // code-gauge-allow functionCognitiveComplexity -- Traverses untyped temporaries and native storage without recursive host calls.
   private children(item: object, push: Push, turtles: Set<unknown>): void {
     if (item instanceof ZUnion) this.unionChildren(item, push);
-    else if (item instanceof ZArray || item instanceof Slice) this.untypedSequence(item, push);
+    else if (item instanceof ZArray) this.untypedSequence(item, push);
+    else if (item instanceof Slice) push(item.target.slots);
     else if (item instanceof ZStruct) {
       for (const value of item.slots) push(value);
     } else if (item instanceof Pointer) push(item.load());
@@ -236,16 +237,13 @@ export class TurtleReachability {
         (type) => this.mayContainTurtles(type)
       ))
         push(value, type);
-    } else if (Array.isArray(item)) {
-      for (const value of item) push(value);
     } else if ('slots' in item && Array.isArray((item as Slots).slots)) {
       for (const value of (item as Slots).slots) push(value);
     }
   }
-  private untypedSequence(value: ZArray | Slice, push: Push): void {
+  private untypedSequence(value: ZArray, push: Push): void {
     if (value.lengthValue === 0n) return;
-    const storage = value instanceof Slice ? value.target : value;
-    const singleton = storage instanceof ZArray ? zeroArrayElement(storage) : undefined;
+    const singleton = zeroArrayElement(value);
     if (singleton) {
       push(singleton.value);
       return;
