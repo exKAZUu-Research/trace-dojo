@@ -4,7 +4,7 @@ import { reserveVec } from '../capacity';
 import { normalize } from '../infer';
 import { UnsupportedAtRun } from '../runtime';
 import { outputStream, shallow, type Type, typeToString } from '../types';
-import { decodeUtf8 } from '../utf8';
+import { decodeUtf8, utf8Bytes } from '../utf8';
 import {
   BufferedWriter,
   DONE,
@@ -358,7 +358,7 @@ define({
   'OpenOptions::open': ([self, path], ctx) => openFile(ctx, pathOf(path), options(self)),
   'std::fs::read_to_string': ([path], ctx) => attempt(ctx, () => ctx.runtime.io.files.readFile(pathOf(path))),
   'std::fs::read': ([path], ctx) =>
-    attempt(ctx, () => Array.from(new TextEncoder().encode(ctx.runtime.io.files.readFile(pathOf(path))), BigInt)),
+    attempt(ctx, () => utf8Bytes(ctx.runtime.io.files.readFile(pathOf(path)), ctx.runtime)),
   'std::fs::write': ([path, contents], ctx) =>
     attempt(ctx, () => {
       ctx.runtime.io.files
