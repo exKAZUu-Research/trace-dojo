@@ -10058,6 +10058,21 @@ pub fn main() void {
   expect(rows(quota)).toEqual([1]);
 });
 
+test('inline while captures optional payloads and the error that ends an error-union loop', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    comptime var i: u8 = 0;
+    inline while (if (i < 2) @as(?u8, i + 10) else null) |value| : (i += 1) {
+        std.debug.print("{}|", .{value});
+    }
+    i = 0;
+    inline while (@as(error{Done}!u8, if (i < 2) i else error.Done)) |value| : (i += 1) {
+        std.debug.print("{}|", .{value});
+    } else |err| std.debug.print("{s}", .{@errorName(err)});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '10|11|0|1|Done' });
+});
+
 test('an ordinary comptime for reads slice bounds computed earlier in the block', () => {
   const program = `const std = @import("std");
 pub fn main() void {

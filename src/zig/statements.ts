@@ -121,6 +121,12 @@ interface ForRange {
 
 type ForSource = ForRange | { kind: 'sequence'; value: TExpr };
 
+interface InlineWhileIteration {
+  body: Exec;
+  continuation?: Exec;
+  binding?: LocalBinding;
+}
+
 /** A block, loop, or switch that `break` and `continue` may leave. */
 interface JumpTarget {
   readonly id: object;
@@ -2024,7 +2030,6 @@ export abstract class StatementCompiler extends CallCompiler {
     asStatement: boolean
   ): { stmt: Stmt; value: TExpr } {
     const fn = this.currentFn(expression);
-    if (expression.capture) this.error(expression.capture, 'inline while の条件からは値を受け取れません。');
     const target: JumpTarget = {
       id: {},
       label: expression.label?.name,
@@ -2034,53 +2039,95 @@ export abstract class StatementCompiler extends CallCompiler {
       broken: false,
       unrollDepth: this.context.runtimeConditionDepth,
     };
-    const iterations: { body: Exec; continuation?: Exec }[] = [];
+    const iterations: InlineWhileIteration[] = [];
     let noreturn = false;
     let exhausted = false;
+    let otherwiseBinding: LocalBinding | undefined;
     for (;;) {
-      const condition = this.coerce(this.compile(expression.condition), BOOL, expression.condition);
-      const fact = staticResultOf(condition);
-      if (!fact) this.error(expression.condition, 'inline while の条件が、コンパイルのときに決まりません。');
-      if (fact.value === false) {
+      const { matches, binding } = this.inlineWhileCondition(expression);
+      if (!matches) {
         exhausted = true;
+        otherwiseBinding = binding;
         break;
       }
       this.countUnrolledIteration(expression);
       target.continued = false;
+      const locals = new Map<string, LocalBinding>();
+      if (binding) locals.set(binding.name, binding);
       fn.targets.push(target);
-      let body: Stmt;
       try {
-        body = this.withScope({ locals: new Map(), parent: this.scope }, () => this.loopBody(expression.body, false));
+        const { body, continuation } = this.withScope({ locals, parent: this.scope }, () => {
+          const body = this.loopBody(expression.body, false);
+          const next = expression.continueExpression;
+          const continuation =
+            next && (!body.noreturn || target.continued)
+              ? this.withoutSteps(() => this.statementExpression(next, expression)).exec
+              : undefined;
+          return { body, continuation };
+        });
+        iterations.push({ body: body.exec, continuation, binding });
+        if (body.noreturn && !target.continued) {
+          noreturn = !target.broken;
+          break;
+        }
       } finally {
         fn.targets.pop();
       }
-      if (body.noreturn && !target.continued) {
-        iterations.push({ body: body.exec });
-        noreturn = !target.broken;
-        break;
-      }
-      const continuation = expression.continueExpression
-        ? this.withoutSteps(() => this.statementExpression(expression.continueExpression as Expression, expression))
-            .exec
-        : undefined;
-      iterations.push({ body: body.exec, continuation });
     }
     const row = this.stepRow(expression);
     return this.unrolledLoop(
       expression,
-      { target, exhausted, noreturn, asStatement },
+      { target, exhausted, noreturn, asStatement, otherwiseBinding },
       iterations.length,
-      (frame, index) => {
-        const iteration = iterations[index];
-        const id = target.id;
-        const completion = loopExit(runBody(iteration.body, frame, id), id);
-        if (completion || !iteration.continuation) return completion;
-        const continued = loopExit(runBody(iteration.continuation, frame, id), id);
-        // The while row records the state its continue expression leaves, as a loop that runs does.
-        if (!continued) frame.runtime.steps.step(row);
-        return continued;
-      }
+      (frame, index) => runInlineWhileIteration(frame, iterations[index], target.id, row)
     );
+  }
+
+  private inlineWhileCondition(expression: ExpressionOf<'while'>): { matches: boolean; binding?: LocalBinding } {
+    const operand = this.compile(expression.condition);
+    const { type } = operand;
+    if (type.kind === 'null' && expression.capture && !expression.elseCapture) return { matches: false };
+    const condition =
+      type.kind === 'optional' || type.kind === 'error_union'
+        ? operand
+        : this.coerce(operand, BOOL, expression.condition);
+    this.checkMemoryHeader(condition, expression.condition);
+    const fact = staticResultOf(condition);
+    if (!fact) this.error(expression.condition, 'inline while の条件が、コンパイルのときに決まりません。');
+    if (type.kind === 'optional') {
+      if (expression.elseCapture) this.error(expression.elseCapture, 'optional の条件の else では値を受け取れません。');
+      if (fact.value === NULL) return { matches: false };
+      return {
+        matches: true,
+        binding: this.knownWhileCapture(expression.capture, type.child, optionalPayload(fact.value), operand),
+      };
+    }
+    if (type.kind === 'error_union') {
+      if (fact.value instanceof ErrorValue)
+        return { matches: false, binding: this.knownWhileCapture(expression.elseCapture, type.errorSet, fact.value) };
+      return { matches: true, binding: this.knownWhileCapture(expression.capture, type.payload, fact.value, operand) };
+    }
+    if (expression.capture) this.error(expression.capture, 'bool の条件からは値を受け取れません。');
+    if (expression.elseCapture) this.error(expression.elseCapture, 'bool の条件の else では値を受け取れません。');
+    return { matches: fact.value === true };
+  }
+
+  private knownWhileCapture(
+    capture: Capture | undefined,
+    type: Type,
+    value: Value,
+    operand?: TExpr
+  ): LocalBinding | undefined {
+    if (!capture || isDiscardName(capture)) return undefined;
+    if (!capture.byPointer) return { ...this.newLocal(capture.name, type, true), known: true, value };
+    if (!operand) return this.error(capture, 'エラーはポインタでは受け取れません。');
+    const address = this.addressOf(operand);
+    if (!address.known || !(address.value instanceof Pointer))
+      return this.error(capture, 'inline while の値のアドレスが、コンパイルのときに決まりません。');
+    const pointerType = pointerTo(type, operand.place?.isConst ?? true);
+    const pointer = this.capturePointer(operand)(address.value);
+    this.comptimeVarReference(known(pointerType, pointer, capture), this.comptimeVarOf(operand));
+    return { ...this.newLocal(capture.name, pointerType, true), known: true, value: pointer };
   }
 
   /**
@@ -2090,16 +2137,24 @@ export abstract class StatementCompiler extends CallCompiler {
   // code-gauge-allow functionCognitiveComplexity -- Keeps the generated code of one loop and its else branch together.
   private unrolledLoop(
     expression: ExpressionOf<'while' | 'for'>,
-    loop: { target: JumpTarget; exhausted: boolean; noreturn: boolean; asStatement: boolean },
+    loop: {
+      target: JumpTarget;
+      exhausted: boolean;
+      noreturn: boolean;
+      asStatement: boolean;
+      otherwiseBinding?: LocalBinding;
+    },
     count: number,
     runIteration: (frame: Frame, index: number) => Jump | { value: Value } | undefined,
     prepare?: (frame: Frame) => void
   ): { stmt: Stmt; value: TExpr } {
-    const { target, exhausted, asStatement } = loop;
-    const otherwise =
-      exhausted && expression.otherwise
-        ? this.branch(expression.otherwise, undefined, target.resultType, asStatement, false)
-        : undefined;
+    const { target, exhausted, asStatement, otherwiseBinding } = loop;
+    const end = exhausted ? expression.otherwise : undefined;
+    const otherwise = end
+      ? this.withCapture(otherwiseBinding ? { binding: otherwiseBinding } : undefined, () =>
+          this.branch(end, undefined, target.resultType, asStatement, false)
+        )
+      : undefined;
     const valueType = asStatement ? VOID : this.loopType(target, otherwise?.value, !exhausted, expression);
     const otherwiseExec = otherwise?.stmt?.exec;
     const otherwiseValue = otherwise?.value ? this.coerce(otherwise.value, valueType, expression).eval : undefined;
@@ -2110,11 +2165,16 @@ export abstract class StatementCompiler extends CallCompiler {
         const completion = runIteration(frame, index);
         if (completion) return completion;
       }
-      if (otherwiseExec) {
-        const completion = otherwiseExec(frame);
-        if (completion) return completion;
+      if (otherwiseBinding) frame.slots[otherwiseBinding.slot] = otherwiseBinding.value;
+      try {
+        if (otherwiseExec) {
+          const completion = otherwiseExec(frame);
+          if (completion) return completion;
+        }
+        return otherwiseValue ? { value: otherwiseValue(frame) } : undefined;
+      } finally {
+        if (otherwiseBinding) frame.slots[otherwiseBinding.slot] = UNASSIGNED;
       }
-      return otherwiseValue ? { value: otherwiseValue(frame) } : undefined;
     };
     const stmt: Stmt = {
       exec: (frame) => {
@@ -3485,6 +3545,27 @@ function loopExit(completion: Jump | undefined, id: object): Jump | { value: Val
   if (!completion) return undefined;
   if (completion.target !== id) return completion;
   return completion.kind === 'break' ? { value: completion.value } : undefined;
+}
+
+function runInlineWhileIteration(
+  frame: Frame,
+  { body, continuation, binding }: InlineWhileIteration,
+  id: object,
+  row: number | undefined
+): Jump | { value: Value } | undefined {
+  if (binding) {
+    frame.slots[binding.slot] = binding.value;
+    frame.runtime.steps.stepBinding(row, bindingStoresAnswer(binding, frame));
+  }
+  try {
+    const completion = loopExit(runBody(body, frame, id), id);
+    if (completion || !continuation) return completion;
+    const continued = loopExit(runBody(continuation, frame, id), id);
+    if (!continued) frame.runtime.steps.step(row);
+    return continued;
+  } finally {
+    if (binding) frame.slots[binding.slot] = UNASSIGNED;
+  }
 }
 
 function canUnrollForSource(source: ForSource): boolean {
