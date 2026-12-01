@@ -1,6 +1,6 @@
 import { exactCapacity } from '../capacity';
 import { isProgramPanic, ProcessExit, type Runtime, UnsupportedAtRun } from '../runtime';
-import { type ThreadHandle,
+import {
   BorrowGuard,
   CellBox,
   ChannelEnd,
@@ -13,8 +13,10 @@ import { type ThreadHandle,
   SharedBox,
   StructValue,
   textOf,
+  type ThreadHandle,
   UNIT_VALUE,
-  type Value } from '../values';
+  type Value,
+} from '../values';
 import {
   call,
   define,
