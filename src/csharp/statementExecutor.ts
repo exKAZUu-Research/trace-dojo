@@ -582,6 +582,8 @@ export abstract class StatementExecutor extends PatternMatcher {
   ): Completion | 'unhandled' {
     const catcher = this.catchers.get(thrown);
     if (catcher?.statement !== statement) return 'unhandled';
+    // A library that throws the exception again, as Lazy does for a failed factory, has it find its catch clause anew.
+    this.catchers.delete(thrown);
     const { clause, filterSlots } = catcher;
     const { local } = clause;
     this.currentExceptions.push(thrown);
