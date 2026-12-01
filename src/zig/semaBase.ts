@@ -438,7 +438,10 @@ export abstract class SemaBase implements SemaApi {
 
   /** The `comptime var` an expression lies in, or that the pointer or slice it is known to be refers into. */
   protected comptimeVarOf(expression: TExpr): LocalBinding | undefined {
-    if (expression.place?.comptimeVar) return expression.place.comptimeVar;
+    return expression.place?.comptimeVar ?? this.comptimeReferencedVarOf(expression);
+  }
+
+  protected comptimeReferencedVarOf(expression: TExpr): LocalBinding | undefined {
     const value = expression.known ? expression.value : undefined;
     return value instanceof Pointer || value instanceof Slice ? this.comptimeVarReferences?.get(value) : undefined;
   }
@@ -1259,7 +1262,7 @@ export abstract class SemaBase implements SemaApi {
     convert: PointerConversion
   ): TExpr {
     const converted = this.convertedPointer(expression, from, to, convert);
-    const variable = this.comptimeVarOf(expression);
+    const variable = this.comptimeReferencedVarOf(expression);
     if (variable && converted.known && (converted.value instanceof Pointer || converted.value instanceof Slice))
       (this.comptimeVarReferences ??= new WeakMap()).set(converted.value, variable);
     return converted;

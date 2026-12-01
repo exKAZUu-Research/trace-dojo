@@ -2672,7 +2672,7 @@ export abstract class StatementCompiler extends CallCompiler {
     this.compilationBudget.spend(Number(count));
     const evaluate = source.known ? source.eval : (frame: Frame) => frame.slots[slot];
     const hasCapture = capture && !isDiscardName(capture);
-    const variable = capture?.byPointer ? this.comptimeVarOf(source) : undefined;
+    const variable = capture?.byPointer ? this.comptimeReferencedVarOf(source) : undefined;
     const elements = Array.from({ length: Number(count) }, (_, index) => {
       const value = hasCapture ? plan.constantElement?.(index) : undefined;
       return value

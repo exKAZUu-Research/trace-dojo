@@ -482,10 +482,11 @@ export abstract class ExpressionCompiler extends SemaBase {
             alignment: type.alignment,
             sentinel: array.sentinel,
           });
-          return this.derived(object, many, (value) => {
+          const pointer = this.derived(object, many, (value) => {
             const view = arrayPointerView(value as Pointer, array, sizeOf(array.child));
             return new Pointer(view, view.offset);
           });
+          return this.comptimeVarReference(pointer, this.comptimeReferencedVarOf(object));
         }
         return this.error(expression, `配列へのポインタには、フィールド「${name}」がありません。`);
       }
@@ -533,7 +534,12 @@ export abstract class ExpressionCompiler extends SemaBase {
               alignment: type.alignment,
               sentinel: type.sentinel,
             });
-            return this.derived(base, many, (value) => new Pointer((value as Slice).target, (value as Slice).start));
+            const pointer = this.derived(
+              base,
+              many,
+              (value) => new Pointer((value as Slice).target, (value as Slice).start)
+            );
+            return this.comptimeVarReference(pointer, this.comptimeReferencedVarOf(base));
           }
         }
         break;
@@ -1191,7 +1197,7 @@ export abstract class ExpressionCompiler extends SemaBase {
             expression,
             '終わりのない多要素のポインタのスライスに書く番兵は、元のポインタの番兵と同じにしてください。'
           );
-        return this.combine(
+        const pointer = this.combine(
           [operand, start],
           pointerOf(type.size, child, { ...slicePointerAttributes(type, child, first), sentinel: sourceSentinel }),
           ([pointer, offset]) => {
@@ -1200,6 +1206,7 @@ export abstract class ExpressionCompiler extends SemaBase {
           },
           expression
         );
+        return this.comptimeVarReference(pointer, this.comptimeReferencedVarOf(base));
       }
     } else if (type.kind === 'pointer' && type.size === 'one' && type.child.kind === 'array') {
       child = type.child.child;
@@ -1245,7 +1252,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     const arrayType =
       type.kind === 'pointer' && type.size === 'one' && type.child.kind === 'array' ? type.child : undefined;
     const zero = !this.requiresComptime(child, expression) && sizeOf(child) === 0;
-    const loaded = this.deferredLoad(base);
+    const loaded = this.deferredLoad(base.place?.snapshot ? { ...base, place: undefined } : base);
     const operands = [
       loaded.operand,
       start,
@@ -1296,8 +1303,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       }
       return new Pointer(view, 0);
     };
-    // A slice of a comptime var, or of a slice known to refer into one, refers into the same variable.
-    const variable = this.comptimeVarOf(loaded.operand) ?? this.comptimeVarOf(base);
+    const variable = this.comptimeReferencedVarOf(base);
     if (variable && this.context.comptimeDepth === 0) {
       if (!operands.every((each) => each.known)) return this.error(expression, RUNTIME_COMPTIME_VAR_POSITION);
       const slice = known(resultType, render(operands.map((each) => each.value as Value)), expression);
@@ -1486,7 +1492,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       return this.pointerDifference(pointer, right, expression);
     const offset = this.coerce(right, USIZE, expression.right);
     const sign = operator === '+' ? 1 : -1;
-    return this.combine(
+    const shifted = this.combine(
       [pointer, offset],
       pointer.type,
       ([value, count]) => {
@@ -1495,6 +1501,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       },
       expression
     );
+    return this.comptimeVarReference(shifted, this.comptimeReferencedVarOf(pointer));
   }
 
   /** `q - p` on many-item pointers into the same memory: how many elements `p` lies before `q`. */
