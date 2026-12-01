@@ -207,8 +207,24 @@ export class LibraryEnumerator implements NativeState {
     return evaluatorOf(call).defaultOf(call.frame.resolve(type));
   }
 
+  /** The elements left, after which, or once the caller stops early, the enumerator is disposed. */
   *remaining(): Generator<Value> {
-    while (this.next()) yield this.current;
+    try {
+      while (this.next()) yield this.current;
+    } finally {
+      this.dispose();
+    }
+  }
+
+  /**
+   * `Dispose`: ends the enumeration, which leaves the iteration it keeps, so that an enumerator of a program's iterator
+   * that a query reads runs its finally blocks, as .NET's disposes it.
+   */
+  dispose(): void {
+    if (this.state === 'after') return;
+    this.state = 'after';
+    this.current = undefined;
+    this.iterator.return?.();
   }
 
   references(): Value[] {

@@ -1407,14 +1407,18 @@ const linq: Record<string, NativeMethod> = {
       [first, second, third],
       function* () {
         const iterators = sources.map((items) => items[Symbol.iterator]());
-        for (;;) {
-          const values: Value[] = [];
-          for (const iterator of iterators) {
-            const next = iterator.next();
-            if (next.done) return;
-            values.push(next.value);
+        try {
+          for (;;) {
+            const values: Value[] = [];
+            for (const iterator of iterators) {
+              const next = iterator.next();
+              if (next.done) return;
+              values.push(next.value);
+            }
+            yield tuple(call, types, values);
           }
-          yield tuple(call, types, values);
+        } finally {
+          closeInReverse(iterators);
         }
       }
     );
@@ -1461,18 +1465,27 @@ const linq: Record<string, NativeMethod> = {
       function* () {
         const left = a[Symbol.iterator]();
         const right = b[Symbol.iterator]();
-        for (;;) {
-          const x = left.next();
-          if (x.done) return;
-          const y = right.next();
-          if (y.done) return;
-          yield resultOf ? resultOf(x.value, y.value) : tuple(call, types, [x.value, y.value]);
+        try {
+          for (;;) {
+            const x = left.next();
+            if (x.done) return;
+            const y = right.next();
+            if (y.done) return;
+            yield resultOf ? resultOf(x.value, y.value) : tuple(call, types, [x.value, y.value]);
+          }
+        } finally {
+          closeInReverse([left, right]);
         }
       }
     );
   },
 };
 defineNatives(linq);
+
+/** Ends the enumerations of a method's sources, the last first, as the `using`s of .NET's iterator dispose them. */
+function closeInReverse(iterators: Iterator<Value>[]): void {
+  for (const iterator of iterators.toReversed()) iterator.return?.();
+}
 
 function tupleTypeOf(call: NativeCall, types: Type[]): Type {
   return libraryType(call, 'System.ValueTuple', types);
@@ -1576,7 +1589,9 @@ defineNatives({
     ((receiver as CsObject).native as LibraryEnumerator).reset();
     return;
   },
-  'System.Linq.Internal.Enumerator`1.Dispose': () => {},
+  'System.Linq.Internal.Enumerator`1.Dispose': (_call, receiver) => {
+    ((receiver as CsObject).native as LibraryEnumerator).dispose();
+  },
   'System.Linq.Internal.Grouping`2.get_Key': (_call, receiver) => ((receiver as CsObject).native as GroupingState).key,
   'System.Linq.Internal.Grouping`2.GetEnumerator': (call, receiver) => {
     const state = (receiver as CsObject).native as GroupingState;
