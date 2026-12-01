@@ -46,21 +46,21 @@ interface Binding {
 }
 
 /** Where the variables of the rule's own patterns are in scope in a list of tokens, and which `{ }` groups hold arms. */
-function bindingsIn(tokens: Token[]): { bindings: Binding[]; matchBodies: Set<number> } {
+function bindingsIn(tokens: Token[], budget?: ExecutionBudget): { bindings: Binding[]; matchBodies: Set<number> } {
   const bindings: Binding[] = [];
   const matchBodies = new Set<number>();
   const closers = new Set<number>();
   for (const [index, token] of tokens.entries()) {
     if (token.kind !== 'leaf' || !token.fromRule || closers.has(index)) continue;
-    if (token.text === 'let') bindings.push(...letBindings(tokens, index));
-    else if (token.text === 'for') bindings.push(...forBindings(tokens, index));
+    if (token.text === 'let') bindings.push(...letBindings(tokens, index, budget));
+    else if (token.text === 'for') bindings.push(...forBindings(tokens, index, budget));
     else if (token.text === 'match') {
-      const body = conditionEnd(tokens, index, false);
+      const body = conditionEnd(tokens, index, false, budget);
       if (body !== undefined) matchBodies.add(body);
     } else if (token.text === '|' && opensClosure(tokens, 0, index)) {
-      const close = patternEnd(tokens, index + 1, ['|']);
+      const close = patternEnd(tokens, index + 1, ['|'], budget);
       closers.add(close);
-      bindings.push(...closureBindings(tokens, index, close));
+      bindings.push(...closureBindings(tokens, index, close, budget));
     }
   }
   return { bindings, matchBodies };
@@ -71,18 +71,18 @@ function bindingsIn(tokens: Token[]): { bindings: Binding[]; matchBodies: Set<nu
  * chain), from the end of its scrutinee through the body. Its own initializer does not see them
  * (`let double = double(x);` calls the function).
  */
-function letBindings(tokens: Token[], index: number): Binding[] {
-  const patternStop = patternEnd(tokens, index + 1, ['=', ':', 'else', ';']);
-  const names = patternNames(tokens.slice(index + 1, patternStop));
+function letBindings(tokens: Token[], index: number, budget?: ExecutionBudget): Binding[] {
+  const patternStop = patternEnd(tokens, index + 1, ['=', ':', 'else', ';'], budget);
+  const names = patternNames(tokens.slice(index + 1, patternStop), budget);
   const pattern = { names, from: index + 1, to: patternStop };
   if (!['if', 'while', '&&'].includes(leafText(tokens[index - 1]) ?? '')) {
-    return [pattern, { names, from: patternEnd(tokens, index + 1, [';']), to: tokens.length }];
+    return [pattern, { names, from: patternEnd(tokens, index + 1, [';'], budget), to: tokens.length }];
   }
-  const scrutineeEnd = conditionEnd(tokens, patternStop, true);
+  const scrutineeEnd = conditionEnd(tokens, patternStop, true, budget);
   if (scrutineeEnd === undefined) return [pattern];
   const body = isBrace(tokens[scrutineeEnd])
     ? scrutineeEnd
-    : (conditionEnd(tokens, scrutineeEnd, false) ?? tokens.length - 1);
+    : (conditionEnd(tokens, scrutineeEnd, false, budget) ?? tokens.length - 1);
   return [pattern, { names, from: scrutineeEnd, to: body + 1 }];
 }
 
@@ -91,12 +91,13 @@ function letBindings(tokens: Token[], index: number): Binding[] {
  * the body's `{`. A `{ }` after `else` or an operator (`=`, `&&`, `==`, `+`, ...) is an operand of the condition, and
  * one after `if`, `match`, `while`, `for`, `loop` or `unsafe` closes that expression, so neither is the body's.
  */
-function conditionEnd(tokens: Token[], start: number, atChain: boolean): number | undefined {
+function conditionEnd(tokens: Token[], start: number, atChain: boolean, budget?: ExecutionBudget): number | undefined {
   let open = 0;
   for (let at = start + 1; at < tokens.length; at++) {
+    budget?.spend();
     const text = leafText(tokens[at]);
     if (isBrace(tokens[at])) {
-      if (at === start + 1 || startsOperand(tokens, at - 1)) continue;
+      if (at === start + 1 || startsOperand(tokens, at - 1, budget)) continue;
       if (open === 0) return at;
       open--;
     } else if (text && SCRUTINEE_BLOCK_WORDS.has(text)) {
@@ -109,10 +110,10 @@ function conditionEnd(tokens: Token[], start: number, atChain: boolean): number 
 }
 
 /** Whether a `{ }` after this token is an operand: after `else` or an operator, not after an expression's end. */
-function startsOperand(tokens: Token[], index: number): boolean {
+function startsOperand(tokens: Token[], index: number, budget?: ExecutionBudget): boolean {
   const text = leafText(tokens[index]);
   if (text === undefined) return false;
-  if ((text === '>' || text === '>>') && turbofishStart(tokens, index) !== index) return false;
+  if ((text === '>' || text === '>>') && turbofishStart(tokens, index, budget) !== index) return false;
   return BLOCK_OPERAND_PREFIXES.has(text) || (!/^[\w'"]/.test(text) && ![')', ']', '?'].includes(text));
 }
 
@@ -120,20 +121,21 @@ const BLOCK_OPERAND_PREFIXES = new Set(['else', 'const', 'async', 'move', 'if', 
 const SCRUTINEE_BLOCK_WORDS = new Set(['if', 'match', 'while', 'for', 'loop', 'unsafe']);
 
 /** A `for`'s names: in its pattern and its body, not in what it iterates. */
-function forBindings(tokens: Token[], index: number): Binding[] {
+function forBindings(tokens: Token[], index: number, budget?: ExecutionBudget): Binding[] {
   // A `for` is no loop in `impl Trait for Type` or the `for<'a>` of a bound.
-  if (implFor(tokens, index) || leafText(tokens[index + 1]) === '<') return [];
-  const inIndex = patternEnd(tokens, index + 1, ['in', ';']);
+  if (implFor(tokens, index, budget) || leafText(tokens[index + 1]) === '<') return [];
+  const inIndex = patternEnd(tokens, index + 1, ['in', ';'], budget);
   if (leafText(tokens[inIndex]) !== 'in') return [];
-  const names = patternNames(tokens.slice(index + 1, inIndex));
-  const body = conditionEnd(tokens, inIndex, false);
+  const names = patternNames(tokens.slice(index + 1, inIndex), budget);
+  const body = conditionEnd(tokens, inIndex, false, budget);
   const pattern = { names, from: index + 1, to: inIndex };
   return body === undefined ? [pattern] : [pattern, { names, from: body, to: body + 1 }];
 }
 
 /** Whether a `for` is that of an `impl Trait for Type` header: an `impl` before it in the same item. */
-function implFor(tokens: Token[], index: number): boolean {
+function implFor(tokens: Token[], index: number, budget?: ExecutionBudget): boolean {
   for (let at = index - 1; at >= 0; at--) {
+    budget?.spend();
     const token = tokens[at];
     if (leafText(token) === 'impl') return true;
     if (leafText(token) === ';' || (token.kind === 'group' && token.open === '{')) return false;
@@ -145,31 +147,31 @@ function implFor(tokens: Token[], index: number): boolean {
  * A closure's parameters: in the parameter list and the body, an expression up to `,` or `;`, even one that starts with
  * a block (`|x| {x} + x`), unlike a match arm's body, which a block ends.
  */
-function closureBindings(tokens: Token[], open: number, close: number): Binding[] {
+function closureBindings(tokens: Token[], open: number, close: number, budget?: ExecutionBudget): Binding[] {
   const names = new Set<string>();
-  addParamBinders(tokens.slice(open + 1, close), names);
-  const end = patternEnd(tokens, close + 1, [',', ';']);
+  addParamBinders(tokens.slice(open + 1, close), names, budget);
+  const end = patternEnd(tokens, close + 1, [',', ';'], budget);
   return [{ names: [...names], from: open + 1, to: end }];
 }
 
 /** The names each arm of a `match` body binds, in scope in its pattern, guard, and body. */
-function armBindings(tokens: Token[]): Binding[] {
+function armBindings(tokens: Token[], budget?: ExecutionBudget): Binding[] {
   const bindings: Binding[] = [];
   let start = 0;
   while (start < tokens.length) {
-    const arrow = patternEnd(tokens, start, ['=>']);
-    const names = patternNames(tokens.slice(start, patternEnd(tokens, start, ['if'], arrow)));
+    const arrow = patternEnd(tokens, start, ['=>'], budget);
+    const names = patternNames(tokens.slice(start, patternEnd(tokens, start, ['if'], budget, arrow)), budget);
     // An arm's body is a `{ ... }` block or an expression up to the next `,`.
-    const end = isBrace(tokens[arrow + 1]) ? arrow + 2 : patternEnd(tokens, arrow + 1, [',']);
+    const end = isBrace(tokens[arrow + 1]) ? arrow + 2 : patternEnd(tokens, arrow + 1, [','], budget);
     bindings.push({ names, from: start, to: end });
     start = leafText(tokens[end]) === ',' ? end + 1 : end;
   }
   return bindings;
 }
 
-function patternNames(tokens: Token[]): string[] {
+function patternNames(tokens: Token[], budget?: ExecutionBudget): string[] {
   const names = new Set<string>();
-  addPatternBinders(tokens, names);
+  addPatternBinders(tokens, names, budget);
   return [...names];
 }
 
@@ -178,22 +180,30 @@ function isBrace(token: Token | undefined): boolean {
 }
 
 /** Where a pattern starting at `start` ends: at the first of `stops` outside its groups, or at the end. */
-function patternEnd(tokens: Token[], start: number, stops: string[], limit = tokens.length): number {
+function patternEnd(
+  tokens: Token[],
+  start: number,
+  stops: string[],
+  budget?: ExecutionBudget,
+  limit = tokens.length
+): number {
   for (let index = start; index < limit; index++) {
+    budget?.spend();
     if (stops.includes(leafText(tokens[index]) ?? '')) return index;
   }
   return limit;
 }
 
 /** The variables a closure's parameters bind: each one's pattern, up to its type (`x: i32`, `m: HashMap<K, V>`). */
-function addParamBinders(params: Token[], binders: Set<string>): void {
+function addParamBinders(params: Token[], binders: Set<string>, budget?: ExecutionBudget): void {
   let pattern: Token[] = [];
   let inType = false;
   let depth = 0;
+  budget?.spend(params.length);
   for (const token of [...params, undefined]) {
     const text = leafText(token);
     if (token === undefined || (text === ',' && depth === 0)) {
-      addPatternBinders(pattern, binders);
+      addPatternBinders(pattern, binders, budget);
       [pattern, inType] = [[], false];
     } else if (inType) depth += text === '<' ? 1 : text === '>' ? -1 : 0;
     else if (text === ':') inType = true;
@@ -208,10 +218,11 @@ const PATTERN_WORDS = new Set(['_', 'mut', 'ref', 'in', 'if', 'true', 'false', '
  * The variables a pattern of a rule's own code binds: its lowercase names, but not the paths, functions, and
  * constructors they are parts of (`Some(x)`, `S::A`), nor the field names of a struct pattern (`S { a: x }`).
  */
-function addPatternBinders(tokens: Token[], binders: Set<string>): void {
+function addPatternBinders(tokens: Token[], binders: Set<string>, budget?: ExecutionBudget): void {
   for (const [index, token] of tokens.entries()) {
+    budget?.spend(token.kind === 'leaf' ? 1 + token.text.length : 1);
     if (token.kind === 'group') {
-      addPatternBinders(token.tokens, binders);
+      addPatternBinders(token.tokens, binders, budget);
       continue;
     }
     const after = leafText(tokens[index + 1]);
@@ -253,8 +264,11 @@ const FORMAT_MACROS = new Map([
 function renamed(tokens: Token[], outer: Visible, hygiene: Hygiene, context?: GroupContext): Token[] {
   hygiene.budget?.spend(outer.size + tokens.length);
   const visible = new Map(outer);
-  const { bindings, matchBodies } = bindingsIn(tokens);
-  const changes = scopeChanges(context === 'match' ? [...bindings, ...armBindings(tokens)] : bindings);
+  const { bindings, matchBodies } = bindingsIn(tokens, hygiene.budget);
+  const changes = scopeChanges(
+    context === 'match' ? [...bindings, ...armBindings(tokens, hygiene.budget)] : bindings,
+    hygiene.budget
+  );
   const formatIndex = formatPosition(tokens, context);
   const out: Token[] = [];
   for (const [index, token] of tokens.entries()) {
@@ -271,9 +285,10 @@ function renamed(tokens: Token[], outer: Visible, hygiene: Hygiene, context?: Gr
   return out;
 }
 
-function scopeChanges(bindings: Binding[]): Map<number, { name: string; delta: number }[]> {
+function scopeChanges(bindings: Binding[], budget?: ExecutionBudget): Map<number, { name: string; delta: number }[]> {
   const changes = new Map<number, { name: string; delta: number }[]>();
   for (const { names, from, to } of bindings) {
+    budget?.spend(1 + names.length * 2);
     for (const [position, delta] of [
       [from, 1],
       [to, -1],
@@ -379,13 +394,13 @@ function groupContext(tokens: Token[], index: number, hygiene: Hygiene): GroupCo
   const before = leafText(tokens[index - 1]);
   // Generic arguments may end in `>>`, which the lexer keeps one token (`Wrapper::<Vec<i32>> { v }`).
   const closesGenerics = before === '>' || before === '>>';
-  const name = leafText(tokens[closesGenerics ? turbofishStart(tokens, index - 1) - 1 : index - 1]);
+  const name = leafText(tokens[closesGenerics ? turbofishStart(tokens, index - 1, hygiene.budget) - 1 : index - 1]);
   if (
     group.open === '{' &&
     name !== undefined &&
     /^[\p{Lu}]/u.test(name) &&
-    !endsCondition(tokens, index) &&
-    !endsReturnType(tokens, index)
+    !endsCondition(tokens, index, hygiene.budget) &&
+    !endsReturnType(tokens, index, hygiene.budget)
   ) {
     return 'struct';
   }
@@ -399,9 +414,10 @@ function groupContext(tokens: Token[], index: number, hygiene: Hygiene): GroupCo
  * that name (`if s == State::Done { n }`), which Rust reads as a block, not a struct; a `let` pattern before any `=`
  * (`if let State::A { x } = s`) and a `for` pattern before `in` (`for P { x, y } in ps`) are struct patterns.
  */
-function endsCondition(tokens: Token[], index: number): boolean {
+function endsCondition(tokens: Token[], index: number, budget?: ExecutionBudget): boolean {
   let scrutinee = false;
   for (let at = index - 1; at >= 0; at--) {
+    budget?.spend();
     const token = tokens[at];
     // A parenthesized or bracketed part belongs to the scrutinee (`if (v) == B`, `if Some(v) == B`); a block does not.
     if (token.kind === 'group' && token.open !== '{') continue;
@@ -427,9 +443,10 @@ const RETURN_TYPE_STOPS = new Set([';', '=', '=>', ',', '|', '||', 'let']);
  * Whether a `{ }` group follows the return type of a function or closure (`-> W { x }`, `-> Vec<W> { v }`), which makes
  * it a body, not a struct; the type is read back to its `->` across generic arguments and `( )`/`[ ]` groups.
  */
-function endsReturnType(tokens: Token[], index: number): boolean {
+function endsReturnType(tokens: Token[], index: number, budget?: ExecutionBudget): boolean {
   let depth = 0;
   for (let at = index - 1; at >= 0; at--) {
+    budget?.spend();
     const token = tokens[at];
     if (token.kind === 'group' && token.open === '{') return false;
     const text = leafText(token) ?? '';
@@ -442,9 +459,10 @@ function endsReturnType(tokens: Token[], index: number): boolean {
 }
 
 /** Where the `::<` of the generic arguments that the `>` at `close` ends begins (`W::<i32>`), or `close` itself. */
-function turbofishStart(tokens: Token[], close: number): number {
+function turbofishStart(tokens: Token[], close: number, budget?: ExecutionBudget): number {
   let depth = 0;
   for (let index = close; index >= 0; index--) {
+    budget?.spend();
     const text = leafText(tokens[index]);
     depth += text === '>' ? 1 : text === '>>' ? 2 : text === '<' ? -1 : 0;
     if (depth === 0) return leafText(tokens[index - 1]) === '::' ? index - 1 : close;

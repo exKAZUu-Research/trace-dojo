@@ -6,7 +6,7 @@ import type { Item } from './ast';
 import { Checker } from './checker';
 import { evaluateConstants } from './constantEvaluation';
 import { Converter } from './convert';
-import { normalize, setPseudoTypes, Unifier } from './infer';
+import { deepNormalize, normalize, setPseudoTypes, Unifier } from './infer';
 import { ItemCollector, Program, resolveImports } from './items';
 import { boundedType, intoIterItem, intoIterShape, iterationBound } from './iterTypes';
 import { withWrittenNames } from './macroHygiene';
@@ -107,7 +107,7 @@ function projectionType(solver: TraitSolver, type: Type & { kind: 'adt' }): Type
   if (!projection) return undefined;
   const { trait, name } = projection;
   const self = normalize(shallow(type.args[0]));
-  const traitArgs = type.args.slice(1, 1 + trait.params.length).map((arg) => normalize(shallow(arg)));
+  const traitArgs = type.args.slice(1, 1 + trait.params.length).map(deepNormalize);
   const assocArgs = type.args.slice(1 + trait.params.length);
   if (self.kind === 'var') return literalOperatorOutput(trait, name, self, traitArgs);
   const bounds = boundsOf(self);

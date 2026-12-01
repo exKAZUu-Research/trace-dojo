@@ -264,28 +264,45 @@ export function expand(
       if (output.some((token, index) => leafText(token) === '#' && leafText(output[index + 1]) === '!')) {
         throw new MacroError(INNER_ATTRIBUTE_PLACE);
       }
-      return hygienic(output, expansion, (macro) => formatsInput(macro, lookup, new Set()), budget);
+      return hygienic(output, expansion, formatMacroLookup(lookup, budget), budget);
     }
   }
   throw new MacroError(`マクロ ${name}! の規則に、この書き方に合うものがありません。`);
 }
 
-/** Whether a macro may pass its input on to a format string: a format macro, or a user macro whose rules invoke one. */
-function formatsInput(name: string, lookup: (name: string) => MacroRule[] | undefined, seen: Set<string>): boolean {
-  if (isFormatMacro(name)) return true;
-  const rules = lookup(name);
-  if (!rules || seen.has(name)) return false;
-  seen.add(name);
-  return rules.some((rule) => invokedMacros(rule.transcriber).some((macro) => formatsInput(macro, lookup, seen)));
+/** Whether a macro can forward its input to a formatting macro through the current rules. */
+function formatMacroLookup(lookup: ExpansionContext['lookup'], budget?: ExecutionBudget): (name: string) => boolean {
+  const cache = new Map<string, boolean>();
+  return (name) => {
+    const cached = cache.get(name);
+    if (cached !== undefined) return cached;
+    const seen = new Set<string>();
+    const pending = [name];
+    while (pending.length > 0) {
+      budget?.spend();
+      const macro = pending.pop()!;
+      if (isFormatMacro(macro)) {
+        cache.set(name, true);
+        return true;
+      }
+      if (seen.has(macro)) continue;
+      seen.add(macro);
+      for (const rule of lookup(macro) ?? []) addInvokedMacros(rule.transcriber, pending, budget);
+    }
+    cache.set(name, false);
+    return false;
+  };
 }
 
-/** The names of the macros a transcriber invokes (`println` of `println!(...)`). */
-function invokedMacros(parts: Part[]): string[] {
-  return parts.flatMap((part, index) => {
-    if (part.kind === 'group' || part.kind === 'rep') return invokedMacros(part.parts);
-    const before = parts[index - 1];
-    return part.kind === 'token' && part.token.text === '!' && before?.kind === 'token' ? [before.token.text] : [];
-  });
+function addInvokedMacros(parts: Part[], pending: string[], budget?: ExecutionBudget): void {
+  budget?.spend(1 + parts.length);
+  for (const [index, part] of parts.entries()) {
+    if (part.kind === 'group' || part.kind === 'rep') addInvokedMacros(part.parts, pending, budget);
+    else {
+      const before = parts[index - 1];
+      if (part.kind === 'token' && part.token.text === '!' && before?.kind === 'token') pending.push(before.token.text);
+    }
+  }
 }
 
 /** Matches parts against tokens from `start`, binding variables, and gives the position after them, or -1. */

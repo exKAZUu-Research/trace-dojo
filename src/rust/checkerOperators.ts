@@ -4,7 +4,7 @@ import type { Expr, Span } from './ast';
 import type { Checker } from './checker';
 import { isGuardMutBinding, isPlaceExpr, rejectMutTarget, requireMutablePlace } from './checkerPlaces';
 import { collectionKeyTraits } from './collectionBounds';
-import { normalize } from './infer';
+import { deepNormalize, normalize } from './infer';
 import { compileError } from './items';
 import { derefOnce } from './methods';
 import { isRawPointer } from './pointerCoercions';
@@ -20,7 +20,10 @@ import {
   ref,
   REF_STR,
   resolve,
+  sameTraitInputs,
+  sameType,
   shallow,
+  type TraitRef,
   type Type,
   typeToString,
   UNIT,
@@ -130,7 +133,7 @@ export function overloadedOperator(
   describe: string
 ): Type {
   const trait = c.program.traitDef(traitName);
-  const args = operands.map((operand) => normalize(shallow(operand)));
+  const args = operands.map(deepNormalize);
   const ref = { trait, args };
   if (c.solver.implements(self, ref) === 'no') {
     compileError(
@@ -139,8 +142,29 @@ export function overloadedOperator(
     );
   }
   c.require(self, ref, span);
-  c.annotations.operators.set(expr, { fn: trait.methods.get(method)!, typeArgs: [self, ...args] });
+  c.annotations.operators.set(expr, {
+    fn: trait.methods.get(method)!,
+    typeArgs: [self, ...args],
+    borrowsRightForCall: borrowsRightForCall(normalize(shallow(self)), ref),
+  });
   return trait.assocTypes.has('Output') ? projectionOf(trait, 'Output', self, args) : UNIT;
+}
+
+/** With `for<'a> Add<&'a T, Output=T>`, the result may carry borrows from the pointee, but the borrow of it ends at the call. */
+function borrowsRightForCall(self: Type, requested: TraitRef): boolean {
+  if (self.kind !== 'param') return false;
+  return self.param.bounds.some((bound) => {
+    const arg = bound.args[0];
+    const result = bound.assoc?.get('Output');
+    return (
+      sameTraitInputs(bound, requested) &&
+      arg?.kind === 'ref' &&
+      !!arg.lifetime &&
+      !!bound.boundLifetimes?.includes(arg.lifetime) &&
+      !!result &&
+      sameType(result, self)
+    );
+  });
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.

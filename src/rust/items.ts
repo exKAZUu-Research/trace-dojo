@@ -1596,6 +1596,7 @@ export function lowerBound(bound: BoundAst, scope: TypeScope, self: Type | undef
     };
   }
   const ref = resolveTraitPath(bound.path, scope, self);
+  if (bound.boundLifetimes) ref.boundLifetimes = bound.boundLifetimes;
   const isStd = (ref.trait.module as Module | undefined)?.isStd;
   if (['Fn', 'FnMut', 'FnOnce'].includes(ref.trait.name) && isStd) {
     compileError(

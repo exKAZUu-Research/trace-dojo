@@ -9,6 +9,24 @@ import { type FnDef, shallow, type Type } from './types';
 /** How a pattern binds variables: by value, or by a shared or a mutable reference (match ergonomics). */
 export type BindingMode = 'shared' | 'mut' | undefined;
 
+export function borrowsComparisonOperands(expr: Extract<Expr, { kind: 'binary' }>): boolean {
+  if (!['==', '!=', '<', '<=', '>', '>='].includes(expr.op)) return false;
+  const left = normalize(shallow(expr.left.ty!));
+  const right = normalize(shallow(expr.right.ty!));
+  return left.kind !== right.kind || !['int', 'float', 'bool', 'char'].includes(left.kind);
+}
+
+export function relateBinaryOperands(
+  outlives: Outlives,
+  left: Layout,
+  right: Layout,
+  result: Layout,
+  borrowsRightForCall = false
+): void {
+  relate(outlives, left, result);
+  relate(outlives, borrowsRightForCall ? derefLayout(right) : right, result);
+}
+
 /**
  * A pattern that is no binding matches through the references in its type, which make its bindings bind by reference.
  * The type checker gives the parts of a value matched by reference reference types, which no place has.

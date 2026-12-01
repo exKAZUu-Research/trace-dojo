@@ -1,6 +1,5 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import { lifetimeOutlives } from './boundOutlives';
-import { normalize } from './infer';
 import { type AdtDef, childTypes, shallow, type Type, type TypeParam } from './types';
 
 type Adt = Extract<Type, { kind: 'adt' }>;
@@ -133,9 +132,9 @@ function signatureComponents(field: Type): string[] {
     : names;
 }
 
-/** An unresolved associated type may outlive its receiver; only its resolved value can give named components. */
+/** Only equalities supplied by the ADT's own bounds (resolved during lowering) imply outlives predicates here. */
 function outlivesType(type: Type): Type | undefined {
-  const resolved = normalize(shallow(type));
+  const resolved = shallow(type);
   return resolved.kind === 'adt' && resolved.def.projection ? undefined : resolved;
 }
 

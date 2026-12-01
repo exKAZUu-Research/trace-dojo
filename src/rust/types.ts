@@ -283,6 +283,7 @@ export interface TraitDef {
 }
 
 export interface TraitRef {
+  boundLifetimes?: string[];
   trait: TraitDef;
   args: Type[];
   fnSig?: { params: Type[]; ret: Type };
@@ -473,7 +474,7 @@ export function mapChildren(t: Type, f: (child: Type) => Type): Type {
 
 function mapTraitRef(ref: TraitRef, f: (type: Type) => Type): TraitRef {
   return {
-    trait: ref.trait,
+    ...ref,
     args: ref.args.map(f),
     fnSig: ref.fnSig && { params: ref.fnSig.params.map(f), ret: f(ref.fnSig.ret) },
     item: ref.item && f(ref.item),

@@ -115,7 +115,7 @@ export class Annotations {
   readonly letInitializers = new Map<LocalVar, Expr>();
   readonly methods = new Map<Expr, MethodRes>();
   /** Operators on types whose impls of the operator traits (`Add`, `Neg`, `AddAssign`, ...) the program writes. */
-  readonly operators = new Map<Expr, { fn: FnDef; typeArgs: Type[] }>();
+  readonly operators = new Map<Expr, { fn: FnDef; typeArgs: Type[]; borrowsRightForCall?: boolean }>();
   readonly fields = new Map<Expr, FieldRes>();
   readonly coercions = new Map<Expr, Coercion>();
   readonly indexes = new Map<Expr, IndexRes>();

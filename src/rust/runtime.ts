@@ -200,6 +200,16 @@ export class ProcessExit {
   constructor(readonly code: number) {}
 }
 
+export class DoublePanic extends ProcessExit {
+  constructor(
+    readonly first: RustPanic,
+    readonly second: RustPanic,
+    readonly thread: number
+  ) {
+    super(134);
+  }
+}
+
 export class ControlSignal {
   constructor(
     readonly kind: 'break' | 'continue' | 'return',
@@ -325,14 +335,19 @@ export class Runtime implements TracedRuntime<Frame> {
    * borrows as its receiver (`v.into_iter().next()`), which need dropping.
    */
   readonly liveGuards: { release(): void }[] = [];
-  unwinding = false;
-  /** Whether `process::exit` is ending the process, which drops no value of any scope it leaves. */
+  unwinding: RustPanic | undefined;
+  /** Whether process termination skips further drops. */
   exiting = false;
 
   /** Notes what leaves a scope: a panic unwinds it, which poisons a lock its guards hold, and an exit drops nothing. */
   noteLeaving(error: unknown): void {
-    if (isProgramPanic(error)) this.unwinding = true;
-    else if (error instanceof ProcessExit) this.exiting = true;
+    if (isProgramPanic(error)) {
+      if (this.unwinding && this.unwinding !== error) {
+        this.exiting = true;
+        throw new DoublePanic(this.unwinding, error, this.scheduler?.running.at(-1) ?? 1);
+      }
+      this.unwinding = error;
+    } else if (error instanceof ProcessExit) this.exiting = true;
   }
 
   /**

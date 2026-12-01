@@ -1493,7 +1493,7 @@ pub mod collections {
     }
 }
 pub mod mem {
-    pub const fn size_of<T>() -> usize;
+    pub const fn size_of<T: Sized>() -> usize;
     pub const fn swap<T>(x: &mut T, y: &mut T);
     pub const fn replace<T>(dest: &mut T, src: T) -> T;
     pub fn take<T: Default>(dest: &mut T) -> T;
@@ -1574,7 +1574,7 @@ pub mod io {
 }
 pub mod ffi {
     /** A C string: its bytes without the terminating NUL, which no byte inside is. */
-    pub struct CStr;
+    pub struct CStr { inner: [u8] }
     impl CStr {
         pub fn to_bytes(&self) -> &[u8];
         pub fn to_bytes_with_nul(&self) -> &[u8];
@@ -1869,7 +1869,7 @@ pub mod fs {
 }
 pub mod path {
     use super::pseudo::AsPath;
-    pub struct Path { inner: () }
+    pub struct Path { inner: [u8] }
     pub struct PathBuf { inner: () }
     pub struct Display<'a>;
     impl Path {

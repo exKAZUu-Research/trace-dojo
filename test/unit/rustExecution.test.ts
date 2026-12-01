@@ -8821,9 +8821,10 @@ impl Index<(usize, usize)> for Grid { type Output = i32; fn index(&self, (r, c):
 impl IndexMut<(usize, usize)> for Grid { fn index_mut(&mut self, (r, c): (usize, usize)) -> &mut i32 { &mut self.cells[r * self.w + c] } }
 fn total<T: Add<Output = T> + Copy>(items: &[T], zero: T) -> T { let mut acc = zero; for &i in items { acc = acc + i; } acc }
 fn multiply_add<T: Mul<Output = T> + Add<Output = T>>(a: T, b: T, c: T) -> T { a + b * c }
+fn plus_square<T>(a: T, b: T) -> T where T: Mul<Output=T> + Copy, for<'x> T: Add<&'x T,Output=T> { a + &(b*b) }
 fn twice<T>(x: T) -> T::Output where T: Add + Copy { x + x }
 fn main() {
-    println!("{}", multiply_add(2, 3, 4));
+    println!("{} {}", multiply_add(2, 3, 4), plus_square(2, 3));
     let mut a = P { x: 1, y: 2 };
     a += P { x: 1, y: 1 };
     let mut g = Grid { cells: vec![0; 4], w: 2 };
@@ -8835,7 +8836,7 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({
     kind: 'executed',
     stdout:
-      '14\nP { x: 4, y: 6 } P { x: 4, y: 6 } P { x: -2, y: -3 } 8 [0, 0, 8, 0]\nP { x: 4, y: 6 } 3 P { x: 4, y: 6 } 5\n',
+      '14 11\nP { x: 4, y: 6 } P { x: 4, y: 6 } P { x: -2, y: -3 } 8 [0, 0, 8, 0]\nP { x: 4, y: 6 } 3 P { x: 4, y: 6 } 5\n',
   });
 });
 

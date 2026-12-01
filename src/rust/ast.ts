@@ -72,7 +72,7 @@ export interface WherePredicate {
 }
 
 export type BoundAst =
-  | { kind: 'trait'; path: PathAst; span: Span }
+  | { kind: 'trait'; path: PathAst; span: Span; boundLifetimes?: string[] }
   | { kind: 'static'; span: Span }
   | { kind: 'maybeSized'; span: Span }
   /** `capture` marks the `'_` a `use<..>` list stands as, which names what a type captures, not what it outlives. */

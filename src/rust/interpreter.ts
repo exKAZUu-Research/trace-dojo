@@ -23,7 +23,6 @@ import {
   isProgramPanic,
   MOVED,
   OutOfMemory,
-  ProcessExit,
   type Runtime,
   RustPanic,
   StackOverflow,
@@ -280,12 +279,10 @@ export class Interpreter implements CallSupport {
     runtime.pushFrame(frame);
     const guards = runtime.liveGuards.length;
     let result: Value | undefined;
-    let exiting = false;
     try {
       runtime.withRoots(args, () => compiled.bind(frame, args));
       result = compiled.body(frame);
     } catch (error) {
-      exiting = error instanceof ProcessExit;
       // A panic leaving the body from its tail (`v.get(10).unwrap()`) unwinds as one from a statement does, which the
       // guards released below see (a `MutexGuard` poisons its lock).
       runtime.noteLeaving(error);
@@ -297,7 +294,7 @@ export class Interpreter implements CallSupport {
         // go first (edition 2024), then the body's variables, then the parameters; `process::exit` drops nothing.
         options?.onEnd?.(frame, result);
         runtime.releaseGuards(frame, guards, result);
-        if (!exiting && runtime.dropper) dropFrameLocals(runtime.dropper, frame, compiled);
+        if (!runtime.exiting && runtime.dropper) dropFrameLocals(runtime.dropper, frame, compiled);
       } finally {
         runtime.popFrame();
         if (compiled.info.isAtomic) runtime.steps.completeAtomicCall();

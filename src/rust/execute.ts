@@ -8,6 +8,7 @@ import { Interpreter } from './interpreter';
 import { compileError, type Module } from './items';
 import {
   ControlSignal,
+  DoublePanic,
   FmtFailure,
   type Frame,
   OutOfMemory,
@@ -31,9 +32,10 @@ export function executeRustProgram(source: string, input?: ProgramInput): Progra
   }
 }
 
-export function describePanic(panic: RustPanic, notesBacktrace = true): string {
+export function describePanic(panic: RustPanic, notesBacktrace = true, thread = 1): string {
   const note = notesBacktrace ? '\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace' : '';
-  return `thread 'main' (1) panicked at ${panic.location()}:\n${panic.message}${note}`;
+  const name = thread === 1 ? 'main' : '<unnamed>';
+  return `thread '${name}' (${thread}) panicked at ${panic.location()}:\n${panic.message}${note}`;
 }
 
 /**
@@ -93,6 +95,15 @@ function describeMainResult(interp: Interpreter, result: Value, type: Type): str
 }
 
 function describeUncaught(error: unknown, notesBacktrace: boolean): string | undefined {
+  if (error instanceof DoublePanic) {
+    const first = describePanic(error.first, notesBacktrace, error.thread);
+    const second = describePanic(error.second, false, error.thread);
+    return `${first}
+
+${second}
+panic in a destructor during cleanup
+thread caused non-unwinding panic. aborting.`;
+  }
   if (error instanceof ProcessExit) return undefined;
   if (error instanceof UnsupportedAtRun) compileError(error.span, error.message);
   if (error instanceof RustPanic) return describePanic(error, notesBacktrace);

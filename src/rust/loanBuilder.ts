@@ -28,6 +28,7 @@ import {
 import { guardLoans } from './loanGuards';
 import {
   type BindingMode,
+  borrowsComparisonOperands,
   derefCoercedLayout,
   derefCoercedPlace,
   derefProjection,
@@ -36,6 +37,7 @@ import {
   reborrowedPointeeLayout,
   refTarget,
   relateArrayBorrow,
+  relateBinaryOperands,
   storedElement,
   tupleElem,
   variantOf,
@@ -908,17 +910,21 @@ export class LoanBuilder {
       this.join([skip, this.current]);
       return undefined;
     }
-    const isComparison = ['==', '!=', '<', '<=', '>', '>='].includes(expr.op);
-    const left = normalize(shallow(expr.left.ty!));
-    const right = normalize(shallow(expr.right.ty!));
-    const primitive = ['int', 'float', 'bool', 'char'];
-    const byReference = isComparison && !(left.kind === right.kind && primitive.includes(left.kind));
+    const byReference = borrowsComparisonOperands(expr);
     const operand = (e: Expr): Value => {
       const place = byReference ? this.place(e) : undefined;
       return place ? this.borrow(place, false, e.span, e.ty).value : this.value(e);
     };
     const values = [operand(expr.left), operand(expr.right)];
-    return this.aggregate(values, expr.ty, (layout) => layout);
+    const result = this.callPoint(expr, values, []);
+    relateBinaryOperands(
+      this.outlives,
+      this.layout(values[0]),
+      this.layout(values[1]),
+      this.layout(result),
+      this.annotations.operators.get(expr)?.borrowsRightForCall
+    );
+    return result;
   }
 
   private assign(expr: Extract<Expr, { kind: 'assign' | 'compoundAssign' }>): void {

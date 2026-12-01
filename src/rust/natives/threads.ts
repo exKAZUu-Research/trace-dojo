@@ -140,7 +140,7 @@ export class Scheduler {
     thread.state = 'running';
     this.running.push(thread.id);
     const parentUnwinding = ctx.runtime.unwinding;
-    ctx.runtime.unwinding = false;
+    ctx.runtime.unwinding = undefined;
     try {
       thread.complete('done', thread.run());
     } catch (error) {
@@ -299,7 +299,7 @@ function lock(ctx: NativeContext, target: CellBox, mutable: boolean): Value {
   target.holders.push(current);
   threads.locks.add(target);
   const { runtime } = ctx;
-  const guard = new BorrowGuard(target, mutable, () => runtime.unwinding, current);
+  const guard = new BorrowGuard(target, mutable, () => Boolean(runtime.unwinding), current);
   runtime.liveGuards.push(guard);
   return target.poisoned ? err(ctx, poisonError(ctx, guard)) : ok(ctx, guard);
 }

@@ -412,7 +412,7 @@ export class Converter extends ExpressionConverter {
       const type = left.type === 'higher_ranked_trait_bound' ? this.field(left, 'type') : left;
       generics.where.push({
         type: this.type(type),
-        bounds: bounds ? this.bounds(bounds) : [],
+        bounds: bounds ? this.bounds(bounds).map((bound) => bindLifetimes(left, bound)) : [],
         span: this.span(predicate),
       });
     }
@@ -468,7 +468,7 @@ export class Converter extends ExpressionConverter {
       }
       case 'higher_ranked_trait_bound': {
         // `for<'a> F: Fn(&'a T)`: the bound holds for every lifetime, which the borrow checker's own rules give.
-        return this.bound(this.field(node, 'type'));
+        return bindLifetimes(node, this.bound(this.field(node, 'type')));
       }
       case 'use_bounds': {
         if (!this.captureLists) return unavailable(span, '戻り値の型の外の use<...> の境界');
@@ -1083,4 +1083,12 @@ function elidesLifetime(parameters: Node, generics: string[]): boolean {
 
 function unnamed(node: Node): boolean {
   return !node.namedChildren.some((child) => child.type === 'lifetime');
+}
+
+function bindLifetimes(node: Node, bound: BoundAst): BoundAst {
+  if (bound.kind !== 'trait' || node.type !== 'higher_ranked_trait_bound') return bound;
+  const parameters = node.childForFieldName('type_parameters');
+  const names =
+    parameters?.descendantsOfType('lifetime_parameter').map((param) => param.childForFieldName('name')!.text) ?? [];
+  return { ...bound, boundLifetimes: [...names, ...(bound.boundLifetimes ?? [])] };
 }

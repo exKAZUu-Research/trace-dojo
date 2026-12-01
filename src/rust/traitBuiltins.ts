@@ -431,7 +431,7 @@ export function builtinImplements(solver: TraitSolver, t: Type, ref: TraitRef): 
 function sized({ solver, t, all }: Goal): Answer {
   if (t.kind === 'tuple') return all(t.elems);
   if (t.kind === 'array') return all([t.elem]);
-  if (t.kind === 'adt' && !t.def.builtin && t.def.kind === 'struct') {
+  if (t.kind === 'adt' && t.def.kind === 'struct' && (!t.def.builtin || ['Path', 'CStr'].includes(t.def.builtin))) {
     const tail = t.def.variants[0]?.fields.at(-1)?.type;
     if (!tail) return 'yes';
     const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
