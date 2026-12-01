@@ -183,6 +183,7 @@ define({
   'Deref::deref': ([self], ctx) => {
     // A `Box` is its value, and a `Vec` or `String` is its slice or `str`, so a reference to it is one to that.
     const type = normalize(shallow(ctx.typeArgs[0]));
+    if (type.kind === 'ref') return type.mutable ? placeOf(self).get() : self;
     if (type.kind === 'adt' && type.def.builtin === 'Pin') return pinnedDeref(ctx, self, type.args[0], false);
     if (isTransparent(ctx.typeArgs[0])) return self;
     const target = deref(self);
@@ -192,6 +193,7 @@ define({
   },
   'DerefMut::deref_mut': ([self], ctx) => {
     const type = normalize(shallow(ctx.typeArgs[0]));
+    if (type.kind === 'ref') return placeOf(self).get();
     if (type.kind === 'adt' && type.def.builtin === 'Pin') return pinnedDeref(ctx, self, type.args[0], true);
     if (isTransparent(ctx.typeArgs[0])) return self;
     const target = deref(self);

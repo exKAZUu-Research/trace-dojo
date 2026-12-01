@@ -9958,3 +9958,17 @@ fn main() {
     finalFiles: { 'note.txt': 'abz' },
   });
 });
+
+test('explicit Deref and DerefMut calls on references preserve the referenced place', () => {
+  const program = `use std::ops::{Deref, DerefMut};
+fn main() {
+    let mut x = 4;
+    let shared = &x;
+    println!("{}", <&i32 as Deref>::deref(&shared));
+    let mut r = &mut x;
+    println!("{}", <&mut i32 as Deref>::deref(&r));
+    *<&mut i32 as DerefMut>::deref_mut(&mut r) += 3;
+    println!("{}", x);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4\n4\n7\n' });
+});
