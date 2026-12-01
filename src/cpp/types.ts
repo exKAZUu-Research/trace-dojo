@@ -237,8 +237,15 @@ export interface FunctionInfo {
   isTemplate?: boolean;
   /** The function template a template's pattern declares, whose `instantiate` makes its instances. */
   templatePattern?: { node: Syntax | undefined };
-  /** How specialized a function template's parameter types are, which partial ordering prefers more of. */
-  templateSpecificity?: number;
+  /** What partial ordering compares a function template's instance by (C++20 [temp.func.order]). */
+  templateOrder?: {
+    /** How specialized the parameter types are, which partial ordering prefers more of. */
+    readonly specificity: number;
+    /** The parameter types as written, with the template's parameters named by position. */
+    readonly signature: string;
+    /** The constraints as written, with the template's parameters named by position, or empty when there are none. */
+    readonly constraints: string;
+  };
   /** Compiles a template instance's body the first time the program uses it. */
   lazyCompile?: () => void;
   /** The bindings of the template parameters the function's declaration and body see. */

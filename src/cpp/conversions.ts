@@ -602,6 +602,41 @@ function compareQualificationTargets(first: Type | undefined, second: Type | und
   return firstToSecond ? 1 : -1;
 }
 
+/**
+ * Orders two function templates' instances that their calls' conversions tie (C++20 [temp.func.order]): the more
+ * specialized parameter types, then, between parameter lists alike, a constrained template over an unconstrained one.
+ */
+export function compareTemplates(a: FunctionInfo, b: FunctionInfo): number {
+  const left = a.templateOrder ?? UNORDERED_TEMPLATE;
+  const right = b.templateOrder ?? UNORDERED_TEMPLATE;
+  if (left.specificity !== right.specificity) return Math.sign(left.specificity - right.specificity);
+  if (left.signature !== right.signature || (left.constraints === '') === (right.constraints === '')) return 0;
+  return left.constraints === '' ? -1 : 1;
+}
+
+const UNORDERED_TEMPLATE = { specificity: 0, signature: '', constraints: '' };
+
+/** The feature that choosing between templates by the subsumption of their constraints is. */
+export const SUBSUMPTION = '制約の包含による関数テンプレートの選択';
+
+/**
+ * Whether the best candidates of a call include function templates with parameter lists alike that only their
+ * different constraints could order, by the subsumption of constraints, which the interpreter leaves out.
+ */
+export function needsSubsumption(best: readonly FunctionInfo[]): boolean {
+  return best.some((a) =>
+    best.some(
+      (b) =>
+        a.templateOrder !== undefined &&
+        b.templateOrder !== undefined &&
+        a.templateOrder.signature === b.templateOrder.signature &&
+        a.templateOrder.constraints !== '' &&
+        b.templateOrder.constraints !== '' &&
+        a.templateOrder.constraints !== b.templateOrder.constraints
+    )
+  );
+}
+
 /** The candidate better than every other, or undefined when none or several are best. */
 export function bestOf<T>(candidates: T[], compare: (a: T, b: T) => number): T | undefined {
   let best: T | undefined;
@@ -609,4 +644,9 @@ export function bestOf<T>(candidates: T[], compare: (a: T, b: T) => number): T |
   if (!best) return undefined;
   const found = best;
   return candidates.every((other) => other === found || compare(found, other) > 0) ? found : undefined;
+}
+
+/** The candidates no other candidate is better than. */
+export function unbeaten<T>(candidates: T[], compare: (a: T, b: T) => number): T[] {
+  return candidates.filter((candidate) => candidates.every((other) => compare(candidate, other) >= 0));
 }

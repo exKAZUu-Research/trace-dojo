@@ -15,6 +15,12 @@ template <HasSize C> std::size_t sizeOf(const C& c) { return c.size(); }
 template <class T> void moves(T) { if constexpr (requires { requires std::movable<T>; }) std::cout << "movable "; }
 template <std::invocable<int> F> int callWith(F f) { return f(4); }
 template <class T> concept Value = std::regular<T>;
+template <class T> const char* sized(const T&) { return "unsized"; }
+template <HasSize T> const char* sized(const T&) { return "sized"; }
+const char* number(auto) { return "any"; }
+const char* number(std::integral auto) { return "integral"; }
+template <class T> const char* small(T) { return "any"; }
+template <class T> const char* small(T) requires Small<T> { return "small"; }
 template <class T> requires Addable<T> && (sizeof(T) >= 4) T add(T a, T b) { return a + b; }
 int main() {
   std::cout << half(7) << " " << half(7.0) << "\n";
@@ -25,6 +31,8 @@ int main() {
   std::cout << Small<char> << Small<int> << Addable<std::string> << HasSize<int> << std::same_as<int, int> << "\n";
   std::cout << std::copy_constructible<std::string> << std::copy_constructible<std::unique_ptr<int>> << "\n";
   moves(1);
+  std::cout << sized(std::string("x")) << " " << sized(1) << " " << number(1) << " " << number(1.5) << " " << small('a')
+            << " " << small(1) << "\n";
   std::cout << callWith([](int x) { return x * 2; }) << " " << Value<int> << Value<std::unique_ptr<int>>
             << std::movable<std::unique_ptr<int>> << std::copyable<std::unique_ptr<int>>
             << std::predicate<bool (*)(int), int> << std::assignable_from<int&, int> << "\n";

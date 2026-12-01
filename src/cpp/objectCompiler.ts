@@ -4,11 +4,15 @@ import {
   bestOf,
   classLocation,
   compareSequences,
+  compareTemplates,
   type ConversionHost,
   type ConversionSequence,
   convertArithmetic,
   implicitConversion,
+  needsSubsumption,
   Rank,
+  SUBSUMPTION,
+  unbeaten,
 } from './conversions';
 import { CppException, CppRuntimeError } from './errors';
 import {
@@ -738,10 +742,12 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   }
 
   protected chooseOverload(description: string, viable: MatchingOverload[], row: number): Resolved | undefined {
-    const best = bestOf(viable, (a, b) => this.compareCandidates(a, b));
-    if (!best && viable.length > 1)
-      return this.error(row, `${description} の呼び出しに合うものが複数あり、どれを呼ぶのか決まりません。`);
-    return best;
+    const compare = (a: MatchingOverload, b: MatchingOverload): number => this.compareCandidates(a, b);
+    const best = bestOf(viable, compare);
+    if (best || viable.length <= 1) return best;
+    if (needsSubsumption(unbeaten(viable, compare).map((candidate) => candidate.fn)))
+      return this.unsupported(row, SUBSUMPTION);
+    return this.error(row, `${description} の呼び出しに合うものが複数あり、どれを呼ぶのか決まりません。`);
   }
 
   matchingOverloads(
@@ -857,8 +863,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     if (aBetter !== bBetter) return aBetter ? 1 : -1;
     if (aBetter && bBetter) return 0;
     if (a.fn.isTemplate !== b.fn.isTemplate) return a.fn.isTemplate ? -1 : 1;
-    // Between two function templates, the more specialized one wins (C++20 [temp.func.order]).
-    return Math.sign((a.fn.templateSpecificity ?? 0) - (b.fn.templateSpecificity ?? 0));
+    return compareTemplates(a.fn, b.fn);
   }
 
   /**

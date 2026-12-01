@@ -313,6 +313,17 @@ int main() { return f<int>(); }`;
   });
 });
 
+test('rejects choosing between differently constrained templates by subsumption', () => {
+  const program = `#include <concepts>
+template <std::integral T> int h(T) { return 1; }
+template <class T> requires std::integral<T> && (sizeof(T) == 4) int h(T) { return 2; }
+int main() { return h(1); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: '制約の包含による関数テンプレートの選択は、この採点環境では使えません。' }],
+  });
+});
+
 test.each(['Derived()', 'make()'])('a reference cannot bind to an inaccessible base of %s', (source) => {
   const program = `struct Base {};
 class Derived : private Base {};

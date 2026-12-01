@@ -2794,7 +2794,7 @@ export class Compiler extends CoroutineCompiler {
       fn.access = info.access;
       fn.isTemplate = true;
       fn.isInline = true;
-      fn.templateSpecificity = parameterSpecificity(node);
+      fn.templateOrder = templateOrder(info, node);
       this.checkTrailingDefaults(fn.params);
       this.bindDefaultArguments(fn);
       if (node.type === 'function_definition') {
@@ -4983,6 +4983,19 @@ function parameterSignature(node: Syntax, templateParameters: readonly TemplateP
       return positionalText(`${isConst}${type}${shape}`, templateParameters).replaceAll(/\s+/g, '');
     })
     .join(',');
+}
+
+/** What partial ordering compares a function template's instance by. */
+function templateOrder(info: FunctionTemplateInfo, node: Syntax): NonNullable<FunctionInfo['templateOrder']> {
+  const constraints = [...info.constraints, ...info.parameters.map((parameter) => parameter.constraint)]
+    .filter((constraint): constraint is Syntax => constraint !== undefined)
+    .map((constraint) => constraint.text)
+    .join('|');
+  return {
+    specificity: parameterSpecificity(node),
+    signature: parameterSignature(node, info.parameters),
+    constraints: positionalText(constraints, info.parameters).replaceAll(/\s+/g, ''),
+  };
 }
 
 /** How much a function template's parameter types constrain their arguments: pointers, arrays, and instances. */

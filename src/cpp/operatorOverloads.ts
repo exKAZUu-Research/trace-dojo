@@ -1,5 +1,14 @@
 import { CompileError } from '../interpreter/diagnostics';
-import { compareSequences, type ConversionSequence, Rank } from './conversions';
+import {
+  bestOf,
+  compareSequences,
+  compareTemplates,
+  type ConversionSequence,
+  needsSubsumption,
+  Rank,
+  SUBSUMPTION,
+  unbeaten,
+} from './conversions';
 import { constantExpr, type Expr } from './expr';
 import type { ExpressionCompiler } from './expressionCompiler';
 import type { MatchingOverload } from './objectCompiler';
@@ -46,9 +55,12 @@ export function overloadedOperator(
     }
   }
   if (candidates.length === 0) return undefined;
-  const best = bestCandidate(candidates);
-  if (!best)
+  const best = bestOf(candidates, compareCandidates);
+  if (!best) {
+    if (needsSubsumption(unbeaten(candidates, compareCandidates).map((candidate) => candidate.match.fn)))
+      return compiler.unsupported(row, SUBSUMPTION);
     return compiler.error(row, `演算子 ${symbol} の呼び出しに合うものが複数あり、どれを呼ぶのか決まりません。`);
+  }
   const { fn } = best.match;
   const isExact = best.sequences.every((sequence) => !sequence || sequence.rank < Rank.UserDefined);
   if (fn.isDeleted) compiler.error(row, `削除された関数 ${fn.displayName} は呼び出せません。`);
@@ -75,27 +87,20 @@ export function hasUserType(type: Type): boolean {
   return type.kind === 'class' || (type.kind === 'int' && type.enumeration !== undefined);
 }
 
-function bestCandidate(candidates: Candidate[]): Candidate | undefined {
-  const compare = (a: Candidate, b: Candidate): number => {
-    let aBetter = false;
-    let bBetter = false;
-    for (const [index, left] of a.sequences.entries()) {
-      const right = b.sequences[index];
-      if (!left || !right) continue;
-      const order = compareSequences(left, right);
-      if (order > 0) aBetter = true;
-      if (order < 0) bBetter = true;
-    }
-    if (aBetter !== bBetter) return aBetter ? 1 : -1;
-    if (aBetter) return 0;
-    if (a.match.fn.isTemplate !== b.match.fn.isTemplate) return a.match.fn.isTemplate ? -1 : 1;
-    return Math.sign((a.match.fn.templateSpecificity ?? 0) - (b.match.fn.templateSpecificity ?? 0));
-  };
-  let best: Candidate | undefined;
-  for (const candidate of candidates) if (!best || compare(candidate, best) > 0) best = candidate;
-  if (!best) return undefined;
-  const found = best;
-  return candidates.every((other) => other === found || compare(found, other) > 0) ? found : undefined;
+function compareCandidates(a: Candidate, b: Candidate): number {
+  let aBetter = false;
+  let bBetter = false;
+  for (const [index, left] of a.sequences.entries()) {
+    const right = b.sequences[index];
+    if (!left || !right) continue;
+    const order = compareSequences(left, right);
+    if (order > 0) aBetter = true;
+    if (order < 0) bBetter = true;
+  }
+  if (aBetter !== bBetter) return aBetter ? 1 : -1;
+  if (aBetter) return 0;
+  if (a.match.fn.isTemplate !== b.match.fn.isTemplate) return a.match.fn.isTemplate ? -1 : 1;
+  return compareTemplates(a.match.fn, b.match.fn);
 }
 
 /**

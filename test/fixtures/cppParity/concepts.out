@@ -4,4 +4,5 @@ int:3 float:2.5
 3 5
 10001
 10
-movable 8 101011
+movable sized unsized integral any small any
+8 101011
