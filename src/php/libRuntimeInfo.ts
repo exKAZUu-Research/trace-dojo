@@ -404,6 +404,7 @@ defineFunction('password_verify(string $password, string $hash): bool', ({ args 
 });
 
 defineFunction('password_get_info(string $hash): array', ({ args }) => {
+  if (/^\$argon2id?\$/.test(args[0] as string)) throw new UnsupportedFeatureError('bcrypt 以外のパスワードのハッシュ');
   const match = BCRYPT_HASH.exec(args[0] as string);
   const info = new PhpArray();
   const options = new PhpArray();
