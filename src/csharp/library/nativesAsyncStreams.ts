@@ -149,16 +149,16 @@ export function passEnumeratorToken(call: NativeCall, state: IteratorState, toke
 
 const LIST_ASYNC = 'System.Linq.Internal.ListAsyncEnumerable';
 
-/** The position of a ListAsyncEnumerable in its values, and the tokens that cancel reading them. */
+/**
+ * The position of a ListAsyncEnumerable in its values, and the tokens that cancel reading them: the stream's own, and
+ * an enumerator's from its `GetAsyncEnumerator` call.
+ */
 class ListAsyncState {
   index = -1;
-  readonly tokens: (CsObject | undefined)[];
   constructor(
     readonly values: readonly Value[],
-    token: Value
-  ) {
-    this.tokens = [tokenSource(token)];
-  }
+    readonly tokens: readonly (CsObject | undefined)[]
+  ) {}
 
   references(): readonly Value[] {
     return this.values;
@@ -173,7 +173,7 @@ export function listAsyncEnumerable(
   token: Value
 ): CsObject {
   const stream = new CsObject(libraryType(call, LIST_ASYNC, [elementType]), []);
-  stream.native = new ListAsyncState(values, token);
+  stream.native = new ListAsyncState(values, [tokenSource(token)]);
   return stream;
 }
 
@@ -199,9 +199,13 @@ function doneValueTask(call: NativeCall, result: Value, resultType?: Type, cance
 }
 
 defineNatives({
+  // Each enumeration reads the values from the start, independently of the others.
   [`${LIST_ASYNC}\`1.GetAsyncEnumerator`]: (_call, receiver, [token]) => {
-    listStateOf(receiver).tokens.push(tokenSource(token as Value));
-    return receiver;
+    const stream = receiver as CsObject;
+    const { values, tokens } = listStateOf(stream);
+    const enumerator = new CsObject(stream.type, []);
+    enumerator.native = new ListAsyncState(values, [tokens[0], tokenSource(token as Value)]);
+    return enumerator;
   },
   [`${LIST_ASYNC}\`1.get_Current`]: (_call, receiver) => {
     const state = listStateOf(receiver);
