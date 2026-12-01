@@ -889,8 +889,8 @@ export class FlowAnalyzer {
   }
 
   /**
-   * Reports a field read or store of a struct local that a suspension took away as a use of the local across it, and
-   * tells whether it did.
+   * Reports a field read, or a deconstruction into a field, of a struct local that a suspension took away as a use of
+   * the local across it, and tells whether it did.
    */
   private usesSuspended(local: LocalSymbol, state: State, row: number): boolean {
     if (!this.suspended.has(local) || isAssigned(state, local)) return false;
@@ -965,7 +965,11 @@ export class FlowAnalyzer {
     return current;
   }
 
-  private assignTarget(target: BoundLValue, state: State): State {
+  /**
+   * The state after assigning a target. A store to a field of a struct local a suspension took away is no use of it,
+   * except as a deconstruction's target, which Roslyn reports as one (CS4007).
+   */
+  private assignTarget(target: BoundLValue, state: State, isDeconstruction = false): State {
     if (target.kind === 'local' && target.local.isRefLocal) {
       // Assigning a ref local writes through the reference, which it uses.
       this.read(target.local, state, target.row);
@@ -974,7 +978,7 @@ export class FlowAnalyzer {
     if (target.kind === 'local') return assign(state, target.local);
     if (target.kind === 'field' && target.receiver.kind === 'local' && isStructLocal(target.receiver.local)) {
       const local = target.receiver.local;
-      if (this.usesSuspended(local, state, target.row)) return state;
+      if (isDeconstruction && this.usesSuspended(local, state, target.row)) return state;
       const assigned = assign(state, this.fieldOf(local, target.field));
       return this.fieldsAssigned(local, assigned) ? assign(assigned, local) : assigned;
     }
@@ -983,7 +987,7 @@ export class FlowAnalyzer {
 
   private deconstructTargets(targets: BoundDeconstructTarget, state: State): State {
     if (targets.kind === 'single')
-      return targets.target ? this.assignTarget(targets.target, this.targetPrefix(targets.target, state)) : state;
+      return targets.target ? this.assignTarget(targets.target, this.targetPrefix(targets.target, state), true) : state;
     let current = state;
     for (const element of targets.elements) current = this.deconstructTargets(element, current);
     return current;
