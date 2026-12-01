@@ -1674,6 +1674,16 @@ export class Shell implements ArithmeticHost {
     run: () => number
   ): number {
     if (assignments.length === 0) return this.withRedirects(redirects, run);
+    // Without redirections the values are bound as they are expanded, in one scope charged once.
+    if (redirects.length === 0) {
+      const scopeIndex = this.store.pushTemporaryScope();
+      try {
+        for (const assignment of assignments) this.bindPrefixAssignment(scopeIndex, assignment);
+        return run();
+      } finally {
+        this.store.popTemporaryScope(scopeIndex);
+      }
+    }
     const values = this.expandPrefixes(assignments);
     return this.withRedirects(redirects, () => {
       const scopeIndex = this.store.pushTemporaryScope();
