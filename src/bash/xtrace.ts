@@ -1,6 +1,6 @@
 import type { Statement } from './ast';
 import { rejectControlVariable, rejectUnsupportedFeature } from './capabilities';
-import { ansicQuote, ansicShouldQuote, singleQuote } from './quoting';
+import { ansicQuote, ansicShouldQuote, containsShellMetas, singleQuote } from './quoting';
 import type { Shell } from './shell';
 
 /** What `set -x` prints before a command when `PS4` is unset. */
@@ -15,7 +15,8 @@ export function traceLine(shell: Shell, text: string): void {
   const ps4 = shell.store.readScalar('PS4') ?? DEFAULT_PS4;
   // Bash expands `PS4` like a prompt, whose escapes and expansions this environment does not provide.
   if (/[\\$`]/.test(ps4)) rejectUnsupportedFeature('PS4 の展開');
-  const prefix = ps4 === '' ? '' : `${ps4[0].repeat(shell.traceLevel)}${ps4.slice(1)}`;
+  const [first = '', ...rest] = ps4;
+  const prefix = `${first.repeat(shell.traceLevel)}${rest.join('')}`;
   shell.fd2.write(`${prefix}${text}\n`);
 }
 
@@ -37,17 +38,6 @@ function quoteTraceWord(word: string): string {
   if (word === '') return "''";
   if (ansicShouldQuote(word)) return ansicQuote(word);
   return containsShellMetas(word) ? singleQuote(word) : word;
-}
-
-/** Whether a word holds a character Bash's `sh_contains_shell_metas` lists, which the trace quotes. */
-function containsShellMetas(word: string): boolean {
-  for (let i = 0; i < word.length; i++) {
-    const c = word[i];
-    if (' \t\n\'"\\|&;()<>!{}*[?]^$`'.includes(c)) return true;
-    if (c === '~' && (i === 0 || word[i - 1] === '=' || word[i - 1] === ':')) return true;
-    if (c === '#' && i === 0) return true;
-  }
-  return false;
 }
 
 /**
