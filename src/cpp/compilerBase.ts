@@ -992,11 +992,11 @@ export abstract class CompilerBase {
       case 'abstract_array_declarator': {
         if (base.kind === 'reference') return this.error(declarator.row, '参照の配列は作れません。');
         if (base.kind === 'void') return this.error(declarator.row, 'void の配列は作れません。');
+        if (base.kind === 'array' && base.variableLength)
+          return this.unsupported(declarator.row, '内側の大きさが定数でない多次元配列');
         if (base.kind === 'array' && base.length === undefined)
           return this.error(declarator.row, '多次元配列の内側の大きさを書いてください。');
         if (hasAuto(base)) return this.error(declarator.row, '配列の要素の型を auto で書くことはできません。');
-        if (base.kind === 'array' && base.variableLength)
-          return this.unsupported(declarator.row, '内側の大きさが定数でない多次元配列');
         const size = fieldOf(declarator, 'size');
         const variableLength = size && this.allowsVariableLength ? this.variableLengthOf(size) : undefined;
         if (variableLength) return this.applyInner({ kind: 'array', of: base, variableLength }, declarator);
