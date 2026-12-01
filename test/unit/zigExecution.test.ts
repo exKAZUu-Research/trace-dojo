@@ -1206,6 +1206,24 @@ test('inline loop break and else results use destructuring destination types', (
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '1 true|2 false|' });
 });
 
+test('a one-branch if can supply a destructuring value only when its branch is known to be reached', () => {
+  const source = `const std = @import("std");
+fn run(flag: bool) void {
+    var a: u8 = 0;
+    var b: u8 = 0;
+    a, b = if (flag) .{1, 2};
+    std.debug.print("{d} {d}", .{a, b});
+}
+pub fn main() void { run(true); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'compileError' });
+  expect(
+    executeProgram('zig', source.replace('flag: bool', '_: bool').replace('if (flag)', 'if (false)'))
+  ).toMatchObject({ kind: 'compileError' });
+  expect(
+    executeProgram('zig', source.replace('flag: bool', '_: bool').replace('if (flag)', 'if (true)'))
+  ).toMatchObject({ kind: 'executed', stderr: '1 2' });
+});
+
 test('copies destructured arrays, inline loop values, and optional return payloads', () => {
   expect(
     executeProgram(

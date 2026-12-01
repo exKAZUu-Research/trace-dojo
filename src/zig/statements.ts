@@ -1067,7 +1067,7 @@ export abstract class StatementCompiler extends CallCompiler {
   private forwardDestructureResult(statement: Destructure, places: DestructurePlaces): TExpr | undefined {
     if (statement.targets.some((target) => target.declaration)) return undefined;
     const payloads: Expression[] = [];
-    const results = resultLocationLeaves(statement.value, () => this.spendCompilation(), payloads);
+    const results = resultLocationLeaves(statement.value, () => this.spendCompilation(), { payloads });
     if (results.length <= 1 && results[0] === unwrapParens(statement.value)) return undefined;
     if (!results.some((result) => result.kind === 'arrayInit' && !result.type)) return undefined;
     const previous = this.destructureResults;
@@ -4702,17 +4702,21 @@ function comptimeTraceRow(frame: Frame, trace: ComptimeTraceSite, row: number | 
   return frame.runtime.frames[0]?.callRow ?? frame.callRow;
 }
 
-function resultLocationLeaves(expression: Expression, spend: () => void, payloads?: Expression[]): Expression[] {
+function resultLocationLeaves(
+  expression: Expression,
+  spend: () => void,
+  context: { discard?: boolean; payloads?: Expression[] }
+): Expression[] {
   const value = unwrapParens(expression);
-  const leaves = (child: Expression): Expression[] => resultLocationLeaves(child, spend, payloads);
-  if (value.kind === 'if') return resultOperands(value).flatMap(leaves);
+  const leaves = (child: Expression): Expression[] => resultLocationLeaves(child, spend, context);
+  if (value.kind === 'if' && (value.otherwise || context.discard)) return resultOperands(value).flatMap(leaves);
   if (value.kind === 'switch') return value.cases.flatMap((each) => leaves(each.body));
   if (value.kind === 'block' && value.label) return breakValues(value, value.label.name, false, spend).flatMap(leaves);
   if (value.kind === 'while' || value.kind === 'for') {
     return [...breakValues(value.body, value.label?.name, true, spend), ...resultOperands(value)].flatMap(leaves);
   }
   if (value.kind === 'catch' || (value.kind === 'binary' && value.operator === 'orelse')) {
-    payloads?.push(value);
+    context.payloads?.push(value);
     return resultOperands(value).flatMap(leaves);
   }
   return [value];
@@ -4725,7 +4729,7 @@ function collectOrderedInitializers(
   spend: () => void,
   discard: boolean
 ): void {
-  for (const leaf of resultLocationLeaves(expression, spend)) {
+  for (const leaf of resultLocationLeaves(expression, spend, { discard })) {
     spend();
     if (leaf.kind === 'comptime' || leaf.kind === 'nosuspend') {
       collectOrderedInitializers(leaf.operand, operands, spend, discard);
