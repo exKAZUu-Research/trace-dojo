@@ -227,7 +227,7 @@ export class Shell implements ArithmeticHost {
    */
   private functionDefinitionRow: number | undefined;
   /** The descriptor tables that the commands running now keep to restore, whose files stay open meanwhile. */
-  private readonly savedDescriptors: DescriptorTable[] = [];
+  private readonly savedDescriptors: { table: DescriptorTable; restored: readonly number[] }[] = [];
   private readShift: number;
   private lineShift: number;
   private loopDepth: number;
@@ -304,7 +304,11 @@ export class Shell implements ArithmeticHost {
   }
 
   private isOpenHere(file: OpenFile): boolean {
-    return this.fds.refersTo(file) || this.savedDescriptors.some((table) => table.refersTo(file));
+    // A saved table holds a file open only through the descriptors the command's end puts back.
+    return (
+      this.fds.refersTo(file) ||
+      this.savedDescriptors.some(({ table, restored }) => restored.some((fd) => table.get(fd) === file))
+    );
   }
 
   private isWrittenElsewhere(entry: { file: OpenFile }): boolean {
@@ -1015,7 +1019,7 @@ export class Shell implements ArithmeticHost {
   }
 
   private runWithStandardInput(input: OpenFile, command: Statement, guarded: boolean): number {
-    const saved = this.saveDescriptors();
+    const saved = this.saveDescriptors([0]);
     this.fds.set(0, input);
     try {
       return this.execute(command, guarded);
@@ -1314,8 +1318,8 @@ export class Shell implements ArithmeticHost {
   /** Runs a command with its redirections applied, or skips it with status 1 when one fails, as Bash does. */
   withRedirects(redirects: readonly Redirect[], run: () => number): number {
     if (redirects.length === 0) return run();
-    const saved = this.saveDescriptors();
     const changed: number[] = [];
+    const saved = this.saveDescriptors(changed);
     try {
       try {
         applyRedirects(this, redirects, changed);
@@ -1344,7 +1348,7 @@ export class Shell implements ArithmeticHost {
     return {
       run: <T>(body: () => T): T => {
         if (redirects.length === 0) return body();
-        const saved = this.saveDescriptors();
+        const saved = this.saveDescriptors(changed);
         try {
           if (applied) for (const fd of changed) this.copyDescriptor(applied, fd);
           else {
@@ -1368,11 +1372,11 @@ export class Shell implements ArithmeticHost {
    * the list changed.
    */
   applyPermanentRedirects(redirects: readonly Redirect[]): number {
-    const saved = this.saveDescriptors();
     const changed: number[] = [];
+    const saved = this.saveDescriptors(changed);
     try {
       applyRedirects(this, redirects, changed);
-      this.savedDescriptors.splice(this.savedDescriptors.lastIndexOf(saved), 1);
+      this.forgetSavedDescriptors(saved);
       return 0;
     } catch (error) {
       if (error instanceof RedirectionError) this.reportError(error.message);
@@ -1387,15 +1391,25 @@ export class Shell implements ArithmeticHost {
    * command opened otherwise, as `exec` and `{name}>file` do, stay open after it.
    */
   private restoreDescriptors(saved: DescriptorTable, changed: readonly number[]): void {
-    this.savedDescriptors.splice(this.savedDescriptors.lastIndexOf(saved), 1);
+    this.forgetSavedDescriptors(saved);
     for (const fd of changed) this.copyDescriptor(saved, fd);
   }
 
-  /** A copy of the descriptors to restore when a command ends, whose files stay open until then. */
-  private saveDescriptors(): DescriptorTable {
-    const saved = this.fds.clone();
-    this.savedDescriptors.push(saved);
-    return saved;
+  /**
+   * A copy of the descriptors to restore when a command ends, of which `restored`, filled as its redirections apply,
+   * stay open until then.
+   */
+  private saveDescriptors(restored: readonly number[]): DescriptorTable {
+    const table = this.fds.clone();
+    this.savedDescriptors.push({ table, restored });
+    return table;
+  }
+
+  private forgetSavedDescriptors(saved: DescriptorTable): void {
+    this.savedDescriptors.splice(
+      this.savedDescriptors.findLastIndex(({ table }) => table === saved),
+      1
+    );
   }
 
   /** Makes `fd` what it is in `table`, closing it when it is closed there. */
@@ -1821,8 +1835,8 @@ export class Shell implements ArithmeticHost {
    */
   captureCurrentShell(body: Statement[], mode: 'current' | 'reply'): { output: string; status: number } {
     const capture = createCaptureBuffer((cost) => this.runtime.spend(cost));
-    const saved = this.saveDescriptors();
     const changed = mode === 'current' ? [1] : [];
+    const saved = this.saveDescriptors(changed);
     // Bash 5.3 collects it in an unnamed file.
     if (mode === 'current') this.fds.set(1, { output: capture.target, type: 'file' });
     const scopeIndex = this.store.pushSubstitutionScope(mode === 'reply');
