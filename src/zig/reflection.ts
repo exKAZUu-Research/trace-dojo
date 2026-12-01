@@ -268,15 +268,14 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
 
   private builtinPrefetch(expression: ExpressionOf<'builtinCall'>): TExpr {
     this.builtinArity(expression, 2);
-    const [pointer] = expression.args;
-    const operands = this.compileOperands(expression.args, expression, (arg, index) =>
-      index === 0 ? this.compile(arg) : this.compileValueOperand(arg, this.langMember('PrefetchOptions', expression))
-    );
-    if (!Array.isArray(operands)) return operands;
-    const [address, config] = operands;
+    const [pointer, options] = expression.args;
+    const address = this.compile(pointer);
+    if (address.type.kind === 'noreturn') return address;
+    const type = this.langMember('PrefetchOptions', expression);
+    const config = this.comptimeValue(() => this.compileValueOperand(options, type), options);
+    if (config.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [address], config);
     if (address.type.kind !== 'pointer')
       return this.error(pointer, `@prefetch にはポインタを渡してください（${typeName(address.type)} 型です）。`);
-    this.knownValue(config, '@prefetch のオプション');
     if (address.known) return known(VOID, undefined, expression);
     return runtime(
       VOID,

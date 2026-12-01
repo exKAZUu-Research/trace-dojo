@@ -44,6 +44,19 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'receiver|cleanup|Bad' });
 });
 
+test('prefetch options cannot return from a runtime function during compilation', () => {
+  const program = `const std = @import("std");
+fn check() error{Missing}!void {
+    const missing: error{Missing}!std.lang.PrefetchOptions = error.Missing;
+    var value: u8 = 0;
+    @prefetch(&value, try missing);
+}
+pub fn main() void {
+    check() catch |err| std.debug.print("{s}", .{@errorName(err)});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'compileError' });
+});
+
 test('std.debug.print writes to standard error and a stdout writer only what it flushed', () => {
   const program = `const std = @import("std");
 pub fn main(init: std.process.Init) !void {
