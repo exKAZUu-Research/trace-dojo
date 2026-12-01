@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <variant>
 template <class T> struct Box { T v; Box(T x) : v(x) {} };
 template <class T, class U> struct Two { T a; U b; Two(T x, U y) : a(x), b(y) {} };
 template <class T> struct Agg { T x; T y; };
@@ -13,6 +14,7 @@ Named(const char*) -> Named<std::string>;
 template <class T> struct Holder { T v; template <class U> Holder(U u, int) : v(u) {} };
 template <class T> Holder(T, int) -> Holder<T>;
 template <class T> struct List { std::vector<T> items; List(std::initializer_list<T> l) : items(l) {} };
+template <class... Fs> struct overloaded : Fs... { using Fs::operator()...; };
 int main() {
   Box b(3);
   Box c{2.5};
@@ -35,6 +37,9 @@ int main() {
   List list{1, 2, 3};
   auto words = List{std::string("a"), std::string("b")};
   std::cout << list.items.size() << " " << words.items[1] << "\n";
+  std::variant<int, std::string> var = std::string("text");
+  auto visitor = overloaded{[](int i) { return i; }, [](const std::string& s) { return static_cast<int>(s.size()); }};
+  std::cout << std::visit(visitor, var) << "\n";
   std::map m{std::pair{1, std::string("one")}, std::pair{2, std::string("two")}};
   std::cout << m[2] << " " << sizeof(arr) << "\n";
 }

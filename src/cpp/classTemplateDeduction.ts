@@ -153,11 +153,27 @@ function constructorCandidates(compiler: Compiler, info: ClassTemplateInfo): Can
   return candidates;
 }
 
-/** The aggregate deduction candidate, whose parameters are an aggregate's members (C++20 [over.match.class.deduct]). */
+/**
+ * The aggregate deduction candidate, whose parameters are an aggregate's elements: its direct bases, a base pack
+ * (`struct overloaded : Ts...`) taking the arguments left over, then its members (C++20 [over.match.class.deduct]).
+ */
 function aggregateCandidate(compiler: Compiler, info: ClassTemplateInfo): Candidate | undefined {
   const body = info.node && fieldOf(info.node, 'body');
   if (!body) return undefined;
   const declarations: Syntax[] = [];
+  const bases = info.node?.children.find((child) => child.type === 'base_class_clause')?.all ?? [];
+  for (const [index, base] of bases.entries()) {
+    if (!base.isNamed || base.type === 'access_specifier' || base.type === 'virtual') continue;
+    const type = { ...base, field: 'type' };
+    const isPack = bases[index + 1]?.type === '...';
+    declarations.push({
+      ...base,
+      type: isPack ? 'variadic_parameter_declaration' : 'parameter_declaration',
+      field: undefined,
+      all: [type],
+      children: [type],
+    });
+  }
   for (const member of body.children) {
     if (member.type !== 'field_declaration') continue;
     for (const declarator of member.children.filter((child) => child.field === 'declarator')) {
