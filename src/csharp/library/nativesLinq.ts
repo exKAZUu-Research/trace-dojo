@@ -90,6 +90,16 @@ interface SortKey {
   descending: boolean;
 }
 
+/** A library sequence that runs anew at each enumeration, as a LINQ query does, shown by .NET's name of its type. */
+export function deferredSequence(
+  call: NativeCall,
+  elementType: Type,
+  displayName: string,
+  run: () => Iterable<Value>
+): CsObject {
+  return query(call, elementType, displayName, [], run);
+}
+
 function query(
   call: NativeCall,
   elementType: Type,

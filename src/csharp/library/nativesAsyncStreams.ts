@@ -157,7 +157,9 @@ class ListAsyncState {
   index = -1;
   constructor(
     readonly values: readonly Value[],
-    readonly tokens: readonly (CsObject | undefined)[]
+    readonly tokens: readonly (CsObject | undefined)[],
+    /** For the stream, how each enumeration gets its values, as reading a file anew. */
+    readonly read: () => readonly Value[] = () => values
   ) {}
 
   references(): readonly Value[] {
@@ -165,15 +167,18 @@ class ListAsyncState {
   }
 }
 
-/** An async stream of values at hand, as the library's async counterparts of synchronous readers return. */
+/**
+ * An async stream of values that each enumeration reads at its start, as the library's async counterparts of
+ * synchronous readers return.
+ */
 export function listAsyncEnumerable(
   call: NativeCall,
   elementType: Type,
-  values: readonly Value[],
+  read: () => readonly Value[],
   token: Value
 ): CsObject {
   const stream = new CsObject(libraryType(call, LIST_ASYNC, [elementType]), []);
-  stream.native = new ListAsyncState(values, [tokenSource(token)]);
+  stream.native = new ListAsyncState([], [tokenSource(token)], read);
   return stream;
 }
 
@@ -202,9 +207,9 @@ defineNatives({
   // Each enumeration reads the values from the start, independently of the others.
   [`${LIST_ASYNC}\`1.GetAsyncEnumerator`]: (_call, receiver, [token]) => {
     const stream = receiver as CsObject;
-    const { values, tokens } = listStateOf(stream);
+    const { read, tokens } = listStateOf(stream);
     const enumerator = new CsObject(stream.type, []);
-    enumerator.native = new ListAsyncState(values, [tokens[0], tokenSource(token as Value)]);
+    enumerator.native = new ListAsyncState(read(), [tokens[0], tokenSource(token as Value)]);
     return enumerator;
   },
   [`${LIST_ASYNC}\`1.get_Current`]: (_call, receiver) => {

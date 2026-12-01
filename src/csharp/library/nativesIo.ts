@@ -9,6 +9,7 @@ import { checkLock, holdLock } from './fileLocks';
 import { iterate } from './iteration';
 import { listAsyncEnumerable } from './nativesAsyncStreams';
 import { charBufferRange, writeText } from './nativesCore';
+import { deferredSequence } from './nativesLinq';
 import { fullPathOf, pathArgument, valueText } from './nativesPath';
 import { utf8Encoding } from './nativesSpan';
 import { appendToBuilder, builderText, newStringBuilder } from './nativesString';
@@ -543,6 +544,15 @@ export function moveFile(call: NativeCall, from: Value, to: Value, overwrite: bo
   withFiles(call, () => files.rename(source, target));
 }
 
+/**
+ * How each enumeration of `ReadLines` or `ReadLinesAsync` reads the file's lines anew, as .NET's reader opens it
+ * again; a file that cannot be read fails at the call, as .NET opens it there.
+ */
+function fileLines(call: NativeCall, args: unknown[]): () => Value[] {
+  readFile(call, args[0] as Value, args);
+  return () => linesOf(call, readFile(call, args[0] as Value, args));
+}
+
 defineNatives({
   'System.IO.File.Exists': (call, _receiver, [path]) =>
     isString(path as Value) &&
@@ -552,14 +562,11 @@ defineNatives({
   'System.IO.File.ReadAllLines': (call, _receiver, args) =>
     stringArray(call, linesOf(call, readFile(call, args[0] as Value, args))),
   'System.IO.File.ReadLinesAsync': (call, _receiver, args) =>
-    listAsyncEnumerable(
-      call,
-      libraryType(call, 'System.String'),
-      linesOf(call, readFile(call, args[0] as Value, args)),
-      args.at(-1) as Value
-    ),
-  'System.IO.File.ReadLines': (call, _receiver, args) =>
-    stringArray(call, linesOf(call, readFile(call, args[0] as Value, args))),
+    listAsyncEnumerable(call, libraryType(call, 'System.String'), fileLines(call, args), args.at(-1) as Value),
+  'System.IO.File.ReadLines': (call, _receiver, args) => {
+    const lines = fileLines(call, args);
+    return deferredSequence(call, libraryType(call, 'System.String'), 'System.IO.ReadLinesIterator', lines);
+  },
   'System.IO.File.WriteAllText': (call, _receiver, args) => {
     const [path, text] = args as Value[];
     const target = pathArgument(path);
