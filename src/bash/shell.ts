@@ -746,7 +746,10 @@ export class Shell implements ArithmeticHost {
         return this.runInBackground(statement.body);
       }
       case 'coproc': {
-        return this.startCoprocess(statement.name, statement.body);
+        const status = this.startCoprocess(statement.name, statement.body);
+        // Its step shows the descriptor array and process ID it binds; its body records steps of its own as it runs.
+        this.runtime.steps.step(statement.row);
+        return status;
       }
     }
   }
