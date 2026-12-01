@@ -56,6 +56,7 @@ import {
   type Namespace,
   NULL_TYPE,
   optionalOf,
+  pointerAllowsZero,
   type PointerType,
   projectedPointerType,
   sameSentinel,
@@ -1174,12 +1175,12 @@ export abstract class SemaBase implements SemaApi {
     if (from.kind === 'null') return known(to, NULL, span);
     if (from.kind === 'optional' && inMemoryCoercible(from.child, to.child)) return { ...expression, type: to };
     if (from.kind === 'optional' && to.child.kind !== 'optional') return undefined;
-    // A C pointer converts to a pointer only by checking it is not null, so a null one becomes the optional's null.
+    // A null C pointer cannot be the payload of a nonnullable pointer type, so it becomes the optional's null.
     if (
       from.kind === 'pointer' &&
       from.size === 'c' &&
       to.child.kind === 'pointer' &&
-      to.child.size !== 'c' &&
+      !pointerAllowsZero(to.child) &&
       // Only whether the conversion exists matters, so the value, which may be a known null, is not converted.
       this.tryCoerce({ ...expression, known: false, value: undefined }, to.child, span)
     )
@@ -1188,7 +1189,7 @@ export abstract class SemaBase implements SemaApi {
     if (!payload) return undefined;
     const child = to.child;
     const converted =
-      child.kind === 'optional' || (child.kind === 'pointer' && child.size === 'c')
+      child.kind === 'optional' || (child.kind === 'pointer' && pointerAllowsZero(child))
         ? this.derived(payload, to, (value) => optionalSome(value, child))
         : { ...payload, type: to, place: undefined };
     return { ...converted, valueFacts: { payload: valueFactsOf(payload) } };
@@ -1286,7 +1287,7 @@ export abstract class SemaBase implements SemaApi {
       }
       case 'fromC': {
         return this.derived(expression, to, (value) =>
-          value === NULL ? panic('cast causes pointer to be null') : value
+          value === NULL && !pointerAllowsZero(to) ? panic('cast causes pointer to be null') : value
         );
       }
       case 'sliceToMany': {

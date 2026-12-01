@@ -449,7 +449,8 @@ export class Some {
 }
 
 export function optionalSome(value: Value, payload: Type): Value {
-  return payload.kind === 'optional' || (value === NULL && payload.kind === 'pointer' && payload.size === 'c')
+  return payload.kind === 'optional' ||
+    (value === NULL && payload.kind === 'pointer' && (payload.allowZero || payload.size === 'c'))
     ? new Some(value)
     : value;
 }

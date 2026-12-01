@@ -2124,10 +2124,14 @@ noinline fn asOptional(ptr: [*c]u8) ?[*c]u8 { return ptr; }
 pub fn main() void {
     const ptr: [*c]u8 = null;
     const value = asOptional(ptr);
+    const address: *allowzero u8 = ptr;
+    const optional_address: ?*allowzero u8 = address;
     if (ptr != null) @compileError("unexpected pointer");
-    std.debug.print("{} {}", .{ value == null, if (value) |p| p == null else false });
+    std.debug.print("{} {} {} {}", .{
+        value == null, if (value) |p| p == null else false, value == value, optional_address == null,
+    });
 }`;
-  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'false true' });
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'false true true false' });
 });
 
 test('array view pointers compare by region storage and offset', () => {

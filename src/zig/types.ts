@@ -442,11 +442,15 @@ export function projectedPointerType(
   return pointerOf(size, child, {
     isConst: type.isConst,
     isVolatile: type.isVolatile,
-    allowZero: (type.allowZero || type.size === 'c') && (typeof byteOffset !== 'bigint' || bytes === 0n),
+    allowZero: pointerAllowsZero(type) && (typeof byteOffset !== 'bigint' || bytes === 0n),
     alignment,
     sentinel: type.sentinel,
     ...changes,
   });
+}
+
+export function pointerAllowsZero(type: PointerType): boolean {
+  return type.allowZero === true || type.size === 'c';
 }
 
 function canonicalSentinel(type: Type, sentinel: Value | Sentinel): Sentinel | undefined {

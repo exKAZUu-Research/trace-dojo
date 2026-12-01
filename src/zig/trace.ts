@@ -380,7 +380,7 @@ function displayValue(value: Value, type: Type, seen: Set<unknown>, budget: Prev
       entries: { x: { kind: 'value', value: turtle.x }, y: { kind: 'value', value: turtle.y } },
     };
   }
-  if (type.kind === 'pointer' && type.size === 'c' && value === NULL) return NULL_NODE;
+  if (type.kind === 'pointer' && value === NULL) return NULL_NODE;
   const scalar = scalarNodeOf(value, type, budget);
   if (scalar) return scalar;
   switch (type.kind) {

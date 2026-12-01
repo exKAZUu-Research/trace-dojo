@@ -803,14 +803,13 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (type.child.kind === 'fn') return { ...pointer, type: type.child, place: undefined, local: undefined };
     const comptime = this.requiresComptime(type.child, span);
     if (sizeOf(type.child) !== 0) this.checkMemoryOperand(pointer, span);
-    const evaluate = pointer.eval;
+    const evaluate = (frame: Frame): Pointer => manyPointer(pointer.eval(frame));
     const zero = sizeOf(type.child) === 0 && !comptime;
     const place: Place = {
       isConst: type.isConst,
       pointerType: type,
       address: () => pointer,
-      locate: (frame) =>
-        zero ? this.zeroPointer(evaluate(frame) as Pointer, type.child) : (evaluate(frame) as Pointer),
+      locate: (frame) => (zero ? this.zeroPointer(evaluate(frame), type.child) : evaluate(frame)),
       compileTimePointer: pointer.known && pointer.value instanceof Pointer ? pointer.value : undefined,
       comptimeVar: this.comptimeVarOf(pointer),
     };
@@ -819,7 +818,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     const result =
       type.isConst && isConstantData(fact?.value)
         ? { ...this.derived(pointer, type.child, (value) => (value as Pointer).load()), span, place }
-        : runtime(type.child, (frame) => (evaluate(frame) as Pointer).load(), span, place);
+        : runtime(type.child, (frame) => evaluate(frame).load(), span, place);
     return this.validateComptimeLoad(this.comptimeVarRead(result, place), load);
   }
 
@@ -1724,9 +1723,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       }
       case 'pointer': {
         if (ordered || type.size === 'slice') this.error(span, `${typeName(type)} 型の値は、== で比べられません。`);
-        return type.child.kind === 'fn'
-          ? (a, b) => ((a as FnValue).fn === (b as FnValue).fn ? 0 : 1)
-          : (a, b) => ((a as Pointer).equals(b as Pointer) ? 0 : 1);
+        return (a, b) => (scalarValuesEqual(a, b) ? 0 : 1);
       }
       case 'struct':
       case 'union': {
