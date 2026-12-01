@@ -88,6 +88,18 @@ Lazy awaitTemporaries() {
   if (co_await Ready{2}) std::cout << "then\n";
 }
 
+struct Making {
+  bool await_ready() { return true; }
+  void await_suspend(std::coroutine_handle<>) {}
+  Noisy await_resume() { return Noisy("made"); }
+};
+
+// The result of await_resume initializes the variable itself, with no move.
+Lazy awaitInPlace() {
+  Noisy n = co_await Making{};
+  std::cout << "holding " << n.name << "\n";
+}
+
 Lazy thrower() {
   co_await std::suspend_always{};
   throw 42;
@@ -120,6 +132,9 @@ int main() {
   Lazy a = awaitTemporaries();
   a.h.resume();
   a.h.destroy();
+  Lazy m = awaitInPlace();
+  m.h.resume();
+  m.h.destroy();
   Lazy k = tickets();
   while (!k.h.done()) k.h.resume();
   k.h.destroy();

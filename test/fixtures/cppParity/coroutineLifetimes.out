@@ -34,6 +34,9 @@ got 1
 ready 2
 ready gone 2
 then
+ctor made
+holding made
+dtor made
 ticket 0
 used 0
 ticket gone 0

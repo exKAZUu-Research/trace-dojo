@@ -98,6 +98,8 @@ export abstract class CoroutineCompiler extends StatementCompiler {
    * and operands, and which end their lifetime with the statement, as the temporaries they stand for do.
    */
   private readonly hiddenSlots: number[] = [];
+  /** The last `await_resume()` call whose prvalue result a hidden variable holds, which `resultInPlace` may undo. */
+  private prvalueResult: { piece: Resumable; text: string; call: Syntax } | undefined;
   private promiseClass: ClassInfo | undefined;
 
   private readonly resumableMode: StatementMode<Resumable> = {
@@ -535,9 +537,10 @@ export abstract class CoroutineCompiler extends StatementCompiler {
   private lowerCondition(pieces: Resumable[], clause: Syntax): Syntax {
     if (fieldOf(clause, 'initializer')) return this.unsupported(clause.row, '初期化文がある if 文の条件の co_await');
     const value = fieldOf(clause, 'value') as Syntax;
-    if (value.type !== 'declaration') return replaceChild(clause, value, this.lowerExpression(pieces, value));
+    const lower = (node: Syntax): Syntax => this.resultInPlace(pieces, this.lowerExpression(pieces, node));
+    if (value.type !== 'declaration') return replaceChild(clause, value, lower(value));
     const initializer = fieldOf(value, 'value') as Syntax;
-    return replaceChild(clause, value, replaceChild(value, initializer, this.lowerExpression(pieces, initializer)));
+    return replaceChild(clause, value, replaceChild(value, initializer, lower(initializer)));
   }
 
   private rejectAwaitIn(node: Syntax | undefined, place: string): void {
@@ -556,7 +559,7 @@ export abstract class CoroutineCompiler extends StatementCompiler {
           const operand = this.lowerExpression(pieces, awaited.children[0] as Syntax);
           this.awaitPieces(pieces, operand, { transforms: true, row: node.row, keepsResult: false });
         } else {
-          const lowered = this.lowerExpression(pieces, expression);
+          const lowered = this.resultInPlace(pieces, this.lowerExpression(pieces, expression));
           pieces.push(synchronous(this.compileStatement(replaceChild(node, expression, lowered))));
         }
         break;
@@ -568,7 +571,11 @@ export abstract class CoroutineCompiler extends StatementCompiler {
           this.unsupported(node.row, '2つ目以降の変数の初期化子の co_await');
         const declarator = awaiting[0] as Syntax;
         const value = fieldOf(declarator, 'value') as Syntax;
-        const lowered = replaceChild(declarator, value, this.lowerExpression(pieces, value));
+        const lowered = replaceChild(
+          declarator,
+          value,
+          this.resultInPlace(pieces, this.lowerExpression(pieces, value))
+        );
         pieces.push(synchronous(this.compileStatement(replaceChild(node, declarator, lowered))));
         break;
       }
@@ -582,7 +589,7 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       }
       case 'co_return_statement': {
         const valueNode = node.children[0];
-        const lowered = valueNode && this.lowerExpression(pieces, valueNode);
+        const lowered = valueNode && this.resultInPlace(pieces, this.lowerExpression(pieces, valueNode));
         const compiled = lowered && lowered.type !== 'initializer_list' ? this.compileExpression(lowered) : undefined;
         const value = compiled ? this.compiledSyntax(compiled) : lowered;
         // A `co_return` of a void expression evaluates it and returns nothing (C++20 [stmt.return.coroutine]p2).
@@ -779,6 +786,7 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     operand: Syntax,
     { transforms, row, keepsResult }: { transforms: boolean; row: number; keepsResult: boolean }
   ): Syntax | undefined {
+    operand = this.resultInPlace(pieces, operand);
     const awaitable =
       transforms && this.hasPromiseMember('await_transform')
         ? this.hiddenExpressionSyntax(`${HIDDEN_PREFIX}promise.await_transform(${HIDDEN_PREFIX}value)`, {
@@ -794,8 +802,28 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       return undefined;
     }
     const resultName = this.hiddenName('result');
-    pieces.push(this.retainingPiece(`auto&& ${resultName} = ${awaiterName}.await_resume();`, {}));
+    const piece = this.retainingPiece(`auto&& ${resultName} = ${awaiterName}.await_resume();`, {});
+    pieces.push(piece);
+    const call = this.hiddenExpressionSyntax(`${awaiterName}.await_resume()`, {}, row);
+    const result = this.compileExpression(call);
+    if (!result.isLvalue && !result.isXvalue)
+      this.prvalueResult = { piece, text: this.forwardedText(resultName), call };
     return this.forwarded(resultName, row);
+  }
+
+  /**
+   * An expression that uses the prvalue result of the last `co_await` right after the statements that await it: it
+   * initializes its destination from the call of `await_resume()` itself, as no copy or move may come between them
+   * (C++20 [dcl.init.general]p16.6.1).
+   */
+  private resultInPlace(pieces: Resumable[], node: Syntax): Syntax {
+    const result = this.prvalueResult;
+    this.prvalueResult = undefined;
+    if (!result || pieces.at(-1) !== result.piece) return node;
+    const replaced = replaceHidden(node, result.text, result.call);
+    if (replaced === node) return node;
+    pieces.pop();
+    return replaced;
   }
 
   /** The awaiter of an awaitable: what its `operator co_await` returns when it has one. */
@@ -1040,6 +1068,18 @@ function isPure(node: Syntax): boolean {
     if (operator === '++' || operator === '--') return false;
   }
   return node.children.every((child) => child.type === 'field_identifier' || isPure(child));
+}
+
+/** The node with the expression whose text is `text` replaced, or the node itself when it has none. */
+function replaceHidden(node: Syntax, text: string, replacement: Syntax): Syntax {
+  if (node.text === text) return { ...replacement, field: node.field };
+  let changed = false;
+  const all = node.all.map((child) => {
+    const replaced = replaceHidden(child, text, replacement);
+    if (replaced !== child) changed = true;
+    return replaced;
+  });
+  return changed ? { ...node, all, children: all.filter((child) => child.isNamed) } : node;
 }
 
 function replaceChild(node: Syntax, child: Syntax, replacement: Syntax): Syntax {
