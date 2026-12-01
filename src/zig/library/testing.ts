@@ -67,14 +67,17 @@ type Check = (expected: Value, actual: Value, frame: Frame) => Failure | undefin
 const MEMBERS: Record<string, () => Member> = {
   expect: fnMember('std.testing.expect', (sema, call) => {
     const [okArg] = expectArgs(sema, call, 1, 'std.testing.expect');
-    const ok = sema.coerce(sema.compile(okArg, BOOL), BOOL, okArg);
+    const ok = sema.compileValueOperand(okArg, BOOL);
+    if (ok.type.kind === 'noreturn') return ok;
     return failing(call.span, ['TestUnexpectedResult'], [ok], ([value]) =>
       value === true ? undefined : { text: [], error: 'TestUnexpectedResult' }
     );
   }),
   expectEqual: fnMember('std.testing.expectEqual', (sema, call) => {
     const [expectedArg, actualArg] = expectArgs(sema, call, 2, 'std.testing.expectEqual');
-    const [expected, actual] = peerOperands(sema, [expectedArg, actualArg], call.span);
+    const operands = peerOperands(sema, [expectedArg, actualArg], call.span);
+    if (!Array.isArray(operands)) return operands;
+    const [expected, actual] = operands;
     if (expected.type.kind === 'fn') {
       const left = staticResultOf(expected);
       const right = staticResultOf(actual);
@@ -88,32 +91,40 @@ const MEMBERS: Record<string, () => Member> = {
     const [typeArg, expectedArg, actualArg] = expectArgs(sema, call, 3, 'std.testing.expectEqualSlices');
     const element = sema.compileType(typeArg);
     const slice = sliceOf(element, true);
-    const operands = [expectedArg, actualArg].map((arg) => sema.coerce(sema.compile(arg, slice), slice, arg));
+    const operands = sema.compileOperands([expectedArg, actualArg], call.span, (arg) =>
+      sema.compileValueOperand(arg, slice)
+    );
+    if (!Array.isArray(operands)) return operands;
     const compare = slicesCheck(sema, element, call.span);
     return failing(call.span, ['TestExpectedEqual'], operands, ([e, a], frame) => compare(e, a, frame));
   }),
   expectEqualStrings: fnMember('std.testing.expectEqualStrings', (sema, call) => {
     const operands = stringOperands(sema, call, 'std.testing.expectEqualStrings');
+    if (!Array.isArray(operands)) return operands;
     return failing(call.span, ['TestExpectedEqual'], operands, ([e, a], frame) =>
       stringsFailure(bytesOf(e, frame), bytesOf(a, frame), frame.runtime.branchCount !== undefined)
     );
   }),
   expectStringStartsWith: fnMember('std.testing.expectStringStartsWith', (sema, call) => {
     const operands = stringOperands(sema, call, 'std.testing.expectStringStartsWith');
+    if (!Array.isArray(operands)) return operands;
     return failing(call.span, ['TestExpectedStartsWith'], operands, ([a, prefix], frame) =>
       affixFailure(bytesOf(a, frame), bytesOf(prefix, frame), 'start')
     );
   }),
   expectStringEndsWith: fnMember('std.testing.expectStringEndsWith', (sema, call) => {
     const operands = stringOperands(sema, call, 'std.testing.expectStringEndsWith');
+    if (!Array.isArray(operands)) return operands;
     return failing(call.span, ['TestExpectedEndsWith'], operands, ([a, suffix], frame) =>
       affixFailure(bytesOf(a, frame), bytesOf(suffix, frame), 'end')
     );
   }),
   expectError: fnMember('std.testing.expectError', (sema, call) => {
     const [expectedArg, actualArg] = expectArgs(sema, call, 2, 'std.testing.expectError');
-    const expected = sema.coerce(sema.compile(expectedArg, ANYERROR), ANYERROR, expectedArg);
+    const expected = sema.compileValueOperand(expectedArg, ANYERROR);
+    if (expected.type.kind === 'noreturn') return expected;
     const actual = sema.compile(actualArg);
+    if (actual.type.kind === 'noreturn') return sema.completeWithTerminalOperand(call.span, [expected], actual);
     if (actual.type.kind !== 'error_union')
       return sema.error(actualArg, `expectError にはエラー共用体を渡してください（${typeName(actual.type)} 型です）。`);
     const format = formatter(sema, call.span);
@@ -160,15 +171,16 @@ function failing(
 }
 
 /** Both operands of `expectEqual` and the like, coerced to their peer type as `@TypeOf(expected, actual)` gives. */
-function peerOperands(sema: SemaApi, args: readonly Expression[], span: Span): TExpr[] {
-  const compiled = args.map((arg) => sema.compile(arg));
+function peerOperands(sema: SemaApi, args: readonly Expression[], span: Span): TExpr[] | TExpr {
+  const compiled = sema.compileOperands(args, span, (arg) => sema.compile(arg));
+  if (!Array.isArray(compiled)) return compiled;
   const type = sema.peerType(compiled, span);
   return compiled.map((operand, index) => sema.coerce(operand, type, args[index]));
 }
 
-function stringOperands(sema: SemaApi, call: NativeCall, name: string): TExpr[] {
-  return expectArgs(sema, call, 2, name).map((arg) =>
-    sema.coerce(sema.compile(arg, CONST_U8_SLICE), CONST_U8_SLICE, arg)
+function stringOperands(sema: SemaApi, call: NativeCall, name: string): TExpr[] | TExpr {
+  return sema.compileOperands(expectArgs(sema, call, 2, name), call.span, (arg) =>
+    sema.compileValueOperand(arg, CONST_U8_SLICE)
   );
 }
 
@@ -541,6 +553,7 @@ function approximateCheck(name: string, mode: 'absolute' | 'relative', error: st
   return fnMember(name, (sema, call) => {
     const args = expectArgs(sema, call, 3, name);
     const operands = peerOperands(sema, args, call.span);
+    if (!Array.isArray(operands)) return operands;
     const type = operands[0].type;
     if (type.kind === 'comptime_float')
       return sema.error(call.span, 'comptime_float の値どうしは、おおよそでは比べられません。');

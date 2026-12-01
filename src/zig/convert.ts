@@ -341,35 +341,35 @@ function statement(node: Node): Statement {
       return { kind: 'defer', ...spanOf(node), isErrdefer: node.type === 'errdefer_statement', body: deferBody(node) };
     }
     case 'comptime_statement': {
-      const inner = node.namedChildren.find((child) => !isComment(child)) as Node;
-      if (inner.type === 'variable_declaration') {
-        const converted = variableStatement(inner);
-        if (converted.kind === 'var') return { ...converted, ...spanOf(node), isComptime: true };
-        if (converted.kind === 'expression') return { kind: 'comptime', ...spanOf(node), body: converted.expression };
-        if (converted.kind === 'destructure') return { ...converted, ...spanOf(node), isComptime: true };
-        return fail(node, 'comptime の後には、変数の宣言を書いてください。');
-      }
-      return { kind: 'comptime', ...spanOf(node), body: deferBody(node) };
+      return comptimeStatement(node);
     }
-    case 'nosuspend_statement': {
-      return {
-        kind: 'expression',
-        ...spanOf(node),
-        expression: { kind: 'nosuspend', ...spanOf(node), operand: deferBody(node) },
-      };
-    }
+    case 'nosuspend_statement':
     case 'suspend_statement': {
       const span = spanOf(node);
+      const operand = deferBody(node);
       return {
         kind: 'expression',
         ...span,
-        expression: { kind: 'async', syntax: 'suspend', ...span, operand: deferBody(node) },
+        expression:
+          node.type === 'nosuspend_statement'
+            ? { kind: 'nosuspend', ...span, operand }
+            : { kind: 'async', syntax: 'suspend', ...span, operand },
       };
     }
     default: {
       return { kind: 'expression', ...spanOf(node), expression: expression(node) };
     }
   }
+}
+
+function comptimeStatement(node: Node): Statement {
+  const inner = node.namedChildren.find((child) => !isComment(child)) as Node;
+  const span = spanOf(node);
+  if (inner.type !== 'variable_declaration') return { kind: 'comptime', ...span, body: deferBody(node) };
+  const converted = variableStatement(inner);
+  if (converted.kind === 'expression') return { kind: 'comptime', ...span, body: converted.expression };
+  if (converted.kind === 'var' || converted.kind === 'destructure') return { ...converted, ...span, isComptime: true };
+  return fail(node, 'comptime の後には、変数の宣言を書いてください。');
 }
 
 function deferBody(node: Node): Expression {

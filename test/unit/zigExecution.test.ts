@@ -10769,6 +10769,8 @@ test.each([
   ['u8', '_ = try std.fmt.bufPrint(buffer(), "{} {}", .{start(), try missing});', 'buffer|start|', 'anyerror!void'],
   ['[]u8', '_ = try std.fmt.bufPrint(try missing, "{}", .{1});', '', 'error{Bad}!void'],
   ['std.mem.Allocator', '_ = try std.fmt.allocPrint(try missing, "{}", .{1});', '', 'error{Bad}!void'],
+  ['bool', 'try std.testing.expect(try missing); @compileError("unreached");', '', 'error{Bad}!void'],
+  ['usize', 'try std.testing.expectEqual(start(), try missing);', 'start|', 'error{Bad}!void'],
 ])(
   'a known error skips validation and execution of its enclosing operation (%s, %s)',
   (payload, body, prefix, type) => {

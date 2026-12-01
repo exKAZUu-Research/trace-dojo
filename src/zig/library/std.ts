@@ -374,6 +374,7 @@ function addIoMembers(): void {
 }
 
 // code-gauge-allow functionNcss -- Defines the methods of one library type, each a short closure over its state.
+// code-gauge-allow functionCognitiveComplexity -- Each writer method owns its state checks and error conversion.
 function addWriterMembers(): void {
   addMembers(WRITER, {
     Error: typeMember(() => WRITE_ERROR),

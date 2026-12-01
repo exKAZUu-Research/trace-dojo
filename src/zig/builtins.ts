@@ -568,29 +568,8 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     const type = this.peerType([left, right], expression);
     left = this.coerce(left, type, leftSyntax);
     right = this.coerce(right, type, rightSyntax);
-    if (type.kind === 'float' || type.kind === 'comptime_float') {
-      const bits: FloatBits = type.kind === 'float' ? type.bits : 128;
-      const operation = (a: Value, b: Value): Value => {
-        const x = a as AnyFloat;
-        const y = b as AnyFloat;
-        switch (name) {
-          case '@mod': {
-            return floatMod(x, y, bits);
-          }
-          case '@rem': {
-            return floatRem(x, y, bits);
-          }
-          default: {
-            return floatDivision(name, x, y, bits);
-          }
-        }
-      };
-      if (name === '@divExact' && left.known && right.known) {
-        const quotient = floatOperationFor(left.value as AnyFloat, right.value as AnyFloat, bits);
-        if (!isIntegral(quotient)) this.error(expression, '割り切れない数を @divExact で割っています。');
-      }
-      return this.combine([left, right], type, ([a, b]) => operation(a, b), expression);
-    }
+    if (type.kind === 'float' || type.kind === 'comptime_float')
+      return this.floatingDivision(name, left, right, type, expression);
     if (type.kind !== 'int' && type.kind !== 'comptime_int') {
       return this.error(expression, `${name} は数の型にだけ使えます（${typeName(type)} 型です）。`);
     }
@@ -630,6 +609,26 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       }
     }
     return this.combine([left, right], type, ([a, b], frame) => operation(a, b, frame), expression);
+  }
+
+  private floatingDivision(name: string, left: TExpr, right: TExpr, type: Type, span: Span): TExpr {
+    const bits: FloatBits = type.kind === 'float' ? type.bits : 128;
+    if (name === '@divExact' && left.known && right.known) {
+      const quotient = floatOperationFor(left.value as AnyFloat, right.value as AnyFloat, bits);
+      if (!isIntegral(quotient)) this.error(span, '割り切れない数を @divExact で割っています。');
+    }
+    return this.combine(
+      [left, right],
+      type,
+      ([a, b]) => {
+        const x = a as AnyFloat;
+        const y = b as AnyFloat;
+        if (name === '@mod') return floatMod(x, y, bits);
+        if (name === '@rem') return floatRem(x, y, bits);
+        return floatDivision(name, x, y, bits);
+      },
+      span
+    );
   }
 
   /** `@min` and `@max`, whose integer result type Zig narrows to the range the result can take. */
@@ -794,6 +793,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     return this.combine([left, right], tuple, ([a, b], frame) => compute(a as bigint, b as bigint, frame), expression);
   }
 
+  // code-gauge-allow functionNcss -- Both directions use the same checked count and bit-loss rules.
   private exactShift(name: string, expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     const left = this.compile(expression.args[0], resultType);
     const type = left.type;

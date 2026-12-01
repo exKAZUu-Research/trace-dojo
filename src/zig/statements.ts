@@ -167,6 +167,11 @@ interface InlineWhileIteration {
   binding?: LocalBinding;
 }
 
+interface UnrolledOperands {
+  slots: readonly number[];
+  prepare: (frame: Frame) => void;
+}
+
 interface OperandExitScope {
   readonly targets: ReadonlySet<object>;
   readonly conditionDepth: number;
@@ -796,15 +801,15 @@ export abstract class StatementCompiler extends CallCompiler {
         const value = type ? this.coerce(operand, type, element) : operand;
         const stored = value.known ? value : known(value.type, this.evaluateAtCompileTime(value), element);
         declarations.push({ declaration, value: stored });
-      } else {
-        const destination = target.target as Expression;
-        if (destination.kind === 'identifier' && isDiscardName(destination)) {
-          this.evaluateAtCompileTime(this.compile(element));
-        } else {
-          const store = this.destructureElementStore(destination, element, places.get(destination)!, true);
-          this.evaluateAtCompileTime(runtime(VOID, (frame) => void store(frame), element));
-        }
+        continue;
       }
+      const destination = target.target as Expression;
+      if (destination.kind === 'identifier' && isDiscardName(destination)) {
+        this.evaluateAtCompileTime(this.compile(element));
+        continue;
+      }
+      const store = this.destructureElementStore(destination, element, places.get(destination)!, true);
+      this.evaluateAtCompileTime(runtime(VOID, (frame) => void store(frame), element));
     }
   }
 
@@ -953,27 +958,30 @@ export abstract class StatementCompiler extends CallCompiler {
         };
       }
       conditionalExit = prepared.conditionalExit;
-      const { place, type } = prepared;
-      if (place.comptimeVar && !this.readsComptimeVarLive()) {
-        const address = place.address?.();
-        const fixed = address && staticResultOf(address);
-        if (address && !address.known && fixed?.value instanceof Pointer) {
-          addresses.push({ address });
-          prepared.place = { ...place, address: () => known(address.type, fixed.value, target) };
-        }
-      } else {
-        const addressType = place.pointerType ?? pointerTo(type, place.isConst);
-        const slot = this.localSlot();
-        addresses.push({ address: runtime(addressType, place.locate, target), slot });
-        prepared.place = {
-          ...place,
-          locate: (frame) => frame.slots[slot] as Pointer,
-          address: () => runtime(addressType, (frame) => frame.slots[slot], target),
-        };
-      }
+      const address = this.holdDestructureAddress(prepared, target);
+      if (address) addresses.push(address);
       places.set(target, prepared);
     }
     return { kind: 'places', places, addresses, conditionalExit };
+  }
+
+  private holdDestructureAddress(prepared: AssignmentPlace, target: Expression): DestructureAddress | undefined {
+    const { place, type } = prepared;
+    if (place.comptimeVar && !this.readsComptimeVarLive()) {
+      const address = place.address?.();
+      const fixed = address && staticResultOf(address);
+      if (!address || address.known || !(fixed?.value instanceof Pointer)) return undefined;
+      prepared.place = { ...place, address: () => known(address.type, fixed.value, target) };
+      return { address };
+    }
+    const addressType = place.pointerType ?? pointerTo(type, place.isConst);
+    const slot = this.localSlot();
+    prepared.place = {
+      ...place,
+      locate: (frame) => frame.slots[slot] as Pointer,
+      address: () => runtime(addressType, (frame) => frame.slots[slot], target),
+    };
+    return { address: runtime(addressType, place.locate, target), slot };
   }
 
   private executeDestructure<T>(frame: Frame, addresses: readonly DestructureAddress[], run: () => T): T {
@@ -2000,14 +2008,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const operand = this.compile(expression.value, returnType);
     this.recordErrors(operand.type, operand);
     const value = this.coerce(operand, returnType, expression.value);
-    const exactInlineReturn =
-      inlineCall &&
-      inlineCall.returns.length === 0 &&
-      this.context.runtimeConditionDepth === inlineCall.conditionDepth &&
-      staticResultOf(value);
-    if (!exactInlineReturn && !this.runsAtCompileTime(expression))
-      this.refuseComptimeVarReference(value, expression.value);
-    inlineCall?.returns.push(value);
+    this.recordReturnValue(value, expression, inlineCall);
     const evaluate = copyJumpValue(value);
     const result = staticResultOf(operand);
     const alwaysError = operand.type.kind === 'error_set' || result?.value instanceof ErrorValue;
@@ -2018,6 +2019,17 @@ export abstract class StatementCompiler extends CallCompiler {
       alwaysError ? 'always' : mayFail ? 'possible' : 'none'
     );
     return (frame) => new Jump('return', target, evaluate(frame), value.type, defers);
+  }
+
+  private recordReturnValue(value: TExpr, expression: ExpressionOf<'return'>, inlineCall?: InlineCallAnalysis): void {
+    const exactInlineReturn =
+      inlineCall &&
+      inlineCall.returns.length === 0 &&
+      this.context.runtimeConditionDepth === inlineCall.conditionDepth &&
+      staticResultOf(value);
+    if (!exactInlineReturn && !this.runsAtCompileTime(expression))
+      this.refuseComptimeVarReference(value, expression.value ?? expression);
+    inlineCall?.returns.push(value);
   }
 
   protected growsErrorSet(set: ErrorSetType): boolean {
@@ -2862,7 +2874,7 @@ export abstract class StatementCompiler extends CallCompiler {
           : undefined;
       if (!matches) {
         exhausted = !terminal;
-        noreturn = terminal === true && !target.broken;
+        noreturn = terminal === true;
         otherwiseBinding = binding;
         terminalCondition = condition;
         break;
@@ -3032,7 +3044,7 @@ export abstract class StatementCompiler extends CallCompiler {
     },
     count: number,
     runIteration: (frame: Frame, index: number) => Jump | { value: Value } | undefined,
-    operands?: { slots: readonly number[]; prepare: (frame: Frame) => void }
+    operands?: UnrolledOperands
   ): { stmt: Stmt; value: TExpr } {
     const { target, exhausted, asStatement, otherwiseBinding, terminalCondition } = loop;
     const end = exhausted ? expression.otherwise : undefined;
@@ -3056,17 +3068,7 @@ export abstract class StatementCompiler extends CallCompiler {
       }
       return undefined;
     };
-    const runWithOperands = operands
-      ? clearingLocals(operands.slots, (frame) => {
-          const mark = frame.temporaries.length;
-          try {
-            operands.prepare(frame);
-            return runIterations(frame);
-          } finally {
-            frame.temporaries.length = mark;
-          }
-        })
-      : runIterations;
+    const runWithOperands = operands ? withUnrolledOperands(operands, runIterations) : runIterations;
     const runLoop = (frame: Frame): Jump | { value: Value } | undefined => {
       const completion = runWithOperands(frame);
       if (completion) return completion;
@@ -3360,27 +3362,32 @@ export abstract class StatementCompiler extends CallCompiler {
       conditionalExit = lowered.conditionalExit;
       return lowered.result;
     };
-    const lowerSources = (): ForSource[] | TExpr => {
-      const sources: ForSource[] = [];
-      const preceding: TExpr[] = [];
-      for (const operand of expression.operands) {
-        const start = compileOperand(operand.value, operand.isRange ? USIZE : undefined);
-        if (start.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, preceding, start);
-        preceding.push(start);
-        if (!operand.isRange) {
-          sources.push({ kind: 'sequence', value: start });
-          continue;
-        }
-        const end = operand.rangeEnd ? compileOperand(operand.rangeEnd, USIZE) : undefined;
-        if (end?.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, preceding, end);
-        if (end) preceding.push(end);
-        sources.push({ kind: 'range', start, end });
-      }
-      return sources;
-    };
+    const lowerSources = (): ForSource[] | TExpr => this.lowerForSources(expression, compileOperand);
     if (expression.isInline) return { sources: lowerSources(), conditionalExit };
     const lowered = this.collectOperandExits(lowerSources);
     return { sources: lowered.result, conditionalExit: lowered.conditionalExit };
+  }
+
+  private lowerForSources(
+    expression: ExpressionOf<'for'>,
+    compileOperand: (operand: Expression, type?: Type) => TExpr
+  ): ForSource[] | TExpr {
+    const sources: ForSource[] = [];
+    const preceding: TExpr[] = [];
+    for (const operand of expression.operands) {
+      const start = compileOperand(operand.value, operand.isRange ? USIZE : undefined);
+      if (start.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, preceding, start);
+      preceding.push(start);
+      if (!operand.isRange) {
+        sources.push({ kind: 'sequence', value: start });
+        continue;
+      }
+      const end = operand.rangeEnd ? compileOperand(operand.rangeEnd, USIZE) : undefined;
+      if (end?.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, preceding, end);
+      if (end) preceding.push(end);
+      sources.push({ kind: 'range', start, end });
+    }
+    return sources;
   }
 
   private forOperand(compiled: TExpr, capture: Capture | undefined, span: Span, unrolled = false): ForOperand {
@@ -4365,6 +4372,7 @@ export abstract class StatementCompiler extends CallCompiler {
 
   // Try and catch -----------------------------------------------------------------------------------------------------
 
+  // code-gauge-allow functionNcss -- Builds the payload and error exit from the same reached operand.
   protected compileTry(expression: ExpressionOf<'try'>, resultType: Type | undefined): TExpr {
     const fn = this.currentFn(expression);
     const operand = this.compile(
@@ -4910,6 +4918,18 @@ function copyJumpValue(value: TExpr): (frame: Frame) => Value {
 
 /** Writes a value into `holder.slots[index]`. */
 type ResultStore = (frame: Frame, holder: Slots, index: number) => void;
+
+function withUnrolledOperands<T>(operands: UnrolledOperands, run: (frame: Frame) => T): (frame: Frame) => T {
+  return clearingLocals(operands.slots, (frame) => {
+    const mark = frame.temporaries.length;
+    try {
+      operands.prepare(frame);
+      return run(frame);
+    } finally {
+      frame.temporaries.length = mark;
+    }
+  });
+}
 
 function clearingLocals<T>(slots: readonly number[], run: (frame: Frame) => T): (frame: Frame) => T {
   if (slots.length === 0) return run;

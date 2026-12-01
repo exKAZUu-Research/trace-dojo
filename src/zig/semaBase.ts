@@ -235,6 +235,7 @@ export interface SemaApi {
     options?: LibraryFunctionOptions
   ): FunctionInstance;
   coerce(expression: TExpr, type: Type, span?: Span): TExpr;
+  compileOperands<T>(args: readonly T[], span: Span, lower: (arg: T, index: number) => TExpr): TExpr[] | TExpr;
   compileValueOperand(expression: Expression, type: Type): TExpr;
   completeWithTerminalOperand(span: Span, before: readonly TExpr[], terminal: TExpr): TExpr;
   error(span: Span, message: string): never;
@@ -678,6 +679,16 @@ export abstract class SemaBase implements SemaApi {
   knownValue(expression: TExpr, what: string): Value {
     void what;
     return expression.known ? expression.value : this.evaluateAtCompileTime(expression);
+  }
+
+  compileOperands<T>(args: readonly T[], span: Span, lower: (arg: T, index: number) => TExpr): TExpr[] | TExpr {
+    const operands: TExpr[] = [];
+    for (const [index, arg] of args.entries()) {
+      const value = lower(arg, index);
+      if (value.type.kind === 'noreturn') return this.completeWithTerminalOperand(span, operands, value);
+      operands.push(value);
+    }
+    return operands;
   }
 
   completeWithTerminalOperand(span: Span, before: readonly TExpr[], terminal: TExpr): TExpr {

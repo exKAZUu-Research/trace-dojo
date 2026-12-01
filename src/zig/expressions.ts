@@ -1408,20 +1408,6 @@ export abstract class ExpressionCompiler extends SemaBase {
     );
   }
 
-  protected compileOperands<T>(
-    args: readonly T[],
-    span: Span,
-    lower: (arg: T, index: number) => TExpr
-  ): TExpr[] | TExpr {
-    const operands: TExpr[] = [];
-    for (const [index, arg] of args.entries()) {
-      const value = lower(arg, index);
-      if (value.type.kind === 'noreturn') return this.completeWithTerminalOperand(span, operands, value);
-      operands.push(value);
-    }
-    return operands;
-  }
-
   private deferredLoad(value: TExpr): { operand: TExpr; read: (value: Value) => Value } {
     return value.place
       ? { operand: this.addressOf(value), read: (value) => (value as Pointer).load() }
@@ -1466,6 +1452,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   // Operators -------------------------------------------------------------------------------------------------------
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps each numeric unary operation with its type checks and evaluation.
+  // code-gauge-allow functionNcss -- Unary dispatch shares operand analysis and numeric coercion.
   private unary(expression: ExpressionOf<'unary'>, resultType: Type | undefined): TExpr {
     if (expression.operator === '&') return this.addressOperand(expression, resultType);
     const operand = this.compile(expression.operand, expression.operator === '!' ? BOOL : resultType);
@@ -1769,6 +1756,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps one operation of the interpreter in one place.
+  // code-gauge-allow functionNcss -- Comparisons share operand ordering and deferred loads.
   private comparison(expression: ExpressionOf<'binary'>): TExpr {
     const { operator } = expression;
     let left = this.compile(expression.left);
@@ -2076,6 +2064,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps unbounded and fixed-width shift contracts together.
+  // code-gauge-allow functionNcss -- Fixed-width and unbounded shifts share the ordered operands and count checks.
   private shift(expression: ExpressionOf<'binary'>, resultType: Type | undefined): TExpr {
     const left = this.compile(expression.left, resultType);
     const type = left.type;
