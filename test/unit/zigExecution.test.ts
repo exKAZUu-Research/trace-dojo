@@ -1192,6 +1192,19 @@ test('rejects statically unequal copy lengths before executing earlier output', 
   }
 });
 
+test.each(['@memcpy', '@memmove'])('%s rejects a nonempty runtime copy from comptime storage', (builtin) => {
+  const source = `const std = @import("std");
+pub fn main() void {
+    comptime var a = [_]u8{1, 2};
+    a[0] = 5;
+    var b = [_]u8{0, 0};
+    ${builtin}(b[0..n], a[0..n]);
+    std.debug.print("{d}", .{b[0]});
+}`;
+  expect(executeProgram('zig', source.replaceAll('..n', '..2'))).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('zig', source.replaceAll('..n', '..0'))).toMatchObject({ kind: 'executed', stderr: '0' });
+});
+
 test('multiline literals preserve empty lines, UTF-8, and literal backslashes', () => {
   const source = String.raw`const std = @import("std");
 const banner =

@@ -30,6 +30,7 @@ import {
   type TExpr,
   UNASSIGNED,
   undefinedValue,
+  valueEvaluators,
 } from './semaBase';
 import {
   arrayOf,
@@ -1292,7 +1293,58 @@ export abstract class StatementCompiler extends CallCompiler {
     };
   }
 
-  private collectOperandExits<T>(lower: () => T): { result: T; conditionalExit: boolean } {
+  protected compileMemoryWrite(
+    span: Span,
+    operands: readonly [TExpr, TExpr],
+    access: { writesMemory: boolean; conditionalExit: boolean },
+    write: (frame: Frame, values: Value[]) => void
+  ): TExpr {
+    const [destination, input] = operands;
+    const evaluators = valueEvaluators(operands, false);
+    const execute = runtime(
+      VOID,
+      (frame) => {
+        write(frame, evaluateHeld(frame, evaluators));
+        return;
+      },
+      span
+    );
+    if (!access.writesMemory) return execute;
+    const owner = this.comptimeReferencedVarOf(destination);
+    if (!owner) {
+      this.refuseComptimeVarReference(input, input.span);
+      return execute;
+    }
+    this.refuseComptimeStoreUnderRuntimeCondition(owner, span, access.conditionalExit);
+    if (this.readsComptimeVarLive()) return execute;
+    const values = operands.map((operand) => this.requireComptimeOperand(operand, owner).value);
+    const { replay } = this.captureComptimeSteps(() => {
+      const staged = runtime(
+        VOID,
+        (frame) => {
+          write(frame, values);
+          return;
+        },
+        span
+      );
+      this.evaluateAtCompileTime(staged);
+    });
+    if (!replay) return this.combine(operands, VOID, () => {}, span);
+    return runtime(
+      VOID,
+      (frame) => {
+        evaluateHeld(frame, evaluators);
+        replay(frame);
+      },
+      span
+    );
+  }
+
+  protected collectOperandExits<T>(
+    lower: () => T,
+    afterConditionalExit = false
+  ): { result: T; conditionalExit: boolean } {
+    if (afterConditionalExit) return { result: this.underRuntimeCondition(lower), conditionalExit: true };
     const fn = this.fn;
     if (!fn?.targets.length) return { result: lower(), conditionalExit: false };
     const scope: OperandExitScope = {
@@ -3145,8 +3197,7 @@ export abstract class StatementCompiler extends CallCompiler {
         return type ? this.coerce(value, type, operand) : value;
       };
       if (!expression.isInline) return lower();
-      if (conditionalExit) return this.underRuntimeCondition(lower);
-      const lowered = this.collectOperandExits(lower);
+      const lowered = this.collectOperandExits(lower, conditionalExit);
       conditionalExit = lowered.conditionalExit;
       return lowered.result;
     };

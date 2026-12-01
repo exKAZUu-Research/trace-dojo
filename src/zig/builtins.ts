@@ -50,7 +50,6 @@ import type { Frame } from './runtime';
 import {
   copyForStorage,
   copyIntoReservedStorage,
-  evaluateHeld,
   inMemoryCoercible,
   known,
   knownLengthOf,
@@ -59,7 +58,6 @@ import {
   type SemaApi,
   staticResultOf,
   type TExpr,
-  valueEvaluators,
 } from './semaBase';
 import { singleValueOf } from './singleValue';
 import {
@@ -80,7 +78,6 @@ import {
   typeName,
   U8,
   USIZE,
-  VOID,
   wrapInt,
 } from './types';
 import { UNAVAILABLE, unavailableMessage } from './unavailable';
@@ -181,6 +178,18 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     return (this.lang ??= langNamespace());
   }
   private readonly nameSlices = new Map<string, Slice>();
+
+  protected abstract collectOperandExits<T>(
+    lower: () => T,
+    afterConditionalExit?: boolean
+  ): { result: T; conditionalExit: boolean };
+
+  protected abstract compileMemoryWrite(
+    span: Span,
+    operands: readonly [TExpr, TExpr],
+    access: { writesMemory: boolean; conditionalExit: boolean },
+    write: (frame: Frame, values: Value[]) => void
+  ): TExpr;
 
   /** Refuses a builtin that this grader does not run, before any class of the compiler handles the call. */
   protected checkBuiltinAvailable(expression: ExpressionOf<'builtinCall'>): void {
@@ -910,8 +919,10 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   // code-gauge-allow functionNcss -- Keeps bounds, alias checks and reference transfer in copy evaluation order.
   // code-gauge-allow functionCognitiveComplexity -- Keeps bounds, alias checks and reference transfer in copy evaluation order.
   private memoryCopy(name: string, expression: ExpressionOf<'builtinCall'>): TExpr {
-    const destination = this.compile(expression.args[0]);
-    const source = this.compile(expression.args[1]);
+    const left = this.collectOperandExits(() => this.compile(expression.args[0]));
+    const right = this.collectOperandExits(() => this.compile(expression.args[1]), left.conditionalExit);
+    const destination = left.result;
+    const source = right.result;
     this.checkMemoryOperand(destination, expression);
     this.checkMemoryOperand(source, expression);
     const target = elementAccessor(destination.type);
@@ -926,11 +937,14 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     const sourceLength = knownLengthOf(source);
     if (destinationLength !== undefined && sourceLength !== undefined && destinationLength !== sourceLength)
       this.error(expression, `コピー先の長さ ${destinationLength} と、コピー元の長さ ${sourceLength} が一致しません。`);
-    const evaluators = valueEvaluators([destination, source], false);
-    return runtime(
-      VOID,
-      (frame) => {
-        const valuesOf = evaluateHeld(frame, evaluators);
+    return this.compileMemoryWrite(
+      expression,
+      [destination, source],
+      {
+        writesMemory: sizeOf(target.child) !== 0 && destinationLength !== 0n && sourceLength !== 0n,
+        conditionalExit: right.conditionalExit,
+      },
+      (frame, valuesOf) => {
         const out = target.view(valuesOf[0]);
         const input = from.view(valuesOf[1]);
         if (out.length !== input.length) panic(PANIC.memcpyLengths);
@@ -954,26 +968,32 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
           expression,
           expression.row
         );
-        return;
-      },
-      expression
+      }
     );
   }
 
   private memset(expression: ExpressionOf<'builtinCall'>): TExpr {
-    const destination = this.compile(expression.args[0]);
+    const left = this.collectOperandExits(() => this.compile(expression.args[0]));
+    const destination = left.result;
     const target = elementAccessor(destination.type);
     if (!target || target.isConst)
       return this.error(expression.args[0], '@memset の書き込み先には、変更できる配列やスライスを指定してください。');
     if (sizeOf(target.child) !== 0) this.checkMemoryOperand(destination, expression);
-    const value = this.coerce(this.compile(expression.args[1], target.child), target.child, expression.args[1]);
+    const input = expression.args[1];
+    const right = this.collectOperandExits(
+      () => this.coerce(this.compile(input, target.child), target.child, input),
+      left.conditionalExit
+    );
     this.resolveStorage(target.child, expression);
     const cost = transferCost(target.child);
-    const evaluators = valueEvaluators([destination, value], false);
-    return runtime(
-      VOID,
-      (frame) => {
-        const [destination, value] = evaluateHeld(frame, evaluators);
+    return this.compileMemoryWrite(
+      expression,
+      [destination, right.result],
+      {
+        writesMemory: sizeOf(target.child) !== 0 && knownLengthOf(destination) !== 0n,
+        conditionalExit: right.conditionalExit,
+      },
+      (frame, [destination, value]) => {
         const out = target.view(destination);
         if (sizeOf(target.child) === 0) return;
         frame.runtime.spend(cost);
@@ -990,9 +1010,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
             expression,
             expression.row
           );
-        return;
-      },
-      expression
+      }
     );
   }
 }

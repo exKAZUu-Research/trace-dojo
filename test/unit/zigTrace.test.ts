@@ -726,6 +726,26 @@ test('native memory calls trace grouped writes to their compile-time destination
   ]);
 });
 
+test('bulk writes update comptime storage and trace after their runtime operand effects', () => {
+  const source = `const std = @import("std");
+pub fn main() void {
+    comptime var bytes = [_]u8{1, 2, 3};
+    var order: u8 = 0;
+    @memset(dst: { order = order * 10 + 1; break :dst bytes[0..1]; },
+        fill: { order = order * 10 + 2; break :fill 4; });
+    @memcpy(bytes[1..2], &[_]u8{5});
+    @memmove(bytes[1..3], bytes[0..2]);
+    std.debug.print("{d}:{d}{d}{d}", .{order, bytes[0], bytes[1], bytes[2]});
+}`;
+  const result = traceProgram('zig', source, source);
+  expect(result).toMatchObject({ stderr: '12:445' });
+  expect(result.traceItems.filter((item) => [5, 7, 8].includes(item.line)).slice(-3)).toMatchObject([
+    { line: 5, vars: { bytes: [4, 2, 3], order: 12 } },
+    { line: 7, vars: { bytes: [4, 5, 3], order: 12 } },
+    { line: 8, vars: { bytes: [4, 4, 5], order: 12 } },
+  ]);
+});
+
 test('wide enum snapshots retain late names in scalars, arrays and optionals', () => {
   const fields = Array.from({ length: 30_000 }, (_, i) => `f${i}`).join(',');
   const source = `const E=enum{${fields}};pub fn main()void{\nconst e:E=.f29999;\nconst a=[_]E{.f29999,.f29998};\nconst o:?E=.f29997;\nfor(0..1000)|i|{\n_=i;\n}\n_=e;_=a;_=o;\n}`;
