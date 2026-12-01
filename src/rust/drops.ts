@@ -1,8 +1,8 @@
-import { normalize } from './infer';
+import { isPseudo, normalize } from './infer';
 import type { Program } from './items';
 import { dropEach, type Frame, MOVED, type Runtime, UNASSIGNED } from './runtime';
-import { concreteType, typeKey } from './runtimeTypes';
-import { type FnDef, type ImplDef, shallow, substitute, type Type, type TypeParam } from './types';
+import { concreteType } from './runtimeTypes';
+import { type AdtDef, type FnDef, type ImplDef, shallow, substitute, type Type, type TypeParam } from './types';
 import {
   type BorrowGuard,
   type BufferedWriter,
@@ -36,7 +36,7 @@ type Call = (fn: FnDef, typeArgs: Type[], args: Value[]) => Value;
  */
 export class Dropper {
   private readonly impls: ImplDef[];
-  private readonly needs = new Map<string, boolean>();
+  private readonly needs = new WeakMap<Type, boolean>();
   private readonly dropFn: FnDef | undefined;
 
   constructor(
@@ -61,35 +61,29 @@ export class Dropper {
     this.counted = true;
   }
 
-  /**
-   * Whether a value of a concrete type holds something whose drop does something: whether a type that drops by
-   * itself is reachable through its parts. A search that reaches none tells the same of every type it went through,
-   * so each type of a recursive group is searched once.
-   */
   needsDrop(type: Type): boolean {
     if (!this.active) return false;
-    const root = this.concrete(type);
-    const rootKey = typeKey(root);
-    const known = this.needs.get(rootKey);
+    const known = this.needs.get(type);
     if (known !== undefined) return known;
-    const visited = new Set([rootKey]);
+    const answer = this.searchDrop(type);
+    this.needs.set(type, answer);
+    return answer;
+  }
+
+  private searchDrop(root: Type): boolean {
+    const visited = new Set([root]);
+    const definitions = new Set<AdtDef>();
     const pending = [root];
+    let remaining = 4096;
     for (let t = pending.pop(); t; t = pending.pop()) {
-      const answer = this.needs.get(typeKey(t));
-      if (answer === false) continue;
-      if (answer === true || this.dropsItself(t)) {
-        this.needs.set(rootKey, true);
-        return true;
-      }
-      for (const part of partsOf(t)) {
-        const next = this.concrete(part);
-        const key = typeKey(next);
-        if (visited.has(key)) continue;
-        visited.add(key);
-        pending.push(next);
+      if (this.dropsItself(t)) return true;
+      for (const part of partsOf(t, definitions)) {
+        if (--remaining === 0) return true;
+        if (visited.has(part)) continue;
+        visited.add(part);
+        pending.push(part);
       }
     }
-    for (const key of visited) this.needs.set(key, false);
     return false;
   }
 
@@ -100,8 +94,8 @@ export class Dropper {
 
   /** Whether dropping a value of a type does something itself, whatever its parts hold. */
   private dropsItself(t: Type): boolean {
-    if (t.kind === 'dyn' || t.kind === 'closure') return true;
-    return t.kind === 'adt' && (COUNTED.has(t.def.builtin ?? '') || this.implFor(t) !== undefined);
+    if (t.kind === 'dyn' || t.kind === 'closure' || t.kind === 'opaque') return true;
+    return t.kind === 'adt' && (isPseudo(t.def) || COUNTED.has(t.def.builtin ?? '') || this.implFor(t) !== undefined);
   }
 
   /** Drops a value of a concrete type: its `Drop` impl first, then its fields, elements, or contents in order. */
@@ -364,23 +358,30 @@ const COUNTED = new Set([
   'BufWriter',
 ]);
 
-function partsOf(t: Type): Type[] {
+// Type arguments and field declarations together cover every owning part without instantiating recursive definitions.
+function* partsOf(t: Type, definitions: Set<AdtDef>): Generator<Type> {
   switch (t.kind) {
     case 'adt': {
-      const fields = t.def.variants.flatMap((variant) =>
-        variant.fields.map((field) => substitute(field.type, argsOf(t)))
-      );
-      return [...t.args, ...fields];
+      yield* t.args;
+      if (definitions.has(t.def)) return;
+      definitions.add(t.def);
+      for (const variant of t.def.variants) {
+        for (const field of variant.fields) yield field.type;
+      }
+      break;
     }
     case 'tuple': {
-      return t.elems;
+      yield* t.elems;
+      break;
     }
     case 'array':
     case 'slice': {
-      return [t.elem];
+      yield t.elem;
+      break;
     }
-    default: {
-      return [];
+    case 'var': {
+      if (t.v.binding) yield t.v.binding;
+      break;
     }
   }
 }
