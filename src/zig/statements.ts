@@ -642,10 +642,11 @@ export abstract class StatementCompiler extends CallCompiler {
     const alignment = statement.alignment ? alignmentOperand(this, statement.alignment) : undefined;
     const binding = this.declareLocal(statement.name, type, statement.isConst, value, statement.quotedName, alignment);
     const { slot } = binding;
+    const snapshot = this.traceCapturePointer(binding, statement);
     const evaluate = value.eval;
     const row = isUndefined ? undefined : this.stepRow(statement);
     const run = (frame: Frame): void => {
-      frame.slots[slot] = copyForFrame(frame, evaluate(frame), type);
+      frame.slots[slot] = copyForFrame(frame, snapshot ?? evaluate(frame), type);
     };
     return { exec: this.simple(row, isObjectCreation(valueSyntax), run), noreturn: false };
   }
@@ -657,8 +658,9 @@ export abstract class StatementCompiler extends CallCompiler {
       const value = this.compileDeclValue(statement.value as Expression, declared, statement.name);
       return declared ? this.coerce(value, declared, statement.value as Expression) : value;
     }, statement);
-    this.declareComptimeLocal(statement, statement.isConst, value);
-    return { exec: () => {}, noreturn: false };
+    const binding = this.declareComptimeLocal(statement, statement.isConst, value);
+    const row = (statement.value as Expression).kind === 'undefined' ? undefined : this.stepRow(statement);
+    return this.traceComptimeWrite(binding, statement, row);
   }
 
   /** `comptime var a, var b = value;`: each declared target is a `comptime var` of its element. */
@@ -759,22 +761,28 @@ export abstract class StatementCompiler extends CallCompiler {
     declaration: { name: string; quotedName?: boolean; alignment?: Expression },
     isConst: boolean,
     value: TExpr
-  ): void {
+  ): LocalBinding {
     const { name } = declaration;
     const alignment = declaration.alignment ? alignmentOperand(this, declaration.alignment) : undefined;
+    const isNamed = !isDiscardName(declaration);
+    const fn = this.fn?.instance;
+    const traced = isNamed && !isConst && fn?.recordsSteps && !fn.atCompileTime && this.context.comptimeDepth === 0;
+    const slot = traced ? this.localSlot() : -1;
     const binding: LocalBinding = isConst
-      ? { kind: 'local', name, slot: -1, type: value.type, isConst: true, known: true, value: value.value, alignment }
+      ? { kind: 'local', name, slot, type: value.type, isConst: true, known: true, value: value.value, alignment }
       : {
           kind: 'local',
           name,
-          slot: -1,
+          slot,
           type: value.type,
           isConst: false,
           known: false,
           alignment,
           comptimeCell: { slots: [copyForStorage(value.value)], conditionDepth: this.context.runtimeConditionDepth },
         };
-    if (!isDiscardName(declaration)) this.scope.locals?.set(name, binding);
+    if (isNamed) this.scope.locals?.set(name, binding);
+    if (traced) fn.locals.push({ name, slot, type: value.type, isReceiver: false });
+    return binding;
   }
 
   // code-gauge-allow functionNcss -- Keeps aggregate target analysis and generated assignment order together.
@@ -1116,7 +1124,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (owner) {
       this.refuseComptimeStoreUnderRuntimeCondition(owner, expression);
       if (this.context.comptimeDepth === 0 && !this.fn?.instance.atCompileTime)
-        return this.comptimeAssignment(expression, type, place, owner, from);
+        return this.comptimeAssignment(expression, type, place, owner, from, row);
     }
     if (expression.operator === '=') {
       const anonymous = this.anonymousInitAssignment(expression.value, type, place);
@@ -1159,7 +1167,8 @@ export abstract class StatementCompiler extends CallCompiler {
     type: Type,
     place: NonNullable<TExpr['place']>,
     owner: LocalBinding,
-    from: number
+    from: number,
+    row: number | undefined
   ): Stmt {
     const addressType = place.pointerType ?? pointerTo(type, place.isConst);
     const pointer =
@@ -1174,7 +1183,31 @@ export abstract class StatementCompiler extends CallCompiler {
       const result = this.compoundValue(current, expression.operator.slice(0, -1), value, expression);
       storeInto(pointer.target, pointer.index, this.requireComptimeOperand(result, owner).value);
     }
-    return { exec: () => {}, noreturn: false };
+    return this.traceComptimeWrite(owner, expression, row);
+  }
+
+  private traceComptimeWrite(owner: LocalBinding, span: Span, row: number | undefined): Stmt {
+    const cell = owner.comptimeCell;
+    if (!cell || !this.fn?.instance.recordsSteps || this.fn.instance.atCompileTime)
+      return { exec: () => {}, noreturn: false };
+    const snapshots: { slot: number; value: Value }[] = [];
+    if (owner.slot !== -1) {
+      snapshots.push({ slot: owner.slot, value: this.copyForCompilation(cell.slots[0], owner.type, span) });
+    }
+    for (let scope: Scope | undefined = this.scope; scope && !scope.namespace; scope = scope.parent) {
+      for (const binding of scope.locals?.values() ?? []) {
+        this.spendCompilation();
+        if (binding.slot === -1 || this.comptimeReferenceOwner(binding.value) !== owner) continue;
+        const value = this.traceCapturePointer(binding, span);
+        if (value) snapshots.push({ slot: binding.slot, value });
+      }
+    }
+    return {
+      exec: this.simple(row, false, (frame) => {
+        for (const { slot, value } of snapshots) frame.slots[slot] = value;
+      }),
+      noreturn: false,
+    };
   }
 
   /** A `comptime` block inside a runtime branch still stores under the branch's condition, which Zig refuses. */

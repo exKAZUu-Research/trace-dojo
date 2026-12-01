@@ -542,6 +542,27 @@ test('inline for quoted underscore captures retain actual answer binding steps',
   expect(result.traceItems.filter((item) => item.line === 2).map((item) => item.vars._)).toEqual([7, 7]);
 });
 
+test('comptime stores keep local values and inline captures in sync at each step', () => {
+  const source = `pub fn main() void {
+    comptime var n: ?u8 = 0;
+    n = 1;
+    inline while (n) |*p| {
+      p.* += 1;
+      const after = p.*;
+      if (after == 3) n = null;
+    }
+  }`;
+  const result = traceProgram('zig', source, source);
+  expect(result.uncaughtException).toBeUndefined();
+  expect(result.traceItems.filter((item) => item.line === 2 || item.line === 3).map((item) => item.vars.n)).toEqual([
+    0, 1,
+  ]);
+  expect(result.traceItems.filter((item) => item.line === 6)).toMatchObject([
+    { vars: { n: 2, after: 2 }, referenceVars: { p: { kind: 'value', value: 2 } } },
+    { vars: { n: 3, after: 3 }, referenceVars: { p: { kind: 'value', value: 3 } } },
+  ]);
+});
+
 test('wide enum snapshots retain late names in scalars, arrays and optionals', () => {
   const fields = Array.from({ length: 30_000 }, (_, i) => `f${i}`).join(',');
   const source = `const E=enum{${fields}};pub fn main()void{\nconst e:E=.f29999;\nconst a=[_]E{.f29999,.f29998};\nconst o:?E=.f29997;\nfor(0..1000)|i|{\n_=i;\n}\n_=e;_=a;_=o;\n}`;
