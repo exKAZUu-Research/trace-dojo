@@ -10275,6 +10275,23 @@ fn main() {
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('open-start Rust range patterns reject an exclusive scalar minimum', () => {
+  for (const [subject, end] of [
+    ['0u8', '0'],
+    ['0i8', '-128'],
+    ["'a'", String.raw`'\0'`],
+    ['0isize', 'isize::MIN'],
+    ['0f32', 'f32::NEG_INFINITY'],
+  ]) {
+    expect(executeProgram('rust', rustMain(`match ${subject} { ..${end} => (), _ => () }`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0579') })],
+    });
+  }
+  const valid = rustMain('println!("{} {}", matches!(0u8, ..=0), matches!(f64::NEG_INFINITY, ..f64::MIN));');
+  expect(executeProgram('rust', valid)).toMatchObject({ kind: 'executed', stdout: 'true true\n' });
+});
+
 test('Rust range patterns compare float endpoints in the inferred scrutinee type', () => {
   const valid = rustMain(
     `let x = 1.0;
