@@ -385,7 +385,7 @@ echo hi >&"\${c[1]}"
 read -r y <&"\${c[0]}"; echo "$y"
 `;
   expect(executeProgram('bash', program)).toMatchObject({ stdout: 'st=1\ngot hi\n', stderr: '' });
-  // Polling it again before it runs would wait for it forever here, so it stops as unsupported.
+  // Whether a second poll before it runs finds output depends on scheduling this order cannot tell: unsupported.
   const polledTwice = `coproc c { read -r l; echo "got $l"; }
 read -t 0 -u "\${c[0]}"; read -t 0 -u "\${c[0]}"
 `;

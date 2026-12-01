@@ -974,7 +974,8 @@ export class Shell implements ArithmeticHost {
           job.dispose?.();
           return false;
         },
-        // A poll never starts the coprocess; polling one that has not run again would wait for it here forever.
+        // A poll never starts the coprocess. The first poll finds nothing yet; whether a later one would find output
+        // depends on when the coprocess runs alongside the shell, which this order cannot tell, so it is unsupported.
         () => {
           if (output !== undefined) return;
           if (polledEmpty)
