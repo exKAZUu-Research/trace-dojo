@@ -1,6 +1,5 @@
 import { ExecutionLimitError } from '../interpreter/limits';
 import type { PathAst, Span, TypeAst } from './ast';
-import { argumentFor } from './genericArgs';
 import { compileError, lowerType, type Module, resolveTraitPath, type TypeScope } from './items';
 import { intoIterItem, iterationBound } from './iterTypes';
 import type { TraitSolver } from './traits';
@@ -14,7 +13,6 @@ import {
   MAX_TRAIT_DEPTH,
   newTypeParam,
   sameTraitInputs,
-  sameType,
   shallow,
   type Subst,
   substitute,
@@ -107,11 +105,10 @@ function lowerAssocArguments(
     compileError(span, `関連型 ${name} には、型引数を ${params.length} 個書いてください（E0107）。`);
   return written.map((arg, index) => {
     const param = params[index];
-    const value = lowerType(argumentFor(arg, param, scope), scope);
+    const value = lowerType(arg, scope);
     const constant =
       value.kind === 'param' ? !!value.param.constType : value.kind === 'adt' && value.def.builtin === 'ConstValue';
-    if (constant !== !!param.constType)
-      compileError(arg.span, `関連型 ${name} の型引数 ${param.name} の種類が違います（E0747）。`);
+    if (constant) compileError(arg.span, `関連型 ${name} の型引数 ${param.name} の種類が違います（E0747）。`);
     return value;
   });
 }
@@ -331,15 +328,6 @@ export function checkAssocTypeBounds(
 }
 
 function checkGatParameter(name: string, declared: TypeParam, param: TypeParam, span: Span): void {
-  const expected = declared.constType?.();
-  const actual = param.constType?.();
-  if (!!expected !== !!actual)
-    compileError(span, `関連型 ${name} の型引数 ${param.name} の種類がトレイトの宣言と違います。`);
-  if (expected && actual && !sameType(expected, actual))
-    compileError(
-      span,
-      `関連型 ${name} の const 引数 ${param.name} には ${typeToString(expected)} が必要ですが、${typeToString(actual)} です。`
-    );
   if (!!param.maybeUnsized !== !!declared.maybeUnsized)
     compileError(span, `関連型 ${name} の型引数 ${param.name} の Sized 制約がトレイトの宣言と違います。`);
 }

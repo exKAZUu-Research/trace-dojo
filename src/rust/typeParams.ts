@@ -2,6 +2,16 @@ import type { Generics, TypeAst } from './ast';
 import { compileError, lowerType, type Module, type TypeScope } from './items';
 import { newTypeParam, shallow, type Type, type TypeParam } from './types';
 
+export function declareAssocTypeParams(
+  generics: Generics,
+  module: Module,
+  enclosing: readonly TypeParam[]
+): TypeParam[] {
+  const constant = generics.params.find((param) => param.constType);
+  if (constant) compileError(constant.span, '関連型自身の const 型引数は、この採点環境では使えません。');
+  return declareTypeParams(generics, module, enclosing);
+}
+
 /**
  * The type parameters a generics list declares. A name may be declared once, in the list and in the item around it
  * (E0403): a later one would hide the earlier one from the lookup by name.

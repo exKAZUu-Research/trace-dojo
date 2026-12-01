@@ -51,7 +51,7 @@ import {
 } from './stdNames';
 import { TraitSolver } from './traits';
 import { instantiateBoundType, typeAlias } from './typeAliases';
-import { declareTypeParams } from './typeParams';
+import { declareAssocTypeParams, declareTypeParams } from './typeParams';
 import {
   adt,
   type AdtDef,
@@ -90,7 +90,7 @@ import {
 
 /** A trait's associated type as declared, before its bounds are lowered. */
 function assocTypeDef(assoc: TraitItem['assocTypes'][number], trait: TraitDef, module: Module): AssocTypeDef {
-  const params = declareTypeParams(assoc.generics, module, trait.params);
+  const params = declareAssocTypeParams(assoc.generics, module, trait.params);
   return {
     name: assoc.name,
     bounds: [],
@@ -798,7 +798,7 @@ function lowerImplAssocTypes(item: ImplItem, impl: ImplDef, trait: TraitRef, sco
     if (!declared)
       compileError(assoc.span, `関連型 ${assoc.name} は、トレイト ${trait.trait.name} にありません（E0437）。`);
     if (impl.assocTypes.has(assoc.name)) compileError(assoc.span, `関連型 ${assoc.name} が2回あります。`);
-    const own = declareTypeParams(assoc.generics, scope.module, impl.params);
+    const own = declareAssocTypeParams(assoc.generics, scope.module, impl.params);
     if (own.length !== declared.params.length) {
       compileError(assoc.span, `関連型 ${assoc.name} の型引数の数が、トレイトの宣言と合いません（E0049）。`);
     }
