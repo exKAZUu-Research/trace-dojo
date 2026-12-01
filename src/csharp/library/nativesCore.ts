@@ -367,27 +367,33 @@ export function parseEnum(
     if (throws) fail('System.ArgumentException', 'Must specify valid information for parsing in the string.', 'value');
     return undefined;
   }
-  // .NET reads a list of names as the bitwise OR of their members, with or without `[Flags]`.
-  let combined: bigint | undefined = 0n;
+  const special = (type.symbol.enumUnderlying as NamedType).symbol.special as SpecialType;
+  const combined = /^[+-]?\d+$/.test(text.trim()) ? BigInt(text.trim()) : combineEnumNames(type, text, ignoreCase);
+  if (combined !== undefined) {
+    const [min, max] = integerRange(special);
+    if (combined < min || combined > max) {
+      if (throws) overflowFor(special);
+      return undefined;
+    }
+    return special === 'long' || special === 'ulong' ? combined : Number(combined);
+  }
+  if (throws) fail('System.ArgumentException', `Requested value '${text}' was not found.`);
+  return undefined;
+}
+
+/** The bitwise OR of a comma-separated list of an enum's member names, which .NET reads with or without `[Flags]`. */
+function combineEnumNames(type: NamedType, text: string, ignoreCase: boolean): bigint | undefined {
+  let combined = 0n;
   for (const part of text.split(',')) {
     const trimmed = part.trim();
     const member = type.symbol.fields.find(
       (field) =>
         field.isConst && (ignoreCase ? field.name.toLowerCase() === trimmed.toLowerCase() : field.name === trimmed)
     );
-    if (member) combined |= BigInt(member.constantValue as number | bigint);
-    else if (/^[+-]?\d+$/.test(trimmed)) combined |= BigInt(trimmed);
-    else {
-      combined = undefined;
-      break;
-    }
+    if (!member) return undefined;
+    combined |= BigInt(member.constantValue as number | bigint);
   }
-  if (combined !== undefined) {
-    const special = (type.symbol.enumUnderlying as NamedType).symbol.special as SpecialType;
-    return special === 'long' || special === 'ulong' ? combined : Number(combined);
-  }
-  if (throws) fail('System.ArgumentException', `Requested value '${text}' was not found.`);
-  return undefined;
+  return combined;
 }
 
 // ---- Primitives ----
