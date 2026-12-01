@@ -1787,7 +1787,8 @@ export abstract class StatementBinder extends PatternBinder {
 
   /** Reports a `return ref` of a parameter, or of its member, that does not outlive the method. */
   private reportParameterEscape(local: LocalSymbol, isMember: boolean, position: Position | number): void {
-    if (local.isScoped && local.refKind !== undefined)
+    // An `out` parameter is scoped by default (C# 11), as a `scoped ref` one is.
+    if ((local.isScoped || local.refKind === 'out') && local.refKind !== undefined)
       this.refSafetyError(
         position,
         'CS9075',
