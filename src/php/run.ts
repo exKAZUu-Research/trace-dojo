@@ -197,7 +197,12 @@ function shutDownRequest(runtime: Runtime): string | undefined {
     return shutdownFailure;
   }
   const failure = shutdown(runtime) ?? shutdownFailure;
-  const handlerException = endAllBuffers(runtime);
+  let handlerException: PhpThrow | undefined;
+  try {
+    handlerException = endAllBuffers(runtime);
+  } catch (error) {
+    return failure ?? report(runtime, error, true).failure;
+  }
   return failure ?? (handlerException && dec(`Uncaught ${throwableText(handlerException.object)}`));
 }
 

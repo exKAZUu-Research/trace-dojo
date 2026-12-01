@@ -301,7 +301,8 @@ export function popBuffer(
 
 /**
  * Closes every buffer at the end of the program, passing its output down. An exception from a handler ends PHP's
- * shutdown with a fatal error printed into the buffers it then discards, so it is returned without being printed.
+ * shutdown with a fatal error printed into the buffers it then discards, so it is returned without being printed; an
+ * exit or a fatal error from a handler is thrown after the buffers left are discarded.
  */
 export function endAllBuffers(runtime: Runtime): PhpThrow | undefined {
   closing = true;
@@ -309,8 +310,8 @@ export function endAllBuffers(runtime: Runtime): PhpThrow | undefined {
     while (runtime.outputBuffers.length > 0) popBuffer(runtime, { discard: false, force: true });
     return undefined;
   } catch (error) {
-    if (!(error instanceof ClosingFailure)) throw error;
     runtime.outputBuffers.length = 0;
+    if (!(error instanceof ClosingFailure)) throw error;
     return error.exception;
   } finally {
     closing = false;
