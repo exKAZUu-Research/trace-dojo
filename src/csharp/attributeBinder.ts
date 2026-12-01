@@ -6,6 +6,7 @@ import type { BindContext } from './convertBinder';
 import { FunctionScope, LocalScope } from './scopes';
 import { StatementBinder } from './statementBinder';
 import {
+  displayMethod,
   displayType,
   type FieldSymbol,
   MethodSymbol,
@@ -296,7 +297,7 @@ export abstract class AttributeBinder extends StatementBinder {
         return;
       }
       case 'System.Diagnostics.ConditionalAttribute': {
-        if (owner instanceof MethodSymbol)
+        if (owner instanceof MethodSymbol && this.isConditionalTarget(owner, attribute))
           owner.conditionalSymbols = [...(owner.conditionalSymbols ?? []), String(args[0])];
         return;
       }
@@ -320,7 +321,8 @@ export abstract class AttributeBinder extends StatementBinder {
         return;
       }
       case 'System.Runtime.CompilerServices.ModuleInitializerAttribute': {
-        if (owner instanceof MethodSymbol) owner.isModuleInitializer = true;
+        if (owner instanceof MethodSymbol && this.isModuleInitializer(owner, attribute))
+          owner.isModuleInitializer = true;
         return;
       }
       case 'System.Runtime.CompilerServices.CallerMemberNameAttribute':
@@ -329,7 +331,8 @@ export abstract class AttributeBinder extends StatementBinder {
       case 'System.Runtime.CompilerServices.CallerArgumentExpressionAttribute': {
         if (owner && 'refKind' in owner && pending.target === 'parameter') {
           const kind = type.symbol.name.replaceAll(/^Caller|Attribute$/g, '') as CallerInfo['kind'];
-          owner.callerInfo = { kind, parameterName: args[0] as string | undefined };
+          if (this.takesCallerInfo(owner, kind, attribute))
+            owner.callerInfo = { kind, parameterName: args[0] as string | undefined };
         }
         return;
       }
@@ -337,6 +340,80 @@ export abstract class AttributeBinder extends StatementBinder {
         return;
       }
     }
+  }
+
+  /** Whether `[ModuleInitializer]` may mark a method: an accessible static parameterless void one, not generic. */
+  private isModuleInitializer(method: MethodSymbol, attribute: BoundAttribute): boolean {
+    const name = method.name;
+    let accessible = isAccessible(method.access);
+    for (let owner: TypeSymbol | undefined = method.owner; owner; owner = owner.containing)
+      accessible &&= isAccessible(owner.access);
+    if (!accessible) {
+      this.error(
+        attribute.node,
+        'CS8814',
+        `モジュール初期化子メソッド '${name}' はモジュール レベルでアクセス可能である必要があります`
+      );
+      return false;
+    }
+    if (!method.isStatic || method.isVirtual || method.parameters.length > 0 || method.returnType.kind !== 'void') {
+      this.error(
+        attribute.node,
+        'CS8815',
+        `モジュール初期化子メソッド '${name}' は、static でなければならず、仮想であってはならず、パラメーターを持ってはならず、'void' を返す必要があります`
+      );
+      return false;
+    }
+    if (method.typeParameters.length > 0 || method.owner.allTypeParameters.length > 0) {
+      this.error(
+        attribute.node,
+        'CS8816',
+        `モジュール初期化子メソッド '${name}' をジェネリックにすることはできず、ジェネリック型に含めることはできません`
+      );
+      return false;
+    }
+    return true;
+  }
+
+  /** Whether `[Conditional]` may mark a method, which must return void and not override (CS0578, CS0243). */
+  private isConditionalTarget(method: MethodSymbol, attribute: BoundAttribute): boolean {
+    if (method.isOverride) {
+      this.error(
+        attribute.node,
+        'CS0243',
+        `条件付き属性はオーバーライド メソッドであるため、 '${displayMethod(method)}' では無効です`
+      );
+      return false;
+    }
+    if (method.returnType.kind !== 'void' && method.kind !== 'constructor') {
+      this.error(
+        attribute.node,
+        'CS0578',
+        `戻り値の型が void でないため、条件付き属性は '${displayMethod(method)}' では無効です`
+      );
+      return false;
+    }
+    return true;
+  }
+
+  /** Whether a caller-info attribute may mark a parameter: an optional one that its value converts to. */
+  private takesCallerInfo(parameter: ParameterSymbol, kind: CallerInfo['kind'], attribute: BoundAttribute): boolean {
+    const name = `Caller${kind}Attribute`;
+    const valueType = kind === 'LineNumber' ? this.intType : this.stringType;
+    const codes = CALLER_INFO_CODES[kind];
+    if (parameter.type.kind !== 'error' && this.conversions.implicit(valueType, parameter.type) === undefined) {
+      this.error(
+        attribute.node,
+        codes.conversion,
+        `型 '${displayType(valueType)}' を型 '${displayType(parameter.type)}' に変換する標準変換が存在しないため、${name} を適用することはできません`
+      );
+      return false;
+    }
+    if (!parameter.defaultSyntax) {
+      this.error(attribute.node, codes.default, `${name} は、既定値を含むパラメーターにのみ適用できます`);
+      return false;
+    }
+    return true;
   }
 
   /**
@@ -458,3 +535,16 @@ function displayTypeNode(node: TypeNode): string {
     }
   }
 }
+
+/** Whether a member is accessible across the module, as a module initializer and the types around it must be. */
+function isAccessible(access: string): boolean {
+  return access === 'public' || access.includes('internal');
+}
+
+/** Roslyn's codes for a caller-info attribute on a parameter its value does not convert to, and on a required one. */
+const CALLER_INFO_CODES: Record<CallerInfo['kind'], { conversion: string; default: string }> = {
+  LineNumber: { conversion: 'CS4017', default: 'CS4020' },
+  FilePath: { conversion: 'CS4018', default: 'CS4021' },
+  MemberName: { conversion: 'CS4019', default: 'CS4022' },
+  ArgumentExpression: { conversion: 'CS8959', default: 'CS8964' },
+};
