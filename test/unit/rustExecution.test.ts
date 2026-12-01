@@ -10077,6 +10077,22 @@ fn main() {}`;
   }
 });
 
+test('trait methods compare static requirements on a parameter and the types that contain it', () => {
+  const program = `type Alias<T> = (T,);
+trait T { fn f<X>(&self) where Vec<X>: 'static; }
+struct S;
+impl T for S { fn f<Y>(&self) where Y: 'static {} }
+fn main() {}`;
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const wrapper of ['Vec<Y>', '(Y,)', 'Alias<Y>']) {
+    const stronger = program.replace(" where Vec<X>: 'static", '').replace('where Y:', `where ${wrapper}:`);
+    expect(executeProgram('rust', stronger)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0276') })],
+    });
+  }
+});
+
 test('an abstract associated type substitutes its own arguments into its result bounds', () => {
   const program = rustMain(
     '',

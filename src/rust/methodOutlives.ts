@@ -1,9 +1,9 @@
 import type { ExecutionBudget } from '../interpreter/limits';
-import { impliedTypeBounds, paramLifetimes, typeComponents } from './adtOutlives';
+import { impliedTypeBounds, typeComponents } from './adtOutlives';
 import { lifetimeOutlives } from './boundOutlives';
 import { earlyBoundLifetimes } from './implChecks';
 import { compileError } from './items';
-import { childTypes, type FnDef, type Type, type TypeParam } from './types';
+import { childTypes, type FnDef, type TraitRef, type Type, type TypeParam } from './types';
 import { outlivesBounds } from './whereClauses';
 
 export function checkMethodTypeOutlives(
@@ -11,18 +11,23 @@ export function checkMethodTypeOutlives(
   decl: FnDef,
   subst: Map<TypeParam, Type>,
   budget: ExecutionBudget
-): void {
-  if (!fn.ast || !decl.ast || !fn.impl || !decl.trait) return;
-  const required = methodTypePredicates(fn, budget).filter(({ lifetime }) => lifetime !== "'static");
-  if (required.length === 0) return;
+): Set<string> {
+  const provenStatic = new Set<string>();
+  if (!fn.ast || !decl.ast || !fn.impl || !decl.trait) return provenStatic;
+  const required = methodTypePredicates(fn, budget);
+  if (required.length === 0) return provenStatic;
   const holds = allowedBounds(fn, decl, subst, budget);
   for (const { param, lifetime } of required) {
-    if (holds(param, lifetime)) continue;
+    if (holds(param, lifetime)) {
+      if (lifetime === "'static") provenStatic.add(param);
+      continue;
+    }
     compileError(
       fn.ast.span,
       `メソッド ${fn.name} の境界 ${param}: ${lifetime} はトレイトの宣言より厳しいです（E0276）。`
     );
   }
+  return provenStatic;
 }
 
 function methodTypePredicates(fn: FnDef, budget: ExecutionBudget): { param: string; lifetime: string }[] {
@@ -64,7 +69,7 @@ function allowedBounds(
     const type = types.get(name);
     for (const longer of type ? typeComponents(type) : [region(name)]) add(longer, region(lifetime));
   };
-  recordParamBounds(impl.params, add);
+  recordParamBounds(impl.params, add, budget);
   for (const { name, outlives } of [
     ...(decl.trait!.lifetimeBounds ?? []),
     ...(decl.ast!.generics.lifetimeBounds ?? []),
@@ -72,7 +77,10 @@ function allowedBounds(
     for (const lifetime of outlives) fromTrait(name, lifetime);
   }
   for (const { param, lifetime } of methodTypePredicates(decl, budget)) fromTrait(param, lifetime);
-  recordParamBounds(decl.trait!.params, fromTrait);
+  recordParamBounds(decl.params, fromTrait, budget);
+  for (const { param, bound } of decl.extraBounds ?? []) {
+    if (impliesStatic([bound], budget)) fromTrait(param.name, "'static");
+  }
   impliedTypeBounds([impl.selfType, ...(impl.trait?.args ?? [])], budget, add);
   impliedTypeBounds([...decl.paramTypes, decl.ret], budget, fromTrait);
   const receiver = decl.ast!.selfParam?.lifetime;
@@ -80,8 +88,25 @@ function allowedBounds(
   return lifetimeOutlives(allowed, budget);
 }
 
-function recordParamBounds(params: TypeParam[], add: (name: string, lifetime: string) => void): void {
-  for (const param of params) for (const lifetime of paramLifetimes(param)) add(param.name, lifetime);
+function recordParamBounds(
+  params: TypeParam[],
+  add: (name: string, lifetime: string) => void,
+  budget: ExecutionBudget
+): void {
+  for (const param of params) {
+    for (const lifetime of param.outlives ?? []) add(param.name, lifetime);
+    if (param.outlivesStatic || impliesStatic(param.bounds, budget)) add(param.name, "'static");
+  }
+}
+
+function impliesStatic(bounds: TraitRef[], budget: ExecutionBudget): boolean {
+  const traits = new Set(bounds.map(({ trait }) => trait));
+  for (const trait of traits) {
+    budget.spend(1 + trait.supertraits.length);
+    if (trait.builtin === 'Static') return true;
+    for (const parent of trait.supertraits) traits.add(parent.trait);
+  }
+  return false;
 }
 
 function methodRegions(fn: FnDef, decl: FnDef, budget: ExecutionBudget): Map<string, string | undefined> {

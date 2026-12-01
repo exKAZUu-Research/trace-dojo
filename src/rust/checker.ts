@@ -361,8 +361,8 @@ export class Checker {
         );
       }
       const subst = implSubst(impl, traitRef, decl, fn);
-      checkMethodTypeOutlives(fn, decl, subst, this.budget);
-      this.checkImplMethodGenerics(fn, decl, subst, span);
+      const provenStatic = checkMethodTypeOutlives(fn, decl, subst, this.budget);
+      this.checkImplMethodGenerics(fn, decl, subst, span, provenStatic);
       const expected = decl.paramTypes.map((type) => deepNormalize(substitute(type, subst)));
       for (const [index, param] of expected.entries()) {
         const written = deepNormalize(fn.paramTypes[index]);
@@ -422,7 +422,13 @@ export class Checker {
     }
   }
 
-  private checkImplMethodGenerics(fn: FnDef, decl: FnDef, subst: Subst, span: Span): void {
+  private checkImplMethodGenerics(
+    fn: FnDef,
+    decl: FnDef,
+    subst: Subst,
+    span: Span,
+    provenStatic: ReadonlySet<string>
+  ): void {
     const actual = fn.params.slice(fn.parentParamCount);
     const expected = decl.params.slice(decl.parentParamCount);
     if (actual.length !== expected.length || fn.ast?.generics.params.length !== decl.ast?.generics.params.length) {
@@ -430,7 +436,7 @@ export class Checker {
     }
     for (const [index, param] of actual.entries()) {
       const bounds = expected[index].bounds.map((bound) => substituteTraitRef(bound, subst));
-      this.checkImplMethodBounds(fn, param, bounds, param.bounds, span);
+      this.checkImplMethodBounds(fn, param, bounds, param.bounds, span, provenStatic);
     }
     for (const { param, bound } of fn.extraBounds ?? []) {
       const bounds = [
@@ -439,7 +445,7 @@ export class Checker {
           .filter((item) => sameType(substitute({ kind: 'param', param: item.param }, subst), { kind: 'param', param }))
           .map((item) => substituteTraitRef(item.bound, subst)),
       ];
-      this.checkImplMethodBounds(fn, param, bounds, [bound], span);
+      this.checkImplMethodBounds(fn, param, bounds, [bound], span, provenStatic);
     }
   }
 
@@ -448,10 +454,12 @@ export class Checker {
     param: TypeParam,
     allowed: TraitRef[],
     written: TraitRef[],
-    span: Span
+    span: Span,
+    provenStatic: ReadonlySet<string>
   ): void {
     const type: Type = { kind: 'param', param };
     for (const bound of written) {
+      if (bound.trait.builtin === 'Static' && provenStatic.has(param.name)) continue;
       if (bound.trait.builtin === 'Sized' || this.solver.boundsImply(allowed, bound, type)) continue;
       compileError(
         span,
