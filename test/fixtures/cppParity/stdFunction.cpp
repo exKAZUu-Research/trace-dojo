@@ -43,4 +43,7 @@ int main() {
   std::function<int(const Point*)> getX = &Point::x;
   Point p;
   std::cout << scale(p, 4) << getX(&p) << "\n";
+  int (*nothing)(int) = nullptr;
+  std::function<int(int)> fromNull = nothing;
+  std::cout << static_cast<bool>(fromNull) << "\n";
 }

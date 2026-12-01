@@ -48,7 +48,13 @@ public:
   }
   template <class F>
     requires(!is_same_v<remove_cvref_t<F>, function> && __function_target<F&, Args...>)
-  function(F f) : __target(new __callable_of<F, R, Args...>(std::move(f))) {}
+  function(F f) {
+    // A null function pointer or pointer to member leaves the function empty ([func.wrap.func.con]).
+    if constexpr (is_pointer_v<F> || is_member_pointer_v<F>) {
+      if (f == nullptr) return;
+    }
+    __target = new __callable_of<F, R, Args...>(std::move(f));
+  }
   ~function() { delete __target; }
 
   function& operator=(const function& other) {
