@@ -3352,12 +3352,8 @@ export class Compiler extends CoroutineCompiler {
         continue;
       }
       const name = declared.name as string;
-      const type = this.globalVariable(
-        declarator,
-        name,
-        declared.type,
-        this.isConstexpr(node),
-        this.hasSpecifier(node, 'extern')
+      const type = this.withSharedClosures(() =>
+        this.globalVariable(declarator, name, declared.type, this.isConstexpr(node), this.hasSpecifier(node, 'extern'))
       );
       firstDeduced = this.checkAutoDeduction(
         firstDeduced,

@@ -193,6 +193,44 @@ function capturableType(entity: Entity): Type | undefined {
  */
 export function compileLambda(compiler: Compiler, node: Syntax): Expr {
   const { row } = node;
+  const fn = compiler.context.fn;
+  const shared = compiler.sharedClosures?.get(node);
+  const { closure, captures } = shared?.fn === fn && shared ? shared : defineClosure(compiler, node);
+  compiler.sharedClosures?.set(node, { fn, closure, captures });
+  const initializers = captures.captures.map((capture) => ({
+    field: capture.field,
+    initialize: captureInitializer(compiler, capture),
+  }));
+  const thisInitializer = captures.thisCapture && thisValue(compiler, captures.thisCapture.byCopy, row);
+  const thisField = captures.thisCapture?.field;
+  return {
+    type: classType(closure),
+    isLvalue: false,
+    row,
+    isTemporaryObject: true,
+    run: (frame, _zeroInitialize, destination) => {
+      const object = newObject(frame, closure, false, destination);
+      for (const { field, initialize } of initializers) {
+        initializeAt(frame, field.type, object.location(field.index), object.values[field.index], (target) =>
+          initialize(frame, target)
+        );
+      }
+      if (thisField && thisInitializer) object.values[thisField.index] = thisInitializer(frame) as Value;
+      object.needsConstruction = false;
+      return object;
+    },
+  };
+}
+
+/** A closure type that every compilation of its lambda expression in one function denotes. */
+export interface SharedClosure {
+  fn: FunctionInfo | undefined;
+  closure: ClassInfo;
+  captures: LambdaCaptures;
+}
+
+function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; captures: LambdaCaptures } {
+  const { row } = node;
   const closure = new ClassInfo('(lambda)', 'class');
   closure.row = row;
   closure.isLambda = true;
@@ -252,29 +290,7 @@ export function compileLambda(compiler: Compiler, node: Syntax): Expr {
   }
   // A closure type is no final class, so a class may derive from it (the `overloaded` idiom of `std::visit`).
   compiler.completeClass(closure, false);
-  const initializers = captures.captures.map((capture) => ({
-    field: capture.field,
-    initialize: captureInitializer(compiler, capture),
-  }));
-  const thisInitializer = captures.thisCapture && thisValue(compiler, captures.thisCapture.byCopy, row);
-  const thisField = captures.thisCapture?.field;
-  return {
-    type: classType(closure),
-    isLvalue: false,
-    row,
-    isTemporaryObject: true,
-    run: (frame, _zeroInitialize, destination) => {
-      const object = newObject(frame, closure, false, destination);
-      for (const { field, initialize } of initializers) {
-        initializeAt(frame, field.type, object.location(field.index), object.values[field.index], (target) =>
-          initialize(frame, target)
-        );
-      }
-      if (thisField && thisInitializer) object.values[thisField.index] = thisInitializer(frame) as Value;
-      object.needsConstruction = false;
-      return object;
-    },
-  };
+  return { closure, captures };
 }
 
 /**

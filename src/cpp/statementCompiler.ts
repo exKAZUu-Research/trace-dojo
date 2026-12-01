@@ -17,6 +17,7 @@ import {
   type TemporaryBinding,
 } from './expr';
 import { ExpressionCompiler, hasMemberNamed } from './expressionCompiler';
+import type { SharedClosure } from './lambdas';
 import { SequenceValue } from './library/containerValues';
 import { bindRetainedTemporary, constructArray, initializeAt, withTemporaries, zeroOf } from './objectCompiler';
 import { expandPacks } from './packs';
@@ -844,6 +845,22 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     );
   }
 
+  /**
+   * The closure types of the lambda expressions a declaration compiles, which its initializer, compiled once to deduce
+   * `auto` and again to initialize, must denote the same type each time.
+   */
+  sharedClosures: Map<Syntax, SharedClosure> | undefined;
+
+  protected withSharedClosures<T>(compile: () => T): T {
+    if (this.sharedClosures) return compile();
+    this.sharedClosures = new Map();
+    try {
+      return compile();
+    } finally {
+      this.sharedClosures = undefined;
+    }
+  }
+
   protected withInitializingName<T>(name: string, type: Type, compile: () => T, names = this.context.scope.names): T {
     const referent = hasAuto(type) ? undefined : nonReference(type);
     names.set(name, {
@@ -966,6 +983,10 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   }
 
   private staticDeclarator(base: Type, written: Syntax, declaration: Syntax): LocalDeclaration {
+    return this.withSharedClosures(() => this.staticVariable(base, written, declaration));
+  }
+
+  private staticVariable(base: Type, written: Syntax, declaration: Syntax): LocalDeclaration {
     const declarator = this.variableOrFunctionDeclarator(base, written);
     const declared = this.applyDeclarator(base, declarator);
     const name = declared.name as string;

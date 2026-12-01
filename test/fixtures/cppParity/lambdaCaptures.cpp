@@ -11,6 +11,7 @@ struct Counter {
     return inc();
   }
 };
+auto square = [](int v) { return v * v; };
 auto makeMultiplier(int k) { return [k](int x) { return x * k; }; }
 int main() {
   int a = 3, b = 4;
@@ -41,4 +42,6 @@ int main() {
   auto noReturn = [&a]() { a = 5; };
   noReturn();
   std::cout << a << "\n";
+  static auto cube = [](int v) { return v * square(v); };
+  std::cout << square(4) << " " << cube(3) << "\n";
 }
