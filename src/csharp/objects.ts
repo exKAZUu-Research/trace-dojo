@@ -537,10 +537,9 @@ export function recordMember(
 }
 
 /**
- * A record's or an anonymous object's `Equals`: a record struct or an anonymous object equals one of its type, and a
- * record class an object of its own run-time type
- * whose `EqualityContract` is the same as its own, with the same values in its fields, which come first in a derived
- * object's.
+ * A record's or an anonymous object's `Equals`: a record struct or an anonymous object equals an object of its type,
+ * and a record class equals an object of its own run-time type whose `EqualityContract` is the same as its own; the
+ * fields hold the same values, a derived object's own fields after its base's.
  */
 function recordEquals(evaluator: Evaluator, frame: Frame, value: CsObject | CsStruct, other: Value): boolean {
   if (other === undefined || !(other instanceof CsObject || other instanceof CsStruct)) return false;

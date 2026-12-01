@@ -35,8 +35,9 @@ foreach (var name in names)
     if (!types.TryGetValue(name, out var type)) continue;
     if (listsOverloads)
     {
-        // Each overload as `required:types`, with `+` after the count when a params array ends the types. Overloads
-        // taking a span or a function pointer are left out, since no argument a learner writes can reach them.
+        // Each overload as `required:types`, with `+` after the count when a params array ends the types. A span's
+        // element is listed with `~`; overloads taking a function pointer or another ref struct (`!`) are left out,
+        // since no argument a learner writes can reach them.
         var overloads = type.GetMembers(flags)
             .OfType<MethodBase>()
             .Where((method) => method is ConstructorInfo || !method.IsSpecialName)

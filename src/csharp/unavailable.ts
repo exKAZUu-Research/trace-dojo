@@ -54,7 +54,10 @@ export function isDotnetNamespace(name: string): boolean {
   return DOTNET_NAMESPACES.has(name);
 }
 
-/** A .NET overload by its parameters' metadata names, `*` for one involving generics and after a pointer's element. */
+/**
+ * A .NET overload by its parameters' metadata names: `*` for one involving generics and after a pointer's element, and
+ * `~` after a span's element.
+ */
 export interface DotnetOverload {
   required: number;
   /** Whether the last parameter is a params array. */
