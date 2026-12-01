@@ -34,24 +34,41 @@ function checkInputCapture(fn: FnDef, receiver: FnItem['selfParam'], span: Span)
 }
 
 /** Counts the places for a lifetime in a type: all of them, or only those left out. */
-function lifetimePlaces(type: Type, onlyElided: boolean): number {
+function lifetimePlaces(type: Type, onlyElided: boolean, boundNames: readonly string[] = []): number {
   const t = shallow(type);
-  // A function pointer elides lifetimes by rules of its own, as the `Fn(..) -> ..` form of a bound does.
   if (t.kind === 'fn') return 0;
-  if (t.kind === 'dyn' || t.kind === 'opaque') {
-    const object = t.kind === 'dyn' && t.lifetime !== undefined && (!onlyElided || t.lifetime === "'_");
-    return boundTypes(t).reduce((places, part) => places + lifetimePlaces(part, onlyElided), Number(object));
-  }
-  const written =
-    t.kind === 'ref'
-      ? [t.lifetime]
-      : t.kind === 'adt'
-        ? Array.from({ length: t.def.lifetimeParams?.length ?? 0 }, (_, index) => t.lifetimes?.[index])
-        : [];
-  let places = written.filter((lifetime) => !onlyElided || lifetime === undefined || lifetime === "'_").length;
+  const count = (name: string | undefined): number => countLifetime(name, onlyElided, boundNames);
+  if (t.kind === 'dyn' || t.kind === 'opaque') return objectLifetimePlaces(t, onlyElided, boundNames);
+  let places = t.kind === 'ref' ? count(t.lifetime) : 0;
+  if (t.kind === 'adt')
+    for (const [index] of (t.def.lifetimeParams ?? []).entries()) places += count(t.lifetimes?.[index]);
   const parts = t.kind === 'ref' ? [t.target] : t.kind === 'adt' ? t.args : childTypesOf(t);
-  for (const part of parts) places += lifetimePlaces(part, onlyElided);
+  for (const part of parts) places += lifetimePlaces(part, onlyElided, boundNames);
   return places;
+}
+
+function objectLifetimePlaces(
+  t: Extract<Type, { kind: 'dyn' | 'opaque' }>,
+  onlyElided: boolean,
+  bound: readonly string[]
+): number {
+  const object = t.kind === 'dyn' && t.lifetime !== undefined ? countLifetime(t.lifetime, onlyElided, bound) : 0;
+  const bounds = t.kind === 'dyn' ? [t.trait] : t.opaque.bounds;
+  return bounds.reduce((total, trait) => total + traitLifetimePlaces(trait, onlyElided, bound), object);
+}
+
+function traitLifetimePlaces(trait: TraitRef, onlyElided: boolean, outer: readonly string[]): number {
+  const bound = trait.boundLifetimes?.length ? [...outer, ...trait.boundLifetimes] : outer;
+  let places = 0;
+  for (const [index] of trait.trait.lifetimes.entries()) {
+    places += countLifetime(trait.lifetimes?.[index], onlyElided, bound);
+  }
+  for (const part of traitArgumentTypes(trait)) places += lifetimePlaces(part, onlyElided, bound);
+  return places;
+}
+
+function countLifetime(name: string | undefined, onlyElided: boolean, bound: readonly string[]): number {
+  return Number(name === undefined || name === "'_" || (!onlyElided && !bound.includes(name)));
 }
 
 /** The types that the bounds of a trait object or an `impl Trait` name: their arguments and the associated types they set. */

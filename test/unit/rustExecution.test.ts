@@ -11250,6 +11250,27 @@ test('extending a vector stores yielded borrows and releases iterator callback b
   expect(executeProgram('rust', program.replace('D(&label)', 'D(&prefix)')).kind).toBe('compileError');
 });
 
+function runTraitObjectFactory(signature: string): ReturnType<typeof executeProgram> {
+  return executeProgram('rust', rustMain('', `trait Label<'a> {} type Factory = ${signature};`));
+}
+
+test('callable outputs infer trait lifetime arguments from a single input', () => {
+  for (const signature of ['fn(&i32) -> Box<dyn Label>', 'fn(Box<dyn Label>) -> Box<dyn Label>']) {
+    expect(runTraitObjectFactory(signature).kind).toBe('executed');
+  }
+  for (const signature of [
+    'fn() -> Box<dyn Label>',
+    'Box<dyn Fn() -> Box<dyn Label>>',
+    "fn(&i32, &i32) -> Box<dyn Label<'_>>",
+    "fn(Box<dyn for<'x> Label<'x>>) -> Box<dyn Label>",
+  ]) {
+    expect(runTraitObjectFactory(signature)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+    });
+  }
+});
+
 test('trait lifetime arguments allow callback elision and require the declared arity when written', () => {
   const program = rustMain(
     '',
