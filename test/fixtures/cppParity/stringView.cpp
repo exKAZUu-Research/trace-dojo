@@ -37,5 +37,7 @@ int main() {
   }
   auto literal = "lit"sv;
   std::cout << literal.size() << literal << "\n";
+  std::string_view padded = "  ab  ";
+  std::cout << padded.find_first_not_of(' ') << padded.find_last_not_of(' ') << padded.find("abx", 0, 2) << "\n";
   std::cout << std::left << std::setw(6) << literal << "|" << std::right << std::setw(3) << ""sv << "|\n";
 }

@@ -127,12 +127,36 @@ public:
       if (s.find(__data[i]) == npos) return i;
     return npos;
   }
+  constexpr unsigned long find_first_not_of(char c, unsigned long pos = 0) const noexcept {
+    return find_first_not_of(string_view(&c, 1), pos);
+  }
   constexpr unsigned long find_last_not_of(string_view s, unsigned long pos = npos) const noexcept {
     if (__size == 0) return npos;
     unsigned long start = __size - 1 < pos ? __size - 1 : pos;
     for (unsigned long i = start + 1; i-- > 0;)
       if (s.find(__data[i]) == npos) return i;
     return npos;
+  }
+  constexpr unsigned long find_last_not_of(char c, unsigned long pos = npos) const noexcept {
+    return find_last_not_of(string_view(&c, 1), pos);
+  }
+  constexpr unsigned long find(const char* s, unsigned long pos, unsigned long n) const {
+    return find(string_view(s, n), pos);
+  }
+  constexpr unsigned long rfind(const char* s, unsigned long pos, unsigned long n) const {
+    return rfind(string_view(s, n), pos);
+  }
+  constexpr unsigned long find_first_of(const char* s, unsigned long pos, unsigned long n) const {
+    return find_first_of(string_view(s, n), pos);
+  }
+  constexpr unsigned long find_last_of(const char* s, unsigned long pos, unsigned long n) const {
+    return find_last_of(string_view(s, n), pos);
+  }
+  constexpr unsigned long find_first_not_of(const char* s, unsigned long pos, unsigned long n) const {
+    return find_first_not_of(string_view(s, n), pos);
+  }
+  constexpr unsigned long find_last_not_of(const char* s, unsigned long pos, unsigned long n) const {
+    return find_last_not_of(string_view(s, n), pos);
   }
 
   friend constexpr bool operator==(string_view a, string_view b) noexcept { return a.compare(b) == 0; }
