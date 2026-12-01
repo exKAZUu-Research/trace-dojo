@@ -913,16 +913,22 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   constantValueOf(expr: Expr): number | bigint | undefined {
     const value = this.rvalue(expr);
     if (value.constant !== undefined) return value.constant;
-    if (!isArithmeticType(value.type) || this.isEvaluatingConstant) return undefined;
+    if (!isArithmeticType(value.type)) return undefined;
+    const result = this.evaluateConstant(value)?.result;
+    return typeof result === 'number' || typeof result === 'bigint' ? result : undefined;
+  }
+
+  /** Evaluates an expression as the compiler does a constant one, or gives undefined when it is no constant. */
+  private evaluateConstant(expr: Expr): { result: unknown } | undefined {
+    if (this.isEvaluatingConstant) return undefined;
     const runtime = new Runtime();
     runtime.isConstantEvaluation = true;
     this.isEvaluatingConstant = true;
     try {
       const frame = runtime.pushFrame(undefined, undefined, undefined, undefined);
-      const result = withTemporaries(frame, () => value.run(frame));
+      const result = withTemporaries(frame, () => expr.run(frame));
       // An expression that calls no constexpr function is a constant only when the compiler folded it.
-      if (runtime.constexprCalls === 0) return undefined;
-      return typeof result === 'number' || typeof result === 'bigint' ? result : undefined;
+      return runtime.constexprCalls === 0 ? undefined : { result };
     } catch {
       return undefined;
     } finally {
@@ -939,12 +945,16 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     return this.context.fn?.isConsteval === true || this.isUnevaluated || this.isEvaluatingConstant;
   }
 
-  /** A call of a consteval function, which the compiler evaluates: its value is a constant (C++20 [expr.const]p13). */
-  private immediateCall(fn: FunctionInfo, run: Eval<Value | Ptr>, type: Type, row: number): Expr {
-    const value = this.constantValueOf({ type, isLvalue: false, row, run });
-    if (value === undefined)
-      return this.error(row, `consteval の関数 ${fn.displayName} の呼び出しは、定数式でなければなりません。`);
-    return { type, isLvalue: false, row, run: () => value, constant: value };
+  /**
+   * A call of a consteval function, which the compiler evaluates: its value is a constant (C++20 [expr.const]p13). A
+   * result that is no number, once checked to be a constant, is computed again when the program runs.
+   */
+  private immediateCall(fn: FunctionInfo, call: Expr): Expr {
+    const message = `consteval の関数 ${fn.displayName} の呼び出しは、定数式でなければなりません。`;
+    if (!isArithmeticType(call.type)) return this.evaluateConstant(call) ? call : this.error(call.row, message);
+    const value = this.constantValueOf(call);
+    if (value === undefined) return this.error(call.row, message);
+    return { type: call.type, isLvalue: false, row: call.row, run: () => value, constant: value };
   }
 
   /** The calls of the `noexcept(e)` operand compiled now, which tells whether one of them may throw. */
@@ -990,8 +1000,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     };
     const isReference = fn.ret.kind === 'reference';
     const type = nonReference(fn.ret);
-    if (fn.isConsteval && !this.isImmediateContext) return this.immediateCall(fn, run, type, row);
-    return {
+    const expr: Expr = {
       type,
       isLvalue: isReference,
       // A call of a function returning an rvalue reference is an xvalue.
@@ -1002,6 +1011,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       onlyCalls: true,
       isTemporaryObject: !isReference && type.kind === 'class',
     };
+    return fn.isConsteval && !this.isImmediateContext ? this.immediateCall(fn, expr) : expr;
   }
 
   prepareInvocation(fn: FunctionInfo, row: number, isQualified = false) {
