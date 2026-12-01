@@ -4,7 +4,7 @@ import type { Expr, Stmt } from './ast';
 import { toBool } from './conversions';
 import { evSteps, hoist, type Steps } from './generatorSteps';
 import { looseEquals, toStr } from './operators';
-import { share, VarPlace } from './places';
+import { share } from './places';
 import { type Frame, rt, type Runtime } from './runtime';
 import {
   type BlockFrame,
@@ -85,9 +85,6 @@ export function enterSuspendingStatement(
     }
     case 'static': {
       return pushPending(stack, staticSteps(statement, frame), () => {});
-    }
-    case 'global': {
-      return pushPending(stack, globalSteps(statement.names, frame), () => {});
     }
     default: {
       throw new Error(`A ${statement.k} statement cannot suspend`);
@@ -215,16 +212,6 @@ function* staticSteps(statement: Extract<Stmt, { k: 'static' }>, frame: Frame): 
     }
     const value = yield* evSteps(init);
     declareStaticVar(statics, name, { k: 'held', v: value, row: init.row }, frame);
-  }
-  return null;
-}
-
-function* globalSteps(names: Expr[], frame: Frame): Steps<Value> {
-  const runtime = rt();
-  for (const nameExpr of names) {
-    const name =
-      nameExpr.k === 'var' ? nameExpr.name : toStr(yield* evSteps((nameExpr as Extract<Expr, { k: 'varvar' }>).name));
-    new VarPlace(frame, name).bind(runtime.globalRef(name));
   }
   return null;
 }

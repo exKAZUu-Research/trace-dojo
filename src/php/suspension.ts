@@ -50,9 +50,6 @@ function ownExpressions(statement: Stmt): Expr[] {
     case 'unset': {
       return statement.targets;
     }
-    case 'global': {
-      return statement.names;
-    }
     case 'return': {
       return statement.e ? [statement.e] : [];
     }

@@ -39,6 +39,7 @@ import { exportExpr, UnexportableSyntax } from './export';
 import { decodeLiteral, decodeSingleQuoted, parseIntegerLiteral } from './literals';
 import { builtinLiteralKey, compileConstant, nativeParameters } from './native';
 import { compiledOperandRow, operandAstRow, recordOperandRows } from './opcodeRows';
+import { suspends } from './suspension';
 import type { Param } from './values';
 
 export type { CompileNotice } from './converterBase';
@@ -292,6 +293,7 @@ export class Converter extends DeclarationConverter {
         if (names.some((name) => name.k === 'var' && name.name === 'this')) {
           this.error(node, '$this は global にできません（Cannot use $this as global variable）。');
         }
+        if (names.some(suspends)) this.unsupported(node, 'global の変数名の中の yield');
         return [{ k: 'global', names, row }];
       }
       case 'function_static_declaration': {
