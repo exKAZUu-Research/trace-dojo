@@ -1318,37 +1318,8 @@ export class DeclarationBinder extends BinderBase {
     // The members of an extension block share its receiver, which Roslyn reports once.
     if (isBlock && this.checkedReceivers.has(parameter)) return;
     this.checkedReceivers.add(parameter);
-    if (parameter.modifier === 'out') {
-      const keyword = isBlock ? 'extension' : 'this';
-      this.error(parameter, 'CS8328', ` パラメーター修飾子 'out' は '${keyword}' と一緒に使用することはできません`);
-    } else if (parameter.modifier === 'in' && (type.kind === 'typeParameter' || !isValueType(type))) {
-      // `in` and `ref readonly` receivers must be concrete value types, which a type parameter is not.
-      if (isBlock)
-        this.error(
-          parameter,
-          'CS9301',
-          "拡張の 'in' または 'ref readonly' レシーバー パラメーターは、具象 (非ジェネリック) 値型である必要があります。"
-        );
-      else
-        this.error(
-          parameter,
-          'CS8338',
-          `拡張メソッド '${method.name}' の最初の 'in' または 'ref readonly' パラメーターは、具象 (非ジェネリック) の値型である必要があります。`
-        );
-    } else if (parameter.modifier === 'ref' && !isValueType(type)) {
-      if (isBlock)
-        this.error(
-          parameter,
-          'CS9300',
-          "拡張ブロックの 'ref' レシーバー パラメーターは、構造体に制約された値型またはジェネリック型である必要があります。"
-        );
-      else
-        this.error(
-          parameter,
-          'CS8337',
-          `ref' 拡張メソッド '${method.name}' の最初のパラメーターは、値型または構造体に制限されたジェネリック型でなければなりません。`
-        );
-    }
+    const error = receiverPassingError(parameter.modifier, type, isBlock ? undefined : method.name);
+    if (error) this.error(parameter, error[0], error[1]);
   }
 
   private declareEnumMembers(type: DeclaredType): void {
@@ -3047,4 +3018,42 @@ interface BaseListPart {
   isLater: boolean;
   interfaces: Type[];
   hasClass: boolean;
+}
+
+/**
+ * The error of a receiver passed in a way its type does not allow: an extension method's, with the method's name, or an
+ * extension block's, with codes of its own.
+ */
+function receiverPassingError(
+  modifier: Parameter['modifier'],
+  type: Type,
+  methodName: string | undefined
+): [string, string] | undefined {
+  if (modifier === 'out')
+    return [
+      'CS8328',
+      ` パラメーター修飾子 'out' は '${methodName === undefined ? 'extension' : 'this'}' と一緒に使用することはできません`,
+    ];
+  // `in` and `ref readonly` receivers must be concrete value types, which a type parameter is not.
+  if (modifier === 'in' && (type.kind === 'typeParameter' || !isValueType(type)))
+    return methodName === undefined
+      ? [
+          'CS9301',
+          "拡張の 'in' または 'ref readonly' レシーバー パラメーターは、具象 (非ジェネリック) 値型である必要があります。",
+        ]
+      : [
+          'CS8338',
+          `拡張メソッド '${methodName}' の最初の 'in' または 'ref readonly' パラメーターは、具象 (非ジェネリック) の値型である必要があります。`,
+        ];
+  if (modifier === 'ref' && !isValueType(type))
+    return methodName === undefined
+      ? [
+          'CS9300',
+          "拡張ブロックの 'ref' レシーバー パラメーターは、構造体に制約された値型またはジェネリック型である必要があります。",
+        ]
+      : [
+          'CS8337',
+          `ref' 拡張メソッド '${methodName}' の最初のパラメーターは、値型または構造体に制限されたジェネリック型でなければなりません。`,
+        ];
+  return undefined;
 }
