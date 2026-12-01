@@ -2462,6 +2462,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const target = isReference ? type.to : type.kind === 'pointer' ? type.to : undefined;
     const source = isReference ? value.type : this.rvalue(value).type;
     const from = isReference ? source : source.kind === 'pointer' ? source.to : undefined;
+    if (target?.kind === 'void' && !isReference && from?.kind === 'class')
+      return this.unsupported(row, 'dynamic_cast<void*>');
     if (target?.kind !== 'class' || from?.kind !== 'class')
       return this.error(row, 'dynamic_cast には、クラスへのポインタか参照を書いてください。');
     if (isConstType(from) && !isConstType(target))
