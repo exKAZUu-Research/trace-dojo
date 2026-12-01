@@ -206,8 +206,7 @@ function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined 
     const isoText = culture.isInvariant ? text.replace(/^(\s*)(\d{1,2})\/(\d{1,2})\/(\d{4})/, '$1$4/$2/$3') : text;
     const iso = parseDateParts(isoText);
     if (iso) return iso;
-    const normalized = cultureDateText(text, culture);
-    return normalized === undefined ? undefined : parseDateParts(normalized);
+    return parseCultureDate(text, culture);
   }
   // ja-JP also reads the long date, as `2024年3月5日 10時20分`, with the weekday that the D and F formats write, which
   // must be the date's.
@@ -225,7 +224,13 @@ function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined 
       (_match, hour: string, minute: string, second: string | undefined, rest: string) =>
         `${hour}:${minute.padStart(2, '0')}${second === undefined ? '' : `:${second.padStart(2, '0')}`}${rest}`
     );
-  return parseDateParts(normalized, weekday);
+  return parseDateParts(normalized, weekday) ?? parseCultureDate(text, culture);
+}
+
+/** A date in the culture's numeric form, as `cultureDateText` reads it. */
+function parseCultureDate(text: string, culture: Culture): ZonedTicks | undefined {
+  const normalized = cultureDateText(text, culture);
+  return normalized === undefined ? undefined : parseDateParts(normalized);
 }
 
 /** Reads `yyyy/M/d` or `yyyy-M-d` with an optional time and zone, with a weekday that must be the date's. */

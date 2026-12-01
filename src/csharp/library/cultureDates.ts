@@ -59,8 +59,20 @@ export function cultureDateText(text: string, culture: Culture): string | undefi
   const rest = text.slice(date[0].length);
   const time = timeOfDay(rest, culture);
   if (time === undefined) return undefined;
-  return `${field('y').padStart(4, '0')}/${field('M')}/${field('d')}${time}`;
+  return `${fullYear(field('y'))}/${field('M')}/${field('d')}${time}`;
 }
+
+/**
+ * A date's year as four digits: one of one or two digits within the Gregorian calendar's century ending at its
+ * `TwoDigitYearMax` of 2049, as .NET reads `5/3/24` as 2024 and `5/3/50` as 1950, and a longer one as it is.
+ */
+function fullYear(year: string): string {
+  if (year.length > 2) return year.padStart(4, '0');
+  const short = Number(year);
+  return String(short <= TWO_DIGIT_YEAR_MAX % 100 ? 2000 + short : 1900 + short);
+}
+
+const TWO_DIGIT_YEAR_MAX = 2049;
 
 /** The three numbers of a numeric date at the start of a text, with `/`, `-`, `.`, or the culture's separator. */
 function numericDate(text: string, culture: Culture): RegExpExecArray | null {
