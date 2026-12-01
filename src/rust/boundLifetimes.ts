@@ -27,11 +27,17 @@ export function lifetimeNames(type: Type): (string | undefined)[] {
   return meteredLifetimeNames(type);
 }
 
-export function meteredLifetimeNames(type: Type, budget?: ExecutionBudget): (string | undefined)[] {
+export function meteredLifetimeNames(
+  type: Type,
+  budget?: ExecutionBudget,
+  ownCallback = false
+): (string | undefined)[] {
   budget?.spend();
   const t = shallow(type);
   const own = t.kind === 'dyn' && !t.lifetime ? [] : directLifetimes(t);
-  return [...own, ...childTypes(t).flatMap((child) => meteredLifetimeNames(child, budget))];
+  if (ownCallback && (t.kind === 'fn' || (t.kind === 'dyn' && t.trait.fnSig))) return own;
+  const children = ownCallback && t.kind === 'dyn' ? traitBoundTypes(t.trait) : childTypes(t);
+  return [...own, ...children.flatMap((child) => meteredLifetimeNames(child, budget, ownCallback))];
 }
 
 /** Whether a bound names a lifetime of its own (`dyn Fn(&'b i32)`), whose borrows a trait object then holds. */

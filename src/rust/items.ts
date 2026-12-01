@@ -50,7 +50,7 @@ import {
   unavailableStdItem,
 } from './stdNames';
 import { TraitSolver } from './traits';
-import { instantiateAliasType, typeAlias } from './typeAliases';
+import { instantiateBoundType, typeAlias } from './typeAliases';
 import { declareTypeParams } from './typeParams';
 import {
   adt,
@@ -1529,7 +1529,7 @@ function lowerAliasPath(
   const named = path.segments.at(-1)?.lifetimes ?? [];
   const lifetimes = new Map(binding.lifetimes.map((name, index) => [name, named[index]]));
   const instantiate = (type: Type, subst: Map<TypeParam, Type>): Type =>
-    instantiateAliasType(type, lifetimes, subst, path.span, budget);
+    instantiateBoundType(type, lifetimes, subst, path.span, budget);
   const args = withDefaults(binding.params, written, instantiate);
   if (args.length !== binding.params.length) {
     compileError(path.span, `${path.segments.at(-1)!.name} には型引数を ${binding.params.length} 個書いてください。`);

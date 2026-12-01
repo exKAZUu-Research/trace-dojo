@@ -35,7 +35,7 @@ export function typeAlias(item: TypeAliasItem, module: Module): { params: TypePa
   return { params, resolve };
 }
 
-export function instantiateAliasType(
+export function instantiateBoundType(
   type: Type,
   names: ReadonlyMap<string, string | undefined>,
   subst: Subst,
@@ -102,6 +102,6 @@ function underBinders(binders: string[], outer: BinderScope, span: Span, budget:
 function captureError(name: string, span: Span): never {
   return compileError(
     span,
-    `型の別名に渡すライフタイム ${name} が for<...> の名前と重なる型は、この採点環境では使えません。`
+    `型に渡すライフタイム ${name} が for<...> の名前と重なる型は、この採点環境では使えません。`
   );
 }

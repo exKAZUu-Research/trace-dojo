@@ -22,8 +22,8 @@ export function checkConstCallbackTypes(expected: Type, actual: Type, span: Span
 function checkCallbackBorrows(a: (string | undefined)[], b: (string | undefined)[], direct: boolean, span: Span): void {
   if (a.length === b.length && a.every((name, index) => name === b[index])) return;
   if (direct && a.length === 1 && b.length === 1) {
-    if (a[0] === "'static" && b[0] === 'bound') return;
-    if (a[0] === 'bound' && b[0] === "'static")
+    if (a[0] === "'static" && b[0] === '#0') return;
+    if (a[0] === '#0' && b[0] === "'static")
       compileError(span, "この関連定数には、'static 以外の参照も引数に取れる関数が必要です（E0308）。");
   }
   compileError(span, '関連定数における異なる高階関数のライフタイムの比較は、この採点環境では使えません。');
@@ -47,13 +47,22 @@ function parts(type: Type, assocNames: string[]): Type[] {
 
 function callbackBorrows(type: Type, budget: ExecutionBudget): (string | undefined)[] {
   const sig = callableSignature(type)!;
-  const inputs = sig.params.flatMap((p) => meteredLifetimeNames(p, budget));
-  const output = meteredLifetimeNames(sig.ret, budget);
-  const binders = callableBinders(type) ?? [];
-  if (inputs.length === 1 && output.length === 0 && sig.params.some((p) => p.kind === 'ref')) {
-    const [name] = inputs;
-    if (!name || name === "'_" || binders.includes(name)) return ['bound'];
-    return [name];
-  }
-  return [...binders, '|', ...inputs, '->', ...output];
+  const names = callableBinders(type) ?? [];
+  budget.spend(names.length);
+  const bound = new Set(names);
+  const positions = new Map<string, string>();
+  let next = 0;
+  const position = (name: string | undefined): string => {
+    if (!name || name === "'_") return `#${next++}`;
+    if (!bound.has(name)) return name;
+    if (!positions.has(name)) positions.set(name, `#${next++}`);
+    return positions.get(name)!;
+  };
+  const inputs = sig.params.flatMap((p) => meteredLifetimeNames(p, budget, true)).map(position);
+  const elided = new Set(inputs).size === 1 ? inputs[0] : undefined;
+  const output = meteredLifetimeNames(sig.ret, budget, true).map((name) =>
+    !name || name === "'_" ? elided : position(name)
+  );
+  if (inputs.length === 1 && output.length === 0 && sig.params.some((p) => p.kind === 'ref')) return inputs;
+  return [...inputs, '->', ...output];
 }

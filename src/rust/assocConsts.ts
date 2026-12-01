@@ -3,12 +3,12 @@ import { checkConstCallbackTypes } from './constCallbackTypes';
 import { normalizeSignature } from './infer';
 import { compileError, type Module, visibilityScope, visibleFrom } from './items';
 import type { TraitSolver } from './traits';
+import { instantiateBoundType } from './typeAliases';
 import {
   type ConstDef,
   type ImplDef,
   sameType,
   type Subst,
-  substitute,
   substituteTraitRef,
   type TraitDef,
   type TraitRef,
@@ -81,10 +81,18 @@ export function checkImplConsts(
         impl.trait?.args[index] ?? impl.selfType,
       ]),
     ]);
+    const lifetimes = new Map(
+      trait.lifetimes.map((name, index): [string, string] => {
+        const actual = impl.traitLifetimeArgs?.[index];
+        // An anonymous lifetime supplied by the impl stays free inside a callback, whose elision would bind it.
+        return [name, actual && actual !== "'_" ? actual : `'#impl${index}`];
+      })
+    );
     for (const [name, def] of impl.consts) {
       const declared = trait.consts.get(name);
       if (!declared) continue;
-      const expected = normalizeSignature(substitute(declared.type, subst), budget);
+      const instantiated = instantiateBoundType(declared.type, lifetimes, subst, def.ast.span, budget);
+      const expected = normalizeSignature(instantiated, budget);
       const actual = normalizeSignature(def.type, budget);
       if (!sameType(expected, actual)) {
         compileError(

@@ -1369,6 +1369,28 @@ fn main() {}`;
   );
 });
 
+test.each([
+  ["for<'a> fn(&'a i32) -> &'a i32", 'fn(&i32) -> &i32'],
+  ["for<'a> fn(&'a i32) -> &'a i32", "for<'b> fn(&'b i32) -> &'b i32"],
+  ["Box<dyn for<'a> Fn(&'a i32) -> &'a i32>", 'Box<dyn Fn(&i32) -> &i32>'],
+  ["fn(for<'a> fn(&'a i32) -> &'a i32)", "fn(for<'b> fn(&'b i32) -> &'b i32)"],
+])('associated constants preserve the callback borrow from input to output: %s and %s', (required, written) => {
+  const program = `trait Config { const F: Option<${required}>; }
+struct C;
+impl Config for C { const F: Option<${written}> = None; }
+fn main() {}`;
+  expect(executeProgram('rust', program).kind).toBe('executed');
+});
+
+test('associated constant callbacks use the lifetime supplied to the implemented trait', () => {
+  const program = `trait Config<'a> { const F: Option<Box<dyn for<'x> Fn(&'a i32, &'x i32)>>; }
+struct C<'a>(&'a ());
+impl<'a, 'b> Config<'b> for C<'a> { const F: Option<Box<dyn for<'y> Fn(&'b i32, &'y i32)>> = None; }
+fn main() {}`;
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  expect(executeProgram('rust', program.replace("Fn(&'b i32", "Fn(&'a i32"))).toMatchObject({ kind: 'compileError' });
+});
+
 test('instantiates associated constants with concrete impl arguments', () => {
   const program = `use std::mem::size_of;
 struct Wrapper<T>(T);
