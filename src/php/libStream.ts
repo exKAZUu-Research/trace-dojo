@@ -1,4 +1,5 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
+import { FileSystemError } from '../interpreter/programIo';
 import { resourceType } from './conversions';
 import { throwError, warn } from './errors';
 import { csvOptions, parseCsv, scanArguments } from './libScan';
@@ -85,8 +86,9 @@ export function openPathOrFailure(path: string, modeText: string): Stream | stri
   let stream: Stream | undefined;
   const failure = fileSystemFailure(() => {
     const standard = files.resolveStreamPath(host);
-    if (standard) stream = standard === 'stdin' ? standardInputStream() : standardOutputStream(standard);
-    else stream = fileStream(files.open(host, { ...OPEN_MODES[kind], append: false }), mode);
+    if (!standard) stream = fileStream(files.open(host, { ...OPEN_MODES[kind], append: false }), mode);
+    else if (OPEN_MODES[kind].create === 'exclusive') throw new FileSystemError('EEXIST', host);
+    else stream = standard === 'stdin' ? standardInputStream() : standardOutputStream(standard);
   });
   return failure ?? (stream as Stream);
 }
