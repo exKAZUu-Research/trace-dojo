@@ -31,10 +31,6 @@ function borrowCell(ctx: NativeContext, target: CellBox, mutable: boolean): Borr
   return guard;
 }
 
-function requireUnborrowed(ctx: NativeContext, target: CellBox): void {
-  if (target.borrows !== 0) panic(ctx, 'RefCell already borrowed');
-}
-
 function dropValue(ctx: NativeContext, value: Value, type: Type): void {
   ctx.interp.dropper.drop(value, type);
 }
@@ -153,28 +149,9 @@ define({
   },
   'RefCell<_>::borrow': ([self], ctx) => borrowCell(ctx, cell(self), false),
   'RefCell<_>::borrow_mut': ([self], ctx) => borrowCell(ctx, cell(self), true),
-  'RefCell<_>::replace': ([self, value], ctx) => {
-    const target = cell(self);
-    try {
-      requireUnborrowed(ctx, target);
-    } catch (error) {
-      if (error instanceof RustPanic) {
-        ctx.runtime.noteLeaving(error);
-        dropValue(ctx, value, elemType(ctx));
-      }
-      throw error;
-    }
-    const old = target.value;
-    target.value = value;
-    return old;
-  },
-  'RefCell<_>::take': ([self], ctx) => {
-    const target = cell(self);
-    requireUnborrowed(ctx, target);
-    const old = target.value;
-    target.value = defaultValue(ctx, elemType(ctx));
-    return old;
-  },
+  'RefCell<_>::replace': ([self, value], ctx) => replaceRefCell(ctx, cell(self), value),
+  'RefCell<_>::take': ([self], ctx) =>
+    replaceRefCell(ctx, cell(self), defaultValue(ctx, elemType(ctx)), 'core/src/cell.rs:1434:14'),
   'RefCell<_>::into_inner': ([self]) => cell(self).value,
   'RefCell<_>::get_mut': ([self]) => cellPlace(cell(self)),
   'Ref<_>::clone': ([guard], ctx) => borrowCell(ctx, (deref(guard) as BorrowGuard).cell, false),
@@ -187,18 +164,8 @@ define({
     dropValue(ctx, old, elemType(ctx));
     return UNIT_VALUE;
   },
-  'Cell<_>::replace': ([self, value]) => {
-    const target = cell(self);
-    const old = target.value;
-    target.value = value;
-    return old;
-  },
-  'Cell<_>::take': ([self], ctx) => {
-    const target = cell(self);
-    const old = target.value;
-    target.value = defaultValue(ctx, elemType(ctx));
-    return old;
-  },
+  'Cell<_>::replace': ([self, value]) => replaceCell(cell(self), value),
+  'Cell<_>::take': ([self], ctx) => replaceCell(cell(self), defaultValue(ctx, elemType(ctx))),
   'Cell<_>::into_inner': ([self]) => cell(self).value,
   'Cell<_>::get_mut': ([self]) => cellPlace(cell(self)),
   'Cell<_>::swap': ([self, other]) => {
@@ -232,6 +199,20 @@ define({
     return panic(ctx, `${describe(ctx.typeArgs[0])} は * で書き換えられません。`);
   },
 });
+
+function replaceRefCell(ctx: NativeContext, target: CellBox, value: Value, location?: string): Value {
+  if (target.borrows === 0) return replaceCell(target, value);
+  const error = new RustPanic('RefCell already borrowed', ctx.frame.trackedCaller ?? ctx.span, location);
+  ctx.runtime.noteLeaving(error);
+  ctx.runtime.withRoots([value], () => dropValue(ctx, value, elemType(ctx)));
+  throw error;
+}
+
+function replaceCell(target: CellBox, value: Value): Value {
+  const old = target.value;
+  target.value = value;
+  return old;
+}
 
 export function pinnedDeref(ctx: NativeContext, self: Value, pointer: Type, mutable: boolean): Value {
   const step = derefOnce(ctx.interp.program, pointer);

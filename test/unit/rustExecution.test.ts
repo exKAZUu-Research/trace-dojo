@@ -9220,6 +9220,18 @@ fn main() { println!("{} {}", n::f(), m::alias!()); }`;
   expect(executeProgram('rust', program.replace('pub use', 'use')).kind).toBe('compileError');
 });
 
+test('macro glob imports respect restricted re-export visibility and explicit and textual names', () => {
+  const program = `mod n { use super::m::*; pub fn f() -> i32 { alias!() } }
+mod m { pub(super) use crate::show as alias; }
+mod another { pub(in crate) use crate::show as alias2; }
+mod explicit { use crate::m::*; use crate::other as alias; pub fn f() -> i32 { alias!() } }
+mod textual { use crate::m::*; macro_rules! alias { () => { 3 } } pub fn f() -> i32 { alias!() } }
+#[macro_export] macro_rules! show { () => { 1 } }
+#[macro_export] macro_rules! other { () => { 2 } }
+fn main() { println!("{} {} {} {}", n::f(), another::alias2!(), explicit::f(), textual::f()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 1 2 3\n' });
+});
+
 test('qualified macro paths distinguish standard macros and exports at the crate root', () => {
   const program = `#[macro_export]
 macro_rules! println { () => { std::println!("root") }; }
@@ -9556,6 +9568,20 @@ fn require_send<T: Send>(_: T) { println!("accepted"); }
 fn main() { require_send(async { ${body} }); }`
   );
 }
+
+test('constructs and drops the replacement when taking a borrowed Rust RefCell', () => {
+  const program = `use std::cell::RefCell;
+struct D(i32);
+impl Default for D { fn default() -> Self { println!("default"); D(2) } }
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() {
+    let cell = RefCell::new(D(1));
+    let guard = cell.borrow();
+    drop(cell.take());
+    drop(guard);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'default\ndrop 2\ndrop 1\n' });
+});
 
 test('holds a Rust mutex through formatting its protected value', () => {
   const program = `use std::fmt;
