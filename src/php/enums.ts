@@ -135,6 +135,7 @@ export function isEnumBuiltinMethod(cls: PhpClass, method: { cls: PhpClass; fn: 
 }
 
 function enumCases(cls: PhpClass): PhpArray {
+  requireBackedCases(cls);
   const cases: Value[] = [];
   for (const constant of cls.consts.values())
     if (constant.isCase && constant.cls === cls) cases.push(resolveConstant(constant, cls.name, true));
