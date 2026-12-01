@@ -176,7 +176,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   protected abstract compileCatch(expression: ExpressionOf<'catch'>, resultType: Type | undefined): TExpr;
   protected abstract localSlot(): number;
   protected abstract langMember(name: string, span: Span): Type;
-  protected abstract fieldExpression(expression: ExpressionOf<'builtinCall'>): ExpressionOf<'field'>;
+  protected abstract dynamicFieldAccess(expression: ExpressionOf<'builtinCall'>, load: boolean): TExpr;
   protected abstract destructuringPayload(expression: Expression): ((value: TExpr) => TExpr) | undefined;
 
   compile(expression: Expression, resultType?: Type): TExpr {
@@ -879,7 +879,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (expression.kind === 'paren') return this.compileLocation(expression.operand, resultType);
     if (expression.kind === 'builtinCall' && expression.name === '@field' && expression.args.length === 2) {
       this.spendCompilation();
-      return this.fieldAccess(this.fieldExpression(expression), false);
+      return this.dynamicFieldAccess(expression, false);
     }
     if (expression.kind === 'field' || expression.kind === 'index') {
       this.compilationBudget.spend();

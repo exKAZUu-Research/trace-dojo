@@ -57,6 +57,25 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'compileError' });
 });
 
+test('a compile-error message can return only from a compiler-executed function', () => {
+  const program = `const std = @import("std");
+fn check() error{Missing}!void {
+    const missing: error{Missing}![]const u8 = error.Missing;
+    @compileError(try missing);
+}
+pub fn main() void {
+    const name = comptime result: {
+        check() catch |err| break :result @errorName(err);
+        unreachable;
+    };
+    std.debug.print("{s}", .{name});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
+  expect(executeProgram('zig', program.replace('comptime result:', 'result:'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('std.debug.print writes to standard error and a stdout writer only what it flushed', () => {
   const program = `const std = @import("std");
 pub fn main(init: std.process.Init) !void {
@@ -10982,6 +11001,13 @@ test.each([
   ['std.mem.Allocator', '_ = try std.fmt.allocPrint(try missing, "{}", .{1});', '', 'error{Bad}!void'],
   ['bool', 'try std.testing.expect(try missing); @compileError("unreached");', '', 'error{Bad}!void'],
   ['usize', 'try std.testing.expectEqual(start(), try missing);', 'start|', 'error{Bad}!void'],
+  ['std.lang.FloatMode', '@setFloatMode(try missing);', '', 'error{Bad}!void'],
+  [
+    '*struct { a: u8 }',
+    '@field(try missing, @compileError("unreached name")) = @compileError("unreached value");',
+    '',
+    'error{Bad}!void',
+  ],
   ['u8', 'var x: u8 = 0; x = try missing; @compileError("unreached");', '', 'error{Bad}!void'],
   ['u8', 'var x: u8 = 0; x <<= try missing; @compileError("unreached");', '', 'error{Bad}!void'],
   ['u8', 'const x: u8 = try missing; _ = x; @compileError("unreached");', '', 'error{Bad}!void'],

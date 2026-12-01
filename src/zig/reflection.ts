@@ -4,7 +4,7 @@ import { BuiltinCompiler } from './builtins';
 import { constantText } from './constantText';
 import { bitSizeOf } from './layout';
 import { isPublicStdDeclaration, isPublicStdField, leftOutStdField, publicStdDeclarations } from './library/native';
-import { known, NATIVE_FN_TYPE, runtime, type TExpr } from './semaBase';
+import { known, NATIVE_FN_TYPE, runtime, staticResultOf, type TExpr } from './semaBase';
 import {
   BOOL,
   ENUM_LITERAL,
@@ -80,14 +80,10 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
       case '@src': {
         return this.builtinSrc(expression);
       }
-      case '@setRuntimeSafety': {
-        return this.builtinSetRuntimeSafety(expression);
-      }
-      case '@setFloatMode': {
-        return this.builtinSetRuntimeSafety(expression);
-      }
+      case '@setRuntimeSafety':
+      case '@setFloatMode':
       case '@branchHint': {
-        return this.builtinSetRuntimeSafety(expression);
+        return this.builtinCompilerSetting(expression);
       }
       case '@prefetch': {
         return this.builtinPrefetch(expression);
@@ -136,7 +132,9 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   private builtinCompileError(expression: ExpressionOf<'builtinCall'>): TExpr {
     const { args } = expression;
     this.builtinArity(expression, 1);
-    const message = decodeUtf8(this.comptimeElements(args[0], U8).map(Number));
+    const operand = this.compileComptimeOperand(args[0], sliceOf(U8, true));
+    if (operand.type.kind === 'noreturn') return operand;
+    const message = decodeUtf8(this.comptimeElements(operand).map(Number));
     if (this.context.comptimeDepth === 0) return this.error(expression, message);
     // Code that the compiler runs reaches the call only on the path that runs it.
     return runtime(
@@ -163,16 +161,17 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   private builtinSetEvalBranchQuota(expression: ExpressionOf<'builtinCall'>): TExpr {
     const { args } = expression;
     this.builtinArity(expression, 1);
-    const quota = Number(
-      this.knownValue(this.coerce(this.compile(args[0], intType(false, 32)), intType(false, 32)), '上限')
-    );
+    const operand = this.compilerSettingOperand(args[0], intType(false, 32));
+    if (operand.type.kind === 'noreturn') return operand;
+    const quota = Number(staticResultOf(operand)?.value);
     if (!this.runsAtCompileTime(expression)) {
       this.context.evalBranches.quota = Math.max(this.context.evalBranches.quota, quota);
-      return known(VOID, undefined, expression);
+      return this.fixedResult(operand, VOID, undefined, expression);
     }
     return runtime(
       VOID,
       (frame) => {
+        operand.eval(frame);
         const count = frame.runtime.branchCount;
         if (count) count.quota = Math.max(count.quota, quota);
       },
@@ -185,6 +184,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     this.builtinArity(expression, 2);
     const type = this.containerArgument(args[0], name);
     const declName = this.comptimeName(args[1]);
+    if (typeof declName !== 'string') return declName;
     const decl = this.findDecl(type, declName);
     const exists = decl
       ? decl.kind === 'native' || decl.syntax.isPub
@@ -197,6 +197,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     this.builtinArity(expression, 2);
     const type = this.containerArgument(args[0], name);
     const fieldName = this.comptimeName(args[1]);
+    if (typeof fieldName !== 'string') return fieldName;
     const libraryField = type.kind === 'struct' && isPublicStdField(type.namespace.name, fieldName);
     const exists = libraryField || this.fieldNames(type, expression).includes(fieldName);
     if (!exists && this.incompleteLanguageMetadata(type))
@@ -219,6 +220,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     this.builtinArity(expression, 2);
     const type = this.containerArgument(args[0], name);
     const fieldName = this.comptimeName(args[1]);
+    if (typeof fieldName !== 'string') return fieldName;
     this.refuseLeftOutField(type, fieldName, expression);
     const fields =
       type.kind === 'struct'
@@ -233,7 +235,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
 
   private builtinField(expression: ExpressionOf<'builtinCall'>): TExpr {
     this.builtinArity(expression, 2);
-    return this.compile(this.fieldExpression(expression));
+    return this.dynamicFieldAccess(expression, true);
   }
 
   private builtinSrc(expression: ExpressionOf<'builtinCall'>): TExpr {
@@ -252,7 +254,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     );
   }
 
-  private builtinSetRuntimeSafety(expression: ExpressionOf<'builtinCall'>): TExpr {
+  private builtinCompilerSetting(expression: ExpressionOf<'builtinCall'>): TExpr {
     const { name, args } = expression;
     this.builtinArity(expression, 1);
     const parameter = { '@branchHint': 'BranchHint', '@setFloatMode': 'FloatMode' }[
@@ -260,10 +262,20 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     ];
     const [setting] = args;
     const type = parameter ? this.langMember(parameter, expression) : BOOL;
-    const value = this.knownValue(this.coerce(this.compile(setting, type), type, setting), `${name} の引数`);
+    const operand =
+      name === '@branchHint' ? this.compileComptimeOperand(setting, type) : this.compilerSettingOperand(setting, type);
+    if (operand.type.kind === 'noreturn') return operand;
+    const value = staticResultOf(operand)?.value;
     if (name === '@setRuntimeSafety' && value === false)
       this.error(expression, unavailableMessage('@setRuntimeSafety(false)'));
-    return known(VOID, undefined, expression);
+    return this.fixedResult(operand, VOID, undefined, expression);
+  }
+
+  private compilerSettingOperand(arg: Expression, type: Type): TExpr {
+    const operand = this.compileValueOperand(arg, type);
+    if (operand.type.kind === 'noreturn' || staticResultOf(operand)) return operand;
+    if (this.runsAtCompileTime(arg)) return this.comptimeValue(() => operand, arg);
+    return this.error(arg, '設定の値は、コンパイルのときに決まっていなければなりません。');
   }
 
   private builtinPrefetch(expression: ExpressionOf<'builtinCall'>): TExpr {
@@ -272,7 +284,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const address = this.compile(pointer);
     if (address.type.kind === 'noreturn') return address;
     const type = this.langMember('PrefetchOptions', expression);
-    const config = this.comptimeValue(() => this.compileValueOperand(options, type), options);
+    const config = this.compileComptimeOperand(options, type);
     if (config.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [address], config);
     if (address.type.kind !== 'pointer')
       return this.error(pointer, `@prefetch にはポインタを渡してください（${typeName(address.type)} 型です）。`);
@@ -310,10 +322,13 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   private builtinInt(expression: ExpressionOf<'builtinCall'>): TExpr {
     const { args } = expression;
     this.builtinArity(expression, 2);
-    const signedness = this.langMember('Signedness', expression);
-    const signed = this.knownValue(this.coerce(this.compile(args[0], signedness), signedness, args[0]), '符号') === 0n;
-    const u16 = intType(false, 16);
-    const bits = Number(this.knownValue(this.coerce(this.compile(args[1], u16), u16, args[1]), 'ビット数'));
+    const types = [this.langMember('Signedness', expression), intType(false, 16)];
+    const operands = this.compileOperands(args, expression, (arg, index) =>
+      this.compileComptimeOperand(arg, types[index])
+    );
+    if (!Array.isArray(operands)) return operands;
+    const signed = operands[0].value === 0n;
+    const bits = Number(operands[1].value);
     if (signed && bits === 0) return this.error(args[1], '符号付き整数のビット数には、1 以上を指定してください。');
     return known(TYPE, intType(signed, bits), expression);
   }
@@ -326,7 +341,9 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   private builtinTuple(expression: ExpressionOf<'builtinCall'>): TExpr {
     const { args } = expression;
     this.builtinArity(expression, 1);
-    const types = this.comptimeElements(args[0], TYPE) as Type[];
+    const operand = this.compileComptimeOperand(args[0], sliceOf(TYPE, true));
+    if (operand.type.kind === 'noreturn') return operand;
+    const types = this.comptimeElements(operand) as Type[];
     return known(
       TYPE,
       this.tupleType(types.map((type, index) => ({ name: String(index), type, hasDefault: false }))),
@@ -351,16 +368,13 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     };
   }
 
-  /** `@field(object, "name")` as the field access `object.name`, which may also be assigned to. */
-  protected fieldExpression(expression: ExpressionOf<'builtinCall'>): ExpressionOf<'field'> {
-    return {
-      kind: 'field',
-      row: expression.row,
-      col: expression.col,
-      endRow: expression.endRow,
-      object: expression.args[0],
-      name: this.comptimeName(expression.args[1]),
-    };
+  protected dynamicFieldAccess(expression: ExpressionOf<'builtinCall'>, load: boolean): TExpr {
+    const [objectSyntax, nameSyntax] = expression.args;
+    const object = this.compileLocation(objectSyntax);
+    if (object.type.kind === 'noreturn') return object;
+    const name = this.comptimeName(nameSyntax);
+    if (typeof name !== 'string') return this.completeWithTerminalOperand(expression, [object], name);
+    return this.fieldAccess({ ...expression, kind: 'field', object: objectSyntax, name }, load, object);
   }
 
   /** The name of the function being compiled, for `@src`. */
@@ -370,19 +384,23 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     return this.stringLiteral([...new TextEncoder().encode(text)], span);
   }
 
-  private comptimeName(arg: Expression): string {
-    return decodeIdentifierBytes(this.comptimeElements(arg, U8).map(Number), (cost) => this.spendCompilation(cost));
+  private comptimeName(arg: Expression): string | TExpr {
+    const operand = this.compileComptimeOperand(arg, sliceOf(U8, true));
+    if (operand.type.kind === 'noreturn') return operand;
+    return decodeIdentifierBytes(this.comptimeElements(operand).map(Number), (cost) => this.spendCompilation(cost));
   }
 
-  /** The elements of an array or slice that the compiler knows, such as `@Tuple`'s types. */
-  private comptimeElements(arg: Expression, element: Type): Value[] {
-    const type = sliceOf(element, true);
-    const value = this.knownValue(this.coerce(this.compile(arg, type), type, arg), '配列');
+  private compileComptimeOperand(arg: Expression, type: Type): TExpr {
+    return this.comptimeValue(() => this.compileValueOperand(arg, type), arg);
+  }
+
+  private comptimeElements(operand: TExpr): Value[] {
+    const { value } = operand;
     if (value instanceof Slice) return value.values();
     if (value instanceof Pointer && value.load() instanceof ZArray) return (value.load() as ZArray).values();
     if (value instanceof ZArray) return value.values();
     if (value instanceof ZStruct) return value.slots;
-    return this.error(arg, '配列が必要です。');
+    return this.error(operand.span, '配列が必要です。');
   }
 
   private logText(value: TExpr): string {
