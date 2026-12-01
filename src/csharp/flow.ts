@@ -120,6 +120,9 @@ export class FlowAnalyzer {
    * suspended function cannot keep them; a use of one before it is assigned again is an error of its own.
    */
   private readonly suspended = new Set<LocalSymbol>();
+
+  /** Each local that a suspension took away, in order, from which a try statement tells what its body suspended. */
+  private readonly suspensions: LocalSymbol[] = [];
   /** The rows of the uses across a suspension already reported for each local, which a loop's second pass meets again. */
   private readonly heldRows = new Map<LocalSymbol, Set<number>>();
   /** The states that the `goto`s analyzed so far carry to each label or switch section. */
@@ -479,19 +482,28 @@ export class FlowAnalyzer {
     return { entry, coversAll };
   }
 
+  /**
+   * A try statement. A catch clause or the finally block may be entered from any point of what runs before it, so it
+   * starts without the locals a suspension there took away; the state after the statement is the finally block's
+   * effect on where the body or a catch clause ends.
+   */
   private tryStatement(statement: Extract<BoundStatement, { kind: 'try' }>, state: State): State {
+    const start = this.suspensions.length;
     const tryEnd = this.statement(statement.body, state);
+    const handlerEntry = (): State => withoutLocals(state, this.suspensions.slice(start));
     let end = tryEnd;
+    const catchEntry = handlerEntry();
     for (const clause of statement.catches) {
-      let entry: State = clause.local ? assign(state, clause.local) : state;
+      let entry: State = clause.local ? assign(catchEntry, clause.local) : catchEntry;
       if (clause.filter) entry = this.condition(clause.filter, entry).whenTrue;
       end = intersect(end, this.statement(clause.body, entry));
     }
     if (!statement.finally) return end;
-    const finallyEnd = this.statement(statement.finally, state);
-    if (finallyEnd === 'unreachable') return 'unreachable';
+    const finallyBlock = statement.finally;
+    if (this.statement(finallyBlock, handlerEntry()) === 'unreachable') return 'unreachable';
     if (end === 'unreachable') return 'unreachable';
-    return afterFinally(end, state, finallyEnd);
+    const reached = end;
+    return this.silently(() => this.statement(finallyBlock, reached));
   }
 
   /** The states when a boolean expression is true and when it is false. */
@@ -900,8 +912,10 @@ export class FlowAnalyzer {
     if (state === 'unreachable') return state;
     const kept = new Set<LocalSymbol>();
     for (const local of state) {
-      if ((isRefLikeType(local.type) || local.isRefLocal) && !local.isParameter) this.suspended.add(local);
-      else kept.add(local);
+      if ((isRefLikeType(local.type) || local.isRefLocal) && !local.isParameter) {
+        this.suspended.add(local);
+        this.suspensions.push(local);
+      } else kept.add(local);
     }
     return kept;
   }
@@ -1111,13 +1125,7 @@ function labeledChain(statement: BoundStatement): Extract<BoundStatement, { kind
   return chain;
 }
 
-/**
- * The state after a try statement: the end of its body or catches, with what the finally block assigns added and
- * what it loses, as a suspension in it does, removed; a local the try's start had stays as the body left it.
- */
-function afterFinally(end: Set<LocalSymbol>, start: State, finallyEnd: Set<LocalSymbol>): Set<LocalSymbol> {
-  const before = start === 'unreachable' ? new Set<LocalSymbol>() : start;
-  const result = new Set([...end].filter((local) => finallyEnd.has(local) || !before.has(local)));
-  for (const local of finallyEnd) if (!before.has(local)) result.add(local);
-  return result;
+function withoutLocals(state: State, locals: readonly LocalSymbol[]): State {
+  if (state === 'unreachable' || locals.length === 0) return state;
+  return new Set([...state].filter((local) => !locals.includes(local)));
 }
