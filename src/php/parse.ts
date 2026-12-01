@@ -116,9 +116,11 @@ function collectLexerNotices(root: Node): CompileNotice[] {
 function locatePhpErrors(root: Node, diagnostics: SourceDiagnostic[], rewrites: Rewrite[]): SourceDiagnostic[] {
   const creationError = newKeywordError(root, diagnostics.length > 0);
   if (creationError) return [creationError];
-  if (diagnostics.length === 0) return diagnostics;
+  // PHP reads `(void)` as a cast token wherever it appears, while the grammar may read it as a parenthesized constant
+  // that a valid expression goes on from, as in `(void)(f());`, so it is looked for even without syntax errors.
   const voidCast = voidCastError(root, rewrites);
   if (voidCast) return [voidCast];
+  if (diagnostics.length === 0) return diagnostics;
   const errors = root.descendantsOfType('ERROR');
   for (const error of errors) {
     const diagnostic = recoveredEnumError(root, error, rewrites);
