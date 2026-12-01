@@ -11,6 +11,7 @@ const LEAF_NAMES: Record<string, string> = {
   SliceIterMutShape: 'IterMut',
   VecIntoIterShape: 'IntoIter',
   ArrayIntoIterShape: 'IntoIter',
+  BoxedArrayIntoIterShape: 'BoxedArrayIntoIter',
   VecDrainShape: 'Drain',
   BinaryHeapIterShape: 'Iter',
   BinaryHeapIntoIterShape: 'IntoIter',

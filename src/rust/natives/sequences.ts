@@ -837,6 +837,7 @@ natives['BinaryHeap<_>::append'] = ([self, other], ctx) => appendHeap(ctx, self,
 natives['[_]::into_iter'] = ([self], ctx) => ownedIter(sliceItems(deref(self)), elemType(ctx));
 // Since edition 2024, `Box<[T]>` iterates its elements by value, as an array does.
 natives['Box<[_]>::into_iter'] = natives['[_]::into_iter'];
+natives['Box<[_; N]>::into_iter'] = natives['[_]::into_iter'];
 natives['[_]::map'] = ([self, f], ctx) => {
   const items = sliceItems(deref(self));
   // The callback owns each element it is given, so the consumed array no longer holds it.

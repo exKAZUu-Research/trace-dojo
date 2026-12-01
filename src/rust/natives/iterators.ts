@@ -1142,6 +1142,7 @@ const TRUSTED_LEN_SHAPES = new Set([
   'RangeInclusiveShape',
   'VecIntoIterShape',
   'ArrayIntoIterShape',
+  'BoxedArrayIntoIterShape',
   'VecDrainShape',
   'OptionIterShape',
   'VecDequeIntoIterShape',

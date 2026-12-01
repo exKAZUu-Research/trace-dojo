@@ -9,6 +9,7 @@ import {
   adt,
   allSupertraits,
   CHAR,
+  constValueType,
   freshVar,
   hasVars,
   type ImplDef,
@@ -159,8 +160,16 @@ export function intoIterShape(program: Program, type: Type): Type | undefined {
   const dynamic = dynIteratorTarget(t);
   if (dynamic) return program.shapeType('DynIteratorShape', [dynamic]);
   if (boundedType(t)) return iterationBound(t) && adt(program.adtDef('IntoShape'), [t]);
-  const elem = t.kind === 'array' ? t.elem : boxedElement(t);
-  if (elem) return program.shapeType('ArrayIntoIterShape', [elem]);
+  if (t.kind === 'array') return program.shapeType('ArrayIntoIterShape', [t.elem]);
+  if (t.kind === 'adt' && t.def.builtin === 'Box') {
+    const content = normalize(shallow(t.args[0]));
+    if (content.kind === 'array')
+      return program.shapeType('BoxedArrayIntoIterShape', [
+        content.elem,
+        content.lenType ?? constValueType(content.len),
+      ]);
+    if (content.kind === 'slice') return program.shapeType('ArrayIntoIterShape', [content.elem]);
+  }
   if (isUserIterator(t)) return program.shapeType('UserIterShape', [t]);
   const receiver = t.kind === 'ref' ? normalize(shallow(t.target)) : t;
   if (receiver.kind === 'adt' && receiver.def.builtin === 'Receiver') return program.shapeType('ReceiverShape');

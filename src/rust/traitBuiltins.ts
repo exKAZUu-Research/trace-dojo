@@ -594,7 +594,10 @@ function cloneAdt(goal: Goal, t: AdtType): Answer {
   if (t.def.builtin === 'Cell') {
     return goal.solver.implements(t.args[0], { trait: goal.solver.program.traitDef('Copy'), args: [] });
   }
-  if (isIteratorShape(t.def)) return NON_CLONE_ITERATORS.has(t.def.name) ? 'no' : all(t.args);
+  if (isIteratorShape(t.def))
+    return NON_CLONE_ITERATORS.has(t.def.name)
+      ? 'no'
+      : all(t.args.filter((_, index) => !t.def.params[index]?.constType));
   if (CLONE_CONTAINERS.has(t.def.builtin as string)) return all(t.args);
   if (
     t.def.builtin === 'String' ||
