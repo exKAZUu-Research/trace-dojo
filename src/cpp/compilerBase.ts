@@ -992,6 +992,7 @@ export abstract class CompilerBase {
         if (base.kind === 'reference')
           return this.applyInner(referenceTo(base.to, base.isRvalue === true && isRvalue), declarator);
         if (base.kind === 'void') return this.error(declarator.row, 'void への参照は作れません。');
+        if (base.kind === 'function') return this.unsupported(declarator.row, '関数への参照');
         return this.applyInner(referenceTo(base, isRvalue), declarator);
       }
       case 'array_declarator':

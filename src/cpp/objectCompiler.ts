@@ -689,6 +689,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   /** Converts an expression to a type as initialization does, or stops with a message naming `what`. */
   convert(expr: Expr, to: Type, row: number, what = '値'): Expr {
     const target = nonReference(to);
+    if (target.kind === 'function') return this.unsupported(row, '関数への参照');
     // A function's name converts to a pointer to it, or to a class whose constructor takes one (`std::function`).
     if (expr.functions && !(target.kind === 'pointer' && target.to.kind === 'function') && target.kind !== 'class')
       this.error(row, `関数 ${expr.functions.name} の後に (...) を書いて呼び出してください。`);
