@@ -9817,6 +9817,14 @@ fn main() {
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('a safe callable bound accepts a closure wrapping an unsafe call', () => {
+  const items = 'unsafe fn value() -> i32 { 7 } fn call<F: Fn() -> i32>(f: F) -> i32 { f() }';
+  const run = (body: string): ReturnType<typeof executeProgram> => executeProgram('rust', rustMain(body, items));
+  expect(run('call(value);').kind).toBe('compileError');
+  expect(run('let ptr: unsafe fn() -> i32 = value; call(ptr);').kind).toBe('compileError');
+  expect(run('let ptr: unsafe fn() -> i32 = value; assert_eq!(call(|| unsafe { ptr() }), 7);').kind).toBe('executed');
+});
+
 test('unsafe code reaches raw pointers, mutable statics, unsafe functions, and unions', () => {
   const program = `static mut COUNTER: u32 = 0;
 unsafe fn twice(x: i32) -> i32 { x * 2 }

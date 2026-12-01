@@ -831,8 +831,12 @@ function adtToString(t: Type & { kind: 'adt' }): string {
 }
 
 function fnToString(t: Type & { kind: 'fn' }): string {
-  const unsafe = t.isUnsafe || (t.item && 'ast' in t.item && t.item.ast?.isUnsafe) ? 'unsafe ' : '';
+  const unsafe = isUnsafeFn(t) ? 'unsafe ' : '';
   return `${unsafe}fn(${t.params.map(typeToString).join(', ')})${isUnit(t.ret) ? '' : ` -> ${typeToString(t.ret)}`}`;
+}
+
+export function isUnsafeFn(t: Type & { kind: 'fn' }): boolean {
+  return !!(t.isUnsafe || (t.item && 'ast' in t.item && t.item.ast?.isUnsafe));
 }
 
 export function traitRefToString(ref: TraitRef): string {

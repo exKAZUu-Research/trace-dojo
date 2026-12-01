@@ -31,6 +31,7 @@ import {
   hasVars,
   intType,
   isBuiltin,
+  isUnsafeFn,
   ref,
   REF_STR,
   resolve,
@@ -268,7 +269,7 @@ function callValue(
     ret = t.closure.ret;
     kind = t.closure.kind;
   } else if (t.kind === 'fn') {
-    if (t.isUnsafe || (t.item && 'ast' in t.item && t.item.ast?.isUnsafe)) {
+    if (isUnsafeFn(t)) {
       c.requireUnsafe(expr.span, 'unsafe fn を呼ぶこと');
     }
     params = t.params;

@@ -14,6 +14,7 @@ import {
   type ImplDef,
   INT_NAMES,
   intType,
+  isUnsafeFn,
   MAX_TRAIT_DEPTH,
   sameTraitInputs,
   sameType,
@@ -369,7 +370,7 @@ export class TraitSolver {
       return ok ? kind : 'no';
     }
     if (t.kind === 'fn') {
-      if (t.params.length !== sig.params.length) return 'no';
+      if (isUnsafeFn(t) || t.params.length !== sig.params.length) return 'no';
       const ok =
         this.unifier.tryUnify({ kind: 'tuple', elems: t.params }, { kind: 'tuple', elems: sig.params }) &&
         this.unifier.tryUnify(t.ret, sig.ret);
