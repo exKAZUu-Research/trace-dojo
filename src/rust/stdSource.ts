@@ -1777,7 +1777,7 @@ pub mod sync {
         pub fn is_poisoned(&self) -> bool;
         pub fn clear_poison(&self);
     }
-    pub struct MutexGuard<'a, T>;
+    pub struct MutexGuard<'a, T: ?Sized>;
     pub struct Condvar { inner: () }
     impl Condvar {
         pub const fn new() -> Condvar;
@@ -1796,8 +1796,8 @@ pub mod sync {
         pub fn is_poisoned(&self) -> bool;
         pub fn clear_poison(&self);
     }
-    pub struct RwLockReadGuard<'a, T>;
-    pub struct RwLockWriteGuard<'a, T>;
+    pub struct RwLockReadGuard<'a, T: ?Sized>;
+    pub struct RwLockWriteGuard<'a, T: ?Sized>;
     pub type LockResult<G> = Result<G, PoisonError<G>>;
     pub struct PoisonError<T> { guard: T }
     impl<T> PoisonError<T> {

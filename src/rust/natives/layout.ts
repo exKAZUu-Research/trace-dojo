@@ -57,9 +57,6 @@ const OPAQUE_LAYOUTS: Partial<Record<string, Layout>> = {
   Thread: { size: 8, align: 8, niche: { size: 8, available: 1n } },
   // A lazily allocated condition variable and the address of its mutex.
   Condvar: { size: 16, align: 8 },
-  MutexGuard: FAT_POINTER,
-  RwLockReadGuard: FAT_POINTER,
-  RwLockWriteGuard: FAT_POINTER,
   Instant: { size: 16, align: 8 },
 };
 
@@ -127,7 +124,8 @@ export function builtinLayout(
   if (collection) return collection;
   if (POINTER_BUILTINS.has(builtin as string))
     return pointerTo(args[0], builtin === 'ConstPtr' || builtin === 'MutPtr');
-  if (builtin === 'Ref' || builtin === 'RefMut') return structLayout([pointerTo(args[0]), POINTER]);
+  const guard = guardLayout(builtin, args[0], fieldLayout);
+  if (guard) return guard;
   // A `Cell` is its value without the value's niche, a `RefCell` its borrow count (an `isize`) and then the value,
   // whose niche it hides too.
   if (builtin === 'Cell' || builtin === 'RefCell') {
@@ -146,6 +144,18 @@ export function builtinLayout(
     const bound = fieldLayout(args[0]);
     return structLayout([bound, bound, fieldLayout({ kind: 'bool' })]);
   }
+  return undefined;
+}
+
+function guardLayout(
+  builtin: string | undefined,
+  target: Type,
+  fieldLayout: (type: Type) => Layout
+): Layout | undefined {
+  if (builtin === 'Ref' || builtin === 'RefMut' || builtin === 'RwLockReadGuard')
+    return structLayout([pointerTo(target), POINTER]);
+  if (builtin === 'MutexGuard' || builtin === 'RwLockWriteGuard')
+    return structLayout([pointerTo(target), fieldLayout({ kind: 'bool' })]);
   return undefined;
 }
 
