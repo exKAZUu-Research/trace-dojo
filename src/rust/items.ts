@@ -1065,7 +1065,7 @@ function globBinding(
     return { ...found, visibleWithin: narrowerScope(found.visibleWithin, glob.visibleWithin) };
   }
   if (target.kind !== 'adt' || target.def.kind !== 'enum' || ns !== 'value') return undefined;
-  const variant = target.def.variants.find((candidate) => candidate.name === name);
+  const variant = variantOf(target.def, name, span);
   if (!variant) return undefined;
   return { binding: { kind: 'ctor', def: target.def, variant: variant.index }, visibleWithin: glob.visibleWithin };
 }
@@ -1142,7 +1142,7 @@ function resolveImportedName(
     return { types: typeEntry, values: valueEntry };
   }
   if (parent.kind === 'adt' && parent.def.kind === 'enum') {
-    const variant = parent.def.variants.find((v) => v.name === last);
+    const variant = variantOf(parent.def, last, span);
     if (variant) {
       return {
         values: { binding: { kind: 'ctor', def: parent.def, variant: variant.index }, visibleWithin: undefined },
@@ -1590,6 +1590,9 @@ export function lowerBound(bound: BoundAst, scope: TypeScope, self: Type | undef
   return ref;
 }
 
-export function variantOf(def: AdtDef, name: string): VariantDef | undefined {
+export function variantOf(def: AdtDef, name: string, span: Span): VariantDef | undefined {
+  if (def.builtin === 'IoErrorKind' && name === 'Uncategorized') {
+    compileError(span, 'ErrorKind::Uncategorized は、安定版の Rust では使えません（E0658）。');
+  }
   return def.variants.find((variant) => variant.name === name);
 }

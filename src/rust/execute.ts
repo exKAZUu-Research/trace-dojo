@@ -56,9 +56,11 @@ export function runProgram(
   let uncaughtException: string | undefined;
   try {
     const compiled = interp.compiler.compileFn(mainFn);
-    const result = interp.invoke(compiled, new Map(), [], undefined, [], (frame, returned) => {
-      onEnd?.(frame);
-      runtime.withRoots([returned], () => runtime.collectGarbage());
+    const result = interp.invoke(compiled, new Map(), [], undefined, [], {
+      onEnd(frame, returned) {
+        onEnd?.(frame);
+        runtime.withRoots([returned], () => runtime.collectGarbage());
+      },
     });
     uncaughtException = describeMainResult(interp, result, mainFn.ret);
   } catch (error) {

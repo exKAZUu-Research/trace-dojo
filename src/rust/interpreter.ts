@@ -153,7 +153,11 @@ export class Interpreter implements CallSupport {
     if (def.trait && def.trait.methods.get(def.name) === def) {
       return this.callTraitMethod(def, typeArgs, args, callRow, span, frame);
     }
-    if (def.ast?.body) return this.callUser(def, typeArgs, args, callRow);
+    if (def.ast?.body) {
+      const trait = def.impl?.trait?.trait.builtin;
+      const caller = trait === 'Index' || trait === 'IndexMut' ? (frame.trackedCaller ?? span) : undefined;
+      return this.callUser(def, typeArgs, args, callRow, caller);
+    }
     return this.callNative(def, typeArgs, args, span, frame);
   }
 
@@ -235,14 +239,20 @@ export class Interpreter implements CallSupport {
     return this.callFn(dispatch.fn, typeArgs, args, undefined, { row: 0, col: 0 }, frame);
   }
 
-  private callUser(def: FnDef, typeArgs: Type[], args: Value[], callRow: number | undefined): Value {
+  private callUser(
+    def: FnDef,
+    typeArgs: Type[],
+    args: Value[],
+    callRow: number | undefined,
+    trackedCaller?: Span
+  ): Value {
     const compiled = this.compiler.compileFn(def);
     const typeMap = new Map<TypeParam, Type>();
     for (const [index, param] of def.params.entries()) {
       const arg = typeArgs[index];
       if (arg) typeMap.set(param, arg);
     }
-    return this.invoke(compiled, typeMap, args, callRow, []);
+    return this.invoke(compiled, typeMap, args, callRow, [], { trackedCaller });
   }
 
   invoke(
@@ -251,11 +261,12 @@ export class Interpreter implements CallSupport {
     args: Value[],
     callRow: number | undefined,
     captures: Place[],
-    onEnd?: (frame: Frame, result: Value | undefined) => void
+    options?: { onEnd?: (frame: Frame, result: Value | undefined) => void; trackedCaller?: Span }
   ): Value {
     const { runtime } = this;
     runtime.dropper ??= this.dropper;
     const frame = new Frame(runtime, compiled.info, callRow, typeArgs, captures);
+    frame.trackedCaller = options?.trackedCaller;
     runtime.pushFrame(frame);
     const guards = runtime.liveGuards.length;
     let result: Value | undefined;
@@ -274,7 +285,7 @@ export class Interpreter implements CallSupport {
       try {
         // `onEnd` sees the variables as the body left them. Then the temporaries of the body's tail or `return` value
         // go first (edition 2024), then the body's variables, then the parameters; `process::exit` drops nothing.
-        onEnd?.(frame, result);
+        options?.onEnd?.(frame, result);
         runtime.releaseGuards(frame, guards, result);
         if (!exiting && runtime.dropper) dropFrameLocals(runtime.dropper, frame, compiled);
       } finally {
@@ -316,7 +327,7 @@ export class Interpreter implements CallSupport {
     return (fn as FnValue).call(args, callRow);
   }
 
-  makeClosure(compiled: CompiledFn, frame: Frame, captures: ClosureCapture[]): Value {
+  makeClosure(compiled: CompiledFn, frame: Frame, captures: ClosureCapture[]): FnValue {
     const { typeArgs } = frame;
     const places = captures.map(({ place }) => place);
     const roots = turtleCaptureRoots(places, compiled.info.captures, typeArgs);
@@ -506,6 +517,7 @@ export class Interpreter implements CallSupport {
       const params = new Set(impl.params);
       if (!matchConcrete(impl.selfType, self, params, subst)) continue;
       if (!traitArgs.every((arg, index) => matchConcrete(impl.trait!.args[index], arg, params, subst))) continue;
+      if (!this.satisfiesImplBounds(subst)) continue;
       const constant = impl.consts.get(def.name);
       return constant && { def: constant, typeArgs: impl.params.map((param) => subst.get(param) as Type) };
     }

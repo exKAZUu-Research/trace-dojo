@@ -19,6 +19,7 @@ import {
   EntryValue,
   EnumValue,
   FnValue,
+  FutureValue,
   isPlace,
   IterValue,
   MapValue,
@@ -55,6 +56,7 @@ export interface FunctionInfo {
 }
 
 export class Frame implements TracedFrame {
+  trackedCaller?: Span;
   readonly locals: (Value | typeof UNASSIGNED)[];
   readonly scalarSlots: ReadonlySet<number>;
   readonly captureRoots: readonly Place[];
@@ -467,7 +469,7 @@ function pushChildren(item: object, stack: unknown[]): void {
     if (item.peeked && item.peekedType) {
       for (const next of item.peeked) pushOwned(stack, next, item.peekedType);
     }
-  } else if (item instanceof FnValue) {
+  } else if (item instanceof FnValue || item instanceof FutureValue) {
     pushAll(stack, item.roots);
   } else if (item instanceof EntryValue) {
     stack.push(item.map, item.key);

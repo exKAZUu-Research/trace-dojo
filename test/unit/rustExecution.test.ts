@@ -9434,3 +9434,25 @@ test('a match on a reference to Infallible still needs an arm', () => {
   const program = rustMain('', 'fn convert(value: &std::convert::Infallible) -> i32 { match value {} }');
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'compileError' });
 });
+
+test('retries nested or-pattern bindings when the first matching alternative fails its guard', () => {
+  const program = `fn main() {
+    match Some((1, 2)) {
+        Some((x, _) | (_, x)) if x == 2 => println!("{x}"),
+        _ => println!("missed"),
+    }
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+});
+
+test('overwrites UTF-8 file bytes while preserving the remaining text', () => {
+  const program = `use std::{fs::OpenOptions, io::Write};
+fn main() {
+    let mut file = OpenOptions::new().write(true).open("note.txt").unwrap();
+    file.write_all(b"ab").unwrap();
+}`;
+  expect(executeProgram('rust', program, { files: { 'note.txt': 'éz' } })).toMatchObject({
+    kind: 'executed',
+    finalFiles: { 'note.txt': 'abz' },
+  });
+});

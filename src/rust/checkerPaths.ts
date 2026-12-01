@@ -19,6 +19,7 @@ import {
   resolveTypePath,
   type TypeBinding,
   type ValueBinding,
+  variantOf,
   visibilityScope,
   visibleFrom,
 } from './items';
@@ -252,7 +253,7 @@ function moduleValueRes(
 
 function associatedValueRes(c: Checker, t: Type, last: PathAst['segments'][number], span: Span): PathRes {
   if (t.kind === 'adt' && t.def.kind === 'enum') {
-    const variant = t.def.variants.find((v) => v.name === last.name);
+    const variant = variantOf(t.def, last.name, span);
     if (variant) {
       const typeArgs = last.args ? typeArgsFor(c, t.def.params, last.args, span, t.def.name) : t.args;
       return { kind: 'ctor', def: t.def, variant: variant.index, typeArgs };
@@ -562,7 +563,7 @@ function enumVariantPath(c: Checker, path: PathAst, span: Span): StructPathRes |
     if (owner.kind === 'type') {
       const t = normalize(shallow(owner.type));
       if (t.kind === 'adt' && t.def.kind === 'enum') {
-        const variant = t.def.variants.find((v) => v.name === last.name);
+        const variant = variantOf(t.def, last.name, span);
         if (!variant) compileError(span, `${t.def.name} に列挙子 ${last.name} がありません。`);
         return { def: t.def, variant: variant.index, typeArgs: t.args };
       }

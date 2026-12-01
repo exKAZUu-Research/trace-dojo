@@ -173,13 +173,8 @@ interface WrittenText {
   span: Span;
 }
 
-function writeToFile(
-  program: Program,
-  writer: Value,
-  kind: WriterKind,
-  frame: Frame,
-  { format, newline, span }: WrittenText
-): Value {
+function writeToFile(program: Program, writer: Value, kind: WriterKind, frame: Frame, formatted: WrittenText): Value {
+  const { format, newline, span } = formatted;
   if (kind === 'bytes') {
     // A formatter that fails while the bytes take everything makes `write_fmt` panic, as for a standard stream.
     const { text, failed } = formatPartly(format, frame);
@@ -191,7 +186,7 @@ function writeToFile(
   const error =
     kind === 'buffered'
       ? writeBuffered(writer as BufferedWriter, format, frame, newline, span)
-      : writeIntoFile(writer, format, frame, newline, span);
+      : writeIntoFile(program, writer, frame, formatted);
   return error ? new EnumValue(program.adtDef('Result'), 1, [error]) : writeResult(program, false);
 }
 
@@ -200,14 +195,14 @@ function writeToFile(
  * that failed while the file did not, as `write_fmt` raises.
  */
 function writeIntoFile(
+  program: Program,
   writer: Value,
-  format: FormatEval,
   frame: Frame,
-  newline: string,
-  span: Span
+  { format, newline, span }: WrittenText
 ): Value | undefined {
   const { text, failed } = formatPartly(format, frame);
-  const error = writeToStream(writer, failed ? text : text + newline, span);
+  const output = failed ? text : text + newline;
+  const error = output ? writeToStream(program, writer, output, span) : undefined;
   if (!error && failed) throw new RustPanic(IO_WRITE_FAILURE.message, span, IO_WRITE_FAILURE.location);
   return error;
 }
@@ -342,7 +337,7 @@ function panicMacro(c: Compiler, macro: Macro<'panic'>, span: Span): Eval {
   const format = macro.format ? compileFormat(c, macro.format) : undefined;
   const name = macro.name;
   return (frame) => {
-    throw new RustPanic(panicMessage(name, format && writtenText(() => format(frame))), span);
+    throw new RustPanic(panicMessage(name, format && writtenText(() => format(frame))), frame.trackedCaller ?? span);
   };
 }
 
@@ -363,7 +358,10 @@ function assertMacro(c: Compiler, macro: Macro<'assert'>, span: Span): Eval {
   const source = macro.text;
   return (frame) => {
     if (!(cond(frame) as boolean)) {
-      throw new RustPanic(format ? writtenText(() => format(frame)) : `assertion failed: ${source}`, span);
+      throw new RustPanic(
+        format ? writtenText(() => format(frame)) : `assertion failed: ${source}`,
+        frame.trackedCaller ?? span
+      );
     }
     return UNIT_VALUE;
   };
@@ -392,7 +390,7 @@ function assertEqMacro(c: Compiler, macro: Macro<'assertEq'>, span: Span): Eval 
           );
           return withWritten(`${l}\n right: `, () => c.support.formatter.debug(b, rightType(frame), spec, undefined));
         });
-        throw new RustPanic(text, span);
+        throw new RustPanic(text, frame.trackedCaller ?? span);
       }
       return UNIT_VALUE;
     });

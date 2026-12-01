@@ -61,51 +61,50 @@ function compileArm(
   const slots = c.patternSlots(arm.pattern);
   const takeAll = takesWhole(c, expr.scrutinee, arm.pattern);
   return (frame, value, place) => {
-    const moveOut = matcher(frame, value, () => place);
-    if (!moveOut) return NO_MATCH;
-    const run = (): Value => {
-      moveOut();
-      takeAll?.(frame);
-      return frame.withinScope(slots, () => body(frame));
-    };
-    if (!guard) return run();
-    let result: Value = UNIT_VALUE;
-    // The guard's `let` bindings live through the arm's body, which runs once every condition holds.
-    const ran = guard.holds(frame, () => {
-      result = frame.withinScope(guard.slots, run);
-    });
-    if (ran) return result;
-    frame.endScope(slots, false);
-    frame.endScope(guard.slots, false);
+    for (const moveOut of matcher(frame, value, () => place, !!guard)) {
+      const run = (): Value => {
+        moveOut();
+        takeAll?.(frame);
+        return frame.withinScope(slots, () => body(frame));
+      };
+      if (!guard) return run();
+      let result: Value = UNIT_VALUE;
+      try {
+        if (
+          guard(frame, () => {
+            result = run();
+          })
+        )
+          return result;
+      } finally {
+        frame.endScope(slots, false);
+      }
+    }
     return NO_MATCH;
   };
 }
 
-/**
- * A match guard: its conditions in order, each running the next once it holds and the arm last, telling whether all
- * held; an expression's temporaries go before what follows it runs, as `if`'s do. `slots` are its `let` bindings'.
- */
-function compileGuard(c: Compiler, conds: Condition[]): { holds: ConditionalEval; slots: number[] } {
-  const parts = conds.map((cond) => compileCondition(c, cond));
-  const slots = conds.flatMap((cond) => (cond.kind === 'let' ? c.patternSlots(cond.pattern) : []));
-  const from = (index: number): ConditionalEval => {
-    if (index === parts.length) {
-      return (_frame, onMatch) => {
-        onMatch();
-        return true;
-      };
-    }
-    const rest = from(index + 1);
-    return (frame, onMatch) => {
+function compileGuard(c: Compiler, conds: Condition[]): ConditionalEval {
+  let holds: ConditionalEval = finishGuard;
+  for (const cond of conds.toReversed()) {
+    const rest = holds;
+    const part = compileCondition(c, cond);
+    const slots = cond.kind === 'let' ? c.patternSlots(cond.pattern) : [];
+    holds = (frame, onMatch) => {
       let held = false;
-      const holds = parts[index](frame, () => {
-        held = rest(frame, onMatch);
+      part(frame, () => {
+        held = frame.withinScope(slots, () => rest(frame, onMatch));
       });
-      return holds && held;
+      return held;
     };
-  };
-  return { holds: from(0), slots };
+  }
+  return holds;
 }
+
+const finishGuard: ConditionalEval = (_frame, onMatch) => {
+  onMatch();
+  return true;
+};
 
 export function compileLoop(c: Compiler, expr: ExprOf<'loop'>): Eval {
   const body = c.compileBlock(expr.body, true);

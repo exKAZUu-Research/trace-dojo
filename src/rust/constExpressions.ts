@@ -565,7 +565,7 @@ function namedVariant(path: PathAst, scope: TypeScope): { def: AdtDef; variant: 
   const self = prefix.length === 1 && prefix[0] === 'Self';
   const owner = self ? scope.selfType && shallow(scope.selfType) : resolveTypePath(prefix, scope.module, path.span);
   const def = owner?.kind === 'adt' ? owner.def : undefined;
-  const variant = def && variantOf(def, name);
+  const variant = def && variantOf(def, name, path.span);
   return variant && { def, variant: variant.index };
 }
 

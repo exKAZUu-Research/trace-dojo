@@ -23,7 +23,7 @@ export function define(natives: Record<string, Native>): void {
 }
 
 export function panic(ctx: NativeContext, message: string): never {
-  throw new RustPanic(message, ctx.span);
+  throw new RustPanic(message, ctx.frame.trackedCaller ?? ctx.span);
 }
 
 /** A panic inside a function of the standard library without `#[track_caller]`, which Rust reports where it is. */

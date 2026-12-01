@@ -1,6 +1,13 @@
 import type { Expr } from './ast';
 import type { Checker } from './checker';
-import { BINARY_TRAITS, isIntegral, isOverloadable, numericOperand, overloadedOperator } from './checkerOperators';
+import {
+  BINARY_TRAITS,
+  isIntegral,
+  isOverloadable,
+  literalSelf,
+  numericOperand,
+  overloadedOperator,
+} from './checkerOperators';
 import { isPlaceExpr, requireMutablePlace } from './checkerPlaces';
 import { normalize } from './infer';
 import { compileError } from './items';
@@ -14,7 +21,10 @@ function overloadedCompound(
   valueType: Type
 ): void {
   const [trait, method] = BINARY_TRAITS[expr.op];
-  overloadedOperator(c, expr, `${trait}Assign`, `${method}_assign`, targetType, [valueType], expr.span, `${expr.op}=`);
+  const left = normalize(shallow(targetType));
+  const self =
+    left.kind === 'var' ? (literalSelf(c, left, `${trait}Assign`, valueType) ?? resolve(left, true)) : targetType;
+  overloadedOperator(c, expr, `${trait}Assign`, `${method}_assign`, self, [valueType], expr.span, `${expr.op}=`);
 }
 
 export function checkCompoundAssign(c: Checker, expr: Extract<Expr, { kind: 'compoundAssign' }>): Type {
@@ -30,19 +40,28 @@ export function checkCompoundAssign(c: Checker, expr: Extract<Expr, { kind: 'com
     c.deferredChecks.push(() => deferredCompound(c, expr, targetType, early));
   } else if (expr.op === '+' && t.kind === 'adt' && t.def.builtin === 'String') {
     c.coerceExpr(expr.value, REF_STR);
-  } else if (isOverloadable(t)) {
-    overloadedCompound(c, expr, targetType, c.expr(expr.value, undefined));
-  } else if (expr.op === '<<' || expr.op === '>>') {
-    const valueType = c.expr(expr.value, undefined);
-    const v = numericOperand(valueType);
-    if (v.kind === 'var' && !v.v.literal) c.deferredChecks.push(() => checkShiftCompound(expr, targetType, valueType));
-    else checkShiftCompound(expr, targetType, valueType);
   } else {
-    numericCompound(c, expr, targetType, c.expr(expr.value, t));
+    const shift = expr.op === '<<' || expr.op === '>>';
+    const value = c.expr(expr.value, shift || isOverloadable(t) ? undefined : t);
+    checkKnownCompound(c, expr, targetType, value);
   }
   requireMutablePlace(c, expr.target, '書き換える');
   rejectReferenceCastWrite(c, expr.target, 'assign');
   return UNIT;
+}
+
+function checkKnownCompound(
+  c: Checker,
+  expr: Extract<Expr, { kind: 'compoundAssign' }>,
+  target: Type,
+  value: Type
+): void {
+  const right = numericOperand(value);
+  if (isOverloadable(target) || isOverloadable(right)) overloadedCompound(c, expr, target, value);
+  else if (expr.op === '<<' || expr.op === '>>') {
+    if (right.kind === 'var' && !right.v.literal) c.deferredChecks.push(() => deferredCompound(c, expr, target, value));
+    else checkShiftCompound(expr, target, value);
+  } else numericCompound(c, expr, target, value);
 }
 
 /** `a <<= b` and `a >>= b`: integers of any types on both sides. */
@@ -65,7 +84,7 @@ function deferredCompound(
   }
   if (expr.op === '+' && known.kind === 'adt' && known.def.builtin === 'String')
     c.unifyOrError(expr.value.span, REF_STR, value);
-  else if (isOverloadable(known)) overloadedCompound(c, expr, target, value);
+  else if (isOverloadable(known) || isOverloadable(numericOperand(value))) overloadedCompound(c, expr, target, value);
   else if (expr.op === '<<' || expr.op === '>>') checkShiftCompound(expr, target, value);
   else {
     numericCompound(c, expr, target, value);

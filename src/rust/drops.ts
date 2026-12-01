@@ -13,6 +13,7 @@ import {
   DynValue,
   EnumValue,
   FnValue,
+  type FutureValue,
   isPlace,
   IterValue,
   type MapValue,
@@ -105,8 +106,12 @@ export class Dropper {
     const t = this.concrete(type);
     if (t.kind === 'adt') {
       const impl = this.implFor(t);
-      if (impl && this.dropFn) this.call(this.dropFn, [t], [new CellPlace(value)]);
-      this.dropAdt(value, t);
+      const dropFn = this.dropFn;
+      if (impl && dropFn) {
+        dropEach([() => this.call(dropFn, [t], [new CellPlace(value)]), () => this.dropAdt(value, t)], (run) => run());
+      } else {
+        this.dropAdt(value, t);
+      }
       return;
     }
     if (t.kind === 'closure') {
@@ -121,8 +126,7 @@ export class Dropper {
     }
     if (t.kind === 'tuple' || t.kind === 'array') {
       const items = value as Value[];
-      const types = t.kind === 'tuple' ? t.elems : items.map(() => t.elem);
-      for (const [index, item] of items.entries()) this.drop(item, types[index]);
+      dropEach(items.entries(), ([index, item]) => this.drop(item, t.kind === 'tuple' ? t.elems[index] : t.elem));
     }
   }
 
@@ -171,8 +175,10 @@ export class Dropper {
       case 'RefMut':
       case 'MutexGuard':
       case 'RwLockReadGuard':
-      case 'RwLockWriteGuard': {
-        (target as BorrowGuard).release();
+      case 'RwLockWriteGuard':
+      case 'AsyncFuture':
+      case 'Ready': {
+        (target as BorrowGuard | FutureValue).release();
         return;
       }
       case 'Receiver': {
@@ -191,6 +197,7 @@ export class Dropper {
         this.drop((target as CellBox).value, t.args[0]);
         return;
       }
+      case 'Pin':
       case 'Box': {
         this.drop(value, t.args[0]);
         return;
@@ -202,20 +209,19 @@ export class Dropper {
       case 'Vec':
       case 'VecDeque':
       case 'BinaryHeap': {
-        for (const item of value as Value[]) this.drop(item, t.args[0]);
+        dropEach(value as Value[], (item) => this.drop(item, t.args[0]));
         return;
       }
       case 'HashMap':
       case 'BTreeMap': {
-        for (const [key, item] of (value as MapValue).entries.snapshot()) {
-          this.drop(key, t.args[0]);
-          this.drop(item, t.args[1]);
-        }
+        dropEach((value as MapValue).entries.snapshot(), (entry) => {
+          dropEach(entry.entries(), ([index, part]) => this.drop(part, t.args[index]));
+        });
         return;
       }
       case 'HashSet':
       case 'BTreeSet': {
-        for (const item of (value as SetValue).entries.snapshot()) this.drop(item, t.args[0]);
+        dropEach((value as SetValue).entries.snapshot(), (item) => this.drop(item, t.args[0]));
         return;
       }
       default: {
@@ -225,9 +231,9 @@ export class Dropper {
     if (!(target instanceof StructValue) && !(target instanceof EnumValue)) return;
     const variant = t.def.variants[target instanceof EnumValue ? target.variant : 0];
     const subst = argsOf(t);
-    for (const [index, field] of (variant?.fields ?? []).entries()) {
+    dropEach((variant?.fields ?? []).entries(), ([index, field]) => {
       this.drop(target.fields[index], substitute(field.type, subst));
-    }
+    });
   }
 
   /** Drops the variables of a frame's slots, the last declared first. */
@@ -257,7 +263,9 @@ export class Dropper {
   /** The messages a channel holds and no one received go with its `Receiver`, in the order sent. */
   private dropReceiver(channel: ChannelEnd, messageType: Type): void {
     channel.receiverDropped = true;
-    for (const message of channel.queue.splice(0)) this.drop(message, messageType);
+    for (const [index, message] of channel.queue.splice(0).entries()) {
+      if (!channel.waitingSends.has(channel.received + index + 1)) this.drop(message, messageType);
+    }
   }
 
   private implFor(t: Type & { kind: 'adt' }): ImplDef | undefined {
@@ -270,13 +278,17 @@ export class Dropper {
 
 /** Runs `drops` in order, going on past a panic as unwinding does, then passes the first panic on. */
 export function dropInTurn(frame: Frame, drops: readonly (() => void)[]): void {
+  dropEach(drops, (drop) => drop(), frame);
+}
+
+function dropEach<T>(items: Iterable<T>, drop: (item: T) => void, frame?: Frame): void {
   let panic: RustPanic | undefined;
-  for (const drop of drops) {
+  for (const item of items) {
     try {
-      drop();
+      drop(item);
     } catch (error) {
       if (!(error instanceof RustPanic) || error instanceof UnsupportedAtRun || error instanceof Deadlock) throw error;
-      frame.runtime.noteLeaving(error);
+      frame?.runtime.noteLeaving(error);
       panic ??= error;
     }
   }
@@ -292,6 +304,7 @@ function dropHandle(target: Value, builtin: 'Sender' | 'BufWriter'): void {
 /** The types whose drop counts (an `Rc`'s strong count) or ends a borrow (a `RefCell`'s guard). */
 const COUNTED = new Set([
   'Rc',
+  'AsyncFuture',
   'Weak',
   'Ref',
   'RefMut',

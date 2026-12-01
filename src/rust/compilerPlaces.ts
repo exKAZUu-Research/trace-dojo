@@ -201,7 +201,8 @@ function indexPlace(c: Compiler, expr: ExprOf<'index'>, mutable: boolean): Place
     return frame.runtime.withRoots([container], () => {
       const position = index(frame) as bigint;
       const length = sliceLength(container);
-      if (position >= length) throw new RustPanic(indexPanic(res.container, length, position), span);
+      if (position >= length)
+        throw new RustPanic(indexPanic(res.container, length, position), frame.trackedCaller ?? span);
       const { base: array, start } = sliceBase(container);
       return new ElementPlace(array, start + Number(position), temporaryOwner(place));
     });
@@ -213,7 +214,7 @@ function strRangePlace(c: Compiler, base: PlaceEval, index: Eval, span: Span): P
     const owner = base(frame);
     const text = textOf(owner);
     const range = index(frame) as RangeValue | undefined;
-    const part = c.support.strSlice(text, range, span);
+    const part = c.support.strSlice(text, range, frame.trackedCaller ?? span);
     const offset = Number(range?.sliceStart() ?? 0n);
     const start = offset === 0 ? 0 : decodeUtf8(new TextEncoder().encode(text).subarray(0, offset)).length;
     const end = start + part.length;
@@ -413,7 +414,8 @@ export function compileIndex(c: Compiler, expr: ExprOf<'index'>): Eval {
     return frame.runtime.withRoots([container], () => {
       const position = index(frame) as bigint;
       const length = sliceLength(container);
-      if (position >= length) throw new RustPanic(indexPanic(res.container, length, position), span);
+      if (position >= length)
+        throw new RustPanic(indexPanic(res.container, length, position), frame.trackedCaller ?? span);
       return sliceGet(container, Number(position));
     });
   };
@@ -459,7 +461,7 @@ function mapEntryAt(c: Compiler, expr: ExprOf<'index'>, index: Eval, span: Span)
       const key = index(frame);
       return frame.runtime.withRoots([key], () => {
         const entry = map.entries.get(map.entries.key(keyType(frame), key));
-        if (!entry) throw new RustPanic('no entry found for key', span);
+        if (!entry) throw new RustPanic('no entry found for key', frame.trackedCaller ?? span);
         return entry;
       });
     });
@@ -471,7 +473,7 @@ function strRangeIndex(c: Compiler, base: Eval, index: Eval, span: Span): Eval {
     const container = base(frame);
     return frame.runtime.withRoots([container], () => {
       const range = index(frame) as RangeValue | undefined;
-      return c.support.strSlice(textOf(container), range, span);
+      return c.support.strSlice(textOf(container), range, frame.trackedCaller ?? span);
     });
   };
 }
@@ -482,7 +484,7 @@ function sliceRangeIndex(base: PlaceEval, index: Eval, span: Span): Eval {
     const container = place.get();
     return frame.runtime.withRoots([container], () => {
       const range = index(frame) as RangeValue | undefined;
-      return sliceRange(container, range, span, temporaryOwner(place));
+      return sliceRange(container, range, frame.trackedCaller ?? span, temporaryOwner(place));
     });
   };
 }

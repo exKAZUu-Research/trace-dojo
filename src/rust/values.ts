@@ -338,6 +338,7 @@ export class EntryValue {
 }
 
 export class SharedBox {
+  readonly allocation = Symbol();
   strong = 1;
   weak = 0;
   constructor(public value: Value) {}
@@ -493,10 +494,13 @@ export class BufferedWriter {
   }
 
   flush(): Value | undefined {
-    const text = this.pending;
-    this.pending = '';
-    this.pendingBytes = 0;
-    return text ? this.writeInner(text) : undefined;
+    if (!this.pending) return undefined;
+    const error = this.writeInner(this.pending);
+    if (!error) {
+      this.pending = '';
+      this.pendingBytes = 0;
+    }
+    return error;
   }
 }
 
@@ -507,6 +511,8 @@ export class ChannelEnd {
   senders = 1;
   /** The messages received so far, by which a rendezvous send (`sync_channel(0)`) knows its message was taken. */
   received = 0;
+  /** Queue positions whose rendezvous send still owns the message until a receiver takes it. */
+  readonly waitingSends = new Set<number>();
   constructor(
     readonly queue: Value[],
     /** For a `sync_channel`, how many messages the channel holds before a send waits. */
@@ -536,8 +542,16 @@ export const PENDING: unique symbol = Symbol('pending');
 export class FutureValue {
   constructor(
     readonly poll: (context: Value) => Value | typeof PENDING,
-    readonly roots: unknown[] = []
+    readonly roots: unknown[] = [],
+    private dropOwned?: () => void
   ) {}
+
+  release(): void {
+    const drop = this.dropOwned;
+    this.dropOwned = undefined;
+    this.roots.length = 0;
+    drop?.();
+  }
 }
 
 export const MAX_DURATION = (2n ** 64n - 1n) * 1_000_000_000n + 999_999_999n;

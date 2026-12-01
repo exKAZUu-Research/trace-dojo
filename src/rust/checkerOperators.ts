@@ -286,7 +286,12 @@ function arithmeticOrBitwise(c: Checker, expr: Extract<Expr, { kind: 'binary' }>
  * The one integer type whose impl of an operator trait takes the right operand, for an integer literal on the left
  * (`3 * Duration::from_millis(7)` is a `u32`), as rustc picks it before falling back to `i32`.
  */
-function literalSelf(c: Checker, left: Type & { kind: 'var' }, traitName: string, right: Type): Type | undefined {
+export function literalSelf(
+  c: Checker,
+  left: Type & { kind: 'var' },
+  traitName: string,
+  right: Type
+): Type | undefined {
   if (left.v.literal !== 'int' && left.v.literal !== 'float') return undefined;
   const ref = { trait: c.program.traitDef(traitName), args: [right] };
   const candidates = left.v.literal === 'int' ? INT_NAMES.map(intType) : [F32, F64];

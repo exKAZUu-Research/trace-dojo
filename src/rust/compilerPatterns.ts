@@ -31,7 +31,12 @@ export type Matcher = (frame: Frame, value: Value, place: (() => Place) | undefi
 /** A step of binding a pattern's variables; `movesOut` marks one that leaves a moved part in the matched value. */
 type Binding = (() => void) & { movesOut?: boolean };
 
-type PatternProbe = (frame: Frame, value: Value, place: (() => Place) | undefined, bindings: Binding[]) => boolean;
+type PatternProbe = (
+  frame: Frame,
+  value: Value,
+  place: (() => Place) | undefined,
+  bindings: Binding[] & { choose?: (count: number) => number }
+) => boolean;
 
 type PatternOf<K extends Pattern['kind']> = Extract<Pattern, { kind: K }>;
 
@@ -96,30 +101,56 @@ function bindsByRefMut(c: Compiler, pattern: Pattern): boolean {
  * bindings that bind by mutable reference.
  */
 export function compileMatcher(c: Compiler, pattern: Pattern): Matcher {
-  const matcher = compileGuardedMatcher(c, pattern);
+  const probe = compileProbe(c, pattern);
   return (frame, value, place) => {
-    const moveOut = matcher(frame, value, place);
+    const moveOut = probeBindings(probe, frame, value, place, []);
     moveOut?.();
     return moveOut !== undefined;
   };
 }
 
-/**
- * Matches a value against a pattern as {@link compileMatcher} does, but leaves the parts that bindings move out of the
- * value in place until the returned function runs, as a match arm's guard sees them before the arm takes them.
- */
-export function compileGuardedMatcher(
-  c: Compiler,
-  pattern: Pattern
-): (frame: Frame, value: Value, place: (() => Place) | undefined) => (() => void) | undefined {
+// code-gauge-allow functionCognitiveComplexity -- Backtracking keeps the current choice path and its next branch together to enumerate nested alternatives lazily.
+export function compileGuardedMatcher(c: Compiler, pattern: Pattern) {
   const probe = compileProbe(c, pattern);
-  return (frame, value, place) => {
-    const bindings: Binding[] = [];
-    if (!probe(frame, value, place, bindings)) return;
-    for (const bind of bindings) if (!bind.movesOut) bind();
-    return () => {
-      for (const bind of bindings) if (bind.movesOut) bind();
-    };
+  return function* (frame: Frame, value: Value, place: () => Place, guarded: boolean) {
+    if (!guarded) {
+      const match = probeBindings(probe, frame, value, place, []);
+      if (match) yield match;
+      return;
+    }
+    // Walk the alternatives encountered on this path lazily. Nested or-patterns can have exponentially many paths.
+    const choices: number[] = [];
+    for (;;) {
+      let depth = 0;
+      let next = -1;
+      const choose = (count: number): number => {
+        const index = choices[depth] ?? 0;
+        choices[depth] = index;
+        if (index + 1 < count) next = depth;
+        depth++;
+        return index;
+      };
+      const match = probeBindings(probe, frame, value, place, Object.assign([], { choose }));
+      if (match) yield match;
+      if (next < 0) return;
+      frame.runtime.spend();
+      choices.length = next + 1;
+      choices[next]++;
+    }
+  };
+}
+
+function probeBindings(
+  probe: PatternProbe,
+  frame: Frame,
+  value: Value,
+  place: (() => Place) | undefined,
+  bindings: Parameters<PatternProbe>[3]
+): (() => void) | undefined {
+  if (!probe(frame, value, place, bindings)) return;
+  for (const bind of bindings) if (!bind.movesOut) bind();
+  return () => {
+    for (const bind of bindings) if (bind.movesOut) bind();
   };
 }
 
@@ -267,6 +298,7 @@ function sliceRest(
 function orMatcher(c: Compiler, pattern: PatternOf<'or'>): PatternProbe {
   const alternatives = pattern.alternatives.map((alt) => compileProbe(c, alt));
   return (frame, value, place, bindings) => {
+    if (bindings.choose) return alternatives[bindings.choose(alternatives.length)](frame, value, place, bindings);
     const count = bindings.length;
     for (const alternative of alternatives) {
       if (alternative(frame, value, place, bindings)) return true;

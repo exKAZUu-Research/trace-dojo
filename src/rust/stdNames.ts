@@ -159,6 +159,7 @@ export const BUILTIN_STRUCTS: Record<string, BuiltinAdt> = {
   MutPtr: 'MutPtr',
   Pin: 'Pin',
   AsyncFuture: 'AsyncFuture',
+  Ready: 'Ready',
   Context: 'Context',
   Waker: 'Waker',
   Condvar: 'Condvar',

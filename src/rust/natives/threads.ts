@@ -166,11 +166,14 @@ export class Scheduler {
    * that could go on would end in Rust, which threads that run to their ends cannot let it do.
    */
   private joinRunning(ctx: NativeContext, thread: ThreadHandle): never {
-    if (this.belowCouldGoOn() && !this.waitsFor(thread.id, this.running.at(-1) ?? 1)) {
-      throw new UnsupportedAtRun(
-        '途中で待っているスレッドの終わりを待つことは、この採点環境では使えません。',
-        ctx.span
-      );
+    if (!this.waitsFor(thread.id, this.running.at(-1) ?? 1)) {
+      while (!this.belowCouldGoOn() && this.runNext(ctx));
+      if (this.belowCouldGoOn()) {
+        throw new UnsupportedAtRun(
+          '途中で待っているスレッドの終わりを待つことは、この採点環境では使えません。',
+          ctx.span
+        );
+      }
     }
     deadlock(ctx, 'デッドロックしました（実行中のスレッドの終わりを待っています）。');
   }
@@ -389,7 +392,15 @@ function syncSend(ctx: NativeContext, channel: ChannelEnd, message: Value): Valu
   channel.queue.push(message);
   if (bound === 0) {
     const position = channel.received + channel.queue.length;
-    waitForReceiver(ctx, () => channel.receiverDropped || channel.received >= position);
+    channel.waitingSends.add(position);
+    try {
+      waitForReceiver(ctx, () => channel.receiverDropped || channel.received >= position);
+      if (channel.received < position && channel.receiverDropped) {
+        return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));
+      }
+    } finally {
+      channel.waitingSends.delete(position);
+    }
   }
   return ok(ctx, UNIT_VALUE);
 }

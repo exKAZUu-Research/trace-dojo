@@ -9,6 +9,7 @@ import { doubleEndedSearcher, iteratorCapability } from './traitIterators';
 import type { Answer, TraitSolver } from './traits';
 import {
   childTypes,
+  constValueOf,
   constValueType,
   freshVar,
   isBuiltin,
@@ -141,6 +142,7 @@ const OPAQUE_DEBUG_TYPES = new Set([
 ]);
 
 const DEFAULT_TYPES = new Set([
+  'Duration',
   'Weak',
   'String',
   'Vec',
@@ -828,18 +830,11 @@ function cellComparison({ solver, name, all }: Goal, t: AdtType): Answer {
   return copy === 'yes' ? all(t.args) : copy;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- Arrays and boxed values have distinct Default bounds.
 function defaultValue(goal: Goal): Answer {
   const { t, all } = goal;
   if (isPrimitive(t)) return 'yes';
   if (t.kind === 'tuple') return all(t.elems);
-  // std implements `Default` for arrays of up to 32 elements, and for empty `&str` and slices.
-  if (t.kind === 'array') {
-    // A length that is a const parameter (`[T; N]`) is not one of those, while one not inferred yet may be.
-    if (t.lenType) return shallow(t.lenType).kind === 'var' ? 'unknown' : 'no';
-    if (t.len === 0) return 'yes';
-    return t.len <= 32 ? all([t.elem]) : 'no';
-  }
+  if (t.kind === 'array') return defaultArray(t, all);
   if (t.kind === 'ref') return ['str', 'slice'].includes(shallow(t.target).kind) ? 'yes' : 'no';
   if (t.kind !== 'adt') return 'no';
   const d = derived(goal);
@@ -852,8 +847,14 @@ function defaultValue(goal: Goal): Answer {
     return content.kind === 'str' || content.kind === 'slice' ? 'yes' : all([content]);
   }
   if (['RefCell', 'Cell', 'Mutex', 'RwLock'].includes(builtin)) return all(t.args);
-  if (builtin === 'Duration') return 'yes';
   return 'no';
+}
+
+function defaultArray(t: Extract<Type, { kind: 'array' }>, all: Goal['all']): Answer {
+  const length = t.lenType ? constValueOf(t.lenType) : BigInt(t.len);
+  if (length === undefined) return shallow(t.lenType!).kind === 'var' ? 'unknown' : 'no';
+  if (length === 0n) return 'yes';
+  return length <= 32n ? all([t.elem]) : 'no';
 }
 
 function stdError({ t, all }: Goal): Answer {

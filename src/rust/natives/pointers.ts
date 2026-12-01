@@ -50,7 +50,7 @@ const SHARED_POINTER_NATIVES: Record<string, Native> = {
     box.weak++;
     return new WeakRef(box);
   },
-  'Rc<_>::ptr_eq': ([a, b]) => shared(a) === shared(b),
+  'Rc<_>::ptr_eq': ([a, b]) => shared(a).allocation === shared(b).allocation,
   'Rc<_>::as_ref': ([rc]) => shared(rc).value,
   'Rc<_>::try_unwrap': ([rc], ctx) => {
     const box = shared(rc);
@@ -122,7 +122,7 @@ define({
     const { box } = deref(weak) as WeakRef;
     return BigInt(box && box.strong > 0 ? box.weak : 0);
   },
-  'Weak<_>::ptr_eq': ([a, b]) => (deref(a) as WeakRef).box === (deref(b) as WeakRef).box,
+  'Weak<_>::ptr_eq': ([a, b]) => (deref(a) as WeakRef).box?.allocation === (deref(b) as WeakRef).box?.allocation,
   'RefCell<_>::new': ([value], ctx) => {
     ctx.interp.dropper.activate();
     return new CellBox(value);

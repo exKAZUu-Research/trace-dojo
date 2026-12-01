@@ -2,6 +2,7 @@ import { FileSystemError, type FileSystemErrorCode, type TextReader } from '../.
 import type { Span } from '../ast';
 import { reserveVec } from '../capacity';
 import { normalize } from '../infer';
+import type { Program } from '../items';
 import { UnsupportedAtRun } from '../runtime';
 import { outputStream, shallow, type Type, typeToString } from '../types';
 import { decodeUtf8, utf8Bytes } from '../utf8';
@@ -42,10 +43,11 @@ export interface IoErrorPayload {
   wrapped?: { value: Value; type: Type };
 }
 
-type OsErrorCode = FileSystemErrorCode;
+type OsErrorCode = FileSystemErrorCode | 'EBADF';
 
 /** The text, the code, and the kind of each error, as Rust reports them on macOS. */
 const OS_ERRORS: Record<OsErrorCode, [string, number, string]> = {
+  EBADF: ['Bad file descriptor', 9, 'Uncategorized'],
   ENOENT: ['No such file or directory', 2, 'NotFound'],
   EEXIST: ['File exists', 17, 'AlreadyExists'],
   EISDIR: ['Is a directory', 21, 'IsADirectory'],
@@ -113,6 +115,7 @@ const ERROR_KIND_TEXT: Record<string, string> = {
   UnexpectedEof: 'unexpected end of file',
   OutOfMemory: 'out of memory',
   Other: 'other error',
+  Uncategorized: 'uncategorized error',
 };
 
 export function ioErrorDebug(value: Value, indent: number | undefined): string {
@@ -190,24 +193,24 @@ function readLine(ctx: NativeContext, reader: TextReader): string | undefined {
   return line;
 }
 
-/** `BufRead::lines`: each line without its `\n` (or `\r\n`), as `Ok`. */
 function linesOf(ctx: NativeContext, source: Value): IterValue {
-  const reader = textReaderOf(ctx, source);
+  const { reader } = stream(source);
   return new IterValue(() => {
-    const line = readLine(ctx, reader);
+    if (!reader) return err(ctx, badDescriptor(ctx.interp.program));
+    const line = readLine(ctx, textReader(ctx, reader));
     if (line === undefined) return DONE;
     return ok(ctx, line.endsWith('\r\n') ? line.slice(0, -2) : line.endsWith('\n') ? line.slice(0, -1) : line);
   });
 }
 
 function reading(ctx: NativeContext, source: Value, read: (reader: TextReader) => Value): Value {
-  return ok(ctx, read(textReaderOf(ctx, source)));
+  const { reader } = stream(source);
+  return reader ? ok(ctx, read(reader)) : err(ctx, badDescriptor(ctx.interp.program));
 }
 
-/** What a stream reads from; a file opened only for writing is read only by programs that fail, which stop here. */
-function readerOf(ctx: NativeContext, source: Value): TextReader {
-  const { reader } = stream(source);
-  return reader ?? unsupportedAtRun(ctx, '書き込み用に開いたファイルからの読み込み');
+function badDescriptor(program: Program): Value {
+  const payload: IoErrorPayload = { code: 'EBADF', kind: OS_ERRORS.EBADF[2] };
+  return new StructValue(program.adtDef('IoError'), [payload as unknown as Value]);
 }
 
 /**
@@ -240,8 +243,7 @@ function readInto(reader: TextReader, buf: Value): number {
 }
 
 /** A reader for reading text, which a character that `Read::read` split cannot continue in this environment. */
-function textReaderOf(ctx: NativeContext, source: Value): TextReader {
-  const reader = readerOf(ctx, source);
+function textReader(ctx: NativeContext, reader: TextReader): TextReader {
   if (splitBytes.get(reader)?.length) {
     unsupportedAtRun(ctx, '文字の途中まで read した後の、文字列としての読み込み');
   }
@@ -249,7 +251,7 @@ function textReaderOf(ctx: NativeContext, source: Value): TextReader {
 }
 
 function readLineInto(ctx: NativeContext, reader: TextReader, buf: Value): Value {
-  const line = readLine(ctx, reader);
+  const line = readLine(ctx, textReader(ctx, reader));
   return BigInt(line === undefined ? 0 : appendText(ctx, buf, line));
 }
 
@@ -291,22 +293,22 @@ define({
   'Stdin::lock': ([self]) => stream(self),
   'Stdin::read_line': ([self, buf], ctx) => reading(ctx, self, (reader) => readLineInto(ctx, reader, buf)),
   'Stdin::lines': ([self], ctx) => linesOf(ctx, self),
-  'std::io::Read::read': ([self, buf], ctx) => ok(ctx, BigInt(readInto(readerOf(ctx, self), buf))),
+  'std::io::Read::read': ([self, buf], ctx) => reading(ctx, self, (reader) => BigInt(readInto(reader, buf))),
   'std::io::Read::read_to_string': ([self, buf], ctx) =>
-    reading(ctx, self, (reader) => BigInt(appendText(ctx, buf, reader.readRest()))),
-  'std::io::Read::read_to_end': ([self, buf], ctx) => {
-    // It reads bytes, so the rest of a character a `read` split comes first.
-    const reader = readerOf(ctx, self);
-    const bytes = [...(splitBytes.get(reader) ?? []), ...new TextEncoder().encode(reader.readRest())];
-    splitBytes.delete(reader);
-    const items = placeOf(buf).get() as Value[];
-    ctx.runtime.allocate(bytes.length);
-    for (const byte of bytes) items.push(BigInt(byte));
-    return ok(ctx, BigInt(bytes.length));
-  },
+    reading(ctx, self, (reader) => BigInt(appendText(ctx, buf, textReader(ctx, reader).readRest()))),
+  'std::io::Read::read_to_end': ([self, buf], ctx) =>
+    reading(ctx, self, (reader) => {
+      // It reads bytes, so the rest of a character a `read` split comes first.
+      const bytes = [...(splitBytes.get(reader) ?? []), ...new TextEncoder().encode(reader.readRest())];
+      splitBytes.delete(reader);
+      const items = placeOf(buf).get() as Value[];
+      ctx.runtime.allocate(bytes.length);
+      for (const byte of bytes) items.push(BigInt(byte));
+      return BigInt(bytes.length);
+    }),
   'std::io::BufRead::read_line': ([self, buf], ctx) => reading(ctx, self, (reader) => readLineInto(ctx, reader, buf)),
   'std::io::BufRead::lines': ([self], ctx) => linesOf(ctx, self),
-  'std::io::read_to_string': ([reader], ctx) => reading(ctx, reader, (source) => source.readRest()),
+  'std::io::read_to_string': ([reader], ctx) => reading(ctx, reader, (source) => textReader(ctx, source).readRest()),
   'BufReader<_>::new': ([inner]) => inner,
   'BufWriter<_>::new': ([inner], ctx) => {
     // Its drop passes on what it holds.
@@ -317,7 +319,7 @@ define({
       unsupportedAtRun(ctx, `BufWriter<${typeToString(writtenType(ctx.typeArgs[0]))}> を作ること`);
     }
     return new BufferedWriter((text) => {
-      if (!stream) return writeToStream(inner, text, span);
+      if (!stream) return writeToStream(ctx.interp.program, inner, text, span);
       runtime.write(stream, text);
       return;
     });
@@ -335,10 +337,7 @@ define({
     const name = ioErrorPayload(self).kind;
     return new EnumValue(
       def,
-      Math.max(
-        0,
-        def.variants.findIndex((variant) => variant.name === name)
-      ),
+      def.variants.findIndex((variant) => variant.name === name),
       []
     );
   },
@@ -452,11 +451,25 @@ function invalidOptions(options: OpenOptionsValue): string | undefined {
   return !options.read && !writes ? 'must specify at least one of read, write, or append access' : undefined;
 }
 
-export function writeToStream(target: Value, text: string, span: Span): undefined {
+const fileEncoder = new TextEncoder();
+const fileDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+export function writeToStream(
+  program: Program,
+  target: Value,
+  data: string | readonly Value[],
+  span: Span
+): Value | undefined {
   const { writer } = stream(target);
-  if (!writer)
-    throw new UnsupportedAtRun('読み込み用に開いたファイルへの書き込みは、この採点環境では使えません。', span);
-  writer.write(text);
+  if (!writer) return badDescriptor(program);
+  try {
+    const bytes =
+      typeof data === 'string' ? fileEncoder.encode(data) : Uint8Array.from(data, (v) => Number(v as bigint));
+    writer.writeBytes(bytes, fileDecoder);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    throw new UnsupportedAtRun('UTF-8 でないバイト列をファイルに書くことは、この採点環境では使えません。', span);
+  }
   return undefined;
 }
 

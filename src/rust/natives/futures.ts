@@ -16,11 +16,19 @@ define({
   'Pin<&mut _>::poll': ([pinned, context], ctx) => pollInner(ctx, placeOf(pinned).get(), context),
   'std::future::ready': ([value], ctx) => {
     let taken = false;
-    return new FutureValue(() => {
-      if (taken) libraryPanic(ctx, '`Ready` polled after completion', 'core/src/future/ready.rs:23:35');
-      taken = true;
-      return value;
-    });
+    const future = new FutureValue(
+      () => {
+        if (taken) libraryPanic(ctx, '`Ready` polled after completion', 'core/src/future/ready.rs:23:35');
+        taken = true;
+        future.release();
+        return value;
+      },
+      [value],
+      () => {
+        if (!taken) ctx.interp.dropper.drop(value, ctx.typeArgs[0]);
+      }
+    );
+    return future;
   },
   'std::future::pending': () => new FutureValue(() => PENDING),
   'Poll<_>::is_ready': ([value]) => (deref(value) as EnumValue).variant === 0,
@@ -44,8 +52,11 @@ define({
   'Pin<_>::as_mut': ([pinned], ctx) =>
     normalize(shallow(ctx.typeArgs[0])).kind === 'ref' ? placeOf(pinned).get() : pinned,
   'Pin<&mut _>::get_mut': identity,
-  'Pin<&mut _>::set': ([pinned, value]) => {
-    placeOf(placeOf(pinned).get()).set(value);
+  'Pin<&mut _>::set': ([pinned, value], ctx) => {
+    const place = placeOf(placeOf(pinned).get());
+    const old = place.get();
+    place.set(value);
+    ctx.interp.dropper.drop(old, ctx.typeArgs[0]);
     return UNIT_VALUE;
   },
   'Box<_>::pin': identity,

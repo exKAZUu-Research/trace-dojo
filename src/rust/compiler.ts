@@ -101,7 +101,7 @@ interface FieldCapture {
 export interface CallSupport {
   callFn(def: FnDef, typeArgs: Type[], args: Value[], callRow: number | undefined, span: Span, frame: Frame): Value;
   callValue(callee: Value, args: Value[], callRow: number | undefined): Value;
-  makeClosure(compiled: CompiledFn, frame: Frame, captures: ClosureCapture[]): Value;
+  makeClosure(compiled: CompiledFn, frame: Frame, captures: ClosureCapture[]): FnValue;
   toIter(value: Value, from: Type, span?: Span): Value;
   constValue(def: ConstDef, frame: Frame, typeArgs: Type[]): Value;
   builtinConst(name: string): Value;
@@ -894,7 +894,7 @@ export class Compiler {
         .toSorted((x, y) => comparePaths(x.path, y.path));
       return { res, local, fields };
     });
-    const make = (frame: Frame): Value =>
+    const make = (frame: Frame): FnValue =>
       this.support.makeClosure(
         compiled,
         frame,
@@ -904,12 +904,21 @@ export class Compiler {
     return (frame) => {
       const closure = make(frame);
       let done = false;
-      return new FutureValue(() => {
-        // rustc's one panic for every async body, blocks included.
-        if (done) throw new RustPanic('`async fn` resumed after completion', expr.span);
-        done = true;
-        return this.support.callValue(closure, [], undefined);
-      }, [closure]);
+      const future = new FutureValue(
+        () => {
+          // rustc's one panic for every async body, blocks included.
+          if (done) throw new RustPanic('`async fn` resumed after completion', expr.span);
+          done = true;
+          try {
+            return this.support.callValue(closure, [], undefined);
+          } finally {
+            future.release();
+          }
+        },
+        [closure],
+        closure.dropCaptures
+      );
+      return future;
     };
   }
 
