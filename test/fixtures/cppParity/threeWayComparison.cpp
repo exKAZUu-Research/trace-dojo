@@ -47,6 +47,11 @@ struct Meter {
   std::weak_ordering operator<=>(int other) const { return value <=> other; }
   bool operator==(int other) const { return value == other; }
 };
+struct Meters {
+  int value;
+  Meters(int v) : value(v) {}
+  auto operator<=>(const Meters&) const = default;
+};
 int main() {
   Grid g{{{1, 2}, {3, 4}}}, h{{{1, 2}, {3, 4}}}, k{{{1, 2}, {3, 5}}};
   std::cout << (g == h) << (g == k) << (g < k) << "\n";
@@ -69,6 +74,8 @@ int main() {
   std::cout << (Score{1} < Score{2}) << (partial < 0) << "\n";
   std::strong_ordering strongResult = 1 <=> 2;
   std::partial_ordering widened = strongResult;
+  Meters m(3);
+  std::cout << (2 > m) << (2 < m) << (3 <= m) << (4 >= m) << "\n";
   std::cout << (widened == strongResult) << (std::strong_ordering::equal == std::weak_ordering::equivalent) << "\n";
   std::string word = "b";
   std::string_view view = "b";
