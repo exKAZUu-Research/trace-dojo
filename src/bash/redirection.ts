@@ -49,8 +49,10 @@ function applyRedirect(shell: Shell, redirect: Redirect, changed: number[]): voi
   if (redirect.fdVariable && file !== 'close') {
     // The descriptor a `{name}` redirection allocates stays after the command, so it is not recorded.
     const fd = shell.fds.allocate();
+    if (!shell.assignVariable(redirect.fdVariable, String(fd))) {
+      throw new RedirectionError(`${redirect.fdVariable}: cannot assign fd to variable`);
+    }
     shell.fds.set(fd, file);
-    shell.assignVariable(redirect.fdVariable, String(fd));
   } else {
     const sendsStandardError = target !== 'close' && target.withStandardError;
     for (const fd of sendsStandardError ? [redirect.fd, 2] : [redirect.fd]) {
