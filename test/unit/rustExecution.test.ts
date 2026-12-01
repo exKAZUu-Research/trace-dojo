@@ -11225,6 +11225,23 @@ test('extending a vector stores yielded borrows and releases iterator callback b
   expect(executeProgram('rust', program.replace('D(&label)', 'D(&prefix)')).kind).toBe('compileError');
 });
 
+test('stored trait objects validate and substitute their explicit lifetime arguments', () => {
+  const program = rustMain(
+    '',
+    `trait Label<'a> {}
+type Object<'a> = Box<dyn Label<'a>>;
+type Renamed<'b> = Object<'b>;
+type Handler = Box<dyn for<'b> Fn(Box<dyn Label<'b>>)>;`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const name of ["Label<'a>>", "Label<'b>>"]) {
+    expect(executeProgram('rust', program.replace(name, "Label<'missing>>"))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining("'missing") })],
+    });
+  }
+});
+
 test('stored callback types validate free and bound lifetime names', () => {
   const type = "type Handler = Box<dyn for<'a> Fn(&'a i32, &str)>;";
   expect(executeProgram('rust', rustMain('', type)).kind).toBe('executed');

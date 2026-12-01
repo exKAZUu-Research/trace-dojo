@@ -1,5 +1,5 @@
 import type { FnItem, Span } from './ast';
-import { traitArgumentTypes, traitBoundTypes } from './boundLifetimes';
+import { callableBinders, directLifetimes, traitArgumentTypes, traitBoundTypes } from './boundLifetimes';
 import { compileError, type Module } from './items';
 import { borrowsSelf, childTypes, type FnDef, shallow, type TraitRef, type Type } from './types';
 
@@ -140,6 +140,7 @@ export function checkFieldLifetimes(type: Type, span: Span, declared: string[], 
 
 function checkStoredTrait(trait: TraitRef, span: Span, declared: string[], what: string): void {
   const known = [...declared, ...(trait.boundLifetimes ?? [])];
+  for (const lifetime of trait.lifetimes ?? []) checkFieldLifetime(lifetime, span, known, what);
   for (const child of traitArgumentTypes(trait)) checkFieldLifetimes(child, span, known, what);
   if (trait.fnSig) for (const part of [...trait.fnSig.params, trait.fnSig.ret]) checkNamedLifetimes(part, span, known);
 }
@@ -157,19 +158,15 @@ function checkAdtLifetimes(t: Extract<Type, { kind: 'adt' }>, span: Span, declar
 /** Requires each lifetime a type names to be declared, leaving those it leaves out alone. */
 function checkNamedLifetimes(type: Type, span: Span, declared: string[]): void {
   const t = shallow(type);
-  const named = t.kind === 'ref' || t.kind === 'dyn' ? [t.lifetime] : t.kind === 'adt' ? (t.lifetimes ?? []) : [];
-  for (const lifetime of named) if (lifetime && lifetime !== "'_") checkFieldLifetime(lifetime, span, declared);
-  if (t.kind === 'fn') {
-    const known = [...declared, ...(t.boundLifetimes ?? [])];
-    for (const part of [...t.params, t.ret]) checkNamedLifetimes(part, span, known);
-    return;
-  }
-  if (t.kind === 'dyn') {
-    const known = [...declared, ...(t.trait.boundLifetimes ?? [])];
-    for (const child of traitBoundTypes(t.trait)) checkNamedLifetimes(child, span, known);
-    return;
-  }
-  for (const child of childTypes(t)) checkNamedLifetimes(child, span, declared);
+  checkExplicitNames(directLifetimes(t), span, declared);
+  const known = [...declared, ...(callableBinders(t) ?? [])];
+  if (t.kind === 'dyn') checkExplicitNames(t.trait.lifetimes ?? [], span, known);
+  const children = t.kind === 'dyn' ? traitBoundTypes(t.trait) : childTypes(t);
+  for (const child of children) checkNamedLifetimes(child, span, known);
+}
+
+function checkExplicitNames(names: (string | undefined)[], span: Span, declared: string[]): void {
+  for (const name of names) if (name && name !== "'_") checkFieldLifetime(name, span, declared);
 }
 
 function checkFieldLifetime(

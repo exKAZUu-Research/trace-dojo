@@ -57,6 +57,7 @@ export function containsFreeLifetime(
     if (skipProjections && type.kind === 'adt' && type.def.projection) continue;
     if (directLifetimes(type).includes(name)) return true;
     if (callableBinders(type)?.includes(name)) continue;
+    if (type.kind === 'dyn' && type.trait.lifetimes?.includes(name)) return true;
     const children = type.kind === 'dyn' ? traitBoundTypes(type.trait) : childTypes(type);
     budget.spend(children.length);
     for (const child of children) types.add(child);
@@ -68,7 +69,7 @@ export function callableBinders(type: Type): string[] | undefined {
   return type.kind === 'dyn' ? type.trait.boundLifetimes : type.kind === 'fn' ? type.boundLifetimes : undefined;
 }
 
-function directLifetimes(type: Type): (string | undefined)[] {
+export function directLifetimes(type: Type): (string | undefined)[] {
   if (type.kind === 'ref' || type.kind === 'dyn') return [type.lifetime];
   return type.kind === 'adt' ? (type.lifetimes ?? []) : [];
 }

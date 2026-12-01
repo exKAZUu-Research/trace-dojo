@@ -64,6 +64,10 @@ function renameType(source: Type, scope: BinderScope, subst: Subst, span: Span, 
   const binders = callableBinders(type);
   const inner = binders?.length ? underBinders(binders, scope, span, budget) : scope;
   const mapped = mapChildren(type, (child) => renameType(child, inner, subst, span, budget));
+  if (mapped.kind === 'dyn' && mapped.trait.lifetimes) {
+    const lifetimes = mapped.trait.lifetimes.map((name) => inner.rename(name) ?? "'_");
+    return renameDirectLifetimes({ ...mapped, trait: { ...mapped.trait, lifetimes } }, scope.rename);
+  }
   return renameDirectLifetimes(mapped, scope.rename);
 }
 

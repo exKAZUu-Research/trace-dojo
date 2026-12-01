@@ -292,6 +292,7 @@ export interface TraitDef {
 }
 
 export interface TraitRef {
+  lifetimes?: string[];
   boundLifetimes?: string[];
   trait: TraitDef;
   args: Type[];

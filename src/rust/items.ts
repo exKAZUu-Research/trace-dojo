@@ -1338,6 +1338,7 @@ export function resolveTraitPath(path: PathAst, scope: TypeScope, self?: Type): 
     assocs.set(assoc.name, lowerType(assoc.type, scope));
   }
   const ref: TraitRef = item ? { trait: def, args, item } : { trait: def, args };
+  if (last?.lifetimes?.length) ref.lifetimes = last.lifetimes;
   return assocs.size > 0 ? { ...ref, assoc: assocs } : ref;
 }
 
