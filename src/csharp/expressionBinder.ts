@@ -69,11 +69,22 @@ import { isFixedBufferAccess, isFixedVariable } from './variables';
 
 type Unbound = Extract<BoundExpression, { kind: 'unbound' }>;
 
-/** The elements that a tuple equality compares of one operand, with the hidden locals that evaluate it first. */
+/**
+ * The elements that a tuple equality compares of one operand, with the hidden locals that evaluate it first; an element
+ * that is a tuple literal without a natural type, as `(G(), null)`, is an operand of its own, evaluated with this one.
+ */
 export interface TupleEqualityOperand {
-  elements: BoundExpression[];
+  elements: TupleEqualityElement[];
   locals: LocalSymbol[];
   sideEffects: BoundExpression[];
+  /** The nested literal itself, which a comparison with an element that is no tuple converts to report the error. */
+  literal?: BoundExpression;
+}
+
+export type TupleEqualityElement = BoundExpression | TupleEqualityOperand;
+
+export function isTupleEqualityOperand(element: TupleEqualityElement): element is TupleEqualityOperand {
+  return !('kind' in element);
 }
 
 /**
@@ -821,8 +832,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
 
   bindTupleEquality(
     operator: '==' | '!=',
-    left: BoundExpression,
-    right: BoundExpression,
+    left: TupleEqualityElement,
+    right: TupleEqualityElement,
     row: number,
     context: BindContext
   ): BoundExpression {
@@ -851,11 +862,13 @@ export abstract class ExpressionBinder extends LambdaBinder {
       );
       return { kind: 'default', type: ERROR_TYPE, row };
     }
-    const comparisons = leftOperand.elements.map((a, index) => {
-      const b = rightOperand.elements[index];
-      // A nested nullable tuple compares lifted, as one at the top does.
-      if (this.isTupleOperand(a) && this.isTupleOperand(b))
-        return bindTupleEqualityOperator(this, operator, a, b, row, context);
+    const comparisons = leftOperand.elements.map((element, index) => {
+      const other = rightOperand.elements[index];
+      // A nested tuple compares as one at the top does, lifted when it is nullable.
+      if (this.isTupleOperand(element) && this.isTupleOperand(other))
+        return bindTupleEqualityOperator(this, operator, element, other, row, context);
+      const a = isTupleEqualityOperand(element) ? (element.literal as BoundExpression) : element;
+      const b = isTupleEqualityOperand(other) ? (other.literal as BoundExpression) : other;
       // An element without a type, as `null` in `t == (1, null)`, takes the other element's type, as an operand does.
       if (a.kind === 'unbound' && b.kind !== 'unbound')
         return this.bindBinary(operator, this.convert(a, b.type, row), b, row);
@@ -886,7 +899,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
   }
 
   /** A tuple, or a tuple literal without a natural type, as `(1, null)`. */
-  private isTupleOperand(operand: BoundExpression): boolean {
+  private isTupleOperand(operand: TupleEqualityElement): boolean {
+    if (isTupleEqualityOperand(operand)) return true;
     return (
       this.isTuple(operand.type) ||
       isNullableTuple(operand.type) ||
@@ -898,7 +912,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
    * The elements that a tuple equality compares of one operand, which it evaluates first into hidden locals: a tuple's
    * fields, or each element of a tuple literal without a natural type, whose typeless elements stay unbound.
    */
-  tupleEqualityOperand(operand: BoundExpression, row: number, context: BindContext): TupleEqualityOperand {
+  tupleEqualityOperand(operand: TupleEqualityElement, row: number, context: BindContext): TupleEqualityOperand {
+    if (isTupleEqualityOperand(operand)) return operand;
     const locals: LocalSymbol[] = [];
     const sideEffects: BoundExpression[] = [];
     const temporaryOf = (value: BoundExpression): BoundExpression => {
@@ -911,8 +926,15 @@ export abstract class ExpressionBinder extends LambdaBinder {
       return temporary;
     };
     if (operand.kind === 'unbound' && operand.node.kind === 'tuple') {
-      const elements = operand.node.elements.map((element) => {
+      const elements = operand.node.elements.map((element): TupleEqualityElement => {
         const value = this.bindValue(element.value, context);
+        // A nested literal without a natural type has its elements evaluated now, in their place in the source.
+        if (value.kind === 'unbound' && value.node.kind === 'tuple') {
+          const nested = this.tupleEqualityOperand(value, row, context);
+          locals.push(...nested.locals);
+          sideEffects.push(...nested.sideEffects);
+          return { elements: nested.elements, locals: [], sideEffects: [], literal: value };
+        }
         return value.kind === 'unbound' || value.kind === 'constant' ? value : temporaryOf(value);
       });
       return { elements, locals, sideEffects };

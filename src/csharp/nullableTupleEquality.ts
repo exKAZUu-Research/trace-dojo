@@ -1,6 +1,11 @@
 import type { BoundExpression, BoundLValue } from './bound';
 import type { BindContext } from './convertBinder';
-import type { ExpressionBinder, TupleEqualityOperand } from './expressionBinder';
+import {
+  type ExpressionBinder,
+  isTupleEqualityOperand,
+  type TupleEqualityElement,
+  type TupleEqualityOperand,
+} from './expressionBinder';
 import { LocalSymbol, nullableUnderlying, type Type } from './types';
 
 /** Whether a type is a nullable tuple, `(int, int)?`. */
@@ -13,12 +18,12 @@ export function isNullableTuple(type: Type): boolean {
 export function bindTupleEqualityOperator(
   binder: ExpressionBinder,
   operator: '==' | '!=',
-  left: BoundExpression,
-  right: BoundExpression,
+  left: TupleEqualityElement,
+  right: TupleEqualityElement,
   row: number,
   context: BindContext
 ): BoundExpression {
-  return isNullableTuple(left.type) || isNullableTuple(right.type)
+  return isNullableElement(left) || isNullableElement(right)
     ? bindNullableTupleEquality(binder, operator, left, right, row, context)
     : binder.bindTupleEquality(operator, left, right, row, context);
 }
@@ -31,8 +36,8 @@ export function bindTupleEqualityOperator(
 function bindNullableTupleEquality(
   binder: ExpressionBinder,
   operator: '==' | '!=',
-  left: BoundExpression,
-  right: BoundExpression,
+  left: TupleEqualityElement,
+  right: TupleEqualityElement,
   row: number,
   context: BindContext
 ): BoundExpression {
@@ -40,9 +45,9 @@ function bindNullableTupleEquality(
   const sideEffects: BoundExpression[] = [];
   // A nullable operand's elements are evaluated only once it has a value; the other's before either is tested.
   const operandOf = (
-    value: BoundExpression
+    value: TupleEqualityElement
   ): { operand: TupleEqualityOperand; hasValue: BoundExpression | undefined } => {
-    if (!isNullableTuple(value.type)) {
+    if (!isNullableElement(value)) {
       const operand = binder.tupleEqualityOperand(value, row, context);
       locals.push(...operand.locals);
       sideEffects.push(...operand.sideEffects);
@@ -88,4 +93,8 @@ function bindNullableTupleEquality(
     type: binder.boolType,
     row,
   };
+}
+
+function isNullableElement(element: TupleEqualityElement): element is BoundExpression {
+  return !isTupleEqualityOperand(element) && isNullableTuple(element.type);
 }
