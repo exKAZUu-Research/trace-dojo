@@ -461,7 +461,7 @@ function adtAutoTrait(solver: TraitSolver, t: AdtType, name: string, all: Goal['
   if (t.def.builtin) return builtinAutoTrait(solver, t, name, all);
   // std's types written here without fields, such as an iterator's shape (`MapShape<S, F>`), hold their arguments.
   const module = t.def.module as Module | undefined;
-  if (module?.isStd) return module.path === 'std::future' && t.def.name === 'Pending' ? 'yes' : all(t.args);
+  if (module?.isStd) return module.path === 'std::future' && t.def.name === 'Pending' ? 'yes' : all(typeArguments(t));
   return programAdtAutoTrait(t, name, all);
 }
 
@@ -522,6 +522,7 @@ function unpin({ solver, t, all }: Goal): Answer {
   if (t.kind === 'closure') return all(capturedTypes(t));
   if (t.kind === 'opaque') return solver.opaqueAutoTrait(t, all);
   if (t.kind !== 'adt' || ['Box', 'Pin', 'Rc', 'Arc', 'ConstPtr', 'MutPtr'].includes(t.def.builtin ?? '')) return 'yes';
+  if (isIteratorShape(t.def) && t.def.name === 'BoxedArrayIntoIterShape') return all(typeArguments(t));
   if (!t.def.builtin) return programAdtAutoTrait(t, 'Unpin', all);
   if (t.def.builtin === 'Ready') return 'yes';
   return t.def.builtin === 'AsyncFuture' ? 'no' : all(t.args);
@@ -594,10 +595,7 @@ function cloneAdt(goal: Goal, t: AdtType): Answer {
   if (t.def.builtin === 'Cell') {
     return goal.solver.implements(t.args[0], { trait: goal.solver.program.traitDef('Copy'), args: [] });
   }
-  if (isIteratorShape(t.def))
-    return NON_CLONE_ITERATORS.has(t.def.name)
-      ? 'no'
-      : all(t.args.filter((_, index) => !t.def.params[index]?.constType));
+  if (isIteratorShape(t.def)) return NON_CLONE_ITERATORS.has(t.def.name) ? 'no' : all(typeArguments(t));
   if (CLONE_CONTAINERS.has(t.def.builtin as string)) return all(t.args);
   if (
     t.def.builtin === 'String' ||
@@ -1172,9 +1170,11 @@ function derived({ t, name, all }: Goal): Answer | undefined {
   if (t.kind !== 'adt') return undefined;
   // A derived `Default` of an enum gives a variant without fields, which needs nothing of the type's parameters.
   if (name === 'Default' && t.def.kind === 'enum' && t.def.derives.has(name)) return 'yes';
-  // A const parameter (`const N: usize`) is a value, which the derive bounds by nothing.
-  const types = t.args.filter((_, index) => !t.def.params[index]?.constType);
-  return t.def.derives.has(name) ? all(types) : undefined;
+  return t.def.derives.has(name) ? all(typeArguments(t)) : undefined;
+}
+
+function typeArguments(t: AdtType): Type[] {
+  return t.args.filter((_, index) => !t.def.params[index]?.constType);
 }
 
 function isPrimitive(t: Type): boolean {
