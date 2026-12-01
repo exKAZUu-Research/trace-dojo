@@ -3,7 +3,7 @@ import type { Compiler, Eval } from './compiler';
 import { isPlaceExpr } from './compilerCommon';
 import type { Frame } from './runtime';
 import type { Type } from './types';
-import { isPlace, type Value } from './values';
+import { CellPlace, isPlace, type Value } from './values';
 
 /**
  * A value the code borrows that no variable holds (`&make()`, the receiver of `make().get()`, a `match`'s scrutinee),
@@ -37,8 +37,16 @@ export function borrowedOperand(c: Compiler, operand: Expr, read: Eval): Eval {
 /** Keeps a temporary until its statement ends, or until the variable in `slot` goes. */
 export function holdTemporary(frame: Frame, value: Value, type: Type, slot?: number): void {
   const { dropper } = frame.runtime;
-  if (!dropper?.needsDrop(type)) return;
-  const release = (): void => dropper.drop(isPlace(value) ? value.get() : value, type);
+  if (!dropper?.needsDrop(type) && !frame.runtime.borrowCandidate(value, type)) return;
+  const root = new CellPlace(value);
+  frame.temporaries.add(root);
+  const release = (): void => {
+    try {
+      dropper?.drop(isPlace(value) ? value.get() : value, type);
+    } finally {
+      frame.temporaries.delete(root);
+    }
+  };
   if (slot === undefined) {
     frame.runtime.liveGuards.push({ release });
     return;

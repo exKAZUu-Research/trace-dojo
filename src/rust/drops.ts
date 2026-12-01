@@ -288,7 +288,7 @@ export class Dropper {
 
   /** Drops the variables of a frame's slots, the last declared first. */
   dropSlots(frame: Frame, slots: readonly number[]): void {
-    if (!this.active) return;
+    if (!this.active && frame.extendedTemporaries.size === 0) return;
     dropInTurn(
       frame,
       slots.toReversed().flatMap((slot) => {

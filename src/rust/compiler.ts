@@ -419,7 +419,7 @@ export class Compiler {
     const type = pattern!.ty && runtimeType(pattern!.ty);
     return (frame, value) => {
       const place = bind(frame, value);
-      frame.temporaries.push(place);
+      frame.temporaries.add(place);
       if (type) frame.paramLeftovers.set(index, () => frame.runtime.dropper?.drop(place.get(), type(frame)));
     };
   }

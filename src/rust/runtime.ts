@@ -102,7 +102,7 @@ export class Frame implements TracedFrame {
   }
 
   /** Values in use that no variable holds, such as the value a `for` loop iterates, for garbage collection. */
-  readonly temporaries: Value[] = [];
+  readonly temporaries = new Set<Place>();
 
   /** The values of the variables that can hold a guard, which a statement's guards stay with. */
   guardHolders(): unknown[] {

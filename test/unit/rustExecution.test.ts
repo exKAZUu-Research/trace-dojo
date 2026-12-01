@@ -2031,6 +2031,26 @@ fn main() { let _held = make(true); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'false\n' });
 });
 
+test('a borrowed temporary keeps its turtle until statement or extended-let cleanup', () => {
+  const program = `struct Owner(Turtle, i32);
+impl Owner { fn value(&self) -> i32 { self.1 } }
+impl Drop for Owner { fn drop(&mut self) { println!("cleanup"); } }
+fn main() {
+    let o = Turtle::new(1, 0);
+    let pair = (Owner(Turtle::new(1, 1), 7).value(), o.can_move_forward());
+    println!("{:?} {}", pair, o.can_move_forward());
+    {
+        let n = &Owner(Turtle::new(1, 1), 8).1;
+        println!("{} {}", n, o.can_move_forward());
+    }
+    println!("{}", o.can_move_forward());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'cleanup\n(7, false) true\n8 false\ncleanup\ntrue\n',
+  });
+});
+
 test('drops uncaptured Rust fields when a move closure outlives their owner', () => {
   const program = `struct Pair { keep: Turtle, drop: Turtle }
 struct Outer { inner: Pair, other: Turtle }
