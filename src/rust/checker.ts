@@ -639,7 +639,7 @@ export class Checker {
     if (item.isUnsafe) this.body.unsafeDepth = 1;
     if (item.selfParam && selfType) {
       const mode = def.selfMode;
-      const value = wrapSelf(this.program, def.selfWrapper, selfType);
+      const value = wrapSelf(this.program, def.selfWrapper, selfType, item.selfParam.lifetime);
       const type: Type =
         mode === 'value'
           ? value

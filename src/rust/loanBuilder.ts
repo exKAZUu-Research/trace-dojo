@@ -10,6 +10,7 @@ import { normalize } from './infer';
 import {
   type HiddenPart,
   hiddenParts,
+  requiredStaticInputs,
   signatureLifetimeError,
   type SignatureNames,
   staticInputError,
@@ -205,6 +206,7 @@ export class LoanBuilder {
     this.endLocals(parameterLocals, end);
     const inputs = [...defs, ...paramVars];
     const regions = inputs.map((v) => regionsOf(this.layouts[v], 'borrowed'));
+    const staticInputs = requiredStaticInputs(this.graph.outlives, regions, this.staticRegion, this.shared.budget);
     const relationError =
       signature &&
       signatureLifetimeError(signature, {
@@ -215,13 +217,13 @@ export class LoanBuilder {
         outlives: this.graph.outlives,
         itemBounds: this.graph.itemBounds,
         staticRegion: this.staticRegion,
+        requiredStaticInputs: staticInputs,
+        budget: this.shared.budget,
         body,
       });
     // The signature's own lifetime error explains the same flow better than the trait object's message.
-    const staticError =
-      !relationError &&
-      staticInputError(this.graph.outlives, regions, this.staticRegion, body.span, this.shared.budget);
-    if (staticError) this.shared.errors.push(staticItemBoundError(params, body.span) ?? staticError);
+    if (!relationError && staticInputs.size > 0)
+      this.shared.errors.push(staticItemBoundError(params, body.span) ?? staticInputError(body.span));
     this.graph.check(this.shared.errors);
     if (relationError) this.shared.errors.push(relationError);
     return paramVars;
@@ -958,7 +960,7 @@ export class LoanBuilder {
 
   private compoundAssign(expr: Extract<Expr, { kind: 'compoundAssign' }>): void {
     // An operator that a type implements (`String`'s `+=`) borrows its left operand before the right one is evaluated.
-    const overloaded = expr.target.ty && normalize(shallow(expr.target.ty)).kind === 'adt';
+    const overloaded = this.annotations.compoundReceiverFirst(expr);
     const receiver = overloaded ? this.place(expr.target, true) : undefined;
     if (receiver) {
       const { value: target, loan } = this.borrow(receiver, true, expr.target.span, expr.target.ty, true);

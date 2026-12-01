@@ -101,14 +101,16 @@ export function selfParamType(fn: FnDef, subst: Subst): Type {
   const self = fn.trait ? ({ kind: 'param', param: fn.trait.self } as Type) : (fn.impl?.selfType ?? UNIT);
   const selfType = substitute(self, subst);
   if (fn.selfMode === 'value') {
-    return wrapSelf((fn.module as Module).program, fn.selfWrapper, selfType);
+    return wrapSelf((fn.module as Module).program, fn.selfWrapper, selfType, fn.ast?.selfParam?.lifetime);
   }
   return ref(selfType, fn.selfMode === 'mutRef');
 }
 
-export function wrapSelf(program: Program, wrapper: SelfWrapper | undefined, selfType: Type): Type {
+export function wrapSelf(program: Program, wrapper: SelfWrapper | undefined, selfType: Type, lifetime?: string): Type {
   if (!wrapper) return selfType;
-  return program.builtinType(wrapper, [wrapper === 'Pin' ? ref(selfType, true) : selfType]);
+  return program.builtinType(wrapper, [
+    wrapper === 'Pin' ? { kind: 'ref', mutable: true, target: selfType, lifetime } : selfType,
+  ]);
 }
 
 function turtleNew(c: Checker, expr: Extract<Expr, { kind: 'call' }>): Type {

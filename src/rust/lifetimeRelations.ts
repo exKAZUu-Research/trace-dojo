@@ -33,6 +33,8 @@ export function signatureLifetimeError(
     outlives: readonly (readonly [RVar, RVar])[];
     itemBounds: readonly (readonly [RVar, RVar])[];
     staticRegion: RVar | undefined;
+    requiredStaticInputs: Set<RVar>;
+    budget: ExecutionBudget;
     body: Expr;
   }
 ): LoanError | undefined {
@@ -44,11 +46,16 @@ export function signatureLifetimeError(
     })),
     ret: body.ret,
     hidden: hiddenParts(names.declaredRet, body.ret.layout),
-    refSelf: body.inputTypes.slice(0, body.receivers).some((type) => shallow(type).kind === 'ref'),
+    refSelf: body.inputTypes.slice(0, body.receivers).some((type) => {
+      const t = shallow(type);
+      return t.kind === 'ref' || (t.kind === 'adt' && t.def.builtin === 'Pin' && shallow(t.args[0]).kind === 'ref');
+    }),
     bounds: names.bounds,
     outlives: body.outlives,
     itemBounds: body.itemBounds,
     staticRegion: body.staticRegion,
+    requiredStaticInputs: body.requiredStaticInputs,
+    budget: body.budget,
     span: bodyResultSpan(body.body),
   });
 }
@@ -65,6 +72,8 @@ export interface SignatureRegions {
   /** `[sup, sub]`: a call's `impl Trait + 'a` result `sup` outlives the callee's `'a`, `sub`, by that bound. */
   itemBounds: readonly (readonly [RVar, RVar])[];
   staticRegion: RVar | undefined;
+  requiredStaticInputs: Set<RVar>;
+  budget: ExecutionBudget;
   span: Span;
 }
 
@@ -93,7 +102,7 @@ function checkLifetimeRelations(signature: SignatureRegions): LoanError | undefi
   ];
   const named = [...inputs, ...ret];
   const byRegion = new Map(named.map((entry) => [entry.region, entry]));
-  const relation = declaredRelation(signature, inputs);
+  const relation = inputOutlives(signature, inputs);
   const edges = outlivesEdges(signature.outlives);
   for (const shorter of named) {
     for (const region of reachedNamed(shorter.region, edges, byRegion, signature.staticRegion)) {
@@ -317,6 +326,18 @@ function namedObjectRegion(
   return t.lifetime && t.lifetime !== "'_" && t.lifetime !== "'static" ? [named(layout.region, t.lifetime)] : [];
 }
 
+function inputOutlives(
+  signature: SignatureRegions,
+  inputs: NamedRegion[]
+): (longer: string, shorter: string) => boolean {
+  const relation = declaredRelation(signature, inputs);
+  for (const { region, name } of inputs) {
+    if (signature.requiredStaticInputs.has(region) && relation(name, "'static"))
+      signature.requiredStaticInputs.delete(region);
+  }
+  return relation;
+}
+
 /**
  * Whether `longer: shorter` holds by the declared bounds, by the bounds a parameter's type implies (`&'a T<'b>` needs
  * `'b: 'a`), or by being the same lifetime or `'static`.
@@ -338,6 +359,7 @@ function declaredRelation(
     if (longer === shorter || longer === "'static") return true;
     const seen = new Set([longer]);
     for (const current of seen) {
+      signature.budget.spend(1 + (outlives.get(current)?.size ?? 0));
       for (const next of outlives.get(current) ?? []) {
         if (next === shorter) return true;
         seen.add(next);
@@ -401,34 +423,31 @@ function relationError(longer: NamedRegion, shorter: Pick<NamedRegion, 'name' | 
   };
 }
 
-/**
- * The error when a reference from a parameter must outlive `'static`, as a `T: 'static` bound, an
- * `impl Trait + 'static` return type, storing it in a trait object without a lifetime (`Box<dyn Trait>`), or returning
- * it from a closure for a bound whose result has a lifetime taken for every lifetime (`for<'a> Fn(&'a T) -> &'a U`)
- * needs.
- */
-export function staticInputError(
+export function requiredStaticInputs(
   outlives: readonly (readonly [RVar, RVar])[],
   inputRegions: readonly RVar[][],
   staticRegion: RVar | undefined,
-  span: Span,
   budget: ExecutionBudget
-): LoanError | undefined {
-  if (staticRegion === undefined || inputRegions.length === 0) return undefined;
+): Set<RVar> {
+  const required = new Set<RVar>();
+  if (staticRegion === undefined || inputRegions.length === 0) return required;
   budget.spend(outlives.length);
   const edges = outlivesEdges(outlives);
   const reachable = new Set([staticRegion]);
   for (const region of reachable) for (const next of edges.get(region) ?? []) reachable.add(next);
-  const reached = inputRegions.some((regions) =>
-    regions.some((region) => region !== staticRegion && reachable.has(region))
-  );
-  return reached
-    ? {
-        span,
-        message:
-          "ライフタイムが足りません。引数から借りた参照を、'static が必要なところ（T: 'static の制約、impl Trait + 'static の戻り値、Box<dyn Trait> のようにライフタイムを書いていないトレイトオブジェクト、for<'a> Fn(&'a T) -> &'a U のような境界のクロージャーが返す値）で使っています。",
-      }
-    : undefined;
+  for (const regions of inputRegions) {
+    budget.spend(regions.length);
+    for (const region of regions) if (region !== staticRegion && reachable.has(region)) required.add(region);
+  }
+  return required;
+}
+
+export function staticInputError(span: Span): LoanError {
+  return {
+    span,
+    message:
+      "ライフタイムが足りません。引数から借りた参照を、'static が必要なところ（T: 'static の制約、impl Trait + 'static の戻り値、Box<dyn Trait> のようにライフタイムを書いていないトレイトオブジェクト、for<'a> Fn(&'a T) -> &'a U のような境界のクロージャーが返す値）で使っています。",
+  };
 }
 
 /** For each region, the regions that must outlive it. */

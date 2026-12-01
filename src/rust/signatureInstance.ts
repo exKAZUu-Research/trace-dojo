@@ -20,6 +20,7 @@ import {
   type Subst,
 } from './regions';
 import {
+  borrowsSelf,
   childTypes,
   type FnDef,
   REF_STR,
@@ -80,7 +81,8 @@ export class SignatureInstance {
       lifetime: (name) => (name && name !== "'_" ? this.lifetime(name) : fresh()),
       param: (param) => this.params.get(param),
     };
-    this.selfLifetime = fn.ast?.selfParam?.lifetime ?? "'self";
+    const selfLifetime = fn.ast?.selfParam?.lifetime;
+    this.selfLifetime = selfLifetime && selfLifetime !== "'_" ? selfLifetime : "'self";
     this.relateAssocParams();
   }
 
@@ -132,7 +134,7 @@ export class SignatureInstance {
     if (fn.selfMode && selfType) {
       declared.push(
         fn.selfMode === 'value'
-          ? wrapSelf((fn.module as Module).program, fn.selfWrapper, selfType)
+          ? wrapSelf((fn.module as Module).program, fn.selfWrapper, selfType, this.selfLifetime)
           : { kind: 'ref', mutable: fn.selfMode === 'mutRef', target: selfType, lifetime: this.selfLifetime }
       );
     }
@@ -182,12 +184,11 @@ export class SignatureInstance {
   bindOutput(result: Layout, inputs: Layout[]): void {
     const { fn } = this;
     // Lifetime elision: an omitted lifetime of the result is `self`'s, or the only one of the inputs.
-    const elided =
-      fn.selfMode === 'ref' || fn.selfMode === 'mutRef'
-        ? this.selfLifetime
-        : this.inputNames.size === 1
-          ? [...this.inputNames][0]
-          : undefined;
+    const elided = borrowsSelf(fn)
+      ? this.selfLifetime
+      : this.inputNames.size === 1
+        ? [...this.inputNames][0]
+        : undefined;
     this.bindOutputPart(
       fn.ret,
       result,

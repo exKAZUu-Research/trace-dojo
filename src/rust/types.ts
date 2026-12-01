@@ -384,6 +384,10 @@ export const UNIT: Type = { kind: 'tuple', elems: [] };
 export const NEVER: Type = { kind: 'never' };
 export const REF_STR: Type = { kind: 'ref', mutable: false, target: STR };
 
+export function borrowsSelf(fn: Pick<FnDef, 'selfMode' | 'selfWrapper'>): boolean {
+  return fn.selfMode === 'ref' || fn.selfMode === 'mutRef' || fn.selfWrapper === 'Pin';
+}
+
 export function ref(target: Type, mutable = false): Type {
   return { kind: 'ref', mutable, target };
 }

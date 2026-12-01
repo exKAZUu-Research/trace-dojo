@@ -642,6 +642,15 @@ fn main() {
   });
 });
 
+test('an overloaded compound assignment evaluates the receiver before moving its argument', () => {
+  const program = rustMain(
+    '    let text = String::from("a"); let mut v = [Count(0), Count(0)]; v[text.len()] += text; assert_eq!(v[1].0, 1);',
+    `struct Count(usize);
+impl std::ops::AddAssign<String> for Count { fn add_assign(&mut self, s: String) { self.0 += s.len(); } }`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+});
+
 test('Rust constant checks follow compound assignments', () => {
   const program = `fn main() {
     let mut divisor = 0;
@@ -3536,6 +3545,21 @@ fn main() {
   }
 });
 
+test('a borrowed result elides its lifetime from a pinned receiver', () => {
+  const program = rustMain(
+    '    let mut s = S(2); *Pin::new(&mut s).value() = 5; assert_eq!(s.0, 5);',
+    `use std::pin::Pin;
+struct S(i32);
+impl S { fn value(self: Pin<&mut Self>) -> &mut i32 { &mut self.get_mut().0 } }`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  const twoInputs = program
+    .replace('Pin<&mut Self>)', 'Pin<&mut Self>, other: &mut i32)')
+    .replace('.value()', '.value(&mut 0)');
+  expect(executeProgram('rust', twoInputs).kind).toBe('executed');
+  expect(executeProgram('rust', twoInputs.replace('&mut self.get_mut().0', 'other')).kind).toBe('compileError');
+});
+
 test('accepts Rust const numeric methods and rejects destruction of values in const scopes', () => {
   const program = `const VALUE: i32 = 2_i32.pow(3) + i32::abs(-3);
 const EMPTY: Vec<u16> = { let result = Vec::new(); result };
@@ -3546,6 +3570,7 @@ fn main() { println!("{} {}", VALUE, EMPTY.len()); }`;
     'const INVALID: usize = Vec::<u16>::new().as_slice().len();',
     'const INVALID: () = { let _value = Vec::<i32>::new(); };',
     'const INVALID: () = { let _ = String::new(); };',
+    'const INVALID: () = { _ = String::new(); };',
   ]) {
     expect(executeProgram('rust', invalid + '\n' + program)).toMatchObject({ kind: 'compileError' });
   }
@@ -5703,6 +5728,14 @@ fn main() {
         f(&vec![1]), add((1, 2)), callbacks["sum"](&[2, 3]));
 }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '9 2 3 1 3 5\n' });
+});
+
+test('a transitive static lifetime bound permits passing a borrowed input to a static parameter', () => {
+  const program = `fn needs_static<T: 'static>(_: T) {}
+fn check<'a: 'b, 'b: 'static>(value: &'a i32) { needs_static(value); }
+fn main() { check(&1); }`;
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  expect(executeProgram('rust', program.replace("'b: 'static", "'b")).kind).toBe('compileError');
 });
 
 test('retains static callback bounds through generic parameters and trait objects', () => {

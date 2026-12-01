@@ -1,7 +1,7 @@
 import type { FnItem, Span } from './ast';
 import { traitArgumentTypes } from './boundLifetimes';
 import { compileError, type Module } from './items';
-import { childTypes, type FnDef, shallow, type TraitRef, type Type } from './types';
+import { borrowsSelf, childTypes, type FnDef, shallow, type TraitRef, type Type } from './types';
 
 /**
  * Requires a lifetime that the return type leaves out to be decided by the parameters, as rustc does (E0106): it is
@@ -13,7 +13,7 @@ export function checkElidedReturnLifetime(fn: FnDef, ast: FnItem): void {
   // An argument of `impl Fn() -> &str` is a type parameter with the bound.
   for (const param of fn.params) checkFnSugarBounds(param.bounds, ast.span);
   if (ast.captureWithoutElided) checkInputCapture(fn, ast.selfParam, ast.captureWithoutElided);
-  if (fn.selfMode === 'ref' || fn.selfMode === 'mutRef') return;
+  if (borrowsSelf(fn)) return;
   if (lifetimePlaces(fn.ret, true) === 0) return;
   let inputs = 0;
   for (const type of fn.paramTypes) inputs += lifetimePlaces(type, false);
@@ -27,8 +27,7 @@ export function checkElidedReturnLifetime(fn: FnDef, ast: FnItem): void {
 }
 
 function checkInputCapture(fn: FnDef, receiver: FnItem['selfParam'], span: Span): void {
-  const borrowsSelf = fn.selfMode === 'ref' || fn.selfMode === 'mutRef' || fn.selfWrapper === 'Pin';
-  const elidedSelf = borrowsSelf && (!receiver?.lifetime || receiver.lifetime === "'_");
+  const elidedSelf = borrowsSelf(fn) && (!receiver?.lifetime || receiver.lifetime === "'_");
   if (elidedSelf || fn.paramTypes.some((type) => lifetimePlaces(type, true) > 0)) {
     compileError(span, '一部のライフタイムや型引数だけを捕まえる use<...> の境界は、この採点環境では使えません。');
   }

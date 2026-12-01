@@ -1,6 +1,8 @@
 import type { Block, Expr, Pattern, Span } from './ast';
 import type { Known } from './constLint';
+import { normalize } from './infer';
 import type { ProjectedCapture } from './loanCaptures';
+import { isBuiltin, shallow } from './types';
 import type { AdtDef, ClosureType, ConstDef, DerefKind, FnDef, TraitRef, Type, TypeParam } from './types';
 
 export interface LocalVar {
@@ -132,4 +134,9 @@ export class Annotations {
   readonly callKinds = new Map<Expr, ClosureType['kind']>();
   /** `for` loops: the element type and how the iterable becomes an iterator. */
   readonly loops = new Map<Expr, { item: Type; from: Type }>();
+
+  compoundReceiverFirst(expr: Expr & { kind: 'compoundAssign' }): boolean {
+    const type = expr.target.ty;
+    return this.operators.has(expr) || (type !== undefined && isBuiltin(normalize(shallow(type)), 'String'));
+  }
 }

@@ -446,10 +446,12 @@ export class BorrowChecker {
   private assignment(expr: Extract<Expr, { kind: 'assign' | 'compoundAssign' }>, state: State): State {
     // `_ = place` binds nothing, so it reads the place as `let _ = place` does, moving nothing out of it.
     if (expr.kind === 'assign' && this.annotations.paths.get(expr.target)?.kind === 'discard') {
-      return this.patternSource(expr.value, state);
+      const after = this.patternSource(expr.value, state);
+      this.checkDiscardedTemporary(expr.value, after);
+      return after;
     }
-    const value = this.expr(expr.value, state, 'move');
-    if (expr.kind === 'assign')
+    if (expr.kind === 'assign') {
+      const value = this.expr(expr.value, state, 'move');
       return this.assign(
         expr.target,
         this.placeIndexes(expr.target, value),
@@ -457,9 +459,11 @@ export class BorrowChecker {
         expr.value,
         this.constantValue(expr.value, state)
       );
-    const read = this.expr(expr.target, value, 'read');
-    // A target that is no variable's place (`*map.entry(k).or_insert(0)`) is evaluated once, by the read.
-    return this.placeOf(expr.target) ? this.assign(expr.target, read, expr.span, undefined) : read;
+    }
+    const evaluated = this.annotations.compoundReceiverFirst(expr)
+      ? this.expr(expr.value, this.expr(expr.target, state, 'read'), 'move')
+      : this.expr(expr.target, this.expr(expr.value, state, 'move'), 'read');
+    return this.placeOf(expr.target) ? this.assign(expr.target, evaluated, expr.span, undefined) : evaluated;
   }
 
   private call(expr: Extract<Expr, { kind: 'call' }>, state: State): State {
@@ -528,6 +532,10 @@ export class BorrowChecker {
     return { matched: this.bindPattern(cond.pattern, cond.value, afterValue), otherwise: afterValue };
   }
 
+  private checkDiscardedTemporary(expr: Expr, state: State): void {
+    if (this.constContext && !this.placeOf(expr)) this.checkTemporaryDrop(expr, state);
+  }
+
   private patternSource(scrutinee: Expr, state: State): State {
     const place = this.placeOf(scrutinee);
     if (!place) return this.expr(scrutinee, state, this.constContext ? 'move' : 'read');
@@ -542,11 +550,11 @@ export class BorrowChecker {
   }
 
   private preparePattern(pattern: Pattern, scrutinee: Expr, state: State): { bound: State; moves: PlacePath[] } {
-    const place = this.placeOf(scrutinee);
     if (pattern.kind === 'wild') {
-      if (this.constContext && !place) this.checkTemporaryDrop(scrutinee, state);
+      this.checkDiscardedTemporary(scrutinee, state);
       return { bound: state, moves: [] };
     }
+    const place = this.placeOf(scrutinee);
     const moved = this.movedParts(pattern);
     const known = this.constantValue(scrutinee, state);
     const bindings = this.constContext ? ConstLint.bindingsOf(pattern, known, this.annotations) : undefined;
@@ -825,16 +833,11 @@ export class BorrowChecker {
 
   /** Assigns a place; `value` is the assigned expression of a plain assignment (`=`), or undefined for `+=` and kin. */
   // code-gauge-allow functionCognitiveComplexity -- Follows the borrow checking rules case by case.
-  // code-gauge-allow functionNcss -- Assignments update ownership, initialization and immutable-binding state together.
   private assign(target: Expr, state: State, span: Span, value: Expr | undefined, known?: Known): State {
     const whole = value !== undefined;
     const place = this.placeOf(target);
-    if (this.constContext && value) this.checkConstAssignment(target, value, place, state, known);
-    if (!place) {
-      const res = target.kind === 'path' ? this.annotations.paths.get(target) : undefined;
-      if (res?.kind === 'discard') return state;
-      return this.expr(target, state, 'read');
-    }
+    if (this.constContext && value) this.checkConstAssignment(target, place, state);
+    if (!place) return this.expr(target, state, 'read');
     const varState = state.get(place.root);
     if (place.path === '' && !place.indirect && whole) {
       const local = place.root;
@@ -890,17 +893,7 @@ export class BorrowChecker {
     return setVar(state, root, { ...previous, known: updated });
   }
 
-  private checkConstAssignment(
-    target: Expr,
-    value: Expr,
-    place: PlacePath | undefined,
-    state: State,
-    known: Known | undefined
-  ): void {
-    if (this.annotations.paths.get(target)?.kind === 'discard') {
-      checkConstDrop(value.ty, known, new Set(), target.span, this.budget, this.dropImpls);
-      return;
-    }
+  private checkConstAssignment(target: Expr, place: PlacePath | undefined, state: State): void {
     if (!place || place.indirect) {
       checkConstDrop(target.ty, undefined, new Set(), target.span, this.budget, this.dropImpls);
       return;
