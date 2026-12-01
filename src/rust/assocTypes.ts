@@ -1,5 +1,6 @@
 import { ExecutionLimitError } from '../interpreter/limits';
-import type { PathAst, Span } from './ast';
+import type { PathAst, Span, TypeAst } from './ast';
+import { argumentFor } from './genericArgs';
 import { compileError, lowerType, type Module, resolveTraitPath, type TypeScope } from './items';
 import { intoIterItem, iterationBound } from './iterTypes';
 import type { TraitSolver } from './traits';
@@ -28,8 +29,7 @@ import {
 
 export function lowerAssocItemPath(path: PathAst, owner: TypeParam, scope: TypeScope): Type {
   const last = path.segments.at(-1)!;
-  const args = (last.args ?? []).map((arg) => lowerType(arg, scope));
-  return assocTypeOf({ kind: 'param', param: owner }, last.name, undefined, scope, path.span, args);
+  return assocTypeOf({ kind: 'param', param: owner }, last.name, undefined, scope, path.span, last.args);
 }
 
 /** `<T as Trait>::Name` or `<T>::Name`. */
@@ -46,8 +46,8 @@ export function lowerQualifiedPath(
   const own =
     written && t.kind === 'param' ? t.param.bounds.find((bound) => sameTraitInputs(bound, written)) : undefined;
   const trait = own ?? written;
-  const args = (path.segments[1].args ?? []).map((arg) => lowerType(arg, scope));
-  return assocTypeOf(self, path.segments[1].name, trait, scope, path.span, args);
+  const item = path.segments[1];
+  return assocTypeOf(self, item.name, trait, scope, path.span, item.args);
 }
 
 export const ITERATION_TRAITS = new Set(['Iterator', 'IntoIterator', 'DoubleEndedIterator', 'ExactSizeIterator']);
@@ -64,10 +64,12 @@ export function assocTypeOf(
   trait: TraitRef | undefined,
   scope: TypeScope,
   span: Span,
-  args: Type[] = []
+  written: TypeAst[] = []
 ): Type {
   const t = shallow(self);
   const bound = trait ?? boundWithAssoc(self, name, scope, span);
+  const assoc = bound.trait.assocTypes.get(name);
+  const args = lowerAssocArguments(name, written, assoc?.params ?? [], scope, span);
   const iteration = ITERATION_TRAITS.has(bound.trait.builtin ?? '');
   // Only the function's own parameter gets its `Item` as a parameter of the signature: an impl's or a trait's `I`
   // keeps its bound, which every use of the impl checks, and its `I::Item` is a projection.
@@ -82,19 +84,35 @@ export function assocTypeOf(
   if (bound.trait.builtin === 'IntoIterator' && name === 'IntoIter') {
     compileError(span, `${typeToString(self)}::IntoIter は、この採点環境では使えません。`);
   }
-  const assoc = bound.trait.assocTypes.get(name);
   if (!assoc) {
     if (name === 'Item' && iteration) return iterationItem(self, bound.trait.name, span);
     return compileError(span, `トレイト ${bound.trait.name} に関連型 ${name} がありません。`);
-  }
-  if (assoc.params.length !== args.length) {
-    compileError(span, `関連型 ${name} には、型引数を ${assoc.params.length} 個書いてください（E0107）。`);
   }
   if (args.length > 0) return projectionOf(bound.trait, name, self, [...bound.args, ...args]);
   if (ownParam && scope.assocParams && t.param.bounds.includes(bound)) {
     return assocParam(t.param, bound, assoc, scope.assocParams);
   }
   return projectionOf(bound.trait, name, self, bound.args);
+}
+
+function lowerAssocArguments(
+  name: string,
+  written: TypeAst[],
+  params: TypeParam[],
+  scope: TypeScope,
+  span: Span
+): Type[] {
+  if (params.length !== written.length)
+    compileError(span, `関連型 ${name} には、型引数を ${params.length} 個書いてください（E0107）。`);
+  return written.map((arg, index) => {
+    const param = params[index];
+    const value = lowerType(argumentFor(arg, param), scope);
+    const constant =
+      value.kind === 'param' ? !!value.param.constType : value.kind === 'adt' && value.def.builtin === 'ConstValue';
+    if (constant !== !!param.constType)
+      compileError(arg.span, `関連型 ${name} の型引数 ${param.name} の種類が違います（E0747）。`);
+    return value;
+  });
 }
 
 function resolveDeclaredEqualities(type: Type): Type {

@@ -1475,8 +1475,7 @@ function lowerPathType(path: PathAst, scope: TypeScope): Type {
   const owner = names.length === 2 ? scope.params.get(names[0]) : undefined;
   if (owner) return lowerAssocItemPath(path, owner, scope);
   if (names.length === 2 && names[0] === 'Self' && scope.selfType) {
-    const args = (last.args ?? []).map((arg) => lowerType(arg, scope));
-    return assocTypeOf(scope.selfType, names[1], undefined, scope, path.span, args);
+    return assocTypeOf(scope.selfType, names[1], undefined, scope, path.span, last.args);
   }
   if (last.bindings)
     compileError(last.bindings[0].span, '関連型の指定（Item = ...）は、トレイトの境界にだけ書けます。');

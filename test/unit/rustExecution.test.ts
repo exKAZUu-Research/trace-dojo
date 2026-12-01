@@ -10415,6 +10415,21 @@ fn make<C: Container>(c: &C) -> C::Item<i32> { c.wrap(5) }`
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '[5] Some(5) [3]\n' });
 });
 
+test('named constants supply const parameters on generic associated type paths', () => {
+  const program = `const SIZE: usize = 3;
+trait Family { type Item<const N: usize>; fn values() -> Self::Item<SIZE>; }
+struct F;
+impl Family for F { type Item<const N: usize> = [u8; N]; fn values() -> Self::Item<SIZE> { [2; SIZE] } }
+fn values<T: Family>() -> T::Item<SIZE> { T::values() }
+fn main() { let a: <F as Family>::Item<SIZE> = values::<F>(); println!("{:?}", a); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '[2, 2, 2]\n' });
+  const wrong = program.replace('<F as Family>::Item<SIZE>', '<F as Family>::Item<WRONG>');
+  expect(executeProgram('rust', `const WRONG: bool = true;\n${wrong}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('usize') })],
+  });
+});
+
 test('an empty capture list accepts owned named inputs and detects hidden input lifetimes', () => {
   const program = rustMain(
     '    println!("{:?}", len(String::from("abc")));',
