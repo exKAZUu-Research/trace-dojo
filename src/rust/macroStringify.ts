@@ -1,6 +1,6 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import { leafText } from './macroHygiene';
-import { PATH_BODY_MARK } from './macroItems';
+import { isIdent, PATH_BODY_MARK } from './macroItems';
 import type { MacroNames } from './macroNames';
 import type { Token } from './macroRules';
 
@@ -40,7 +40,7 @@ function spacedAfter(previous: Token | undefined, token: Token): boolean {
 
 /** Whether rustc's token printing keeps a source space between a token and a `(` after it. */
 export function spacedBeforeParen(previous: string): boolean {
-  return !/^[\p{L}_]/u.test(previous) || SPACED_BEFORE_PARENS.has(previous);
+  return !isIdent(previous) || SPACED_BEFORE_PARENS.has(previous);
 }
 
 /** The keywords after which rustc keeps a space before `(`: all of edition 2024's but `fn`, `pub` and `Self`. */

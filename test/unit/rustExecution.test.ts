@@ -9212,6 +9212,24 @@ fn main() { let value = 3; println!("{:?}", labels!(value)); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '(3, 7, 8)\n' });
 });
 
+test('Unicode macro identifiers keep token boundaries and pattern binding scopes', () => {
+  const program = `macro_rules! scan { ($items:ident, $choice:ident) => {{
+    for x in $items { print!("{}", x); }
+    if let Some(x) = $choice { print!("{}", x); }
+    while let Some(x) = $choice { print!("{}", x); break; }
+}}; }
+macro_rules! bind { ($v:ident) => { let $v = 7; }; }
+fn main() {
+    bind!(ᾱ);
+    let β̄ = [1]; let γ̄ = Some(2);
+    scan!(β̄, γ̄);
+    println!("{}", ᾱ);
+    println!("{}", stringify!(℘ (1)));
+    println!("{}", stringify!(b"x" (1)));
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1227\n℘(1)\nb"x" (1)\n' });
+});
+
 test('macro lifetime fragments preserve Unicode and raw names in borrowed signatures', () => {
   const program = `macro_rules! make { ($name:ident, $lt:lifetime) => { fn $name<$lt>(x: &$lt i32) -> &$lt i32 { x } }; }
 make!(a, 'α);

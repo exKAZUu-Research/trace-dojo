@@ -78,6 +78,10 @@ export function isIdent(text: string): boolean {
   return /^(?:r#)?[\p{XID_Start}_]\p{XID_Continue}*$/u.test(text);
 }
 
+export function startsWordOrQuote(text: string): boolean {
+  return /^[\p{XID_Continue}'"]/u.test(text);
+}
+
 export function isPathStart(text: string | undefined): boolean {
   return text !== undefined && (text === '::' || isIdent(text));
 }

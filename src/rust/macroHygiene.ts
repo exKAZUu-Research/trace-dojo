@@ -1,4 +1,5 @@
 import type { ExecutionBudget } from '../interpreter/limits';
+import { startsWordOrQuote } from './macroItems';
 import { isStringLiteral, type Token } from './macroRules';
 
 /**
@@ -94,7 +95,7 @@ function startsOperand(tokens: Token[], index: number, budget?: ExecutionBudget)
   const text = leafText(tokens[index]);
   if (text === undefined) return false;
   if ((text === '>' || text === '>>') && turbofishStart(tokens, index, budget) !== index) return false;
-  return BLOCK_OPERAND_PREFIXES.has(text) || (!/^[\w'"]/.test(text) && ![')', ']', '?'].includes(text));
+  return BLOCK_OPERAND_PREFIXES.has(text) || (!startsWordOrQuote(text) && ![')', ']', '?'].includes(text));
 }
 
 const BLOCK_OPERAND_PREFIXES = new Set(['else', 'const', 'async', 'move', 'if', 'while', 'match', 'in']);
@@ -309,9 +310,7 @@ export function opensClosure(tokens: Token[], start: number, index: number): boo
   if (previous.kind !== 'leaf') return false;
   // `break 'a |x| x + 1` breaks with a closure.
   if (previous.type === 'lifetime') return leafText(tokens[index - 2]) === 'break';
-  return (
-    OPERAND_KEYWORDS.has(previous.text) || (/^[^\p{XID_Continue}'"]/u.test(previous.text) && previous.text !== '?')
-  );
+  return OPERAND_KEYWORDS.has(previous.text) || (!startsWordOrQuote(previous.text) && previous.text !== '?');
 }
 
 export function leafText(token: Token | undefined): string | undefined {

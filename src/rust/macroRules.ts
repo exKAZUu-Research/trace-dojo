@@ -5,7 +5,14 @@ import type { Span } from './ast';
 import { INNER_ATTRIBUTE_PLACE, innerDocText, rejectAttributeDocComments } from './convertAttributes';
 import { matchFragment } from './macroFragments';
 import { hygienic, leafText } from './macroHygiene';
-import { barePath, barePathTokens, endsStatement, isPlainPathType, mergedLifetime } from './macroItems';
+import {
+  barePath,
+  barePathTokens,
+  endsStatement,
+  isPlainPathType,
+  mergedLifetime,
+  startsWordOrQuote,
+} from './macroItems';
 import { chargeTokens } from './macroStringify';
 
 export interface TokenOrigin extends Span {
@@ -468,7 +475,7 @@ export function tokenText(tokens: Token[], inGroup = false, places?: TokenPlace[
     // The spaces the source had stay, which `stringify!` shows (after a group's opening too), and two words never run
     // together.
     const head = token.kind === 'leaf' ? token.text : token.open;
-    const apart = token.spaced || (/[\w'"]$/.test(text) && /^[\w'"]/.test(head));
+    const apart = token.spaced || (/[\p{XID_Continue}'"]$/u.test(text.slice(-2)) && startsWordOrQuote(head));
     if ((text || inGroup) && apart) text += ' ';
     text += tokenPart(token, places, base + text.length);
   }

@@ -63,7 +63,7 @@ function joinsAfter(previous: string, next: string, expression: boolean): boolea
   if ([' ', '(', '[', '.'].includes(previous)) return false;
   if ([',', ';', ')', ']', '.'].includes(next) || (previous === '{' && next === '}')) return false;
   if (!expression) return next !== '(' || spacedBeforeParen(previous);
-  if (next === '(' || next === '[') return !/^[\p{L}\p{N}_)\]]/u.test(previous.at(-1) ?? '');
+  if (next === '(' || next === '[') return !/[\p{XID_Continue})\]]$/u.test(previous);
   return true;
 }
 
