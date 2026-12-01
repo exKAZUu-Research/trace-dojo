@@ -1,7 +1,9 @@
 import type { LibrarySource } from '../librarySources';
+import { REVERSE_ITERATOR } from './span';
 
 export const STRING_VIEW: LibrarySource = {
   names: ['string_view', 'literals', 'string_view_literals'],
+  uses: [REVERSE_ITERATOR],
   source: String.raw`
 class string_view {
   const char* __data = nullptr;
@@ -18,6 +20,8 @@ public:
   using size_type = unsigned long;
   using const_iterator = const char*;
   using iterator = const char*;
+  using const_reverse_iterator = std::reverse_iterator<const char*>;
+  using reverse_iterator = const_reverse_iterator;
   static constexpr unsigned long npos = -1;
 
   constexpr string_view() noexcept {}
@@ -31,6 +35,10 @@ public:
   constexpr const char* end() const noexcept { return __data + __size; }
   constexpr const char* cbegin() const noexcept { return __data; }
   constexpr const char* cend() const noexcept { return __data + __size; }
+  constexpr const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(end()); }
+  constexpr const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
+  constexpr const_reverse_iterator crbegin() const noexcept { return const_reverse_iterator(end()); }
+  constexpr const_reverse_iterator crend() const noexcept { return const_reverse_iterator(begin()); }
   constexpr unsigned long size() const noexcept { return __size; }
   constexpr unsigned long length() const noexcept { return __size; }
   constexpr bool empty() const noexcept { return __size == 0; }

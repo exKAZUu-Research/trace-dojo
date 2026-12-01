@@ -2,7 +2,7 @@ import { isFloatUnderflow, isSpaceByte, parseFloatPrefix, parseIntegerPrefix } f
 import { LIMITS } from '../../interpreter/limits';
 import { convertNumeric, type NumericValue } from '../arithmetic';
 import { byteArray, byteAt } from '../bytes';
-import { scalarValue } from '../conversions';
+import { implicitConversion, scalarValue } from '../conversions';
 import { CppRuntimeError } from '../errors';
 import { type Expr, type Initializer, initializerWithConstancy, type LibraryConstant } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
@@ -993,6 +993,12 @@ function stringOperator(
     const { type, run } = compiler.rvalue(expr);
     if (type.kind === 'pointer' && isPlainChar(type.to)) return { kind: 'pointer', run };
   };
+  // `+=` and `=` are non-template members, so a class converting to `std::string` (such as `string_view`) binds to them.
+  const convertedOperand = (expr: Expr): TextOperand | undefined => {
+    if (expr.type.kind !== 'class') return;
+    const converted = implicitConversion(compiler, expr, type)?.apply(expr);
+    if (converted) return { kind: 'string', run: compiler.objectOf(converted) };
+  };
   // Concatenation deduces char from both operands, while assignment converts arithmetic values to char.
   const characterOperand = (expr: Expr, accepts: (type: Type) => boolean): TextOperand | undefined => {
     const value = compiler.rvalue(expr);
@@ -1025,7 +1031,8 @@ function stringOperator(
       const append = operator === '+=';
       const moves = !append && canMoveString(right);
       const location = left.run;
-      const source = textOperand(right) ?? characterOperand(scalarValue(compiler, right), isArithmetic);
+      const source =
+        textOperand(right) ?? characterOperand(scalarValue(compiler, right), isArithmetic) ?? convertedOperand(right);
       if (!source) return undefined;
       return {
         type: left.type,

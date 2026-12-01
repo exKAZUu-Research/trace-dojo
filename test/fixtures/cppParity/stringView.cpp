@@ -39,5 +39,8 @@ int main() {
   std::cout << literal.size() << literal << "\n";
   std::string_view padded = "  ab  ";
   std::cout << padded.find_first_not_of(' ') << padded.find_last_not_of(' ') << padded.find("abx", 0, 2) << "\n";
+  std::string built = "ll";
+  built += padded.substr(2, 2);
+  std::cout << built << " " << std::string(v.rbegin(), v.rend()) << " " << *v.crbegin() << "\n";
   std::cout << std::left << std::setw(6) << literal << "|" << std::right << std::setw(3) << ""sv << "|\n";
 }
