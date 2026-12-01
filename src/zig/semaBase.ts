@@ -1793,7 +1793,7 @@ export abstract class SemaBase implements SemaApi {
     if (relevant.length === 0) return expressions[0]?.type ?? VOID;
     let result = relevant[0].type;
     for (const expression of relevant.slice(1)) {
-      const next = this.peerPair(result, expression.type, relevant);
+      const next = this.peerPair(result, expression.type, span, relevant);
       if (!next) {
         this.error(span, `型 ${typeName(result)} と ${typeName(expression.type)} をそろえられません。`);
       }
@@ -1802,24 +1802,24 @@ export abstract class SemaBase implements SemaApi {
     return result;
   }
 
-  private peerPair(a: Type, b: Type, all: readonly TExpr[]): Type | undefined {
+  private peerPair(a: Type, b: Type, span: Span, all: readonly TExpr[] = []): Type | undefined {
     if (a === b) return a;
     if (a.kind === 'undefined') return b;
     if (b.kind === 'undefined') return a;
     if (a.kind === 'null') return b.kind === 'optional' ? b : optionalOf(b);
     if (b.kind === 'null') return a.kind === 'optional' ? a : optionalOf(a);
     if (a.kind === 'optional' || b.kind === 'optional') {
-      const child = this.peerPair(a.kind === 'optional' ? a.child : a, b.kind === 'optional' ? b.child : b, all);
+      const child = this.peerPair(a.kind === 'optional' ? a.child : a, b.kind === 'optional' ? b.child : b, span, all);
       return child ? optionalOf(child) : undefined;
     }
-    if (a.kind === 'error_set' && b.kind === 'error_set') return this.mergedErrors(a, b, all[0].span);
+    if (a.kind === 'error_set' && b.kind === 'error_set') return this.mergedErrors(a, b, span);
     if (a.kind === 'error_union' || b.kind === 'error_union' || a.kind === 'error_set' || b.kind === 'error_set') {
       const setA = a.kind === 'error_union' ? a.errorSet : a.kind === 'error_set' ? a : undefined;
       const setB = b.kind === 'error_union' ? b.errorSet : b.kind === 'error_set' ? b : undefined;
       const payloadA = a.kind === 'error_union' ? a.payload : a.kind === 'error_set' ? undefined : a;
       const payloadB = b.kind === 'error_union' ? b.payload : b.kind === 'error_set' ? undefined : b;
-      const set = setA && setB ? this.mergedErrors(setA, setB, all[0].span) : ((setA ?? setB) as ErrorSetType);
-      const payload = payloadA && payloadB ? this.peerPair(payloadA, payloadB, all) : (payloadA ?? payloadB);
+      const set = setA && setB ? this.mergedErrors(setA, setB, span) : ((setA ?? setB) as ErrorSetType);
+      const payload = payloadA && payloadB ? this.peerPair(payloadA, payloadB, span, all) : (payloadA ?? payloadB);
       return payload ? errorUnionOf(set, payload) : undefined;
     }
     if (a.kind === 'comptime_int' && (b.kind === 'int' || b.kind === 'float' || b.kind === 'comptime_float')) return b;
@@ -1850,14 +1850,14 @@ export abstract class SemaBase implements SemaApi {
     if (a.kind === 'enum_literal' && (b.kind === 'enum' || b.kind === 'union')) return b;
     if (b.kind === 'enum_literal' && (a.kind === 'enum' || a.kind === 'union')) return a;
     if (a.kind === 'pointer' && b.kind === 'pointer') return peerPointers(a, b);
-    if (isTupleType(a) && isTupleType(b)) return this.peerTuples(a, b);
+    if (isTupleType(a) && isTupleType(b)) return this.peerTuples(a, b, span);
     if (a.kind === 'noreturn') return b;
     if (b.kind === 'noreturn') return a;
     return undefined;
   }
 
   /** Two tuples of the same length resolve to the tuple of their fields' peer types, as Zig's anonymous tuples do. */
-  private peerTuples(a: StructType, b: StructType): Type | undefined {
+  private peerTuples(a: StructType, b: StructType, span: Span): Type | undefined {
     const left = a.fields ?? [];
     const right = b.fields ?? [];
     if (left.length !== right.length) return undefined;
@@ -1865,7 +1865,7 @@ export abstract class SemaBase implements SemaApi {
     const fits = (a: Type, b: Type): boolean =>
       isComptimeNumber(a) === isComptimeNumber(b) || (isComptimeNumber(a) ? hasValue(left) : hasValue(right));
     const types = left.map((field, index) =>
-      fits(field.type, right[index].type) ? this.peerPair(field.type, right[index].type, []) : undefined
+      fits(field.type, right[index].type) ? this.peerPair(field.type, right[index].type, span) : undefined
     );
     if (types.some((type) => type === undefined)) return undefined;
     return this.tupleType(types.map((type, index) => ({ name: String(index), type: type as Type, hasDefault: false })));

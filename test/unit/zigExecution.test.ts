@@ -4486,6 +4486,25 @@ test('constant branch facts preserve short-circuit effects', () => {
   });
 });
 
+test('runtime tuple conditionals merge error sets throughout their payloads', () => {
+  const source = `const std = @import("std");
+  fn show(flag: bool) void {
+    const value = if (flag)
+      .{error.A, .{@as(?error{A}, error.A)}}
+    else
+      .{error.B, .{@as(?error{B}, error.B)}};
+    std.debug.print("{any}\\n", .{value});
+  }
+  pub fn main() void {
+    show(true);
+    show(false);
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'executed',
+    stderr: '.{ error.A, .{ error.A } }\n.{ error.B, .{ error.B } }\n',
+  });
+});
+
 test('orelse preserves effects before a statically selected operand', () => {
   const source = `const std = @import("std");
   pub fn main() void {
