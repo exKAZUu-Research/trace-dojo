@@ -9327,6 +9327,25 @@ fn main() { println!("{} {} {}", a(&1), b(&2), c(&3)); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 2 3\n' });
 });
 
+test('diagnostics inside nested cfg_attr identify the written attribute token', () => {
+  const program = `fn helper() {}
+#[cfg_attr(
+    all(),
+    cfg_attr(all(),
+        derive(
+            Unsupported
+        )
+    )
+)]
+struct S;
+fn main() {}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 5, message: expect.stringContaining('Unsupported') })],
+  });
+  expect(executeProgram('rust', program.replace('Unsupported', 'Debug')).kind).toBe('executed');
+});
+
 test('cfg_attr can exclude an item before its other attributes are validated', () => {
   const program = `#[path = "release.rs"]
 #[cfg_attr(debug_assertions, cfg(any()))]

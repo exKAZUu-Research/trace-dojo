@@ -24,14 +24,7 @@ export abstract class SyntaxConverter {
   protected readonly modulePath: string[] = [];
   protected readonly attributes = new AttributeReader(
     (node) => this.span(node),
-    (text) =>
-      this.reparse(`${text}\nstruct CfgAttr;`, (root) =>
-        root.namedChildren.flatMap((child) =>
-          child.type === 'attributed_declaration'
-            ? child.namedChildren.filter((part) => part.type === 'attribute_item')
-            : []
-        )
-      ) as Node[]
+    (text, first) => this.reparseAttribute(text, first)
   );
 
   constructor(
@@ -63,6 +56,26 @@ export abstract class SyntaxConverter {
     const columns = this.columns.get(row);
     if (!columns) return { row, col: column + 1 };
     return { row, col: columns.scalars[column] + 1, displayCol: columns.display[column] + 1 };
+  }
+
+  private reparseAttribute(text: string, first: Node): Node[] {
+    const at = this.span(first);
+    const row = at.errorRow ?? at.row;
+    const column = Math.max(0, first.startPosition.column - 2);
+    try {
+      return this.reparse(`${text}\nstruct CfgAttr;`, (root) =>
+        root.tree
+          .rootNodeWithOffset(0, { row, column })
+          .namedChildren.flatMap((child) =>
+            child.type === 'attributed_declaration'
+              ? child.namedChildren.filter((part) => part.type === 'attribute_item')
+              : []
+          )
+      ) as Node[];
+    } catch (error) {
+      if (!(error instanceof CompileError)) throw error;
+      throw new CompileError(error.diagnostics.map((diagnostic) => ({ ...diagnostic, row: row + diagnostic.row })));
+    }
   }
 
   protected onlyChild(node: Node): Node {

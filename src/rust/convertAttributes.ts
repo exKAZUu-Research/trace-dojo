@@ -198,7 +198,7 @@ export class AttributeReader {
 
   constructor(
     private readonly span: (node: Node) => Span,
-    private readonly reparseAttributes: (text: string) => Node[]
+    private readonly reparseAttributes: (text: string, first: Node) => Node[]
   ) {}
 
   /**
@@ -371,7 +371,7 @@ export class AttributeReader {
         part[0].startIndex - args!.startIndex,
         (part.at(-1) as Node).endIndex - args!.startIndex
       );
-      return this.reparseAttributes(`#[${text}]`);
+      return this.reparseAttributes(`#[${text}]`, part[0]);
     });
   }
 
