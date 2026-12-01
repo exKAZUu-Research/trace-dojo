@@ -90,6 +90,8 @@ export interface FnItem {
   vis: Visibility;
   generics: Generics;
   selfParam: SelfParam | undefined;
+  /** The first explicit return capture list that leaves out the anonymous input lifetime. */
+  captureWithoutElided?: Span;
   params: Param[];
   ret: TypeAst | undefined;
   /** Undefined for a trait method without a default body. */

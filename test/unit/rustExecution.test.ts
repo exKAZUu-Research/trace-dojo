@@ -9519,6 +9519,23 @@ fn make<C: Container>(c: &C) -> C::Item<i32> { c.wrap(5) }`
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '[5] Some(5) [3]\n' });
 });
 
+test('an empty capture list accepts owned named inputs and detects hidden input lifetimes', () => {
+  const program = rustMain(
+    '    println!("{:?}", len(String::from("abc")));',
+    'fn len(s: String) -> impl std::fmt::Debug + use<> { s.len() }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  const partial = rustMain(
+    '',
+    `struct Text<'a>(&'a str);
+fn len(s: Text) -> impl std::fmt::Debug + use<> { s.0.len() }`
+  );
+  expect(executeProgram('rust', partial)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('use<...>') })],
+  });
+});
+
 test('an associated type definition enforces the bounds of a projection it names', () => {
   const program = rustMain(
     '',

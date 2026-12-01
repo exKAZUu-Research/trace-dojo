@@ -11,6 +11,7 @@ export function checkElidedReturnLifetime(fn: FnDef, ast: FnItem): void {
   checkFnSugarElision(fn.ret, ast.ret?.span ?? ast.span);
   // An argument of `impl Fn() -> &str` is a type parameter with the bound.
   for (const param of fn.params) checkFnSugarBounds(param.bounds, ast.span);
+  if (ast.captureWithoutElided) checkInputCapture(fn, ast.selfParam, ast.captureWithoutElided);
   if (fn.selfMode === 'ref' || fn.selfMode === 'mutRef') return;
   if (lifetimePlaces(fn.ret, true) === 0) return;
   let inputs = 0;
@@ -22,6 +23,13 @@ export function checkElidedReturnLifetime(fn: FnDef, ast: FnItem): void {
       ? '戻り値の型の参照には、ライフタイムを書いてください（引数に参照がないので、借りる元がありません）（E0106）。'
       : '戻り値の型の参照には、ライフタイムを書いてください（引数の参照が1つではないので、どの引数から借りた値を返すのか決まりません）（E0106）。'
   );
+}
+
+function checkInputCapture(fn: FnDef, receiver: FnItem['selfParam'], span: Span): void {
+  const elidedSelf = receiver && receiver.mode !== 'value' && (!receiver.lifetime || receiver.lifetime === "'_");
+  if (elidedSelf || fn.paramTypes.some((type) => lifetimePlaces(type, true) > 0)) {
+    compileError(span, '一部のライフタイムや型引数だけを捕まえる use<...> の境界は、この採点環境では使えません。');
+  }
 }
 
 /** Counts the places for a lifetime in a type: all of them, or only those left out. */

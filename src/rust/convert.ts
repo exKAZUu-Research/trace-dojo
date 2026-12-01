@@ -264,7 +264,8 @@ export class Converter extends ExpressionConverter {
     this.enclosingGenerics = enclosingGenerics;
     const generics = this.generics(node);
     const inScope = [...enclosingGenerics, ...genericNames(generics)];
-    const retType = ret ? this.capturingReturnType(ret, inScope, elidesLifetime(parametersNode, inScope)) : undefined;
+    const output = ret && this.capturingReturnType(ret, inScope);
+    const retType = output?.type;
     return {
       ...(isAsync ? asyncFunction(retType, body, params, selfParam, span) : { ret: retType, body }),
       isAsync,
@@ -276,6 +277,7 @@ export class Converter extends ExpressionConverter {
       vis: this.visibility(node),
       generics,
       selfParam,
+      captureWithoutElided: output?.captureWithoutElided,
       params,
       endRow: node.endPosition.row,
       headerEndRow: bodyNode ? bodyNode.startPosition.row : node.endPosition.row,
@@ -286,17 +288,17 @@ export class Converter extends ExpressionConverter {
    * A function's return type, whose `use<..>` lists must name every generic in scope, as edition 2024 captures them
    * without a list; a list capturing fewer is not supported, as the borrow checker has every lifetime captured.
    */
-  private capturingReturnType(node: Node, inScope: string[], elided: boolean): TypeAst {
+  private capturingReturnType(node: Node, inScope: string[]): { type: TypeAst; captureWithoutElided?: Span } {
     this.captureLists = [];
     const type = this.returnType(node);
     const lists = this.captureLists;
     this.captureLists = undefined;
     for (const { names, span } of lists) {
-      if (inScope.some((name) => !names.includes(name)) || (elided && !names.includes("'_"))) {
+      if (inScope.some((name) => !names.includes(name))) {
         unavailable(span, '一部のライフタイムや型引数だけを捕まえる use<...> の境界');
       }
     }
-    return type;
+    return { type, captureWithoutElided: lists.find(({ names }) => !names.includes("'_"))?.span };
   }
 
   /** A function's return type, which may be `!`, the one place stable Rust lets it be written. */
@@ -947,7 +949,7 @@ export class Converter extends ExpressionConverter {
       node.type === 'crate' ||
       node.type === 'super'
     ) {
-      return { segments: [{ name: this.identifier(node), args: undefined, span }], span };
+      return { segments: [{ name: this.macroNames.written(this.identifier(node)), args: undefined, span }], span };
     }
     if (node.type === 'function_type') unavailable(span, '関数ポインタの型（fn(i32) -> i32）');
     return unavailable(span, `型の書き方（${node.text}）`);
@@ -1074,23 +1076,6 @@ function rejectMisplacedDefaults(node: Node, generics: Generics): void {
 
 function genericNames(generics: Generics): string[] {
   return [...generics.lifetimes, ...generics.params.map(({ name }) => name)];
-}
-
-/**
- * Whether a parameter may elide a lifetime: a reference or `'_`, or a named type, which may have lifetime parameters
- * the syntax does not show (`x: Foo` of `struct Foo<'a>`); only the function's own generics surely have none.
- */
-function elidesLifetime(parameters: Node, generics: string[]): boolean {
-  return (
-    parameters.descendantsOfType('reference_type').some(unnamed) ||
-    parameters.descendantsOfType('type_identifier').some(({ text }) => !generics.includes(text)) ||
-    parameters.descendantsOfType('self_parameter').some((self) => self.text.startsWith('&') && unnamed(self)) ||
-    parameters.descendantsOfType('lifetime').some(({ text }) => text === "'_")
-  );
-}
-
-function unnamed(node: Node): boolean {
-  return !node.namedChildren.some((child) => child.type === 'lifetime');
 }
 
 function bindLifetimes(node: Node, bound: BoundAst): BoundAst {
