@@ -9,7 +9,9 @@ import { resolve, shallow, type Type } from './types';
 import { DONE, type IterValue, type Place, UNIT_VALUE, type Value } from './values';
 
 type ExprOf<K extends Expr['kind']> = Extract<Expr, { kind: K }>;
-type ConditionalEval = (frame: Frame, onMatch: () => void) => boolean;
+const NO_MATCH: unique symbol = Symbol('no match');
+type MatchResult = Value | typeof NO_MATCH;
+type ConditionalEval = (frame: Frame, onMatch: () => MatchResult) => MatchResult;
 
 export function compileIf(c: Compiler, expr: ExprOf<'if'>, asStatement: boolean): Eval {
   const cond = compileCondition(c, expr.cond);
@@ -18,11 +20,8 @@ export function compileIf(c: Compiler, expr: ExprOf<'if'>, asStatement: boolean)
   const otherwise = expr.else && (asStatement ? c.statement(expr.else) : c.value(expr.else));
   return (frame) => {
     frame.runtime.spend();
-    let result: Value = UNIT_VALUE;
-    const matched = cond(frame, () => {
-      result = frame.withinScope(condLocals, () => then(frame));
-    });
-    if (matched) return result;
+    const result = cond(frame, () => frame.withinScope(condLocals, () => then(frame)));
+    if (result !== NO_MATCH) return result;
     return otherwise ? otherwise(frame) : UNIT_VALUE;
   };
 }
@@ -47,8 +46,6 @@ export function compileMatch(c: Compiler, expr: ExprOf<'match'>, asStatement: bo
   };
 }
 
-const NO_MATCH: unique symbol = Symbol('no match');
-
 /** An arm, giving its body's value when its pattern matches and its guard holds, or `NO_MATCH` to try the next. */
 function compileArm(
   c: Compiler,
@@ -69,14 +66,9 @@ function compileArm(
         return frame.withinScope(slots, () => body(frame));
       };
       if (!guard) return run();
-      let result: Value = UNIT_VALUE;
       try {
-        if (
-          guard(frame, () => {
-            result = run();
-          })
-        )
-          return result;
+        const result = guard(frame, run);
+        if (result !== NO_MATCH) return result;
       } finally {
         frame.endScope(slots, false);
       }
@@ -91,21 +83,12 @@ function compileGuard(c: Compiler, conds: Condition[]): ConditionalEval {
     const rest = holds;
     const part = compileCondition(c, cond);
     const slots = cond.kind === 'let' ? c.patternSlots(cond.pattern) : [];
-    holds = (frame, onMatch) => {
-      let held = false;
-      part(frame, () => {
-        held = frame.withinScope(slots, () => rest(frame, onMatch));
-      });
-      return held;
-    };
+    holds = (frame, onMatch) => part(frame, () => frame.withinScope(slots, () => rest(frame, onMatch)));
   }
   return holds;
 }
 
-const finishGuard: ConditionalEval = (_frame, onMatch) => {
-  onMatch();
-  return true;
-};
+const finishGuard: ConditionalEval = (_frame, onMatch) => onMatch();
 
 export function compileLoop(c: Compiler, expr: ExprOf<'loop'>): Eval {
   const body = c.compileBlock(expr.body, true);
@@ -131,14 +114,13 @@ export function compileWhile(c: Compiler, expr: ExprOf<'while'>): Eval {
   return (frame) => {
     for (;;) {
       frame.runtime.spend();
-      let breaks = false;
-      const matched = cond(frame, () => {
-        breaks = frame.withinScope(condLocals, () => {
+      const breaks = cond(frame, () =>
+        frame.withinScope(condLocals, () => {
           stepBinding(frame, row, answered);
           return !!runBody(body, frame, label);
-        });
-      });
-      if (!matched || breaks) return UNIT_VALUE;
+        })
+      );
+      if (breaks === NO_MATCH || breaks === true) return UNIT_VALUE;
     }
   };
 }
@@ -211,9 +193,7 @@ function compileCondition(c: Compiler, cond: Condition): ConditionalEval {
       const result = value(frame);
       // A condition's temporaries (a `RefCell`'s guard) go before its branch runs.
       frame.runtime.releaseGuards(frame, mark);
-      if (!result) return false;
-      onMatch();
-      return true;
+      return result ? onMatch() : NO_MATCH;
     };
   }
   const input = compilePatternInput(c, cond.value, [cond.pattern]);
@@ -221,17 +201,23 @@ function compileCondition(c: Compiler, cond: Condition): ConditionalEval {
   const takeAll = takesWhole(c, cond.value, cond.pattern);
   return (frame, onMatch) => {
     const mark = frame.runtime.liveGuards.length;
-    const { value, place } = input(frame);
+    let kept: Value;
     // Edition 2024 drops the scrutinee's temporaries when the matched branch ends, or before `else` runs.
     try {
-      return frame.runtime.withRoots([place], () => {
-        if (!matcher(frame, value, () => place)) return false;
+      const { value, place } = input(frame);
+      const result = frame.runtime.withRoots([place], () => {
+        if (!matcher(frame, value, () => place)) return NO_MATCH;
         takeAll?.(frame);
-        onMatch();
-        return true;
+        return onMatch();
       });
+      if (result !== NO_MATCH) kept = result;
+      return result;
+    } catch (error) {
+      frame.runtime.noteLeaving(error);
+      if (error instanceof ControlSignal) kept = error.value;
+      throw error;
     } finally {
-      frame.runtime.releaseGuards(frame, mark);
+      frame.runtime.releaseGuards(frame, mark, kept);
     }
   };
 }

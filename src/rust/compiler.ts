@@ -324,19 +324,12 @@ export class Compiler {
    * the value before the temporaries go, as the value is the last of them.
    */
   releasingTemporaries(value: Eval, before?: (frame: Frame, result: Value) => void): Eval {
-    return (frame) => {
-      const mark = frame.runtime.liveGuards.length;
-      try {
-        const result = value(frame);
-        before?.(frame, result);
-        return result;
-      } catch (error) {
-        frame.runtime.noteLeaving(error);
-        throw error;
-      } finally {
-        frame.runtime.releaseGuards(frame, mark);
-      }
-    };
+    if (!before) return scoped(value);
+    return scoped((frame) => {
+      const result = value(frame);
+      before(frame, result);
+      return result;
+    });
   }
 
   // code-gauge-allow functionCognitiveComplexity -- One case per kind of let statement (plain, destructuring, let-else).
@@ -1174,21 +1167,23 @@ function readRef(c: Compiler, expr: ExprOf<'ref'>): Eval {
   return dropsBorrowedTemporary(c, expr.operand, c.read(expr.operand));
 }
 
-/** Runs a block whose variables go when it ends, after the temporaries of its tail (edition 2024). */
-function scoped(run: Eval, declared: number[]): Eval {
+/** Block tails and control-flow values transfer their guards before the ending scope releases its temporaries. */
+function scoped(run: Eval, declared?: number[]): Eval {
   return (frame) => {
     const mark = frame.runtime.liveGuards.length;
-    let result: Value | undefined;
+    let kept: Value;
     try {
-      result = run(frame);
+      const result = run(frame);
+      if (declared) kept = result;
       return result;
     } catch (error) {
       frame.runtime.noteLeaving(error);
-      // A `break` value's temporaries go before the variables, as a tail's do.
-      if (error instanceof ControlSignal) result = error.value;
+      if (error instanceof ControlSignal) kept = error.value;
       throw error;
     } finally {
-      dropInTurn(frame, [() => frame.runtime.releaseGuards(frame, mark, result), () => frame.endScope(declared)]);
+      const release = (): void => frame.runtime.releaseGuards(frame, mark, kept);
+      if (declared) dropInTurn(frame, [release, () => frame.endScope(declared)]);
+      else release();
     }
   };
 }
