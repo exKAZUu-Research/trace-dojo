@@ -1,6 +1,7 @@
-import { normalize } from '../infer';
-import { type BuiltinAdt, type FnDef, shallow } from '../types';
+import { derefOnce } from '../methods';
+import { type BuiltinAdt, type FnDef } from '../types';
 import { CellPlace, EnumValue, FutureValue, PENDING, StructValue, UNIT_VALUE, type Value } from '../values';
+import { pinnedDeref } from './pointers';
 import { call, define, deref, libraryPanic, type NativeContext, placeOf } from './support';
 
 const identity = ([value]: Value[]): Value => value;
@@ -48,15 +49,16 @@ define({
   'Pin<&mut _>::new': identity,
   'Pin<_>::new_unchecked': identity,
   'Pin<_>::into_inner': identity,
-  // A `Pin<&mut T>` holds the reference; a `Pin<Box<T>>`'s place is the box's, which is the value's.
-  'Pin<_>::as_mut': ([pinned], ctx) =>
-    normalize(shallow(ctx.typeArgs[0])).kind === 'ref' ? placeOf(pinned).get() : pinned,
+  'Pin<_>::as_mut': ([pinned], ctx) => pinnedDeref(ctx, pinned, ctx.typeArgs[0], true),
   'Pin<&mut _>::get_mut': identity,
-  'Pin<&mut _>::set': ([pinned, value], ctx) => {
-    const place = placeOf(placeOf(pinned).get());
+  'Pin<_>::set': ([pinned, value], ctx) => {
+    const pointer = ctx.typeArgs[0];
+    ctx.discardedArgs = [1];
+    const place = placeOf(pinnedDeref(ctx, pinned, pointer, true));
     const old = place.get();
     place.set(value);
-    ctx.interp.dropper.drop(old, ctx.typeArgs[0]);
+    ctx.discardedArgs = undefined;
+    ctx.interp.dropper.drop(old, derefOnce(ctx.interp.program, pointer)!.type);
     return UNIT_VALUE;
   },
   'Box<_>::pin': identity,

@@ -867,6 +867,7 @@ function releaseConsumed(ctx: NativeContext, def: FnDef, args: Value[], result: 
 
 /** These natives take ownership of their argument and handle its destructor even when the argument is a closure. */
 const KEEPS_CLOSURE = new Set([
+  'Pin<_>::set',
   'std::thread::spawn',
   'Scope::spawn',
   'std::iter::once',

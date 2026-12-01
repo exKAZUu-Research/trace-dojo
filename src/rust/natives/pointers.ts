@@ -232,7 +232,7 @@ define({
   },
 });
 
-function pinnedDeref(ctx: NativeContext, self: Value, pointer: Type, mutable: boolean): Value {
+export function pinnedDeref(ctx: NativeContext, self: Value, pointer: Type, mutable: boolean): Value {
   const step = derefOnce(ctx.interp.program, pointer);
   if (step?.kind === 'user') {
     const trait = ctx.interp.program.traitDef(mutable ? 'DerefMut' : 'Deref');

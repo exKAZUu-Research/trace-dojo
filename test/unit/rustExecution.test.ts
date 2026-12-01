@@ -9509,6 +9509,21 @@ fn main() { let text = String::from("local"); let _error = std::io::Error::other
   expect(executeProgram('rust', rustMain(text))).toMatchObject({ kind: 'executed', stdout: 'local\n' });
 });
 
+test('replaces and drops the pointee through owned and borrowed Rust pins', () => {
+  const program = `struct D(i32);
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() {
+    let mut pinned = Box::pin(D(1));
+    pinned.set(D(2));
+    pinned.as_mut().set(D(3));
+    println!("{}", pinned.0);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 1\ndrop 2\n3\ndrop 3\n',
+  });
+});
+
 test('diagnoses futures borrowing an async closure’s owned capture before executing it', () => {
   const program = `struct D(String);
 impl D { fn len(&self) -> usize { self.0.len() } }

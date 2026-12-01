@@ -1671,11 +1671,9 @@ pub mod pin {
     impl<P: super::ops::Deref> Pin<P> {
         pub fn into_inner(pin: Pin<P>) -> P where P::Target: super::marker::Unpin;
     }
-    impl<'a, T> Pin<&'a mut T> {
-        pub fn set(&mut self, value: T);
-    }
     impl<P: super::ops::DerefMut> Pin<P> {
         pub fn as_mut(&mut self) -> Pin<&mut P::Target>;
+        pub fn set(&mut self, value: P::Target) where P::Target: Sized;
     }
     pub fn pin_value<T>(value: &mut T) -> Pin<&mut T>;
 }
