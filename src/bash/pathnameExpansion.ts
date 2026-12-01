@@ -59,11 +59,42 @@ function isPatternPart(shell: Shell, part: string): boolean {
 }
 
 function matchesName(shell: Shell, part: string, name: string): boolean {
-  if (name.startsWith('.') && !shell.options.dotglob && !/^(\\)?\./.test(part)) return false;
+  if (name.startsWith('.') && !shell.options.dotglob && !namesLeadingDot(part, shell.options.extglob)) return false;
   return matchesPattern(part, name, shell.runtime.step, {
     extmatch: shell.options.extglob,
     fold: shell.options.nocaseglob,
   });
+}
+
+/**
+ * Whether a pattern part spells out a leading `.`, which a name starting with `.` needs to match: it starts with one,
+ * or, as Bash's `extglob_skipname` checks, it starts with an extended group other than `!(...)` one of whose
+ * alternatives does.
+ */
+function namesLeadingDot(part: string, extglob: boolean): boolean {
+  if (/^(\\)?\./.test(part)) return true;
+  if (!extglob || !/^[*+?@]\(/.test(part)) return false;
+  return groupAlternatives(part.slice(2)).some((alternative) => namesLeadingDot(alternative, extglob));
+}
+
+/** The `|`-separated alternatives of a group whose text after its `(` is `text`, or none when it is not closed. */
+function groupAlternatives(text: string): string[] {
+  const alternatives: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < text.length; index++) {
+    const c = text[index];
+    if (c === '\\') index++;
+    else if (c === '(') depth++;
+    else if (c === '|' && depth === 0) {
+      alternatives.push(text.slice(start, index));
+      start = index + 1;
+    } else if (c === ')') {
+      if (depth === 0) return [...alternatives, text.slice(start, index)];
+      depth--;
+    }
+  }
+  return [];
 }
 
 /**
