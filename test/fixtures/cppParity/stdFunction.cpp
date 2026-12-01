@@ -64,4 +64,7 @@ int main() {
   std::vector<std::function<int()>> callbacks;
   callbacks.emplace_back([] { return 8; });
   std::cout << handlers[1]() << callbacks[0]() << "\n";
+  // Recursion through a std::function costs the program one call level per call, as with clang++.
+  std::function<int(int)> deepCount = [&](int n) { return n == 0 ? 0 : 1 + deepCount(n - 1); };
+  std::cout << deepCount(400) << "\n";
 }

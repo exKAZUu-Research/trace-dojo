@@ -48,6 +48,9 @@ export interface Temporary {
   destroy: (frame: Frame, object: Value) => void;
 }
 
+/** How many frames, of the program's and the library's together, one program frame may stand for at most. */
+const LIBRARY_FRAME_ALLOWANCE = 5;
+
 export class Frame implements TracedFrame {
   readonly slots: Slot[];
   returnValue: Value | Ptr = undefined;
@@ -204,6 +207,8 @@ export class Runtime implements TracedRuntime<Frame> {
   /** The number of delete expressions destroying objects now. */
   deleteDepth = 0;
   readonly frames: Frame[] = [];
+  /** The frames of {@link frames} that run the program's own functions, which the call-depth limit counts. */
+  private programDepth = 0;
   /** The coroutines whose frames are live, by the storage of their promises, which their handles' addresses point to. */
   readonly coroutines = new Map<Store, Coroutine>();
   readonly destroyedCoroutines = new WeakSet<Store>();
@@ -411,7 +416,16 @@ export class Runtime implements TracedRuntime<Frame> {
     self: Ptr | undefined
   ): Frame {
     this.spend();
-    if (this.frames.length >= LIMITS.maxCallDepth) throw new CppRuntimeError('stackOverflow');
+    // The library's C++ source forwards a call through frames of its own (std::function reaches its target through
+    // four), which the program's call depth does not count, as clang++'s inlined libc++ adds none; the total stays
+    // bounded so the host stack never overflows.
+    const isLibraryFrame = fn !== undefined && fn.row < 0;
+    if (
+      (!isLibraryFrame && this.programDepth >= LIMITS.maxCallDepth) ||
+      this.frames.length >= LIBRARY_FRAME_ALLOWANCE * LIMITS.maxCallDepth
+    )
+      throw new CppRuntimeError('stackOverflow');
+    if (!isLibraryFrame) this.programDepth++;
     // A call from the library's code (a negative row) shows as the program's call that ran that code.
     if (callRow !== undefined && callRow < 0)
       callRow = this.frames.findLast((frame) => (frame.callRow ?? 0) >= 0)?.callRow;
@@ -422,6 +436,7 @@ export class Runtime implements TracedRuntime<Frame> {
 
   popFrame(): void {
     const frame = this.frames.pop();
+    if (!(frame?.fn && frame.fn.row < 0)) this.programDepth--;
     if (frame?.fn?.isAtomic) this.steps.completeAtomicCall();
   }
 
