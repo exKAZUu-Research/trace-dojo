@@ -1730,6 +1730,9 @@ export class Compiler extends CoroutineCompiler {
     const { cls } = type;
     if (cls.isNoncopyable || cls.isCopyDeletedByMove) return false;
     const object = isBase ? owner : cls;
+    // A copy constructor declared `= default` copies as the implicit one, which the class's isNoncopyable answers.
+    if (cls.hasDefaultedCopyConstructor)
+      return !cls.destructor || isMemberAccessible(cls.destructor.access, cls, cls, owner, object);
     if (cls.destructor && !isMemberAccessible(cls.destructor.access, cls, cls, owner, object)) return false;
     const sourceIsConst = owner.implicitCopyFromConst || isConstType(type);
     if (this.writtenCopyConstructors(cls).length === 0) return !sourceIsConst || cls.implicitCopyFromConst;
@@ -2298,8 +2301,10 @@ export class Compiler extends CoroutineCompiler {
       constructors.some(takesRvalue) ||
       assignments.some(takesRvalue);
     if (!declaresMove) return;
-    cls.isCopyDeletedByMove = !cls.hasDefaultedCopyConstructor && !constructors.some((fn) => !takesRvalue(fn));
-    cls.isCopyAssignmentDeletedByMove = !cls.hasDefaultedCopyAssignment && !assignments.some((fn) => !takesRvalue(fn));
+    // A copy declared `= delete` is no usable copy either, so the class's moves stay what copies it.
+    const usable = (fn: FunctionInfo): boolean => !takesRvalue(fn) && !fn.isDeleted;
+    cls.isCopyDeletedByMove = !cls.hasDefaultedCopyConstructor && !constructors.some(usable);
+    cls.isCopyAssignmentDeletedByMove = !cls.hasDefaultedCopyAssignment && !assignments.some(usable);
   }
 
   /** The copy or move assignment a class writes, unless it declares its copy assignment `= default`. */
@@ -4103,6 +4108,8 @@ export class Compiler extends CoroutineCompiler {
       }
     }
     if (elements.length === 0) return this.objectInitializer(this.defaultConstructed(type.cls, row, true, direct));
+    // `T{other}` copies an object of the class as `T(other)` does.
+    if (copy && this.copiesImplicitly(type.cls, copy)) return this.copyInitializer(type, copy, row, false);
     const args = single ? [single] : elements.map((element) => this.argument(element));
     const resolved = this.resolveConstructor(type.cls, args, row, true);
     this.checkListConstructor(resolved.fn, direct, row);

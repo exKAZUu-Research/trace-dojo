@@ -46,6 +46,17 @@ struct DefaultedMove {
 struct HoldsDefaultedMove {
   DefaultedMove inner;
 };
+struct WrittenDefault {
+  int v = 1;
+  WrittenDefault() {}
+  WrittenDefault(const WrittenDefault&) = default;
+};
+struct DeletedCopy {
+  int v = 1;
+  DeletedCopy() {}
+  DeletedCopy(const DeletedCopy&) = delete;
+  DeletedCopy(DeletedCopy&& other) : v(other.v + 1) {}
+};
 struct CopyOnly {
   int v = 1;
   CopyOnly() = default;
@@ -112,4 +123,9 @@ int main() {
   HoldsDefaultedMove secondHolder = std::move(firstHolder);
   firstHolder = std::move(secondHolder);
   std::cout << defaultedMoves.size() << holders.size() << "\n";
+  WrittenDefault written;
+  WrittenDefault braced{written};
+  std::vector<DeletedCopy> deletedCopies;
+  for (int i = 0; i < 3; ++i) deletedCopies.emplace_back();
+  std::cout << braced.v << deletedCopies.size() << deletedCopies[2].v << "\n";
 }

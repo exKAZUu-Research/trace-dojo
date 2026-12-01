@@ -3177,11 +3177,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (args.length === 1 && args[0].type.kind === 'class' && args[0].type.cls.isDerivedFrom(cls) && !isBraced) {
       const source = args[0];
       if (source.type.kind === 'class' && source.type.cls === cls && source.isTemporaryObject) return source;
-      if (
-        cls.constructors.every((ctor) => ctor.native !== undefined || !isCopyConstructor(ctor, cls)) ||
-        (cls.hasDefaultedMoveConstructor && isMovable(source))
-      )
-        return this.copyObject(source, cls);
+      if (this.copiesImplicitly(cls, source)) return this.copyObject(source, cls);
     }
     if (cls.constructors.length === 0 && !cls.library) {
       const aggregate = this.parenthesizedAggregate(cls, args, row);
@@ -3254,6 +3250,15 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   protected abstract bracedArrayInitializers(element: Type, list: Syntax): Initializer[];
 
   // new and delete ---------------------------------------------------------------------------------------------------
+
+  /**
+   * Whether copying or moving an object of a class from a source takes the implicit (member-wise) operation: the class
+   * writes no copy or move constructor, or declares the one the source selects `= default`.
+   */
+  copiesImplicitly(cls: ClassInfo, source: Expr): boolean {
+    if (cls.constructors.every((ctor) => ctor.native !== undefined || !isCopyConstructor(ctor, cls))) return true;
+    return isMovable(source) ? cls.hasDefaultedMoveConstructor : cls.hasDefaultedCopyConstructor;
+  }
 
   private newExpression(node: Syntax): Expr {
     if (this.noexceptProbe) this.noexceptProbe.mayThrow = true;
