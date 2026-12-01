@@ -147,12 +147,30 @@ export abstract class StatementBinder extends PatternBinder {
   }
 
   /** Reports CS1654 for a member of a struct that a readonly local, such as a foreach variable, holds. */
-  private reportsReadonlyLocalMember(receiver: BoundExpression, position: Position): boolean {
+  private reportsReadonlyLocalMember(receiver: BoundExpression, position: Position, use = 'assign'): boolean {
     let holder = receiver;
     while (holder.kind === 'field' && isValueType(holder.type)) holder = holder.receiver;
-    if (holder.kind !== 'local' || !holder.local.isReadonly || !isValueType(holder.type)) return false;
-    const reason = holder.local.readonlyReason;
-    this.error(position, 'CS1654', `'${holder.local.name}' のメンバーは '${reason}' であるため変更できません`);
+    if (holder.kind !== 'local' || !isValueType(holder.type)) return false;
+    const { local } = holder;
+    // A `ref readonly` local and an `in` or `ref readonly` parameter refer to a struct that they may not change.
+    if (local.refKind === 'in' && (use === 'ref' || use === 'out')) {
+      this.error(
+        position,
+        'CS8330',
+        `変数 '${local.name}' のメンバーは読み取り専用の変数であるため、ref 値としても out 値としても使用できません`
+      );
+      return true;
+    }
+    if (local.refKind === 'in' && use !== 'initializer') {
+      this.error(
+        position,
+        'CS8332',
+        `変数 のメンバーに割り当てることができません。'${local.name}' は読み取り専用変数であるため、ref 割り当ての右辺として使用することはできません。`
+      );
+      return true;
+    }
+    if (!local.isReadonly) return false;
+    this.error(position, 'CS1654', `'${local.name}' のメンバーは '${local.readonlyReason}' であるため変更できません`);
     return true;
   }
 
@@ -305,7 +323,7 @@ export abstract class StatementBinder extends PatternBinder {
       return;
     }
     this.checkReadonlyField(target.field, context, position, use);
-    if (this.reportsReadonlyLocalMember(target.receiver, position)) return;
+    if (this.reportsReadonlyLocalMember(target.receiver, position, use)) return;
     const holder = target.receiver;
     if (
       (holder.kind === 'field' || holder.kind === 'staticField') &&
@@ -374,7 +392,8 @@ export abstract class StatementBinder extends PatternBinder {
       );
     }
     this.checkAccessorUse(target, property, setter, 'set', position, context);
-    if (target.receiver && this.reportsReadonlyLocalMember(target.receiver, position)) return target as BoundLValue;
+    if (target.receiver && this.reportsReadonlyLocalMember(target.receiver, position, use))
+      return target as BoundLValue;
     const holder = target.receiver ?? extensionReceiverValue(target, setter);
     if (
       holder &&
