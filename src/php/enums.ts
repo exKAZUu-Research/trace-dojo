@@ -135,11 +135,18 @@ export function isEnumBuiltinMethod(cls: PhpClass, method: { cls: PhpClass; fn: 
 }
 
 function enumCases(cls: PhpClass): PhpArray {
-  requireBackedCases(cls);
-  const cases: Value[] = [];
-  for (const constant of cls.consts.values())
-    if (constant.isCase && constant.cls === cls) cases.push(resolveConstant(constant, cls.name, true));
-  return PhpArray.list(cases);
+  // Listing the cases does not check their values for duplicates, as PHP's cases() does not, so a case value that
+  // reads another constant of the enum must not start indexing the cases while this case is being resolved.
+  const nested = buildingCases.has(cls);
+  buildingCases.add(cls);
+  try {
+    const cases: Value[] = [];
+    for (const constant of cls.consts.values())
+      if (constant.isCase && constant.cls === cls) cases.push(resolveConstant(constant, cls.name, true));
+    return PhpArray.list(cases);
+  } finally {
+    if (!nested) buildingCases.delete(cls);
+  }
 }
 
 function enumCaseFor(cls: PhpClass, value: Value, required: boolean): Value {
