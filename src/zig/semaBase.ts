@@ -134,11 +134,19 @@ export interface TExpr {
   readonly valueFacts?: ValueFacts;
   readonly value: Value;
   readonly eval: Eval;
+  readonly comptimeTransfer?: TExpr;
   readonly place?: Place;
   readonly functionAddress?: TExpr;
   readonly span: Span;
   /** The local that the expression names, if it names one directly. */
   readonly local?: LocalBinding;
+}
+
+export class TerminalTypeOperand {
+  constructor(
+    readonly syntax: Expression,
+    readonly operand: TExpr
+  ) {}
 }
 
 export interface LocalBinding {
@@ -696,11 +704,15 @@ export abstract class SemaBase implements SemaApi {
   completeWithTerminalOperand(span: Span, before: readonly TExpr[], terminal: TExpr): TExpr {
     if (before.length === 0) return terminal;
     const evaluators = valueEvaluators([...before, terminal], false);
-    return runtime(terminal.type, (frame) => evaluateHeld(frame, evaluators).at(-1), span);
+    return {
+      ...runtime(terminal.type, (frame) => evaluateHeld(frame, evaluators).at(-1), span),
+      comptimeTransfer: terminal.comptimeTransfer,
+    };
   }
 
   compileType(expression: Expression): Type {
     const compiled = this.comptimeValue(() => this.compile(expression, undefined), expression);
+    if (compiled.type.kind === 'noreturn') throw new TerminalTypeOperand(expression, compiled);
     if (compiled.type.kind !== 'type') {
       this.error(expression, `型が必要ですが、${typeName(compiled.type)} 型の値です。`);
     }

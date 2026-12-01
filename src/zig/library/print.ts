@@ -35,7 +35,7 @@ import {
   isUndefinedMemory,
   NULL,
   Pointer,
-  type Slice,
+  Slice,
   Some,
   storageLocation,
   type Value,
@@ -77,6 +77,7 @@ export function compilePrint(
   comptimeArgs = false
 ): CompiledPrint | TExpr {
   const formatBytes = compileFormatBytes(sema, formatArg, comptimeArgs);
+  if (!(formatBytes instanceof Slice)) return formatBytes;
   const args = comptimeArgs ? sema.compileNativeComptimeArgument(argsArg) : sema.compile(argsArg);
   if (args.type.kind === 'noreturn') return args;
   const deferred = comptimeArgs && !sema.runsAtCompileTime(argsArg);
@@ -139,9 +140,9 @@ export function compilePrint(
   });
 }
 
-function compileFormatBytes(sema: SemaApi, span: Expression, comptimeArgs: boolean): Slice {
-  const compile = (): TExpr => sema.coerce(sema.compile(span, CONST_U8_SLICE), CONST_U8_SLICE, span);
-  const compiled = sema.comptimeValue(compile, span);
+function compileFormatBytes(sema: SemaApi, span: Expression, comptimeArgs: boolean): Slice | TExpr {
+  const compiled = sema.comptimeValue(() => sema.compileValueOperand(span, CONST_U8_SLICE), span);
+  if (compiled.type.kind === 'noreturn') return compiled;
   if (!comptimeArgs) sema.refuseComptimeVarReference(compiled, span);
   if (!compiled.known)
     sema.error(

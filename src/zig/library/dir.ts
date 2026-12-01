@@ -520,9 +520,3 @@ function wholeFileBytes(frame: Frame, target: string, limit: number): Uint8Array
 export function fileDescriptor(value: Value): number {
   return (value as NativeHandle).state.fd as number;
 }
-
-/** The length of an open file in bytes. */
-export function openFileLength(frame: Frame, descriptor: number): bigint {
-  const file = frame.runtime.openFileAt(descriptor);
-  return BigInt(file?.byteLength ?? 0);
-}

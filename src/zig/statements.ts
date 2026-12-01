@@ -27,6 +27,7 @@ import {
   runtime,
   type Scope,
   staticResultOf,
+  TerminalTypeOperand,
   type TExpr,
   UNASSIGNED,
   undefinedValue,
@@ -222,7 +223,14 @@ export abstract class StatementCompiler extends CallCompiler {
 
   override compile(expression: Expression, resultType?: Type): TExpr {
     const destructure = this.destructureResults.get(expression);
-    return this.checkNativeArgument(expression, destructure ? destructure() : super.compile(expression, resultType));
+    let value: TExpr;
+    try {
+      value = destructure ? destructure() : super.compile(expression, resultType);
+    } catch (error) {
+      if (!(error instanceof TerminalTypeOperand)) throw error;
+      value = error.operand;
+    }
+    return this.checkNativeArgument(expression, value);
   }
 
   protected override destructuringPayload(expression: Expression): ((value: TExpr) => TExpr) | undefined {
@@ -317,7 +325,7 @@ export abstract class StatementCompiler extends CallCompiler {
         target.continued = continued;
       }
     }
-    return destination
+    const transfer = destination
       ? this.comptimeJump(jump, destination, span)
       : runtime(
           NORETURN,
@@ -326,6 +334,7 @@ export abstract class StatementCompiler extends CallCompiler {
           },
           span
         );
+    return { ...transfer, comptimeTransfer: transfer };
   }
 
   private evaluateComptimeBlock(compileCode: () => TExpr, span: Span): TExpr {
@@ -653,7 +662,14 @@ export abstract class StatementCompiler extends CallCompiler {
   // Statements ------------------------------------------------------------------------------------------------------
 
   private statement(statement: Statement): Stmt {
-    return this.withComptimeTraceSite(() => this.lowerStatement(statement));
+    return this.withComptimeTraceSite(() => {
+      try {
+        return this.lowerStatement(statement);
+      } catch (error) {
+        if (!(error instanceof TerminalTypeOperand)) throw error;
+        return this.valueStmt(error.operand);
+      }
+    });
   }
 
   private lowerStatement(statement: Statement): Stmt {

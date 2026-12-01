@@ -57,11 +57,17 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'compileError' });
 });
 
-test('a compile-error message can return only from a compiler-executed function', () => {
+test.each([
+  ['[]const u8', '@compileError(try missing);'],
+  ['[]const u8', 'std.debug.print(try missing, .{});'],
+  ['type', '_ = @typeInfo(try missing);'],
+  ['type', '_ = @TypeOf(&@as(try missing, 1));'],
+  ['type', 'const value: (try missing) = 1; _ = value;'],
+])('a terminal comptime operand returns only from a compiler-executed function (%s, %s)', (payload, body) => {
   const program = `const std = @import("std");
 fn check() error{Missing}!void {
-    const missing: error{Missing}![]const u8 = error.Missing;
-    @compileError(try missing);
+    const missing: error{Missing}!${payload} = error.Missing;
+    ${body}
 }
 pub fn main() void {
     const name = comptime result: {
@@ -73,6 +79,22 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
   expect(executeProgram('zig', program.replace('comptime result:', 'result:'))).toMatchObject({
     kind: 'compileError',
+  });
+});
+
+test('an alias cannot query the length of a closed file', () => {
+  const program = `const std = @import("std");
+pub fn main(init: std.process.Init) !void {
+    const file = try std.Io.Dir.cwd().openFile(init.io, "input.txt", .{});
+    const alias = file;
+    std.debug.print("{d}|", .{try alias.length(init.io)});
+    file.close(init.io);
+    std.debug.print("{d}", .{try alias.length(init.io)});
+}`;
+  expect(executeProgram('zig', program, { files: { 'input.txt': 'abc' } })).toMatchObject({
+    kind: 'executed',
+    stderr: '3|',
+    uncaughtException: 'panic: programmer bug caused syscall error: BADF',
   });
 });
 

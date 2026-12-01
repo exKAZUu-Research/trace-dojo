@@ -188,10 +188,10 @@ export class Runtime {
     this.descriptors.delete(descriptor);
   }
 
-  /** The file that a descriptor refers to, when it is open and not a standard stream. */
-  openFileAt(descriptor: number): FileHandle | undefined {
+  fileLength(descriptor: number): bigint {
     const handle = this.openDescriptor(descriptor);
-    return handle instanceof FileHandle ? handle : undefined;
+    if (!handle) throw new ZigPanic('programmer bug caused syscall error: BADF');
+    return handle instanceof FileHandle ? BigInt(handle.byteLength) : 0n;
   }
 
   isOutputDescriptor(descriptor: number): boolean {

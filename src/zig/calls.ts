@@ -24,6 +24,7 @@ import {
   runtime,
   type Scope,
   staticResultOf,
+  TerminalTypeOperand,
   type TExpr,
   valueEvaluators,
 } from './semaBase';
@@ -90,12 +91,12 @@ export abstract class CallCompiler extends ReflectionCompiler {
   protected abstract captureInlineWrites<T>(span: Span, lower: () => T): { result: T; replay?: (frame: Frame) => void };
 
   compileNativeComptimeArgument(expression: Expression): TExpr {
-    const operands = this.nativeArguments?.operands;
-    const checked = operands?.delete(expression);
+    const previous = this.nativeArguments;
+    this.nativeArguments = undefined;
     try {
       return this.compile(expression);
     } finally {
-      if (checked) operands?.set(expression, undefined);
+      this.nativeArguments = previous;
     }
   }
 
@@ -103,14 +104,8 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const scope = this.nativeArguments;
     if (!scope?.operands.has(expression)) return value;
     if (scope.depth === this.context.comptimeDepth) {
-      if (value.type.kind === 'noreturn') {
-        const prefix = scope.receiver ? [scope.receiver] : [];
-        for (const [syntax, operand] of scope.operands) {
-          if (syntax === expression) break;
-          if (operand) prefix.push(operand);
-        }
-        throw new TerminalNativeArgument(this.completeWithTerminalOperand(expression, prefix, value));
-      }
+      if (value.type.kind === 'noreturn')
+        throw new TerminalNativeArgument(this.completeNativeArguments(scope, expression, value));
       scope.operands.set(expression, value);
     }
     this.refuseComptimeVarReference(value, expression, true);
@@ -257,6 +252,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
         expression
       ),
       staticResult: staticResultOf(result),
+      comptimeTransfer: result.comptimeTransfer,
       knownLength: result.knownLength,
       valueFacts: result.valueFacts,
     };
@@ -342,6 +338,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     return {
       ...runtime(result.type, (frame) => evaluateHeld(frame, evaluators).at(-1), span),
       staticResult: staticResultOf(result),
+      comptimeTransfer: result.comptimeTransfer,
       knownLength: result.knownLength,
       valueFacts: result.valueFacts,
     };
@@ -390,22 +387,34 @@ export abstract class CallCompiler extends ReflectionCompiler {
   ): TExpr {
     if (receiver) this.refuseComptimeVarReference(receiver, receiver.span, true);
     const previous = this.nativeArguments;
-    this.nativeArguments = {
+    const scope: NativeArguments = {
       operands: new Map(expression.args.map((arg) => [arg, undefined])),
       receiver,
       depth: this.context.comptimeDepth,
     };
+    this.nativeArguments = scope;
     try {
       const result = native.compileCall(this, { span: expression, args: expression.args, receiver, resultType });
       return result.known
         ? result
         : { ...result, eval: (frame) => copyForFrame(frame, result.eval(frame), result.type) };
     } catch (error) {
-      if (!(error instanceof TerminalNativeArgument)) throw error;
-      return error.operand;
+      if (error instanceof TerminalNativeArgument) return error.operand;
+      if (error instanceof TerminalTypeOperand && scope.operands.has(error.syntax))
+        return this.completeNativeArguments(scope, error.syntax, error.operand);
+      throw error;
     } finally {
       this.nativeArguments = previous;
     }
+  }
+
+  private completeNativeArguments(scope: NativeArguments, syntax: Expression, terminal: TExpr): TExpr {
+    const prefix = scope.receiver ? [scope.receiver] : [];
+    for (const [arg, operand] of scope.operands) {
+      if (arg === syntax) break;
+      if (operand) prefix.push(operand);
+    }
+    return this.completeWithTerminalOperand(syntax, prefix, terminal);
   }
 
   private callPointer(callee: TExpr, fnType: FnType, expression: Invocation, receiver?: TExpr): TExpr {

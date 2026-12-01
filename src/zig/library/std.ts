@@ -23,7 +23,7 @@ import {
 } from '../types';
 import { decodeUtf8 } from '../utf8';
 import { ErrorValue, NativeHandle, Pointer, type Slice, type Value, ZArray, ZStruct } from '../values';
-import { addDirMembers, DIR, FILE_KIND, FILE_STAT, fileDescriptor, openFileLength } from './dir';
+import { addDirMembers, DIR, FILE_KIND, FILE_STAT, fileDescriptor } from './dir';
 import { configureIo, FILE_READER, LIMIT, READER, readerValue } from './files';
 import { ALLOCATOR, allocatorMembers, ARENA_ALLOCATOR, arenaValue, heapNamespace } from './heap';
 import { asyncMember, CANCELABLE, CONCURRENT_ERROR, futureType, GROUP } from './ioAsync';
@@ -309,7 +309,7 @@ function addIoMembers(): void {
           (frame) => {
             const fd = fileDescriptor(file.eval(frame));
             io.eval(frame);
-            return openFileLength(frame, fd);
+            return frame.runtime.fileLength(fd);
           },
           call.span
         );

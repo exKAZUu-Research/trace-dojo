@@ -219,8 +219,15 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       }
       case '@TypeOf': {
         if (args.length === 0) this.error(expression, '@TypeOf には引数が要ります。');
-        const types = args.map((arg) => this.withoutEffects(() => this.compile(arg)));
-        return known(TYPE, types.length === 1 ? types[0].type : this.peerType(types, expression), expression);
+        const operands: TExpr[] = [];
+        for (const arg of args) {
+          const operand = this.compile(arg);
+          if (operand.comptimeTransfer) {
+            return { ...operand.comptimeTransfer, comptimeTransfer: operand.comptimeTransfer };
+          }
+          operands.push(operand);
+        }
+        return known(TYPE, this.peerType(operands, expression), expression);
       }
       case '@panic': {
         const message = this.compileValueOperand(args[0], CONST_U8);
@@ -509,11 +516,6 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   }
 
   protected abstract rootType(): Type;
-
-  /** Analyzes an expression only for its type, as `@TypeOf` does, without running it. */
-  protected withoutEffects<T>(run: () => T): T {
-    return run();
-  }
 
   private compileCastInput<K extends keyof CastTargets>(
     expression: ExpressionOf<'builtinCall'>,
