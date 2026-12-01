@@ -1,7 +1,8 @@
+import { CompileError } from '../../interpreter/diagnostics';
 import { CppRuntimeError } from '../errors';
 import type { Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
-import { type Eval, holdAll } from '../runtime';
+import { type Eval, type Frame, holdAll } from '../runtime';
 import {
   BOOL,
   ClassInfo,
@@ -16,7 +17,7 @@ import {
   unqualified,
   withConst,
 } from '../types';
-import { NULL_PTR, Ptr, type Store } from '../values';
+import { type CObject, NULL_PTR, Ptr, type Store } from '../values';
 import type { BitReferences } from './bitReference';
 import type { IteratorCategory } from './libraryClass';
 import { nativeConstructor } from './support';
@@ -359,4 +360,52 @@ function compareIterators(operator: string, a: Ptr, b: Ptr, isReverse: boolean, 
       return difference >= 0 ? 1 : 0;
     }
   }
+}
+
+/**
+ * Walks from one iterator to another of a class that the program or the library's C++ source defines, with the class's
+ * `!=`, `*`, and prefix `++`, giving what `use` makes of each element; undefined when the class lacks one of them.
+ * The iterators are the by-value parameters of the library function, so the walk advances the first one itself.
+ */
+export function classIteratorWalk(
+  compiler: ExpressionCompiler,
+  type: Type,
+  row: number,
+  use: (element: Expr) => Expr
+): ((frame: Frame, first: unknown, last: unknown) => unknown[]) | undefined {
+  const bases: number[] = [];
+  const [current, end] = [0, 1].map((index): Expr => ({
+    type,
+    isLvalue: true,
+    row,
+    run: (frame) => frame.pending[(bases.at(-1) as number) + index],
+  }));
+  let notEnd: Eval<boolean>;
+  let element: Eval<unknown>;
+  let advance: Eval<unknown>;
+  try {
+    notEnd = compiler.condition(compiler.binary('!=', current, end, row), row);
+    element = use(compiler.unary('*', current, row)).run;
+    advance = compiler.discardedValue(compiler.increment(current, '++', true, row));
+  } catch (error) {
+    if (error instanceof CompileError) return;
+    throw error;
+  }
+  return (frame, first, last) => {
+    const base = frame.pending.length;
+    for (const iterator of [first, last]) frame.pending.push((iterator as CObject).parameterStorage().location(0));
+    bases.push(base);
+    try {
+      const values: unknown[] = [];
+      while (notEnd(frame)) {
+        frame.runtime.spend();
+        values.push(element(frame));
+        advance(frame);
+      }
+      return values;
+    } finally {
+      bases.pop();
+      frame.pending.length = base;
+    }
+  };
 }

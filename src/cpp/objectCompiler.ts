@@ -14,7 +14,7 @@ import {
   SUBSUMPTION,
   unbeaten,
 } from './conversions';
-import { CppException, CppRuntimeError } from './errors';
+import { CppException, CppRuntimeError, unsupported } from './errors';
 import {
   type Expr,
   hasConstantObject,
@@ -727,6 +727,12 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const viable = this.matchingOverloads(candidates, args, object, templateArgs, isFunctionPointer);
     const best = this.chooseOverload(description, viable, row);
     if (best) return best;
+    const iterator = candidates.every((candidate) => candidate.native) ? args.find(isClassIterator) : undefined;
+    if (iterator)
+      return unsupported(
+        row,
+        `${description} に、ポインタとコンテナのイテレータ以外のイテレータ（${typeName(iterator.type)}）を渡すこと`
+      );
     const argTypes = args.map((arg) => (arg.functions ? `関数 ${arg.functions.name}` : typeName(arg.type))).join(', ');
     // The library's C++ source leaves out the standard overloads it does not support.
     const owner = candidates[0]?.owner;
@@ -1295,6 +1301,12 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
 /** Whether an expression designates an object that initialization or assignment from it may move from. */
 export function isMovable(expr: Expr): boolean {
   return (!expr.isLvalue || expr.isXvalue === true) && !isConstType(expr.type);
+}
+
+/** Whether an argument is an iterator of a class that the program or the library's C++ source defines. */
+function isClassIterator(arg: Expr): boolean {
+  const { type } = arg;
+  return type.kind === 'class' && !type.cls.library && type.cls.methods.has('operator++');
 }
 
 /** A new object of a class, whose members its constructor initializes. */

@@ -63,4 +63,9 @@ int main() {
   std::cout << *std::ranges::lower_bound(pairs.begin(), pairs.end(), 2)
             << std::ranges::count(pairs.begin(), pairs.end(), 4) << std::ranges::is_sorted(pairs.begin(), pairs.end())
             << "\n";
+  std::vector<int> picked(evens.begin(), evens.end());
+  auto tenfold = v | std::views::transform([](int n) { return n * 10; });
+  std::string text(tenfold.begin(), tenfold.end());
+  for (int x : tenfold | std::views::reverse) std::cout << x << " ";
+  std::cout << picked.size() << text.size() << "\n";
 }

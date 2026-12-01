@@ -234,7 +234,7 @@ export function adapterClass(
             cls,
             params,
             ([first, last, comparison], { frame }) => {
-              const source = range.read(first, last);
+              const source = range.read(frame, first, last);
               frame.runtime.reserve(source.length);
               const sequence = editor.constructRange(frame, make([]), source);
               return heapify(frame, comparison === undefined ? sequence : keep(frame, sequence, comparison));

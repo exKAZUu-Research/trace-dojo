@@ -36,7 +36,7 @@ import {
 } from '../types';
 import { endLifetime, NULL_PTR, Ptr, Store, type Value } from '../values';
 import { formatFloat } from './formatting';
-import { randomAccessIterator, WRAPPED_POINTER_ITERATOR } from './iterators';
+import { classIteratorWalk, randomAccessIterator, WRAPPED_POINTER_ITERATOR } from './iterators';
 import type { Library } from './registry';
 import {
   addMethod,
@@ -347,11 +347,11 @@ export function stringClass(library: Library): ClassInfo {
     {
       ...nativeConstructor(cls, [], () => {}),
       instantiate: (args) => {
-        const iterator = args.length === 2 ? inputIterator(args, 0) : undefined;
+        const iterator = args.length === 2 ? inputIterator(library.compiler, args, 0) : undefined;
         if (!iterator) return;
         return {
           ...nativeConstructor(cls, [iterator.type, iterator.type], ([first, last], { frame }) =>
-            makeString(frame, rangeBytes(frame, first as Ptr, last as Ptr, iterator))
+            makeString(frame, iterator.bytes(frame, first, last))
           ),
           isTemplate: true,
         };
@@ -396,15 +396,16 @@ export function stringClass(library: Library): ClassInfo {
     addMethod(cls, {
       ...native(name, [], VOID, () => {}),
       instantiate: (args) => {
-        const iterator = args.length === params.length + 2 ? inputIterator(args, params.length) : undefined;
+        const iterator =
+          args.length === params.length + 2 ? inputIterator(library.compiler, args, params.length) : undefined;
         if (!iterator) return;
         const fn = native(
           name,
           [...params, iterator.type, iterator.type],
           ret,
           (callArgs, { self, selfLocation, frame }) => {
-            const [first, last] = callArgs.slice(params.length) as Ptr[];
-            const result = run(self as StringValue, callArgs, rangeBytes(frame, first, last, iterator), frame);
+            const [first, last] = callArgs.slice(params.length);
+            const result = run(self as StringValue, callArgs, iterator.bytes(frame, first, last), frame);
             return ret.kind === 'reference' && result === self ? selfLocation : result;
           },
           { owner: cls }
@@ -841,13 +842,17 @@ function copyCharacters(frame: Frame, length: number, read: (index: number) => V
 
 interface CharacterInputIterator {
   type: Type;
-  element: ArithmeticType;
-  isReverse: boolean;
+  bytes: (frame: Frame, first: unknown, last: unknown) => string;
 }
 
-function inputIterator(args: Expr[], at: number): CharacterInputIterator | undefined {
+function inputIterator(compiler: ExpressionCompiler, args: Expr[], at: number): CharacterInputIterator | undefined {
   const [first, second] = args.slice(at, at + 2).map((arg) => decay(arg.type));
   if (!first || !second || typeKey(first) !== typeKey(second)) return undefined;
+  if (first.kind === 'class' && !first.cls.library) {
+    const row = args[at].row;
+    const walk = classIteratorWalk(compiler, first, row, (element) => compiler.convert(element, CHAR, row));
+    return walk && { type: first, bytes: (frame, a, b) => walk(frame, a, b).map(charOf).join('') };
+  }
   const element =
     first.kind === 'pointer'
       ? first.to
@@ -855,12 +860,13 @@ function inputIterator(args: Expr[], at: number): CharacterInputIterator | undef
         ? first.cls.library.args[0]
         : undefined;
   if (!element || !isArithmetic(element)) return undefined;
-  return { type: first, element, isReverse: first.kind === 'class' && first.cls.library?.isReverse === true };
+  const isReverse = first.kind === 'class' && first.cls.library?.isReverse === true;
+  return { type: first, bytes: (frame, a, b) => rangeBytes(frame, a as Ptr, b as Ptr, element, isReverse) };
 }
 
 const decay = (type: Type): Type => (type.kind === 'array' ? pointerTo(type.of) : unqualified(type));
 
-function rangeBytes(frame: Frame, first: Ptr, last: Ptr, { element, isReverse }: CharacterInputIterator): string {
+function rangeBytes(frame: Frame, first: Ptr, last: Ptr, element: ArithmeticType, isReverse: boolean): string {
   const length = first.rangeLength(last, isReverse);
   if (length === 0) return '';
   const store = first.target();

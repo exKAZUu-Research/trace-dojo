@@ -169,7 +169,10 @@ public:
 
   constexpr filter_view(V base, P pred) : __base(std::move(base)), __pred(std::move(pred)) {}
   constexpr iterator begin() { return iterator(*this, __base.begin()); }
-  constexpr sentinel end() { return sentinel{__base.end()}; }
+  constexpr auto end() {
+    if constexpr (is_same_v<iterator_t<V>, sentinel_t<V>>) return iterator(*this, __base.end());
+    else return sentinel{__base.end()};
+  }
   constexpr V base() const { return __base; }
 };
 
@@ -217,7 +220,10 @@ public:
 
   constexpr transform_view(V base, F f) : __base(std::move(base)), __f(std::move(f)) {}
   constexpr iterator begin() { return iterator(*this, __base.begin()); }
-  constexpr sentinel end() { return sentinel{__base.end()}; }
+  constexpr auto end() {
+    if constexpr (is_same_v<iterator_t<V>, sentinel_t<V>>) return iterator(*this, __base.end());
+    else return sentinel{__base.end()};
+  }
   constexpr auto size() { return ranges::size(__base); }
 };
 

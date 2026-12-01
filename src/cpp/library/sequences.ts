@@ -55,6 +55,7 @@ import {
   truthy,
 } from './elements';
 import {
+  classIteratorWalk,
   elementLocation,
   POINTER_ITERATOR,
   positionOf,
@@ -318,7 +319,7 @@ export function sequenceClass(library: Library, kind: SequenceKind, element: Typ
             cls,
             range.params,
             ([first, last], { frame }) => {
-              const source = range.read(first, last);
+              const source = range.read(frame, first, last);
               reserve(frame, source.length);
               return editor.constructRange(frame, make([]), source);
             },
@@ -355,7 +356,7 @@ interface IteratorRange {
   params: Type[];
   /** Whether the iterators only go forward, as those of the unordered containers do. */
   isForwardOnly: boolean;
-  read: (first: unknown, last: unknown, destination?: SequenceValue) => Source;
+  read: (frame: Frame, first: unknown, last: unknown, destination?: SequenceValue) => Source;
 }
 
 /**
@@ -372,9 +373,11 @@ export function iteratorRange(
   const params = [first, last].map((arg) =>
     arg.type.kind === 'array' ? pointerTo(arg.type.of) : unqualified(arg.type)
   );
-  const [input, end] = params.map((type) => iteratorElement(type));
-  if (!input || !end || !sameType(params[0], params[1])) return;
+  if (!sameType(params[0], params[1])) return;
   const type = params[0];
+  if (type.kind === 'class' && !type.cls.library) return classIteratorRange(compiler, params, element, ops, first.row);
+  const [input, end] = params.map((type) => iteratorElement(type));
+  if (!input || !end) return;
   const proxy = type.kind === 'class' ? type.cls.library?.iteratorReference : undefined;
   const from = proxy ?? input;
   const isReverse = type.kind === 'class' && type.cls.library?.isReverse === true;
@@ -406,7 +409,7 @@ export function iteratorRange(
   return {
     params,
     isForwardOnly: type.kind === 'class' && type.cls.name.startsWith('std::unordered_'),
-    read: (a, b, destination) => {
+    read: (_frame, a, b, destination) => {
       const first = a as Ptr;
       const last = b as Ptr;
       if (
@@ -433,6 +436,31 @@ export function iteratorRange(
         construct: (frame, index, destination) => construct(frame, locate(index), destination),
         isSameType,
       };
+    },
+  };
+}
+
+/** The range between two iterators of a class that the program or the library's C++ source defines. */
+function classIteratorRange(
+  compiler: ExpressionCompiler,
+  params: Type[],
+  element: Type,
+  ops: () => ElementOperations,
+  row: number
+): IteratorRange | undefined {
+  const target = unqualified(element);
+  const walk = classIteratorWalk(compiler, params[0], row, (value) =>
+    elementConstruction(compiler, target, [value], row)
+  );
+  if (!walk) return;
+  return {
+    params,
+    isForwardOnly: false,
+    read: (frame, first, last) => {
+      const { copy, destroy } = ops();
+      const values = walk(frame, first, last) as Value[];
+      if (destroy) for (const object of values) frame.temporaries.push({ object, destroy });
+      return storedSource(values, copy);
     },
   };
 }
@@ -711,7 +739,7 @@ function sequenceMethods(
       types.iterator,
       (self, [at, first, last], frame) => {
         const index = positionOf(self, at);
-        const source = range.read(first, last, self);
+        const source = range.read(frame, first, last, self);
         reserve(frame, source.length);
         editor.insertRange(frame, self, index, source, range.isForwardOnly);
         return self.iteratorLocation(index);
@@ -762,7 +790,7 @@ function sequenceMethods(
     const range = args.length === 2 ? iteratorRange(library.compiler, args, element, ops, 'assign') : undefined;
     if (!range) return;
     return instance('assign', range.params, VOID, (self, [first, last], frame) => {
-      const source = range.read(first, last, self);
+      const source = range.read(frame, first, last, self);
       editor.assignRange(frame, self, source, 'member');
     });
   });
