@@ -26,9 +26,19 @@ export interface FlowDiagnostics {
   lambdaNotAllPathsReturn(delegateType: Type, row: number): void;
   fallsThrough(label: string, isLast: boolean, row: number): void;
   outNotAssigned(local: LocalSymbol, row: number): void;
-  /** A read of a ref struct local whose value an `await` or a `yield return` would have to keep. */
+  /** A use of a ref local or a ref struct local that an `await` or a `yield return` would have to keep. */
   heldAcrossSuspension(local: LocalSymbol, row: number): void;
 }
+
+const SILENT: FlowDiagnostics = {
+  unassigned: () => {},
+  unassignedField: () => {},
+  notAllPathsReturn: () => {},
+  lambdaNotAllPathsReturn: () => {},
+  fallsThrough: () => {},
+  outNotAssigned: () => {},
+  heldAcrossSuspension: () => {},
+};
 
 function union(a: State, b: State): State {
   if (a === 'unreachable' || b === 'unreachable') return 'unreachable';
@@ -106,14 +116,16 @@ export class FlowAnalyzer {
   /** The locals of the function being analyzed, which a call that never returns leaves assigned. */
   private functionLocals: LocalSymbol[] = [];
   /**
-   * The ref struct locals that an `await` or a `yield return` took out of the assigned state, since a suspended
-   * function cannot keep them; a read of one before it is assigned again is an error of its own.
+   * The ref locals and ref struct locals that an `await` or a `yield return` took out of the assigned state, since a
+   * suspended function cannot keep them; a use of one before it is assigned again is an error of its own.
    */
   private readonly suspended = new Set<LocalSymbol>();
+  /** The rows of the uses across a suspension already reported for each local, which a loop's second pass meets again. */
+  private readonly heldRows = new Map<LocalSymbol, Set<number>>();
   /** The states that the `goto`s analyzed so far carry to each label or switch section. */
   private readonly gotoStates = new Map<object, State[]>();
 
-  constructor(private readonly diagnostics: FlowDiagnostics) {}
+  constructor(private diagnostics: FlowDiagnostics) {}
 
   /**
    * Analyzes a method body that starts with its parameters, except `out` ones, assigned, and tells which locals are
@@ -255,22 +267,12 @@ export class FlowAnalyzer {
           const bodyEnd = this.statement(statement.body, constant === false ? 'unreachable' : condition.whenTrue);
           return {
             exit: constant === true ? 'unreachable' : condition.whenFalse,
-            bodyEnd,
+            next: intersectAll(bodyEnd, this.jumps.continues),
           };
         });
       }
       case 'do': {
-        return this.loop(state, (start) => {
-          const bodyEnd = this.statement(statement.body, start);
-          const continueState = intersectAll(bodyEnd, this.jumps.continues);
-          this.jumps.continues = [];
-          const condition = this.condition(statement.condition, continueState);
-          const constant = constantBool(statement.condition);
-          return {
-            exit: constant === true ? 'unreachable' : condition.whenFalse,
-            bodyEnd: 'unreachable',
-          };
-        });
+        return this.doStatement(statement, state);
       }
       case 'for': {
         return this.forStatement(statement, state);
@@ -280,11 +282,25 @@ export class FlowAnalyzer {
         return this.loop(afterCollection, (start) => {
           let bodyStart = assign(start, statement.variable);
           if (statement.deconstruction) bodyStart = this.expression(statement.deconstruction, bodyStart);
-          this.statement(statement.body, bodyStart);
-          return { exit: start, bodyEnd: 'unreachable' };
+          const bodyEnd = this.statement(statement.body, bodyStart);
+          return { exit: start, next: intersectAll(bodyEnd, this.jumps.continues) };
         });
       }
     }
+  }
+
+  private doStatement(statement: Extract<BoundStatement, { kind: 'do' }>, state: State): State {
+    return this.loop(state, (start) => {
+      const bodyEnd = this.statement(statement.body, start);
+      const continueState = intersectAll(bodyEnd, this.jumps.continues);
+      this.jumps.continues = [];
+      const condition = this.condition(statement.condition, continueState);
+      const constant = constantBool(statement.condition);
+      return {
+        exit: constant === true ? 'unreachable' : condition.whenFalse,
+        next: constant === false ? 'unreachable' : condition.whenTrue,
+      };
+    });
   }
 
   private forStatement(statement: Extract<BoundStatement, { kind: 'for' }>, state: State): State {
@@ -300,19 +316,40 @@ export class FlowAnalyzer {
       for (const update of statement.updates) afterUpdates = this.expression(update, afterUpdates);
       return {
         exit: constant === true ? 'unreachable' : condition.whenFalse,
-        bodyEnd: 'unreachable',
+        next: afterUpdates,
       };
     });
   }
 
-  /** Analyzes a loop, whose exits are its condition's false state and its breaks. */
-  private loop(state: State, body: (start: State) => { exit: State; bodyEnd: State }): State {
+  /**
+   * Analyzes a loop, whose exits are its condition's false state and its breaks. A local that a suspension in the body
+   * leaves unassigned on the way back to the loop's start is unassigned there too, which a second pass over the body
+   * reports only as uses across the suspension.
+   */
+  private loop(state: State, body: (start: State) => { exit: State; next: State }): State {
+    const first = this.loopPass(state, body);
+    if (state === 'unreachable') return first.exit;
+    const carried = new Set([...state].filter((local) => this.suspended.has(local) && !isAssigned(first.next, local)));
+    if (carried.size === 0) return first.exit;
+    const diagnostics = this.diagnostics;
+    this.diagnostics = {
+      ...SILENT,
+      heldAcrossSuspension: (local, row) => diagnostics.heldAcrossSuspension(local, row),
+    };
+    try {
+      return this.loopPass(new Set([...state].filter((local) => !carried.has(local))), body).exit;
+    } finally {
+      this.diagnostics = diagnostics;
+    }
+  }
+
+  private loopPass(state: State, body: (start: State) => { exit: State; next: State }): { exit: State; next: State } {
     const saved = this.jumps;
     this.jumps = { breaks: [], continues: [], returns: saved.returns };
-    const { exit } = body(state);
+    const { exit, next } = body(state);
     const breaks = this.jumps.breaks;
     this.jumps = saved;
-    return intersectAll(exit, breaks);
+    return { exit: intersectAll(exit, breaks), next };
   }
 
   private switchStatement(statement: Extract<BoundStatement, { kind: 'switch' }>, state: State): State {
@@ -537,7 +574,9 @@ export class FlowAnalyzer {
       case 'late': {
         return this.arguments(expression.operands, state);
       }
-      case 'refAssign':
+      case 'refAssign': {
+        return assign(this.reference(expression.target, state, expression.row), expression.local);
+      }
       case 'makeRef': {
         return this.reference(expression.target, state, expression.row);
       }
@@ -767,12 +806,12 @@ export class FlowAnalyzer {
     return fields.length > 0 && fields.every((field) => isAssigned(state, this.fieldOf(local, field)));
   }
 
-  /** The state after a suspension, which leaves no ref struct local assigned. */
+  /** The state after a suspension, which leaves no ref local or ref struct local assigned. */
   private suspend(state: State): State {
     if (state === 'unreachable') return state;
     const kept = new Set<LocalSymbol>();
     for (const local of state) {
-      if (isRefLikeType(local.type) && !local.isParameter) this.suspended.add(local);
+      if ((isRefLikeType(local.type) || local.isRefLocal) && !local.isParameter) this.suspended.add(local);
       else kept.add(local);
     }
     return kept;
@@ -781,7 +820,10 @@ export class FlowAnalyzer {
   private read(local: LocalSymbol, state: State, row: number): void {
     if (local.isHidden || isAssigned(state, local)) return;
     if (this.suspended.has(local)) {
-      this.diagnostics.heldAcrossSuspension(local, row);
+      const rows = this.heldRows.get(local) ?? new Set();
+      this.heldRows.set(local, rows);
+      if (!rows.has(row)) this.diagnostics.heldAcrossSuspension(local, row);
+      rows.add(row);
       return;
     }
     if (this.reported.has(local)) return;
@@ -843,6 +885,11 @@ export class FlowAnalyzer {
   }
 
   private assignTarget(target: BoundLValue, state: State): State {
+    if (target.kind === 'local' && target.local.isRefLocal) {
+      // Assigning a ref local writes through the reference, which it uses.
+      this.read(target.local, state, target.row);
+      return state;
+    }
     if (target.kind === 'local') return assign(state, target.local);
     if (target.kind === 'field' && target.receiver.kind === 'local' && isStructLocal(target.receiver.local)) {
       const local = target.receiver.local;
