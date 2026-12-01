@@ -60,6 +60,7 @@ pub fn main() void {
 test.each([
   ['[]const u8', '@compileError(try missing);'],
   ['[]const u8', 'std.debug.print(try missing, .{});'],
+  ['[]const u8', '_ = @hasField(42, try missing);'],
   ['type', '_ = @typeInfo(try missing);'],
   ['type', '_ = @TypeOf(&@as(try missing, 1));'],
   ['type', 'const value: (try missing) = 1; _ = value;'],
@@ -153,6 +154,7 @@ pub fn main() void { check() catch |err| std.debug.print("{s}", .{@errorName(err
 test.each([
   ['struct { u8, u8 }', '.{ "invalid", try missing }'],
   ['struct { struct { u8, u8 }, u8 }', '.{ .{ "invalid", try missing }, 0 }'],
+  ['struct { struct { pair: [2]u8 }, u8 }', '.{ .{ .pair = [2]u8{ "invalid", try missing } }, 0 }'],
 ])('@as converts a completed tuple while a declaration checks each reached element (%s)', (type, literal) => {
   const program = `const std = @import("std");
 const Pair = ${type};

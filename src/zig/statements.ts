@@ -236,11 +236,11 @@ export abstract class StatementCompiler extends CallCompiler {
 
   protected compileExplicitCoercion(expression: Expression, type: Type): TExpr {
     const target = unwrapResult(type);
-    if (target.kind !== 'array' && (target.kind !== 'struct' || !target.isTuple))
+    if (target.kind !== 'array' && target.kind !== 'struct' && target.kind !== 'union')
       return this.compileValueOperand(expression, type);
     const previous = this.aggregateCoercionOperands;
     const operands = new Set(previous);
-    collectPositionalOperands(expression, operands, () => this.spendCompilation());
+    collectAggregateOperands(expression, operands, () => this.spendCompilation());
     this.aggregateCoercionOperands = operands;
     try {
       return this.compileValueOperand(expression, type);
@@ -4696,14 +4696,16 @@ function resultLocationLeaves(expression: Expression, spend: () => void, payload
   return [value];
 }
 
-function collectPositionalOperands(expression: Expression, operands: Set<Expression>, spend: () => void): void {
+function collectAggregateOperands(expression: Expression, operands: Set<Expression>, spend: () => void): void {
   for (const leaf of resultLocationLeaves(expression, spend)) {
     spend();
     if (leaf.kind === 'comptime' || leaf.kind === 'nosuspend') {
-      collectPositionalOperands(leaf.operand, operands, spend);
-    } else if (leaf.kind === 'arrayInit' && !leaf.type) {
+      collectAggregateOperands(leaf.operand, operands, spend);
+    } else if (leaf.kind === 'arrayInit') {
       operands.add(leaf);
-      for (const element of leaf.elements) collectPositionalOperands(element, operands, spend);
+      for (const element of leaf.elements) collectAggregateOperands(element, operands, spend);
+    } else if (leaf.kind === 'structInit') {
+      for (const field of leaf.fields) collectAggregateOperands(field.value, operands, spend);
     }
   }
 }

@@ -2457,7 +2457,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     } else if (resultType) {
       type = unwrapResult(resultType);
     }
-    const deferCoercion = !expression.type && this.aggregateCoercionOperands?.has(expression);
+    const deferCoercion = this.aggregateCoercionOperands?.has(expression);
     if (type?.kind === 'array') {
       const array = type;
       if (deferCoercion)

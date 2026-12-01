@@ -719,10 +719,14 @@ export abstract class SemaBase implements SemaApi {
   }
 
   compileType(expression: Expression): Type {
-    const compiled = this.comptimeValue(() => this.compile(expression, undefined), expression);
+    const compiled = this.comptimeValue(() => this.compile(expression), expression);
     if (compiled.type.kind === 'noreturn') throw new TerminalTypeOperand(expression, compiled);
+    return this.requireTypeOperand(compiled, expression);
+  }
+
+  protected requireTypeOperand(compiled: TExpr, span: Span): Type {
     if (compiled.type.kind !== 'type') {
-      this.error(expression, `型が必要ですが、${typeName(compiled.type)} 型の値です。`);
+      this.error(span, `型が必要ですが、${typeName(compiled.type)} 型の値です。`);
     }
     return compiled.value as Type;
   }

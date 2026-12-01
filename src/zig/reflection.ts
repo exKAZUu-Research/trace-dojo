@@ -424,9 +424,11 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   private containerQueryOperands(expression: ExpressionOf<'builtinCall'>): [Type, string] | TExpr {
     this.builtinArity(expression, 2);
     const [typeSyntax, nameSyntax] = expression.args;
-    const type = this.compileType(typeSyntax);
+    const receiver = this.comptimeValue(() => this.compile(typeSyntax), typeSyntax);
+    if (receiver.type.kind === 'noreturn') return receiver;
     const name = this.comptimeName(nameSyntax);
     if (typeof name !== 'string') return name;
+    const type = this.requireTypeOperand(receiver, typeSyntax);
     if (type.kind !== 'struct' && type.kind !== 'enum' && type.kind !== 'union')
       return this.error(
         typeSyntax,
