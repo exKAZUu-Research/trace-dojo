@@ -464,9 +464,9 @@ class AstChecker {
         if (crossedNamespace && local.category === 'local variable' && !local.isComptime) {
           this.error(span, `変数「${name}」は、型の中の関数からは使えません。`);
         }
-        if (crossedNamespace && local.isComptime && use === 'ref')
+        if (crossedNamespace && local.isComptime && (use === 'ref' || use === 'projection'))
           this.error(span, '型の宣言には、comptime var のアドレスを取り込めません。');
-        if (crossesContainer) this.recordCapture(scope, name, local.isComptime && use === 'projection');
+        if (crossesContainer) this.recordCapture(scope, name);
         if (use === 'discard') local.discardSpan ??= span;
         else local.used = true;
         if (use === 'ref') local.usedAsLvalue = true;
@@ -481,12 +481,10 @@ class AstChecker {
     if (span.quotedName || primitiveType(name) === undefined) this.error(span, `「${name}」は宣言されていません。`);
   }
 
-  private recordCapture(binding: BlockScope, name: string, projected: boolean): void {
+  private recordCapture(binding: BlockScope, name: string): void {
     for (let scope = this.scope; scope && scope !== binding; scope = scope.parent) {
       this.budget.spend();
-      if (scope.kind !== 'namespace' || !scope.container) continue;
-      scope.container.capturedNames?.add(name);
-      if (projected) (scope.container.projectedCaptures ??= new Set()).add(name);
+      if (scope.kind === 'namespace') scope.container?.capturedNames?.add(name);
     }
   }
 
@@ -638,7 +636,7 @@ class AstChecker {
         break;
       }
       case 'unwrap': {
-        this.expression(expression.operand, use === 'ref' ? 'ref' : 'projection');
+        this.expression(expression.operand, use === 'ref' ? 'ref' : 'value');
         break;
       }
       case 'call': {
