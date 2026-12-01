@@ -422,7 +422,7 @@ export abstract class LambdaBinder extends MemberBinder {
     return { result: converted, returnType: inferred };
   }
 
-  /** Reports misplaced `params` parameters and optional parameters, and default values that are no constants. */
+  /** An async lambda's parameters, none of which may be of a ref struct type (CS4012). */
   private checkAsyncLambdaParameters(node: LambdaExpression, parameterTypes: Type[]): void {
     if (!node.isAsync) return;
     for (const [index, parameter] of node.parameters.entries())
@@ -439,6 +439,7 @@ export abstract class LambdaBinder extends MemberBinder {
       );
   }
 
+  /** Reports misplaced `params` parameters and optional parameters, and default values that are no constants. */
   private checkLambdaParameters(node: LambdaExpression, parameterTypes: Type[], outer: BindContext): void {
     this.checkAsyncLambdaParameters(node, parameterTypes);
     let hasOptional = false;
