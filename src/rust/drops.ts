@@ -319,9 +319,11 @@ export class Dropper {
       return;
     }
     channel.receiverDropped = true;
-    dropEach(channel.queue.splice(0).entries(), ([index, message]) => {
-      if (!channel.waitingSends.has(channel.received + index + 1)) this.drop(message, messageType);
-    });
+    const messages = channel.queue.splice(0);
+    for (let index = 0; index < messages.length; index++) {
+      if (channel.waitingSends.has(channel.received + index + 1)) messages[index] = MOVED;
+    }
+    this.dropParts(messages, () => messageType);
   }
 
   private implFor(t: Type & { kind: 'adt' }): ImplDef | undefined {
