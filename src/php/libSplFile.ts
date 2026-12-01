@@ -524,10 +524,13 @@ const fileMethods: NativeMethod[] = [
   {
     signature: 'ftruncate(int $size): bool',
     impl: ({ thisObj, args }) => {
+      const size = n(args[0]);
+      if (size < 0)
+        throwError('ValueError', 'SplFileObject::ftruncate(): Argument #1 ($size) must be greater than or equal to 0');
       const file = fileOf(thisObj);
       if (!file.stream.isSeekable) throwError('LogicException', `Can't truncate file ${stateOf(thisObj).fileName}`);
       if (!file.stream.mode.write) return false;
-      file.stream.truncate(n(args[0]));
+      file.stream.truncate(size);
       return true;
     },
   },
