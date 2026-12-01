@@ -10810,6 +10810,20 @@ pub fn main() void {
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'callee|arg|5' });
 });
 
+test.each(['auto', 'always_inline', 'never_inline'])('@call .%s dispatches an effectful callee once', (mode) => {
+  const source = `const std = @import("std");
+fn callback(n: u8) u8 { std.debug.print("body|", .{}); return n; }
+fn input() u8 { std.debug.print("arg|", .{}); return 4; }
+pub fn main() void {
+    const result = @call(.${mode}, callee: {
+        std.debug.print("callee|", .{});
+        break :callee callback;
+    }, .{input()});
+    std.debug.print("{d}", .{result});
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'callee|arg|body|4' });
+});
+
 test.each(['@call(.compile_time, square, .{read()})', '@call(.compile_time, getSquare(), .{@as(u8, 3)})'])(
   '@call compile_time requires known operands in runtime code (%s)',
   (call) => {

@@ -69,6 +69,8 @@ interface InstantiationOptions {
   inlineCall?: InlineCallAnalysis;
 }
 
+type Invocation = Span & Pick<ExpressionOf<'call'>, 'args' | 'forceInline'>;
+
 interface NativeArguments {
   readonly operands: Map<Expression, TExpr | undefined>;
   readonly receiver?: TExpr;
@@ -175,7 +177,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     if (operand.type.kind === 'noreturn') return operand;
     const forceInline = mode === 'inline';
     const target = forceInline ? this.stageControlOperand(operand) : operand;
-    const ref = target.value as unknown;
+    const ref = staticResultOf(target)?.value;
     const typedInline = ref instanceof FnRef && ref.decl.syntax.inlineMode === 'inline';
     const tupleResult =
       forceInline || typedInline ? this.collectOperandExits(() => this.compile(tupleSyntax)) : undefined;
@@ -207,12 +209,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
       () => lower(known(target.type, targetFact.value, target.span), known(tuple.type, tupleFact.value, tuple.span)),
       span
     );
-    if (target.known && tuple.known) return result;
-    const evaluators = valueEvaluators([target, tuple, result], false);
-    return {
-      ...runtime(result.type, (frame) => evaluateHeld(frame, evaluators).at(-1), span),
-      staticResult: staticResultOf(result),
-    };
+    return target.known && tuple.known ? result : this.evaluateBeforeCall([target, tuple], result, span);
   }
 
   private callTupleValue(
@@ -222,7 +219,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     resultType: Type | undefined,
     forceInline: boolean
   ): TExpr {
-    const [, callee, tupleSyntax] = expression.args;
+    const tupleSyntax = expression.args[2];
     if (tuple.type.kind !== 'struct' || !tuple.type.isTuple)
       return this.error(tupleSyntax, '@call の引数は、.{ 1, 2 } のようなタプルにしてください。');
     if (!staticResultOf(tuple)) this.refuseComptimeVarReference(tuple, tupleSyntax);
@@ -231,10 +228,8 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const calleeSlot = slot === undefined || target.known ? undefined : this.localSlot();
     const source = slot === undefined ? tuple : { ...tuple, eval: (frame: Frame) => frame.slots[slot] };
     const callable = calleeSlot === undefined ? target : { ...target, eval: (frame: Frame) => frame.slots[calleeSlot] };
-    const call: ExpressionOf<'call'> = {
+    const call: Invocation = {
       ...expression,
-      kind: 'call',
-      callee,
       forceInline,
       args: fields.map((field, index) => ({
         row: tupleSyntax.row,
@@ -262,6 +257,8 @@ export abstract class CallCompiler extends ReflectionCompiler {
         expression
       ),
       staticResult: staticResultOf(result),
+      knownLength: result.knownLength,
+      valueFacts: result.valueFacts,
     };
   }
 
@@ -320,16 +317,44 @@ export abstract class CallCompiler extends ReflectionCompiler {
     return { callee: this.resolveDecl(decl, span) };
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Preserves receiver and result contracts when dispatching direct and coerced function calls.
   private callValue(
     callee: TExpr,
     receiver: TExpr | undefined,
-    expression: ExpressionOf<'call'>,
+    expression: Invocation,
     resultType: Type | undefined
   ): TExpr {
     if (callee.type.kind === 'noreturn') return callee;
-    const value = callee.value as unknown;
-    if (callee.known && value instanceof NativeFn) {
+    const value = staticResultOf(callee)?.value;
+    if (value instanceof NativeFn || value instanceof FnRef) {
+      const target = callee.known ? callee : known(callee.type, value, callee.span);
+      const result = this.callStatic(target, value, receiver, expression, resultType);
+      return callee.known ? result : this.evaluateBeforeCall([callee], result, expression);
+    }
+    const type = callee.type;
+    const fnType =
+      type.kind === 'fn' ? type : type.kind === 'pointer' && type.child.kind === 'fn' ? type.child : undefined;
+    if (!fnType) return this.error(expression, `${typeName(type)} 型の値は、呼び出せません。`);
+    return this.callPointer(callee, fnType, expression, receiver);
+  }
+
+  private evaluateBeforeCall(operands: readonly TExpr[], result: TExpr, span: Span): TExpr {
+    const evaluators = valueEvaluators([...operands, result], false);
+    return {
+      ...runtime(result.type, (frame) => evaluateHeld(frame, evaluators).at(-1), span),
+      staticResult: staticResultOf(result),
+      knownLength: result.knownLength,
+      valueFacts: result.valueFacts,
+    };
+  }
+
+  private callStatic(
+    callee: TExpr,
+    value: FnRef | NativeFn,
+    receiver: TExpr | undefined,
+    expression: Invocation,
+    resultType: Type | undefined
+  ): TExpr {
+    if (value instanceof NativeFn) {
       if (
         value.signature &&
         callee.type.kind === 'fn' &&
@@ -343,31 +368,24 @@ export abstract class CallCompiler extends ReflectionCompiler {
         );
       return this.callNative(value, receiver, expression, resultType);
     }
-    if (callee.known && value instanceof FnRef) {
-      const declared = this.declarationType(value.decl, expression);
-      const signature = callee.type.kind === 'pointer' ? callee.type.child : callee.type;
-      if (signature.kind === 'fn' && signature !== declared && declared.genericParams)
-        return this.callDeclaration(value, receiver, expression, resultType, signature);
-      if (callee.type.kind === 'fn' && callee.type !== declared)
-        return this.callPointer(
-          known(callee.type, this.knownFunctionValue(callee, expression), expression),
-          callee.type,
-          expression,
-          receiver
-        );
-      return this.callDeclaration(value, receiver, expression, resultType);
-    }
-    const type = callee.type;
-    const fnType =
-      type.kind === 'fn' ? type : type.kind === 'pointer' && type.child.kind === 'fn' ? type.child : undefined;
-    if (!fnType) return this.error(expression, `${typeName(type)} 型の値は、呼び出せません。`);
-    return this.callPointer(callee, fnType, expression, receiver);
+    const declared = this.declarationType(value.decl, expression);
+    const signature = callee.type.kind === 'pointer' ? callee.type.child : callee.type;
+    if (signature.kind === 'fn' && signature !== declared && declared.genericParams)
+      return this.callDeclaration(value, receiver, expression, resultType, signature);
+    if (callee.type.kind === 'fn' && callee.type !== declared)
+      return this.callPointer(
+        known(callee.type, this.knownFunctionValue(callee, expression), expression),
+        callee.type,
+        expression,
+        receiver
+      );
+    return this.callDeclaration(value, receiver, expression, resultType);
   }
 
   private callNative(
     native: NativeFn,
     receiver: TExpr | undefined,
-    expression: ExpressionOf<'call'>,
+    expression: Invocation,
     resultType: Type | undefined
   ): TExpr {
     if (receiver) this.refuseComptimeVarReference(receiver, receiver.span, true);
@@ -390,7 +408,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     }
   }
 
-  private callPointer(callee: TExpr, fnType: FnType, expression: ExpressionOf<'call'>, receiver?: TExpr): TExpr {
+  private callPointer(callee: TExpr, fnType: FnType, expression: Invocation, receiver?: TExpr): TExpr {
     if (fnType.genericParams)
       this.error(expression, 'ジェネリック関数は、コンパイルのときに決まる場合だけ呼び出せます。');
     this.checkMemoryOperand(callee, expression);
@@ -433,7 +451,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
   private callDeclaration(
     ref: FnRef,
     receiver: TExpr | undefined,
-    expression: ExpressionOf<'call'>,
+    expression: Invocation,
     resultType: Type | undefined,
     signature?: FnType
   ): TExpr {
