@@ -7,7 +7,6 @@ import type { BoundArgument, BoundDeconstructTarget, BoundExpression, BoundLValu
  * suspending executor case by case, and the unsafe ones cannot contain an `await` (CS4004).
  */
 // code-gauge-allow functionNcss -- One case per kind of expression.
-// code-gauge-allow functionCognitiveComplexity -- One case per kind of expression.
 export function operandsOf(expression: BoundExpression): BoundExpression[] {
   switch (expression.kind) {
     case 'field': {
