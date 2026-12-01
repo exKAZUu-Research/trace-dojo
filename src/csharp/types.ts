@@ -771,6 +771,11 @@ export function displayType(type: Type, qualified = false, annotated = false): s
   }
 }
 
+/** A type as the runtime binder's messages name it: with its namespace, and without spaces between type arguments. */
+export function runtimeBinderTypeName(type: Type): string {
+  return displayType(type, true).replaceAll(', ', ',');
+}
+
 export function displayTypeSymbol(
   symbol: TypeSymbol,
   args: Type[] = symbol.allTypeParameters.map((parameter) => parameter.type),

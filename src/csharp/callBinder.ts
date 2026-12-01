@@ -21,6 +21,7 @@ import {
   type NamedType,
   nullableUnderlying,
   type ParameterSymbol,
+  runtimeBinderTypeName,
   sameType,
   specialOf,
   substitute,
@@ -1637,7 +1638,7 @@ export abstract class CallBinder extends OperatorBinder {
     } else {
       this.lastInconvertibleCall =
         description.kind === 'delegate'
-          ? `Delegate '${displayType(candidate.owner, true).replaceAll(', ', ',')}' has some invalid arguments`
+          ? `Delegate '${runtimeBinderTypeName(candidate.owner)}' has some invalid arguments`
           : `The best overloaded method match for '${displayMethodIn(candidate.method, candidate.owner)}' has some invalid arguments`;
       this.error(
         arg.row,
