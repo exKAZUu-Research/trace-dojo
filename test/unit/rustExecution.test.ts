@@ -648,7 +648,7 @@ test('an overloaded compound assignment evaluates the receiver before moving its
     `struct Count(usize);
 impl std::ops::AddAssign<String> for Count { fn add_assign(&mut self, s: String) { self.0 += s.len(); } }`
   );
-  expect(executeProgram('rust', program).kind).toBe('executed');
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
 });
 
 test('chain releases the exhausted end before yielding from the other end', () => {
@@ -671,7 +671,7 @@ test('cycle replaces the current iterator and releases its retained values', () 
     assert!(it.next().is_none()); assert!(it.next().is_none());
     assert_eq!(std::rc::Rc::strong_count(&owner), 3);
     drop(it); assert_eq!(std::rc::Rc::strong_count(&owner), 1);`);
-  expect(executeProgram('rust', program).kind).toBe('executed');
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
 });
 
 test('scan drops its callback captures before its state', () => {
@@ -3584,7 +3584,7 @@ fn main() {
 
 test('C string literals provide static data in constant initializers', () => {
   const program = rustMain('    assert_eq!(TEXT.to_bytes(), b"hello");', 'const TEXT: &std::ffi::CStr = c"hello";');
-  expect(executeProgram('rust', program).kind).toBe('executed');
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
 });
 
 test('a borrowed result elides its lifetime from a pinned receiver', () => {
@@ -3594,11 +3594,11 @@ test('a borrowed result elides its lifetime from a pinned receiver', () => {
 struct S(i32);
 impl S { fn value(self: Pin<&mut Self>) -> &mut i32 { &mut self.get_mut().0 } }`
   );
-  expect(executeProgram('rust', program).kind).toBe('executed');
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
   const twoInputs = program
     .replace('Pin<&mut Self>)', 'Pin<&mut Self>, other: &mut i32)')
     .replace('.value()', '.value(&mut 0)');
-  expect(executeProgram('rust', twoInputs).kind).toBe('executed');
+  expect(executeProgram('rust', twoInputs)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
   expect(executeProgram('rust', twoInputs.replace('&mut self.get_mut().0', 'other')).kind).toBe('compileError');
 });
 
@@ -10117,7 +10117,10 @@ test('a safe callable bound accepts a closure wrapping an unsafe call', () => {
   const run = (body: string): ReturnType<typeof executeProgram> => executeProgram('rust', rustMain(body, items));
   expect(run('call(value);').kind).toBe('compileError');
   expect(run('let ptr: unsafe fn() -> i32 = value; call(ptr);').kind).toBe('compileError');
-  expect(run('let ptr: unsafe fn() -> i32 = value; assert_eq!(call(|| unsafe { ptr() }), 7);').kind).toBe('executed');
+  expect(run('let ptr: unsafe fn() -> i32 = value; assert_eq!(call(|| unsafe { ptr() }), 7);')).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+  });
 });
 
 test('unsafe code reaches raw pointers, mutable statics, unsafe functions, and unions', () => {
