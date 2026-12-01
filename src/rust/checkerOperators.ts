@@ -38,7 +38,7 @@ export function settleBinaries(c: Checker, final: boolean): boolean {
     }
     const left = normalize(shallow(final ? resolve(binary.leftType, true) : binary.leftType));
     // An untyped number on the right takes the left's type, as the one impl for it does.
-    if (!final && (numericOperand(left).kind === 'var' || unknownOperand(right))) {
+    if (!final && (operatorReferent(left).kind === 'var' || unknownOperand(right))) {
       c.pendingBinaries.push(binary);
       continue;
     }
@@ -156,22 +156,16 @@ export function checkBinary(c: Checker, expr: Extract<Expr, { kind: 'binary' }>,
   const left = numericOperand(leftType);
   // rustc picks the impl of an operator on a type not known yet (a closure's parameter) once it is known, and the
   // result's type with it, as the projection `<L as Add<R>>::Output` does.
-  if (left.kind === 'var' && !left.v.literal) {
+  if (unknownOperand(leftType)) {
     return pendingBinary(c, expr, leftType, c.expr(expr.right, undefined));
   }
-  if (op === '+' && (left.kind === 'str' || (normalize(shallow(leftType)).kind === 'ref' && isStrLike(leftType)))) {
-    compileError(
-      expr.opSpan,
-      '&str どうしは + でつなげません（String::from("...") + "..." や format! を使ってください）。'
-    );
-  }
-  const stringAdd = isStringAddition(op, left);
+  const stringAdd = isStringAddition(op, left) || (op === '+' && isStrLike(leftType));
   if (isOverloadable(left) || stringAdd) {
     const rightType = c.expr(expr.right, undefined);
     if (unknownOperand(rightType) && (stringAdd || setOperand(leftType, op))) {
       return pendingBinary(c, expr, leftType, rightType);
     }
-    return overloadedOutput(c, expr, leftType, rightType)!;
+    return overloadedOutput(c, expr, leftType, rightType) ?? badOperands(expr, leftType, rightType);
   }
   if (op === '<<' || op === '>>') return checkShift(c, expr, leftType, left);
   return arithmeticOrBitwise(c, expr, leftType, left);
@@ -244,6 +238,12 @@ function setOperation(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, left:
 }
 
 function badOperands(expr: Extract<Expr, { kind: 'binary' }>, left: Type, right: Type): never {
+  if (expr.op === '+' && isStrLike(left) && isStrLike(right)) {
+    compileError(
+      expr.opSpan,
+      '&str どうしは + でつなげません（String::from("...") + "..." や format! を使ってください）。'
+    );
+  }
   const l = resolve(left);
   const r = resolve(right);
   const lt = normalize(shallow(l));
