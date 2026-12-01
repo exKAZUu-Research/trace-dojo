@@ -44,5 +44,5 @@ int main() {
   }
   Outermost outermost;
   outermost.Both::right = 9;
-  std::cout << outermost.Both::right << outermost.right << outermost.left << outermost.extra << "\n";
+  std::printf("%d%d%d%d\n", outermost.Both::right, outermost.right, outermost.left, outermost.extra);
 }
