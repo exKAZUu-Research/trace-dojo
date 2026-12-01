@@ -2642,14 +2642,16 @@ export class Compiler extends CoroutineCompiler {
   /** Compiles a function's body, binding its parameters to the first slots of its frame. */
   private compileFunction(fn: FunctionInfo, node: Syntax): void {
     if (this.defersBodies && this.defersBody(fn)) {
-      const memberClass = this.memberClass;
+      // The body compiles where the program uses it, but sees the names of where it was defined, so a library body
+      // never sees the program's `using namespace std;`.
+      const defined = { memberClass: this.memberClass, namespace: this.namespace, usesStd: this.usesStd };
       fn.lazyCompile = () => {
-        const saved = this.memberClass;
-        this.memberClass = memberClass;
+        const saved = { memberClass: this.memberClass, namespace: this.namespace, usesStd: this.usesStd };
+        Object.assign(this, defined);
         try {
           this.compileFunctionBody(fn, node);
         } finally {
-          this.memberClass = saved;
+          Object.assign(this, saved);
         }
       };
       return;
@@ -2713,18 +2715,18 @@ export class Compiler extends CoroutineCompiler {
       memberClass: this.memberClass,
       namespace: this.namespace,
       templateScopes: this.templateScopes,
+      usesStd: this.usesStd,
     };
     this.context = new FunctionContext(undefined, undefined, VOID);
     this.memberClass = template.owner;
     this.namespace = template.namespace;
     this.templateScopes = bindings ? [...template.enclosing, bindings.scope] : [...template.enclosing];
+    // The library's C++ source, at negative rows, never sees the program's `using namespace std;`.
+    if ((template.node?.row ?? 0) < 0) this.usesStd = false;
     try {
       return run();
     } finally {
-      this.context = saved.context;
-      this.memberClass = saved.memberClass;
-      this.namespace = saved.namespace;
-      this.templateScopes = saved.templateScopes;
+      Object.assign(this, saved);
     }
   }
 

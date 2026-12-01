@@ -2,6 +2,7 @@
 #include <bitset>
 #include <string>
 #include <stdexcept>
+using namespace std;
 int main() {
   std::bitset<8> a(5), b("1100");
   std::cout << a << " " << b << " " << (a | b) << " " << (a & b) << " " << (a ^ b) << " " << ~a << "\n";
