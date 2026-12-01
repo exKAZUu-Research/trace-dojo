@@ -9208,6 +9208,15 @@ fn main() {}`;
   });
 });
 
+test('trait matching expands input aliases before classifying a returned lifetime', () => {
+  const program = `type Marker<'a> = ();
+trait T { fn f<'a>(&self, _: Marker<'a>) -> &'a str; }
+struct S;
+impl T for S { fn f<'b>(&self, _: ()) -> &'b str { "ok" } }
+fn main() { println!("{}", S.f(())); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+});
+
 test('exported macro imports respect named and textual shadowing', () => {
   const program = `mod a {
     use crate::show as alias;

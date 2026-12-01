@@ -2,7 +2,7 @@ import type { ExecutionBudget } from '../interpreter/limits';
 import type { ImplItem, SelfParam } from './ast';
 import { lifetimeOutlives } from './boundOutlives';
 import { compileError, lowerType, type Module, type TypeScope } from './items';
-import { type FnDef, sameType, type TraitDef, typeToString } from './types';
+import { childTypes, type FnDef, sameType, type TraitDef, type Type, typeToString } from './types';
 
 export function checkMethodQualifiers(fn: FnDef, decl: FnDef, trait: TraitDef, budget: ExecutionBudget): void {
   const span = fn.ast!.span;
@@ -24,8 +24,8 @@ export function checkMethodQualifiers(fn: FnDef, decl: FnDef, trait: TraitDef, b
 function checkMethodLifetimeBounds(fn: FnDef, decl: FnDef, trait: TraitDef, budget: ExecutionBudget): void {
   const actual = fn.ast?.generics;
   const declared = decl.ast?.generics;
-  const actualBinders = fn.ast?.earlyBoundLifetimes ?? [];
-  const declaredBinders = decl.ast?.earlyBoundLifetimes ?? [];
+  const actualBinders = earlyBoundLifetimes(fn, budget);
+  const declaredBinders = earlyBoundLifetimes(decl, budget);
   if (actualBinders.length !== declaredBinders.length) {
     compileError(
       fn.ast!.span,
@@ -48,6 +48,29 @@ function checkMethodLifetimeBounds(fn: FnDef, decl: FnDef, trait: TraitDef, budg
       `メソッド ${fn.name} のライフタイム境界は、トレイト ${trait.name} の宣言より厳しいです（E0276）。`
     );
   }
+}
+
+export function earlyBoundLifetimes(fn: FnDef, budget: ExecutionBudget): string[] {
+  const uses = fn.ast?.lifetimeUses;
+  if (!uses || !fn.ast) return [];
+  if (uses.output.length === 0) return uses.bounds;
+  const inputs = inputLifetimes(fn, budget);
+  const bound = new Set(uses.bounds);
+  for (const name of uses.output) if (!inputs.has(name)) bound.add(name);
+  return fn.ast.generics.lifetimes.filter((name) => bound.has(name));
+}
+
+function inputLifetimes(fn: FnDef, budget: ExecutionBudget): Set<string | undefined> {
+  const inputs = new Set<string | undefined>([fn.ast?.selfParam?.lifetime]);
+  const types = new Set<Type>(fn.paramTypes);
+  for (const type of types) {
+    budget.spend();
+    if (type.kind === 'adt' && type.def.projection) continue;
+    if (type.kind === 'ref' || type.kind === 'dyn') inputs.add(type.lifetime);
+    if (type.kind === 'adt') for (const name of type.lifetimes ?? []) inputs.add(name);
+    for (const child of childTypes(type)) types.add(child);
+  }
+  return inputs;
 }
 
 function acceptsReceiverLifetime(fn: FnDef, decl: FnDef, trait: TraitDef): boolean {

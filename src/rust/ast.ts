@@ -83,7 +83,7 @@ export type BoundAst =
   | { kind: 'fn'; trait: 'Fn' | 'FnMut' | 'FnOnce'; params: TypeAst[]; ret: TypeAst | undefined; span: Span };
 
 export interface FnItem {
-  earlyBoundLifetimes?: string[];
+  lifetimeUses?: { bounds: string[]; output: string[] };
   kind: 'fn';
   isConst?: boolean;
   isUnsafe?: boolean;
