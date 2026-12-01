@@ -562,11 +562,11 @@ function isCompoundAssignmentPrefix(prefix: string): boolean {
 
 type WordContext = 'command' | 'declaration' | 'argument';
 
-/** Whether a compound command starts at `index`, past blanks, which makes the word before it a coprocess's name. */
+/** Whether a compound command starts at `index`, past blanks and line continuations, which makes the word before it a coprocess's name. */
 function startsCompoundCommand(source: string, index: number): boolean {
-  return /^[ \t]*(?:[{(]|\[\[|(?:if|while|until|for|case|select)(?![^\s;&|<>()]))/.test(
-    source.slice(index, index + 16)
-  );
+  const compound = /(?:[ \t]|\\\n)*(?:[{(]|\[\[|(?:if|while|until|for|case|select)(?![^\s;&|<>()]))/y;
+  compound.lastIndex = index;
+  return compound.test(source);
 }
 
 /** The names through which `shopt` runs, which a function of the same name would take the call from. */
