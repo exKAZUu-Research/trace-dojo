@@ -570,6 +570,10 @@ export abstract class StatementCompiler extends CallCompiler {
       case 'slice': {
         return this.comptimeVariableOf(target.object);
       }
+      case 'builtinCall': {
+        if (target.name === '@field' && target.args.length === 2) return this.comptimeVariableOf(target.args[0]);
+        return undefined;
+      }
       case 'paren':
       case 'deref': {
         return this.comptimeVariableOf(target.operand);
