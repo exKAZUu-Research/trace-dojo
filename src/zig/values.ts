@@ -81,9 +81,10 @@ export function storageOverlaps(
 }
 
 export function storageByteLocation(target: Slots, index: number, stride: number): { storage: object; index: number } {
-  const slots = target.slots;
-  const location = storageLocation(slots, index);
-  return storageLocations.has(slots) ? location : { storage: location.storage, index: location.index * stride };
+  const slots = storageAliases.get(target.slots) ?? target.slots;
+  return (
+    storageLocations.get(slots)?.(index) ?? arrayByteLocation(slots, index) ?? { storage: slots, index: index * stride }
+  );
 }
 
 export function storageLocation(storage: object, index: number): { storage: object; index: number } {
@@ -98,6 +99,12 @@ const arrayLocations = new WeakMap<
   object,
   { start: number; stride: number; origin: { storage: object; index: number } }
 >();
+
+function arrayByteLocation(slots: object, index: number): { storage: object; index: number } | undefined {
+  const array = arrayLocations.get(slots);
+  if (!array) return undefined;
+  return { storage: array.origin.storage, index: array.origin.index + (index - array.start) * array.stride };
+}
 
 export function registerPointerLocation(
   storage: object,
@@ -367,14 +374,15 @@ export class Pointer {
     return new Pointer(this.target, this.index, parent.fieldLocation(offset));
   }
 
+  enclosingAggregateLocation(): { storage: object; index: number } | undefined {
+    return this.aggregateOrigin ?? arrayByteLocation(this.target.slots, this.index);
+  }
+
   private aggregateLocation(): { storage: object; index: number } {
     const slots = this.target.slots;
     if (storageLocations.has(slots) || pointerLocations.has(slots)) return this.storageLocation();
-    const array = arrayLocations.get(slots);
-    if (array) {
-      const { storage, index } = array.origin;
-      return { storage, index: index + (this.index - array.start) * array.stride };
-    }
+    const array = arrayByteLocation(slots, this.index);
+    if (array) return array;
     const location = this.slotLocation();
     let fields = aggregateLocations.get(location.storage);
     if (!fields) {
@@ -506,8 +514,10 @@ export function isUndefinedMemory(value: Value): boolean {
 export function arrayPointerView(value: Pointer, type: Extract<Type, { kind: 'array' }>, stride: number): ZArray {
   if (isUndefinedMemory(value)) return new ZArray(UNDEFINED_MEMORY.slots, 0, type.length, type.sentinel !== undefined);
   const array = value.load() as ZArray;
-  if (stride !== 0 && hasAggregateStorage(type.child) && !arrayLocations.has(array.slots))
-    arrayLocations.set(array.slots, { start: array.offset, stride, origin: value.fieldLocation(0) });
+  if (stride !== 0 && !storageLocations.has(array.slots) && !arrayLocations.has(array.slots)) {
+    const origin = hasAggregateStorage(type.child) ? value.fieldLocation(0) : value.enclosingAggregateLocation();
+    if (origin) arrayLocations.set(array.slots, { start: array.offset, stride, origin });
+  }
   return array;
 }
 
