@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Pattern lowering, specialization and witnesses share the private pattern representation.
 import { type ExecutionBudget, ExecutionLimitError } from '../interpreter/limits';
 import type { Annotations } from './annotations';
 import type { Pattern } from './ast';
@@ -126,15 +127,9 @@ export function endValue(end: Pattern, annotations: Annotations): bigint | undef
 function lowerSlice(pattern: Extract<Pattern, { kind: 'slice' }>, annotations: Annotations): Pat {
   const elems = pattern.elems.map((elem) => lowerPattern(elem, annotations));
   const rest = pattern.restIndex;
-  let t = normalize(shallow(pattern.ty ?? { kind: 'tuple', elems: [] }));
-  while (t.kind === 'ref') t = normalize(shallow(t.target));
   if (rest === undefined) return { kind: 'slice', prefix: elems, suffix: [], variable: false };
   const prefix = elems.slice(0, rest);
   const suffix = elems.slice(rest + 1);
-  if (t.kind === 'array') {
-    const fill = Array.from({ length: Math.max(0, t.len - prefix.length - suffix.length) }, () => ANY);
-    return { kind: 'slice', prefix: [...prefix, ...fill, ...suffix], suffix: [], variable: false };
-  }
   return { kind: 'slice', prefix, suffix, variable: true };
 }
 
@@ -257,7 +252,7 @@ function useful(rows: Pat[][], vector: Pat[], types: Type[], budget: ExecutionBu
   if (ignored > 0) {
     const rowsAfter = rows.map((row) => row.slice(ignored));
     const witness = useful(rowsAfter, vector.slice(ignored), types.slice(ignored), budget, depth + 1);
-    return witness && [...types.slice(0, ignored).map(wildcardWitness), ...witness];
+    return witness && [...types.slice(0, ignored).map((type) => wildcardWitness(type, budget)), ...witness];
   }
   const expanded = rows.flatMap(expandRow);
   const [head, ...rest] = vector;
@@ -326,13 +321,19 @@ function isEmptyType(type: Type): boolean {
 }
 
 /** The witness `useful` gives for a wildcard column that no row constrains. */
-function wildcardWitness(type: Type): Pat {
+function wildcardWitness(type: Type, budget: ExecutionBudget): Pat {
   if (rangeDomain(type)) return ANY;
   const elem = sliceElementType(type);
   if (elem) {
     const length = arrayLength(type);
     if (length === undefined) return { kind: 'slice', prefix: [], suffix: [], variable: true };
-    return { kind: 'slice', prefix: Array.from({ length }, () => wildcardWitness(elem)), suffix: [], variable: false };
+    budget.spend(length);
+    return {
+      kind: 'slice',
+      prefix: Array.from({ length }, () => wildcardWitness(elem, budget)),
+      suffix: [],
+      variable: false,
+    };
   }
   const first = constructorsOf(type)?.[0];
   return first ? { kind: 'ctor', ctor: first.ctor, args: first.types.map(() => ANY) } : ANY;
@@ -456,6 +457,7 @@ function usefulInSlices(
       pattern.variable
         ? pattern.prefix.length + pattern.suffix.length <= length
         : !orLonger && pattern.prefix.length === length;
+    budget.spend(length * (rows.length + 2));
     const elements = (pattern: Pat): Pat[] => {
       if (pattern.kind !== 'slice') return Array.from({ length }, () => ANY);
       const fill = Array.from({ length: length - pattern.prefix.length - pattern.suffix.length }, () => ANY);
@@ -527,10 +529,7 @@ function describe(pattern: Pat, type: Type): string {
   while (t.kind === 'ref') t = normalize(shallow(t.target));
   if (pattern.kind === 'range') return describeRange(pattern, t);
   if (pattern.kind === 'slice') {
-    const elem = sliceElementType(t) ?? t;
-    const show = (part: Pat): string => describe(part, elem);
-    const parts = [...pattern.prefix.map(show), ...(pattern.variable ? ['..'] : []), ...pattern.suffix.map(show)];
-    return `[${parts.join(', ')}]`;
+    return describeSlice(pattern, sliceElementType(t) ?? t);
   }
   if (pattern.kind !== 'ctor') return '_';
   if (pattern.ctor === 'true' || pattern.ctor === 'false') return pattern.ctor;
@@ -550,6 +549,12 @@ function describe(pattern: Pat, type: Type): string {
     return name;
   }
   return '_';
+}
+
+function describeSlice(pattern: Extract<Pat, { kind: 'slice' }>, elem: Type): string {
+  const show = (part: Pat): string => describe(part, elem);
+  const parts = [...pattern.prefix.map(show), ...(pattern.variable ? ['..'] : []), ...pattern.suffix.map(show)];
+  return `[${parts.join(', ')}]`;
 }
 
 function describeRange(pattern: Extract<Pat, { kind: 'range' }>, type: Type): string {
