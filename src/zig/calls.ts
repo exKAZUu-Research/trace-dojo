@@ -269,7 +269,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     // counts against the branch quota.
     const declaredResult = this.declarationType(ref.decl, expression).returnType;
     const implicitComptime = declaredResult !== ANYTYPE && this.requiresComptime(declaredResult, expression);
-    const atCompileTime =
+    let atCompileTime =
       implicitComptime ||
       ((this.context.comptimeDepth > 0 || this.analyzedFunction()?.atCompileTime === true) &&
         this.compileTimeAnalyses < MAX_COMPILE_TIME_ANALYSIS_DEPTH);
@@ -299,6 +299,12 @@ export abstract class CallCompiler extends ReflectionCompiler {
         );
       args.push(bound);
     }
+    if (!atCompileTime && declaredResult === ANYTYPE && this.specializationRequiresComptime(ref, args, expression)) {
+      atCompileTime = true;
+      for (const [index, arg] of args.entries()) {
+        if (!arg.known) args[index] = this.comptimeValue(() => arg, arg.span);
+      }
+    }
     const argTypes = args.map((arg) => arg.type);
     void resultType;
     for (const [index, arg] of args.entries()) {
@@ -319,6 +325,18 @@ export abstract class CallCompiler extends ReflectionCompiler {
       expression
     );
     return this.requiresComptime(instance.returnType, expression) ? this.comptimeCall(ref, instance, args, call) : call;
+  }
+
+  private specializationRequiresComptime(ref: FnRef, args: readonly TExpr[], span: Span): boolean {
+    const { decl } = ref;
+    const values = args.map((arg, index) => this.comptimeArgument(arg, decl.syntax.params[index].isComptime));
+    const result = this.inParameterScope(
+      decl,
+      args.map((arg) => arg.type),
+      () => this.compileType(decl.syntax.returnType),
+      values
+    );
+    return this.requiresComptime(result, span);
   }
 
   private comptimeCall(ref: FnRef, instance: FunctionInstance, args: readonly TExpr[], call: TExpr): TExpr {
@@ -407,7 +425,6 @@ export abstract class CallCompiler extends ReflectionCompiler {
     }
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Checks each parameter's syntax as Zig's Sema does for a declaration.
   /**
    * A function's parameter types, with anytype for a generic one; the types they declare, for `@typeInfo`; and the
    * names of the generic ones, which make the types that use them generic too.

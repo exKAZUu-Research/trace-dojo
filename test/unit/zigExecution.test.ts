@@ -10061,14 +10061,17 @@ pub fn main() void {
 test('implicit comptime type calls share their result across annotations and declarations', () => {
   const program = `const std = @import("std");
 fn Box(n: usize) type { return struct { items: [n]u8 }; }
+fn Array(comptime T: type, n: usize) T { return [n]u8; }
 fn size() usize { return 2; }
 const Pair = Box(2);
 fn count(box: Box(size())) usize { return box.items.len; }
 pub fn main() void {
     const pair: Pair = .{ .items = .{ 8, 9 } };
-    std.debug.print("{}|{}", .{count(pair), Pair == Box(2)});
+    const ArrayType = Array(type, size());
+    const array: ArrayType = .{ 1, 2 };
+    std.debug.print("{}|{}|{}", .{count(pair), Pair == Box(2), array.len});
 }`;
-  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '2|true' });
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '2|true|2' });
 });
 
 test('a comptime break can supply the result of an enclosing labeled block', () => {
