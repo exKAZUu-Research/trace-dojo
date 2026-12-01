@@ -78,9 +78,7 @@ export function intoIterItem(type: Type): Type | undefined {
       return t.args[0];
     }
     case 'Box': {
-      // `Box<[T]>` iterates its elements by value, and `Box<I>` of an iterator is one (`impl Iterator for Box<I>`).
-      const content = normalize(shallow(t.args[0]));
-      return content.kind === 'slice' ? content.elem : iteratorItem(content);
+      return boxedElement(t) ?? iteratorItem(normalize(shallow(t.args[0])));
     }
     case 'Range':
     case 'RangeInclusive':
@@ -91,6 +89,12 @@ export function intoIterItem(type: Type): Type | undefined {
       return undefined;
     }
   }
+}
+
+function boxedElement(t: Type): Type | undefined {
+  if (t.kind !== 'adt' || t.def.builtin !== 'Box') return undefined;
+  const content = normalize(shallow(t.args[0]));
+  return content.kind === 'slice' || content.kind === 'array' ? content.elem : undefined;
 }
 
 function borrowedIterItem(type: Extract<Type, { kind: 'ref' }>): Type | undefined {
@@ -125,9 +129,8 @@ function borrowedCollectionItem(target: Extract<Type, { kind: 'adt' }>, mutable:
       return ref(target.args[0], mutable);
     }
     case 'Box': {
-      // `&Box<[T]>` iterates its elements by reference, as its slice does.
-      const content = normalize(shallow(target.args[0]));
-      return content.kind === 'slice' ? ref(content.elem, mutable) : undefined;
+      const elem = boxedElement(target);
+      return elem && ref(elem, mutable);
     }
     case 'HashSet':
     case 'BTreeSet':
@@ -156,7 +159,8 @@ export function intoIterShape(program: Program, type: Type): Type | undefined {
   const dynamic = dynIteratorTarget(t);
   if (dynamic) return program.shapeType('DynIteratorShape', [dynamic]);
   if (boundedType(t)) return iterationBound(t) && adt(program.adtDef('IntoShape'), [t]);
-  if (t.kind === 'array') return program.shapeType('ArrayIntoIterShape', [t.elem]);
+  const elem = t.kind === 'array' ? t.elem : boxedElement(t);
+  if (elem) return program.shapeType('ArrayIntoIterShape', [elem]);
   if (isUserIterator(t)) return program.shapeType('UserIterShape', [t]);
   const receiver = t.kind === 'ref' ? normalize(shallow(t.target)) : t;
   if (receiver.kind === 'adt' && receiver.def.builtin === 'Receiver') return program.shapeType('ReceiverShape');
@@ -179,7 +183,7 @@ export function intoIterShape(program: Program, type: Type): Type | undefined {
 
 function borrowedIterShape(program: Program, type: Type, mutable: boolean): Type | undefined {
   const target = normalize(shallow(type));
-  if (target.kind === 'array' || target.kind === 'slice') {
+  if (target.kind === 'array' || target.kind === 'slice' || boxedElement(target)) {
     return program.shapeType(mutable ? 'SliceIterMutShape' : 'SliceIterShape');
   }
   if (target.kind !== 'adt') return undefined;
