@@ -3147,11 +3147,11 @@ export abstract class StatementCompiler extends CallCompiler {
             frame.slots[binding.slot] = payloadPointer ? payloadPointer(source, value) : source;
           };
         } else {
-          const value = knownOperand?.value;
-          const knownValue = capturePayload && knownOperand ? (value as ZUnion).slots[0] : value;
+          const fact = knownOperand ?? (capturePayload ? undefined : tagValue);
+          const knownValue = capturePayload && fact ? (fact.value as ZUnion).slots[0] : fact?.value;
           const binding = {
             ...this.newLocal(capture.name, captureType, true),
-            known: knownOperand !== undefined,
+            known: fact !== undefined,
             value: knownValue,
           };
           locals.set(capture.name, binding);
@@ -3208,7 +3208,11 @@ export abstract class StatementCompiler extends CallCompiler {
       >();
       for (const key of keys) {
         this.compilationBudget.spend();
-        const tagValue = known(tagType, key as Value, each);
+        const tagValue = known(
+          tagType,
+          tagType.kind === 'error_set' ? ErrorValue.of(key as string) : (key as Value),
+          each
+        );
         inline.set(key, compileBody(captureFor([key]), tagValue, union ? alignmentFor([key]) : undefined));
       }
       const first = inline.values().next().value;
