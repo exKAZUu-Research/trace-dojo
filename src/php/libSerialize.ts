@@ -158,7 +158,9 @@ class Failure {}
 
 defineFunction('unserialize(string $data, array $options = []): mixed', ({ args }) => {
   const data = args[0] as string;
-  const allowed = allowedClasses((args[1] as PhpArray | undefined) ?? new PhpArray());
+  const options = (args[1] as PhpArray | undefined) ?? new PhpArray();
+  if (options.has('max_depth')) throw new UnsupportedFeatureError('unserialize の max_depth');
+  const allowed = allowedClasses(options);
   if (data.length === 0) return false;
   const parser = new Unserializer(data, allowed);
   let result: Value;
