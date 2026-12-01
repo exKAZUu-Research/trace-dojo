@@ -114,17 +114,6 @@ export function executeDeclarationCommand(
       assignsAnswer: false,
       lastArgText: prepared.initialLastArg,
     };
-    if (listsFunctionNames(builtin, prepared.options)) {
-      const names = prepared.operandArgs.map((arg) => operandText(shell, arg));
-      if (shell.options.xtrace) traceWords(shell, [builtin, ...optionWords, ...names]);
-      const printsDeclarations = prepared.options.set.has('p');
-      // Bash sets `$_` even when the redirections or the listing fail.
-      shell.store.lastArgument = names.at(-1) ?? optionWords.at(-1) ?? state.lastArgText;
-      return {
-        status: withRedirects(() => printFunctionNames(shell, names, printsDeclarations)),
-        assignsAnswer: false,
-      };
-    }
     if (hasValidBuiltinContext(shell, builtin, prepared.options)) {
       rejectUnsupportedDeclarationOptions(
         builtin,
@@ -239,18 +228,6 @@ function applyBuiltinImpliedFlags(builtin: string, options: ParsedOptions): void
   }
 }
 
-/** Whether a declaration is `declare -F` or `typeset -F`, which prints the names of functions. */
-function listsFunctionNames(builtin: string, options: ParsedOptions): boolean {
-  return (
-    (builtin === 'declare' || builtin === 'typeset') &&
-    options.invalidOption === undefined &&
-    options.set.has('F') &&
-    // Other attributes with `-F` give the functions those attributes instead of listing them.
-    [...options.set].every((flag) => flag === 'F' || flag === 'p' || flag === 'g') &&
-    options.unset.size === 0
-  );
-}
-
 /** The trace of a declaration waiting for its compound operands to print first. */
 const pendingTraces = new WeakMap<Shell, { words: string[]; compounds: number }>();
 
@@ -285,28 +262,6 @@ function isLoneDash(arg: Word | Assignment | ReadyOperand): boolean {
   if ('append' in arg) return false;
   if ('kind' in arg) return arg.kind === 'word' && arg.text === '-';
   return arg.text === '-';
-}
-
-/** The text of a declaration operand as a name, which `declare -F` looks up. */
-function operandText(shell: Shell, arg: Word | Assignment | ReadyOperand): string {
-  if ('append' in arg) return arg.text;
-  if (!('kind' in arg)) return shell.expander.expandString(arg);
-  if (arg.kind === 'word') return arg.text;
-  return arg.kind === 'scalar' ? arg.parsed.rawText : arg.arg.text;
-}
-
-/** `declare -F`, which lists every function as `declare -f name`, or prints the names given, as such with `-p`. */
-function printFunctionNames(shell: Shell, names: readonly string[], printsDeclarations: boolean): number {
-  if (names.length === 0) {
-    for (const name of shell.store.functionNames().toSorted()) shell.fd1.write(`declare -f ${name}\n`);
-    return 0;
-  }
-  let status = 0;
-  for (const name of names) {
-    if (shell.store.hasFunction(name)) shell.fd1.write(printsDeclarations ? `declare -f ${name}\n` : `${name}\n`);
-    else status = 1;
-  }
-  return status;
 }
 
 function hasValidBuiltinContext(shell: Shell, builtin: string, options: ParsedOptions): boolean {

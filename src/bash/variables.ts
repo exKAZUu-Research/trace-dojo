@@ -477,10 +477,6 @@ export class VariableStore {
     return this.functions.has(name);
   }
 
-  functionNames(): string[] {
-    return [...this.functions.keys()];
-  }
-
   setFunction(fn: FunctionDefinition): void {
     if (!this.functions.has(fn.name)) this.runtime.allocateSlots(1);
     this.functions.set(fn.name, fn);
