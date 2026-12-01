@@ -3619,6 +3619,27 @@ test('C string literals provide static data in constant initializers', () => {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
 });
 
+test('opaque Rust native types require their public constructors', () => {
+  for (const value of [
+    'std::sync::Mutex::<i32>',
+    'std::sync::Arc::<i32>',
+    'std::sync::mpsc::Sender::<i32>',
+    'std::future::Ready::<i32>',
+    'std::cell::Cell::<i32> { inner: () }',
+  ]) {
+    expect(executeProgram('rust', rustMain(`let _value = ${value};`))).toMatchObject({ kind: 'compileError' });
+  }
+  const program = rustMain(
+    `let lock = Arc::new(Mutex::new(3));
+     *lock.lock().unwrap() += 2;
+     let (send, receive) = std::sync::mpsc::channel();
+     send.send(*lock.lock().unwrap()).unwrap();
+     println!("{} {:?}", receive.recv().unwrap(), std::sync::mpsc::RecvError);`,
+    'use std::sync::{Arc, Mutex};'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '5 RecvError\n' });
+});
+
 test('a borrowed result elides its lifetime from a pinned receiver', () => {
   const program = rustMain(
     '    let mut s = S(2); *Pin::new(&mut s).value() = 5; assert_eq!(s.0, 5);',

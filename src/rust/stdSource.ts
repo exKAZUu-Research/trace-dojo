@@ -903,8 +903,8 @@ pub mod result {
     }
 }
 pub mod ptr {
-    pub struct ConstPtr<T>;
-    pub struct MutPtr<T>;
+    pub struct ConstPtr<T> { inner: () }
+    pub struct MutPtr<T> { inner: () }
     pub const fn null<T>() -> ConstPtr<T>;
     pub const fn null_mut<T>() -> MutPtr<T>;
     impl<T> ConstPtr<T> {
@@ -929,7 +929,7 @@ pub mod ptr {
     impl<T> MutPtr<[T]> { pub fn len(self) -> usize; pub fn is_empty(self) -> bool; }
 }
 pub mod rc {
-    pub struct Rc<T>;
+    pub struct Rc<T> { inner: () }
     impl<T> Rc<T> {
         pub fn new(value: T) -> Rc<T>;
         pub fn strong_count(this: &Rc<T>) -> usize;
@@ -946,7 +946,7 @@ pub mod rc {
     impl<'a> From<&'a str> for Rc<str> { fn from(text: &str) -> Rc<str>; }
     impl From<String> for Rc<str> { fn from(text: String) -> Rc<str>; }
     impl<T> From<Vec<T>> for Rc<[T]> { fn from(items: Vec<T>) -> Rc<[T]>; }
-    pub struct Weak<T>;
+    pub struct Weak<T> { inner: () }
     impl<T> Weak<T> {
         pub const fn new() -> Weak<T>;
         pub fn upgrade(&self) -> Option<Rc<T>>;
@@ -956,7 +956,7 @@ pub mod rc {
     }
 }
 pub mod cell {
-    pub struct RefCell<T>;
+    pub struct RefCell<T> { inner: () }
     impl<T> RefCell<T> {
         pub const fn new(value: T) -> RefCell<T>;
         pub fn borrow(&self) -> Ref<'_, T>;
@@ -966,12 +966,12 @@ pub mod cell {
         pub fn into_inner(self) -> T;
         pub fn get_mut(&mut self) -> &mut T;
     }
-    pub struct Ref<'b, T>;
+    pub struct Ref<'b, T> { inner: () }
     impl<'b, T> Ref<'b, T> {
         pub fn clone(orig: &Ref<'b, T>) -> Ref<'b, T>;
     }
-    pub struct RefMut<'b, T>;
-    pub struct Cell<T>;
+    pub struct RefMut<'b, T> { inner: () }
+    pub struct Cell<T> { inner: () }
     impl<T> Cell<T> {
         pub const fn new(value: T) -> Cell<T>;
         pub fn get(&self) -> T where T: Copy;
@@ -1598,7 +1598,7 @@ pub mod future {
         fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<Self::Output>;
     }
     /** The future of an \`async\` block or function. */
-    pub struct AsyncFuture<T, State>;
+    pub struct AsyncFuture<T, State> { inner: () }
     impl<T, State> Future for AsyncFuture<T, State> {
         type Output = T;
         fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<T>;
@@ -1629,12 +1629,12 @@ pub mod future {
         type IntoFuture = F;
         fn into_future(self) -> F;
     }
-    pub struct Ready<T>;
+    pub struct Ready<T> { inner: () }
     impl<T> Future for Ready<T> {
         type Output = T;
         fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<T>;
     }
-    pub struct Pending<T>;
+    pub struct Pending<T> { inner: () }
     impl<T> Future for Pending<T> {
         type Output = T;
         fn poll(self: Pin<&mut Self>, cx: &mut Context) -> Poll<T>;
@@ -1666,7 +1666,7 @@ pub mod task {
     impl Clone for Waker { fn clone(&self) -> Waker; }
 }
 pub mod pin {
-    pub struct Pin<P>;
+    pub struct Pin<P> { inner: () }
     impl<'a, T: ?Sized + super::marker::Unpin> Pin<&'a mut T> {
         pub fn new(pointer: &'a mut T) -> Pin<&'a mut T>;
         pub fn get_mut(self) -> &'a mut T;
@@ -1742,7 +1742,7 @@ pub mod thread {
     pub struct ThreadId(u64);
 }
 pub mod sync {
-    pub struct Arc<T>;
+    pub struct Arc<T> { inner: () }
     impl<T> Arc<T> {
         pub fn new(value: T) -> Arc<T>;
         pub fn strong_count(this: &Arc<T>) -> usize;
@@ -1756,7 +1756,7 @@ pub mod sync {
         pub fn unwrap_or_clone(this: Arc<T>) -> T where T: Clone;
         pub fn as_ref(&self) -> &T;
     }
-    pub struct Weak<T>;
+    pub struct Weak<T> { inner: () }
     impl<T> Weak<T> {
         pub const fn new() -> Weak<T>;
         pub fn upgrade(&self) -> Option<Arc<T>>;
@@ -1767,7 +1767,7 @@ pub mod sync {
     impl<'a> From<&'a str> for Arc<str> { fn from(text: &str) -> Arc<str>; }
     impl From<String> for Arc<str> { fn from(text: String) -> Arc<str>; }
     impl<T> From<Vec<T>> for Arc<[T]> { fn from(items: Vec<T>) -> Arc<[T]>; }
-    pub struct Mutex<T>;
+    pub struct Mutex<T> { inner: () }
     impl<T> Mutex<T> {
         pub const fn new(value: T) -> Mutex<T>;
         pub fn lock(&self) -> LockResult<MutexGuard<'_, T>>;
@@ -1777,7 +1777,7 @@ pub mod sync {
         pub fn is_poisoned(&self) -> bool;
         pub fn clear_poison(&self);
     }
-    pub struct MutexGuard<'a, T: ?Sized>;
+    pub struct MutexGuard<'a, T: ?Sized> { inner: () }
     pub struct Condvar { inner: () }
     impl Condvar {
         pub const fn new() -> Condvar;
@@ -1786,7 +1786,7 @@ pub mod sync {
         pub fn notify_one(&self);
         pub fn notify_all(&self);
     }
-    pub struct RwLock<T>;
+    pub struct RwLock<T> { inner: () }
     impl<T> RwLock<T> {
         pub const fn new(value: T) -> RwLock<T>;
         pub fn read(&self) -> LockResult<RwLockReadGuard<'_, T>>;
@@ -1796,8 +1796,8 @@ pub mod sync {
         pub fn is_poisoned(&self) -> bool;
         pub fn clear_poison(&self);
     }
-    pub struct RwLockReadGuard<'a, T: ?Sized>;
-    pub struct RwLockWriteGuard<'a, T: ?Sized>;
+    pub struct RwLockReadGuard<'a, T: ?Sized> { inner: () }
+    pub struct RwLockWriteGuard<'a, T: ?Sized> { inner: () }
     pub type LockResult<G> = Result<G, PoisonError<G>>;
     pub struct PoisonError<T> { guard: T }
     impl<T> PoisonError<T> {
@@ -1807,12 +1807,12 @@ pub mod sync {
     }
     pub enum TryLockError<T> { Poisoned(PoisonError<T>), WouldBlock }
     pub mod mpsc {
-        pub struct SyncSender<T>;
+        pub struct SyncSender<T> { inner: () }
         impl<T> SyncSender<T> { pub fn send(&self, t: T) -> Result<(), SendError<T>>; }
         pub fn sync_channel<T>(bound: usize) -> (SyncSender<T>, Receiver<T>);
-        pub struct Sender<T>;
+        pub struct Sender<T> { inner: () }
         impl<T> Sender<T> { pub fn send(&self, t: T) -> Result<(), SendError<T>>; }
-        pub struct Receiver<T>;
+        pub struct Receiver<T> { inner: () }
         impl<T> Receiver<T> {
             pub fn recv(&self) -> Result<T, RecvError>;
             pub fn try_recv(&self) -> Result<T, TryRecvError>;
@@ -1873,7 +1873,7 @@ pub mod path {
     use super::pseudo::AsPath;
     pub struct Path { inner: [u8] }
     pub struct PathBuf { inner: () }
-    pub struct Display<'a>;
+    pub struct Display<'a> { inner: () }
     impl Path {
         pub fn new<S: AsPath>(s: &S) -> &Path;
         pub fn exists(&self) -> bool;
