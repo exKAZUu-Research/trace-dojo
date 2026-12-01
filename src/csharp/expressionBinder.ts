@@ -32,7 +32,7 @@ import type { Space } from './patternSpace';
 // code-gauge-allow-file fileNcss -- The expressionBinder module keeps one stage of the C# interpreter together.
 import { sizeOf } from './pointers';
 import { desugarQuery } from './queries';
-import { type FunctionScope, LocalScope } from './scopes';
+import { type FunctionScope, LocalScope, ScopeWeakMap } from './scopes';
 import {
   allInterfacesOf,
   arrayType,
@@ -1058,7 +1058,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
   }
 
   /** Binds `c ? a : b`, with the natural type of its branches, or with a target type when they have none. */
-  private readonly conditionalParts = new WeakMap<
+  private readonly conditionalParts = new ScopeWeakMap<
     Expression,
     { scope: LocalScope; condition: BoundExpression; whenTrue: BoundExpression; whenFalse: BoundExpression }
   >();
@@ -3251,7 +3251,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     });
   }
 
-  private readonly switchParts = new WeakMap<
+  private readonly switchParts = new ScopeWeakMap<
     Expression,
     {
       scope: LocalScope;

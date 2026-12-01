@@ -7,6 +7,7 @@ import { type LocalSymbol, type MethodSymbol, type NamedType, type Type } from '
  * and captures that scopes gain, which the binding's result does not keep.
  */
 let undoLog: (() => void)[] | undefined;
+// The bound syntax that binders cache (a conditional's parts, a lambda's bindings) goes too, since its locals do.
 
 /** Runs a binding whose declarations are dropped afterwards, as a probe of an expression's type must leave none. */
 export function speculatively<T>(run: () => T): T {
@@ -25,8 +26,19 @@ function recordUndo(undo: () => void): void {
   undoLog?.push(undo);
 }
 
-/** A map whose additions a speculative binding undoes. */
-class ScopeMap<K, V> extends Map<K, V> {
+/** A map whose additions a speculative binding undoes, as a scope's names or a binder's caches of bound syntax. */
+export class ScopeMap<K, V> extends Map<K, V> {
+  override set(key: K, value: V): this {
+    const had = this.has(key);
+    const previous = this.get(key);
+    super.set(key, value);
+    recordUndo(() => (had ? super.set(key, previous as V) : super.delete(key)));
+    return this;
+  }
+}
+
+/** A weak map whose additions a speculative binding undoes, as a binder's caches of bound syntax. */
+export class ScopeWeakMap<K extends object, V> extends WeakMap<K, V> {
   override set(key: K, value: V): this {
     const had = this.has(key);
     const previous = this.get(key);
