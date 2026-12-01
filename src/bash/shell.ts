@@ -2105,7 +2105,8 @@ function isFileReadSubstitution(body: readonly Statement[]): boolean {
     only.assignments.length === 0 &&
     only.redirects.length === 1 &&
     only.redirects[0].kind === 'file' &&
-    only.redirects[0].operator === '<'
+    only.redirects[0].operator === '<' &&
+    only.redirects[0].fd === 0
   );
 }
 
