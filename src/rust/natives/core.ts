@@ -32,6 +32,7 @@ import {
   type TurtleValue,
   UNIT_VALUE,
   type Value,
+  valueBeforeWrite,
 } from '../values';
 import { intoStringBytes } from './capacityNatives';
 import { cloneFromDefault } from './cloning';
@@ -361,20 +362,20 @@ define({
   'std::mem::swap': ([x, y]) => {
     const a = placeOf(x);
     const b = placeOf(y);
-    const value = a.get();
-    a.set(b.get());
+    const value = valueBeforeWrite(a);
+    a.set(valueBeforeWrite(b));
     b.set(value);
     return UNIT_VALUE;
   },
   'std::mem::replace': ([dest, src]) => {
     const place = placeOf(dest);
-    const old = place.get();
+    const old = valueBeforeWrite(place);
     place.set(src);
     return old;
   },
   'std::mem::take': ([dest], ctx) => {
     const place = placeOf(dest);
-    const old = place.get();
+    const old = valueBeforeWrite(place);
     place.set(defaultValue(ctx, ctx.typeArgs[0]));
     return old;
   },

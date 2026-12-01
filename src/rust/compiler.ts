@@ -66,6 +66,7 @@ import {
   textOf,
   UNIT_VALUE,
   type Value,
+  valueBeforeWrite,
 } from './values';
 
 export { sliceRange } from './compilerPlaces';
@@ -833,7 +834,7 @@ export class Compiler {
         let old: Value;
         try {
           const target = place(frame);
-          old = dropped ? target.get() : undefined;
+          old = dropped ? valueBeforeWrite(target) : undefined;
           target.set(v);
         } catch (error) {
           dropEvaluated(frame, error, { values }, [{ index: 0, read: value }]);

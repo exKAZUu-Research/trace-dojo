@@ -3,6 +3,7 @@ import type { TurtleState } from '../interpreter/turtleWorld';
 import { CollectionEntries, type CollectionKey } from './collectionEntries';
 import type { DebugPart } from './debugText';
 import type { DebugValue } from './iterDebug';
+import type { Runtime } from './runtime';
 import type { AdtDef, Type } from './types';
 
 /**
@@ -203,6 +204,38 @@ export class SliceView {
   get length(): number {
     return this.end - this.start;
   }
+}
+
+export class ArrayRestPlace extends CellPlace {
+  constructor(
+    private readonly view: SliceView,
+    private readonly runtime: Runtime
+  ) {
+    super(view);
+  }
+
+  get checkWrite(): (() => void) | undefined {
+    return staticWriteChecks.get(this.view.base);
+  }
+
+  override set(value: Value): void {
+    this.checkWrite?.();
+    const { base, start, length } = this.view;
+    this.runtime.spend(Math.ceil(length / 16));
+    const source = sliceBase(value);
+    if (source.base === base) base.copyWithin(start, source.start, source.start + length);
+    else for (let i = 0; i < length; i++) base[start + i] = source.base[source.start + i];
+  }
+
+  snapshot(): Value[] {
+    this.runtime.allocate(this.view.length);
+    return sliceItems(this.view);
+  }
+}
+
+/** The previous value when a write replaces it. A rest binding's view changes in place with that write. */
+export function valueBeforeWrite(place: Place): Value {
+  return place instanceof ArrayRestPlace ? place.snapshot() : place.get();
 }
 
 /** A slice as an array of its elements, which copies a window and returns a whole array as it is. */

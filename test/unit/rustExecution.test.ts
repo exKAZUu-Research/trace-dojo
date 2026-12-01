@@ -4378,6 +4378,29 @@ test('drops an ordinary empty-array repeat operand before evaluating the next tu
   });
 });
 
+test('whole-array writes through mutable rest bindings replace the backing elements', () => {
+  const program = rustMain(
+    `let mut numbers = [1, 2, 3];
+     let [_, ref mut part @ ..] = numbers;
+     let saved = *part;
+     part[0] = 7;
+     println!("{:?} {:?}", saved, numbers);
+     let mut values = [D(1), D(2), D(3)];
+     let [_, ref mut tail @ ..] = values;
+     *tail = [D(8), D(9)];
+     println!("{} {} {}", values[0].0, values[1].0, values[2].0);
+     let [head @ .., _] = &mut values;
+     let old = std::mem::replace(head, [D(4), D(5)]);
+     println!("{} {} / {} {}", old[0].0, old[1].0, values[0].0, values[1].0);`,
+    'struct D(i32); impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout: '[2, 3] [1, 7, 3]\ndrop 2\ndrop 3\n1 8 9\n1 8 / 4 5\ndrop 1\ndrop 8\ndrop 4\ndrop 5\ndrop 9\n',
+  });
+});
+
 test('byte-string literal patterns cover empty and nonempty Rust byte arrays', () => {
   const program = rustMain(
     String.raw`let empty: &[u8; 0] = b"";
