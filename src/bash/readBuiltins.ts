@@ -54,7 +54,7 @@ export const readBuiltin: Builtin = (shell, args) => {
     if (arrayName !== undefined) return shell.assignIndexedArray(arrayName, [], 'read') ? 0 : 1;
     return assignAll(shell, names.length === 0 ? ['REPLY'] : names, []);
   }
-  const delimiter = options.has('d') ? (options.get('d') as string).slice(0, 1) || '\0' : '\n';
+  const delimiter = delimiterOption(options.get('d'));
   const text = readText(reader, {
     delimiter: options.has('N') ? undefined : delimiter,
     count,
@@ -66,6 +66,12 @@ export const readBuiltin: Builtin = (shell, args) => {
   if (text.timedOut) return 142;
   return status !== 0 ? status : text.complete ? 0 : 1;
 };
+
+/** The delimiter of `-d`: its first character, or a NUL for an empty one, defaulting to a newline. */
+function delimiterOption(text: string | undefined): string {
+  if (text === undefined) return '\n';
+  return text === '' ? '\0' : String.fromCodePoint(text.codePointAt(0) as number);
+}
 
 /**
  * The status of `read -t`, which ends `read` only for a zero timeout, testing for input: all input is present before
@@ -83,10 +89,6 @@ function zeroTimeoutStatus(shell: Shell, timeout: string | undefined, reader: Te
   return reader.readyToPoll ? 0 : 1;
 }
 
-/**
- * Assigns the values to the names in order, returning the status: Bash stops at the first name it cannot assign, with
- * status 1 when it is the last name and 2 otherwise, leaving the names after it as they were.
- */
 /** Assigns what `read` read to its `-a` array, its names split by `IFS`, its names whole with `-N`, or `REPLY`. */
 function assignRead(
   shell: Shell,
@@ -100,6 +102,10 @@ function assignRead(
   return assignAll(shell, names, splitAmong(text, ifs, names.length));
 }
 
+/**
+ * Assigns the values to the names in order, returning the status: Bash stops at the first name it cannot assign, with
+ * status 1 when it is the last name and 2 otherwise, leaving the names after it as they were.
+ */
 function assignAll(shell: Shell, names: readonly string[], values: readonly string[]): number {
   for (const [index, name] of names.entries()) {
     if (!shell.assignVariable(name, values[index] ?? '')) return index === names.length - 1 ? 1 : 2;
@@ -275,7 +281,7 @@ export const mapfileBuiltin: Builtin = (shell, args, name) => {
     return 1;
   }
   const callback = callbackWords(options.get('C'));
-  const delimiter = options.has('d') ? (options.get('d') as string).slice(0, 1) || '\0' : '\n';
+  const delimiter = delimiterOption(options.get('d'));
   const lines: string[] = [];
   let skipped = 0;
   let lineCount = 1;
@@ -286,7 +292,7 @@ export const mapfileBuiltin: Builtin = (shell, args, name) => {
       skipped++;
       continue;
     }
-    const value = options.has('t') && line.endsWith(delimiter) ? line.slice(0, -1) : line;
+    const value = options.has('t') && line.endsWith(delimiter) ? line.slice(0, -delimiter.length) : line;
     if (callback && lineCount % numbers.quantum === 0) {
       shell.assignIndexedArray(arrayName, lines, 'mapfile', numbers.origin, options.has('O'));
       shell.invokeCommand(callback[0], [...callback.slice(1), String(numbers.origin + lines.length), value]);
@@ -334,7 +340,7 @@ function callbackWords(callback: string | undefined): string[] | undefined {
 function readRecord(reader: TextReader, delimiter: string): string | undefined {
   if (reader.isAtEnd) return undefined;
   let line = '';
-  for (let c = reader.read(); c !== undefined; c = reader.read()) {
+  for (let c = readCharacter(reader); c !== undefined; c = readCharacter(reader)) {
     line += c;
     if (c === delimiter) break;
   }
