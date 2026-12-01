@@ -10733,10 +10733,12 @@ pub fn main() void {
 
 test.each([
   ['u8', 'return @floatCast(try missing);', '', 'error{Bad}!u8'],
+  ['u8', 'return @as(u8, @errorCast(try missing));', '', 'error{Bad}!u8'],
   ['u8', 'return @mulAdd(f32, floatOperand(), try missing, 1);', 'float|', 'error{Bad}!u8'],
   ['u8', 'return @mulAdd(u8, 1, try missing, 1);', '', 'error{Bad}!u8'],
   ['u8', 'return floatOperand() <<| (try missing);', 'float|', 'error{Bad}!u8'],
   ['[]u8', '@memset(try missing, 0);', '', 'error{Bad}!void'],
+  ['u8', '@memset(buffer(), try missing); @compileError("unreached");', 'buffer|', 'error{Bad}!void'],
   ['[:0]const u8', '_ = std.mem.span(try missing);', '', 'error{Bad}!void'],
   ['u8', 'switch (try missing) { 0 => {}, else => {} }', '', 'error{Bad}!void'],
   ['?u8', 'if (try missing) |value| { _ = value; }', '', 'error{Bad}!void'],
@@ -10744,6 +10746,8 @@ test.each([
   ['?u8', 'inline while (try missing) |value| { _ = value; }', '', 'error{Bad}!void'],
   ['[1]u8', 'for (start()..1, try missing) |_, _| {}', 'start|', 'error{Bad}!void'],
   ['u8', '_ = try std.fmt.bufPrint(buffer(), "{} {}", .{start(), try missing});', 'buffer|start|', 'anyerror!void'],
+  ['[]u8', '_ = try std.fmt.bufPrint(try missing, "{}", .{1});', '', 'error{Bad}!void'],
+  ['std.mem.Allocator', '_ = try std.fmt.allocPrint(try missing, "{}", .{1});', '', 'error{Bad}!void'],
 ])(
   'a known error skips validation and execution of its enclosing operation (%s, %s)',
   (payload, body, prefix, type) => {

@@ -558,7 +558,7 @@ function defineMembers(type: StructType, child: Type): void {
   if (child === U8) {
     members.print = fnMember('ArrayList.print', (sema, call) => {
       const [allocatorArg, format, args] = expectArgs(sema, call, 3, 'print');
-      const [allocator] = compileArgs(sema, [allocatorArg], [ALLOCATOR]);
+      const allocator = sema.compileValueOperand(allocatorArg, ALLOCATOR);
       if (allocator.type.kind === 'noreturn')
         return sema.completeWithTerminalOperand(call.span, call.receiver ? [call.receiver] : [], allocator);
       const list = receiverOf(sema, call.receiver, type, call.span, true);

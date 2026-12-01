@@ -3353,8 +3353,7 @@ export abstract class StatementCompiler extends CallCompiler {
     let conditionalExit = false;
     const compileOperand = (operand: Expression, type?: Type): TExpr => {
       const lower = (): TExpr => {
-        const value = this.compile(operand, type);
-        return type ? this.coerce(value, type, operand) : value;
+        return type ? this.compileValueOperand(operand, type) : this.compile(operand);
       };
       if (!expression.isInline) return lower();
       const lowered = this.collectOperandExits(lower, conditionalExit);

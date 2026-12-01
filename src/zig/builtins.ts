@@ -461,10 +461,11 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
 
   // code-gauge-allow functionCognitiveComplexity -- Validates error-set membership in the phase where the operand is known.
   private errorCast(expression: ExpressionOf<'builtinCall'>, target: Type | undefined): TExpr {
-    if (!target || (target.kind !== 'error_set' && target.kind !== 'error_union'))
-      return this.error(expression, '@errorCast には、結果の型が要ります。');
+    if (!target) return this.error(expression, '@errorCast には、結果の型が要ります。');
     const operand = this.compile(expression.args[0]);
     if (operand.type.kind === 'noreturn') return operand;
+    if (target.kind !== 'error_set' && target.kind !== 'error_union')
+      return this.error(expression, '@errorCast には、エラー集合かエラー共用体の結果の型が要ります。');
     if (operand.type.kind !== 'error_set' && operand.type.kind !== 'error_union')
       return this.error(expression, '@errorCast には、エラー集合かエラー共用体の値を渡してください。');
     if (operand.type.kind === 'error_union') {
@@ -1007,10 +1008,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       return this.error(expression.args[0], '@memset の書き込み先には、変更できる配列やスライスを指定してください。');
     if (sizeOf(target.child) !== 0) this.checkMemoryOperand(destination, expression);
     const input = expression.args[1];
-    const right = this.collectOperandExits(
-      () => this.coerce(this.compile(input, target.child), target.child, input),
-      left.conditionalExit
-    );
+    const right = this.collectOperandExits(() => this.compileValueOperand(input, target.child), left.conditionalExit);
     if (right.result.type.kind === 'noreturn')
       return this.completeWithTerminalOperand(expression, [destination], right.result);
     this.resolveStorage(target.child, expression);

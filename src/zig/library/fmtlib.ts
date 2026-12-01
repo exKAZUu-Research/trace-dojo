@@ -22,8 +22,8 @@ import {
 import { createUtf8Decoder } from '../utf8';
 import { ErrorValue, Slice, type Value } from '../values';
 import { allocatingWriter, freeWriter, ownWriterSlice } from './allocatingWriter';
-import { allocating, allocatorArg, computed, constSlice, generic, mutableSlice, nativeBudget } from './common';
-import { allocatorState, ERROR_OUT_OF_MEMORY, nativeEnum } from './heap';
+import { allocating, computed, constSlice, generic, nativeBudget } from './common';
+import { ALLOCATOR, allocatorState, ERROR_OUT_OF_MEMORY, nativeEnum } from './heap';
 import { compileArgs, expectArgs, fnMember, type Member, nativeCall, nativeStruct, typeMember } from './native';
 import { compilePrint } from './print';
 import { discardedBytes, discardingWriter, type WriterState, WriterWriteError } from './writer';
@@ -234,7 +234,7 @@ const MEMBERS: Record<string, () => Member> = {
   }),
   bufPrint: fnMember('std.fmt.bufPrint', (sema, call) => {
     const [bufferArg, format, args] = expectArgs(sema, call, 3, 'std.fmt.bufPrint');
-    const buffer = mutableSlice(sema, bufferArg, U8);
+    const buffer = sema.compileValueOperand(bufferArg, sliceOf(U8, false));
     if (buffer.type.kind === 'noreturn') return buffer;
     const print = compilePrint(sema, format, args, call.span);
     if (typeof print !== 'function') return sema.completeWithTerminalOperand(call.span, [buffer], print);
@@ -257,7 +257,7 @@ const MEMBERS: Record<string, () => Member> = {
   }),
   allocPrint: fnMember('std.fmt.allocPrint', (sema, call) => {
     const [allocatorArgument, format, args] = expectArgs(sema, call, 3, 'std.fmt.allocPrint');
-    const allocator = allocatorArg(sema, allocatorArgument);
+    const allocator = sema.compileValueOperand(allocatorArgument, ALLOCATOR);
     if (allocator.type.kind === 'noreturn') return allocator;
     const print = compilePrint(sema, format, args, call.span);
     if (typeof print !== 'function') return sema.completeWithTerminalOperand(call.span, [allocator], print);

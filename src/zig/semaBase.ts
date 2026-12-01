@@ -235,6 +235,7 @@ export interface SemaApi {
     options?: LibraryFunctionOptions
   ): FunctionInstance;
   coerce(expression: TExpr, type: Type, span?: Span): TExpr;
+  compileValueOperand(expression: Expression, type: Type): TExpr;
   completeWithTerminalOperand(span: Span, before: readonly TExpr[], terminal: TExpr): TExpr;
   error(span: Span, message: string): never;
   knownValue(expression: TExpr, what: string): Value;
@@ -1178,6 +1179,11 @@ export abstract class SemaBase implements SemaApi {
   }
 
   // Coercion --------------------------------------------------------------------------------------------------------
+
+  compileValueOperand(expression: Expression, type: Type): TExpr {
+    const operand = this.compile(expression, type);
+    return operand.type.kind === 'noreturn' ? operand : this.coerce(operand, type, expression);
+  }
 
   /** Converts an expression to a type as Zig's implicit coercions do, or reports that it cannot. */
   coerce(expression: TExpr, to: Type, span: Span = expression.span): TExpr {
