@@ -9366,6 +9366,23 @@ fn main() { require_send(async { ${body} }); }`
   );
 }
 
+test('diagnoses futures borrowing an async closure’s owned capture before executing it', () => {
+  const program = `struct D(String);
+impl D { fn len(&self) -> usize { self.0.len() } }
+impl Drop for D { fn drop(&mut self) { println!("drop"); } }
+fn main() {
+    let d = D(String::from("item"));
+    let f = async move || d.len();
+    drop(f());
+    println!("marker");
+    drop(f());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+  });
+});
+
 test('a future is Send when its Rc temporaries end before await', () => {
   expect(checkSendFuture('Rc::new(1) == Rc::new(2) || ready(true).await')).toMatchObject({ stdout: 'accepted\n' });
   for (const body of ['(Rc::new(1), true && ready(true).await)', 'match Rc::new(1) { _ => ready(true).await }']) {

@@ -1408,7 +1408,10 @@ export class LoanBuilder {
       const name = this.locals.get(escaping.place.root)?.name;
       this.shared.errors.push({
         span: body.span,
-        message: `クロージャーが持っている ${name} を借りた参照は、クロージャーの外へ返せません（呼び出しが終わると、その借用は使えなくなります）。`,
+        message:
+          closure.body.kind === 'closure' && closure.body.isAsync === 'fn'
+            ? '自身が持つ値を Future に貸し出す async クロージャーは、この採点環境では使えません。'
+            : `クロージャーが持っている ${name} を借りた参照は、クロージャーの外へ返せません（呼び出しが終わると、その借用は使えなくなります）。`,
       });
     }
     const annotated = expectedSignature || closure.isAsync ? [] : closure.params;

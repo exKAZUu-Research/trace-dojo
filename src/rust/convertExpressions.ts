@@ -872,7 +872,15 @@ export abstract class ExpressionConverter extends MacroConverter {
     const bodyExpr = this.inContext(isAsync, () => this.expr(body));
     if (!isAsync) return { kind: 'closure', isMove, params, ret: retType, body: bodyExpr, span };
     const futureBody = captureAsyncInputs(params, bodyExpr);
-    const inner: Expr = { kind: 'closure', isMove, params: [], ret: retType, body: futureBody, isAsync: 'fn', span };
+    const inner: Expr = {
+      kind: 'closure',
+      isMove: false,
+      params: [],
+      ret: retType,
+      body: futureBody,
+      isAsync: 'fn',
+      span,
+    };
     return { kind: 'closure', isMove, params, ret: undefined, body: inner, span };
   }
 
