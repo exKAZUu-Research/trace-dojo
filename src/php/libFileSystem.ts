@@ -395,7 +395,12 @@ function globRegex(name: string, escapes: boolean): RegExp {
       source += escapeRegex(name[++index] as string);
     } else source += escapeRegex(char);
   }
-  return new RegExp(`^${source}$`);
+  try {
+    return new RegExp(`^${source}$`);
+  } catch {
+    // A bracket expression that is no valid class, such as the reversed range in `[z-a]`, matches no name in PHP.
+    return /(?!)/;
+  }
 }
 
 function escapeRegex(char: string): string {
