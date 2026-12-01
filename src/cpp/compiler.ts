@@ -246,7 +246,7 @@ export class Compiler extends CoroutineCompiler {
     const signature = info?.namespace === this.libraryNamespace && info.name === 'function' && callSignature(args);
     if (signature && info?.kind === 'class') return this.instantiateClassTemplate(info, [signature], row);
     if (info?.kind === 'class') return deduceProgramClass(this, info, args, row, isList);
-    const deduced = info ? undefined : this.library.deduceTemplateArguments(template.name, args);
+    const deduced = info ? undefined : this.library.deduceTemplateArguments(template.name, args, isList);
     if (deduced && template.takesArrayBound)
       return template.instantiate(deduced[0], Number(templateValue(deduced[1] as TemplateArgument)));
     if (deduced && !template.takesArrayBound) return template.instantiate(deduced, row);

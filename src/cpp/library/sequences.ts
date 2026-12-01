@@ -477,7 +477,7 @@ function assignArray(
   }
 }
 
-function iteratorElement(type: Type): Type | undefined {
+export function iteratorElement(type: Type): Type | undefined {
   if (type.kind === 'pointer' && type.to.kind !== 'void' && type.to.kind !== 'function') return type.to;
   if (type.kind === 'class' && type.cls.library?.kind === 'iterator') return type.cls.library.args[0];
   return undefined;

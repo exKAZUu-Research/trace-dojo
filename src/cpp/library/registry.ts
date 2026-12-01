@@ -68,6 +68,7 @@ import {
 } from './libcGlobals';
 import { mathFunctions } from './math';
 import { randomEngines } from './random';
+import { iteratorElement } from './sequences';
 import { stringClass, stringFunctions } from './string';
 import { asNumber, CONST_CHAR_PTR, generic, native, readCString } from './support';
 import { turtleClass } from './turtle';
@@ -248,10 +249,11 @@ export class Library {
 
   /**
    * The template arguments of a library class template that an initializer's arguments deduce, as its deduction
-   * guides do (`std::vector v{1, 2}`, `std::pair p(1, 2.5)`, `std::array a{1, 2, 3}`), or undefined when they deduce
-   * none. A class template that takes an array bound gives its element type, then its bound.
+   * guides do (`std::vector v{1, 2}`, `std::pair p(1, 2.5)`, `std::array a{1, 2, 3}`, `std::set s(v.begin(), v.end())`),
+   * or undefined when they deduce none. A class template that takes an array bound gives its element type, then its
+   * bound. `isList` tells a braced initializer, whose elements are the container's elements even when they are iterators.
    */
-  deduceTemplateArguments(name: string, args: readonly Expr[]): Type[] | undefined {
+  deduceTemplateArguments(name: string, args: readonly Expr[], isList: boolean): Type[] | undefined {
     if (args.some((arg) => arg.braced)) return undefined;
     const types = args.map((arg) => decay(unqualified(nonReference(arg.type))));
     const [first, second] = types;
@@ -267,12 +269,12 @@ export class Library {
     if (name === 'array') return allSame ? [first, arrayBound(types.length)] : undefined;
     if (!DEDUCIBLE_CONTAINERS.has(name)) return undefined;
     const isMap = MAP_CONTAINERS.has(name);
+    const iterated = !isList && types.length === 2 && allSame ? iteratorElement(first) : undefined;
+    if (iterated) return isMap ? pairArguments(unqualified(iterated)) : [unqualified(iterated)];
     if (allSame && !isMap) return [first];
     // `std::vector v(3, 2.5)` takes a count, then the value of each element.
     if (types.length === 2 && first.kind === 'int' && second && !isMap) return [second];
-    const pair = first.kind === 'class' && first.cls.library?.kind === 'pair' ? first.cls.library.args : undefined;
-    if (isMap && allSame && pair) return [unqualified(pair[0]), pair[1]];
-    return undefined;
+    return isMap && allSame ? pairArguments(first) : undefined;
   }
 
   /** Whether the included headers declare `std::name`. */
@@ -651,6 +653,12 @@ const DEDUCIBLE_CONTAINERS = new Set([
   'unordered_multimap',
 ]);
 const MAP_CONTAINERS = new Set(['map', 'multimap', 'unordered_map', 'unordered_multimap']);
+
+/** The key and mapped types of a map whose elements are `pair`s of a type. */
+function pairArguments(type: Type): Type[] | undefined {
+  const pair = type.kind === 'class' && type.cls.library?.kind === 'pair' ? type.cls.library.args : undefined;
+  return pair && [unqualified(pair[0]), pair[1]];
+}
 
 function arrayBound(length: number): Type {
   return { kind: 'int', name: 'ulong', templateValue: BigInt(length) };

@@ -70,4 +70,9 @@ int main() {
   std::cout << designated->second << callable->call(1) << "\n";
   delete designated;
   delete callable;
+  std::vector fromRange(v.begin(), v.end());
+  std::set setFromRange(fromRange.rbegin(), fromRange.rend());
+  std::map mapFromRange(m.begin(), m.end());
+  std::vector iterators{v.begin(), v.end()};
+  std::cout << fromRange[0] + fromRange[2] << " " << setFromRange.size() << " " << mapFromRange[1] << " " << iterators[1] - iterators[0] << "\n";
 }
