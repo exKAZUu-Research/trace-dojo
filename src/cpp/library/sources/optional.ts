@@ -1,6 +1,12 @@
 import type { LibrarySource } from '../librarySources';
 import { TYPE_TRAITS } from './typeTraits';
 
+/**
+ * The operators that compare an optional with `nullopt` or a value, where an empty optional orders as `false` and a
+ * value as `true` (C++20 [optional.nullops], [optional.comp.with.t]).
+ */
+const COMPARISONS = ['==', '!=', '<', '<=', '>', '>='];
+
 export const OPTIONAL: LibrarySource = {
   names: ['optional', 'nullopt_t', 'nullopt', 'make_optional'],
   uses: [TYPE_TRAITS],
@@ -166,24 +172,19 @@ bool operator<=(const optional<T>& a, const optional<U>& b) { return !(b < a); }
 template <class T, class U>
 bool operator>=(const optional<T>& a, const optional<U>& b) { return !(a < b); }
 
+${COMPARISONS.map(
+  (op) => `template <class T>
+bool operator${op}(const optional<T>& a, nullopt_t) noexcept { return a.has_value() ${op} false; }
 template <class T>
-bool operator==(const optional<T>& a, nullopt_t) noexcept { return !a.has_value(); }
-template <class T>
-bool operator!=(const optional<T>& a, nullopt_t) noexcept { return a.has_value(); }
-
+bool operator${op}(nullopt_t, const optional<T>& b) noexcept { return false ${op} b.has_value(); }
 template <class T, class U>
-  requires(!__is_optional<U> && requires(const T& t, const U& u) { t == u; })
-bool operator==(const optional<T>& a, const U& b) { return a.has_value() && *a == b; }
+  requires(!__is_optional<U> && requires(const T& t, const U& u) { t ${op} u; })
+bool operator${op}(const optional<T>& a, const U& b) { return a.has_value() ? *a ${op} b : false ${op} true; }
 template <class T, class U>
-  requires(!__is_optional<U> && requires(const T& t, const U& u) { t == u; })
-bool operator!=(const optional<T>& a, const U& b) { return !(a == b); }
-template <class T, class U>
-  requires(!__is_optional<U> && requires(const T& t, const U& u) { t < u; })
-bool operator<(const optional<T>& a, const U& b) { return !a.has_value() || *a < b; }
-template <class T, class U>
-  requires(!__is_optional<U> && requires(const T& t, const U& u) { u < t; })
-bool operator>(const optional<T>& a, const U& b) { return a.has_value() && b < *a; }
-
+  requires(!__is_optional<U> && requires(const U& u, const T& t) { u ${op} t; })
+bool operator${op}(const U& a, const optional<T>& b) { return b.has_value() ? a ${op} *b : true ${op} false; }
+`
+).join('')}
 template <class T>
 void swap(optional<T>& a, optional<T>& b) { a.swap(b); }
 `,

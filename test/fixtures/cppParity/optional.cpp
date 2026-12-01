@@ -33,6 +33,7 @@ int main() {
   }
   std::optional<int> c = 5, d = 5, e;
   std::cout << (c == d) << (c != e) << (e == std::nullopt) << (c == 5) << (e < c) << "\n";
+  std::cout << (c >= 2) << (c <= 2) << (2 < c) << (9 > c) << (e <= 0) << (0 >= e) << (std::nullopt < c) << "\n";
   auto m = std::make_optional(3.5);
   std::cout << *m << "\n";
   std::optional<std::vector<int>> ov{std::vector<int>{1, 2}};
