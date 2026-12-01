@@ -140,8 +140,7 @@ export class TurtleReachability {
         return;
       }
       case 'pointer': {
-        if (value instanceof Slice) this.sequence(value, type.child, push);
-        else if (value instanceof Pointer) push(value.load(), type.child);
+        this.pointerChildren(value, type, push);
         return;
       }
       case 'optional': {
@@ -162,6 +161,18 @@ export class TurtleReachability {
       }
       default: {
         if (value && typeof value === 'object') this.children(value, push, turtles);
+      }
+    }
+  }
+
+  private pointerChildren(value: Value, type: Extract<Type, { kind: 'pointer' }>, push: Push): void {
+    if (value instanceof Slice) this.sequence(value, type.child, push);
+    else if (value instanceof Pointer) {
+      if (type.size === 'one') push(value.load(), type.child);
+      else {
+        const start = Math.max(0, value.index);
+        const length = Math.max(0, value.target.slots.length - start);
+        this.sequence(new Slice(value.target, start, length), type.child, push);
       }
     }
   }
