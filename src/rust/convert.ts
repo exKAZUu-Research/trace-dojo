@@ -472,6 +472,7 @@ export class Converter extends ExpressionConverter {
         return {
           kind: 'fn',
           trait: trait.text as 'Fn' | 'FnMut' | 'FnOnce',
+          boundLifetimes: functionBoundLifetimes(node),
           params,
           ret: ret ? this.type(ret) : undefined,
           span,
@@ -891,8 +892,7 @@ export class Converter extends ExpressionConverter {
     );
     const ret = node.childForFieldName('return_type');
     const isUnsafe = modifiers?.text.includes('unsafe');
-    const forLifetimes = node.namedChildren.find((child) => child.type === 'for_lifetimes');
-    const bound = forLifetimes?.namedChildren.filter((child) => child.type === 'lifetime').map((child) => child.text);
+    const bound = functionBoundLifetimes(node);
     return { kind: 'fnPointer', params, ret: ret ? this.returnType(ret) : undefined, isUnsafe, bound, span };
   }
 
@@ -1103,8 +1103,13 @@ function methodLifetimeUses(node: Node, names: string[], result: Node | null): F
   return { bounds: names.filter((name) => bound.has(name)), output: names.filter((name) => returned.has(name)) };
 }
 
+function functionBoundLifetimes(node: Node): string[] | undefined {
+  const binder = node.namedChildren.find((child) => child.type === 'for_lifetimes');
+  return binder?.namedChildren.filter((child) => child.type === 'lifetime').map((child) => child.text);
+}
+
 function bindLifetimes(node: Node, bound: BoundAst): BoundAst {
-  if (bound.kind !== 'trait' || node.type !== 'higher_ranked_trait_bound') return bound;
+  if ((bound.kind !== 'trait' && bound.kind !== 'fn') || node.type !== 'higher_ranked_trait_bound') return bound;
   const parameters = node.childForFieldName('type_parameters');
   const names =
     parameters?.descendantsOfType('lifetime_parameter').map((param) => param.childForFieldName('name')!.text) ?? [];

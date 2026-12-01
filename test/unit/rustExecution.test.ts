@@ -9231,14 +9231,17 @@ test('trait-object outputs in method inputs constrain returned lifetimes', () =>
   }
 });
 
-test('a callback alias can name its own lifetime independently of a surrounding method', () => {
-  const program = `type Iter = dyn Iterator<Item = for<'a> fn(&'a str) -> &'a str>;
+test.each(["Iterator<Item = for<'a> fn(&'a str) -> &'a str>", "for<'a> Fn(&'a str) -> &'a str"])(
+  'a callback alias can name its own lifetime independently of a surrounding method: %s',
+  (callback) => {
+    const program = `type Iter = dyn ${callback};
 trait T { fn f<'a>(&self, _: Box<Iter>) -> &'a str; }
 struct S;
 impl T for S { fn f<'b>(&self, _: Box<Iter>) -> &'b str { "ok" } }
 fn main() {}`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed' });
-});
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed' });
+  }
+);
 
 test('exported macro imports respect named and textual shadowing', () => {
   const program = `mod a {

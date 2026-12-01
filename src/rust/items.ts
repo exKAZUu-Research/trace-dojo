@@ -1577,6 +1577,7 @@ export function lowerBound(bound: BoundAst, scope: TypeScope, self: Type | undef
     const trait = scope.module.program.traitDef(bound.trait);
     return {
       trait,
+      boundLifetimes: bound.boundLifetimes,
       args: [],
       fnSig: {
         params: bound.params.map((param) => lowerType(param, scope)),

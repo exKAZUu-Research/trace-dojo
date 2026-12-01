@@ -80,7 +80,14 @@ export type BoundAst =
   | { kind: 'maybeSized'; span: Span }
   /** `capture` marks the `'_` a `use<..>` list stands as, which names what a type captures, not what it outlives. */
   | { kind: 'lifetime'; name: string; span: Span; capture?: true }
-  | { kind: 'fn'; trait: 'Fn' | 'FnMut' | 'FnOnce'; params: TypeAst[]; ret: TypeAst | undefined; span: Span };
+  | {
+      kind: 'fn';
+      trait: 'Fn' | 'FnMut' | 'FnOnce';
+      params: TypeAst[];
+      ret: TypeAst | undefined;
+      boundLifetimes?: string[];
+      span: Span;
+    };
 
 export interface FnItem {
   lifetimeUses?: { bounds: string[]; output: string[] };
