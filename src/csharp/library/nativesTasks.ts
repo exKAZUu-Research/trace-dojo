@@ -706,10 +706,8 @@ defineNatives({
     const resultType = ((receiver as CsStruct).type as NamedType).args[0];
     (receiver as CsStruct).fields[0] = completedTask(call, result as Value, resultType);
   },
-  'System.Threading.Tasks.ValueTask`1.get_Result': (call, receiver) => {
-    const state = valueTaskState(receiver);
-    return getResult(call, state);
-  },
+  'System.Threading.Tasks.ValueTask`1.get_Result': (call, receiver) =>
+    getResult(call, valueTaskObject(call, receiver).native as TaskState),
 });
 
 /** The task a ValueTask wraps; `default(ValueTask)` wraps none and is a completed one. */
@@ -717,7 +715,12 @@ export function valueTaskObject(call: NativeCall, receiver: Value): CsObject {
   const task = (receiver as CsStruct).fields[0];
   if (task instanceof CsObject) return task;
   const type = (receiver as CsStruct).type as NamedType;
-  return completedTask(call, undefined, type.args[0]);
+  const resultType = type.args[0];
+  return completedTask(
+    call,
+    resultType ? evaluatorOf(call).defaultOf(call.frame.resolve(resultType)) : undefined,
+    resultType
+  );
 }
 
 function valueTaskState(receiver: Value): TaskState {
