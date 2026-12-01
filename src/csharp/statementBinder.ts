@@ -148,12 +148,21 @@ export abstract class StatementBinder extends PatternBinder {
   }
 
   /** Reports CS1654 for a member of a struct that a readonly local, such as a foreach variable, holds. */
-  private reportsReadonlyLocalMember(receiver: BoundExpression, position: Position, use = 'assign'): boolean {
+  private reportsReadonlyLocalMember(
+    receiver: BoundExpression,
+    position: Position,
+    use: 'assign' | 'ref' | 'out' | 'compound' | 'initializer' = 'assign'
+  ): boolean {
     let holder = receiver;
     while (holder.kind === 'field' && isValueType(holder.type)) holder = holder.receiver;
     if (holder.kind !== 'local' || !isValueType(holder.type)) return false;
     const { local } = holder;
-    // A `ref readonly` local and an `in` or `ref readonly` parameter refer to a struct that they may not change.
+    // A `ref readonly` local refers to a struct that it may not change, which Roslyn reports as for a value.
+    if (local.refKind === 'in' && local.isRefLocal && use !== 'initializer') {
+      this.reportNotAssignable(position, use);
+      return true;
+    }
+    // An `in` or `ref readonly` parameter's struct is reported as a read-only variable's.
     if (local.refKind === 'in' && (use === 'ref' || use === 'out')) {
       this.error(
         position,
@@ -353,7 +362,7 @@ export abstract class StatementBinder extends PatternBinder {
     target: Extract<BoundExpression, { kind: 'property' }>,
     position: Position,
     context: BindContext,
-    use: string
+    use: 'assign' | 'ref' | 'out' | 'compound' | 'initializer'
   ): BoundLValue {
     const { property } = target;
     const byReference = this.refPropertyTarget(target, position, use);
