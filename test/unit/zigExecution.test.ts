@@ -10246,6 +10246,26 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '42' });
 });
 
+test('inline while updates live locals in compile-time calls and type builders', () => {
+  const source = `const std = @import("std");
+  fn count() u32 {
+    comptime var i: u32 = 0;
+    inline while (i < 4) : (i += 1) {}
+    return i;
+  }
+  fn Array(comptime n: u32) type {
+    comptime var i: u32 = 0;
+    comptime var sum: u32 = 0;
+    inline while (i < n) : (i += 1) { sum += i; }
+    return [sum]u8;
+  }
+  pub fn main() void {
+    const a: Array(4) = undefined;
+    std.debug.print("{d} {d}", .{comptime count(), a.len});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '4 6' });
+});
+
 test('inline while captures optional payloads and the error that ends an error-union loop', () => {
   const program = `const std = @import("std");
 pub fn main() void {

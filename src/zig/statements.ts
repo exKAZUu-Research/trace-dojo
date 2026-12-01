@@ -2329,9 +2329,12 @@ export abstract class StatementCompiler extends CallCompiler {
     resultType: Type | undefined,
     asStatement: boolean
   ): { stmt: Stmt; value: TExpr } {
-    if (expression.isInline)
-      return this.withUnrolledComptimeWrites(() => this.inlineWhile(expression, resultType, asStatement));
     const active = this.activeComptimeFrame();
+    if (expression.isInline) {
+      return active
+        ? this.comptimeWhile(expression, asStatement ? undefined : resultType, active)
+        : this.withUnrolledComptimeWrites(() => this.inlineWhile(expression, resultType, asStatement));
+    }
     if (active) {
       const reusable = this.tryReusableComptimeLoop(expression, () =>
         this.whileLoop(expression, resultType, asStatement)
