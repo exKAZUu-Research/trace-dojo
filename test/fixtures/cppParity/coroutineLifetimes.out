@@ -28,5 +28,26 @@ dtor p~
 destroyed
 unhandled
 thrower done=1
+ticket 0
+used 0
+ticket gone 0
+ticket 1
+ticket gone 1
+ticket 2
+used 2
+ticket gone 2
+ticket 3
+ticket gone 3
+ticket 0
+plain 0
+ticket gone 0
+ticket 1
+plain 1
+ticket gone 1
+ticket 2
+plain 2
+ticket gone 2
+ticket 3
+ticket gone 3
 1110
 1

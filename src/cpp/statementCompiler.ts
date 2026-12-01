@@ -1103,10 +1103,15 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   private conditionOf(clause: Syntax): Eval<boolean> {
     const value = clause.type === 'condition_clause' ? fieldOf(clause, 'value') : clause;
     if (!value) return this.error(clause.row, '条件を書いてください。');
+    const { scope } = this.context;
+    const firstSlot = scope.slots.length;
     const { declare, expr } = this.conditionValue(value);
     const condition = this.fullExpression(this.condition(expr, value.row));
     if (!declare) return condition;
+    // A loop declares the variable anew on each test, after the previous iteration's variable ends its lifetime.
+    const declared = { slots: scope.slots.slice(firstSlot), statics: [], destructibles: scope.destructibles };
     return (frame) => {
+      endScope(frame, declared);
       declare(frame);
       return condition(frame);
     };
@@ -2216,7 +2221,10 @@ function labelsIn(node: Syntax): string[] {
   return [];
 }
 
-export function endScope(frame: Frame, { slots, statics, destructibles }: Scope): void {
+export function endScope(
+  frame: Frame,
+  { slots, statics, destructibles }: Pick<Scope, 'slots' | 'statics' | 'destructibles'>
+): void {
   for (let index = slots.length - 1; index >= 0; index--) {
     const slot = slots[index];
     const store = frame.slots[slot];

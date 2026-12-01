@@ -56,6 +56,22 @@ Lazy lazy(Noisy n) {
   }
 }
 
+struct Ticket {
+  int id;
+  Ticket(int i) : id(i) { std::cout << "ticket " << id << "\n"; }
+  ~Ticket() { std::cout << "ticket gone " << id << "\n"; }
+  explicit operator bool() const { return id < 3; }
+};
+
+Lazy tickets() {
+  int next = 0;
+  while (Ticket t = Ticket(next++)) {
+    if (t.id == 1) continue;
+    co_await std::suspend_always{};
+    std::cout << "used " << t.id << "\n";
+  }
+}
+
 Lazy thrower() {
   co_await std::suspend_always{};
   throw 42;
@@ -85,6 +101,11 @@ int main() {
   t.h.resume();
   std::cout << "thrower done=" << t.h.done() << "\n";
   t.h.destroy();
+  Lazy k = tickets();
+  while (!k.h.done()) k.h.resume();
+  k.h.destroy();
+  int next = 0;
+  while (Ticket t = Ticket(next++)) std::cout << "plain " << t.id << "\n";
   std::coroutine_handle<> none = nullptr;
   std::coroutine_handle<> noop = std::noop_coroutine();
   noop.resume();
