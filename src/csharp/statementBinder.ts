@@ -639,6 +639,7 @@ export abstract class StatementBinder extends PatternBinder {
     const index = statements.findIndex((statement) => statement.kind === 'localDeclaration' && statement.using);
     if (index === -1) return statements.map((statement) => this.bindStatement(statement, context));
     const declaration = statements[index] as Extract<Statement, { kind: 'localDeclaration' }>;
+    this.reportGotosAcrossUsing(statements.slice(0, index), statements.slice(index + 1));
     const before = statements.slice(0, index).map((statement) => this.bindStatement(statement, context));
     const isAwait = declaration.using === 'await using';
     const resources = this.bindUsingResources(
@@ -658,6 +659,20 @@ export abstract class StatementBinder extends PatternBinder {
       step: 'none',
     };
     return [...before, ...this.nestUsings(resources, body, isAwait)];
+  }
+
+  /**
+   * A `goto` may not jump over a using declaration of its block: from before it to a label after it (CS8648), or from
+   * after it back to a label before it (CS8649).
+   */
+  private reportGotosAcrossUsing(before: Statement[], after: Statement[]): void {
+    const [earlier, later] = [labelsOf(before), labelsOf(after)];
+    for (const jump of gotosIn(before))
+      if (later.has(jump.label))
+        this.error(jump.position, 'CS8648', 'goto は using 宣言より後の位置にはジャンプできません。');
+    for (const jump of gotosIn(after))
+      if (earlier.has(jump.label))
+        this.error(jump.position, 'CS8649', 'goto は同じブロック内の using 宣言より前の位置にはジャンプできません。');
   }
 
   private bindUsingStatement(statement: Extract<Statement, { kind: 'using' }>, context: BindContext): BoundStatement {
@@ -2987,4 +3002,31 @@ function isReferable(bound: BoundExpression): boolean {
 /** How Roslyn names a local whose ref struct value goes too far: a `scoped` parameter with its declaration. */
 function escapingLocalName(local: LocalSymbol): string {
   return local.isScoped && local.isParameter ? `scoped ${displayType(local.type)} ${local.name}` : local.name;
+}
+
+/** The labels of a block's own statements. */
+function labelsOf(statements: Statement[]): Set<string> {
+  return new Set(statements.flatMap((statement) => (statement.kind === 'labeled' ? [statement.label] : [])));
+}
+
+/** The `goto label` statements in statements and the statements they nest, outside lambdas and local functions. */
+function gotosIn(statements: Statement[]): { label: string; position: Position }[] {
+  const found: { label: string; position: Position }[] = [];
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    const { kind } = node as { kind?: string };
+    if (kind === 'lambda' || kind === 'localFunction') return;
+    if (kind === 'goto') {
+      const jump = node as Extract<Statement, { kind: 'goto' }>;
+      if (jump.target.kind === 'label') found.push({ label: jump.target.name, position: jump });
+      return;
+    }
+    for (const value of Object.values(node)) visit(value);
+  };
+  visit(statements);
+  return found;
 }
