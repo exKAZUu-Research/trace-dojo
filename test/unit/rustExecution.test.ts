@@ -9142,6 +9142,16 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 5 6 7 0\n' });
 });
 
+test('macro expression fragments keep generic commas inside qualified paths', () => {
+  const program = `use std::collections::HashMap;
+macro_rules! pair { ($a:expr, $b:expr) => { ($a, $b) }; }
+fn main() {
+    let (n, yes) = pair!(1 + <HashMap<String, i32>>::new().len(), 1 < 2);
+    println!("{} {}", n, yes);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 true\n' });
+});
+
 test('an item fragment forwards a qualified macro invocation', () => {
   const program = rustMain(
     '    let _ = S; let _ = Other;',

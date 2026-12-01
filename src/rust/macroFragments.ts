@@ -1,5 +1,5 @@
 import type { ExecutionBudget } from '../interpreter/limits';
-import { leafText, opensClosure } from './macroHygiene';
+import { leafText, opensClosure, startsOperand } from './macroHygiene';
 import { beginsItem, isIdent, isPathStart, itemEnd, matchLiteral } from './macroItems';
 import type { Part, Token } from './macroRules';
 
@@ -68,9 +68,9 @@ function matchUntilStop(
       end = closureParamsEnd(tokens, end, budget);
       continue;
     }
-    // In an expression, `<` opens generic arguments after `::`, and any `<` within those does (`::<Vec<i32>, E>`).
-    const opens = types || depth > 0 || leafText(tokens[end - 1]) === '::';
-    depth = Math.max(0, depth + angleChange(leafText(tokens[end]), opens, depth));
+    const text = leafText(tokens[end]);
+    const opens = types || depth > 0 || (isAngleOpener(text) && qualifiedPathStart(tokens, start, end, budget));
+    depth = nextAngleDepth(text, depth, opens);
     end++;
   }
   return end > start ? end : -1;
@@ -109,11 +109,20 @@ function stopText(token: Token, afterFirst: boolean): string | undefined {
   return token.text;
 }
 
-/** How a token changes the depth of generic arguments: `<` opens them where it can, `>` and `>>` close them. */
-function angleChange(text: string | undefined, opens: boolean, depth: number): number {
-  if (text === '<' && opens) return 1;
-  if (depth === 0) return 0;
-  return text === '>' ? -1 : text === '>>' ? -2 : 0;
+function nextAngleDepth(text: string | undefined, depth: number, opens: boolean): number {
+  if (isAngleOpener(text) && opens) return depth + text.length;
+  return text === '>' || text === '>>' ? Math.max(0, depth - text.length) : depth;
+}
+
+function isAngleOpener(text: string | undefined): text is '<' | '<<' {
+  return text === '<' || text === '<<';
+}
+
+function qualifiedPathStart(tokens: Token[], start: number, end: number, budget?: ExecutionBudget): boolean {
+  if (end === start) return true;
+  const previous = leafText(tokens[end - 1]);
+  if (previous === 'return' || previous === 'break') return true;
+  return startsOperand(tokens, end - 1, budget);
 }
 
 function closureParamsEnd(tokens: Token[], index: number, budget?: ExecutionBudget): number {

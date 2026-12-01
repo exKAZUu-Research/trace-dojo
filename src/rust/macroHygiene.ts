@@ -90,8 +90,8 @@ function conditionEnd(tokens: Token[], start: number, atChain: boolean, budget?:
   return undefined;
 }
 
-/** Whether a `{ }` after this token is an operand: after `else` or an operator, not after an expression's end. */
-function startsOperand(tokens: Token[], index: number, budget?: ExecutionBudget): boolean {
+/** Whether the next token starts an operand after a keyword or operator. */
+export function startsOperand(tokens: Token[], index: number, budget?: ExecutionBudget): boolean {
   const text = leafText(tokens[index]);
   if (text === undefined) return false;
   if ((text === '>' || text === '>>') && turbofishStart(tokens, index, budget) !== index) return false;
