@@ -10228,6 +10228,20 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject(expected);
 });
 
+test('inline for reads each value of a mutable comptime slice when its iteration is analyzed', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    comptime var data: [2]u8 = .{ 4, 5 };
+    comptime var view: []u8 = &data;
+    view = view[0..];
+    inline for (view, 0..) |value, index| {
+        if (index == 0) data[1] = 9;
+        std.debug.print("{}", .{value});
+    }
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '49' });
+});
+
 test('a nested comptime pointer cannot escape to a runtime argument', () => {
   const program = `const Box = struct { items: [1]*i32 };
 noinline fn read(box: Box) i32 { return box.items[0].*; }

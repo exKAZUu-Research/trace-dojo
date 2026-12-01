@@ -123,6 +123,7 @@ interface ForRange {
 }
 
 type ForSource = ForRange | { kind: 'sequence'; value: TExpr };
+type InlineElement = TExpr | (() => TExpr);
 
 interface InlineWhileIteration {
   body: Exec;
@@ -2567,7 +2568,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const byPointer = capture?.byPointer ?? false;
     const readsElement = capture !== undefined && !isDiscardName(capture) && !byPointer;
     // Zig refuses a loop over a comptime var's memory only where it reads the elements or takes their addresses.
-    if (readsElement || (byPointer && !unrolled)) this.refuseComptimeVarReference(compiled, span);
+    if (!unrolled && (readsElement || byPointer)) this.refuseComptimeVarReference(compiled, span);
     const type = compiled.type;
     let child: Type;
     let viewOf: (value: Value) => { slots: { slots: Value[] }; start: number; length: bigint };
@@ -2633,7 +2634,9 @@ export abstract class StatementCompiler extends CallCompiler {
           return view.slots.slots[view.start + index];
         };
     const fact = staticResultOf(compiled);
-    const knownElements = fact && (byPointer || type.kind === 'array' || compileTimeReadable(fact.value));
+    const mutableComptimeElements = unrolled && readsElement && this.comptimeReferenceOwner(fact?.value);
+    const knownElements =
+      fact && (byPointer || type.kind === 'array' || mutableComptimeElements || compileTimeReadable(fact.value));
     return {
       rootType: type,
       type: elementType,
@@ -2643,7 +2646,16 @@ export abstract class StatementCompiler extends CallCompiler {
           : undefined,
       elementFact,
       constantElement: knownElements
-        ? (index) => elementFact ?? this.constantResult([compiled], ([value]) => readElement(value, index), span)
+        ? (index) =>
+            elementFact ??
+            this.constantResult(
+              [compiled],
+              ([value]) => {
+                const element = readElement(value, index);
+                return mutableComptimeElements ? this.copyForCompilation(element, child, span) : element;
+              },
+              span
+            )
         : undefined,
       loadType: readsElement || (byPointer && type.kind === 'pointer' && type.size === 'one') ? child : undefined,
       evaluate,
@@ -2705,9 +2717,13 @@ export abstract class StatementCompiler extends CallCompiler {
       this.compilationBudget.spend();
       this.countUnrolledIteration(expression);
       const locals = new Map<string, LocalBinding>();
+      const elements = columns.map((column) => {
+        const element = column[position];
+        return typeof element === 'function' ? element() : element;
+      });
       const bindings = expression.captures.map((capture, index) => {
         if (!capture || isDiscardName(capture)) return;
-        const element = columns[index][position];
+        const element = elements[index];
         const fact = staticResultOf(element);
         const binding = {
           ...this.newLocal(capture.name, element.type, true),
@@ -2720,7 +2736,7 @@ export abstract class StatementCompiler extends CallCompiler {
       const evaluators = bindings.flatMap((binding, index) => {
         if (!binding) return [];
         const snapshot = this.traceCapturePointer(binding, expression);
-        return [snapshot ? () => snapshot : columns[index][position].eval];
+        return [snapshot ? () => snapshot : elements[index].eval];
       });
       fn.targets.push(target);
       try {
@@ -2773,7 +2789,7 @@ export abstract class StatementCompiler extends CallCompiler {
     operand: ExpressionOf<'for'>['operands'][number],
     capture: Capture | undefined,
     slot: number
-  ): { elements: TExpr[]; evaluateOperand?: TExpr['eval'] } {
+  ): { elements: InlineElement[]; evaluateOperand?: TExpr['eval'] } {
     if (input.kind === 'range') return { elements: this.inlineRange(input, operand) };
     const source = input.value;
     const type = source.type;
@@ -2791,14 +2807,18 @@ export abstract class StatementCompiler extends CallCompiler {
     this.compilationBudget.spend(Number(count));
     const evaluate = source.known ? source.eval : (frame: Frame) => frame.slots[slot];
     const hasCapture = capture && !isDiscardName(capture);
-    const variable = capture?.byPointer ? this.comptimeReferencedVarOf(source) : undefined;
-    const elements = Array.from({ length: Number(count) }, (_, index) => {
+    const owner = this.comptimeReferencedVarOf(source);
+    const variable = capture?.byPointer ? owner : undefined;
+    const elementAt = (index: number): TExpr => {
       const elementType = plan.elementTypeAt?.(index) ?? plan.type;
       const value = hasCapture ? plan.constantElement?.(index) : undefined;
       return value
         ? this.comptimeVarReference(known(elementType, value.value, operand), variable)
         : runtime(elementType, (frame) => plan.element(evaluate(frame), index, frame), operand);
-    });
+    };
+    const elements = Array.from({ length: Number(count) }, (_, index) =>
+      owner && hasCapture && !capture?.byPointer ? () => elementAt(index) : elementAt(index)
+    );
     return { elements, evaluateOperand: source.known ? undefined : plan.evaluate };
   }
 
