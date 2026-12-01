@@ -387,8 +387,12 @@ const stringNatives: Record<string, NativeMethod> = {
     return text.charCodeAt(position);
   },
   [`${STRING}.Clone`]: (_call, receiver) => receiver,
-  [`${STRING}.CompareTo`]: (call, receiver, [other]) =>
-    other === undefined ? 1 : compareWith(call, receiverText(receiver), unboxed(other as Value) as string, 0),
+  [`${STRING}.CompareTo`]: (call, receiver, [other]) => {
+    if (other === undefined) return 1;
+    const text = unboxed(other as Value);
+    if (typeof text !== 'string') fail('System.ArgumentException', 'Object must be of type String.');
+    return compareWith(call, receiverText(receiver), text, 0);
+  },
   [`${STRING}.Contains(string)`]: (_call, receiver, [value]) => {
     if (value === undefined) failNull('value');
     return receiverText(receiver).includes(value as string);
