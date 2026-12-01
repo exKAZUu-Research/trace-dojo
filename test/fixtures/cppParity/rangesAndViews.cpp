@@ -85,4 +85,9 @@ int main() {
   std::set<int> ordered{5, 6, 7};
   for (int x : ordered | std::views::filter([](int x) { return x > 5; }) | std::views::reverse) std::cout << x;
   std::cout << "\n";
+  int sourceArray[3] = {1, 2, 3};
+  int copiedArray[3];
+  std::ranges::copy(sourceArray, copiedArray);
+  std::ranges::transform(sourceArray, copiedArray, [](int v) { return v * 10; });
+  std::cout << copiedArray[2] << "\n";
 }
