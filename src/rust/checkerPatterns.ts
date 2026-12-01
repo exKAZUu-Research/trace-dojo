@@ -457,16 +457,19 @@ function refPattern(
 
 function orPattern(c: Checker, pattern: Extract<Pattern, { kind: 'or' }>, type: Type, mode: LocalVar['mode']): void {
   const outer = c.orBindings;
-  const bindings = new Map<string, LocalVar>();
+  const bindings = outer ?? new Map<string, LocalVar>();
+  let expected: Set<string> | undefined;
   c.orBindings = bindings;
   try {
-    for (const [index, alternative] of pattern.alternatives.entries()) {
+    for (const alternative of pattern.alternatives) {
       checkPatternPart(c, alternative, type, mode);
       const locals = patternBindings(alternative, c.annotations);
-      if (index === 0) {
-        for (const local of locals) bindings.set(local.name, local);
+      const names = new Set(locals.map((local) => local.name));
+      if (expected) {
+        requireSameBindings(alternative, expected, names);
       } else {
-        requireSameBindings(alternative, bindings, locals);
+        expected = names;
+        for (const local of locals) bindings.set(local.name, local);
       }
     }
   } finally {
@@ -474,9 +477,8 @@ function orPattern(c: Checker, pattern: Extract<Pattern, { kind: 'or' }>, type: 
   }
 }
 
-function requireSameBindings(alternative: Pattern, bindings: Map<string, LocalVar>, locals: LocalVar[]): void {
-  const names = new Set(locals.map((local) => local.name));
-  for (const name of bindings.keys()) {
+function requireSameBindings(alternative: Pattern, bindings: Set<string>, names: Set<string>): void {
+  for (const name of bindings) {
     if (!names.has(name)) compileError(alternative.span, `| のどちらのパターンにも、${name} を書いてください。`);
   }
   for (const name of names) {
