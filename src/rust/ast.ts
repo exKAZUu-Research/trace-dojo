@@ -196,6 +196,7 @@ export interface ConstItem {
 
 export interface ModItem {
   kind: 'mod';
+  macroExports?: ReadonlySet<string>;
   name: string;
   span: Span;
   vis: Visibility;

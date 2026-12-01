@@ -9211,6 +9211,15 @@ fn main() { let value = 3; println!("{:?}", labels!(value)); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '(3, 7, 8)\n' });
 });
 
+test('a root module can publicly re-export a macro for imports and qualified calls', () => {
+  const program = `mod n { use crate::m::alias; pub fn f() -> i32 { alias!() } }
+mod m { pub use crate::show as alias; }
+#[macro_export] macro_rules! show { () => { 1 } }
+fn main() { println!("{} {}", n::f(), m::alias!()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 1\n' });
+  expect(executeProgram('rust', program.replace('pub use', 'use')).kind).toBe('compileError');
+});
+
 test('qualified macro paths distinguish standard macros and exports at the crate root', () => {
   const program = `#[macro_export]
 macro_rules! println { () => { std::println!("root") }; }

@@ -45,7 +45,7 @@ export class Converter extends ExpressionConverter {
     rejectLateInnerAttributes(root.namedChildren);
     // An inner `#![cfg(..)]` at the top that does not hold removes the whole program.
     if (!this.innerCfgHolds(root, 'module')) return { items };
-    this.collectMacroExports(root);
+    this.collectMacroExports(root, 0);
     this.collectMacroImports(root);
     for (const child of root.namedChildren) {
       if (isComment(child) || child.type === 'inner_attribute_item') continue;
@@ -64,21 +64,23 @@ export class Converter extends ExpressionConverter {
     return { items, macroExports: new Set(this.exportedMacros.keys()) };
   }
 
-  private collectMacroExports(scope: Node): void {
+  private collectMacroExports(scope: Node, depth: number): void {
     for (const child of scope.namedChildren) {
       this.budget?.spend();
       const { attributes, target } = splitAttributes(child);
       if (target?.type !== 'macro_definition' && target?.type !== 'mod_item') continue;
       const attrs = this.attributes.read(attributes, 'item');
       if (!attrs) continue;
-      if (target.type === 'mod_item') this.collectModuleExports(target);
+      if (target.type === 'mod_item') this.collectModuleExports(target, depth);
       else if (attrs.macroExport) this.predeclareExport(target);
     }
   }
 
-  private collectModuleExports(module: Node): void {
+  private collectModuleExports(module: Node, depth: number): void {
     const body = module.childForFieldName('body');
-    if (body && this.innerCfgHolds(body, 'module')) this.collectMacroExports(body);
+    if (!body || !this.innerCfgHolds(body, 'module')) return;
+    if (depth === 0) this.collectReexports(this.identifier(this.field(module, 'name')), body);
+    this.collectMacroExports(body, depth + 1);
   }
 
   // code-gauge-allow functionNcss -- One case per kind of syntax node.
@@ -408,7 +410,8 @@ export class Converter extends ExpressionConverter {
       attrs?.macroUse
     );
     this.modulePath.pop();
-    return { kind: 'mod', name, span, vis: this.visibility(node), items };
+    const macroExports = this.modulePath.length === 0 ? this.exportedModuleNames(name) : undefined;
+    return { kind: 'mod', name, span, vis: this.visibility(node), items, macroExports };
   }
 
   private whereClause(node: Node, generics: Generics): void {

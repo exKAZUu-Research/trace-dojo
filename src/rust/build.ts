@@ -87,7 +87,7 @@ function typeCheck(
   // Declaring the standard library is the same work for every program, so its time is not the program's.
   budget.excludingTime(() => declareStd(program, collector));
   const crate = parseRust(source, budget, macroNames);
-  collector.collectCrate(crate, program.root);
+  collector.collectModule(crate, program.root);
   collector.finish();
   resolveImports(program.root);
   const checker = new Checker(program, atomicRows, budget, macroNames);

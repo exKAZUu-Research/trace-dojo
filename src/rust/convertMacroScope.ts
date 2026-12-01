@@ -22,14 +22,34 @@ export abstract class MacroScopeConverter extends PatternConverter {
 
   private macroImports: MacroImports = { names: new Map(), rootGlob: false };
   private moduleImports = this.macroImports;
+  private readonly reexports = new Map<string, Map<string, string>>();
   private readonly predeclared = new Map<number, MacroRule[]>();
 
   protected collectMacroImports(scope: Node): void {
+    for (const item of this.importDeclarations(scope)) this.registerMacroImports(item);
+  }
+
+  protected collectReexports(module: string, scope: Node): void {
+    const names = new Map<string, string>();
+    for (const item of this.importDeclarations(scope)) {
+      if (item.vis === 'pub') collectRootAliases(item, names);
+    }
+    if (names.size > 0) this.reexports.set(module, names);
+  }
+
+  protected exportedModuleNames(module: string): ReadonlySet<string> | undefined {
+    const names = this.reexports.get(module);
+    if (names) return new Set([...names].filter(([, source]) => this.exportedMacros.has(source)).map(([name]) => name));
+    return undefined;
+  }
+
+  private *importDeclarations(scope: Node): Iterable<UseItem> {
     for (const child of scope.namedChildren) {
+      this.budget?.spend();
       const { attributes, target } = splitAttributes(child);
       if (target?.type !== 'use_declaration' || !this.attributes.read(attributes, 'item')) continue;
       const item = this.item(target);
-      if (item?.kind === 'use') this.registerMacroImports(item);
+      if (item?.kind === 'use') yield item;
     }
   }
 
@@ -40,7 +60,7 @@ export abstract class MacroScopeConverter extends PatternConverter {
         continue;
       }
       const name = path.at(-1)!;
-      const target = isStdMacroPath(path) ? name : this.exportAtRoot(path);
+      const target = isStdMacroPath(path) ? name : this.exportedMacro(path);
       if (target) this.macroImports.names.set(alias ?? name, target);
     }
   }
@@ -111,7 +131,7 @@ export abstract class MacroScopeConverter extends PatternConverter {
     }
     const imported = this.importedMacro(path);
     if (imported) return typeof imported === 'string' ? undefined : imported;
-    return this.exportAtRoot(path);
+    return this.exportedMacro(path);
   }
 
   protected importedMacro(path: string[]): string | MacroRule[] | undefined {
@@ -124,13 +144,28 @@ export abstract class MacroScopeConverter extends PatternConverter {
     return imports.names.get(name) ?? (imports.rootGlob ? this.exportedMacros.get(name) : undefined);
   }
 
-  private exportAtRoot(path: string[]): MacroRule[] | undefined {
-    return this.isRootPath(path.slice(0, -1)) ? this.exportedMacros.get(path.at(-1)!) : undefined;
+  private exportedMacro(path: string[]): MacroRule[] | undefined {
+    const parent = path.slice(0, -1);
+    const name = path.at(-1)!;
+    if (this.isRootPath(parent)) return this.exportedMacros.get(name);
+    const module = parent.pop();
+    if (!module || !this.isRootPath(parent)) return undefined;
+    const source = this.reexports.get(module)?.get(name);
+    return source ? this.exportedMacros.get(source) : undefined;
   }
 
   private isRootPath(path: string[]): boolean {
     if (path[0] === 'crate') return path.length === 1;
     const parts = path[0] === 'self' ? path.slice(1) : path;
     return parts.length === this.modulePath.length && parts.every((part) => part === 'super');
+  }
+}
+
+/** A direct public re-export from the crate root through one of its child modules. */
+function collectRootAliases(item: UseItem, names: Map<string, string>): void {
+  for (const { alias, path, glob } of item.entries) {
+    if (!glob && path.length === 2 && (path[0] === 'crate' || path[0] === 'super')) {
+      names.set(alias ?? path[1], path[1]);
+    }
   }
 }

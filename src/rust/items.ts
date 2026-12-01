@@ -279,9 +279,9 @@ export class ItemCollector {
 
   constructor(readonly program: Program) {}
 
-  collectCrate(crate: Crate, module: Module): void {
-    module.macroExports = crate.macroExports;
-    this.collectItems(crate.items, module);
+  collectModule(declaration: Crate, module: Module): void {
+    module.macroExports = declaration.macroExports;
+    this.collectItems(declaration.items, module);
   }
 
   finish(): void {
@@ -334,7 +334,7 @@ export class ItemCollector {
             binding: { kind: 'mod', module: child },
             visibleWithin: visibilityScope(item.vis, module, item.span),
           });
-          this.collectItems(item.items, child);
+          this.collectModule(item, child);
           break;
         }
         case 'use': {
