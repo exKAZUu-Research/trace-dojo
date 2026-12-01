@@ -1058,7 +1058,7 @@ export abstract class CompilerBase {
   }
 
   /** The function type a function declarator gives a return type: `int(int, char)`. */
-  private functionType(ret: Type, declarator: Syntax): Type {
+  protected functionType(ret: Type, declarator: Syntax): Type {
     if (ret.kind === 'array') this.error(declarator.row, '関数は配列を返せません。');
     if (ret.kind === 'function') this.error(declarator.row, '関数は関数を返せません。');
     const parameters = fieldOf(declarator, 'parameters');

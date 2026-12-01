@@ -1628,8 +1628,11 @@ export class Compiler extends CoroutineCompiler {
       }
       const base = this.specifiedType(param, true);
       const declarator = fieldOf(param, 'declarator');
-      const declared = declarator ? this.applyDeclarator(base, declarator) : { name: undefined, type: base };
-      let type = declared.type;
+      const declared: Pick<Declared, 'name' | 'type' | 'function'> = declarator
+        ? this.applyDeclarator(base, declarator)
+        : { name: undefined, type: base };
+      // A parameter declared as a function (`int g(int)`) has the function's type, which decays below.
+      let type = declared.function ? this.functionType(declared.type, declared.function) : declared.type;
       if (type.kind === 'void') {
         if (!declarator && !isConstType(type) && declarations.length === 1) return [];
         this.error(param.row, '引数の型に void は書けません。');

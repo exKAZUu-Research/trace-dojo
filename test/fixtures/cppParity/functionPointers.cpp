@@ -6,6 +6,7 @@ int square(int x) { return x * x; }
 int add(int a, int b) { return a + b; }
 bool desc(int a, int b) { return a > b; }
 int apply(int (*f)(int), int v) { return f(v); }
+int applyDeclared(int f(int), int v) { return f(v); }
 using BinOp = int (*)(int, int);
 typedef int (*UnOp)(int);
 int fold(const std::vector<int>& v, BinOp op, int init) { for (int x : v) init = op(init, x); return init; }
@@ -40,5 +41,5 @@ int main() {
   std::cout << viaPlus(4) << (unary == viaPlus) << "\n";
   auto chosen = v.size() > 2 ? twice : square;
   UnOp orNull = v.empty() ? square : nullptr;
-  std::cout << chosen(4) << (orNull == nullptr) << (twice == square) << "\n";
+  std::cout << chosen(4) << (orNull == nullptr) << (twice == square) << applyDeclared(square, 6) << "\n";
 }
