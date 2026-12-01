@@ -5,11 +5,14 @@ import { isValueType } from './types';
 /**
  * Whether an expression denotes a variable, whose struct a member assignment or a method call changes in place: a
  * local, `this`, an array element, a static field, or a field of a class's instance or of a struct that is itself a
- * variable. With `readonlyIsValue`, a readonly field is a value, which a method call changes a copy of.
+ * variable. With `readonlyIsValue`, a readonly field or reference is a value, which a method call changes a copy of.
  */
 export function isVariable(expression: BoundExpression, readonlyIsValue: boolean): boolean {
   switch (expression.kind) {
-    case 'local':
+    case 'local': {
+      // A `ref readonly` local and an `in` or `ref readonly` parameter refer to a variable that they may not change.
+      return !(readonlyIsValue && expression.local.refKind === 'in');
+    }
     case 'this':
     case 'element':
     case 'deref':
