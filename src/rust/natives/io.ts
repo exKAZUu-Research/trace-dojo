@@ -366,22 +366,18 @@ function collectRead(
   return result;
 }
 
-/**
- * Opens a file for reading or for writing, as `OpenOptions` says: std's `InvalidInput` errors for options that ask for
- * neither, or for creating or truncating without writing; a file read and written through one handle is not supported.
- */
 function openFile(ctx: NativeContext, path: string, options: OpenOptionsValue): Value {
   const writes = options.write || options.append;
   const invalid = invalidOptions(options);
   if (invalid) return err(ctx, ioError(ctx, { kind: 'InvalidInput', message: invalid }));
-  if (options.read && writes) {
-    unsupportedAtRun(ctx, '読み込みと書き込みの両方ができるファイル（OpenOptions の read と write・append）');
+  if (options.read && options.append) {
+    unsupportedAtRun(ctx, '読み込みと書き込みの両方ができるファイル（OpenOptions の read と append）');
   }
   return attempt(ctx, () => {
     if (!writes) return new IoStream(openInput(ctx, path), undefined, fileInfo(ctx, path));
     const create = options.createNew ? 'exclusive' : options.create ? 'always' : 'never';
     const handle = ctx.runtime.io.files.open(path, { create, truncate: options.truncate, append: options.append });
-    return new IoStream(undefined, handle, fileInfo(ctx, path));
+    return new IoStream(options.read ? handle.readBytes.bind(handle) : undefined, handle, fileInfo(ctx, path));
   });
 }
 
@@ -459,7 +455,7 @@ define({
   'File::create': ([path], ctx) =>
     openFile(ctx, pathOf(path), Object.assign(new OpenOptionsValue(), { write: true, create: true, truncate: true })),
   'File::create_new': ([path], ctx) =>
-    openFile(ctx, pathOf(path), Object.assign(new OpenOptionsValue(), { write: true, createNew: true })),
+    openFile(ctx, pathOf(path), Object.assign(new OpenOptionsValue(), { read: true, write: true, createNew: true })),
   'File::options': () => new OpenOptionsValue() as unknown as Value,
   'OpenOptions::new': () => new OpenOptionsValue() as unknown as Value,
   'OpenOptions::read': ([self, flag]) => setOption(self, 'read', flag),

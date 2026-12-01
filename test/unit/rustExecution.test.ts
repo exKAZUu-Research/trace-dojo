@@ -10564,6 +10564,24 @@ fn main() {
   });
 });
 
+test('a newly created Rust file shares its byte cursor between reads and writes', () => {
+  const program = `use std::{fs::{self, File}, io::{Read, Write}};
+fn main() {
+    let mut file = File::create_new("note").unwrap();
+    file.write_all(b"a").unwrap();
+    fs::write("note", "123").unwrap();
+    let mut byte = [0; 1];
+    file.read(&mut byte).unwrap();
+    file.write_all(b"z").unwrap();
+    println!("{} {}", byte[0], File::create_new("note").is_err());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '50 true\n',
+    finalFiles: { note: '12z' },
+  });
+});
+
 test('explicit Deref and DerefMut calls on references preserve the referenced place', () => {
   const program = `use std::ops::{Deref, DerefMut};
 fn main() {

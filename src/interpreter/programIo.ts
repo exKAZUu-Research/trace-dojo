@@ -291,6 +291,12 @@ export class FileHandle {
     if (this.position !== undefined) this.position += text.length;
   }
 
+  readBytes(count: number, delimiter?: number): Uint8Array {
+    const bytes = this.files.readBytesAt(this.node, this.bytePosition ?? 0, count, delimiter);
+    this.bytePosition = (this.bytePosition ?? 0) + bytes.length;
+    return bytes;
+  }
+
   seekBytesToEnd(): void {
     this.requireCompleteByteWrite();
     this.bytePosition = this.files.ensureByteLength(this.node);
@@ -464,18 +470,20 @@ export class VirtualFileSystem {
   openForReadingBytes(path: string): (position: number, count: number, delimiter?: number) => Uint8Array {
     const node = this.fileNodeOf(path);
     node.rejectPendingByteWrite?.();
-    return (position, count, delimiter) => {
-      node.rejectPendingByteWrite?.();
-      const bytes = this.ensureByteBuffer(node);
-      const start = Math.min(position, node.rawByteLength);
-      let end = Math.min(start + count, node.rawByteLength);
-      if (delimiter !== undefined) {
-        const index = bytes.subarray(start, end).indexOf(delimiter);
-        if (index !== -1) end = start + index + 1;
-      }
-      this.budget.spend(Math.ceil((end - start + 1) / 64));
-      return bytes.slice(start, end);
-    };
+    return (position, count, delimiter) => this.readBytesAt(node, position, count, delimiter);
+  }
+
+  readBytesAt(node: FileNode, position: number, count: number, delimiter?: number): Uint8Array {
+    node.rejectPendingByteWrite?.();
+    const bytes = this.ensureByteBuffer(node);
+    const start = Math.min(position, node.rawByteLength);
+    let end = Math.min(start + count, node.rawByteLength);
+    if (delimiter !== undefined) {
+      const index = bytes.subarray(start, end).indexOf(delimiter);
+      if (index !== -1) end = start + index + 1;
+    }
+    this.budget.spend(Math.ceil((end - start + 1) / 64));
+    return bytes.slice(start, end);
   }
 
   open(path: string, mode: OpenMode): FileHandle {
