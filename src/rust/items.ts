@@ -740,7 +740,8 @@ export class ItemCollector {
         (type, bounds) => {
           def.wherePredicates ??= [];
           def.wherePredicates.push(...bounds.map((bound) => ({ type, bound })));
-        }
+        },
+        impl || trait ? def : undefined
       ),
     ]);
     const implParams: TypeParam[] = [];

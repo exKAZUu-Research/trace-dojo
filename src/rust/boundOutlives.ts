@@ -79,7 +79,7 @@ function checkLifetimeCount(item: ImplItem, trait: TraitDef, written: readonly s
   );
 }
 
-export function declaredTypeOutlives(generics: FnItem['generics']): { param: string; lifetime: string }[] {
+function declaredTypeOutlives(generics: FnItem['generics']): { param: string; lifetime: string }[] {
   const declared = [
     ...generics.params.map((param) => ({ name: param.name, bounds: param.bounds })),
     ...generics.where.flatMap(({ type, bounds }) =>

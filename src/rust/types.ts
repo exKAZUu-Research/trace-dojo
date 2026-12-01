@@ -340,6 +340,7 @@ export interface FnDef {
   extraBounds?: { param: TypeParam; bound: TraitRef }[];
   /** The bounds a `where` clause puts on a type that is not a parameter (`Vec<T>: Debug`). */
   wherePredicates?: { type: Type; bound: TraitRef }[];
+  whereOutlives?: { type: Type; lifetime: string }[];
 }
 
 const intTypes = new Map<string, Type>();

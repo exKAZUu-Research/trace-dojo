@@ -10053,6 +10053,21 @@ fn main() {}`;
   expect(executeProgram('rust', implied).kind).toBe('executed');
 });
 
+test('trait method outlives predicates resolve transparent aliases and collection arguments', () => {
+  const program = `type Alias<T> = T;
+trait Task { fn f<'a, A, B>(&'a self) where Alias<A>: 'a; }
+struct S;
+impl Task for S { fn f<'b, X, Y>(&'b self) where X: 'b {} }
+fn main() {}`;
+  for (const wrapper of ['Alias', 'Vec']) {
+    expect(executeProgram('rust', program.replace('where Alias<A>', `where ${wrapper}<A>`)).kind).toBe('executed');
+    expect(executeProgram('rust', program.replace('where X:', `where ${wrapper}<Y>:`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0276') })],
+    });
+  }
+});
+
 test('an abstract associated type substitutes its own arguments into its result bounds', () => {
   const program = rustMain(
     '',

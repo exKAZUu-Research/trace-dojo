@@ -1,9 +1,10 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import { impliedTypeBounds, paramLifetimes, typeComponents } from './adtOutlives';
-import { declaredTypeOutlives, lifetimeOutlives } from './boundOutlives';
+import { lifetimeOutlives } from './boundOutlives';
 import { earlyBoundLifetimes } from './implChecks';
 import { compileError } from './items';
-import type { FnDef, Type, TypeParam } from './types';
+import { childTypes, type FnDef, type Type, type TypeParam } from './types';
+import { outlivesBounds } from './whereClauses';
 
 export function checkMethodTypeOutlives(
   fn: FnDef,
@@ -12,10 +13,7 @@ export function checkMethodTypeOutlives(
   budget: ExecutionBudget
 ): void {
   if (!fn.ast || !decl.ast || !fn.impl || !decl.trait) return;
-  const params = new Set(fn.params.map((param) => param.name));
-  const required = declaredTypeOutlives(fn.ast.generics).filter(
-    ({ param, lifetime }) => params.has(param) && lifetime !== "'static"
-  );
+  const required = methodTypePredicates(fn, budget).filter(({ lifetime }) => lifetime !== "'static");
   if (required.length === 0) return;
   const holds = allowedBounds(fn, decl, subst, budget);
   for (const { param, lifetime } of required) {
@@ -25,6 +23,26 @@ export function checkMethodTypeOutlives(
       `メソッド ${fn.name} の境界 ${param}: ${lifetime} はトレイトの宣言より厳しいです（E0276）。`
     );
   }
+}
+
+function methodTypePredicates(fn: FnDef, budget: ExecutionBudget): { param: string; lifetime: string }[] {
+  const ast = fn.ast!;
+  const predicates = ast.generics.params.flatMap(({ name, bounds }) =>
+    outlivesBounds(bounds).map((lifetime) => ({ param: name, lifetime }))
+  );
+  for (const { type, lifetime } of fn.whereOutlives ?? []) {
+    checkPredicateType(type, fn, budget);
+    for (const param of typeComponents(type)) predicates.push({ param, lifetime });
+  }
+  return predicates;
+}
+
+function checkPredicateType(type: Type, fn: FnDef, budget: ExecutionBudget): void {
+  budget.spend();
+  if ((type.kind === 'adt' && type.def.projection) || (type.kind === 'fn' && type.boundLifetimes?.length)) {
+    compileError(fn.ast!.span, '関連型や高階の型を含むメソッドのライフタイム境界は、この採点環境では使えません。');
+  }
+  for (const part of childTypes(type)) checkPredicateType(part, fn, budget);
 }
 
 function allowedBounds(
@@ -53,7 +71,7 @@ function allowedBounds(
   ]) {
     for (const lifetime of outlives) fromTrait(name, lifetime);
   }
-  for (const { param, lifetime } of declaredTypeOutlives(decl.ast!.generics)) fromTrait(param, lifetime);
+  for (const { param, lifetime } of methodTypePredicates(decl, budget)) fromTrait(param, lifetime);
   recordParamBounds(decl.trait!.params, fromTrait);
   impliedTypeBounds([impl.selfType, ...(impl.trait?.args ?? [])], budget, add);
   impliedTypeBounds([...decl.paramTypes, decl.ret], budget, fromTrait);

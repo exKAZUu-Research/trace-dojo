@@ -2,7 +2,7 @@ import { CompileError } from '../interpreter/diagnostics';
 import type { BoundAst, Generics } from './ast';
 import { compileError, lowerBoundIfTrait, lowerType, type TypeScope } from './items';
 import { checkFnSugarBounds } from './lifetimeElision';
-import type { TraitRef, Type, TypeParam } from './types';
+import type { FnDef, TraitRef, Type, TypeParam } from './types';
 
 type LoweringStep = () => void;
 
@@ -51,10 +51,14 @@ export function wherePredicateSteps(
   generics: Generics,
   scope: TypeScope,
   elsewhere?: (param: TypeParam, bounds: TraitRef[]) => boolean,
-  onOtherType?: (type: Type, bounds: TraitRef[]) => void
+  onOtherType?: (type: Type, bounds: TraitRef[]) => void,
+  fn?: FnDef
 ): LoweringStep[] {
   return generics.where.map((predicate) => () => {
     const type = lowerType(predicate.type, scope);
+    const bounds = predicate.bounds.flatMap((bound) => lowerBoundIfTrait(bound, scope, type));
+    if (type.kind === 'param') checkFnSugarBounds(bounds, predicate.span);
+    if (fn) recordMethodOutlives(fn, type, predicate.bounds);
     if (type.kind !== 'param') {
       // A function's bound on another type (`Vec<T>: Debug`) is checked at each call and assumed in its body.
       if (!onOtherType) {
@@ -63,18 +67,33 @@ export function wherePredicateSteps(
           '型や impl の where 節で、型引数でない型に付ける境界は、この採点環境では使えません。'
         );
       }
-      onOtherType(
-        type,
-        predicate.bounds.flatMap((bound) => lowerBoundIfTrait(bound, scope, type))
-      );
+      onOtherType(type, bounds);
       return;
     }
-    if (predicate.bounds.some((bound) => bound.kind === 'maybeSized')) type.param.maybeUnsized = true;
-    const bounds = predicate.bounds.flatMap((bound) => lowerBoundIfTrait(bound, scope, type));
-    checkFnSugarBounds(bounds, predicate.span);
-    if (elsewhere?.(type.param, bounds)) return;
-    recordLifetimes(type.param, predicate.bounds);
-    type.param.bounds.push(...bounds);
+    applyParameterBounds(type.param, predicate.bounds, bounds, elsewhere);
+  });
+}
+
+function applyParameterBounds(
+  param: TypeParam,
+  written: BoundAst[],
+  bounds: TraitRef[],
+  elsewhere?: (param: TypeParam, bounds: TraitRef[]) => boolean
+): void {
+  if (written.some((bound) => bound.kind === 'maybeSized')) param.maybeUnsized = true;
+  if (elsewhere?.(param, bounds)) return;
+  recordLifetimes(param, written);
+  param.bounds.push(...bounds);
+}
+
+function recordMethodOutlives(fn: FnDef, type: Type, bounds: BoundAst[]): void {
+  for (const lifetime of outlivesBounds(bounds)) (fn.whereOutlives ??= []).push({ type, lifetime });
+}
+
+export function outlivesBounds(bounds: BoundAst[]): string[] {
+  return bounds.flatMap((bound) => {
+    if (bound.kind === 'static') return ["'static"];
+    return bound.kind === 'lifetime' && !bound.capture ? [bound.name] : [];
   });
 }
 
