@@ -853,7 +853,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
     }
     const comparisons = leftOperand.elements.map((a, index) => {
       const b = rightOperand.elements[index];
-      if (this.isTupleOperand(a) && this.isTupleOperand(b)) return this.bindTupleEquality(operator, a, b, row, context);
+      // A nested nullable tuple compares lifted, as one at the top does.
+      if (this.isTupleOperand(a) && this.isTupleOperand(b))
+        return bindTupleEqualityOperator(this, operator, a, b, row, context);
       // An element without a type, as `null` in `t == (1, null)`, takes the other element's type, as an operand does.
       if (a.kind === 'unbound' && b.kind !== 'unbound')
         return this.bindBinary(operator, this.convert(a, b.type, row), b, row);
