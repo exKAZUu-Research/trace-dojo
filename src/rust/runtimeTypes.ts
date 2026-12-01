@@ -4,6 +4,7 @@ import {
   hasParams,
   isUnsafeFn,
   resolve,
+  sameAutoTraits,
   shallow,
   type Subst,
   substitute,
@@ -69,7 +70,8 @@ export function typeShapeKey(type: Type, child: (type: Type) => string): string 
       return `P${t.param.id}`;
     }
     case 'dyn': {
-      return `dyn ${concreteTraitKey(t.trait, child)}`;
+      const auto = (t.autoTraits ?? []).map(typeIdentity).toSorted((a, b) => a - b);
+      return `dyn ${concreteTraitKey(t.trait, child)}+${auto.join(',')}`;
     }
     case 'fn': {
       return functionTypeKey(t, child);
@@ -97,7 +99,10 @@ function functionTypeKey(t: Type & { kind: 'fn' }, child: (type: Type) => string
 function concreteTraitKey(ref: TraitRef, child: (type: Type) => string): string {
   const item = ref.item ? `Item=${child(ref.item)}` : '';
   const signature = ref.fnSig ? signatureKey(ref.fnSig, child) : '';
-  return `${ref.trait.path}#${typeIdentity(ref.trait)}<${ref.args.map(child).join(',')}|${item}|${signature}>`;
+  const bindings = Array.from(ref.assoc ?? [], ([name, type]) => [name, child(type)]).toSorted(([a], [b]) =>
+    a.localeCompare(b)
+  );
+  return `${ref.trait.path}#${typeIdentity(ref.trait)}<${ref.args.map(child).join(',')}|${item}|${signature}|${JSON.stringify(bindings)}>`;
 }
 
 function signatureKey(signature: { params: Type[]; ret: Type }, child: (type: Type) => string): string {
@@ -149,7 +154,8 @@ export function matchConcrete(
       return p.param === (c as typeof p).param;
     }
     case 'dyn': {
-      return matchTraitRef(p.trait, (c as typeof p).trait, match);
+      const other = c as typeof p;
+      return sameAutoTraits(p, other) && matchTraitRef(p.trait, other.trait, match);
     }
     case 'fn': {
       const other = c as typeof p;
@@ -166,6 +172,11 @@ export function matchConcrete(
 
 function matchTraitRef(a: TraitRef, b: TraitRef, match: (a: Type, b: Type) => boolean): boolean {
   if (a.trait !== b.trait || !matchTypeList(a.args, b.args, match)) return false;
+  if ((a.assoc?.size ?? 0) !== (b.assoc?.size ?? 0)) return false;
+  for (const [name, type] of a.assoc ?? []) {
+    const other = b.assoc?.get(name);
+    if (!other || !match(type, other)) return false;
+  }
   if (a.item && b.item ? !match(a.item, b.item) : a.item !== b.item) return false;
   return a.fnSig && b.fnSig ? matchSignature(a.fnSig, b.fnSig, match) : a.fnSig === b.fnSig;
 }
