@@ -85,6 +85,7 @@ class Snapshotter {
 
   private addReceiver(variables: TraceVariables, self: CObject, owner: ClassInfo, withReferences: boolean): void {
     for (const field of owner.fields) {
+      if (field.owner.isLibrarySource) continue;
       const scalar = this.scalarOf(self.values[field.index], field.type);
       if (scalar === NOT_SCALAR || scalar === undefined) continue;
       if (field.name === '\0this') continue;
@@ -142,7 +143,10 @@ class Snapshotter {
     if (typeof value !== 'object' || seen.has(value)) return undefined;
     seen.add(value);
     try {
-      if (value instanceof CObject) return this.objectNode(value, receiverClass ?? value.cls, seen);
+      if (value instanceof CObject) {
+        if (value.cls.isLibrarySource) return this.libraryObjectNode(value, seen);
+        return this.objectNode(value, receiverClass ?? value.cls, seen);
+      }
       if (value instanceof ArrayStore && type.kind === 'array') return this.arrayNode(value.values, type.of, seen);
       if (value instanceof SequenceValue) return this.arrayNode(value.items, value.elementType, seen);
       if (value instanceof MapValue)
@@ -163,18 +167,70 @@ class Snapshotter {
         entries: { x: { kind: 'value', value: turtle.x }, y: { kind: 'value', value: turtle.y } },
       };
     }
-    const entries: Record<string, DisplayNode> = {};
-    if (value.message !== undefined) {
-      this.take(NODE_COST + value.message.length);
-      entries.message = { kind: 'value', value: new TextDecoder().decode(byteArray(value.message)) };
-    }
+    const entries = this.messageEntries(value);
     for (const field of cls.fields) {
+      if (field.owner.isLibrarySource) continue;
       const node = this.nodeOf(value.values[field.index], field.type, seen);
       if (!node) continue;
       this.take(field.name.length);
       entries[field.name] = node;
     }
     return { kind: 'object', entries };
+  }
+
+  private messageEntries(value: CObject): Record<string, DisplayNode> {
+    if (value.message === undefined) return {};
+    this.take(NODE_COST + value.message.length);
+    return { message: { kind: 'value', value: new TextDecoder().decode(byteArray(value.message)) } };
+  }
+
+  /**
+   * An object of a class the library's C++ source defines, shown as what it holds where that is simple to read from
+   * its implementation's members, and otherwise without them.
+   */
+  // code-gauge-allow functionCognitiveComplexity -- One case per library class.
+  private libraryObjectNode(value: CObject, seen: Set<unknown>): DisplayNode {
+    switch (value.cls.name) {
+      case 'optional': {
+        if (!memberOf(value, '__engaged')?.value) return NULL_NODE;
+        const storage = memberOf(value, '__storage');
+        const held = storage?.value instanceof CObject ? memberOf(storage.value, '__value') : undefined;
+        return (held && this.nodeOf(held.value, held.type, seen)) ?? NULL_NODE;
+      }
+      case 'unique_ptr':
+      case 'shared_ptr': {
+        const pointer = memberOf(value, '__ptr');
+        return (pointer && this.nodeOf(pointer.value, pointer.type, seen)) ?? NULL_NODE;
+      }
+      case 'span': {
+        const data = memberOf(value, '__data');
+        if (!(data?.value instanceof Ptr) || data.type.kind !== 'pointer') break;
+        const items = elementsFrom(data.value, Number(memberOf(value, '__size')?.value ?? 0));
+        return this.arrayNode(items, data.type.to, seen);
+      }
+      case 'tuple': {
+        // A tuple holds its first element and derives from the tuple of the rest, whose members come first.
+        const heads = value.cls.fields.filter((field) => field.name === '__head').toReversed();
+        const entries: Record<string, DisplayNode> = {};
+        for (const [index, field] of heads.entries())
+          entries[index] = this.nodeOf(value.values[field.index], field.type, seen) ?? NULL_NODE;
+        return { kind: 'array', entries };
+      }
+      case 'variant': {
+        let storage = memberOf(value, '__storage');
+        for (let index = Number(memberOf(value, '__index')?.value); index > 0; index--)
+          storage = storage?.value instanceof CObject ? memberOf(storage.value, '__tail') : undefined;
+        const held = storage?.value instanceof CObject ? memberOf(storage.value, '__head') : undefined;
+        return (held && this.nodeOf(held.value, held.type, seen)) ?? NULL_NODE;
+      }
+      case 'any': {
+        const holder = memberOf(value, '__held')?.value;
+        const object = holder instanceof Ptr && !holder.isNull ? readLocation(holder) : undefined;
+        const held = object instanceof CObject ? memberOf(object, '__value') : undefined;
+        return (held && this.nodeOf(held.value, held.type, seen)) ?? NULL_NODE;
+      }
+    }
+    return { kind: 'object', entries: this.messageEntries(value) };
   }
 
   private arrayNode(items: readonly Value[], type: Type, seen: Set<unknown>): DisplayNode {
@@ -223,6 +279,7 @@ class Snapshotter {
   }
 
   private scalarOfClass(value: Value, cls: ClassInfo): Scalar | typeof NOT_SCALAR | undefined {
+    if (cls.isLibrarySource) return value instanceof CObject ? this.libraryScalar(value) : NOT_SCALAR;
     const scalar = cls.library?.scalarValue;
     if (scalar) {
       try {
@@ -239,6 +296,20 @@ class Snapshotter {
     if (value instanceof SequenceValue && value.isArrayLike && hasScalarElements(value.elementType))
       return this.scalarArray(value.items, value.elementType);
     return NOT_SCALAR;
+  }
+
+  /** The text a `std::string_view` or `std::filesystem::path` holds. */
+  private libraryScalar(value: CObject): Scalar | typeof NOT_SCALAR | undefined {
+    if (value.cls.name === 'path') {
+      const text = memberOf(value, '__p');
+      return text ? this.scalarOf(text.value, text.type) : NOT_SCALAR;
+    }
+    if (value.cls.name !== 'string_view') return NOT_SCALAR;
+    const data = memberOf(value, '__data')?.value;
+    if (!(data instanceof Ptr) || data.isNull) return '';
+    const size = Number(memberOf(value, '__size')?.value ?? 0);
+    this.take(size);
+    return new TextDecoder().decode(Uint8Array.from(elementsFrom(data, size), (byte) => Number(byte) & 0xff));
   }
 
   private scalarArray(items: readonly Value[], type: Type): Scalar {
@@ -280,6 +351,23 @@ function activeLocals(frame: Frame, hidesArgs: boolean): Map<string, { slot: Sto
     if (slot !== undefined) locals.set(local.name, { slot, type: local.type });
   }
   return locals;
+}
+
+/** The value of an object's member of a name, the last one of that name its class has. */
+function memberOf(object: CObject, name: string): { value: Value; type: Type } | undefined {
+  const field = object.cls.fields.findLast((candidate) => candidate.name === name);
+  return field && { value: object.values[field.index], type: field.type };
+}
+
+function elementsFrom(pointer: Ptr, count: number): Value[] {
+  return Array.from({ length: count }, (_, index) => {
+    try {
+      return readLocation(pointer.offset(index));
+    } catch (error) {
+      if (error instanceof CppRuntimeError) return UNINIT;
+      throw error;
+    }
+  });
 }
 
 function readLocation(pointer: Ptr): Value {

@@ -31,6 +31,37 @@ int main() { int sum = fixed + folded + Settings::value; }`;
   expect(trace.traceItems.some(({ vars }) => Object.hasOwn(vars, 'folded'))).toBe(false);
 });
 
+test('shows the library classes written in C++ by what they hold, without their implementation', () => {
+  const program = `#include <memory>
+#include <optional>
+#include <string_view>
+#include <tuple>
+#include <variant>
+struct Node : std::enable_shared_from_this<Node> { int value = 7; };
+int main() {
+  std::optional<int> empty = std::nullopt;
+  std::optional<int> held = 5;
+  auto shared = std::make_shared<Node>();
+  std::variant<int, double> either = 2.5;
+  std::tuple<int, char> pair{1, 'c'};
+  std::string_view view = std::string_view("hello world").substr(0, 5);
+  int end = 0;
+}`;
+  const last = traceProgram('cpp', program, program).traceItems.at(-1);
+  expect(last?.vars).toEqual({ view: 'hello', end: 0 });
+  expect(last?.referenceVars).toEqual({
+    // oxlint-disable-next-line unicorn/no-null -- The trace protocol represents an empty optional as null.
+    empty: { kind: 'value', value: null },
+    held: { kind: 'value', value: 5 },
+    shared: { kind: 'object', entries: { value: { kind: 'value', value: 7 } } },
+    either: { kind: 'value', value: 2.5 },
+    pair: {
+      kind: 'array',
+      entries: { 0: { kind: 'value', value: 1 }, 1: { kind: 'value', value: 'c' } },
+    },
+  });
+});
+
 test.each([
   'std::ostringstream stream(source);',
   'std::istringstream stream(source);',

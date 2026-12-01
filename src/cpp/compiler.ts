@@ -336,7 +336,8 @@ export class Compiler extends CoroutineCompiler {
         for (const init of this.constantInitializers) init(frame);
         for (const init of this.dynamicInitializers) init(frame);
       },
-      shownGlobals: this.globals.filter((global) => global.isShown),
+      // The variables the library's C++ source declares, at negative rows, are its implementation.
+      shownGlobals: this.globals.filter((global) => global.isShown && global.row >= 0),
       mainTakesArguments: mainFunction.params.length === 2,
     };
   }
@@ -644,6 +645,7 @@ export class Compiler extends CoroutineCompiler {
   }
 
   private defineClassMembers(cls: ClassInfo, node: Syntax, body: Syntax): void {
+    cls.isLibrarySource = node.row < 0;
     const alignment = node.children.find((child) => child.type === 'alignas_qualifier');
     if (alignment) cls.alignment = this.alignmentOf(alignment);
     const isFinalClass = node.children.some((child) => child.type === 'virtual_specifier' && child.text === 'final');

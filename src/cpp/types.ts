@@ -314,6 +314,8 @@ export class ClassInfo {
   alignment?: number;
   /** Whether the class is a lambda's closure type. */
   isLambda = false;
+  /** Whether the library's C++ source defines the class, whose members are the library's implementation. */
+  isLibrarySource = false;
   /** The class this one is nested in. */
   outer?: ClassInfo;
   /** The scopes of the blocks a local class is defined in, whose names its members see. */
