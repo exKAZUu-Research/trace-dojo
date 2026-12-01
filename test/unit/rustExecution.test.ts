@@ -10545,6 +10545,24 @@ fn f(_: Box<C<for<'a> fn(&'a str)>>) {}`
   expect(executeProgram('rust', bound).kind).toBe('executed');
 });
 
+function gatBoundProgram(declared: string, written: string): string {
+  return `trait Family { type Item<${declared}>; }
+struct F;
+impl Family for F { type Item<${written}; }
+fn main() {}`;
+}
+
+test('generic associated type implementations honor the parameter bounds in their trait', () => {
+  for (const written of ['U: Clone> = U', 'U> = U where U: Copy']) {
+    expect(executeProgram('rust', gatBoundProgram('T', written))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0276') })],
+    });
+  }
+  expect(executeProgram('rust', gatBoundProgram('T: Copy', 'U> = U where U: Copy + Clone')).kind).toBe('executed');
+  expect(executeProgram('rust', gatBoundProgram('T: Copy', 'U> = U where U: Clone')).kind).toBe('compileError');
+});
+
 test('an abstract associated type substitutes its own arguments into its result bounds', () => {
   const program = rustMain(
     '',
@@ -10556,6 +10574,15 @@ fn use_it<F: Family>(a: F::Out<u8>, b: F::Values<u8>) { require(a); iterator(b);
   );
   expect(executeProgram('rust', program).kind).toBe('executed');
   expect(executeProgram('rust', program.replace('Out<T>: Accept<T>', 'Out<T>: Accept<u16>')).kind).toBe('compileError');
+});
+
+test('an associated type can name an unsized result when its declaration permits one', () => {
+  const program = rustMain('', 'trait Family { type Item; } struct F; impl Family for F { type Item = str; }');
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Sized') })],
+  });
+  expect(executeProgram('rust', program.replace('type Item;', 'type Item: ?Sized;')).kind).toBe('executed');
 });
 
 test('an associated type definition enforces the bounds of a projection it names', () => {

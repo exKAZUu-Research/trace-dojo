@@ -2,13 +2,35 @@ import { CompileError } from '../interpreter/diagnostics';
 import type { BoundAst, Generics } from './ast';
 import { compileError, lowerBoundIfTrait, lowerType, type TypeScope } from './items';
 import { checkFnSugarBounds } from './lifetimeElision';
-import type { FnDef, TraitRef, Type, TypeParam } from './types';
+import type { FnDef, TraitRef, Type, TypeParam, TypePredicate } from './types';
 
 type LoweringStep = () => void;
 
 /** Lowers the bounds of generic parameters and of their `where` clause. */
 export function lowerGenericBounds(params: TypeParam[], generics: Generics, scope: TypeScope): void {
   lowerInAnyOrder([...typeParamBoundSteps(params, generics, scope), ...wherePredicateSteps(generics, scope)]);
+}
+
+export function lowerAssocGenericBounds(params: TypeParam[], generics: Generics, scope: TypeScope): TypePredicate[] {
+  for (const { bounds } of [...generics.params, ...generics.where]) {
+    for (const bound of bounds) {
+      if ('boundLifetimes' in bound && bound.boundLifetimes?.length)
+        compileError(bound.span, '高階の境界を持つ関連型の型引数は、この採点環境では使えません。');
+      if (generics.params.length > 0 && bound.kind === 'lifetime' && !bound.capture)
+        compileError(bound.span, '型引数に名前付きライフタイム境界を持つ関連型は、この採点環境では使えません。');
+    }
+  }
+  const outer: TypePredicate[] = [];
+  const own = new Set(params);
+  lowerInAnyOrder([
+    ...typeParamBoundSteps(params, generics, scope),
+    ...wherePredicateSteps(generics, scope, (param, bounds) => {
+      if (own.has(param)) return false;
+      for (const bound of bounds) outer.push({ type: { kind: 'param', param }, bound });
+      return true;
+    }),
+  ]);
+  return outer;
 }
 
 /**

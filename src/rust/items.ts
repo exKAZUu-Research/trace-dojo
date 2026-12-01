@@ -80,7 +80,13 @@ import {
   UNIT,
   type VariantDef,
 } from './types';
-import { lowerGenericBounds, lowerInAnyOrder, typeParamBoundSteps, wherePredicateSteps } from './whereClauses';
+import {
+  lowerAssocGenericBounds,
+  lowerGenericBounds,
+  lowerInAnyOrder,
+  typeParamBoundSteps,
+  wherePredicateSteps,
+} from './whereClauses';
 
 /** A trait's associated type as declared, before its bounds are lowered. */
 function assocTypeDef(assoc: TraitItem['assocTypes'][number], trait: TraitDef, module: Module): AssocTypeDef {
@@ -541,7 +547,7 @@ export class ItemCollector {
         const associated = def.assocTypes.get(assoc.name) as AssocTypeDef;
         const params = new Map([...scope.params, ...associated.params.map((p): [string, TypeParam] => [p.name, p])]);
         const inner = { ...scope, params };
-        lowerGenericBounds(associated.params, assoc.generics, inner);
+        associated.outerPredicates = lowerAssocGenericBounds(associated.params, assoc.generics, inner);
         associated.bounds = assoc.bounds.flatMap((bound) =>
           bound.kind === 'static' ? [] : lowerBoundIfTrait(bound, inner, projectionOf(def, assoc.name, selfType))
         );
@@ -797,10 +803,12 @@ function lowerImplAssocTypes(item: ImplItem, impl: ImplDef, trait: TraitRef, sco
       compileError(assoc.span, `関連型 ${assoc.name} の型引数の数が、トレイトの宣言と合いません（E0049）。`);
     }
     const params = new Map([...scope.params, ...own.map((param): [string, TypeParam] => [param.name, param])]);
-    const type = lowerType(assoc.type, { ...scope, params });
+    const inner = { ...scope, params };
+    const outer = lowerAssocGenericBounds(own, assoc.generics, inner);
+    const type = lowerType(assoc.type, inner);
     checkAssocTypeLifetimes(type, assoc.span, [...item.generics.lifetimes, ...assoc.generics.lifetimes]);
     impl.assocTypes.set(assoc.name, type);
-    if (own.length > 0) (impl.assocTypeParams ??= new Map()).set(assoc.name, own);
+    (impl.assocTypeGenerics ??= new Map()).set(assoc.name, { params: own, outer, span: assoc.span });
   }
 }
 

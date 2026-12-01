@@ -176,7 +176,8 @@ function implAssocType(
     if (!assoc) continue;
     const snapshot = unifier.snapshot();
     const subst = solver.matchImpl(impl, self, traitArgs);
-    for (const [index, param] of (impl.assocTypeParams?.get(name) ?? []).entries()) subst?.set(param, assocArgs[index]);
+    for (const [index, param] of (impl.assocTypeGenerics?.get(name)?.params ?? []).entries())
+      subst?.set(param, assocArgs[index]);
     const result = subst && resolve(substitute(assoc, subst));
     unifier.rollback(snapshot);
     if (!result) continue;

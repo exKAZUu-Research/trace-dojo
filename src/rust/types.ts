@@ -255,7 +255,13 @@ export interface AdtDef {
   projection?: { trait: TraitDef; name: string };
 }
 
+export interface TypePredicate {
+  type: Type;
+  bound: TraitRef;
+}
+
 export interface AssocTypeDef {
+  outerPredicates?: TypePredicate[];
   name: string;
   /** The bounds every impl's type for it must meet, with `Self` the implementing type. */
   bounds: TraitRef[];
@@ -303,7 +309,7 @@ export interface ImplDef {
   consts: Map<string, ConstDef>;
   /** The associated types of a trait impl (`type Item = u32;`), lowered once the impl's types are. */
   assocTypes: Map<string, Type>;
-  assocTypeParams?: Map<string, TypeParam[]>;
+  assocTypeGenerics?: Map<string, { params: TypeParam[]; outer: TypePredicate[]; span: Span }>;
   lifetimeBounds?: { name: string; outlives: string[] }[];
   module: unknown;
   span: { row: number; col: number };
@@ -339,7 +345,7 @@ export interface FnDef {
   /** Bounds that a method's `where` clause puts on its impl's or trait's type parameters. */
   extraBounds?: { param: TypeParam; bound: TraitRef }[];
   /** The bounds a `where` clause puts on a type that is not a parameter (`Vec<T>: Debug`). */
-  wherePredicates?: { type: Type; bound: TraitRef }[];
+  wherePredicates?: TypePredicate[];
   whereOutlives?: { type: Type; lifetime: string }[];
 }
 

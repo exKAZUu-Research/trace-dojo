@@ -15,12 +15,14 @@ import {
   sameTraitInputs,
   shallow,
   type Subst,
+  substitute,
   substituteTraitRef,
   type TraitDef,
   type TraitRef,
   traitRefToString,
   type Type,
   type TypeParam,
+  type TypePredicate,
   typeToString,
 } from './types';
 
@@ -283,21 +285,73 @@ export function checkAssocTypeBounds(
   for (const [name, assoc] of trait.trait.assocTypes) {
     const written = impl.assocTypes.get(name);
     if (!written) continue;
-    const params = impl.assocTypeParams?.get(name) ?? [];
+    const { params, outer, span } = impl.assocTypeGenerics!.get(name)!;
     const bindings: Subst = new Map(subst);
     for (const [index, param] of params.entries()) bindings.set(assoc.params[index], { kind: 'param', param });
-    for (const [index, param] of params.entries()) {
-      param.bounds = assoc.params[index].bounds.map((bound) => substituteTraitRef(bound, bindings));
-    }
-    checkWritten(written);
-    for (const bound of assoc.bounds) {
-      const required = substituteTraitRef(bound, bindings);
-      if (solver.implements(written, required) === 'no') {
-        compileError(
-          impl.span,
-          `関連型 ${name} の ${typeToString(written)} に ${traitRefToString(required)} が実装されていません（E0277）。`
-        );
+    const assumptions = checkGatPredicates(solver, assoc, params, bindings, outer, span);
+    solver.withAssumptions(assumptions, () => {
+      checkWritten(written);
+      const bounds = assoc.maybeUnsized
+        ? assoc.bounds
+        : [...assoc.bounds, { trait: solver.program.traitDef('Sized'), args: [] }];
+      for (const bound of bounds) {
+        const required = substituteTraitRef(bound, bindings);
+        if (solver.implements(written, required) === 'no') {
+          compileError(
+            impl.span,
+            `関連型 ${name} の ${typeToString(written)} に ${traitRefToString(required)} が実装されていません（E0277）。`
+          );
+        }
       }
-    }
+    });
   }
+}
+
+function checkGatPredicates(
+  solver: TraitSolver,
+  assoc: AssocTypeDef,
+  params: TypeParam[],
+  bindings: Subst,
+  written: TypePredicate[],
+  span: Span
+): TypePredicate[] {
+  const required = (assoc.outerPredicates ?? []).map(({ type, bound }) => ({
+    type: substitute(type, bindings),
+    bound: substituteTraitRef(bound, bindings),
+  }));
+  const declared = assoc.params.map((p) => p.bounds.map((bound) => substituteTraitRef(bound, bindings)));
+  const implBounds = params.map((p) => p.bounds);
+  const goals = (bounds: TraitRef[][]): TypePredicate[] =>
+    bounds.flatMap((group, index) =>
+      group.map((bound) => ({ type: { kind: 'param' as const, param: params[index] }, bound }))
+    );
+  for (const [index, param] of params.entries()) {
+    if (!!param.maybeUnsized !== !!assoc.params[index].maybeUnsized)
+      compileError(span, `関連型 ${assoc.name} の型引数 ${param.name} の Sized 制約がトレイトの宣言と違います。`);
+  }
+  checkGatEntailment(solver, written, [...required, ...goals(declared)], span, 'E0277');
+  for (const [index, param] of params.entries()) param.bounds = declared[index];
+  checkGatEntailment(solver, required, [...written, ...goals(implBounds)], span, 'E0276');
+  return required;
+}
+
+function checkGatEntailment(
+  solver: TraitSolver,
+  assumed: TypePredicate[],
+  goals: TypePredicate[],
+  span: Span,
+  code: string
+): void {
+  solver.withAssumptions(assumed, () => {
+    for (const { type, bound } of goals) {
+      solver.program.budget.spend();
+      const answer = solver.implements(type, bound);
+      if (answer === 'unknown') compileError(span, 'この関連型の境界の証明は、この採点環境では使えません。');
+      if (answer === 'no')
+        compileError(
+          span,
+          `関連型の型引数の制約 ${typeToString(type)}: ${traitRefToString(bound)} がトレイトの宣言と合いません（${code}）。`
+        );
+    }
+  });
 }

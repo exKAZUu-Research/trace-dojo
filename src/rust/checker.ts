@@ -1459,6 +1459,12 @@ export { hasParams, deepNormalize, derefOnce };
 
 function* adtArgumentBounds(def: AdtDef, args: Type[]): Iterable<[Type, TraitRef]> {
   const subst = new Map(def.params.map((param, index) => [param, args[index]]));
+  const projection = def.projection;
+  if (projection) {
+    const associated = projection.trait.assocTypes.get(projection.name);
+    for (const goal of associated?.outerPredicates ?? [])
+      yield [substitute(goal.type, subst), substituteTraitRef(goal.bound, subst)];
+  }
   for (const [index, param] of def.params.entries()) {
     for (const bound of param.bounds) yield [args[index], substituteTraitRef(bound, subst)];
   }
