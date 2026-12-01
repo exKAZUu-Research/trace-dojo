@@ -486,6 +486,7 @@ export abstract class CallBinder extends OperatorBinder {
     // A `ref` argument may stand for an `in` or `ref readonly` parameter (C# 12), which Roslyn only warns of for `in`.
     if (refKind === 'in' && arg.refKind === 'ref')
       return sameType(arg.expression.type, type) || arg.expression.type.kind === 'error';
+    if (this.isHandlerForRef(arg, refKind, type)) return true;
     if (refKind === 'ref' || refKind === 'out') {
       if (arg.refKind !== refKind) return false;
       if (arg.isOutVar) return true;
@@ -1076,7 +1077,10 @@ export abstract class CallBinder extends OperatorBinder {
       const parameterIndex = applicable.parameterOf[index];
       const parameter = method.parameters[parameterIndex];
       const type = applicable.argumentTypes[index];
-      if (parameter.refKind === 'ref' || parameter.refKind === 'out') {
+      if (
+        (parameter.refKind === 'ref' || parameter.refKind === 'out') &&
+        !this.isHandlerForRef(arg, parameter.refKind, type)
+      ) {
         const target = this.refArgumentTarget(arg, type, row);
         result[parameterIndex] = { kind: 'refArgument', target, refKind: parameter.refKind, type, row: arg.row };
         continue;
@@ -1558,6 +1562,19 @@ export abstract class CallBinder extends OperatorBinder {
     return true;
   }
 
+  /**
+   * Whether an interpolated string goes without `ref` to a `ref` parameter of a handler type, which C# allows: the
+   * handler it creates is the variable the method gets.
+   */
+  private isHandlerForRef(arg: ArgumentInfo, refKind: string | undefined, type: Type): boolean {
+    return (
+      refKind === 'ref' &&
+      arg.refKind === undefined &&
+      interpolationTargetOf(type) === 'handler' &&
+      this.interpolationConvertingTo(arg.expression, type) !== undefined
+    );
+  }
+
   /** Reports an argument passed with `ref` or `out` unlike its parameter, telling whether it did. */
   private reportRefKindMismatch(
     arg: ArgumentInfo,
@@ -1567,6 +1584,7 @@ export abstract class CallBinder extends OperatorBinder {
     if (
       arg.isReceiver ||
       parameter.refKind === arg.refKind ||
+      this.isHandlerForRef(arg, parameter.refKind, parameter.type) ||
       (parameter.refKind === 'in' && arg.refKind === 'ref') ||
       (parameter.refKind !== 'ref' && parameter.refKind !== 'out' && arg.refKind !== 'ref' && arg.refKind !== 'out')
     )
