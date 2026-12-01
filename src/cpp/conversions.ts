@@ -37,6 +37,11 @@ export interface ConversionSequence {
   convertsToVoidPointer?: boolean;
   isInitializerList?: boolean;
   /**
+   * Whether the sequence promotes an enumeration with a fixed underlying type to that type, which is better than
+   * promoting it to a different promoted type (C++20 [over.ics.rank]p4.2).
+   */
+  promotesToFixedType?: boolean;
+  /**
    * How the sequence binds a reference, when the target is one: to const or not, as an rvalue reference or not, and
    * whether the source is an rvalue, which overload resolution compares (C++20 [over.ics.rank]p3.2.3).
    */
@@ -417,8 +422,9 @@ function arithmeticConversion(
   if (fromEnum) {
     // An unscoped enumeration promotes to its underlying type and to that type's promotion (C++20 [conv.prom]).
     const promoted = enumPromotion(from as Extract<Type, { kind: 'int' }>);
-    if (to.kind === 'int' && (to.name === promoted || (fromEnum.hasFixedType && to.name === fromEnum.underlying)))
-      return sequence(Rank.Promotion, apply);
+    const promotesToFixedType = fromEnum.hasFixedType && to.kind === 'int' && to.name === fromEnum.underlying;
+    if (promotesToFixedType || (to.kind === 'int' && to.name === promoted))
+      return sequence(Rank.Promotion, apply, { promotesToFixedType: promotesToFixedType && to.name !== promoted });
     return sequence(Rank.Conversion, apply);
   }
   if (from.kind === to.kind && from.name === to.name) return sequence(Rank.Exact, apply);
@@ -567,6 +573,7 @@ export function compareSequences(a: ConversionSequence, b: ConversionSequence): 
     return a.scalarSource === b.scalarSource && a.trailingStandard && b.trailingStandard
       ? compareSequences(a.trailingStandard, b.trailingStandard)
       : 0;
+  if (Boolean(a.promotesToFixedType) !== Boolean(b.promotesToFixedType)) return a.promotesToFixedType ? 1 : -1;
   if (a.isBoolean !== b.isBoolean) return a.isBoolean ? -1 : 1;
   if (a.baseDistance > 0 && b.convertsToVoidPointer) return 1;
   if (b.baseDistance > 0 && a.convertsToVoidPointer) return -1;

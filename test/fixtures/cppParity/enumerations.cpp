@@ -2,6 +2,10 @@
 enum Color { RED, GREEN = 5, BLUE };
 enum class Dir : char { N = 'n', E, S, W };
 enum Big { HUGE_V = 5000000000 };
+enum Cell : char { WALL = '#', FLOOR = '.' };
+enum Level : unsigned char { LOW = 1 };
+void mark(int) { std::cout << "mark int\n"; }
+void mark(char c) { std::cout << "mark char " << c << "\n"; }
 struct Shape {
   enum Kind { CIRCLE, SQUARE };
   Kind kind = SQUARE;
@@ -32,4 +36,7 @@ int main() {
   std::cout << n << " " << Color::GREEN << " " << HUGE_V << "\n";
   Dir e = static_cast<Dir>(115);
   std::cout << (e == Dir::S) << "\n";
+  Cell board[2] = {WALL, FLOOR};
+  std::cout << board[0] << board[1] << +board[0] << " " << +LOW << "\n";
+  mark(WALL);
 }

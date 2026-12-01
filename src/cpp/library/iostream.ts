@@ -788,7 +788,8 @@ export class Streams {
     if (valueType.kind === 'int' && valueType.enumeration?.isScoped)
       return compiler.error(row, `演算子 << は std::ostream と ${typeName(type)} には使えません。`);
     if (valueType.kind === 'int') {
-      if (isCharType(valueType) && !valueType.enumeration) {
+      // An enumeration with a fixed character type prints with the character type's operator (C++20 [over.ics.rank]).
+      if (isCharType(valueType) && (!valueType.enumeration || valueType.enumeration.hasFixedType)) {
         return (frame, stream) => stream.writeField(frame, String.fromCodePoint(asNumber(run(frame)) & 0xff));
       }
       if (valueType.name === 'bool') return (frame, stream) => writeBool(frame, stream, asNumber(run(frame)) !== 0);
