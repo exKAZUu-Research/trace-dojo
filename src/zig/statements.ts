@@ -921,11 +921,16 @@ export abstract class StatementCompiler extends CallCompiler {
     if (variable && cell && this.context.comptimeDepth === 0) {
       if (expression.operator === '=')
         return this.storeComptimeCell(target, this.comptimeStoredValue(target, expression.value, variable), variable);
-      this.requireComptimeOperand(this.compile(expression.value), variable);
+      const value = this.compile(expression.value);
+      const operand: Expression = {
+        ...expression.value,
+        kind: 'compiled',
+        expression: known(value.type, this.requireComptimeOperand(value, variable).value, value.span),
+      };
       // Zig stores to a `comptime var` as it analyzes the assignment, which runs no code when the program runs.
       this.comptimeValue(
         () => {
-          const exec = this.assignment(expression, span).exec;
+          const exec = this.assignment({ ...expression, value: operand }, span).exec;
           return runtime(VOID, (frame) => void exec(frame), expression);
         },
         expression,
@@ -1019,16 +1024,17 @@ export abstract class StatementCompiler extends CallCompiler {
   private comptimeStoredValue(target: Expression, value: Expression, variable: LocalBinding): TExpr {
     const { type } = this.compileLocation(target);
     const stored = this.coerce(this.compile(value, type), type, value);
-    this.requireComptimeOperand(stored, variable);
+    const fact = this.requireComptimeOperand(stored, variable);
     // The value's own code may use locals of the function, such as a block's, which compile-time evaluation cannot read.
-    const fact = staticResultOf(stored);
-    return fact && !stored.known ? known(stored.type, fact.value, stored.span) : stored;
+    return stored.known ? stored : known(stored.type, fact.value, stored.span);
   }
 
   /** The operand of a store into a `comptime var`, which, analyzed where the assignment stands, must be known then. */
-  private requireComptimeOperand(operand: TExpr, variable: LocalBinding): void {
-    if (!staticResultOf(operand))
-      this.error(operand.span, `実行時に決まる値は、comptime var「${variable.name}」には入れられません。`);
+  private requireComptimeOperand(operand: TExpr, variable: LocalBinding): { value: Value } {
+    return (
+      staticResultOf(operand) ??
+      this.error(operand.span, `実行時に決まる値は、comptime var「${variable.name}」には入れられません。`)
+    );
   }
 
   private rejectDiscardedError(type: Type, span: Span): void {
