@@ -63,7 +63,11 @@ export function joinPartialType(first: TypeDeclaration, part: TypeDeclaration, r
  * constructors into the implementing one (C# spec §15.6.9, C# 14). A partial method that only has its definition and
  * returns void without an access modifier stays, without a body, as one whose calls are removed.
  */
-export function joinPartialMembers(owner: TypeDeclaration, report: Report): void {
+export function joinPartialMembers(
+  owner: TypeDeclaration,
+  report: Report,
+  parameterKey: ParameterKey = (_member, type) => typeNodeKey(type)
+): void {
   const isPartialType = owner.modifiers.set.has('partial');
   const groups = new Map<string, PartialMember[]>();
   const laterGroups = new Map<string, LaterPartialMember[]>();
@@ -77,7 +81,7 @@ export function joinPartialMembers(owner: TypeDeclaration, report: Report): void
       joined.push(member);
       continue;
     }
-    if (isPartialType) addToGroup(groups, memberKey(member), member, joined);
+    if (isPartialType) addToGroup(groups, memberKey(member, parameterKey), member, joined);
     else {
       reportOutsidePartialType(owner, member, report);
       joined.push(member);
@@ -293,10 +297,16 @@ function isVoid(type: TypeNode): boolean {
   return type.kind === 'predefinedType' && type.name === 'void';
 }
 
-function memberKey(member: MethodDeclaration | PropertyDeclaration): string {
+/**
+ * How a partial method's parameter type tells parts apart: by default as written; the declaration binder passes its
+ * resolved type, so that parts spelling one type differently join and different types of one name do not.
+ */
+export type ParameterKey = (member: MethodDeclaration, type: TypeNode | undefined) => string;
+
+function memberKey(member: MethodDeclaration | PropertyDeclaration, parameterKey: ParameterKey): string {
   if (member.kind === 'property') return `property ${member.name}`;
   return `method ${member.name}\`${member.typeParameters.length}(${member.parameters
-    .map((parameter) => `${parameter.modifier ?? ''} ${typeNodeKey(parameter.type)}`)
+    .map((parameter) => `${parameter.modifier ?? ''} ${parameterKey(member, parameter.type)}`)
     .join(',')})`;
 }
 
@@ -309,11 +319,10 @@ function sameTypeNode(a: TypeNode, b: TypeNode): boolean {
 }
 
 /**
- * A type as written, without positions, which tells two declarations' types apart before they are resolved: a keyword
- * and its System type's name are one, as `int` and `System.Int32`, and a qualified name is its last name, so that
- * parts spelling a type differently still join.
+ * A type as written, without positions, which tells two declarations' types apart before they are resolved, as the
+ * base lists of a type's parts are: a keyword and its System type's name are one, as `int` and `System.Int32`.
  */
-function typeNodeKey(node: TypeNode | undefined): string {
+export function typeNodeKey(node: TypeNode | undefined): string {
   if (!node) return '';
   switch (node.kind) {
     case 'predefinedType': {
@@ -328,11 +337,20 @@ function typeNodeKey(node: TypeNode | undefined): string {
     case 'functionPointerType': {
       return `delegate*<${[...node.parameters, node.returnType].map((part) => typeNodeKey(part)).join(',')}>`;
     }
-    case 'namedType':
-    case 'qualifiedType':
-    case 'aliasQualifiedType': {
+    case 'namedType': {
       if (!node.typeArgs) return SYSTEM_KEYWORDS[node.name] ?? node.name;
       return `${node.name}<${node.typeArgs.map(typeNodeKey).join(', ')}>`;
+    }
+    case 'qualifiedType': {
+      const left = typeNodeKey(node.left);
+      if (!node.typeArgs && (left === 'System' || left === 'global::System') && SYSTEM_KEYWORDS[node.name])
+        return SYSTEM_KEYWORDS[node.name];
+      const name = node.typeArgs ? `${node.name}<${node.typeArgs.map(typeNodeKey).join(', ')}>` : node.name;
+      return `${left}.${name}`;
+    }
+    case 'aliasQualifiedType': {
+      const name = node.typeArgs ? `${node.name}<${node.typeArgs.map(typeNodeKey).join(', ')}>` : node.name;
+      return `${node.alias}::${name}`;
     }
     case 'arrayType': {
       return `${typeNodeKey(node.element)}[${','.repeat(node.rank - 1)}]`;

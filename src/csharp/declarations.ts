@@ -35,7 +35,7 @@ import {
   UNARY_OPERATOR_NAMES,
 } from './natives';
 import { paramsCollectionOf } from './paramsCollections';
-import { joinPartialMembers, joinPartialType } from './partials';
+import { joinPartialMembers, joinPartialType, typeNodeKey } from './partials';
 import {
   type Accessibility,
   baseTypeOf,
@@ -61,6 +61,7 @@ import {
   type Substitution,
   substitutionOf,
   type Type,
+  typeKey,
   TypeParameterSymbol,
   TypeSymbol,
   VOID_TYPE,
@@ -711,7 +712,11 @@ export class DeclarationBinder extends BinderBase {
       return;
     }
     if (!this.isLibraryUnit)
-      joinPartialMembers(declaration, (position, code, message) => this.error(position, code, message));
+      joinPartialMembers(
+        declaration,
+        (position, code, message) => this.error(position, code, message),
+        (member, node) => this.partialParameterKey(type, member, node)
+      );
     if (declaration.primaryParameters) this.declarePrimaryParameters(type);
     for (const member of declaration.members) {
       switch (member.kind) {
@@ -756,6 +761,33 @@ export class DeclarationBinder extends BinderBase {
     if (!this.isLibraryUnit) this.checkOperatorPairs(symbol);
     if (symbol.isRecord) this.declareRecordMembers(type);
     this.declareImplicitConstructors(type);
+  }
+
+  /**
+   * A partial method's parameter type as resolved, which tells its parts apart as Roslyn does: by the type, whatever
+   * name, alias, or qualification spells it, and by a method type parameter's position, not its name. A type that does
+   * not resolve here is reported where the member is declared, and goes by its spelling.
+   */
+  private partialParameterKey(type: DeclaredType, member: MethodDeclaration, node: TypeNode | undefined): string {
+    if (!node) return '';
+    const method = new MethodSymbol(member.name, type.symbol, 'method');
+    const own = member.typeParameters.map(
+      (parameter, index) => new TypeParameterSymbol(parameter.name, method, index, undefined)
+    );
+    const context = { ...type.context, methodTypeParameters: [...type.context.methodTypeParameters, ...own] };
+    const count = this.diagnostics.length;
+    const resolved = this.quietly(() => {
+      const result = this.resolveType(node, context);
+      return this.diagnostics.length === count && result.kind !== 'error' ? result : undefined;
+    });
+    if (!resolved) return typeNodeKey(node);
+    // A type parameter's key is its name, which the stand-ins make its position.
+    const byPosition = new Map(
+      own.map(
+        (parameter, index) => [parameter, new TypeParameterSymbol(`#${index}`, method, index, undefined).type] as const
+      )
+    );
+    return typeKey(substitute(resolved, byPosition));
   }
 
   /** Reports CS0216 for an operator declared without its pair, as `==` without `!=` with the same operand types. */
