@@ -31,6 +31,16 @@ template <class T> const char* kind() { return "other"; }
 template <> const char* kind<int>() { return "int"; }
 template <int N> struct Fact { static const int value = N * Fact<N - 1>::value; };
 template <> struct Fact<0> { static const int value = 1; };
+namespace shapes {
+template <class T>
+int sides(T) {
+  return 1;
+}
+}  // namespace shapes
+template <>
+int shapes::sides<int>(int) {
+  return 4;
+}
 int main() {
   std::cout << twice(3) << " " << twice(1.5) << " " << twice<long>(4) << "\n";
   std::cout << maxOf(3, 7) << " " << maxOf(std::string("a"), std::string("b")) << "\n";
@@ -53,4 +63,5 @@ int main() {
   std::cout << p.sum() << "\n";
   std::cout << Traits<double>::name() << " " << Traits<int>::name() << " " << Traits<char*>::name() << "\n";
   std::cout << Fact<5>::value << " " << kind<int>() << " " << kind<char>() << "\n";
+  std::cout << shapes::sides(1) << shapes::sides(1.5) << "\n";
 }

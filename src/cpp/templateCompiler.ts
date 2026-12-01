@@ -16,6 +16,7 @@ import {
   templateParameters,
   templateValue,
 } from './programTemplates';
+import type { NamespaceInfo } from './scopes';
 import { fieldOf, fieldsOf, type Syntax } from './syntax';
 import { type Access, type ClassInfo, type FunctionInfo, type Type, VOID } from './types';
 
@@ -498,11 +499,17 @@ export function parameterListSpecificity(parameters: readonly Syntax[]): number 
   return parameters.reduce((sum, parameter) => sum + count(parameter), 0);
 }
 
-/** An explicit specialization declared under its template's plain name, as `twice` for `twice<int>`. */
+/**
+ * An explicit specialization declared under its template's plain name, as `twice` for `twice<int>` or `f` for a
+ * namespace's `N::f<int>`.
+ */
 function withPlainFunctionName(spec: Syntax): Syntax {
   const nameNode = fieldOf(functionDeclarator(fieldOf(spec, 'declarator') as Syntax) as Syntax, 'declarator');
-  if (nameNode?.type !== 'template_function') return spec;
-  return withPlainName(spec, nameNode, fieldOf(nameNode, 'name') as Syntax);
+  let plain = nameNode;
+  while (plain?.type === 'qualified_identifier') plain = fieldOf(plain, 'name');
+  if (plain?.type === 'template_function') plain = fieldOf(plain, 'name');
+  if (!nameNode || !plain || plain === nameNode) return spec;
+  return withPlainName(spec, nameNode, plain);
 }
 
 /** Deduces a function template's parameters from a call's arguments, telling whether every argument matches. */
@@ -619,6 +626,27 @@ export function completeBindings(
  * Defines a member of a class template outside the class (`template <class T> T Box<T>::get() const`): for every
  * instance of the class, now and later.
  */
+function specializeNamespaceTemplate(
+  compiler: Compiler,
+  ns: NamespaceInfo,
+  name: string,
+  node: Syntax,
+  nameNode: Syntax
+): void {
+  const entity = ns.member(name);
+  const patterns =
+    entity?.kind === 'functions'
+      ? entity.functions.flatMap((fn) => (fn.templatePattern ? [fn.templatePattern as FunctionTemplateInfo] : []))
+      : [];
+  const [pattern] = patterns;
+  if (!pattern) return compiler.error(node.row, `${ns.qualifiedName}::${name} は関数テンプレートではありません。`);
+  const explicit = nameNode.type === 'template_function' ? fieldOf(nameNode, 'arguments') : undefined;
+  const isEmptyList = explicit !== undefined && !explicit.children.some((child) => child.isNamed);
+  if (!isEmptyList && patterns.every(takesTypePack))
+    return compiler.unsupported(node.row, `可変長の関数テンプレート ${name} の明示的特殊化`);
+  pattern.specializations.push(node);
+}
+
 function defineTemplateMember(
   compiler: Compiler,
   parameters: TemplateParameter[],
@@ -630,8 +658,11 @@ function defineTemplateMember(
   if (scope.type !== 'template_type') {
     // A member template of an ordinary class, defined outside it.
     const cls = compiler.resolveScope(scope);
-    if (cls.kind !== 'class') return compiler.error(node.row, `${scope.text} はクラスではありません。`);
     const name = compiler.plainName(fieldOf(qualified, 'name') as Syntax);
+    // `template <> int N::f<int>(int)` specializes a namespace's function template as the unqualified form does.
+    if (cls.kind === 'namespace' && cls.ns && parameters.length === 0)
+      return specializeNamespaceTemplate(compiler, cls.ns, name, node, fieldOf(qualified, 'name') as Syntax);
+    if (cls.kind !== 'class') return compiler.error(node.row, `${scope.text} はクラスではありません。`);
     if (parameters.length === 0)
       return compiler.unsupported(node.row, `メンバ関数テンプレート ${cls.cls.name}::${name} の明示的特殊化`);
     const pattern = compiler.functionTemplateIfAny(name, cls.cls, parameters, node);
@@ -649,3 +680,7 @@ function defineTemplateMember(
 }
 
 export type { FunctionTemplateInfo };
+
+function takesTypePack(info: FunctionTemplateInfo): boolean {
+  return info.parameters.some((parameter) => parameter.isPack && parameter.kind === 'type');
+}
