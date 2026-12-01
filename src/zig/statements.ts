@@ -506,19 +506,7 @@ export abstract class StatementCompiler extends CallCompiler {
           );
         }
         if (!body.noreturn) fn.inlineCall?.returns.push(known(compilation.returnType, undefined, syntax.body));
-        const { target } = fn;
-        const exec = body.exec;
-        const execute = (activation: Frame): Value => {
-          try {
-            const completion = exec(activation);
-            return completion?.kind === 'return' ? completion.value : undefined;
-          } catch (error) {
-            if (error instanceof Jump && error.target === target) return error.value;
-            throw error;
-          }
-        };
-        const analysis = this.context;
-        instance.body = frame ? () => this.withFunctionAnalysis(fn, analysis, () => execute(frame)) : execute;
+        instance.body = this.functionBodyEvaluator(fn, body.exec, frame);
       });
     } finally {
       this.fn = outerFn;
@@ -528,6 +516,20 @@ export abstract class StatementCompiler extends CallCompiler {
       compilation.inferredErrors.resolved = true;
       this.errorNamesInOrder(compilation.inferredErrors);
     }
+  }
+
+  private functionBodyEvaluator(fn: FnContext, exec: Exec, frame: Frame | undefined): (activation: Frame) => Value {
+    const execute = (activation: Frame): Value => {
+      try {
+        const completion = exec(activation);
+        return completion?.kind === 'return' ? completion.value : undefined;
+      } catch (error) {
+        if (error instanceof Jump && error.target === fn.target) return error.value;
+        throw error;
+      }
+    };
+    const analysis = this.context;
+    return frame ? () => this.withFunctionAnalysis(fn, analysis, () => execute(frame)) : execute;
   }
 
   private typeFunctionFrame(compilation: FunctionCompilation): Frame | undefined {

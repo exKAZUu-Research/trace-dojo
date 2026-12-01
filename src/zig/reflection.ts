@@ -244,7 +244,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
 
   private builtinSrc(expression: ExpressionOf<'builtinCall'>): TExpr {
     this.builtinArity(expression, 0);
-    const type = this.langType('SourceLocation', expression) as StructType;
+    const type = this.langMember('SourceLocation', expression) as StructType;
     return known(
       type,
       this.structValue(type, expression, {
@@ -449,10 +449,6 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const decl = this.langNamespace().namespace.decls.get(name);
     if (!decl) throw new Error(`std.lang.${name} is missing`);
     return this.knownValue(this.resolveDecl(decl, span), '型') as Type;
-  }
-
-  private langType(name: string, span: Span): Type {
-    return this.langMember(name, span);
   }
 
   private memberType(type: Type, name: string, span: Span): Type {

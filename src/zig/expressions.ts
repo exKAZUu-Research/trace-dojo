@@ -2445,18 +2445,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   // code-gauge-allow functionCognitiveComplexity -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
   // code-gauge-allow functionNcss -- The result location and element coercion depend on the same initializer shape.
   protected arrayInit(expression: ExpressionOf<'arrayInit'>, resultType: Type | undefined): TExpr {
-    let type: Type | undefined;
-    if (expression.type) {
-      if (expression.type.kind === 'arrayType' && expression.type.count === undefined) {
-        const child = this.compileType(expression.type.child);
-        const sentinel = expression.type.sentinel ? this.sentinelValue(expression.type.sentinel, child) : undefined;
-        type = arrayOf(expression.elements.length, child, sentinel);
-      } else {
-        type = this.compileType(expression.type);
-      }
-    } else if (resultType) {
-      type = unwrapResult(resultType);
-    }
+    const type = this.positionalInitializerType(expression, resultType);
     const deferCoercion = this.aggregateCoercionOperands?.has(expression);
     if (type?.kind === 'array') {
       const array = type;
@@ -2501,6 +2490,18 @@ export abstract class ExpressionCompiler extends SemaBase {
       return this.error(expression, `${typeName(type)} 型は、{ 1, 2 } の形では初期化できません。`);
     }
     return this.positionalTuple(expression);
+  }
+
+  private positionalInitializerType(
+    expression: ExpressionOf<'arrayInit'>,
+    resultType: Type | undefined
+  ): Type | undefined {
+    const syntax = expression.type;
+    if (!syntax) return resultType && unwrapResult(resultType);
+    if (syntax.kind !== 'arrayType' || syntax.count !== undefined) return this.compileType(syntax);
+    const child = this.compileType(syntax.child);
+    const sentinel = syntax.sentinel ? this.sentinelValue(syntax.sentinel, child) : undefined;
+    return arrayOf(expression.elements.length, child, sentinel);
   }
 
   private positionalTuple(expression: ExpressionOf<'arrayInit'>, typeAt?: (index: number) => Type | undefined): TExpr {
