@@ -1307,6 +1307,18 @@ fn main() {
   });
 });
 
+test('trait constants resolve associated types in their declared signatures', () => {
+  const program = `trait Config { type Value; const DEFAULT: Self::Value; const MAYBE: Option<Self::Value>; }
+struct C;
+impl Config for C { type Value = i32; const DEFAULT: i32 = 7; const MAYBE: Option<i32> = Some(9); }
+fn main() { println!("{} {:?}", C::DEFAULT, C::MAYBE); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7 Some(9)\n' });
+  expect(executeProgram('rust', program.replace('Option<i32> = Some(9)', 'Option<u8> = Some(9)'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0326') })],
+  });
+});
+
 test('instantiates associated constants with concrete impl arguments', () => {
   const program = `use std::mem::size_of;
 struct Wrapper<T>(T);
