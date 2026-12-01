@@ -127,7 +127,7 @@ export function typeArgsFor(
   if (written.length !== params.length && !defaulted) {
     compileError(span, `${what} の型引数の数が合いません（${params.length} 個です）。`);
   }
-  const args = written.map((arg, index) => c.lowerType(argumentFor(arg, params[index])));
+  const args = written.map((arg, index) => c.lowerType(argumentFor(arg, params[index], c.typeScope())));
   const subst = new Map(params.slice(0, args.length).map((param, index) => [param, args[index]]));
   for (const param of params.slice(args.length)) {
     const type = substitute(param.defaultType as Type, subst);

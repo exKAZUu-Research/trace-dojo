@@ -107,7 +107,7 @@ function lowerAssocArguments(
     compileError(span, `関連型 ${name} には、型引数を ${params.length} 個書いてください（E0107）。`);
   return written.map((arg, index) => {
     const param = params[index];
-    const value = lowerType(argumentFor(arg, param), scope);
+    const value = lowerType(argumentFor(arg, param, scope), scope);
     const constant =
       value.kind === 'param' ? !!value.param.constType : value.kind === 'adt' && value.def.builtin === 'ConstValue';
     if (constant !== !!param.constType)

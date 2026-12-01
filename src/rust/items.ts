@@ -1486,7 +1486,7 @@ function lowerPathType(path: PathAst, scope: TypeScope): Type {
   }
   const binding = resolveTypePath(names, scope.module, path.span);
   const params = binding.kind === 'adt' ? binding.def.params : binding.kind === 'alias' ? binding.params : [];
-  const args = (last.args ?? []).map((arg, index) => lowerType(argumentFor(arg, params[index]), scope));
+  const args = (last.args ?? []).map((arg, index) => lowerType(argumentFor(arg, params[index], scope), scope));
   switch (binding.kind) {
     case 'prim': {
       if (last.args) compileError(path.span, `${last.name} には型引数を書けません。`);

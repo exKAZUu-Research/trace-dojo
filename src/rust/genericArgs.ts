@@ -6,7 +6,7 @@ import {
   refuseConstInType,
   requiredConstInteger,
 } from './constExpressions';
-import { compileError, lookupScalarConstant, lowerType, type TypeScope } from './items';
+import { compileError, lookupScalarConstant, lookupType, lowerType, type TypeScope } from './items';
 import {
   type AdtDef,
   arrayOfLength,
@@ -88,15 +88,26 @@ function writtenTypeName(expr: Expr, scope: TypeScope, expected: Type): string |
 }
 
 /**
- * A written type argument for a parameter: a lone name given to a const parameter (`M::<SIZE>`) names a constant,
- * which the parser cannot tell from a type.
+ * In a generic argument list, a lone name first resolves in the type namespace. A const parameter's default is
+ * already in expression position, so it does not take an argument scope.
  */
-export function argumentFor(arg: TypeAst, param: TypeParam | undefined): TypeAst {
+export function argumentFor(arg: TypeAst, param: TypeParam | undefined, scope?: TypeScope): TypeAst {
   if (!param?.constType) return arg;
   if (arg.kind === 'constArg') return { ...arg, type: param.constType };
   if (arg.kind !== 'path' || arg.path.segments.length !== 1 || arg.path.segments[0].args) return arg;
+  const name = arg.path.segments[0].name;
+  if (scope && namesType(name, scope, arg.span))
+    compileError(
+      arg.span,
+      `定数引数に型 ${name} が書かれています。定数を使うには { ${name} } と書いてください（E0747）。`
+    );
   const value = { kind: 'path', path: arg.path, span: arg.span } as Expr;
   return { kind: 'constArg', value, span: arg.span, type: param.constType };
+}
+
+function namesType(name: string, scope: TypeScope, span: Span): boolean {
+  const param = scope.params.get(name);
+  return !!((param && !param.constType) || (name === 'Self' && scope.selfType) || lookupType(scope.module, name, span));
 }
 
 export function withDefaultArgs(def: AdtDef, written: Type[]): Type[] {
