@@ -86,7 +86,8 @@ export type Access = 'public' | 'protected' | 'private';
 /** An enumeration (`enum Color { RED };`, `enum class Dir : char { N };`). */
 export class EnumInfo {
   readonly enumerators = new Map<string, number | bigint>();
-  isComplete = false;
+  /** Whether a declaration with the enumerator list has been seen; an opaque declaration (`enum class E : int;`) has none. */
+  isDefined = false;
 
   constructor(
     readonly name: string,

@@ -4,6 +4,8 @@ enum class Dir : char { N = 'n', E, S, W };
 enum Big { HUGE_V = 5000000000 };
 enum Cell : char { WALL = '#', FLOOR = '.' };
 enum Level : unsigned char { LOW = 1 };
+enum class Suit : int;
+enum class Suit : int { CLUB = 3, HEART };
 void mark(int) { std::cout << "mark int\n"; }
 void mark(char c) { std::cout << "mark char " << c << "\n"; }
 struct Shape {
@@ -41,4 +43,5 @@ int main() {
   mark(WALL);
   Dir f{'p'};
   std::cout << (f == Dir::S) << (Dir{'q'} == Dir::W) << "\n";
+  std::cout << static_cast<int>(Suit::HEART) << "\n";
 }

@@ -23,7 +23,7 @@ export function enumSpecifierType(compiler: CompilerBase, node: Syntax): Type {
     if (existing.kind !== 'type' || existing.type.kind !== 'int' || !existing.type.enumeration)
       return compiler.error(node.row, `${name} はすでに別のものとして宣言されています。`);
     const info = existing.type.enumeration;
-    if (body && info.isComplete) return compiler.error(node.row, `列挙 ${name} はすでに定義されています。`);
+    if (body && info.isDefined) return compiler.error(node.row, `列挙 ${name} はすでに定義されています。`);
     if (!body) return existing.type;
     defineEnumerators(compiler, info, body);
     return existing.type;
@@ -41,10 +41,7 @@ export function enumSpecifierType(compiler: CompilerBase, node: Syntax): Type {
   const info = new EnumInfo(name ?? '(名前のない列挙)', isScoped, underlying, isScoped || baseNode !== undefined);
   const type: Extract<Type, { kind: 'int' }> = { kind: 'int', name: underlying, enumeration: info };
   if (name !== undefined) compiler.declareHere(name, { kind: 'type', type }, node.row);
-  if (!body) {
-    info.isComplete = true;
-    return type;
-  }
+  if (!body) return type;
   defineEnumerators(compiler, info, body);
   // The enumerators decide the underlying type of an enumeration without a fixed one.
   type.name = info.underlying;
@@ -89,7 +86,7 @@ function defineEnumerators(compiler: CompilerBase, info: EnumInfo, body: Syntax)
     info.enumerators.set(enumeratorName, constant);
     if (!info.isScoped) compiler.declareHere(enumeratorName, constantValue(type, value), row);
   }
-  info.isComplete = true;
+  info.isDefined = true;
 }
 
 function fittingType(values: readonly bigint[]): IntName {
