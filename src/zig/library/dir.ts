@@ -223,12 +223,19 @@ function openPath(
   flags: { create: boolean; truncate: boolean; exclusive: boolean; allowDirectory?: boolean }
 ): Value {
   const create = flags.create ? (flags.exclusive ? 'exclusive' : 'always') : 'never';
-  const opened = frame.runtime.io.files.openHandle(target, {
+  const { io } = frame.runtime;
+  const stream = io.files.resolveStreamPath(target);
+  if (stream) {
+    if (create === 'exclusive') return ErrorValue.of('PathAlreadyExists');
+    if ((stream === 'stdin' && mode === 1) || (stream !== 'stdin' && mode === 0)) return ErrorValue.of('AccessDenied');
+    return handle('file', { fd: frame.runtime.registerDescriptor(io[stream]) });
+  }
+  const opened = io.files.openHandle(target, {
     read: mode !== 1,
     write: mode === 0 ? undefined : { create, truncate: flags.create && flags.truncate, append: false },
     allowDirectory: flags.allowDirectory,
   });
-  return handle('file', { fd: frame.runtime.openFile(opened) });
+  return handle('file', { fd: frame.runtime.registerDescriptor(opened) });
 }
 
 /** Adds the `std.Io.Dir` members, which need the `std.Io` and `std.Io.File` types that std.ts declares. */
@@ -288,6 +295,7 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       (frame, dir, [, options]) => {
         const [path, data, flags] = (options as ZStruct).slots;
         const opened = createFile(frame, joined(dir, text(path, frame)), flags as ZStruct);
+        if (opened instanceof ErrorValue) return opened;
         const descriptor = (opened as NativeHandle).state.fd as number;
         try {
           const bytes = (data as Slice).readBytes((cost) => frame.runtime.spend(cost));

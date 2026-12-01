@@ -149,7 +149,7 @@ export class Runtime {
     if (count && ++count.count > count.quota) throw new BranchQuotaExceeded(row, count.quota);
   }
 
-  openFile(handle: FileHandle | DirectoryHandle): number {
+  registerDescriptor(handle: Descriptor): number {
     const descriptor = this.nextDescriptor++;
     this.descriptors.set(descriptor, handle);
     return descriptor;
@@ -160,10 +160,8 @@ export class Runtime {
     // Closing a closed descriptor is the use after free that a Debug build's close asserts against.
     if (!handle) throw new ZigPanic('reached unreachable code');
     if (handle instanceof FileHandle) handle.close();
-    else if (handle instanceof OutputChannel) {
-      handle.finishBytes();
-      handle.isClosed = true;
-    } else handle.isClosed = true;
+    else if (handle instanceof OutputChannel) handle.finishBytes();
+    this.descriptors.delete(descriptor);
   }
 
   /** The file that a descriptor refers to, when it is open and not a standard stream. */

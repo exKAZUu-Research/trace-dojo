@@ -199,7 +199,6 @@ const DEBUG = nativeStruct('std.debug', {
 /** `std.Io`, whose values (`init.io`) the program passes to I/O functions. */
 export const IO: StructType = nativeStruct('Io', {}, [], { kind: 'io', args: [], storageSlots: 1, byteSize: 16 });
 
-/** `std.Io.File`, of which only the standard output and standard error are available. */
 const FILE: StructType = nativeStruct('Io.File', {}, [], {
   kind: 'file',
   args: [],
