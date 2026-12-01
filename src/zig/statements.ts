@@ -735,6 +735,7 @@ export abstract class StatementCompiler extends CallCompiler {
       const value = this.compileDeclValue(statement.value as Expression, declared, statement.name);
       return declared ? this.coerce(value, declared, statement.value as Expression) : value;
     }, statement);
+    if (value.type.kind === 'noreturn') return this.valueStmt(value);
     const binding = this.declareComptimeLocal(statement, statement.isConst, value);
     const row = (statement.value as Expression).kind === 'undefined' ? undefined : this.stepRow(statement);
     return this.traceComptimeWrite(binding, statement, row);
@@ -1057,7 +1058,6 @@ export abstract class StatementCompiler extends CallCompiler {
     );
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Prepares all initializer scopes before publishing sequential declarations.
   private sequentialDestructure(statement: Destructure, places: DestructurePlaces): Stmt | undefined {
     const value = unwrapParens(statement.value);
     if (value.kind !== 'arrayInit' || value.type) return undefined;

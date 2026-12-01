@@ -2484,26 +2484,23 @@ export abstract class ExpressionCompiler extends SemaBase {
           `配列の長さが合いません（${array.length} 個が必要ですが、${expression.elements.length} 個です）。`
         );
       }
-      const operands = this.compileOperands(expression.elements, expression, (element) =>
-        this.compile(element, array.child)
+      const elements = this.compileOperands(expression.elements, expression, (element) =>
+        this.compileValueOperand(element, array.child)
       );
-      if (!Array.isArray(operands)) return operands;
-      const elements = operands.map((operand, index) => this.coerce(operand, array.child, expression.elements[index]));
+      if (!Array.isArray(elements)) return elements;
       return this.aggregate(array, elements, expression, (values) => newArray(values, array.sentinel), 'comptime');
     }
     if (type?.kind === 'struct' && type.isTuple) {
       const fields = this.structFields(type, expression);
       if (fields.length !== expression.elements.length) this.error(expression, 'タプルの要素の数が合いません。');
-      const operands = this.compileOperands(expression.elements, expression, (element, index) =>
-        this.compile(element, fields[index].type)
+      const elements = this.compileOperands(expression.elements, expression, (element, index) =>
+        this.compileValueOperand(element, fields[index].type)
       );
-      if (!Array.isArray(operands)) return operands;
-      const elements = operands.map((operand, index) => {
+      if (!Array.isArray(elements)) return elements;
+      for (const [index, compiled] of elements.entries()) {
         const field = fields[index];
-        const compiled = this.coerce(operand, field.type, expression.elements[index]);
         if (field.comptimeValue) this.checkComptimeField(compiled, field, expression.elements[index]);
-        return compiled;
-      });
+      }
       return this.aggregate(type, elements, expression, (values) => new ZStruct(values));
     }
     if (type && type.kind !== 'struct') {

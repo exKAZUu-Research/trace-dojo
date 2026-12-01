@@ -76,6 +76,34 @@ pub fn main() void {
   });
 });
 
+test('a terminal initializer returns from a compiler-executed function before declaring the variable', () => {
+  const program = `const std = @import("std");
+fn check() error{Missing}!void {
+    const missing: error{Missing}!u8 = error.Missing;
+    comptime var count: u8 = try missing;
+    count += 1;
+}
+pub fn main() void {
+    (comptime check()) catch |err| std.debug.print("{s}", .{@errorName(err)});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
+});
+
+test('a reached array element converts before a later element can transfer control', () => {
+  const program = `const std = @import("std");
+fn raw() [*c]u8 { return null; }
+fn check() error{Missing}!void {
+    const missing: error{Missing}!*u8 = error.Missing;
+    _ = [2]*u8{ raw(), try missing };
+}
+pub fn main() void { check() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  expect(executeProgram('zig', program)).toMatchObject({
+    kind: 'executed',
+    stderr: '',
+    uncaughtException: 'panic: cast causes pointer to be null',
+  });
+});
+
 test('std.debug.print writes to standard error and a stdout writer only what it flushed', () => {
   const program = `const std = @import("std");
 pub fn main(init: std.process.Init) !void {

@@ -196,6 +196,8 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const { name, args } = expression;
     this.builtinArity(expression, 2);
     const type = this.containerArgument(args[0], name);
+    if (type.kind === 'struct' && type.namespace.syntax?.containerKind === 'opaque')
+      return this.error(args[0], `${typeName(type)} 型には、@hasField を使えません。`);
     const fieldName = this.comptimeName(args[1]);
     if (typeof fieldName !== 'string') return fieldName;
     const libraryField = type.kind === 'struct' && isPublicStdField(type.namespace.name, fieldName);

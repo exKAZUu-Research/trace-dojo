@@ -212,14 +212,15 @@ class AstChecker {
 
   private checkContainerTests(tests: readonly TestDeclaration[], names: ReadonlySet<string>): void {
     // Zig reports a repeated name once, at the test that first has it.
-    const titles = new Map<string, TestDeclaration>();
+    const declarations = new Map<string, TestDeclaration>();
     const repeated = new Set<string>();
     for (const test of tests) {
-      if (test.title !== undefined) {
-        const first = titles.get(test.title);
-        if (!first) titles.set(test.title, test);
-        else if (!repeated.has(test.title)) {
-          repeated.add(test.title);
+      const key = test.decl ? `decl:${test.decl.name}` : test.title === undefined ? undefined : `title:${test.title}`;
+      if (key !== undefined) {
+        const first = declarations.get(key);
+        if (!first) declarations.set(key, test);
+        else if (!repeated.has(key)) {
+          repeated.add(key);
           this.error(first, 'テストの名前が、ほかのテストと同じです。');
         }
       }
