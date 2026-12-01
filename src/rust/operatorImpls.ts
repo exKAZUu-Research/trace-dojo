@@ -1,0 +1,116 @@
+import { projectionOf } from './assocTypes';
+import type { Expr, Span } from './ast';
+import { lifetimeNames } from './boundLifetimes';
+import type { Checker } from './checker';
+import { deepNormalize, normalize } from './infer';
+import { compileError } from './items';
+import {
+  F32,
+  F64,
+  INT_NAMES,
+  intType,
+  resolve,
+  sameTraitInputs,
+  sameType,
+  shallow,
+  type TraitRef,
+  type Type,
+  typeToString,
+  UNIT,
+} from './types';
+
+export const BINARY_TRAITS: Record<string, [string, string]> = {
+  '+': ['Add', 'add'],
+  '-': ['Sub', 'sub'],
+  '*': ['Mul', 'mul'],
+  '/': ['Div', 'div'],
+  '%': ['Rem', 'rem'],
+  '&': ['BitAnd', 'bitand'],
+  '|': ['BitOr', 'bitor'],
+  '^': ['BitXor', 'bitxor'],
+  '<<': ['Shl', 'shl'],
+  '>>': ['Shr', 'shr'],
+};
+
+/** Whether an operand's type is one whose operators an impl of an operator trait gives, not the language. */
+export function isOverloadable(type: Type): boolean {
+  const t = normalize(shallow(type));
+  if (t.kind === 'ref') return isOverloadable(t.target);
+  if (t.kind === 'adt') return t.def.builtin !== 'String';
+  return t.kind === 'param' || t.kind === 'opaque' || t.kind === 'tuple' || t.kind === 'array' || t.kind === 'dyn';
+}
+
+/**
+ * An operator that an impl of its trait gives (`impl Add for Point`): it calls the trait's method, and its result is
+ * the impl's `Output`.
+ */
+// code-gauge-allow functionParameterCount -- Takes both operands, their types and spans, which every operator check needs.
+export function overloadedOperator(
+  c: Checker,
+  expr: Expr,
+  traitName: string,
+  method: string,
+  self: Type,
+  operands: Type[],
+  span: Span,
+  describe: string
+): Type {
+  const trait = c.program.traitDef(traitName);
+  const args = operands.map(deepNormalize);
+  const ref = { trait, args };
+  if (c.solver.implements(self, ref) === 'no') {
+    compileError(
+      span,
+      `${typeToString(resolve(self))} に演算子 ${describe} は使えません（${traitName} が実装されていません）。`
+    );
+  }
+  c.require(self, ref, span);
+  const assumption = operatorAssumption(c, normalize(shallow(self)), ref);
+  const output = assumption?.bound.assoc?.get('Output');
+  c.annotations.operators.set(expr, {
+    fn: trait.methods.get(method)!,
+    typeArgs: [self, ...args],
+    callBorrows: assumption &&
+      output && {
+        left: borrowEndsAtCall(assumption.type, assumption.bound, output),
+        right: borrowEndsAtCall(assumption.bound.args[0], assumption.bound, output),
+      },
+  });
+  return output ?? (trait.assocTypes.has('Output') ? projectionOf(trait, 'Output', self, args) : UNIT);
+}
+
+function operatorAssumption(c: Checker, self: Type, requested: TraitRef): { type: Type; bound: TraitRef } | undefined {
+  const own = self.kind === 'param' ? self.param.bounds.map((bound) => ({ type: self, bound })) : [];
+  return [...own, ...c.solver.assumptions].find(
+    ({ type, bound }) => sameType(type, self) && sameTraitInputs(bound, requested) && bound.assoc?.has('Output')
+  );
+}
+
+/** A borrow quantified by the operator bound can end at the call if its output does not mention that lifetime. */
+function borrowEndsAtCall(type: Type | undefined, bound: TraitRef, output: Type): boolean {
+  return (
+    type?.kind === 'ref' &&
+    !!type.lifetime &&
+    !!bound.boundLifetimes?.includes(type.lifetime) &&
+    !lifetimeNames(output).includes(type.lifetime)
+  );
+}
+
+/**
+ * The one integer type whose impl of an operator trait takes the right operand, for an integer literal on the left
+ * (`3 * Duration::from_millis(7)` is a `u32`), as rustc picks it before falling back to `i32`.
+ */
+export function literalSelf(
+  c: Checker,
+  left: Type & { kind: 'var' },
+  traitName: string,
+  right: Type
+): Type | undefined {
+  if (left.v.literal !== 'int' && left.v.literal !== 'float') return undefined;
+  const ref = { trait: c.program.traitDef(traitName), args: [right] };
+  const candidates = left.v.literal === 'int' ? INT_NAMES.map(intType) : [F32, F64];
+  const [only, ...others] = candidates.filter((type) => c.solver.implements(type, ref) === 'yes');
+  if (!only || others.length > 0) return undefined;
+  c.unifier.tryUnify(left, only);
+  return only;
+}

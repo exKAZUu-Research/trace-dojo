@@ -1,16 +1,10 @@
 import type { Expr } from './ast';
 import type { Checker } from './checker';
-import {
-  BINARY_TRAITS,
-  isIntegral,
-  isOverloadable,
-  literalSelf,
-  numericOperand,
-  overloadedOperator,
-} from './checkerOperators';
+import { isIntegral, numericOperand } from './checkerOperators';
 import { isPlaceExpr, requireMutablePlace } from './checkerPlaces';
 import { normalize } from './infer';
 import { compileError } from './items';
+import { BINARY_TRAITS, isOverloadable, literalSelf, overloadedOperator } from './operatorImpls';
 import { rejectReferenceCastWrite } from './referenceCasting';
 import { REF_STR, resolve, shallow, type Type, typeToString, UNIT } from './types';
 

@@ -1,34 +1,16 @@
 import type { PathRes } from './annotations';
-import { projectionOf } from './assocTypes';
 import type { Expr, Span } from './ast';
-import { lifetimeNames } from './boundLifetimes';
 import type { Checker } from './checker';
 import { isGuardMutBinding, isPlaceExpr, rejectMutTarget, requireMutablePlace } from './checkerPlaces';
 import { collectionKeyTraits } from './collectionBounds';
-import { deepNormalize, normalize } from './infer';
+import { normalize } from './infer';
 import { compileError } from './items';
 import { derefOnce } from './methods';
+import { BINARY_TRAITS, isOverloadable, literalSelf, overloadedOperator } from './operatorImpls';
 import { isRawPointer } from './pointerCoercions';
 import { rejectReferenceCastWrite } from './referenceCasting';
 import { uncomparedStdType } from './traitBuiltins';
-import {
-  BOOL,
-  F32,
-  F64,
-  freshVar,
-  INT_NAMES,
-  intType,
-  ref,
-  REF_STR,
-  resolve,
-  sameTraitInputs,
-  sameType,
-  shallow,
-  type TraitRef,
-  type Type,
-  typeToString,
-  UNIT,
-} from './types';
+import { BOOL, freshVar, intType, ref, REF_STR, resolve, shallow, type Type, typeToString, UNIT } from './types';
 
 /**
  * Gives each pending operator its result type once its operands' types are known: rustc waits while the left one is
@@ -40,8 +22,12 @@ export function settleBinaries(c: Checker, final: boolean): boolean {
   c.pendingBinaries = [];
   let settled = false;
   for (const binary of pending) {
-    const left = normalize(shallow(final ? resolve(binary.leftType, true) : binary.leftType));
     const right = normalize(shallow(binary.rightType));
+    const lhs = numericOperand(binary.leftType);
+    if (lhs.kind === 'var' && lhs.v.literal && isOverloadable(numericOperand(right))) {
+      literalSelf(c, lhs, BINARY_TRAITS[binary.expr.op][0], right);
+    }
+    const left = normalize(shallow(final ? resolve(binary.leftType, true) : binary.leftType));
     // An untyped number on the right takes the left's type, as the one impl for it does.
     const rightUnknown = numericOperand(right);
     if (!final && (numericOperand(left).kind === 'var' || (rightUnknown.kind === 'var' && !rightUnknown.v.literal))) {
@@ -84,8 +70,11 @@ function overloadedOutput(
   right: Type
 ): Type | undefined {
   const traits = BINARY_TRAITS[expr.op];
-  if (!traits || !isOverloadable(numericOperand(left)) || isSetOperand(left, expr.op)) return undefined;
-  return overloadedOperator(c, expr, traits[0], traits[1], left, [right], expr.opSpan, expr.op);
+  if (!traits || isSetOperand(left, expr.op)) return undefined;
+  const lhs = numericOperand(left);
+  if (!isOverloadable(lhs) && !isOverloadable(numericOperand(right))) return undefined;
+  const self = lhs.kind === 'var' ? (literalSelf(c, lhs, traits[0], right) ?? resolve(lhs, true)) : left;
+  return overloadedOperator(c, expr, traits[0], traits[1], self, [right], expr.opSpan, expr.op);
 }
 
 function settledOutput(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, l: Type, r: Type): Type | undefined {
@@ -94,83 +83,6 @@ function settledOutput(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, l: T
   if (expr.op === '+' && l.kind === 'adt' && l.def.builtin === 'String' && isStrLike(r)) return l;
   if (bitwise && l.kind === 'bool' && c.unifier.tryUnify(l, r)) return l;
   return isArithmeticOperand(l) && !(bitwise && l.kind === 'float') && c.unifier.tryUnify(l, r) ? l : undefined;
-}
-
-export const BINARY_TRAITS: Record<string, [string, string]> = {
-  '+': ['Add', 'add'],
-  '-': ['Sub', 'sub'],
-  '*': ['Mul', 'mul'],
-  '/': ['Div', 'div'],
-  '%': ['Rem', 'rem'],
-  '&': ['BitAnd', 'bitand'],
-  '|': ['BitOr', 'bitor'],
-  '^': ['BitXor', 'bitxor'],
-  '<<': ['Shl', 'shl'],
-  '>>': ['Shr', 'shr'],
-};
-
-/** Whether an operand's type is one whose operators an impl of an operator trait gives, not the language. */
-export function isOverloadable(type: Type): boolean {
-  const t = normalize(shallow(type));
-  if (t.kind === 'ref') return isOverloadable(t.target);
-  if (t.kind === 'adt') return t.def.builtin !== 'String';
-  return t.kind === 'param' || t.kind === 'opaque' || t.kind === 'tuple' || t.kind === 'array' || t.kind === 'dyn';
-}
-
-/**
- * An operator that an impl of its trait gives (`impl Add for Point`): it calls the trait's method, and its result is
- * the impl's `Output`.
- */
-// code-gauge-allow functionParameterCount -- Takes both operands, their types and spans, which every operator check needs.
-export function overloadedOperator(
-  c: Checker,
-  expr: Expr,
-  traitName: string,
-  method: string,
-  self: Type,
-  operands: Type[],
-  span: Span,
-  describe: string
-): Type {
-  const trait = c.program.traitDef(traitName);
-  const args = operands.map(deepNormalize);
-  const ref = { trait, args };
-  if (c.solver.implements(self, ref) === 'no') {
-    compileError(
-      span,
-      `${typeToString(resolve(self))} に演算子 ${describe} は使えません（${traitName} が実装されていません）。`
-    );
-  }
-  c.require(self, ref, span);
-  const assumption = operatorAssumption(c, normalize(shallow(self)), ref);
-  const output = assumption?.bound.assoc?.get('Output');
-  c.annotations.operators.set(expr, {
-    fn: trait.methods.get(method)!,
-    typeArgs: [self, ...args],
-    callBorrows: assumption &&
-      output && {
-        left: borrowEndsAtCall(assumption.type, assumption.bound, output),
-        right: borrowEndsAtCall(assumption.bound.args[0], assumption.bound, output),
-      },
-  });
-  return output ?? (trait.assocTypes.has('Output') ? projectionOf(trait, 'Output', self, args) : UNIT);
-}
-
-function operatorAssumption(c: Checker, self: Type, requested: TraitRef): { type: Type; bound: TraitRef } | undefined {
-  const own = self.kind === 'param' ? self.param.bounds.map((bound) => ({ type: self, bound })) : [];
-  return [...own, ...c.solver.assumptions].find(
-    ({ type, bound }) => sameType(type, self) && sameTraitInputs(bound, requested) && bound.assoc?.has('Output')
-  );
-}
-
-/** A borrow quantified by the operator bound can end at the call if its output does not mention that lifetime. */
-function borrowEndsAtCall(type: Type | undefined, bound: TraitRef, output: Type): boolean {
-  return (
-    type?.kind === 'ref' &&
-    !!type.lifetime &&
-    !!bound.boundLifetimes?.includes(type.lifetime) &&
-    !lifetimeNames(output).includes(type.lifetime)
-  );
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.
@@ -236,9 +148,7 @@ export function checkBinary(c: Checker, expr: Extract<Expr, { kind: 'binary' }>,
   // rustc picks the impl of an operator on a type not known yet (a closure's parameter) once it is known, and the
   // result's type with it, as the projection `<L as Add<R>>::Output` does.
   if (left.kind === 'var' && !left.v.literal) {
-    const result = freshVar();
-    c.pendingBinaries.push({ expr, leftType, rightType: c.expr(expr.right, undefined), result });
-    return result;
+    return pendingBinary(c, expr, leftType, c.expr(expr.right, undefined));
   }
   if (op === '+' && left.kind === 'adt' && left.def.builtin === 'String') {
     c.coerceExpr(expr.right, REF_STR);
@@ -259,6 +169,12 @@ export function checkBinary(c: Checker, expr: Extract<Expr, { kind: 'binary' }>,
   return arithmeticOrBitwise(c, expr, leftType, left);
 }
 
+function pendingBinary(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, leftType: Type, rightType: Type): Type {
+  const result = freshVar();
+  c.pendingBinaries.push({ expr, leftType, rightType, result });
+  return result;
+}
+
 function isSetOperand(left: Type, op: string): boolean {
   const l = normalize(shallow(left));
   if (!['|', '&', '-', '^'].includes(op) || l.kind !== 'ref') return false;
@@ -270,8 +186,10 @@ function isSetOperand(left: Type, op: string): boolean {
 function checkShift(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, leftType: Type, left: Type): Type {
   const rightType = c.expr(expr.right, undefined);
   const right = numericOperand(rightType);
-  if (right.kind === 'var' && !right.v.literal) c.pendingBinaries.push({ expr, leftType, rightType, result: left });
-  else if (!isIntegral(left) || !isIntegral(right)) badOperands(expr, leftType, rightType);
+  if (right.kind === 'var' && !right.v.literal) return pendingBinary(c, expr, leftType, rightType);
+  const output = overloadedOutput(c, expr, leftType, rightType);
+  if (output) return output;
+  if (!isIntegral(left) || !isIntegral(right)) badOperands(expr, leftType, rightType);
   return left;
 }
 
@@ -282,15 +200,12 @@ function arithmeticOrBitwise(c: Checker, expr: Extract<Expr, { kind: 'binary' }>
   const right = numericOperand(rightType);
   const set = setOperation(c, expr, leftType, rightType);
   if (set) return set;
+  const output = overloadedOutput(c, expr, leftType, rightType);
+  if (output) return output;
   if ((op === '&' || op === '|' || op === '^') && left.kind === 'bool') {
+    if (right.kind === 'var' && !right.v.literal) return pendingBinary(c, expr, leftType, rightType);
     c.unifyOrError(expr.right.span, BOOL, right);
     return BOOL;
-  }
-  // A number with a type on the right whose impl takes it (`impl Mul<Point> for i32`).
-  if (isOverloadable(right)) {
-    const [trait, method] = BINARY_TRAITS[op];
-    const self = left.kind === 'var' ? (literalSelf(c, left, trait, rightType) ?? resolve(left, true)) : leftType;
-    return overloadedOperator(c, expr, trait, method, self, [rightType], expr.opSpan, op);
   }
   if (!isArithmeticOperand(left) || !isArithmeticOperand(right)) badOperands(expr, leftType, rightType);
   if (!c.unifier.tryUnify(left, right)) {
@@ -311,25 +226,6 @@ function arithmeticOrBitwise(c: Checker, expr: Extract<Expr, { kind: 'binary' }>
     });
   }
   return result;
-}
-
-/**
- * The one integer type whose impl of an operator trait takes the right operand, for an integer literal on the left
- * (`3 * Duration::from_millis(7)` is a `u32`), as rustc picks it before falling back to `i32`.
- */
-export function literalSelf(
-  c: Checker,
-  left: Type & { kind: 'var' },
-  traitName: string,
-  right: Type
-): Type | undefined {
-  if (left.v.literal !== 'int' && left.v.literal !== 'float') return undefined;
-  const ref = { trait: c.program.traitDef(traitName), args: [right] };
-  const candidates = left.v.literal === 'int' ? INT_NAMES.map(intType) : [F32, F64];
-  const [only, ...others] = candidates.filter((type) => c.solver.implements(type, ref) === 'yes');
-  if (!only || others.length > 0) return undefined;
-  c.unifier.tryUnify(left, only);
-  return only;
 }
 
 /** `&a | &b`, `&`, `-`, and `^` of two sets by reference: their union, intersection, and differences. */
