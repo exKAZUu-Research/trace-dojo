@@ -1189,10 +1189,17 @@ function rawPointer(c: Compiler, expr: Expr, read: Eval): Eval {
     const place = c.place(expr.operand, expr.mutable);
     return (frame) => new RawPtr(place(frame));
   }
+  const path = expr.kind === 'path' ? c.annotations.paths.get(expr) : undefined;
+  const local = path?.kind === 'local' ? path.local : undefined;
   return (frame) => {
     const value = read(frame);
     if (value instanceof RawPtr) return value;
-    return new RawPtr(isPlace(value) ? value : new CellPlace(value));
+    if (isPlace(value)) return new RawPtr(value);
+    const referent = local && frame.referents.get(local.slot);
+    if (referent && !referent.view) return new RawPtr(referent.place);
+    const place = new CellPlace(value);
+    if (local && !referent) frame.referents.set(local.slot, { place, root: -1 });
+    return new RawPtr(place);
   };
 }
 

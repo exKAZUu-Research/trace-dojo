@@ -110,7 +110,7 @@ function comparison(expr: ExprOf<'binary'>, left: Eval, right: Eval): Eval {
         return (op === '==' ? valuesEqual : valuesUnequal)(type, a, b, rightType);
       } catch (error) {
         if (!(error instanceof UnmodeledAddress)) throw error;
-        throw new UnsupportedAtRun('別々の場所を指す生ポインタどうしの比較は、この採点環境では使えません。', expr.span);
+        throw new UnsupportedAtRun(error.message, expr.span);
       }
     });
 }

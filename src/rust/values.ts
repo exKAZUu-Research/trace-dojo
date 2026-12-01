@@ -400,9 +400,8 @@ export class RawPtr {
   constructor(readonly place: Place | undefined) {}
 
   /**
-   * Whether two pointers hold one address: the same element of one array, the same variable, or the same place. A place
-   * reached through a constant, a static or a reference is made afresh each time, so another such place cannot be told
-   * apart from it, which `UnmodeledAddress` reports.
+   * Whether two pointers hold one address: the same element of one array, the same variable, or the same place. Places with unknown allocation identity
+   * can only be compared when they share a known base.
    */
   pointsWhere(other: RawPtr): boolean {
     if (this.place === other.place) return true;
@@ -426,7 +425,11 @@ export class RawPtr {
 }
 
 /** A comparison of raw pointers whose addresses this environment does not model. */
-export class UnmodeledAddress extends Error {}
+export class UnmodeledAddress extends Error {
+  constructor() {
+    super('別々の場所を指す生ポインタどうしの比較は、この採点環境では使えません。');
+  }
+}
 
 /** An address as the allocation it is in (an array, a frame's slot or a place), and the offset within it. */
 interface Address {

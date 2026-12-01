@@ -77,7 +77,7 @@ function pathPlace(c: Compiler, expr: ExprOf<'path'>): PlaceEval | undefined {
     if (local.mode === 'refMut') return (frame) => frame.captures[index].get() as Place;
     return (frame) => frame.captures[index];
   }
-  if (res?.kind === 'const' && res.def.ast.isMutable) {
+  if (res?.kind === 'const' && res.def.ast.isStatic) {
     const def = res.def;
     return (frame) => c.support.staticPlace(def, frame);
   }
