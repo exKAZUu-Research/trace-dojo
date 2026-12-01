@@ -746,6 +746,28 @@ pub fn main() void {
   ]);
 });
 
+test.each(['[*]', '[*c]'])('inline loops preserve live turtles in earlier %s operands', (pointer) => {
+  const source = `const std = @import("std");
+fn place() ![1]${pointer}Turtle {
+    const a = try std.heap.page_allocator.alloc(Turtle, 2);
+    a[0] = Turtle.init(4, 5);
+    a[1] = Turtle.init(0, 0);
+    return .{a.ptr + 1};
+}
+fn check(t: Turtle) [1]bool { return .{t.canMoveForward()}; }
+pub fn main() !void {
+    const observer = Turtle.init(4, 4);
+    inline for (try place(), check(observer)) |p, clear| {
+        std.debug.print("{}", .{clear});
+        (p - 1)[0].turnRight();
+    }
+}`;
+  const result = traceProgram('zig', source, source);
+  expect(result.stderr).toBe('false');
+  expect(result.traceItems.at(-1)?.turtles).toContainEqual({ x: 4, y: 5, color: '#', dir: 'E' });
+  expect(result.finalTurtles).toEqual([{ x: 4, y: 4, color: '#', dir: 'N' }]);
+});
+
 test('wide enum snapshots retain late names in scalars, arrays and optionals', () => {
   const fields = Array.from({ length: 30_000 }, (_, i) => `f${i}`).join(',');
   const source = `const E=enum{${fields}};pub fn main()void{\nconst e:E=.f29999;\nconst a=[_]E{.f29999,.f29998};\nconst o:?E=.f29997;\nfor(0..1000)|i|{\n_=i;\n}\n_=e;_=a;_=o;\n}`;

@@ -3419,11 +3419,24 @@ export abstract class StatementCompiler extends CallCompiler {
         return loopExit(runBody(iteration.body, frame, target.id), target.id);
       },
       (frame) => {
-        for (const [index, evaluate] of evaluateOperands.entries())
-          if (evaluate) frame.slots[operandSlots[index]] = evaluate(frame);
+        for (const [index, evaluate] of evaluateOperands.entries()) {
+          if (!evaluate) continue;
+          const value = evaluate(frame);
+          frame.slots[operandSlots[index]] = value;
+          const source = sources[index];
+          if (source.kind === 'sequence') frame.temporaries.push({ value, type: source.value.type });
+        }
       }
     );
-    const clear = (exec: (frame: Frame) => Value): ((frame: Frame) => Value) => clearingLocals(operandSlots, exec);
+    const clear = (exec: (frame: Frame) => Value): ((frame: Frame) => Value) =>
+      clearingLocals(operandSlots, (frame) => {
+        const mark = frame.temporaries.length;
+        try {
+          return exec(frame);
+        } finally {
+          frame.temporaries.length = mark;
+        }
+      });
     return {
       stmt: { ...run.stmt, exec: clear(run.stmt.exec) as Exec },
       value: { ...run.value, eval: clear(run.value.eval) },
