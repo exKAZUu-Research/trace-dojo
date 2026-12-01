@@ -184,8 +184,13 @@ export function writerPointer(state: WriterState): Pointer {
 export function writerValue(state: WriterState): ZStruct {
   const cached = headers.get(state);
   if (cached) return cached;
-  const header = new ZStruct([state.buffer, BigInt(state.end), state.fd, state.capacity, state.growth]);
-  if (state.filePosition !== undefined) header.slots.push(state.filePosition);
+  const header = new ZStruct([
+    state.buffer,
+    BigInt(state.end),
+    state.fd,
+    state.capacity,
+    state.growth ?? state.filePosition,
+  ]);
   bindWriterState(state, header);
   return header;
 }
@@ -205,7 +210,7 @@ function bindWriterState(state: WriterState, header: ZStruct): void {
   registerNativeReferences(state, () => [{ value: header, type: WRITER }]);
   headers.set(state, header);
   states.set(header, state);
-  for (const [index, name] of ['buffer', 'end', 'fd', 'capacity', 'growth', 'filePosition'].entries()) {
+  for (const [index, name] of ['buffer', 'end', 'fd', 'capacity'].entries()) {
     Object.defineProperty(state, name, {
       enumerable: true,
       configurable: true,
@@ -220,6 +225,18 @@ function bindWriterState(state: WriterState, header: ZStruct): void {
       },
     });
   }
+  // Allocating and positional file writers are disjoint modes of the five-slot physical writer view.
+  Object.defineProperties(state, {
+    growth: {
+      get: () => (header.slots[4] instanceof NativeHandle ? header.slots[4] : undefined),
+    },
+    filePosition: {
+      get: () => (typeof header.slots[4] === 'number' ? header.slots[4] : undefined),
+      set: (position: number) => {
+        header.slots[4] = position;
+      },
+    },
+  });
 }
 
 export function bufferedSlice(state: WriterState): Slice {
