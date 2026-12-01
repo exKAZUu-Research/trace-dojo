@@ -94,7 +94,8 @@ function orderingOperator(
   if (!['==', '!=', '<', '>', '<=', '>=', '<=>'].includes(operator) || operands.length !== 2) return undefined;
   const [left, right] = operands;
   const isOrdering = (expr: Expr): boolean => expr.type.kind === 'class' && expr.type.cls === cls;
-  if (isOrdering(left) && isOrdering(right)) {
+  // An ordering of another category converts to the weaker of the two keeping its value, so the values compare.
+  if (isAnyOrdering(left) && isAnyOrdering(right)) {
     if (operator !== '==' && operator !== '!=')
       return compiler.error(row, `${typeName(left.type)} どうしは ${operator} で比べられません。`);
     const a = compiler.rvalue(left).run;
@@ -125,6 +126,10 @@ function orderingOperator(
       return Number(compareWithZero(flipped ? mirror(operator) : operator, order));
     },
   };
+}
+
+function isAnyOrdering(expr: Expr): boolean {
+  return expr.type.kind === 'class' && (ORDERINGS as readonly string[]).includes(expr.type.cls.library?.kind ?? '');
 }
 
 function mirror(operator: string): string {

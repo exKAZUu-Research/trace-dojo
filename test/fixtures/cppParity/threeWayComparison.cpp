@@ -55,4 +55,7 @@ int main() {
   std::cout << vs[0].major << ((std::string("a") <=> std::string("b")) < 0) << "\n";
   std::partial_ordering partial = 1 <=> 2;
   std::cout << (Score{1} < Score{2}) << (partial < 0) << "\n";
+  std::strong_ordering strongResult = 1 <=> 2;
+  std::partial_ordering widened = strongResult;
+  std::cout << (widened == strongResult) << (std::strong_ordering::equal == std::weak_ordering::equivalent) << "\n";
 }
