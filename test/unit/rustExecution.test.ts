@@ -10896,6 +10896,14 @@ fn size(_: Option<Obj<'static>>) -> impl std::fmt::Debug + use<> { 1 }`
   }
 });
 
+test('retrying a generic bound preserves a type alias lifetime diagnostic', () => {
+  const program = 'trait Marker<T> {} fn check<T: Marker<Bad>, U: Copy>() {} type Bad = &str; fn main() {}';
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+  });
+});
+
 test('type alias defaults use the alias lifetime while written arguments keep the caller lifetime', () => {
   const program = `type Obj<'a, T = Box<dyn std::fmt::Debug + 'a>, U = T> = (fn(&'a ()), T, U);
 fn size(_: Option<Obj<'_>>) -> impl std::fmt::Debug + use<> { 1 }

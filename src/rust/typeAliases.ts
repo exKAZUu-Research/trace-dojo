@@ -25,8 +25,9 @@ export function typeAlias(item: TypeAliasItem, module: Module): { params: TypePa
         if (param.defaultType)
           params[index].defaultType = lowerType(argumentFor(param.defaultType, params[index]), scope);
       }
-      resolved = lowerType(item.type, scope);
-      checkFieldLifetimes(resolved, item.span, item.generics.lifetimes, '型の別名');
+      const type = lowerType(item.type, scope);
+      checkFieldLifetimes(type, item.span, item.generics.lifetimes, '型の別名');
+      resolved = type;
     } finally {
       resolving = false;
     }
