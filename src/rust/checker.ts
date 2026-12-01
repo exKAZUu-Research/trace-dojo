@@ -352,7 +352,7 @@ export class Checker {
       const decl = trait.methods.get(fn.name);
       if (!decl || !fn.ast) continue;
       const span = fn.ast.span;
-      checkMethodQualifiers(fn, decl, trait, span);
+      checkMethodQualifiers(fn, decl, trait, this.budget);
       if (decl.paramTypes.length !== fn.paramTypes.length) {
         compileError(
           span,

@@ -1,3 +1,4 @@
+import type { ExecutionBudget } from '../interpreter/limits';
 import type { BoundAst, FnItem, ImplItem, Span, TypeAst } from './ast';
 import { compileError } from './items';
 import type { LoanError } from './loanGraph';
@@ -185,13 +186,23 @@ function typeBounds(type: TypeAst): BoundAst[] {
 
 /** Whether `longer: shorter` holds by being the same lifetime, `'static`, or by the declared lifetime bounds. */
 export function lifetimeOutlives(
-  bounds: { name: string; outlives: string[] }[]
+  bounds: { name: string; outlives: string[] }[],
+  budget?: ExecutionBudget
 ): (longer: string, shorter: string) => boolean {
+  const edges = new Map<string, Set<string>>();
+  for (const { name, outlives } of bounds) {
+    budget?.spend(1 + outlives.length);
+    const children = edges.get(name) ?? new Set<string>();
+    for (const shorter of outlives) children.add(shorter);
+    edges.set(name, children);
+  }
   return (longer, shorter) => {
     const seen = new Set([longer]);
     for (const current of seen) {
       if (current === shorter || current === "'static") return true;
-      for (const next of bounds.flatMap((bound) => (bound.name === current ? bound.outlives : []))) seen.add(next);
+      const children = edges.get(current);
+      budget?.spend(1 + (children?.size ?? 0));
+      for (const next of children ?? []) seen.add(next);
     }
     return false;
   };

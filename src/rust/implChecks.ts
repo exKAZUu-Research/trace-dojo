@@ -1,12 +1,15 @@
-import type { ImplItem, SelfParam, Span } from './ast';
+import type { ExecutionBudget } from '../interpreter/limits';
+import type { ImplItem, SelfParam } from './ast';
 import { lifetimeOutlives } from './boundOutlives';
 import { compileError, lowerType, type Module, type TypeScope } from './items';
 import { type FnDef, sameType, type TraitDef, typeToString } from './types';
 
-export function checkMethodQualifiers(fn: FnDef, decl: FnDef, trait: TraitDef, span: Span): void {
+export function checkMethodQualifiers(fn: FnDef, decl: FnDef, trait: TraitDef, budget: ExecutionBudget): void {
+  const span = fn.ast!.span;
   if (fn.selfMode !== decl.selfMode || fn.selfWrapper !== decl.selfWrapper) {
     compileError(span, `メソッド ${fn.name} の self の受け取り方が、トレイト ${trait.name} の宣言と違います。`);
   }
+  checkMethodLifetimeBounds(fn, decl, trait, budget);
   if (!acceptsReceiverLifetime(fn, decl, trait)) {
     compileError(
       span,
@@ -15,6 +18,28 @@ export function checkMethodQualifiers(fn: FnDef, decl: FnDef, trait: TraitDef, s
   }
   if (Boolean(fn.ast?.isUnsafe) !== Boolean(decl.ast?.isUnsafe)) {
     compileError(span, `メソッド ${fn.name} の unsafe 指定が、トレイト ${trait.name} の宣言と違います（E0053）。`);
+  }
+}
+
+function checkMethodLifetimeBounds(fn: FnDef, decl: FnDef, trait: TraitDef, budget: ExecutionBudget): void {
+  const actual = fn.ast?.generics;
+  const declared = decl.ast?.generics;
+  if (!actual?.lifetimeBounds?.length || !declared) return;
+  const names = new Map(trait.lifetimes.map((name, index) => [name, fn.impl?.traitLifetimeArgs?.[index]]));
+  for (const [index, name] of declared.lifetimes.entries()) names.set(name, actual.lifetimes[index]);
+  const rename = (name: string): string => names.get(name) ?? name;
+  const permitted = (declared.lifetimeBounds ?? []).map(({ name, outlives }) => ({
+    name: rename(name),
+    outlives: outlives.map(rename),
+  }));
+  const holds = lifetimeOutlives([...permitted, ...(fn.impl?.lifetimeBounds ?? [])], budget);
+  for (const bound of actual.lifetimeBounds) {
+    if (bound.outlives.every((shorter) => holds(bound.name, shorter))) continue;
+    const code = permitted.length > 0 ? 'E0276' : 'E0195';
+    compileError(
+      fn.ast!.span,
+      `メソッド ${fn.name} のライフタイム境界は、トレイト ${trait.name} の宣言より厳しいです（${code}）。`
+    );
   }
 }
 

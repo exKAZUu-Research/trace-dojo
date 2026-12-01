@@ -9192,6 +9192,17 @@ fn main() { S.step(); }`;
   expect(executeProgram('rust', named)).toMatchObject({ kind: 'executed' });
 });
 
+test('trait methods compare receiver lifetime bounds after renaming method parameters', () => {
+  const program = `trait T { fn f<'a>(&'a self); }
+struct S; impl T for S { fn f<'b>(&'b self) where 'b: 'static {} }
+fn main() {}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0195') })],
+  });
+  expect(executeProgram('rust', program.replace("fn f<'a>", "fn f<'a: 'static>"))).toMatchObject({ kind: 'executed' });
+});
+
 test('exported macro imports respect named and textual shadowing', () => {
   const program = `mod a {
     use crate::show as alias;
