@@ -6,8 +6,10 @@ import { isIdentifier } from './variables';
 /** Where `getopts` is in its arguments: at `OPTIND`, and inside a word of grouped options such as `-abc`. */
 export interface GetoptsState {
   optind: number;
-  /** The index in the current word of the next option letter, or 0 at the start of a word. */
+  /** The index in the word at `optind` of the next option letter, or 0 at the start of a word. */
   charIndex: number;
+  /** Whether the program assigned `OPTIND` since `getopts` last did. */
+  restart?: boolean;
 }
 
 /** What `getopts` read: an option with its argument, a bad option, or the end of the options. */
@@ -39,6 +41,7 @@ export const getoptsBuiltin: Builtin = (shell, args) => {
     shell.fd2.write(`${SCRIPT_NAME}: ${reason} -- ${read.letter}\n`);
   }
   shell.assignVariable('OPTIND', String(state.optind));
+  state.restart = false;
   const [letter, optarg] = resultOf(read, silent);
   if (optarg === undefined) shell.unsetVariable('OPTARG');
   else shell.assignVariable('OPTARG', optarg);
@@ -65,16 +68,14 @@ function resultOf(read: OptionRead, silent: boolean): [string, string | undefine
 }
 
 function readOption(state: GetoptsState, argv: readonly string[], optstring: string): OptionRead {
-  if (state.charIndex === 0) {
-    const word = argv[state.optind - 1];
-    if (word === undefined || !word.startsWith('-') || word === '-') return { kind: 'end' };
-    if (word === '--') {
-      state.optind++;
-      return { kind: 'end' };
-    }
-    state.charIndex = 1;
+  // As Bash's `sh_getopt` does, past the arguments `OPTIND` ends one after the last, and a word the arguments
+  // replaced mid-word is read on from the same index, or from its start when it is no longer than that.
+  if (state.optind > argv.length) {
+    state.optind = argv.length + 1;
+    return { kind: 'end' };
   }
   const word = argv[state.optind - 1] as string;
+  if ((state.charIndex === 0 || state.charIndex >= word.length) && !startWord(state, word)) return { kind: 'end' };
   const letter = word[state.charIndex++];
   const rest = word.slice(state.charIndex);
   if (state.charIndex >= word.length) advanceWord(state);
@@ -91,17 +92,31 @@ function readOption(state: GetoptsState, argv: readonly string[], optstring: str
   return { kind: 'option', letter, argument };
 }
 
+/** Starts reading the options of `word`, returning false when it ends the options, after consuming a `--`. */
+function startWord(state: GetoptsState, word: string): boolean {
+  if (!word.startsWith('-') || word === '-') return false;
+  if (word === '--') {
+    state.optind++;
+    return false;
+  }
+  state.charIndex = 1;
+  return true;
+}
+
 function advanceWord(state: GetoptsState): void {
   state.optind++;
   state.charIndex = 0;
 }
 
-/** The state of `getopts`, started again when `OPTIND` no longer holds the index it left there. */
+/**
+ * The state of `getopts`, started again when the program assigned `OPTIND` or it no longer holds the index `getopts`
+ * left there.
+ */
 function currentState(shell: Shell): GetoptsState {
   const state = shell.store.getopts;
   const text = shell.store.readScalar('OPTIND');
   const optind = text !== undefined && /^\d+$/.test(text) && Number(text) > 0 ? Number(text) : 1;
-  if (optind !== state.optind) {
+  if (state.restart || optind !== state.optind) {
     state.optind = optind;
     state.charIndex = 0;
   }

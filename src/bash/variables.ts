@@ -1107,6 +1107,8 @@ export class VariableStore {
     cell.value = { kind: 'scalar', value: prep.value };
     cell.nullReference = false;
     cell.userAssigned = true;
+    // Bash starts `getopts` again whenever `OPTIND` is assigned, even the value it already holds.
+    if (cell.name === 'OPTIND') this.getopts.restart = true;
     return { ok: true, stored: prep.value };
   }
 
