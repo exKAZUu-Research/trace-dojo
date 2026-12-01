@@ -30,7 +30,7 @@ import {
   parseFloatLiteral,
 } from './floats';
 import { integerOperationWork, type IntegerWork, spendIntegerOperation, spendIntegerShift } from './integerWork';
-import { errorUnionOffsets, fieldOffsets, optionalNicheBits, sizeOf, unionOffsets } from './layout';
+import { alignOf, errorUnionOffsets, fieldOffsets, optionalNicheBits, sizeOf, unionOffsets } from './layout';
 import { isPublicStdField, isPublicStdMember } from './library/native';
 import { valuesEqual } from './library/valueEquality';
 import { memorySpace, spendMemory } from './memoryAccounting';
@@ -105,6 +105,7 @@ import {
   UNDEFINED_TYPE,
   USIZE,
   VOID,
+  withPointerAttributes,
   wrapInt,
 } from './types';
 import { unavailableMessage } from './unavailable';
@@ -721,11 +722,15 @@ export abstract class ExpressionCompiler extends SemaBase {
     };
   }
 
-  private fieldAddressType(base: TExpr, child: Type, alignment?: number, offset?: number): PointerType {
+  protected fieldAddressType(base: TExpr, child: Type, alignment?: number, offset?: number): PointerType {
     const source = this.placePointerType(base);
-    const changes =
-      offset === undefined ? { alignment, allowZero: false } : alignment === undefined ? undefined : { alignment };
-    return projectedPointerType(source, 'one', child, BigInt(offset ?? 0), changes);
+    if (offset === undefined) return projectedPointerType(source, 'one', child, 0n, { alignment, allowZero: false });
+    const aligned =
+      source.alignment === undefined ? withPointerAttributes(source, { alignment: alignOf(base.type) }) : source;
+    const projected = projectedPointerType(aligned, 'one', child, BigInt(offset));
+    return projected.alignment === alignOf(child)
+      ? withPointerAttributes(projected, { alignment: undefined })
+      : projected;
   }
 
   private projectedPlace(
@@ -942,7 +947,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     return runtime(pointerTo(expression.type, true), (frame) => new Pointer(new Constant(evaluate(frame)), 0), span);
   }
 
-  private placePointerType(expression: TExpr): PointerType {
+  protected placePointerType(expression: TExpr): PointerType {
     const place = expression.place;
     return (
       place?.pointerType ??
@@ -983,18 +988,19 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (type.kind !== 'optional')
       return this.error(expression, `${typeName(type)} 型は optional ではないので、.? は使えません。`);
     const child = type.child;
+    const pointerType = this.payloadAddressType(operand, child);
     this.checkMemoryHeader(operand, expression);
     if (location && operand.known && operand.value === NULL)
       return this.error(expression, 'null の optional は参照できません。');
     const parent = operand.value === NULL ? undefined : this.knownAddress(operand);
     if (parent) {
-      const pointerType = pointerTo(child, operand.place?.isConst ?? true);
       return knownAt(this.optionalPayloadPointer(parent, child), pointerType, operand.place?.comptimeVar, expression);
     }
     const evaluate = operand.eval;
     const place = operand.place;
     const unwrapPlace: Place | undefined = place && {
       isConst: place.isConst,
+      pointerType,
       comptimeVar: place.comptimeVar,
       compileTimePointer:
         place.compileTimePointer && operand.value !== NULL
@@ -1017,6 +1023,11 @@ export abstract class ExpressionCompiler extends SemaBase {
           ? this.constantResult([operand], ([value]) => unwrapOptionalValue(value), expression)
           : undefined,
     };
+  }
+
+  protected payloadAddressType(operand: TExpr, child: Type): PointerType {
+    const offset = operand.type.kind === 'error_union' ? errorUnionOffsets(child).payload : 0;
+    return this.fieldAddressType(operand, child, undefined, offset);
   }
 
   protected optionalPayloadPointer(pointer: Pointer, child: Type): Pointer {

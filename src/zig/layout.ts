@@ -1,5 +1,5 @@
 import { ExecutionBudget, ExecutionLimitError, LIMITS } from '../interpreter/limits';
-import { intType, type StructType, type Type, type UnionType } from './types';
+import { intType, pointerAllowsZero, type StructType, type Type, type UnionType } from './types';
 
 export const SLICE_LENGTH_BIT_OFFSET = 64;
 
@@ -269,7 +269,7 @@ function unionLayout(type: UnionType, query: LayoutQuery): Layout {
 }
 
 export function optionalNicheBits(child: Type): number | undefined {
-  return child.kind === 'pointer' ? 64 : child.kind === 'error_set' ? 16 : undefined;
+  return child.kind === 'pointer' && !pointerAllowsZero(child) ? 64 : child.kind === 'error_set' ? 16 : undefined;
 }
 
 const valueDependentWrites = new WeakMap<Type, boolean>();

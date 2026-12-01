@@ -43,7 +43,6 @@ import {
   maxInt,
   minInt,
   NORETURN,
-  pointerOf,
   pointerTo,
   primitiveType,
   projectedPointerType,
@@ -2014,7 +2013,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (!capture || isDiscardName(capture)) return undefined;
     if (capture.byPointer) {
       const place = operand?.place;
-      const pointerType = pointerTo(type, place?.isConst ?? true);
+      const pointerType = operand ? this.payloadAddressType(operand, type) : pointerTo(type, true);
       const locate = place?.locate;
       const projectPointer = this.capturePointer(operand);
       const owner = place?.comptimeVar;
@@ -2446,7 +2445,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const address = this.addressOf(operand);
     if (!address.known || !(address.value instanceof Pointer))
       return this.error(capture, 'inline while の値のアドレスが、コンパイルのときに決まりません。');
-    const pointerType = pointerTo(type, operand.place?.isConst ?? true);
+    const pointerType = this.payloadAddressType(operand, type);
     const pointer = this.capturePointer(operand)(address.value);
     this.comptimeVarReference(known(pointerType, pointer, capture), this.comptimeVarOf(operand));
     return { ...this.newLocal(capture.name, pointerType, true), known: true, value: pointer };
@@ -3526,12 +3525,11 @@ export abstract class StatementCompiler extends CallCompiler {
             knownOperand?.pointer ?? (owner && knownOperand ? operand.place?.compileTimePointer : undefined);
           const constant = original && (payloadPointer ? payloadPointer(original) : original);
           if (constant && owner) this.recordComptimeReference(constant, owner);
+          const pointerType = capturePayload
+            ? this.fieldAddressType(operand, captureType, alignment)
+            : this.placePointerType(operand);
           const binding = {
-            ...this.newLocal(
-              capture.name,
-              pointerOf('one', captureType, { isConst: operand.place?.isConst ?? true, alignment }),
-              true
-            ),
+            ...this.newLocal(capture.name, pointerType, true),
             known: constant !== undefined,
             value: constant,
           };
