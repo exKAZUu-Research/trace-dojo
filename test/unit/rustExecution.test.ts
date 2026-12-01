@@ -9555,6 +9555,19 @@ fn main() { println!("{}", selected()); }`;
   }
 });
 
+test('configuration attributes require parentheses and cfg macro calls accept other delimiters', () => {
+  const main = 'fn main() { println!("{} {}", cfg![debug_assertions], cfg!{all()}); }';
+  expect(executeProgram('rust', main)).toMatchObject({ kind: 'executed', stdout: 'true true\n' });
+  for (const attribute of [
+    'cfg[debug_assertions]',
+    'cfg{all()}',
+    'cfg_attr[all(), inline]',
+    'cfg_attr{all(), inline}',
+  ]) {
+    expect(executeProgram('rust', `#[${attribute}] ${main}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('cfg_attr can exclude an item before its other attributes are validated', () => {
   const program = `#[path = "release.rs"]
 #[cfg_attr(debug_assertions, cfg(any()))]

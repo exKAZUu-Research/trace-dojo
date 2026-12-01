@@ -286,7 +286,8 @@ export class AttributeReader {
         return true;
       }
       case 'cfg': {
-        if (!args) syntaxError(span, '#[cfg] には条件を書いてください（#[cfg(test)] など）。');
+        if (args?.firstChild?.type !== '(')
+          syntaxError(span, '#[cfg] には条件を丸括弧の中に書いてください（#[cfg(test)] など）。');
         return this.cfgMacro(args, span);
       }
       case 'test': {
@@ -358,16 +359,17 @@ export class AttributeReader {
     const args = attribute.childForFieldName('arguments');
     const span = this.span(node);
     checkedAttributePath(node, attribute, args);
-    const tokens = args ? cfgTokens(args) : [];
+    if (args?.firstChild?.type !== '(') syntaxError(span, '#[cfg_attr] には、条件と属性を丸括弧の中に書いてください。');
+    const tokens = cfgTokens(args);
     const comma = topLevelComma(tokens);
     if (comma === -1) syntaxError(span, '#[cfg_attr] には、条件と属性を書いてください。');
     const parts = splitTopLevel(tokens.slice(comma + 1), span);
     if (!cfgCondition(tokens.slice(0, comma), span)) return [];
     // Each attribute after the condition applies, as its own `#[...]` (`#[cfg_attr(test, derive(Debug), allow(x))]`).
     return parts.flatMap((part) => {
-      const text = args!.text.slice(
-        part[0].startIndex - args!.startIndex,
-        (part.at(-1) as Node).endIndex - args!.startIndex
+      const text = args.text.slice(
+        part[0].startIndex - args.startIndex,
+        (part.at(-1) as Node).endIndex - args.startIndex
       );
       return this.reparseAttributes(`#[${text}]`, part[0]);
     });
