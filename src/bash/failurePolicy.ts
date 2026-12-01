@@ -63,7 +63,7 @@ export class FailurePolicy {
    */
   reportFatal(message: string): void {
     this.report(message);
-    if (this.exitsOnError()) throw new ExitSignal(1);
+    if (this.exitsOnError()) throw new ExitSignal(1, false, true);
   }
 
   /**
@@ -82,7 +82,9 @@ export class FailurePolicy {
       const prefixed = builtinPrefix ? `${builtinPrefix}: ${failure.message}` : failure.message;
       this.report(prefixed);
     }
-    if (isReportedAsShellError(context, failure, builtinPrefix) && this.exitsOnError()) throw new ExitSignal(1);
+    if (isReportedAsShellError(context, failure, builtinPrefix) && this.exitsOnError()) {
+      throw new ExitSignal(1, false, true);
+    }
     switch (context) {
       case 'parameterRequire': {
         throw new ExitSignal(1, true);

@@ -703,8 +703,9 @@ export class Shell implements ArithmeticHost {
           this.runRedirectedBody(statement.body, guarded, this.standardInputRedirected)
         );
       } catch (error) {
-        // `set -e` ending the shell in here runs the `EXIT` trap with these redirections in place, as in Bash.
-        if (!(error instanceof ExitSignal) || !error.byErrexit) throw error;
+        // `set -e` ending the shell in here runs the `EXIT` trap with these redirections in place, as in Bash; a
+        // `( )` ends first, so its status ends the shell once its redirections are undone.
+        if (!(error instanceof ExitSignal) || !error.byErrexit || statement.body.kind === 'subshell') throw error;
         this.exitShell(error.status);
       }
     });
