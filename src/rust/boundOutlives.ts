@@ -51,11 +51,12 @@ export function boundOutlivesError({ generics, params, ret }: FnItem): LoanError
 }
 
 /**
- * Rejects an impl that names lifetimes for a trait's lifetime parameters without declaring the bounds the trait
- * declares between them (`impl<'a, 'b> Tr<'a, 'b>` for `trait Tr<'a, 'b: 'a>`), as rustc does (E0478).
+ * Rejects an impl that does not name a lifetime for each of a trait's lifetime parameters, or names them without
+ * declaring the bounds the trait declares between them (`impl<'a, 'b> Tr<'a, 'b>` for `trait Tr<'a, 'b: 'a>`), as rustc does (E0726, E0107, E0478).
  */
 export function checkImplLifetimeBounds(item: ImplItem, trait: TraitDef): void {
   const written = item.trait?.segments.at(-1)?.lifetimes ?? [];
+  checkLifetimeCount(item, trait, written);
   // Each `'_` is a lifetime of its own, which no declared bound relates to another.
   const named = new Map(
     trait.lifetimes.map((name, index) => [name, written[index] === "'_" ? `'_${index}` : written[index]])
@@ -75,6 +76,15 @@ export function checkImplLifetimeBounds(item: ImplItem, trait: TraitDef): void {
       );
     }
   }
+}
+
+function checkLifetimeCount(item: ImplItem, trait: TraitDef, written: readonly string[]): void {
+  if (written.length === trait.lifetimes.length) return;
+  const code = written.length === 0 ? 'E0726' : 'E0107';
+  compileError(
+    item.span,
+    `トレイト ${trait.name} にはライフタイムを ${trait.lifetimes.length} 個書いてください（${code}）。`
+  );
 }
 
 function declaredOutlives(param: string, bound: BoundAst): { param: string; lifetime: string }[] {
