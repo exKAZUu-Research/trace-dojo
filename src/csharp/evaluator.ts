@@ -1432,14 +1432,14 @@ export class Evaluator extends PointerEvaluator {
   private evaluateUnary(expression: Extract<BoundExpression, { kind: 'unary' }>, operand: Value): Value {
     if (expression.isLifted && operand === undefined) return undefined;
     if (expression.operator === '!') return !(operand as boolean);
+    const isChecked = expression.isChecked ?? this.program.checkOverflow;
     if (expression.operandKind === 'enum') {
       const type = nullableUnderlying(expression.type) ?? expression.type;
       const underlying = specialOf((type as NamedType).symbol.enumUnderlying as Type) as SpecialType;
       if (expression.operator === '++' || expression.operator === '--')
-        return stepNumeric(underlying, operand as NumericValue, expression.operator === '++' ? 1 : -1);
+        return stepNumeric(underlying, operand as NumericValue, expression.operator === '++' ? 1 : -1, isChecked);
       return unaryNumeric('~', underlying as never, operand as NumericValue);
     }
-    const isChecked = expression.isChecked ?? this.program.checkOverflow;
     if (expression.operator === '++' || expression.operator === '--') {
       const type = nullableUnderlying(expression.type) ?? expression.type;
       return stepNumeric(
@@ -1482,8 +1482,10 @@ export class Evaluator extends PointerEvaluator {
     const underlying = specialOf(enumType.symbol.enumUnderlying as Type) as SpecialType;
     const kind = ['long', 'ulong', 'uint'].includes(underlying) ? (underlying as 'long') : 'int';
     if (COMPARISONS.has(expression.operator)) return compareNumeric(expression.operator, kind, left, right);
-    const result = arithmetic(expression.operator, kind, left, right);
-    return convertNumeric(result, kind, underlying);
+    // `E + U` is `(E)((U)x + y)`, whose sum and conversion back a checked context checks.
+    const isChecked = expression.isChecked ?? this.program.checkOverflow;
+    const result = arithmetic(expression.operator, kind, left, right, isChecked);
+    return convertNumeric(result, kind, underlying, isChecked);
   }
 
   /**
