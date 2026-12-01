@@ -30,6 +30,9 @@ int level = 1;
 #if defined(VERSION)
 int bad = 1;
 #endif
+#define SEPARATED 100'005  // digit separator
+#define COMMENTED 7 /* a comment that
+   continues */
 int main() {
   int CAT(my, Var) = N;
   int arr[N] = {};
@@ -48,4 +51,5 @@ int main() {
 )" << N << "\n";
 #define OFFSET -1
   std::cout << N-OFFSET << "\n";
+  std::printf("%d %d %d\n", SEPARATED, COMMENTED, 2 * 10'000);  // ten thousand
 }

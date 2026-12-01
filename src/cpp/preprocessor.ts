@@ -134,7 +134,8 @@ class Preprocessor {
         if (directive && !line.startsInComment && line.rawContinuation === undefined) {
           const [, name, rest] = directive;
           const kept = this.directive(name, rest.trim(), conditionals, isActive());
-          output.push((kept && isActive() ? line.text : '') + blank);
+          // A directive whose line opens a block comment keeps it open for the lines that continue it.
+          output.push((kept && isActive() ? line.text : line.endsInComment ? '/*' : '') + blank);
           continue;
         }
         if (!isActive()) {
@@ -651,6 +652,13 @@ function stripComments(text: string, start: LineState): { code: string; state: L
       index = end - 1;
       continue;
     }
+    // A number's digit separators (`10'000`) open no character literal.
+    const number = /\d/.test(char) && !/\w/.test(text[index - 1] ?? '') ? PP_NUMBER.exec(text.slice(index)) : undefined;
+    if (number) {
+      code += number[0];
+      index += number[0].length - 1;
+      continue;
+    }
     if (char === '"' || char === "'") {
       const end = literalEnd(text, index);
       code += text.slice(index, end);
@@ -667,6 +675,9 @@ function stripComments(text: string, start: LineState): { code: string; state: L
   }
   return { code, state: { inComment }, rawContinuation };
 }
+
+/** A preprocessing number from its first digit: digits, letters, `.`, signed exponents, and digit separators. */
+const PP_NUMBER = /^\d(?:[eEpP][+-]|'?[\w.])*/;
 
 /** The delimiter of the raw string literal whose `"` is at `quote`, and where its content starts, if it is one. */
 function rawStringStart(text: string, quote: number): { delimiter: string; contentStart: number } | undefined {
