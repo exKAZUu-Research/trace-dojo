@@ -38,7 +38,7 @@ import type { Space } from './patternSpace';
 import { TRANSPARENT_PREFIX } from './queries';
 import { FunctionScope, LocalScope, type PendingSwitch } from './scopes';
 // code-gauge-allow-file fileNcss -- The statementBinder module keeps one stage of the C# interpreter together.
-import { anyStatement } from './statementSearch';
+import { anyStatement, isStatementSyntax } from './statementSearch';
 import { markSuspends } from './suspension';
 import {
   displayMethod,
@@ -3118,12 +3118,6 @@ function labelText(value: unknown, type: Type): string {
 /** A block of one statement, which an expression-bodied member's body becomes. */
 function blockOf(statement: BoundStatement, row: number): BoundBlock {
   return { kind: 'block', statements: [statement], capturedLocals: [], locals: [], row, step: 'none' };
-}
-
-/** Whether an expression's syntax may stand as a statement: a call, `new`, an increment, or an assignment. */
-function isStatementSyntax(node: Expression): boolean {
-  if (node.kind === 'conditionalAccess') return isStatementSyntax(node.access);
-  return ['invocation', 'new', 'implicitNew', 'increment', 'assign', 'throw', 'await'].includes(node.kind);
 }
 
 /**

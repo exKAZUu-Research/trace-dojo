@@ -2760,9 +2760,6 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return { kind: 'implicitIndex', setup, access, locals, type: access.type, row: node.row };
   }
 
-  /** The expression of the expression statement being bound, whose value nothing uses. */
-  protected unusedValue: Expression | undefined;
-
   /**
    * Binds a compound assignment or `++`/`--` to the target type's C# 14 instance operator (`void operator +=(T x)`),
    * which changes the target in place; the expression's value is the target afterwards.

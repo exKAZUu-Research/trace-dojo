@@ -1,4 +1,4 @@
-import type { Statement } from './ast';
+import type { Expression, Statement } from './ast';
 
 /**
  * Whether a statement, or a statement nested in it in the same function, passes a test. A local function is a
@@ -40,4 +40,10 @@ export function anyStatement(statement: Statement, test: (statement: Statement) 
       return false;
     }
   }
+}
+
+/** Whether an expression's syntax may stand as a statement: a call, `new`, an increment, or an assignment. */
+export function isStatementSyntax(node: Expression): boolean {
+  if (node.kind === 'conditionalAccess') return isStatementSyntax(node.access);
+  return ['invocation', 'new', 'implicitNew', 'increment', 'assign', 'throw', 'await'].includes(node.kind);
 }

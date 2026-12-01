@@ -9,6 +9,7 @@ import { MemberBinder, type NonValue } from './memberBinder';
 import { paramsCollectionOf } from './paramsCollections';
 import { TRANSPARENT_PREFIX } from './queries';
 import { FunctionScope, LocalScope, ScopeMap } from './scopes';
+import { isStatementSyntax } from './statementSearch';
 import { markSuspends } from './suspension';
 import {
   type AsyncShape,
@@ -46,6 +47,9 @@ export abstract class LambdaBinder extends MemberBinder {
    * away, so the local functions declared there report none of their own either.
    */
   protected trialLambdaDepth = 0;
+
+  /** The expression of the expression statement, or of a void lambda's body, being bound, whose value nothing uses. */
+  protected unusedValue: Expression | undefined;
 
   private readonly lambdaCache = new ScopeMap<
     Expression,
@@ -564,6 +568,8 @@ export abstract class LambdaBinder extends MemberBinder {
     }
     const savedThrow = this.allowsThrowExpression;
     this.allowsThrowExpression = true;
+    // A void delegate's expression body is a statement, whose value nothing uses, as a postfix instance `++` needs.
+    if (returnType?.kind === 'void') this.unusedValue = written;
     const value = this.bindValue(written, context);
     this.allowsThrowExpression = savedThrow;
     return this.expressionLambdaBody(node, written, value, returnType, report);
@@ -606,7 +612,9 @@ export abstract class LambdaBinder extends MemberBinder {
     value: BoundExpression,
     report: boolean
   ): BoundBlock {
-    if (!this.isStatementExpression(value)) {
+    // An assignment or increment that binds to a sequence, as an instance compound operator does, is still one.
+    const isStatement = this.isStatementExpression(value) || (value.kind === 'sequence' && isStatementSyntax(bodyNode));
+    if (!isStatement) {
       if (report)
         this.error(
           bodyNode,
