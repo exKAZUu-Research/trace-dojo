@@ -29,6 +29,7 @@ import {
   elementOperations,
   equalTo,
   functionObjectCall,
+  functionObjectConstructorGap,
   requireDefaultConstruction,
   requireElementUse,
   type ValueComparison,
@@ -857,6 +858,8 @@ export function unorderedClass(
       ),
   };
   cls.constructors = [nativeConstructor(cls, [], () => make())];
+  const objects = [hasher, keyEqual].filter((type): type is Type => type?.kind === 'class' && !type.cls.library);
+  if (objects.length > 0) cls.constructors.push(functionObjectConstructorGap(compiler, cls, objects, 1));
   addRangeMembers(compiler, cls, entryType, table);
   const method = (
     memberName: string,

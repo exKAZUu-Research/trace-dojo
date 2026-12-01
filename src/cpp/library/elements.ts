@@ -22,6 +22,7 @@ import {
   isArithmetic,
   isConstType,
   isCopyConstructor,
+  nonReference,
   type Type,
   unqualified,
   withConst,
@@ -41,6 +42,7 @@ import {
 import { SequenceValue } from './containerValues';
 import type { LibraryClass } from './libraryClass';
 import { compareBytes, StringValue } from './string';
+import { nativeConstructor } from './support';
 
 /** What a container does with its elements: make them, copy them, assign them, and destroy them. */
 export interface ElementOperations {
@@ -774,6 +776,33 @@ export function functionObjectKeeper(
   return (frame, container, object) => {
     containerFunctionObjects.set(container, operations.copy(frame, (object as Ptr).read()));
     return container;
+  };
+}
+
+/**
+ * The standard constructors that pass a container its function objects with elements, a range or a bucket count,
+ * which the interpreter leaves out: a call of one gets the unavailable diagnostic instead of no matching constructor.
+ */
+export function functionObjectConstructorGap(
+  compiler: ExpressionCompiler,
+  cls: ClassInfo,
+  objectTypes: readonly Type[],
+  minimumArguments: number
+): FunctionInfo {
+  const isObject = (arg: Expr): boolean => {
+    const type = unqualified(nonReference(arg.type));
+    return type.kind === 'class' && objectTypes.some((object) => object.kind === 'class' && object.cls === type.cls);
+  };
+  return {
+    ...nativeConstructor(cls, [], () => {}),
+    isTemplate: true,
+    instantiate: (args) =>
+      args.length >= minimumArguments && args.some(isObject)
+        ? compiler.unsupported(
+            args[0]?.row ?? 0,
+            `${cls.name} に関数オブジェクトを要素や個数とともに渡すコンストラクタ`
+          )
+        : undefined,
   };
 }
 

@@ -35,6 +35,7 @@ import {
   elementOperations,
   equalTo,
   functionObjectCall,
+  functionObjectConstructorGap,
   functionObjectKeeper,
   lessThan,
   requireDefaultConstruction,
@@ -830,6 +831,8 @@ export function orderedClass(
       })
     );
   }
+  if (custom?.kind === 'class' && !custom.cls.library)
+    cls.constructors.push(functionObjectConstructorGap(compiler, cls, [custom], 2));
   addRangeMembers(compiler, cls, entryType, table);
   const method = (
     memberName: string,
