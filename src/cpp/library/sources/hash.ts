@@ -12,7 +12,7 @@ export const HASH: LibrarySource = {
   source: String.raw`
 template <class T,
           bool = is_integral_v<T> || is_enum_v<T> || is_same_v<T, float> || is_same_v<T, double> ||
-                 is_same_v<T, std::string> || is_same_v<T, std::string_view> || is_same_v<T, decltype(nullptr)> ||
+                 is_same_v<T, long double> || is_same_v<T, std::string> || is_same_v<T, std::string_view> || is_same_v<T, decltype(nullptr)> ||
                  is_pointer_v<T>>
 struct __hash_base {
   unsigned long operator()(const T& value) const noexcept {
