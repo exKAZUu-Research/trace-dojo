@@ -1,5 +1,6 @@
 import type { Designation, Expression, MemberInitializer, Pattern, Position, TypeNode } from './ast';
 import { bindAwaitPattern } from './awaitPattern';
+import type { TypeContext } from './binderBase';
 import type {
   BoundDeconstruct,
   BoundDeconstructTarget,
@@ -2238,13 +2239,25 @@ export abstract class ExpressionBinder extends LambdaBinder {
 
   /** The type of `typeof`, where an unbound generic type (`List<>`) stands for its definition. */
   private typeofTarget(node: TypeNode, context: BindContext): Type {
-    if (node.kind === 'namedType' && node.unboundArity !== undefined) {
-      const symbol = this.findTypeInScope(node.name, node.unboundArity, context.fn.typeContext);
-      if (symbol) return symbol.declaredType;
+    return this.unboundDefinition(node, context.fn.typeContext) ?? this.resolveType(node, context.fn.typeContext);
+  }
+
+  /**
+   * The definition that a type name with an unbound generic part names, as `List<>`, `N.List<>`, or `Outer<>.Inner`,
+   * a nested type of an unbound one being unbound as well; undefined for a name without one.
+   */
+  private unboundDefinition(node: TypeNode, typeContext: TypeContext): Type | undefined {
+    if (node.kind === 'namedType' && node.unboundArity !== undefined)
+      return this.findTypeInScope(node.name, node.unboundArity, typeContext)?.declaredType;
+    if (node.kind === 'aliasQualifiedType' && node.unboundArity !== undefined)
+      return this.resolveQualifiedType(node, typeContext);
+    if (node.kind !== 'qualifiedType') return undefined;
+    const outer = this.unboundDefinition(node.left, typeContext);
+    if (outer?.kind === 'named' && !node.typeArgs) {
+      const { nested } = this.findNestedType(outer, node.name, node.unboundArity ?? 0, typeContext);
+      return nested?.symbol.declaredType;
     }
-    if ((node.kind === 'qualifiedType' || node.kind === 'aliasQualifiedType') && node.unboundArity !== undefined)
-      return this.resolveQualifiedType(node, context.fn.typeContext);
-    return this.resolveType(node, context.fn.typeContext);
+    return node.unboundArity === undefined ? undefined : this.resolveQualifiedType(node, typeContext);
   }
 
   /** `sizeof` of a type with a size the language defines (C# spec §23.6.9); others need an unsafe context. */
