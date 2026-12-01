@@ -26,4 +26,18 @@ int main() {
   auto hidden = [=](auto noisy) { int base = noisy; for (auto v : {1, 2}) base += v; return base; };
   auto blockLocal = [=](auto i) { { int noisy = i; (void)noisy; } return noisy.v + i; };
   std::cout << hidden(1) << " " << blockLocal(1) << "\n";
+  std::vector<int> shadowed{1, 2};
+  auto byReference = [=](auto) {
+    for (const auto& t : shadowed) return t;
+    return 0;
+  };
+  auto byCatch = [=](auto) {
+    try {
+      throw 4;
+    } catch (int t) {
+      return t;
+    }
+    return 0;
+  };
+  std::cout << byReference(0) << byCatch(0) << "\n";
 }

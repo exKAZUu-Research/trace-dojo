@@ -153,8 +153,10 @@ class LambdaCaptures implements CaptureLookup {
         scopes.at(-1)?.add((fieldOf(node, 'left') as Syntax).text);
         return;
       }
+      // A lambda's or a catch clause's parameters belong to the scope of its body.
       const opensScope =
-        SCOPE_NODES.has(node.type) || (node.type === 'parameter_list' && parent?.type !== 'lambda_declarator');
+        SCOPE_NODES.has(node.type) ||
+        (node.type === 'parameter_list' && parent?.type !== 'lambda_declarator' && parent?.type !== 'catch_clause');
       if (opensScope) scopes.push(new Set());
       // The range of `for (x : range)` is evaluated before `x` is declared (C++20 [stmt.ranged]).
       const children =
@@ -248,7 +250,10 @@ function declaredNames(declarator: Syntax): string[] {
   if (declarator.type === 'identifier') return [declarator.text];
   if (declarator.type === 'structured_binding_declarator')
     return declarator.children.filter((child) => child.type === 'identifier').map((child) => child.text);
-  const inner = fieldOf(declarator, 'declarator');
+  // A reference or pack declarator (`T& t`, `auto&... t`) holds the name it declares without a `declarator` field.
+  const inner =
+    fieldOf(declarator, 'declarator') ??
+    declarator.children.find((child) => child.type === 'identifier' || child.type.endsWith('declarator'));
   return inner ? declaredNames(inner) : [];
 }
 
