@@ -2452,11 +2452,11 @@ export abstract class StatementCompiler extends CallCompiler {
     return { kind: 'range', start, end };
   }
 
-  private forOperand(compiled: TExpr, capture: Capture | undefined, span: Span): ForOperand {
+  private forOperand(compiled: TExpr, capture: Capture | undefined, span: Span, unrolled = false): ForOperand {
     const byPointer = capture?.byPointer ?? false;
     const readsElement = capture !== undefined && !isDiscardName(capture) && !byPointer;
     // Zig refuses a loop over a comptime var's memory only where it reads the elements or takes their addresses.
-    if (readsElement || byPointer) this.refuseComptimeVarReference(compiled, span);
+    if (readsElement || (byPointer && !unrolled)) this.refuseComptimeVarReference(compiled, span);
     const type = compiled.type;
     let child: Type;
     let isConst: boolean;
@@ -2662,7 +2662,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (pointee.kind === 'struct' && pointee.isTuple) {
       return this.inlineTuple(source, pointee, capture, slot, operand);
     }
-    const plan = this.forOperand(source, capture, operand);
+    const plan = this.forOperand(source, capture, operand, true);
     const fact = staticResultOf(source);
     const count =
       type.kind === 'pointer' && type.size === 'slice' && !(fact?.value instanceof Slice)
@@ -2672,10 +2672,11 @@ export abstract class StatementCompiler extends CallCompiler {
     this.compilationBudget.spend(Number(count));
     const evaluate = source.known ? source.eval : (frame: Frame) => frame.slots[slot];
     const hasCapture = capture && !isDiscardName(capture);
+    const variable = capture?.byPointer ? this.comptimeVarOf(source) : undefined;
     const elements = Array.from({ length: Number(count) }, (_, index) => {
       const value = hasCapture ? plan.constantElement?.(index) : undefined;
       return value
-        ? known(plan.type, value.value, operand)
+        ? this.comptimeVarReference(known(plan.type, value.value, operand), variable)
         : runtime(plan.type, (frame) => plan.element(evaluate(frame), index, frame), operand);
     });
     return { elements, evaluateOperand: source.known ? undefined : plan.evaluate };
