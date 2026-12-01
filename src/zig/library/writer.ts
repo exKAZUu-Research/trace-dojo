@@ -317,7 +317,7 @@ export function writeTo(frame: Frame, state: WriterState, bytes: WriteBytes): Va
       copyWriteBytes(frame, state, bytes, available, true);
       return ErrorValue.of('WriteFailed');
     }
-    checkOutputSize(end);
+    if (frame.runtime.isOutputDescriptor(state.fd)) checkOutputSize(end);
     frame.runtime.spend(state.end + length);
     const written = writeFileBytes(frame, state, state.fd, [
       ...bufferedBytes(frame, state),
@@ -380,7 +380,7 @@ export function flushWriter(frame: Frame, state: WriterState): Value {
     return undefined;
   }
   if (state.fd === undefined) return undefined;
-  checkOutputSize(state.end);
+  if (frame.runtime.isOutputDescriptor(state.fd)) checkOutputSize(state.end);
   if (!writeFileBytes(frame, state, state.fd, bufferedBytes(frame, state))) return ErrorValue.of('WriteFailed');
   state.end = 0;
   return undefined;

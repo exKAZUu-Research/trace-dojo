@@ -170,6 +170,10 @@ export class Runtime {
     return handle instanceof FileHandle ? handle : undefined;
   }
 
+  isOutputDescriptor(descriptor: number): boolean {
+    return this.openDescriptor(descriptor) instanceof OutputChannel;
+  }
+
   readInput(descriptor: number, count: number, position: number | undefined): Uint8Array | undefined {
     rejectRuntimeEffect();
     const handle = this.openDescriptor(descriptor);
