@@ -3257,19 +3257,35 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   private newExpression(node: Syntax): Expr {
     if (this.noexceptProbe) this.noexceptProbe.mayThrow = true;
-    const placement = this.placementOf(node);
     const argsNode = fieldOf(node, 'arguments');
     const typeNode = fieldOf(node, 'type');
-    // `new V{1, 2}` deduces a class template's arguments from its initializer, as a declaration does.
-    let baseType =
-      typeNode && argsNode && !fieldOf(node, 'declarator')
-        ? this.withDeducedClass(
-            typeNode,
-            expandPacks(this, argsNode.children).map((arg) => this.argument(arg)),
-            () => this.specifiedType(node, true),
-            argsNode.type === 'initializer_list'
-          )
-        : this.specifiedType(node, true);
+    if (!typeNode || !argsNode || fieldOf(node, 'declarator') || !this.namedClassTemplate(typeNode))
+      return this.newObject(node, this.specifiedType(node, true));
+    // `new V{1, 2}` deduces a class template's arguments from its initializer, as a declaration does, from the
+    // lambdas it initializes the object with too.
+    const nodes = expandPacks(this, argsNode.children);
+    const args = nodes.map((arg) => this.argument(arg));
+    const saved = this.deducingLambdas;
+    this.deducingLambdas = new Map(saved);
+    for (const [index, arg] of nodes.entries())
+      if (arg.type === 'lambda_expression') this.deducingLambdas.set(arg, args[index]);
+    try {
+      const type = this.withDeducedClass(
+        typeNode,
+        args,
+        () => this.specifiedType(node, true),
+        argsNode.type === 'initializer_list'
+      );
+      return this.newObject(node, type);
+    } finally {
+      this.deducingLambdas = saved;
+    }
+  }
+
+  private newObject(node: Syntax, specified: Type): Expr {
+    const placement = this.placementOf(node);
+    const argsNode = fieldOf(node, 'arguments');
+    let baseType = specified;
     let declarator = fieldOf(node, 'declarator');
     for (; declarator?.type === 'abstract_pointer_declarator'; declarator = fieldOf(declarator, 'declarator'))
       baseType = pointerTo(baseType, this.hasSpecifier(declarator, 'const'));

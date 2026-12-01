@@ -16,6 +16,14 @@ template <class T> Holder(T, int) -> Holder<T>;
 template <class T> struct List { std::vector<T> items; List(std::initializer_list<T> l) : items(l) {} };
 template <class T> struct Slot { int size; Slot(T) : size(sizeof(T)) {} Slot(T*) : size(-static_cast<int>(sizeof(T))) {} };
 template <class... Fs> struct overloaded : Fs... { using Fs::operator()...; };
+struct Designated {
+  int first, second;
+};
+template <class T>
+struct HoldsCallable {
+  T call;
+  HoldsCallable(T call) : call(call) {}
+};
 template <class T> struct TwoConstructors {
   TwoConstructors(T, std::string) { std::cout << "str "; }
   TwoConstructors(T, int) { std::cout << "int "; }
@@ -57,4 +65,9 @@ int main() {
   auto* heapPair = new std::pair(1, 2.5);
   std::cout << heapPair->second << "\n";
   delete heapPair;
+  auto* designated = new Designated{.first = 1, .second = 2};
+  auto* callable = new HoldsCallable([](int x) { return x + 1; });
+  std::cout << designated->second << callable->call(1) << "\n";
+  delete designated;
+  delete callable;
 }
