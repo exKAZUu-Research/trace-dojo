@@ -2,6 +2,7 @@ import { ANY } from './sources/any';
 import { BIT } from './sources/bit';
 import { BITSET } from './sources/bitset';
 import { COMPLEX } from './sources/complex';
+import { CONCEPTS } from './sources/concepts';
 import { COROUTINE } from './sources/coroutine';
 import { DISTRIBUTIONS } from './sources/distributions';
 import { EXCEPTION_PTR } from './sources/exceptionPtr';
@@ -61,6 +62,7 @@ export const LIBRARY_SOURCES: readonly LibrarySource[] = [
   RANGES,
   FILESYSTEM,
   FORWARD_LIST,
+  CONCEPTS,
 ];
 
 const SOURCES_BY_NAME = new Map<string, LibrarySource[]>();

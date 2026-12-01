@@ -2,6 +2,7 @@ import { CompileError } from '../interpreter/diagnostics';
 import { type Compiler, isNarrowing } from './compiler';
 import { implicitConversion } from './conversions';
 import type { Expr } from './expr';
+import { isSubstitutionFailure } from './programTemplates';
 import {
   type ClassInfo,
   classType,
@@ -122,7 +123,7 @@ function compiles(compiler: Compiler, compile: () => unknown): boolean {
       compile();
       return true;
     } catch (error) {
-      if (error instanceof CompileError) return false;
+      if (isSubstitutionFailure(error)) return false;
       throw error;
     }
   });

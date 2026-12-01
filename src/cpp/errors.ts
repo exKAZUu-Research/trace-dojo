@@ -77,9 +77,15 @@ export function compileError(row: number, message: string): never {
   throw new CompileError([{ row, message }]);
 }
 
+/**
+ * The rejection of a feature the interpreter leaves out, which no substitution failure or constraint check may take for
+ * code that does not compile, since the real compiler would compile it.
+ */
+export class UnsupportedFeatureError extends CompileError {}
+
 /** Rejects a feature that the interpreter leaves out, before the program runs. */
 export function unsupported(row: number, feature: string): never {
-  throw new CompileError([{ row, message: unsupportedMessage(feature) }]);
+  throw new UnsupportedFeatureError([{ row, message: unsupportedMessage(feature) }]);
 }
 
 export function unsupportedMessage(feature: string): string {

@@ -1,21 +1,16 @@
-import { CompileError } from '../interpreter/diagnostics';
 import type { Compiler } from './compiler';
 import { implicitConversion } from './conversions';
+import { UnsupportedFeatureError } from './errors';
 import type { Expr } from './expr';
 import { parseExpressionAt } from './parse';
-import { type ProgramTemplate, TemplateBindings, type TemplateParameter } from './programTemplates';
-import { fieldOf, type Syntax } from './syntax';
 import {
-  isArithmetic,
-  isSigned,
-  nonReference,
-  referenceTo,
-  sameType,
-  type Type,
-  typeName,
-  unqualified,
-  withConst,
-} from './types';
+  isSubstitutionFailure,
+  type ProgramTemplate,
+  TemplateBindings,
+  type TemplateParameter,
+} from './programTemplates';
+import { fieldOf, type Syntax } from './syntax';
+import { isSigned, nonReference, referenceTo, sameType, type Type, typeName, unqualified, withConst } from './types';
 
 /** A concept the program defines (`template <class T> concept C = ...;`). */
 export interface ConceptInfo extends ProgramTemplate {
@@ -57,7 +52,6 @@ const LIBRARY_CONCEPTS: Record<string, (compiler: Compiler, args: Type[], row: n
         )
       )
     ),
-  integral_or_floating: (_, [a]) => isArithmetic(a),
 };
 
 function isDerived(a: Type, b: Type): boolean {
@@ -81,7 +75,7 @@ function compiles(compiler: Compiler, compile: () => unknown): boolean {
       compile();
       return true;
     } catch (error) {
-      if (error instanceof CompileError) return false;
+      if (isSubstitutionFailure(error)) return false;
       throw error;
     }
   });
@@ -97,12 +91,21 @@ export function conceptNamed(
     const plain = inner.type === 'template_type' || inner.type === 'template_function' ? fieldOf(inner, 'name') : inner;
     const library = plain && LIBRARY_CONCEPTS[plain.text];
     if (library) return (args, row) => library(compiler, args, row);
-    return undefined;
   }
   const entity =
     name.type === 'qualified_identifier' ? compiler.lookupQualified(name, true) : compiler.findName(name.text, true);
   if (entity?.kind === 'template' && entity.template.program?.kind === 'concept')
     return entity.template.program as unknown as ConceptInfo;
+  // `integral` after `using namespace std;` names a concept of `std` that the type-only lookup does not see.
+  if (entity || (name.type !== 'identifier' && name.type !== 'type_identifier')) return undefined;
+  try {
+    compiler.lookupName(name.text, name.row);
+  } catch (error) {
+    if (!(error instanceof UnsupportedFeatureError)) return undefined;
+    const library = LIBRARY_CONCEPTS[name.text];
+    if (library) return (args, row) => library(compiler, args, row);
+    throw error;
+  }
   return undefined;
 }
 
@@ -161,7 +164,7 @@ export function isConceptName(compiler: Compiler, node: Syntax): boolean {
   try {
     return typeConstraint(compiler, node) !== undefined;
   } catch (error) {
-    if (error instanceof CompileError) return false;
+    if (isSubstitutionFailure(error)) return false;
     throw error;
   }
 }
@@ -230,7 +233,7 @@ export function evaluateConstraint(compiler: Compiler, node: Syntax): boolean {
   try {
     constant = compiler.unevaluated(() => compiler.constantValueOf(compiler.compileExpression(expression)));
   } catch (error) {
-    if (error instanceof CompileError) return false;
+    if (isSubstitutionFailure(error)) return false;
     throw error;
   }
   if (constant === undefined) return compiler.error(node.row, `制約 ${node.text} は定数式でなければなりません。`);

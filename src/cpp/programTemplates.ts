@@ -1,6 +1,7 @@
 import { CompileError } from '../interpreter/diagnostics';
 import type { DeductionGuide } from './classTemplateDeduction';
 import type { Compiler } from './compiler';
+import { UnsupportedFeatureError } from './errors';
 import { constantExpr, type Expr } from './expr';
 import { typeKey } from './library/templates';
 import { type Entity, type NamespaceInfo, Scope } from './scopes';
@@ -528,7 +529,7 @@ export interface ClassTemplateInfo extends ProgramTemplate {
 
 /** Whether an error is one that makes a template's substitution fail rather than the program. */
 export function isSubstitutionFailure(error: unknown): boolean {
-  return error instanceof CompileError;
+  return error instanceof CompileError && !(error instanceof UnsupportedFeatureError);
 }
 
 /** The type with the const qualifier its pattern adds. */

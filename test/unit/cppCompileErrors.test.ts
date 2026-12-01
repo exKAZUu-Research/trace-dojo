@@ -298,6 +298,21 @@ test.each([
   });
 });
 
+test.each([
+  'if constexpr (requires { requires std::swappable<T>; }) return 1; return 0;',
+  'if constexpr (requires { std::swappable<T>; }) return 1; return 0;',
+  'return Swappable<T>;',
+])('an unimplemented concept of std is rejected, not taken as unsatisfied, in %s', (body) => {
+  const program = `#include <concepts>
+template <class T> concept Swappable = std::swappable<T>;
+template <class T> int f() { ${body} }
+int main() { return f<int>(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'std::swappableは、この採点環境では使えません。' }],
+  });
+});
+
 test.each(['Derived()', 'make()'])('a reference cannot bind to an inaccessible base of %s', (source) => {
   const program = `struct Base {};
 class Derived : private Base {};

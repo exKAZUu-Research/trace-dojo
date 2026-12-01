@@ -12,6 +12,9 @@ template <class T> std::string kind(T) requires (!Small<T>) { return "large"; }
 void show(std::integral auto x) { std::cout << "int:" << x << " "; }
 void show(std::floating_point auto x) { std::cout << "float:" << x << " "; }
 template <HasSize C> std::size_t sizeOf(const C& c) { return c.size(); }
+template <class T> void moves(T) { if constexpr (requires { requires std::movable<T>; }) std::cout << "movable "; }
+template <std::invocable<int> F> int callWith(F f) { return f(4); }
+template <class T> concept Value = std::regular<T>;
 template <class T> requires Addable<T> && (sizeof(T) >= 4) T add(T a, T b) { return a + b; }
 int main() {
   std::cout << half(7) << " " << half(7.0) << "\n";
@@ -21,5 +24,9 @@ int main() {
   std::cout << sizeOf(std::string("abc")) << " " << add(2, 3) << "\n";
   std::cout << Small<char> << Small<int> << Addable<std::string> << HasSize<int> << std::same_as<int, int> << "\n";
   std::cout << std::copy_constructible<std::string> << std::copy_constructible<std::unique_ptr<int>> << "\n";
+  moves(1);
+  std::cout << callWith([](int x) { return x * 2; }) << " " << Value<int> << Value<std::unique_ptr<int>>
+            << std::movable<std::unique_ptr<int>> << std::copyable<std::unique_ptr<int>>
+            << std::predicate<bool (*)(int), int> << std::assignable_from<int&, int> << "\n";
   static_assert(std::integral<long> && !std::integral<double>);
 }
