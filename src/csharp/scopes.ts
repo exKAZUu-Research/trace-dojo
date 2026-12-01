@@ -89,6 +89,8 @@ export class FunctionScope {
   finallyDepth = 0;
   /** The scope around each finally block being bound, innermost last, which a `goto` out of the block leaves. */
   readonly finallyScopes: LocalScope[] = [];
+  /** How many unsafe blocks enclose the statement being bound, where `yield return` may not stand. */
+  unsafeBlockDepth = 0;
   /** How many lock statements enclose the statement being bound, where `await` may not stand. */
   lockDepth = 0;
   /** How many catch filters the code being bound is in, where `await` is an error (CS7094). */

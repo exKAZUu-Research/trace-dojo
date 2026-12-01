@@ -999,7 +999,12 @@ export abstract class StatementBinder extends PatternBinder {
         return this.bindYield(statement, context);
       }
       case 'unsafe': {
-        return this.bindBlock(statement.body, context);
+        context.fn.unsafeBlockDepth++;
+        try {
+          return this.bindBlock(statement.body, context);
+        } finally {
+          context.fn.unsafeBlockDepth--;
+        }
       }
       case 'fixed': {
         return this.bindFixed(statement, context);
@@ -1227,7 +1232,9 @@ export abstract class StatementBinder extends PatternBinder {
     }
     if (!statement.value) return { kind: 'yieldBreak', row, step: 'none' };
     const value = this.bindAs(statement.value, fn.iteratorElementType ?? ERROR_TYPE, context);
-    if (fn.finallyDepth > 0) this.error(statement, 'CS1625', 'finally 句の本体で生成することはできません');
+    if (fn.unsafeBlockDepth > 0)
+      this.error(statement, 'CS9238', "'unsafe' ブロックでは 'yield return' を使用できません");
+    else if (fn.finallyDepth > 0) this.error(statement, 'CS1625', 'finally 句の本体で生成することはできません');
     else if (fn.catchDepth > 0) this.error(statement, 'CS1631', 'catch 句の本体で値を生成することはできません');
     else if (fn.tryWithCatchDepth > 0)
       this.error(statement, 'CS1626', 'catch 句を含む try ブロックの本体で値を生成することはできません');

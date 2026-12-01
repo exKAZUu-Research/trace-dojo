@@ -20,7 +20,9 @@ export function anyStatement(statement: Statement, test: (statement: Statement) 
     case 'foreach':
     case 'lock':
     case 'using':
-    case 'checked': {
+    case 'checked':
+    case 'unsafe':
+    case 'fixed': {
       return visit(statement.body);
     }
     case 'labeled': {

@@ -2502,6 +2502,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
         `ローカル '${value.local.name}' またはそのメンバーは、アドレスを与えることも、匿名メソッドまたはラムダ式の内部で使用されることもできません`
       );
     }
+    // An iterator's locals live in its state machine's fields, which can move.
+    if (value.kind === 'local' && context.fn.iteratorElementType !== undefined)
+      this.error(node, 'CS9239', "'&' 演算子は、反復子メソッドのパラメーターまたはローカル変数では使用できません。");
     const isFixed = isFixedVariable(value);
     if (!isFixed && !inFixed)
       this.error(node, 'CS0212', 'fixed ステートメントの初期化子内の fixed でない式のアドレスのみを取得できます');
