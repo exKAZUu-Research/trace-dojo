@@ -615,6 +615,25 @@ test('compile-time block traces refresh aggregate-held aliases through calls and
   expect(result.finalVars).toMatchObject({ bytes: [122, 120], result: 7 });
 });
 
+test('native memory calls trace grouped writes to their compile-time destinations', () => {
+  const source = `const std = @import("std");
+  pub fn main() void {
+    comptime var bytes = [_]u8{1, 2};
+    comptime var other: u8 = 9;
+    comptime {
+      std.mem.copyForwards(u8, &bytes, &[_]u8{3, 4});
+      std.mem.swap(u8, &bytes[0], &other);
+    }
+    _ = .{bytes, other};
+  }`;
+  const result = traceProgram('zig', source, source);
+  expect(result.uncaughtException).toBeUndefined();
+  expect(result.traceItems.filter((item) => item.line === 6 || item.line === 7)).toMatchObject([
+    { line: 6, vars: { bytes: [3, 4], other: 9 } },
+    { line: 7, vars: { bytes: [9, 4], other: 3 } },
+  ]);
+});
+
 test('wide enum snapshots retain late names in scalars, arrays and optionals', () => {
   const fields = Array.from({ length: 30_000 }, (_, i) => `f${i}`).join(',');
   const source = `const E=enum{${fields}};pub fn main()void{\nconst e:E=.f29999;\nconst a=[_]E{.f29999,.f29998};\nconst o:?E=.f29997;\nfor(0..1000)|i|{\n_=i;\n}\n_=e;_=a;_=o;\n}`;

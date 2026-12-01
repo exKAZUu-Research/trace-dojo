@@ -76,6 +76,7 @@ import {
   storeSliceValue,
   storeSliceValues,
   subSlice as uncheckedSubSlice,
+  traceMemoryWrites,
   tupleOf,
 } from './common';
 import { ALLOCATOR, allocatorState, ERROR_OUT_OF_MEMORY, reserveNativeAllocation } from './heap';
@@ -87,6 +88,7 @@ import {
   type Member,
   nativeCall,
   nativeStruct,
+  receiverAddress,
   structReceiver,
   typeMember,
 } from './native';
@@ -351,11 +353,27 @@ function iteratorType(kind: 'split' | 'token', delimiter: DelimiterKind, child: 
       (sema, call) => {
         expectArgs(sema, call, 0, name);
         const mutable = name !== 'rest' && !(kind === 'split' && name === 'peek');
-        const state = structReceiver(sema, call, created, mutable);
         const equality =
           name === 'reset' || (kind === 'split' && name === 'rest')
             ? () => equalValues
             : comparisonOf(sema, child, call.span);
+        if (mutable) {
+          const address = receiverAddress(sema, call, created).eval;
+          return runtime(
+            returnType,
+            (frame) => {
+              frame.runtime.spend();
+              const pointer = address(frame) as Pointer;
+              const receiver = pointer.load() as ZStruct;
+              const before = receiver.slots[indexSlot];
+              const result = run(receiver, equality(frame), nativeBudget(sema, frame));
+              if (receiver.slots[indexSlot] !== before) traceMemoryWrites(frame, call.span, pointer);
+              return result;
+            },
+            call.span
+          );
+        }
+        const state = structReceiver(sema, call, created, false);
         return runtime(
           returnType,
           (frame) => {
@@ -763,6 +781,7 @@ const MEMBERS: Record<string, () => Member> = {
       const shift = Number(amount as bigint);
       const values = slice.values((length) => frame.runtime.spend(length * (cost * 2 + 1)));
       storeSliceValues(slice, [...values.slice(shift), ...values.slice(0, shift)]);
+      if (slice.length > 0) traceMemoryWrites(frame, call.span, slice);
       return;
     });
   }),
@@ -774,6 +793,7 @@ const MEMBERS: Record<string, () => Member> = {
       const slice = value as Slice;
       const values = slice.values((length) => frame.runtime.spend(length * (cost * 2 + 1))).toReversed();
       storeSliceValues(slice, values);
+      if (slice.length > 0) traceMemoryWrites(frame, call.span, slice);
       return;
     });
   }),
@@ -789,6 +809,7 @@ const MEMBERS: Record<string, () => Member> = {
       const other = copyForStorage(y.load());
       storeInto(x.target, x.index, other);
       storeInto(y.target, y.index, temporary);
+      traceMemoryWrites(frame, call.span, x, y);
       return;
     });
   }),
@@ -803,11 +824,14 @@ const MEMBERS: Record<string, () => Member> = {
       const target = value as Slice;
       const equal = equality(frame);
       const spend = nativeBudget(sema, frame);
+      let wrote = false;
       for (let index = 0; index < target.length; index++) {
         if (!equal(readSlice(target, index, spend), from)) continue;
         spend(cost);
         storeSliceValue(target, index, to);
+        wrote = true;
       }
+      if (wrote && cost !== 0) traceMemoryWrites(frame, call.span, target);
       return;
     });
   }),
@@ -885,6 +909,7 @@ const MEMBERS: Record<string, () => Member> = {
           index++;
         }
       }
+      if (written > 0 && cost !== 0) traceMemoryWrites(frame, call.span, target);
       return BigInt(count);
     });
   }),
@@ -1106,6 +1131,7 @@ function copier(name: string): () => Member {
         const index = backwards ? values.lengthValue - position - 1n : position;
         storeSliceValue(target, Number(index), values.get(Number(index)));
       }
+      if (values.lengthValue > 0n) traceMemoryWrites(frame, call.span, target);
       return;
     });
   });
