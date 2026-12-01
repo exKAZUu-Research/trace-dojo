@@ -58,6 +58,7 @@ import {
   type NativeContext,
   NATIVES,
   none,
+  onPanic,
   option,
   ordering,
   placeOf,
@@ -563,18 +564,6 @@ function takeWhile(ctx: NativeContext, source: IterValue, callback: IteratorCall
 
 export function dropItem(ctx: NativeContext, item: Value): void {
   ctx.interp.dropper.drop(item, ctx.typeArgs[0]);
-}
-
-export function onPanic<T>(ctx: NativeContext, run: () => T, cleanup: () => void): T {
-  try {
-    return run();
-  } catch (error) {
-    if (isProgramPanic(error)) {
-      ctx.runtime.noteLeaving(error);
-      cleanup();
-    }
-    throw error;
-  }
 }
 
 function callBorrowingItem(ctx: NativeContext, callback: Value, item: Value): Value {

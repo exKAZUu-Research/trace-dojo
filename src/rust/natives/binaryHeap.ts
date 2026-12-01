@@ -1,7 +1,7 @@
 import { testPartialOrder } from '../ops';
 import type { Type } from '../types';
 import { swapOwnedElements, type Value } from '../values';
-import type { NativeContext } from './support';
+import { type NativeContext, onPanic } from './support';
 
 export function heapify(heap: Value[], type: Type): Value[] {
   const end = heap.length;
@@ -50,18 +50,28 @@ export function heapPop(ctx: NativeContext, heap: Value[], type: Type): Value | 
   if (heap.length === 0) return undefined;
   swapOwnedElements(heap, 0, heap.length - 1);
   const top = heap.pop();
-  return ctx.runtime.withRoots([top], () => {
-    let hole = 0;
-    let child = 1;
-    while (child < heap.length) {
-      if (child + 1 < heap.length && testPartialOrder('le', type, heap[child], heap[child + 1])) child++;
-      swapOwnedElements(heap, hole, child);
-      hole = child;
-      child = 2 * hole + 1;
-    }
-    siftUp(heap, hole, type);
-    return top;
-  });
+  return ctx.runtime.withRoots([top], () =>
+    onPanic(
+      ctx,
+      () => {
+        repairHeapRoot(heap, type);
+        return top;
+      },
+      () => ctx.interp.dropper.drop(top, type)
+    )
+  );
+}
+
+function repairHeapRoot(heap: Value[], type: Type): void {
+  let hole = 0;
+  let child = 1;
+  while (child < heap.length) {
+    if (child + 1 < heap.length && testPartialOrder('le', type, heap[child], heap[child + 1])) child++;
+    swapOwnedElements(heap, hole, child);
+    hole = child;
+    child = 2 * hole + 1;
+  }
+  siftUp(heap, hole, type);
 }
 
 function siftUp(heap: Value[], start: number, type: Type): void {

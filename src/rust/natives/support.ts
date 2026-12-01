@@ -20,6 +20,18 @@ export type Native = (args: Value[], ctx: NativeContext) => Value;
 
 export const NATIVES: Record<string, Native> = {};
 
+export function onPanic<T>(ctx: NativeContext, run: () => T, cleanup: () => void): T {
+  try {
+    return run();
+  } catch (error) {
+    if (isProgramPanic(error)) {
+      ctx.runtime.noteLeaving(error);
+      cleanup();
+    }
+    throw error;
+  }
+}
+
 export function define(natives: Record<string, Native>): void {
   Object.assign(NATIVES, natives);
 }
@@ -93,21 +105,19 @@ export function callForEach<T>(
   ctx: NativeContext,
   items: readonly T[],
   run: (item: T, index: number) => Value,
-  onPanic: (initialized: Value[]) => void
+  cleanup: (initialized: Value[]) => void
 ): Value[] {
   const results: Value[] = [];
-  return ctx.runtime.withRoots([results], () => {
-    try {
-      for (const [index, item] of items.entries()) results.push(run(item, index));
-      return results;
-    } catch (error) {
-      if (isProgramPanic(error)) {
-        ctx.runtime.noteLeaving(error);
-        onPanic(results);
-      }
-      throw error;
-    }
-  });
+  return ctx.runtime.withRoots([results], () =>
+    onPanic(
+      ctx,
+      () => {
+        for (const [index, item] of items.entries()) results.push(run(item, index));
+        return results;
+      },
+      () => cleanup(results)
+    )
+  );
 }
 
 export function call(ctx: NativeContext, fn: Value, args: Value[]): Value {

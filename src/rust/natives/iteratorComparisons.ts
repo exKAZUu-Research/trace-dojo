@@ -2,8 +2,8 @@ import { comparePartialValues, compareValues, testPartialOrder, valuesEqual } fr
 import { MOVED } from '../runtime';
 import type { Type } from '../types';
 import { CellPlace, DONE, type IterValue, type Next, type Value } from '../values';
-import { nextOf, onPanic } from './iterators';
-import type { NativeContext } from './support';
+import { nextOf } from './iterators';
+import { type NativeContext, onPanic } from './support';
 
 export function compareIterators(
   ctx: NativeContext,
