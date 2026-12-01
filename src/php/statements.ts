@@ -508,7 +508,8 @@ function dispatchSimpleStatement(
         runtime.echo(toStr(evOpcodeOperand(arg)));
         runtime.dropTemporaries(frame, held);
       }
-      runtime.steps.completeStatement(statement.row, true, mark);
+      // The pieces of an echo split for ticks are one statement, which records its step once.
+      if (!statement.continued) runtime.steps.completeStatement(statement.row, true, mark);
       return undefined;
     }
     case 'inline': {

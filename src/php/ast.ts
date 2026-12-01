@@ -117,7 +117,8 @@ export interface SwitchCase {
  */
 export type Stmt = { row: number; suspends?: true } & (
   | { k: 'expr'; e: Expr; onlyCalls: boolean }
-  | { k: 'echo'; args: Expr[] }
+  /** `continued` marks a piece of an `echo` split for ticks that a later piece of the same statement follows. */
+  | { k: 'echo'; args: Expr[]; continued?: true }
   | { k: 'inline'; text: string }
   | { k: 'if'; cond: Expr; consequent: Stmt[]; alternate?: Stmt[]; continuation?: 'elseif' | 'else if' }
   | { k: 'while'; cond: Expr; body: Stmt[] }

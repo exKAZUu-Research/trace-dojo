@@ -35,7 +35,7 @@ export function enterSuspendingStatement(
       return pushPending(stack, evSteps(statement.e), stepRow);
     }
     case 'echo': {
-      return pushPending(stack, echoSteps(statement.args, frame, held), stepRow);
+      return pushPending(stack, echoSteps(statement.args, frame, held), statement.continued ? () => {} : stepRow);
     }
     case 'unset': {
       return pushPending(stack, unsetSteps(statement.targets), stepRow);

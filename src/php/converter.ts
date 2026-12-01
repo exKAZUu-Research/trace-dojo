@@ -186,7 +186,12 @@ export class Converter extends DeclarationConverter {
       const tick = (count: number): Stmt => ({ k: 'tick', every, count, row: statement.row });
       switch (statement.k) {
         case 'echo': {
-          return statement.args.flatMap((arg) => [{ k: 'echo', args: [arg], row: statement.row }, tick(1)]);
+          return statement.args.flatMap((arg, index): Stmt[] => [
+            index < statement.args.length - 1
+              ? { k: 'echo', args: [arg], row: statement.row, continued: true }
+              : { k: 'echo', args: [arg], row: statement.row },
+            tick(1),
+          ]);
         }
         case 'global': {
           return [statement, tick(statement.names.length)];
