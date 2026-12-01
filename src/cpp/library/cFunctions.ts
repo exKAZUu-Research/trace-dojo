@@ -459,7 +459,12 @@ function addInputFunctions(library: Library, add: (fn: FunctionInfo) => void, st
         return limit < 0 ? buffer : NULL_PTR;
       }
       let count = 0;
-      while (count < limit && stream.position < stream.buffer.length) {
+      while (count < limit) {
+        // A line that the input's end cuts short sets the end-of-file indicator, as `getc` would.
+        if (stream.position >= stream.buffer.length) {
+          stream.state |= IO_STATE.eofbit;
+          break;
+        }
         frame.runtime.spend();
         const byte = byteAt(stream.buffer, stream.position++);
         buffer.offset(count++).write(byte >= 128 ? byte - 256 : byte);
@@ -474,9 +479,9 @@ function addInputFunctions(library: Library, add: (fn: FunctionInfo) => void, st
 /** Reads what a `scanf` format describes from where a stream's reading continues. */
 function scanFrom(stream: StreamValue, frame: Frame, format: Ptr, args: unknown[]): number {
   const input = stream.bufferArray.subarray(stream.position);
-  const { count, consumed } = scanFormat(frame, input, readCString(format, frame.runtime), args);
+  const { count, consumed, reachedEnd } = scanFormat(frame, input, readCString(format, frame.runtime), args);
   stream.position += consumed;
-  if (stream.position >= stream.buffer.length) stream.state |= IO_STATE.eofbit;
+  if (reachedEnd) stream.state |= IO_STATE.eofbit;
   return count;
 }
 

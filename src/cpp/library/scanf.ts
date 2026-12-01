@@ -17,17 +17,18 @@ type Stop = number | undefined;
 
 /**
  * Reads the values a `scanf` format describes from input bytes, storing them through the pointer arguments, and
- * gives the number of values it stored (or -1 when the input ended first) and how many bytes it consumed.
+ * gives the number of values it stored (or -1 when the input ended first), how many bytes it consumed, and whether it
+ * tried to read past the input's end, which sets a stream's end-of-file indicator.
  */
 export function scanFormat(
   frame: Frame,
   input: Uint8Array,
   format: string,
   args: readonly unknown[]
-): { count: number; consumed: number } {
+): { count: number; consumed: number; reachedEnd: boolean } {
   const scanner = new Scanner(frame, input, byteArray(format), args as VariadicArgument[]);
   const count = scanner.scan();
-  return { count, consumed: scanner.position };
+  return { count, consumed: scanner.position, reachedEnd: scanner.reachedEnd };
 }
 
 /** The integer type a `scanf` conversion stores through its pointer, by its length modifier. */
@@ -42,6 +43,7 @@ function integerTarget(conversion: string, length: string): IntName {
 
 class Scanner {
   position = 0;
+  reachedEnd = false;
   private assigned = 0;
   private argument = 0;
   private index = 0;
@@ -71,7 +73,7 @@ class Scanner {
       return undefined;
     }
     if (byte !== 0x25) {
-      if (this.position >= input.length) return this.inputFailure();
+      if (this.atEnd()) return this.inputFailure();
       if (input[this.position] !== byte) return this.assigned;
       this.position++;
       this.index++;
@@ -80,7 +82,7 @@ class Scanner {
     this.index++;
     if (format[this.index] === 0x25) {
       this.skipInputSpace();
-      if (this.position >= input.length) return this.inputFailure();
+      if (this.atEnd()) return this.inputFailure();
       if (input[this.position] !== 0x25) return this.assigned;
       this.position++;
       this.index++;
@@ -108,7 +110,7 @@ class Scanner {
       return undefined;
     }
     if (conversion !== 'c' && conversion !== '[') this.skipInputSpace();
-    if (this.position >= this.input.length) return this.inputFailure();
+    if (this.atEnd()) return this.inputFailure();
     const limit = width ?? Number.POSITIVE_INFINITY;
     if ('diouxX'.includes(conversion)) return this.integer(conversion, length, limit, suppress);
     if ('feEgGaAF'.includes(conversion)) return this.float(length, limit, suppress);
@@ -122,8 +124,8 @@ class Scanner {
     const parsed = parseIntegerPrefix(this.input.subarray(this.position), base, limit, () =>
       this.frame.runtime.spend()
     );
+    this.consumePrefix(parsed.length, limit);
     if (parsed.length === 0) return this.assigned;
-    this.position += parsed.length;
     if (suppress) return undefined;
     this.storeInteger(integerTarget(conversion, length), parsed.value);
     this.assigned++;
@@ -139,8 +141,8 @@ class Scanner {
 
   private float(length: string, limit: number, suppress: boolean): Stop {
     const parsed = parseFloatPrefix(this.input.subarray(this.position), limit);
+    this.consumePrefix(parsed.length, limit);
     if (parsed.length === 0) return this.assigned;
-    this.position += parsed.length;
     if (suppress) return undefined;
     const isDouble = length === 'l' || length === 'L';
     const target: Type = { kind: 'float', name: length === 'L' ? 'ldouble' : isDouble ? 'double' : 'float' };
@@ -159,7 +161,7 @@ class Scanner {
           ? (): boolean => true
           : this.scanSet();
     const start = this.position;
-    while (this.position < input.length && this.position - start < max && accept(input[this.position])) this.position++;
+    while (this.position - start < max && !this.atEnd() && accept(input[this.position])) this.position++;
     if (this.position === start) return this.assigned;
     if (suppress) return undefined;
     const target = this.nextPointer({ kind: 'int', name: 'char' });
@@ -209,7 +211,20 @@ class Scanner {
   }
 
   private skipInputSpace(): void {
-    while (this.position < this.input.length && isSpaceByte(this.input[this.position])) this.position++;
+    while (!this.atEnd() && isSpaceByte(this.input[this.position])) this.position++;
+  }
+
+  /** Whether the input ends at the current position, which counts as a read past its end. */
+  private atEnd(): boolean {
+    if (this.position < this.input.length) return false;
+    this.reachedEnd = true;
+    return true;
+  }
+
+  /** Consumes a number's prefix, whose parser read past it unless its width limit stopped it. */
+  private consumePrefix(length: number, limit: number): void {
+    this.position += length;
+    if (length < limit) this.atEnd();
   }
 
   private inputFailure(): number {

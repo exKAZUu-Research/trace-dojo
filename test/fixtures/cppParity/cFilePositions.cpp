@@ -29,4 +29,20 @@ int main() {
   fprintf(log, "%d\n", 42);
   printf("%ld %ld %ld %d\n", written, start, ftell(log), feof(log));
   fclose(log);
+  out = fopen("lines.txt", "w");
+  fputs("a\nb", out);
+  fclose(out);
+  in = fopen("lines.txt", "r");
+  while (!feof(in)) {
+    char* line = fgets(buffer, sizeof buffer, in);
+    printf("[%s]%d ", line ? line : "NULL", feof(in));
+  }
+  rewind(in);
+  char ch;
+  while (!feof(in)) {
+    int scanned = fscanf(in, "%c", &ch);
+    printf("%d%d ", scanned, feof(in));
+  }
+  printf("\n");
+  fclose(in);
 }
