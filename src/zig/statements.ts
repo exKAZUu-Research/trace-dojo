@@ -195,6 +195,36 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   private comptimeValueOf(compileCode: () => TExpr, span: Span): TExpr {
+    const targets = this.fn?.targets;
+    if (!targets?.length) return this.evaluateComptimeBlock(compileCode, span);
+    const saved = targets.map((target) => ({
+      target,
+      breaks: target.breaks.length,
+      broken: target.broken,
+      continued: target.continued,
+    }));
+    let jump: Jump;
+    let destination: JumpTarget;
+    try {
+      return this.evaluateComptimeBlock(compileCode, span);
+    } catch (error) {
+      if (!(error instanceof Jump)) throw error;
+      const target = saved.find((entry) => entry.target.id === error.target)?.target;
+      if (!target) throw error;
+      jump = error;
+      destination = target;
+    } finally {
+      // Analysis registers potential jumps, but the compile-time execution chooses which one actually leaves.
+      for (const { target, breaks, broken, continued } of saved) {
+        target.breaks.length = breaks;
+        target.broken = broken;
+        target.continued = continued;
+      }
+    }
+    return this.comptimeJump(jump, destination, span);
+  }
+
+  private evaluateComptimeBlock(compileCode: () => TExpr, span: Span): TExpr {
     const outer = this.fn;
     // Code outside a function, such as a container-level declaration's value, declares its locals in a frame of its own.
     const fn: FnContext = outer ?? {
@@ -218,6 +248,29 @@ export abstract class StatementCompiler extends CallCompiler {
     return known(
       compiled.type,
       this.evaluateAtCompileTime(compiled, { from, count: fn.instance.slotCount - from }),
+      span
+    );
+  }
+
+  private comptimeJump(jump: Jump, target: JumpTarget, span: Span): TExpr {
+    if (jump.kind === 'continue') target.continued = true;
+    if (jump.kind !== 'break')
+      return runtime(
+        NORETURN,
+        () => {
+          throw jump;
+        },
+        span
+      );
+    target.broken = true;
+    const site: BreakSite = { value: known(jump.type ?? VOID, jump.value, span) };
+    target.breaks.push(site);
+    return runtime(
+      NORETURN,
+      (frame) => {
+        const result = site.final ?? site.value;
+        throw new Jump('break', jump.target, copyJumpValue(result)(frame), result.type);
+      },
       span
     );
   }
@@ -453,7 +506,7 @@ export abstract class StatementCompiler extends CallCompiler {
             statement.body,
             `${typeName(value.type)} 型の値を使っていません（捨てるときは _ = ... と書きます）。`
           );
-        return { exec: () => {}, noreturn: false };
+        return value.type.kind === 'noreturn' ? this.valueStmt(value) : { exec: () => {}, noreturn: false };
       }
     }
   }

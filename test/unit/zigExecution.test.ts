@@ -10058,6 +10058,21 @@ pub fn main() void {
   expect(rows(quota)).toEqual([1]);
 });
 
+test('a comptime break can supply the result of an enclosing labeled block', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    const result = outer: {
+        comptime {
+            var i: i32 = 40;
+            i += 2;
+            break :outer i;
+        }
+    };
+    std.debug.print("{}", .{result});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '42' });
+});
+
 test('inline while captures optional payloads and the error that ends an error-union loop', () => {
   const program = `const std = @import("std");
 pub fn main() void {
