@@ -132,6 +132,7 @@ interface Import {
 }
 
 export class Module {
+  macroExports?: ReadonlySet<string>;
   readonly types = new Map<string, Entry<TypeBinding>>();
   readonly values = new Map<string, Entry<ValueBinding>>();
   readonly imports = new Map<string, Import>();
@@ -279,6 +280,7 @@ export class ItemCollector {
   constructor(readonly program: Program) {}
 
   collectCrate(crate: Crate, module: Module): void {
+    module.macroExports = crate.macroExports;
     this.collectItems(crate.items, module);
   }
 
@@ -1109,8 +1111,8 @@ function resolveImport(module: Module, entry: Import): void {
     } else if (path.length === 1 && EXTERN_CRATES.has(last)) {
       entry.types = { binding: { kind: 'mod', module: module.program.std }, visibleWithin: entry.visibleWithin };
     } else {
-      const { types, values } = resolveImportedName(module, entry);
-      if (!types && !values && !isStdMacroPath(path)) {
+      const { types, values, macro } = resolveImportedName(module, entry);
+      if (!types && !values && !macro && !isStdMacroPath(path)) {
         compileError(span, `use ${path.join('::')} の ${last} が見つかりません。`);
       }
       if (types) entry.types = scopedImport(types, entry);
@@ -1134,12 +1136,16 @@ function scopedImport<T>(source: Entry<T>, target: Import): Entry<T> {
 function resolveImportedName(
   module: Module,
   entry: Import
-): { types?: Entry<TypeBinding>; values?: Entry<ValueBinding> } {
+): { types?: Entry<TypeBinding>; values?: Entry<ValueBinding>; macro?: boolean } {
   const { path, span } = entry;
   const last = path.at(-1) as string;
   const parent = path.length > 1 ? resolveTypePath(path.slice(0, -1), module, span) : undefined;
   if (!parent) {
-    return { types: lookupTypeEntry(module, last, span, entry), values: lookupValueEntry(module, last, span, entry) };
+    return {
+      types: lookupTypeEntry(module, last, span, entry),
+      values: lookupValueEntry(module, last, span, entry),
+      macro: module.macroExports?.has(last),
+    };
   }
   if (parent.kind === 'mod') {
     const typeEntry = ownType(parent.module, last, span, new Set());
@@ -1150,7 +1156,7 @@ function resolveImportedName(
       unavailableStdItem([...parent.module.path.split('::'), last], span);
     checkVisible(typeEntry, module, last, span);
     checkVisible(valueEntry, module, last, span);
-    return { types: typeEntry, values: valueEntry };
+    return { types: typeEntry, values: valueEntry, macro: parent.module.macroExports?.has(last) };
   }
   if (parent.kind === 'adt' && parent.def.kind === 'enum') {
     const variant = variantOf(parent.def, last, span);

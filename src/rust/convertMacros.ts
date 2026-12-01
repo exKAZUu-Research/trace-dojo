@@ -2,8 +2,8 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError } from '../interpreter/diagnostics';
 import type { Block, Condition, Expr, FormatArgs, Item, MacroCall, MatchArm, Pattern, Span, TypeAst } from './ast';
-import { PatternConverter } from './convertPatterns';
-import { isComment, splitAttributes, syntaxError, unavailable } from './convertSyntax';
+import { MacroScopeConverter } from './convertMacroScope';
+import { isComment, syntaxError, unavailable } from './convertSyntax';
 import { parseFormatString } from './formatString';
 import { parseRawStringLiteral, parseStringLiteral } from './literals';
 import {
@@ -14,101 +14,22 @@ import {
   macroPath,
   missingMacro,
 } from './macroChecks';
-import { ExpansionRows, expansionText } from './macroExpansions';
-import { expand, MacroError, type MacroRule, parseParts, tokensOf } from './macroRules';
+import { expansionText } from './macroExpansions';
+import { expand, MacroError, tokensOf } from './macroRules';
 import { concatPiece, fragmentLiteral, stringifyInput, tokenText } from './macroText';
-import { isStdMacroPath } from './stdNames';
 
 const MAX_MACRO_DEPTH = 128;
 
 /** Converts macro invocations, whose arguments it reparses as Rust code. */
-export abstract class MacroConverter extends PatternConverter {
-  /** The `macro_rules!` macros defined so far, which later code may invoke, by name. */
-  private userMacros = new Map<string, MacroRule[]>();
-  /** The macros `#[macro_export]` puts at the crate's root, where any later code may invoke them. */
-  private readonly exportedMacros = new Map<string, MacroRule[]>();
+export abstract class MacroConverter extends MacroScopeConverter {
   /** How deep the expansion being converted is, and how many expansions the program has made. */
   private readonly macros = { depth: 0, expansions: 0 };
-
-  private stdMacroAliases = new Map<string, string>();
-
-  protected collectMacroImports(scope: Node): void {
-    for (const child of scope.namedChildren) {
-      const { attributes, target } = splitAttributes(child);
-      if (target?.type !== 'use_declaration' || !this.attributes.read(attributes, 'item')) continue;
-      const item = this.item(target);
-      if (item?.kind !== 'use') continue;
-      for (const { alias, path } of item.entries) {
-        if (alias && isStdMacroPath(path)) this.stdMacroAliases.set(alias, path.at(-1) as string);
-      }
-    }
-  }
-
-  /**
-   * Runs the conversion of a module or a block, after which the macros defined in it are out of scope, as rustc scopes
-   * `macro_rules!` by the text that contains it; `#[macro_use]` on a module keeps them.
-   */
-  protected inMacroScope<T>(node: Node, run: () => T, macroUse = false): T {
-    const outer = this.userMacros;
-    const aliases = this.stdMacroAliases;
-    const body = node.childForFieldName('body');
-    this.stdMacroAliases = new Map(body ? [] : aliases);
-    if (!macroUse) this.userMacros = new Map(outer);
-    try {
-      this.collectMacroImports(body ?? node);
-      return run();
-    } finally {
-      this.userMacros = outer;
-      this.stdMacroAliases = aliases;
-    }
-  }
-
-  protected defineMacro(node: Node, macroExport = false): void {
-    const name = this.identifier(this.field(node, 'name'));
-    const rules = node.namedChildren
-      .filter((child) => child.type === 'macro_rule')
-      .map((rule) => {
-        try {
-          return {
-            matcher: parseParts(tokensOf(this.field(rule, 'left')), true),
-            transcriber: parseParts(
-              tokensOf(this.field(rule, 'right'), (token) => this.expansionRows.tokenOrigin(token, this.span(token))),
-              false
-            ),
-          };
-        } catch (error) {
-          if (error instanceof MacroError) syntaxError(this.span(rule), error.message);
-          throw error;
-        }
-      });
-    if (macroExport) this.exportedMacros.set(name, rules);
-    this.userMacros.set(name, rules);
-  }
-
-  protected isUserMacro(node: Node): boolean {
-    return this.userMacro(macroPath(this.field(node, 'macro'), this.budget)) !== undefined;
-  }
-
-  private userMacro(path: string[]): MacroRule[] | undefined {
-    const parts = path.slice(0, -1);
-    const name = path.at(-1)!;
-    if (parts.length === 0) {
-      return this.userMacros.get(name) ?? (this.modulePath.length === 0 ? this.exportedMacros.get(name) : undefined);
-    }
-    if (parts[0] === 'crate') return parts.length === 1 ? this.exportedMacros.get(name) : undefined;
-    if (parts[0] === 'self') parts.shift();
-    if (parts.length === this.modulePath.length && parts.every((part) => part === 'super')) {
-      return this.exportedMacros.get(name);
-    }
-    return undefined;
-  }
 
   /**
    * The outermost macro invocation whose expansion is being converted: `column!` gives its column, and a panic in the
    * expansion reports its place, as rustc reports the place that caused the expansion.
    */
   private expansionSite: Span | undefined;
-  private readonly expansionRows = new ExpansionRows();
 
   override span(node: Node): Span {
     const span = super.span(node);
@@ -252,8 +173,9 @@ export abstract class MacroConverter extends PatternConverter {
   }
 
   private builtinMacroName(node: Node): string {
-    const path = macroPath(this.field(node, 'macro'), this.budget).join('::');
-    return this.stdMacroAliases.get(path) ?? path.replace(/^(?:::)?(?:std|core|alloc)::/, '');
+    const path = macroPath(this.field(node, 'macro'), this.budget);
+    const imported = this.importedMacro(path);
+    return typeof imported === 'string' ? imported : path.join('::').replace(/^(?:::)?(?:std|core|alloc)::/, '');
   }
 
   // code-gauge-allow functionNcss -- One case per macro.

@@ -14,6 +14,7 @@ export interface Span {
 
 export interface Crate {
   items: Item[];
+  macroExports?: ReadonlySet<string>;
 }
 
 /** Where an item is visible; `in` lists the path of `pub(in path)`, a module around the item. */

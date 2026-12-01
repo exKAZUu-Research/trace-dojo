@@ -45,6 +45,7 @@ export class Converter extends ExpressionConverter {
     rejectLateInnerAttributes(root.namedChildren);
     // An inner `#![cfg(..)]` at the top that does not hold removes the whole program.
     if (!this.innerCfgHolds(root, 'module')) return { items };
+    this.collectMacroExports(root);
     this.collectMacroImports(root);
     for (const child of root.namedChildren) {
       if (isComment(child) || child.type === 'inner_attribute_item') continue;
@@ -60,7 +61,24 @@ export class Converter extends ExpressionConverter {
         syntaxError(this.span(child), 'フロントマター（---）は、不安定な機能なので使えません（E0658）。');
       items.push(...this.itemsOf(child));
     }
-    return { items };
+    return { items, macroExports: new Set(this.exportedMacros.keys()) };
+  }
+
+  private collectMacroExports(scope: Node): void {
+    for (const child of scope.namedChildren) {
+      this.budget?.spend();
+      const { attributes, target } = splitAttributes(child);
+      if (target?.type !== 'macro_definition' && target?.type !== 'mod_item') continue;
+      const attrs = this.attributes.read(attributes, 'item');
+      if (!attrs) continue;
+      if (target.type === 'mod_item') this.collectModuleExports(target);
+      else if (attrs.macroExport) this.predeclareExport(target);
+    }
+  }
+
+  private collectModuleExports(module: Node): void {
+    const body = module.childForFieldName('body');
+    if (body && this.innerCfgHolds(body, 'module')) this.collectMacroExports(body);
   }
 
   // code-gauge-allow functionNcss -- One case per kind of syntax node.

@@ -9174,6 +9174,21 @@ fn main() { Rc::new(S).finish(); }`;
   expect(executeProgram('rust', mismatch)).toMatchObject({ kind: 'compileError' });
 });
 
+test('named and renamed imports of an exported macro respect textual shadowing', () => {
+  const program = `mod a {
+    use crate::show as alias;
+    pub fn v() -> i32 {
+        let before = alias!();
+        macro_rules! alias { () => { 2 } }
+        before + alias!() + self::alias!()
+    }
+}
+mod b { use crate::show; pub fn v() -> i32 { show!() } }
+mod definitions { #[macro_export] macro_rules! show { () => { 1 } } }
+fn main() { println!("{} {}", a::v(), b::v()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 1\n' });
+});
+
 test('qualified macro paths distinguish standard macros and exports at the crate root', () => {
   const program = `#[macro_export]
 macro_rules! println { () => { std::println!("root") }; }
