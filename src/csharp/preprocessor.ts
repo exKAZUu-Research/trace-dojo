@@ -314,7 +314,11 @@ class Preprocessor {
       current.hasElse = true;
       current.active = isCandidate;
       checkLineEnd(rest, row, diagnostics);
-    } else current.active = isCandidate ? evaluateCondition(rest, row, symbols, diagnostics) : false;
+    } else {
+      // Roslyn parses an `#elif` of an active `#if` after a taken branch too, so its malformed condition is reported.
+      const holds = current.parentActive && evaluateCondition(rest, row, symbols, diagnostics);
+      current.active = isCandidate && holds;
+    }
     if (current.active) current.taken = true;
   }
 }
