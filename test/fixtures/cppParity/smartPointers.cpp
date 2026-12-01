@@ -107,4 +107,7 @@ int main() {
     closing = std::move(other);
     std::cout << closing->v << sizeof(closing) << "\n";
   }
+  std::shared_ptr<int> shared = std::make_shared<int>(1);
+  shared = nullptr;
+  std::cout << (shared == nullptr) << "\n";
 }
