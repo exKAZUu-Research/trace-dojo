@@ -130,4 +130,8 @@ int main() {
   auto memberDropped = conceptVector | std::views::drop(1);
   std::cout << " " << conceptTransformed[1] << conceptTransformed.back() << memberDropped.back() << memberDropped[0]
             << memberDropped.size() << conceptFiltered.back() << std::views::iota(3, 8)[2] << "\n";
+  std::string firstName = "apple", secondName = "banana";
+  auto [lowName, highName] = std::ranges::minmax(firstName, secondName);
+  std::cout << std::ranges::max(firstName, secondName) << std::ranges::min(firstName, secondName) << lowName
+            << highName << std::ranges::max(conceptVector, std::vector<int>{1, 5})[1] << "\n";
 }

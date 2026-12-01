@@ -1013,18 +1013,25 @@ struct __max_element_fn {
 };
 inline constexpr __max_element_fn max_element{};
 
+// Whether a range form applies: its comparator compares the projected elements, so two ranges compared as values
+// (std::ranges::max(a, b) of two strings) take the value form.
+template <class R, class C, class P>
+concept __compares_elements = requires(R& r, C c, P p) {
+  r.begin();
+  std::invoke(c, std::invoke(p, *r.begin()), std::invoke(p, *r.begin()));
+};
+
 struct __min_fn {
   template <class T, class C = less, class P = identity>
   constexpr T operator()(std::initializer_list<T> list, C comp = {}, P proj = {}) const {
     return *__min_element_fn{}(list, comp, proj);
   }
   template <class T, class C = less, class P = identity>
-    requires(!requires(T& t) { t.begin(); })
   constexpr const T& operator()(const T& a, const T& b, C comp = {}, P proj = {}) const {
     return std::invoke(comp, std::invoke(proj, b), std::invoke(proj, a)) ? b : a;
   }
   template <class R, class C = less, class P = identity>
-    requires requires(R& r) { r.begin(); }
+    requires __compares_elements<R, C, P>
   constexpr auto operator()(R&& range, C comp = {}, P proj = {}) const {
     return *__min_element_fn{}(range, comp, proj);
   }
@@ -1037,12 +1044,11 @@ struct __max_fn {
     return *__max_element_fn{}(list, comp, proj);
   }
   template <class T, class C = less, class P = identity>
-    requires(!requires(T& t) { t.begin(); })
   constexpr const T& operator()(const T& a, const T& b, C comp = {}, P proj = {}) const {
     return std::invoke(comp, std::invoke(proj, a), std::invoke(proj, b)) ? b : a;
   }
   template <class R, class C = less, class P = identity>
-    requires requires(R& r) { r.begin(); }
+    requires __compares_elements<R, C, P>
   constexpr auto operator()(R&& range, C comp = {}, P proj = {}) const {
     return *__max_element_fn{}(range, comp, proj);
   }
@@ -1280,13 +1286,12 @@ struct __minmax_fn {
     return (*this)(__iterator_range<I, I>{list.begin(), list.end()}, comp, proj);
   }
   template <class T, class C = less, class P = identity>
-    requires(!requires(T& t) { t.begin(); })
   constexpr min_max_result<const T&> operator()(const T& a, const T& b, C comp = {}, P proj = {}) const {
     if (std::invoke(comp, std::invoke(proj, b), std::invoke(proj, a))) return {b, a};
     return {a, b};
   }
   template <class R, class C = less, class P = identity>
-    requires requires(R& r) { r.begin(); }
+    requires __compares_elements<R, C, P>
   constexpr auto operator()(R&& range, C comp = {}, P proj = {}) const {
     auto it = ranges::begin(range);
     range_value_t<R> low = *it;
