@@ -321,38 +321,41 @@ constexpr R visit(F&& f, Vs&&... vs) {
   return visit(__returning<R, F>{std::addressof(f)}, std::forward<Vs>(vs)...);
 }
 
-template <unsigned long I, class... T>
-constexpr bool __equal_at(const variant<T...>& a, const variant<T...>& b) {
+template <unsigned long I, class C, class... T>
+constexpr bool __compare_at(const variant<T...>& a, const variant<T...>& b, C compare) {
   if constexpr (I < sizeof...(T)) {
-    if (a.index() == I) return a.template __get<I>() == b.template __get<I>();
-    return __equal_at<I + 1>(a, b);
-  }
-  return true;
-}
-template <unsigned long I, class... T>
-constexpr bool __less_at(const variant<T...>& a, const variant<T...>& b) {
-  if constexpr (I < sizeof...(T)) {
-    if (a.index() == I) return a.template __get<I>() < b.template __get<I>();
-    return __less_at<I + 1>(a, b);
+    if (a.index() == I) return compare(a.template __get<I>(), b.template __get<I>());
+    return __compare_at<I + 1>(a, b, compare);
   }
   return false;
 }
 template <class... T>
 constexpr bool operator==(const variant<T...>& a, const variant<T...>& b) {
-  return a.index() == b.index() && __equal_at<0>(a, b);
+  return a.index() == b.index() && __compare_at<0>(a, b, [](const auto& x, const auto& y) { return x == y; });
 }
 template <class... T>
 constexpr bool operator!=(const variant<T...>& a, const variant<T...>& b) {
-  return !(a == b);
+  return a.index() != b.index() || __compare_at<0>(a, b, [](const auto& x, const auto& y) { return x != y; });
 }
 template <class... T>
 constexpr bool operator<(const variant<T...>& a, const variant<T...>& b) {
   if (a.index() != b.index()) return a.index() < b.index();
-  return __less_at<0>(a, b);
+  return __compare_at<0>(a, b, [](const auto& x, const auto& y) { return x < y; });
 }
 template <class... T>
 constexpr bool operator>(const variant<T...>& a, const variant<T...>& b) {
-  return b < a;
+  if (a.index() != b.index()) return a.index() > b.index();
+  return __compare_at<0>(a, b, [](const auto& x, const auto& y) { return x > y; });
+}
+template <class... T>
+constexpr bool operator<=(const variant<T...>& a, const variant<T...>& b) {
+  if (a.index() != b.index()) return a.index() < b.index();
+  return __compare_at<0>(a, b, [](const auto& x, const auto& y) { return x <= y; });
+}
+template <class... T>
+constexpr bool operator>=(const variant<T...>& a, const variant<T...>& b) {
+  if (a.index() != b.index()) return a.index() > b.index();
+  return __compare_at<0>(a, b, [](const auto& x, const auto& y) { return x >= y; });
 }
 template <class... T>
 void swap(variant<T...>& a, variant<T...>& b) {
