@@ -92,6 +92,7 @@ interface FnContext {
   /** What a `return` jumps to. */
   readonly target: object;
   recordsSteps: boolean;
+  comptimeTraceWrites?: Set<LocalBinding>;
   targets: JumpTarget[];
   /** The name that a struct, enum, or union the function returns takes, as `main.List(i32)` for a generic one. */
   typeName?: string;
@@ -607,22 +608,21 @@ export abstract class StatementCompiler extends CallCompiler {
         return this.deferStatement(statement);
       }
       case 'comptime': {
-        const body = statement.body;
-        // `comptime x = v;` runs the assignment statement at compile time.
-        const compileBody = (): TExpr => {
-          if (body.kind !== 'assign') return this.compile(body);
-          const exec = this.statementExpression(body, statement).exec;
-          return runtime(VOID, (frame) => void exec(frame), body);
-        };
-        const value = this.comptimeValue(compileBody, statement);
-        if (value.type.kind !== 'void' && value.type.kind !== 'noreturn')
-          this.error(
-            statement.body,
-            `${typeName(value.type)} 型の値を使っていません（捨てるときは _ = ... と書きます）。`
-          );
-        return value.type.kind === 'noreturn' ? this.valueStmt(value) : { exec: () => {}, noreturn: false };
+        return this.withComptimeTrace(statement, () => this.explicitComptimeStatement(statement));
       }
     }
+  }
+
+  private explicitComptimeStatement(statement: Extract<Statement, { kind: 'comptime' }>): Stmt {
+    const body = statement.body;
+    const value = this.comptimeValue(() => {
+      if (body.kind !== 'assign') return this.compile(body);
+      const exec = this.statementExpression(body, statement).exec;
+      return runtime(VOID, (frame) => void exec(frame), body);
+    }, statement);
+    if (value.type.kind !== 'void' && value.type.kind !== 'noreturn')
+      return this.error(body, `${typeName(value.type)} 型の値を使っていません（捨てるときは _ = ... と書きます）。`);
+    return this.valueStmt(value);
   }
 
   private variableDeclaration(statement: Extract<Statement, { kind: 'var' }>): Stmt {
@@ -685,26 +685,22 @@ export abstract class StatementCompiler extends CallCompiler {
     }
     const value = this.comptimeValue(() => this.compile(statement.value), statement);
     const type = value.type;
-    const isArray = type.kind === 'array';
+    const fields = type.kind === 'struct' && type.isTuple ? this.structFields(type, statement) : undefined;
     const count = statement.targets.length;
-    const elementTypes =
-      type.kind === 'struct' && type.isTuple
-        ? (type.fields ?? []).map((field) => field.type)
-        : isArray
-          ? Array.from({ length: Number(type.length) }, () => type.child)
-          : this.error(statement, `${typeName(type)} 型の値は、分割して代入できません。`);
-    if (elementTypes.length !== count)
-      this.error(statement, `分割代入の数が合いません（${count} 個ですが、値は ${elementTypes.length} 個です）。`);
+    const length = type.kind === 'array' ? type.length : fields && BigInt(fields.length);
+    if (length === undefined) this.error(statement, `${typeName(type)} 型の値は、分割して代入できません。`);
+    if (length !== BigInt(count))
+      this.error(statement, `分割代入の数が合いません（${count} 個ですが、値は ${length} 個です）。`);
     for (const [index, target] of statement.targets.entries()) {
       const declaration = target.declaration;
+      const elementType = type.kind === 'array' ? type.child : fields![index].type;
+      const element = this.elementOf(value, index, elementType, type.kind === 'array', statement);
       if (!declaration) {
         const destination = target.target as Expression;
         if (destination.kind === 'identifier' && isDiscardName(destination)) continue;
-        const element = this.elementOf(value, index, elementTypes[index], isArray, statement);
         this.destructureElementStore(destination, { ...target, kind: 'compiled', expression: element }, true);
         continue;
       }
-      const element = this.elementOf(value, index, elementTypes[index], isArray, statement);
       const declared = declaration.type ? this.compileType(declaration.type) : undefined;
       this.declareComptimeLocal(
         declaration,
@@ -781,14 +777,17 @@ export abstract class StatementCompiler extends CallCompiler {
           comptimeCell: { slots: [copyForStorage(value.value)], conditionDepth: this.context.runtimeConditionDepth },
         };
     if (isNamed) this.scope.locals?.set(name, binding);
-    if (traced) fn.locals.push({ name, slot, type: value.type, isReceiver: false });
+    if (traced) {
+      fn.locals.push({ name, slot, type: value.type, isReceiver: false });
+      this.fn?.comptimeTraceWrites?.add(binding);
+    }
     return binding;
   }
 
   // code-gauge-allow functionNcss -- Keeps aggregate target analysis and generated assignment order together.
   // code-gauge-allow functionCognitiveComplexity -- Keeps aggregate target analysis and generated assignment order together.
   private destructure(statement: Extract<Statement, { kind: 'destructure' }>): Stmt {
-    if (statement.isComptime) return this.comptimeDestructure(statement);
+    if (statement.isComptime) return this.withComptimeTrace(statement, () => this.comptimeDestructure(statement));
     const sequential = this.sequentialDestructure(statement);
     if (sequential) return sequential;
     const forwarded = this.forwardDestructureResult(statement);
@@ -1123,6 +1122,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (comptimeOnly && !owner) this.error(target, 'comptime の分割代入で代入できるのは、comptime var か _ だけです。');
     if (owner) {
       this.refuseComptimeStoreUnderRuntimeCondition(owner, expression);
+      this.fn?.comptimeTraceWrites?.add(owner);
       if (this.context.comptimeDepth === 0 && !this.fn?.instance.atCompileTime)
         return this.comptimeAssignment(expression, type, place, owner, from, row);
     }
@@ -1186,22 +1186,49 @@ export abstract class StatementCompiler extends CallCompiler {
     return this.traceComptimeWrite(owner, expression, row);
   }
 
+  private withComptimeTrace(span: Span, lower: () => Stmt): Stmt {
+    const fn = this.fn;
+    if (!fn?.recordsSteps || fn.instance.atCompileTime || this.context.comptimeDepth > 0 || fn.comptimeTraceWrites)
+      return lower();
+    const writes = new Set<LocalBinding>();
+    fn.comptimeTraceWrites = writes;
+    try {
+      const statement = lower();
+      if (statement.noreturn || writes.size === 0) return statement;
+      const trace = this.traceComptimeWrites(writes, span, this.stepRow(span)).exec;
+      return { exec: (frame) => statement.exec(frame) ?? trace(frame), noreturn: false };
+    } finally {
+      fn.comptimeTraceWrites = undefined;
+    }
+  }
+
   private traceComptimeWrite(owner: LocalBinding, span: Span, row: number | undefined): Stmt {
-    const cell = owner.comptimeCell;
-    if (!cell || !this.fn?.instance.recordsSteps || this.fn.instance.atCompileTime)
+    if (
+      !owner.comptimeCell ||
+      !this.fn?.instance.recordsSteps ||
+      this.fn.instance.atCompileTime ||
+      this.fn.comptimeTraceWrites
+    )
       return { exec: () => {}, noreturn: false };
+    return this.traceComptimeWrites(new Set([owner]), span, row);
+  }
+
+  private traceComptimeWrites(owners: ReadonlySet<LocalBinding>, span: Span, row: number | undefined): Stmt {
     const snapshots: { slot: number; value: Value }[] = [];
-    if (owner.slot !== -1) {
-      snapshots.push({ slot: owner.slot, value: this.copyForCompilation(cell.slots[0], owner.type, span) });
+    for (const { slot, type, comptimeCell } of owners) {
+      if (slot >= 0 && comptimeCell)
+        snapshots.push({ slot, value: this.copyForCompilation(comptimeCell.slots[0], type, span) });
     }
     for (let scope: Scope | undefined = this.scope; scope && !scope.namespace; scope = scope.parent) {
       for (const binding of scope.locals?.values() ?? []) {
         this.spendCompilation();
-        if (binding.slot === -1 || this.comptimeReferenceOwner(binding.value) !== owner) continue;
+        const owner = this.comptimeReferenceOwner(binding.value);
+        if (binding.slot === -1 || !owner || !owners.has(owner)) continue;
         const value = this.traceCapturePointer(binding, span);
         if (value) snapshots.push({ slot: binding.slot, value });
       }
     }
+    if (snapshots.length === 0) return { exec: () => {}, noreturn: false };
     return {
       exec: this.simple(row, false, (frame) => {
         for (const { slot, value } of snapshots) frame.slots[slot] = value;

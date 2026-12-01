@@ -563,6 +563,20 @@ test('comptime stores keep local values and inline captures in sync at each step
   ]);
 });
 
+test('comptime destructuring records newly declared and overwritten values together', () => {
+  const source = `pub fn main() void {
+    comptime var a, var b = [2]u8{1, 2};
+    comptime a, b = .{3, 4};
+    _ = .{a, b};
+  }`;
+  const result = traceProgram('zig', source, source);
+  expect(result.uncaughtException).toBeUndefined();
+  expect(result.traceItems.slice(1, 3)).toMatchObject([
+    { line: 2, vars: { a: 1, b: 2 } },
+    { line: 3, vars: { a: 3, b: 4 } },
+  ]);
+});
+
 test('wide enum snapshots retain late names in scalars, arrays and optionals', () => {
   const fields = Array.from({ length: 30_000 }, (_, i) => `f${i}`).join(',');
   const source = `const E=enum{${fields}};pub fn main()void{\nconst e:E=.f29999;\nconst a=[_]E{.f29999,.f29998};\nconst o:?E=.f29997;\nfor(0..1000)|i|{\n_=i;\n}\n_=e;_=a;_=o;\n}`;
