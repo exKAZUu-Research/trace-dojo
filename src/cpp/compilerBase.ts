@@ -347,7 +347,11 @@ export abstract class CompilerBase {
       return this.error(row, `${ns.qualifiedName}::${scopeNode.text} はクラスでも名前空間でもありません。`);
     }
     const name = this.plainName(nameNode);
-    return ns.member(name) ?? this.error(row, `${ns.qualifiedName}::${name} は宣言されていません。`);
+    const member = ns.member(name);
+    if (member) return member;
+    // The namespaces nested in std (std::ranges, std::views, ...) are the library's, which leaves names out.
+    if (ns.qualifiedName.startsWith('std::')) return this.unsupported(row, `${ns.qualifiedName}::${name}`);
+    return this.error(row, `${ns.qualifiedName}::${name} は宣言されていません。`);
   }
 
   private lookupInGlobal(nameNode: Syntax, typeOnly: boolean): Entity {

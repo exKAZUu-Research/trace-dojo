@@ -884,6 +884,83 @@ struct __binary_search_fn {
   }
 };
 inline constexpr __binary_search_fn binary_search{};
+
+struct __lower_bound_fn {
+  template <class R, class T, class C = less, class P = identity>
+  constexpr auto operator()(R&& range, const T& value, C comp = {}, P proj = {}) const {
+    return std::lower_bound(ranges::begin(range), ranges::end(range), value, [&](const auto& element, const T& v) {
+      return static_cast<bool>(std::invoke(comp, std::invoke(proj, element), v));
+    });
+  }
+};
+inline constexpr __lower_bound_fn lower_bound{};
+
+struct __upper_bound_fn {
+  template <class R, class T, class C = less, class P = identity>
+  constexpr auto operator()(R&& range, const T& value, C comp = {}, P proj = {}) const {
+    return std::upper_bound(ranges::begin(range), ranges::end(range), value, [&](const T& v, const auto& element) {
+      return static_cast<bool>(std::invoke(comp, v, std::invoke(proj, element)));
+    });
+  }
+};
+inline constexpr __upper_bound_fn upper_bound{};
+
+struct __is_sorted_fn {
+  template <class R, class C = less, class P = identity>
+  constexpr bool operator()(R&& range, C comp = {}, P proj = {}) const {
+    auto it = ranges::begin(range);
+    if (!(it != ranges::end(range))) return true;
+    auto previous = it;
+    for (++it; it != ranges::end(range); ++it, ++previous)
+      if (std::invoke(comp, std::invoke(proj, *it), std::invoke(proj, *previous))) return false;
+    return true;
+  }
+};
+inline constexpr __is_sorted_fn is_sorted{};
+
+struct __minmax_fn {
+  template <class T, class C = less, class P = identity>
+    requires(!requires(T& t) { t.begin(); })
+  constexpr min_max_result<const T&> operator()(const T& a, const T& b, C comp = {}, P proj = {}) const {
+    if (std::invoke(comp, std::invoke(proj, b), std::invoke(proj, a))) return {b, a};
+    return {a, b};
+  }
+  template <class R, class C = less, class P = identity>
+    requires requires(R& r) { r.begin(); }
+  constexpr auto operator()(R&& range, C comp = {}, P proj = {}) const {
+    auto it = ranges::begin(range);
+    range_value_t<R> low = *it;
+    range_value_t<R> high = *it;
+    for (++it; it != ranges::end(range); ++it) {
+      if (std::invoke(comp, std::invoke(proj, *it), std::invoke(proj, low))) low = *it;
+      if (!std::invoke(comp, std::invoke(proj, *it), std::invoke(proj, high))) high = *it;
+    }
+    return min_max_result<range_value_t<R>>{low, high};
+  }
+};
+inline constexpr __minmax_fn minmax{};
+
+struct __replace_fn {
+  template <class R, class T, class U, class P = identity>
+  constexpr auto operator()(R&& range, const T& old_value, const U& new_value, P proj = {}) const {
+    auto it = ranges::begin(range);
+    for (; it != ranges::end(range); ++it)
+      if (std::invoke(proj, *it) == old_value) *it = new_value;
+    return it;
+  }
+};
+inline constexpr __replace_fn replace{};
+
+struct __replace_if_fn {
+  template <class R, class F, class U, class P = identity>
+  constexpr auto operator()(R&& range, F pred, const U& new_value, P proj = {}) const {
+    auto it = ranges::begin(range);
+    for (; it != ranges::end(range); ++it)
+      if (std::invoke(pred, std::invoke(proj, *it))) *it = new_value;
+    return it;
+  }
+};
+inline constexpr __replace_if_fn replace_if{};
 }  // namespace ranges
 
 namespace views = ranges::views;

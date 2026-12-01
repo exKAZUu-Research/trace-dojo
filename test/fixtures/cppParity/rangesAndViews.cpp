@@ -53,4 +53,8 @@ int main() {
   std::ranges::reverse(v);
   for (int x : v) std::cout << x;
   std::cout << "\n";
+  std::vector<int> sorted{1, 3, 3, 5};
+  auto [low, high] = std::ranges::minmax(sorted);
+  std::cout << *std::ranges::lower_bound(sorted, 2) << (std::ranges::upper_bound(sorted, 3) - sorted.begin())
+            << std::ranges::is_sorted(sorted) << low << high << "\n";
 }

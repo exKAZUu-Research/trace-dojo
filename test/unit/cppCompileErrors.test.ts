@@ -52,7 +52,13 @@ test.each([
   ['functional', 'std::less<>::is_transparent* marker = nullptr;', 'is_transparent'],
   ['filesystem', 'try {} catch (const std::filesystem::filesystem_error& error) { error.code(); }', 'code'],
   ['filesystem', 'std::filesystem::path("a/b").lexically_relative("a");', 'lexically_relative'],
-  ['string_view', 'std::string_view("abc").find("bc", 0, 2);', 'find（const char [3], int, int）'],
+  [
+    'string_view',
+    'std::string_view("abc").compare(0, 1, "abc", 0, 1);',
+    'compare（int, int, const char [4], int, int）',
+  ],
+  ['ranges', 'int values[] = {1, 0, 2}; auto parts = values | std::views::split(0);', 'split'],
+  ['algorithm', 'int values[] = {1, 1}; std::ranges::unique(values);', 'unique'],
 ])('reports an unavailable member of the standard <%s> library', (header, body, member) => {
   const program = `#include <${header}>
 bool isOdd(int value) { return value % 2 != 0; }
