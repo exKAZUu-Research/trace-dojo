@@ -10380,6 +10380,26 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'u8 2' });
 });
 
+test.each([
+  'data[0] = value: { if (stop) break :outer 7; break :value 3; };',
+  'data[index: { if (stop) break :outer 7; break :index 0; }] = 3;',
+  'inline for (start: { if (stop) break :outer 7; break :start 0; }..1) |_| { comptime { data[0] = 3; } }',
+])('compile-time stores require their runtime operands to reach the store', (operation) => {
+  const source = `const std = @import("std");
+  fn choose(stop: bool) u8 {
+    comptime var data: [1]u8 = .{0};
+    return outer: {
+      ${operation}
+      break :outer data[0];
+    };
+  }
+  pub fn main() void { std.debug.print("{d}", .{choose(false)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('実行時に決まる条件') }],
+  });
+});
+
 test('compile-time stores preserve runtime address and operand effects in order', () => {
   const source = `const std = @import("std");
   pub fn main() void {

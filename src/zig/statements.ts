@@ -140,6 +140,13 @@ interface InlineWhileIteration {
   binding?: LocalBinding;
 }
 
+interface OperandExitScope {
+  readonly targets: ReadonlySet<object>;
+  readonly conditionDepth: number;
+  readonly parent?: OperandExitScope;
+  conditionalExit: boolean;
+}
+
 /** A block, loop, or switch that `break` and `continue` may leave. */
 interface JumpTarget {
   readonly id: object;
@@ -179,6 +186,7 @@ export abstract class StatementCompiler extends CallCompiler {
   private comptimeTraceSite?: ComptimeTraceSite;
   private comptimeDestructureWrites?: Set<LocalBinding>;
   private unrolledComptimeWrites?: Set<LocalBinding>;
+  private operandExitScope?: OperandExitScope;
 
   override compile(expression: Expression, resultType?: Type): TExpr {
     const destructure = this.destructureResults.get(expression);
@@ -1168,11 +1176,12 @@ export abstract class StatementCompiler extends CallCompiler {
       };
     }
     const from = this.fn?.instance.slotCount ?? 0;
-    const { place, type } = this.assignablePlace(target);
+    const { result, conditionalExit } = this.collectOperandExits(() => this.assignablePlace(target));
+    const { place, type } = result;
     const owner = place.comptimeVar;
     if (comptimeOnly && !owner) this.error(target, 'comptime の分割代入で代入できるのは、comptime var か _ だけです。');
     if (owner) {
-      this.refuseComptimeStoreUnderRuntimeCondition(owner, expression);
+      this.refuseComptimeStoreUnderRuntimeCondition(owner, expression, conditionalExit);
       this.comptimeDestructureWrites?.add(owner);
       if (this.context.comptimeDepth === 0 && !this.fn?.instance.atCompileTime)
         return this.comptimeAssignment(expression, type, place, owner, from, row);
@@ -1256,7 +1265,7 @@ export abstract class StatementCompiler extends CallCompiler {
       fixed ??
       (this.evaluateAtCompileTime(runtime(addressType, place.locate, expression.targets[0]), from) as Pointer);
     const { value } = expression;
-    const stored =
+    const { result: stored, conditionalExit } = this.collectOperandExits(() =>
       expression.operator === '='
         ? this.coerce(this.compile(value, type), type, value)
         : this.compoundValue(
@@ -1264,7 +1273,9 @@ export abstract class StatementCompiler extends CallCompiler {
             expression.operator.slice(0, -1),
             value,
             expression
-          );
+          )
+    );
+    this.refuseComptimeStoreUnderRuntimeCondition(owner, expression, conditionalExit);
     storeInto(pointer.target, pointer.index, this.requireComptimeOperand(stored, owner).value);
     const trace = this.traceComptimeWrite(owner, expression, row);
     const evaluateAddress = fixed && address && !address.known ? address.eval : undefined;
@@ -1277,6 +1288,30 @@ export abstract class StatementCompiler extends CallCompiler {
       },
       noreturn: false,
     };
+  }
+
+  private collectOperandExits<T>(lower: () => T): { result: T; conditionalExit: boolean } {
+    const fn = this.fn;
+    if (!fn) return { result: lower(), conditionalExit: false };
+    const scope: OperandExitScope = {
+      targets: new Set([fn.target, ...fn.targets.map((target) => target.id)]),
+      conditionDepth: this.context.runtimeConditionDepth,
+      parent: this.operandExitScope,
+      conditionalExit: false,
+    };
+    this.operandExitScope = scope;
+    try {
+      return { result: lower(), conditionalExit: scope.conditionalExit };
+    } finally {
+      this.operandExitScope = scope.parent;
+    }
+  }
+
+  private recordOperandExit(target: object, conditional = false): void {
+    const depth = this.context.runtimeConditionDepth;
+    for (let scope = this.operandExitScope; scope; scope = scope.parent) {
+      if (scope.targets.has(target) && (conditional || depth > scope.conditionDepth)) scope.conditionalExit = true;
+    }
   }
 
   private withComptimeTraceSite(lower: () => Stmt): Stmt {
@@ -1404,12 +1439,18 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   /** A `comptime` block inside a runtime branch still stores under the branch's condition, which Zig refuses. */
-  private refuseComptimeStoreUnderRuntimeCondition(variable: LocalBinding, span: Span): void {
+  private refuseComptimeStoreUnderRuntimeCondition(
+    variable: LocalBinding,
+    span: Span,
+    conditionalOperand = false
+  ): void {
     const cell = variable.comptimeCell;
-    if (!cell || this.fn?.instance.atCompileTime || this.context.runtimeConditionDepth <= cell.conditionDepth) return;
+    const conditionDepth = this.context.runtimeConditionDepth + Number(conditionalOperand);
+    if (!cell || this.fn?.instance.atCompileTime || conditionDepth <= cell.conditionDepth) return;
     if (this.context.comptimeFrame && cell.conditionDepth >= this.context.comptimeFrame.conditionDepth) return;
     // A function whose result exists only at compile time runs its loops then, which the grader analyzes only once.
-    if (this.runsAtCompileTime(span)) this.error(span, unavailableMessage('syntax:comptimeVarInComptimeLoop'));
+    if (this.context.comptimeDepth === 0 && this.runsAtCompileTime(span))
+      this.error(span, unavailableMessage('syntax:comptimeVarInComptimeLoop'));
     this.error(span, `comptime var「${variable.name}」への代入が、実行時に決まる条件の中にあります。`);
   }
 
@@ -1706,6 +1747,7 @@ export abstract class StatementCompiler extends CallCompiler {
     }
     const target = this.findTarget(expression.label, expression.kind, expression);
     const { id } = target;
+    this.recordOperandExit(id);
     if (expression.kind === 'continue') {
       // An inline loop decides each iteration while it unrolls, so a runtime condition cannot choose to continue it.
       if (target.unrollDepth !== undefined && this.context.runtimeConditionDepth > target.unrollDepth)
@@ -1752,6 +1794,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (this.context.comptimeDepth > 0 && !fn.instance.atCompileTime)
       this.error(expression, '実行時に呼ばれる関数は、コンパイルのときに実行するブロックの中から return できません。');
     const { target, returnType } = fn;
+    this.recordOperandExit(target);
     // A type function names the container it returns after its call, as `main.List(i32)`, under `!` and `?` too.
     const payload = unwrapResult(returnType);
     if (expression.value?.kind === 'container' && fn.typeName && payload.kind === 'type') {
@@ -2902,15 +2945,20 @@ export abstract class StatementCompiler extends CallCompiler {
       );
       if (reusable) return reusable;
     }
-    const sources = expression.operands.map((operand) => this.compileForSource(operand));
+    const { result: sources, conditionalExit } = this.collectOperandExits(() =>
+      expression.operands.map((operand) => this.compileForSource(operand))
+    );
     const atCompileTime = !expression.isInline && this.runsAtCompileTime(expression);
     const tuple = sources.some(isTupleForSource);
     if (active && !tuple) return this.comptimeFor(expression, asStatement ? undefined : resultType, active, sources);
     if (
       expression.isInline ||
       (atCompileTime && (!this.context.comptimeFrame?.unstaged || tuple) && sources.every(canUnrollForSource))
-    )
-      return this.withUnrolledComptimeWrites(() => this.inlineFor(expression, sources, resultType, asStatement));
+    ) {
+      const lower = (): { stmt: Stmt; value: TExpr } =>
+        this.withUnrolledComptimeWrites(() => this.inlineFor(expression, sources, resultType, asStatement));
+      return conditionalExit ? this.underRuntimeCondition(lower) : lower();
+    }
     const target = this.loopTarget(expression, asStatement ? undefined : resultType);
     const operands = this.forOperands(expression, sources);
     const lengths = operands.flatMap((operand) => (operand.staticLength === undefined ? [] : [operand.staticLength]));
@@ -4101,6 +4149,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const { target } = fn;
     const evaluate = operand.eval;
     const facts = payloadFacts(operand);
+    if (!neverFails) this.recordOperandExit(target, true);
     const defers = neverFails ? undefined : this.compileExitDefers(expression, undefined, 'always');
     return {
       ...runtime(
