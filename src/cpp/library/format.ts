@@ -22,9 +22,9 @@ import type { Library } from './registry';
 import { makeString, type StringValue } from './string';
 import { CONST_CHAR_PTR, constRef, generic, native, readCString, throwLibrary } from './support';
 
-/** How `std::format` writes an argument, which its type decides. */
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
+/** How `std::format` writes an argument, which its type decides. */
 type ArgumentKind = 'integer' | 'char' | 'bool' | 'float' | 'string' | 'pointer';
 
 /** An argument of `std::format`, read when the call runs. */
