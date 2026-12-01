@@ -10,6 +10,7 @@ import { strictEquals } from './operators';
 import { share } from './places';
 import { PhpThrow, rt } from './runtime';
 import { suspends } from './suspension';
+import { UnsupportedFeatureError } from './unsupported';
 import { deref, PhpArray, type PhpClass, PhpObject, type Ref, type Value } from './values';
 
 /** What a `yield` yields: its key, which is undefined when the generator numbers it, and its value. */
@@ -185,6 +186,8 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
     return { ...e, target, value };
   },
   *assignOp(e) {
+    // `??=` evaluates its right side only for a null target, which these steps, evaluating it first, cannot keep.
+    if (e.op === '??' && suspends(e.value)) throw new UnsupportedFeatureError('??= の右辺の yield');
     const [target, value] = yield* hoistAll([
       [e.target, true],
       [e.value, false],
