@@ -535,11 +535,15 @@ export class Compiler extends CoroutineCompiler {
       return;
     }
     if (target.type !== 'qualified_identifier') return this.unsupported(node.row, `using ${target.text}`);
-    const scope = fieldOf(target, 'scope') as Syntax;
-    if (scope.text !== 'std' && this.resolveScope(scope).kind === 'class')
+    // A leading `::` (`using ::std::cout;`) makes a qualified name without a scope around the rest of the name.
+    const qualified = fieldOf(target, 'scope') ? target : (fieldOf(target, 'name') as Syntax);
+    const scope = fieldOf(qualified, 'scope');
+    if (scope && scope.text !== 'std' && this.resolveScope(scope).kind === 'class')
       return this.unsupported(node.row, 'クラスのメンバの using 宣言（using Base::f; など）');
     const entity = this.lookupQualified(target);
-    const name = (fieldOf(target, 'name') as Syntax).text;
+    let nameNode = fieldOf(target, 'name') as Syntax;
+    while (nameNode.type === 'qualified_identifier') nameNode = fieldOf(nameNode, 'name') as Syntax;
+    const name = nameNode.text;
     const names = (this.context.fn ? this.context.scope : this.globalScope).names;
     const previous = names.get(name);
     if (!previous) {
