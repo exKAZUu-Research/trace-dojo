@@ -30,6 +30,7 @@ import type {
 import { checkEnumRepr, checkStructRepr, rejectLateInnerAttributes } from './convertAttributes';
 import { captureAsyncInputs, ExpressionConverter } from './convertExpressions';
 import { isComment, splitAttributes, syntaxError, unavailable } from './convertSyntax';
+import { macroInvocationOf } from './macroChecks';
 
 export { type Reparse, syntaxError, unavailable } from './convertSyntax';
 
@@ -49,10 +50,7 @@ export class Converter extends ExpressionConverter {
     this.collectMacroImports(root);
     for (const child of root.namedChildren) {
       if (isComment(child) || child.type === 'inner_attribute_item') continue;
-      const isMacro =
-        child.type === 'expression_statement' &&
-        child.namedChildren.find((part) => !isComment(part))?.type === 'macro_invocation';
-      if ((child.type === 'expression_statement' && !isMacro) || child.type === 'let_declaration') {
+      if ((child.type === 'expression_statement' && !macroInvocationOf(child)) || child.type === 'let_declaration') {
         syntaxError(this.span(child), '文は、関数の中に書いてください。');
       }
       // rustc skips a `#!` line at the start of the file, as Unix runs scripts with it.

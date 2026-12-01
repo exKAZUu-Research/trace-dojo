@@ -2,7 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Span } from './ast';
-import { isComment, type Reparse, syntaxError, unavailable } from './convertSyntax';
+import { isComment, type Reparse, splitAttributes, syntaxError, unavailable } from './convertSyntax';
 import { type Token, tokenText } from './macroRules';
 
 /** The macros the standard library and the compiler give every crate, and those its modules give to `use`. */
@@ -137,8 +137,14 @@ function acceptsFragment(root: Node, fragment: string): boolean {
 }
 
 export function macroInvocationOf(statement: Node): Node | undefined {
-  const inner = statement.namedChildren.find((child) => !isComment(child));
-  return inner?.type === 'macro_invocation' ? inner : undefined;
+  return itemMacro(statement)?.target;
+}
+
+export function itemMacro(node: Node): { attributes: Node[]; target: Node } | undefined {
+  const inner = node.type === 'expression_statement' ? node.namedChildren.find((child) => !isComment(child)) : node;
+  if (!inner) return undefined;
+  const { attributes, target } = splitAttributes(inner);
+  return target?.type === 'macro_invocation' ? { attributes, target } : undefined;
 }
 
 export function firstExpression(root: Node): Node | undefined {

@@ -140,6 +140,7 @@ export abstract class MacroScopeConverter extends PatternConverter {
   }
 
   protected importedMacro(path: string[], span: Span): string | MacroRule[] | undefined {
+    if (isStdMacroPath(path)) return path.at(-1);
     if (path.length === 1) return this.lookupImport(this.macroImports, path[0], span);
     if (path.length === 2 && path[0] === 'self') return this.lookupImport(this.moduleImports, path[1], span);
     return undefined;

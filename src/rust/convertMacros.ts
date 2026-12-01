@@ -10,6 +10,7 @@ import {
   checkFragment,
   expressionExpansion,
   firstExpression,
+  itemMacro,
   macroInvocationOf,
   macroPath,
   missingMacro,
@@ -138,8 +139,12 @@ export abstract class MacroConverter extends MacroScopeConverter {
   }
 
   protected itemsOf(node: Node): Item[] {
-    const invocation = node.type === 'expression_statement' ? macroInvocationOf(node) : node;
-    if (invocation?.type === 'macro_invocation' && this.isUserMacro(invocation)) return this.userMacroItems(invocation);
+    const invocation = itemMacro(node);
+    if (invocation) {
+      if (!this.attributes.read(invocation.attributes, 'item')) return [];
+      if (this.isUserMacro(invocation.target)) return this.userMacroItems(invocation.target);
+      if (this.builtinMacroName(invocation.target) === 'compile_error') this.literalMacro(invocation.target);
+    }
     const item = this.item(node);
     return item ? [item] : [];
   }
@@ -253,9 +258,13 @@ export abstract class MacroConverter extends MacroScopeConverter {
   private compileErrorText(message: Node | undefined): string | undefined {
     if (message?.type === 'string_literal') return parseStringLiteral(message.text);
     if (message?.type === 'raw_string_literal') return parseRawStringLiteral(message.text)?.body;
-    const name = message?.type === 'macro_invocation' ? message.childForFieldName('macro')?.text : undefined;
-    if (name !== 'concat') return undefined;
-    return this.concatMacro(message?.namedChildren.find((child) => child.type === 'token_tree'));
+    if (
+      message?.type !== 'macro_invocation' ||
+      this.isUserMacro(message) ||
+      this.builtinMacroName(message) !== 'concat'
+    )
+      return undefined;
+    return this.concatMacro(message.namedChildren.find((child) => child.type === 'token_tree'));
   }
 
   private concatMacro(tree: Node | undefined): string {

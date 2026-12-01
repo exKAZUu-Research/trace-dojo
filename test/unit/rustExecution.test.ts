@@ -9334,6 +9334,17 @@ fn main() { println!("{}", active()); }`;
   });
 });
 
+test('imported standard string macros support aliases and preserve compile_error diagnostics', () => {
+  const program = `use std::{concat as cat, compile_error as fail};
+#[cfg(any())] fail!(cat!("selected", 2));
+fn main() { println!("{}", cat!("a", 2)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'a2\n' });
+  expect(executeProgram('rust', program.replace('cfg(any())', 'cfg(all())'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 1, message: 'selected2' })],
+  });
+});
+
 test('a root module can publicly re-export a macro for imports and qualified calls', () => {
   const program = `mod n { use crate::m::alias; pub fn f() -> i32 { alias!() } }
 mod m { pub use crate::show as alias; }
