@@ -272,7 +272,7 @@ export class AttributeReader {
   private apply(node: Node, attrs: Attributes): boolean {
     const attribute = node.namedChildren.find((child) => child.type === 'attribute');
     if (!attribute) return true;
-    const span = this.span(node);
+    const span = this.span(attribute.namedChildren[0]);
     const args = attribute.childForFieldName('arguments');
     const path = checkedAttributePath(node, attribute, args);
     if (path.length > 1) {
@@ -325,7 +325,7 @@ export class AttributeReader {
         return true;
       }
       case 'inline': {
-        attrs.inlineSpan ??= this.span(attribute.namedChildren[0]);
+        attrs.inlineSpan ??= span;
         return true;
       }
       case 'feature': {
@@ -357,7 +357,7 @@ export class AttributeReader {
   private expandCfgAttr(node: Node): Node[] {
     const attribute = node.namedChildren.find((child) => child.type === 'attribute')!;
     const args = attribute.childForFieldName('arguments');
-    const span = this.span(node);
+    const span = this.span(attribute.namedChildren[0]);
     checkedAttributePath(node, attribute, args);
     if (args?.firstChild?.type !== '(') syntaxError(span, '#[cfg_attr] には、条件と属性を丸括弧の中に書いてください。');
     const tokens = cfgTokens(args);

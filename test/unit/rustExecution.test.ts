@@ -9584,6 +9584,20 @@ test('configuration attributes require parentheses and cfg macro calls accept ot
   }
 });
 
+test.each(['cfg[all()]', 'cfg_attr{all(), inline}'])('locates the written %s inside a macro expansion', (attribute) => {
+  const source = `macro_rules! make { () => {
+    #[cfg_attr(all(),
+        ${attribute}
+    )] fn selected() {}
+}; }
+make!();
+fn main() {}`;
+  expect(executeProgram('rust', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 2, message: expect.stringContaining('丸括弧') })],
+  });
+});
+
 test('cfg_attr can exclude an item before its other attributes are validated', () => {
   const program = `#[path = "release.rs"]
 #[cfg_attr(debug_assertions, cfg(any()))]
