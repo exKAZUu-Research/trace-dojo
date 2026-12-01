@@ -970,6 +970,12 @@ export abstract class ExpressionCompiler extends SemaBase {
     const place = operand.place;
     const unwrapPlace: Place | undefined = place && {
       isConst: place.isConst,
+      comptimeVar: place.comptimeVar,
+      compileTimePointer:
+        place.compileTimePointer && operand.value !== NULL
+          ? this.optionalPayloadPointer(place.compileTimePointer, child)
+          : undefined,
+      snapshot: place.snapshot,
       locate: (frame) => {
         const pointer = place.locate(frame);
         const value = pointer.load();

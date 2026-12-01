@@ -648,6 +648,7 @@ export abstract class StatementCompiler extends CallCompiler {
         return undefined;
       }
       case 'paren':
+      case 'unwrap':
       case 'deref': {
         return this.comptimeVariableOf(target.operand);
       }
