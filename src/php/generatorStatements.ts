@@ -15,6 +15,7 @@ import {
   type SuspendingLoopFrame,
 } from './statements';
 import { suspends } from './suspension';
+import { UnsupportedFeatureError } from './unsupported';
 import type { Ref, Value } from './values';
 
 /** Starts a generator's statement whose own expressions or loop header contain a `yield`. */
@@ -67,6 +68,9 @@ export function enterSuspendingStatement(
       });
     }
     case 'foreach': {
+      // The subject's value is all a suspended subject keeps, so a by-reference loop could not write to its array.
+      if (statement.byRef && suspends(statement.subject))
+        throw new UnsupportedFeatureError('参照で回す foreach の対象の中の yield');
       return pushPending(stack, evSteps(statement.subject), (value) =>
         enterForeach(
           stack,
