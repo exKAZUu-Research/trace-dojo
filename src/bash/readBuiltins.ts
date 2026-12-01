@@ -338,7 +338,12 @@ function callbackWords(callback: string | undefined): string[] | undefined {
   if (!/^[^\s'"`$\\;&|<>(){}*?[~]+( +[^\s'"`$\\;&|<>(){}*?[~]+)*$/.test(callback)) {
     rejectUnsupportedFeature('文字列の評価（mapfile -C の引数の解釈）');
   }
-  return callback.split(/ +/);
+  const words = callback.split(/ +/);
+  // A word starting with `#` begins a comment, and a leading `NAME=value` is an assignment for the command.
+  if (words.some((word) => word.startsWith('#')) || /^[A-Za-z_]\w*=/.test(words[0])) {
+    rejectUnsupportedFeature('文字列の評価（mapfile -C の引数の解釈）');
+  }
+  return words;
 }
 
 /** The next record up to and including its delimiter, or the rest of the input, or `undefined` at the end. */
