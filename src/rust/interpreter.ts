@@ -339,7 +339,8 @@ export class Interpreter implements CallSupport {
       '{closure}',
       roots
     );
-    fn.dropCaptures = () => dropEach(captures, (capture) => dropCapture(this.dropper, capture), frame);
+    fn.dropCaptures = () =>
+      this.runtime.withRoots(roots, () => dropEach(captures, (capture) => dropCapture(this.dropper, capture), frame));
     fn.duplicate = (copy) =>
       this.makeClosure(
         compiled,

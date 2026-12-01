@@ -2064,6 +2064,19 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ab\nnext\n' });
 });
 
+test('callable captures stay on the board until their own destructor runs', () => {
+  for (const callable of ['async move', 'move ||']) {
+    const program = `struct Check(Turtle);
+impl Drop for Check { fn drop(&mut self) { println!("{}", self.0.can_move_forward()); } }
+fn main() {
+    let check = Check(Turtle::new(1, 0));
+    let blocker = Turtle::new(1, 1);
+    let _owned = ${callable} { let _ = (&check, &blocker); };
+}`;
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'false\n' });
+  }
+});
+
 test('drops uncaptured Rust fields when a move closure outlives their owner', () => {
   const program = `struct Pair { keep: Turtle, drop: Turtle }
 struct Outer { inner: Pair, other: Turtle }
