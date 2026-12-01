@@ -102,10 +102,11 @@ const SHARED_POINTER_NATIVES: Record<string, Native> = {
     const place = placeOf(rc);
     let box = shared(place);
     if (box.strong !== 1) {
-      const replacement = new SharedBox(cloneValue(elemType(ctx), box.value));
-      box.strong--;
-      box = replacement;
+      const type = elemType(ctx);
+      const previous = box;
+      box = new SharedBox(cloneValue(type, previous.value));
       place.set(box);
+      ctx.interp.dropper.dropStrong(previous, type);
     } else if (box.weak > 0) {
       // The only `Rc` with `Weak`s left moves the value to an allocation of its own, which the `Weak`s lose.
       box.strong = 0;
