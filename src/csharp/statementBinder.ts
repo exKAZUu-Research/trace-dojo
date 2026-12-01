@@ -608,8 +608,13 @@ export abstract class StatementBinder extends PatternBinder {
   }
 
   /** Makes a block's names known from its start: local functions to call, and locals that may not be used before their declarations. */
-  protected predeclare(statements: Statement[], context: BindContext, labelScope = context.scope): void {
-    this.declareLabels(statements, labelScope);
+  protected predeclare(statements: Statement[], context: BindContext): void {
+    this.declareLabels(statements, context.scope);
+    this.predeclareNames(statements, context);
+  }
+
+  /** Makes a block's local functions and later-declared locals known from its start, as `predeclare` does. */
+  private predeclareNames(statements: Statement[], context: BindContext): void {
     for (const statement of statements) {
       for (const name of namesDeclaredInBlock(statement)) context.scope.declaredLater.add(name);
       if (statement.kind === 'localFunction') this.declareLocalFunction(statement.declaration, context);
@@ -2426,14 +2431,15 @@ export abstract class StatementBinder extends PatternBinder {
     context.fn.breakDepth++;
     context.fn.switches.push(pending);
     let sections: BoundSwitchSection[];
+    // Labels in a section belong to the switch block, which every section's `goto` may reach, a later one's included.
+    for (const section of statement.sections) this.declareLabels(section.statements, scope);
     try {
       sections = statement.sections.map((section) => {
         const sectionScope = new LocalScope(scope, context.fn);
         const sectionContext: BindContext = { scope: sectionScope, fn: context.fn };
         const labels = section.labels.map((label) => this.bindSwitchLabel(label, value, sectionContext, seen));
         const patternLocals = new Set(sectionScope.locals);
-        // Labels in a section belong to the switch block, which every section's `goto` may reach.
-        this.predeclare(section.statements, sectionContext, scope);
+        this.predeclareNames(section.statements, sectionContext);
         this.reportSectionUsings(section.statements);
         const statements = this.bindStatements(section.statements, sectionContext);
         // The sections of a switch share one scope for the locals their statements declare (C# spec §13.8.3), while
