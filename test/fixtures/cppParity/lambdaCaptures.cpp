@@ -44,4 +44,10 @@ int main() {
   std::cout << a << "\n";
   static auto cube = [](int v) { return v * square(v); };
   std::cout << square(4) << " " << cube(3) << "\n";
+  int digits[3] = {1, 2, 3};
+  std::string grid[2][2] = {{"a", "b"}, {"c", "d"}};
+  auto last = [digits] { return digits[2]; };
+  auto corner = [=]() mutable { grid[1][1] += "!"; return grid[1][1] + std::to_string(digits[0]); };
+  digits[2] = 30;
+  std::cout << last() << " " << corner() << corner() << grid[1][1] << "\n";
 }

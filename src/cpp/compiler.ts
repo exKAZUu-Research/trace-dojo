@@ -3722,8 +3722,11 @@ export class Compiler extends CoroutineCompiler {
         });
   }
 
-  /** A copy of an array, element by element, which only a structured binding's hidden variable makes. */
-  private arrayCopy(type: Extract<Type, { kind: 'array' }>, source: Expr, row: number): Initializer {
+  /**
+   * A copy of an array, element by element, which a structured binding's hidden variable and a lambda's by-copy
+   * capture make.
+   */
+  arrayCopy(type: Extract<Type, { kind: 'array' }>, source: Expr, row: number): Initializer {
     const sources: Ptr[] = [];
     const element: Expr = {
       type: source.type.kind === 'array' ? source.type.of : type.of,
@@ -3731,7 +3734,10 @@ export class Compiler extends CoroutineCompiler {
       row,
       run: () => sources.at(-1) as Ptr,
     };
-    const copy = this.copyInitializer(type.of, element, row, false);
+    const copy =
+      type.of.kind === 'array'
+        ? this.arrayCopy(type.of, element, row)
+        : this.copyInitializer(type.of, element, row, false);
     const destroy = this.destroyerOf(type.of);
     const locate = this.rvalue(source).run;
     return (frame, target) => {

@@ -386,6 +386,7 @@ function captureInitializer(compiler: Compiler, capture: Capture): Initializer {
   const expr = capture.element ? capture.element() : compiler.compileExpression(capture.source);
   const { type } = capture.field;
   if (type.kind === 'reference') return compiler.referenceInitializer(type, expr, capture.source.row);
+  if (type.kind === 'array') return compiler.arrayCopy(type, expr, capture.source.row);
   return compiler.copyInitializer(type, expr, capture.source.row, false);
 }
 
