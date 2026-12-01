@@ -618,15 +618,14 @@ export abstract class StatementBinder extends PatternBinder {
 
   /** Declares the labels of a block's statements, reporting one that the block or an enclosing block already has. */
   private declareLabels(statements: Statement[], scope: LocalScope): void {
-    for (let statement of statements) {
-      while (statement.kind === 'labeled') {
-        const { label } = statement;
+    for (const statement of statements) {
+      for (const labeled of labeledChain(statement)) {
+        const { label } = labeled;
         const duplicate = [...scope.chain()].some((outer) => outer.owner === scope.owner && outer.labels.has(label));
-        if (duplicate && scope.labels.has(label)) this.error(statement, 'CS0140', `ラベル '${label}' が重複しています`);
+        if (duplicate && scope.labels.has(label)) this.error(labeled, 'CS0140', `ラベル '${label}' が重複しています`);
         else if (duplicate)
-          this.error(statement, 'CS0158', `ラベル '${label}' は、同じ名前を持つ外側のラベルをシャドウします`);
-        else scope.labels.set(label, new LabelSymbol(label, statement.row));
-        statement = statement.statement;
+          this.error(labeled, 'CS0158', `ラベル '${label}' は、同じ名前を持つ外側のラベルをシャドウします`);
+        else scope.labels.set(label, new LabelSymbol(label, labeled.row));
       }
     }
   }
@@ -3006,7 +3005,14 @@ function escapingLocalName(local: LocalSymbol): string {
 
 /** The labels of a block's own statements. */
 function labelsOf(statements: Statement[]): Set<string> {
-  return new Set(statements.flatMap((statement) => (statement.kind === 'labeled' ? [statement.label] : [])));
+  return new Set(statements.flatMap((statement) => labeledChain(statement).map(({ label }) => label)));
+}
+
+/** The labeled statements a statement starts with, as `L: M: statement` declares both labels. */
+function labeledChain(statement: Statement): Extract<Statement, { kind: 'labeled' }>[] {
+  const chain: Extract<Statement, { kind: 'labeled' }>[] = [];
+  for (let current = statement; current.kind === 'labeled'; current = current.statement) chain.push(current);
+  return chain;
 }
 
 /** The `goto label` statements in statements and the statements they nest, outside lambdas and local functions. */
