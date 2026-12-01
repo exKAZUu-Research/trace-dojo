@@ -70,7 +70,7 @@ export function openPath(functionName: string, path: string, modeText: string): 
 
 /** Opens a file or a `php://` stream, or returns why it cannot, as PHP words it after "Failed to open stream: ". */
 export function openPathOrFailure(path: string, modeText: string): Stream | string {
-  if (path === '') throwError('ValueError', 'Path cannot be empty');
+  if (path === '') throwError('ValueError', 'Path must not be empty');
   const special = phpStream(path);
   if (special) return special;
   const kind = modeText[0] as keyof typeof OPEN_MODES | undefined;
