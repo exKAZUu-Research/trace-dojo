@@ -1925,7 +1925,9 @@ test('reads standard input through std::cin and the C functions in turn', () => 
   });
 });
 
-test('reads long standard input with scanf within the time limit', () => {
+// The interpreter's clock stands still here, so the test's own timeout bounds the run: re-encoding the remaining input
+// on every scanf call takes far longer than it for 40,000 numbers.
+test('reads long standard input with scanf in time linear in its length', { timeout: 5000 }, () => {
   const program = `#include <cstdio>
 int main() {
   long sum = 0;
