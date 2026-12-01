@@ -57,7 +57,7 @@ export class Scheduler {
   readonly locks = new Set<CellBox>();
   /**
    * The threads that sent past a channel's bound while its receiver waited below, each with that send's place: in Rust
-   * the send waits for the receive, so what the thread prints afterwards would come in an order this cannot keep.
+   * the send waits for the receive, so subsequent I/O can expose an order this scheduler cannot preserve.
    */
   private readonly sentAhead = new Map<number, Span>();
   /** The spawned threads that have slept, whose next sleep is a polling loop's. */
@@ -69,12 +69,12 @@ export class Scheduler {
     if (!this.sentAhead.has(current)) this.sentAhead.set(current, span);
   }
 
-  /** Refuses output from a thread that sent past a channel's bound, whose order against the receiver's is lost. */
-  checkOutput(): void {
+  /** Checks observable I/O after a send whose order against the receiver cannot be preserved. */
+  checkIoOrder(operation: '出力' | 'ファイルを操作'): void {
     const span = this.sentAhead.get(this.running.at(-1) ?? 1);
     if (span) {
       throw new UnsupportedAtRun(
-        '上限を超えて送ったスレッドが、受け取られる前に出力することは、この採点環境では使えません。',
+        `上限を超えて送ったスレッドが、受け取られる前に${operation}することは、この採点環境では使えません。`,
         span
       );
     }
@@ -432,7 +432,7 @@ function receive(ctx: NativeContext, receiver: Value): Value | undefined {
 /**
  * `SyncSender::send`: while the channel holds its bound, the threads waiting run, as one of them would receive; a
  * rendezvous (`sync_channel(0)`) waits until its message is taken. With no thread to run, the wait would never end;
- * with a thread below that could receive, the channel overfills, and the sending thread may not print until it ends.
+ * with a thread below that could receive, the channel overfills and subsequent stream output or file access is checked.
  */
 function syncSend(ctx: NativeContext, channel: ChannelEnd, message: Value): Value {
   if (channel.receiverDropped) return err(ctx, new StructValue(mpscDef(ctx, 'SendError'), [message]));

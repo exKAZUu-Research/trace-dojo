@@ -4,7 +4,7 @@ import type { Span } from '../ast';
 import { concatStrings, reserveVec } from '../capacity';
 import { normalize } from '../infer';
 import type { Program } from '../items';
-import { UnsupportedAtRun } from '../runtime';
+import { type Runtime, UnsupportedAtRun } from '../runtime';
 import { outputStream, shallow, typeToString } from '../types';
 import { decodeUtf8, utf8Bytes, utf8Length } from '../utf8';
 import {
@@ -297,11 +297,12 @@ function readLineInto(ctx: NativeContext, reader: InputReader, buf: Value): Valu
 }
 
 function openInput(ctx: NativeContext, path: string): InputReader {
-  const { files, stdin } = ctx.runtime.io;
-  if (files.resolveStreamPath(path) === 'stdin') return stdin.reader;
+  const { files } = ctx.runtime;
+  if (files.resolveStreamPath(path) === 'stdin') return ctx.runtime.io.stdin.reader;
   const read = files.openForReadingBytes(path);
   let position = 0;
   return (count, delimiter) => {
+    ctx.runtime.scheduler?.checkIoOrder('ファイルを操作');
     const bytes = read(position, count, delimiter);
     position += bytes.length;
     return bytes;
@@ -380,7 +381,7 @@ function openFile(ctx: NativeContext, path: string, options: OpenOptionsValue): 
   return attempt(ctx, () => {
     if (!writes) return new IoStream(openInput(ctx, path), undefined, fileInfo(ctx, path));
     const create = options.createNew ? 'exclusive' : options.create ? 'always' : 'never';
-    const handle = ctx.runtime.io.files.open(path, { create, truncate: options.truncate, append: options.append });
+    const handle = ctx.runtime.files.open(path, { create, truncate: options.truncate, append: options.append });
     return new IoStream(undefined, handle, fileInfo(ctx, path));
   });
 }
@@ -433,7 +434,7 @@ define({
       unsupportedAtRun(ctx, `BufWriter<${typeToString(writtenType(ctx.typeArgs[0]))}> を作ること`);
     }
     return new BufferedWriter((bytes) => {
-      if (!stream) return writeToStream(ctx.interp.program, inner, bytes, span);
+      if (!stream) return writeToStream(runtime, ctx.interp.program, inner, bytes, span);
       runtime.writeBytes(stream, bytes);
       return;
     });
@@ -470,54 +471,54 @@ define({
   'OpenOptions::create_new': ([self, flag]) => setOption(self, 'createNew', flag),
   'OpenOptions::open': ([self, path], ctx) => openFile(ctx, pathOf(path), options(self)),
   'std::fs::read_to_string': ([path], ctx) =>
-    attempt(ctx, () => ownedInput(ctx, ctx.runtime.io.files.readFile(pathOf(path)))),
+    attempt(ctx, () => ownedInput(ctx, ctx.runtime.files.readFile(pathOf(path)))),
   'std::fs::read': ([path], ctx) =>
-    attempt(ctx, () => utf8Bytes(ctx.runtime.io.files.readFile(pathOf(path)), ctx.runtime)),
+    attempt(ctx, () => utf8Bytes(ctx.runtime.files.readFile(pathOf(path)), ctx.runtime)),
   'std::fs::write': ([path, contents], ctx) =>
     attempt(ctx, () => {
-      ctx.runtime.io.files
+      ctx.runtime.files
         .open(pathOf(path), { create: 'always', truncate: true, append: false })
         .write(textToWrite(contents, ctx.span));
       return UNIT_VALUE;
     }),
   'std::fs::remove_file': ([path], ctx) =>
     attempt(ctx, () => {
-      ctx.runtime.io.files.remove(pathOf(path), 'file');
+      ctx.runtime.files.remove(pathOf(path), 'file');
       return UNIT_VALUE;
     }),
   'std::fs::create_dir': ([path], ctx) =>
     attempt(ctx, () => {
-      ctx.runtime.io.files.createDirectory(pathOf(path), false);
+      ctx.runtime.files.createDirectory(pathOf(path), false);
       return UNIT_VALUE;
     }),
   'std::fs::create_dir_all': ([path], ctx) =>
     attempt(ctx, () => {
-      ctx.runtime.io.files.createDirectory(pathOf(path), true);
+      ctx.runtime.files.createDirectory(pathOf(path), true);
       return UNIT_VALUE;
     }),
   'std::fs::remove_dir': ([path], ctx) =>
     attempt(ctx, () => {
-      ctx.runtime.io.files.remove(pathOf(path), 'directory');
+      ctx.runtime.files.remove(pathOf(path), 'directory');
       return UNIT_VALUE;
     }),
   'std::fs::rename': ([from, to], ctx) =>
     attempt(ctx, () => {
-      ctx.runtime.io.files.rename(pathOf(from), pathOf(to));
+      ctx.runtime.files.rename(pathOf(from), pathOf(to));
       return UNIT_VALUE;
     }),
   'std::fs::copy': ([from, to], ctx) =>
     attempt(ctx, () => {
-      const { files } = ctx.runtime.io;
+      const { files } = ctx.runtime;
       const text = files.readFile(pathOf(from));
       files.open(pathOf(to), { create: 'always', truncate: true, append: false }).write(text);
       return BigInt(new TextEncoder().encode(text).length);
     }),
   'std::fs::exists': ([path], ctx) =>
-    attempt(ctx, () => ctx.runtime.io.files.kindOf(pathOf(path), 'propagate') !== undefined),
+    attempt(ctx, () => ctx.runtime.files.kindOf(pathOf(path), 'propagate') !== undefined),
   // The length of a file's bytes; a directory's, which depends on the platform, is given as 0.
   'std::fs::metadata': ([path], ctx) =>
     attempt(ctx, () => {
-      const { files } = ctx.runtime.io;
+      const { files } = ctx.runtime;
       const file = files.kindOf(pathOf(path)) !== 'directory';
       const len = file ? BigInt(new TextEncoder().encode(files.readFile(pathOf(path))).length) : 0n;
       return new StructValue(ctx.interp.program.adtDef('Metadata'), [len, file]);
@@ -526,9 +527,9 @@ define({
   'Metadata::is_file': ([self]) => (deref(self) as StructValue).fields[1],
   'Metadata::is_dir': ([self]) => !(deref(self) as StructValue).fields[1],
   'Path::new': ([s]) => pathOf(s),
-  'Path::exists': ([self], ctx) => ctx.runtime.io.files.kindOf(pathOf(self)) !== undefined,
-  'Path::is_file': ([self], ctx) => ctx.runtime.io.files.kindOf(pathOf(self)) === 'file',
-  'Path::is_dir': ([self], ctx) => ctx.runtime.io.files.kindOf(pathOf(self)) === 'directory',
+  'Path::exists': ([self], ctx) => ctx.runtime.files.kindOf(pathOf(self)) !== undefined,
+  'Path::is_file': ([self], ctx) => ctx.runtime.files.kindOf(pathOf(self)) === 'file',
+  'Path::is_dir': ([self], ctx) => ctx.runtime.files.kindOf(pathOf(self)) === 'directory',
   'Path::to_str': ([self], ctx) => some(ctx, pathOf(self)),
   'Path::display': ([self]) => pathOf(self),
   'Path::join': ([self, part]) => joinPath(pathOf(self), pathOf(part)),
@@ -571,6 +572,7 @@ const fileEncoder = new TextEncoder();
 const fileDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 export function writeToStream(
+  runtime: Runtime,
   program: Program,
   target: Value,
   data: string | Uint8Array,
@@ -578,6 +580,7 @@ export function writeToStream(
 ): Value | undefined {
   const { writer } = stream(target);
   if (!writer) return badDescriptor(program);
+  runtime.scheduler?.checkIoOrder('ファイルを操作');
   try {
     const bytes = typeof data === 'string' ? fileEncoder.encode(data) : data;
     writer.writeBytes(bytes, fileDecoder);

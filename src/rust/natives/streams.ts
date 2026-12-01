@@ -48,7 +48,7 @@ function write(ctx: NativeContext, input: Value, writerValue: Value, written: Va
   }
   if (kind === 'file') {
     if (written === UNIT_VALUE && bytes.length === 0) return ok(ctx, written);
-    const error = writeToStream(ctx.interp.program, target, data, ctx.span);
+    const error = writeToStream(ctx.runtime, ctx.interp.program, target, data, ctx.span);
     return error ? err(ctx, error) : ok(ctx, written);
   }
   const stream = outputStream(type);
