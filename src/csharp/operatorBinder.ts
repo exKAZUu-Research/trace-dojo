@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- The operatorBinder module keeps one stage of the C# interpreter together.
 import type { Expression } from './ast';
 import type { BoundExpression, OperandKind } from './bound';
 import { isEnum, isIntegral, isNumeric } from './conversions';
@@ -61,7 +62,6 @@ export abstract class OperatorBinder extends ConversionBinder {
     row: number
   ): BoundExpression | undefined;
 
-  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   bindUnary(operator: string, operand: BoundExpression, row: number): BoundExpression {
     if (operand.type.kind === 'error') return { ...operand, type: ERROR_TYPE };
     if (isDynamicType(operand.type)) {
@@ -82,6 +82,7 @@ export abstract class OperatorBinder extends ConversionBinder {
     );
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   private bindPredefinedUnary(operator: string, operand: BoundExpression, row: number): BoundExpression {
     const underlying = nullableUnderlying(operand.type);
     const type = underlying ?? operand.type;
@@ -205,8 +206,6 @@ export abstract class OperatorBinder extends ConversionBinder {
     };
   }
 
-  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
-  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   bindBinary(
     operator: string,
     left: BoundExpression,
@@ -253,7 +252,6 @@ export abstract class OperatorBinder extends ConversionBinder {
   }
 
   /** The predefined operators on the operands as they are: equality, delegates, enums, and numbers. */
-  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   private bindPredefinedBinary(
     operator: string,
@@ -411,19 +409,8 @@ export abstract class OperatorBinder extends ConversionBinder {
     }
     if (type.kind !== 'named' || type.symbol.isLibrary) return [];
     const targets: Type[] = [];
-    for (
-      let current: NamedType | undefined = type;
-      current && !current.symbol.isLibrary;
-      current = baseTypeOf(current)
-    ) {
-      const substitution = substitutionOf(current);
-      for (const method of current.symbol.methods) {
-        if (method.name !== 'op_Implicit') continue;
-        const target = substitute(method.returnType, substitution);
-        if (sameType(substitute(method.parameters[0].type, substitution), current) && isLibraryType(target))
-          targets.push(target);
-      }
-    }
+    for (let current: NamedType | undefined = type; current && !current.symbol.isLibrary; current = baseTypeOf(current))
+      targets.push(...ownImplicitTargets(current));
     return targets;
   }
 
@@ -875,4 +862,14 @@ function parameterTypesOf(bound: BoundExpression, operands: BoundExpression[]): 
 
 function isValueTypeOf(type: Type): boolean {
   return type.kind === 'named' && type.symbol.isValueType;
+}
+
+/** The library types that a type's own implicit conversion operators convert it to. */
+function ownImplicitTargets(type: NamedType): Type[] {
+  const substitution = substitutionOf(type);
+  return type.symbol.methods
+    .filter((method) => method.name === 'op_Implicit')
+    .filter((method) => sameType(substitute(method.parameters[0].type, substitution), type))
+    .map((method) => substitute(method.returnType, substitution))
+    .filter(isLibraryType);
 }
