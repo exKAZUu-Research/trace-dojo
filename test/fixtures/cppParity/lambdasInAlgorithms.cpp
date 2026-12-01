@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <numeric>
 #include <string>
+struct Sum { int total = 0; void operator()(int x) { total += x; } };
 struct ByLength { bool operator()(const std::string& a, const std::string& b) const { return a.size() < b.size(); } };
 int main() {
   std::vector<int> v = {5, 2, 8, 1, 9, 3};
@@ -32,4 +33,8 @@ int main() {
   int calls = 0;
   std::sort(w.begin(), w.end(), [&calls](int a, int b) { ++calls; return a < b; });
   std::cout << (calls > 0) << "\n";
+  Sum adder;
+  Sum result = std::for_each(v.begin(), v.end(), adder);
+  auto counter = std::for_each(v.begin(), v.end(), [n = 0](int) mutable { return ++n; });
+  std::cout << adder.total << " " << result.total << " " << counter(0) << "\n";
 }

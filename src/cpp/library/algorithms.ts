@@ -899,10 +899,13 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
       ? functionCallback(compiler(), callback.functions, [iteratorOperand(info)], callback.row)
       : callableCallback(compiler(), callback, [iteratorOperand(info)]);
     if (!action) return;
-    return native('for_each', params(args), VOID, ([first, last], { frame }) => {
+    // The function object is taken by value, and its copy, which the calls may change, is returned.
+    const functionObject = callback.functions ? undefined : unqualified(callback.type);
+    const types = functionObject ? [...params(args).slice(0, 2), functionObject] : params(args);
+    return native('for_each', types, functionObject ?? VOID, ([first, last, f], { frame }) => {
       const values = range(first, last, info, frame);
       for (let index = 0; index < values.length; index++) action(frame, values.location(index));
-      return;
+      return functionObject && (f as Value);
     });
   });
 
