@@ -555,7 +555,8 @@ defineNatives({
     listAsyncEnumerable(
       call,
       libraryType(call, 'System.String'),
-      linesOf(call, readFile(call, args[0] as Value, args))
+      linesOf(call, readFile(call, args[0] as Value, args)),
+      args.at(-1) as Value
     ),
   'System.IO.File.ReadLines': (call, _receiver, args) =>
     stringArray(call, linesOf(call, readFile(call, args[0] as Value, args))),

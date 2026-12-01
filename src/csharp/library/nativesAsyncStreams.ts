@@ -3,7 +3,7 @@ import { defineNatives, type NativeCall } from '../natives';
 import { taskObject } from '../tasks';
 import { type MethodSymbol, type NamedType, type Type } from '../types';
 import { Cell, CsObject, CsStruct, type Value } from '../values';
-import { linkedSource, tokenOf, tokenSource } from './nativesCancellation';
+import { isCanceled, linkedSource, tokenOf, tokenSource } from './nativesCancellation';
 import { valueTaskObject } from './nativesTasks';
 import { callImplementation, evaluatorOf, failNull, libraryType, nullReference } from './support';
 
@@ -149,10 +149,16 @@ export function passEnumeratorToken(call: NativeCall, state: IteratorState, toke
 
 const LIST_ASYNC = 'System.Linq.Internal.ListAsyncEnumerable';
 
-/** The position of a ListAsyncEnumerable in its values. */
+/** The position of a ListAsyncEnumerable in its values, and the tokens that cancel reading them. */
 class ListAsyncState {
   index = -1;
-  constructor(readonly values: readonly Value[]) {}
+  readonly tokens: (CsObject | undefined)[];
+  constructor(
+    readonly values: readonly Value[],
+    token: Value
+  ) {
+    this.tokens = [tokenSource(token)];
+  }
 
   references(): readonly Value[] {
     return this.values;
@@ -160,9 +166,14 @@ class ListAsyncState {
 }
 
 /** An async stream of values at hand, as the library's async counterparts of synchronous readers return. */
-export function listAsyncEnumerable(call: NativeCall, elementType: Type, values: readonly Value[]): CsObject {
+export function listAsyncEnumerable(
+  call: NativeCall,
+  elementType: Type,
+  values: readonly Value[],
+  token: Value
+): CsObject {
   const stream = new CsObject(libraryType(call, LIST_ASYNC, [elementType]), []);
-  stream.native = new ListAsyncState(values);
+  stream.native = new ListAsyncState(values, token);
   return stream;
 }
 
@@ -170,10 +181,14 @@ function listStateOf(receiver: Value): ListAsyncState {
   return (receiver as CsObject).native as ListAsyncState;
 }
 
-/** A ValueTask that is already done with a result, or without one when the type has no argument. */
-function doneValueTask(call: NativeCall, result: Value, resultType?: Type): CsStruct {
+/**
+ * A ValueTask that is already done with a result, or without one when the type has no argument, or canceled by a
+ * canceled token's source.
+ */
+function doneValueTask(call: NativeCall, result: Value, resultType?: Type, canceledBy?: CsObject): CsStruct {
   const state = call.frame.runtime.scheduler.newTask();
-  state.complete(result);
+  if (canceledBy) state.cancel(canceledBy);
+  else state.complete(result);
   const task = resultType
     ? libraryType(call, 'System.Threading.Tasks.Task', [resultType])
     : libraryType(call, 'System.Threading.Tasks.Task');
@@ -184,15 +199,22 @@ function doneValueTask(call: NativeCall, result: Value, resultType?: Type): CsSt
 }
 
 defineNatives({
-  [`${LIST_ASYNC}\`1.GetAsyncEnumerator`]: (_call, receiver) => receiver,
+  [`${LIST_ASYNC}\`1.GetAsyncEnumerator`]: (_call, receiver, [token]) => {
+    listStateOf(receiver).tokens.push(tokenSource(token as Value));
+    return receiver;
+  },
   [`${LIST_ASYNC}\`1.get_Current`]: (_call, receiver) => {
     const state = listStateOf(receiver);
     return state.values[state.index];
   },
   [`${LIST_ASYNC}\`1.MoveNextAsync`]: (call, receiver) => {
     const state = listStateOf(receiver);
-    if (state.index < state.values.length) state.index++;
-    return doneValueTask(call, state.index < state.values.length, libraryType(call, 'System.Boolean'));
+    // .NET's reader looks at the tokens when it reads the file: at the start and at its end, the lines between coming
+    // from what it has read.
+    const isReading = state.index === -1 || state.index + 1 >= state.values.length;
+    const canceled = isReading ? state.tokens.find(isCanceled) : undefined;
+    if (!canceled && state.index < state.values.length) state.index++;
+    return doneValueTask(call, state.index < state.values.length, libraryType(call, 'System.Boolean'), canceled);
   },
   [`${LIST_ASYNC}\`1.DisposeAsync`]: (call) => doneValueTask(call, undefined),
 });
