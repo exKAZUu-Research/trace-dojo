@@ -77,7 +77,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
         return this.builtinSetRuntimeSafety(expression);
       }
       case '@prefetch': {
-        return this.builtinSetRuntimeSafety(expression);
+        return this.builtinPrefetch(expression);
       }
       case '@typeInfo': {
         return this.builtinTypeInfo(expression);
@@ -227,20 +227,34 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
 
   private builtinSetRuntimeSafety(expression: ExpressionOf<'builtinCall'>): TExpr {
     const { name, args } = expression;
-    // The grader runs as a Debug build does: it keeps every safety check, and evaluates floats strictly.
-    this.builtinArity(expression, name === '@prefetch' ? 2 : 1);
-    // Each takes a value of std.builtin's type for it, which an enum literal such as `.cold` names.
-    const parameter = { '@branchHint': 'BranchHint', '@setFloatMode': 'FloatMode', '@prefetch': 'PrefetchOptions' }[
-      name as '@branchHint' | '@setFloatMode' | '@prefetch'
-    ] as string | undefined;
-    const setting = args.at(-1) as Expression;
-    for (const arg of args.slice(0, -1)) this.compile(arg);
+    this.builtinArity(expression, 1);
+    const parameter = { '@branchHint': 'BranchHint', '@setFloatMode': 'FloatMode' }[
+      name as '@branchHint' | '@setFloatMode'
+    ];
+    const [setting] = args;
     const type = parameter ? this.langMember(parameter, expression) : BOOL;
-    // Zig requires the setting to be known at compile time, as `@setRuntimeSafety(b)` with a runtime `b` is not.
     const value = this.knownValue(this.coerce(this.compile(setting, type), type, setting), `${name} の引数`);
     if (name === '@setRuntimeSafety' && value === false)
       this.error(expression, unavailableMessage('@setRuntimeSafety(false)'));
     return known(VOID, undefined, expression);
+  }
+
+  private builtinPrefetch(expression: ExpressionOf<'builtinCall'>): TExpr {
+    this.builtinArity(expression, 2);
+    const [pointer, options] = expression.args;
+    const address = this.compile(pointer);
+    if (address.type.kind !== 'pointer')
+      return this.error(pointer, `@prefetch にはポインタを渡してください（${typeName(address.type)} 型です）。`);
+    const type = this.langMember('PrefetchOptions', expression);
+    this.knownValue(this.coerce(this.compile(options, type), type, options), '@prefetch のオプション');
+    if (address.known) return known(VOID, undefined, expression);
+    return runtime(
+      VOID,
+      (frame) => {
+        address.eval(frame);
+      },
+      expression
+    );
   }
 
   private builtinTypeInfo(expression: ExpressionOf<'builtinCall'>): TExpr {
