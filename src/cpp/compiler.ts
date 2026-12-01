@@ -54,6 +54,7 @@ import { parseLibrarySource } from './parse';
 import {
   argumentsKey,
   argumentsText,
+  type ClassSpecialization,
   type ClassTemplateInfo,
   Deduction,
   positionalText,
@@ -64,7 +65,7 @@ import {
   templateValue,
 } from './programTemplates';
 import { type CompiledFunction, type Eval, type Exec, type Frame, holdAll, RETURN, type Runtime } from './runtime';
-import { type CaptureLookup, type Entity, FunctionContext, NamespaceInfo, type Scope } from './scopes';
+import { type CaptureLookup, type Entity, FunctionContext, NamespaceInfo } from './scopes';
 import {
   type AutoDeduction,
   deducedType,
@@ -2974,12 +2975,14 @@ export class Compiler extends CoroutineCompiler {
     if (!this.satisfies(info, bindings))
       return this.error(row, `${info.name}${argumentsText(bindings.args)} は、テンプレートの制約を満たしません。`);
     const chosen = this.chooseSpecialization(info, bindings.args, row);
-    const template: ProgramTemplate = { ...info, enclosing: chosen?.enclosing ?? info.enclosing };
+    const template: ProgramTemplate = chosen
+      ? { ...info, enclosing: chosen.spec.enclosing, namespace: chosen.spec.namespace }
+      : info;
     const entity = this.inTemplate(template, chosen?.bindings ?? bindings, () => {
       // Each instance is declared in a namespace of its own, so that instances of one template do not collide.
       const instanceNamespace = new NamespaceInfo(`${info.name}${argumentsText(bindings.args)}`, info.namespace);
       this.namespace = instanceNamespace;
-      this.globalDeclaration(chosen?.node ?? (info.node as Syntax));
+      this.globalDeclaration(chosen?.spec.node ?? (info.node as Syntax));
       return instanceNamespace.member(info.name) as Entity;
     });
     info.variables.set(key, entity);
@@ -3013,20 +3016,23 @@ export class Compiler extends CoroutineCompiler {
 
   private defineClassInstance(info: ClassTemplateInfo, bindings: TemplateBindings, key: string, row: number): Type {
     const chosen = this.chooseSpecialization(info, bindings.args, row);
-    const node = chosen?.node ?? info.node;
+    const node = chosen?.spec.node ?? info.node;
     const cls = new ClassInfo(info.name, node ? classKey(node) : 'class');
     cls.row = node?.row ?? row;
     cls.templateOrigin = info;
     cls.templateArgs = bindings.args;
     cls.templateEntity = this.templateEntity(info);
     cls.namespace = info.namespace;
+    if (chosen && chosen.spec.namespace !== info.namespace) cls.declaredIn = chosen.spec.namespace;
     cls.outer = info.owner;
     const type = classType(cls);
     info.instances.set(key, type);
     const instanceBindings = chosen?.bindings ?? bindings;
     const body = node && fieldOf(node, 'body');
     if (!node || !body) return type;
-    const template: ProgramTemplate = { ...info, enclosing: chosen?.enclosing ?? info.enclosing };
+    const template: ProgramTemplate = chosen
+      ? { ...info, enclosing: chosen.spec.enclosing, namespace: chosen.spec.namespace }
+      : info;
     this.inTemplate(template, instanceBindings, () => {
       cls.templateScopes = [...this.templateScopes];
       const savedDefers = this.defersBodies;
@@ -3046,17 +3052,15 @@ export class Compiler extends CoroutineCompiler {
     info: ClassTemplateInfo,
     args: readonly Type[],
     row: number
-  ): { node: Syntax; bindings: TemplateBindings; enclosing: Scope[] } | undefined {
+  ): { spec: ClassSpecialization; bindings: TemplateBindings } | undefined {
     const key = argumentsKey(args);
-    let best: { node: Syntax; bindings: TemplateBindings; enclosing: Scope[]; score: number } | undefined;
+    let best: { spec: ClassSpecialization; bindings: TemplateBindings; score: number } | undefined;
     for (const spec of info.specializations) {
+      const declared = { ...info, enclosing: spec.enclosing, namespace: spec.namespace };
       const list = fieldOf(fieldOf(spec.node, 'name') as Syntax, 'arguments') as Syntax;
       if (spec.parameters.length === 0) {
-        const specArgs = this.inTemplate({ ...info, enclosing: spec.enclosing }, undefined, () =>
-          this.templateArguments(list)
-        );
-        if (argumentsKey(specArgs) === key)
-          return { node: spec.node, bindings: new TemplateBindings(), enclosing: spec.enclosing };
+        const specArgs = this.inTemplate(declared, undefined, () => this.templateArguments(list));
+        if (argumentsKey(specArgs) === key) return { spec, bindings: new TemplateBindings() };
         continue;
       }
       const deduction = new Deduction(this, spec.parameters);
@@ -3069,7 +3073,7 @@ export class Compiler extends CoroutineCompiler {
       if (pack ? args.length < fixed.length : args.length !== fixed.length) continue;
       if (pack) deduction.bindPack(pack.name as string, args.slice(fixed.length));
       // The names in the specialization's arguments are those its declaration sees.
-      const matches = this.inTemplate({ ...info, enclosing: spec.enclosing }, undefined, () =>
+      const matches = this.inTemplate(declared, undefined, () =>
         fixed.every((argument, index) => {
           const actual = args[index];
           if (!actual) return false;
@@ -3091,7 +3095,7 @@ export class Compiler extends CoroutineCompiler {
           if (argument.type === 'identifier' && spec.parameters.some((parameter) => parameter.name === argument.text))
             return deduction.bindValue(argument.text, value);
           // A specialization for a value (`template <class T> struct S<true, T>`) matches that value.
-          const fixed = this.inTemplate({ ...info, enclosing: spec.enclosing }, undefined, () =>
+          const fixed = this.inTemplate(declared, undefined, () =>
             templateValue(this.templateArguments({ ...list, children: [argument], all: [argument] })[0])
           );
           return fixed !== undefined && BigInt(fixed) === BigInt(value);
@@ -3106,12 +3110,7 @@ export class Compiler extends CoroutineCompiler {
         else if (parameter.kind === 'value' && deduction.values.has(name))
           bindings.bind(
             parameter,
-            this.valueTemplateArgument(
-              { ...info, enclosing: spec.enclosing },
-              bindings,
-              parameter,
-              deduction.values.get(name) as number | bigint
-            )
+            this.valueTemplateArgument(declared, bindings, parameter, deduction.values.get(name) as number | bigint)
           );
         else if (deduction.types.has(name)) bindings.bind(parameter, deduction.types.get(name) as Type);
         else complete = false;
@@ -3123,7 +3122,7 @@ export class Compiler extends CoroutineCompiler {
           row,
           `${info.name}${argumentsText(args)} に合う部分特殊化が複数あり、どれを使うのか決まりません。`
         );
-      if (!best || score > best.score) best = { node: spec.node, bindings, enclosing: spec.enclosing, score };
+      if (!best || score > best.score) best = { spec, bindings, score };
     }
     return best;
   }
@@ -3331,7 +3330,7 @@ export class Compiler extends CoroutineCompiler {
     const savedNamespace = this.namespace;
     const savedTemplates = this.templateScopes;
     const savedDefers = this.defersBodies;
-    this.namespace = fn.namespace ?? namespaceOf(fn.owner);
+    this.namespace = fn.namespace ?? bodyNamespace(fn.owner);
     this.templateScopes = fn.templateScopes ?? fn.owner?.templateScopes ?? [];
     this.defersBodies = false;
     try {
@@ -5128,6 +5127,12 @@ function namespaceOf(cls: ClassInfo | undefined): NamespaceInfo | undefined {
   let current = cls;
   while (current?.outer) current = current.outer;
   return current?.namespace;
+}
+
+function bodyNamespace(cls: ClassInfo | undefined): NamespaceInfo | undefined {
+  let current = cls;
+  while (current?.outer) current = current.outer;
+  return current?.declaredIn ?? current?.namespace;
 }
 
 /** The class a name denotes, as a class or as a type. */

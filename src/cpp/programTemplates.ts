@@ -518,6 +518,13 @@ export interface ProgramTemplate {
   readonly constraints?: readonly Syntax[];
 }
 
+export interface ClassSpecialization {
+  parameters: TemplateParameter[];
+  node: Syntax;
+  enclosing: Scope[];
+  namespace: NamespaceInfo | undefined;
+}
+
 export interface ClassTemplateInfo extends ProgramTemplate {
   readonly kind: 'class' | 'alias' | 'variable';
   readonly instances: Map<string, Type>;
@@ -525,8 +532,11 @@ export interface ClassTemplateInfo extends ProgramTemplate {
   readonly variables: Map<string, Entity>;
   /** The deduction guides the program declares for the class template. */
   readonly guides: DeductionGuide[];
-  /** The explicit and partial specializations (`template <class T> class Box<T*>`). */
-  readonly specializations: { parameters: TemplateParameter[]; node: Syntax; enclosing: Scope[] }[];
+  /**
+   * The explicit and partial specializations (`template <class T> class Box<T*>`), with the namespace each is declared
+   * in, whose names it sees (`namespace std { template <> struct hash<P> { ... }; }`).
+   */
+  readonly specializations: ClassSpecialization[];
   /** The members the program defines outside the class (`template <class T> T Box<T>::get() const`). */
   readonly outOfClassMembers: {
     parameters: TemplateParameter[];

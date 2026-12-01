@@ -340,6 +340,11 @@ export class ClassInfo {
   templateEntity?: Entity;
   /** The namespace the class is a member of. */
   namespace?: NamespaceInfo;
+  /**
+   * The namespace whose names the member functions see, when the class is declared in another one than it is a member
+   * of: the program's specialization of a library template in its reopened `std`.
+   */
+  declaredIn?: NamespaceInfo;
   /** The alignment `alignas` gives the class, in bytes. */
   alignment?: number;
   /** Whether the class is a lambda's closure type. */

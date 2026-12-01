@@ -139,10 +139,16 @@ export abstract class CompilerBase {
     );
     if (local) return local;
     for (let ns = this.namespace; ns; ns = ns.parent) {
-      const found = ns.member(name);
+      const found = ns.member(name) ?? (this.isProgramStd(ns) ? this.findStdName(name) : undefined);
       if (found) return found;
     }
     return undefined;
+  }
+
+  /** Whether a namespace is `std` as the program reopens it (`namespace std { template <> struct hash<P> ... }`). */
+  private isProgramStd(ns: NamespaceInfo): boolean {
+    const entity = ns.parent ? undefined : this.rootScope.names.get('std');
+    return entity?.kind === 'namespace' && entity.ns === ns;
   }
 
   /** What a name denotes outside every class: in the blocks, the namespaces, and the global namespace. */

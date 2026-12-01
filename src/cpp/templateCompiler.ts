@@ -262,6 +262,7 @@ function declareVariableTemplate(compiler: Compiler, parameters: TemplateParamet
       parameters,
       node: { ...declaration, all: [{ ...nameNode, field: 'name' }, ...declaration.all] },
       enclosing: [...compiler.templateScopes],
+      namespace: compiler.namespace,
     });
     return;
   }
@@ -310,6 +311,7 @@ function declareClassTemplate(
       parameters,
       node: withPlainName(node, written, qualifiedName),
       enclosing: [...compiler.templateScopes],
+      namespace: compiler.namespace,
     });
     return;
   }
@@ -325,7 +327,12 @@ function declareClassTemplate(
     // `template <class T> class Box<T*>` or `template <> class Box<int>` specializes a declared template.
     const info = compiler.classTemplateNamed(fieldOf(nameNode, 'name') as Syntax);
     if (!body) return;
-    info.specializations.push({ parameters, node, enclosing: [...compiler.templateScopes] });
+    info.specializations.push({
+      parameters,
+      node,
+      enclosing: [...compiler.templateScopes],
+      namespace: compiler.namespace,
+    });
     return;
   }
   const name = nameNode.text;
