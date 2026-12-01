@@ -1741,8 +1741,10 @@ export class DeclarationBinder extends BinderBase {
       );
       return;
     }
+    // A checked conversion pairs with its regular counterpart, so it duplicates only another checked one.
+    const names = method.name === 'op_CheckedExplicit' ? ['op_CheckedExplicit'] : ['op_Implicit', 'op_Explicit'];
     const isConversion = (candidate: MethodSymbol): boolean =>
-      (candidate.name === 'op_Implicit' || candidate.name === 'op_Explicit') &&
+      names.includes(candidate.name) &&
       sameType(candidate.returnType, method.returnType) &&
       sameType(candidate.parameters[0]?.type ?? ERROR_TYPE, method.parameters[0]?.type ?? ERROR_TYPE);
     if (symbol.methods.some(isConversion))
@@ -2891,7 +2893,7 @@ function refKindOf(parameter: Parameter): Pick<ParameterSymbol, 'refKind' | 'isR
 }
 
 function isConversionOperator(method: MethodSymbol): boolean {
-  return method.name === 'op_Implicit' || method.name === 'op_Explicit';
+  return method.name === 'op_Implicit' || method.name === 'op_Explicit' || method.name === 'op_CheckedExplicit';
 }
 
 /**
