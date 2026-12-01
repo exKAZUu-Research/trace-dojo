@@ -134,7 +134,7 @@ function mapEntryNatives(): Record<string, Native> {
       const m = map(self);
       const lookup = entryKey(ctx, m.entries, k);
       const existing = m.entries.get(lookup);
-      if (!existing) return new EntryValue(m, lookup, k);
+      if (!existing) return new EntryValue(m, lookup, k, true);
       // An occupied entry keeps the map's key, so the key given goes now, as std's does.
       discard(ctx, k, ctx.typeArgs[0]);
       return new EntryValue(m, lookup, existing[0]);
@@ -224,21 +224,29 @@ function extendMap(ctx: NativeContext, m: MapValue, iterator: IterValue): Value 
   const parts = item.kind === 'tuple' ? item.elems : [itemType, itemType];
   const copyKey = extendedValue(keyType, parts[0]);
   const copyValue = extendedValue(valueType, parts[1]);
+  return extendItems(ctx, iterator, (item) => {
+    const [k, v] = item as [Value, Value];
+    const previous = insertEntry(ctx, m, copyKey(k), copyValue(v));
+    if (previous) discard(ctx, previous.value, valueType);
+  });
+}
+
+function extendItems(ctx: NativeContext, iterator: IterValue, insert: (item: Value) => void): Value {
   try {
     for (;;) {
       ctx.runtime.spend();
       const item = nextForFold(iterator);
       if (item === DONE) break;
-      const [k, v] = item as [Value, Value];
-      ctx.runtime.withRoots([item], () => {
-        const previous = insertEntry(ctx, m, copyKey(k), copyValue(v));
-        if (previous) discard(ctx, previous.value, valueType);
-      });
+      ctx.runtime.withRoots([item], () => insert(item));
     }
   } catch (error) {
-    if (isProgramPanic(error)) ctx.interp.dropper.dropRest(iterator);
+    if (isProgramPanic(error)) {
+      ctx.runtime.noteLeaving(error);
+      ctx.interp.dropper.dropRest(iterator);
+    }
     throw error;
   }
+  ctx.interp.dropper.dropRest(iterator);
   return UNIT_VALUE;
 }
 
@@ -372,12 +380,7 @@ function removeSetEntry(ctx: NativeContext, target: SetValue, item: Value): Valu
 function extendSet(ctx: NativeContext, target: SetValue, iterator: IterValue): Value {
   if (target.entries.table) reserveHashInput(ctx, target.entries.table, iterator, ctx.typeArgs[2]);
   const convert = extendedValue(ctx.typeArgs[0], ctx.typeArgs[1]);
-  for (;;) {
-    ctx.runtime.spend();
-    const item = nextForFold(iterator);
-    if (item === DONE) return UNIT_VALUE;
-    ctx.runtime.withRoots([item], () => insertSetMember(ctx, target, convert(item), ctx.typeArgs[0]));
-  }
+  return extendItems(ctx, iterator, (item) => insertSetMember(ctx, target, convert(item), ctx.typeArgs[0]));
 }
 
 /**
@@ -446,8 +449,17 @@ function orInsertWith(ctx: NativeContext, entry: EntryValue, make: () => Value, 
     if (given !== undefined) discard(ctx, given, ctx.typeArgs[1]);
   } else {
     ctx.runtime.allocate(2);
-    existing = [entry.key, make()];
-    entry.map.entries.set(entry.lookup, existing);
+    try {
+      existing = [entry.key, make()];
+      entry.map.entries.set(entry.lookup, existing);
+      entry.ownsKey = false;
+    } catch (error) {
+      if (isProgramPanic(error)) {
+        ctx.runtime.noteLeaving(error);
+        entry.releaseKey((key) => discard(ctx, key, ctx.typeArgs[0]));
+      }
+      throw error;
+    }
   }
   return new ElementPlace(existing, 1);
 }

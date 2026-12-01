@@ -386,6 +386,7 @@ const keyFormatter = new Formatter({
   concrete: (type) => type,
   allocateString: () => {},
   withActiveBorrows: (_values, use) => use(),
+  withDebugLock: (_cell, _mutable, render) => render(),
 });
 
 function keyLabel(key: Value, type: Type): string {

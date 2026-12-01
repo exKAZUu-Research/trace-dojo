@@ -1,4 +1,4 @@
-import type { FileHandle, TextReader } from '../interpreter/programIo';
+import type { FileHandle, FileSystemErrorCode, TextReader } from '../interpreter/programIo';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import { CollectionEntries, type CollectionKey } from './collectionEntries';
 import type { DebugPart } from './debugText';
@@ -75,6 +75,22 @@ export class StructValue {
     /** Initialized bytes beyond a union's active field. Shared snapshots are never mutated. */
     public unionStorage?: Uint8Array
   ) {}
+}
+
+export interface IoErrorPayload {
+  code?: FileSystemErrorCode | 'EBADF';
+  kind: string;
+  message?: string;
+  wrapped?: { value: Value; type: Type };
+}
+
+export class IoErrorValue extends StructValue {
+  constructor(
+    def: AdtDef,
+    readonly payload: IoErrorPayload
+  ) {
+    super(def, payload.wrapped ? [payload.wrapped.value] : []);
+  }
 }
 
 export class EnumValue {
@@ -356,8 +372,15 @@ export class EntryValue {
   constructor(
     readonly map: MapValue,
     readonly lookup: CollectionKey<[Value, Value]>,
-    readonly key: Value
+    readonly key: Value,
+    public ownsKey = false
   ) {}
+
+  releaseKey(drop: (key: Value) => void): void {
+    if (!this.ownsKey) return;
+    this.ownsKey = false;
+    drop(this.key);
+  }
 }
 
 export class SharedBox {

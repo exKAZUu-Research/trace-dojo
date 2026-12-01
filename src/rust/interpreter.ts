@@ -12,7 +12,7 @@ import { compileError, type Module, type Program } from './items';
 import { innerUserIterator } from './iterTypes';
 import { type NativeContext, NATIVES } from './natives';
 import { toIterator } from './natives/iterators';
-import { receiverIter } from './natives/threads';
+import { receiverIter, withDebugLock } from './natives/threads';
 import { cloneValue, compareValues, type OrderMethod, setUserImpls, valuesEqual } from './ops';
 import {
   ControlSignal,
@@ -101,6 +101,7 @@ export class Interpreter implements CallSupport {
         const frame = this.runtime.frames.at(-1) as Frame;
         return this.callFn(fn, typeArgs, args, undefined, { row: 0, col: 1 }, frame);
       },
+      (values, use) => this.runtime.withRoots(values, use),
       (type) => this.revealType(type)
     );
     this.compiler = new Compiler(program, checker, this, tracing);
@@ -110,6 +111,7 @@ export class Interpreter implements CallSupport {
       concrete: (type) => this.revealType(type),
       allocateString: (length, written) => this.runtime.allocateString(length, written),
       withActiveBorrows: (values, use) => this.runtime.withActiveBorrows(values, use),
+      withDebugLock: (cell, mutable, render) => withDebugLock(this.runtime, cell, mutable, render),
     });
     this.restoreOperations = setUserImpls({
       allocate: (count) => this.runtime.allocate(count),

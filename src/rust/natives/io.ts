@@ -4,7 +4,7 @@ import { concatStrings, reserveVec } from '../capacity';
 import { normalize } from '../infer';
 import type { Program } from '../items';
 import { UnsupportedAtRun } from '../runtime';
-import { outputStream, shallow, type Type, typeToString } from '../types';
+import { outputStream, shallow, typeToString } from '../types';
 import { decodeUtf8, utf8Bytes, utf8Length } from '../utf8';
 import {
   BufferedWriter,
@@ -12,6 +12,8 @@ import {
   DynValue,
   EnumValue,
   type InputReader,
+  type IoErrorPayload,
+  IoErrorValue,
   IoStream,
   IterValue,
   type Place,
@@ -34,15 +36,6 @@ class OpenOptionsValue {
   truncate = false;
   create = false;
   createNew = false;
-}
-
-/** What an `io::Error` holds: the POSIX code of a file system's failure, or the kind and message the program gave. */
-export interface IoErrorPayload {
-  code?: OsErrorCode;
-  kind: string;
-  message?: string;
-  /** The error it was made from, whose `Debug` its own shows when printed (`MyErr { code: 7 }`, or a string in quotes). */
-  wrapped?: { value: Value; type: Type };
 }
 
 type OsErrorCode = FileSystemErrorCode | 'EBADF';
@@ -145,11 +138,11 @@ export function ioErrorDebug(value: Value, indent: number | undefined): string {
 }
 
 export function ioErrorPayload(value: Value): IoErrorPayload {
-  return (deref(value) as StructValue).fields[0] as unknown as IoErrorPayload;
+  return (deref(value) as IoErrorValue).payload;
 }
 
 function ioError(ctx: NativeContext, payload: IoErrorPayload): Value {
-  return new StructValue(ctx.interp.program.adtDef('IoError'), [payload as unknown as Value]);
+  return new IoErrorValue(ctx.interp.program.adtDef('IoError'), payload);
 }
 
 function attempt(ctx: NativeContext, run: () => Value): Value {
@@ -221,7 +214,7 @@ function reading(ctx: NativeContext, source: Value, read: (reader: InputReader) 
 
 function badDescriptor(program: Program): Value {
   const payload: IoErrorPayload = { code: 'EBADF', kind: OS_ERRORS.EBADF[2] };
-  return new StructValue(program.adtDef('IoError'), [payload as unknown as Value]);
+  return new IoErrorValue(program.adtDef('IoError'), payload);
 }
 
 /**

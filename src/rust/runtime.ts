@@ -14,6 +14,7 @@ import {
   BorrowGuard,
   CellBox,
   CellPlace,
+  ChannelEnd,
   DynValue,
   ElementPlace,
   EntryValue,
@@ -494,6 +495,8 @@ function pushChildren(item: object, stack: unknown[]): void {
     stack.push(item.owner);
   } else if (item instanceof SliceView) {
     stack.push(item.owner);
+  } else if (item instanceof ChannelEnd) {
+    pushAll(stack, item.queue);
   } else if (item instanceof MapValue) {
     for (const [key, value] of item.entries.values()) stack.push(key, value);
   } else if (item instanceof SetValue) {
@@ -501,15 +504,19 @@ function pushChildren(item: object, stack: unknown[]): void {
   } else if (item instanceof DynValue) {
     stack.push(item.value);
   } else if (item instanceof IterValue) {
-    pushAll(stack, item.roots);
-    if (item.stateRoots) pushAll(stack, item.stateRoots());
-    if (item.peeked && item.peekedType) {
-      for (const next of item.peeked) pushOwned(stack, next, item.peekedType);
-    }
+    pushIteratorChildren(item, stack);
   } else if (item instanceof FnValue || item instanceof FutureValue) {
     pushAll(stack, item.roots);
   } else if (item instanceof EntryValue) {
     stack.push(item.map, item.key);
+  }
+}
+
+function pushIteratorChildren(iter: IterValue, stack: unknown[]): void {
+  pushAll(stack, iter.roots);
+  if (iter.stateRoots) pushAll(stack, iter.stateRoots());
+  if (iter.peeked && iter.peekedType) {
+    for (const next of iter.peeked) pushOwned(stack, next, iter.peekedType);
   }
 }
 

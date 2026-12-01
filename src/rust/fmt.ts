@@ -75,6 +75,7 @@ export interface FormatHooks {
   /** Checks the length of a string the formatting builds, and charges for the `written` characters. */
   allocateString(length: number, written?: number): void;
   withActiveBorrows<T>(values: Value[], use: () => T): T;
+  withDebugLock<T>(cell: CellBox, mutable: boolean, render: () => T): T;
 }
 
 export class Formatter {
@@ -427,19 +428,7 @@ export class Formatter {
       }
       case 'Mutex':
       case 'RwLock': {
-        const cell = v as CellBox;
-        const data: DebugPart =
-          lockedText(def.builtin, cell) ?? ((inner, sink) => this.debug(cell.value, t.args[0], spec, inner, sink));
-        return structText(
-          def.builtin,
-          [
-            ['data', data],
-            ['poisoned', (_inner, sink) => emit(String(cell.poisoned), sink)],
-          ],
-          indent,
-          true,
-          write
-        );
+        return this.debugLock(def.builtin, v as CellBox, t.args[0], spec, indent, write);
       }
       case 'ConstPtr':
       case 'MutPtr': {
@@ -567,6 +556,30 @@ export class Formatter {
     const debug = (value: Value, type: Type, inner: number | undefined, sink?: WriteChunk): string =>
       this.debug(value, type, spec, inner, sink);
     return this.hooks.withActiveBorrows([iter], () => iteratorDebug(iter, t.args[0], t.args[1], debug, indent, write));
+  }
+
+  private debugLock(
+    name: 'Mutex' | 'RwLock',
+    cell: CellBox,
+    type: Type,
+    spec: Spec,
+    indent: number | undefined,
+    write?: WriteChunk
+  ): string {
+    const locked = lockedText(name, cell);
+    const data: DebugPart = locked ?? ((inner, sink) => this.debug(cell.value, type, spec, inner, sink));
+    const render = (): string =>
+      structText(
+        name,
+        [
+          ['data', data],
+          ['poisoned', (_inner, sink) => emit(String(cell.poisoned), sink)],
+        ],
+        indent,
+        true,
+        write
+      );
+    return locked ? render() : this.hooks.withDebugLock(cell, name === 'Mutex', render);
   }
 
   private debugUserAdt(

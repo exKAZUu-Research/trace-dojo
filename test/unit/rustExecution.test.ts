@@ -9466,6 +9466,29 @@ fn main() { require_send(async { ${body} }); }`
   );
 }
 
+test('holds a Rust mutex through formatting its protected value', () => {
+  const program = `use std::fmt;
+use std::rc::{Rc, Weak};
+use std::sync::Mutex;
+struct Watch(Weak<Mutex<Option<Watch>>>);
+impl fmt::Debug for Watch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let owner = self.0.upgrade().unwrap();
+        write!(f, "{}", owner.try_lock().is_ok())
+    }
+}
+fn main() {
+    let owner = Rc::new(Mutex::new(None));
+    *owner.lock().unwrap() = Some(Watch(Rc::downgrade(&owner)));
+    println!("{:?}", owner);
+    println!("{}", owner.try_lock().is_ok());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'Mutex { data: Some(false), poisoned: false, .. }\ntrue\n',
+  });
+});
+
 test('diagnoses futures borrowing an async closure’s owned capture before executing it', () => {
   const program = `struct D(String);
 impl D { fn len(&self) -> usize { self.0.len() } }

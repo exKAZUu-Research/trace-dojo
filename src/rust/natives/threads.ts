@@ -1,6 +1,6 @@
 import type { Span } from '../ast';
 import { exactCapacity } from '../capacity';
-import { Deadlock, isProgramPanic, ProcessExit, type RustPanic, UnsupportedAtRun } from '../runtime';
+import { Deadlock, isProgramPanic, ProcessExit, type Runtime, type RustPanic, UnsupportedAtRun } from '../runtime';
 import {
   BorrowGuard,
   CellBox,
@@ -305,13 +305,30 @@ function lock(ctx: NativeContext, target: CellBox, mutable: boolean): Value {
     }
     deadlock(ctx, 'デッドロックしました（ロックを持っているスレッドが、このスレッドを待っています）。');
   }
+  const guard = acquireAvailableLock(ctx.runtime, target, mutable);
+  ctx.runtime.liveGuards.push(guard);
+  return target.poisoned ? err(ctx, poisonError(ctx, guard)) : ok(ctx, guard);
+}
+
+export function withDebugLock<T>(runtime: Runtime, cell: CellBox, mutable: boolean, render: () => T): T {
+  const guard = acquireAvailableLock(runtime, cell, mutable);
+  try {
+    return render();
+  } catch (error) {
+    runtime.noteLeaving(error);
+    throw error;
+  } finally {
+    guard.release();
+  }
+}
+
+function acquireAvailableLock(runtime: Runtime, target: CellBox, mutable: boolean): BorrowGuard {
+  const threads = (runtime.scheduler ??= new Scheduler());
+  const current = threads.running.at(-1) ?? 1;
   target.borrows = mutable ? -1 : target.borrows + 1;
   target.holders.push(current);
   threads.locks.add(target);
-  const { runtime } = ctx;
-  const guard = new BorrowGuard(target, mutable, () => Boolean(runtime.unwinding), current);
-  runtime.liveGuards.push(guard);
-  return target.poisoned ? err(ctx, poisonError(ctx, guard)) : ok(ctx, guard);
+  return new BorrowGuard(target, mutable, () => Boolean(runtime.unwinding), current);
 }
 
 /** A `LockResult` of what a lock holds: `Err` of it in a `PoisonError` once a thread panicked holding the lock. */

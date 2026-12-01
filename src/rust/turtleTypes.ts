@@ -75,13 +75,14 @@ export function nativeArgumentTypes(def: FnDef, args: Type[]): Type[] {
   return types.map((type) => substitute(type, bindings));
 }
 
-const TURTLE_HOLDERS: ReadonlySet<string> = new Set(['Turtle', 'Iter', 'Entry', 'OccupiedEntry']);
+const TURTLE_HOLDERS: ReadonlySet<string> = new Set(['Turtle', 'Iter', 'Entry', 'OccupiedEntry', 'IoError']);
 const GUARD_HOLDERS: ReadonlySet<string> = new Set([
   'Ref',
   'RefMut',
   'MutexGuard',
   'RwLockReadGuard',
   'RwLockWriteGuard',
+  'IoError',
   // An iterator reaches what it iterates, which its type arguments need not name.
   'Iter',
 ]);

@@ -1,6 +1,6 @@
 import { normalize } from './infer';
 import type { Program } from './items';
-import { dropEach, type Frame, MOVED, UNASSIGNED } from './runtime';
+import { dropEach, type Frame, MOVED, type Runtime, UNASSIGNED } from './runtime';
 import { concreteType, typeKey } from './runtimeTypes';
 import { type FnDef, type ImplDef, shallow, substitute, type Type, type TypeParam } from './types';
 import {
@@ -11,13 +11,15 @@ import {
   type ChannelEnd,
   DONE,
   DynValue,
+  EntryValue,
   EnumValue,
   FnValue,
   type FutureValue,
+  IoErrorValue,
   isPlace,
   IterValue,
-  type MapValue,
-  type SetValue,
+  MapValue,
+  SetValue,
   type SharedBox,
   sliceItems,
   StructValue,
@@ -40,6 +42,7 @@ export class Dropper {
   constructor(
     private readonly program: Program,
     private readonly call: Call,
+    private readonly withRoots: Runtime['withRoots'],
     /** The type an `impl Trait` stands for, which is what drops. */
     private readonly reveal: (type: Type) => Type = (type) => type
   ) {
@@ -128,7 +131,7 @@ export class Dropper {
     }
     if (t.kind === 'tuple' || t.kind === 'array') {
       const items = value as Value[];
-      dropEach(items.entries(), ([index, item]) => this.drop(item, t.kind === 'tuple' ? t.elems[index] : t.elem));
+      this.dropParts(items, (index) => (t.kind === 'tuple' ? t.elems[index] : t.elem));
     }
   }
 
@@ -224,7 +227,7 @@ export class Dropper {
       case 'Pin':
       case 'Box': {
         const content = this.concrete(t.args[0]);
-        if (content.kind === 'slice') dropEach(sliceItems(value), (item) => this.drop(item, content.elem));
+        if (content.kind === 'slice') this.dropParts(sliceItems(value), () => content.elem);
         else this.drop(value, content);
         return;
       }
@@ -234,20 +237,12 @@ export class Dropper {
       }
       case 'Vec':
       case 'VecDeque':
-      case 'BinaryHeap': {
-        dropEach(value as Value[], (item) => this.drop(item, t.args[0]));
-        return;
-      }
+      case 'BinaryHeap':
       case 'HashMap':
-      case 'BTreeMap': {
-        dropEach((value as MapValue).entries.snapshot(), (entry) => {
-          dropEach(entry.entries(), ([index, part]) => this.drop(part, t.args[index]));
-        });
-        return;
-      }
+      case 'BTreeMap':
       case 'HashSet':
       case 'BTreeSet': {
-        dropEach((value as SetValue).entries.snapshot(), (item) => this.drop(item, t.args[0]));
+        this.dropCollection(target, t.args);
         return;
       }
       default: {
@@ -256,12 +251,36 @@ export class Dropper {
     }
   }
 
+  private dropCollection(value: Value, args: Type[]): void {
+    if (Array.isArray(value)) this.dropParts(value, () => args[0]);
+    else if (value instanceof MapValue) {
+      const item: Type = { kind: 'tuple', elems: args };
+      this.dropParts(value.entries.snapshot(), () => item);
+    } else if (value instanceof SetValue) this.dropParts(value.entries.snapshot(), () => args[0]);
+  }
+
   private dropFields(target: Value, t: Type & { kind: 'adt' }): void {
+    if (target instanceof EntryValue) {
+      target.releaseKey((key) => this.drop(key, t.args[0]));
+      return;
+    }
+    if (target instanceof IoErrorValue) {
+      const { wrapped } = target.payload;
+      if (wrapped) this.drop(wrapped.value, wrapped.type);
+      return;
+    }
     if (!(target instanceof StructValue) && !(target instanceof EnumValue)) return;
     const variant = t.def.variants[target instanceof EnumValue ? target.variant : 0];
     const subst = argsOf(t);
-    dropEach((variant?.fields ?? []).entries(), ([index, field]) => {
-      this.drop(target.fields[index], substitute(field.type, subst));
+    if (variant) this.dropParts(target.fields, (index) => substitute(variant.fields[index].type, subst));
+  }
+
+  private dropParts(parts: Value[], typeAt: (index: number) => Type): void {
+    this.withRoots(parts, () => {
+      dropEach(parts.entries(), ([index, part]) => {
+        parts[index] = MOVED;
+        this.drop(part, typeAt(index));
+      });
     });
   }
 
@@ -326,6 +345,7 @@ export function dropInTurn(frame: Frame, drops: readonly (() => void)[]): void {
 
 /** The types whose drop counts (an `Rc`'s strong count) or ends a borrow (a `RefCell`'s guard). */
 const COUNTED = new Set([
+  'IoError',
   'Rc',
   'AsyncFuture',
   'JoinHandle',
