@@ -3424,7 +3424,7 @@ export class Compiler extends CoroutineCompiler {
       this.globalScope.names.set(name, { kind: 'global', global, isReference: false });
       return declaredType;
     }
-    let type = declaredType;
+    let type = this.decltypeAutoType(declaredType, declarator, value, name);
     if (type.kind === 'reference') return this.globalReference(name, type, declarator, isConstexpr);
     if (hasAuto(type))
       type = this.deduceAuto(

@@ -1104,6 +1104,10 @@ export const AUTO: Extract<Type, { kind: 'class' }> = classType(new ClassInfo('a
 /** `decltype(auto)`, which deduces what `decltype` gives for its initializer. */
 export const DECLTYPE_AUTO: Extract<Type, { kind: 'class' }> = classType(new ClassInfo('decltype(auto)', 'class'));
 
+export function isDecltypeAuto(type: Type): boolean {
+  return type.kind === 'class' && type.cls === DECLTYPE_AUTO.cls;
+}
+
 export function isAuto(type: Type): boolean {
   return type.kind === 'class' && (type.cls === AUTO.cls || type.cls === DECLTYPE_AUTO.cls);
 }

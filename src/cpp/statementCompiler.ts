@@ -1,6 +1,6 @@
 import { promote } from '../c/types';
 import { isBaseAccessible } from './access';
-import { AUTO, type Declared, DECLTYPE_AUTO, hasAuto, isAuto } from './compilerBase';
+import { AUTO, type Declared, hasAuto, isAuto, isDecltypeAuto } from './compilerBase';
 import { convertArithmetic, permitsQualificationConversion } from './conversions';
 import { CppException, CppRuntimeError } from './errors';
 import {
@@ -421,7 +421,9 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     for (const declarator of declarators) {
       const { exec, hasInitializer, createsObject, deduced, type } = isStatic
         ? this.staticDeclarator(base, declarator, node)
-        : this.localDeclarator(base, declarator, node);
+        : isDecltypeAuto(base)
+          ? this.withSharedClosures(() => this.localDeclarator(base, declarator, node))
+          : this.localDeclarator(base, declarator, node);
       firstDeduced = this.checkAutoDeduction(firstDeduced, deduced, declarator.row);
       parts.push(exec);
       if (hasInitializer || (type && !hasVacuousInitialization(type))) canEnter = false;
@@ -489,7 +491,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       return this.error(declarator.row, `${name} の宣言に :: は書けません。`);
     this.checkRedeclaration(name, declarator.row);
     const value = declarator.type === 'init_declarator' ? fieldOf(declarator, 'value') : undefined;
-    let type = declared.type;
+    let type = this.decltypeAutoType(declared.type, declarator, value, name);
     if (type.kind === 'reference') return this.referenceDeclarator(name, type, declarator);
     if (type.kind === 'void') return this.error(declarator.row, `void 型の変数 ${name} は作れません。`);
     if (type.kind === 'array' && type.variableLength) return this.variableLengthArray(name, type, value, declarator);
@@ -632,6 +634,11 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     if (value?.type === 'initializer_list' && value.children.length > 0 && hasToken(declarator, '=')) {
       this.unsupported(declarator.row, 'std::initializer_list（auto x = {1, 2}; など）');
     }
+  }
+
+  /** The type a variable declared `decltype(auto)` has: `decltype` of its initializer (C++20 [dcl.type.auto.deduct]). */
+  protected decltypeAutoType(declared: Type, declarator: Syntax, value: Syntax | undefined, name: string): Type {
+    return isDecltypeAuto(declared) ? this.decltypeOf(this.autoInitializer(declarator, value, name)) : declared;
   }
 
   protected autoInitializer(declarator: Syntax, value: Syntax | undefined, name: string): Syntax {
@@ -994,7 +1001,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     if (declared.function) this.unsupported(row, '関数の中での関数の宣言');
     this.checkRedeclaration(name, row);
     const value = declarator.type === 'init_declarator' ? fieldOf(declarator, 'value') : undefined;
-    let type: Type = declared.type;
+    let type = this.decltypeAutoType(declared.type, declarator, value, name);
     const reference = type.kind === 'reference' ? this.bindReference(name, type, declarator) : undefined;
     if (reference) type = reference.type;
     else if (hasAuto(type)) {
@@ -1800,7 +1807,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
    * `decltype(auto)` as `decltype` of the returned expression.
    */
   private deducedReturnType(declared: Type, value: Expr, node: Syntax, row: number): Type {
-    if (declared.kind === 'class' && declared.cls === DECLTYPE_AUTO.cls) {
+    if (isDecltypeAuto(declared)) {
       if (node.type === 'identifier' || node.type === 'qualified_identifier' || node.type === 'field_expression')
         return this.decltypeOf(node);
       return this.decltypeOfValue(value);

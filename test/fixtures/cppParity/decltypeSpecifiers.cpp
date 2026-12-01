@@ -18,4 +18,12 @@ int main() {
   decltype(auto) a = x;
   std::cout << x << " " << y << " " << z << " " << f / 3 << " " << n << " " << gi << " " << a << " " << twice(4) << "\n";
   std::cout << sizeof(decltype(p)) << " " << sizeof(decltype(f)) << "\n";
+  int& alias = v[0];
+  decltype(auto) same = alias;
+  decltype(auto) parenthesized = (n);
+  decltype(auto) copy = n;
+  same = 40;
+  parenthesized = 50;
+  copy = 60;
+  std::cout << v[0] << " " << n << "\n";
 }
