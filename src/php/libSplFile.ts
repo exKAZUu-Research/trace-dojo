@@ -394,7 +394,7 @@ const fileMethods: NativeMethod[] = [
       return !file.stream.eof;
     },
   },
-  ...['fgets(): string', 'getCurrentLine(): string', '__toString(): string'].map((signature): NativeMethod => ({
+  ...['fgets(): string', 'getCurrentLine(): string'].map((signature): NativeMethod => ({
     signature,
     impl: ({ thisObj }) => {
       const file = fileOf(thisObj);
@@ -402,6 +402,14 @@ const fileMethods: NativeMethod[] = [
       return file.line ?? '';
     },
   })),
+  {
+    signature: '__toString(): string',
+    impl: ({ thisObj }) => {
+      const file = fileOf(thisObj);
+      if (file.line === undefined && file.value === undefined) readLineSkipping(thisObj, stateOf(thisObj), file, true);
+      return file.line ?? '';
+    },
+  },
   {
     signature: 'current(): string|array|false',
     impl: ({ thisObj }) => {
