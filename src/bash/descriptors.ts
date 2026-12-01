@@ -14,6 +14,8 @@ export interface OpenFile {
   readonly input?: TextReader;
   /** The absolute path of the file it opened, which file tests on `/dev/fd/N` examine. */
   readonly path?: string;
+  /** Whether it is an end of a pipe, which `-p` finds. */
+  readonly pipe?: boolean;
 }
 
 /** Writing to a descriptor that is closed or open only for reading, which Bash reports as `Bad file descriptor`. */

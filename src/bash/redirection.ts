@@ -83,7 +83,8 @@ function openRedirectTarget(
     case 'text': {
       const text = shell.expander.expandString(redirect.body);
       return {
-        file: { input: shell.runtime.io.textReader(redirect.appendsNewline ? `${text}\n` : text) },
+        // Bash 5.3 passes a here-document or here-string through a pipe.
+        file: { input: shell.runtime.io.textReader(redirect.appendsNewline ? `${text}\n` : text), pipe: true },
         withStandardError: false,
       };
     }
