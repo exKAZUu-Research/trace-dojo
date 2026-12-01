@@ -9481,6 +9481,22 @@ fn main() {}`;
   expect(executeProgram('rust', program.replace('Unsupported', 'Debug')).kind).toBe('executed');
 });
 
+test('validates complete Rust configuration predicates before selecting a branch', () => {
+  const program = `#[cfg(all(debug_assertions,),)]
+#[cfg_attr(debug_assertions, inline,)]
+fn selected() -> bool { cfg!(any(false, not(false,),),) }
+fn main() { println!("{}", selected()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\n' });
+  for (const [original, malformed] of [
+    ['all(debug_assertions,)', 'all(debug_assertions,,)'],
+    ['cfg_attr(debug_assertions,', 'cfg_attr(debug_assertions test,'],
+    ['any(false, not(false,),)', 'any(debug_assertions, feature = "on" extra)'],
+    ['any(false, not(false,),)', 'debug_assertions test'],
+  ]) {
+    expect(executeProgram('rust', program.replace(original, malformed))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('cfg_attr can exclude an item before its other attributes are validated', () => {
   const program = `#[path = "release.rs"]
 #[cfg_attr(debug_assertions, cfg(any()))]

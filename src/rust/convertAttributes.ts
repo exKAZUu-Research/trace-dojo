@@ -287,7 +287,7 @@ export class AttributeReader {
       }
       case 'cfg': {
         if (!args) syntaxError(span, '#[cfg] には条件を書いてください（#[cfg(test)] など）。');
-        return this.condition(cfgTokens(args), span);
+        return this.cfgMacro(args, span);
       }
       case 'test': {
         // A program built without `--test` leaves out its tests.
@@ -361,9 +361,10 @@ export class AttributeReader {
     const tokens = args ? cfgTokens(args) : [];
     const comma = topLevelComma(tokens);
     if (comma === -1) syntaxError(span, '#[cfg_attr] には、条件と属性を書いてください。');
-    if (!this.condition(tokens.slice(0, comma), span)) return [];
+    const parts = splitTopLevel(tokens.slice(comma + 1), span);
+    if (!cfgCondition(tokens.slice(0, comma), span)) return [];
     // Each attribute after the condition applies, as its own `#[...]` (`#[cfg_attr(test, derive(Debug), allow(x))]`).
-    return splitTopLevel(tokens.slice(comma + 1)).flatMap((part) => {
+    return parts.flatMap((part) => {
       const text = args!.text.slice(
         part[0].startIndex - args!.startIndex,
         (part.at(-1) as Node).endIndex - args!.startIndex
@@ -373,41 +374,42 @@ export class AttributeReader {
   }
 
   cfgMacro(tree: Node, span: Span): boolean {
-    return this.condition(cfgTokens(tree), span);
+    const parts = splitTopLevel(cfgTokens(tree), span);
+    if (parts.length !== 1) invalidCfg(span);
+    return cfgCondition(parts[0], span);
   }
+}
 
-  /** Evaluates a `cfg` predicate as rustc does for a debug build without tests or features. */
-  private condition(tokens: Node[], span: Span): boolean {
-    // An unstable or target-dependent name is refused wherever it is in the predicate, also in a part `all` or `any`
-    // need not evaluate.
-    const names = tokens
-      .flatMap((token) => (token.type === 'token_tree' ? token.descendantsOfType('identifier') : [token]))
-      .filter((token) => token.type === 'identifier');
-    const unstable = names.find((token) => UNSTABLE_CFGS.has(token.text));
-    if (unstable) syntaxError(span, `cfg(${unstable.text}) は、不安定な機能なので使えません（E0658）。`);
-    const target = names.find((token) => TARGET_OPTIONS.has(token.text));
-    if (target) unavailable(span, `OS や CPU によって変わる条件（cfg(${target.text})）`);
-    const [head, second, third] = tokens;
-    if (head?.type === 'boolean_literal' && tokens.length === 1) return head.text === 'true';
-    if (head?.type !== 'identifier') syntaxError(span, '#[cfg] の条件の書き方に誤りがあります。');
-    const name = head.text;
-    if (second?.type === 'token_tree') return this.combined(name, splitTopLevel(cfgTokens(second)), span);
-    if (second?.type === '=') {
-      if (!isCfgString(third)) syntaxError(span, 'cfg の条件の値は文字列で書いてください。');
-      return false;
-    }
-    return name === 'debug_assertions';
+function cfgCondition(tokens: Node[], span: Span): boolean {
+  const [head, second, third] = tokens;
+  if (head?.type === 'boolean_literal' && tokens.length === 1) return head.text === 'true';
+  if (head?.type !== 'identifier') invalidCfg(span);
+  const name = head.text;
+  if (UNSTABLE_CFGS.has(name)) syntaxError(span, `cfg(${name}) は、不安定な機能なので使えません（E0658）。`);
+  if (TARGET_OPTIONS.has(name)) unavailable(span, `OS や CPU によって変わる条件（cfg(${name})）`);
+  if (tokens.length === 1) return name === 'debug_assertions';
+  if (tokens.length === 2 && second.type === 'token_tree' && second.firstChild?.type === '(') {
+    return combinedCfg(name, splitTopLevel(cfgTokens(second), span), span);
   }
+  if (second.type !== '=' || tokens.length !== 3) invalidCfg(span);
+  if (!isCfgString(third)) syntaxError(span, 'cfg の条件の値は文字列で書いてください。');
+  return false;
+}
 
-  private combined(name: string, parts: Node[][], span: Span): boolean {
-    if (name === 'not') {
-      if (parts.length !== 1) syntaxError(span, 'cfg の not には、条件を1つ書いてください。');
-      return !this.condition(parts[0], span);
-    }
-    if (name === 'all') return parts.every((part) => this.condition(part, span));
-    if (name === 'any') return parts.some((part) => this.condition(part, span));
-    return syntaxError(span, `cfg の条件 ${name}(...) はありません。`);
+function combinedCfg(name: string, parts: Node[][], span: Span): boolean {
+  // rustc validates every operand, including those after the result of all() or any() is known.
+  const values = parts.map((part) => cfgCondition(part, span));
+  if (name === 'not') {
+    if (values.length !== 1) syntaxError(span, 'cfg の not には、条件を1つ書いてください。');
+    return !values[0];
   }
+  if (name === 'all') return values.every(Boolean);
+  if (name === 'any') return values.some(Boolean);
+  return syntaxError(span, `cfg の条件 ${name}(...) はありません。`);
+}
+
+function invalidCfg(span: Span): never {
+  return syntaxError(span, '#[cfg] の条件の書き方に誤りがあります。');
 }
 
 function isCfgString(value: Node | undefined): boolean {
@@ -425,13 +427,17 @@ function topLevelComma(tokens: Node[]): number {
   return tokens.findIndex((token) => token.type === ',');
 }
 
-function splitTopLevel(tokens: Node[]): Node[][] {
+function splitTopLevel(tokens: Node[], span: Span): Node[][] {
   const parts: Node[][] = [[]];
   for (const token of tokens) {
-    if (token.type === ',') parts.push([]);
-    else parts.at(-1)!.push(token);
+    const part = parts.at(-1)!;
+    if (token.type === ',') {
+      if (part.length === 0) invalidCfg(span);
+      parts.push([]);
+    } else part.push(token);
   }
-  return parts.filter((part) => part.length > 0);
+  if (parts.at(-1)!.length === 0) parts.pop();
+  return parts;
 }
 
 /** An attribute's argument tokens without comments, which the attribute's reader has checked for doc comments. */
