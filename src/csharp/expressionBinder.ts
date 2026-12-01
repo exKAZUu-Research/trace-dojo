@@ -1139,6 +1139,23 @@ export abstract class ExpressionBinder extends LambdaBinder {
 
   protected reportConditionalWithoutType(node: Expression): void {
     const parts = this.conditionalParts.get(node);
+    const [whenTrue, whenFalse] = [parts?.whenTrue, parts?.whenFalse];
+    // Branches that each convert to the other's type have no best of the two (CS0172), unlike ones that do not.
+    if (
+      whenTrue &&
+      whenFalse &&
+      whenTrue.kind !== 'unbound' &&
+      whenFalse.kind !== 'unbound' &&
+      this.implicitConversionOf(whenTrue, whenFalse.type) !== undefined &&
+      this.implicitConversionOf(whenFalse, whenTrue.type) !== undefined
+    ) {
+      this.error(
+        node,
+        'CS0172',
+        `'${branchTypeText(whenTrue)}' と '${branchTypeText(whenFalse)}' が暗黙的に変換し合うため、条件式の型がわかりません`
+      );
+      return;
+    }
     this.error(
       node,
       'CS0173',
@@ -1164,19 +1181,17 @@ export abstract class ExpressionBinder extends LambdaBinder {
       // `cond ? 1 : null` has no common type among its operands' types, but converts both to `int?` as a target.
       return undefined;
     }
+    // The unique candidate that every other converts to implicitly, a user-defined conversion included (C# spec
+    // §12.6.3.15), or among candidates identical up to tuple names or dynamic, the first.
+    const converts = (from: Type, to: Type): boolean =>
+      this.implicitConversionOf({ kind: 'compoundOperand', type: from, row: 0 }, to) !== undefined;
     const best = viable.filter((candidate) =>
-      viable.every(
-        (other) =>
-          other === candidate ||
-          this.conversions.implicit(candidate, other) === undefined ||
-          this.conversions.implicit(other, candidate) !== undefined
-      )
+      viable.every((other) => other === candidate || converts(other, candidate))
     );
-    if (best.length > 0)
-      return (
-        best.find((candidate) => viable.every((other) => this.conversions.implicit(other, candidate) !== undefined)) ??
-        best[0]
-      );
+    if (best.length === 1) return best[0];
+    const isStandardBothWays = (a: Type, b: Type): boolean =>
+      this.conversions.implicit(a, b) !== undefined && this.conversions.implicit(b, a) !== undefined;
+    if (best.length > 1 && best.every((candidate) => isStandardBothWays(candidate, best[0]))) return best[0];
     return undefined;
   }
 
