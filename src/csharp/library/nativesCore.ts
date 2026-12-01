@@ -83,6 +83,7 @@ import {
 } from './numberParsing';
 import {
   arrayValues,
+  checkComparedType,
   evaluatorOf,
   fail,
   failNegative,
@@ -458,12 +459,7 @@ for (const [name, special] of INTEGRAL) {
     [`${prefix}.GetHashCode`]: (_call: NativeCall, receiver: Value) => primitiveHash(unboxed(receiver)) ?? 0,
     [`${prefix}.CompareTo`]: (_call: NativeCall, receiver: Value, [other]: Value[]) => {
       if (other === undefined) return 1;
-      // `CompareTo(object)` receives a box, which must hold the same type; `CompareTo(int)` receives the number.
-      const isSameType =
-        other instanceof CsBox
-          ? specialOf(other.type) === special
-          : typeof other !== 'object' && typeof other !== 'string';
-      if (!isSameType) fail('System.ArgumentException', `Object must be of type ${name}.`);
+      checkComparedType(other as Value, special, name);
       const a = toBig(receiver);
       const b = toBig(other);
       // The types narrower than int return the difference, as .NET's `m_value - value`; the others the sign.
@@ -583,9 +579,7 @@ for (const [name, special] of [
     [`${prefix}.GetHashCode`]: (_call, receiver) => floatHash(unboxed(receiver) as number, special === 'float'),
     [`${prefix}.CompareTo`]: (_call, receiver, [other]) => {
       if (other === undefined) return 1;
-      // `CompareTo(object)` receives a box, which must hold the same type; `CompareTo(double)` receives the number.
-      if (other instanceof CsBox && specialOf(other.type) !== special)
-        fail('System.ArgumentException', `Object must be of type ${name}.`);
+      checkComparedType(other as Value, special, name);
       const a = unboxed(receiver) as number;
       const b = unboxed(other as Value) as number;
       if (Number.isNaN(a)) return Number.isNaN(b) ? 0 : -1;
@@ -634,6 +628,7 @@ defineNatives({
   'System.Boolean.GetHashCode': (_call, receiver) => (unboxed(receiver) ? 1 : 0),
   'System.Boolean.CompareTo': (_call, receiver, [other]) => {
     if (other === undefined) return 1;
+    checkComparedType(other as Value, 'bool', 'Boolean');
     const a = unboxed(receiver) as boolean;
     const b = unboxed(other as Value) as boolean;
     return a === b ? 0 : a ? 1 : -1;

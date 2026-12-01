@@ -360,3 +360,13 @@ export function dictionaryKeyText(call: NativeCall, key: Value, keyType: Type): 
     return call.frame.runtime.displayIdentity(key);
   return textOf(call, key, keyType);
 }
+
+/**
+ * Rejects the argument of a primitive's `CompareTo(object)` that is not of its type, as .NET's ArgumentException does:
+ * the object overload receives a box or a reference, and the typed overload the bare value, which always passes.
+ */
+export function checkComparedType(other: Value, special: SpecialType, name: string): void {
+  const isSameType =
+    other instanceof CsBox ? specialOf(other.type) === special : typeof other !== 'object' && typeof other !== 'string';
+  if (!isSameType) fail('System.ArgumentException', `Object must be of type ${name}.`);
+}

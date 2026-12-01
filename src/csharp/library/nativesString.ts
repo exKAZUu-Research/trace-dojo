@@ -43,6 +43,7 @@ import { compositeFormat } from './nativesCore';
 import {
   arrayValues,
   chargeElements,
+  checkComparedType,
   evaluatorOf,
   fail,
   failGreater,
@@ -995,8 +996,11 @@ defineNatives({
     const code = unboxed(receiver) as number;
     return code | (code << 16);
   },
-  [`${CHAR}.CompareTo`]: (_call, receiver, [other]) =>
-    other === undefined ? 1 : (unboxed(receiver) as number) - (unboxed(other as Value) as number),
+  [`${CHAR}.CompareTo`]: (_call, receiver, [other]) => {
+    if (other === undefined) return 1;
+    checkComparedType(other as Value, 'char', 'Char');
+    return (unboxed(receiver) as number) - (unboxed(other as Value) as number);
+  },
   [`${CHAR}.IsDigit`]: charTest((char) => /\p{Nd}/u.test(char)),
   [`${CHAR}.IsLetter`]: charTest((char) => /\p{L}/u.test(char)),
   [`${CHAR}.IsLetterOrDigit`]: charTest((char) => /[\p{L}\p{Nd}]/u.test(char)),
