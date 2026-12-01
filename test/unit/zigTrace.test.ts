@@ -594,7 +594,7 @@ test('compile-time block traces refresh aggregate-held aliases through calls and
       change(&bytes);
     }
     const result: u8 = comptime outer: {
-      bytes[1] = 'x';
+      @memset(bytes[1..], 'x');
       break :outer 7;
     };
     _ = .{bytes, holder, result};

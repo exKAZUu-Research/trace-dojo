@@ -947,6 +947,13 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
           frame.runtime.spend(cost * 2);
           storeInto(out.slots, out.start + index, value);
         }
+        frame.runtime.comptimeTrace?.store(
+          frame,
+          new Pointer(out.slots, out.start),
+          undefined,
+          expression,
+          expression.row
+        );
         return;
       },
       expression
@@ -975,6 +982,14 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
           frame.runtime.spend(cost * 2);
           storeInto(out.slots, out.start + index, filler);
         }
+        if (out.length > 0n)
+          frame.runtime.comptimeTrace?.store(
+            frame,
+            new Pointer(out.slots, out.start),
+            undefined,
+            expression,
+            expression.row
+          );
         return;
       },
       expression
