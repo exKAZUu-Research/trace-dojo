@@ -9478,6 +9478,17 @@ fn main() { println!("{} {}", patterns!(Some(_)), literals!(3)); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2 4\n' });
 });
 
+test('match guard chains see a macro binding after a nested open-ended for header', () => {
+  const program = `macro_rules! read { () => {
+    match () {
+        _ if let n = for _ in 1usize.. { break; } && { let _ = n; true } => 1,
+        _ => 0,
+    }
+}; }
+fn main() { println!("{}", read!()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
 test('open-ended ranges in comma-free macro for arms end at the body brace', () => {
   const program = `fn n() { println!("fallback"); }
 macro_rules! read { ($value:expr) => {

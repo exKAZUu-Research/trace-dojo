@@ -97,7 +97,8 @@ function conditionEnd(
     budget?.spend();
     const text = leafText(tokens[at]);
     if (isBrace(tokens[at])) {
-      if (conditionOperand(tokens, start + 1, at, armArrow, budget)) continue;
+      const beforeBody = open > 0 || armArrow === undefined;
+      if (conditionOperand(tokens, start + 1, at, beforeBody, budget)) continue;
       if (open > 0) open--;
       else if (armArrow === undefined) return at;
     } else if (text && SCRUTINEE_BLOCK_WORDS.has(text)) {
@@ -113,10 +114,10 @@ function conditionOperand(
   tokens: Token[],
   start: number,
   at: number,
-  armArrow: number | undefined,
+  beforeBody: boolean,
   budget?: ExecutionBudget
 ): boolean {
-  if (armArrow === undefined && leafText(tokens[at - 1]) === '..') return false;
+  if (beforeBody && leafText(tokens[at - 1]) === '..') return false;
   return startsOperand(tokens, start, at, budget);
 }
 
