@@ -3552,6 +3552,23 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 3\n' });
 });
 
+test('Rust rejects unsupported error-level lint changes at the attribute', () => {
+  for (const level of ['deny', 'forbid']) {
+    const program = `#![${level}(unused_must_use)]
+fn main() { std::fs::write("note", "hi"); }`;
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        expect.objectContaining({ row: 0, message: expect.stringContaining('この採点環境では使えません') }),
+      ],
+    });
+  }
+  const allowed = `#![warn(unused_must_use)]
+#![deny(arithmetic_overflow, clippy::pedantic, reason = "checked")]
+fn main() { println!("ok"); }`;
+  expect(executeProgram('rust', allowed)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+});
+
 test('reports a Rust three-dot range as a compile error', () => {
   expect(executeProgram('rust', rustMain('for value in 0...3 { println!("{}", value); }'))).toMatchObject({
     kind: 'compileError',

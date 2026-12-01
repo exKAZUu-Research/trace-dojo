@@ -317,7 +317,7 @@ export class AttributeReader {
       case 'expect':
       case 'deny':
       case 'forbid': {
-        this.readLintLevel(node, name, args);
+        this.readLintLevel(name, args);
         return true;
       }
       case 'macro_export':
@@ -339,16 +339,15 @@ export class AttributeReader {
     }
   }
 
-  private readLintLevel(node: Node, level: string, args: Node | null): void {
+  private readLintLevel(level: string, args: Node | null): void {
     const deny = level === 'deny' || level === 'forbid';
     const tokens = args ? cfgTokens(args) : [];
     for (const [index, lint] of tokens.entries()) {
-      if (tokens[index - 1]?.type === '::' || tokens[index + 1]?.type === '::') continue;
-      if (deny && lint.text === 'unsafe_code') {
-        unavailable(this.span(node), `unsafe のコードを禁じる属性（#[${level}(unsafe_code)]）`);
-      }
-      if (!deny && DENIED_CONST_LINTS.has(lint.text)) {
-        unavailable(this.span(lint), `定数の検査レベルを変更する属性（#[${level}(${lint.text})]）`);
+      if (lint.type !== 'identifier' || tokens[index - 1]?.type === '::') continue;
+      const next = tokens[index + 1]?.type;
+      if (next === '::' || next === '=') continue;
+      if (deny !== DENIED_CONST_LINTS.has(lint.text)) {
+        unavailable(this.span(lint), `lint の検査レベルを変更する属性（#[${level}(${lint.text})]）`);
       }
     }
   }
