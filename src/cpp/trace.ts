@@ -88,9 +88,10 @@ class Snapshotter {
       if (field.owner.isLibrarySource) continue;
       const scalar = this.scalarOf(self.values[field.index], field.type);
       if (scalar === NOT_SCALAR || scalar === undefined) continue;
-      if (field.name === '\0this') continue;
+      const shown = shownFieldName(field.name);
+      if (shown === undefined) continue;
       // A lambda's captures show as the variables they capture.
-      const name = owner.isLambda ? field.name.replace(/^\0capture /, '') : `this->${field.name}`;
+      const name = owner.isLambda ? shown : `this->${shown}`;
       this.take(NODE_COST + name.length);
       variables.vars[name] = scalar;
     }
@@ -168,14 +169,37 @@ class Snapshotter {
       };
     }
     const entries = this.messageEntries(value);
+    this.addFieldEntries(entries, value, cls, seen);
+    return { kind: 'object', entries };
+  }
+
+  /**
+   * Adds the fields of an object under the names a program gives them: a capture as the captured name, and the members
+   * of a base or anonymous member subobject as the object's own.
+   */
+  private addFieldEntries(
+    entries: Record<string, DisplayNode>,
+    value: CObject,
+    cls: ClassInfo,
+    seen: Set<unknown>
+  ): void {
     for (const field of cls.fields) {
       if (field.owner.isLibrarySource) continue;
-      const node = this.nodeOf(value.values[field.index], field.type, seen);
+      const item = value.values[field.index];
+      if (SUBOBJECT_FIELD.test(field.name)) {
+        if (item instanceof CObject && !item.cls.isLibrarySource && !seen.has(item)) {
+          seen.add(item);
+          this.addFieldEntries(entries, item, item.cls, seen);
+        }
+        continue;
+      }
+      const name = shownFieldName(field.name);
+      if (name === undefined) continue;
+      const node = this.nodeOf(item, field.type, seen);
       if (!node) continue;
-      this.take(field.name.length);
-      entries[field.name] = node;
+      this.take(name.length);
+      entries[name] = node;
     }
-    return { kind: 'object', entries };
   }
 
   private messageEntries(value: CObject): Record<string, DisplayNode> {
@@ -351,6 +375,15 @@ function activeLocals(frame: Frame, hidesArgs: boolean): Map<string, { slot: Sto
     if (slot !== undefined) locals.set(local.name, { slot, type: local.type });
   }
   return locals;
+}
+
+/** The fields that hold a base class's or an anonymous member's subobject, whose members a trace shows in its place. */
+const SUBOBJECT_FIELD = /^\0(?:base |virtual base |anonymous#)/;
+
+/** The name a trace shows a field under, or undefined for the compiler's own fields (such as a closure's `this`). */
+function shownFieldName(name: string): string | undefined {
+  if (name.startsWith('\0capture ')) return name.slice('\0capture '.length);
+  return name.startsWith('\0') ? undefined : name;
 }
 
 /** The value of an object's member of a name, the last one of that name its class has. */
