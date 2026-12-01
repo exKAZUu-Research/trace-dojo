@@ -2,6 +2,7 @@
 #include <optional>
 #include <iostream>
 #include <functional>
+#include <map>
 #include <vector>
 #include <algorithm>
 #include <string>
@@ -58,4 +59,9 @@ int main() {
   std::function<long(long)> emptyLong;
   std::function<int(int)> fromEmpty = emptyLong;
   std::cout << static_cast<bool>(fromEmpty) << "\n";
+  std::map<int, std::function<int()>> handlers;
+  handlers.emplace(1, [] { return 7; });
+  std::vector<std::function<int()>> callbacks;
+  callbacks.emplace_back([] { return 8; });
+  std::cout << handlers[1]() << callbacks[0]() << "\n";
 }

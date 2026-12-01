@@ -2719,20 +2719,9 @@ export class Compiler extends CoroutineCompiler {
     if (this.defersBodies && this.defersBody(fn)) {
       // The body compiles where the program uses it, but sees the names of where it was defined, so a library body
       // never sees the program's `using namespace std;`.
-      // The body compiles with its own class's access, not that of the library code that first uses it.
-      const defined = {
-        memberClass: this.memberClass,
-        namespace: this.namespace,
-        usesStd: this.usesStd,
-        usingLibraryAccess: false,
-      };
+      const defined = { memberClass: this.memberClass, namespace: this.namespace, usesStd: this.usesStd };
       fn.lazyCompile = () => {
-        const saved = {
-          memberClass: this.memberClass,
-          namespace: this.namespace,
-          usesStd: this.usesStd,
-          usingLibraryAccess: this.usingLibraryAccess,
-        };
+        const saved = { memberClass: this.memberClass, namespace: this.namespace, usesStd: this.usesStd };
         Object.assign(this, defined);
         try {
           this.compileFunctionBody(fn, node);
@@ -3351,19 +3340,23 @@ export class Compiler extends CoroutineCompiler {
   }
 
   private compileFunctionBody(fn: FunctionInfo, node: Syntax): void {
-    // A function's body sees the names of the namespace it is a member of and of its template's parameters.
+    // A function's body sees the names of the namespace it is a member of and of its template's parameters, and
+    // the access of its own class, even when library code instantiates it (`std::function`'s constructor template).
     const savedNamespace = this.namespace;
     const savedTemplates = this.templateScopes;
     const savedDefers = this.defersBodies;
+    const savedLibraryAccess = this.usingLibraryAccess;
     this.namespace = fn.namespace ?? bodyNamespace(fn.owner);
     this.templateScopes = fn.templateScopes ?? fn.owner?.templateScopes ?? [];
     this.defersBodies = false;
+    this.usingLibraryAccess = false;
     try {
       this.compileFunctionBodyIn(fn, node);
     } finally {
       this.namespace = savedNamespace;
       this.templateScopes = savedTemplates;
       this.defersBodies = savedDefers;
+      this.usingLibraryAccess = savedLibraryAccess;
     }
   }
 
