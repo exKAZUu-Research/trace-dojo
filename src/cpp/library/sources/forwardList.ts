@@ -104,6 +104,14 @@ public:
     if (values.size() == 0) return position == __items.cend() ? __items.end() : std::prev(first);
     return std::next(__items.insert(first, values.begin(), values.end()), static_cast<long>(values.size()) - 1);
   }
+  template <class It>
+    requires(!is_integral_v<It>)
+  iterator insert_after(const_iterator position, It first, It last) {
+    iterator at = __after(position);
+    iterator inserted = position == __items.cend() ? __items.end() : std::prev(at);
+    for (; first != last; ++first) inserted = __items.insert(at, *first);
+    return inserted;
+  }
   template <class... Args>
   iterator emplace_after(const_iterator position, Args&&... args) {
     return __items.emplace(__after(position), std::forward<Args>(args)...);
@@ -119,6 +127,18 @@ public:
   }
   void splice_after(const_iterator position, forward_list&& other) {
     __items.splice(__after(position), other.__items);
+  }
+  void splice_after(const_iterator position, forward_list& other, const_iterator it) {
+    __items.splice(__after(position), other.__items, other.__after(it));
+  }
+  void splice_after(const_iterator position, forward_list&& other, const_iterator it) {
+    __items.splice(__after(position), other.__items, other.__after(it));
+  }
+  void splice_after(const_iterator position, forward_list& other, const_iterator first, const_iterator last) {
+    __items.splice(__after(position), other.__items, other.__after(first), last);
+  }
+  void splice_after(const_iterator position, forward_list&& other, const_iterator first, const_iterator last) {
+    __items.splice(__after(position), other.__items, other.__after(first), last);
   }
 
   unsigned long remove(const T& value) { return __items.remove(value); }

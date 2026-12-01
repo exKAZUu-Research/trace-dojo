@@ -47,4 +47,12 @@ int main() {
   valued.resize(4, Valued(6));
   for (const auto& item : valued) std::cout << item.v;
   std::cout << "\n";
+  int extra[] = {7, 8};
+  auto last = a.insert_after(a.before_begin(), extra, extra + 2);
+  b.splice_after(b.begin(), a, a.begin());
+  b.splice_after(b.before_begin(), a, a.begin(), a.end());
+  for (int x : a) std::cout << x;
+  std::cout << " ";
+  for (int x : b) std::cout << x;
+  std::cout << " " << *last << "\n";
 }
