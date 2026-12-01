@@ -70,6 +70,8 @@ export class MemoryBlock {
   readonly elementSize: number;
 
   constructor(
+    /** The storage the block lies in, which rebuilds a pointer from the bytes of one stored in the block. */
+    readonly memory: PointerMemory,
     /** The block's virtual address, which pointer-to-integer casts and comparisons across blocks use. */
     readonly base: bigint,
     readonly elementType: Type,
@@ -128,7 +130,7 @@ export class PointerMemory {
   }
 
   allocate(parts: BlockParts): MemoryBlock {
-    const block = new MemoryBlock(this.next, parts.elementType, parts.length, parts.get, parts.set);
+    const block = new MemoryBlock(this, this.next, parts.elementType, parts.length, parts.get, parts.set);
     // Blocks lie apart, aligned to 16 bytes, so that no pointer of one points into another.
     this.next += BigInt(Math.ceil((block.byteLength + 16) / 16) * 16);
     this.blocks.push(block);
@@ -159,8 +161,9 @@ export function readAt(pointer: CsPointer, type: Type): Value {
   const { block, index, inner } = locate(pointer, sizeOf(type));
   const element = block.get(index);
   if (inner === 0 && sameType(type, block.elementType)) return element;
-  if (inner + sizeOf(type) <= block.elementSize) return readWithin(element, block.elementType, inner, type);
-  return decode(spanBytes(block, pointer.offset, sizeOf(type)), type);
+  if (inner + sizeOf(type) <= block.elementSize)
+    return readWithin(element, block.elementType, inner, type, block.memory);
+  return decode(spanBytes(block, pointer.offset, sizeOf(type)), type, block.memory);
 }
 
 /** Writes a value of a type at a pointer, into a struct's field in place or over the bytes stored there. */
@@ -172,7 +175,7 @@ export function writeAt(pointer: CsPointer, type: Type, value: Value): void {
     return;
   }
   if (inner + sizeOf(type) <= block.elementSize) {
-    block.set(index, writeWithin(block.get(index), block.elementType, inner, type, value));
+    block.set(index, writeWithin(block.get(index), block.elementType, inner, type, value, block.memory));
     return;
   }
   const bytes = encode(value, type);
@@ -183,7 +186,7 @@ export function writeAt(pointer: CsPointer, type: Type, value: Value): void {
     const count = Math.min(block.elementSize - start, bytes.length - at);
     const old = encode(block.get(elementIndex), block.elementType);
     old.set(bytes.subarray(at, at + count), start);
-    block.set(elementIndex, decode(old, block.elementType));
+    block.set(elementIndex, decode(old, block.elementType, block.memory));
     at += count;
   }
 }
@@ -210,28 +213,37 @@ function fieldAt(type: Type, inner: number, size: number): Layout['fields'][numb
   );
 }
 
-function readWithin(value: Value, valueType: Type, inner: number, type: Type): Value {
+function readWithin(value: Value, valueType: Type, inner: number, type: Type, memory: PointerMemory): Value {
   if (inner === 0 && sameType(type, valueType)) return value;
   if (value instanceof CsStruct && !primitiveOf(valueType)) {
     const field = fieldAt(valueType, inner, sizeOf(type));
-    if (field) return readWithin(value.fields[field.slot], field.type, inner - field.offset, type);
+    if (field) return readWithin(value.fields[field.slot], field.type, inner - field.offset, type, memory);
   }
-  return decode(encode(value, valueType).subarray(inner, inner + sizeOf(type)), type);
+  return decode(encode(value, valueType).subarray(inner, inner + sizeOf(type)), type, memory);
 }
 
-function writeWithin(holder: Value, holderType: Type, inner: number, type: Type, value: Value): Value {
+// code-gauge-allow functionParameterCount -- The values that the operation needs, which share no object.
+function writeWithin(
+  holder: Value,
+  holderType: Type,
+  inner: number,
+  type: Type,
+  value: Value,
+  memory: PointerMemory
+): Value {
   if (inner === 0 && sameType(type, holderType)) return value;
   if (holder instanceof CsStruct && !primitiveOf(holderType)) {
     const field = fieldAt(holderType, inner, sizeOf(type));
     if (field) {
       // A struct holds its fields in place, so a pointer into a local's struct changes the local itself.
-      holder.fields[field.slot] = writeWithin(holder.fields[field.slot], field.type, inner - field.offset, type, value);
+      const fieldValue = holder.fields[field.slot];
+      holder.fields[field.slot] = writeWithin(fieldValue, field.type, inner - field.offset, type, value, memory);
       return holder;
     }
   }
   const bytes = encode(holder, holderType);
   bytes.set(encode(value, type), inner);
-  return decode(bytes, holderType);
+  return decode(bytes, holderType, memory);
 }
 
 /** The little-endian bytes of a value, as .NET stores it on the machines it runs on. */
@@ -280,8 +292,8 @@ function encode(value: Value, type: Type): Uint8Array {
     for (const field of layout.fields) bytes.set(encode(value.fields[field.slot], field.type), field.offset);
     return bytes;
   }
-  if (value instanceof CsPointer) {
-    view.setBigUint64(0, value.address, true);
+  if (isPointerType(type)) {
+    view.setBigUint64(0, (value as CsPointer | undefined)?.address ?? 0n, true);
     return bytes;
   }
   // References have no bytes that a program could read.
@@ -290,7 +302,7 @@ function encode(value: Value, type: Type): Uint8Array {
 
 // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
 // code-gauge-allow duplicateLines -- Each interpreter decodes the bytes of its own numeric types.
-function decode(bytes: Uint8Array, type: Type): Value {
+function decode(bytes: Uint8Array, type: Type, memory: PointerMemory): Value {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   switch (primitiveOf(type)) {
     case 'bool': {
@@ -328,11 +340,12 @@ function decode(bytes: Uint8Array, type: Type): Value {
       return view.getFloat64(0, true);
     }
   }
-  if (type.kind === 'named' && isValueType(type) && !isPointerType(type)) {
+  if (isPointerType(type)) return memory.pointerAt(view.getBigUint64(0, true));
+  if (type.kind === 'named' && isValueType(type)) {
     const layout = layoutOf(type);
     const fields: Value[] = Array.from({ length: (type as NamedType).symbol.instanceFieldCount });
     for (const field of layout.fields)
-      fields[field.slot] = decode(bytes.subarray(field.offset, field.offset + sizeOf(field.type)), field.type);
+      fields[field.slot] = decode(bytes.subarray(field.offset, field.offset + sizeOf(field.type)), field.type, memory);
     return new CsStruct(type as NamedType, fields);
   }
   throw new PointerRangeError();
