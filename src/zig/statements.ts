@@ -4260,6 +4260,9 @@ function destructureLeaves(expression: Expression, payloads: Expression[]): Expr
   if (value.kind === 'if' && value.otherwise) return [value.consequent, value.otherwise].flatMap(leaves);
   if (value.kind === 'switch') return value.cases.flatMap((each) => leaves(each.body));
   if (value.kind === 'block' && value.label) return breakValues(value, value.label.name).flatMap(leaves);
+  if (value.kind === 'while' || value.kind === 'for') {
+    return [...breakValues(value.body, value.label?.name, true), ...resultOperands(value)].flatMap(leaves);
+  }
   if (value.kind === 'catch' || (value.kind === 'binary' && value.operator === 'orelse')) {
     payloads.push(value);
     return resultOperands(value).flatMap(leaves);
@@ -4292,24 +4295,42 @@ function resultOperands(expression: Expression): Expression[] {
   }
 }
 
-function breakValues(expression: Expression, label: string): Expression[] {
+function breakValues(expression: Expression, label: string | undefined, unlabeled = false): Expression[] {
+  const nested = (child: Expression): Expression[] => breakValues(child, label, unlabeled);
   switch (expression.kind) {
+    case 'paren': {
+      return nested(expression.operand);
+    }
     case 'break': {
-      return expression.label?.name === label && expression.value ? [expression.value] : [];
+      const matches = expression.label ? expression.label.name === label : unlabeled;
+      return expression.value && matches ? [expression.value] : [];
     }
     case 'block': {
       return expression.statements.flatMap((statement) =>
-        statement.kind === 'expression' ? breakValues(statement.expression, label) : []
+        statement.kind === 'expression' ? nested(statement.expression) : []
       );
     }
-    case 'while':
+    case 'while': {
+      return [
+        ...nested(expression.condition),
+        ...breakValues(expression.body, label),
+        ...(expression.continueExpression ? breakValues(expression.continueExpression, label) : []),
+        ...resultOperands(expression).flatMap(nested),
+      ];
+    }
     case 'for': {
-      return [expression.body, ...(expression.otherwise ? [expression.otherwise] : [])].flatMap((part) =>
-        breakValues(part, label)
-      );
+      return [
+        ...expression.operands.flatMap((operand) =>
+          operand.isRange && operand.rangeEnd
+            ? [...nested(operand.value), ...nested(operand.rangeEnd)]
+            : nested(operand.value)
+        ),
+        ...breakValues(expression.body, label),
+        ...resultOperands(expression).flatMap(nested),
+      ];
     }
     default: {
-      return resultOperands(expression).flatMap((part) => breakValues(part, label));
+      return resultOperands(expression).flatMap(nested);
     }
   }
 }

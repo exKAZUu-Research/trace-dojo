@@ -961,6 +961,21 @@ test('evaluates receivers, indices, comparisons, fields, and assignment location
   ).toMatchObject({ kind: 'executed', stderr: '12 8', uncaughtException: undefined });
 });
 
+test('inline loop break and else results use destructuring destination types', () => {
+  const source = `const std = @import("std");
+  fn run(flag: bool) void {
+    var a: u8 = 0;
+    var b: bool = false;
+    a, b = outer: inline for (0..1) |_| {
+      for (0..1) |_| { break; }
+      if (flag) break :outer .{1, true};
+    } else .{2, false};
+    std.debug.print("{d} {}|", .{a, b});
+  }
+  pub fn main() void { run(true); run(false); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '1 true|2 false|' });
+});
+
 test('copies destructured arrays, inline loop values, and optional return payloads', () => {
   expect(
     executeProgram(
