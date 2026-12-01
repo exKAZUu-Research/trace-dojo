@@ -1229,6 +1229,7 @@ export abstract class SemaBase implements SemaApi {
     const from = expression.type;
     if (from.kind === 'fn') {
       if (!to.isConst || to.size !== 'one' || to.child.kind !== 'fn') return undefined;
+      if (from.genericParams) return from === to.child ? { ...expression, type: to } : undefined;
       const fn = this.functionOf(expression, span);
       if (!fnTypeCoercible(fn.params, fn.returnType, to.child, from.noalias)) return undefined;
       return known(to, this.knownFunctionValue(expression, span), span);
@@ -1884,6 +1885,7 @@ function fnTypeCoercible(
   noalias?: readonly boolean[]
 ): boolean {
   return (
+    !fn.genericParams &&
     params.length === fn.params.length &&
     params.every(
       (param, index) =>

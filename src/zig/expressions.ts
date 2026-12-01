@@ -69,6 +69,7 @@ import {
 import { singleValueOf } from './singleValue';
 import {
   ANYERROR,
+  ANYTYPE,
   arrayOf,
   BOOL,
   COMPTIME_FLOAT,
@@ -279,14 +280,23 @@ export abstract class ExpressionCompiler extends SemaBase {
         return known(TYPE, errorSetOf(expression.names), expression);
       }
       case 'fnType': {
-        const params = expression.params.map((param) => {
-          if (!param.type) this.error(param, '関数の型の引数に anytype は書けません。');
+        const declared = expression.params.map((param) => {
+          if (param.isVarargs)
+            this.error(param, '可変個の引数（...）は、C の呼び出し規約（callconv(.c)）の関数にだけ書けます。');
+          if (!param.type) return;
           const type = this.compileType(param.type);
           if (param.isNoalias) checkNoalias(this, type, param);
           return type;
         });
+        const comptime = expression.params.map((param) => param.isComptime);
+        const params = declared.map((param, index) => (comptime[index] ? ANYTYPE : (param ?? ANYTYPE)));
+        const generic = comptime.some(Boolean) || declared.includes(undefined);
         const noalias = expression.params.map((param) => param.isNoalias);
-        return known(TYPE, fnType(params, this.compileType(expression.returnType), undefined, noalias), expression);
+        return known(
+          TYPE,
+          fnType(params, this.compileType(expression.returnType), generic ? declared : undefined, noalias, comptime),
+          expression
+        );
       }
       case 'container': {
         return known(TYPE, this.containerType(expression, undefined), expression);
@@ -883,6 +893,8 @@ export abstract class ExpressionCompiler extends SemaBase {
   private placeAddress(expression: TExpr): TExpr {
     const place = expression.place;
     const span = expression.span;
+    if (expression.type.kind === 'fn' && expression.type.genericParams && expression.value instanceof FnRef)
+      return known(pointerTo(expression.type, true), expression.value, span);
     if (expression.type.kind === 'fn' || expression.value instanceof FnRef) {
       return known(
         pointerTo(this.functionType(expression, span), true),

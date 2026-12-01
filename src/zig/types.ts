@@ -185,6 +185,7 @@ export interface FnType {
   readonly params: readonly Type[];
   readonly returnType: Type;
   readonly noalias?: readonly boolean[];
+  readonly comptimeParams?: readonly boolean[];
   /**
    * For a generic function, each parameter's declared type, or undefined for `anytype` and for a type that depends on an
    * earlier parameter; a `comptime` parameter, which `params` holds as anytype, keeps the type it declares.
@@ -462,17 +463,20 @@ export function fnType(
   params: readonly Type[],
   returnType: Type,
   genericParams?: readonly (Type | undefined)[],
-  noalias?: readonly boolean[]
+  noalias?: readonly boolean[],
+  comptimeParams?: readonly boolean[]
 ): FnType {
   const generic = genericParams?.map((param) => (param ? typeId(param) : '?')).join(',') ?? '';
   const marked = noalias?.some(Boolean) ? noalias : undefined;
   const marks = marked?.map(Number).join('') ?? '';
-  const key = `fn ${params.map((param) => typeId(param)).join(',')} ${typeId(returnType)} ${generic} ${marks}`;
+  const comptime = comptimeParams?.some(Boolean) ? comptimeParams : undefined;
+  const key = `fn ${params.map((param) => typeId(param)).join(',')} ${typeId(returnType)} ${generic} ${marks} ${comptime?.map(Number).join('') ?? ''}`;
   return intern(key, () => ({
     kind: 'fn',
     params,
     returnType,
     ...(marked ? { noalias: marked } : {}),
+    ...(comptime ? { comptimeParams: comptime } : {}),
     ...(genericParams ? { genericParams } : {}),
   }));
 }
@@ -659,7 +663,11 @@ export function typeName(type: Type): string {
       return type.namespace.name;
     }
     case 'fn': {
-      const params = type.params.map((param, index) => `${type.noalias?.[index] ? 'noalias ' : ''}${typeName(param)}`);
+      const params = type.params.map((param, index) => {
+        const noalias = type.noalias?.[index] ? 'noalias ' : '';
+        const comptime = type.comptimeParams?.[index] ? 'comptime ' : '';
+        return `${comptime}${noalias}${typeName(type.genericParams?.[index] ?? param)}`;
+      });
       return `fn (${params.join(', ')}) ${typeName(type.returnType)}`;
     }
     case 'enum_literal': {

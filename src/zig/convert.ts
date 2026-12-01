@@ -220,14 +220,17 @@ function parameters(node: Node): Parameter[] {
       continue;
     }
     const nameNode = child.childForFieldName('name');
-    const typeNode = child.childForFieldName('type');
+    let typeNode = child.childForFieldName('type');
     if (!typeNode) fail(child, '引数の型がありません。');
+    const unnamedComptime =
+      !nameNode && (typeNode.type === 'comptime_expression' || typeNode.type === 'comptime_type_expression');
+    if (unnamedComptime) typeNode = typeNode.namedChildren[0];
     const isAnytype = typeNode.type === 'builtin_type' && typeNode.text === 'anytype';
     result.push({
       ...spanOf(child),
       ...(nameNode ? identifierName(nameNode) : { name: '_' }),
       type: isAnytype ? undefined : typeExpression(typeNode),
-      isComptime: hasToken(child, 'comptime'),
+      isComptime: unnamedComptime || hasToken(child, 'comptime'),
       isNoalias: hasToken(child, 'noalias'),
     });
   }

@@ -212,6 +212,8 @@ export abstract class CallCompiler extends ReflectionCompiler {
   }
 
   private callPointer(callee: TExpr, fnType: FnType, expression: ExpressionOf<'call'>, receiver?: TExpr): TExpr {
+    if (fnType.genericParams)
+      this.error(expression, 'ジェネリック関数は、コンパイルのときに決まる場合だけ呼び出せます。');
     this.checkMemoryOperand(callee, expression);
     this.analyzeFunction(callee, expression);
     const argumentsOfCall = receiver ? [receiver, ...expression.args] : expression.args;
@@ -416,7 +418,8 @@ export abstract class CallCompiler extends ReflectionCompiler {
         params,
         result,
         isGeneric ? declared : undefined,
-        syntax.params.map((param) => param.isNoalias)
+        syntax.params.map((param) => param.isNoalias),
+        syntax.params.map((param) => param.isComptime)
       );
       this.declarationTypes.set(decl, type);
       return type;
