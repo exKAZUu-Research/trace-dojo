@@ -21,6 +21,10 @@ struct MoveOnlyValue {
   MoveOnlyValue(MoveOnlyValue&&) = default;
   MoveOnlyValue& operator=(MoveOnlyValue&&) = default;
 };
+struct Link {
+  int v;
+  std::unique_ptr<Link> next;
+};
 struct Shape {
   virtual ~Shape() = default;
   virtual double area() const = 0;
@@ -90,4 +94,7 @@ int main() {
   std::pair<int, std::unique_ptr<int>> owned{1, std::make_unique<int>(2)};
   auto movedPair = std::move(owned);
   std::cout << *byKey[2].p << *movedPair.second << "\n";
+  auto head = std::make_unique<Link>(Link{1, std::make_unique<Link>(Link{2, nullptr})});
+  head = std::move(head->next);
+  std::cout << head->v << (head->next == nullptr) << "\n";
 }

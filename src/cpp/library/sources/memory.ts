@@ -56,15 +56,19 @@ public:
   unique_ptr(const unique_ptr&) = delete;
   ~unique_ptr() { reset(); }
 
+  // The deleter moves out before reset destroys the old object, which may own other (head = std::move(head->next)).
   unique_ptr& operator=(unique_ptr&& other) noexcept {
+    D deleter = std::move(other.get_deleter());
     reset(other.release());
-    get_deleter() = std::move(other.get_deleter());
+    get_deleter() = std::move(deleter);
     return *this;
   }
   template <class U, class E>
     requires(is_convertible_v<U*, T*>)
   unique_ptr& operator=(unique_ptr<U, E>&& other) noexcept {
+    E deleter = std::move(other.get_deleter());
     reset(other.release());
+    get_deleter() = std::move(deleter);
     return *this;
   }
   unique_ptr& operator=(nullptr_t) noexcept {
@@ -109,12 +113,14 @@ public:
   constexpr unique_ptr() noexcept {}
   constexpr unique_ptr(nullptr_t) noexcept {}
   explicit unique_ptr(T* p) noexcept : __ptr(p) {}
-  unique_ptr(unique_ptr&& other) noexcept : __ptr(other.release()) {}
+  unique_ptr(unique_ptr&& other) noexcept : D(std::move(other.get_deleter())), __ptr(other.release()) {}
   unique_ptr(const unique_ptr&) = delete;
   ~unique_ptr() { reset(); }
 
   unique_ptr& operator=(unique_ptr&& other) noexcept {
+    D deleter = std::move(other.get_deleter());
     reset(other.release());
+    get_deleter() = std::move(deleter);
     return *this;
   }
   unique_ptr& operator=(nullptr_t) noexcept {
