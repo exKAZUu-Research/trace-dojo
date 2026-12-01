@@ -5,6 +5,10 @@
 #include <algorithm>
 std::tuple<int, std::string, double> record() { return {1, "one", 1.5}; }
 int add3(int a, int b, int c) { return a + b + c; }
+struct Pair {
+  int a, b;
+  bool operator<(const Pair& o) const { return std::tie(a, b) < std::tie(o.a, o.b); }
+};
 int main() {
   std::tuple<int, double, char> t(1, 2.5, 'c');
   std::cout << std::get<0>(t) << " " << std::get<1>(t) << " " << std::get<2>(t) << " " << sizeof(t) << "\n";
@@ -32,4 +36,6 @@ int main() {
   std::cout << dv << " " << sizeof(std::tuple<char, int>) << " " << sizeof(std::tuple<>) << "\n";
   std::tuple<int, int> p = std::make_pair(5, 6);
   std::cout << std::get<1>(p) << "\n";
+  std::tuple<const int, int> fixed{3, 4};
+  std::cout << (Pair{1, 2} < Pair{1, 3}) << std::get<0>(fixed) << std::get<1>(fixed) << "\n";
 }

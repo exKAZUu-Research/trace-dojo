@@ -3,6 +3,10 @@
 #include <iostream>
 #include <numeric>
 #include <string>
+struct Valued {
+  int v;
+  Valued(int x) : v(x) {}
+};
 int main() {
   std::forward_list<int> fl{5, 2, 9, 1};
   fl.push_front(7);
@@ -38,4 +42,9 @@ int main() {
   std::cout << "\n";
   std::forward_list<int> a{1, 2}, b{1, 3};
   std::cout << (a < b) << (a == b) << "\n";
+  std::forward_list<Valued> valued(2, Valued(5));
+  valued.push_front(Valued(4));
+  valued.resize(4, Valued(6));
+  for (const auto& item : valued) std::cout << item.v;
+  std::cout << "\n";
 }

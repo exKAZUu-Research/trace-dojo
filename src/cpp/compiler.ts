@@ -2636,7 +2636,7 @@ export class Compiler extends CoroutineCompiler {
 
   /** Whether a class template's member function compiles when the program uses it (C++20 [temp.inst]). */
   private defersBody(fn: FunctionInfo): boolean {
-    return !fn.isConstructor && !fn.isDestructor && !fn.isVirtual && fn.name !== 'operator=';
+    return !fn.isVirtual;
   }
 
   /** Compiles a function's body, binding its parameters to the first slots of its frame. */

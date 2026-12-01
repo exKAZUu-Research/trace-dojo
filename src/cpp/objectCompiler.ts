@@ -1151,6 +1151,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       return;
     }
     if (type.kind !== 'class') return;
+    if (fallback === 'assign') this.defineAssignments(type.cls, row);
     const move = moveConstruction(type);
     if (move.kind === 'copy') {
       this.checkObjectUse(type, fallback, row, { ...context, sourceIsConst: true, seen: new Set() });
@@ -1216,6 +1217,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     this.checkLibraryStorage(cls, row);
     if (operation === 'copy' && this.checkCopyOperation(type, row, context)) return;
     if (operation === 'destroy' && destructor && !accessOnly) this.checkDefined(destructor, row);
+    if (operation === 'assign' && !accessOnly) this.defineAssignments(cls, row);
     const nested = { access: cls, seen, sourceIsConst: cls.implicitCopyFromConst, requiresComplete, accessOnly };
     if (cls.base) this.checkObjectUse(classType(cls.base), operation, row, { ...nested, baseObject: cls });
     for (const field of cls.ownFields)
@@ -1228,6 +1230,12 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       if (operation === 'assign' && cls.library?.elementUseOnAssignment)
         this.checkObjectUse(owned, 'copy', row, { ...library, seen: new Set() });
     }
+  }
+
+  /** Compiles a class's written assignment operators, which the library calls when it runs, without a use in the program. */
+  private defineAssignments(cls: ClassInfo, row: number): void {
+    for (const fn of cls.methods.get('operator=') ?? [])
+      if (!fn.isDeleted && !fn.native && !fn.templatePattern) this.checkDefined(fn, row);
   }
 
   protected checkLibraryStorage(cls: ClassInfo, row: number): void {

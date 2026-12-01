@@ -7,6 +7,12 @@ struct Node {
   Node(std::string n) : name(std::move(n)) { std::cout << "make " << name << "\n"; }
   ~Node() { std::cout << "drop " << name << "\n"; }
 };
+struct Tree {
+  int v;
+  std::unique_ptr<Tree> left, right;
+  Tree(int x) : v(x) {}
+  ~Tree() { std::cout << "~" << v; }
+};
 struct Shape {
   virtual ~Shape() = default;
   virtual double area() const = 0;
@@ -66,4 +72,9 @@ int main() {
   std::cout << arr[0] << arr[1] << "\n";
   std::shared_ptr<Node> fromUnique = std::move(u);
   std::cout << fromUnique->name << " " << (u == nullptr) << "\n";
+  auto tree = std::make_unique<Tree>(1);
+  tree->left = std::make_unique<Tree>(2);
+  tree->right = std::make_unique<Tree>(3);
+  tree.reset();
+  std::cout << "\n";
 }
