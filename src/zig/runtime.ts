@@ -6,6 +6,7 @@ import {
   type ProgramInput,
   ProgramIO,
   StandardInput,
+  type StandardStreamName,
 } from '../interpreter/programIo';
 import { StepTracker } from '../interpreter/stepTracker';
 import type { TracedFrame } from '../interpreter/traceRecorder';
@@ -110,6 +111,7 @@ export interface Deferred {
 
 /** What a descriptor refers to: standard input, standard output or error, or a file or directory the program opened. */
 type Descriptor = StandardInput | OutputChannel | FileHandle | DirectoryHandle;
+const STANDARD_DESCRIPTORS = { stdin: 0, stdout: 1, stderr: 2 } satisfies Record<StandardStreamName, number>;
 
 export class Runtime {
   bufferMemory = new BufferMemorySpace();
@@ -132,9 +134,9 @@ export class Runtime {
   constructor(input?: ProgramInput, budget = new ExecutionBudget()) {
     this.budget = budget;
     this.io = new ProgramIO(this.budget, input);
-    this.descriptors.set(0, this.io.stdin);
-    this.descriptors.set(1, this.io.stdout);
-    this.descriptors.set(2, this.io.stderr);
+    this.descriptors.set(STANDARD_DESCRIPTORS.stdin, this.io.stdin);
+    this.descriptors.set(STANDARD_DESCRIPTORS.stdout, this.io.stdout);
+    this.descriptors.set(STANDARD_DESCRIPTORS.stderr, this.io.stderr);
   }
 
   identityOf(value: object): bigint {
@@ -157,12 +159,17 @@ export class Runtime {
     return descriptor;
   }
 
+  aliasStandardDescriptor(stream: StandardStreamName): number {
+    const source = this.openDescriptor(STANDARD_DESCRIPTORS[stream]);
+    if (!source) throw new ZigPanic('BADF');
+    return this.registerDescriptor(source);
+  }
+
   closeDescriptor(descriptor: number): void {
     const handle = this.openDescriptor(descriptor);
     // Closing a closed descriptor is the use after free that a Debug build's close asserts against.
     if (!handle) throw new ZigPanic('reached unreachable code');
     if (handle instanceof FileHandle) handle.close();
-    else if (handle instanceof OutputChannel) handle.finishBytes();
     this.descriptors.delete(descriptor);
   }
 

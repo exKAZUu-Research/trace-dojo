@@ -231,7 +231,7 @@ function openPath(
   if (stream) {
     if (create === 'exclusive') return ErrorValue.of('PathAlreadyExists');
     if ((stream === 'stdin' && mode === 1) || (stream !== 'stdin' && mode === 0)) return ErrorValue.of('AccessDenied');
-    return handle('file', { fd: frame.runtime.registerDescriptor(io[stream]) });
+    return handle('file', { fd: frame.runtime.aliasStandardDescriptor(stream) });
   }
   const opened = io.files.openHandle(target, {
     read: mode !== 1,
