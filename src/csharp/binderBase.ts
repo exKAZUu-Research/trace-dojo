@@ -561,14 +561,12 @@ export class BinderBase {
         const args = (node.typeArgs ?? []).map((arg) => this.resolveType(arg, context));
         return this.resolveNamedType(node, node.name, args, context);
       }
-      case 'qualifiedType': {
-        return this.resolveQualifiedType(node, context);
-      }
+      case 'qualifiedType':
       case 'aliasQualifiedType': {
-        const namespaces = this.aliasNamespaces(node.alias, node, context);
-        if (!namespaces) return ERROR_TYPE;
-        const args = (node.typeArgs ?? []).map((arg) => this.resolveType(arg, context));
-        return this.typeInNamespaces(node, namespaces.path, namespaces.namespaces, node.name, args);
+        if (node.unboundArity === undefined) return this.resolveQualifiedType(node, context);
+        if (this.resolveQualifiedType(node, context).kind !== 'error')
+          this.error(node, 'CS7003', 'バインドされていないジェネリック名の予期しない使用方法です');
+        return ERROR_TYPE;
       }
       case 'arrayType': {
         return this.resolveArrayType(node, context);
@@ -626,14 +624,31 @@ export class BinderBase {
     return inner;
   }
 
-  private resolveQualifiedType(node: Extract<TypeNode, { kind: 'qualifiedType' }>, context: TypeContext): Type {
+  /**
+   * `N.T`, `A.T` of a type, or `alias::T`; an unbound generic name (`N.List<>`) gives the definition of the type of its
+   * arity, as `typeof` takes it.
+   */
+  resolveQualifiedType(
+    node: Extract<TypeNode, { kind: 'qualifiedType' | 'aliasQualifiedType' }>,
+    context: TypeContext
+  ): Type {
     const args = (node.typeArgs ?? []).map((arg) => this.resolveType(arg, context));
-    const namespaces = this.namespaceOfQualifier(node.left, context);
-    if (namespaces) return this.typeInNamespaces(node, namespaces.path, namespaces.namespaces, node.name, args);
+    const arity = node.unboundArity ?? args.length;
+    const namespaces =
+      node.kind === 'aliasQualifiedType'
+        ? this.aliasNamespaces(node.alias, node, context)
+        : this.namespaceOfQualifier(node.left, context);
+    if (namespaces) {
+      const found = namespaces.namespaces.map((namespace) => namespace.findType(node.name, arity)).find(Boolean);
+      if (found && node.unboundArity !== undefined) return found.declaredType;
+      return this.typeInNamespaces(node, namespaces.path, namespaces.namespaces, node.name, args);
+    }
+    if (node.kind === 'aliasQualifiedType') return ERROR_TYPE;
     const left = this.resolveType(node.left, context);
     if (left.kind === 'error') return ERROR_TYPE;
     if (left.kind === 'named') {
-      const { nested, inaccessible } = this.findNestedType(left, node.name, args.length, context);
+      const { nested, inaccessible } = this.findNestedType(left, node.name, arity, context);
+      if (nested && node.unboundArity !== undefined) return nested.symbol.declaredType;
       if (nested) return this.construct(node, nested.symbol, [...nested.outerArgs, ...args]);
       if (inaccessible) {
         this.reportInaccessibleType(node, inaccessible.symbol);
@@ -652,20 +667,32 @@ export class BinderBase {
     node: TypeNode,
     context: TypeContext
   ): { path: string[]; namespaces: NamespaceSymbol[] } | undefined {
-    if (node.kind === 'aliasQualifiedType' && !node.typeArgs) {
-      const outer = this.aliasNamespaces(node.alias, node, context);
-      if (!outer) return undefined;
-      const path = [...outer.path, node.name];
-      const namespaces = this.namespacesAt(path);
-      return namespaces.length > 0 ? { path, namespaces } : undefined;
+    const path = this.qualifierPath(node, context);
+    const namespaces = path ? this.namespacesAt(path) : [];
+    return path && namespaces.length > 0 ? { path, namespaces } : undefined;
+  }
+
+  /** The namespace path that a qualifier spells, if each part of it names a namespace. */
+  private qualifierPath(node: TypeNode, context: TypeContext): string[] | undefined {
+    if ('typeArgs' in node && node.typeArgs) return undefined;
+    switch (node.kind) {
+      case 'aliasQualifiedType': {
+        const outer = this.aliasNamespaces(node.alias, node, context);
+        return outer && [...outer.path, node.name];
+      }
+      case 'qualifiedType': {
+        const outer = this.namespaceOfQualifier(node.left, context);
+        return outer && [...outer.path, node.name];
+      }
+      case 'namedType': {
+        const alias = context.aliases?.get(node.name);
+        if (!alias) return [node.name];
+        return alias.kind === 'namespace' ? alias.path : undefined;
+      }
+      default: {
+        return undefined;
+      }
     }
-    let path = qualifiedPath(node);
-    if (!path) return undefined;
-    const alias = context.aliases?.get(path[0]);
-    if (alias?.kind === 'namespace') path = [...alias.path, ...path.slice(1)];
-    else if (alias) return undefined;
-    const namespaces = this.namespacesAt(path);
-    return namespaces.length > 0 ? { path, namespaces } : undefined;
   }
 
   /** The namespaces of the left side of `alias::name`, reporting an alias that names none. */
@@ -932,16 +959,6 @@ export function namespacePathOf(namespace: NamespaceSymbol): string[] {
     path.unshift(current.name);
   }
   return path;
-}
-
-/** The dotted path of a type name that may name a namespace, such as `System.Collections`. */
-function qualifiedPath(node: TypeNode): string[] | undefined {
-  if (node.kind === 'namedType' && !node.typeArgs) return [node.name];
-  if (node.kind === 'qualifiedType' && !node.typeArgs) {
-    const left = qualifiedPath(node.left);
-    return left ? [...left, node.name] : undefined;
-  }
-  return undefined;
 }
 
 const UNAVAILABLE_NAMESPACES: Record<string, string> = {

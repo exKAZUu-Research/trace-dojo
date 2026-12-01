@@ -23,9 +23,22 @@ export type TypeNode =
       /** For an unbound generic type in `typeof(List<>)`, how many type arguments it leaves out. */
       unboundArity?: number;
     } & Position)
-  | ({ kind: 'qualifiedType'; left: TypeNode; name: string; typeArgs: TypeNode[] | undefined } & Position)
+  | ({
+      kind: 'qualifiedType';
+      left: TypeNode;
+      name: string;
+      typeArgs: TypeNode[] | undefined;
+      /** For an unbound generic type in `typeof(N.List<>)`, how many type arguments it leaves out. */
+      unboundArity?: number;
+    } & Position)
   /** A name qualified by a namespace alias, as `global::System` or `G::List<int>`. */
-  | ({ kind: 'aliasQualifiedType'; alias: string; name: string; typeArgs: TypeNode[] | undefined } & Position)
+  | ({
+      kind: 'aliasQualifiedType';
+      alias: string;
+      name: string;
+      typeArgs: TypeNode[] | undefined;
+      unboundArity?: number;
+    } & Position)
   | ({ kind: 'arrayType'; element: TypeNode; rank: number } & Position)
   | ({ kind: 'nullableType'; inner: TypeNode } & Position)
   | ({ kind: 'tupleType'; elements: { type: TypeNode; name: string | undefined }[] } & Position)

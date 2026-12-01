@@ -106,7 +106,7 @@ export class ExpressionConverter {
         const nameNode = requiredField(node, 'name');
         const [name, typeArgs] =
           nameNode.type === 'generic_name' ? this.genericParts(nameNode) : [identifierText(nameNode), undefined];
-        return { kind: 'qualifiedType', left, name, typeArgs, ...position };
+        return { kind: 'qualifiedType', left, name, ...unboundTypeArgs(nameNode, typeArgs), ...position };
       }
       case 'array_type': {
         // The grammar nests `int[][,]` with its last rank outermost, while C# reads the first one written as the
@@ -132,7 +132,9 @@ export class ExpressionConverter {
         return type;
       }
       case 'alias_qualified_name': {
-        return { kind: 'aliasQualifiedType', ...this.aliasQualifiedParts(node), ...position };
+        const parts = this.aliasQualifiedParts(node);
+        const nameNode = requiredField(node, 'name');
+        return { kind: 'aliasQualifiedType', ...parts, ...unboundTypeArgs(nameNode, parts.typeArgs), ...position };
       }
       case 'nullable_type': {
         return { kind: 'nullableType', inner: this.convertType(requiredField(node, 'type')), ...position };
@@ -1391,6 +1393,15 @@ function dedentRawParts(node: Node, parts: InterpolationPart[]): InterpolationPa
     if (index < holes.length) result.push(holes[holeIndex++]);
   }
   return result;
+}
+
+/** The type arguments of a qualified type's last name, or the arity of an unbound one, as `N.Dictionary<,>`. */
+function unboundTypeArgs(
+  nameNode: Node,
+  typeArgs: TypeNode[] | undefined
+): { typeArgs: TypeNode[] | undefined; unboundArity?: number } {
+  const unbound = nameNode.type === 'generic_name' ? unboundArityOf(nameNode) : {};
+  return unbound.unboundArity === undefined ? { typeArgs } : { typeArgs: undefined, ...unbound };
 }
 
 /** The arity of a generic name without type arguments, as `Dictionary<,>`, as a property to spread into its syntax. */

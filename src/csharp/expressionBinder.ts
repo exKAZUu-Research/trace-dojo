@@ -2207,6 +2207,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
       const symbol = this.findTypeInScope(node.name, node.unboundArity, context.fn.typeContext);
       if (symbol) return symbol.declaredType;
     }
+    if ((node.kind === 'qualifiedType' || node.kind === 'aliasQualifiedType') && node.unboundArity !== undefined)
+      return this.resolveQualifiedType(node, context.fn.typeContext);
     return this.resolveType(node, context.fn.typeContext);
   }
 
