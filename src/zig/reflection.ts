@@ -3,8 +3,7 @@ import type { Expression, ExpressionOf, Span } from './ast';
 import { BuiltinCompiler } from './builtins';
 import { constantText } from './constantText';
 import { bitSizeOf } from './layout';
-import { langNamespace } from './library/lang';
-import { isPublicStdField, leftOutStdField } from './library/native';
+import { isPublicStdDeclaration, isPublicStdField, leftOutStdField } from './library/native';
 import { known, NATIVE_FN_TYPE, runtime, type TExpr } from './semaBase';
 import {
   BOOL,
@@ -174,7 +173,10 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const type = this.containerArgument(args[0], name);
     const declName = this.comptimeText(args[1]);
     const decl = this.findDecl(type, declName);
-    return known(BOOL, decl !== undefined && (decl.kind === 'native' || decl.syntax.isPub), expression);
+    const exists = decl
+      ? decl.kind === 'native' || decl.syntax.isPub
+      : 'namespace' in type && isPublicStdDeclaration(type.namespace.name, declName);
+    return known(BOOL, exists, expression);
   }
 
   private builtinHasField(expression: ExpressionOf<'builtinCall'>): TExpr {
@@ -388,7 +390,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
 
   /** A declaration of `std.lang`, such as the type `Type` that `@typeInfo` returns. */
   protected langMember(name: string, span: Span): Type {
-    const decl = langNamespace().namespace.decls.get(name);
+    const decl = this.langNamespace().namespace.decls.get(name);
     if (!decl) throw new Error(`std.lang.${name} is missing`);
     return this.knownValue(this.resolveDecl(decl, span), '型') as Type;
   }

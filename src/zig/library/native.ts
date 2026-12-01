@@ -97,7 +97,11 @@ export function addMembers(type: { namespace: Namespace }, members: Record<strin
  * it does not run when it does not provide it.
  */
 export function isPublicStdMember(namespace: string, member: string): boolean {
-  return publicMembers(namespace)?.includes(member) === true || isPublicStdField(namespace, member);
+  return isPublicStdDeclaration(namespace, member) || isPublicStdField(namespace, member);
+}
+
+export function isPublicStdDeclaration(namespace: string, declaration: string): boolean {
+  return publicMembers(namespace)?.includes(declaration) === true;
 }
 
 export function isPublicStdField(namespace: string, field: string): boolean {

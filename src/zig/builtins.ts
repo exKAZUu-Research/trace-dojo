@@ -39,6 +39,7 @@ import {
 } from './floats';
 import { integerOperationWork, spendIntegerShift } from './integerWork';
 import { sizeOf } from './layout';
+import { langNamespace } from './library/lang';
 import { importStd } from './library/std';
 import { spendMemory } from './memoryAccounting';
 import { MemoryFault } from './memoryFault';
@@ -73,6 +74,7 @@ import {
   maxInt,
   minInt,
   sliceOf,
+  type StructType,
   TYPE,
   type Type,
   typeName,
@@ -172,6 +174,12 @@ const MATH_OPERATIONS: Record<string, UnaryOperation> = {
 };
 
 export abstract class BuiltinCompiler extends ExpressionCompiler {
+  private std: StructType | undefined;
+  private lang: StructType | undefined;
+
+  protected langNamespace(): StructType {
+    return (this.lang ??= langNamespace());
+  }
   private readonly nameSlices = new Map<string, Slice>();
 
   /** Refuses a builtin that this grader does not run, before any class of the compiler handles the call. */
@@ -467,7 +475,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     const [path] = expression.args;
     if (path.kind !== 'string') return this.error(expression, '@import の引数は、文字列のリテラルにしてください。');
     const name = decodeUtf8(path.bytes);
-    if (name === 'std') return known(TYPE, importStd(), expression);
+    if (name === 'std') return known(TYPE, (this.std ??= importStd(() => this.langNamespace())), expression);
     if (name === 'builtin' || name === 'root')
       return this.error(expression, `@import("${name}") は、この採点環境では使えません。`);
     return this.error(expression, `別のファイルの読み込み（@import("${name}")）は、この採点環境では使えません。`);

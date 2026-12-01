@@ -28,7 +28,6 @@ import { configureIo, FILE_READER, LIMIT, READER, readerValue } from './files';
 import { ALLOCATOR, allocatorMembers, ARENA_ALLOCATOR, arenaValue, heapNamespace } from './heap';
 import { asyncMember, futureType, GROUP } from './ioAsync';
 import { FILE_OPEN_ERROR, FILE_STAT_ERROR } from './ioErrors';
-import { langNamespace } from './lang';
 import {
   addMembers,
   compileArgs,
@@ -63,11 +62,9 @@ import {
   writeTo,
 } from './writer';
 
-let std: StructType | undefined;
-
 /** `@import("std")`: the standard library's namespace, whose members resolve on first use. */
-export function importStd(): StructType {
-  std ??= nativeStruct('std', {
+export function importStd(langNamespace: () => StructType): StructType {
+  return nativeStruct('std', {
     debug: typeMember(() => DEBUG),
     Io: typeMember(() => IO),
     process: typeMember(() => PROCESS),
@@ -81,8 +78,8 @@ export function importStd(): StructType {
     meta: typeMember(() => lazyNamespace('meta')),
     enums: typeMember(() => lazyNamespace('enums')),
     Random: typeMember(() => lazyNamespace('Random')),
-    lang: typeMember(() => langNamespace()),
-    builtin: typeMember(() => langNamespace()),
+    lang: typeMember(langNamespace),
+    builtin: typeMember(langNamespace),
     testing: typeMember(() => testingNamespace()),
     ArrayList: lazyMember('ArrayList'),
     ArrayListUnmanaged: lazyMember('ArrayList'),
@@ -116,7 +113,6 @@ export function importStd(): StructType {
       Progress: 'std.Progress',
     }),
   });
-  return std;
 }
 
 /** Members that exist in Zig's library but that this grader rejects, with what learners call them. */

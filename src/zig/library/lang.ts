@@ -257,15 +257,14 @@ pub const Type = union(enum) {
 };
 `;
 
-let lang: StructType | undefined;
+let langSource: SourceFile | undefined;
 
 /** `std.lang`, whose declarations the compiler analyzes from their source on first use. */
 export function langNamespace(): StructType {
-  if (lang) return lang;
-  const file: SourceFile = parseZig(SOURCE);
+  const file = (langSource ??= parseZig(SOURCE));
   const namespace: Namespace = { name: 'lang', decls: new Map(), internal: true };
   addDecls(namespace, file.members);
-  lang = { kind: 'struct', isTuple: false, namespace, layout: 'auto', fields: [] };
+  const lang: StructType = { kind: 'struct', isTuple: false, namespace, layout: 'auto', fields: [] };
   // The declarations of Zig's std.lang that the source leaves out report 「使えません」, as native namespaces' do.
   const missing = Object.entries(unavailableDeclarations('lang')).filter(([name]) => !namespace.decls.has(name));
   addMembers(lang, Object.fromEntries(missing));
