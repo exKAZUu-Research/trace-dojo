@@ -259,6 +259,7 @@ export class Converter extends ExpressionConverter {
     const isConst = words.includes('const');
     const isUnsafe = words.includes('unsafe');
     const isAsync = words.includes('async');
+    if (isAsync && isConst) syntaxError(span, '関数には const と async を同時に指定できません。');
     if (modifiers) {
       const text = modifiers.text;
       if (words.includes('extern')) unavailable(span, '外部から呼べる関数（extern fn）');
@@ -673,7 +674,7 @@ export class Converter extends ExpressionConverter {
   // code-gauge-allow functionCognitiveComplexity -- One case per kind of impl member, including macro expansions.
   private implItem(node: Node): ImplItem {
     const span = this.span(node);
-    if (/^impl\b[^{]*!/.test(node.text))
+    if (node.children.some((child) => child.type === '!'))
       syntaxError(span, '否定の実装（impl !Trait）は、不安定な機能なので使えません（E0658）。');
     const trait = node.childForFieldName('trait');
     const methods: FnItem[] = [];
