@@ -59,7 +59,14 @@ export function deduceProgramClass(
   }
   const viable = [...guideCandidates(compiler, info), ...constructors].flatMap((candidate) => {
     const deduced = tryCandidate(compiler, candidate, args);
-    return deduced ? [{ ...deduced, candidate, params: parameterTypes(compiler, candidate, deduced.deduction) }] : [];
+    if (!deduced) return [];
+    const params = parameterTypes(compiler, candidate, deduced.deduction);
+    // As in overload resolution, a candidate is viable only when every argument converts to its parameter.
+    const converts = args.every((arg, index) => {
+      const param = params?.[index];
+      return arg.braced !== undefined || !param || implicitConversion(compiler, arg, param) !== undefined;
+    });
+    return converts ? [{ ...deduced, candidate, params }] : [];
   });
   const best = bestOf(viable, (a, b) => compareViable(compiler, args, a, b));
   if (best) return best.type;

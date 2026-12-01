@@ -16,6 +16,10 @@ template <class T> Holder(T, int) -> Holder<T>;
 template <class T> struct List { std::vector<T> items; List(std::initializer_list<T> l) : items(l) {} };
 template <class T> struct Slot { int size; Slot(T) : size(sizeof(T)) {} Slot(T*) : size(-static_cast<int>(sizeof(T))) {} };
 template <class... Fs> struct overloaded : Fs... { using Fs::operator()...; };
+template <class T> struct TwoConstructors {
+  TwoConstructors(T, std::string) { std::cout << "str "; }
+  TwoConstructors(T, int) { std::cout << "int "; }
+};
 int main() {
   Box b(3);
   Box c{2.5};
@@ -47,4 +51,7 @@ int main() {
   std::cout << std::visit(visitor, var) << "\n";
   std::map m{std::pair{1, std::string("one")}, std::pair{2, std::string("two")}};
   std::cout << m[2] << " " << sizeof(arr) << "\n";
+  TwoConstructors byInt(1, 2);
+  TwoConstructors byString(1, std::string("x"));
+  std::cout << "\n";
 }
