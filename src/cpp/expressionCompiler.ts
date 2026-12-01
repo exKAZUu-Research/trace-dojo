@@ -38,6 +38,7 @@ import { type FloatingValue, fusedNaN, negateFloat } from './floatSign';
 import { orderingOf, UNORDERED } from './library/compare';
 import { lessThan, moveValue } from './library/elements';
 import { cStringStore, throwLibrary } from './library/support';
+import { typeKey } from './library/templates';
 import {
   codeUnits,
   LITERAL_TYPES,
@@ -47,7 +48,6 @@ import {
   numberLiteral,
   utf8,
 } from './literals';
-import { typeInfoName } from './mangling';
 import { constructArray, initializeAt, invoke, ObjectCompiler, zeroOf } from './objectCompiler';
 import { hasUserType, memberOperators, overloadedOperator, withOverloads } from './operatorOverloads';
 import { expandPacks, PACK_ELEMENT, packElements, packsIn, withPackElement } from './packs';
@@ -2667,16 +2667,16 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const typeNode = fieldOf(node, 'type');
     if (typeNode) {
       const type = this.typeDescriptor(typeNode);
-      return { ...result, run: (frame) => typeInfoObject(frame, cls, type, row) };
+      return { ...result, run: (frame) => typeInfoObject(frame, cls, type) };
     }
     const valueNode = fieldOf(node, 'value') as Syntax;
     // `typeid(Base)` names a type with a name the grammar reads as an expression.
     const named = this.expressionAsType(valueNode);
-    if (named) return { ...result, run: (frame) => typeInfoObject(frame, cls, named, row) };
+    if (named) return { ...result, run: (frame) => typeInfoObject(frame, cls, named) };
     const probe = this.unevaluated(() => this.compileExpression(valueNode));
     const operandType = probe.type;
     if (!(probe.isLvalue && operandType.kind === 'class' && operandType.cls.isPolymorphic))
-      return { ...result, run: (frame) => typeInfoObject(frame, cls, operandType, row) };
+      return { ...result, run: (frame) => typeInfoObject(frame, cls, operandType) };
     // A polymorphic glvalue's typeid names the dynamic type of the object, which runs the operand.
     const operand = this.compileExpression(valueNode).run;
     return {
@@ -2684,7 +2684,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       run: (frame) => {
         const object = (operand(frame) as Ptr).read();
         const dynamic = object instanceof CObject ? classType(outermostObject(object).cls) : operandType;
-        return typeInfoObject(frame, cls, dynamic, row);
+        return typeInfoObject(frame, cls, dynamic);
       },
     };
   }
@@ -3676,18 +3676,9 @@ export function hasMemberNamed(cls: ClassInfo, name: string, withVirtual = true)
 
 const typeInfoObjects = new WeakMap<object, Map<string, Ptr>>();
 
-/**
- * The `std::type_info` object that names a type, one for each name in a run of a program, which names the type when a
- * program first asks, since a type the interpreter cannot name stops only the program that asks.
- */
-function typeInfoObject(frame: Frame, cls: ClassInfo, type: Type, row: number): Ptr {
-  let name: string;
-  try {
-    name = typeInfoName(type, row);
-  } catch (error) {
-    if (error instanceof CompileError) throw new CppRuntimeError('custom', error.diagnostics[0]?.message);
-    throw error;
-  }
+/** The `std::type_info` object of a type, one for each type in a run of a program. */
+function typeInfoObject(frame: Frame, cls: ClassInfo, type: Type): Ptr {
+  const name = typeKey(unqualified(nonReference(type)));
   let objects = typeInfoObjects.get(frame.runtime);
   if (!objects) {
     objects = new Map();
