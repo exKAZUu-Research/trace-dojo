@@ -253,7 +253,10 @@ function fraction(token: Cursor): number | undefined {
   }
   const begin = token.p;
   while (token.c() === '.' || token.c() === ':' || (token.c() >= '0' && token.c() <= '9')) token.p++;
-  return Math.trunc(Number(`0.${token.s.slice(begin + 1, token.p)}`) * 1_000_000);
+  const digits = token.s.slice(begin + 1, token.p);
+  // Reading the digits as a decimal fraction through a float can land just below the microsecond, as for `.000249`.
+  if (/^\d*$/.test(digits)) return Number(digits.padEnd(6, '0').slice(0, 6));
+  return Math.trunc(Number(`0.${digits}`) * 1_000_000);
 }
 
 function signedNumber(state: ParsedTime, token: Cursor, maxLength: number, position: number): number {
