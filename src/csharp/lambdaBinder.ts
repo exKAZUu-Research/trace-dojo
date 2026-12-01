@@ -73,7 +73,8 @@ export abstract class LambdaBinder extends MemberBinder {
         : undefined;
       const returnType =
         declaredReturn ?? this.bindLambda(node, context, undefined, parameterTypes, undefined, false).returnType;
-      if (!returnType) return undefined;
+      // A return type no expression can name, as the null literal's or an error's, gives no natural type (CS8917).
+      if (!returnType || returnType.kind === 'null' || returnType.kind === 'error') return undefined;
       const isScoped = node.parameters.some((parameter) => parameter.isScoped);
       return this.delegateTypeOf(parameters, returnType, isScoped, byRef.returnsByRef);
     }
