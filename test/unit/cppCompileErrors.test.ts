@@ -1491,3 +1491,23 @@ test.each(['#if __has_include(<optional>\n#endif', '#if __has_include\n#endif'])
     expect(executeProgram('cpp', `${directive}\nint main() {}`)).toMatchObject({ kind: 'compileError' });
   }
 );
+
+test.each([
+  ['template <int N> constexpr int f = N + f<N - 1>;', 'f<3>'],
+  ['template <int N> struct S { static constexpr int v = N + S<N - 1>::v; };', 'S<3>::v'],
+])('rejects a template recursion without an end in %s', (declaration, use) => {
+  expect(executeProgram('cpp', `${declaration}\nint main() { return ${use}; }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('実体化が深すぎます') }],
+  });
+});
+
+test.each([
+  ['template <class T> clas Box { T v; };', '関数の定義には'],
+  ['template <class T> clss Box;', 'clss は宣言されていません'],
+])('rejects a misspelled class key after a template head in %s', (declaration, message) => {
+  expect(executeProgram('cpp', `${declaration}\nint main() {}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining(message) }],
+  });
+});

@@ -31,6 +31,8 @@ template <class T> const char* kind() { return "other"; }
 template <> const char* kind<int>() { return "int"; }
 template <int N> struct Fact { static const int value = N * Fact<N - 1>::value; };
 template <> struct Fact<0> { static const int value = 1; };
+template <int N> constexpr int factorial = N * factorial<N - 1>;
+template <> constexpr int factorial<0> = 1;
 namespace outer {
 namespace inner {
 template <class T>
@@ -74,7 +76,7 @@ int main() {
   Pair<double> p{1.5, 2.25};
   std::cout << p.sum() << "\n";
   std::cout << Traits<double>::name() << " " << Traits<int>::name() << " " << Traits<char*>::name() << "\n";
-  std::cout << Fact<5>::value << " " << kind<int>() << " " << kind<char>() << "\n";
+  std::cout << Fact<5>::value << " " << factorial<6> << " " << kind<int>() << " " << kind<char>() << "\n";
   std::cout << shapes::sides(1) << shapes::sides(1.5) << "\n";
   std::cout << outer::inner::code<int>() << outer::inner::code<char>() << "\n";
 }

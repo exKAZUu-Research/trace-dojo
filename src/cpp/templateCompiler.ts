@@ -288,6 +288,12 @@ function declareVariableTemplate(
   compiler.declareHere(nameNode.text, compiler.templateEntity(info), node.row);
 }
 
+/** A copy of a variable's declaration that declares it under another name. */
+export function withDeclaredName(node: Syntax, name: string): Syntax {
+  const written = declaratorName(fieldsOf(node, 'declarator')[0] as Syntax) as Syntax;
+  return withPlainName(node, written, { ...written, text: name });
+}
+
 /** A copy of a declaration whose declarator names `plain` where it named `written`. */
 function withPlainName(node: Syntax, written: Syntax, plain: Syntax): Syntax {
   if (node === written) return { ...plain, field: written.field };

@@ -88,6 +88,7 @@ import {
   type FunctionTemplateInfo,
   inventParameters,
   parameterListSpecificity,
+  withDeclaredName,
 } from './templateCompiler';
 import {
   type Access,
@@ -152,6 +153,9 @@ export interface CompiledProgram {
   /** Whether `main` takes `argc` and `argv`. */
   mainTakesArguments: boolean;
 }
+
+/** How deeply instantiations may nest, short of the host's stack, as compilers limit recursive templates. */
+const MAX_INSTANTIATION_DEPTH = 256;
 
 /** Compiles a translation unit of C++20 that uses the interpreter's subset of the language and its library. */
 export class Compiler extends CoroutineCompiler {
@@ -2812,12 +2816,21 @@ export class Compiler extends CoroutineCompiler {
     this.templateScopes = bindings ? [...template.enclosing, bindings.scope] : [...template.enclosing];
     // The library's C++ source, at negative rows, never sees the program's `using namespace std;`.
     if ((template.node?.row ?? 0) < 0) this.usesStd = false;
+    if (bindings && this.instantiationDepth >= MAX_INSTANTIATION_DEPTH)
+      return this.error(
+        template.node?.row ?? 0,
+        `テンプレート ${template.name} の実体化が深すぎます（再帰を終わらせる特殊化がありますか）。`
+      );
+    if (bindings) this.instantiationDepth++;
     try {
       return run();
     } finally {
+      if (bindings) this.instantiationDepth--;
       Object.assign(this, saved);
     }
   }
+
+  private instantiationDepth = 0;
 
   /** Declares a function template's pattern among the functions of its name. */
   declareFunctionTemplate(pattern: FunctionInfo): void {
@@ -3008,10 +3021,12 @@ export class Compiler extends CoroutineCompiler {
       : info;
     const entity = this.inTemplate(template, chosen?.bindings ?? bindings, () => {
       // Each instance is declared in a namespace of its own, so that instances of one template do not collide.
-      const instanceNamespace = new NamespaceInfo(`${info.name}${argumentsText(bindings.args)}`, info.namespace);
+      const name = `${info.name}${argumentsText(bindings.args)}`;
+      const instanceNamespace = new NamespaceInfo(name, info.namespace);
       this.namespace = instanceNamespace;
-      this.globalDeclaration(chosen?.spec.node ?? (info.node as Syntax));
-      return instanceNamespace.member(info.name) as Entity;
+      // The instance's own name, which no identifier spells, leaves `fact<N - 1>` in its initializer to the template.
+      this.globalDeclaration(withDeclaredName(chosen?.spec.node ?? (info.node as Syntax), name));
+      return instanceNamespace.member(name) as Entity;
     });
     info.variables.set(key, entity);
     return entity;
