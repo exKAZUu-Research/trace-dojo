@@ -76,10 +76,6 @@ export const TYPE_TRAITS: LibrarySource = {
     'remove_all_extents_t',
     'add_const',
     'add_const_t',
-    'add_volatile',
-    'add_volatile_t',
-    'add_cv',
-    'add_cv_t',
     'add_pointer',
     'add_pointer_t',
     'add_lvalue_reference',
@@ -125,8 +121,6 @@ export const TYPE_TRAITS: LibrarySource = {
     'is_object_v',
     'is_compound',
     'is_compound_v',
-    'is_volatile',
-    'is_volatile_v',
     ...[...TRAITS, ...BINARY_TRAITS].flatMap((trait) => [trait, `${trait}_v`]),
   ],
   source: String.raw`
@@ -198,10 +192,6 @@ template <class T> using remove_all_extents_t = typename remove_all_extents<T>::
 
 template <class T> struct add_const { using type = const T; };
 template <class T> using add_const_t = typename add_const<T>::type;
-template <class T> struct add_volatile { using type = volatile T; };
-template <class T> using add_volatile_t = typename add_volatile<T>::type;
-template <class T> struct add_cv { using type = const volatile T; };
-template <class T> using add_cv_t = typename add_cv<T>::type;
 template <class T> struct add_pointer { using type = remove_reference_t<T>*; };
 template <class T> using add_pointer_t = typename add_pointer<T>::type;
 template <class T> struct add_lvalue_reference { using type = T&; };
@@ -301,7 +291,5 @@ template <class T> struct is_object
 template <class T> inline constexpr bool is_object_v = is_object<T>::value;
 template <class T> struct is_compound : bool_constant<!is_fundamental<T>::value> {};
 template <class T> inline constexpr bool is_compound_v = is_compound<T>::value;
-template <class T> struct is_volatile : false_type {};
-template <class T> inline constexpr bool is_volatile_v = false;
 `,
 };

@@ -89,6 +89,13 @@ export type LibraryTemplate =
 /** The names the library declares that the interpreter leaves out, with the feature they belong to. */
 const UNSUPPORTED_STD_NAMES: Record<string, string> = {
   wcin: '標準入力（std::wcin）',
+  // Types here carry no volatile qualifier, so these traits could not tell a volatile type apart.
+  is_volatile: 'volatile の型特性（std::is_volatile）',
+  is_volatile_v: 'volatile の型特性（std::is_volatile_v）',
+  add_volatile: 'volatile の型特性（std::add_volatile）',
+  add_volatile_t: 'volatile の型特性（std::add_volatile_t）',
+  add_cv: 'volatile の型特性（std::add_cv）',
+  add_cv_t: 'volatile の型特性（std::add_cv_t）',
   nothrow: '例外を投げない割り当て（std::nothrow）',
   nothrow_t: '例外を投げない割り当て（std::nothrow_t）',
   new_handler: 'メモリ不足時のハンドラ（std::new_handler）',
