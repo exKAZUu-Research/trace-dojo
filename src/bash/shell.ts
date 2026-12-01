@@ -216,7 +216,7 @@ export class Shell implements ArithmeticHost {
    */
   private pipeInputStatement: Statement | undefined;
   /** The `( )` body whose own redirections are being applied, and whether they redirect standard input. */
-  private redirectedSubshell: { body: Statement; givesInput: boolean } | undefined;
+  private redirectedSubshell: { body: Statement; givesInput: boolean; checksLater: boolean } | undefined;
   /** The `set` options to restore when the running function returns, which `local -` keeps. */
   private setOptionsToRestore: ShellOptionValues | undefined;
   /**
@@ -684,9 +684,9 @@ export class Shell implements ArithmeticHost {
     const status = this.withRedirects(statement.redirects, () => {
       redirected = true;
       try {
-        if (statement === this.pipeInputStatement) return this.runRedirectedBody(statement.body, guarded, true);
+        if (statement === this.pipeInputStatement) return this.runRedirectedBody(statement.body, guarded, true, true);
         return this.withStandardInputMark(statement.redirects, () =>
-          this.runRedirectedBody(statement.body, guarded, this.standardInputRedirected)
+          this.runRedirectedBody(statement.body, guarded, this.standardInputRedirected, true)
         );
       } catch (error) {
         // `set -e` ending the shell in here runs the `EXIT` trap with these redirections in place, as in Bash.
@@ -733,7 +733,8 @@ export class Shell implements ArithmeticHost {
         const status = child.runWith(() => runSubshellCommands(child.shell, statement.body, guarded));
         this.store.pipeStatus = [status];
         // A `( )` with redirections of its own fails once they are undone, which `executeRedirected` handles.
-        if (this.redirectedSubshell?.body !== statement) this.checkErrexit(status, trapped);
+        const checksLater = this.redirectedSubshell?.body === statement && this.redirectedSubshell.checksLater;
+        if (!checksLater) this.checkErrexit(status, trapped);
         return status;
       }
       case 'pipeline': {
@@ -1019,12 +1020,13 @@ export class Shell implements ArithmeticHost {
 
   /**
    * Runs the body of a redirected compound command or function definition, noting for a `( )` whether those
-   * redirections give it standard input (`givesInput`), which its fork takes as its mark.
+   * redirections give it standard input (`givesInput`), which its fork takes as its mark, and whether its status meets
+   * `set -e` and the `ERR` trap only once the caller has undone them (`checksLater`), as a redirected `( )` does.
    */
-  private runRedirectedBody(body: Statement, guarded: boolean, givesInput: boolean): number {
+  private runRedirectedBody(body: Statement, guarded: boolean, givesInput: boolean, checksLater = false): number {
     if (body.kind !== 'subshell') return this.execute(body, guarded);
     const saved = this.redirectedSubshell;
-    this.redirectedSubshell = { body, givesInput };
+    this.redirectedSubshell = { body, givesInput, checksLater };
     try {
       return this.execute(body, guarded);
     } finally {
