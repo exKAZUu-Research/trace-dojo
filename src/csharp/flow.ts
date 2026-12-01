@@ -255,21 +255,26 @@ export class FlowAnalyzer {
   private statements(statements: BoundStatement[], state: State): State {
     let current = state;
     for (const inner of statements) current = this.statement(inner, current);
-    this.untilSettled(this.labelTargets(statements), (reanalyze) => reanalyze());
-    return current;
+    // The statements after them also see what a re-analysis left, as the end of the code from a label to theirs.
+    const ends: State[] = [];
+    this.untilSettled(this.labelTargets(statements, ends), (reanalyze) => reanalyze());
+    return intersectAll(current, ends);
   }
 
-  /** The re-analyses of the labels among statements, each from its label to the statements' end. */
-  private labelTargets(statements: BoundStatement[]): (() => boolean)[] {
+  /**
+   * The re-analyses of the labels among statements, each of a chain `L: M:` included, from its label to the
+   * statements' end, whose states there go to ends.
+   */
+  private labelTargets(statements: BoundStatement[], ends: State[] = []): (() => boolean)[] {
     return statements.flatMap((inner, index) =>
-      inner.kind === 'labeled'
-        ? [
-            () =>
-              this.reanalyzeBackEdge(inner.label, this.labelEntries.get(inner.label), (again) => {
-                for (const later of statements.slice(index)) again = this.statement(later, again);
-              }),
-          ]
-        : []
+      labeledChain(inner).map(
+        (labeled) => () =>
+          this.reanalyzeBackEdge(labeled.label, this.labelEntries.get(labeled.label), (again) => {
+            again = this.statement(labeled, again);
+            for (const later of statements.slice(index + 1)) again = this.statement(later, again);
+            ends.push(again);
+          })
+      )
     );
   }
 
@@ -486,7 +491,7 @@ export class FlowAnalyzer {
     const finallyEnd = this.statement(statement.finally, state);
     if (finallyEnd === 'unreachable') return 'unreachable';
     if (end === 'unreachable') return 'unreachable';
-    return union(end, finallyEnd);
+    return afterFinally(end, state, finallyEnd);
   }
 
   /** The states when a boolean expression is true and when it is false. */
@@ -902,8 +907,8 @@ export class FlowAnalyzer {
   }
 
   /**
-   * Reports a field read, or a deconstruction into a field, of a struct local that a suspension took away as a use of
-   * the local across it, and tells whether it did.
+   * Reports a field read, a reference to a field, or a deconstruction into a field, of a struct local that a suspension
+   * took away as a use of the local across it, and tells whether it did.
    */
   private usesSuspended(local: LocalSymbol, state: State, row: number): boolean {
     if (!this.suspended.has(local) || isAssigned(state, local)) return false;
@@ -975,7 +980,14 @@ export class FlowAnalyzer {
   private reference(target: BoundLValue, state: State, row: number): State {
     const current = this.targetPrefix(target, state);
     if (target.kind === 'local') this.read(target.local, current, row);
+    else this.referencesSuspendedField(target, current, row);
     return current;
+  }
+
+  /** Reports a reference to a field of a struct local that a suspension took away as a use of the local across it. */
+  private referencesSuspendedField(target: BoundLValue, state: State, row: number): void {
+    if (target.kind === 'field' && target.receiver.kind === 'local' && isStructLocal(target.receiver.local))
+      this.usesSuspended(target.receiver.local, state, row);
   }
 
   /**
@@ -1019,7 +1031,10 @@ export class FlowAnalyzer {
     // `out` arguments are assigned once the call returns.
     for (const arg of args) {
       if (arg.kind === 'refArgument') {
-        if (arg.target.kind === 'local' && !this.isOutArgument(arg)) this.read(arg.target.local, current, arg.row);
+        if (!this.isOutArgument(arg)) {
+          if (arg.target.kind === 'local') this.read(arg.target.local, current, arg.row);
+          else this.referencesSuspendedField(arg.target, current, arg.row);
+        }
         current = this.assignTarget(arg.target, current);
       }
     }
@@ -1087,4 +1102,22 @@ function rootLocal(target: BoundLValue): LocalSymbol | undefined {
   let current: BoundExpression = target as BoundExpression;
   while (current.kind === 'field') current = current.receiver;
   return current.kind === 'local' ? current.local : undefined;
+}
+
+/** The labeled statements a statement starts with, as `L: M: statement` has both labels. */
+function labeledChain(statement: BoundStatement): Extract<BoundStatement, { kind: 'labeled' }>[] {
+  const chain: Extract<BoundStatement, { kind: 'labeled' }>[] = [];
+  for (let current = statement; current.kind === 'labeled'; current = current.statement) chain.push(current);
+  return chain;
+}
+
+/**
+ * The state after a try statement: the end of its body or catches, with what the finally block assigns added and
+ * what it loses, as a suspension in it does, removed; a local the try's start had stays as the body left it.
+ */
+function afterFinally(end: Set<LocalSymbol>, start: State, finallyEnd: Set<LocalSymbol>): Set<LocalSymbol> {
+  const before = start === 'unreachable' ? new Set<LocalSymbol>() : start;
+  const result = new Set([...end].filter((local) => finallyEnd.has(local) || !before.has(local)));
+  for (const local of finallyEnd) if (!before.has(local)) result.add(local);
+  return result;
 }
