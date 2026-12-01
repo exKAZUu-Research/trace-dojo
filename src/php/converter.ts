@@ -177,8 +177,9 @@ export class Converter extends DeclarationConverter {
   /**
    * Converts a statement, followed by the ticks PHP runs after it under `declare(ticks=N)`: one after each statement
    * (an `echo`, `global`, `static` or `unset` list counts each item), but none after declarations, blocks, empty
-   * statements, `if`, `switch`, and `try`. PHP also ticks after a `try` whose `catch` ran, which is not reproduced.
+   * statements, `if`, and `switch`, and after a `try` only as its clauses decide.
    */
+  // code-gauge-allow functionNcss -- One case per statement kind whose ticks PHP counts differently.
   private statement(node: Node, topLevel: boolean): Stmt[] {
     const statements = this.untickedStatement(node, topLevel);
     if (this.ticks === 0 || UNTICKED_STATEMENTS.has(node.type)) return statements;
@@ -204,14 +205,16 @@ export class Converter extends DeclarationConverter {
         case 'unset': {
           return [statement, tick(statement.targets.length)];
         }
+        case 'try': {
+          return ticksAfterTry(statement) ? [statement, tick(1)] : [statement];
+        }
         case 'func':
         case 'class':
         case 'nop':
         case 'block':
         case 'label':
         case 'if':
-        case 'switch':
-        case 'try': {
+        case 'switch': {
           return [statement];
         }
         default: {
@@ -2532,6 +2535,12 @@ const REFERENCEABLE_NODES = new Set([
   'member_access_expression',
   'scoped_property_access_expression',
 ]);
+
+/** PHP's tick after a try is reached from a finally or an empty last catch, not from a last catch with code. */
+function ticksAfterTry(statement: Extract<Stmt, { k: 'try' }>): boolean {
+  const lastCatch = statement.catches.at(-1);
+  return statement.fin !== undefined || lastCatch?.body.length === 0;
+}
 
 function echoPart(index: number, last: number): 'first' | 'middle' | 'last' {
   if (index === 0) return 'first';
