@@ -219,7 +219,7 @@ export class Dropper {
       case 'Cell':
       case 'Mutex':
       case 'RwLock': {
-        this.drop((target as CellBox).value, t.args[0]);
+        this.dropPointee((target as CellBox).value, t.args[0]);
         return;
       }
       case 'Pin':
