@@ -1,3 +1,4 @@
+import { LIMITS } from '../../interpreter/limits';
 import { FileSystemError, type FileSystemErrorCode, type TextReader } from '../../interpreter/programIo';
 import type { Span } from '../ast';
 import { concatStrings, reserveVec } from '../capacity';
@@ -191,6 +192,11 @@ function readLine(ctx: NativeContext, reader: TextReader): string | undefined {
   return line;
 }
 
+function ownedInput(ctx: NativeContext, text: string): string {
+  ctx.runtime.allocateString(text.length);
+  return text;
+}
+
 function linesOf(ctx: NativeContext, source: Value): IterValue {
   const { reader } = stream(source);
   return new IterValue(() => {
@@ -203,7 +209,8 @@ function linesOf(ctx: NativeContext, source: Value): IterValue {
       throw error;
     }
     if (line === '') return DONE;
-    return ok(ctx, line.endsWith('\r\n') ? line.slice(0, -2) : line.endsWith('\n') ? line.slice(0, -1) : line);
+    const content = line.endsWith('\r\n') ? line.slice(0, -2) : line.endsWith('\n') ? line.slice(0, -1) : line;
+    return ok(ctx, ownedInput(ctx, content));
   });
 }
 
@@ -260,7 +267,11 @@ function textBytes(reader: TextReader, capacity: number): Uint8Array {
 function readText(ctx: NativeContext, reader: InputReader, line = false): string {
   if (typeof reader === 'function') {
     try {
-      return decodeUtf8(reader(Infinity, line ? 10 : undefined), true);
+      // UTF-8 needs at most three bytes per UTF-16 code unit; lines() can also remove a CRLF.
+      const maxBytes = 3 * LIMITS.maxStringLength + 2;
+      const bytes = collectRead(maxBytes + 1, line ? 10 : undefined, reader);
+      if (bytes.length > maxBytes) ctx.runtime.allocateString(LIMITS.maxStringLength + 1, 0, bytes.length);
+      return decodeUtf8(bytes, true);
     } catch (error) {
       if (!(error instanceof TypeError)) throw error;
       throw new InvalidUtf8();
@@ -407,7 +418,8 @@ define({
     }),
   'std::io::BufRead::read_line': ([self, buf], ctx) => reading(ctx, self, (reader) => readLineInto(ctx, reader, buf)),
   'std::io::BufRead::lines': ([self], ctx) => linesOf(ctx, self),
-  'std::io::read_to_string': ([reader], ctx) => reading(ctx, reader, (source) => readText(ctx, source)),
+  'std::io::read_to_string': ([reader], ctx) =>
+    reading(ctx, reader, (source) => ownedInput(ctx, readText(ctx, source))),
   'BufReader<_>::new': ([inner]) => {
     const { reader } = stream(inner);
     return new IoStream(reader && bufferedReader(reader), undefined);
@@ -457,7 +469,8 @@ define({
   'OpenOptions::create': ([self, flag]) => setOption(self, 'create', flag),
   'OpenOptions::create_new': ([self, flag]) => setOption(self, 'createNew', flag),
   'OpenOptions::open': ([self, path], ctx) => openFile(ctx, pathOf(path), options(self)),
-  'std::fs::read_to_string': ([path], ctx) => attempt(ctx, () => ctx.runtime.io.files.readFile(pathOf(path))),
+  'std::fs::read_to_string': ([path], ctx) =>
+    attempt(ctx, () => ownedInput(ctx, ctx.runtime.io.files.readFile(pathOf(path)))),
   'std::fs::read': ([path], ctx) =>
     attempt(ctx, () => utf8Bytes(ctx.runtime.io.files.readFile(pathOf(path)), ctx.runtime)),
   'std::fs::write': ([path, contents], ctx) =>
