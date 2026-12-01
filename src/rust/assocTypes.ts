@@ -14,6 +14,7 @@ import {
   MAX_TRAIT_DEPTH,
   newTypeParam,
   sameTraitInputs,
+  sameType,
   shallow,
   type Subst,
   substitute,
@@ -305,7 +306,11 @@ export function checkAssocTypeBounds(
     if (!written) continue;
     const { params, outer, span } = impl.assocTypeGenerics!.get(name)!;
     const bindings: Subst = new Map(subst);
-    for (const [index, param] of params.entries()) bindings.set(assoc.params[index], { kind: 'param', param });
+    for (const [index, param] of params.entries()) {
+      const declared = assoc.params[index];
+      checkGatParameter(assoc.name, declared, param, span);
+      bindings.set(declared, { kind: 'param', param });
+    }
     const assumptions = checkGatPredicates(solver, assoc, params, bindings, outer, span);
     solver.withAssumptions(assumptions, () => {
       checkWritten(written);
@@ -323,6 +328,20 @@ export function checkAssocTypeBounds(
       }
     });
   }
+}
+
+function checkGatParameter(name: string, declared: TypeParam, param: TypeParam, span: Span): void {
+  const expected = declared.constType?.();
+  const actual = param.constType?.();
+  if (!!expected !== !!actual)
+    compileError(span, `関連型 ${name} の型引数 ${param.name} の種類がトレイトの宣言と違います。`);
+  if (expected && actual && !sameType(expected, actual))
+    compileError(
+      span,
+      `関連型 ${name} の const 引数 ${param.name} には ${typeToString(expected)} が必要ですが、${typeToString(actual)} です。`
+    );
+  if (!!param.maybeUnsized !== !!declared.maybeUnsized)
+    compileError(span, `関連型 ${name} の型引数 ${param.name} の Sized 制約がトレイトの宣言と違います。`);
 }
 
 function checkGatPredicates(
@@ -343,10 +362,6 @@ function checkGatPredicates(
     bounds.flatMap((group, index) =>
       group.map((bound) => ({ type: { kind: 'param' as const, param: params[index] }, bound }))
     );
-  for (const [index, param] of params.entries()) {
-    if (!!param.maybeUnsized !== !!assoc.params[index].maybeUnsized)
-      compileError(span, `関連型 ${assoc.name} の型引数 ${param.name} の Sized 制約がトレイトの宣言と違います。`);
-  }
   checkGatEntailment(solver, written, [...required, ...goals(declared)], span, 'E0277');
   for (const [index, param] of params.entries()) param.bounds = declared[index];
   checkGatEntailment(solver, required, [...written, ...goals(implBounds)], span, 'E0276');
