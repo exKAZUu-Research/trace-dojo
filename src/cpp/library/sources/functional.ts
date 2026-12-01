@@ -1,9 +1,10 @@
 import type { LibrarySource } from '../librarySources';
+import { INVOKE } from './invoke';
 import { TYPE_TRAITS } from './typeTraits';
 
 export const FUNCTION: LibrarySource = {
   names: ['function'],
-  uses: [TYPE_TRAITS],
+  uses: [TYPE_TRAITS, INVOKE],
   source: String.raw`
 template <class R, class... Args>
 struct __callable {
@@ -19,10 +20,13 @@ struct __callable_of final : __callable<R, Args...> {
   F __f;
   explicit __callable_of(const F& f) : __f(f) {}
   explicit __callable_of(F&& f) : __f(std::move(f)) {}
-  R __call(Args... args) override { return __f(std::forward<Args>(args)...); }
+  R __call(Args... args) override { return std::invoke_r<R>(__f, std::forward<Args>(args)...); }
   __callable<R, Args...>* __clone() const override { return new __callable_of(__f); }
   bool __is_small() const override { return sizeof(F) <= 3 * sizeof(void*) && is_trivially_copyable_v<F>; }
 };
+
+template <class F, class... Args>
+concept __function_target = requires(F f, Args... args) { std::invoke(f, args...); };
 
 template <class>
 class function;
@@ -43,7 +47,7 @@ public:
     else other.__target = nullptr;
   }
   template <class F>
-    requires(!is_same_v<remove_cvref_t<F>, function> && is_invocable_v<F&, Args...>)
+    requires(!is_same_v<remove_cvref_t<F>, function> && __function_target<F&, Args...>)
   function(F f) : __target(new __callable_of<F, R, Args...>(std::move(f))) {}
   ~function() { delete __target; }
 
@@ -61,7 +65,7 @@ public:
     return *this;
   }
   template <class F>
-    requires(!is_same_v<remove_cvref_t<F>, function> && is_invocable_v<F&, Args...>)
+    requires(!is_same_v<remove_cvref_t<F>, function> && __function_target<F&, Args...>)
   function& operator=(F&& f) {
     function(std::forward<F>(f)).swap(*this);
     return *this;

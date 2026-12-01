@@ -5,6 +5,7 @@
 #include <string>
 int twice(int x) { return 2 * x; }
 struct Adder { int n; int operator()(int x) const { return x + n; } };
+struct Point { int x = 3; int scaled(int k) const { return x * k; } };
 int main() {
   std::function<int(int)> f = twice;
   std::function<int(int)> g = [](int x) { return x * x; };
@@ -38,4 +39,8 @@ int main() {
   std::cout << fib(4) << " " << rec(10) << "\n";
   auto moved = std::move(g);
   std::cout << static_cast<bool>(g) << moved(3) << "\n";
+  std::function<int(const Point&, int)> scale = &Point::scaled;
+  std::function<int(const Point*)> getX = &Point::x;
+  Point p;
+  std::cout << scale(p, 4) << getX(&p) << "\n";
 }
