@@ -747,6 +747,10 @@ export abstract class StatementBinder extends PatternBinder {
         },
       ];
     }
+    // Each declarator binds as a declaration of its own, so the check of the whole declaration is made here.
+    const isVar = resource.type.kind === 'varType' && !this.findTypeInScope('var', 0, context.fn.typeContext);
+    if (isVar && resource.declarators.length > 1)
+      this.error(position, 'CS0819', '暗黙的に型指定された変数は、複数の宣言子を持つことができません');
     return resource.declarators.map((declarator) => {
       const declaration = this.bindLocalDeclaration(
         {
