@@ -115,7 +115,7 @@ export function holdsArgsBehindPointer(builtin: string): boolean {
   return COLLECTION_LAYOUTS[builtin] !== undefined || POINTER_BUILTINS.has(builtin);
 }
 
-function builtinLayout(builtin: string | undefined, args: Type[]): Layout | undefined {
+export function builtinLayout(builtin: string | undefined, args: Type[]): Layout | undefined {
   const collection = COLLECTION_LAYOUTS[builtin as string];
   if (collection) return collection;
   if (POINTER_BUILTINS.has(builtin as string))
