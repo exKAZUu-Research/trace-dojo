@@ -1294,9 +1294,9 @@ export abstract class StatementCompiler extends CallCompiler {
 
   private collectOperandExits<T>(lower: () => T): { result: T; conditionalExit: boolean } {
     const fn = this.fn;
-    if (!fn) return { result: lower(), conditionalExit: false };
+    if (!fn?.targets.length) return { result: lower(), conditionalExit: false };
     const scope: OperandExitScope = {
-      targets: new Set([fn.target, ...fn.targets.map((target) => target.id)]),
+      targets: new Set(fn.targets.map((target) => target.id)),
       conditionDepth: this.context.runtimeConditionDepth,
       parent: this.operandExitScope,
       conditionalExit: false,
@@ -1309,10 +1309,10 @@ export abstract class StatementCompiler extends CallCompiler {
     }
   }
 
-  private recordOperandExit(target: object, conditional = false): void {
+  private recordOperandExit(target: object): void {
     const depth = this.context.runtimeConditionDepth;
     for (let scope = this.operandExitScope; scope; scope = scope.parent) {
-      if (scope.targets.has(target) && (conditional || depth > scope.conditionDepth)) scope.conditionalExit = true;
+      if (depth > scope.conditionDepth && scope.targets.has(target)) scope.conditionalExit = true;
     }
   }
 
@@ -1796,7 +1796,6 @@ export abstract class StatementCompiler extends CallCompiler {
     if (this.context.comptimeDepth > 0 && !fn.instance.atCompileTime)
       this.error(expression, '実行時に呼ばれる関数は、コンパイルのときに実行するブロックの中から return できません。');
     const { target, returnType } = fn;
-    this.recordOperandExit(target);
     // A type function names the container it returns after its call, as `main.List(i32)`, under `!` and `?` too.
     const payload = unwrapResult(returnType);
     if (expression.value?.kind === 'container' && fn.typeName && payload.kind === 'type') {
@@ -4151,7 +4150,6 @@ export abstract class StatementCompiler extends CallCompiler {
     const { target } = fn;
     const evaluate = operand.eval;
     const facts = payloadFacts(operand);
-    if (!neverFails) this.recordOperandExit(target, true);
     const defers = neverFails ? undefined : this.compileExitDefers(expression, undefined, 'always');
     return {
       ...runtime(
@@ -4349,6 +4347,7 @@ function resultOperands(expression: Expression): Expression[] {
   }
 }
 
+// code-gauge-allow functionCognitiveComplexity -- The same syntax walk preserves explicit labels while nested loops consume unlabeled breaks.
 function breakValues(
   expression: Expression,
   label: string | undefined,

@@ -10401,6 +10401,27 @@ test.each([
   });
 });
 
+test('error propagation and function returns coexist with compile-time stores', () => {
+  const source = `const std = @import("std");
+  fn check(fail: bool) error{Fail}!void { if (fail) return error.Fail; }
+  fn run(fail: bool, explicit: bool) !void {
+    comptime var n: u8 = 0;
+    n = blk: {
+      if (fail and explicit) return error.Fail;
+      try check(fail);
+      break :blk 5;
+    };
+    inline for ((bound: { try check(fail); break :bound 0; })..1) |_| { n += 1; }
+    std.debug.print("{d}", .{n});
+  }
+  pub fn main() void {
+    run(true, false) catch {};
+    run(true, true) catch {};
+    run(false, false) catch {};
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '6' });
+});
+
 test('compile-time stores preserve runtime address and operand effects in order', () => {
   const source = `const std = @import("std");
   pub fn main() void {
