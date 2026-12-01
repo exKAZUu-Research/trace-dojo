@@ -1089,9 +1089,15 @@ export class DeclarationBinder extends BinderBase {
       const method = new MethodSymbol(`${kind}_${member.name}`, symbol, 'method');
       method.isEventAccessor = true;
       method.isStatic = field.isStatic;
-      method.isVirtual = member.modifiers.set.has('virtual');
-      method.isOverride = member.modifiers.set.has('override');
-      method.isAbstract = member.modifiers.set.has('abstract');
+      const modifiers = member.modifiers.set;
+      // An interface's event with bodies is its default implementation, which a class's own replaces.
+      method.isVirtual =
+        symbol.kind === 'interface'
+          ? isDefaultVirtual(modifiers, field.isStatic, field.access)
+          : modifiers.has('virtual');
+      method.isOverride = modifiers.has('override');
+      method.isAbstract = modifiers.has('abstract');
+      method.isSealed = modifiers.has('sealed');
       method.access = field.access;
       method.explicitInterface = explicitInterface;
       method.row = member.row;
@@ -1429,9 +1435,7 @@ export class DeclarationBinder extends BinderBase {
     // A body makes an interface property its default implementation, which is virtual, not abstract.
     if (symbol.kind === 'interface' && hasBodies && !modifiers.has('abstract')) {
       property.isAbstract = false;
-      // A static one is virtual only when declared so (C# 11), which a type argument's own property may then replace.
-      property.isVirtual =
-        modifiers.has('virtual') || (!property.isStatic && property.access !== 'private' && !modifiers.has('sealed'));
+      property.isVirtual = isDefaultVirtual(modifiers, property.isStatic, property.access);
     }
     const isAuto =
       !this.isLibraryUnit &&
@@ -2909,6 +2913,14 @@ function refKindOf(parameter: Parameter): Pick<ParameterSymbol, 'refKind' | 'isR
   const { modifier } = parameter;
   const refKind = modifier === 'ref' || modifier === 'out' || modifier === 'in' ? modifier : undefined;
   return parameter.isRefReadonly ? { refKind, isRefReadonly: true } : { refKind };
+}
+
+/**
+ * Whether an interface member with a body, its default implementation, is virtual: a static one only when declared so
+ * (C# 11), which a type argument's own member may then replace, and an instance one unless private or sealed.
+ */
+function isDefaultVirtual(modifiers: ReadonlySet<string>, isStatic: boolean, access: Accessibility): boolean {
+  return modifiers.has('virtual') || (!isStatic && access !== 'private' && !modifiers.has('sealed'));
 }
 
 function isConversionOperator(method: MethodSymbol): boolean {
