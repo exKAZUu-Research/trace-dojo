@@ -436,10 +436,13 @@ export abstract class CompilerBase {
     return this.missingMember(cls, name, row);
   }
 
-  protected missingMember(cls: ClassInfo, name: string, row: number): never {
+  /**
+   * Reports a name a class lacks. Only a member an object is asked for counts as a standard member the library's C++
+   * source leaves out, since a qualified name such as `std::enable_if<false>::type` is missing by design (SFINAE).
+   */
+  protected missingMember(cls: ClassInfo, name: string, row: number, isObjectMember = false): never {
     if (isSdkMemberDeclared(cls, name)) this.unsupported(row, `${cls.name}::${name}`);
-    // The library's C++ source leaves out the standard members it does not support.
-    if (cls.isLibrarySource) this.unsupported(row, `${classDisplayName(cls)}::${name}`);
+    if (isObjectMember && cls.isLibrarySource) this.unsupported(row, `${classDisplayName(cls)}::${name}`);
     return this.error(row, `${cls.name} に ${name} というメンバはありません。`);
   }
 

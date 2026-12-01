@@ -845,7 +845,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
     const inSecondary = this.secondaryMember(object, cls, name, row) ?? this.libraryBaseMember(object, cls, name, row);
     if (inSecondary) return inSecondary;
-    return this.missingMember(cls, name, row);
+    return this.missingMember(cls, name, row, true);
   }
 
   /** A member of a library class's base after its first, as `std::istream`'s members of `std::stringstream`. */
