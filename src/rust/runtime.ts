@@ -98,18 +98,7 @@ export class Frame implements TracedFrame {
   }
   /** Runs `body` in the scope of variables, which ends however `body` leaves it. */
   withinScope<T extends Value | symbol>(slots: readonly number[], body: () => T): T {
-    let outgoing: Value | symbol;
-    try {
-      const result = body();
-      outgoing = result;
-      return result;
-    } catch (error) {
-      this.runtime.noteLeaving(error);
-      if (error instanceof ControlSignal) outgoing = error.value;
-      throw error;
-    } finally {
-      this.runtime.withOutgoingRoot(outgoing, () => this.endScope(slots));
-    }
+    return this.runtime.withCleanup(body, () => this.endScope(slots));
   }
 
   /** Values in use that no variable holds, such as the value a `for` loop iterates, for garbage collection. */
@@ -260,6 +249,21 @@ export class Runtime implements TracedRuntime<Frame> {
       return use();
     } finally {
       this.nativeRoots.pop();
+    }
+  }
+
+  withCleanup<T extends Value | symbol>(body: () => T, cleanup: () => void): T {
+    let outgoing: Value | symbol;
+    try {
+      const result = body();
+      outgoing = result;
+      return result;
+    } catch (error) {
+      this.noteLeaving(error);
+      if (error instanceof ControlSignal) outgoing = error.value;
+      throw error;
+    } finally {
+      this.withOutgoingRoot(outgoing, cleanup);
     }
   }
 

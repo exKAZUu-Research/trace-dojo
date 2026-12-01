@@ -901,17 +901,17 @@ export class Compiler {
     if (!expr.isAsync) return make;
     return (frame) => {
       const closure = make(frame);
+      const { runtime } = frame;
       let done = false;
       const future = new FutureValue(
         () => {
           // rustc's one panic for every async body, blocks included.
           if (done) throw new RustPanic('`async fn` resumed after completion', expr.span);
           done = true;
-          try {
-            return this.support.callValue(closure, [], undefined);
-          } finally {
-            future.release();
-          }
+          return runtime.withCleanup(
+            () => this.support.callValue(closure, [], undefined),
+            () => future.release()
+          );
         },
         [closure],
         closure.dropCaptures

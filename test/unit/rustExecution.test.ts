@@ -1995,6 +1995,19 @@ fn main() { let _held = make(); }`;
   }
 });
 
+test('a future keeps its ready turtle rooted while releasing its captures', () => {
+  const program = `use std::{future::Future, task::{Context, Waker}};
+struct Check(Turtle);
+impl Drop for Check { fn drop(&mut self) { println!("{}", self.0.can_move_forward()); } }
+fn main() {
+    let check = Check(Turtle::new(1, 0));
+    let mut f = std::pin::pin!(async move { let _keep = &check; Some(Turtle::new(1, 1)) });
+    let mut cx = Context::from_waker(Waker::noop());
+    let _held = f.as_mut().poll(&mut cx);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'false\n' });
+});
+
 test('drops uncaptured Rust fields when a move closure outlives their owner', () => {
   const program = `struct Pair { keep: Turtle, drop: Turtle }
 struct Outer { inner: Pair, other: Turtle }

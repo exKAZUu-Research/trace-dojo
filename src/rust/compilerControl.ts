@@ -178,16 +178,18 @@ function compileForIteration(c: Compiler, expr: ExprOf<'for'>, item: Type): (fra
   const answered = bindsAnswer(expr.pattern);
   return (frame, value) => {
     const place = bind(frame, value);
-    return frame.runtime.withRoots([place], () => {
-      try {
-        return frame.withinScope(patternSlots, () => {
-          stepBinding(frame, row, answered);
-          return !!runBody(body, frame, label);
-        });
-      } finally {
-        if (!frame.runtime.exiting) frame.runtime.dropper?.drop(place.get(), itemType(frame));
-      }
-    });
+    return frame.runtime.withRoots([place], () =>
+      frame.runtime.withCleanup(
+        () =>
+          frame.withinScope(patternSlots, () => {
+            stepBinding(frame, row, answered);
+            return !!runBody(body, frame, label);
+          }),
+        () => {
+          if (!frame.runtime.exiting) frame.runtime.dropper?.drop(place.get(), itemType(frame));
+        }
+      )
+    );
   };
 }
 
