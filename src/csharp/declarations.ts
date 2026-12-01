@@ -473,7 +473,6 @@ export class DeclarationBinder extends BinderBase {
     symbol.baseType = baseType;
   }
 
-  // code-gauge-allow functionNcss -- One case per rule that a base class breaks.
   private reportsInvalidBaseClass(
     symbol: TypeSymbol,
     node: TypeNode,
