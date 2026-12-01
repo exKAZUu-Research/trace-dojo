@@ -61,6 +61,14 @@ template <>
 int shapes::sides<int>(int) {
   return 4;
 }
+namespace shapes {
+template <class T>
+T square(T side);
+}  // namespace shapes
+template <class T>
+T shapes::square(T side) {
+  return side * side;
+}
 int main() {
   std::cout << twice(3) << " " << twice(1.5) << " " << twice<long>(4) << "\n";
   std::cout << maxOf(3, 7) << " " << maxOf(std::string("a"), std::string("b")) << "\n";
@@ -83,6 +91,6 @@ int main() {
   std::cout << p.sum() << "\n";
   std::cout << Traits<double>::name() << " " << Traits<int>::name() << " " << Traits<char*>::name() << "\n";
   std::cout << Fact<5>::value << " " << factorial<6> << " " << kind<int>() << " " << kind<char>() << "\n";
-  std::cout << shapes::sides(1) << shapes::sides(1.5) << "\n";
+  std::cout << shapes::sides(1) << shapes::sides(1.5) << " " << shapes::square(3) << shapes::square(0.5) << "\n";
   std::cout << outer::inner::code<int>() << outer::inner::code<char>() << "\n";
 }

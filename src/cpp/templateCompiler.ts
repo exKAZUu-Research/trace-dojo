@@ -403,7 +403,8 @@ export function declareFunctionTemplate(
       [...outer.flat(), ...parameters],
       outer.length > 0 ? parameters : [],
       node,
-      nameNode
+      nameNode,
+      constraint
     );
     return;
   }
@@ -697,7 +698,8 @@ function defineTemplateMember(
   parameters: TemplateParameter[],
   memberParameters: TemplateParameter[],
   node: Syntax,
-  qualified: Syntax
+  qualified: Syntax,
+  constraint?: Syntax
 ): void {
   const scope = fieldOf(qualified, 'scope') as Syntax;
   if (scope.type !== 'template_type') {
@@ -705,7 +707,7 @@ function defineTemplateMember(
     const cls = compiler.resolveScope(scope);
     // `template <> int N::f<int>(int)` specializes a namespace's function template as the unqualified form does, in
     // the innermost namespace of `N::M::f`.
-    if (cls.kind === 'namespace' && cls.ns && parameters.length === 0) {
+    if (cls.kind === 'namespace' && cls.ns) {
       let ns = cls.ns;
       let rest = fieldOf(qualified, 'name') as Syntax;
       for (let inner = rest; inner.type === 'qualified_identifier'; inner = rest) {
@@ -714,7 +716,28 @@ function defineTemplateMember(
         ns = member.ns;
         rest = fieldOf(inner, 'name') as Syntax;
       }
-      return specializeNamespaceTemplate(compiler, ns, compiler.plainName(rest), node, rest);
+      if (parameters.length === 0)
+        return specializeNamespaceTemplate(compiler, ns, compiler.plainName(rest), node, rest);
+      // `template <class T> void N::show(T)` defines a function template its namespace declares.
+      const declared = ns.member(compiler.plainName(rest));
+      if (declared?.kind !== 'functions' || !declared.functions.some((fn) => fn.templatePattern))
+        return compiler.error(node.row, `${qualified.text} は名前空間 ${ns.qualifiedName} で宣言されていません。`);
+      const saved = compiler.namespace;
+      compiler.namespace = ns;
+      try {
+        declareFunctionTemplate(
+          compiler,
+          parameters,
+          [],
+          withPlainName(node, qualified, rest),
+          undefined,
+          'public',
+          constraint
+        );
+      } finally {
+        compiler.namespace = saved;
+      }
+      return;
     }
     const name = compiler.plainName(fieldOf(qualified, 'name') as Syntax);
     if (cls.kind !== 'class') return compiler.error(node.row, `${scope.text} はクラスではありません。`);
