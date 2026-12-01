@@ -1067,6 +1067,7 @@ export abstract class CallBinder extends OperatorBinder {
     const substitution = this.callSubstitution(applicable.candidate, applicable.typeArgs);
     const result: (BoundArgument | undefined)[] = Array.from({ length: method.parameters.length });
     const paramsElements: BoundExpression[] = [];
+    const paramsArguments: BoundExpression[] = [];
     const handlers: PendingHandlerArgument[] = [];
     for (const [index, arg] of args.entries()) {
       const parameterIndex = applicable.parameterOf[index];
@@ -1086,12 +1087,16 @@ export abstract class CallBinder extends OperatorBinder {
         result[parameterIndex] = { kind: 'default', type, row: arg.row };
         continue;
       }
+      const isParamsElement = applicable.isExpanded && parameterIndex === method.parameters.length - 1;
+      // A params collection's `Add` takes each argument as written, as a collection expression's elements are.
+      if (isParamsElement) paramsArguments.push(arg.expression);
       const converted = this.convert(arg.expression, type, arg.row);
-      if (applicable.isExpanded && parameterIndex === method.parameters.length - 1) paramsElements.push(converted);
+      if (isParamsElement) paramsElements.push(converted);
       else result[parameterIndex] = converted;
     }
     const collection = applicable.isExpanded ? this.expandedCollection(applicable) : undefined;
-    if (collection) result[method.parameters.length - 1] = this.packParams(collection, paramsElements, method, row);
+    if (collection)
+      result[method.parameters.length - 1] = this.packParams(collection, paramsElements, paramsArguments, method, row);
     for (const [index, parameter] of method.parameters.entries()) {
       result[index] ??= this.omittedArgument(method, parameter, substitution, args, applicable.parameterOf, row);
     }
@@ -1102,11 +1107,12 @@ export abstract class CallBinder extends OperatorBinder {
   private packParams(
     collection: ParamsCollection,
     elements: BoundExpression[],
+    written: BoundExpression[],
     method: MethodSymbol,
     row: number
   ): BoundExpression {
-    if (collection.kind === 'constructible' || collection.kind === 'list')
-      return this.createParamsCollection(collection, elements, method.owner, row);
+    if (collection.kind === 'constructible') return this.createParamsCollection(collection, written, method.owner, row);
+    if (collection.kind === 'list') return this.createParamsCollection(collection, elements, method.owner, row);
     const array = arrayType(collection.element);
     const created: BoundExpression = {
       kind: 'newArray',

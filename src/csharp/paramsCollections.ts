@@ -79,9 +79,12 @@ export function createParamsCollection(
       ? namedType(binder.library.typeNamed('System.Collections.Generic.List', 1), [collection.element])
       : collection.type;
   const context: TypeContext = { namespace: [], usings: [], type: declaringType, methodTypeParameters: [] };
-  // The parameter's declaration reports a collection that cannot be created or filled, which no call repeats.
+  // The parameter's declaration reports a collection that cannot be created or has no `Add`, which no call repeats;
+  // an `Add` that does not take an argument is the call's error.
   const saved = binder.diagnostics.length;
   const { found } = binder.lookupMember(type, 'Add', context, 0, true);
+  const creation = parameterlessCreation(binder, type, row);
+  binder.diagnostics.length = saved;
   const group: Extract<NonValue, { kind: 'methodGroup' }> = {
     kind: 'methodGroup',
     name: 'Add',
@@ -98,11 +101,12 @@ export function createParamsCollection(
     call: binder.invokeMethodGroup(
       group,
       [{ expression: element, name: undefined, refKind: undefined, row: element.row, target: undefined }],
-      { row, column: 0 }
+      { row, column: 0 },
+      undefined,
+      true
     ),
   }));
-  const creation = parameterlessCreation(binder, type, row);
-  binder.diagnostics.length = saved;
+  if (group.candidates.length === 0) binder.diagnostics.length = saved;
   const created: BoundExpression = { kind: 'new', ...creation, objectType: type, initializer, type, row };
   return collection.kind === 'list' ? binder.convert(created, collection.type, row) : created;
 }
