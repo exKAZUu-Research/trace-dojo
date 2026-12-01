@@ -121,8 +121,7 @@ function mapEntryNatives(): Record<string, Native> {
     contains_key: ([self, k], ctx) => mapEntry(ctx, map(self), k) !== undefined,
     remove: ([self, k], ctx) => {
       const entry = removeMapEntry(ctx, map(self), k);
-      if (entry) discard(ctx, entry[0], ctx.typeArgs[0]);
-      return option(ctx, entry?.[1], entry !== undefined);
+      return entry ? some(ctx, takeEntryField(ctx, entry, 1)) : none(ctx);
     },
     remove_entry: ([self, k], ctx) => {
       const entry = removeMapEntry(ctx, map(self), k);
@@ -220,26 +219,24 @@ function mapProjection(map: MapValue, types: Type[], project: (entry: [Value, Va
 }
 
 function ownedProjection(ctx: NativeContext, map: MapValue, index: 0 | 1): IterValue {
-  const other = 1 - index;
   return ownedIter(
     map.entries.snapshot(),
     { kind: 'tuple', elems: ctx.typeArgs },
-    {
-      view: (entry) => (entry as Value[])[index],
-      take: (value) => {
-        const entry = value as Value[];
-        return ctx.runtime.withRoots([entry], () => {
-          try {
-            discard(ctx, entry[other], ctx.typeArgs[other]);
-          } catch (error) {
-            if (isProgramPanic(error)) discard(ctx, entry[index], ctx.typeArgs[index]);
-            throw error;
-          }
-          return entry[index];
-        });
-      },
-    }
+    { view: (entry) => (entry as Value[])[index], take: (entry) => takeEntryField(ctx, entry as Value[], index) }
   );
+}
+
+function takeEntryField(ctx: NativeContext, entry: Value[], index: 0 | 1): Value {
+  const other = 1 - index;
+  return ctx.runtime.withRoots([entry], () => {
+    try {
+      discard(ctx, entry[other], ctx.typeArgs[other]);
+    } catch (error) {
+      if (isProgramPanic(error)) discard(ctx, entry[index], ctx.typeArgs[index]);
+      throw error;
+    }
+    return entry[index];
+  });
 }
 
 function extendMap(ctx: NativeContext, m: MapValue, iterator: IterValue): Value {
@@ -523,11 +520,7 @@ const occupiedNatives: Record<string, Native> = {
     pair[1] = value;
     return old;
   },
-  remove: ([self], ctx) => {
-    const [key, value] = removeOccupied(self);
-    discard(ctx, key, ctx.typeArgs[0]);
-    return value;
-  },
+  remove: ([self], ctx) => takeEntryField(ctx, removeOccupied(self), 1),
   remove_entry: ([self]) => removeOccupied(self),
 };
 
