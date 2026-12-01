@@ -769,8 +769,6 @@ export class BinderBase {
   }
 
   /** Finds a type by its simple name, from the innermost scope out, as C#'s name lookup does. */
-  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
-  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   /**
    * The using alias of a name in scope, unless a type of that name in a namespace nested deeper than the alias's
    * declaration hides it, as C#'s lookup reaches a namespace's own members before the usings of an outer one.
@@ -784,6 +782,8 @@ export class BinderBase {
     return alias;
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   resolveNamedType(position: Position, name: string, args: Type[], context: TypeContext): Type {
     if (args.length === 0) {
       for (const parameter of context.methodTypeParameters.toReversed())
