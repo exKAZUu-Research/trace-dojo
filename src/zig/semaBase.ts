@@ -1207,8 +1207,6 @@ export abstract class SemaBase implements SemaApi {
   protected tryCoerce(expression: TExpr, to: Type, span: Span): TExpr | undefined {
     const from = expression.type;
     if (from === to || from.kind === 'noreturn') return expression;
-    if (to.kind === 'pointer' && expression.functionAddress && staticResultOf(expression))
-      return this.tryCoerce(expression.functionAddress, to, span);
     if (!expression.known && expression.staticResult) {
       const converted = this.tryCoerce(known(expression.type, expression.staticResult.value, span), to, span);
       if (!converted) return undefined;
@@ -1494,7 +1492,9 @@ export abstract class SemaBase implements SemaApi {
   protected functionPointerType(expression: TExpr, type: FnType, span: Span): PointerType {
     const fn = expression.value;
     if (fn instanceof FnRef) this.declarationType(fn.decl, span);
-    return pointerOf('one', type, { isConst: true, alignment: fn instanceof FnRef ? fn.decl.alignment : undefined });
+    const alignment =
+      fn instanceof FnValue ? fn.fn.declarationAlignment : fn instanceof FnRef ? fn.decl.alignment : undefined;
+    return pointerOf('one', type, { isConst: true, alignment });
   }
 
   /** A converted pointer, which refers into the same `comptime var` as the pointer it converts. */

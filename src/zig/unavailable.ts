@@ -69,6 +69,7 @@ export const UNAVAILABLE: ReadonlyMap<string, Unavailable> = new Map<string, Una
   ['@select', { what: 'ベクトル（@select）' }],
   ['io:nonUtf8File', { what: 'UTF-8 として正しくないバイトのファイルへの書き込み' }],
   ['io:nonUtf8Path', { what: 'UTF-8 として正しくないバイトを含むファイル名' }],
+  ['io:callbackSignature', { what: '型が特定できない関数や、コンパイル時引数が必要な関数を使う非同期処理' }],
   [
     'syntax:comptimeVarInComptimeLoop',
     { what: '型を返す関数などコンパイルのときに実行する関数のループや分岐の中での comptime var の更新' },

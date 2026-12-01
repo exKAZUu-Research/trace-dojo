@@ -76,6 +76,23 @@ pub fn main(init: std.process.Init) !void {
   });
 });
 
+test('async callbacks require a concrete function and supply context to its argument tuple', () => {
+  const program = `const std = @import("std");
+fn double(value: u8) u8 { return value * 2; }
+pub fn main(init: std.process.Init) void {
+    var value: u16 = 6;
+    _ = &value;
+    var future = init.io.async(double, .{@intCast(value)});
+    std.debug.print("{d}", .{future.await(init.io)});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '12' });
+  expect(executeProgram('zig', program.replace('async(double', 'async(&double'))).toMatchObject({
+    kind: 'compileError',
+  });
+  const generic = program.replace('value: u8)', 'value: anytype)').replace('@intCast(value)', '@as(u8, 6)');
+  expect(executeProgram('zig', generic)).toMatchObject({ kind: 'compileError' });
+});
+
 test('floats print as std.fmt renders their shortest digits, a comptime_float with f128 precision', () => {
   const program = `const std = @import("std");
 pub fn main() void {
@@ -10919,7 +10936,9 @@ fn invoke(pointer: *align(32) const fn () void) void {
 pub fn main() void {
     const pointer = &aligned;
     const implicit: *align(32) const fn () void = pointer.*;
-    invoke(implicit);
+    const weaker: *align(16) const fn () void = implicit;
+    const alias = weaker.*;
+    invoke(&alias);
 }
 `;
   expect(executeProgram('zig', source)).toMatchObject({

@@ -1,6 +1,7 @@
 import type { Expression, Span } from '../ast';
-import { runtime, type SemaApi, type TExpr } from '../semaBase';
+import { NATIVE_FN_TYPE, runtime, type SemaApi, type TExpr } from '../semaBase';
 import { errorSetOf, errorUnionOf, pointerTo, type StructType, type Type, typeName, USIZE, VOID } from '../types';
+import { unavailableMessage } from '../unavailable';
 import { type Pointer, ZStruct } from '../values';
 import { IO_TYPE, receiverMethod } from './files';
 import { addMembers, compileArgs, expectArgs, fnMember, type Member, nativeStruct, receiverAddress } from './native';
@@ -36,13 +37,30 @@ export function futureType(result: Type): StructType {
  * The call `@call(.auto, function, args)`, which `io.async` and the like run to its end when they start, so that
  * what runs asynchronously runs in the order it starts.
  */
-export function startedCall(sema: SemaApi, functionArg: Expression, argsArg: Expression, span: Span): TExpr {
+function startedCall(sema: SemaApi, functionArg: Expression, argsArg: Expression, span: Span): TExpr {
+  const callback = sema.compile(functionArg);
+  const { type } = callback;
+  if (type.kind === 'noreturn') return callback;
+  if (type.kind !== 'fn') return sema.error(functionArg, '非同期処理には、関数の値を渡してください。');
+  if (type.genericParams?.some((parameter) => parameter === undefined))
+    return sema.error(functionArg, 'anytype の引数を持つ関数は、非同期処理に渡せません。');
+  if (type === NATIVE_FN_TYPE || type.genericParams)
+    return sema.error(functionArg, unavailableMessage('io:callbackSignature'));
+  const tupleType = sema.tupleType(
+    type.params.map((parameter, index) => ({ name: String(index), type: parameter, hasDefault: false }))
+  );
+  const tuple = sema.compileValueOperand(argsArg, tupleType);
+  if (tuple.type.kind === 'noreturn') return sema.completeWithTerminalOperand(span, [callback], tuple);
   const at = { row: span.row, col: span.col, endRow: span.endRow };
   return sema.compile({
     kind: 'builtinCall',
     ...at,
     name: '@call',
-    args: [{ kind: 'enumLiteral', ...at, name: 'auto' }, functionArg, argsArg],
+    args: [
+      { kind: 'enumLiteral', ...at, name: 'auto' },
+      { ...functionArg, kind: 'compiled', expression: callback },
+      { ...argsArg, kind: 'compiled', expression: tuple },
+    ],
   });
 }
 

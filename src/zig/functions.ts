@@ -16,6 +16,7 @@ export interface LocalInfo {
 /** A function compiled for one set of argument types (a generic function has one instance per set). */
 export class FunctionInstance {
   identity?: object;
+  declarationAlignment?: number;
   inlineMode?: FunctionDeclaration['inlineMode'];
   slotCount = 0;
   readonly locals: LocalInfo[] = [];

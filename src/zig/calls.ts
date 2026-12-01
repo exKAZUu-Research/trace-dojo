@@ -831,6 +831,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
       comptimeArgs
     );
     const instance = new FunctionInstance(syntax.name, paramTypes, returnType);
+    instance.declarationAlignment = decl.alignment;
     instance.inlineMode = syntax.inlineMode;
     instance.atCompileTime = atCompileTime;
     if (syntax.params.every((param) => param.type !== undefined)) instance.identity = decl;
