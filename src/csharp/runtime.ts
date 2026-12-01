@@ -68,6 +68,8 @@ export interface ExceptionState {
   inner: CsObject | undefined;
   /** An AggregateException's inner exceptions, the first of which is `inner`. */
   innerExceptions?: CsObject[];
+  /** An AggregateException's message as given, before the messages of its inner exceptions are added to it. */
+  aggregateBaseMessage?: string;
   paramName?: string | undefined;
   /** The program's string object of the parameter name; the library's names are literals, so interned. */
   paramNameString?: string | CsString;

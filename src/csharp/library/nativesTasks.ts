@@ -72,7 +72,10 @@ function aggregateOf(runtime: Runtime, inner: CsObject[]): CsObject {
     `One or more errors occurred.${messages}`,
     inner[0]
   );
-  (exception.native as ExceptionState).innerExceptions = inner;
+  Object.assign(exception.native as ExceptionState, {
+    innerExceptions: inner,
+    aggregateBaseMessage: 'One or more errors occurred.',
+  });
   return exception;
 }
 
@@ -793,7 +796,19 @@ defineNatives({
     collection.native = new ListState([...inner], exceptionType);
     return collection;
   },
-  'System.AggregateException.Flatten': (_call, receiver) => receiver as CsObject,
+  'System.AggregateException.Flatten': (call, receiver) => {
+    // The exceptions of nested aggregates, breadth first, as .NET collects them.
+    const flattened: CsObject[] = [];
+    const queue = [receiver as CsObject];
+    for (let aggregate = queue.shift(); aggregate; aggregate = queue.shift())
+      for (const inner of (aggregate.native as ExceptionState).innerExceptions ?? []) {
+        if ((inner.native as ExceptionState).innerExceptions) queue.push(inner);
+        else flattened.push(inner);
+      }
+    const flat = new CsObject(libraryType(call, 'System.AggregateException'), []);
+    setAggregate(flat, ((receiver as CsObject).native as ExceptionState).aggregateBaseMessage, flattened);
+    return flat;
+  },
   'System.AggregateException.get_Message': (_call, receiver) =>
     ((receiver as CsObject).native as ExceptionState).message ?? '',
 });
@@ -806,6 +821,7 @@ function setAggregate(receiver: Value, message: Value, inner: CsObject[]): void 
     inner: inner[0],
     wasThrown: false,
     innerExceptions: inner,
+    aggregateBaseMessage: base,
   };
   (receiver as CsObject).native = state;
 }
