@@ -1,3 +1,5 @@
+#include <type_traits>
+#include <memory>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -31,6 +33,16 @@ void take(std::string&& s) { std::cout << "rvalue " << s << "\n"; }
 void take(const std::string& s) { std::cout << "lvalue " << s << "\n"; }
 template <class T> void relay(T&& x) { take(std::forward<T>(x)); }
 Buffer make() { return Buffer("made", 2); }
+struct MoveOnly {
+  std::unique_ptr<int> p;
+  MoveOnly() : p(std::make_unique<int>(3)) {}
+  MoveOnly(MoveOnly&& other) : p(std::move(other.p)) {}
+};
+struct DefaultedMove {
+  DefaultedMove() = default;
+  DefaultedMove(DefaultedMove&&) = default;
+  DefaultedMove& operator=(DefaultedMove&&) = default;
+};
 struct CopyOnly {
   int v = 1;
   CopyOnly() = default;
@@ -82,4 +94,10 @@ int main() {
   CopyOnly assigned;
   assigned = original;
   std::cout << copied.v << assigned.v << "\n";
+  std::vector<MoveOnly> moveOnly;
+  moveOnly.push_back(MoveOnly{});
+  moveOnly.emplace_back();
+  std::cout << moveOnly.size() << *moveOnly[1].p << std::is_copy_constructible_v<MoveOnly>
+            << std::is_copy_constructible_v<DefaultedMove> << std::is_copy_assignable_v<DefaultedMove>
+            << std::is_move_constructible_v<DefaultedMove> << "\n";
 }

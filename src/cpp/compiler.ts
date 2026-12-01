@@ -1689,6 +1689,7 @@ export class Compiler extends CoroutineCompiler {
     cls.isAssignmentDeleted = userAssignment
       ? userAssignment.isDeleted === true
       : cls.base?.isAssignmentDeleted === true || cls.ownFields.some((field) => !allowsMemberAssignment(field.type));
+    this.deleteCopiesForDeclaredMoves(cls);
     cls.isComplete = true;
     for (const constructor of cls.constructors) {
       if (constructor.isDefaulted) this.defineDefaulted(cls, constructor);
@@ -2282,6 +2283,25 @@ export class Compiler extends CoroutineCompiler {
   }
 
   /** How objects of a class are copied, assigned, and destroyed. */
+  /**
+   * Deletes the implicit copy constructor and copy assignment of a class that declares a move constructor or move
+   * assignment and no copy operation of that kind (C++20 [class.copy.ctor]p6, [class.copy.assign]p2).
+   */
+  private deleteCopiesForDeclaredMoves(cls: ClassInfo): void {
+    const constructors = this.writtenCopyConstructors(cls);
+    const assignments = (cls.methods.get('operator=') ?? []).filter(
+      (fn) => fn.params.length === 1 && isCopyParameter(fn.params[0].type, cls)
+    );
+    const declaresMove =
+      cls.hasDefaultedMoveConstructor ||
+      cls.hasDefaultedMoveAssignment ||
+      constructors.some(takesRvalue) ||
+      assignments.some(takesRvalue);
+    if (!declaresMove) return;
+    if (!cls.hasDefaultedCopyConstructor && !constructors.some((fn) => !takesRvalue(fn))) cls.isNoncopyable = true;
+    if (!cls.hasDefaultedCopyAssignment && !assignments.some((fn) => !takesRvalue(fn))) cls.isAssignmentDeleted = true;
+  }
+
   /** The copy or move assignment a class writes, unless it declares its copy assignment `= default`. */
   private writtenCopyAssignment(cls: ClassInfo): FunctionInfo | undefined {
     if (cls.hasDefaultedCopyAssignment) return undefined;
@@ -5143,4 +5163,10 @@ function hasConversionFunction(cls: ClassInfo): boolean {
 /** An object's base class subobject, as an expression of the base's type. */
 function asBase(side: Expr, base: ClassInfo): Expr {
   return { ...classLocation(side, base), type: classType(base, isConstType(side.type)) };
+}
+
+/** Whether a function's first parameter is an rvalue reference, as a move constructor's or move assignment's is. */
+function takesRvalue(fn: FunctionInfo): boolean {
+  const parameter = fn.params[0]?.type;
+  return parameter?.kind === 'reference' && parameter.isRvalue === true;
 }
