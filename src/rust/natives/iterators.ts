@@ -9,15 +9,12 @@ import {
   castValue,
   cloneIterator,
   cloneValue,
-  comparePartialValues,
   compareValues,
   copyValue,
   needsCopy,
-  testPartialOrder,
-  valuesEqual,
   withCloneResults,
 } from '../ops';
-import { isProgramPanic, MOVED } from '../runtime';
+import { dropEach, isProgramPanic, MOVED } from '../runtime';
 import { iteratorCapability } from '../traits';
 import { canReachTurtle } from '../turtleTypes';
 import { intMax, sameType, shallow, type Type } from '../types';
@@ -37,15 +34,16 @@ import {
   sliceItems,
   sliceLength,
   SliceView,
-  swapOwnedElements,
   textOf,
   type Value,
 } from '../values';
+import { heapify } from './binaryHeap';
 import { checkTableCapacity, checkVecCapacity } from './capacityNatives';
 import { insertEntry, insertSetMember } from './collectionInsertion';
 import { defaultValue } from './core';
 import { dequeIterator } from './dequeHead';
 import { extreme, extremeByKey } from './extremes';
+import { compareIterators, itemsSorted } from './iteratorComparisons';
 import { layoutOf, sizeOf } from './layout';
 import { outcomeIter } from './options';
 import { rangeIterator } from './rangeIterator';
@@ -343,17 +341,37 @@ function shorterLength(a: bigint, b: bigint): bigint {
   return a < b ? a : b;
 }
 
-/** Takes the elements left, up to and including one that `stop` picks. */
-function collectAll(ctx: NativeContext, iter: IterValue, stop?: (item: Value) => boolean, fold = false): Value[] {
+function dropCollected(ctx: NativeContext, items: Value[], elem: Type): void {
+  dropEach(
+    items.entries(),
+    ([index, item]) => {
+      items[index] = MOVED;
+      ctx.interp.dropper.drop(item, elem);
+    },
+    ctx.frame
+  );
+}
+
+function withCollected(ctx: NativeContext, elem: Type, fill: (items: Value[]) => void): Value[] {
   const items: Value[] = [];
-  const source = fold ? foldingView(iter) : iter;
   return ctx.runtime.withRoots(items, () => {
+    onPanic(
+      ctx,
+      () => fill(items),
+      () => dropCollected(ctx, items, elem)
+    );
+    return items;
+  });
+}
+
+function collectAll(ctx: NativeContext, iter: IterValue, elem: Type, fold: boolean): Value[] {
+  const source = fold ? foldingView(iter) : iter;
+  return withCollected(ctx, elem, (items) => {
     for (;;) {
       ctx.runtime.spend();
       const item = nextOf(source);
-      if (item === DONE) return items;
+      if (item === DONE) return;
       items.push(item);
-      if (stop?.(item)) return items;
       if (items.length > 1_000_000) ctx.runtime.allocate(items.length);
     }
   });
@@ -370,12 +388,35 @@ interface AdapterParts {
 
 class IteratorCallback {
   constructor(
+    private readonly ctx: NativeContext,
     readonly value: Value,
-    private readonly type: Type
+    private readonly type: Type,
+    private readonly cloned = false
   ) {}
 
   clone(): IteratorCallback {
-    return new IteratorCallback(cloneValue(this.type, this.value), this.type);
+    return new IteratorCallback(this.ctx, cloneValue(this.type, this.value), this.type, true);
+  }
+
+  attach(iter: IterValue): void {
+    if (this.cloned) (iter.releases ??= []).push(() => this.ctx.interp.dropper.drop(this.value, this.type));
+  }
+}
+
+class ScanState extends CellPlace {
+  constructor(
+    private readonly ctx: NativeContext,
+    value: Value
+  ) {
+    super(value);
+  }
+
+  clone(): ScanState {
+    return new ScanState(this.ctx, cloneValue(this.ctx.typeArgs[2], this.value));
+  }
+
+  attach(iter: IterValue): void {
+    (iter.releases ??= []).push(() => this.ctx.interp.dropper.drop(this.value, this.ctx.typeArgs[2]));
   }
 }
 
@@ -402,6 +443,9 @@ function adapter<S extends object>(
   // Its source and the iterators its state holds go with the adapter (`into_iter().map(..)` dropped early).
   iter.adapterSource = source;
   iter.adapterState = state;
+  for (const part of Object.values(state)) {
+    if (part instanceof IteratorCallback || part instanceof ScanState) part.attach(iter);
+  }
   return iter;
 }
 
@@ -475,7 +519,7 @@ function takeWhile(ctx: NativeContext, source: IterValue, callback: IteratorCall
       if (state.done) return DONE;
       const item = nextOf(src);
       if (item === DONE) return DONE;
-      if (truthy(call(ctx, state.callback.value, [item]))) return item;
+      if (truthy(callBorrowingItem(ctx, state.callback.value, item))) return item;
       state.done = true;
       dropItem(ctx, item);
       return DONE;
@@ -485,6 +529,26 @@ function takeWhile(ctx: NativeContext, source: IterValue, callback: IteratorCall
 
 export function dropItem(ctx: NativeContext, item: Value): void {
   ctx.interp.dropper.drop(item, ctx.typeArgs[0]);
+}
+
+export function onPanic<T>(ctx: NativeContext, run: () => T, cleanup: () => void): T {
+  try {
+    return run();
+  } catch (error) {
+    if (isProgramPanic(error)) {
+      ctx.runtime.noteLeaving(error);
+      cleanup();
+    }
+    throw error;
+  }
+}
+
+function callBorrowingItem(ctx: NativeContext, callback: Value, item: Value): Value {
+  return onPanic(
+    ctx,
+    () => call(ctx, callback, [item]),
+    () => dropItem(ctx, item)
+  );
 }
 
 function truthy(value: Value): boolean {
@@ -552,12 +616,12 @@ function takeFlattened(
 ): Next {
   for (;;) {
     ctx.runtime.spend();
-    const item = takeInner(state, end);
+    const item = takeInner(ctx, state, end);
     if (item !== DONE) return item;
     const next = state.outerDone ? DONE : fromEnd(source, end);
     if (next === DONE) {
       state.outerDone = true;
-      return takeInner(state, end === 'front' ? 'back' : 'front');
+      return takeInner(ctx, state, end === 'front' ? 'back' : 'front', end);
     }
     state[end] = inner(next, state.callback?.value);
   }
@@ -567,11 +631,14 @@ function fromEnd(iter: IterValue, end: End): Next {
   return end === 'front' ? nextOf(iter) : iter.nextBack!();
 }
 
-function takeInner(state: FlattenState, end: End): Next {
-  const current = state[end];
+function takeInner(ctx: NativeContext, state: FlattenState, slot: End, direction = slot): Next {
+  const current = state[slot];
   if (!current) return DONE;
-  const item = fromEnd(current, end);
-  if (item === DONE) state[end] = undefined;
+  const item = fromEnd(current, direction);
+  if (item === DONE) {
+    state[slot] = undefined;
+    ctx.runtime.withRoots([current], () => ctx.interp.dropper.dropRest(current));
+  }
   return item;
 }
 
@@ -605,10 +672,14 @@ define({
     return option(ctx, item === DONE ? undefined : item, item !== DONE);
   },
   'IterImpl<_, _>::map': ([self, f], ctx) =>
-    mapped(iterOf(self), (item, callback) => call(ctx, callback, [item]), new IteratorCallback(f, ctx.typeArgs[3])),
+    mapped(
+      iterOf(self),
+      (item, callback) => call(ctx, callback, [item]),
+      new IteratorCallback(ctx, f, ctx.typeArgs[3])
+    ),
   'IterImpl<_, _>::filter': ([self, f], ctx) =>
-    picked(ctx, iterOf(self), new IteratorCallback(f, ctx.typeArgs[2]), (item, callback) => {
-      if (truthy(call(ctx, callback, [item]))) return item;
+    picked(ctx, iterOf(self), new IteratorCallback(ctx, f, ctx.typeArgs[2]), (item, callback) => {
+      if (truthy(callBorrowingItem(ctx, callback, item))) return item;
       // The element `filter` rejects goes at once.
       ctx.interp.dropper.drop(item, ctx.typeArgs[0]);
       return DONE;
@@ -617,7 +688,7 @@ define({
     adapterDebug(
       ctx,
       'FilterMap',
-      picked(ctx, iterOf(self), new IteratorCallback(f, ctx.typeArgs[3]), (item, callback) =>
+      picked(ctx, iterOf(self), new IteratorCallback(ctx, f, ctx.typeArgs[3]), (item, callback) =>
         optionValue(call(ctx, callback, [item]))
       )
     ),
@@ -628,11 +699,11 @@ define({
       mapped(
         iterOf(self),
         (item, callback) => optionValue(call(ctx, callback, [item])),
-        new IteratorCallback(f, ctx.typeArgs[3])
+        new IteratorCallback(ctx, f, ctx.typeArgs[3])
       )
     ),
   'IterImpl<_, _>::take_while': ([self, f], ctx) => {
-    const iter = takeWhile(ctx, iterOf(self), new IteratorCallback(f, ctx.typeArgs[2]));
+    const iter = takeWhile(ctx, iterOf(self), new IteratorCallback(ctx, f, ctx.typeArgs[2]));
     return adapterDebug(ctx, 'TakeWhile', iter, (_show, target) => [
       ['flag', numberPart((target.roots[1] as { done: boolean }).done)],
     ]);
@@ -643,7 +714,7 @@ define({
       iterOf(self),
       (item, callback) => innerIter(ctx, call(ctx, callback, [item]), ctx.typeArgs[2]),
       ctx.typeArgs[2],
-      new IteratorCallback(f, ctx.typeArgs[3])
+      new IteratorCallback(ctx, f, ctx.typeArgs[3])
     );
     return flattenDebug(ctx, 'FlatMap', iter, ctx.typeArgs[2]);
   },
@@ -729,14 +800,14 @@ define({
       remaining: () => positiveLength(lengthOf(src) - state.toSkip),
     })),
   'IterImpl<_, _>::skip_while': ([self, f], ctx) => {
-    const state = { skipping: true, callback: new IteratorCallback(f, ctx.typeArgs[2]) };
+    const state = { skipping: true, callback: new IteratorCallback(ctx, f, ctx.typeArgs[2]) };
     const iter = adapter(iterOf(self), state, (src, st) => ({
       next: () => {
         for (;;) {
           ctx.runtime.spend();
           const item = nextOf(src);
           if (item === DONE) return DONE;
-          if (st.skipping && truthy(call(ctx, st.callback.value, [item]))) {
+          if (st.skipping && truthy(callBorrowingItem(ctx, st.callback.value, item))) {
             dropItem(ctx, item);
             continue;
           }
@@ -816,7 +887,7 @@ define({
   'IterImpl<_, PeekableShape<_, _>>::next_if': ([self, f], ctx) => {
     const iter = peekSource(self);
     const item = nextOf(iter);
-    if (item !== DONE && truthy(call(ctx, f, [item]))) return some(ctx, item);
+    if (item !== DONE && truthy(callBorrowingItem(ctx, f, item))) return some(ctx, item);
     // What is not taken, the end included, is what the next call sees.
     iter.peekedType = ctx.typeArgs[0];
     iter.peeked ??= [];
@@ -830,10 +901,10 @@ define({
       mapped(
         iterOf(self),
         (item, callback) => {
-          call(ctx, callback, [item]);
+          callBorrowingItem(ctx, callback, item);
           return item;
         },
-        new IteratorCallback(f, ctx.typeArgs[2])
+        new IteratorCallback(ctx, f, ctx.typeArgs[2])
       )
     ),
   'IterImpl<_, _>::cycle': ([self], ctx) => {
@@ -872,7 +943,7 @@ define({
     });
   },
   'IterImpl<_, _>::scan': ([self, initial, f], ctx) => {
-    const state = { place: new CellPlace(initial), callback: new IteratorCallback(f, ctx.typeArgs[4]) };
+    const state = { place: new ScanState(ctx, initial), callback: new IteratorCallback(ctx, f, ctx.typeArgs[4]) };
     const iter = adapter(
       iterOf(self),
       state,
@@ -883,7 +954,7 @@ define({
         },
       }),
       (current) => ({
-        place: new CellPlace(cloneValue(ctx.typeArgs[2], current.place.value)),
+        place: current.place.clone(),
         callback: current.callback.clone(),
       })
     );
@@ -958,23 +1029,19 @@ function zipped(
     next: () => {
       if (trusted && (lengthOf(src) === 0n || lengthOf(state.second) === 0n)) return DONE;
       const a = nextOf(src);
-      if (a === DONE) return DONE;
-      const b = secondOfPair(ctx, a, () => nextOf(state.second));
-      return b === DONE ? DONE : [a, b];
+      return a === DONE ? DONE : zipPair(ctx, a, () => nextOf(state.second), items);
     },
     nextBack: () => {
       const lengthA = lengthOf(src);
       const lengthB = lengthOf(state.second);
-      if (lengthA > lengthB) skipBack(ctx, src, lengthA - lengthB);
-      else if (lengthB > lengthA) skipBack(ctx, state.second, lengthB - lengthA);
-      const a = src.nextBack!();
-      const b = secondOfPair(ctx, a, state.second.nextBack!);
-      return a === DONE || b === DONE ? DONE : [a, b];
+      if (lengthA > lengthB) skipBack(ctx, src, lengthA - lengthB, items[0]);
+      else skipBack(ctx, state.second, lengthB - lengthA, items[1]);
+      return zipPair(ctx, src.nextBack!(), state.second.nextBack!, items);
     },
     remaining: () => shorterLength(lengthOf(src), lengthOf(state.second)),
   }));
   iter.fork = () => zipped(ctx, cloneIterator(first), cloneIterator(second), shapes, items);
-  if (isTrustedLen(...shapes)) iter.foldNext = zipFoldNext(ctx, first, second);
+  if (isTrustedLen(...shapes)) iter.foldNext = zipFoldNext(ctx, first, second, items);
   // `Zip` of two `TrustedRandomAccessNoCoerce` iterators shows nothing of them.
   const isCopy = (type: Type): boolean => ctx.interp.checker.solver.isCopy(type);
   const indexedFormat = trustedRandomAccess(shapes[0], first, isCopy) && trustedRandomAccess(shapes[1], second, isCopy);
@@ -991,26 +1058,43 @@ function zipped(
   });
 }
 
-function skipBack(ctx: NativeContext, iter: IterValue, count: bigint): void {
+function skipBack(ctx: NativeContext, iter: IterValue, count: bigint, type: Type): void {
   for (let skipped = 0n; skipped < count; skipped++) {
     ctx.runtime.spend();
-    iter.nextBack!();
+    const item = iter.nextBack!();
+    if (item !== DONE) ctx.runtime.withRoots([item], () => ctx.interp.dropper.drop(item, type));
   }
 }
 
 /** `Zip`'s `fold` of two `TrustedLen` iterators: as many pairs as its size hint, and no more from the longer. */
-function zipFoldNext(ctx: NativeContext, first: IterValue, second: IterValue): () => Next {
+function zipFoldNext(ctx: NativeContext, first: IterValue, second: IterValue, items: [Type, Type]): () => Next {
   return () => {
     if (lengthOf(first) === 0n || lengthOf(second) === 0n) return DONE;
-    const a = nextOf(first);
-    const b = secondOfPair(ctx, a, () => nextOf(second));
-    return a === DONE || b === DONE ? DONE : [a, b];
+    return zipPair(ctx, nextOf(first), () => nextOf(second), items);
   };
 }
 
-/** The second item of a `Zip`'s pair, whose first item only the unfinished pair holds while the program yields it. */
-function secondOfPair(ctx: NativeContext, first: Next, pull: () => Next): Next {
-  return first === DONE ? pull() : ctx.runtime.withRoots([first], pull);
+function zipPair(ctx: NativeContext, first: Next, pull: () => Next, items: [Type, Type]): Next {
+  if (first === DONE) {
+    const second = pull();
+    if (second !== DONE) ctx.runtime.withRoots([second], () => ctx.interp.dropper.drop(second, items[1]));
+    return DONE;
+  }
+  return ctx.runtime.withRoots([first], () => {
+    let second: Next;
+    try {
+      second = pull();
+    } catch (error) {
+      if (isProgramPanic(error)) {
+        ctx.runtime.noteLeaving(error);
+        ctx.interp.dropper.drop(first, items[0]);
+      }
+      throw error;
+    }
+    if (second !== DONE) return [first, second];
+    ctx.interp.dropper.drop(first, items[0]);
+    return DONE;
+  });
 }
 
 const RANDOM_ACCESS_SHAPES = new Set([
@@ -1076,21 +1160,22 @@ const TRUSTED_LEN_ADAPTERS = new Set([
 ]);
 
 /** Whether iterators of these shapes are all `TrustedLen`, which `collect` and `extend` size exactly. */
-// code-gauge-allow functionCognitiveComplexity -- Follows std's `TrustedLen` impls case by case.
 export function isTrustedLen(...shapes: Type[]): boolean {
-  return shapes.every((shape) => {
-    const t = normalize(shallow(shape));
-    if (t.kind !== 'adt') return false;
-    const { name } = t.def;
-    if (name === 'RangeShape' || name === 'RangeInclusiveShape') {
-      const idx = normalize(shallow(t.args[0]));
-      return idx.kind === 'int' || idx.kind === 'char';
-    }
-    if (TRUSTED_LEN_SHAPES.has(name)) return true;
-    if (name === 'SkipShape' || name === 'StepByShape') return isTrustedRandomAccess(t.args[0]);
-    if (!TRUSTED_LEN_ADAPTERS.has(name)) return false;
-    return isTrustedLen(...(name === 'ZipShape' || name === 'ChainShape' ? t.args : [t.args[0]]));
-  });
+  return shapes.every(hasTrustedLen);
+}
+
+function hasTrustedLen(shape: Type): boolean {
+  const t = normalize(shallow(shape));
+  if (t.kind !== 'adt') return false;
+  const { name } = t.def;
+  if (name === 'RangeShape' || name === 'RangeInclusiveShape') {
+    const idx = normalize(shallow(t.args[0]));
+    return idx.kind === 'int' || idx.kind === 'char';
+  }
+  if (TRUSTED_LEN_SHAPES.has(name)) return true;
+  if (name === 'SkipShape' || name === 'StepByShape') return isTrustedRandomAccess(t.args[0]);
+  if (!TRUSTED_LEN_ADAPTERS.has(name)) return false;
+  return isTrustedLen(...(name === 'ZipShape' || name === 'ChainShape' ? t.args : [t.args[0]]));
 }
 
 function isTrustedRandomAccess(...shapes: Type[]): boolean {
@@ -1136,17 +1221,13 @@ function each<T>(
 
 function withAccumulator(ctx: NativeContext, init: Value, type: Type, run: (acc: CellPlace) => Value): Value {
   const acc = new CellPlace(init);
-  return ctx.runtime.withRoots([acc], () => {
-    try {
-      return run(acc);
-    } catch (error) {
-      if (isProgramPanic(error)) {
-        ctx.runtime.noteLeaving(error);
-        ctx.interp.dropper.drop(acc.value, type);
-      }
-      throw error;
-    }
-  });
+  return ctx.runtime.withRoots([acc], () =>
+    onPanic(
+      ctx,
+      () => run(acc),
+      () => ctx.interp.dropper.drop(acc.value, type)
+    )
+  );
 }
 
 function callFold(ctx: NativeContext, fn: Value, acc: CellPlace, item: Value): Value {
@@ -1189,41 +1270,14 @@ function tryFoldItems(ctx: NativeContext, iter: IterValue, init: Value, callback
   });
 }
 
-/** `Iterator::eq`, which stops at the first difference. */
 function iteratorsEqual(ctx: NativeContext, self: Value, other: Value): boolean {
-  const a = iterOf(self);
-  const otherType = ctx.typeArgs[2];
-  const b = iterOf(ctx.interp.toIter(other, otherType));
-  const item = intoIterItem(otherType)!;
-  for (;;) {
-    ctx.runtime.spend();
-    const x = nextOf(a);
-    if (x === DONE) return nextOf(b) === DONE;
-    const equal = ctx.runtime.withRoots([x], () => {
-      const y = nextOf(b);
-      return y !== DONE && ctx.runtime.withRoots([y], () => valuesEqual(ctx.typeArgs[0], x, y, item));
-    });
-    if (!equal) return false;
-  }
+  const type = ctx.typeArgs[2];
+  const right = iterOf(ctx.interp.toIter(other, type));
+  return compareIterators(ctx, iterOf(self), right, intoIterItem(type)!, 'eq') === 0;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- Exhaustion and unordered pairs terminate lexicographic comparison.
 function iteratorOrder(ctx: NativeContext, first: IterValue, second: IterValue, total = false): number | undefined {
-  const item = ctx.typeArgs[0];
-  const rhs = total ? item : ctx.typeArgs[2];
-  for (;;) {
-    ctx.runtime.spend();
-    const a = nextOf(first);
-    if (a === DONE) return nextOf(second) === DONE ? 0 : -1;
-    const order = ctx.runtime.withRoots([a], () => {
-      const b = nextOf(second);
-      if (b === DONE) return 1;
-      return ctx.runtime.withRoots([b], () =>
-        total ? compareValues(item, a, b) : comparePartialValues(item, a, b, rhs)
-      );
-    });
-    if (order !== 0) return order;
-  }
+  return compareIterators(ctx, first, second, ctx.typeArgs[total ? 0 : 2], total ? 'cmp' : 'partial');
 }
 
 define({
@@ -1273,20 +1327,20 @@ define({
   },
   'IterImpl<_, _>::len': ([self]) => lengthOf(iterOf(self)),
   'IterImpl<_, _>::last': ([self], ctx) => {
-    const last = new CellPlace(none(ctx));
-    const iter = iterOf(self);
-    return ctx.runtime.withRoots([last], () => {
+    return withAccumulator(ctx, MOVED, ctx.typeArgs[0], (last) => {
+      let present = false;
       each(
         ctx,
-        iter,
+        iterOf(self),
         (item) => {
-          const previous = last.value as EnumValue;
-          if (previous.variant === 1) dropItem(ctx, previous.fields[0]);
-          last.value = some(ctx, item);
+          const previous = last.value;
+          last.value = item;
+          present = true;
+          dropItem(ctx, previous);
         },
         'fold'
       );
-      return last.value;
+      return option(ctx, last.value, present);
     });
   },
   'IterImpl<_, _>::nth': ([self, n], ctx) => {
@@ -1351,7 +1405,13 @@ define({
     const yes: Value[] = [];
     const no: Value[] = [];
     return ctx.runtime.withRoots([yes, no], () => {
-      each(ctx, iterOf(self), (item) => void (truthy(call(ctx, f, [item])) ? yes : no).push(item));
+      onPanic(
+        ctx,
+        () => {
+          each(ctx, iterOf(self), (item) => void (truthy(callBorrowingItem(ctx, f, item)) ? yes : no).push(item));
+        },
+        () => dropEach([yes, no], (items) => dropCollected(ctx, items, ctx.typeArgs[0]), ctx.frame)
+      );
       const type = ctx.typeArgs[2];
       return [collectInto(ctx, yes, type, ctx.typeArgs[0]), collectInto(ctx, no, type, ctx.typeArgs[0])];
     });
@@ -1368,24 +1428,7 @@ define({
   'IterImpl<_, _>::le': ([self, other], ctx) => (iteratorOrder(ctx, iterOf(self), iterOf(other)) ?? 1) <= 0,
   'IterImpl<_, _>::gt': ([self, other], ctx) => iteratorOrder(ctx, iterOf(self), iterOf(other)) === 1,
   'IterImpl<_, _>::ge': ([self, other], ctx) => (iteratorOrder(ctx, iterOf(self), iterOf(other)) ?? -1) >= 0,
-  'IterImpl<_, _>::is_sorted': ([self], ctx) => {
-    // `is_sorted` stops at the first pair out of order.
-    const iter = iterOf(self);
-    const first = nextOf(iter);
-    if (first === DONE) return true;
-    const previous = new CellPlace(first);
-    return ctx.runtime.withRoots(
-      [previous],
-      () =>
-        each(ctx, iter, (item) => {
-          const ordered = ctx.runtime.withRoots([item], () =>
-            testPartialOrder('le', ctx.typeArgs[0], previous.value, item)
-          );
-          previous.value = item;
-          return ordered ? undefined : false;
-        }) ?? true
-    );
-  },
+  'IterImpl<_, _>::is_sorted': ([self], ctx) => itemsSorted(ctx, iterOf(self)),
   'IterImpl<char, CharsShape>::as_str': ([self]) => {
     const iter = iterOf(self);
     const peeked = (iter.peeked ?? []).filter((next) => next !== DONE) as Value[];
@@ -1398,7 +1441,7 @@ define({
     mapped(iterOf(self), (item) => cloneValue(ctx.typeArgs[0], deref(item))),
   'IterImpl<_, _>::unzip': ([self], ctx) => unzip(ctx, iterOf(self)),
   'std::iter::repeat': ([value], ctx) => repeated(ctx, value),
-  'std::iter::repeat_with': ([f], ctx) => fromFunction(ctx, new IteratorCallback(f, ctx.typeArgs[1]), true),
+  'std::iter::repeat_with': ([f], ctx) => fromFunction(ctx, new IteratorCallback(ctx, f, ctx.typeArgs[1]), true),
   'std::iter::repeat_n': ([value, n], ctx) => {
     if (n === 0n) ctx.discardedArgs = [0];
     return repeatN(ctx, value, n as bigint);
@@ -1413,9 +1456,9 @@ define({
     });
   },
   'std::iter::empty': (_args, ctx) => described(ownedIter([], ctx.typeArgs[0]), () => () => 'Empty'),
-  'std::iter::from_fn': ([f], ctx) => fromFunction(ctx, new IteratorCallback(f, ctx.typeArgs[1])),
+  'std::iter::from_fn': ([f], ctx) => fromFunction(ctx, new IteratorCallback(ctx, f, ctx.typeArgs[1])),
   'std::iter::successors': ([first, f], ctx) =>
-    successors(ctx, deref(first) as EnumValue, new IteratorCallback(f, ctx.typeArgs[1])),
+    successors(ctx, deref(first) as EnumValue, new IteratorCallback(ctx, f, ctx.typeArgs[1])),
 });
 
 function repeated(ctx: NativeContext, value: Value): IterValue {
@@ -1465,6 +1508,7 @@ function fromFunction(ctx: NativeContext, callback: IteratorCallback, repeat = f
     undefined,
     [callback.value]
   );
+  callback.attach(iter);
   iter.fork = () => fromFunction(ctx, callback.clone(), repeat);
   return described(iter, () => () => (repeat ? 'RepeatWith { .. }' : 'FromFn'));
 }
@@ -1492,6 +1536,7 @@ function successors(ctx: NativeContext, start: EnumValue, callback: IteratorCall
     undefined,
     [callback.value, next]
   );
+  callback.attach(iter);
   iter.ownedRest = () => (next.value as EnumValue).fields;
   iter.ownedItemType = ctx.typeArgs[0];
   iter.fork = () => {
@@ -1532,7 +1577,7 @@ export function borrowedView(iter: IterValue): IterValue {
 }
 
 function found(ctx: NativeContext, f: Value, item: Value): Value | undefined {
-  if (truthy(call(ctx, f, [item]))) return some(ctx, item);
+  if (truthy(callBorrowingItem(ctx, f, item))) return some(ctx, item);
   dropItem(ctx, item);
   return undefined;
 }
@@ -1581,26 +1626,25 @@ export function collectVec(ctx: NativeContext, iter: IterValue, shape: Type | un
   const inPlace = source && inPlaceCapacity(source, layoutOf(elem));
   const trusted = iter.trustedSizeHint || (shape && isTrustedLen(shape));
   if (trusted || inPlace !== undefined) {
-    const items = collectAll(ctx, iter, undefined, !!trusted);
+    const items = collectAll(ctx, iter, elem, !!trusted);
     ctx.runtime.allocate(items.length);
     if (inPlace !== undefined) setVecCapacity(items, inPlace);
     return items;
   }
-  const items: Value[] = [];
   const size = sizeOf(elem);
-  let capacity = vecCapacity(items, 0, size);
-  return ctx.runtime.withRoots(items, () => {
+  return withCollected(ctx, elem, (items) => {
+    let capacity = vecCapacity(items, 0, size);
     each(ctx, iter, (item) => {
-      if (items.length === capacity) {
+      const length = items.length;
+      items.push(item);
+      if (length === capacity) {
         const additional = iteratorLowerBound(iter, shape) + 1n;
-        checkVecCapacity(ctx, items.length, additional, size);
-        reserveVec(items, items.length, Number(additional), size);
-        capacity = vecCapacity(items, items.length, size);
+        checkVecCapacity(ctx, length, additional, size);
+        reserveVec(items, length, Number(additional), size);
+        capacity = vecCapacity(items, length, size);
       }
       ctx.runtime.allocate(1);
-      items.push(item);
     });
-    return items;
   });
 }
 
@@ -1797,7 +1841,7 @@ function collectBulk(ctx: NativeContext, iter: IterValue, target: Type & { kind:
   if (target.def.builtin === 'BTreeMap' || target.def.builtin === 'BTreeSet') {
     return collectTree(ctx, () => nextForFold(iter), target, item);
   }
-  const items = collectAll(ctx, iter, undefined, true);
+  const items = collectAll(ctx, iter, item, true);
   ctx.runtime.allocate(items.length);
   return ctx.runtime.withRoots(items, () => {
     switch (target.def.builtin) {
@@ -1813,78 +1857,6 @@ function collectBulk(ctx: NativeContext, iter: IterValue, target: Type & { kind:
       }
     }
   });
-}
-
-/** Builds a max-heap from elements as `BinaryHeap::from(vec)` does: sifting down from the last parent to the root. */
-export function heapify(heap: Value[], type: Type): Value[] {
-  const end = heap.length;
-  for (let index = Math.floor(end / 2) - 1; index >= 0; index--) siftDownRange(heap, index, end, type);
-  return heap;
-}
-
-export function heapIntoSortedVec(heap: Value[], type: Type): Value[] {
-  for (let end = heap.length - 1; end > 0; end--) {
-    swapOwnedElements(heap, 0, end);
-    siftDownRange(heap, 0, end, type);
-  }
-  return heap;
-}
-
-export function rebuildHeapTail(heap: Value[], start: number, type: Type): void {
-  const tail = heap.length - start;
-  if (tail === 0) return;
-  const levels = heap.length <= 2048 ? Math.floor(Math.log2(start)) : 11;
-  if (start < tail || 2 * heap.length < tail * levels) {
-    heapify(heap, type);
-  } else {
-    for (let index = start; index < heap.length; index++) siftUp(heap, index, type);
-  }
-}
-
-function siftDownRange(heap: Value[], start: number, end: number, type: Type): void {
-  let hole = start;
-  let child = 2 * hole + 1;
-  while (child + 1 < end) {
-    if (testPartialOrder('le', type, heap[child], heap[child + 1])) child++;
-    if (testPartialOrder('ge', type, heap[hole], heap[child])) return;
-    swapOwnedElements(heap, hole, child);
-    hole = child;
-    child = 2 * hole + 1;
-  }
-  if (child === end - 1 && testPartialOrder('lt', type, heap[hole], heap[child])) swapOwnedElements(heap, hole, child);
-}
-
-export function heapPush(heap: Value[], value: Value, type: Type): void {
-  heap.push(value);
-  siftUp(heap, heap.length - 1, type);
-}
-
-export function heapPop(ctx: NativeContext, heap: Value[], type: Type): Value | undefined {
-  if (heap.length === 0) return undefined;
-  swapOwnedElements(heap, 0, heap.length - 1);
-  const top = heap.pop();
-  return ctx.runtime.withRoots([top], () => {
-    let hole = 0;
-    let child = 1;
-    while (child < heap.length) {
-      if (child + 1 < heap.length && testPartialOrder('le', type, heap[child], heap[child + 1])) child++;
-      swapOwnedElements(heap, hole, child);
-      hole = child;
-      child = 2 * hole + 1;
-    }
-    siftUp(heap, hole, type);
-    return top;
-  });
-}
-
-function siftUp(heap: Value[], start: number, type: Type): void {
-  let index = start;
-  while (index > 0) {
-    const parent = (index - 1) >> 1;
-    if (testPartialOrder('le', type, heap[index], heap[parent])) break;
-    swapOwnedElements(heap, index, parent);
-    index = parent;
-  }
 }
 
 export { castValue, needsCopy, placeOf, SliceView };

@@ -6294,6 +6294,23 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\ndrop 1\n2\ndrop 2\ndone\n' });
 });
 
+test('drops unpaired Rust zip items before returning to the caller', () => {
+  const program = `struct D(i32);
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() {
+    let mut z = vec![D(1), D(2)].into_iter().zip(vec![D(3)]);
+    let pair = z.next_back().unwrap();
+    println!("{} {}", pair.0.0, pair.1.0);
+    drop(pair);
+    let mut z = vec![D(4)].into_iter().filter(|_| true).zip(std::iter::empty::<i32>());
+    println!("{}", z.next().is_none());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 2\n1 3\ndrop 1\ndrop 3\ndrop 4\ntrue\n',
+  });
+});
+
 test('supports reverse terminator splitting and explicit collection range bounds', () => {
   const program = `use std::collections::{BTreeMap, VecDeque};
 use std::ops::Bound::{Excluded, Included};
@@ -9635,6 +9652,24 @@ test('a folding iterator drops its accumulator once when fetching or folding pan
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('flatten drops exhausted owned iterators and keeps borrowed iterators alive', () => {
+  const program = rustMain(
+    `    let mut borrowed = I(3);
+    println!("count {}", vec![I(1), I(2)].into_iter().flatten().count());
+    println!("borrow {}", vec![&mut borrowed].into_iter().flatten().count());
+    println!("flat {}", vec![4, 5].into_iter().flat_map(|x| I(x)).count());
+    let mut nums = vec![vec![1, 2, 3]].into_iter().flatten();
+    println!("{:?} {:?} {:?}", nums.next_back(), nums.next(), nums.next_back());`,
+    `struct I(i32);
+impl Iterator for I { type Item = i32; fn next(&mut self) -> Option<i32> { None } }
+impl Drop for I { fn drop(&mut self) { println!("drop {}", self.0); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 1\ndrop 2\ncount 0\nborrow 0\ndrop 4\ndrop 5\nflat 0\nSome(3) Some(1) Some(2)\ndrop 3\n',
+  });
+});
+
 test('seeded iterators drop pending elements and transfer the ones they yield', () => {
   const program = rustMain(
     `    drop(std::iter::repeat(D(1)));

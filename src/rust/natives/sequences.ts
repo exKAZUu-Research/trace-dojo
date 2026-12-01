@@ -36,22 +36,11 @@ import {
   UNIT_VALUE,
   type Value,
 } from '../values';
+import { heapIntoSortedVec, heapPop, heapPush, rebuildHeapTail } from './binaryHeap';
 import { allocVecElements, checkVecCapacity, extendRoom, repeatedLength, withCapacity } from './capacityNatives';
 import { cloneInto } from './cloning';
 import { dequeDrain, dequeIterator, dequeRange, dequeSlices, withDequeHead } from './dequeHead';
-import {
-  collectVec,
-  extendedValue,
-  heapIntoSortedVec,
-  heapPop,
-  heapPush,
-  isTrustedLen,
-  nextForFold,
-  nextOf,
-  ownedIter,
-  rebuildHeapTail,
-  sliceIter,
-} from './iterators';
+import { collectVec, extendedValue, isTrustedLen, nextForFold, nextOf, ownedIter, sliceIter } from './iterators';
 import { layoutOf, sizeOf } from './layout';
 import { checkedRangeBounds } from './ranges';
 import { chunksNative, groupedSlice, mutableSlice, splitSlice, windows } from './sliceIterators';

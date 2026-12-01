@@ -857,7 +857,7 @@ function releaseConsumed(ctx: NativeContext, def: FnDef, args: Value[], result: 
       // A method's receiver is taken by value only for `self`.
       const borrowed = (index === 0 && def.selfMode !== undefined && def.selfMode !== 'value') || !type;
       if (!release || arg === result || borrowed || normalize(shallow(type)).kind === 'ref') return;
-      if (ctx.discardedArgs?.includes(index)) return;
+      if (ctx.discardedArgs?.includes(index) || (index === 1 && def.nativeKey === 'IterImpl<_, _>::scan')) return;
       if (result instanceof IterValue) (result.releases ??= []).push(release);
       else if (!keepsParam(def, index)) release();
     },
