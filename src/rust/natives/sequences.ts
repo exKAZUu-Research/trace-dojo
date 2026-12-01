@@ -710,10 +710,8 @@ const dequeNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
     return some(ctx, items.splice(position, 1)[0]);
   },
   extend: ([self, iter], ctx) => vecNatives.extend([self, iter], ctx),
-  retain: ([self, f], ctx) =>
-    retainDeque(vec(self), (item) => deref(call(ctx, f, [item.get()])) as boolean, dropOne(ctx)),
-  retain_mut: ([self, f], ctx) =>
-    retainDeque(vec(self), (item) => deref(call(ctx, f, [item])) as boolean, dropOne(ctx)),
+  retain: ([self, f], ctx) => retainDeque(ctx, vec(self), (item) => deref(call(ctx, f, [item.get()])) as boolean),
+  retain_mut: ([self, f], ctx) => retainDeque(ctx, vec(self), (item) => deref(call(ctx, f, [item])) as boolean),
   truncate: ([self, len], ctx) => vecNatives.truncate([self, len], ctx),
   swap: ([self, a, b], ctx) => {
     const items = vec(self);
@@ -740,12 +738,12 @@ const dequeNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
  * `VecDeque::retain`: the kept elements move to the front by swaps, and those it rejects, left behind, go at the end
  * in their places, as std truncates them; a panic in the predicate leaves every element in the deque.
  */
-function retainDeque(items: Value[], keep: (item: ElementPlace) => boolean, drop: (item: Value) => void): Value {
+function retainDeque(ctx: NativeContext, items: Value[], keep: (item: ElementPlace) => boolean): Value {
   let retained = 0;
   for (let read = 0; read < items.length; read++) {
     if (keep(new ElementPlace(items, read))) swapOwnedElements(items, retained++, read);
   }
-  dropEach(items.splice(retained), drop);
+  dropRemoved(ctx, items.splice(retained));
   return UNIT_VALUE;
 }
 
