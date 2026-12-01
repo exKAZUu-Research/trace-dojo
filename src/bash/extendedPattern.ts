@@ -35,7 +35,12 @@ class ExtendedMatch {
   ) {}
 
   sequenceEnds(nodes: readonly ExtendedNode[], start: number): Set<number> {
-    let positions = new Set([start]);
+    return this.sequenceEndsFrom(nodes, new Set([start]));
+  }
+
+  /** The positions where `nodes` can end, starting from any of `positions`, each element handled for all at once. */
+  private sequenceEndsFrom(nodes: readonly ExtendedNode[], starts: Set<number>): Set<number> {
+    let positions = starts;
     for (const node of nodes) {
       // A `*` from any of the positions reaches every position from the earliest of them on, listed once.
       if (node.kind === 'star') {
@@ -43,6 +48,18 @@ class ExtendedMatch {
         let earliest = this.limit;
         for (const position of positions) earliest = Math.min(earliest, position);
         positions = new Set(this.positionsFrom(earliest));
+        continue;
+      }
+      // An `@(...)` or `?(...)` group ends where one of its alternatives does from any of the positions, which each
+      // alternative works out for all of them at once.
+      if (node.kind === 'group' && (node.operator === '@' || node.operator === '?')) {
+        this.spend();
+        const next = new Set(node.operator === '?' ? positions : []);
+        for (const alternative of node.alternatives) {
+          for (const end of this.sequenceEndsFrom(alternative, positions)) next.add(end);
+        }
+        positions = next;
+        if (positions.size === 0) break;
         continue;
       }
       const next = new Set<number>();
