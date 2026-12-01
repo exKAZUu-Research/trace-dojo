@@ -1,3 +1,4 @@
+import { CompileError } from '../interpreter/diagnostics';
 import type { BoundArgument, BoundDeconstructTarget, BoundExpression, BoundLValue } from './bound';
 
 /**
@@ -181,8 +182,35 @@ export function variableOperands(target: BoundLValue): BoundExpression[] {
     case 'implicitIndex': {
       return target.setup;
     }
-    default: {
+    case 'call': {
+      return [...(target.receiver ? [target.receiver] : []), ...argumentOperands(target.args)];
+    }
+    case 'invokeDelegate': {
+      return [target.target, ...argumentOperands(target.args)];
+    }
+    case 'deref': {
+      return [target.pointer];
+    }
+    case 'refValue': {
+      return [target.operand];
+    }
+    case 'refConditional': {
+      // Only the branch the condition picks runs, so a branch's operands cannot run ahead of the condition.
+      if (hasSuspension(target.whenTrue) || hasSuspension(target.whenFalse))
+        throw new CompileError([
+          { row: target.row, message: 'ref 条件式の分岐の中の `await`は、この採点環境では使えません。' },
+        ]);
+      return [target.condition];
+    }
+    case 'local':
+    case 'staticField':
+    case 'this':
+    case 'discard': {
       return [];
+    }
+    default: {
+      const unknown: never = target;
+      return unknown;
     }
   }
 }
@@ -191,4 +219,13 @@ export function variableOperands(target: BoundLValue): BoundExpression[] {
 export function deconstructionOperands(targets: BoundDeconstructTarget): BoundExpression[] {
   if (targets.kind === 'single') return targets.target ? variableOperands(targets.target) : [];
   return targets.elements.flatMap((element) => deconstructionOperands(element));
+}
+
+/** Whether a part of a bound tree suspends. */
+export function hasSuspension(node: unknown): boolean {
+  if (typeof node !== 'object' || node === null) return false;
+  if ((node as { suspends?: true }).suspends) return true;
+  if (Array.isArray(node)) return node.some(hasSuspension);
+  if (Object.getPrototypeOf(node) !== Object.prototype) return false;
+  return Object.entries(node).some(([key, value]) => key !== 'type' && hasSuspension(value));
 }

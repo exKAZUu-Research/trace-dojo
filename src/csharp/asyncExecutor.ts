@@ -10,7 +10,7 @@ import {
   type Suspension,
 } from './iterators';
 import type { PendingException } from './numeric';
-import { operandsOf, variableOperands } from './operands';
+import { hasSuspension, operandsOf, variableOperands } from './operands';
 import type { Frame } from './runtime';
 import { cancellationTokenOf, isCancellationException, taskObject, TaskState, UnhandledAsyncException } from './tasks';
 import { type AsyncShape, type MethodSymbol, type NamedType, namedType } from './types';
@@ -480,13 +480,4 @@ function awaitedTask(awaiter: Value): TaskState | 'yield' {
   const inner = awaiter instanceof CsStruct ? awaiter.fields[0] : undefined;
   if (inner instanceof CsObject) return inner.native as TaskState;
   return 'yield';
-}
-
-/** Whether a part of a bound tree suspends. */
-function hasSuspension(node: unknown): boolean {
-  if (typeof node !== 'object' || node === null) return false;
-  if ((node as { suspends?: true }).suspends) return true;
-  if (Array.isArray(node)) return node.some(hasSuspension);
-  if (Object.getPrototypeOf(node) !== Object.prototype) return false;
-  return Object.entries(node).some(([key, value]) => key !== 'type' && hasSuspension(value));
 }
