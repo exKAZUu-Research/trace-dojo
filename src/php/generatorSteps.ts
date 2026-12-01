@@ -359,8 +359,11 @@ function* yieldFromSteps(e: Extract<Expr, { k: 'yieldFrom' }>): Steps<Value> {
   throwError('Error', 'Can use "yield from" only with arrays and Traversables');
 }
 
+const ABORTED_DELEGATE = 'Generator passed to yield from was aborted without proper return and is unable to continue';
+
 function* delegateSteps(inner: GeneratorState, row: number): Steps<Value> {
   if (inner.status === 'running') throwError('Error', 'Impossible to yield from the Generator being currently run');
+  if (inner.status === 'finished') throwError('Error', ABORTED_DELEGATE);
   inner.ensureInitialized();
   while (!inner.isFinished()) {
     let sent: Value;
@@ -375,8 +378,7 @@ function* delegateSteps(inner: GeneratorState, row: number): Steps<Value> {
     rt().row = row;
     inner.resume({ k: 'send', v: sent });
   }
-  if (!inner.returned)
-    throwError('Error', 'Generator passed to yield from was aborted without proper return and is unable to continue');
+  if (!inner.returned) throwError('Error', ABORTED_DELEGATE);
   return inner.returned.v;
 }
 
