@@ -8859,7 +8859,6 @@ fn main() {
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
-// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
 test("a rule's format message names the rule's variables past generic and closure commas, and panics at the invocation", () => {
   const program = `use std::collections::HashMap;
 macro_rules! check {

@@ -1,11 +1,11 @@
 import { FileSystemError, type FileSystemErrorCode, type TextReader } from '../../interpreter/programIo';
 import type { Span } from '../ast';
-import { reserveVec } from '../capacity';
+import { concatStrings, reserveVec } from '../capacity';
 import { normalize } from '../infer';
 import type { Program } from '../items';
 import { UnsupportedAtRun } from '../runtime';
 import { outputStream, shallow, type Type, typeToString } from '../types';
-import { decodeUtf8, utf8Bytes } from '../utf8';
+import { decodeUtf8, utf8Bytes, utf8Length } from '../utf8';
 import {
   BufferedWriter,
   DONE,
@@ -177,8 +177,8 @@ function appendText(ctx: NativeContext, target: Value, text: string): number {
   const place = placeOf(target);
   const current = textOf(place.get());
   ctx.runtime.allocateString(current.length + text.length, text.length);
-  place.set(current + text);
-  return new TextEncoder().encode(text).length;
+  place.set(concatStrings(place, text));
+  return utf8Length(text);
 }
 
 /** The next line of a reader, with its `\n` when it has one, or undefined at the end. */
@@ -303,6 +303,7 @@ define({
       splitBytes.delete(reader);
       const items = placeOf(buf).get() as Value[];
       ctx.runtime.allocate(bytes.length);
+      reserveVec(items, items.length, bytes.length, 1);
       for (const byte of bytes) items.push(BigInt(byte));
       return BigInt(bytes.length);
     }),

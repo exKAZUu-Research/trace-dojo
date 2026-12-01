@@ -21,9 +21,6 @@ export function checkRangeOrder(c: Checker, pattern: Extract<Pattern, { kind: 'r
 /** The value an end of a range pattern stands for: an integer, a code point, or a float. */
 function rangeEnd(c: Checker, end: Pattern): bigint | number | undefined {
   if (end.kind === 'lit' && end.expr.kind === 'float') return end.expr.value;
-  if (end.kind === 'lit' && end.expr.kind === 'unary' && end.expr.op === '-' && end.expr.operand.kind === 'float') {
-    return -end.expr.operand.value;
-  }
   // A constant's value (`LO..=HI`) is known before the program runs, as rustc checks it.
   if (end.kind === 'path' && end.ty) {
     const value = constScalarValue({ kind: 'path', path: end.path, span: end.span }, c.typeScope(), end.ty);

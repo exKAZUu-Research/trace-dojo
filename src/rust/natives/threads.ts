@@ -323,32 +323,51 @@ function poisonError(ctx: NativeContext, inner: Value): Value {
   return new StructValue(syncDef(ctx, 'PoisonError'), [inner]);
 }
 
-/**
- * `Condvar::wait` and `wait_while`: the lock is let go while the threads waiting run to their ends, as one of them
- * would notify, and then taken again; with no thread to run, the wait would never end.
- */
-function waitOnCondvar(ctx: NativeContext, held: Value, waiting: (place: Value) => boolean, once: boolean): Value {
-  const guard = deref(held) as BorrowGuard;
-  if (!once && !waiting(guard.place())) return ok(ctx, guard);
-  guard.release();
-  for (;;) {
-    const threads = scheduler(ctx);
-    if (!threads.runAll(ctx)) {
-      if (threads.belowCouldGoOn()) {
-        throw new UnsupportedAtRun(
-          '途中で待っているスレッドが通知するのを待つ Condvar は、この採点環境では使えません。',
-          ctx.span
-        );
-      }
-      deadlock(ctx, 'デッドロックしました（通知するスレッドがないまま、Condvar を待っています）。');
-    }
+const condvarWaiters = new WeakMap<StructValue, { notified: boolean }[]>();
+
+function waitOnCondvar(ctx: NativeContext, condvar: Value, held: Value, condition?: Value): Value {
+  let guard = deref(held) as BorrowGuard;
+  while (condition === undefined || call(ctx, condition, [guard.place()]) === true) {
+    guard.release();
+    waitForNotification(ctx, deref(condvar) as StructValue);
     const result = lock(ctx, guard.cell, true) as EnumValue;
-    // A poisoned relock ends `wait_while` with its `Err` whatever the condition, as std's `self.wait(guard)?` does.
-    if (once || result.variant !== 0) return result;
-    const relocked = result.fields[0] as BorrowGuard;
-    if (!waiting(relocked.place())) return result;
-    relocked.release();
+    if (condition === undefined || result.variant !== 0) return result;
+    guard = result.fields[0] as BorrowGuard;
   }
+  return ok(ctx, guard);
+}
+
+function waitForNotification(ctx: NativeContext, condvar: StructValue): void {
+  const waiters = condvarWaiters.get(condvar) ?? [];
+  condvarWaiters.set(condvar, waiters);
+  const waiter = { notified: false };
+  waiters.push(waiter);
+  const threads = scheduler(ctx);
+  try {
+    threads.waiting(
+      () => waiter.notified,
+      () => {
+        while (!waiter.notified) {
+          if (threads.runNext(ctx)) continue;
+          if (threads.belowCouldGoOn()) {
+            throw new UnsupportedAtRun(
+              '途中で待っているスレッドが通知するのを待つ Condvar は、この採点環境では使えません。',
+              ctx.span
+            );
+          }
+          deadlock(ctx, 'デッドロックしました（通知するスレッドがないまま、Condvar を待っています）。');
+        }
+      }
+    );
+  } finally {
+    if (!waiter.notified) waiters.splice(waiters.indexOf(waiter), 1);
+  }
+}
+
+function notifyCondvar(condvar: Value, all: boolean): Value {
+  const waiters = condvarWaiters.get(deref(condvar) as StructValue);
+  for (const waiter of waiters?.splice(all ? 0 : -1) ?? []) waiter.notified = true;
+  return UNIT_VALUE;
 }
 
 /**
@@ -548,11 +567,10 @@ define({
     return UNIT_VALUE;
   },
   'Condvar::new': (_args, ctx) => new StructValue(ctx.interp.program.adtDef('Condvar'), [UNIT_VALUE]),
-  'Condvar::wait': ([, guard], ctx) => waitOnCondvar(ctx, guard, () => false, true),
-  'Condvar::wait_while': ([, guard, condition], ctx) =>
-    waitOnCondvar(ctx, guard, (place) => call(ctx, condition, [place]) === true, false),
-  'Condvar::notify_one': () => UNIT_VALUE,
-  'Condvar::notify_all': () => UNIT_VALUE,
+  'Condvar::wait': ([self, guard], ctx) => waitOnCondvar(ctx, self, guard),
+  'Condvar::wait_while': ([self, guard, condition], ctx) => waitOnCondvar(ctx, self, guard, condition),
+  'Condvar::notify_one': ([self]) => notifyCondvar(self, false),
+  'Condvar::notify_all': ([self]) => notifyCondvar(self, true),
   'RwLock<_>::new': ([value], ctx) => {
     ctx.interp.dropper.activate();
     return new CellBox(value);

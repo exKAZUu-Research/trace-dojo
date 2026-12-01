@@ -501,8 +501,6 @@ function validateCast(c: Checker, expr: Extract<Expr, { kind: 'cast' }>, sourceT
   );
 }
 
-/** A cast between raw pointers may add or drop `mut`; one to another pointee reinterprets memory, beyond this environment. */
-/** A cast between raw pointers, or one refused between a raw pointer and an integer; undefined for other casts. */
 function pointerCast(c: Checker, expr: Extract<Expr, { kind: 'cast' }>, s: Type, t: Type): Type | undefined {
   if (isRawPointer(s) && isRawPointer(t)) return rawPointerCast(c, expr, s, t);
   if ((isRawPointer(t) && (s.kind === 'int' || s.kind === 'var')) || (isRawPointer(s) && t.kind === 'int')) {
