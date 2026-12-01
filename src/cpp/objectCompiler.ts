@@ -1132,7 +1132,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     sourceIsConst = true
   ): void {
     const context: ObjectUseContext = { seen: new Set(), sourceIsConst, requiresComplete: true };
-    const movesByDefault = operation === 'move-assign' && type.kind === 'class' && type.cls.hasDefaultedMoveAssignment;
+    const movesByDefault = operation === 'move-assign' && type.kind === 'class' && type.cls.movesByAssignment;
     if ((operation === 'assign' || operation === 'move-assign') && !movesByDefault)
       this.checkLibraryAssignment(type, row);
     if (operation === 'move' || operation === 'move-assign') {

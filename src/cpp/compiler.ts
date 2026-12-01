@@ -89,6 +89,7 @@ import {
   type Access,
   alignOf,
   allowsMemberAssignment,
+  allowsMemberMoveAssignment,
   BOOL,
   ClassInfo,
   classType,
@@ -1690,6 +1691,7 @@ export class Compiler extends CoroutineCompiler {
       ? userAssignment.isDeleted === true
       : cls.base?.isAssignmentDeleted === true || cls.ownFields.some((field) => !allowsMemberAssignment(field.type));
     this.deleteCopiesForDeclaredMoves(cls);
+    cls.movesByAssignment = this.movesByAssignment(cls);
     cls.isComplete = true;
     for (const constructor of cls.constructors) {
       if (constructor.isDefaulted) this.defineDefaulted(cls, constructor);
@@ -2292,9 +2294,7 @@ export class Compiler extends CoroutineCompiler {
    */
   private deleteCopiesForDeclaredMoves(cls: ClassInfo): void {
     const constructors = this.writtenCopyConstructors(cls);
-    const assignments = (cls.methods.get('operator=') ?? []).filter(
-      (fn) => fn.params.length === 1 && isCopyParameter(fn.params[0].type, cls)
-    );
+    const assignments = this.assignmentOperators(cls);
     const declaresMove =
       cls.hasDefaultedMoveConstructor ||
       cls.hasDefaultedMoveAssignment ||
@@ -2307,11 +2307,29 @@ export class Compiler extends CoroutineCompiler {
     cls.isCopyAssignmentDeletedByMove = !cls.hasDefaultedCopyAssignment && !assignments.some(usable);
   }
 
-  /** The copy or move assignment a class writes, unless it declares its copy assignment `= default`. */
+  /** The copy assignment a class writes (not its move assignment), unless it declares it `= default`. */
   private writtenCopyAssignment(cls: ClassInfo): FunctionInfo | undefined {
     if (cls.hasDefaultedCopyAssignment) return undefined;
-    return (cls.methods.get('operator=') ?? []).find(
+    return this.assignmentOperators(cls).find((fn) => !takesRvalue(fn));
+  }
+
+  private assignmentOperators(cls: ClassInfo): FunctionInfo[] {
+    return (cls.methods.get('operator=') ?? []).filter(
       (fn) => fn.params.length === 1 && isCopyParameter(fn.params[0].type, cls)
+    );
+  }
+
+  /** Whether the class's objects can be move-assigned, which containers and enclosing classes' moves rely on. */
+  private movesByAssignment(cls: ClassInfo): boolean {
+    if (cls.hasDefaultedMoveAssignment) return true;
+    const written = this.assignmentOperators(cls);
+    const move = written.find(takesRvalue);
+    if (move) return !move.isDeleted;
+    const copy = written.find((fn) => !takesRvalue(fn));
+    if (copy) return !copy.isDeleted;
+    return (
+      (!cls.base || cls.base.movesByAssignment) &&
+      cls.ownFields.every((field) => allowsMemberMoveAssignment(field.type))
     );
   }
 

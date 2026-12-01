@@ -1831,7 +1831,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const bound = this.convert(source, { kind: 'reference', to: classType(cls, true) }, row);
     const moves = bound.isXvalue && !isConstType(bound.type);
     if (
-      (cls.isAssignmentDeleted && !(moves ? cls.hasDefaultedMoveAssignment : cls.hasDefaultedCopyAssignment)) ||
+      (cls.isAssignmentDeleted && !(moves ? cls.movesByAssignment : cls.hasDefaultedCopyAssignment)) ||
       (!moves && cls.isCopyAssignmentDeletedByMove)
     )
       return this.error(row, `${cls.name} のオブジェクトには代入できません（代入演算子が削除されています）。`);

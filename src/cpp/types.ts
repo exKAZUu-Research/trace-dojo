@@ -308,6 +308,11 @@ export class ClassInfo {
    */
   isCopyDeletedByMove = false;
   isCopyAssignmentDeletedByMove = false;
+  /**
+   * Whether an object of the class can be move-assigned: by a written or defaulted move assignment, by its copy
+   * assignment when it declares no move, or member by member when it declares neither.
+   */
+  movesByAssignment = true;
   /** Whether the class declares its copy constructor `= default`, which copies as the implicit one does. */
   hasDefaultedCopyConstructor = false;
   /** Whether the class declares its copy assignment `= default`, which assigns as the implicit one does. */
@@ -494,6 +499,13 @@ export function allowsMemberAssignment(type: Type): boolean {
   if (type.kind === 'reference' || isConstType(type)) return false;
   if (type.kind === 'array') return allowsMemberAssignment(type.of);
   return type.kind !== 'class' || !type.cls.isAssignmentDeleted;
+}
+
+/** Whether a member of a type can be move-assigned, as an implicit move assignment does. */
+export function allowsMemberMoveAssignment(type: Type): boolean {
+  if (type.kind === 'reference' || isConstType(type)) return false;
+  if (type.kind === 'array') return allowsMemberMoveAssignment(type.of);
+  return type.kind !== 'class' || type.cls.movesByAssignment;
 }
 
 export function isConstType(type: Type): boolean {

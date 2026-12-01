@@ -482,7 +482,11 @@ export function moveValue(frame: Frame, type: Type, target: Value, source: Value
     withTemporaries(frame, () =>
       invoke(frame, assignment, [(source as CObject).receiver()], (target as CObject).receiver(), cls.row)
     );
-  } else if (canMoveFields(cls) || cls.hasDefaultedMoveAssignment) {
+  } else if (
+    canMoveFields(cls) ||
+    cls.hasDefaultedMoveAssignment ||
+    (cls.isAssignmentDeleted && cls.movesByAssignment)
+  ) {
     const to = target as CObject;
     const from = source as CObject;
     if (cls.base) moveValue(frame, classType(cls.base), to, from);

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <type_traits>
 #include <memory>
 #include <iostream>
@@ -56,6 +57,35 @@ struct DeletedCopy {
   DeletedCopy() {}
   DeletedCopy(const DeletedCopy&) = delete;
   DeletedCopy(DeletedCopy&& other) : v(other.v + 1) {}
+};
+struct MoveFirst {
+  std::vector<int> d;
+  MoveFirst() = default;
+  MoveFirst(const MoveFirst&) = default;
+  MoveFirst(MoveFirst&&) = default;
+  MoveFirst& operator=(MoveFirst&& o) {
+    d = std::move(o.d);
+    o.d.clear();
+    return *this;
+  }
+  MoveFirst& operator=(const MoveFirst& o) {
+    d = o.d;
+    return *this;
+  }
+};
+struct HoldsMoveFirst {
+  MoveFirst inner;
+};
+struct Unique {
+  int v;
+  Unique(int v) : v(v) {}
+  Unique(const Unique&) = delete;
+  Unique& operator=(const Unique&) = delete;
+  Unique(Unique&& o) : v(o.v) {}
+  Unique& operator=(Unique&& o) {
+    v = o.v;
+    return *this;
+  }
 };
 struct CopyOnly {
   int v = 1;
@@ -128,4 +158,13 @@ int main() {
   std::vector<DeletedCopy> deletedCopies;
   for (int i = 0; i < 3; ++i) deletedCopies.emplace_back();
   std::cout << braced.v << deletedCopies.size() << deletedCopies[2].v << "\n";
+  HoldsMoveFirst original2;
+  original2.inner.d = {1, 2, 3};
+  HoldsMoveFirst assignedCopy;
+  assignedCopy = original2;
+  std::vector<Unique> uniques;
+  uniques.emplace_back(2);
+  uniques.emplace_back(1);
+  std::sort(uniques.begin(), uniques.end(), [](const Unique& x, const Unique& y) { return x.v < y.v; });
+  std::cout << original2.inner.d.size() << assignedCopy.inner.d.size() << uniques[0].v << "\n";
 }
