@@ -9071,6 +9071,21 @@ fn main() { let y: P = h(); println!("{} {} {}", f(P::new(1)).len(), y.x, string
   }
 });
 
+test('qualified macro paths distinguish standard macros and exports at the crate root', () => {
+  const program = `#[macro_export]
+macro_rules! println { () => { std::println!("root") }; }
+mod inner {
+    pub fn run() {
+        macro_rules! println { () => { std::println!("local") }; }
+        println!();
+        super::println!();
+        std::println!("standard");
+    }
+}
+fn main() { inner::run(); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'local\nroot\nstandard\n' });
+});
+
 test('a shadowing macro can use the same string as literal data and a format string', () => {
   const program = `macro_rules! print {
     ($s:expr) => {{ std::println!("{}", $s); std::println!($s); }};

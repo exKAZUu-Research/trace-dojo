@@ -81,11 +81,6 @@ export function expressionExpansion(code: string, span: Span): string {
   return `fn macro_expansion() { ${code} }`;
 }
 
-/** The name of the `macro_rules!` macro that an invocation's path names, which may start at the crate's root. */
-export function userMacroName(path: string): string {
-  return path.replace(/^(?:crate|self)::/, '');
-}
-
 const PATH_TYPES = new Set(['type_identifier', 'scoped_type_identifier', 'primitive_type', 'generic_type']);
 
 const expressionFragment = (code: string): string => `const V: () = ${code};`;
