@@ -2077,6 +2077,16 @@ fn main() {
   });
 });
 
+test('a borrowed temporary can acquire the first turtle on the board', () => {
+  const program = `struct Owner(Option<Turtle>);
+impl Owner { fn fill(&mut self) -> i32 { self.0 = Some(Turtle::new(1, 1)); 7 } }
+fn main() {
+    let pair = (Owner(None).fill(), Turtle::new(1, 0).can_move_forward());
+    println!("{:?}", pair);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '(7, false)\n' });
+});
+
 test('mutable autoderef keeps the temporary wrapper until its statement ends', () => {
   const program = `use std::ops::{Deref, DerefMut};
 struct W(String);
@@ -2088,6 +2098,10 @@ fn main() {
     println!("next");
 }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ab\nnext\n' });
+  const staticReceiver = `${program.slice(0, program.indexOf('fn main()'))}
+static WRAPPER: W = W(String::new());
+fn main() { println!("len={}", WRAPPER.len()); }`;
+  expect(executeProgram('rust', staticReceiver)).toMatchObject({ kind: 'executed', stdout: 'len=0\n' });
 });
 
 test('callable captures stay on the board until their own destructor runs', () => {

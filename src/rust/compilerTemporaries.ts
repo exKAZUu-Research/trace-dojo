@@ -37,7 +37,7 @@ export function borrowedOperand(c: Compiler, operand: Expr, read: Eval): Eval {
 /** Keeps a temporary until its statement ends, or until the variable in `slot` goes. */
 export function holdTemporary(frame: Frame, value: Value, type: Type, slot?: number): void {
   const { dropper } = frame.runtime;
-  if (!dropper?.needsDrop(type) && !frame.runtime.borrowCandidate(value, type)) return;
+  if (!dropper?.needsDrop(type) && !mayHoldTurtle(frame, value, type)) return;
   const root = new CellPlace(value);
   frame.temporaries.add(root);
   const release = (): void => {
@@ -54,4 +54,10 @@ export function holdTemporary(frame: Frame, value: Value, type: Type, slot?: num
   // The guards the temporary holds (`&*cell.borrow()`) stay until it goes, unlike the statement's others.
   frame.runtime.keepGuardsOf(value);
   frame.holdUntilDropped(slot, release);
+}
+
+function mayHoldTurtle(frame: Frame, value: Value, type: Type): boolean {
+  if (typeof value !== 'object') return false;
+  // A method can put the first turtle on the board into its receiver after the borrow begins.
+  return !frame.runtime.world.hasTurtles || frame.runtime.borrowCandidate(value, type);
 }

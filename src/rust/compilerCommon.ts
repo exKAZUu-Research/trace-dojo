@@ -126,7 +126,7 @@ export function isRefType(type: Type): boolean {
 export function isPlaceExpr(expr: Expr, annotations: Annotations): boolean {
   if (expr.kind === 'path') {
     const res = annotations.paths.get(expr);
-    return res?.kind === 'local' || res?.kind === 'capture';
+    return res?.kind === 'local' || res?.kind === 'capture' || (res?.kind === 'const' && !!res.def.ast.isStatic);
   }
   if (expr.kind === 'field') return true;
   if (expr.kind === 'index') return !annotations.indexes.get(expr)?.range;
