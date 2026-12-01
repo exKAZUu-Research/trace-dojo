@@ -162,6 +162,9 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
     return { ...e, fn, args: withArgs(e.args, hoisted.slice(fnSlots.length)) };
   },
   *mcall(e) {
+    // A nullsafe chain skips the arguments when it short-circuits, which hoisting them before the receiver cannot keep.
+    if (e.args.some((arg) => suspends(arg.e)) && inNullsafeChain(e))
+      throw new UnsupportedFeatureError('?-> で呼ぶメソッドの引数の中の yield');
     const nameSlots = nameSlot(e.name);
     const hoisted = yield* hoistAll([[e.obj, false], ...nameSlots, ...argSlots(e.args)]);
     const name = typeof e.name === 'string' ? e.name : hoisted[1];
@@ -232,6 +235,12 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
 
 function* hoistOperand<E extends Extract<Expr, { e: Expr }>>(e: E): Steps<Expr> {
   return { ...e, e: yield* hoist(e.e, false) };
+}
+
+function inNullsafeChain(e: Expr): boolean {
+  if (e.k !== 'mcall' && e.k !== 'prop' && e.k !== 'idx') return false;
+  if ((e.k === 'mcall' || e.k === 'prop') && e.nullsafe) return true;
+  return inNullsafeChain(e.k === 'idx' ? e.base : e.obj);
 }
 
 function itemSlots(key: Expr | undefined, value: Expr, place: boolean): [Expr, boolean][] {
