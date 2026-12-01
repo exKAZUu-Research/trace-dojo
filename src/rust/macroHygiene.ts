@@ -174,14 +174,14 @@ function armBindings(tokens: Token[], budget?: ExecutionBudget): Binding[] {
     const arrow = patternEnd(tokens, start, ['=>'], budget);
     const guard = patternEnd(tokens, start, ['if'], budget, arrow);
     const names = patternNames(tokens.slice(start, guard), budget);
-    const end = armBodyEnd(tokens, arrow + 1, budget);
+    const end = blockExpressionEnd(tokens, arrow + 1, budget) ?? patternEnd(tokens, arrow + 1, [','], budget);
     bindings.push({ names, from: start, to: end });
     start = leafText(tokens[end]) === ',' ? end + 1 : end;
   }
   return bindings;
 }
 
-function armBodyEnd(tokens: Token[], start: number, budget?: ExecutionBudget): number {
+export function blockExpressionEnd(tokens: Token[], start: number, budget?: ExecutionBudget): number | undefined {
   const labeled = leafText(tokens[start])?.startsWith("'") && leafText(tokens[start + 1]) === ':';
   let at = labeled ? start + 2 : start;
   let word = leafText(tokens[at]);
@@ -192,7 +192,6 @@ function armBodyEnd(tokens: Token[], start: number, budget?: ExecutionBudget): n
     block = word === 'if' ? conditionEnd(tokens, at, false, budget) : at;
   }
   if (block !== undefined && !['.', '?'].includes(leafText(tokens[block + 1]) ?? '')) return block + 1;
-  return patternEnd(tokens, start, [','], budget);
 }
 
 function armBlock(tokens: Token[], at: number, word: string | undefined, budget?: ExecutionBudget): number | undefined {

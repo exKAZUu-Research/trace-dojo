@@ -1,5 +1,5 @@
 import type { ExecutionBudget } from '../interpreter/limits';
-import { leafText, opensClosure, startsOperand } from './macroHygiene';
+import { blockExpressionEnd, leafText, opensClosure, startsOperand } from './macroHygiene';
 import { beginsItem, isAngleOpener, isIdent, isPathStart, itemEnd, matchLiteral, nextAngleDepth } from './macroItems';
 import { MacroError, type Part, type Token } from './macroRules';
 
@@ -40,10 +40,16 @@ export function matchFragment(
   if (single) return token && single(token) ? start + 1 : -1;
   // An input that cannot start the fragment lets macro matching try the next rule.
   if (fragment === 'item') return beginsItem(tokens, start, budget) ? itemEnd(tokens, start, budget) : -1;
-  const first = leafText(token);
-  if (fragment === 'expr_2021' && (first === 'const' || first === '_')) return -1;
-  const begins = fragment !== 'meta' || isPathStart(first);
+  if (fragment === 'vis') return visEnd(tokens, start);
+  if (fragment === 'stmt')
+    return blockExpressionEnd(tokens, start, budget) ?? matchUntilStop(fragment, tokens, start, following, budget);
+  const begins = startsFragment(fragment, leafText(token));
   return begins ? matchUntilStop(fragment, tokens, start, following, budget) : -1;
+}
+
+function startsFragment(fragment: string, first: string | undefined): boolean {
+  if (fragment === 'expr_2021' && (first === 'const' || first === '_')) return false;
+  return fragment !== 'meta' || isPathStart(first);
 }
 
 /**
@@ -57,7 +63,6 @@ function matchUntilStop(
   following: Part | undefined,
   budget?: ExecutionBudget
 ): number {
-  if (fragment === 'vis') return visEnd(tokens, start);
   const stops = fragmentStops(fragment, following);
   const types = fragment === 'ty' || fragment === 'path';
   let depth = 0;

@@ -9722,6 +9722,14 @@ fn main() { let m = 'out: { take!(break 'out <HashMap<String, i32>>::new()); }; 
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0\n' });
 });
 
+test('a repeated statement fragment forwards consecutive block statements', () => {
+  const program = rustMain(
+    'run! { { println!("a"); } if true { println!("b"); } else { } match 1 { _ => println!("c") } }',
+    'macro_rules! run { ($($s:stmt)*) => {{ $($s)* }}; }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'a\nb\nc\n' });
+});
+
 test('a macro expression fragment can borrow a qualified constructor result mutably', () => {
   const program = `use std::collections::HashMap;
 macro_rules! take { ($e:expr) => { $e } }
