@@ -88,12 +88,13 @@ import {
   minInt,
   NULL_TYPE,
   optionalOf,
+  type PointerAttributes,
   pointerOf,
   pointerTo,
+  type PointerType,
   primitiveType,
   sameSentinel,
   Sentinel,
-  sliceOf,
   type StructField,
   type StructType,
   TYPE,
@@ -1167,6 +1168,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     let type = operand.type;
     const start = this.coerce(this.compile(expression.start, USIZE), USIZE, expression.start);
     const end = expression.end ? this.coerce(this.compile(expression.end, USIZE), USIZE, expression.end) : undefined;
+    const first = staticResultOf(start)?.value as bigint | undefined;
     // Slicing an array slices it where it lives, as through a pointer to it.
     let base = operand;
     if (type.kind === 'array') {
@@ -1176,13 +1178,11 @@ export abstract class ExpressionCompiler extends SemaBase {
       type = base.type;
     }
     let child: Type;
-    let isConst: boolean;
     let staticLen: bigint | undefined;
     let sourceSentinel: Sentinel | undefined;
     const many = type.kind === 'pointer' && POINTER_OPERATIONS[pointerShapeOf(type)].unbounded;
     if (type.kind === 'pointer' && many) {
       child = type.child;
-      isConst = type.isConst;
       sourceSentinel = type.sentinel;
       if (!end) {
         // The open-ended slice keeps the pointer, so a sentinel must be the one it already has.
@@ -1193,7 +1193,7 @@ export abstract class ExpressionCompiler extends SemaBase {
           );
         return this.combine(
           [operand, start],
-          type,
+          pointerOf(type.size, child, { ...slicePointerAttributes(type, child, first), sentinel: sourceSentinel }),
           ([pointer, offset]) => {
             const { target, index } = manyPointer(pointer);
             return new Pointer(target, index + Number(offset as bigint));
@@ -1203,18 +1203,15 @@ export abstract class ExpressionCompiler extends SemaBase {
       }
     } else if (type.kind === 'pointer' && type.size === 'one' && type.child.kind === 'array') {
       child = type.child.child;
-      isConst = type.isConst;
       staticLen = type.child.length;
       sourceSentinel = type.child.sentinel;
     } else if (type.kind === 'pointer' && type.size === 'slice') {
       child = type.child;
-      isConst = type.isConst;
       sourceSentinel = type.sentinel;
     } else {
       return this.error(expression, `${typeName(type)} 型はスライスできません。`);
     }
     staticLen ??= knownLengthOf(base);
-    const first = staticResultOf(start)?.value as bigint | undefined;
     const last = end ? (staticResultOf(end)?.value as bigint | undefined) : staticLen;
     const reachesSentinel = !end || (last !== undefined && staticLen !== undefined && last === staticLen);
     const sentinelExpression = expression.sentinel ? this.compileSentinel(expression.sentinel, child) : undefined;
@@ -1237,10 +1234,11 @@ export abstract class ExpressionCompiler extends SemaBase {
       this.error(expression, `スライスの始まり ${first} は、長さ ${staticLen} の範囲の外です。`);
     }
     const resultLength = first !== undefined && last !== undefined ? last - first : undefined;
+    const attributes = slicePointerAttributes(type, child, first);
     const resultType =
       resultLength === undefined
-        ? sliceOf(child, isConst, sentinel)
-        : pointerTo(arrayOf(resultLength, child, sentinel), isConst);
+        ? pointerOf('slice', child, { ...attributes, sentinel })
+        : pointerOf('one', arrayOf(resultLength, child, sentinel), attributes);
     if (type.size === 'slice') this.checkMemoryHeader(operand, expression);
     if (resultLength !== undefined && (resultLength !== 0n || sentinel !== undefined))
       this.checkMemoryOperand(operand, expression);
@@ -2477,6 +2475,21 @@ function hasSentinel(type: Type): boolean {
 
 function isManyOrC(size: string): boolean {
   return size === 'many' || size === 'c';
+}
+
+function slicePointerAttributes(pointer: PointerType, child: Type, start: bigint | undefined): PointerAttributes {
+  const stride = BigInt(sizeOf(child));
+  const bytes = (start ?? 1n) * stride;
+  const alignment =
+    pointer.alignment === undefined || bytes === 0n
+      ? pointer.alignment
+      : Math.min(pointer.alignment, Number(bytes & -bytes));
+  return {
+    isConst: pointer.isConst,
+    isVolatile: pointer.isVolatile,
+    allowZero: pointer.allowZero && (start === undefined || bytes === 0n),
+    alignment,
+  };
 }
 
 /** A many-item or C pointer's value, which must not be null. */
