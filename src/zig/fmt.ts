@@ -368,7 +368,7 @@ function isU8(child: Type): boolean {
 
 function isByteString(type: Type, zeroTerminatedSpan = true): boolean {
   if (type.kind === 'pointer') {
-    if (type.isVolatile) return false;
+    if (type.isVolatile || (type.allowZero && type.size !== 'c')) return false;
     if (type.size === 'slice') return isU8(type.child);
     if (type.size === 'many' || type.size === 'c') {
       const sentinel = sentinelOf(type);

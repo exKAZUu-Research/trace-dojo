@@ -70,13 +70,13 @@ export function nativeStruct(
 
 export function unavailableDeclarations(name: string): Record<string, () => Member> {
   return Object.fromEntries(
-    (publicMembers(name) ?? []).map((member) => [member, unavailableMember(`${name}.${member}`)])
+    (publicStdDeclarations(name) ?? []).map((member) => [member, unavailableMember(`${name}.${member}`)])
   );
 }
 
 /** Adds declarations to a native struct, which may refer to the struct itself. */
 export function addMembers(type: { namespace: Namespace }, members: Record<string, () => Member>): void {
-  const allowed = publicMembers(type.namespace.name);
+  const allowed = publicStdDeclarations(type.namespace.name);
   for (const [key, resolve] of Object.entries(members)) {
     if (allowed && !allowed.includes(key)) continue;
     let resolved: Member | undefined;
@@ -101,7 +101,7 @@ export function isPublicStdMember(namespace: string, member: string): boolean {
 }
 
 export function isPublicStdDeclaration(namespace: string, declaration: string): boolean {
-  return publicMembers(namespace)?.includes(declaration) === true;
+  return publicStdDeclarations(namespace)?.includes(declaration) === true;
 }
 
 export function isPublicStdField(namespace: string, field: string): boolean {
@@ -113,7 +113,7 @@ export function leftOutStdField(namespace: string, fields: readonly { name: stri
   return publicFields(namespace).find((name) => !fields.some((field) => field.name === name));
 }
 
-function publicMembers(name: string): readonly string[] | undefined {
+export function publicStdDeclarations(name: string): readonly string[] | undefined {
   const base = baseName(name);
   return Object.hasOwn(PUBLIC_STD_MEMBERS, base) ? PUBLIC_STD_MEMBERS[base] : undefined;
 }

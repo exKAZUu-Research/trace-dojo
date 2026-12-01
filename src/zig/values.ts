@@ -398,6 +398,9 @@ export class Pointer {
   }
 
   equals(other: Pointer): boolean {
+    const leftByte = this.enclosingAggregateLocation();
+    const rightByte = other.enclosingAggregateLocation();
+    if (leftByte && rightByte && leftByte.storage === rightByte.storage) return leftByte.index === rightByte.index;
     const left = this.storageLocation(),
       right = other.storageLocation();
     return left.storage === right.storage && left.index === right.index;

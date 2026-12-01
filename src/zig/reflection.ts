@@ -3,7 +3,7 @@ import type { Expression, ExpressionOf, Span } from './ast';
 import { BuiltinCompiler } from './builtins';
 import { constantText } from './constantText';
 import { bitSizeOf } from './layout';
-import { isPublicStdDeclaration, isPublicStdField, leftOutStdField } from './library/native';
+import { isPublicStdDeclaration, isPublicStdField, leftOutStdField, publicStdDeclarations } from './library/native';
 import { known, NATIVE_FN_TYPE, runtime, type TExpr } from './semaBase';
 import {
   BOOL,
@@ -196,14 +196,17 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const type = this.containerArgument(args[0], name);
     const fieldName = this.comptimeName(args[1]);
     const libraryField = type.kind === 'struct' && isPublicStdField(type.namespace.name, fieldName);
-    return known(BOOL, libraryField || this.fieldNames(type, expression).includes(fieldName), expression);
+    const exists = libraryField || this.fieldNames(type, expression).includes(fieldName);
+    if (!exists && this.incompleteLanguageMetadata(type))
+      return this.error(expression, `${typeName(type)}.${fieldName}は、この採点環境では使えません。`);
+    return known(BOOL, exists, expression);
   }
 
   /** A field of Zig's type that the grader leaves out, which reflection may not answer for differently than Zig. */
   private refuseLeftOutField(type: Type, name: string, span: Span): void {
     if (
-      type.kind === 'struct' &&
-      isPublicStdField(type.namespace.name, name) &&
+      (this.incompleteLanguageMetadata(type) ||
+        (type.kind === 'struct' && isPublicStdField(type.namespace.name, name))) &&
       !this.fieldNames(type, span).includes(name)
     )
       this.error(span, `${typeName(type)}.${name}は、この採点環境では使えません。`);
@@ -283,17 +286,21 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const { args } = expression;
     this.builtinArity(expression, 1);
     const type = this.compileType(args[0]);
-    if (
-      (type.kind === 'enum' || type.kind === 'union') &&
-      type.namespace.parent === this.langNamespace().namespace &&
-      (type.namespace.name === 'lang.AddressSpace' || type.namespace.name === 'lang.CallingConvention')
-    )
+    if (this.incompleteLanguageMetadata(type))
       return this.error(args[0], `${typeName(type)} の @typeInfo は、この採点環境では使えません。`);
     // Zig lays out a container it reflects on, which checks its packed and extern fields.
     const opaque = type.kind === 'struct' && type.namespace.syntax?.containerKind === 'opaque';
     if ((type.kind === 'struct' || type.kind === 'union') && !opaque) this.resolveStorage(type, args[0]);
     const info = this.langMember('Type', expression) as UnionType;
     return known(info, this.typeInfo(type, info, expression), expression);
+  }
+
+  private incompleteLanguageMetadata(type: Type): boolean {
+    return (
+      (type.kind === 'enum' || type.kind === 'union') &&
+      (type.namespace.name === 'lang.AddressSpace' || type.namespace.name === 'lang.CallingConvention') &&
+      type.namespace.parent === this.langNamespace().namespace
+    );
   }
 
   private builtinInt(expression: ExpressionOf<'builtinCall'>): TExpr {
@@ -467,6 +474,8 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
 
   private declNames(type: Type): Slice {
     const namespace = 'namespace' in type ? type.namespace : undefined;
+    const standard = namespace && publicStdDeclarations(namespace.name);
+    if (standard) return this.names(standard);
     const names: string[] = [];
     for (const [name, decl] of namespace?.decls ?? []) {
       this.spendCompilation();

@@ -452,6 +452,12 @@ export function pointerAllowsZero(type: PointerType): boolean {
   return type.allowZero === true || type.size === 'c';
 }
 
+export function nullablePayloadType(type: Type): Type | undefined {
+  if (type.kind === 'optional') return type.child;
+  if (type.kind === 'pointer' && type.size === 'c') return type;
+  return undefined;
+}
+
 function canonicalSentinel(type: Type, sentinel: Value | Sentinel): Sentinel | undefined {
   if (sentinel === undefined) return;
   const value = sentinel instanceof Sentinel ? sentinel.value : sentinel;

@@ -6,7 +6,15 @@ import { activeUnionIndex, unionTagValue } from '../bufferMemory';
 import { type AnyFloat } from '../floats';
 import { checkFormat, FormatError, type FormatOutput, type Options, printValue } from '../fmt';
 import type { Frame } from '../runtime';
-import { type NativeCall, runtime, type SemaApi, staticResultOf, type TExpr } from '../semaBase';
+import {
+  evaluateHeld,
+  type NativeCall,
+  runtime,
+  type SemaApi,
+  staticResultOf,
+  type TExpr,
+  valueEvaluators,
+} from '../semaBase';
 import {
   ANYERROR,
   BOOL,
@@ -132,14 +140,11 @@ function failing(
   operands: readonly TExpr[],
   check: (values: Value[], frame: Frame) => Failure | undefined
 ): TExpr {
-  const evaluators = operands.map((operand) => operand.eval);
+  const evaluators = valueEvaluators(operands);
   return runtime(
     errorUnionOf(errorSetOf(errors), VOID),
     (frame) => {
-      const failure = check(
-        evaluators.map((evaluate) => evaluate(frame)),
-        frame
-      );
+      const failure = check(evaluateHeld(frame, evaluators), frame);
       if (!failure) return;
       if (failure.text.length > 0) {
         if (frame.runtime.branchCount) {

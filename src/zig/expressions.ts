@@ -87,6 +87,7 @@ import {
   maxInt,
   minInt,
   NULL_TYPE,
+  nullablePayloadType,
   optionalOf,
   pointerOf,
   pointerTo,
@@ -732,7 +733,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     const aligned =
       source.alignment === undefined ? withPointerAttributes(source, { alignment: alignOf(base.type) }) : source;
     const projected = projectedPointerType(aligned, 'one', child, BigInt(offset));
-    return projected.alignment === alignOf(child)
+    return source.alignment === undefined && projected.alignment === alignOf(child)
       ? withPointerAttributes(projected, { alignment: undefined })
       : projected;
   }
@@ -1632,11 +1633,11 @@ export abstract class ExpressionCompiler extends SemaBase {
     const left = this.stageControlOperand(
       this.compile(expression.left, resultType ? optionalOf(resultType) : undefined)
     );
-    if (left.type.kind !== 'optional') {
+    const child = nullablePayloadType(left.type);
+    if (!child) {
       return this.error(expression, `orelse の左は optional にしてください（${typeName(left.type)} 型です）。`);
     }
     this.checkMemoryHeader(left, expression);
-    const child = left.type.child;
     const forward = this.destructuringPayload(expression);
     if (forward) return this.forwardedOrelse(expression, left, child, forward);
     // Zig does not analyze the right side of an `orelse` whose left side it knows holds a value.

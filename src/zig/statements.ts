@@ -43,6 +43,7 @@ import {
   maxInt,
   minInt,
   NORETURN,
+  nullablePayloadType,
   pointerTo,
   primitiveType,
   projectedPointerType,
@@ -68,7 +69,6 @@ import {
   Pointer,
   Slice,
   type Slots,
-  Some,
   storeInto,
   type Value,
   ZArray,
@@ -1822,9 +1822,8 @@ export abstract class StatementCompiler extends CallCompiler {
       );
     }
     if (kind === 'optional') {
-      if (condition.type.kind !== 'optional') return this.error(expression.condition, 'optional の値が必要です。');
+      const child = nullablePayloadType(condition.type) as Type;
       this.checkMemoryHeader(condition, expression.condition);
-      const child = condition.type.child;
       if (expression.elseCapture) this.error(expression.elseCapture, 'optional の条件の else では値を受け取れません。');
       if (conditionResult) {
         const present = conditionResult.value !== NULL;
@@ -1832,7 +1831,7 @@ export abstract class StatementCompiler extends CallCompiler {
           present ? expression.consequent : expression.otherwise,
           present ? this.captureBinding(expression.capture, child, condition) : undefined,
           condition,
-          (value) => (value instanceof Some ? value.value : value),
+          optionalPayload,
           resultType,
           asStatement
         );
@@ -1857,7 +1856,7 @@ export abstract class StatementCompiler extends CallCompiler {
           const pointer = binding?.locate?.(frame);
           const value = pointer ? pointer.load() : evaluate(frame);
           if (value === NULL) return 1;
-          bind?.(frame, value instanceof Some ? value.value : value, pointer);
+          bind?.(frame, optionalPayload(value), pointer);
           return 0;
         },
         [binding?.binding]
@@ -2070,6 +2069,7 @@ export abstract class StatementCompiler extends CallCompiler {
         bind: (frame: Frame, value: Value, pointer?: Pointer) => void;
       }
     | undefined {
+    if (operand) this.checkNullableCapture(capture, operand.type);
     if (!capture || isDiscardName(capture)) return undefined;
     if (capture.byPointer) {
       const place = operand?.place;
@@ -2120,6 +2120,11 @@ export abstract class StatementCompiler extends CallCompiler {
         frame.slots[binding.slot] = copyForFrame(frame, value, binding.type);
       },
     };
+  }
+
+  private checkNullableCapture(capture: Capture | undefined, type: Type): void {
+    if (type.kind === 'pointer' && type.size === 'c' && capture?.byPointer)
+      this.error(capture, 'ポインタで受け取る条件には、optional 型が必要です。');
   }
 
   private capturePointer(operand: TExpr | undefined): (pointer: Pointer) => Pointer {
@@ -2182,17 +2187,19 @@ export abstract class StatementCompiler extends CallCompiler {
       infinite = staticResultOf(bool)?.value === true;
       const evaluate = bool.eval;
       test = (frame) => evaluate(frame) as boolean;
-    } else if (kind === 'optional' && condition.type.kind === 'optional') {
+    } else if (kind === 'optional') {
+      const child = nullablePayloadType(condition.type) as Type;
       this.checkMemoryHeader(condition, expression.condition);
+      if (expression.elseCapture) this.error(expression.elseCapture, 'optional の条件の else では値を受け取れません。');
       infinite = fact !== undefined && fact.value !== NULL;
-      binding = this.captureBinding(expression.capture, condition.type.child, condition);
+      binding = fact?.value === NULL ? undefined : this.captureBinding(expression.capture, child, condition);
       const evaluate = condition.eval;
       const bind = binding?.bind;
       test = (frame) => {
         const pointer = binding?.locate?.(frame);
         const value = pointer ? pointer.load() : evaluate(frame);
         if (value === NULL) return false;
-        bind?.(frame, value instanceof Some ? value.value : value, pointer);
+        bind?.(frame, optionalPayload(value), pointer);
         return true;
       };
     } else if (condition.type.kind === 'error_union') {
@@ -2349,14 +2356,13 @@ export abstract class StatementCompiler extends CallCompiler {
     for (const name of referenced) {
       if (declared.has(name)) continue;
       const binding = this.lookup(name);
-      if (
-        binding?.kind !== 'local' ||
-        binding.comptimeCell ||
-        !isScalarType(binding.type) ||
-        binding.type.kind === 'enum' ||
-        binding.type.kind === 'error_set'
-      )
-        return undefined;
+      const type =
+        binding?.kind === 'local' && !binding.comptimeCell
+          ? binding.type
+          : binding?.kind === 'const' && binding.state === 'resolved'
+            ? binding.type
+            : undefined;
+      if (!type || !reusableComptimeLoopType(type, () => this.spendCompilation())) return undefined;
     }
     try {
       return this.withUnstagedComptime(lower);
@@ -2480,8 +2486,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const source = this.compile(expression.condition);
     const operand = staged ? this.stageControlOperand(source, expression.capture?.byPointer) : source;
     const { type } = operand;
-    const capturedType =
-      type.kind === 'optional' ? type.child : type.kind === 'pointer' && type.size === 'c' ? type : undefined;
+    const capturedType = nullablePayloadType(type);
     if (type.kind === 'null' && expression.capture && !expression.elseCapture) return { matches: false };
     if (expression.elseCapture && type.kind !== 'error_union')
       this.error(expression.condition, 'エラーを受け取る while の条件には error union 型が必要です。');
@@ -2494,8 +2499,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (!fact) this.error(expression.condition, 'inline while の条件が、コンパイルのときに決まりません。');
     if (captures && capturedType) {
       if (fact.value === NULL) return { matches: false };
-      if (type.kind === 'pointer' && expression.capture?.byPointer)
-        return this.error(expression.capture, 'ポインタで受け取る while の条件には、optional 型が必要です。');
+      this.checkNullableCapture(expression.capture, type);
       return {
         matches: true,
         binding: this.knownWhileCapture(expression.capture, capturedType, optionalPayload(fact.value), operand),
@@ -4116,6 +4120,8 @@ function runInlineWhileIteration(
 }
 
 const reusableComptimeLoopKinds = new Set([
+  'arrayInit',
+  'arrayType',
   'assign',
   'binary',
   'block',
@@ -4123,19 +4129,29 @@ const reusableComptimeLoopKinds = new Set([
   'bool',
   'break',
   'continue',
+  'deref',
   'expression',
+  'field',
   'float',
   'for',
   'identifier',
   'if',
+  'index',
   'integer',
   'null',
   'paren',
+  'slice',
   'unary',
   'undefined',
   'var',
   'while',
 ]);
+
+function reusableComptimeLoopType(type: Type, spend: () => void): boolean {
+  spend();
+  if (type.kind === 'array' || type.kind === 'pointer') return reusableComptimeLoopType(type.child, spend);
+  return isScalarType(type) && type.kind !== 'enum' && type.kind !== 'error_set';
+}
 
 function reusableComptimeLoopSyntax(
   node: unknown,
@@ -4151,6 +4167,11 @@ function reusableComptimeLoopSyntax(
     if (node.kind === 'identifier') {
       const identifier = node as ExpressionOf<'identifier'>;
       if (!isDiscardName(identifier)) referenced.add(identifier.name);
+    }
+    if (node.kind === 'for') {
+      for (const capture of (node as ExpressionOf<'for'>).captures) {
+        if (capture) declared.add(capture.name);
+      }
     }
     if (node.kind === 'var') {
       const declaration = node as Extract<Statement, { kind: 'var' }>;
@@ -4197,9 +4218,8 @@ function canUnrollForSource(source: ForSource): boolean {
 }
 
 function conditionKind(type: Type, hasCapture: boolean): 'bool' | 'optional' | 'error_union' {
-  if (type.kind === 'optional') return 'optional';
+  if (type.kind === 'optional' || (hasCapture && nullablePayloadType(type))) return 'optional';
   if (type.kind === 'error_union') return 'error_union';
-  void hasCapture;
   return 'bool';
 }
 

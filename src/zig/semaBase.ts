@@ -32,6 +32,7 @@ import {
 } from './floats';
 import { FunctionInstance } from './functions';
 import { alignOf, bitSizeOf, hasResolvedLayout, resolveTypeLayout, sizeOf } from './layout';
+import { isPublicStdField } from './library/native';
 import { spendMemory } from './memoryAccounting';
 import { MemoryFault, UNDEFINED_MEMORY } from './memoryFault';
 import { type BranchCount, type Frame, UnavailableOperation, ZigPanic } from './runtime';
@@ -1555,8 +1556,11 @@ export abstract class SemaBase implements SemaApi {
       (init) => {
         this.compilationBudget.spend();
         const position = indexes.get(init.name);
-        if (position === undefined)
+        if (position === undefined) {
+          if (isPublicStdField(type.namespace.name, init.name))
+            this.error(init, `${typeName(type)}.${init.name}は、この採点環境では使えません。`);
           this.error(init, `${typeName(type)} 型には、フィールド「${init.name}」がありません。`);
+        }
         if (seen.has(init.name)) this.error(init, `フィールド「${init.name}」を2回初期化しています。`);
         seen.add(init.name);
         return { position, field: fields[position], value: init.value };

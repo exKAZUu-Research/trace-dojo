@@ -43,6 +43,7 @@ import {
 import {
   isUndefinedMemory,
   NULL,
+  optionalPayload,
   type Pointer,
   scalarValuesEqual,
   Slice,
@@ -564,7 +565,9 @@ function sentinelSpan(name: string, kind: SentinelSpanKind): () => Member {
     const span = (value: Value, frame: Frame): Value => {
       // A C pointer has no null to give back, which std.mem asserts against.
       if (value === NULL) return optional ? NULL : panic(PANIC.unreachable);
-      const { target, start, length } = elementsUntil(value, array !== undefined, stop, frame, guard);
+      const payload = optionalPayload(value);
+      if (payload === NULL) return panic(PANIC.unreachable);
+      const { target, start, length } = elementsUntil(payload, array !== undefined, stop, frame, guard);
       return kind === 'len' ? BigInt(length) : new Slice(target, start, length);
     };
     return runtime(resultType, (frame) => span(evaluate(frame), frame), call.span);
