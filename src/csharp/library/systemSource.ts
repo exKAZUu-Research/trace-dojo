@@ -204,6 +204,7 @@ namespace System {
     public string ToLowerInvariant();
     public bool IsNormalized();
     public bool IsNormalized(System.Text.NormalizationForm normalizationForm);
+    public string ToLower(System.Globalization.CultureInfo? culture);
     public string Normalize();
     public string Normalize(System.Text.NormalizationForm normalizationForm);
     public override string ToString();
@@ -211,6 +212,7 @@ namespace System {
     public string ToUpperInvariant();
     public string Trim();
     public string Trim(char trimChar);
+    public string ToUpper(System.Globalization.CultureInfo? culture);
     public string Trim(params char[]? trimChars);
     public string TrimEnd();
     public string TrimEnd(char trimChar);
@@ -336,8 +338,10 @@ namespace System {
     public static char ToLowerInvariant(char c);
     public static char ToUpper(char c);
     public static char ToUpperInvariant(char c);
+    public static char ToLower(char c, System.Globalization.CultureInfo culture);
     public static string ConvertFromUtf32(int utf32);
     public static int ConvertToUtf32(char highSurrogate, char lowSurrogate);
+    public static char ToUpper(char c, System.Globalization.CultureInfo culture);
     public static int ConvertToUtf32(string s, int index);
   }
 ` +
