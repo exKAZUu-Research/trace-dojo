@@ -1129,28 +1129,32 @@ export abstract class StatementBinder extends PatternBinder {
    * Makes a body with `yield` an iterator (C# spec §15.15): its return type must be an enumerable or an enumerator
    * interface, whose element type its `yield return` values convert to, and its parameters may not be references.
    */
+  /** Reports an iterator body whose method's return type is no iterator type (CS8403, CS1624). */
+  private reportNonIteratorType(body: Block, method: MethodSymbol, returnType: Type): void {
+    const name = method.name === '<Main>$' ? '<top-level-statements-entry-point>' : displayMethod(method);
+    const at = method.kind === 'localFunction' || method.name === '<Main>$' ? body : method.row;
+    if (!method.isAsync && this.iteratorShape(returnType, true))
+      this.error(
+        at,
+        'CS8403',
+        `反復子ブロックを伴うメソッド '${name}' が '${displayType(returnType)}' を返すには 'async' でなければなりません`
+      );
+    // An async method's return type that no async method has is reported as such (CS1983) instead.
+    else if (returnType.kind !== 'error' && (!method.isAsync || this.asyncShapeOf(returnType)))
+      this.error(
+        at,
+        'CS1624',
+        `'${displayType(returnType)}' は反復子インターフェイス型ではないため、'${name}' の本体は反復子ブロックにできません`
+      );
+  }
+
   private beginIterator(body: Block, context: BindContext, returnType: Type): void {
     if (!body.statements.some(containsYield)) return;
     const { fn } = context;
     const { method } = fn;
     const iterator = this.iteratorShape(returnType, method.isAsync);
     if (!iterator) {
-      const name = method.name === '<Main>$' ? '<top-level-statements-entry-point>' : displayMethod(method);
-      const at = method.kind === 'localFunction' || method.name === '<Main>$' ? body : method.row;
-      if (!method.isAsync && this.iteratorShape(returnType, true))
-        this.error(
-          at,
-          'CS8403',
-          `反復子ブロックを伴うメソッド '${name}' が '${displayType(returnType)}' を返すには 'async' でなければなりません`
-        );
-      // An async method's return type that no async method has is reported as such (CS1983) instead.
-      else if (returnType.kind !== 'error' && (!method.isAsync || this.asyncShapeOf(returnType))) {
-        this.error(
-          at,
-          'CS1624',
-          `'${displayType(returnType)}' は反復子インターフェイス型ではないため、'${name}' の本体は反復子ブロックにできません`
-        );
-      }
+      this.reportNonIteratorType(body, method, returnType);
       // The body is still an iterator, which reports no missing return (CS0161).
       fn.iteratorElementType = ERROR_TYPE;
       method.iterator = { elementType: ERROR_TYPE, isEnumerable: true };
