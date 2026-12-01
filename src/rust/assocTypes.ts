@@ -15,7 +15,6 @@ import {
   sameTraitInputs,
   shallow,
   type Subst,
-  substitute,
   substituteTraitRef,
   type TraitDef,
   type TraitRef,
@@ -270,23 +269,33 @@ export function bindsIteratorItem(def: TraitDef): boolean {
   );
 }
 
-export function checkAssocTypeBounds(solver: TraitSolver, impl: ImplDef, trait: TraitRef, self: Type): void {
+export function checkAssocTypeBounds(
+  solver: TraitSolver,
+  impl: ImplDef,
+  trait: TraitRef,
+  self: Type,
+  checkWritten: (type: Type) => void
+): void {
   const subst: Subst = new Map([
     ...trait.trait.params.map((param, i): [TypeParam, Type] => [param, trait.args[i]]),
     [trait.trait.self, self],
   ]);
   for (const [name, assoc] of trait.trait.assocTypes) {
     const written = impl.assocTypes.get(name);
-    if (!written || assoc.bounds.length === 0) continue;
+    if (!written) continue;
     const params = impl.assocTypeParams?.get(name) ?? [];
-    const renamed: Subst = new Map(params.map((p, i) => [p, { kind: 'param', param: assoc.params[i] }]));
-    const type = substitute(written, renamed);
+    const bindings: Subst = new Map(subst);
+    for (const [index, param] of params.entries()) bindings.set(assoc.params[index], { kind: 'param', param });
+    for (const [index, param] of params.entries()) {
+      param.bounds = assoc.params[index].bounds.map((bound) => substituteTraitRef(bound, bindings));
+    }
+    checkWritten(written);
     for (const bound of assoc.bounds) {
-      const required = substituteTraitRef(bound, subst);
-      if (solver.implements(type, required) === 'no') {
+      const required = substituteTraitRef(bound, bindings);
+      if (solver.implements(written, required) === 'no') {
         compileError(
           impl.span,
-          `関連型 ${name} の ${typeToString(type)} に ${traitRefToString(required)} が実装されていません（E0277）。`
+          `関連型 ${name} の ${typeToString(written)} に ${traitRefToString(required)} が実装されていません（E0277）。`
         );
       }
     }

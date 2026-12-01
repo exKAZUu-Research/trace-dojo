@@ -9519,6 +9519,22 @@ fn make<C: Container>(c: &C) -> C::Item<i32> { c.wrap(5) }`
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '[5] Some(5) [3]\n' });
 });
 
+test('an associated type definition enforces the bounds of a projection it names', () => {
+  const program = rustMain(
+    '',
+    `trait Maker { type Item<T> where T: Clone; }
+struct M;
+struct Hidden;
+impl Maker for M { type Item<T: Clone> = (); }
+trait Other { type Alias; }
+impl Other for M { type Alias = <M as Maker>::Item<Hidden>; }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Clone') })],
+  });
+});
+
 test('an empty match covers the uninhabited Infallible', () => {
   const program = rustMain(
     '    println!("{:?}", widen(5));',
