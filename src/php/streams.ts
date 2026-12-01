@@ -283,11 +283,14 @@ class MemoryStore implements ByteStore {
   }
 }
 
+/**
+ * The UTF-8 bytes of each file's text as a stream last read or wrote it, which every stream of the file shares, so
+ * opening the file again, as each `file_put_contents` with `FILE_APPEND` does, does not encode its text again.
+ */
+const encodedTexts = new WeakMap<object, { text: string; bytes: string }>();
+
 /** A file of the run's file system, whose text PHP reads and writes as its UTF-8 bytes. */
 class FileStore implements ByteStore {
-  private cachedText?: string;
-  private cachedBytes = '';
-
   constructor(private readonly handle: FileHandle) {}
 
   get length(): number {
@@ -314,12 +317,12 @@ class FileStore implements ByteStore {
 
   private current(): string {
     const text = this.handle.content;
-    if (text !== this.cachedText) {
-      rt().spend(Math.ceil((text.length + 1) / 64));
-      this.cachedText = text;
-      this.cachedBytes = enc(text);
-    }
-    return this.cachedBytes;
+    const cached = encodedTexts.get(this.handle.file);
+    if (cached?.text === text) return cached.bytes;
+    rt().spend(Math.ceil((text.length + 1) / 64));
+    const bytes = enc(text);
+    encodedTexts.set(this.handle.file, { text, bytes });
+    return bytes;
   }
 
   private replace(bytes: string): void {
@@ -329,8 +332,7 @@ class FileStore implements ByteStore {
   }
 
   private remember(bytes: string): void {
-    this.cachedText = this.handle.content;
-    this.cachedBytes = bytes;
+    encodedTexts.set(this.handle.file, { text: this.handle.content, bytes });
   }
 }
 

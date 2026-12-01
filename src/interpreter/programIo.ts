@@ -234,6 +234,11 @@ export class FileHandle {
     this.bytePosition = append ? undefined : 0;
   }
 
+  /** An object that stands for the file the handle opens, the same for every handle of that file. */
+  get file(): object {
+    return this.node;
+  }
+
   read(): string {
     return this.files.readNode(this.node);
   }
