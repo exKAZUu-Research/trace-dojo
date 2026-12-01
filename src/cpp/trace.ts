@@ -39,6 +39,11 @@ export function traceCppProgram(program: string, trace: TraceOptions, input?: Pr
 const NODE_COST = 32;
 const NOT_SCALAR = Symbol('notScalar');
 type Scalar = TraceItemVariable[string];
+interface ShownField {
+  name: string;
+  owner: ClassInfo;
+  node: DisplayNode;
+}
 // oxlint-disable-next-line unicorn/no-null -- The trace format shows nullptr as null.
 const NULL_NODE: DisplayNode = { kind: 'value', value: null };
 
@@ -169,22 +174,32 @@ class Snapshotter {
       };
     }
     const entries = this.messageEntries(value);
-    this.addFieldEntries(entries, value, cls, seen);
+    const fields: ShownField[] = [];
+    this.collectFields(fields, value, cls, seen);
+    // The plain name goes to the member the program's `object.name` finds: the one whose class derives from the
+    // classes of all others of that name, or the first when the name is ambiguous.
+    const found = new Map<string, ClassInfo>();
+    for (const { name, owner } of fields) {
+      const earlier = found.get(name);
+      if (!earlier || owner.isDerivedFrom(earlier)) found.set(name, owner);
+    }
+    for (const { name, owner, node } of fields) {
+      const shown = found.get(name) === owner ? name : `${owner.name}::${name}`;
+      this.take(shown.length);
+      entries[shown] = node;
+    }
     return { kind: 'object', entries };
   }
 
   /**
-   * Adds the fields of an object under the names a program gives them: a capture as the captured name, and the members
-   * of a base or anonymous member subobject as the object's own. Of two members of one name, the object's own class
-   * keeps the name and the other shows qualified by its class (`A::x`), as a program names it.
+   * Collects the fields of an object under the names a program gives them, each with the class that declares it: a
+   * capture as the captured name, and the members of a base or anonymous member subobject as the object's own.
    */
-  private addFieldEntries(
-    entries: Record<string, DisplayNode>,
+  private collectFields(
+    fields: ShownField[],
     value: CObject,
     cls: ClassInfo,
     seen: Set<unknown>,
-    objectClass = cls,
-    owners = new Map<string, ClassInfo>(),
     anonymousOwner?: ClassInfo
   ): void {
     for (const field of cls.fields) {
@@ -196,21 +211,14 @@ class Snapshotter {
         if (item instanceof CObject && !item.cls.isLibrarySource && !seen.has(item)) {
           seen.add(item);
           const holder = field.name.startsWith(ANONYMOUS_FIELD) ? owner : undefined;
-          this.addFieldEntries(entries, item, item.cls, seen, objectClass, owners, holder);
+          this.collectFields(fields, item, item.cls, seen, holder);
         }
         continue;
       }
       const name = shownFieldName(field.name);
       if (name === undefined) continue;
       const node = this.nodeOf(item, field.type, seen);
-      if (!node) continue;
-      let shown = name;
-      const earlier = owners.get(name);
-      if (earlier && owner === objectClass) entries[`${earlier.name}::${name}`] = entries[name] as DisplayNode;
-      else if (earlier) shown = `${owner.name}::${name}`;
-      if (shown === name) owners.set(name, owner);
-      this.take(shown.length);
-      entries[shown] = node;
+      if (node) fields.push({ name, owner, node });
     }
   }
 

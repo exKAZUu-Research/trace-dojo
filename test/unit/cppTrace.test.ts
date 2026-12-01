@@ -63,6 +63,22 @@ int main() {
 });
 
 test.each([
+  'struct A { int x = 1; }; struct B : A { int x = 2; };',
+  'struct A { union { int x = 1; }; }; struct B : A { int x = 2; };',
+  'struct A { int x = 1; }; struct B : A { union { int x; }; B() { x = 2; } };',
+])('shows a shadowed base member qualified and the member `s.x` reads plain in %s', (classes) => {
+  const program = `${classes}
+struct S : B {};
+int main() { S s; int read = s.x; }`;
+  const last = traceProgram('cpp', program, program).traceItems.at(-1);
+  expect(last?.vars).toEqual({ read: 2 });
+  expect(last?.referenceVars.s).toEqual({
+    kind: 'object',
+    entries: { x: { kind: 'value', value: 2 }, 'A::x': { kind: 'value', value: 1 } },
+  });
+});
+
+test.each([
   'std::ostringstream stream(source);',
   'std::istringstream stream(source);',
   'std::stringstream stream; stream.str(source);',
