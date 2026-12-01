@@ -2117,6 +2117,7 @@ export abstract class StatementCompiler extends CallCompiler {
       target.continued = false;
       const locals = new Map<string, LocalBinding>();
       if (binding) locals.set(binding.name, binding);
+      const snapshot = binding && this.traceCapturePointer(binding, expression);
       fn.targets.push(target);
       try {
         const { body, continuation } = this.withScope({ locals, parent: this.scope }, () => {
@@ -2128,7 +2129,11 @@ export abstract class StatementCompiler extends CallCompiler {
               : undefined;
           return { body, continuation };
         });
-        iterations.push({ body: body.exec, continuation, binding });
+        iterations.push({
+          body: body.exec,
+          continuation,
+          binding: snapshot && binding ? { ...binding, value: snapshot } : binding,
+        });
         if (body.noreturn && !target.continued) {
           noreturn = !target.broken;
           break;
@@ -2191,6 +2196,18 @@ export abstract class StatementCompiler extends CallCompiler {
     const pointer = this.capturePointer(operand)(address.value);
     this.comptimeVarReference(known(pointerType, pointer, capture), this.comptimeVarOf(operand));
     return { ...this.newLocal(capture.name, pointerType, true), known: true, value: pointer };
+  }
+
+  private traceCapturePointer(binding: LocalBinding, span: Span): Pointer | undefined {
+    const { type, value } = binding;
+    if (
+      !this.tracing ||
+      type.kind !== 'pointer' ||
+      !(value instanceof Pointer) ||
+      !this.comptimeVarReferences?.has(value)
+    )
+      return undefined;
+    return new Pointer(new Cell(this.copyForCompilation(value.load(), type.child, span)), 0);
   }
 
   /**
@@ -2603,6 +2620,11 @@ export abstract class StatementCompiler extends CallCompiler {
         locals.set(capture.name, binding);
         return binding;
       });
+      const evaluators = bindings.flatMap((binding, index) => {
+        if (!binding) return [];
+        const snapshot = this.traceCapturePointer(binding, expression);
+        return [snapshot ? () => snapshot : columns[index][position].eval];
+      });
       fn.targets.push(target);
       try {
         const body = this.withScope({ locals, parent: this.scope }, () => this.loopBody(expression.body, false));
@@ -2610,7 +2632,7 @@ export abstract class StatementCompiler extends CallCompiler {
         iterations.push({
           body: clearingLocals(slots, body.exec),
           slots,
-          evaluators: bindings.flatMap((binding, index) => (binding ? [columns[index][position].eval] : [])),
+          evaluators,
           bindings,
         });
         if (body.noreturn && !target.continued) {

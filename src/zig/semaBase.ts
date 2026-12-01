@@ -335,7 +335,7 @@ export abstract class SemaBase implements SemaApi {
     return isComptimeOnly(type);
   }
 
-  private copyForCompilation(value: Value, type: Type, span: Span): Value {
+  protected copyForCompilation(value: Value, type: Type, span: Span): Value {
     this.resolveStorage(type, span);
     this.spendCompilation(sizeOf(type) === 0 ? 0 : 1);
     return copyStoredValue(
