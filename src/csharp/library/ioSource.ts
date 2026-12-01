@@ -20,11 +20,22 @@ namespace System.IO {
   public class DirectoryNotFoundException : IOException { public DirectoryNotFoundException(); public DirectoryNotFoundException(string? message); public DirectoryNotFoundException(string? message, Exception? innerException); }
   public class EndOfStreamException : IOException { public EndOfStreamException(); public EndOfStreamException(string? message); public EndOfStreamException(string? message, Exception? innerException); }
 
-  public abstract class TextWriter : IDisposable {
+  public abstract class TextWriter : IDisposable, IAsyncDisposable {
     public virtual string NewLine { get; set; }
     public virtual void Flush();
+    public virtual System.Threading.Tasks.Task FlushAsync();
     public virtual void Close();
     public void Dispose();
+    public virtual System.Threading.Tasks.ValueTask DisposeAsync();
+    public virtual System.Threading.Tasks.Task WriteAsync(char value);
+    public System.Threading.Tasks.Task WriteAsync(char[]? buffer);
+    public virtual System.Threading.Tasks.Task WriteAsync(char[] buffer, int index, int count);
+    public virtual System.Threading.Tasks.Task WriteAsync(string? value);
+    public virtual System.Threading.Tasks.Task WriteLineAsync();
+    public virtual System.Threading.Tasks.Task WriteLineAsync(char value);
+    public System.Threading.Tasks.Task WriteLineAsync(char[]? buffer);
+    public virtual System.Threading.Tasks.Task WriteLineAsync(char[] buffer, int index, int count);
+    public virtual System.Threading.Tasks.Task WriteLineAsync(string? value);
     public virtual void Write(bool value);
     public virtual void Write(char value);
     public virtual void Write(char[]? buffer);
@@ -77,7 +88,7 @@ namespace System.IO {
   [Flags]
   public enum FileShare { None = 0, Read = 1, Write = 2, ReadWrite = 3, Delete = 4, Inheritable = 16 }
   public enum SeekOrigin { Begin = 0, Current = 1, End = 2 }
-  public abstract class Stream : IDisposable {
+  public abstract class Stream : IDisposable, IAsyncDisposable {
     public virtual bool CanRead { get; }
     public virtual bool CanWrite { get; }
     public virtual bool CanSeek { get; }
@@ -89,8 +100,12 @@ namespace System.IO {
     public virtual void Write(byte[] buffer, int offset, int count);
     public virtual long Seek(long offset, SeekOrigin origin);
     public virtual void Flush();
+    public System.Threading.Tasks.Task FlushAsync();
     public virtual void Close();
     public void Dispose();
+    public virtual System.Threading.Tasks.ValueTask DisposeAsync();
+    public System.Threading.Tasks.Task<int> ReadAsync(byte[] buffer, int offset, int count);
+    public System.Threading.Tasks.Task WriteAsync(byte[] buffer, int offset, int count);
   }
   public class FileStream : Stream {
     public FileStream(string path, FileMode mode);
@@ -105,6 +120,11 @@ namespace System.IO {
     public virtual int Peek();
     public virtual string ReadToEnd();
     public virtual int ReadBlock(char[] buffer, int index, int count);
+    public virtual System.Threading.Tasks.Task<string?> ReadLineAsync();
+    public virtual System.Threading.Tasks.ValueTask<string?> ReadLineAsync(System.Threading.CancellationToken cancellationToken);
+    public virtual System.Threading.Tasks.Task<string> ReadToEndAsync();
+    public virtual System.Threading.Tasks.Task<string> ReadToEndAsync(System.Threading.CancellationToken cancellationToken);
+    public virtual System.Threading.Tasks.Task<int> ReadBlockAsync(char[] buffer, int index, int count);
     public virtual void Close();
     public void Dispose();
   }
@@ -137,6 +157,21 @@ namespace System.IO {
     public static void AppendAllText(string path, string? contents, System.Text.Encoding encoding);
     public static void AppendAllLines(string path, IEnumerable<string> contents);
     public static void AppendAllLines(string path, IEnumerable<string> contents, System.Text.Encoding encoding);
+    public static System.Threading.Tasks.Task<string> ReadAllTextAsync(string path, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task<string> ReadAllTextAsync(string path, System.Text.Encoding encoding, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task<string[]> ReadAllLinesAsync(string path, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task<string[]> ReadAllLinesAsync(string path, System.Text.Encoding encoding, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task WriteAllTextAsync(string path, string? contents, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task WriteAllTextAsync(string path, string? contents, System.Text.Encoding encoding, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task WriteAllLinesAsync(string path, IEnumerable<string> contents, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task WriteAllLinesAsync(string path, IEnumerable<string> contents, System.Text.Encoding encoding, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task AppendAllTextAsync(string path, string? contents, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task AppendAllTextAsync(string path, string? contents, System.Text.Encoding encoding, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task AppendAllLinesAsync(string path, IEnumerable<string> contents, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task AppendAllLinesAsync(string path, IEnumerable<string> contents, System.Text.Encoding encoding, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task<byte[]> ReadAllBytesAsync(string path, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task WriteAllBytesAsync(string path, byte[] bytes, System.Threading.CancellationToken cancellationToken = default);
+    public static System.Threading.Tasks.Task AppendAllBytesAsync(string path, byte[] bytes, System.Threading.CancellationToken cancellationToken = default);
     public static byte[] ReadAllBytes(string path);
     public static void WriteAllBytes(string path, byte[] bytes);
     public static void AppendAllBytes(string path, byte[] bytes);
