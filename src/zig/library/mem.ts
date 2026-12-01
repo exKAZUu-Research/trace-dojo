@@ -27,6 +27,7 @@ import {
   CONST_U8_SLICE,
   fnType,
   optionalOf,
+  pointerOf,
   pointerTo,
   Sentinel,
   sliceOf,
@@ -557,7 +558,7 @@ function sentinelSpan(name: string, kind: SentinelSpanKind): () => Member {
     const stop = end ?? sentinel?.value;
     // A many-item pointer's scan for another value also stops at its sentinel, which Zig never reads past.
     const guard = end !== undefined && type.size === 'many' ? sentinel?.value : undefined;
-    const sliceType = sliceOf(child, type.isConst, resultSentinel(pointer, end));
+    const sliceType = pointerOf('slice', child, { ...type, sentinel: resultSentinel(pointer, end) });
     const resultType = kind === 'len' ? USIZE : optional ? optionalOf(sliceType) : sliceType;
     const evaluate = operand.eval;
     const span = (value: Value, frame: Frame): Value => {
