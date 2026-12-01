@@ -126,6 +126,8 @@ export class FlowAnalyzer {
   private readonly gotoStates = new Map<object, State[]>();
   /** The state each label was entered with, which a later `goto` back to it may lack a suspended local of. */
   private readonly labelEntries = new Map<object, State>();
+  /** The states each label or switch section has been analyzed again from. */
+  private readonly carriedAt = new Map<object, Set<string>>();
 
   constructor(private diagnostics: FlowDiagnostics) {}
 
@@ -253,26 +255,53 @@ export class FlowAnalyzer {
   private statements(statements: BoundStatement[], state: State): State {
     let current = state;
     for (const inner of statements) current = this.statement(inner, current);
-    for (const [index, inner] of statements.entries()) {
-      if (inner.kind !== 'labeled') continue;
+    const labels = statements.flatMap((inner, index) => (inner.kind === 'labeled' ? [{ inner, index }] : []));
+    this.untilSettled(labels, ({ inner, index }) =>
       this.reanalyzeBackEdge(inner.label, this.labelEntries.get(inner.label), (again) => {
         for (const later of statements.slice(index)) again = this.statement(later, again);
-      });
-    }
+      })
+    );
     return current;
   }
 
   /**
-   * Analyzes again, reporting only uses across a suspension, the code at a label or switch section that a `goto`
-   * analyzed after it reaches leaving a suspended local unassigned, from its entry state without such locals.
+   * Re-analyzes back edges until none carries a suspended local to a target anew: a pass at one target may add a
+   * `goto` state to another, as along a chain of backward `goto`s.
    */
-  private reanalyzeBackEdge(target: object, entry: State | undefined, run: (state: State) => void): void {
-    if (!entry || entry === 'unreachable') return;
-    const reaching = this.gotoStates.get(target) ?? [];
-    const carried = [...entry].filter(
-      (local) => this.suspended.has(local) && reaching.some((other) => !isAssigned(other, local))
-    );
-    if (carried.length > 0) this.silently(() => run(new Set([...entry].filter((local) => !carried.includes(local)))));
+  private untilSettled<T>(targets: T[], reanalyze: (target: T) => boolean): void {
+    let isChanged = true;
+    while (isChanged) {
+      isChanged = false;
+      for (const target of targets) if (reanalyze(target)) isChanged = true;
+    }
+  }
+
+  /**
+   * Analyzes again, reporting only uses across a suspension, the code at a label or switch section that a `goto`
+   * analyzed after it reaches with a suspended local unassigned, or that only such a `goto` reaches at all, from the
+   * state that every way into it leaves.
+   */
+  private reanalyzeBackEdge(target: object, entry: State | undefined, run: (state: State) => void): boolean {
+    // The state the target is reached with by falling into it and by every `goto`, those analyzed after it included.
+    const reached = intersectAll(entry ?? 'unreachable', this.gotoStates.get(target) ?? []);
+    if (reached === 'unreachable') return false;
+    const lost =
+      entry === undefined || entry === 'unreachable'
+        ? [...this.suspended].filter((local) => !reached.has(local))
+        : [...entry].filter((local) => this.suspended.has(local) && !reached.has(local));
+    const wasUnreachable = entry === undefined || entry === 'unreachable';
+    if (lost.length === 0 && !wasUnreachable) return false;
+    // Each state is analyzed once at a target, which ends the passes of untilSettled.
+    const done = this.carriedAt.get(target) ?? new Set<string>();
+    this.carriedAt.set(target, done);
+    const key = [...reached]
+      .map((local) => `${local.name}@${local.row}:${local.column}`)
+      .toSorted()
+      .join(',');
+    if (done.has(key)) return false;
+    done.add(key);
+    this.silently(() => run(reached));
+    return true;
   }
 
   private ifStatement(statement: Extract<BoundStatement, { kind: 'if' }>, state: State): State {
@@ -406,8 +435,9 @@ export class FlowAnalyzer {
       }
     }
     // A `goto case` back to an earlier section carries a suspension back as a loop's back edge does.
-    for (const [index, section] of statement.sections.entries())
-      this.reanalyzeBackEdge(section, entries[index], (again) => this.statements(section.statements, again));
+    this.untilSettled([...statement.sections.entries()], ([index, section]) =>
+      this.reanalyzeBackEdge(section, entries[index], (again) => this.statements(section.statements, again))
+    );
     const breaks = this.jumps.breaks;
     this.jumps = saved;
     const exit: State = hasDefault || statement.isComplete ? 'unreachable' : afterValue;
