@@ -21,6 +21,7 @@ namespace System.IO {
   public class EndOfStreamException : IOException { public EndOfStreamException(); public EndOfStreamException(string? message); public EndOfStreamException(string? message, Exception? innerException); }
 
   public abstract class TextWriter : IDisposable, IAsyncDisposable {
+    public abstract System.Text.Encoding Encoding { get; }
     public virtual string NewLine { get; set; }
     public virtual void Flush();
     public virtual System.Threading.Tasks.Task FlushAsync();
@@ -78,9 +79,10 @@ namespace System.IO {
     public StreamWriter(string path, bool append, System.Text.Encoding? encoding);
     public StreamWriter(Stream stream);
     public StreamWriter(Stream stream, System.Text.Encoding? encoding);
+    public override System.Text.Encoding Encoding { get; }
     public virtual bool AutoFlush { get; set; }
   }
-  public class StringWriter : TextWriter { public StringWriter(); public virtual System.Text.StringBuilder GetStringBuilder(); public override string ToString(); }
+  public class StringWriter : TextWriter { public StringWriter(); public override System.Text.Encoding Encoding { get; } public virtual System.Text.StringBuilder GetStringBuilder(); public override string ToString(); }
 
   public enum FileMode { CreateNew = 1, Create = 2, Open = 3, OpenOrCreate = 4, Truncate = 5, Append = 6 }
   [Flags]

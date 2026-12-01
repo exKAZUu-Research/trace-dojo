@@ -134,15 +134,18 @@ function decodeUtf8(bytes: readonly Value[]): string {
   return new TextDecoder().decode(Uint8Array.from(bytes as number[]));
 }
 
+/** `Encoding.UTF8`, the library's one encoding, one object per run. */
+export function utf8Encoding(call: NativeCall): CsObject {
+  let encoding = utf8Encodings.get(call.frame.runtime);
+  if (!encoding) {
+    encoding = new CsObject(libraryType(call, ENCODING), []);
+    utf8Encodings.set(call.frame.runtime, encoding);
+  }
+  return encoding;
+}
+
 defineNatives({
-  [`${ENCODING}.get_UTF8`]: (call) => {
-    let encoding = utf8Encodings.get(call.frame.runtime);
-    if (!encoding) {
-      encoding = new CsObject(libraryType(call, ENCODING), []);
-      utf8Encodings.set(call.frame.runtime, encoding);
-    }
-    return encoding;
-  },
+  [`${ENCODING}.get_UTF8`]: (call) => utf8Encoding(call),
   // A lone surrogate counts as the three bytes of U+FFFD, which both .NET's replacement fallback and the host write.
   [`${ENCODING}.GetByteCount(char[])`]: (_call, _receiver, [chars]) => {
     if (chars === undefined) fail('System.ArgumentNullException', undefined, 'chars');
