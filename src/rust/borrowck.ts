@@ -22,6 +22,7 @@ import { captureStoragePlaces } from './loanCaptures';
 import type { LoanError } from './loanGraph';
 import { receiverReborrow } from './receiverReborrow';
 import { typeAfter } from './regions';
+import { suspendedOperands } from './temporaryScopes';
 import type { TraitSolver } from './traits';
 import { type AdtDef, resolve, shallow, substitute as substituteType, type Type } from './types';
 
@@ -73,7 +74,9 @@ export class BorrowChecker {
     sites: Map<Block, LocalVar[]>
   ): Set<Type> {
     const types = new Set<Type>();
+    const reached = new Set<Block>();
     this.atAwait = (block, state) => {
+      reached.add(block);
       for (const local of sites.get(block) ?? []) {
         const value = state.get(local);
         if (value && value.init !== 'no') types.add(local.type);
@@ -84,8 +87,12 @@ export class BorrowChecker {
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
       // Type inference may still be settling. The regular move pass reports its diagnostics after inference.
-      for (const locals of sites.values()) for (const local of locals) types.add(local.type);
+      for (const [block, locals] of sites) {
+        reached.add(block);
+        for (const local of locals) types.add(local.type);
+      }
     }
+    suspendedOperands(expr.body, reached, this.annotations, this.budget, types);
     return types;
   }
 

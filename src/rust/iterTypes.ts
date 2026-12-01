@@ -197,13 +197,7 @@ export function inferredIteratorItem(c: Checker, type: Type, span: Span): Type |
   if (!self) return;
   const candidates = iteratorCandidates(c, self);
   const item = freshVar();
-  const apply = (impl: ImplDef): boolean => {
-    const subst = c.solver.matchImpl(impl, self);
-    const associated = impl.assocTypes.get('Item');
-    if (!subst || !associated) return false;
-    c.unifyOrError(span, item, substitute(associated, subst));
-    return true;
-  };
+  const apply = (impl: ImplDef): boolean => constrainIteratorItem(c, impl, self, item, span);
   if (candidates.length === 1) return apply(candidates[0]) ? item : undefined;
   if (candidates.length === 0) return;
   c.fallbackChecks.push(() => {
@@ -211,6 +205,18 @@ export function inferredIteratorItem(c: Checker, type: Type, span: Span): Type |
     if (hasVars(self) || !candidates.some(apply)) compileError(span, '繰り返すものの Iterator 実装が決まりません。');
   });
   return item;
+}
+
+function constrainIteratorItem(c: Checker, impl: ImplDef, self: Type, item: Type, span: Span): boolean {
+  const subst = c.solver.matchImpl(impl, self);
+  const associated = impl.assocTypes.get('Item');
+  if (!subst || !associated) return false;
+  c.unifyOrError(span, item, substitute(associated, subst));
+  for (const [param, arg] of subst) {
+    for (const bound of param.bounds) c.require(arg, substituteTraitRef(bound, subst), span);
+    if (!param.maybeUnsized) c.requireTrait(arg, 'Sized', span);
+  }
+  return true;
 }
 
 function userIteratorTarget(type: Type): Type | undefined {

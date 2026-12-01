@@ -20,7 +20,7 @@ function moved(value: unknown, count: number, ctx: NativeContext): RawPtr {
   if (index < 0 || index > place.array.length) {
     return panic(ctx, 'ポインタが配列の外を指しました（未定義の動作です）。');
   }
-  return new RawPtr(new ElementPlace(place.array, index));
+  return new RawPtr(new ElementPlace(place.array, index, place.owner, place.checkWrite));
 }
 
 define({

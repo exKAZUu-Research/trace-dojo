@@ -1,14 +1,17 @@
 import type { Span } from './ast';
+import { lifetimeOutlives } from './boundOutlives';
 import { compileError, type Module, type Program } from './items';
 import type { TraitSolver } from './traits';
 import {
   type AdtDef,
+  childTypes,
   type ImplDef,
   shallow,
   type Subst,
   substituteTraitRef,
   traitRefToString,
   type Type,
+  type TypeParam,
 } from './types';
 
 /**
@@ -56,14 +59,16 @@ export function checkDropReceiver(solver: TraitSolver, impl: ImplDef, self: Extr
     }
     declared.set(type.param, { kind: 'param', param: self.def.params[i] });
   }
-  const lifetimes = self.lifetimes?.filter((name) => name !== "'_") ?? [];
-  if (lifetimes.includes("'static") || new Set(lifetimes).size !== lifetimes.length) {
-    compileError(impl.span, 'Drop の実装は特定のライフタイムに特殊化できません（E0366）。');
-  }
+  checkDropLifetimes(impl, self, declared);
+  checkDropTraitBounds(solver, impl, declared);
+}
+
+function checkDropTraitBounds(solver: TraitSolver, impl: ImplDef, declared: Subst): void {
   for (const [param, type] of declared) {
     const bounds = param.bounds.map((bound) => substituteTraitRef(bound, declared));
     if (!param.maybeUnsized) bounds.push({ trait: solver.program.traitDef('Sized'), args: [] });
     for (const bound of bounds) {
+      if (bound.trait.builtin === 'Static') continue;
       if (solver.implements(type, bound) !== 'yes') {
         compileError(
           impl.span,
@@ -72,4 +77,62 @@ export function checkDropReceiver(solver: TraitSolver, impl: ImplDef, self: Extr
       }
     }
   }
+}
+
+function checkDropLifetimes(impl: ImplDef, self: Extract<Type, { kind: 'adt' }>, declared: Subst): void {
+  const lifetimes = self.lifetimes?.filter((name) => name !== "'_") ?? [];
+  if (lifetimes.includes("'static") || new Set(lifetimes).size !== lifetimes.length) {
+    compileError(impl.span, 'Drop の実装は特定のライフタイムに特殊化できません（E0366）。');
+  }
+  const required = [
+    ...(impl.lifetimeBounds ?? []),
+    ...impl.params.map((param) => ({
+      name: param.name,
+      outlives: paramLifetimes(param),
+    })),
+  ];
+  if (!required.some(({ outlives }) => outlives.length > 0)) return;
+  const names = new Map(self.lifetimes?.map((name, i) => [name, self.def.lifetimeParams?.[i] ?? name]));
+  for (const [param, type] of declared) {
+    if (type.kind === 'param') names.set(param.name, type.param.name);
+  }
+  const holds = dropOutlives(self);
+  for (const { name, outlives } of required) {
+    for (const lifetime of outlives) {
+      if (!holds(names.get(name) ?? name, names.get(lifetime) ?? lifetime))
+        compileError(impl.span, `Drop の実装が必要とする ${name}: ${lifetime} 境界は型の宣言にも必要です（E0367）。`);
+    }
+  }
+}
+
+function paramLifetimes(param: TypeParam): string[] {
+  const lifetimes = param.outlives ?? [];
+  return param.bounds.some(({ trait }) => trait.builtin === 'Static') ? [...lifetimes, "'static"] : lifetimes;
+}
+
+function dropOutlives(self: Extract<Type, { kind: 'adt' }>): (longer: string, shorter: string) => boolean {
+  const bounds = [
+    ...(self.def.lifetimeBounds ?? []),
+    ...self.def.params.map((param) => ({ name: param.name, outlives: paramLifetimes(param) })),
+  ];
+  for (const variant of self.def.variants) {
+    for (const field of variant.fields) fieldBounds(field.type, undefined, bounds);
+  }
+  return lifetimeOutlives(bounds);
+}
+
+/** A field of type `&'a T` implies `T: 'a`; in `&'a &'b T`, the inner reference also implies `'b: 'a`. */
+function fieldBounds(type: Type, outer: string | undefined, bounds: { name: string; outlives: string[] }[]): void {
+  if (type.kind === 'fn') return;
+  if (outer) {
+    for (const name of outlivesComponents(type)) bounds.push({ name, outlives: [outer] });
+  }
+  for (const part of childTypes(type)) fieldBounds(part, type.kind === 'ref' ? type.lifetime : outer, bounds);
+}
+
+function outlivesComponents(type: Type): string[] {
+  if (type.kind === 'adt') return type.lifetimes ?? [];
+  if (type.kind === 'param') return [type.param.name];
+  if ((type.kind === 'ref' || type.kind === 'dyn') && type.lifetime) return [type.lifetime];
+  return [];
 }

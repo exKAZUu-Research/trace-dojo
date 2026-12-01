@@ -12,7 +12,7 @@ import type { Type, TypeParam } from './types';
 export function typeAlias(item: TypeAliasItem, module: Module): { params: TypeParam[]; resolve: () => Type } {
   let resolved: Type | undefined;
   let resolving = false;
-  const params = declareTypeParams(item.generics);
+  const params = declareTypeParams(item.generics, module);
   const scope: TypeScope = { module, params: new Map(params.map((param) => [param.name, param])), selfType: undefined };
   const resolve = (): Type => {
     if (resolved) return resolved;

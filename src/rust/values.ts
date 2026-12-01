@@ -86,6 +86,7 @@ export class EnumValue {
 }
 
 export interface Place {
+  readonly checkWrite?: () => void;
   readonly isPlace: true;
   get(): Value;
   set(value: Value): void;
@@ -123,7 +124,8 @@ export class ElementPlace implements Place {
   constructor(
     readonly array: Value[],
     readonly index: number,
-    readonly owner?: CellPlace | ElementPlace
+    readonly owner?: CellPlace | ElementPlace,
+    readonly checkWrite?: () => void
   ) {}
 
   get(): Value {
@@ -131,18 +133,28 @@ export class ElementPlace implements Place {
   }
 
   set(value: Value): void {
+    this.checkWrite?.();
     this.array[this.index] = value;
   }
 }
 
 export class AccessorPlace implements Place {
   readonly isPlace = true;
+  readonly set: (value: Value) => void;
   constructor(
     readonly get: () => Value,
-    readonly set: (value: Value) => void,
+    write: (value: Value) => void,
     /** The place that `get` and `set` reach, which a collection follows as it follows a reference to that place. */
-    readonly target?: Place
-  ) {}
+    readonly target?: Place,
+    readonly checkWrite = target?.checkWrite
+  ) {
+    this.set = checkWrite
+      ? (value) => {
+          checkWrite();
+          write(value);
+        }
+      : write;
+  }
 }
 
 export function isPlace(value: unknown): value is Place {

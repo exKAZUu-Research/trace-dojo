@@ -217,7 +217,7 @@ export type TypeAst =
   | { kind: 'impl'; bounds: BoundAst[]; span: Span }
   | { kind: 'fnBound'; bound: BoundAst & { kind: 'fn' }; span: Span }
   /** `type`: the type of the const parameter the value is given to, set once that parameter is known. */
-  | { kind: 'constArg'; value: Expr; span: Span; type?: TypeAst }
+  | { kind: 'constArg'; value: Expr; span: Span; type?: () => Type }
   | { kind: 'pointer'; mutable: boolean; target: TypeAst; span: Span }
   | {
       kind: 'fnPointer';

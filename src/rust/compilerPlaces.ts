@@ -97,14 +97,20 @@ function fieldPlace(c: Compiler, expr: ExprOf<'field'>, mutable: boolean): Place
   const union = unionFields(expr);
   if (union) {
     return (frame) => {
-      const owner = base(frame).get() as StructValue;
+      const place = base(frame);
+      const owner = place.get() as StructValue;
       return new AccessorPlace(
         () => {
           const value = readUnionField(owner, union, index, expr.span);
-          if (mutable && typeof value === 'object') setUnionField(owner, union, index, value);
+          if (mutable && typeof value === 'object') {
+            place.checkWrite?.();
+            setUnionField(owner, union, index, value);
+          }
           return value;
         },
-        (value) => setUnionField(owner, union, index, value)
+        (value) => setUnionField(owner, union, index, value),
+        undefined,
+        place.checkWrite
       );
     };
   }
@@ -112,18 +118,21 @@ function fieldPlace(c: Compiler, expr: ExprOf<'field'>, mutable: boolean): Place
     const place = base(frame);
     const value = place.get();
     const fields = Array.isArray(value) ? value : (value as StructValue).fields;
-    return new ElementPlace(fields, index, temporaryOwner(place));
+    return new ElementPlace(fields, index, temporaryOwner(place), place.checkWrite);
   };
 }
 
 function rangeFieldPlace(base: PlaceEval, endpoint: 'start' | 'end'): PlaceEval {
   return (frame) => {
-    const range = base(frame).get() as RangeValue;
+    const place = base(frame);
+    const range = place.get() as RangeValue;
     return new AccessorPlace(
       () => range[endpoint],
       (value) => {
         range[endpoint] = value;
-      }
+      },
+      undefined,
+      place.checkWrite
     );
   };
 }
@@ -198,10 +207,15 @@ function indexPlace(c: Compiler, expr: ExprOf<'index'>, mutable: boolean): Place
       const length = sliceLength(container);
       if (position >= length)
         throw new RustPanic(indexPanic(res.container, length, position), frame.trackedCaller ?? span);
-      const { base: array, start } = sliceBase(container);
-      return new ElementPlace(array, start + Number(position), temporaryOwner(place));
+      return sliceElementPlace(container, Number(position), place);
     });
   };
+}
+
+function sliceElementPlace(container: Value, position: number, place: Place): ElementPlace {
+  const { base, start } = sliceBase(container);
+  const owner = container instanceof SliceView ? container.owner : undefined;
+  return new ElementPlace(base, start + position, temporaryOwner(place), place.checkWrite ?? owner?.checkWrite);
 }
 
 function strRangePlace(c: Compiler, base: PlaceEval, index: Eval, span: Span): PlaceEval {
@@ -443,7 +457,12 @@ function sliceRangeIndex(base: PlaceEval, index: Eval, span: Span): Eval {
     const container = place.get();
     return frame.runtime.withRoots([container], () => {
       const range = index(frame) as RangeValue | undefined;
-      return sliceRange(container, range, frame.trackedCaller ?? span, temporaryOwner(place));
+      return sliceRange(
+        container,
+        range,
+        frame.trackedCaller ?? span,
+        place.checkWrite ? place : temporaryOwner(place)
+      );
     });
   };
 }

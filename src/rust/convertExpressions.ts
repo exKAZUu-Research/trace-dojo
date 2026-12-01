@@ -542,7 +542,6 @@ export abstract class ExpressionConverter extends MacroConverter {
         const label = this.label(node);
         if (condition.type !== 'let_chain')
           return { kind: 'while', label, cond: this.condition(condition), body, span };
-        // `while` on a chain of conditions runs as `loop { if <chain> { ... } else { break } }`.
         const exit: Expr = { kind: 'break', label, value: undefined, span };
         const otherwise: Block = {
           kind: 'block',
@@ -561,7 +560,13 @@ export abstract class ExpressionConverter extends MacroConverter {
           endRow: body.endRow,
           items: [],
         };
-        return { kind: 'loop', label, body: loopBody, span };
+        return {
+          kind: 'while',
+          label,
+          cond: { kind: 'expr', expr: { kind: 'bool', value: true, span } },
+          body: loopBody,
+          span,
+        };
       }
       case 'for_expression': {
         return {

@@ -1,10 +1,106 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations } from './annotations';
 import type { Block, Expr } from './ast';
+import { forEachDirect } from './astWalk';
+import { isPlaceExpr } from './compilerCommon';
 import { constInteger } from './constExpressions';
 import { constantNeedsDrop } from './constLint';
 import { normalize } from './infer';
-import { type AdtDef, integerConst, intMin, shallow } from './types';
+import { typeAfter } from './regions';
+import { type AdtDef, integerConst, intMin, ref, shallow, type Type } from './types';
+
+export function suspendedOperands(
+  body: Expr,
+  sites: ReadonlySet<Block>,
+  annotations: Annotations,
+  budget: ExecutionBudget,
+  types: Set<Type>
+): void {
+  const addTypes = (held: Type[]): void => {
+    budget.spend(held.length);
+    for (const type of held) types.add(type);
+  };
+  visitSuspensions(body, [], { sites, annotations, budget, addTypes });
+}
+
+interface SuspensionAnalysis {
+  sites: ReadonlySet<Block>;
+  annotations: Annotations;
+  budget: ExecutionBudget;
+  addTypes: (held: Type[]) => void;
+}
+
+function visitSuspensions(expr: Expr, temporaries: Type[], analysis: SuspensionAnalysis): boolean {
+  analysis.budget.spend();
+  if (expr.kind === 'closure') return false;
+  const scoped = hasChildScopes(expr);
+  let suspends = expr.kind === 'block' && analysis.sites.has(expr);
+  const pending: Type[] = [];
+  forEachDirect(expr, (child) => {
+    const nested = scoped ? [] : temporaries;
+    if (visitSuspensions(child, nested, analysis)) {
+      analysis.addTypes(pending);
+      pending.length = 0;
+      suspends = true;
+    }
+    retainOperand(expr, child, analysis.annotations, nested, pending);
+  });
+  if (scoped && suspends) analysis.addTypes(temporaries);
+  return suspends;
+}
+
+function retainOperand(
+  parent: Expr,
+  child: Expr,
+  annotations: Annotations,
+  temporaries: Type[],
+  pending: Type[]
+): void {
+  if (!child.ty) return;
+  const borrowed = operandBorrow(parent, child, annotations);
+  if (borrowed && !isPlaceExpr(child, annotations)) temporaries.push(child.ty);
+  if (retainsPreviousOperands(parent)) pending.push(borrowed ?? child.ty);
+}
+
+function hasChildScopes(expr: Expr): boolean {
+  return ['block', 'loop', 'while', 'for', 'if', 'match'].includes(expr.kind);
+}
+
+function operandBorrow(parent: Expr, child: Expr, annotations: Annotations): Type | undefined {
+  if (!child.ty) return;
+  if (parent.kind === 'ref') return ref(child.ty, parent.mutable);
+  if (parent.kind === 'binary' && ['==', '!=', '<', '<=', '>', '>='].includes(parent.op)) return ref(child.ty);
+  if (parent.kind !== 'methodCall' || parent.receiver !== child) return;
+  const receiver = annotations.methods.get(parent)?.receiver;
+  if (receiver && receiver.autoref !== 'none') {
+    return ref(typeAfter(child.ty, receiver.derefs) ?? child.ty, receiver.autoref === 'mut');
+  }
+}
+
+function retainsPreviousOperands(expr: Expr): boolean {
+  switch (expr.kind) {
+    case 'tuple':
+    case 'array':
+    case 'struct':
+    case 'range':
+    case 'call':
+    case 'methodCall':
+    case 'index':
+    case 'assign':
+    case 'compoundAssign': {
+      return true;
+    }
+    case 'binary': {
+      return expr.op !== '&&' && expr.op !== '||';
+    }
+    case 'macro': {
+      return expr.macro.kind === 'vec' || expr.macro.kind === 'vecRepeat' || expr.macro.kind === 'dbg';
+    }
+    default: {
+      return false;
+    }
+  }
+}
 
 // code-gauge-allow functionCognitiveComplexity -- Traverses the expression forms that extend temporary scopes.
 // code-gauge-allow functionNcss -- Traverses the expression forms that extend temporary scopes.

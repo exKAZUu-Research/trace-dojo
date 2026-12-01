@@ -222,7 +222,7 @@ function singleNameRes(c: Checker, segment: PathAst['segments'][number], span: S
   const local = c.findLocal(name);
   if (local) return c.localRes(local);
   const constParam = c.body.typeParams.get(name);
-  if (constParam?.constType) return { kind: 'constParam', param: constParam, type: c.lowerType(constParam.constType) };
+  if (constParam?.constType) return { kind: 'constParam', param: constParam, type: constParam.constType() };
   if (name === 'self') compileError(span, 'self は、self を引数に取るメソッドの中にだけ書けます。');
   if (name === 'Self') return selfCtor(c, span);
   const found = lookupValue(c.body.module, name, span);

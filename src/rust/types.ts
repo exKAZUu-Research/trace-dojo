@@ -1,5 +1,5 @@
 // code-gauge-allow-file fileNcss -- Defines Rust types, their substitutions and their shared structural operations.
-import type { ConstItem, FieldAst, FnItem, Span, TypeAst } from './ast';
+import type { ConstItem, FieldAst, FnItem, Span } from './ast';
 import type { Module } from './items';
 
 export type DerefKind = 'ref' | 'mutRef' | 'own' | 'user';
@@ -58,7 +58,7 @@ export interface TypeParam {
   defaultType?: Type;
   isSelf?: boolean;
   /** For a const parameter (`const N: usize`), its type as written, which makes it a value in expressions. */
-  constType?: TypeAst;
+  constType?: () => Type;
   maybeUnsized?: boolean;
   outlives?: string[];
   /**
@@ -239,6 +239,7 @@ export interface AdtDef {
   span: Span;
   builtin?: BuiltinAdt;
   lifetimeParams?: string[];
+  lifetimeBounds?: { name: string; outlives: string[] }[];
   module?: unknown;
   defaultVariant?: number;
   isUnion?: boolean;

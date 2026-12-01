@@ -50,7 +50,7 @@ import {
 } from './stdNames';
 import { TraitSolver } from './traits';
 import { typeAlias } from './typeAliases';
-import { checkConstParamType, declareTypeParams } from './typeParams';
+import { declareTypeParams } from './typeParams';
 import {
   adt,
   type AdtDef,
@@ -89,7 +89,7 @@ function assocTypeDef(assoc: TraitItem['assocTypes'][number], trait: TraitDef, m
     name: assoc.name,
     bounds: [],
     projection: projectionDef(trait, assoc.name, module),
-    params: declareTypeParams(assoc.generics, trait.params),
+    params: declareTypeParams(assoc.generics, module, trait.params),
     maybeUnsized: assoc.bounds.some((bound) => bound.kind === 'maybeSized') || undefined,
     outlives: assoc.bounds.flatMap((bound) =>
       bound.kind === 'static' ? ["'static"] : bound.kind === 'lifetime' ? [bound.name] : []
@@ -372,12 +372,13 @@ export class ItemCollector {
       name: item.name,
       path: module.isStd ? item.name : `${module.path}::${item.name}`,
       kind: 'struct',
-      params: declareTypeParams(item.generics),
+      params: declareTypeParams(item.generics, module),
       variants: [],
       writtenFields: item.fields,
       derives: derivedTraits(item.attrs.derives, item.isUnion),
       span: item.span,
       lifetimeParams: item.generics.lifetimes,
+      lifetimeBounds: item.generics.lifetimeBounds,
       module,
       isUnion: item.isUnion,
       ...reprFlags(item.attrs.reprHints, 'struct'),
@@ -417,11 +418,12 @@ export class ItemCollector {
       name: item.name,
       path: module.isStd ? item.name : `${module.path}::${item.name}`,
       kind: 'enum',
-      params: declareTypeParams(item.generics),
+      params: declareTypeParams(item.generics, module),
       variants: [],
       derives: derivedTraits(item.attrs.derives),
       span: item.span,
       lifetimeParams: item.generics.lifetimes,
+      lifetimeBounds: item.generics.lifetimeBounds,
       module,
       ...reprFlags(item.attrs.reprHints, 'enum'),
     };
@@ -492,7 +494,7 @@ export class ItemCollector {
       name: item.name,
       path: module.isStd && module.path !== 'std::io' ? item.name : `${module.path}::${item.name}`,
       span: item.span,
-      params: declareTypeParams(item.generics),
+      params: declareTypeParams(item.generics, module),
       self,
       methods: new Map(),
       supertraits: [],
@@ -570,7 +572,7 @@ export class ItemCollector {
   // code-gauge-allow functionNcss -- Follows Rust's name resolution case by case.
   private implItem(item: ImplItem, module: Module): void {
     const impl: ImplDef = {
-      params: declareTypeParams(item.generics),
+      params: declareTypeParams(item.generics, module),
       trait: undefined,
       selfType: UNIT,
       methods: new Map(),
@@ -683,7 +685,7 @@ export class ItemCollector {
 
   fnDef(item: FnItem, module: Module, impl: ImplDef | undefined, trait: TraitDef | undefined): FnDef {
     const parentParams = impl?.params ?? (trait ? [...trait.params] : []);
-    const own = declareTypeParams(item.generics, parentParams);
+    const own = declareTypeParams(item.generics, module, parentParams);
     const def: FnDef = {
       name: item.name,
       params: [...parentParams, ...own],
@@ -717,7 +719,7 @@ export class ItemCollector {
     const scope: TypeScope = { module, params, selfType, assocParams, ownParams: own, implTrait: impl?.trait };
     lowerInAnyOrder([
       ...item.generics.params.map((param, index) => () => {
-        checkConstParamType(param, scope);
+        own[index].constType?.();
         const bounds = param.bounds.flatMap((bound) =>
           lowerBoundIfTrait(bound, scope, { kind: 'param', param: own[index] })
         );
@@ -786,7 +788,7 @@ function lowerImplAssocTypes(item: ImplItem, impl: ImplDef, trait: TraitRef, sco
     if (!declared)
       compileError(assoc.span, `関連型 ${assoc.name} は、トレイト ${trait.trait.name} にありません（E0437）。`);
     if (impl.assocTypes.has(assoc.name)) compileError(assoc.span, `関連型 ${assoc.name} が2回あります。`);
-    const own = declareTypeParams(assoc.generics, impl.params);
+    const own = declareTypeParams(assoc.generics, scope.module, impl.params);
     if (own.length !== declared.params.length) {
       compileError(assoc.span, `関連型 ${assoc.name} の型引数の数が、トレイトの宣言と合いません（E0049）。`);
     }

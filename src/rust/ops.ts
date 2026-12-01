@@ -3,7 +3,7 @@ import type { Span } from './ast';
 import { floatNumber } from './floatBits';
 import { bigintToF32 } from './floatFormat';
 import { normalize } from './infer';
-import { RustPanic } from './runtime';
+import { isProgramPanic, RustPanic } from './runtime';
 import { type AdtDef, intMax, intMin, type IntName, shallow, type Type } from './types';
 import {
   BorrowGuard,
@@ -33,6 +33,7 @@ export interface UserImpls {
   allocate(count: number): void;
   spend(count: number): void;
   copyScalarStorage(source: object, copy: object): void;
+  dropPartialClone(items: Value[], typeAt: (index: number) => Type, reverse: boolean): void;
   withRoots<T>(values: Value[], use: () => T): T;
   eq?(method: 'eq' | 'ne', type: Type, a: Value, b: Value, rhs: Type): boolean | undefined;
   order?(method: OrderMethod, type: Type, a: Value, b: Value, rhs: Type): boolean | undefined;
@@ -696,8 +697,7 @@ function clonePart(type: Type, value: Value, span?: Span): Value {
   }
   switch (t.kind) {
     case 'tuple': {
-      hooks?.allocate(t.elems.length);
-      return t.elems.map((elem, index) => clonePart(elem, (value as Value[])[index]));
+      return cloneElements(value as Value[], (index) => t.elems[index], true);
     }
     case 'closure': {
       const fn = value as FnValue;
@@ -706,7 +706,7 @@ function clonePart(type: Type, value: Value, span?: Span): Value {
     case 'array':
     case 'slice': {
       const items = sliceItems(value);
-      return cloneItems(items, (item) => clonePart(t.elem, item));
+      return cloneElements(items, () => t.elem, false);
     }
     case 'adt': {
       return cloneAdt(t, value, span);
@@ -727,7 +727,7 @@ function cloneAdt(t: Type & { kind: 'adt' }, value: Value, span?: Span): Value {
     case 'Vec':
     case 'VecDeque':
     case 'BinaryHeap': {
-      return cloneItems(value as Value[], (item) => clonePart(t.args[0], item));
+      return cloneElements(value as Value[], () => t.args[0], false);
     }
     case 'Box': {
       return clonePart(t.args[0], value);
@@ -814,25 +814,28 @@ function withCellRead<T>(value: Value, location: Span | string, read: (inner: Va
 
 function cloneFields(t: Type & { kind: 'adt' }, value: Value): Value {
   const { def } = t;
-  if (value instanceof StructValue) {
-    if (def.isUnion) return copyValue(value);
-    const types = fieldTypes(def, t.args, 0);
-    hooks?.allocate(types.length);
-    return new StructValue(
-      def,
-      types.map((type, index) => clonePart(type, value.fields[index]))
-    );
-  }
-  if (value instanceof EnumValue) {
-    const types = fieldTypes(def, t.args, value.variant);
-    hooks?.allocate(types.length);
-    return new EnumValue(
-      def,
-      value.variant,
-      types.map((type, index) => clonePart(type, value.fields[index]))
-    );
-  }
-  return value;
+  if (!(value instanceof StructValue || value instanceof EnumValue)) return value;
+  if (def.isUnion) return copyValue(value);
+  const variant = value instanceof EnumValue ? value.variant : 0;
+  const types = fieldTypes(def, t.args, variant);
+  const fields = cloneElements(value.fields, (index) => types[index], true);
+  return value instanceof EnumValue ? new EnumValue(def, variant, fields) : new StructValue(def, fields);
+}
+
+function cloneElements(items: Value[], typeAt: (index: number) => Type, reverse: boolean): Value[] {
+  hooks?.allocate(items.length);
+  const copy: Value[] = [];
+  const build = (): Value[] => {
+    try {
+      for (const [index, item] of items.entries()) copy.push(clonePart(typeAt(index), item));
+    } catch (error) {
+      if (isProgramPanic(error)) hooks?.dropPartialClone(copy, typeAt, reverse);
+      throw error;
+    }
+    hooks?.copyScalarStorage(items, copy);
+    return copy;
+  };
+  return hooks ? hooks.withRoots([copy], build) : build();
 }
 
 /** A clone of an iterator, which goes on from where the iterator is, on its own. */

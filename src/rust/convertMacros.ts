@@ -87,7 +87,9 @@ export abstract class MacroConverter extends PatternConverter {
   }
 
   protected isUserMacro(node: Node): boolean {
-    const name = userMacroName(node.childForFieldName('macro')?.text ?? '');
+    const path = this.field(node, 'macro').text;
+    const name = userMacroName(path);
+    if (path === name) return this.unqualifiedMacro(name) !== undefined;
     return this.userMacros.has(name) || this.exportedMacros.has(name);
   }
 

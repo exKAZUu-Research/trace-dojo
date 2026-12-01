@@ -252,7 +252,7 @@ function threadScope(ctx: NativeContext, f: Value): Value {
     for (const thread of scoped) {
       threads.waiting(
         () => ended(thread),
-        () => threads.runUntilStarted(ctx, thread),
+        () => threads.run(ctx, thread),
         thread.id
       );
     }
@@ -263,7 +263,7 @@ function threadScope(ctx: NativeContext, f: Value): Value {
   } catch (error) {
     // The scope waits for its threads when its body panics too, before the panic goes on, but not when the process
     // exits. The body's unwinding is not theirs, so a lock they let go stays unpoisoned.
-    if (!(error instanceof ProcessExit)) threads.runAll(ctx);
+    if (!(error instanceof ProcessExit)) settle();
     throw error;
   }
   settle();

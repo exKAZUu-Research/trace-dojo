@@ -186,24 +186,23 @@ export class Compiler {
     };
     const compiled: CompiledFn = { info, bind: () => {}, body: () => {} };
     this.compiled.set(context, compiled);
-    this.withFn(
-      context,
-      () => {
-        const params: { local: LocalVar | undefined; pattern: Pattern | undefined }[] = [];
-        if (item.selfParam) params.push({ local: context.locals.find((local) => local.isSelf), pattern: undefined });
-        for (const param of item.params) params.push({ local: undefined, pattern: param.pattern });
-        const binders = params.map(({ local, pattern }, index) => this.paramBinder(local, pattern, index));
-        compiled.bind = (frame, args) => {
-          for (const [index, binder] of binders.entries()) binder(frame, args[index]);
-        };
-        compiled.paramSlots = params.map(({ local, pattern }) => (local ? [local.slot] : this.patternSlots(pattern!)));
-        const body = item.body!;
-        compiled.body = this.compileBlock(body, isUnit(resolve(def.ret, true)), false);
-        compiled.bodySlots = this.declaredSlots(body);
-        this.fillInfo(info, context);
-      },
-      def.wherePredicates ?? []
-    );
+    this.withFn(context, () => {
+      const params: { local: LocalVar | undefined; pattern: Pattern | undefined }[] = [];
+      if (item.selfParam) params.push({ local: context.locals.find((local) => local.isSelf), pattern: undefined });
+      for (const param of item.params) params.push({ local: undefined, pattern: param.pattern });
+      const binders = params.map(({ local, pattern }, index) => this.paramBinder(local, pattern, index));
+      compiled.bind = (frame, args) => {
+        for (const [index, binder] of binders.entries()) binder(frame, args[index]);
+      };
+      compiled.paramSlots = params.map(({ local, pattern }) => (local ? [local.slot] : this.patternSlots(pattern!)));
+      const body = item.body!;
+      compiled.body = this.compileBlock(body, isUnit(resolve(def.ret, true)), false);
+      compiled.bodySlots = this.declaredSlots(body);
+      this.fillInfo(info, context);
+    }, [
+      ...(def.wherePredicates ?? []),
+      ...(def.extraBounds ?? []).map(({ param, bound }) => ({ type: { kind: 'param' as const, param }, bound })),
+    ]);
     return compiled;
   }
 

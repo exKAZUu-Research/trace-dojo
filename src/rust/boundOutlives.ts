@@ -184,7 +184,7 @@ function typeBounds(type: TypeAst): BoundAst[] {
 }
 
 /** Whether `longer: shorter` holds by being the same lifetime, `'static`, or by the declared lifetime bounds. */
-function lifetimeOutlives(
+export function lifetimeOutlives(
   bounds: { name: string; outlives: string[] }[]
 ): (longer: string, shorter: string) => boolean {
   return (longer, shorter) => {

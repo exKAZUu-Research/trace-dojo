@@ -5,7 +5,7 @@ import type { Checker } from './checker';
 import { type CallSupport, type ClosureCapture, type CompiledFn, Compiler } from './compiler';
 import { derefAll, stripRefs } from './compilerCommon';
 import type { WriteChunk } from './debugText';
-import { dropInTurn, Dropper } from './drops';
+import { dropEach, dropInTurn, Dropper } from './drops';
 import { Formatter, type Spec } from './fmt';
 import { normalize } from './infer';
 import { compileError, type Module, type Program } from './items';
@@ -114,6 +114,11 @@ export class Interpreter implements CallSupport {
       allocate: (count) => this.runtime.allocate(count),
       spend: (count) => this.runtime.spend(count),
       copyScalarStorage: (source, copy) => this.runtime.copyScalarStorage(source, copy),
+      dropPartialClone: (items, typeAt, reverse) =>
+        dropEach(items.keys(), (offset) => {
+          const index = reverse ? items.length - 1 - offset : offset;
+          this.dropper.drop(items[index], typeAt(index));
+        }),
       withRoots: (values, use) => this.runtime.withRoots(values, use),
       eq: (method, type, a, b, rhs) => {
         const found = this.userTraitMethod('PartialEq', type, method, rhs);
@@ -383,12 +388,12 @@ export class Interpreter implements CallSupport {
           }
           return storage.get();
         },
-        (value) => {
+        (value) => storage.set(value),
+        storage,
+        () => {
           if (this.constContext)
             compileError(this.constContext.span, '定数の評価中に static 変数を変更できません（E0080）。');
-          storage.set(value);
-        },
-        storage
+        }
       );
       this.statics.set(def, place);
     }
@@ -792,19 +797,40 @@ function callWithCleanup(ctx: NativeContext, def: FnDef, args: Value[], call: ()
     if (error instanceof UnmodeledAddress) throw new UnsupportedAtRun(error.message, ctx.span);
     if (isProgramPanic(error)) {
       ctx.runtime.noteLeaving(error);
-      dropInTurn(ctx.frame, [
-        () => {
-          if (receiver) ctx.interp.dropper.dropRest(receiver);
-        },
-        () => releaseConsumed(def, ctx.typeArgs, args, undefined),
-      ]);
+      dropNativeArguments(ctx, def, args, receiver);
     }
     throw error;
   }
+  if (!receiver && !args.some((arg) => releaseOf(arg))) return result;
   const ret = shallow(def.ret);
-  if (receiver && (ret.kind !== 'adt' || ret.def.builtin !== 'Iter')) ctx.interp.dropper.dropRest(receiver);
-  releaseConsumed(def, ctx.typeArgs, args, result);
+  try {
+    const transferred = ret.kind === 'adt' && ret.def.builtin === 'Iter';
+    ctx.runtime.withRoots([result], () =>
+      dropNativeArguments(ctx, def, args, transferred ? undefined : receiver, result)
+    );
+  } catch (error) {
+    if (isProgramPanic(error)) {
+      const bindings = new Map(def.params.map((param, index) => [param, ctx.typeArgs[index]]));
+      ctx.interp.dropper.drop(result, substitute(def.ret, bindings));
+    }
+    throw error;
+  }
   return result;
+}
+
+function dropNativeArguments(
+  ctx: NativeContext,
+  def: FnDef,
+  args: Value[],
+  receiver: IterValue | undefined,
+  result?: Value
+): void {
+  dropInTurn(ctx.frame, [
+    () => {
+      if (receiver) ctx.interp.dropper.dropRest(receiver);
+    },
+    () => releaseConsumed(ctx, def, args, result),
+  ]);
 }
 
 function ownedIteratorReceiver(def: FnDef, receiver: Value): IterValue | undefined {
@@ -818,18 +844,22 @@ function ownedIteratorReceiver(def: FnDef, receiver: Value): IterValue | undefin
  * (`Option::map(move |x| ..)`), and what an iterator it consumes holds (`collect`); an iterator adaptor that keeps them
  * (`map`) lets them go when it goes.
  */
-function releaseConsumed(def: FnDef, typeArgs: Type[], args: Value[], result: Value | undefined): void {
+function releaseConsumed(ctx: NativeContext, def: FnDef, args: Value[], result: Value | undefined): void {
   if (KEEPS_CLOSURE.has(def.nativeKey ?? '') || !args.some((arg) => releaseOf(arg))) return;
-  const types = nativeArgumentTypes(def, typeArgs);
-  for (const [index, arg] of args.entries()) {
-    const release = releaseOf(arg);
-    const type = types[index] as Type | undefined;
-    // A method's receiver is taken by value only for `self`.
-    const borrowed = (index === 0 && def.selfMode !== undefined && def.selfMode !== 'value') || !type;
-    if (!release || arg === result || borrowed || normalize(shallow(type)).kind === 'ref') continue;
-    if (result instanceof IterValue) (result.releases ??= []).push(release);
-    else if (!keepsParam(def, index)) release();
-  }
+  const types = nativeArgumentTypes(def, ctx.typeArgs);
+  dropEach(
+    args.entries(),
+    ([index, arg]) => {
+      const release = releaseOf(arg);
+      const type = types[index] as Type | undefined;
+      // A method's receiver is taken by value only for `self`.
+      const borrowed = (index === 0 && def.selfMode !== undefined && def.selfMode !== 'value') || !type;
+      if (!release || arg === result || borrowed || normalize(shallow(type)).kind === 'ref') return;
+      if (result instanceof IterValue) (result.releases ??= []).push(release);
+      else if (!keepsParam(def, index)) release();
+    },
+    ctx.frame
+  );
 }
 
 /** Natives that keep a closure to run later, which then drop its captured values themselves. */
