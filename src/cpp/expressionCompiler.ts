@@ -854,7 +854,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         functions: { name, candidates: [], object },
       };
     }
-    const inSecondary = this.secondaryMember(object, cls, name, row) ?? this.libraryBaseMember(object, cls, name, row);
+    // The bases of a named base class are reached from that base's subobject, not from the whole object's.
+    const named = naming && naming !== type.cls ? this.subobject(object, naming, row) : object;
+    const inSecondary = this.secondaryMember(named, cls, name, row) ?? this.libraryBaseMember(named, cls, name, row);
     if (inSecondary) return inSecondary;
     return this.missingMember(cls, name, row, true);
   }

@@ -20,6 +20,11 @@ struct Copier : Printer, Scanner {
   void print() const override { printf("print\n"); }
   void scan() const override { printf("Copier %d\n", pages); }
 };
+struct Left { int left = 1; };
+struct Right { int right = 2; };
+struct Both : Left, Right {};
+struct Extra { int extra = 4; };
+struct Outermost : Extra, Both {};
 int main() {
   C x; printf("%d %d %d\n", x.sum(), x.b, x.getB()); B* p = &x; printf("%d\n", p->b);
   x.b = 7;
@@ -37,4 +42,7 @@ int main() {
     const Scanner& scanner = copy;
     scanner.run();
   }
+  Outermost outermost;
+  outermost.Both::right = 9;
+  std::cout << outermost.Both::right << outermost.right << outermost.left << outermost.extra << "\n";
 }
