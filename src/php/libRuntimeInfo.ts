@@ -4,6 +4,8 @@ import { compareSync, encodeBase64, hashSync } from 'bcryptjs';
 import { ExecutionLimitError } from '../interpreter/limits';
 import { bytesToString, dec, enc, lower } from './bytes';
 import { autoloadClass, findDeclaredClass } from './classes';
+import { setIniZone } from './dateSupport';
+import { knownZoneId } from './dateZone';
 import { throwError, warn } from './errors';
 import { defineAlias, defineConstant, defineFunction } from './native';
 import { looseEquals, toStr } from './operators';
@@ -72,7 +74,7 @@ const SETTINGS = new Map<string, Setting>([
   ],
   ['memory_limit', { initial: '128M', apply: (_, value) => checkMemoryLimit(value) }],
   ['max_execution_time', { initial: '0' }],
-  ['date.timezone', { initial: 'UTC', apply: (_, value) => checkTimezone(value) }],
+  ['date.timezone', { initial: 'UTC', apply: (runtime, value) => applyTimezone(runtime, value) }],
   // oxlint-disable-next-line unicorn/text-encoding-identifier-case -- PHP reports this canonical encoding name.
   ['default_charset', { initial: 'UTF-8' }],
 ]);
@@ -146,14 +148,14 @@ function checkMemoryLimit(value: string): boolean {
   return true;
 }
 
-function checkTimezone(value: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: value });
-    return true;
-  } catch {
-    warn(`ini_set(): Invalid date.timezone value '${value}', using 'UTC' instead`);
+function applyTimezone(runtime: Runtime, value: string): boolean {
+  if (!knownZoneId(value)) {
+    const current = runtime.iniSettings.get('date.timezone') ?? 'UTC';
+    warn(`ini_set(): Invalid date.timezone value '${value}', using '${current}' instead`);
     return false;
   }
+  setIniZone(value);
+  return true;
 }
 
 defineFunction('ini_get(string $option): string|false', ({ args }) => {

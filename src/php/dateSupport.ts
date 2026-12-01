@@ -9,8 +9,16 @@ const defaultZones = new WeakMap<Runtime, Zone>();
 const lastErrors = new WeakMap<Runtime, PhpArray | false>();
 const sleptMicroseconds = new WeakMap<Runtime, number>();
 
+/** The zone `date.timezone` names, which `date_default_timezone_set` overrides as PHP's guess_timezone does. */
+const iniZones = new WeakMap<Runtime, Zone>();
+
 export function defaultZone(): Zone {
-  return defaultZones.get(rt()) ?? UTC_ZONE;
+  const runtime = rt();
+  return defaultZones.get(runtime) ?? iniZones.get(runtime) ?? UTC_ZONE;
+}
+
+export function setIniZone(id: string): void {
+  iniZones.set(rt(), { type: 3, id });
 }
 
 export function setDefaultZone(zone: Zone): void {
