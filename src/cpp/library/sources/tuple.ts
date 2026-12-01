@@ -242,9 +242,26 @@ constexpr const T& get(const tuple<U...>& t) noexcept {
   return __tuple_at<__index_of<T, U...>()>::get(t);
 }
 
+template <class T>
+class reference_wrapper;
+template <class T>
+struct __unwrap_ref {
+  using type = T;
+};
+template <class T>
+struct __unwrap_ref<reference_wrapper<T>> {
+  using type = T&;
+};
+template <class T>
+constexpr decltype(auto) __unwrap_ref_argument(T&& t) noexcept {
+  if constexpr (is_same_v<typename __unwrap_ref<decay_t<T>>::type, decay_t<T>>) return std::forward<T>(t);
+  else return t.get();
+}
+// A std::ref or std::cref argument makes a reference element. The element is given the referent itself, as binding a
+// reference member through the wrapper's conversion is read here as binding a temporary.
 template <class... T>
-constexpr tuple<decay_t<T>...> make_tuple(T&&... t) {
-  return tuple<decay_t<T>...>(std::forward<T>(t)...);
+constexpr tuple<typename __unwrap_ref<decay_t<T>>::type...> make_tuple(T&&... t) {
+  return tuple<typename __unwrap_ref<decay_t<T>>::type...>(__unwrap_ref_argument(std::forward<T>(t))...);
 }
 template <class... T>
 constexpr tuple<T&...> tie(T&... t) noexcept {

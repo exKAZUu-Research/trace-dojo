@@ -1,3 +1,4 @@
+#include <functional>
 #include <iostream>
 #include <tuple>
 #include <string>
@@ -45,4 +46,7 @@ int main() {
   std::cout << tiedA << tiedB << tiedC << tiedD;
   swap(leftTie, rightTie);
   std::cout << tiedA << tiedB << tiedC << tiedD << "\n";
+  auto wrapped = std::make_tuple(std::ref(tiedA), std::cref(tiedB), 5);
+  std::get<0>(wrapped) = 9;
+  std::cout << tiedA << std::get<1>(wrapped) << std::get<2>(wrapped) << "\n";
 }
