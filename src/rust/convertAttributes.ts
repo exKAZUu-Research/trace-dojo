@@ -386,10 +386,16 @@ export class AttributeReader {
   }
 
   cfgMacro(tree: Node, span: Span): boolean {
-    const parts = splitTopLevel(argumentTokens(tree), span);
+    const parts = cfgParts(tree, span);
     if (parts.length !== 1) invalidCfg(span);
     return cfgCondition(parts[0], span);
   }
+}
+
+function cfgParts(tree: Node, span: Span): Node[][] {
+  const nodes = tree.children.slice(1, -1);
+  if (nodes.some(isDocComment)) invalidCfg(span);
+  return splitTopLevel(argumentNodes(nodes), span);
 }
 
 function cfgCondition(tokens: Node[], span: Span): boolean {
@@ -401,7 +407,7 @@ function cfgCondition(tokens: Node[], span: Span): boolean {
   if (TARGET_OPTIONS.has(name)) unavailable(span, `OS や CPU によって変わる条件（cfg(${name})）`);
   if (tokens.length === 1) return name === 'debug_assertions';
   if (tokens.length === 2 && second.type === 'token_tree' && second.firstChild?.type === '(') {
-    return combinedCfg(name, splitTopLevel(argumentTokens(second), span), span);
+    return combinedCfg(name, cfgParts(second, span), span);
   }
   if (second.type !== '=' || tokens.length !== 3) invalidCfg(span);
   if (!isCfgString(third)) syntaxError(span, 'cfg の条件の値は文字列で書いてください。');

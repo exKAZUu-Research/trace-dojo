@@ -10059,6 +10059,17 @@ fn main() {}`;
   expect(executeProgram('rust', program.replace('Unsupported', 'Debug')).kind).toBe('executed');
 });
 
+test('cfg macro predicates allow ordinary comments and reject doc comments', () => {
+  const source = 'println!("{}", cfg!(all(debug_assertions /* explanation */)));';
+  expect(executeProgram('rust', rustMain(source))).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\n',
+  });
+  for (const predicate of ['debug_assertions /*!*/', 'any(true, all(debug_assertions //!/ documentation\n))']) {
+    expect(executeProgram('rust', rustMain(`let _ = cfg!(${predicate});`))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('validates complete Rust configuration predicates before selecting a branch', () => {
   const program = `#[cfg(all(debug_assertions,),)]
 #[cfg_attr(debug_assertions, inline,)]
