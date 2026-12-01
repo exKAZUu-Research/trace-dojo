@@ -476,8 +476,13 @@ export abstract class ConversionBinder extends LookupBinder {
     }
     if (user) return this.applyUserConversion(expression, target, user, mode === 'explicit', row);
     if (!this.tupleElementsConvert(expression.type, target, mode === 'explicit', row)) return undefined;
-    // A tuple literal converts each element itself, as its constants fold or report as theirs.
-    if (expression.kind === 'tuple') return this.applyConversion(expression, target, 'tuple', mode === 'explicit', row);
+    // A tuple literal converts each element itself, as its constants fold or report as theirs, to the underlying tuple
+    // type of a nullable target, which then wraps it.
+    if (expression.kind === 'tuple') {
+      const [, destination] = tuplePair(expression.type, target) as [NamedType, NamedType];
+      const literal = this.applyConversion(expression, destination, 'tuple', mode === 'explicit', row);
+      return sameType(destination, target) ? literal : this.convert(literal, target, row, mode);
+    }
     return this.convertTupleElements(expression, target as NamedType, mode, row);
   }
 

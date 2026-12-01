@@ -83,6 +83,10 @@ export function operandsOf(expression: BoundExpression): BoundExpression[] {
     case 'implicitIndex': {
       return expression.setup;
     }
+    // A ref conditional read as a value takes the variable it chooses, as a ref target does.
+    case 'refConditional': {
+      return variableOperands(expression);
+    }
     default: {
       return withoutOperands(expression);
     }
@@ -122,7 +126,8 @@ type OperandKind =
   | 'makeRef'
   | 'refFieldAssign'
   | 'deconstructAssign'
-  | 'implicitIndex';
+  | 'implicitIndex'
+  | 'refConditional';
 
 /** The expressions with no operands to run before them, or that order their operands themselves. */
 function withoutOperands(expression: Exclude<BoundExpression, { kind: OperandKind }>): BoundExpression[] {
@@ -133,7 +138,6 @@ function withoutOperands(expression: Exclude<BoundExpression, { kind: OperandKin
     case 'conditional':
     case 'coalesce':
     case 'conditionalAccess':
-    case 'refConditional':
     case 'lambda':
     case 'constant':
     case 'default':
