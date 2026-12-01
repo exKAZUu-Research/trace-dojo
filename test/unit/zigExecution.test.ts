@@ -2136,6 +2136,17 @@ pub fn main() void {
   });
 });
 
+test('bounded C pointer slices can be used as ordinary slices and array pointers', () => {
+  const source = `const std = @import("std");
+fn show(p: [*c]const u8, first: usize, last: usize) void {
+    const window: []const u8 = p[first..last];
+    const prefix: *const [2]u8 = p[0..2];
+    std.debug.print("{s}|{s}", .{window, prefix});
+}
+pub fn main() void { show("abcd", 1, 3); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'bc|ab' });
+});
+
 test('an optional C pointer distinguishes a present null pointer from absence', () => {
   const program = `const std = @import("std");
 noinline fn asOptional(ptr: [*c]u8) ?[*c]u8 { return ptr; }

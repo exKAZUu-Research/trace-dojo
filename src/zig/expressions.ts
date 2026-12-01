@@ -1310,10 +1310,11 @@ export abstract class ExpressionCompiler extends SemaBase {
     }
     const resultLength = first !== undefined && last !== undefined ? last - first : undefined;
     const offset = byteOffset(start, sizeOf(child));
+    const sliceQualifiers = type.size === 'c' ? { allowZero: false } : undefined;
     const resultType =
       resultLength === undefined
-        ? projectedPointerType(type, 'slice', child, offset, { sentinel })
-        : projectedPointerType(type, 'one', arrayOf(resultLength, child, sentinel), offset);
+        ? projectedPointerType(type, 'slice', child, offset, { ...sliceQualifiers, sentinel })
+        : projectedPointerType(type, 'one', arrayOf(resultLength, child, sentinel), offset, sliceQualifiers);
     if (type.size === 'slice') this.checkMemoryHeader(operand, expression);
     if (resultLength !== undefined && (resultLength !== 0n || sentinel !== undefined))
       this.checkMemoryOperand(operand, expression);
