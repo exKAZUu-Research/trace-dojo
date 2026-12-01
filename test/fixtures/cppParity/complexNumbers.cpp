@@ -23,4 +23,6 @@ int main() {
   std::cout << r1 << r2 << "\n";
   std::complex<int> gi(2, 3);
   std::cout << gi * gi << "\n";
+  std::complex<double> w(0.5, -0.2);
+  std::cout << std::asin(w) << std::acos(w) << std::atan(w) << std::asinh(w) << std::acosh(w) << std::atanh(w) << "\n";
 }

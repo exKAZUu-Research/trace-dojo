@@ -24,6 +24,12 @@ export const COMPLEX: LibrarySource = {
     'sinh',
     'cosh',
     'tanh',
+    'asin',
+    'acos',
+    'atan',
+    'asinh',
+    'acosh',
+    'atanh',
     'literals',
     'complex_literals',
   ],
@@ -327,6 +333,44 @@ complex<T> cos(const complex<T>& x) {
 template <class T>
 complex<T> tan(const complex<T>& x) {
   complex<T> z = std::tanh(complex<T>(-x.imag(), x.real()));
+  return complex<T>(z.imag(), -z.real());
+}
+template <class T>
+complex<T> __sqr(const complex<T>& x) {
+  return complex<T>((x.real() - x.imag()) * (x.real() + x.imag()), T(2) * x.real() * x.imag());
+}
+template <class T>
+complex<T> asinh(const complex<T>& x) {
+  complex<T> z = std::log(x + std::sqrt(__sqr(x) + T(1)));
+  return complex<T>(std::copysign(z.real(), x.real()), std::copysign(z.imag(), x.imag()));
+}
+template <class T>
+complex<T> acosh(const complex<T>& x) {
+  complex<T> z = std::log(x + std::sqrt(__sqr(x) - T(1)));
+  return complex<T>(std::copysign(z.real(), T(0)), std::copysign(z.imag(), x.imag()));
+}
+template <class T>
+complex<T> atanh(const complex<T>& x) {
+  if (std::abs(x.real()) == T(1) && x.imag() == T(0))
+    return complex<T>(std::copysign(T(INFINITY), x.real()), std::copysign(T(0), x.imag()));
+  complex<T> z = std::log((T(1) + x) / (T(1) - x)) / T(2);
+  return complex<T>(std::copysign(z.real(), x.real()), std::copysign(z.imag(), x.imag()));
+}
+template <class T>
+complex<T> asin(const complex<T>& x) {
+  complex<T> z = std::asinh(complex<T>(-x.imag(), x.real()));
+  return complex<T>(z.imag(), -z.real());
+}
+template <class T>
+complex<T> acos(const complex<T>& x) {
+  if (x.real() == 0 && x.imag() == 0) return complex<T>(std::atan2(T(0), T(-0.)) / T(2), -x.imag());
+  complex<T> z = std::log(x + std::sqrt(__sqr(x) - T(1)));
+  if (std::signbit(x.imag())) return complex<T>(std::abs(z.imag()), std::abs(z.real()));
+  return complex<T>(std::abs(z.imag()), -std::abs(z.real()));
+}
+template <class T>
+complex<T> atan(const complex<T>& x) {
+  complex<T> z = std::atanh(complex<T>(-x.imag(), x.real()));
   return complex<T>(z.imag(), -z.real());
 }
 
