@@ -274,11 +274,15 @@ class MemoryStore implements ByteStore {
   }
 
   write(offset: number, data: string): void {
-    rt().spend(Math.ceil((data.length + 1) / 64));
+    const length = Math.max(this.data.length, offset + data.length);
+    rt().ensureStringFits(length);
+    rt().spend(Math.ceil((length - this.data.length + data.length + 1) / 64));
     this.data = spliced(this.data, offset, data);
   }
 
   truncate(length: number): void {
+    rt().ensureStringFits(length);
+    rt().spend(Math.ceil((Math.max(length - this.data.length, 0) + 1) / 64));
     this.data = resized(this.data, length);
   }
 }
