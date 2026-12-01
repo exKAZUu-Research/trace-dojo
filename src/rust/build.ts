@@ -9,7 +9,7 @@ import { Converter } from './convert';
 import { deepNormalize, normalize, setPseudoTypes, Unifier } from './infer';
 import { ItemCollector, Program, resolveImports } from './items';
 import { boundedType, intoIterItem, intoIterShape, iterationBound } from './iterTypes';
-import { withWrittenNames } from './macroHygiene';
+import { MacroNames } from './macroNames';
 import { boundsOf } from './methods';
 import { turtleImplSource } from './natives/core';
 import { parseRust, parseWith } from './parse';
@@ -44,13 +44,20 @@ function stdDeclarations(): Item[] {
 export interface BuiltProgram {
   program: Program;
   checker: Checker;
+  macroNames: MacroNames;
 }
 
 /** Parses, resolves, and type-checks a program with the standard library, throwing a `CompileError` for errors. */
 export function buildProgram(source: string, atomicRows: ReadonlySet<number> = new Set()): BuiltProgram {
+  const macroNames = new MacroNames(source);
   try {
     // A loan check can visit a loan at each CFG point, so it has a separate budget from the learner's run.
-    return typeCheck(source, atomicRows, new ExecutionBudget(LIMITS.maxMilliseconds, 32 * LIMITS.maxOperations));
+    return typeCheck(
+      source,
+      macroNames,
+      atomicRows,
+      new ExecutionBudget(LIMITS.maxMilliseconds, 32 * LIMITS.maxOperations)
+    );
   } catch (error) {
     if (error instanceof ExecutionLimitError) {
       throw new CompileError([{ row: 0, message: 'このプログラムは、Rust のコンパイル処理の上限を超えました。' }]);
@@ -59,20 +66,27 @@ export function buildProgram(source: string, atomicRows: ReadonlySet<number> = n
       throw new CompileError([{ row: 0, message: NESTING_TOO_DEEP }]);
     }
     // A diagnostic names a macro's own variable as the rule wrote it.
-    if (error instanceof CompileError && source.includes('macro_rules!')) {
-      throw new CompileError(error.diagnostics.map((each) => ({ ...each, message: withWrittenNames(each.message) })));
+    if (error instanceof CompileError) {
+      throw new CompileError(
+        error.diagnostics.map((each) => ({ ...each, message: macroNames.diagnostic(each.message) }))
+      );
     }
     throw error;
   }
 }
 
-function typeCheck(source: string, atomicRows: ReadonlySet<number>, budget: ExecutionBudget): BuiltProgram {
+function typeCheck(
+  source: string,
+  macroNames: MacroNames,
+  atomicRows: ReadonlySet<number>,
+  budget: ExecutionBudget
+): BuiltProgram {
   budget.spend(Math.ceil(source.length / 64));
   const program = new Program();
   const collector = new ItemCollector(program);
   // Declaring the standard library is the same work for every program, so its time is not the program's.
   budget.excludingTime(() => declareStd(program, collector));
-  const crate = parseRust(source, budget);
+  const crate = parseRust(source, budget, macroNames);
   collector.collectCrate(crate, program.root);
   collector.finish();
   resolveImports(program.root);
@@ -80,7 +94,7 @@ function typeCheck(source: string, atomicRows: ReadonlySet<number>, budget: Exec
   checker.checkProgram();
   evaluateConstants(checker, budget);
   budget.spend(0);
-  return { program, checker };
+  return { program, checker, macroNames };
 }
 
 function declareStd(program: Program, collector: ItemCollector): void {

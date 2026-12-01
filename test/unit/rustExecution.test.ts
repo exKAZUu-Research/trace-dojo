@@ -9044,6 +9044,15 @@ fn main() { let y: P = h(); println!("{} {} {}", f(P::new(1)).len(), y.x, string
   }
 });
 
+test('a shadowing macro can use the same string as literal data and a format string', () => {
+  const program = `macro_rules! print {
+    ($s:expr) => {{ std::println!("{}", $s); std::println!($s); }};
+}
+macro_rules! example { () => {{ let x = 7; print!("{x}"); }}; }
+fn main() { example!(); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '{x}\n7\n' });
+});
+
 test("a compile error in a rule's body names the body's row, and crate:: reaches only an exported macro", () => {
   const program = `macro_rules! show {
     () => {

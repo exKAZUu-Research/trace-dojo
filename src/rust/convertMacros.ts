@@ -16,7 +16,7 @@ import {
 } from './macroChecks';
 import { ExpansionRows, expansionText } from './macroExpansions';
 import { expand, MacroError, type MacroRule, parseParts, tokensOf } from './macroRules';
-import { concatPiece, fragmentLiteral, tokenText } from './macroText';
+import { concatPiece, fragmentLiteral, stringifyInput, tokenText } from './macroText';
 import { isStdMacroPath } from './stdNames';
 
 const MAX_MACRO_DEPTH = 128;
@@ -72,7 +72,7 @@ export abstract class MacroConverter extends PatternConverter {
           return {
             matcher: parseParts(tokensOf(this.field(rule, 'left')), true),
             transcriber: parseParts(
-              tokensOf(this.field(rule, 'right'), (token) => this.span(token)),
+              tokensOf(this.field(rule, 'right'), (token) => this.expansionRows.tokenOrigin(token, this.span(token))),
               false
             ),
           };
@@ -130,13 +130,13 @@ export abstract class MacroConverter extends PatternConverter {
       (name === path ? this.unqualifiedMacro(name) : this.exportedMacros.get(name)) ?? missingMacro(path, span);
     if (this.macros.depth >= MAX_MACRO_DEPTH)
       syntaxError(span, `マクロ ${name}! の展開が深すぎます（再帰の上限を超えました）。`);
+    const number = ++this.macros.expansions;
     let expansion: ReturnType<typeof expansionText>;
     try {
       expansion = expansionText(
-        expand(rules, tree ? tokensOf(tree, (token) => this.span(token)) : [], {
+        expand(rules, tree ? tokensOf(tree, (token) => this.expansionRows.tokenOrigin(token, this.span(token))) : [], {
           name,
-          expansion: ++this.macros.expansions,
-          lookup: (called) => this.unqualifiedMacro(called),
+          alias: (local) => this.macroNames.alias(local, number),
           check: (fragment, tokens) => checkFragment(this.reparse, fragment, tokens),
           budget: this.budget,
         }),
@@ -288,8 +288,7 @@ export abstract class MacroConverter extends PatternConverter {
         return { kind: 'str', value: ['main', ...this.modulePath].join('::'), span };
       }
       case 'stringify': {
-        const inner = tree ? tree.children.slice(1, -1).filter((child) => !isComment(child)) : [];
-        return { kind: 'str', value: tokenText(inner), span };
+        return { kind: 'str', value: stringifyInput(tree, this.macroNames, !!this.expansionSite, this.budget), span };
       }
       case 'concat': {
         return { kind: 'str', value: this.concatMacro(tree), span };
@@ -393,7 +392,7 @@ export abstract class MacroConverter extends PatternConverter {
         return {
           kind: 'dbg',
           args: args.map((arg) => this.expr(arg)),
-          texts: args.map((arg) => tokenText([arg])),
+          texts: args.map((arg) => tokenText([arg], this.macroNames)),
         };
       }
       default: {
@@ -433,7 +432,7 @@ export abstract class MacroConverter extends PatternConverter {
     return {
       kind: 'assert',
       cond: this.expr(cond),
-      text: tokenText([cond], true),
+      text: tokenText([cond], this.macroNames, true),
       format: this.optionalFormatArgs(rest, span, name),
     };
   }
@@ -605,8 +604,9 @@ export abstract class MacroConverter extends PatternConverter {
   }
 
   private formatString(formatNode: Node, argCount: number, span: Span, macroName: string): string {
+    const literal = this.expansionRows.formatText(formatNode) ?? formatNode.text;
     if (formatNode.type === 'raw_string_literal') {
-      const raw = parseRawStringLiteral(formatNode.text);
+      const raw = parseRawStringLiteral(literal);
       if (raw && !raw.prefix) return raw.body;
     }
     // A macro that makes a string literal (`concat!("a", "{}")`, a program's own `wrap!("{}")`) gives the format string.
@@ -620,7 +620,7 @@ export abstract class MacroConverter extends PatternConverter {
       }
       syntaxError(this.span(formatNode), `${macroName}! の最初の引数は、書式の文字列（"..."）にしてください。`);
     }
-    const text = parseStringLiteral(formatNode.text);
+    const text = parseStringLiteral(literal);
     if (text === undefined) syntaxError(this.span(formatNode), '文字列の書き方に誤りがあります。');
     return text;
   }

@@ -6,6 +6,7 @@ import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAn
 import { assertNestingDepth, findSyntaxErrors, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { Crate } from './ast';
 import { Converter } from './convert';
+import type { MacroNames } from './macroNames';
 
 const parser = await loadParser('@willbooster/tree-sitter-rust/tree-sitter-rust.wasm');
 
@@ -17,14 +18,14 @@ const MISSING_TOKEN_NAMES = {
 };
 
 /** Parses a crate's single source file, throwing a `CompileError` for invalid or unsupported syntax. */
-export function parseRust(source: string, budget: ExecutionBudget): Crate {
+export function parseRust(source: string, budget: ExecutionBudget, macroNames: MacroNames): Crate {
   return parseWith(source, (root, reparseTokens) => {
     const reparseMacro: typeof reparse = (text, convert, mode) => {
       budget.spend(Math.ceil(text.length / 64));
       if (mode === 'probe') return probeSyntax(text, convert, () => budget.spend());
       return reparseTokens(text, convert);
     };
-    return new Converter(source, reparseMacro, false, budget).convertCrate(root);
+    return new Converter(source, reparseMacro, false, budget, macroNames).convertCrate(root);
   });
 }
 

@@ -6,33 +6,13 @@ import { isStringLiteral, type Token } from './macroRules';
  * in scope, so that they neither see nor hide the caller's variables of the same name, as rustc's hygiene keeps them
  * apart.
  */
-export function hygienic(
-  tokens: Token[],
-  expansion: number,
-  formatsInput: (macro: string) => boolean,
-  budget?: ExecutionBudget
-): Token[] {
-  return renamed(tokens, new Map(), { suffix: `__hyg${expansion}`, formatsInput, budget });
+export function hygienic(tokens: Token[], alias: (name: string) => string, budget?: ExecutionBudget): Token[] {
+  return renamed(tokens, new Map(), { alias, budget });
 }
 
-/**
- * How an expansion renames: the suffix of its variables, and which macros pass their input on to a format string, so
- * that a string literal of the rule given to one has its inline arguments (`{x}`) renamed.
- */
 interface Hygiene {
   budget?: ExecutionBudget;
-  suffix: string;
-  formatsInput: (macro: string) => boolean;
-}
-
-/** A variable's name as the rule wrote it, before `hygienic` renamed it, as `stringify!`, `assert!` and the trace show it. */
-export function writtenName(name: string): string {
-  return name.replace(/__hyg\d+$/, '');
-}
-
-/** A message with each variable `hygienic` renamed named as the rule wrote it. */
-export function withWrittenNames(message: string): string {
-  return message.replaceAll(/(?<=[\p{L}\p{N}_])__hyg\d+(?![\p{L}\p{N}_])/gu, '');
+  alias: (name: string) => string;
 }
 
 /** How many of the rule's own bindings of each name are in scope at a point of its code. */
@@ -234,32 +214,10 @@ function addPatternBinders(tokens: Token[], binders: Set<string>, budget?: Execu
   }
 }
 
-/** Whether a macro takes a format string. */
-export function isFormatMacro(name: string): boolean {
-  return FORMAT_MACROS.has(name);
-}
-
-/** The macros with a format string, by the argument it is: after `write!`'s target and `assert!`'s condition. */
-const FORMAT_MACROS = new Map([
-  ['format', 0],
-  ['print', 0],
-  ['println', 0],
-  ['eprint', 0],
-  ['eprintln', 0],
-  ['panic', 0],
-  ['format_args', 0],
-  ['write', 1],
-  ['writeln', 1],
-  ['assert', 1],
-  ['assert_eq', 2],
-  ['assert_ne', 2],
-]);
-
 /**
  * Renames the rule's variables (`x` to `x__hyg2`) where its code uses them in their scope: not as fields, paths, or
- * macros, not as a struct expression's field name (whose shorthand `S { x }` becomes `S { x: x__hyg2 }`), and in a
- * string literal only where it is a format string, here or in a macro it is passed to, whose inline arguments (`{x}`)
- * name variables.
+ * macros, or as a struct expression's field name. Format captures keep their hygienic spelling alongside the literal
+ * until a resolved formatting macro consumes it.
  */
 function renamed(tokens: Token[], outer: Visible, hygiene: Hygiene, context?: GroupContext): Token[] {
   hygiene.budget?.spend(outer.size + tokens.length);
@@ -269,20 +227,25 @@ function renamed(tokens: Token[], outer: Visible, hygiene: Hygiene, context?: Gr
     context === 'match' ? [...bindings, ...armBindings(tokens, hygiene.budget)] : bindings,
     hygiene.budget
   );
-  const formatIndex = formatPosition(tokens, context);
   const out: Token[] = [];
   for (const [index, token] of tokens.entries()) {
     for (const { name, delta } of changes.get(index) ?? []) visible.set(name, (visible.get(name) ?? 0) + delta);
-    const formatString = index === formatIndex;
     if (token.kind === 'group') {
       const inner = matchBodies.has(index) ? 'match' : groupContext(tokens, index, hygiene);
       out.push({ ...token, tokens: renamed(token.tokens, visible, hygiene, inner) });
     } else if (!token.fromRule) out.push(token);
-    else if (formatString) out.push({ ...token, text: renamedFormat(token.text, visible, hygiene.suffix) });
-    else if (isStringLiteral(token.type)) out.push(token);
-    else out.push(...renamedLeaf(tokens, index, visible, hygiene.suffix, context === 'struct'));
+    else if (isStringLiteral(token.type)) out.push(formatOrigin(token, visible, hygiene));
+    else out.push(...renamedLeaf(tokens, index, visible, hygiene.alias, context === 'struct'));
   }
   return out;
+}
+
+function formatOrigin(token: Extract<Token, { kind: 'leaf' }>, visible: Visible, hygiene: Hygiene): Token {
+  if (!token.at) return token;
+  const literal = token.at.formatText ?? token.text;
+  hygiene.budget?.spend(literal.length);
+  const formatText = renamedFormat(literal, visible, hygiene.alias);
+  return formatText === token.text ? token : { ...token, at: { ...token.at, formatText } };
 }
 
 function scopeChanges(bindings: Binding[], budget?: ExecutionBudget): Map<number, { name: string; delta: number }[]> {
@@ -301,66 +264,14 @@ function scopeChanges(bindings: Binding[], budget?: ExecutionBudget): Map<number
   return changes;
 }
 
-function formatPosition(tokens: Token[], context?: GroupContext): number {
-  if (typeof context === 'number') return formatStringIndex(tokens, context);
-  return context === 'forwarded' ? firstString(tokens) : -1;
-}
-
-/** The first string literal of a macro's input, which another macro it is passed to may take as its format string. */
-function firstString(tokens: Token[]): number {
-  return tokens.findIndex((token) => token.kind === 'leaf' && isStringLiteral(token.type));
-}
-
-/**
- * Where a format macro's format string is: the first string literal of the argument at `position` (after `write!`'s
- * target and `assert!`'s condition), or -1.
- */
-function formatStringIndex(tokens: Token[], position: number): number {
-  const separators = argumentSeparators(tokens);
-  let argument = 0;
-  for (const [index, token] of tokens.entries()) {
-    if (separators.has(index)) argument++;
-    else if (argument === position && token.kind === 'leaf' && isStringLiteral(token.type)) return index;
-  }
-  return -1;
-}
-
-const ANGLE_CLOSES = new Map([
-  ['>', 1],
-  ['>>', 2],
-]);
-
-/**
- * The commas that separate a macro's arguments: those outside a turbofish (`f::<A, B>()`) and a closure's parameters
- * (`|a, b|`), which are not token groups.
- */
-function argumentSeparators(tokens: Token[]): Set<number> {
-  const separators = new Set<number>();
-  let angles = 0;
-  let inParams = false;
-  for (const [index, token] of tokens.entries()) {
-    const text = leafText(token);
-    if (inParams) inParams = text !== '|';
-    else if (text === '<' && (angles > 0 || leafText(tokens[index - 1]) === '::')) angles++;
-    else if (angles > 0) angles = Math.max(0, angles - (ANGLE_CLOSES.get(text ?? '') ?? 0));
-    else if (text === ',') separators.add(index);
-    else inParams = opensClosure(tokens, 0, index);
-  }
-  return separators;
-}
-
-/**
- * What a group is: a struct's fields, a `match`'s arms, a format macro's arguments, by its format string's place, or
- * the input of a macro that passes it on to a format string (`say!("{x}")`).
- */
-type GroupContext = 'struct' | 'match' | 'forwarded' | number;
+type GroupContext = 'struct' | 'match';
 
 /**
  * A format string with its inline arguments (`{t}`, `{t:>3}`) and its width and precision arguments (`{:w$.p$}`)
  * renamed where they name the rule's variables.
  */
-function renamedFormat(text: string, visible: Visible, suffix: string): string {
-  const rename = (name: string): string => ((visible.get(name) ?? 0) > 0 ? `${name}${suffix}` : name);
+function renamedFormat(text: string, visible: Visible, alias: (name: string) => string): string {
+  const rename = (name: string): string => ((visible.get(name) ?? 0) > 0 ? alias(name) : name);
   return text.replaceAll(/\{\{|\{([^{}]*)\}/gu, (whole, inner: string | undefined) => {
     if (inner === undefined) return whole;
     const [argument, ...spec] = inner.split(':');
@@ -373,7 +284,13 @@ function renamedFormat(text: string, visible: Visible, suffix: string): string {
 }
 
 /** A leaf, renamed where it is one of the rule's variables; in a struct's fields, a field name stays as it is. */
-function renamedLeaf(tokens: Token[], index: number, visible: Visible, suffix: string, inStruct: boolean): Token[] {
+function renamedLeaf(
+  tokens: Token[],
+  index: number,
+  visible: Visible,
+  alias: (name: string) => string,
+  inStruct: boolean
+): Token[] {
   const token = tokens[index] as Token & { kind: 'leaf' };
   const before = leafText(tokens[index - 1]);
   const after = leafText(tokens[index + 1]);
@@ -382,7 +299,7 @@ function renamedLeaf(tokens: Token[], index: number, visible: Visible, suffix: s
   if (!isVariable) return [token];
   const fieldPlace = inStruct && (index === 0 || before === ',');
   if (fieldPlace && after === ':') return [token];
-  const variable = { ...token, text: `${token.text}${suffix}` };
+  const variable = { ...token, text: alias(token.text) };
   if (fieldPlace && (after === ',' || after === undefined)) {
     return [token, { kind: 'leaf', text: ':', type: ':', fromRule: true }, variable];
   }
@@ -404,9 +321,7 @@ function groupContext(tokens: Token[], index: number, hygiene: Hygiene): GroupCo
   ) {
     return 'struct';
   }
-  if (before !== '!') return undefined;
-  const macro = leafText(tokens[index - 2]) ?? '';
-  return FORMAT_MACROS.get(macro) ?? (hygiene.formatsInput(macro) ? 'forwarded' : undefined);
+  return undefined;
 }
 
 /**

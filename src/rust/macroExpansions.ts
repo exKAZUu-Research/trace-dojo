@@ -2,7 +2,7 @@ import type { Node, Tree } from '@willbooster/web-tree-sitter';
 
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Span } from './ast';
-import { type Token, type TokenPlace, tokenText } from './macroRules';
+import { type Token, type TokenOrigin, type TokenPlace, tokenText } from './macroRules';
 import { chargeTokens } from './macroStringify';
 
 /**
@@ -45,13 +45,30 @@ export class ExpansionRows {
    * an expansion the tree is in.
    */
   convertingFrom<T>(tree: Node, convert: (root: Node) => T): (root: Node) => T {
-    return this.convertingIn(this.expansions.get(tree.tree), convert);
+    const expansion = this.expansions.get(tree.tree);
+    if (!expansion) return convert;
+    const { row, column } = tree.startPosition;
+    return this.convertingIn({ ...expansion, base: expansion.base + row + column - tree.startIndex }, convert);
   }
 
   /** The row that a compile error at a node of an expansion names, if the node is in one. */
   row(node: Node): number | undefined {
     const expansion = this.expansions.get(node.tree);
-    return expansion && expansionRow(expansion, node.startIndex);
+    if (!expansion) return undefined;
+    const at = placeAt(expansion, node.startIndex)?.at;
+    return at?.errorRow ?? at?.row ?? expansion.errorRow;
+  }
+
+  tokenOrigin(node: Node, at: Span): TokenOrigin {
+    const formatText = this.formatText(node);
+    return formatText === undefined ? at : { ...at, formatText };
+  }
+
+  formatText(node: Node): string | undefined {
+    const expansion = this.expansions.get(node.tree);
+    if (!expansion) return undefined;
+    const place = placeAt(expansion, node.startIndex);
+    return place?.offset === node.startIndex - expansion.base ? place.at.formatText : undefined;
   }
 
   private convertingIn<T>(expansion: Expansion | undefined, convert: (root: Node) => T): (root: Node) => T {
@@ -66,7 +83,7 @@ export class ExpansionRows {
  * The row that a compile error at `index` of an expansion names: that of the first token from there, as a node that
  * starts at delimiters the expansion adds starts with the token after them.
  */
-function expansionRow(expansion: Expansion, index: number): number {
+function placeAt(expansion: Expansion, index: number): TokenPlace | undefined {
   const offset = index - expansion.base;
   const { places } = expansion;
   let low = 0;
@@ -76,6 +93,5 @@ function expansionRow(expansion: Expansion, index: number): number {
     if (places[middle].offset < offset) low = middle + 1;
     else high = middle;
   }
-  const at = places[low]?.at;
-  return at ? (at.errorRow ?? at.row) : expansion.errorRow;
+  return places[low];
 }

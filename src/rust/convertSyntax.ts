@@ -5,6 +5,7 @@ import { CompileError } from '../interpreter/diagnostics';
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Attributes, Block, Expr, Item, PathAst, Pattern, Span, TypeAst } from './ast';
 import { AttributeReader } from './convertAttributes';
+import { MacroNames } from './macroNames';
 
 /** Reparses the tokens of a macro's arguments as Rust code, keeping their rows and columns. */
 export type Reparse = (text: string, convert: (root: Node) => unknown, mode?: 'probe') => unknown;
@@ -38,7 +39,8 @@ export abstract class SyntaxConverter {
     protected readonly reparse: Reparse,
     /** Whether the source is the standard library's declarations, which may leave out bodies and values. */
     protected readonly isStd = false,
-    protected readonly budget?: ExecutionBudget
+    protected readonly budget?: ExecutionBudget,
+    protected readonly macroNames = new MacroNames(source)
   ) {
     for (const [row, line] of source.split('\n').entries()) {
       if (/[\t\u0080-\uFFFF]/.test(line)) this.columns.set(row, measureColumns(line));

@@ -11,7 +11,7 @@ import { displayFloat } from './floatFormat';
 import { DEFAULT_SPEC, Formatter } from './fmt';
 import { normalize } from './infer';
 import { fieldTypes } from './interpreter';
-import { writtenName } from './macroHygiene';
+import type { MacroNames } from './macroNames';
 import { type Frame, MOVED, Runtime, UNASSIGNED } from './runtime';
 import { concreteType } from './runtimeTypes';
 import { shallow, type Type } from './types';
@@ -38,6 +38,7 @@ import {
 /** The cost of a node in the trace, as the C++ recorder counts it. */
 const NODE_COST = 32;
 
+// code-gauge-allow duplicateLines -- Each language connects its runtime and variable snapshots to the shared TraceRecorder.
 export function traceRustProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const built = buildProgram(program, new Set(trace.atomicAnnotations.keys()));
   const runtime = new Runtime(input);
@@ -48,7 +49,7 @@ export function traceRustProgram(program: string, trace: TraceOptions, input?: P
   };
   const recorder = new TraceRecorder(runtime, {
     isAtomic: (frame) => frame.info.isAtomic,
-    variablesOf: snapshotOf,
+    variablesOf: (frame) => snapshotOf(frame, built.macroNames),
     recordItem: (item) => {
       charge(item.board.length + NODE_COST * (item.callLines.length + item.turtles.length * 4 + 1));
       charge(traceCost(item.vars) + traceCost(item.referenceVars));
@@ -59,7 +60,7 @@ export function traceRustProgram(program: string, trace: TraceOptions, input?: P
   let finalVars: TraceItemVariable = {};
   // A model program may end with a panic to show how one stops the program.
   const run = runProgram(runtime, built, true, (frame) => {
-    finalVars = snapshotOf(frame).vars;
+    finalVars = snapshotOf(frame, built.macroNames).vars;
   });
   charge(traceCost(finalVars));
   return { traceItems: recorder.traceItems, finalVars, ...run };
@@ -69,14 +70,14 @@ export function traceRustProgram(program: string, trace: TraceOptions, input?: P
  * A frame's variables, stopping once one snapshot alone exceeds the trace budget: references shared across arrays
  * expand into far more nodes than the run allocates, so the snapshot must stop before it is built in full.
  */
-function snapshotOf(frame: Frame): TraceVariables {
+function snapshotOf(frame: Frame, names: MacroNames): TraceVariables {
   let remaining = LIMITS.maxTraceSize;
   chargeSnapshot = (cost) => {
     remaining -= cost;
     if (remaining < 0) throw new ExecutionLimitError('trace');
   };
   try {
-    return variablesOf(frame);
+    return variablesOf(frame, names);
   } finally {
     chargeSnapshot = undefined;
   }
@@ -97,7 +98,7 @@ function traceCost(data: unknown): number {
  * The variables a frame shows: its locals in scope, then the variables a closure captured. `self`'s fields show as
  * `self.x`, as Java's `this.x`.
  */
-function variablesOf(frame: Frame): TraceVariables {
+function variablesOf(frame: Frame, names: MacroNames): TraceVariables {
   const variables: TraceVariables = { vars: {}, referenceVars: {} };
   const shown = new Set<string>();
   let receiver: { stored: Value; type: Type } | undefined;
@@ -109,7 +110,7 @@ function variablesOf(frame: Frame): TraceVariables {
       receiver = { stored, type };
       continue;
     }
-    const name = writtenName(local.name);
+    const name = names.written(local.name);
     if (shown.has(name)) {
       delete variables.vars[name];
       delete variables.referenceVars[name];
@@ -118,7 +119,7 @@ function variablesOf(frame: Frame): TraceVariables {
     addVariable(variables, name, stored, type);
   }
   for (const [index, capture] of frame.info.captures.entries()) {
-    const name = writtenName(capture.name);
+    const name = names.written(capture.name);
     if (shown.has(name)) continue;
     const place = frame.captures[index];
     if (!place) continue;

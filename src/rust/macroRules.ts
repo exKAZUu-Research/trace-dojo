@@ -3,19 +3,15 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Span } from './ast';
 import { INNER_ATTRIBUTE_PLACE, innerDocText, rejectAttributeDocComments } from './convertAttributes';
-import { hygienic, isFormatMacro, leafText, opensClosure } from './macroHygiene';
-import {
-  barePath,
-  barePathTokens,
-  beginsItem,
-  endsStatement,
-  isPathStart,
-  isPlainPathType,
-  itemEnd,
-  matchLiteral,
-  mergedLifetime,
-} from './macroItems';
-import { chargeTokens, stringified } from './macroStringify';
+import { matchFragment } from './macroFragments';
+import { hygienic, leafText } from './macroHygiene';
+import { barePath, barePathTokens, endsStatement, isPlainPathType, mergedLifetime } from './macroItems';
+import { chargeTokens } from './macroStringify';
+
+export interface TokenOrigin extends Span {
+  /** The literal with hygienic format captures, used only if the resolved macro consumes it as a format string. */
+  formatText?: string;
+}
 
 /**
  * A token of a macro's input or rules: a single token, or a group in delimiters with the tokens inside. `spaced` tells
@@ -23,7 +19,7 @@ import { chargeTokens, stringified } from './macroStringify';
  * `at` is where a token written in the program stands.
  */
 export type Token =
-  | { kind: 'leaf'; text: string; type: string; spaced?: boolean; fromRule?: true; at?: Span }
+  | { kind: 'leaf'; text: string; type: string; spaced?: boolean; fromRule?: true; at?: TokenOrigin }
   | {
       kind: 'group';
       open: string;
@@ -42,7 +38,7 @@ export type Token =
       path?: true | 'type';
     };
 
-type Part =
+export type Part =
   | { kind: 'token'; token: Token & { kind: 'leaf' } }
   | { kind: 'group'; open: string; close: string; parts: Part[]; spaced?: boolean; closeSpaced?: boolean }
   | { kind: 'var'; name: string; fragment: string | undefined }
@@ -77,11 +73,11 @@ const DOC_ATTRIBUTE_START = [
 /** The tokens of a token tree, inside its outer delimiters, grouped by the delimiters within. */
 // code-gauge-allow functionCognitiveComplexity -- Recovers lifetimes and repetition separators that tree-sitter splits or leaves out.
 // code-gauge-allow functionNcss -- One walk recovers lifetimes and repetition separators; splitting it would only pass its state around.
-export function tokensOf(tree: Node, spanOf?: (node: Node) => Span): Token[] {
+export function tokensOf(tree: Node, spanOf?: (node: Node) => TokenOrigin): Token[] {
   rejectAttributeDocComments(tree);
   const leaves: (Token & { kind: 'leaf' })[] = [];
   let lastEnd: number | undefined;
-  const push = (text: string, type: string, start: number, end: number, at?: Span): void => {
+  const push = (text: string, type: string, start: number, end: number, at?: TokenOrigin): void => {
     leaves.push({ kind: 'leaf', text, type, spaced: lastEnd !== undefined && start > lastEnd, at });
     lastEnd = end;
   };
@@ -226,24 +222,9 @@ const FRAGMENTS = new Set([
   'meta',
 ]);
 
-/** What may follow each kind of fragment, where rustc ends the fragment. */
-const STOPS: Record<string, ReadonlySet<string>> = {
-  expr: new Set([',', ';', '=>']),
-  expr_2021: new Set([',', ';', '=>']),
-  stmt: new Set([',', ';', '=>']),
-  ty: new Set([',', ';', '=>', '=', '|', '{', '[', ':', '>', 'as', 'where']),
-  path: new Set([',', ';', '=>', '=', '|', '{', '[', ':', '>', 'as', 'where']),
-  pat: new Set([',', '=>', '=', 'if', 'in']),
-  pat_param: new Set([',', '=>', '=', '|', 'if', 'in']),
-  item: new Set<string>(),
-  vis: new Set([',']),
-  meta: new Set([',', ';']),
-};
-
 interface ExpansionContext {
   name: string;
-  expansion: number;
-  lookup: (name: string) => MacroRule[] | undefined;
+  alias: (name: string) => string;
   check: CheckFragment;
   budget?: ExecutionBudget;
 }
@@ -252,57 +233,20 @@ interface ExpansionContext {
  * Expands an invocation with the first rule whose matcher matches its tokens, giving the tokens of the result; the
  * rule's own variables take the number of the expansion in the program.
  */
-export function expand(
-  rules: MacroRule[],
-  input: Token[],
-  { name, expansion, lookup, check, budget }: ExpansionContext
-): Token[] {
+export function expand(rules: MacroRule[], input: Token[], context: ExpansionContext): Token[] {
+  const { name, alias, budget } = context;
   for (const rule of rules) {
+    budget?.spend();
     const bindings = new Map<string, Binding>();
-    if (matchParts(rule.matcher, input, 0, bindings, check) === input.length) {
+    if (matchParts(rule.matcher, input, 0, bindings, context) === input.length) {
       const output = transcribe(rule.transcriber, bindings, budget);
       if (output.some((token, index) => leafText(token) === '#' && leafText(output[index + 1]) === '!')) {
         throw new MacroError(INNER_ATTRIBUTE_PLACE);
       }
-      return hygienic(output, expansion, formatMacroLookup(lookup, budget), budget);
+      return hygienic(output, alias, budget);
     }
   }
   throw new MacroError(`マクロ ${name}! の規則に、この書き方に合うものがありません。`);
-}
-
-/** Whether a macro can forward its input to a formatting macro through the current rules. */
-function formatMacroLookup(lookup: ExpansionContext['lookup'], budget?: ExecutionBudget): (name: string) => boolean {
-  const cache = new Map<string, boolean>();
-  return (name) => {
-    const cached = cache.get(name);
-    if (cached !== undefined) return cached;
-    const seen = new Set<string>();
-    const pending = [name];
-    while (pending.length > 0) {
-      budget?.spend();
-      const macro = pending.pop()!;
-      if (isFormatMacro(macro)) {
-        cache.set(name, true);
-        return true;
-      }
-      if (seen.has(macro)) continue;
-      seen.add(macro);
-      for (const rule of lookup(macro) ?? []) addInvokedMacros(rule.transcriber, pending, budget);
-    }
-    cache.set(name, false);
-    return false;
-  };
-}
-
-function addInvokedMacros(parts: Part[], pending: string[], budget?: ExecutionBudget): void {
-  budget?.spend(1 + parts.length);
-  for (const [index, part] of parts.entries()) {
-    if (part.kind === 'group' || part.kind === 'rep') addInvokedMacros(part.parts, pending, budget);
-    else {
-      const before = parts[index - 1];
-      if (part.kind === 'token' && part.token.text === '!' && before?.kind === 'token') pending.push(before.token.text);
-    }
-  }
 }
 
 /** Matches parts against tokens from `start`, binding variables, and gives the position after them, or -1. */
@@ -311,11 +255,12 @@ function matchParts(
   tokens: Token[],
   start: number,
   bindings: Map<string, Binding>,
-  check: CheckFragment
+  context: ExpansionContext
 ): number {
   let position = start;
   for (const [index, part] of parts.entries()) {
-    position = matchPart(part, parts[index + 1], tokens, position, bindings, check);
+    context.budget?.spend();
+    position = matchPart(part, parts[index + 1], tokens, position, bindings, context);
     if (position < 0) return -1;
   }
   return position;
@@ -327,28 +272,31 @@ function matchPart(
   tokens: Token[],
   position: number,
   bindings: Map<string, Binding>,
-  check: CheckFragment
+  context: ExpansionContext
 ): number {
   const token = tokens[position];
+  if (token?.kind === 'leaf') context.budget?.spend(token.text.length);
   switch (part.kind) {
     case 'token': {
       return token?.kind === 'leaf' && token.text === part.token.text ? position + 1 : -1;
     }
     case 'group': {
       if (token?.kind !== 'group' || token.open !== part.open) return -1;
-      return matchParts(part.parts, token.tokens, 0, bindings, check) === token.tokens.length ? position + 1 : -1;
+      return matchParts(part.parts, token.tokens, 0, bindings, context) === token.tokens.length ? position + 1 : -1;
     }
     case 'var': {
       const fragment = part.fragment ?? 'tt';
-      const end = matchFragment(fragment, tokens, position, following);
+      const end = matchFragment(fragment, tokens, position, following, context.budget);
       if (end < 0) return -1;
+      context.budget?.spend(end - position);
       const captured = tokens.slice(position, end);
-      if (!check(fragment, captured)) return -1;
+      chargeTokens(captured, context.budget);
+      if (!context.check(fragment, captured)) return -1;
       bindings.set(part.name, { kind: 'one', tokens: captured, fragment });
       return end;
     }
     case 'rep': {
-      return matchRepetition(part, tokens, position, bindings, check);
+      return matchRepetition(part, tokens, position, bindings, context);
     }
   }
 }
@@ -359,11 +307,12 @@ function matchRepetition(
   tokens: Token[],
   start: number,
   bindings: Map<string, Binding>,
-  check: CheckFragment
+  context: ExpansionContext
 ): number {
   const rounds: Map<string, Binding>[] = [];
   let position = start;
   for (;;) {
+    context.budget?.spend();
     let cursor = position;
     if (rounds.length > 0 && part.separator !== undefined) {
       const separator = tokens[cursor];
@@ -371,114 +320,28 @@ function matchRepetition(
       cursor++;
     }
     const round = new Map<string, Binding>();
-    const end = matchParts(part.parts, tokens, cursor, round, check);
+    const end = matchParts(part.parts, tokens, cursor, round, context);
     if (end < 0 || end === cursor) break;
     rounds.push(round);
     position = end;
     if (part.op === '?') break;
   }
   if (part.op === '+' && rounds.length === 0) return -1;
-  for (const name of variablesIn(part.parts)) bindings.set(name, { kind: 'rep', rounds });
+  for (const name of variablesIn(part.parts, context.budget)) bindings.set(name, { kind: 'rep', rounds });
   return position;
 }
 
-function variablesIn(parts: Part[]): string[] {
-  return parts.flatMap((part) => {
-    if (part.kind === 'var') return [part.name];
-    if (part.kind === 'group' || part.kind === 'rep') return variablesIn(part.parts);
-    return [];
-  });
-}
-
-const SINGLE_TOKEN_FRAGMENTS: Record<string, (token: Token) => boolean> = {
-  tt: () => true,
-  ident: (token) => token.kind === 'leaf' && /^(?:r#)?[\p{L}_][\p{L}\p{N}_]*$/u.test(token.text) && token.text !== '_',
-  lifetime: (token) => token.kind === 'leaf' && token.type === 'lifetime',
-  block: (token) => token.kind === 'group' && token.open === '{',
-};
-
-/** Where a fragment that starts at `start` ends, or -1 if none does. */
-function matchFragment(fragment: string, tokens: Token[], start: number, following: Part | undefined): number {
-  const token = tokens[start];
-  if (fragment === 'literal') return matchLiteral(tokens, start);
-  const single = SINGLE_TOKEN_FRAGMENTS[fragment] as ((token: Token) => boolean) | undefined;
-  if (single) return token && single(token) ? start + 1 : -1;
-  // rustc tells from the first token whether an item or a meta can begin, and tries the next rule when neither can.
-  if (fragment === 'item') return beginsItem(tokens, start) ? itemEnd(tokens, start) : -1;
-  const first = leafText(token);
-  if (fragment === 'expr_2021' && (first === 'const' || first === '_')) return -1;
-  const begins = fragment !== 'meta' || isPathStart(first);
-  return begins ? matchUntilStop(fragment, tokens, start, following) : -1;
-}
-
-/**
- * A fragment of several tokens (`expr`, `ty`, `pat`, ...), which runs up to a token that may follow it. A stop counts
- * only outside generic arguments (`Vec<i32>`, `HashMap<K, V>`, `f::<T>`) and a closure's parameters (`|a, b|`).
- */
-function matchUntilStop(fragment: string, tokens: Token[], start: number, following: Part | undefined): number {
-  if (fragment === 'vis') return visEnd(tokens, start);
-  const stops = new Set<string>(STOPS[fragment]);
-  if (following?.kind === 'token') stops.add(following.token.text);
-  if (following?.kind === 'rep' && following.separator) stops.add(following.separator);
-  const types = fragment === 'ty' || fragment === 'path';
-  let depth = 0;
-  let end = start;
-  while (end < tokens.length && !(depth === 0 && stopsAt(tokens, start, end, stops, types))) {
-    if (EXPRESSIONS.has(fragment) && opensClosure(tokens, start, end)) {
-      end = closureParamsEnd(tokens, end);
-      continue;
+function variablesIn(parts: Part[], budget?: ExecutionBudget): string[] {
+  const names: string[] = [];
+  const visit = (group: Part[]): void => {
+    budget?.spend(1 + group.length);
+    for (const part of group) {
+      if (part.kind === 'var') names.push(part.name);
+      else if (part.kind === 'group' || part.kind === 'rep') visit(part.parts);
     }
-    // In an expression, `<` opens generic arguments after `::`, and any `<` within those does (`::<Vec<i32>, E>`).
-    const opens = types || depth > 0 || leafText(tokens[end - 1]) === '::';
-    depth = Math.max(0, depth + angleChange(leafText(tokens[end]), opens, depth));
-    end++;
-  }
-  return end > start ? end : -1;
-}
-
-function stopsAt(tokens: Token[], start: number, index: number, stops: ReadonlySet<string>, types: boolean): boolean {
-  if (!stops.has(stopText(tokens[index], index > start) ?? '')) return false;
-  // A type goes on into a bracket group after `&`, `*const` or `dyn` (`&[u8]`), ending only after a complete type.
-  return !types || tokens[index].kind !== 'group' || endsType(tokens, index - 1);
-}
-
-/**
- * Whether a type can end with the token at `index`: a name (not `dyn`, `impl`, `mut` or `const`), `>`, a bracket group,
- * or a lifetime bound after `+` (`dyn Debug + 'static`), unlike the lifetime of a reference (`&'a [u8]`).
- */
-function endsType(tokens: Token[], index: number): boolean {
-  const token = tokens[index];
-  if (token?.kind === 'group') return true;
-  if (token?.kind === 'leaf' && token.type === 'lifetime') return leafText(tokens[index - 1]) === '+';
-  const text = leafText(token);
-  return text === '>' || (isPathStart(text) && text !== '::' && !['dyn', 'impl', 'mut', 'const'].includes(text!));
-}
-
-/** A visibility: `pub`, `pub(..)`, or nothing, which a `vis` fragment may also match. */
-function visEnd(tokens: Token[], start: number): number {
-  if (leafText(tokens[start]) !== 'pub') return start;
-  const next = tokens[start + 1];
-  return next?.kind === 'group' && next.open === '(' ? start + 2 : start + 1;
-}
-
-const EXPRESSIONS = new Set(['expr', 'expr_2021', 'stmt']);
-
-/** The text a stop is told by: a leaf's, or a group's opening bracket after the fragment's first token (`i32 { .. }`). */
-function stopText(token: Token, afterFirst: boolean): string | undefined {
-  if (token.kind === 'group') return afterFirst ? token.open : undefined;
-  return token.text;
-}
-
-/** How a token changes the depth of generic arguments: `<` opens them where it can, `>` and `>>` close them. */
-function angleChange(text: string | undefined, opens: boolean, depth: number): number {
-  if (text === '<' && opens) return 1;
-  if (depth === 0) return 0;
-  return text === '>' ? -1 : text === '>>' ? -2 : 0;
-}
-
-function closureParamsEnd(tokens: Token[], index: number): number {
-  for (let end = index + 1; end < tokens.length; end++) if (leafText(tokens[end]) === '|') return end + 1;
-  return tokens.length;
+  };
+  visit(parts);
+  return names;
 }
 
 function transcribe(parts: Part[], bindings: Map<string, Binding>, budget?: ExecutionBudget): Token[] {
@@ -505,7 +368,7 @@ function transcribe(parts: Part[], bindings: Map<string, Binding>, budget?: Exec
       }
     }
   }
-  return stringified(out.flatMap(ungroupFragment), budget);
+  return out.flatMap(ungroupFragment);
 }
 
 function ungroupFragment(token: Token, index: number, tokens: Token[]): Token[] {
@@ -530,7 +393,7 @@ function transcribeRepetition(
   bindings: Map<string, Binding>,
   budget?: ExecutionBudget
 ): Token[] {
-  const names = variablesIn(part.parts).filter((name) => bindings.get(name)?.kind === 'rep');
+  const names = variablesIn(part.parts, budget).filter((name) => bindings.get(name)?.kind === 'rep');
   if (names.length === 0) throw new MacroError('マクロの繰り返しの中に、繰り返す変数がありません。');
   const counts = names.map((name) => (bindings.get(name) as Binding & { kind: 'rep' }).rounds.length);
   if (counts.some((count) => count !== counts[0])) {
@@ -591,7 +454,7 @@ function transcribeVar(name: string, bindings: Map<string, Binding>, budget?: Ex
 /** Where a token of a macro's expansion starts in its text, and where the program has it. */
 export interface TokenPlace {
   offset: number;
-  at: Span;
+  at: TokenOrigin;
 }
 
 /**

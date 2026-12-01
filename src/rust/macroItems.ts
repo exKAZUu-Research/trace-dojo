@@ -1,5 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import type { ExecutionBudget } from '../interpreter/limits';
 import { leafText } from './macroHygiene';
 import type { Token } from './macroRules';
 
@@ -12,11 +13,12 @@ const BODY_ITEMS = new Set(['fn', 'impl', 'trait', 'mod', 'enum', 'macro_rules']
  * Where one item from `start` ends: after its body (`fn f() {}`, `impl X {}`, a braced struct or union, a macro
  * called with braces) or after its `;` (`const C: i32 = 3;`, `struct S(i32);`, `use a::{b, c};`), or -1.
  */
-export function itemEnd(tokens: Token[], start: number): number {
+export function itemEnd(tokens: Token[], start: number, budget?: ExecutionBudget): number {
   let keyword: string | undefined;
   for (let index = start; index < tokens.length; index++) {
     const token = tokens[index];
     const text = leafText(token);
+    budget?.spend(1 + (text?.length ?? 0));
     if (text === ';') return index + 1;
     if (keyword === undefined && text !== undefined && /^[a-z_]+$/.test(text) && !QUALIFIERS.has(text)) keyword = text;
     const isBody = token.kind === 'group' && token.open === '{';

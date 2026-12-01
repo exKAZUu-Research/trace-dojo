@@ -1,63 +1,28 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import { leafText } from './macroHygiene';
 import { PATH_BODY_MARK } from './macroItems';
+import type { MacroNames } from './macroNames';
 import type { Token } from './macroRules';
-
-/**
- * Replaces each `stringify!(...)` in a transcription with the string literal of its tokens as written, so that an
- * `expr` variable shows without the parentheses its expansion keeps it in.
- */
-export function stringified(tokens: Token[], budget?: ExecutionBudget): Token[] {
-  const out: Token[] = [];
-  for (let index = 0; index < tokens.length; index++) {
-    const token = tokens[index];
-    const bang = tokens[index + 1];
-    const args = tokens[index + 2];
-    if (
-      token.kind !== 'leaf' ||
-      token.text !== 'stringify' ||
-      bang?.kind !== 'leaf' ||
-      bang.text !== '!' ||
-      args?.kind !== 'group'
-    ) {
-      out.push(token);
-      continue;
-    }
-    // A `std::` or `core::` before the macro's name goes with it.
-    const path =
-      out.at(-1)?.kind === 'leaf' &&
-      (out.at(-1) as Token & { kind: 'leaf' }).text === '::' &&
-      ['std', 'core'].includes((out.at(-2) as { text?: string } | undefined)?.text ?? '');
-    const first = path ? (out.splice(-2)[0] as Token) : token;
-    chargeTokens(args.tokens, budget);
-    const text = writtenText(args.tokens)
-      .replaceAll('\\', String.raw`\\`)
-      .replaceAll('"', String.raw`\"`);
-    out.push({ kind: 'leaf', text: `"${text}"`, type: 'string_literal', spaced: first.spaced });
-    index += 2;
-  }
-  return out;
-}
 
 /**
  * The text of tokens as `stringify!` gives it: with the spaces the source has between them where `spacedAfter` keeps
  * them, and none inside `( )` and `[ ]`, as rustc prints tokens.
  */
-function writtenText(tokens: Token[], top = true, tight = false): string {
+export function writtenText(tokens: Token[], names: MacroNames, top = true, tight = false): string {
   return tokens
     .filter((token) => token.kind !== 'leaf' || token.text !== PATH_BODY_MARK)
     .map((token, index, shown) => {
       const glued = (index === 0 && tight) || !spacedAfter(shown[index - 1], token);
       const space = (index > 0 || !top) && token.spaced && !glued ? ' ' : '';
-      return `${space}${token.kind === 'leaf' ? token.text : groupText(token, top && index === 0, tight && index === 0)}`;
+      return `${space}${token.kind === 'leaf' ? names.written(token.text) : groupText(token, names, top && index === 0, tight && index === 0)}`;
     })
     .join('');
 }
 
 /** A group's text: its brackets and what is in them, which a variable's invisible group shows bare. */
-function groupText(group: Token & { kind: 'group' }, first: boolean, tight: boolean): string {
+function groupText(group: Token & { kind: 'group' }, names: MacroNames, first: boolean, tight: boolean): string {
   const bracket = group.open === '(' || group.open === '[';
-  const inner = writtenText(group.tokens, group.invisible ? first : false, bracket || tight);
+  const inner = writtenText(group.tokens, names, group.invisible ? first : false, bracket || tight);
   if (group.invisible) return inner;
   return `${group.open}${inner}${group.closeSpaced && inner && !bracket ? ' ' : ''}${group.close}`;
 }
