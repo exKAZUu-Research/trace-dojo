@@ -38,4 +38,7 @@ int main() {
   auto viaPlus = +[](int x) { return x * 3; };
   UnOp unary = viaPlus;
   std::cout << viaPlus(4) << (unary == viaPlus) << "\n";
+  auto chosen = v.size() > 2 ? twice : square;
+  UnOp orNull = v.empty() ? square : nullptr;
+  std::cout << chosen(4) << (orNull == nullptr) << (twice == square) << "\n";
 }

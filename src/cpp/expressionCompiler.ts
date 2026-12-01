@@ -2045,14 +2045,18 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   /**
-   * The operands with a function's name converted to the other operand's pointer-to-function type, as a comparison
-   * and `?:` convert it (C++20 [expr.eq], [expr.cond]).
+   * The operands with a function's name converted to the other operand's pointer-to-function type, or else to a
+   * pointer to the only function of that name, as a comparison and `?:` convert it (C++20 [expr.eq], [expr.cond]).
    */
   private withFunctionPointers(a: Expr, b: Expr, row: number): [Expr, Expr] {
     const toPointer = (operand: Expr, other: Expr): Expr => {
-      if (!operand.functions || other.functions) return operand;
+      if (!operand.functions) return operand;
       const type = unqualified(other.type);
-      return type.kind === 'pointer' && type.to.kind === 'function' ? this.convert(operand, type, row) : operand;
+      if (!other.functions && type.kind === 'pointer' && type.to.kind === 'function')
+        return this.convert(operand, type, row);
+      const [only, ...others] = operand.functions.candidates;
+      const decays = others.length === 0 && (!only.owner || only.isStatic) && !only.templatePattern;
+      return decays ? this.convert(operand, pointerTo(functionTypeOf(only)), row) : operand;
     };
     return [toPointer(a, b), toPointer(b, a)];
   }
