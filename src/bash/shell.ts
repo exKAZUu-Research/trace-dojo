@@ -1127,10 +1127,12 @@ export class Shell implements ArithmeticHost {
     last: { status: number }
   ): void {
     if (values.length === 0) return;
+    // Bash traces the header once, as the loop starts, not before each prompt.
+    this.currentRow = statement.row - this.lineShift;
+    if (this.options.xtrace) traceLine(this, `select ${loopHeaderText(statement)}`);
     for (let showsMenu = true; ;) {
       this.runtime.spend();
       this.currentRow = statement.row - this.lineShift;
-      if (this.options.xtrace) traceLine(this, `select ${loopHeaderText(statement)}`);
       if (showsMenu) this.fd2.write(formatSelectMenu(values));
       this.fd2.write(this.store.readScalar('PS3') ?? '#? ');
       if (this.runBuiltin('read', []) !== 0) {
