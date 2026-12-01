@@ -10649,6 +10649,8 @@ test.each([
   ['@call(.compile_time, try callback, .{arg()});', 'cleanup|Missing'],
   ['@call(.always_inline, noInline, try args);', 'cleanup|Missing'],
   ['@call(.never_inline, mustInline, try args);', 'cleanup|Missing'],
+  ['@call(.always_tail, try callback, .{arg()});', 'cleanup|Missing'],
+  ['@call(.always_tail, noInline, .{arg(), try args});', 'arg|cleanup|Missing'],
   [
     '@call(.auto, callee: { std.debug.print("callee|", .{}); break :callee method; }, try args);',
     'callee|cleanup|Missing',
@@ -10671,6 +10673,24 @@ fn run() error{Missing}!void {
 pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr, uncaughtException: undefined });
 });
+
+test.each(['try missing', 'absent orelse return'])(
+  'sliceTo diagnoses a return while evaluating its compile-time delimiter (%s)',
+  (delimiter) => {
+    const source = `const std = @import("std");
+fn run() error{Bad}!void {
+    const missing: error{Bad}!u8 = error.Bad;
+    const absent: ?u8 = null;
+    _ = .{&missing, &absent};
+    _ = std.mem.sliceTo("abc", ${delimiter});
+}
+pub fn main() void { run() catch {}; }`;
+    expect(executeProgram('zig', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: expect.stringContaining('コンパイル') }],
+    });
+  }
+);
 
 test('@call forwards compile-time and runtime tuple fields to supported library functions', () => {
   const program = `const std = @import("std");

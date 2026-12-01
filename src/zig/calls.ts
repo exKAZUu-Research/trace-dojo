@@ -121,39 +121,40 @@ export abstract class CallCompiler extends ReflectionCompiler {
       );
     }
     const modifier = mode.value;
-    if (modifier === this.typeMember(modifierType, 'always_tail', expression).value)
-      return this.error(expression, unavailableMessage('@call:alwaysTail'));
-    const inlineMode =
+    const callMode =
       modifier === this.typeMember(modifierType, 'always_inline', expression).value
         ? 'inline'
         : modifier === this.typeMember(modifierType, 'never_inline', expression).value
           ? 'noinline'
-          : undefined;
-    const compileTime = modifier === this.typeMember(modifierType, 'compile_time', expression).value;
-    return this.compileTupleCall(expression, resultType, inlineMode, compileTime);
+          : modifier === this.typeMember(modifierType, 'compile_time', expression).value
+            ? 'compile_time'
+            : modifier === this.typeMember(modifierType, 'always_tail', expression).value
+              ? 'always_tail'
+              : undefined;
+    return this.compileTupleCall(expression, resultType, callMode);
   }
 
   private compileTupleCall(
     expression: ExpressionOf<'builtinCall'>,
     resultType: Type | undefined,
-    inlineMode: FunctionDeclaration['inlineMode'],
-    compileTime: boolean
+    mode: FunctionDeclaration['inlineMode'] | 'compile_time' | 'always_tail'
   ): TExpr {
     const [, callee, tupleSyntax] = expression.args;
     const operand = this.compile(callee);
     if (operand.type.kind === 'noreturn') return operand;
-    const target = inlineMode === 'inline' ? this.stageControlOperand(operand) : operand;
-    const forceInline = inlineMode === 'inline';
+    const forceInline = mode === 'inline';
+    const target = forceInline ? this.stageControlOperand(operand) : operand;
     const ref = target.value as unknown;
     const typedInline = ref instanceof FnRef && ref.decl.syntax.inlineMode === 'inline';
     const tupleResult =
       forceInline || typedInline ? this.collectOperandExits(() => this.compile(tupleSyntax)) : undefined;
     const tuple = tupleResult?.result ?? this.compile(tupleSyntax);
     if (tuple.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [target], tuple);
-    if (inlineMode) this.checkCallInlineMode(target, inlineMode, expression);
+    if (mode === 'always_tail') return this.error(expression, unavailableMessage('@call:alwaysTail'));
+    if (mode === 'inline' || mode === 'noinline') this.checkCallInlineMode(target, mode, expression);
     const lower = (callable: TExpr, args: TExpr): TExpr =>
       this.callTupleValue(callable, args, expression, resultType, forceInline);
-    if (compileTime) return this.comptimeTupleCall(target, tuple, lower, expression);
+    if (mode === 'compile_time') return this.comptimeTupleCall(target, tuple, lower, expression);
     const call = (): TExpr => lower(target, tuple);
     return tupleResult?.conditionalExit ? this.underRuntimeCondition(call) : call();
   }

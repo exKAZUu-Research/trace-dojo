@@ -574,10 +574,19 @@ function sentinelSpan(name: string, kind: SentinelSpanKind): () => Member {
     if (operand.type.kind === 'noreturn') return operand;
     const pointer = pointerOperand(sema, operand.type, call.span, name);
     const { type, optionalDepth, array, child, sentinel } = pointer;
-    const end =
+    const delimiter =
       kind === 'sliceTo'
-        ? sema.knownValue(sema.coerce(sema.compile(args[1], child), child, args[1]), '終わりの値')
+        ? sema.comptimeValue(() => sema.coerce(sema.compile(args[1], child), child, args[1]), args[1])
         : undefined;
+    if (delimiter?.type.kind === 'noreturn') {
+      if (!sema.runsAtCompileTime(args[1]))
+        return sema.error(
+          args[1],
+          'std.mem.sliceTo の終わりの値を決める途中で、コンパイル時に実行時の関数から戻ることはできません。'
+        );
+      return sema.completeWithTerminalOperand(call.span, [operand], delimiter);
+    }
+    const end = delimiter?.value;
     if (!acceptsOperand(kind, pointer))
       return sema.error(call.span, `${name} には、番兵付きのポインタ（[*:0]u8 など）を渡してください。`);
     const stop = end ?? sentinel?.value;
