@@ -1,9 +1,8 @@
 import type { TableMap } from '../capacity';
 import type { CollectionEntries, CollectionKey } from '../collectionEntries';
-import { dropEach } from '../drops';
 import { normalize } from '../infer';
 import { cloneValue, compareValues, testPartialOrder, valuesEqual } from '../ops';
-import { isProgramPanic } from '../runtime';
+import { dropEach, isProgramPanic } from '../runtime';
 import { shallow, type Type } from '../types';
 import { DONE, ElementPlace, EntryValue, type IterValue, MapValue, SetValue, UNIT_VALUE, type Value } from '../values';
 import { checkTableCapacity } from './capacityNatives';

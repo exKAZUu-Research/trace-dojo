@@ -1,3 +1,4 @@
+import type { ExecutionBudget } from '../interpreter/limits';
 import { isStringLiteral, type Token } from './macroRules';
 
 /**
@@ -5,8 +6,13 @@ import { isStringLiteral, type Token } from './macroRules';
  * in scope, so that they neither see nor hide the caller's variables of the same name, as rustc's hygiene keeps them
  * apart.
  */
-export function hygienic(tokens: Token[], expansion: number, formatsInput: (macro: string) => boolean): Token[] {
-  return renamed(tokens, new Map(), { suffix: `__hyg${expansion}`, formatsInput });
+export function hygienic(
+  tokens: Token[],
+  expansion: number,
+  formatsInput: (macro: string) => boolean,
+  budget?: ExecutionBudget
+): Token[] {
+  return renamed(tokens, new Map(), { suffix: `__hyg${expansion}`, formatsInput, budget });
 }
 
 /**
@@ -14,6 +20,7 @@ export function hygienic(tokens: Token[], expansion: number, formatsInput: (macr
  * that a string literal of the rule given to one has its inline arguments (`{x}`) renamed.
  */
 interface Hygiene {
+  budget?: ExecutionBudget;
   suffix: string;
   formatsInput: (macro: string) => boolean;
 }
@@ -151,7 +158,7 @@ function armBindings(tokens: Token[]): Binding[] {
   let start = 0;
   while (start < tokens.length) {
     const arrow = patternEnd(tokens, start, ['=>']);
-    const names = patternNames(tokens.slice(start, patternEnd(tokens.slice(0, arrow), start, ['if'])));
+    const names = patternNames(tokens.slice(start, patternEnd(tokens, start, ['if'], arrow)));
     // An arm's body is a `{ ... }` block or an expression up to the next `,`.
     const end = isBrace(tokens[arrow + 1]) ? arrow + 2 : patternEnd(tokens, arrow + 1, [',']);
     bindings.push({ names, from: start, to: end });
@@ -171,9 +178,11 @@ function isBrace(token: Token | undefined): boolean {
 }
 
 /** Where a pattern starting at `start` ends: at the first of `stops` outside its groups, or at the end. */
-function patternEnd(tokens: Token[], start: number, stops: string[]): number {
-  const end = tokens.findIndex((token, index) => index >= start && stops.includes(leafText(token) ?? ''));
-  return end === -1 ? tokens.length : end;
+function patternEnd(tokens: Token[], start: number, stops: string[], limit = tokens.length): number {
+  for (let index = start; index < limit; index++) {
+    if (stops.includes(leafText(tokens[index]) ?? '')) return index;
+  }
+  return limit;
 }
 
 /** The variables a closure's parameters bind: each one's pattern, up to its type (`x: i32`, `m: HashMap<K, V>`). */
@@ -242,18 +251,14 @@ const FORMAT_MACROS = new Map([
  * name variables.
  */
 function renamed(tokens: Token[], outer: Visible, hygiene: Hygiene, context?: GroupContext): Token[] {
+  hygiene.budget?.spend(outer.size + tokens.length);
   const visible = new Map(outer);
   const { bindings, matchBodies } = bindingsIn(tokens);
-  if (context === 'match') bindings.push(...armBindings(tokens));
-  const formatIndex =
-    typeof context === 'number'
-      ? formatStringIndex(tokens, context)
-      : context === 'forwarded'
-        ? firstString(tokens)
-        : -1;
+  const changes = scopeChanges(context === 'match' ? [...bindings, ...armBindings(tokens)] : bindings);
+  const formatIndex = formatPosition(tokens, context);
   const out: Token[] = [];
   for (const [index, token] of tokens.entries()) {
-    enterScopes(bindings, index, visible);
+    for (const { name, delta } of changes.get(index) ?? []) visible.set(name, (visible.get(name) ?? 0) + delta);
     const formatString = index === formatIndex;
     if (token.kind === 'group') {
       const inner = matchBodies.has(index) ? 'match' : groupContext(tokens, index, hygiene);
@@ -266,11 +271,24 @@ function renamed(tokens: Token[], outer: Visible, hygiene: Hygiene, context?: Gr
   return out;
 }
 
-function enterScopes(bindings: Binding[], index: number, visible: Visible): void {
+function scopeChanges(bindings: Binding[]): Map<number, { name: string; delta: number }[]> {
+  const changes = new Map<number, { name: string; delta: number }[]>();
   for (const { names, from, to } of bindings) {
-    if (from === index) for (const name of names) visible.set(name, (visible.get(name) ?? 0) + 1);
-    if (to === index) for (const name of names) visible.set(name, (visible.get(name) ?? 0) - 1);
+    for (const [position, delta] of [
+      [from, 1],
+      [to, -1],
+    ]) {
+      const events = changes.get(position) ?? [];
+      for (const name of names) events.push({ name, delta });
+      changes.set(position, events);
+    }
   }
+  return changes;
+}
+
+function formatPosition(tokens: Token[], context?: GroupContext): number {
+  if (typeof context === 'number') return formatStringIndex(tokens, context);
+  return context === 'forwarded' ? firstString(tokens) : -1;
 }
 
 /** The first string literal of a macro's input, which another macro it is passed to may take as its format string. */

@@ -5,7 +5,7 @@ import type { Checker } from './checker';
 import { type CallSupport, type ClosureCapture, type CompiledFn, Compiler } from './compiler';
 import { derefAll, stripRefs } from './compilerCommon';
 import type { WriteChunk } from './debugText';
-import { dropEach, dropInTurn, Dropper } from './drops';
+import { dropInTurn, Dropper } from './drops';
 import { Formatter, type Spec } from './fmt';
 import { normalize } from './infer';
 import { compileError, type Module, type Program } from './items';
@@ -16,6 +16,7 @@ import { receiverIter } from './natives/threads';
 import { cloneValue, compareValues, type OrderMethod, setUserImpls, valuesEqual } from './ops';
 import {
   ControlSignal,
+  dropEach,
   FmtFailure,
   Frame,
   type FunctionInfo,

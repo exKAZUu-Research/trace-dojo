@@ -1,6 +1,6 @@
 import { normalize } from './infer';
 import type { Program } from './items';
-import { type Frame, isProgramPanic, MOVED, type RustPanic, UNASSIGNED } from './runtime';
+import { dropEach, type Frame, MOVED, UNASSIGNED } from './runtime';
 import { concreteType, typeKey } from './runtimeTypes';
 import { type FnDef, type ImplDef, shallow, substitute, type Type, type TypeParam } from './types';
 import {
@@ -305,20 +305,6 @@ export class Dropper {
 /** Runs `drops` in order, going on past a panic as unwinding does, then passes the first panic on. */
 export function dropInTurn(frame: Frame, drops: readonly (() => void)[]): void {
   dropEach(drops, (drop) => drop(), frame);
-}
-
-export function dropEach<T>(items: Iterable<T>, drop: (item: T) => void, frame?: Frame): void {
-  let panic: RustPanic | undefined;
-  for (const item of items) {
-    try {
-      drop(item);
-    } catch (error) {
-      if (!isProgramPanic(error)) throw error;
-      frame?.runtime.noteLeaving(error);
-      panic ??= error;
-    }
-  }
-  if (panic) throw panic;
 }
 
 /** A `Sender`, or a `BufWriter`, going: which passes on what the buffer holds, ignoring a failure as std. */

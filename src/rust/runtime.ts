@@ -167,6 +167,20 @@ export function isProgramPanic(error: unknown): error is RustPanic {
   return error instanceof RustPanic && !(error instanceof Deadlock || error instanceof UnsupportedAtRun);
 }
 
+export function dropEach<T>(items: Iterable<T>, drop: (item: T) => void, frame?: Frame): void {
+  let panic: RustPanic | undefined;
+  for (const item of items) {
+    try {
+      drop(item);
+    } catch (error) {
+      if (!isProgramPanic(error)) throw error;
+      frame?.runtime.noteLeaving(error);
+      panic ??= error;
+    }
+  }
+  if (panic) throw panic;
+}
+
 /** A `Display` or `Debug` impl returned `Err`, after the formatting wrote `written`; each caller reacts as std does. */
 export class FmtFailure {
   constructor(readonly written: string) {}
@@ -332,11 +346,14 @@ export class Runtime implements TracedRuntime<Frame> {
     const held = reachedAmong(frame.guardHolders(), made);
     // A guard in the value given back (`fn guard(&self) -> RefMut<..>`) is a temporary of the caller's statement.
     const returned = reachedAmong([kept], made);
-    // Rust drops a statement's temporaries in the reverse order of their making.
-    for (const guard of made.toReversed()) {
-      if (!held.has(guard) && !returned.has(guard)) guard.release();
-    }
     this.liveGuards.push(...made.filter((guard) => !held.has(guard) && returned.has(guard)));
+    dropEach(
+      made.toReversed(),
+      (guard) => {
+        if (!held.has(guard) && !returned.has(guard)) guard.release();
+      },
+      frame
+    );
   }
 
   keepGuardsOf(value: Value): void {

@@ -264,7 +264,7 @@ export function expand(
       if (output.some((token, index) => leafText(token) === '#' && leafText(output[index + 1]) === '!')) {
         throw new MacroError(INNER_ATTRIBUTE_PLACE);
       }
-      return hygienic(output, expansion, (macro) => formatsInput(macro, lookup, new Set()));
+      return hygienic(output, expansion, (macro) => formatsInput(macro, lookup, new Set()), budget);
     }
   }
   throw new MacroError(`マクロ ${name}! の規則に、この書き方に合うものがありません。`);

@@ -8,7 +8,6 @@ import {
   vecCapacity,
 } from '../capacity';
 import { sliceRange } from '../compiler';
-import { dropEach } from '../drops';
 import { normalize } from '../infer';
 import {
   cloneValue,
@@ -19,7 +18,7 @@ import {
   valuesEqual,
   withCloneResults,
 } from '../ops';
-import { MOVED, RustPanic } from '../runtime';
+import { dropEach, MOVED, RustPanic } from '../runtime';
 import { shallow, type Type } from '../types';
 import {
   DONE,

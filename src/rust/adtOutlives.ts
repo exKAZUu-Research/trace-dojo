@@ -1,6 +1,7 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import { lifetimeOutlives } from './boundOutlives';
-import { type AdtDef, childTypes, type Type, type TypeParam } from './types';
+import { normalize } from './infer';
+import { type AdtDef, childTypes, shallow, type Type, type TypeParam } from './types';
 
 type Adt = Extract<Type, { kind: 'adt' }>;
 interface Bound {
@@ -83,20 +84,24 @@ function declaredBounds(def: AdtDef): Bound[] {
 }
 
 function fieldBounds(
-  type: Type,
+  field: Type,
   outer: string | undefined,
   require: (longer: string, shorter: string) => void,
   register: (type: Adt) => void
 ): void {
-  if (type.kind === 'fn') {
-    if (outer) for (const name of signatureComponents(type)) require(name, outer);
-    for (const part of childTypes(type)) fieldBounds(part, undefined, require, register);
-    return;
+  const type = outlivesType(field);
+  if (type?.kind === 'adt') register(type);
+  if (type && outer) {
+    const names = type.kind === 'fn' ? signatureComponents(type) : ownNames(type);
+    for (const name of names) require(name, outer);
   }
-  if (type.kind === 'adt') register(type);
-  if (outer) for (const name of ownNames(type)) require(name, outer);
-  const region = type.kind === 'ref' ? type.lifetime : outer;
-  for (const part of childTypes(type)) fieldBounds(part, region, require, register);
+  const region = fieldRegion(type, outer);
+  for (const part of childTypes(type ?? field)) fieldBounds(part, region, require, register);
+}
+
+function fieldRegion(type: Type | undefined, outer: string | undefined): string | undefined {
+  if (!type || type.kind === 'fn') return undefined;
+  return type.kind === 'ref' ? type.lifetime : outer;
 }
 
 function appliedLifetime(type: Adt, name: string): string | undefined {
@@ -111,17 +116,27 @@ function appliedNames(type: Adt, name: string): string[] {
   return arg ? typeComponents(arg) : [];
 }
 
-function typeComponents(type: Type): string[] {
+function typeComponents(field: Type): string[] {
+  const type = outlivesType(field);
+  if (!type) return [];
   if (type.kind === 'fn') return signatureComponents(type);
   if (type.kind === 'ref' || type.kind === 'dyn') return ownNames(type);
   return [...ownNames(type), ...childTypes(type).flatMap(typeComponents)];
 }
 
-function signatureComponents(type: Type): string[] {
+function signatureComponents(field: Type): string[] {
+  const type = outlivesType(field);
+  if (!type) return [];
   const names = [...ownNames(type), ...childTypes(type).flatMap(signatureComponents)];
   return type.kind === 'fn' && type.boundLifetimes
     ? names.filter((name) => !type.boundLifetimes?.includes(name))
     : names;
+}
+
+/** An unresolved associated type may outlive its receiver; only its resolved value can give named components. */
+function outlivesType(type: Type): Type | undefined {
+  const resolved = normalize(shallow(type));
+  return resolved.kind === 'adt' && resolved.def.projection ? undefined : resolved;
 }
 
 function ownNames(type: Type): string[] {

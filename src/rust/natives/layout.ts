@@ -1,3 +1,4 @@
+import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import { normalize } from '../infer';
 import { fieldTypes } from '../interpreter';
 import { type AdtDef, type IntName, shallow, type Type } from '../types';
@@ -149,11 +150,34 @@ function scalar(size: number): Layout {
 }
 
 function pointerTo(target: Type, nullable = false): Layout {
-  const t = normalize(shallow(target));
+  const t = metadataTail(target, 0, new Map());
   // Dynamic metadata is a non-null vtable even when a raw pointer's data address is null.
   if (t.kind === 'dyn') return FAT_POINTER;
   const layout = t.kind === 'str' || t.kind === 'slice' ? FAT_POINTER : POINTER;
   return nullable ? { size: layout.size, align: layout.align } : layout;
+}
+
+const UNSIZED_VALUE_WRAPPERS = new Set(['Cell', 'RefCell', 'Mutex', 'RwLock']);
+
+function metadataTail(target: Type, depth: number, tails: Map<AdtDef, Type>): Type {
+  if (depth >= LIMITS.maxCallDepth) throw new ExecutionLimitError('operations');
+  const t = normalize(shallow(target));
+  if (t.kind === 'tuple') {
+    const tail = t.elems.at(-1);
+    return tail ? metadataTail(tail, depth + 1, tails) : t;
+  }
+  if (t.kind !== 'adt' || t.def.kind !== 'struct') return t;
+  if (UNSIZED_VALUE_WRAPPERS.has(t.def.builtin ?? '')) return metadataTail(t.args[0], depth + 1, tails);
+  const field = t.def.variants[0]?.fields.at(-1);
+  if (!field) return t;
+  let tail = tails.get(t.def);
+  if (!tail) {
+    tail = metadataTail(field.type, depth + 1, tails);
+    tails.set(t.def, tail);
+  }
+  if (tail.kind !== 'param') return tail;
+  const argument = t.args[t.def.params.indexOf(tail.param)];
+  return argument ? metadataTail(argument, depth + 1, tails) : tail;
 }
 
 function adtLayout(def: AdtDef, args: Type[]): Layout {
