@@ -113,6 +113,14 @@ interface ForOperand {
   loadType?: Type;
 }
 
+interface ForRange {
+  kind: 'range';
+  start: TExpr;
+  end: TExpr | undefined;
+}
+
+type ForSource = ForRange | { kind: 'sequence'; value: TExpr };
+
 /** A block, loop, or switch that `break` and `continue` may leave. */
 interface JumpTarget {
   readonly id: object;
@@ -2166,9 +2174,10 @@ export abstract class StatementCompiler extends CallCompiler {
     asStatement: boolean
   ): { stmt: Stmt; value: TExpr } {
     const fn = this.currentFn(expression);
-    // Code that the compiler runs evaluates a loop as it goes, so each iteration's captures are known as an inline loop's.
-    if (expression.isInline || this.runsAtCompileTime(expression))
-      return this.inlineFor(expression, resultType, asStatement);
+    const sources = expression.operands.map((operand) => this.compileForSource(operand));
+    const atCompileTime = !expression.isInline && this.runsAtCompileTime(expression);
+    if (expression.isInline || (atCompileTime && sources.every(canUnrollForSource)))
+      return this.inlineFor(expression, sources, resultType, asStatement);
     const target: JumpTarget = {
       id: {},
       label: expression.label?.name,
@@ -2179,11 +2188,9 @@ export abstract class StatementCompiler extends CallCompiler {
     };
     const operands: ForOperand[] = expression.operands.map((operand, index) => {
       const capture = expression.captures[index];
-      if (operand.isRange) {
-        const start = this.coerce(this.compile(operand.value, USIZE), USIZE, operand.value);
-        const end = operand.rangeEnd
-          ? this.coerce(this.compile(operand.rangeEnd, USIZE), USIZE, operand.rangeEnd)
-          : undefined;
+      const source = sources[index];
+      if (source.kind === 'range') {
+        const { start, end } = source;
         const evaluateStart = start.eval;
         const evaluateEnd = end?.eval;
         const startFact = staticResultOf(start);
@@ -2205,12 +2212,11 @@ export abstract class StatementCompiler extends CallCompiler {
           staticLength: startFact && endFact ? (endFact.value as bigint) - (startFact.value as bigint) : undefined,
         };
       }
-      const compiled = this.compile(operand.value);
-      return this.forOperand(compiled, capture, operand.value);
+      return this.forOperand(source.value, capture, operand.value);
     });
     const lengths = operands.flatMap((operand) => (operand.staticLength === undefined ? [] : [operand.staticLength]));
     if (lengths.some((length) => length !== lengths[0])) this.error(expression, 'for の対象の長さが違います。');
-    if (!lengths.includes(0n))
+    if (!atCompileTime && !lengths.includes(0n))
       for (const operand of operands) if (operand.loadType) this.rejectRuntimeComptime(operand.loadType, expression);
     const locals = new Map<string, LocalBinding>();
     const bindings = expression.captures.map((capture, index) => {
@@ -2314,6 +2320,15 @@ export abstract class StatementCompiler extends CallCompiler {
     };
   }
 
+  private compileForSource(operand: ExpressionOf<'for'>['operands'][number]): ForSource {
+    if (!operand.isRange) return { kind: 'sequence', value: this.compile(operand.value) };
+    const start = this.coerce(this.compile(operand.value, USIZE), USIZE, operand.value);
+    const end = operand.rangeEnd
+      ? this.coerce(this.compile(operand.rangeEnd, USIZE), USIZE, operand.rangeEnd)
+      : undefined;
+    return { kind: 'range', start, end };
+  }
+
   private forOperand(compiled: TExpr, capture: Capture | undefined, span: Span): ForOperand {
     const byPointer = capture?.byPointer ?? false;
     const readsElement = capture !== undefined && !isDiscardName(capture) && !byPointer;
@@ -2410,21 +2425,26 @@ export abstract class StatementCompiler extends CallCompiler {
   // code-gauge-allow functionNcss -- Keeps lexical captures and early exits with the unrolled loop.
   private inlineFor(
     expression: ExpressionOf<'for'>,
+    sources: readonly ForSource[],
     resultType: Type | undefined,
     asStatement: boolean
   ): { stmt: Stmt; value: TExpr } {
     const fn = this.currentFn(expression);
     const operandSlots = expression.operands.map(() => this.localSlot());
-    const known = expression.operands.map((operand, index) =>
-      operand.isRange && !operand.rangeEnd
+    const known = sources.map((source, index) =>
+      source.kind === 'range' && !source.end
         ? undefined
-        : this.inlineElements(operand, expression.captures[index], operandSlots[index])
+        : this.inlineElements(source, expression.operands[index], expression.captures[index], operandSlots[index])
     );
     const lengths = known.flatMap((each) => (each ? [each.elements.length] : []));
     if (lengths.length === 0) this.error(expression, 'for の対象には、長さの決まるものが1つ以上要ります。');
     if (lengths.some((length) => length !== lengths[0])) this.error(expression, 'for の対象の長さがそろっていません。');
     const count = lengths[0];
-    const columns = known.map((each, index) => each?.elements ?? this.inlineRange(expression.operands[index], count));
+    const columns = sources.map((source, index) =>
+      source.kind === 'range' && !source.end
+        ? this.inlineRange(source, expression.operands[index], count)
+        : known[index]!.elements
+    );
     const target: JumpTarget = {
       id: {},
       label: expression.label?.name,
@@ -2507,12 +2527,13 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   private inlineElements(
+    input: ForSource,
     operand: ExpressionOf<'for'>['operands'][number],
     capture: Capture | undefined,
     slot: number
   ): { elements: TExpr[]; evaluateOperand?: TExpr['eval'] } {
-    if (operand.isRange) return { elements: this.inlineRange(operand) };
-    const source = this.compile(operand.value);
+    if (input.kind === 'range') return { elements: this.inlineRange(input, operand) };
+    const source = input.value;
     const type = source.type;
     const pointee = type.kind === 'pointer' && type.size === 'one' ? type.child : type;
     if (pointee.kind === 'struct' && pointee.isTuple) {
@@ -2538,11 +2559,11 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   /** The indexes of a range operand, which an open range `start..` takes as many of as the other operands have. */
-  private inlineRange(operand: ExpressionOf<'for'>['operands'][number], openCount?: number): TExpr[] {
-    const start = this.knownValue(this.coerce(this.compile(operand.value, USIZE), USIZE), '範囲') as bigint;
+  private inlineRange(range: ForRange, operand: Span, openCount?: number): TExpr[] {
+    const start = this.knownValue(range.start, '範囲') as bigint;
     let count = openCount ?? 0;
-    if (operand.rangeEnd) {
-      const end = this.knownValue(this.coerce(this.compile(operand.rangeEnd, USIZE), USIZE), '範囲') as bigint;
+    if (range.end) {
+      const end = this.knownValue(range.end, '範囲') as bigint;
       if (end < start) this.error(operand, '範囲の始まりが終わりより大きくなっています。');
       count = Number(end - start);
     }
@@ -3464,6 +3485,14 @@ function loopExit(completion: Jump | undefined, id: object): Jump | { value: Val
   if (!completion) return undefined;
   if (completion.target !== id) return completion;
   return completion.kind === 'break' ? { value: completion.value } : undefined;
+}
+
+function canUnrollForSource(source: ForSource): boolean {
+  if (source.kind === 'range') return source.start.known && (source.end === undefined || source.end.known);
+  const { value } = source;
+  if (value.known) return true;
+  const type = value.type.kind === 'pointer' && value.type.size === 'one' ? value.type.child : value.type;
+  return type.kind === 'struct' && type.isTuple;
 }
 
 function conditionKind(type: Type, hasCapture: boolean): 'bool' | 'optional' | 'error_union' {

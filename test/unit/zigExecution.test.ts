@@ -10058,6 +10058,22 @@ pub fn main() void {
   expect(rows(quota)).toEqual([1]);
 });
 
+test('an ordinary comptime for reads slice bounds computed earlier in the block', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    const total = comptime blk: {
+        const numbers = [_]usize{ 2, 4, 5 };
+        var n: usize = 1;
+        n += 1;
+        var sum: usize = 0;
+        for (numbers[0..n], 2..) |value, index| sum += value * index;
+        break :blk sum;
+    };
+    std.debug.print("{}", .{total});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '16' });
+});
+
 test('@call forwards compile-time and runtime tuple fields to supported library functions', () => {
   const program = `const std = @import("std");
 pub fn main() void {
