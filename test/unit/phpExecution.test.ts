@@ -133,6 +133,7 @@ test.each(['string', 'int'])(
 test.each([
   String.raw`ob_start(); echo str_repeat('a', 999990); throw new RuntimeException('late failure');`,
   String.raw`ob_start(fn ($b) => strtoupper($b)); for ($i = 0; $i < 11; $i++) echo str_repeat('x', 99999);`,
+  String.raw`ob_start(); echo str_repeat('a', 999990); ob_start(null, 4); throw new RuntimeException('late failure');`,
 ])('ends with a result when an error message no longer fits in a full output buffer: %s', (statements) => {
   expect(run(`<?php ${statements}`)).toMatchObject({ kind: 'limitExceeded', limit: 'output' });
 });

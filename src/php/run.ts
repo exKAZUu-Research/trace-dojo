@@ -111,7 +111,7 @@ function report(runtime: Runtime, error: unknown, inShutdown = false): ReportOut
     const trace = traceText(error.record ? [error.record] : []);
     restoreStack(runtime);
     const message = `Fatal error: ${error.message} in ${SCRIPT_PATH} on line ${(error.row ?? 0) + 1}\nStack trace:\n${trace}`;
-    runtime.displayError(`\n${message}\n`);
+    displayUncaught(runtime, `\n${message}\n`);
     return { kind: 'failure', failure: dec(message) };
   }
   if (error instanceof FatalError) {
@@ -120,10 +120,23 @@ function report(runtime: Runtime, error: unknown, inShutdown = false): ReportOut
     restoreStack(runtime);
     const file = error.row < 0 ? 'Unknown' : SCRIPT_PATH;
     const message = `Fatal error: ${error.message ? `${error.message} in ${file} on line ${error.row + 1}${error.withTrace ? `\nStack trace:\n${trace}` : ''}` : ''}`;
-    if (error.message) runtime.displayError(`\n${message}\n`);
+    if (error.message) displayUncaught(runtime, `\n${message}\n`);
     return { kind: 'failure', failure: dec(message) };
   }
   throw error;
+}
+
+/**
+ * Prints the message of an error that ends the program. When the output buffers cannot take it, as when a full buffer
+ * exhausted the memory limit, it goes past them, since the run is already ending with this error.
+ */
+function displayUncaught(runtime: Runtime, text: string): void {
+  try {
+    runtime.displayError(text);
+  } catch (error) {
+    if (!(error instanceof FatalError)) throw error;
+    runtime.echo(text, false);
+  }
 }
 
 function invokeExceptionHandler(runtime: Runtime, object: PhpObject, inShutdown: boolean): ReportOutcome {
@@ -176,7 +189,7 @@ function printUncaught(runtime: Runtime, object: PhpObject): ReportOutcome {
       const text = throwableText(object);
       const message = `Fatal error: Uncaught ${text}\n  thrown in ${throwableLocation(object)}`;
       recordFatalError(`Uncaught ${text}\n  thrown`, Number(readThrowableSlot(object, 'line') ?? 1n) - 1);
-      if ((runtime.errorReporting & E_ERROR) !== 0n) runtime.displayError(`\n${message}\n`);
+      if ((runtime.errorReporting & E_ERROR) !== 0n) displayUncaught(runtime, `\n${message}\n`);
       return { kind: 'failure', failure: dec(message) };
     } catch (error) {
       if (!(error instanceof PhpThrow)) return report(runtime, error);
