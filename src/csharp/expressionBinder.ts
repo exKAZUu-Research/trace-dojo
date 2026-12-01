@@ -27,6 +27,7 @@ import type { MethodCandidate } from './lookup';
 import { type BindResult, isNonValue, type NonValue } from './memberBinder';
 import { ASSIGNMENT_OPERATOR_NAMES, checkedOperatorName } from './natives';
 import { bindTupleEqualityOperator, isNullableTuple } from './nullableTupleEquality';
+import { variableOperands } from './operands';
 import { paramsCollectionOf } from './paramsCollections';
 import type { Space } from './patternSpace';
 // code-gauge-allow-file fileNcss -- The expressionBinder module keeps one stage of the C# interpreter together.
@@ -2278,7 +2279,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
         return { kind: 'eventAccessor', target, isAdd: binaryOperator === '+', value, type: VOID_TYPE, row: node.row };
     }
     const value = this.bindValue(node.value, context);
-    const instanceOperator = this.bindAssignmentOperator(operator, target, [value], node.row);
+    const instanceOperator = this.bindAssignmentOperator(operator, target, [value], node.row, context);
     if (instanceOperator) return instanceOperator;
     const operand: BoundExpression = { kind: 'compoundOperand', type: target.type, row: node.row };
     // `s += c` with a conditional c without a common type is `string + object` as in a binary `+`.
@@ -2765,7 +2766,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
     operator: string,
     target: BoundLValue,
     values: BoundExpression[],
-    row: number
+    row: number,
+    context: BindContext
   ): BoundExpression | undefined {
     const name = ASSIGNMENT_OPERATOR_NAMES[operator];
     const type = target.type;
@@ -2779,6 +2781,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const checkedCandidates = this.checkedContext ? find(checkedOperatorName(name)) : [];
     const candidates = checkedCandidates.length > 0 ? checkedCandidates : find(name);
     if (candidates.length === 0) return undefined;
+    // A target with operands, as `a[i++]`, is evaluated once and held by reference for the call and the result.
+    const held = this.holdTargetByReference(target, row, context);
+    if (held) target = held.target;
     const args: ArgumentInfo[] = values.map((value) => ({
       expression: value,
       name: undefined,
@@ -2819,7 +2824,33 @@ export abstract class ExpressionBinder extends LambdaBinder {
       type: VOID_TYPE,
       row,
     };
-    return { kind: 'sequence', locals: [], sideEffects: [call], value: target as BoundExpression, type, row };
+    return {
+      kind: 'sequence',
+      locals: held ? [held.local] : [],
+      sideEffects: held ? [held.bind, call] : [call],
+      value: target as BoundExpression,
+      type,
+      row,
+    };
+  }
+
+  /** A variable with operands held by a hidden ref local, which the binding of it evaluates once. */
+  private holdTargetByReference(
+    target: BoundLValue,
+    row: number,
+    context: BindContext
+  ): { local: LocalSymbol; bind: BoundExpression; target: BoundLValue } | undefined {
+    if (variableOperands(target).length === 0) return undefined;
+    const local = new LocalSymbol('\0target', target.type, row, 0);
+    local.isHidden = true;
+    local.isRefLocal = true;
+    local.refKind = 'ref';
+    context.fn.addLocal(local);
+    return {
+      local,
+      bind: { kind: 'refAssign', local, target, type: target.type, row },
+      target: { kind: 'local', local, type: target.type, row },
+    };
   }
 
   /** `b += 1` on a byte converts the int result back explicitly, which C# allows when the operand converts implicitly. */
@@ -2933,7 +2964,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
       // A postfix `x++` whose value is used needs the value before the change, which an instance operator lacks.
       const instanceOperator =
         node.prefix || this.unusedValue === node
-          ? this.bindAssignmentOperator(node.operator, target, [], node.row)
+          ? this.bindAssignmentOperator(node.operator, target, [], node.row, context)
           : undefined;
       if (instanceOperator) return instanceOperator;
       const userDefined = this.bindUnary(node.operator, operand, node.row);
