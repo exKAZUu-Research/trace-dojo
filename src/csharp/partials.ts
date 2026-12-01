@@ -1,4 +1,5 @@
 import type {
+  ConstraintClause,
   ConstructorDeclaration,
   EventAccessorDeclaration,
   EventFieldDeclaration,
@@ -35,6 +36,7 @@ export function joinPartialType(first: TypeDeclaration, part: TypeDeclaration, r
   const partAccess = ACCESS_MODIFIERS.filter((modifier) => part.modifiers.set.has(modifier)).join(' ');
   if (firstAccess && partAccess && firstAccess !== partAccess)
     report(first, 'CS0262', `'${display}' の partial 宣言には競合するアクセシビリティ修飾子が含まれています`);
+  const generic = `${display}${first.typeParameters.length > 0 ? `<${first.typeParameters.map((parameter) => parameter.name).join(', ')}>` : ''}`;
   if (
     first.typeParameters.length !== part.typeParameters.length ||
     first.typeParameters.some((parameter, index) => parameter.name !== part.typeParameters[index].name)
@@ -42,8 +44,17 @@ export function joinPartialType(first: TypeDeclaration, part: TypeDeclaration, r
     report(
       first,
       'CS0264',
-      `'${display}${first.typeParameters.length > 0 ? `<${first.typeParameters.map((parameter) => parameter.name).join(', ')}>` : ''}' の partial 宣言では、同じ型パラメーター名を同じ順序で指定しなければなりません`
+      `'${generic}' の partial 宣言では、同じ型パラメーター名を同じ順序で指定しなければなりません`
     );
+  // Parts that both constrain their type parameters must constrain each the same (C# spec §15.2.5).
+  else if (first.constraints.length > 0 && part.constraints.length > 0)
+    for (const { name } of first.typeParameters)
+      if (constraintsKey(first.constraints, name) !== constraintsKey(part.constraints, name))
+        report(
+          first,
+          'CS0265',
+          `'${generic}' の partial 宣言には、型パラメーター '${name}' に対して矛盾する制約が含まれています`
+        );
   const set = new Set(first.modifiers.set);
   const positions = new Map(first.modifiers.positions);
   for (const modifier of part.modifiers.set) {
@@ -318,6 +329,15 @@ function parameterText(parameters: Parameter[]): string {
  * A type as written, without positions, which tells two declarations' types apart where they cannot be resolved: a
  * keyword and its System type's name are one, as `int` and `System.Int32`.
  */
+/** A type parameter's constraints in one part, in an order of their own, which parts agree on when they are the same. */
+function constraintsKey(clauses: readonly ConstraintClause[], name: string): string {
+  const constraints = clauses.find((clause) => clause.name === name)?.constraints ?? [];
+  return constraints
+    .map((constraint) => (constraint.kind === 'type' ? `type ${typeNodeKey(constraint.type)}` : constraint.kind))
+    .toSorted()
+    .join(', ');
+}
+
 export function typeNodeKey(node: TypeNode | undefined): string {
   if (!node) return '';
   switch (node.kind) {
