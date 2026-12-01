@@ -60,7 +60,7 @@ function appendUnique(
   for (const [index, value] of owned.entries()) {
     const keep = index + 1 === owned.length || valuesUnequal(keyType, keyOf(value), keyOf(owned[index + 1]));
     owned[index] = MOVED;
-    if (!keep) ctx.interp.dropper.drop(value, item);
+    if (!keep) ctx.runtime.withRoots([value], () => ctx.interp.dropper.drop(value, item));
     else if (tree instanceof SetValue) tree.entries.appendOrdered(value);
     else tree.entries.appendOrdered(value as [Value, Value]);
   }
