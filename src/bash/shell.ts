@@ -836,7 +836,7 @@ export class Shell implements ArithmeticHost {
       statuses.push(
         isLast && this.options.lastpipe && input
           ? this.runWithStandardInput(input, command, guarded)
-          : this.runElementSubshell(command, fds)
+          : this.runElementSubshell(command, fds, false, isLast && guarded)
       );
       if (capture) input = { input: this.runtime.io.pipeReader(capture.read()), type: 'pipe' };
     }
@@ -1870,8 +1870,10 @@ export class Shell implements ArithmeticHost {
    * Runs a pipeline element or a command started with `&` in a subshell. Bash counts it in `BASH_SUBSHELL` except a
    * pipeline's simple command, which runs in the forked process itself unless it calls a function, and `( )`, which
    * merges with the fork; a pipeline started with `&` adds no level itself, but each of its elements counts one.
+   * `guarded` marks the last element of a condition, whose status decides it, so that it takes no step of its own, as
+   * the condition's command does.
    */
-  private runElementSubshell(command: Statement, fds: DescriptorTable, background = false): number {
+  private runElementSubshell(command: Statement, fds: DescriptorTable, background = false, guarded = false): number {
     const simple = command.kind === 'command' || command.kind === 'declaration';
     const asyncElement = this.runsAsyncPipeline && !background;
     const sameLevel =
@@ -1887,7 +1889,7 @@ export class Shell implements ArithmeticHost {
       child.shell.pipeInputStatement = command;
     }
     child.shell.functionDefinitionRow = this.functionDefinitionRow;
-    return child.run([command]);
+    return child.runWith(() => runSubshellCommands(child.shell, [command], guarded));
   }
 
   /**
@@ -2178,9 +2180,9 @@ function isFileReadSubstitution(body: readonly Statement[]): boolean {
   );
 }
 
-function runSubshellCommands(childShell: Shell, body: Statement[]): number {
+function runSubshellCommands(childShell: Shell, body: Statement[], guarded = false): number {
   try {
-    return childShell.runStatements(body);
+    return guarded ? childShell.execute(body[0] as Statement, true) : childShell.runStatements(body);
   } catch (error) {
     if (!isShellSignal(error)) throw error;
     return error instanceof ContinueSignal ? 0 : error.status;
