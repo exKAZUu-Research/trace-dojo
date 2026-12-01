@@ -9475,6 +9475,19 @@ fn main() { println!("{} {}", patterns!(Some(_)), literals!(3)); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2 4\n' });
 });
 
+test('a macro guard binding ends after a comma-free conditional or loop arm', () => {
+  const program = `fn n() -> i32 { 7 }
+macro_rules! read { ($value:expr) => {
+    match $value {
+        Some(1) if let Some(n) = Some(2) => if n > 0 { n } else if n < 0 { 0 } else { 1 }
+        Some(2) if let Some(n) = Some(3) => loop { break n; }
+        _ => n(),
+    }
+}; }
+fn main() { println!("{} {} {}", read!(Some(1)), read!(Some(2)), read!(None)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2 3 7\n' });
+});
+
 test('macro guard bindings cover later operands and the current match arm', () => {
   const program = `macro_rules! read { ($caller:expr, $value:expr) => {
     match $value {

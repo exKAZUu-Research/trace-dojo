@@ -180,8 +180,7 @@ function armBindings(tokens: Token[], guardLets: GuardLets, budget?: ExecutionBu
     const arrow = patternEnd(tokens, start, ['=>'], budget);
     const guard = patternEnd(tokens, start, ['if'], budget, arrow);
     const names = patternNames(tokens.slice(start, guard), budget);
-    // An arm's body is a `{ ... }` block or an expression up to the next `,`.
-    const end = isBrace(tokens[arrow + 1]) ? arrow + 2 : patternEnd(tokens, arrow + 1, [','], budget);
+    const end = armBodyEnd(tokens, arrow + 1, budget);
     bindings.push({ names, from: start, to: end });
     for (let operand = guard + 1; operand < arrow;) {
       const next = conditionEnd(tokens, operand - 1, true, budget, arrow) ?? arrow;
@@ -191,6 +190,27 @@ function armBindings(tokens: Token[], guardLets: GuardLets, budget?: ExecutionBu
     start = leafText(tokens[end]) === ',' ? end + 1 : end;
   }
   return bindings;
+}
+
+function armBodyEnd(tokens: Token[], start: number, budget?: ExecutionBudget): number {
+  const labeled = leafText(tokens[start])?.startsWith("'") && leafText(tokens[start + 1]) === ':';
+  let at = labeled ? start + 2 : start;
+  let word = leafText(tokens[at]);
+  let block = armBlock(tokens, at, word, budget);
+  while (block !== undefined && word === 'if' && leafText(tokens[block + 1]) === 'else') {
+    at = block + 2;
+    word = leafText(tokens[at]);
+    block = word === 'if' ? conditionEnd(tokens, at, false, budget) : at;
+  }
+  if (block !== undefined && !['.', '?'].includes(leafText(tokens[block + 1]) ?? '')) return block + 1;
+  return patternEnd(tokens, start, [','], budget);
+}
+
+function armBlock(tokens: Token[], at: number, word: string | undefined, budget?: ExecutionBudget): number | undefined {
+  if (isBrace(tokens[at])) return at;
+  if (word === 'async' && leafText(tokens[at + 1]) === 'move') at++;
+  if (word && ['loop', 'unsafe', 'async', 'const'].includes(word)) return isBrace(tokens[at + 1]) ? at + 1 : undefined;
+  if (word && SCRUTINEE_BLOCK_WORDS.has(word)) return conditionEnd(tokens, at, false, budget);
 }
 
 function patternNames(tokens: Token[], budget?: ExecutionBudget): string[] {
