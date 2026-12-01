@@ -2629,7 +2629,7 @@ export abstract class StatementBinder extends PatternBinder {
       }
       if (!clause.filter) caught.push(type);
       const local = clause.name ? this.declareLocal(clause.name, type, clause, inner) : undefined;
-      const filter = clause.filter ? this.bindAs(clause.filter, this.boolType, inner) : undefined;
+      const filter = clause.filter ? this.bindFilter(clause.filter, inner) : undefined;
       context.fn.catchDepth++;
       let catchBody: BoundBlock;
       try {
@@ -2784,6 +2784,16 @@ export abstract class StatementBinder extends PatternBinder {
       return block;
     }
     return this.bindExpressionBody(body, context, returnType);
+  }
+
+  /** A catch clause's filter, a bool, in which `await` is an error (CS7094). */
+  private bindFilter(filter: Expression, context: BindContext): BoundExpression {
+    context.fn.filterDepth++;
+    try {
+      return this.bindAs(filter, this.boolType, context);
+    } finally {
+      context.fn.filterDepth--;
+    }
   }
 
   /**

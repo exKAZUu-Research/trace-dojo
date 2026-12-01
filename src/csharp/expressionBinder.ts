@@ -2183,6 +2183,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
         );
     }
     if (fn.lockDepth > 0) this.error(node, 'CS1996', 'lock ステートメントの本体で待機することはできません');
+    if (fn.filterDepth > 0) this.error(node, 'CS7094', 'catch 句のフィルター式を待機することはできません');
   }
 
   /** `await d` of a `dynamic` value, whose awaiter, `IsCompleted`, and `GetResult()` bind when they run. */

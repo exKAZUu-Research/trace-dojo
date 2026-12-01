@@ -20,6 +20,8 @@ export class FunctionScope {
   finallyDepth = 0;
   /** How many lock statements enclose the statement being bound, where `await` may not stand. */
   lockDepth = 0;
+  /** How many catch filters the code being bound is in, where `await` is an error (CS7094). */
+  filterDepth = 0;
   /** How many try blocks with catch clauses enclose the statement being bound, where `yield return` may not stand. */
   tryWithCatchDepth = 0;
   /** For an iterator, the type of the values its `yield return` statements produce. */
