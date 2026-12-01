@@ -1248,8 +1248,10 @@ function parseRadix(text: string, base: number, target: SpecialType): Value {
 
 // ---- Console and TextWriter ----
 
-/** Writes what `Write` and `WriteLine` print for their argument types and composite formats. */
-/** The text that a `Write` overload writes for its arguments, as Console and TextWriter format it. */
+/**
+ * The text that a `Write` or `WriteLine` overload writes for its arguments, as Console and TextWriter format them by
+ * their argument types and composite formats.
+ */
 export function writeText(call: NativeCall, args: Value[]): string {
   const parameters = call.method.parameters;
   if (args.length === 0) return '';

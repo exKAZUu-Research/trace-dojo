@@ -697,11 +697,8 @@ const KEYWORD_NAMES: Partial<Record<SpecialType, string>> = {
 
 /**
  * A type as Roslyn's diagnostics show it. With `qualified`, as its conversion errors do, a type outside the global
- * namespace carries its namespace, such as `System.Collections.Generic.List<int>`.
- */
-/**
- * A type as Roslyn's messages show it; `qualified` adds the namespaces, and `annotated` the `?` of a nullable reference
- * type, which Roslyn shows for the types that declarations write.
+ * namespace carries its namespace, such as `System.Collections.Generic.List<int>`; `annotated` adds the `?` of a
+ * nullable reference type, which Roslyn shows for the types that declarations write.
  */
 /** Whether a type is `dynamic`, which the library's hidden `__Dynamic` stands for. */
 export function isDynamicType(type: Type): boolean {

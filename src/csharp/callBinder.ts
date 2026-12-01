@@ -33,10 +33,10 @@ import {
 } from './types';
 import { type DotnetOverload, dotnetOverloadsOf } from './unavailable';
 
-/** An argument as written, bound to its natural type or left unbound until its parameter's type is known. */
 /** The path that `[CallerFilePath]` gives, which stands for the program's file, whose real path no run has. */
 const CALLER_FILE_PATH = '/Program.cs';
 
+/** An argument as written, bound to its natural type or left unbound until its parameter's type is known. */
 export interface ArgumentInfo {
   expression: BoundExpression;
   name: string | undefined;

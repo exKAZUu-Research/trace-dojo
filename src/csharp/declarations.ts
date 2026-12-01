@@ -68,13 +68,13 @@ import {
   withoutNullable,
 } from './types';
 
-/** A type declared in source, with where its names resolve. */
 /** The `using` directives of a namespace declaration, with the namespace their targets resolve in. */
 interface UsingLevel {
   usings: readonly UsingDirective[];
   namespace: NamespaceSymbol[];
 }
 
+/** A type declared in source, with where its names resolve. */
 export interface DeclaredType {
   symbol: TypeSymbol;
   declaration: TypeDeclaration;
@@ -979,10 +979,9 @@ export class DeclarationBinder extends BinderBase {
       );
   }
 
-  /** Reports a required member less accessible than its type, which code creating the type could not set (CS9032). */
   /**
-   * A required member must be settable (CS9034), and neither it nor its setter may be less visible than its type
-   * (CS9032); a field has no accessors.
+   * Reports a required member that code creating its type could not set: one without a setter (CS9034), or one, or its
+   * setter, less visible than the type (CS9032); a field has no accessors.
    */
   private checkRequiredAccess(member: FieldSymbol | PropertySymbol, position: Position, accessors?: Accessor[]): void {
     const setter = accessors?.find((accessor) => accessor.kind === 'set' || accessor.kind === 'init');
@@ -2808,15 +2807,15 @@ function accessibilityText(access: Accessibility): string {
   return access;
 }
 
-/**
- * A method as Roslyn's diagnostics name it, such as `A.M(int)`. With `isFull`, as its ambiguity errors do, the
- * parameters carry `params` and their types' namespaces.
- */
 /** The name of the event whose `add_E` or `remove_E` accessor a method is. */
 function eventNameOf(accessor: MethodSymbol): string {
   return accessor.name.slice(accessor.name.indexOf('_') + 1);
 }
 
+/**
+ * A method as Roslyn's diagnostics name it, such as `A.M(int)`. With `isFull`, as its ambiguity errors do, the
+ * parameters carry `params` and their types' namespaces.
+ */
 export function displayMethodIn(method: MethodSymbol, owner: NamedType, isFull = false): string {
   const substitution = substitutionOf(owner);
   const parameters = method.parameters
@@ -2894,7 +2893,6 @@ function displayAccessorIn(property: PropertySymbol, accessor: MethodSymbol, own
   return `${displayTypeSymbol(owner.symbol, owner.args)}.${property.name}.${accessor === property.getter ? 'get' : 'set'}`;
 }
 
-/** The operators C# requires to be declared together. */
 /** The kind of declaration of a type, which its attributes' `[AttributeUsage]` must allow. */
 function typeTarget(declaration: TypeDeclaration): AttributeTarget {
   return declaration.typeKind;
@@ -2907,6 +2905,7 @@ function derivesFromClass(type: TypeSymbol, base: TypeSymbol): boolean {
   return false;
 }
 
+/** The operators C# requires to be declared together. */
 const OPERATOR_PAIRS: Record<string, string> = {
   '==': '!=',
   '!=': '==',

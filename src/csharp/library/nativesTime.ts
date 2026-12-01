@@ -472,8 +472,10 @@ function dateLiteral(
   return { text: char.repeat(count), length: count };
 }
 
-/** Formats a TimeSpan: `[-][d.]hh:mm:ss[.fffffff]`, or with a custom format. */
-/** Formats a TimeSpan: `g` and `G` with the culture's decimal separator, `c` and custom formats with none of its own. */
+/**
+ * Formats a TimeSpan: `[-][d.]hh:mm:ss[.fffffff]`, or with a custom format; `g` and `G` take the culture's decimal
+ * separator, `c` and custom formats none of their own.
+ */
 export function formatTimeSpan(
   budget: TextBudget,
   value: CsStruct,

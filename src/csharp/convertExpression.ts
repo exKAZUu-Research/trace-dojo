@@ -62,8 +62,10 @@ const PREDEFINED_TYPE_NAMES = new Set([
 ]);
 
 export class ExpressionConverter {
-  /** @param isLibrary Whether the source is this grader's own library declarations, which use more syntax. */
-  /** @param allowsUnsafe Whether the program is built with `AllowUnsafeBlocks`, without which `unsafe` is an error. */
+  /**
+   * @param isLibrary Whether the source is this grader's own library declarations, which use more syntax.
+   * @param allowsUnsafe Whether the program is built with `AllowUnsafeBlocks`, without which `unsafe` is an error.
+   */
   constructor(
     protected readonly isLibrary: boolean,
     protected readonly allowsUnsafe = false

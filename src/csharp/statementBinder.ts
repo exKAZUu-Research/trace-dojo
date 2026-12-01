@@ -769,11 +769,6 @@ export abstract class StatementBinder extends PatternBinder {
     });
   }
 
-  /**
-   * How `using` disposes a resource: undefined for `IDisposable.Dispose` (or `IAsyncDisposable`'s), or the call of a
-   * ref struct's `Dispose()` or of a `DisposeAsync()` returning a task without the interface, reporting a resource
-   * that has neither.
-   */
   /** The resource's own instance `Dispose()`, or `DisposeAsync()` returning a task, when it has one. */
   private patternDisposeCall(
     local: LocalSymbol,
@@ -793,6 +788,11 @@ export abstract class StatementBinder extends PatternBinder {
     return shape === 'task' || shape === 'valueTask' ? call : undefined;
   }
 
+  /**
+   * How `using` disposes a resource: undefined for `IDisposable.Dispose` (or `IAsyncDisposable`'s), or the call of a
+   * ref struct's `Dispose()` or of a `DisposeAsync()` returning a task without the interface, reporting a resource
+   * that has neither.
+   */
   private disposeResourceBy(
     local: LocalSymbol,
     position: Position,
@@ -1210,10 +1210,6 @@ export abstract class StatementBinder extends PatternBinder {
     return { kind: 'yieldReturn', value, row, step: 'step' };
   }
 
-  /**
-   * Makes a body with `yield` an iterator (C# spec §15.15): its return type must be an enumerable or an enumerator
-   * interface, whose element type its `yield return` values convert to, and its parameters may not be references.
-   */
   /** Reports an iterator body whose method's return type is no iterator type (CS8403, CS1624). */
   private reportNonIteratorType(body: Block, method: MethodSymbol, returnType: Type): void {
     const name = method.name === '<Main>$' ? '<top-level-statements-entry-point>' : displayMethod(method);
@@ -1233,6 +1229,10 @@ export abstract class StatementBinder extends PatternBinder {
       );
   }
 
+  /**
+   * Makes a body with `yield` an iterator (C# spec §15.15): its return type must be an enumerable or an enumerator
+   * interface, whose element type its `yield return` values convert to, and its parameters may not be references.
+   */
   private beginIterator(body: Block, context: BindContext, returnType: Type): void {
     if (!body.statements.some(containsYield)) return;
     const { fn } = context;
@@ -2478,11 +2478,6 @@ export abstract class StatementBinder extends PatternBinder {
     return type.kind === 'named' && type.symbol.kind === 'enum';
   }
 
-  /**
-   * The one resolver of `foreach`'s enumeration pattern (C# spec §13.9.5), whose result the loop's execution follows:
-   * a public instance `GetEnumerator()`, else an implemented `IEnumerable`'s; on what it returns, a public instance
-   * `bool MoveNext()` and a public instance `Current` with a getter; and disposal through `IDisposable` only.
-   */
   /** Whether an extension method of the name in scope applies to a value of a type without other arguments. */
   private hasPatternExtension(type: Type, name: string, position: Position, context: BindContext): boolean {
     const extensions = this.lookupExtensionMethods(name, context.fn.typeContext);
@@ -2508,6 +2503,11 @@ export abstract class StatementBinder extends PatternBinder {
 
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  /**
+   * The one resolver of `foreach`'s enumeration pattern (C# spec §13.9.5), whose result the loop's execution follows:
+   * a public instance `GetEnumerator()`, else an implemented `IEnumerable`'s; on what it returns, a public instance
+   * `bool MoveNext()` and a public instance `Current` with a getter; and disposal through `IDisposable` only.
+   */
   private enumeratorPattern(
     type: Type,
     position: Position,
@@ -2880,8 +2880,6 @@ export abstract class StatementBinder extends PatternBinder {
     }
     return { kind: 'try', body, catches, finally: finallyBlock, row: statement.row, step: 'none' };
   }
-
-  /** The full name of an exception type, as CS0160 shows it. */
 
   /** Declares a local function's signature, which its block knows from its start. */
   protected declareLocalFunction(declaration: MethodDeclaration, context: BindContext): MethodSymbol {

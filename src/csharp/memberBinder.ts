@@ -1541,7 +1541,6 @@ export abstract class MemberBinder extends CallBinder {
     return this.constant(name, this.stringType, node.row);
   }
 
-  /** Calls the best method of a group, falling back to extension methods when no instance method applies. */
   /** A method group of extension members, which a call resolves with the receiver as their first argument. */
   private extensionGroup(
     name: string,
@@ -1603,7 +1602,11 @@ export abstract class MemberBinder extends CallBinder {
     };
   }
 
-  /** @param context Where the call is written, which decides whether a readonly field may be a `ref` receiver. */
+  /**
+   * Calls the best method of a group, falling back to extension methods when no instance method applies.
+   *
+   * @param context Where the call is written, which decides whether a readonly field may be a `ref` receiver.
+   */
   invokeMethodGroup(
     group: Extract<NonValue, { kind: 'methodGroup' }>,
     args: ArgumentInfo[],

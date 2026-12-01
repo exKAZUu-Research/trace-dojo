@@ -373,7 +373,6 @@ export function hashOf(evaluator: Evaluator, value: Value, frame: Frame): number
   ) as number;
 }
 
-/** The hash codes of .NET's primitives, which are deterministic except for strings (randomized per process in .NET). */
 /**
  * .NET's `GetHashCode` of a `double` or `float`: the bits of a double with their halves combined, or a float's bits;
  * zeros of both signs and all NaNs keep only their exponent bits, so that equal values hash alike.
@@ -400,6 +399,7 @@ function boxedFloatHash(boxed: Value): number | undefined {
     : undefined;
 }
 
+/** The hash codes of .NET's primitives, which are deterministic except for strings (randomized per process in .NET). */
 export function primitiveHash(boxed: Value): number | undefined {
   const floatValueHash = boxedFloatHash(boxed);
   if (floatValueHash !== undefined) return floatValueHash;

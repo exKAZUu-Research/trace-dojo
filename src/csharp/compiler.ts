@@ -75,8 +75,10 @@ export interface CompiledProgram {
   invariantGlobalization: boolean;
   /** The preprocessing symbols defined, whose absence removes the calls of the library's `[Conditional]` methods. */
   definedSymbols: ReadonlySet<string>;
-  /** Binds an operation on `dynamic` values to its operands' types when it runs, as the runtime binder does. */
-  /** `target` is the type a conversion converts to, with the type arguments of the code that runs it. */
+  /**
+   * Binds an operation on `dynamic` values to its operands' types when it runs, as the runtime binder does; `target` is
+   * the type a conversion converts to, with the type arguments of the code that runs it.
+   */
   bindLate?: (node: LateNode, types: Type[], target: Type | undefined) => LateBinding;
 }
 
@@ -1259,7 +1261,6 @@ export class Compiler extends AttributeBinder {
   }
 }
 
-/** Whether top-level statements return a value, which makes the entry point return `int`. */
 /** Whether syntax holds an `await` of its own function, outside the lambdas and local functions in it. */
 function containsAwait(node: unknown): boolean {
   if (typeof node !== 'object' || node === null) return false;
@@ -1270,6 +1271,7 @@ function containsAwait(node: unknown): boolean {
   return Object.values(record).some(containsAwait);
 }
 
+/** Whether top-level statements return a value, which makes the entry point return `int`. */
 function containsValueReturn(statements: Statement[]): boolean {
   return statements.some((statement) =>
     anyStatement(statement, (inner) => inner.kind === 'return' && inner.value !== undefined)
@@ -1394,13 +1396,13 @@ function holdsByValue(
 const MAX_GENERIC_NESTING = 16;
 const MAX_LAYOUT_WORK = 1_000_000;
 
-/** A method's name in a diagnostic's display of it, as `M` in `P.M(int)`. */
 /** A type's name without its namespace and type arguments, as the runtime binder names a delegate: `Func`. */
 function simpleTypeName(display: string): string {
   const name = display.replace(/<.*$/, '');
   return name.slice(name.lastIndexOf('.') + 1);
 }
 
+/** A method's name in a diagnostic's display of it, as `M` in `P.M(int)`. */
 function methodName(display: string | undefined): string {
   const name = (display ?? '').replace(/\(.*$/, '');
   return name.slice(name.lastIndexOf('.') + 1).replace(/<.*$/, '');

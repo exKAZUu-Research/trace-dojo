@@ -159,11 +159,6 @@ export abstract class OperatorBinder extends ConversionBinder {
   }
 
   /**
-   * Binds a binary operator other than `&&`, `||`, and `??`.
-   *
-   * @param shownOperator The operator that an error names, such as `-=` for a compound assignment's `-`.
-   */
-  /**
    * The pointer operators of C# spec §24.6: a pointer plus or minus an integer, the difference of two pointers, and
    * comparisons of pointers (or a pointer and null) by address. `void*` has none but the comparisons (CS0242).
    */
@@ -206,6 +201,11 @@ export abstract class OperatorBinder extends ConversionBinder {
     };
   }
 
+  /**
+   * Binds a binary operator other than `&&`, `||`, and `??`.
+   *
+   * @param shownOperator The operator that an error names, such as `-=` for a compound assignment's `-`.
+   */
   bindBinary(
     operator: string,
     left: BoundExpression,

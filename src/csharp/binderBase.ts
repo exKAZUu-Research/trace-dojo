@@ -83,8 +83,10 @@ export interface TypeContext {
   methodTypeParameters: TypeParameterSymbol[];
 }
 
-/** What a `using` alias names: a type, or a namespace by its path. */
-/** A using alias, with the depth of the namespace whose declaration has it (0 for the compilation unit). */
+/**
+ * What a `using` alias names: a type, or a namespace by its path, with the depth of the namespace whose declaration
+ * has it (0 for the compilation unit).
+ */
 export type UsingAlias = (
   | { kind: 'type'; type: Type }
   | { kind: 'namespace'; path: string[]; namespaces: NamespaceSymbol[] }

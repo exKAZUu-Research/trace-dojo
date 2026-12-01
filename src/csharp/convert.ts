@@ -1031,7 +1031,6 @@ export class Converter extends ExpressionConverter {
   }
 
   /** The statements beyond the ones learners write first: `checked`, `lock`, `goto`, labels, `using`, `yield`, `unsafe`. */
-  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   private convertLessCommonStatement(node: Node): Statement {
     const position = positionOf(node);
     const parts = namedChildren(node);

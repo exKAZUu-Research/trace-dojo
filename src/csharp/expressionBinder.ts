@@ -1176,8 +1176,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
     );
   }
 
-  /** The type that every expression converts to among their own types, as `?:`, `switch`, and `new[]` choose. */
   /**
+   * The type that every expression converts to among their own types, as `?:`, `switch`, and `new[]` choose.
+   *
    * @param byExpression Whether an expression's own conversions count, as a constant's do, which C# allows a
    *   conditional's branches; an array's elements, a switch expression's arms, and a lambda's returns count by type.
    */
@@ -2565,12 +2566,6 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return { kind: 'new', constructor, objectType: type, args, initializer: undefined, type, row: node.row };
   }
 
-  /**
-   * Binds `x[^i]` and `x[a..b]` on a type without an indexer that takes an Index or a Range, by C# spec §12.8.12's
-   * implicit support: the receiver and the index are evaluated once into hidden locals, and the access becomes
-   * `x[i.GetOffset(x.Length)]` (or `Count`), and for a range `x.Slice(offset, length)`, `Substring` on a string, or
-   * `RuntimeHelpers.GetSubArray` on an array.
-   */
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one kind of receiver of the C# rule.
   /**
    * The argument of `a[i]` when C# lowers the access by the Index or Range it is (C# spec §12.8.12.3): a target with
@@ -2643,6 +2638,12 @@ export abstract class ExpressionBinder extends LambdaBinder {
     );
   }
 
+  /**
+   * Binds `x[^i]` and `x[a..b]` on a type without an indexer that takes an Index or a Range, by C# spec §12.8.12's
+   * implicit support: the receiver and the index are evaluated once into hidden locals, and the access becomes
+   * `x[i.GetOffset(x.Length)]` (or `Count`), and for a range `x.Slice(offset, length)`, `Substring` on a string, or
+   * `RuntimeHelpers.GetSubArray` on an array.
+   */
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   private bindImplicitIndexOrRange(
     target: BoundExpression,
