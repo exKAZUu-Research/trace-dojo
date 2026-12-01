@@ -1805,11 +1805,15 @@ export abstract class StatementBinder extends PatternBinder {
 
   /** Reports a `return ref` of a variable that does not outlive the method, as Roslyn names the variable. */
   private reportRefEscape(target: BoundLValue, position: Position | number, fn: FunctionScope): void {
-    // A ref field refers to what its ref struct may, and either side of `c ? ref a : ref b` may be the variable.
+    // A ref field refers to what its ref struct may, and a call returning by ref to what its arguments may, which
+    // Roslyn reports as the argument and then the call (CS8347).
     if (target.kind === 'field' && target.field.byRef) this.reportValueEscape(target.receiver, position, 'return', fn);
+    else if ((target as BoundExpression).kind === 'call')
+      this.reportValueEscape(target as BoundExpression, position, 'return', fn);
     else if (target.kind === 'refConditional') {
-      for (const side of [target.whenTrue, target.whenFalse])
-        if (this.refScopeOf(side, fn) !== 'return') this.reportRefEscape(side, position, fn);
+      // Either side of `c ? ref a : ref b` may be the variable; Roslyn reports the first that does not escape.
+      const side = [target.whenTrue, target.whenFalse].find((candidate) => this.refScopeOf(candidate, fn) !== 'return');
+      if (side) this.reportRefEscape(side, position, fn);
     } else this.reportVariableEscape(target, position);
   }
 
