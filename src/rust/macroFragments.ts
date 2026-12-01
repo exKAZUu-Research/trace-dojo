@@ -1,6 +1,6 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import { leafText, opensClosure, startsOperand } from './macroHygiene';
-import { beginsItem, isIdent, isPathStart, itemEnd, matchLiteral } from './macroItems';
+import { beginsItem, isAngleOpener, isIdent, isPathStart, itemEnd, matchLiteral, nextAngleDepth } from './macroItems';
 import type { Part, Token } from './macroRules';
 
 /** What may follow each kind of fragment, where rustc ends the fragment. */
@@ -107,15 +107,6 @@ const EXPRESSIONS = new Set(['expr', 'expr_2021', 'stmt']);
 function stopText(token: Token, afterFirst: boolean): string | undefined {
   if (token.kind === 'group') return afterFirst ? token.open : undefined;
   return token.text;
-}
-
-function nextAngleDepth(text: string | undefined, depth: number, opens: boolean): number {
-  if (isAngleOpener(text) && opens) return depth + text.length;
-  return text === '>' || text === '>>' ? Math.max(0, depth - text.length) : depth;
-}
-
-function isAngleOpener(text: string | undefined): text is '<' | '<<' {
-  return text === '<' || text === '<<';
 }
 
 function closureParamsEnd(tokens: Token[], index: number, budget?: ExecutionBudget): number {

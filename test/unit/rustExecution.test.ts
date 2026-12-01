@@ -9196,6 +9196,17 @@ fn main() { let y: P = h(); println!("{} {} {}", f(P::new(1)).len(), y.x, string
   }
 });
 
+test('keeps macro closure parameters after nested generic types separate from caller variables', () => {
+  const program = `macro_rules! add {
+    ($value:expr) => {{
+        let f = |_: Vec<Vec<i32>>, x: i32| x + $value;
+        f(Vec::new(), 2)
+    }};
+}
+fn main() { let x = 10; println!("{}", add!(x)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '12\n' });
+});
+
 test('rule-introduced raw and uppercase locals leave caller arguments and constant patterns intact', () => {
   const program = `macro_rules! add { ($e:expr) => {{ let r#type = 2; $e + r#type }}; }
 macro_rules! named { ($e:expr) => {{ let r#value = 2; $e + value }}; }

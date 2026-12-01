@@ -78,6 +78,15 @@ export function isIdent(text: string): boolean {
   return /^(?:r#)?[\p{XID_Start}_]\p{XID_Continue}*$/u.test(text);
 }
 
+export function nextAngleDepth(text: string | undefined, depth: number, opens = true): number {
+  if (isAngleOpener(text) && opens) return depth + text.length;
+  return text === '>' || text === '>>' ? Math.max(0, depth - text.length) : depth;
+}
+
+export function isAngleOpener(text: string | undefined): text is '<' | '<<' {
+  return text === '<' || text === '<<';
+}
+
 export function startsWordOrQuote(text: string): boolean {
   return /^[\p{XID_Continue}'"]/u.test(text);
 }

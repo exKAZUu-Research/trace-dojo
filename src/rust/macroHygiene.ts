@@ -1,5 +1,5 @@
 import type { ExecutionBudget } from '../interpreter/limits';
-import { startsWordOrQuote } from './macroItems';
+import { nextAngleDepth, startsWordOrQuote } from './macroItems';
 import { isStringLiteral, type Token } from './macroRules';
 
 /**
@@ -204,7 +204,7 @@ function addParamBinders(params: Token[], binders: Set<string>, budget?: Executi
     if (token === undefined || (text === ',' && depth === 0)) {
       addPatternBinders(pattern, binders, budget);
       [pattern, inType] = [[], false];
-    } else if (inType) depth += text === '<' ? 1 : text === '>' ? -1 : 0;
+    } else if (inType) depth = nextAngleDepth(text, depth);
     else if (text === ':') inType = true;
     else pattern.push(token);
   }
