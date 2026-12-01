@@ -1,16 +1,18 @@
 import type { Compiler } from './compiler';
+import { bestOf, compareSequences, implicitConversion } from './conversions';
 import type { Expr } from './expr';
 import {
   type ClassTemplateInfo,
   Deduction,
   isSubstitutionFailure,
+  type ProgramTemplate,
   type TemplateArgument,
   type TemplateParameter,
   templateParameters,
 } from './programTemplates';
 import type { Scope } from './scopes';
 import { fieldOf, type Syntax } from './syntax';
-import { functionDeclarator } from './templateCompiler';
+import { functionDeclarator, parameterListSpecificity } from './templateCompiler';
 import { type Type, typeName } from './types';
 
 /** A deduction guide the program declares (`template <class T> Box(T) -> Box<T>;`). */
@@ -25,6 +27,9 @@ export interface DeductionGuide {
 interface Candidate {
   readonly parameters: TemplateParameter[];
   readonly declarations: readonly Syntax[];
+  /** The template whose instance the candidate's parameter types are written in, with the candidate's parameters. */
+  readonly template?: ProgramTemplate;
+  readonly isGuide?: boolean;
   /** The class its deduced bindings make, or undefined when they make none. */
   readonly result: (bindings: Deduction) => Type | undefined;
 }
@@ -32,8 +37,8 @@ interface Candidate {
 /**
  * The instance of a program's class template that an initializer's arguments deduce, as the implicit guides of its
  * constructors, the guides the program declares, the copy deduction candidate, and an aggregate's members do (C++20
- * [over.match.class.deduct]). The guides the program declares win over the constructors, as the tie-breaker of
- * overload resolution makes them. A braced list's elements try the initializer-list constructors first.
+ * [over.match.class.deduct]). Overload resolution chooses among the guides and the constructors that deduce, and the
+ * aggregate candidate is tried when none does. A braced list's elements try the initializer-list constructors first.
  */
 export function deduceProgramClass(
   compiler: Compiler,
@@ -52,20 +57,82 @@ export function deduceProgramClass(
       if (deduced) return deduced;
     }
   }
+  const viable = [...guideCandidates(compiler, info), ...constructors].flatMap((candidate) => {
+    const deduced = tryCandidate(compiler, candidate, args);
+    return deduced ? [{ ...deduced, candidate, params: parameterTypes(compiler, candidate, deduced.deduction) }] : [];
+  });
+  const best = bestOf(viable, (a, b) => compareViable(compiler, args, a, b));
+  if (best) return best.type;
+  if (viable.length > 1)
+    return compiler.error(
+      row,
+      `クラステンプレート ${info.name} のテンプレート引数を推論できる候補が複数あり、どれを使うのか決まりません。`
+    );
   const aggregate = constructors.length === 0 ? aggregateCandidate(compiler, info) : undefined;
-  for (const group of [guideCandidates(compiler, info), constructors, aggregate ? [aggregate] : []]) {
-    for (const candidate of group) {
-      const deduced = tryCandidate(compiler, candidate, args);
-      if (deduced) return deduced;
-    }
-  }
+  const deduced = aggregate && tryCandidate(compiler, aggregate, args);
+  if (deduced) return deduced.type;
   return compiler.error(
     row,
     `クラステンプレート ${info.name} のテンプレート引数を、初期値（${args.map((arg) => (arg.braced ? '{...}' : typeName(arg.type))).join(', ')}）から推論できません。`
   );
 }
 
-function tryCandidate(compiler: Compiler, candidate: Candidate, args: readonly Expr[]): Type | undefined {
+/** A candidate that deduces, with the types its parameters take in the deduced instance, when they are known. */
+interface Viable {
+  readonly type: Type;
+  readonly candidate: Candidate;
+  readonly params: readonly Type[] | undefined;
+}
+
+/**
+ * Compares two viable candidates as overload resolution does (C++20 [over.match.best]): by the conversions of the
+ * arguments, then the more specialized parameter types, then the parameter list without a trailing pack, then a guide
+ * the program declares over a constructor.
+ */
+function compareViable(compiler: Compiler, args: readonly Expr[], a: Viable, b: Viable): number {
+  let aBetter = false;
+  let bBetter = false;
+  for (const [index, arg] of args.entries()) {
+    const left = a.params?.[index];
+    const right = b.params?.[index];
+    if (arg.braced || !left || !right) continue;
+    const leftSequence = implicitConversion(compiler, arg, left);
+    const rightSequence = implicitConversion(compiler, arg, right);
+    if (!leftSequence || !rightSequence) continue;
+    const order = compareSequences(leftSequence, rightSequence);
+    if (order > 0) aBetter = true;
+    if (order < 0) bBetter = true;
+  }
+  if (aBetter !== bBetter) return aBetter ? 1 : -1;
+  if (aBetter) return 0;
+  const specificity =
+    parameterListSpecificity(a.candidate.declarations) - parameterListSpecificity(b.candidate.declarations);
+  if (specificity !== 0) return Math.sign(specificity);
+  const aPack = a.candidate.declarations.at(-1)?.type === 'variadic_parameter_declaration';
+  const bPack = b.candidate.declarations.at(-1)?.type === 'variadic_parameter_declaration';
+  if (aPack !== bPack) return aPack ? -1 : 1;
+  if (a.candidate.isGuide !== b.candidate.isGuide) return a.candidate.isGuide ? 1 : -1;
+  return 0;
+}
+
+/** The types of a candidate's parameters in the instance its deduction makes, or undefined when they cannot be told. */
+function parameterTypes(compiler: Compiler, candidate: Candidate, deduction: Deduction): Type[] | undefined {
+  const { template } = candidate;
+  if (!template) return undefined;
+  try {
+    const bindings = compiler.completeTemplateBindings(template, deduction);
+    return bindings && compiler.inTemplate(template, bindings, () => compiler.parameterTypesOf(candidate.declarations));
+  } catch (error) {
+    if (isSubstitutionFailure(error)) return undefined;
+    throw error;
+  }
+}
+
+function tryCandidate(
+  compiler: Compiler,
+  candidate: Candidate,
+  args: readonly Expr[]
+): { type: Type; deduction: Deduction } | undefined {
   const deduction = new Deduction(compiler, candidate.parameters);
   try {
     let index = 0;
@@ -84,7 +151,8 @@ function tryCandidate(compiler: Compiler, candidate: Candidate, args: readonly E
       if (!matches(deduction, pattern, arg)) return undefined;
     }
     if (index < args.length) return undefined;
-    return candidate.result(deduction);
+    const type = candidate.result(deduction);
+    return type && { type, deduction };
   } catch (error) {
     if (isSubstitutionFailure(error)) return undefined;
     throw error;
@@ -122,6 +190,8 @@ function guideCandidates(compiler: Compiler, info: ClassTemplateInfo): Candidate
     return {
       parameters: guide.parameters,
       declarations: fieldOf(declarator, 'parameters')?.children ?? [],
+      template: { ...info, parameters: guide.parameters, enclosing: guide.enclosing },
+      isGuide: true,
       result: (deduction) => {
         const bindings = compiler.completeTemplateBindings({ ...info, parameters: guide.parameters }, deduction);
         if (!bindings || !resultNode) return;
@@ -147,6 +217,7 @@ function constructorCandidates(compiler: Compiler, info: ClassTemplateInfo): Can
     candidates.push({
       parameters: [...info.parameters, ...own],
       declarations: fieldOf(declarator, 'parameters')?.children ?? [],
+      template: { ...info, parameters: [...info.parameters, ...own] },
       result: (deduction) => instanceOf(compiler, info, deduction),
     });
   }

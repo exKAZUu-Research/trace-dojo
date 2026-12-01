@@ -14,6 +14,7 @@ Named(const char*) -> Named<std::string>;
 template <class T> struct Holder { T v; template <class U> Holder(U u, int) : v(u) {} };
 template <class T> Holder(T, int) -> Holder<T>;
 template <class T> struct List { std::vector<T> items; List(std::initializer_list<T> l) : items(l) {} };
+template <class T> struct Slot { int size; Slot(T) : size(sizeof(T)) {} Slot(T*) : size(-static_cast<int>(sizeof(T))) {} };
 template <class... Fs> struct overloaded : Fs... { using Fs::operator()...; };
 int main() {
   Box b(3);
@@ -37,6 +38,10 @@ int main() {
   List list{1, 2, 3};
   auto words = List{std::string("a"), std::string("b")};
   std::cout << list.items.size() << " " << words.items[1] << "\n";
+  int target = 0;
+  Slot slot(&target);
+  Slot other(1.5);
+  std::cout << slot.size << " " << other.size << "\n";
   std::variant<int, std::string> var = std::string("text");
   auto visitor = overloaded{[](int i) { return i; }, [](const std::string& s) { return static_cast<int>(s.size()); }};
   std::cout << std::visit(visitor, var) << "\n";

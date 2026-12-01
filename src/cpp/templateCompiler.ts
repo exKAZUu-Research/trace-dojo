@@ -478,6 +478,21 @@ function instantiateFunction(
   return instance;
 }
 
+/** How much a parameter list's types constrain their arguments: pointers, arrays, and instances. */
+export function parameterListSpecificity(parameters: readonly Syntax[]): number {
+  const count = (syntax: Syntax): number =>
+    ([
+      'pointer_declarator',
+      'abstract_pointer_declarator',
+      'array_declarator',
+      'abstract_array_declarator',
+      'template_type',
+    ].includes(syntax.type)
+      ? 1
+      : 0) + syntax.children.reduce((sum, child) => sum + count(child), 0);
+  return parameters.reduce((sum, parameter) => sum + count(parameter), 0);
+}
+
 /** An explicit specialization declared under its template's plain name, as `twice` for `twice<int>`. */
 function withPlainFunctionName(spec: Syntax): Syntax {
   const nameNode = fieldOf(functionDeclarator(fieldOf(spec, 'declarator') as Syntax) as Syntax, 'declarator');

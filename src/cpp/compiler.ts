@@ -83,6 +83,7 @@ import {
   functionDeclarator,
   type FunctionTemplateInfo,
   inventParameters,
+  parameterListSpecificity,
 } from './templateCompiler';
 import {
   type Access,
@@ -2806,6 +2807,17 @@ export class Compiler extends CoroutineCompiler {
     });
   }
 
+  /** The types of the parameters a parameter list declares. */
+  parameterTypesOf(declarations: readonly Syntax[]): Type[] {
+    const list: Syntax = {
+      ...(declarations[0] as Syntax),
+      type: 'parameter_list',
+      all: [...declarations],
+      children: [...declarations],
+    };
+    return declarations.length === 0 ? [] : this.parameterTypes(list);
+  }
+
   /** The parameter types an explicit specialization of a function template declares. */
   declaredParameterTypes(node: Syntax): Type[] | undefined {
     const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
@@ -5001,23 +5013,9 @@ function templateOrder(info: FunctionTemplateInfo, node: Syntax): NonNullable<Fu
   };
 }
 
-/** How much a function template's parameter types constrain their arguments: pointers, arrays, and instances. */
 function parameterSpecificity(node: Syntax): number {
   const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
-  const count = (syntax: Syntax): number =>
-    ([
-      'pointer_declarator',
-      'abstract_pointer_declarator',
-      'array_declarator',
-      'abstract_array_declarator',
-      'template_type',
-    ].includes(syntax.type)
-      ? 1
-      : 0) + syntax.children.reduce((sum, child) => sum + count(child), 0);
-  return (declarator ? (fieldOf(declarator, 'parameters')?.children ?? []) : []).reduce(
-    (sum, parameter) => sum + count(parameter),
-    0
-  );
+  return parameterListSpecificity((declarator && fieldOf(declarator, 'parameters')?.children) ?? []);
 }
 
 /** How much a partial specialization's argument list constrains its arguments, for choosing the most specialized. */
