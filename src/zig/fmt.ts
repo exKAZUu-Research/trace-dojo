@@ -366,12 +366,14 @@ function isU8(child: Type): boolean {
   return child.kind === 'int' && child.bits === 8 && !child.signed;
 }
 
-function isByteString(type: Type): boolean {
+function isByteString(type: Type, zeroTerminatedSpan = true): boolean {
   if (type.kind === 'pointer') {
+    if (type.isVolatile) return false;
     if (type.size === 'slice') return isU8(type.child);
-    // A many-item or C pointer prints up to where std.mem.span ends it: its sentinel, or C's 0.
-    // Zig spans it as a `[:0]const u8`, so another sentinel does not do.
-    if (type.size === 'many' || type.size === 'c') return isU8(type.child) && sentinelOf(type) === 0n;
+    if (type.size === 'many' || type.size === 'c') {
+      const sentinel = sentinelOf(type);
+      return isU8(type.child) && (zeroTerminatedSpan ? sentinel === 0n : sentinel !== undefined);
+    }
     return type.child.kind === 'array' && isU8(type.child.child);
   }
   return type.kind === 'array' && isU8(type.child);
@@ -685,7 +687,7 @@ const SPECIFIERS = new Map<string, SpecifierRule>([
   [
     'q',
     {
-      check: accepting(isByteString),
+      check: accepting((type) => isByteString(type, false)),
       print: (out, value, type) => {
         const bytes = stringBytes(value, type);
         checkFormatSize(out, out.length + bytes.length + 2);

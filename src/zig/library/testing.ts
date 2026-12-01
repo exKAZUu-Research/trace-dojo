@@ -1,3 +1,4 @@
+import { CompileError } from '../../interpreter/diagnostics';
 import { UTF8_DECODER } from '../../interpreter/programIo';
 import { checkOutputSize } from '../allocation';
 import type { Expression, Span } from '../ast';
@@ -86,7 +87,7 @@ const MEMBERS: Record<string, () => Member> = {
   expectEqualStrings: fnMember('std.testing.expectEqualStrings', (sema, call) => {
     const operands = stringOperands(sema, call, 'std.testing.expectEqualStrings');
     return failing(call.span, ['TestExpectedEqual'], operands, ([e, a], frame) =>
-      stringsFailure(bytesOf(e, frame), bytesOf(a, frame))
+      stringsFailure(bytesOf(e, frame), bytesOf(a, frame), frame.runtime.branchCount !== undefined)
     );
   }),
   expectStringStartsWith: fnMember('std.testing.expectStringStartsWith', (sema, call) => {
@@ -140,7 +141,13 @@ function failing(
         frame
       );
       if (!failure) return;
-      if (failure.text.length > 0) frame.runtime.writeOutput(2, failure.text);
+      if (failure.text.length > 0) {
+        if (frame.runtime.branchCount) {
+          const message = UTF8_DECODER.decode(Uint8Array.from(failure.text));
+          throw new CompileError([{ row: span.row, message }]);
+        }
+        frame.runtime.writeOutput(2, failure.text);
+      }
       return ErrorValue.of(failure.error);
     },
     span
@@ -430,9 +437,21 @@ function visibleByte(byte: number): string {
 }
 
 /** `expectEqualStrings`: both strings, then the line where they first differ. */
-function stringsFailure(expected: number[], actual: number[]): Failure | undefined {
+function stringsFailure(expected: number[], actual: number[], comptime: boolean): Failure | undefined {
   const diff = firstDifference(actual, expected);
   if (diff === undefined) return undefined;
+  if (comptime) {
+    return {
+      text: [
+        ...utf8('\nexpected:\n'),
+        ...expected,
+        ...utf8('\nfound:\n'),
+        ...actual,
+        ...utf8(`\ndifference starts at index ${diff}`),
+      ],
+      error: 'TestExpectedEqual',
+    };
+  }
   const line = 1 + expected.slice(0, diff).filter((byte) => byte === 10).length;
   const text = [
     ...utf8('\n====== expected this output: =========\n'),

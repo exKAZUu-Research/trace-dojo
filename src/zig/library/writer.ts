@@ -373,14 +373,16 @@ function materializeBytes(frame: Frame, bytes: WriteBytes): readonly number[] {
 
 /** Writes what a writer buffered to its file, giving `error.WriteFailed` when the file does not accept writes. */
 export function flushWriter(frame: Frame, state: WriterState): Value {
+  const end = writerEnd(state);
+  if (end === 0n) return undefined;
   if (isDiscardingWriter(state)) {
     frame.runtime.spend();
-    addDiscarded(state, writerEnd(state));
+    addDiscarded(state, end);
     state.end = 0;
     return undefined;
   }
   if (state.fd === undefined) return undefined;
-  if (frame.runtime.isOutputDescriptor(state.fd)) checkOutputSize(state.end);
+  if (frame.runtime.isOutputDescriptor(state.fd)) checkOutputSize(Number(end));
   if (!writeFileBytes(frame, state, state.fd, bufferedBytes(frame, state))) return ErrorValue.of('WriteFailed');
   state.end = 0;
   return undefined;
