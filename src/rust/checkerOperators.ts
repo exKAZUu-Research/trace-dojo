@@ -7,7 +7,9 @@ import { normalize } from './infer';
 import { compileError } from './items';
 import { derefOnce } from './methods';
 import {
+  ambiguousOperator,
   BINARY_TRAITS,
+  checkOperatorChoice,
   isOverloadable,
   isStringAddition,
   literalSelf,
@@ -38,7 +40,13 @@ export function settleBinaries(c: Checker, final: boolean): boolean {
     }
     const left = normalize(shallow(final ? resolve(binary.leftType, true) : binary.leftType));
     // An untyped number on the right takes the left's type, as the one impl for it does.
-    if (!final && (operatorReferent(left).kind === 'var' || unknownOperand(right))) {
+    const trait = BINARY_TRAITS[binary.expr.op][0];
+    if (final) checkOperatorChoice(c, trait, left, right, binary.expr.opSpan);
+    else if (
+      operatorReferent(left).kind === 'var' ||
+      unknownOperand(right) ||
+      ambiguousOperator(c, trait, left, right)
+    ) {
       c.pendingBinaries.push(binary);
       continue;
     }
@@ -152,7 +160,8 @@ export function checkBinary(c: Checker, expr: Extract<Expr, { kind: 'binary' }>,
   }
   if (['==', '!=', '<', '<=', '>', '>='].includes(op)) return checkComparison(c, expr);
   const isArithmetic = ['+', '-', '*', '/', '%'].includes(op);
-  const leftType = c.expr(expr.left, isArithmetic || op === '&' || op === '|' || op === '^' ? expected : undefined);
+  const operandHint = expected && normalize(shallow(expected)).kind !== 'var' ? expected : undefined;
+  const leftType = c.expr(expr.left, isArithmetic || op === '&' || op === '|' || op === '^' ? operandHint : undefined);
   const left = numericOperand(leftType);
   // rustc picks the impl of an operator on a type not known yet (a closure's parameter) once it is known, and the
   // result's type with it, as the projection `<L as Add<R>>::Output` does.
@@ -162,7 +171,10 @@ export function checkBinary(c: Checker, expr: Extract<Expr, { kind: 'binary' }>,
   const stringAdd = isStringAddition(op, left) || (op === '+' && isStrLike(leftType));
   if (isOverloadable(left) || stringAdd) {
     const rightType = c.expr(expr.right, undefined);
-    if (unknownOperand(rightType) && (stringAdd || setOperand(leftType, op))) {
+    if (
+      (unknownOperand(rightType) && (stringAdd || setOperand(leftType, op))) ||
+      ambiguousOperator(c, BINARY_TRAITS[op][0], leftType, rightType)
+    ) {
       return pendingBinary(c, expr, leftType, rightType);
     }
     return overloadedOutput(c, expr, leftType, rightType) ?? badOperands(expr, leftType, rightType);

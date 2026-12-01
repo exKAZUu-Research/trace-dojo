@@ -173,6 +173,7 @@ function implAssocType(
   }: { trait: TraitDef; name: string; self: Type; traitArgs: Type[]; assocArgs: Type[] }
 ): Type | undefined {
   const { unifier } = solver;
+  const open = hasVars(self) || traitArgs.some(hasVars);
   let found: Type | undefined;
   for (const impl of solver.program.impls) {
     const assoc = impl.trait?.trait === trait ? impl.assocTypes.get(name) : undefined;
@@ -184,7 +185,7 @@ function implAssocType(
     const result = subst && resolve(substitute(assoc, subst));
     unifier.rollback(snapshot);
     if (!result) continue;
-    if (!hasVars(self)) return result;
+    if (!open) return result;
     if (found) return undefined;
     found = result;
   }

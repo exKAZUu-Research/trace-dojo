@@ -8,6 +8,7 @@ import { compileError } from './items';
 import {
   F32,
   F64,
+  hasVars,
   INT_NAMES,
   intType,
   REF_STR,
@@ -33,6 +34,31 @@ export const BINARY_TRAITS: Record<string, [string, string]> = {
   '<<': ['Shl', 'shl'],
   '>>': ['Shr', 'shr'],
 };
+
+export function ambiguousOperator(c: Checker, traitName: string, left: Type, right: Type): boolean {
+  if (!hasVars(left) && !hasVars(right)) return false;
+  const trait = c.program.traitDef(traitName);
+  let found = false;
+  for (const impl of c.program.impls) {
+    if (impl.trait?.trait !== trait) continue;
+    c.program.budget.spend();
+    const snapshot = c.unifier.snapshot();
+    const matches = c.solver.matchImpl(impl, left, [right]);
+    c.unifier.rollback(snapshot);
+    if (!matches) continue;
+    if (found) return true;
+    found = true;
+  }
+  return false;
+}
+
+export function checkOperatorChoice(c: Checker, trait: string, left: Type, right: Type, span: Span): void {
+  if (!ambiguousOperator(c, trait, left, right)) return;
+  resolve(left, true);
+  resolve(right, true);
+  if (ambiguousOperator(c, trait, left, right))
+    compileError(span, '演算子の実装を決められません（オペランドの型を書いてください）（E0283）。');
+}
 
 export function isStringAddition(op: string, left: Type): boolean {
   const type = normalize(shallow(left));

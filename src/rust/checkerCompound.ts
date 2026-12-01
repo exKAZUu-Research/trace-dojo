@@ -5,7 +5,9 @@ import { isPlaceExpr, requireMutablePlace } from './checkerPlaces';
 import { normalize } from './infer';
 import { compileError } from './items';
 import {
+  ambiguousOperator,
   BINARY_TRAITS,
+  checkOperatorChoice,
   isOverloadable,
   isStringAddition,
   literalSelf,
@@ -56,6 +58,10 @@ function checkKnownCompound(
   value: Type
 ): void {
   const right = numericOperand(value);
+  if (ambiguousOperator(c, `${BINARY_TRAITS[expr.op][0]}Assign`, target, value)) {
+    c.deferredChecks.push(() => deferredCompound(c, expr, target, value));
+    return;
+  }
   if (isOverloadable(target) || isOverloadable(right)) overloadedCompound(c, expr, target, value);
   else if (expr.op === '<<' || expr.op === '>>') {
     if (right.kind === 'var' && !right.v.literal) c.deferredChecks.push(() => deferredCompound(c, expr, target, value));
@@ -81,6 +87,7 @@ function deferredCompound(
   if (known.kind === 'var' && !known.v.literal) {
     compileError(expr.span, `型が決まりません（${typeToString(resolve(target))} の型を書いてください）。`);
   }
+  checkOperatorChoice(c, `${BINARY_TRAITS[expr.op][0]}Assign`, target, value, expr.span);
   if (isStringAddition(expr.op, known)) stringAddition(c, expr, known, value);
   else if (isOverloadable(known) || isOverloadable(numericOperand(value))) overloadedCompound(c, expr, target, value);
   else if (expr.op === '<<' || expr.op === '>>') checkShiftCompound(expr, target, value);
