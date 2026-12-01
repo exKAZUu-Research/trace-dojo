@@ -1568,13 +1568,7 @@ export class Evaluator extends PointerEvaluator {
         expression.row,
         method.locals.length
       );
-      for (const [index, local] of method.locals.entries()) {
-        const value = values[index];
-        // An operand bound as a value type takes the value out of its box, or refers to it there as a receiver.
-        if (value instanceof CsBox && isValueType(local.type))
-          inner.slots[local.slot] = local.isRefLocal ? boxContents(value) : copyValue(value.value);
-        else inner.slots[local.slot] = value;
-      }
+      for (const [index, local] of method.locals.entries()) inner.slots[local.slot] = lateSlot(local, values[index]);
       return this.evaluate(bound, inner);
     } finally {
       frame.temporaries.length = start;
@@ -1723,6 +1717,15 @@ function referenceIn(slot: Value): Reference {
       throw NULL_REFERENCE();
     }
   );
+}
+
+/**
+ * What the hidden local of a late-bound operand holds: an operand bound as a value type takes the value out of its box,
+ * or refers to it there as a receiver.
+ */
+function lateSlot(local: LocalSymbol, value: Value | Reference): Value | Reference {
+  if (!(value instanceof CsBox) || !isValueType(local.type)) return value;
+  return local.isRefLocal ? boxContents(value) : copyValue(value.value);
 }
 
 /** The struct in a box as a variable, which a member of the struct changes in place, as one of a boxed value does. */
