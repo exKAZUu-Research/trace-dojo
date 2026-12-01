@@ -1,4 +1,5 @@
 #include <iostream>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -33,4 +34,10 @@ int main() {
   std::unordered_set<int, decltype(lambdaHash)> mod3{1, 2, 3, 4, 5, 6};
   for (int x : mod3) std::cout << x;
   std::cout << "\n";
+  auto owner = std::make_shared<int>(1);
+  std::unordered_set<std::shared_ptr<int>> owners{owner, owner};
+  int first = 1, second = 2;
+  std::unordered_map<int*, int> byAddress{{&first, 1}, {&second, 2}};
+  byAddress[&first] += 5;
+  std::cout << owners.size() << owners.count(owner) << byAddress[&first] << byAddress.size() << "\n";
 }

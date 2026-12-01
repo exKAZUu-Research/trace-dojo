@@ -1,4 +1,5 @@
 import type { LibrarySource } from '../librarySources';
+import { HASH } from './hash';
 import { TYPE_TRAITS } from './typeTraits';
 
 export const MEMORY: LibrarySource = {
@@ -15,7 +16,7 @@ export const MEMORY: LibrarySource = {
     'const_pointer_cast',
     'addressof',
   ],
-  uses: [TYPE_TRAITS],
+  uses: [TYPE_TRAITS, HASH],
   source: String.raw`
 template <class T>
 constexpr T* addressof(T& value) noexcept {
@@ -199,6 +200,10 @@ template <class T, class D>
 bool operator!=(const unique_ptr<T, D>& a, nullptr_t) noexcept { return static_cast<bool>(a); }
 template <class T, class D>
 void swap(unique_ptr<T, D>& a, unique_ptr<T, D>& b) noexcept { a.swap(b); }
+template <class T, class D>
+struct hash<unique_ptr<T, D>> {
+  unsigned long operator()(const unique_ptr<T, D>& p) const noexcept { return hash<T*>{}(p.get()); }
+};
 
 struct __shared_count {
   long __uses = 1;
@@ -459,6 +464,10 @@ template <class T>
 bool operator==(const shared_ptr<T>& a, nullptr_t) noexcept { return !a; }
 template <class T>
 bool operator!=(const shared_ptr<T>& a, nullptr_t) noexcept { return static_cast<bool>(a); }
+template <class T>
+struct hash<shared_ptr<T>> {
+  unsigned long operator()(const shared_ptr<T>& p) const noexcept { return hash<remove_extent_t<T>*>{}(p.get()); }
+};
 template <class T>
 void swap(shared_ptr<T>& a, shared_ptr<T>& b) noexcept { a.swap(b); }
 template <class T>

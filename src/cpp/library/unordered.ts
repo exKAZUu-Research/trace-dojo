@@ -11,6 +11,7 @@ import {
   FLOAT,
   type FunctionInfo,
   isConstType,
+  pointerTo,
   referenceTo,
   SIZE_T,
   type Type,
@@ -999,5 +1000,42 @@ export function hashFunctions(): Map<string, FunctionInfo[]> {
         }),
       ],
     ],
+    [
+      '__builtin_hash_pointer',
+      [
+        native('__builtin_hash_pointer', [pointerTo(withConst(VOID))], SIZE_T, ([pointer], { frame }) =>
+          hashPointer(frame, pointer as Ptr)
+        ),
+      ],
+    ],
   ]);
+}
+
+/** The objects of each run in the order their addresses were first hashed, which stands for their addresses. */
+const hashedObjects = new WeakMap<Frame['runtime'], Map<Store, number>>();
+
+/**
+ * Hashes a pointer as libc++ hashes its address bytes. The interpreter has no addresses, so each object gets the
+ * number of objects hashed before it, which keeps a run deterministic though the order of buckets differs from clang's.
+ */
+function hashPointer(frame: Frame, pointer: Ptr): bigint {
+  if (pointer.isNull) return hashBytes('\0'.repeat(8));
+  let objects = hashedObjects.get(frame.runtime);
+  if (!objects) {
+    objects = new Map();
+    hashedObjects.set(frame.runtime, objects);
+  }
+  const store = pointer.store as Store;
+  let id = objects.get(store);
+  if (id === undefined) {
+    id = objects.size + 1;
+    objects.set(store, id);
+  }
+  let address = (BigInt(id) << 24n) | BigInt(pointer.index);
+  let bytes = '';
+  for (let byte = 0; byte < 8; byte++) {
+    bytes += String.fromCodePoint(Number(address & 0xffn));
+    address >>= 8n;
+  }
+  return hashBytes(bytes);
 }
