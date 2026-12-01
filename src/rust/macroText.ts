@@ -3,6 +3,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Expr } from './ast';
 import { isComment } from './convertSyntax';
+import type { ExpansionRows } from './macroExpansions';
 import type { MacroNames } from './macroNames';
 import { isStringLiteral, tokensOf } from './macroRules';
 import { chargeTokens, spacedBeforeParen, writtenText } from './macroStringify';
@@ -10,12 +11,12 @@ import { chargeTokens, spacedBeforeParen, writtenText } from './macroStringify';
 export function stringifyInput(
   tree: Node | undefined,
   names: MacroNames,
-  expanded: boolean,
+  expansion: ExpansionRows | undefined,
   budget?: ExecutionBudget
 ): string {
   if (!tree) return '';
-  if (!expanded) return tokenText(tree.children.slice(1, -1), names);
-  const tokens = tokensOf(tree);
+  if (!expansion) return tokenText(tree.children.slice(1, -1), names);
+  const tokens = tokensOf(tree, (node) => expansion.exactOrigin(node));
   chargeTokens(tokens, budget);
   return writtenText(tokens, names);
 }
@@ -25,14 +26,14 @@ export function stringifyInput(
  * it; `spacedOperators` prints an expression as `assert!`'s message does, a binary operator between single spaces.
  */
 // code-gauge-allow functionCognitiveComplexity -- One walk over the tokens skips comments and expr variables' marks.
-export function tokenText(tokens: Node[], names: MacroNames, spacedOperators = false): string {
+export function tokenText(tokens: Node[], names: MacroNames, rows?: ExpansionRows, spacedOperators = false): string {
   let text = '';
   let end: number | undefined;
   let previous = '';
   const visit = (token: Node): void => {
     if (isComment(token)) return;
     // An `expr` variable's marked parentheses do not show (`assert!($e)` says `x == 6`).
-    const fragment = fragmentInner(token);
+    const fragment = fragmentInner(token, rows);
     if (fragment) return visit(fragment);
     if (token.childCount > 0 && !token.type.endsWith('_literal')) {
       for (const child of token.children) visit(child);
@@ -71,17 +72,17 @@ function joinsAfter(previous: string, next: string, expression: boolean): boolea
  * A string literal or macro call that a macro's `expr` variable passed on (`println!($fmt)`), which keeps it in marked
  * parentheses.
  */
-export function fragmentLiteral(node: Node): Node {
-  const inner = fragmentInner(node);
+export function fragmentLiteral(node: Node, rows: ExpansionRows): Node {
+  const inner = fragmentInner(node, rows);
   if (!inner) return node;
-  const literal = fragmentLiteral(inner);
+  const literal = fragmentLiteral(inner, rows);
   return isStringLiteral(literal.type) || literal.type === 'macro_invocation' ? literal : node;
 }
 
 /** The expression in the marked parentheses an `expr` variable keeps its operand in, if `node` is those. */
-function fragmentInner(node: Node): Node | undefined {
+function fragmentInner(node: Node, rows?: ExpansionRows): Node | undefined {
   const [open, mark, inner] = node.children;
-  const marked = node.type === 'parenthesized_expression' && open?.type === '(' && mark?.text === '/*expr*/';
+  const marked = node.type === 'parenthesized_expression' && open?.type === '(' && rows?.marked(mark, '/*expr*/');
   return marked ? inner : undefined;
 }
 

@@ -215,7 +215,11 @@ export abstract class MacroConverter extends MacroScopeConverter {
         return { kind: 'str', value: ['main', ...this.modulePath].join('::'), span };
       }
       case 'stringify': {
-        return { kind: 'str', value: stringifyInput(tree, this.macroNames, !!this.expansionSite, this.budget), span };
+        return {
+          kind: 'str',
+          value: stringifyInput(tree, this.macroNames, this.expansionSite && this.expansionRows, this.budget),
+          span,
+        };
       }
       case 'concat': {
         return { kind: 'str', value: this.concatMacro(tree), span };
@@ -320,7 +324,7 @@ export abstract class MacroConverter extends MacroScopeConverter {
         return {
           kind: 'dbg',
           args: args.map((arg) => this.expr(arg)),
-          texts: args.map((arg) => tokenText([arg], this.macroNames)),
+          texts: args.map((arg) => tokenText([arg], this.macroNames, this.expansionRows)),
         };
       }
       default: {
@@ -360,7 +364,7 @@ export abstract class MacroConverter extends MacroScopeConverter {
     return {
       kind: 'assert',
       cond: this.expr(cond),
-      text: tokenText([cond], this.macroNames, true),
+      text: tokenText([cond], this.macroNames, this.expansionRows, true),
       format: this.optionalFormatArgs(rest, span, name),
     };
   }
@@ -514,7 +518,7 @@ export abstract class MacroConverter extends MacroScopeConverter {
   /** The format string and arguments of a formatting macro, with implicit named arguments (`{x}`) captured. */
   private formatArgs(args: Node[], span: Span, macroName: string): FormatArgs {
     const [written, ...rest] = args;
-    const formatNode = fragmentLiteral(written);
+    const formatNode = fragmentLiteral(written, this.expansionRows);
     const text = this.formatString(formatNode, args.length, span, macroName);
     const positional: Expr[] = [];
     const named = new Map<string, number>();

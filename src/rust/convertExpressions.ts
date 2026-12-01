@@ -241,7 +241,8 @@ export abstract class ExpressionConverter extends MacroConverter {
       }
       case 'parenthesized_expression': {
         // A `ty` variable keeps a plain path in marked parentheses where it cannot stand bare (`$t(5)`, `$t { x: 3 }`).
-        if (node.children[1]?.text === TYPE_MARK) syntaxError(span, '式を書くところに、マクロの ty 変数は書けません。');
+        if (this.expansionRows.marked(node.children[1], TYPE_MARK))
+          syntaxError(span, '式を書くところに、マクロの ty 変数は書けません。');
         return { ...this.expr(this.onlyChild(node)), span };
       }
       case 'call_expression': {
@@ -750,7 +751,7 @@ export abstract class ExpressionConverter extends MacroConverter {
   private structExpr(node: Node): Expr {
     const span = this.span(node);
     // A macro's `path` fragment stays one path in an expression, which takes no struct literal body (`$p { x: 1 }`).
-    if (node.previousSibling?.text === PATH_BODY_MARK) {
+    if (this.expansionRows.marked(node.previousSibling, PATH_BODY_MARK)) {
       syntaxError(span, 'マクロの path 変数の後ろには、構造体の値の { } を書けません。');
     }
     const nameNode = this.field(node, 'name');

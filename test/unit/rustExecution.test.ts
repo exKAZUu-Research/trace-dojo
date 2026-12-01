@@ -9610,6 +9610,22 @@ fn main() { let a = 1; let g; { let w = 2; g = f(&a, &w); } println!("{}", g(&3)
   else expect(execution).toMatchObject({ kind: 'executed', stdout: `${stdout}\n` });
 });
 
+test('comments spelled like macro fragment markers keep their ordinary Rust meaning', () => {
+  const program = rustMain(
+    'let n = (/*ty*/ 1); let p = /*path*/ Point { x: n }; println!("{} {}", p.x, stringify!((/*expr*/ 2)));',
+    'struct Point { x: i32 }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 (2)\n' });
+  const invalid = rustMain(
+    'let _ = make!(Point);',
+    'struct Point { x: i32 } macro_rules! make { ($p:path) => { $p { x: 1 } }; }'
+  );
+  expect(executeProgram('rust', invalid)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('path 変数') })],
+  });
+});
+
 test('a ty variable stands in type positions but heads no expression', () => {
   const program = `struct P { x: i32 }
 impl P { fn new(x: i32) -> P { P { x } } }

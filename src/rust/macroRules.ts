@@ -11,12 +11,14 @@ import {
   endsStatement,
   isPlainPathType,
   mergedLifetime,
+  PATH_BODY_MARK,
   startsWordOrQuote,
 } from './macroItems';
 import { chargeTokens } from './macroStringify';
 
 export interface TokenOrigin extends Span {
   fromRule?: true;
+  marker?: true;
   fragment?: { kind: string };
   /** The literal with hygienic format captures, used only if the resolved macro consumes it as a format string. */
   formatText?: string;
@@ -82,7 +84,7 @@ const DOC_ATTRIBUTE_START = [
 
 /** The tokens of a token tree, inside its outer delimiters, grouped by the delimiters within. */
 // code-gauge-allow functionCognitiveComplexity -- Recovers lifetimes and repetition separators that tree-sitter splits or leaves out.
-export function tokensOf(tree: Node, spanOf?: (node: Node) => TokenOrigin): Token[] {
+export function tokensOf(tree: Node, spanOf?: (node: Node) => TokenOrigin | undefined): Token[] {
   rejectAttributeDocComments(tree);
   const leaves: (Token & { kind: 'leaf' })[] = [];
   let lastEnd: number | undefined;
@@ -122,14 +124,18 @@ function collectComment(
   node: Node,
   leaves: (Token & { kind: 'leaf' })[],
   push: (text: string, type: string, start: number, end: number, at?: TokenOrigin) => void,
-  spanOf?: (node: Node) => TokenOrigin
+  spanOf?: (node: Node) => TokenOrigin | undefined
 ): void {
   if (node.text === EMPTY_VIS) {
     const at = spanOf?.(node);
     if (at?.fragment?.kind === 'vis') push(EMPTY_VIS, 'block_comment', node.startIndex, node.endIndex, at);
     return;
   }
-  if (MARKS.has(node.text)) leaves.push({ kind: 'leaf', text: node.text, type: 'block_comment' });
+  if (MARKS.has(node.text) || node.text === PATH_BODY_MARK) {
+    const at = spanOf?.(node);
+    if (at?.marker) leaves.push({ kind: 'leaf', text: node.text, type: 'block_comment', at });
+    return;
+  }
   const doc = innerDocText(node);
   if (doc === undefined) return;
   const at = node.startIndex;
@@ -537,7 +543,9 @@ function tokenPart(token: Token, places: TokenPlace[] | undefined, start: number
     return token.text;
   }
   if (token.at?.fragment) places?.push({ offset: start, at: token.at });
-  const open = `${token.open}${token.invisible ? (token.path === 'type' ? TYPE_MARK : EXPR_MARK) : ''}`;
+  const marker = token.invisible ? (token.path === 'type' ? TYPE_MARK : EXPR_MARK) : '';
+  if (marker && token.at) places?.push({ offset: start + token.open.length, at: { ...token.at, marker: true } });
+  const open = token.open + marker;
   return `${open}${tokenText(token.tokens, true, places, start + open.length)}${token.closeSpaced ? ' ' : ''}${token.close}`;
 }
 

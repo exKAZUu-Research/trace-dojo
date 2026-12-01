@@ -134,7 +134,8 @@ export function barePath(token: Token, next: Token | undefined): token is Token 
  */
 export function barePathTokens(group: Token & { kind: 'group' }, next: Token | undefined): Token[] {
   if (next?.kind !== 'group' || next.open !== '{') return group.tokens;
-  return [{ kind: 'leaf', text: PATH_BODY_MARK, type: 'block_comment' }, ...group.tokens];
+  const at = group.at && { ...group.at, marker: true as const };
+  return [{ kind: 'leaf', text: PATH_BODY_MARK, type: 'block_comment', at }, ...group.tokens];
 }
 
 export const PATH_BODY_MARK = '/*path*/';

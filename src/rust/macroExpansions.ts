@@ -64,7 +64,15 @@ export class ExpansionRows {
 
   tokenOrigin(node: Node, at: Span): TokenOrigin {
     const origin = this.exactOrigin(node);
-    return origin ? { ...at, fragment: origin.fragment, formatText: origin.formatText, fromRule: origin.fromRule } : at;
+    return origin
+      ? {
+          ...at,
+          marker: origin.marker,
+          fragment: origin.fragment,
+          formatText: origin.formatText,
+          fromRule: origin.fromRule,
+        }
+      : at;
   }
 
   fromRule(node: Node): boolean {
@@ -75,7 +83,11 @@ export class ExpansionRows {
     return this.exactOrigin(node)?.formatText;
   }
 
-  private exactOrigin(node: Node): TokenOrigin | undefined {
+  marked(node: Node | null | undefined, marker: string): boolean {
+    return node?.text === marker && this.exactOrigin(node)?.marker === true;
+  }
+
+  exactOrigin(node: Node): TokenOrigin | undefined {
     const expansion = this.expansions.get(node.tree);
     if (!expansion) return undefined;
     const place = placeAt(expansion, node.startIndex);
