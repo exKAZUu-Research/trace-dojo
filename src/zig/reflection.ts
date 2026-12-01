@@ -149,7 +149,8 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   }
 
   private builtinCompileLog(expression: ExpressionOf<'builtinCall'>): TExpr {
-    const args = expression.args.map((arg) => this.compile(arg));
+    const args = this.compileOperands(expression.args, expression, (arg) => this.compile(arg));
+    if (!Array.isArray(args)) return args;
     const report = (values: TExpr[]): never =>
       this.error(
         expression,
@@ -267,12 +268,15 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
 
   private builtinPrefetch(expression: ExpressionOf<'builtinCall'>): TExpr {
     this.builtinArity(expression, 2);
-    const [pointer, options] = expression.args;
-    const address = this.compile(pointer);
+    const [pointer] = expression.args;
+    const operands = this.compileOperands(expression.args, expression, (arg, index) =>
+      index === 0 ? this.compile(arg) : this.compileValueOperand(arg, this.langMember('PrefetchOptions', expression))
+    );
+    if (!Array.isArray(operands)) return operands;
+    const [address, config] = operands;
     if (address.type.kind !== 'pointer')
       return this.error(pointer, `@prefetch にはポインタを渡してください（${typeName(address.type)} 型です）。`);
-    const type = this.langMember('PrefetchOptions', expression);
-    this.knownValue(this.coerce(this.compile(options, type), type, options), '@prefetch のオプション');
+    this.knownValue(config, '@prefetch のオプション');
     if (address.known) return known(VOID, undefined, expression);
     return runtime(
       VOID,

@@ -175,7 +175,7 @@ export function expectArgs(sema: SemaApi, call: NativeCall, count: number, name:
 
 /** Compiles arguments with their expected types, coercing each. */
 export function compileArgs(sema: SemaApi, args: readonly Expression[], types: readonly Type[]): TExpr[] {
-  return args.map((arg, index) => sema.coerce(sema.compile(arg, types[index]), types[index], arg));
+  return args.map((arg, index) => sema.compileValueOperand(arg, types[index]));
 }
 
 export function structReceiver(

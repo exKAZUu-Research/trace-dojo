@@ -9,6 +9,41 @@ import { runProgram } from '../../src/zig/execute';
 import { parseZig } from '../../src/zig/parse';
 import { Runtime } from '../../src/zig/runtime';
 
+test('contextual builtin and comparison operands run their comptime effects once', () => {
+  const program = `const std = @import("std");
+const Tag = enum { a, b };
+pub fn main() void {
+    comptime var count: u32 = 0;
+    var number: u32 = 2;
+    var float: f32 = 3;
+    var tag: Tag = .a;
+    _ = .{ &number, &float, &tag };
+    const min = @min(blk: { comptime { count += 1; } break :blk 2.0; }, float);
+    const quotient = @divTrunc(blk: { comptime { count += 1; } break :blk 8; }, number);
+    const equal = (blk: { comptime { count += 1; } break :blk .a; }) == tag;
+    std.debug.print("{} {d} {} {}", .{ count, min, quotient, equal });
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '3 2 4 true' });
+});
+
+test('a terminal native argument preserves receiver effects and unwinds the caller', () => {
+  const program = `const std = @import("std");
+fn file() std.Io.File {
+    std.debug.print("receiver|", .{});
+    return std.Io.File.stdout();
+}
+fn check() error{Bad}!void {
+    const missing: error{Bad}!std.Io = error.Bad;
+    errdefer std.debug.print("cleanup|", .{});
+    file().close(try missing);
+    @compileError("unreached");
+}
+pub fn main() void {
+    check() catch |err| std.debug.print("{s}", .{@errorName(err)});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'receiver|cleanup|Bad' });
+});
+
 test('std.debug.print writes to standard error and a stdout writer only what it flushed', () => {
   const program = `const std = @import("std");
 pub fn main(init: std.process.Init) !void {

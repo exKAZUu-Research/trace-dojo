@@ -1193,8 +1193,7 @@ export abstract class SemaBase implements SemaApi {
   // Coercion --------------------------------------------------------------------------------------------------------
 
   compileValueOperand(expression: Expression, type: Type): TExpr {
-    const operand = this.compile(expression, type);
-    return operand.type.kind === 'noreturn' ? operand : this.coerce(operand, type, expression);
+    return this.coerce(this.compile(expression, type), type, expression);
   }
 
   /** Converts an expression to a type as Zig's implicit coercions do, or reports that it cannot. */
@@ -1205,6 +1204,8 @@ export abstract class SemaBase implements SemaApi {
   }
 
   protected tryCoerce(expression: TExpr, to: Type, span: Span): TExpr | undefined {
+    const from = expression.type;
+    if (from === to || from.kind === 'noreturn') return expression;
     if (!expression.known && expression.staticResult) {
       const converted = this.tryCoerce(known(expression.type, expression.staticResult.value, span), to, span);
       if (!converted) return undefined;
@@ -1221,9 +1222,6 @@ export abstract class SemaBase implements SemaApi {
       };
     }
 
-    const from = expression.type;
-    if (from === to) return expression;
-    if (from.kind === 'noreturn') return { ...expression, type: to };
     if (from.kind === 'undefined') {
       this.resolveLayout(to, span, new Set());
       this.storage.reserve(to);

@@ -1764,8 +1764,9 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (left.type.kind === 'noreturn') return left;
     let right = this.compile(expression.right, left.type.kind === 'null' ? undefined : unionTag(left.type));
     if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
-    if (left.type.kind === 'enum_literal' && right.type.kind !== 'enum_literal')
-      left = this.compile(expression.left, unionTag(right.type));
+    const enumType = unionTag(right.type);
+    if (left.type.kind === 'enum_literal' && enumType.kind === 'enum')
+      left = this.coerce(left, enumType, expression.left);
     // A tagged union compares with an enum value by its active tag.
     const leftTag = left.type.kind === 'union' ? left.type.tagType : undefined;
     const rightTag = right.type.kind === 'union' ? right.type.tagType : undefined;

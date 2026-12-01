@@ -69,26 +69,57 @@ interface InstantiationOptions {
   inlineCall?: InlineCallAnalysis;
 }
 
+interface NativeArguments {
+  readonly operands: Map<Expression, TExpr | undefined>;
+  readonly receiver?: TExpr;
+  readonly depth: number;
+}
+
+class TerminalNativeArgument {
+  constructor(readonly operand: TExpr) {}
+}
+
 /** How deeply analyses of calls that the compiler runs for their argument values may nest. */
 const MAX_COMPILE_TIME_ANALYSIS_DEPTH = 64;
 
 export abstract class CallCompiler extends ReflectionCompiler {
-  private nativeArguments?: Set<Expression>;
+  private nativeArguments?: NativeArguments;
 
   protected abstract captureInlineWrites<T>(span: Span, lower: () => T): { result: T; replay?: (frame: Frame) => void };
 
   compileNativeComptimeArgument(expression: Expression): TExpr {
-    const scope = this.nativeArguments;
-    const checked = scope?.delete(expression);
+    const operands = this.nativeArguments?.operands;
+    const checked = operands?.delete(expression);
     try {
       return this.compile(expression);
     } finally {
-      if (checked) scope?.add(expression);
+      if (checked) operands?.set(expression, undefined);
     }
   }
 
   protected checkNativeArgument(expression: Expression, value: TExpr): TExpr {
-    if (this.nativeArguments?.has(expression)) this.refuseComptimeVarReference(value, expression, true);
+    const scope = this.nativeArguments;
+    if (!scope?.operands.has(expression)) return value;
+    if (scope.depth === this.context.comptimeDepth) {
+      if (value.type.kind === 'noreturn') {
+        const prefix = scope.receiver ? [scope.receiver] : [];
+        for (const [syntax, operand] of scope.operands) {
+          if (syntax === expression) break;
+          if (operand) prefix.push(operand);
+        }
+        throw new TerminalNativeArgument(this.completeWithTerminalOperand(expression, prefix, value));
+      }
+      scope.operands.set(expression, value);
+    }
+    this.refuseComptimeVarReference(value, expression, true);
+    return value;
+  }
+
+  override compileValueOperand(expression: Expression, type: Type): TExpr {
+    const value = super.compileValueOperand(expression, type);
+    const scope = this.nativeArguments;
+    if (scope?.depth === this.context.comptimeDepth && scope.operands.has(expression))
+      scope.operands.set(expression, value);
     return value;
   }
 
@@ -341,12 +372,19 @@ export abstract class CallCompiler extends ReflectionCompiler {
   ): TExpr {
     if (receiver) this.refuseComptimeVarReference(receiver, receiver.span, true);
     const previous = this.nativeArguments;
-    this.nativeArguments = new Set(expression.args);
+    this.nativeArguments = {
+      operands: new Map(expression.args.map((arg) => [arg, undefined])),
+      receiver,
+      depth: this.context.comptimeDepth,
+    };
     try {
       const result = native.compileCall(this, { span: expression, args: expression.args, receiver, resultType });
       return result.known
         ? result
         : { ...result, eval: (frame) => copyForFrame(frame, result.eval(frame), result.type) };
+    } catch (error) {
+      if (!(error instanceof TerminalNativeArgument)) throw error;
+      return error.operand;
     } finally {
       this.nativeArguments = previous;
     }

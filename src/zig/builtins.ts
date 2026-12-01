@@ -212,8 +212,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       }
       case '@as': {
         const type = this.compileType(args[0]);
-        const operand = this.compile(args[1], type);
-        return operand.type.kind === 'noreturn' ? operand : this.coerce(operand, type, args[1]);
+        return this.compileValueOperand(args[1], type);
       }
       case '@This': {
         return known(TYPE, this.thisType(expression), expression);
@@ -224,7 +223,8 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
         return known(TYPE, types.length === 1 ? types[0].type : this.peerType(types, expression), expression);
       }
       case '@panic': {
-        const message = this.coerce(this.compile(args[0], CONST_U8), CONST_U8, args[0]);
+        const message = this.compileValueOperand(args[0], CONST_U8);
+        if (message.type.kind === 'noreturn') return message;
         const evaluate = message.eval;
         return runtime({ kind: 'noreturn' }, (frame) => panic(bytesToText(evaluate(frame) as Slice)), expression);
       }
@@ -409,14 +409,15 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       case '@unionInit': {
         const type = this.compileType(args[0]);
         if (type.kind !== 'union') return this.error(args[0], '@unionInit の最初の引数は union の型にしてください。');
-        const fieldName = decodeIdentifierBytes(
-          byteValues(this.knownValue(this.compile(args[1], CONST_U8), 'フィールドの名前')).map(Number)
-        );
+        const field = this.compileValueOperand(args[1], CONST_U8);
+        if (field.type.kind === 'noreturn') return field;
+        const fieldName = decodeIdentifierBytes(byteValues(this.knownValue(field, 'フィールドの名前')).map(Number));
         const fields = this.unionFields(type);
         const index = this.fieldIndexes(fields).get(fieldName);
         if (index === undefined)
           return this.error(args[1], `${typeName(type)} 型には、フィールド「${fieldName}」がありません。`);
-        const value = this.coerce(this.compile(args[2], fields[index].type), fields[index].type, args[2]);
+        const value = this.compileValueOperand(args[2], fields[index].type);
+        if (value.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [field], value);
         return this.materializeUnion(type, index, value, expression);
       }
       case '@memcpy':
@@ -434,7 +435,8 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
             '@splat には、配列の結果の型が要ります（const a: [4]u8 = @splat(0); のように書きます）。'
           );
         }
-        const element = this.coerce(this.compile(args[0], target.child), target.child, args[0]);
+        const element = this.compileValueOperand(args[0], target.child);
+        if (element.type.kind === 'noreturn') return element;
         this.storage.reserve(target);
         const { length, sentinel } = target;
         const zero = singleValueOf(target.child, () => this.spendCompilation());
@@ -563,8 +565,6 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     if (left.type.kind === 'noreturn') return left;
     let right = this.compile(rightSyntax, left.type);
     if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
-    if (left.type.kind.startsWith('comptime') && !right.type.kind.startsWith('comptime'))
-      left = this.compile(leftSyntax, right.type);
     const type = this.peerType([left, right], expression);
     left = this.coerce(left, type, leftSyntax);
     right = this.coerce(right, type, rightSyntax);
@@ -635,16 +635,11 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   private minMax(name: string, expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     const { args } = expression;
     if (args.length < 2) this.error(expression, `${name} には2つ以上の引数が要ります。`);
-    const initial = this.compileOperands(args, expression, (arg) => this.compile(arg));
-    if (!Array.isArray(initial)) return initial;
-    const runtimeType = initial.find((operand) => !operand.type.kind.startsWith('comptime'))?.type;
-    // Integers of any types combine by their ranges, so only other operands need a common type.
-    const integers = initial.every((operand) => operand.type.kind === 'int' || operand.type.kind === 'comptime_int');
-    const operands =
-      runtimeType && !integers
-        ? this.compileOperands(args, expression, (arg) => this.compile(arg, runtimeType))
-        : initial;
+    const operands = this.compileOperands(args, expression, (arg) => this.compile(arg));
     if (!Array.isArray(operands)) return operands;
+    const runtimeType = operands.find((operand) => !operand.type.kind.startsWith('comptime'))?.type;
+    // Integers of any types combine by their ranges, so only other operands need a common type.
+    const integers = operands.every((operand) => operand.type.kind === 'int' || operand.type.kind === 'comptime_int');
     void resultType;
     const peer = integers && runtimeType ? runtimeType : this.peerType(operands, expression);
     if (
@@ -770,8 +765,10 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     if (left.type.kind === 'noreturn') return left;
     let right = this.compile(rightSyntax, left.type);
     if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
-    if (left.type.kind === 'comptime_int' && right.type.kind === 'int') left = this.compile(leftSyntax, right.type);
-    const type = name === '@shlWithOverflow' ? left.type : this.peerType([left, right], expression);
+    const type =
+      name === '@shlWithOverflow' && left.type.kind !== 'comptime_int'
+        ? left.type
+        : this.peerType([left, right], expression);
     if (type.kind !== 'int')
       return this.error(expression, `${name} は整数の型にだけ使えます（${typeName(type)} 型です）。`);
     left = this.coerce(left, type, leftSyntax);
