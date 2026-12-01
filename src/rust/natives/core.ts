@@ -399,7 +399,8 @@ define({
     return UNIT_VALUE;
   },
   'std::convert::identity': ([x]) => x,
-  'std::process::exit': ([code]) => {
+  'std::process::exit': ([code], ctx) => {
+    ctx.runtime.exiting = true;
     throw new ProcessExit(Number(code as bigint));
   },
   'Box<_>::new': ([x]) => x,

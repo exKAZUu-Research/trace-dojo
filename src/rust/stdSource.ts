@@ -1665,7 +1665,9 @@ pub mod pin {
     }
     impl<P> Pin<P> {
         pub unsafe fn new_unchecked(pointer: P) -> Pin<P>;
-        pub fn into_inner(pin: Pin<P>) -> P;
+    }
+    impl<P: super::ops::Deref> Pin<P> {
+        pub fn into_inner(pin: Pin<P>) -> P where P::Target: super::marker::Unpin;
     }
     impl<'a, T> Pin<&'a mut T> {
         pub fn set(&mut self, value: T);

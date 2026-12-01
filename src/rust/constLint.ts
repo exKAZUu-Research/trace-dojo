@@ -35,7 +35,7 @@ interface Aggregate {
 
 export function checkConstOperations(expr: Expr, annotations: Annotations): void {
   if (expr.kind === 'closure') return;
-  if (!isConstOperation(expr, annotations)) {
+  if (annotations.operators.has(expr) || !isConstOperation(expr, annotations)) {
     compileError(expr.span, 'この操作は定数の初期値に使えません。');
   }
   forEachDirect(expr, (child) => checkConstOperations(child, annotations));

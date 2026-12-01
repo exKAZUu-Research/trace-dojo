@@ -8,7 +8,7 @@ import {
   type AssocTypeDef,
   freshVar,
   newTypeParam,
-  sameType,
+  sameTraitInputs,
   shallow,
   substituteTraitRef,
   type TraitDef,
@@ -35,7 +35,8 @@ export function lowerQualifiedPath(
   const written = qualified.trait && resolveTraitPath(qualified.trait, scope, self);
   // A parameter's own bound (`<T as Super>::Out` where `T: Super`) gives the same type as `T::Out`.
   const t = shallow(self);
-  const own = written && t.kind === 'param' ? t.param.bounds.find((bound) => sameBound(bound, written)) : undefined;
+  const own =
+    written && t.kind === 'param' ? t.param.bounds.find((bound) => sameTraitInputs(bound, written)) : undefined;
   const trait = own ?? written;
   const args = (path.segments[1].args ?? []).map((arg) => lowerType(arg, scope));
   return assocTypeOf(self, path.segments[1].name, trait, scope, path.span, args);
@@ -95,7 +96,7 @@ function boundWithAssoc(self: Type, name: string, scope: TypeScope, span: Span):
   const ofSelf = scope.implTrait && ((t.kind === 'param' && t.param.isSelf) || sameSelf(self, scope.selfType));
   const bounds = ofSelf ? [scope.implTrait as TraitRef] : t.kind === 'param' ? t.param.bounds : [];
   const candidates = allSupertraits(bounds, self).filter((candidate) => candidate.trait.assocTypes.has(name));
-  if (new Set(candidates.map((candidate) => candidate.trait)).size > 1)
+  if (candidates.some((candidate) => !sameTraitInputs(candidate, candidates[0])))
     compileError(span, `関連型 ${name} が、複数のトレイトにあります（<T as Trait>::${name} と書いてください）。`);
   if (!candidates[0]) {
     // The std traits declare only the associated types the environment supports (`FromStr` has no `Err`).
@@ -137,6 +138,30 @@ function iterationItem(self: Type, trait: string, span: Span): Type {
     compileError(span, `${typeToString(self)} は ${trait} ではありません（繰り返せません）。`);
   }
   return freshVar();
+}
+
+export function boundAssocType(
+  candidates: TraitRef[],
+  self: Type,
+  requested: TraitRef,
+  name: string
+): Type | undefined {
+  for (const bound of candidates) {
+    if (!sameTraitInputs(bound, requested)) {
+      // A bound may set an associated type of a supertrait (`IndexMut<usize, Output = i32>` sets `Index`'s).
+      const inherited = bound.assoc?.get(name);
+      if (
+        inherited &&
+        !bound.trait.assocTypes.has(name) &&
+        allSupertraits([bound], self).some((parent) => sameTraitInputs(parent, requested))
+      )
+        return inherited;
+      continue;
+    }
+    const set = bound.assoc?.get(name) ?? (name === 'Item' ? bound.item : undefined);
+    if (set) return set;
+  }
+  return undefined;
 }
 
 /** The pseudo-type that stands for an associated type of a trait on a type. */
@@ -193,10 +218,6 @@ function boundItem(bounds: TraitRef[], self: Type): Type | undefined {
     }
   }
   return undefined;
-}
-
-function sameBound(a: TraitRef, b: TraitRef): boolean {
-  return a.trait === b.trait && a.args.length === b.args.length && a.args.every((arg, i) => sameType(arg, b.args[i]));
 }
 
 /** Whether `Trait<IntoIter = T>` binds std's `IntoIterator::IntoIter`: on it, or on a trait over it not declaring one. */

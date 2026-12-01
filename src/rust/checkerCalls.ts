@@ -6,6 +6,7 @@ import { rejectStaticMutBorrow } from './checkerOperators';
 import {
   applyWrittenFnArgs,
   checkMethodVisible,
+  checkStaticAccess,
   checkTraitInScope,
   isStandardType,
   rejectDropCall,
@@ -48,6 +49,7 @@ export function checkCall(c: Checker, expr: Extract<Expr, { kind: 'call' }>, exp
   if (callee.kind === 'path') {
     const res = resolveValuePath(c, callee.path, callee.span);
     c.annotations.paths.set(callee, res);
+    checkStaticAccess(c, callee, res);
     if (res.kind === 'fn' && res.fn.ast?.isUnsafe) c.requireUnsafe(callee.span, 'unsafe fn を呼ぶこと');
     if (res.kind === 'fn') {
       rejectDropCall(res.fn, callee.span);

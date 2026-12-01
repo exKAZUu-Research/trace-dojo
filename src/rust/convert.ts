@@ -17,6 +17,7 @@ import type {
   Param,
   PathAst,
   PathSegment,
+  Pattern,
   SelfParam,
   Span,
   StructItem,
@@ -27,7 +28,7 @@ import type {
   Visibility,
 } from './ast';
 import { checkEnumRepr, checkStructRepr, rejectLateInnerAttributes } from './convertAttributes';
-import { ExpressionConverter } from './convertExpressions';
+import { captureAsyncInputs, ExpressionConverter } from './convertExpressions';
 import { isComment, splitAttributes, syntaxError, unavailable } from './convertSyntax';
 import type { SelfWrapper } from './types';
 
@@ -264,7 +265,7 @@ export class Converter extends ExpressionConverter {
     const inScope = [...enclosingGenerics, ...genericNames(generics)];
     const retType = ret ? this.capturingReturnType(ret, inScope, elidesLifetime(parametersNode, inScope)) : undefined;
     return {
-      ...(isAsync ? asyncFunction(retType, body, span) : { ret: retType, body }),
+      ...(isAsync ? asyncFunction(retType, body, params, selfParam, span) : { ret: retType, body }),
       isAsync,
       kind: 'fn',
       isConst,
@@ -762,7 +763,7 @@ export class Converter extends ExpressionConverter {
         }
         case 'scoped_use_list': {
           const path = tree.childForFieldName('path');
-          const next = [...prefix, ...(path ? this.simplePath(path) : [])];
+          const next = [...prefix, ...(path ? this.simplePath(path) : [''])];
           for (const child of this.field(tree, 'list').namedChildren) if (!isComment(child)) walk(child, next);
           return;
         }
@@ -780,14 +781,7 @@ export class Converter extends ExpressionConverter {
   }
 
   private simplePath(node: Node): string[] {
-    if (node.type === 'scoped_identifier') {
-      const path = node.childForFieldName('path');
-      return [...(path ? this.simplePath(path) : []), this.identifier(this.field(node, 'name'))];
-    }
-    if (node.type === 'identifier' || node.type === 'self' || node.type === 'crate' || node.type === 'super') {
-      return [this.identifier(node)];
-    }
-    return unavailable(this.span(node), `パスの書き方（${node.text}）`);
+    return this.exprPath(node).segments.map(({ name }) => name);
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Each syntax form determines which child nodes constitute its type.
@@ -934,12 +928,7 @@ export class Converter extends ExpressionConverter {
       const segment = { ...last, args, lifetimes, ...(bindings.length > 0 && { bindings }) };
       return { segments: [...base.segments.slice(0, -1), segment], span };
     }
-    if (node.type === 'scoped_type_identifier' || node.type === 'scoped_identifier') {
-      const path = node.childForFieldName('path');
-      const prefix = path ? this.exprPath(path).segments : [];
-      const name = this.field(node, 'name');
-      return { segments: [...prefix, { name: this.identifier(name), args: undefined, span: this.span(name) }], span };
-    }
+    if (node.type === 'scoped_type_identifier' || node.type === 'scoped_identifier') return this.exprPath(node);
     if (node.type === 'bracketed_type') return this.qualifiedPath(node);
     if (
       node.type === 'type_identifier' ||
@@ -1002,12 +991,8 @@ export class Converter extends ExpressionConverter {
       case 'scoped_identifier':
       case 'scoped_type_identifier': {
         const path = node.childForFieldName('path');
-        const prefix = path ? this.exprPath(path).segments : [];
+        const prefix = path ? this.exprPath(path).segments : [{ name: '', args: undefined, span }];
         const name = this.field(node, 'name');
-        // `::std::mem::swap` names the crate of the standard library from the root.
-        if (!path && node.text.startsWith('::') && !['std', 'core', 'alloc'].includes(name.text)) {
-          unavailable(span, '外部のクレート');
-        }
         return { segments: [...prefix, { name: this.identifier(name), args: undefined, span: this.span(name) }], span };
       }
       case 'generic_type':
@@ -1031,13 +1016,35 @@ export class Converter extends ExpressionConverter {
 }
 
 /** `async fn f() -> T { body }` as `fn f() -> impl Future<Output = T> { async move { body } }`. */
-function asyncFunction(ret: TypeAst | undefined, body: Block | undefined, span: Span): Pick<FnItem, 'ret' | 'body'> {
+function asyncFunction(
+  ret: TypeAst | undefined,
+  body: Block | undefined,
+  params: Param[],
+  self: SelfParam | undefined,
+  span: Span
+): Pick<FnItem, 'ret' | 'body'> {
   const output: TypeAst = ret ?? { kind: 'tuple', elems: [], span };
   const segments: PathSegment[] = ['std', 'future', 'Future'].map((name) => ({ name, args: undefined, span }));
   segments[2] = { ...segments[2], args: [], bindings: [{ name: 'Output', type: output, span }] };
   const future: TypeAst = { kind: 'impl', bounds: [{ kind: 'trait', path: { segments, span }, span }], span };
   if (!body) return { ret: future, body };
-  const block: Expr = { kind: 'closure', isMove: true, params: [], ret: output, body, isAsync: 'fn', span: body.span };
+  const receiver: Pattern | undefined = self && {
+    kind: 'binding',
+    name: 'self',
+    mutable: self.mutable,
+    sub: undefined,
+    span: self.span,
+  };
+  const inputs = receiver ? [{ pattern: receiver, span: receiver.span }, ...params] : params;
+  const block: Expr = {
+    kind: 'closure',
+    isMove: true,
+    params: [],
+    ret: output,
+    body: captureAsyncInputs(inputs, body),
+    isAsync: 'fn',
+    span: body.span,
+  };
   return {
     ret: future,
     body: { kind: 'block', stmts: [], tail: block, span: body.span, endRow: body.endRow, items: [] },

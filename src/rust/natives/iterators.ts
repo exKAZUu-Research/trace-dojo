@@ -1206,13 +1206,8 @@ define({
       collectIterator(ctx, iter, target, item, intoIterShape(ctx.interp.program, from))
     );
   },
-  'IterImpl<_, _>::collect': ([self], ctx) => {
-    const iter = iterOf(self);
-    const collected = collectIterator(ctx, iter, ctx.typeArgs[2], ctx.typeArgs[0], ctx.typeArgs[1]);
-    // `collect` takes the iterator, so what it has left (`take(1)`) goes when it returns.
-    ctx.interp.dropper.dropRest(iter);
-    return collected;
-  },
+  'IterImpl<_, _>::collect': ([self], ctx) =>
+    collectIterator(ctx, iterOf(self), ctx.typeArgs[2], ctx.typeArgs[0], ctx.typeArgs[1]),
   'IterImpl<_, _>::sum': ([self], ctx) => sumOrProduct(ctx, iterOf(self), ctx.typeArgs[2], '+'),
   'IterImpl<_, _>::product': ([self], ctx) => sumOrProduct(ctx, iterOf(self), ctx.typeArgs[2], '*'),
   'IterImpl<_, _>::count': ([self], ctx) => {
@@ -1227,7 +1222,6 @@ define({
       },
       'fold'
     );
-    ctx.interp.dropper.dropRest(iter);
     return count;
   },
   'IterImpl<_, _>::len': ([self]) => lengthOf(iterOf(self)),
@@ -1245,7 +1239,6 @@ define({
         },
         'fold'
       );
-      ctx.interp.dropper.dropRest(iter);
       return last.value;
     });
   },
@@ -1298,21 +1291,15 @@ define({
     }
   },
   'IterImpl<_, _>::max': ([self], ctx) =>
-    consuming(ctx, iterOf(self), (iter) => extreme(ctx, iter, (a, b) => compareValues(ctx.typeArgs[0], a, b) ?? 0, 1)),
+    extreme(ctx, iterOf(self), (a, b) => compareValues(ctx.typeArgs[0], a, b) ?? 0, 1),
   'IterImpl<_, _>::min': ([self], ctx) =>
-    consuming(ctx, iterOf(self), (iter) => extreme(ctx, iter, (a, b) => compareValues(ctx.typeArgs[0], a, b) ?? 0, -1)),
-  'IterImpl<_, _>::max_by_key': ([self, f], ctx) =>
-    consuming(ctx, iterOf(self), (iter) => extremeByKey(ctx, iter, f, ctx.typeArgs[2], 1)),
-  'IterImpl<_, _>::min_by_key': ([self, f], ctx) =>
-    consuming(ctx, iterOf(self), (iter) => extremeByKey(ctx, iter, f, ctx.typeArgs[2], -1)),
+    extreme(ctx, iterOf(self), (a, b) => compareValues(ctx.typeArgs[0], a, b) ?? 0, -1),
+  'IterImpl<_, _>::max_by_key': ([self, f], ctx) => extremeByKey(ctx, iterOf(self), f, ctx.typeArgs[2], 1),
+  'IterImpl<_, _>::min_by_key': ([self, f], ctx) => extremeByKey(ctx, iterOf(self), f, ctx.typeArgs[2], -1),
   'IterImpl<_, _>::max_by': ([self, f], ctx) =>
-    consuming(ctx, iterOf(self), (iter) =>
-      extreme(ctx, iter, (a, b) => (deref(call(ctx, f, [a, b])) as EnumValue).variant - 1, 1)
-    ),
+    extreme(ctx, iterOf(self), (a, b) => (deref(call(ctx, f, [a, b])) as EnumValue).variant - 1, 1),
   'IterImpl<_, _>::min_by': ([self, f], ctx) =>
-    consuming(ctx, iterOf(self), (iter) =>
-      extreme(ctx, iter, (a, b) => (deref(call(ctx, f, [a, b])) as EnumValue).variant - 1, -1)
-    ),
+    extreme(ctx, iterOf(self), (a, b) => (deref(call(ctx, f, [a, b])) as EnumValue).variant - 1, -1),
   'IterImpl<_, _>::partition': ([self, f], ctx) => {
     const yes: Value[] = [];
     const no: Value[] = [];
@@ -1477,13 +1464,6 @@ export function borrowedView(iter: IterValue): IterValue {
   view.frontIndex = iter.frontIndex && (() => iter.frontIndex!());
   view.remainingTextBytes = iter.remainingTextBytes && (() => iter.remainingTextBytes!());
   return view;
-}
-
-/** A method that takes the iterator by value, which drops what the iterator has left once it returns. */
-function consuming(ctx: NativeContext, iter: IterValue, use: (iter: IterValue) => Value): Value {
-  const result = use(iter);
-  ctx.interp.dropper.dropRest(iter);
-  return result;
 }
 
 function found(ctx: NativeContext, f: Value, item: Value): Value | undefined {

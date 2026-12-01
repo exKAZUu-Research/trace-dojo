@@ -10,6 +10,7 @@ import {
   BufferedWriter,
   DONE,
   EnumValue,
+  type InputReader,
   IoStream,
   IterValue,
   type Place,
@@ -154,6 +155,7 @@ function attempt(ctx: NativeContext, run: () => Value): Value {
   try {
     return ok(ctx, run());
   } catch (error) {
+    if (error instanceof InvalidUtf8) return invalidData(ctx);
     if (!(error instanceof FileSystemError)) throw error;
     return err(ctx, ioError(ctx, { code: error.code, kind: OS_ERRORS[error.code][2] }));
   }
@@ -197,15 +199,21 @@ function linesOf(ctx: NativeContext, source: Value): IterValue {
   const { reader } = stream(source);
   return new IterValue(() => {
     if (!reader) return err(ctx, badDescriptor(ctx.interp.program));
-    const line = readLine(ctx, textReader(ctx, reader));
-    if (line === undefined) return DONE;
+    let line: string;
+    try {
+      line = readText(ctx, reader, true);
+    } catch (error) {
+      if (error instanceof InvalidUtf8) return invalidData(ctx);
+      throw error;
+    }
+    if (line === '') return DONE;
     return ok(ctx, line.endsWith('\r\n') ? line.slice(0, -2) : line.endsWith('\n') ? line.slice(0, -1) : line);
   });
 }
 
-function reading(ctx: NativeContext, source: Value, read: (reader: TextReader) => Value): Value {
+function reading(ctx: NativeContext, source: Value, read: (reader: InputReader) => Value): Value {
   const { reader } = stream(source);
-  return reader ? ok(ctx, read(reader)) : err(ctx, badDescriptor(ctx.interp.program));
+  return reader ? attempt(ctx, () => read(reader)) : err(ctx, badDescriptor(ctx.interp.program));
 }
 
 function badDescriptor(program: Program): Value {
@@ -220,12 +228,17 @@ function badDescriptor(program: Program): Value {
 const splitBytes = new WeakMap<TextReader, number[]>();
 
 /** `Read::read`: as many of the next bytes as the buffer holds, a character's bytes split across reads as std does. */
-function readInto(reader: TextReader, buf: Value): number {
+function readInto(reader: InputReader, buf: Value): number {
   const target = deref(buf) as Value[] | SliceView;
   const capacity = sliceLength(target);
+  const { base, start } = sliceBase(target);
+  if (typeof reader === 'function') {
+    const bytes = reader(capacity);
+    for (const [index, byte] of bytes.entries()) base[start + index] = BigInt(byte);
+    return bytes.length;
+  }
   const pending = splitBytes.get(reader) ?? [];
   if (capacity === 0 || (pending.length === 0 && reader.isAtEnd)) return 0;
-  const { base, start } = sliceBase(target);
   const encoder = new TextEncoder();
   let written = 0;
   const put = (bytes: readonly number[]): void => {
@@ -242,17 +255,52 @@ function readInto(reader: TextReader, buf: Value): number {
   return written;
 }
 
-/** A reader for reading text, which a character that `Read::read` split cannot continue in this environment. */
-function textReader(ctx: NativeContext, reader: TextReader): TextReader {
-  if (splitBytes.get(reader)?.length) {
-    unsupportedAtRun(ctx, '文字の途中まで read した後の、文字列としての読み込み');
+function readText(ctx: NativeContext, reader: InputReader, line = false): string {
+  if (typeof reader === 'function') {
+    try {
+      return decodeUtf8(reader(Infinity, line ? 10 : undefined), true);
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      throw new InvalidUtf8();
+    }
   }
-  return reader;
+  if (splitBytes.get(reader)?.length) {
+    splitBytes.delete(reader);
+    if (line) readLine(ctx, reader);
+    else reader.readRest();
+    throw new InvalidUtf8();
+  }
+  return line ? (readLine(ctx, reader) ?? '') : reader.readRest();
 }
 
-function readLineInto(ctx: NativeContext, reader: TextReader, buf: Value): Value {
-  const line = readLine(ctx, textReader(ctx, reader));
-  return BigInt(line === undefined ? 0 : appendText(ctx, buf, line));
+class InvalidUtf8 extends Error {}
+
+function invalidData(ctx: NativeContext): Value {
+  return err(ctx, ioError(ctx, { kind: 'InvalidData', message: 'stream did not contain valid UTF-8' }));
+}
+
+function readLineInto(ctx: NativeContext, reader: InputReader, buf: Value): Value {
+  return BigInt(appendText(ctx, buf, readText(ctx, reader, true)));
+}
+
+function openInput(ctx: NativeContext, path: string): InputReader {
+  const { files, stdin } = ctx.runtime.io;
+  if (files.resolveStreamPath(path) === 'stdin') return stdin.reader;
+  const read = files.openForReadingBytes(path);
+  let position = 0;
+  return (count, delimiter) => {
+    const bytes = read(position, count, delimiter);
+    position += bytes.length;
+    return bytes;
+  };
+}
+
+function readRemaining(reader: InputReader): Uint8Array | number[] {
+  if (typeof reader === 'function') return reader(Infinity);
+  const pending = splitBytes.get(reader) ?? [];
+  splitBytes.delete(reader);
+  const rest = new TextEncoder().encode(reader.readRest());
+  return pending.length > 0 ? [...pending, ...rest] : rest;
 }
 
 /**
@@ -267,7 +315,7 @@ function openFile(ctx: NativeContext, path: string, options: OpenOptionsValue): 
     unsupportedAtRun(ctx, '読み込みと書き込みの両方ができるファイル（OpenOptions の read と write・append）');
   }
   return attempt(ctx, () => {
-    if (!writes) return new IoStream(ctx.runtime.io.openReader(path), undefined, fileInfo(ctx, path));
+    if (!writes) return new IoStream(openInput(ctx, path), undefined, fileInfo(ctx, path));
     const create = options.createNew ? 'exclusive' : options.create ? 'always' : 'never';
     const handle = ctx.runtime.io.files.open(path, { create, truncate: options.truncate, append: options.append });
     return new IoStream(undefined, handle, fileInfo(ctx, path));
@@ -295,12 +343,10 @@ define({
   'Stdin::lines': ([self], ctx) => linesOf(ctx, self),
   'std::io::Read::read': ([self, buf], ctx) => reading(ctx, self, (reader) => BigInt(readInto(reader, buf))),
   'std::io::Read::read_to_string': ([self, buf], ctx) =>
-    reading(ctx, self, (reader) => BigInt(appendText(ctx, buf, textReader(ctx, reader).readRest()))),
+    reading(ctx, self, (reader) => BigInt(appendText(ctx, buf, readText(ctx, reader)))),
   'std::io::Read::read_to_end': ([self, buf], ctx) =>
     reading(ctx, self, (reader) => {
-      // It reads bytes, so the rest of a character a `read` split comes first.
-      const bytes = [...(splitBytes.get(reader) ?? []), ...new TextEncoder().encode(reader.readRest())];
-      splitBytes.delete(reader);
+      const bytes = readRemaining(reader);
       const items = placeOf(buf).get() as Value[];
       ctx.runtime.allocate(bytes.length);
       reserveVec(items, items.length, bytes.length, 1);
@@ -309,7 +355,7 @@ define({
     }),
   'std::io::BufRead::read_line': ([self, buf], ctx) => reading(ctx, self, (reader) => readLineInto(ctx, reader, buf)),
   'std::io::BufRead::lines': ([self], ctx) => linesOf(ctx, self),
-  'std::io::read_to_string': ([reader], ctx) => reading(ctx, reader, (source) => textReader(ctx, source).readRest()),
+  'std::io::read_to_string': ([reader], ctx) => reading(ctx, reader, (source) => readText(ctx, source)),
   'BufReader<_>::new': ([inner]) => inner,
   'BufWriter<_>::new': ([inner], ctx) => {
     // Its drop passes on what it holds.
@@ -398,7 +444,8 @@ define({
       files.open(pathOf(to), { create: 'always', truncate: true, append: false }).write(text);
       return BigInt(new TextEncoder().encode(text).length);
     }),
-  'std::fs::exists': ([path], ctx) => attempt(ctx, () => ctx.runtime.io.files.kindOf(pathOf(path)) !== undefined),
+  'std::fs::exists': ([path], ctx) =>
+    attempt(ctx, () => ctx.runtime.io.files.kindOf(pathOf(path), 'propagate') !== undefined),
   // The length of a file's bytes; a directory's, which depends on the platform, is given as 0.
   'std::fs::metadata': ([path], ctx) =>
     attempt(ctx, () => {

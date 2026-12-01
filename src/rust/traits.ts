@@ -1,3 +1,4 @@
+import { boundAssocType } from './assocTypes';
 import { isPseudo, normalize, type Unifier } from './infer';
 import type { Module, Program } from './items';
 import { projectionBounds } from './methods';
@@ -13,6 +14,7 @@ import {
   type ImplDef,
   INT_NAMES,
   intType,
+  sameTraitInputs,
   sameType,
   shallow,
   type Subst,
@@ -65,11 +67,12 @@ export class TraitSolver {
   // code-gauge-allow functionNcss -- Routes Rust trait obligations by receiver type.
   implements(type: Type, ref: TraitRef): Answer {
     const t = normalize(shallow(type));
+    const assumed = this.assumptionAnswer(t, ref);
+    if (assumed !== undefined) return assumed;
     if (ref.assoc && t.kind !== 'param' && t.kind !== 'opaque' && t.kind !== 'dyn')
       return this.implementsWithAssoc(t, ref);
     const { trait } = ref;
     if (t.kind === 'never') return 'yes';
-    if (this.assumptions.some(({ type: assumed, bound }) => assumes(bound, ref) && sameType(assumed, t))) return 'yes';
     if (t.kind === 'var') return this.varImplements(t, ref);
     // Type parameters are `Sized` unless they opt out with `?Sized`.
     if (t.kind === 'param') {
@@ -87,13 +90,32 @@ export class TraitSolver {
           ? t.opaque.bounds
           : [t.trait, ...(t.autoTraits ?? []).map((trait): TraitRef => ({ trait, args: [] }))];
       const answer = this.boundAnswer(bounds, ref, t);
-      return answer === 'no' ? this.builtinOnly(t, ref) : answer;
+      if (answer !== 'no') return answer;
+      if (t.kind === 'dyn') return this.builtinOnly(t, ref);
     }
     if (ref.fnSig) return this.closureImplements(t, ref);
     const implementation = this.implAnswer(trait, t, ref.args, ref.item);
     if (implementation !== 'no') return implementation;
     if (trait.builtin) return builtinImplements(this, t, ref);
     return 'no';
+  }
+
+  private assumptionAnswer(type: Type, ref: TraitRef): Answer | undefined {
+    if (this.assumptions.length === 0) return undefined;
+    const bounds = this.assumptions.filter((assumption) => sameType(assumption.type, type)).map(({ bound }) => bound);
+    const candidates = allSupertraits(bounds, type);
+    const matches = candidates.filter((bound) => sameTraitInputs(bound, ref));
+    if (matches.length === 0) return undefined;
+    const assoc = new Map<string, Type>();
+    for (const name of ref.assoc?.keys() ?? []) {
+      const actual = boundAssocType(candidates, type, ref, name);
+      if (actual) assoc.set(name, actual);
+    }
+    return this.boundAnswer(
+      matches.map((bound) => ({ ...bound, assoc })),
+      ref,
+      type
+    );
   }
 
   /** Whether a type implements a trait whose associated types the bound sets, which must then be those types. */
@@ -459,14 +481,6 @@ function closureKindAnswer(closure: ClosureType, need: string): Answer {
 export function closureKindAtLeast(have: string, need: string): boolean {
   const order = ['Fn', 'FnMut', 'FnOnce'];
   return order.includes(have) && order.indexOf(have) <= order.indexOf(need);
-}
-
-function assumes(bound: TraitRef, ref: TraitRef): boolean {
-  return (
-    bound.trait === ref.trait &&
-    bound.args.length === ref.args.length &&
-    bound.args.every((arg, i) => sameType(arg, ref.args[i]))
-  );
 }
 
 /** `<Self as Trait>::Name` of a bound that sets no type for it, which a requirement naming the type then gets. */

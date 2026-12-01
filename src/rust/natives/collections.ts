@@ -118,17 +118,12 @@ function mapEntryNatives(): Record<string, Native> {
     },
     contains_key: ([self, k], ctx) => mapEntry(ctx, map(self), k) !== undefined,
     remove: ([self, k], ctx) => {
-      const m = map(self);
-      const key = entryKey(ctx, m.entries, k);
-      const entry = m.entries.get(key);
-      m.entries.delete(key);
+      const entry = removeMapEntry(ctx, map(self), k);
+      if (entry) discard(ctx, entry[0], ctx.typeArgs[0]);
       return option(ctx, entry?.[1], entry !== undefined);
     },
     remove_entry: ([self, k], ctx) => {
-      const m = map(self);
-      const key = entryKey(ctx, m.entries, k);
-      const entry = m.entries.get(key);
-      m.entries.delete(key);
+      const entry = removeMapEntry(ctx, map(self), k);
       return option(ctx, entry && [entry[0], entry[1]], entry !== undefined);
     },
     entry: ([self, k], ctx) => {
@@ -150,6 +145,13 @@ function mapEntryNatives(): Record<string, Native> {
       return UNIT_VALUE;
     },
   };
+}
+
+function removeMapEntry(ctx: NativeContext, m: MapValue, k: Value): [Value, Value] | undefined {
+  const key = entryKey(ctx, m.entries, k);
+  const entry = m.entries.get(key);
+  m.entries.delete(key);
+  return entry;
 }
 
 function mapEntry(ctx: NativeContext, m: MapValue, key: Value): [Value, Value] | undefined {
@@ -317,7 +319,12 @@ function setNatives(sorted: boolean): Record<string, (args: Value[], ctx: Native
     },
     remove: ([self, value], ctx) => {
       const { entries } = set(self);
-      return entries.delete(entryKey(ctx, entries, value));
+      const key = entryKey(ctx, entries, value);
+      const stored = entries.get(key);
+      if (stored === undefined) return false;
+      entries.delete(key);
+      discard(ctx, stored, ctx.typeArgs[0]);
+      return true;
     },
     take: ([self, value], ctx) => {
       const s = set(self);
@@ -501,7 +508,11 @@ const occupiedNatives: Record<string, Native> = {
     pair[1] = value;
     return old;
   },
-  remove: ([self]) => removeOccupied(self)[1],
+  remove: ([self], ctx) => {
+    const [key, value] = removeOccupied(self);
+    discard(ctx, key, ctx.typeArgs[0]);
+    return value;
+  },
   remove_entry: ([self]) => removeOccupied(self),
 };
 

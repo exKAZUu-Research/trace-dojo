@@ -18,6 +18,7 @@ import {
   FmtFailure,
   Frame,
   type FunctionInfo,
+  isProgramPanic,
   MOVED,
   OutOfMemory,
   ProcessExit,
@@ -302,12 +303,14 @@ export class Interpreter implements CallSupport {
     if (!native) throw new UnsupportedAtRun(`${key} は、この採点環境では使えません。`, span);
     const context: NativeContext = { interp: this, runtime: this.runtime, frame, span, typeArgs };
     const before = receiverText(args[0]);
-    const result = this.runtime.withRoots(args, () => {
-      if (!this.runtime.world.hasTurtles) return native(args, context);
-      const types = nativeArgumentTypes(def, typeArgs);
-      const borrowers = args.filter((arg, index) => this.runtime.borrowCandidate(arg, types[index]));
-      return this.runtime.withActiveBorrows(borrowers, () => native(args, context));
-    });
+    const invoke = (): Value =>
+      this.runtime.withRoots(args, () => {
+        if (!this.runtime.world.hasTurtles) return native(args, context);
+        const types = nativeArgumentTypes(def, typeArgs);
+        const borrowers = args.filter((arg, index) => this.runtime.borrowCandidate(arg, types[index]));
+        return this.runtime.withActiveBorrows(borrowers, () => native(args, context));
+      });
+    const result = callWithIteratorCleanup(context, def, args, invoke);
     releaseConsumed(def, typeArgs, args, result);
     // Library functions build `String`s through these two ways out: a result, and a receiver they write to.
     if ((typeof result === 'string' || result instanceof StringValue) && shallow(def.ret).kind !== 'ref') {
@@ -737,12 +740,33 @@ function receiverText(receiver: Value | undefined): string | undefined {
   return value instanceof FormatterValue ? value.text : undefined;
 }
 
+function callWithIteratorCleanup(ctx: NativeContext, def: FnDef, args: Value[], call: () => Value): Value {
+  const receiver = args[0];
+  if (!(receiver instanceof IterValue) || def.selfMode !== 'value' || !def.impl) return call();
+  const self = shallow(def.impl.selfType);
+  if (self.kind !== 'adt' || self.def.builtin !== 'Iter') return call();
+  let result: Value;
+  try {
+    result = call();
+  } catch (error) {
+    if (isProgramPanic(error)) {
+      ctx.interp.dropper.dropRest(receiver);
+      releaseConsumed(def, ctx.typeArgs, args, undefined);
+    }
+    throw error;
+  }
+  // Adapters take ownership of their source, including the identity adapter into_iter.
+  const ret = shallow(def.ret);
+  if (ret.kind !== 'adt' || ret.def.builtin !== 'Iter') ctx.interp.dropper.dropRest(receiver);
+  return result;
+}
+
 /**
  * What a library function takes by value and does not keep goes when it returns: a closure's captured values
  * (`Option::map(move |x| ..)`), and what an iterator it consumes holds (`collect`); an iterator adaptor that keeps them
  * (`map`) lets them go when it goes.
  */
-function releaseConsumed(def: FnDef, typeArgs: Type[], args: Value[], result: Value): void {
+function releaseConsumed(def: FnDef, typeArgs: Type[], args: Value[], result: Value | undefined): void {
   if (KEEPS_CLOSURE.has(def.nativeKey ?? '') || !args.some((arg) => releaseOf(arg))) return;
   const types = nativeArgumentTypes(def, typeArgs);
   for (const [index, arg] of args.entries()) {

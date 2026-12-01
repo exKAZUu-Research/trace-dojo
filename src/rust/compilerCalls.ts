@@ -3,7 +3,7 @@ import type { Expr, Span } from './ast';
 import type { Compiler, Eval } from './compiler';
 import { construct, derefAll, evaluateValues, isPlaceExpr, stripRefs } from './compilerCommon';
 import { placeThrough, valueThrough } from './compilerPlaces';
-import { dropsBorrowedTemporary, holdTemporary } from './compilerTemporaries';
+import { borrowedOperand, dropsBorrowedTemporary, holdTemporary } from './compilerTemporaries';
 import { normalize } from './infer';
 import { isUserIterator } from './iterTypes';
 import { derefOnce } from './methods';
@@ -32,19 +32,20 @@ export function compileCall(c: Compiler, expr: ExprOf<'call'>): Eval {
   }
   const once = c.annotations.callKinds.get(expr) === 'FnOnce';
   // A closure no variable holds (`(move |x| ..)(5)`) is a temporary, which goes when the statement ends.
-  const calleeValue = once ? c.value(callee) : dropsBorrowedTemporary(c, callee, c.read(callee));
+  const calleeValue = once ? c.value(callee) : borrowedOperand(c, callee, c.read(callee));
+  const operands = [calleeValue, ...args];
   const calleeType = once ? runtimeType(callee.ty!) : undefined;
   return (frame) => {
-    const value = calleeValue(frame);
+    const [value, ...values] = evaluateValues(frame, operands);
     // A closure reached through a reference (`F` of `&f`) stays its owner's.
     const owned = calleeType !== undefined && !isPlace(value) && shallow(calleeType(frame)).kind !== 'ref';
-    const [fn, ...values] = evaluateValues(frame, [() => derefAll(value), ...args]);
+    const fn = derefAll(value);
     const closure = fn instanceof DynValue ? fn.value : fn;
     try {
       return c.support.callValue(closure, values, callRow);
     } finally {
       // A call that takes the closure by value consumes it, and what its body did not take goes when it ends.
-      if (owned && closure instanceof FnValue) closure.dropCaptures?.();
+      if (owned && !frame.runtime.exiting && closure instanceof FnValue) closure.dropCaptures?.();
     }
   };
 }

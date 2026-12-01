@@ -82,8 +82,7 @@ function deferredCompound(
   if (known.kind === 'var' && !known.v.literal) {
     compileError(expr.span, `型が決まりません（${typeToString(resolve(target))} の型を書いてください）。`);
   }
-  if (expr.op === '+' && known.kind === 'adt' && known.def.builtin === 'String')
-    c.unifyOrError(expr.value.span, REF_STR, value);
+  if (expr.op === '+' && known.kind === 'adt' && known.def.builtin === 'String') c.coerce(expr.value, value, REF_STR);
   else if (isOverloadable(known) || isOverloadable(numericOperand(value))) overloadedCompound(c, expr, target, value);
   else if (expr.op === '<<' || expr.op === '>>') checkShiftCompound(expr, target, value);
   else {

@@ -6,7 +6,7 @@ import { PatternConverter } from './convertPatterns';
 import { isComment, syntaxError, unavailable } from './convertSyntax';
 import { parseFormatString } from './formatString';
 import { parseRawStringLiteral, parseStringLiteral } from './literals';
-import { expressionExpansion, missingMacro, reachableMacroName, userMacroName } from './macroChecks';
+import { checkFragment, expressionExpansion, macroInvocationOf, missingMacro, userMacroName } from './macroChecks';
 import { ExpansionRows, expansionText } from './macroExpansions';
 import { expand, MacroError, type MacroRule, parseParts, tokensOf } from './macroRules';
 import { concatPiece, fragmentLiteral, tokenText } from './macroText';
@@ -16,9 +16,9 @@ const MAX_MACRO_DEPTH = 128;
 /** Converts macro invocations, whose arguments it reparses as Rust code. */
 export abstract class MacroConverter extends PatternConverter {
   /** The `macro_rules!` macros defined so far, which later code may invoke, by name. */
-  private readonly userMacros = new Map<string, MacroRule[]>();
+  private userMacros = new Map<string, MacroRule[]>();
   /** The macros `#[macro_export]` puts at the crate's root, where any later code may invoke them. */
-  private readonly exportedMacros = new Set<string>();
+  private readonly exportedMacros = new Map<string, MacroRule[]>();
   /** How deep the expansion being converted is, and how many expansions the program has made. */
   private readonly macros = { depth: 0, expansions: 0 };
 
@@ -28,20 +28,17 @@ export abstract class MacroConverter extends PatternConverter {
    */
   protected inMacroScope<T>(node: Node, run: () => T): T {
     if (hasOuterAttribute(node, 'macro_use')) return run();
-    const outer = new Map(this.userMacros);
+    const outer = this.userMacros;
+    this.userMacros = new Map(outer);
     try {
       return run();
     } finally {
-      for (const name of this.userMacros.keys()) {
-        if (!this.exportedMacros.has(name)) this.userMacros.delete(name);
-      }
-      for (const [name, rules] of outer) if (!this.exportedMacros.has(name)) this.userMacros.set(name, rules);
+      this.userMacros = outer;
     }
   }
 
   protected defineMacro(node: Node): void {
     const name = this.identifier(this.field(node, 'name'));
-    if (hasOuterAttribute(node, 'macro_export')) this.exportedMacros.add(name);
     const rules = node.namedChildren
       .filter((child) => child.type === 'macro_rule')
       .map((rule) => {
@@ -58,11 +55,17 @@ export abstract class MacroConverter extends PatternConverter {
           throw error;
         }
       });
+    if (hasOuterAttribute(node, 'macro_export')) this.exportedMacros.set(name, rules);
     this.userMacros.set(name, rules);
   }
 
   protected isUserMacro(node: Node): boolean {
-    return this.userMacros.has(userMacroName(node.childForFieldName('macro')?.text ?? ''));
+    const name = userMacroName(node.childForFieldName('macro')?.text ?? '');
+    return this.userMacros.has(name) || this.exportedMacros.has(name);
+  }
+
+  private unqualifiedMacro(name: string): MacroRule[] | undefined {
+    return this.userMacros.get(name) ?? (this.modulePath.length === 0 ? this.exportedMacros.get(name) : undefined);
   }
 
   /**
@@ -85,14 +88,18 @@ export abstract class MacroConverter extends PatternConverter {
    */
   protected expandUserMacro<T>(node: Node, wrap: (code: string) => string, convert: (root: Node) => T): T {
     const span = this.span(node);
-    const name = reachableMacroName(
-      this.field(node, 'macro').text,
-      span,
-      this.exportedMacros,
-      this.modulePath.length === 0
-    );
+    const path = this.field(node, 'macro').text;
+    const name = userMacroName(path);
+    const atRoot = this.modulePath.length === 0;
+    if (path !== name && !(this.exportedMacros.has(name) && (atRoot || path.startsWith('crate::')))) {
+      syntaxError(
+        span,
+        `マクロ ${path}! が見つかりません（パスで呼び出せるのは、#[macro_export] でクレートのルートに置いたマクロだけです）。`
+      );
+    }
     const tree = node.namedChildren.find((child) => child.type === 'token_tree');
-    const rules = this.userMacros.get(name) ?? missingMacro(name, span);
+    const rules =
+      (name === path ? this.unqualifiedMacro(name) : this.exportedMacros.get(name)) ?? missingMacro(path, span);
     if (this.macros.depth >= MAX_MACRO_DEPTH)
       syntaxError(span, `マクロ ${name}! の展開が深すぎます（再帰の上限を超えました）。`);
     let expansion: ReturnType<typeof expansionText>;
@@ -103,7 +110,8 @@ export abstract class MacroConverter extends PatternConverter {
           tree ? tokensOf(tree, (token) => this.span(token)) : [],
           name,
           ++this.macros.expansions,
-          this.userMacros
+          (called) => this.unqualifiedMacro(called),
+          (fragment, tokens) => checkFragment(this.reparse, fragment, tokens)
         )
       );
     } catch (error) {
@@ -591,11 +599,6 @@ function firstExpression(root: Node): Node | undefined {
   return statement?.type === 'expression_statement'
     ? statement.namedChildren.find((child) => !isComment(child))
     : statement;
-}
-
-function macroInvocationOf(statement: Node): Node | undefined {
-  const inner = statement.namedChildren.find((child) => !isComment(child));
-  return inner?.type === 'macro_invocation' ? inner : undefined;
 }
 
 function hasOuterAttribute(node: Node, name: string): boolean {

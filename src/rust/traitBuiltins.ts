@@ -4,6 +4,7 @@ import { isPseudo, normalize } from './infer';
 import type { Module } from './items';
 import { debugOperands, supportsDebug } from './iterDebug';
 import { intoIterItem, isIterator } from './iterTypes';
+import { derefOnce } from './methods';
 import { arrayTryFrom, conversionExists, inferNumericSource, intoConversion } from './traitConversions';
 import { doubleEndedSearcher, iteratorCapability } from './traitIterators';
 import type { Answer, TraitSolver } from './traits';
@@ -260,10 +261,8 @@ const RULES: Record<string, Rule> = {
       [`${name}Assign`, (goal) => numericOperator(goal, name, true)],
     ])
   ),
-  Deref: ({ t }) =>
-    t.kind === 'adt' && DEREF_TYPES.has(t.def.builtin ?? '') ? 'yes' : t.kind === 'ref' ? 'yes' : 'no',
-  DerefMut: ({ t }) =>
-    t.kind === 'adt' && DEREF_MUT_TYPES.has(t.def.builtin ?? '') ? 'yes' : t.kind === 'ref' && t.mutable ? 'yes' : 'no',
+  Deref: (goal) => derefTrait(goal, false),
+  DerefMut: (goal) => derefTrait(goal, true),
   AsPath: ({ t }) => (isPathLike(t) ? 'yes' : 'no'),
   AsBytes: ({ t }) => (isBytesLike(t) ? 'yes' : 'no'),
   Index: (goal) => indexes(goal, false),
@@ -626,6 +625,17 @@ function copyRef(solver: TraitSolver): TraitRef {
 function bothAnswers(a: Answer, b: Answer): Answer {
   if (a === 'no' || b === 'no') return 'no';
   return a === 'yes' && b === 'yes' ? 'yes' : 'unknown';
+}
+
+function derefTrait({ t, solver, ref }: Goal, mutable: boolean): Answer {
+  if (t.kind === 'ref') return !mutable || t.mutable ? 'yes' : 'no';
+  if (t.kind !== 'adt') return 'no';
+  if (t.def.builtin !== 'Pin') return (mutable ? DEREF_MUT_TYPES : DEREF_TYPES).has(t.def.builtin ?? '') ? 'yes' : 'no';
+  const pointer = t.args[0];
+  const answer = solver.implements(pointer, ref);
+  if (answer !== 'yes' || !mutable) return answer;
+  const target = derefOnce(solver.program, pointer)?.type;
+  return target ? solver.implements(target, { trait: solver.program.traitDef('Unpin'), args: [] }) : 'no';
 }
 
 function display({ solver, t, all }: Goal): Answer {

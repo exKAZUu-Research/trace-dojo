@@ -1,5 +1,6 @@
 import { exactCapacity } from '../capacity';
 import { normalize } from '../infer';
+import { derefOnce } from '../methods';
 import { cloneValue, copyValue } from '../ops';
 import { shallow, type Type } from '../types';
 import { BorrowGuard, CellBox, type Place, SharedBox, textOf, UNIT_VALUE, type Value, WeakRef } from '../values';
@@ -80,8 +81,9 @@ const SHARED_POINTER_NATIVES: Record<string, Native> = {
     const place = placeOf(rc);
     let box = shared(place);
     if (box.strong !== 1) {
+      const replacement = new SharedBox(cloneValue(elemType(ctx), box.value));
       box.strong--;
-      box = new SharedBox(cloneValue(elemType(ctx), box.value));
+      box = replacement;
       place.set(box);
     } else if (box.weak > 0) {
       // The only `Rc` with `Weak`s left moves the value to an allocation of its own, which the `Weak`s lose.
@@ -183,6 +185,8 @@ define({
   // `*` and autoderef of `Rc` and of `RefCell`'s guards, which reach what they point to.
   'Deref::deref': ([self], ctx) => {
     // A `Box` is its value, and a `Vec` or `String` is its slice or `str`, so a reference to it is one to that.
+    const type = normalize(shallow(ctx.typeArgs[0]));
+    if (type.kind === 'adt' && type.def.builtin === 'Pin') return pinnedDeref(ctx, self, type.args[0], false);
     if (isTransparent(ctx.typeArgs[0])) return self;
     const target = deref(self);
     if (target instanceof SharedBox) return target.value;
@@ -190,12 +194,25 @@ define({
     return panic(ctx, `${describe(ctx.typeArgs[0])} は * でたどれません。`);
   },
   'DerefMut::deref_mut': ([self], ctx) => {
+    const type = normalize(shallow(ctx.typeArgs[0]));
+    if (type.kind === 'adt' && type.def.builtin === 'Pin') return pinnedDeref(ctx, self, type.args[0], true);
     if (isTransparent(ctx.typeArgs[0])) return self;
     const target = deref(self);
     if (target instanceof BorrowGuard && target.mutable) return target.place();
     return panic(ctx, `${describe(ctx.typeArgs[0])} は * で書き換えられません。`);
   },
 });
+
+function pinnedDeref(ctx: NativeContext, self: Value, pointer: Type, mutable: boolean): Value {
+  const step = derefOnce(ctx.interp.program, pointer);
+  if (step?.kind === 'user') {
+    const trait = ctx.interp.program.traitDef(mutable ? 'DerefMut' : 'Deref');
+    const method = trait.methods.get(mutable ? 'deref_mut' : 'deref')!;
+    return ctx.interp.callFn(method, [pointer], [self], undefined, ctx.span, ctx.frame);
+  }
+  if (step?.kind === 'mutRef') return mutable ? placeOf(self).get() : deref(self);
+  return self;
+}
 
 function valuePlace(box: SharedBox): Place {
   return {

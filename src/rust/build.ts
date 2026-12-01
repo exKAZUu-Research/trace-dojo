@@ -1,6 +1,7 @@
 import { CompileError } from '../interpreter/diagnostics';
 import { ExecutionBudget, ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import { NESTING_TOO_DEEP } from '../interpreter/treeSitter';
+import { boundAssocType } from './assocTypes';
 import type { Item } from './ast';
 import { Checker } from './checker';
 import { evaluateConstants } from './constantEvaluation';
@@ -22,10 +23,10 @@ import {
   hasVars,
   intType,
   resolve,
+  sameTraitInputs,
   shallow,
   substitute,
   type TraitDef,
-  type TraitRef,
   type Type,
 } from './types';
 
@@ -113,18 +114,19 @@ function projectionType(solver: TraitSolver, type: Type & { kind: 'adt' }): Type
   const iteration = name === 'Item' && (trait.builtin === 'Iterator' || trait.builtin === 'IntoIterator');
   if (bounds) {
     // An iterator parameter whose bound leaves its item open has the item `IntoItem<I>`, as its adapters name it.
+    const requested = { trait, args: traitArgs };
+    const candidates = allSupertraits(bounds, self);
     const set =
-      boundAssocType(bounds, self, trait, name) ??
+      boundAssocType(candidates, self, requested, name) ??
       (iteration ? adt(solver.program.adtDef('IntoItem'), [self]) : undefined);
     // A bound on the trait itself keeps the type abstract, as rustc prefers it to any impl.
-    if (set || allSupertraits(bounds, self).some((bound) => bound.trait === trait)) return set;
-  }
-  if (iteration) {
-    const item = intoIterItem(self);
-    if (item) return item;
+    if (set || candidates.some((bound) => sameTraitInputs(bound, requested))) return set;
+    if (traitArgs.some(hasVars) && candidates.some((bound) => bound.trait === trait)) return undefined;
   }
   return (
-    builtinAssocType(trait, name, self, traitArgs) ?? implAssocType(solver, { trait, name, self, traitArgs, assocArgs })
+    (iteration ? intoIterItem(self) : undefined) ??
+    builtinAssocType(trait, name, self, traitArgs) ??
+    implAssocType(solver, { trait, name, self, traitArgs, assocArgs })
   );
 }
 
@@ -137,21 +139,6 @@ function literalOperatorOutput(
 ): Type | undefined {
   const operator = name === 'Output' && self.v.literal && OPERATOR_OUTPUTS.has(trait.builtin as string);
   return operator ? operatorOutput(trait.builtin as string, self, traitArgs) : undefined;
-}
-
-function boundAssocType(bounds: TraitRef[], self: Type, trait: TraitDef, name: string): Type | undefined {
-  for (const bound of allSupertraits(bounds, self)) {
-    if (bound.trait !== trait) {
-      // A bound may set an associated type of a supertrait (`IndexMut<usize, Output = i32>` sets `Index`'s).
-      const inherited = bound.assoc?.get(name);
-      const ofSupertrait = allSupertraits([bound], self).some((parent) => parent.trait === trait);
-      if (inherited && ofSupertrait && !bound.trait.assocTypes.has(name)) return inherited;
-      continue;
-    }
-    const set = bound.assoc?.get(name) ?? (name === 'Item' ? bound.item : undefined);
-    if (set) return set;
-  }
-  return undefined;
 }
 
 /**
@@ -245,6 +232,7 @@ const DEREF_POINTERS = new Set([
 function derefTarget(self: Type): Type | undefined {
   if (self.kind === 'ref') return self.target;
   if (self.kind !== 'adt') return undefined;
+  if (self.def.builtin === 'Pin') return derefTarget(normalize(shallow(self.args[0])));
   if (DEREF_POINTERS.has(self.def.builtin ?? '')) return self.args[0];
   if (self.def.builtin === 'String') return { kind: 'str' };
   return self.def.builtin === 'Vec' ? { kind: 'slice', elem: self.args[0] } : undefined;

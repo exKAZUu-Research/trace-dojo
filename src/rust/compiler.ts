@@ -267,7 +267,7 @@ export class Compiler {
       for (let index = 0; index < count; index++) stmts[index](frame);
       return tail ? tail(frame) : UNIT_VALUE;
     };
-    if (!clearsLocals || declared.length === 0) return run;
+    if (!clearsLocals || (!tail && declared.length === 0)) return run;
     return scoped(run, declared);
   }
 

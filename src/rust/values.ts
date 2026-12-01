@@ -71,7 +71,9 @@ export function textOf(value: Value): string {
 export class StructValue {
   constructor(
     readonly def: AdtDef,
-    readonly fields: Value[]
+    readonly fields: Value[],
+    /** Initialized bytes beyond a union's active field. Shared snapshots are never mutated. */
+    public unionStorage?: Uint8Array
   ) {}
 }
 
@@ -459,9 +461,11 @@ interface SlotPlace {
   slot: number;
 }
 
+export type InputReader = TextReader | ((count: number, delimiter?: number) => Uint8Array);
+
 export class IoStream {
   constructor(
-    readonly reader: TextReader | undefined,
+    readonly reader: InputReader | undefined,
     readonly writer: FileHandle | undefined,
     /** For a `File`, what its `Debug` shows. */
     readonly file?: { fd: number; path: string }
@@ -528,13 +532,33 @@ export class ChannelEnd {
 
 export class ThreadHandle {
   state: 'pending' | 'running' | 'done' | 'panicked' = 'pending';
-  result: Value;
+  private result: Value;
+  private dropDetachedResult?: (value: Value) => void;
   /** Whether a thread joined it, which `thread::scope` leaves to report its panic. */
   joined = false;
   constructor(
     readonly id: number,
     readonly run: () => Value
   ) {}
+  complete(state: 'done' | 'panicked', result: Value): void {
+    this.state = state;
+    const drop = this.dropDetachedResult;
+    this.dropDetachedResult = undefined;
+    if (!drop) this.result = result;
+    else if (state === 'done') drop(result);
+  }
+
+  takeResult(): Value {
+    const result = this.result;
+    this.result = undefined;
+    return result;
+  }
+
+  detach(drop: (value: Value) => void): void {
+    if (this.state === 'done') drop(this.takeResult());
+    else if (this.state === 'panicked') this.result = undefined;
+    else this.dropDetachedResult = drop;
+  }
 }
 
 export const PENDING: unique symbol = Symbol('pending');

@@ -1,6 +1,7 @@
 import { normalize, Unifier } from './infer';
 import type { Module, Program } from './items';
 import { projectionBounds } from './methods';
+import { matchConcrete } from './runtimeTypes';
 import { TraitSolver } from './traits';
 import {
   adt,
@@ -8,7 +9,6 @@ import {
   CHAR,
   type ImplDef,
   ref,
-  sameType,
   shallow,
   substitute,
   substituteTraitRef,
@@ -193,15 +193,8 @@ export function userIteratorImpl(type: Type): { impl: ImplDef; subst: Map<TypePa
   const program = (t.def.module as Module | undefined)?.program;
   for (const impl of program?.impls ?? []) {
     if (impl.trait?.trait.builtin !== 'Iterator') continue;
-    const self = normalize(shallow(impl.selfType));
-    if (self.kind !== 'adt' || self.def !== t.def) continue;
     const subst = new Map<TypeParam, Type>();
-    const matches = self.args.every((arg, index) => {
-      const a = shallow(arg);
-      if (a.kind !== 'param') return sameType(a, t.args[index]);
-      subst.set(a.param, t.args[index]);
-      return true;
-    });
+    const matches = matchConcrete(impl.selfType, t, new Set(impl.params), subst);
     if (matches && !surelyUnbounded(program as Program, impl, subst)) return { impl, subst };
   }
   return undefined;

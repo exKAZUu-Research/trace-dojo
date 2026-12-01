@@ -23,7 +23,8 @@ import {
 
 export function lowerArrayType(ast: Extract<TypeAst, { kind: 'array' }>, scope: TypeScope): Type {
   const lengthParam = constParamOf(ast.len, scope);
-  if (lengthParam) return arrayOfLength(lowerType(ast.elem, scope), { kind: 'param', param: lengthParam });
+  if (lengthParam)
+    return arrayOfLength(lowerType(ast.elem, scope), forwardedConst(lengthParam, USIZE, scope, ast.span));
   const length = requiredConstInteger(
     ast.len,
     scope,
@@ -37,9 +38,9 @@ export function lowerArrayType(ast: Extract<TypeAst, { kind: 'array' }>, scope: 
 /** A value given to a const parameter: a const parameter, a `bool` or `char` literal, or an integer constant. */
 export function lowerConstArg(ast: Extract<TypeAst, { kind: 'constArg' }>, scope: TypeScope): Type {
   const param = constParamOf(ast.value, scope);
-  if (param) return { kind: 'param', param };
-  const expr = bracedExpression(ast.value);
   const expected = ast.type ? lowerType(ast.type, scope) : undefined;
+  if (param) return forwardedConst(param, expected, scope, ast.span);
+  const expr = bracedExpression(ast.value);
   if (expr.kind === 'bool' || expr.kind === 'char') {
     if (expected && shallow(expected).kind !== expr.kind) {
       compileError(ast.span, `型が合いません（${typeToString(expected)} が必要ですが、${expr.kind} です）。`);
@@ -55,6 +56,16 @@ export function lowerConstArg(ast: Extract<TypeAst, { kind: 'constArg' }>, scope
     refuseConstInType(expr, scope, ast.span, '定数の型引数には、リテラルか定数の式を書いてください。');
   }
   return constValueType(value);
+}
+
+function forwardedConst(param: TypeParam, expected: Type | undefined, scope: TypeScope, span: Span): Type {
+  if (expected && param.constType) {
+    const actual = lowerType(param.constType, scope);
+    if (!sameType(actual, expected)) {
+      compileError(span, `型が合いません（${typeToString(expected)} が必要ですが、${typeToString(actual)} です）。`);
+    }
+  }
+  return { kind: 'param', param };
 }
 
 /** A value that overflows its parameter's integer type, evaluated as a wider integer to report its range. */

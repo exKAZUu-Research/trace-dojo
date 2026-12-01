@@ -163,6 +163,10 @@ export class UnsupportedAtRun extends RustPanic {}
 /** A wait that nothing can end, which stops the whole program: a thread it happens in does not end alone. */
 export class Deadlock extends RustPanic {}
 
+export function isProgramPanic(error: unknown): error is RustPanic {
+  return error instanceof RustPanic && !(error instanceof Deadlock || error instanceof UnsupportedAtRun);
+}
+
 /** A `Display` or `Debug` impl returned `Err`, after the formatting wrote `written`; each caller reacts as std does. */
 export class FmtFailure {
   constructor(readonly written: string) {}
@@ -313,7 +317,7 @@ export class Runtime implements TracedRuntime<Frame> {
 
   /** Notes what leaves a scope: a panic unwinds it, which poisons a lock its guards hold, and an exit drops nothing. */
   noteLeaving(error: unknown): void {
-    if (error instanceof RustPanic) this.unwinding = true;
+    if (isProgramPanic(error)) this.unwinding = true;
     else if (error instanceof ProcessExit) this.exiting = true;
   }
 
@@ -324,6 +328,7 @@ export class Runtime implements TracedRuntime<Frame> {
   releaseGuards(frame: Frame, mark: number, kept?: Value): void {
     if (this.liveGuards.length <= mark) return;
     const made = this.liveGuards.splice(mark);
+    if (this.exiting) return;
     const held = reachedAmong(frame.guardHolders(), made);
     // A guard in the value given back (`fn guard(&self) -> RefMut<..>`) is a temporary of the caller's statement.
     const returned = reachedAmong([kept], made);

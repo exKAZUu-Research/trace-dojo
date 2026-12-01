@@ -2,7 +2,7 @@ import type { Annotations } from './annotations';
 import type { Expr } from './ast';
 import type { Eval } from './compiler';
 import { normalize } from './infer';
-import { ControlSignal, type Frame, RustPanic, UNASSIGNED } from './runtime';
+import { ControlSignal, type Frame, isProgramPanic, UNASSIGNED } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { type AdtDef, shallow, type Type } from './types';
 import { EnumValue, isPlace, type Place, StructValue, type Value } from './values';
@@ -41,7 +41,8 @@ export function withEvaluatedValues<T>(frame: Frame, reads: Eval[], use: (values
  */
 export function dropEvaluated(frame: Frame, error: unknown, evaluated: [Value, Eval][]): void {
   const { dropper } = frame.runtime;
-  if (!dropper || !(error instanceof ControlSignal || error instanceof RustPanic)) return;
+  if (!dropper || !(error instanceof ControlSignal || isProgramPanic(error))) return;
+  frame.runtime.noteLeaving(error);
   for (const [value, read] of evaluated.toReversed()) {
     if (read.valueType && !read.borrowed) dropper.drop(value, runtimeType(read.valueType)(frame));
   }

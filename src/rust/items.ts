@@ -172,6 +172,7 @@ export class Module {
 export class Program {
   readonly std: Module;
   readonly root: Module;
+  readonly externPrelude: Module;
   readonly impls: ImplDef[] = [];
   readonly traits: TraitDef[] = [];
   readonly adts: AdtDef[] = [];
@@ -199,6 +200,10 @@ export class Program {
   constructor() {
     this.std = new Module(this, 'std', undefined, true);
     this.root = new Module(this, 'crate', undefined, false);
+    this.externPrelude = new Module(this, '', undefined, false);
+    for (const name of EXTERN_CRATES) {
+      this.externPrelude.types.set(name, { binding: { kind: 'mod', module: this.std }, visibleWithin: undefined });
+    }
   }
 
   adtDef(name: BuiltinAdt): AdtDef {
@@ -709,9 +714,10 @@ export class ItemCollector {
     lowerInAnyOrder([
       ...item.generics.params.map((param, index) => () => {
         checkConstParamType(param, scope);
-        own[index].bounds = param.bounds.flatMap((bound) =>
+        const bounds = param.bounds.flatMap((bound) =>
           lowerBoundIfTrait(bound, scope, { kind: 'param', param: own[index] })
         );
+        own[index].bounds.unshift(...bounds);
       }),
       ...wherePredicateSteps(
         item.generics,
@@ -831,9 +837,7 @@ function lookupTypeEntry(module: Module, name: string, span: Span, excluded?: Im
     if (found) return { binding: found as TypeBinding, visibleWithin: undefined };
   }
   if (prim) return { binding: { kind: 'prim', type: prim }, visibleWithin: undefined };
-  if (EXTERN_CRATES.has(name))
-    return { binding: { kind: 'mod', module: module.program.std }, visibleWithin: undefined };
-  return undefined;
+  return module.program.externPrelude.types.get(name);
 }
 
 export function lookupValue(module: Module, name: string, span: Span): ValueBinding | undefined {
@@ -1210,13 +1214,12 @@ export function resolveTypePath(segments: string[], module: Module, span: Span):
   if (segments.length === 0) return { kind: 'mod', module: module.program.root };
   let current: TypeBinding | undefined;
   const [first, ...rest] = segments;
-  if (first === 'crate') current = { kind: 'mod', module: module.isStd ? module.program.std : module.program.root };
+  if (first === '') current = { kind: 'mod', module: module.program.externPrelude };
+  else if (first === 'crate')
+    current = { kind: 'mod', module: module.isStd ? module.program.std : module.program.root };
   else if (first === 'self') current = { kind: 'mod', module: module.namedModule };
-  else if (first === 'super') {
-    const parent = module.namedModule.parent;
-    if (!parent) compileError(span, 'super の先のモジュールがありません。');
-    current = { kind: 'mod', module: parent };
-  } else {
+  else if (first === 'super') current = parentBinding(module.namedModule, span);
+  else {
     current = lookupType(module, first, span);
     if (!current) {
       if (first === 'rand' || first === 'regex' || first === 'serde' || first === 'chrono') {
@@ -1232,13 +1235,13 @@ export function resolveTypePath(segments: string[], module: Module, span: Span):
     }
     const owner: Module = current.module;
     if (segment === 'super') {
-      const parent = owner.parent;
-      if (!parent) compileError(span, 'super の先のモジュールがありません。');
-      current = { kind: 'mod', module: parent };
+      current = parentBinding(owner, span);
       continue;
     }
     const entry = ownType(owner, segment, span, new Set());
     if (!entry) {
+      if (owner === module.program.externPrelude)
+        compileError(span, `外部のクレート ${segment} は、この採点環境では使えません。`);
       if (owner.isStd) unavailableStdItem([...owner.path.split('::'), segment], span);
       compileError(span, `${segments.join('::')} が見つかりません。`);
     }
@@ -1246,6 +1249,11 @@ export function resolveTypePath(segments: string[], module: Module, span: Span):
     current = entry.binding;
   }
   return current;
+}
+
+function parentBinding(module: Module, span: Span): TypeBinding {
+  if (!module.parent) compileError(span, 'super の先のモジュールがありません。');
+  return { kind: 'mod', module: module.parent };
 }
 
 /**
@@ -1260,8 +1268,9 @@ export function reportUnavailableGlobs(module: Module, name: string, span: Span)
     for (let scope: Module | undefined = module; scope; scope = scope.lexicalParent) {
       for (const glob of scope.globs) {
         const target = resolveTypePath(glob.path, scope, glob.span);
-        if (target.kind === 'mod' && target.module.isStd && couldProvide(glob.path, name)) {
-          checkUnavailableStd(['std', ...glob.path.slice(1)], span);
+        if (target.kind === 'mod' && target.module.isStd) {
+          const path = target.module.path.split('::');
+          if (couldProvide(path, name)) checkUnavailableStd(path, span);
         }
       }
     }
@@ -1455,15 +1464,13 @@ function lowerPathType(path: PathAst, scope: TypeScope): Type {
   }
   if (last.bindings)
     compileError(last.bindings[0].span, '関連型の指定（Item = ...）は、トレイトの境界にだけ書けます。');
-  if (names.length === 1) {
-    const local = lowerLocalTypeName(path, scope);
-    if (local) return local;
-  }
+  const local = lowerLocalTypeName(path, scope);
+  if (local) return local;
   if (names[0] === 'Self' && names.length > 1) {
     compileError(path.span, 'Self::Item のような関連型は、この採点環境では使えません。');
   }
   const binding = resolveTypePath(names, scope.module, path.span);
-  const params = binding.kind === 'adt' ? binding.def.params : [];
+  const params = binding.kind === 'adt' ? binding.def.params : binding.kind === 'alias' ? binding.params : [];
   const args = (last.args ?? []).map((arg, index) => lowerType(argumentFor(arg, params[index]), scope));
   switch (binding.kind) {
     case 'prim': {
@@ -1489,7 +1496,8 @@ function lowerPathType(path: PathAst, scope: TypeScope): Type {
 }
 
 function lowerLocalTypeName(path: PathAst, scope: TypeScope): Type | undefined {
-  const last = path.segments.at(-1)!;
+  if (path.segments.length !== 1) return undefined;
+  const [last] = path.segments;
   const param = scope.params.get(last.name);
   if (param) {
     if (last.args) compileError(path.span, `型引数 ${last.name} には型引数を書けません。`);

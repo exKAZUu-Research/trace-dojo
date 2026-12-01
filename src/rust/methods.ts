@@ -66,8 +66,8 @@ export function derefOnce(program: Program, type: Type): { type: Type; kind: Der
       return { type: t.args[0], kind: 'own' };
     }
     case 'Pin': {
-      // `Pin<P>` derefs to what `P` points to, and holds `P` itself.
-      return derefOnce(program, t.args[0]);
+      const pointer = derefOnce(program, t.args[0]);
+      return pointer && { type: pointer.type, kind: 'user' };
     }
     case 'String': {
       return { type: { kind: 'str' }, kind: 'own' };

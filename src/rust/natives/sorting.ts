@@ -79,15 +79,18 @@ export function dedupBy(
   let read = 1;
   let write = 1;
   try {
-    for (; read < items.length; read++) {
-      if (sameBucket(new ElementPlace(items, read), new ElementPlace(items, write - 1))) {
-        const removed = items[read];
-        items[read] = MOVED;
+    while (read < items.length) {
+      const current = read;
+      const duplicate = sameBucket(new ElementPlace(items, current), new ElementPlace(items, write - 1));
+      read++;
+      if (duplicate) {
+        const removed = items[current];
+        items[current] = MOVED;
         drop(removed);
       } else {
-        if (write < read) {
-          items[write] = items[read];
-          items[read] = MOVED;
+        if (write < current) {
+          items[write] = items[current];
+          items[current] = MOVED;
         }
         write++;
       }

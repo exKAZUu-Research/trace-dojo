@@ -383,11 +383,11 @@ export class VirtualFileSystem {
     return undefined;
   }
 
-  kindOf(path: string): 'file' | 'directory' | undefined {
+  kindOf(path: string, errors: 'ignore' | 'propagate' = 'ignore'): 'file' | 'directory' | undefined {
     try {
       return this.locate(path).node?.kind;
     } catch (error) {
-      if (error instanceof FileSystemError) return undefined;
+      if (error instanceof FileSystemError && (errors === 'ignore' || error.code === 'ENOENT')) return undefined;
       throw error;
     }
   }
@@ -413,14 +413,18 @@ export class VirtualFileSystem {
     };
   }
 
-  openForReadingBytes(path: string): (position: number, count: number) => Uint8Array {
+  openForReadingBytes(path: string): (position: number, count: number, delimiter?: number) => Uint8Array {
     const node = this.fileNodeOf(path);
     node.rejectPendingByteWrite?.();
-    return (position, count) => {
+    return (position, count, delimiter) => {
       node.rejectPendingByteWrite?.();
       const bytes = this.ensureByteBuffer(node);
       const start = Math.min(position, node.rawByteLength);
-      const end = Math.min(start + count, node.rawByteLength);
+      let end = Math.min(start + count, node.rawByteLength);
+      if (delimiter !== undefined) {
+        const index = bytes.subarray(start, end).indexOf(delimiter);
+        if (index !== -1) end = start + index + 1;
+      }
       this.budget.spend(Math.ceil((end - start + 1) / 64));
       return bytes.slice(start, end);
     };

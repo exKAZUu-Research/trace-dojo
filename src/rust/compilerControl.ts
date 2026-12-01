@@ -143,18 +143,12 @@ export function compileWhile(c: Compiler, expr: ExprOf<'while'>): Eval {
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Runs the loop and drops its iterator when it is left early, as Rust does.
-// code-gauge-allow functionNcss -- Runs the loop and drops its iterator when it is left early, as Rust does.
 export function compileFor(c: Compiler, expr: ExprOf<'for'>): Eval {
   const loopInfo = c.annotations.loops.get(expr);
   if (!loopInfo) throw new Error('Unchecked for');
   const iterable = c.value(expr.iterable);
   const fromType = runtimeType(loopInfo.from);
-  const bind = c.compileOwnedBinder(expr.pattern);
-  const patternSlots = c.patternSlots(expr.pattern);
-  const body = c.compileBlock(expr.body, true);
-  const label = expr.label;
-  const row = c.stepRow(expr.span);
-  const answered = bindsAnswer(expr.pattern);
+  const iteration = compileForIteration(c, expr, loopInfo.item);
   // `for x in &mut it` only borrows `it`, whose owner drops what the loop leaves.
   const from = normalize(shallow(loopInfo.from));
   const borrowed = from.kind === 'ref' && from.mutable;
@@ -171,32 +165,40 @@ export function compileFor(c: Compiler, expr: ExprOf<'for'>): Eval {
           for (;;) {
             frame.runtime.spend();
             const next = iterator.next();
-            if (next === DONE) {
-              leave();
-              return UNIT_VALUE;
-            }
-            frame.temporaries.push(bind(frame, next));
-            let broke = false;
-            try {
-              broke = frame.withinScope(patternSlots, () => {
-                stepBinding(frame, row, answered);
-                return !!runBody(body, frame, label);
-              });
-            } finally {
-              frame.temporaries.pop();
-            }
-            if (broke) {
-              leave();
-              return UNIT_VALUE;
-            }
+            if (next === DONE || iteration(frame, next)) break;
           }
         } catch (error) {
           // A `return`, a `break` of an outer loop or a panic leaves the loop, which drops its iterator.
           if (error instanceof ControlSignal || error instanceof RustPanic) leave();
           throw error;
         }
+        leave();
+        return UNIT_VALUE;
       })
     );
+  };
+}
+
+function compileForIteration(c: Compiler, expr: ExprOf<'for'>, item: Type): (frame: Frame, value: Value) => boolean {
+  const itemType = runtimeType(item);
+  const bind = c.compileOwnedBinder(expr.pattern);
+  const patternSlots = c.patternSlots(expr.pattern);
+  const body = c.compileBlock(expr.body, true);
+  const label = expr.label;
+  const row = c.stepRow(expr.span);
+  const answered = bindsAnswer(expr.pattern);
+  return (frame, value) => {
+    const place = bind(frame, value);
+    return frame.runtime.withRoots([place], () => {
+      try {
+        return frame.withinScope(patternSlots, () => {
+          stepBinding(frame, row, answered);
+          return !!runBody(body, frame, label);
+        });
+      } finally {
+        if (!frame.runtime.exiting) frame.runtime.dropper?.drop(place.get(), itemType(frame));
+      }
+    });
   };
 }
 

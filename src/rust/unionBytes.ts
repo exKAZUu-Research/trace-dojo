@@ -1,24 +1,39 @@
+import type { Span } from './ast';
 import { floatBits, floatFromBits } from './floatBits';
 import { normalize } from './infer';
 import { fieldTypes } from './interpreter';
 import { layoutOf, reprCLayout, tupleLayout } from './natives/layout';
-import { MOVED } from './runtime';
+import { MOVED, RustPanic, UnsupportedAtRun } from './runtime';
 import { intBits, shallow, type Type } from './types';
 import { StructValue, type Value } from './values';
 
-/**
- * The bytes a union's field holds, of plain data (numbers, `bool`, `char`, and arrays, tuples and structs of them) laid
- * out as `layoutOf` orders fields, little-endian; undefined for other types, whose bytes this environment does not have.
- */
-export function bytesOf(value: Value, type: Type): Uint8Array | undefined {
-  const bytes = new Uint8Array(layoutOf(type).size);
-  return writeBytes(bytes, 0, value, type) ? bytes : undefined;
+export function readUnionField(owner: StructValue, types: Type[], index: number, span: Span): Value {
+  if (owner.fields[index] !== MOVED) return owner.fields[index];
+  const written = owner.fields.findIndex((field) => field !== MOVED);
+  if (written === -1) throw new RustPanic('共用体のフィールドに値がありません。', span);
+  const bytes = initializedBytes(owner, types, written);
+  if (bytes && layoutOf(types[index]).size <= bytes.length) {
+    const value = readBytes(bytes, 0, types[index]);
+    if (value !== undefined) return value;
+  }
+  throw new UnsupportedAtRun('共用体の別のフィールドとして読むことは、この採点環境では使えません。', span);
 }
 
-/** The value of `type` that the start of `bytes` holds, or undefined where they are too few or not a valid value. */
-export function valueOfBytes(bytes: Uint8Array, type: Type): Value | undefined {
-  if (layoutOf(type).size > bytes.length) return undefined;
-  return readBytes(bytes, 0, type);
+export function setUnionField(owner: StructValue, types: Type[], index: number, value: Value): void {
+  if (owner.fields[index] === MOVED) {
+    const written = owner.fields.findIndex((field) => field !== MOVED);
+    const width = layoutOf(types[index]).size;
+    const initialized = written === -1 ? 0 : Math.max(layoutOf(types[written]).size, owner.unionStorage?.length ?? 0);
+    owner.unionStorage = width < initialized ? initializedBytes(owner, types, written) : undefined;
+    owner.fields.fill(MOVED);
+  }
+  owner.fields[index] = value;
+}
+
+/** The active field may have changed through a nested mutable place since its wider field was saved. */
+function initializedBytes(owner: StructValue, types: Type[], written: number): Uint8Array | undefined {
+  const bytes = owner.unionStorage ? new Uint8Array(owner.unionStorage) : new Uint8Array(layoutOf(types[written]).size);
+  return writeBytes(bytes, 0, owner.fields[written], types[written]) ? bytes : undefined;
 }
 
 function writeBytes(bytes: Uint8Array, offset: number, value: Value, type: Type): boolean {

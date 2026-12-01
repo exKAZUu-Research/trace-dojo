@@ -52,6 +52,8 @@ export interface MacroRule {
   transcriber: Part[];
 }
 
+type CheckFragment = (fragment: string, tokens: Token[]) => boolean;
+
 type Binding = { kind: 'one'; tokens: Token[]; fragment: string } | { kind: 'rep'; rounds: Map<string, Binding>[] };
 
 export class MacroError extends Error {}
@@ -246,28 +248,29 @@ export function expand(
   input: Token[],
   name: string,
   expansion: number,
-  macros: ReadonlyMap<string, MacroRule[]>
+  lookup: (name: string) => MacroRule[] | undefined,
+  check: CheckFragment
 ): Token[] {
   for (const rule of rules) {
     const bindings = new Map<string, Binding>();
-    if (matchParts(rule.matcher, input, 0, bindings) === input.length) {
+    if (matchParts(rule.matcher, input, 0, bindings, check) === input.length) {
       const output = transcribe(rule.transcriber, bindings);
       if (output.some((token, index) => leafText(token) === '#' && leafText(output[index + 1]) === '!')) {
         throw new MacroError(INNER_ATTRIBUTE_PLACE);
       }
-      return hygienic(output, expansion, (macro) => formatsInput(macro, macros, new Set()));
+      return hygienic(output, expansion, (macro) => formatsInput(macro, lookup, new Set()));
     }
   }
   throw new MacroError(`マクロ ${name}! の規則に、この書き方に合うものがありません。`);
 }
 
 /** Whether a macro may pass its input on to a format string: a format macro, or a user macro whose rules invoke one. */
-function formatsInput(name: string, macros: ReadonlyMap<string, MacroRule[]>, seen: Set<string>): boolean {
+function formatsInput(name: string, lookup: (name: string) => MacroRule[] | undefined, seen: Set<string>): boolean {
   if (isFormatMacro(name)) return true;
-  const rules = macros.get(name);
+  const rules = lookup(name);
   if (!rules || seen.has(name)) return false;
   seen.add(name);
-  return rules.some((rule) => invokedMacros(rule.transcriber).some((macro) => formatsInput(macro, macros, seen)));
+  return rules.some((rule) => invokedMacros(rule.transcriber).some((macro) => formatsInput(macro, lookup, seen)));
 }
 
 /** The names of the macros a transcriber invokes (`println` of `println!(...)`). */
@@ -280,10 +283,16 @@ function invokedMacros(parts: Part[]): string[] {
 }
 
 /** Matches parts against tokens from `start`, binding variables, and gives the position after them, or -1. */
-function matchParts(parts: Part[], tokens: Token[], start: number, bindings: Map<string, Binding>): number {
+function matchParts(
+  parts: Part[],
+  tokens: Token[],
+  start: number,
+  bindings: Map<string, Binding>,
+  check: CheckFragment
+): number {
   let position = start;
   for (const [index, part] of parts.entries()) {
-    position = matchPart(part, parts[index + 1], tokens, position, bindings);
+    position = matchPart(part, parts[index + 1], tokens, position, bindings, check);
     if (position < 0) return -1;
   }
   return position;
@@ -294,7 +303,8 @@ function matchPart(
   following: Part | undefined,
   tokens: Token[],
   position: number,
-  bindings: Map<string, Binding>
+  bindings: Map<string, Binding>,
+  check: CheckFragment
 ): number {
   const token = tokens[position];
   switch (part.kind) {
@@ -303,16 +313,19 @@ function matchPart(
     }
     case 'group': {
       if (token?.kind !== 'group' || token.open !== part.open) return -1;
-      return matchParts(part.parts, token.tokens, 0, bindings) === token.tokens.length ? position + 1 : -1;
+      return matchParts(part.parts, token.tokens, 0, bindings, check) === token.tokens.length ? position + 1 : -1;
     }
     case 'var': {
-      const end = matchFragment(part.fragment ?? 'tt', tokens, position, following);
-      if (end >= 0)
-        bindings.set(part.name, { kind: 'one', tokens: tokens.slice(position, end), fragment: part.fragment ?? 'tt' });
+      const fragment = part.fragment ?? 'tt';
+      const end = matchFragment(fragment, tokens, position, following);
+      if (end < 0) return -1;
+      const captured = tokens.slice(position, end);
+      if (!check(fragment, captured)) return -1;
+      bindings.set(part.name, { kind: 'one', tokens: captured, fragment });
       return end;
     }
     case 'rep': {
-      return matchRepetition(part, tokens, position, bindings);
+      return matchRepetition(part, tokens, position, bindings, check);
     }
   }
 }
@@ -322,7 +335,8 @@ function matchRepetition(
   part: Part & { kind: 'rep' },
   tokens: Token[],
   start: number,
-  bindings: Map<string, Binding>
+  bindings: Map<string, Binding>,
+  check: CheckFragment
 ): number {
   const rounds: Map<string, Binding>[] = [];
   let position = start;
@@ -334,7 +348,7 @@ function matchRepetition(
       cursor++;
     }
     const round = new Map<string, Binding>();
-    const end = matchParts(part.parts, tokens, cursor, round);
+    const end = matchParts(part.parts, tokens, cursor, round, check);
     if (end < 0 || end === cursor) break;
     rounds.push(round);
     position = end;
@@ -368,7 +382,9 @@ function matchFragment(fragment: string, tokens: Token[], start: number, followi
   if (single) return token && single(token) ? start + 1 : -1;
   // rustc tells from the first token whether an item or a meta can begin, and tries the next rule when neither can.
   if (fragment === 'item') return beginsItem(tokens, start) ? itemEnd(tokens, start) : -1;
-  const begins = fragment !== 'meta' || isPathStart(leafText(token));
+  const first = leafText(token);
+  if (fragment === 'expr_2021' && (first === 'const' || first === '_')) return -1;
+  const begins = fragment !== 'meta' || isPathStart(first);
   return begins ? matchUntilStop(fragment, tokens, start, following) : -1;
 }
 

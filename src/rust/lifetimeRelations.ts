@@ -3,7 +3,7 @@ import type { Expr, Span } from './ast';
 import { normalize } from './infer';
 import type { LoanError } from './loanGraph';
 import { type Layout, regionsOf, type RVar } from './regions';
-import { shallow, type TraitRef, type Type } from './types';
+import { type AdtDef, childTypes, shallow, type TraitRef, type Type, type TypeParam } from './types';
 
 /** A lifetime a function's signature names, or a place it leaves out (`'_`, `&self`), given a name of its own. */
 interface NamedRegion {
@@ -247,11 +247,11 @@ function namedRegions(
   }
   if (layout.kind === 'adt' && t.kind === 'adt') {
     const own = layout.own.map((region, index) => named(region, t.lifetimes?.[index], index));
-    const inner = [...within, ...own.map(({ name }) => name)];
-    return [
-      ...own,
-      ...layout.args.flatMap((arg, index) => (t.args[index] ? namedRegions(arg, t.args[index], anonymous, inner) : [])),
-    ];
+    const args = paired(t.args, layout.args).flatMap(([argType, arg], index) => {
+      const bounds = own.filter((_, lifetime) => paramOutlives(t.def, index, lifetime));
+      return namedRegions(arg, argType, anonymous, [...within, ...bounds.map(({ name }) => name)]);
+    });
+    return [...own, ...args];
   }
   if (layout.kind === 'tuple' && t.kind === 'tuple') {
     return layout.elems.flatMap((elem, index) => namedRegions(elem, t.elems[index], anonymous, within));
@@ -260,6 +260,55 @@ function namedRegions(
     return namedRegions(layout.elem, t.elem, anonymous, within);
   }
   return namedObjectRegion(layout, t, named);
+}
+
+/** Whether a field or a declared bound requires the parameter at `index` to outlive this ADT lifetime. */
+function paramOutlives(
+  def: AdtDef,
+  index: number,
+  lifetime: number,
+  checked = new Map<TypeParam, Set<string>>()
+): boolean {
+  const name = def.lifetimeParams?.[lifetime];
+  const param = def.params[index];
+  if (!name || !param) return false;
+  if (param.outlives?.includes(name)) return true;
+  // Native types such as Ref and MutexGuard keep their borrowed payload outside their Rust fields.
+  if (def.builtin) return true;
+  const names = checked.get(param) ?? new Set<string>();
+  if (names.has(name)) return false;
+  names.add(name);
+  checked.set(param, names);
+  return def.variants.some((variant) =>
+    variant.fields.some((field) => fieldRequiresLifetime(field.type, param, name, checked))
+  );
+}
+
+function fieldRequiresLifetime(
+  type: Type,
+  param: TypeParam,
+  name: string,
+  checked: Map<TypeParam, Set<string>>
+): boolean {
+  const t = shallow(type);
+  if (t.kind === 'fn') return false;
+  if (t.kind === 'ref' && t.lifetime === name && mentionsParam(t.target, param)) return true;
+  if (
+    t.kind === 'adt' &&
+    t.lifetimes?.some(
+      (lifetime, i) =>
+        lifetime === name && t.args.some((arg, j) => mentionsParam(arg, param) && paramOutlives(t.def, j, i, checked))
+    )
+  )
+    return true;
+  return childTypes(t).some((child) => fieldRequiresLifetime(child, param, name, checked));
+}
+
+function mentionsParam(type: Type, param: TypeParam): boolean {
+  const t = shallow(type);
+  return t.kind === 'param'
+    ? t.param === param
+    : t.kind !== 'fn' && childTypes(t).some((child) => mentionsParam(child, param));
 }
 
 /** The region of a trait object whose lifetime the signature names (`dyn Fn() + 'a`), not `'static`, `'_` or a reference's. */

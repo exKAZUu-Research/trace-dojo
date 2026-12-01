@@ -60,6 +60,7 @@ export interface TypeParam {
   /** For a const parameter (`const N: usize`), its type as written, which makes it a value in expressions. */
   constType?: TypeAst;
   maybeUnsized?: boolean;
+  outlives?: string[];
   /**
    * The `'static` an associated type's declaration bounds it by, for the parameter a signature's `T::R` stands as:
    * the trait solver takes it as `'static`, while its region stays its own, which `t.get()` of type `T::R` shares.
@@ -638,9 +639,8 @@ export function allSupertraits(bounds: TraitRef[], self?: Type): TraitRef[] {
   return result;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- Compares each part of a trait reference.
 function sameTraitRef(a: TraitRef, b: TraitRef): boolean {
-  if (a.trait !== b.trait || !sameTypeList(a.args, b.args)) return false;
+  if (!sameTraitInputs(a, b)) return false;
   if (a.fnSig && b.fnSig) {
     if (!sameTypeList(a.fnSig.params, b.fnSig.params) || !sameType(a.fnSig.ret, b.fnSig.ret)) return false;
   } else if (a.fnSig || b.fnSig) return false;
@@ -650,6 +650,10 @@ function sameTraitRef(a: TraitRef, b: TraitRef): boolean {
     if (!other || !sameType(type, other)) return false;
   }
   return a.item && b.item ? sameType(a.item, b.item) : a.item === b.item;
+}
+
+export function sameTraitInputs(a: TraitRef, b: TraitRef): boolean {
+  return a.trait === b.trait && sameTypeList(a.args, b.args);
 }
 
 function sameTypeList(a: Type[], b: Type[]): boolean {

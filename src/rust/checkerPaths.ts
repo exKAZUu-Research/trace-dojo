@@ -34,9 +34,9 @@ import {
   type FnDef,
   freshVar,
   intType,
+  sameTraitInputs,
   shallow,
   substitute,
-  substituteTraitRef,
   type TraitDef,
   type TraitRef,
   type Type,
@@ -49,12 +49,16 @@ export function pathExpr(c: Checker, expr: Extract<Expr, { kind: 'path' }>, expe
   c.annotations.paths.set(expr, res);
   // A destructor is not a value either (`let f = D::drop;`).
   if (res.kind === 'fn') rejectDropCall(res.fn, expr.span);
+  checkStaticAccess(c, expr, res);
+  if (res.kind === 'local' || res.kind === 'capture') rejectGuardMutReborrow(res.local, expr.span, expected);
+  return typeOfRes(c, res, expr.span, expected);
+}
+
+export function checkStaticAccess(c: Checker, expr: Extract<Expr, { kind: 'path' }>, res: PathRes): void {
   // Only `&raw const S` of the whole static reads nothing of it; `&raw const S.x` does.
   if (res.kind === 'const' && res.def.ast.isMutable && c.body.rawBorrowing !== expr) {
     c.requireUnsafe(expr.span, 'static mut を使うこと');
   }
-  if (res.kind === 'local' || res.kind === 'capture') rejectGuardMutReborrow(res.local, expr.span, expected);
-  return typeOfRes(c, res, expr.span, expected);
 }
 
 /** Rejects naming a `Drop` impl's `drop`, which rustc calls only itself (E0040). */
@@ -346,8 +350,11 @@ function associatedConst(c: Checker, t: Type, name: string, span: Span): PathRes
     return { kind: 'builtinConst', type: t, name: `${t.name}::${name}` };
   }
   if (t.kind === 'char' && name === 'MAX') return { kind: 'builtinConst', type: CHAR, name: 'char::MAX' };
+  const bounds = boundsOf(t);
+  const bounded = bounds && boundConst(bounds, t, name, span);
+  if (bounded) return bounded;
   const found = lookupAssociatedConst(c.solver, c.body.module, t, name, span, (trait) => traitInScope(c, trait));
-  if (!found) return traitConst(c, t, name);
+  if (!found) return undefined;
   const { def, subst } = found;
   if (found.trait) return traitDefault(def, found.trait, t);
   return {
@@ -358,18 +365,13 @@ function associatedConst(c: Checker, t: Type, name: string, span: Span): PathRes
   };
 }
 
-/** A constant a trait declares, on a type bounded by the trait or with an impl of it that leaves the default. */
-function traitConst(c: Checker, t: Type, name: string): PathRes | undefined {
-  const bounds = boundsOf(t);
-  const refs: TraitRef[] = bounds
-    ? allSupertraits(bounds, t)
-    : c.program.impls.flatMap((impl) => {
-        if (!impl.trait?.trait.consts.has(name)) return [];
-        const subst = c.solver.matchImpl(impl, t);
-        return subst ? [substituteTraitRef(impl.trait, subst)] : [];
-      });
-  const ref = refs.find((candidate) => candidate.trait.consts.has(name));
-  return ref && traitDefault(ref.trait.consts.get(name)!, ref, t);
+function boundConst(bounds: TraitRef[], t: Type, name: string, span: Span): PathRes | undefined {
+  const refs = allSupertraits(bounds, t).filter((ref) => ref.trait.consts.has(name));
+  const [first] = refs;
+  if (first && refs.some((ref) => !sameTraitInputs(ref, first))) {
+    compileError(span, `定数 ${name} が、複数のトレイトにあります（E0034）。`);
+  }
+  return first && traitDefault(first.trait.consts.get(name)!, first, t);
 }
 
 /** A trait's constant, of the trait reference `ref` on `t`. */

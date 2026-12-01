@@ -162,8 +162,7 @@ function throughDerefs(c: Checker, operand: Expr, derefs: readonly DerefKind[]):
       return { kind: 'sharedRef', message };
     }
     const current = normalize(shallow(type));
-    // `Pin<&mut T>` writes through `DerefMut::deref_mut(&mut Pin)`, so the `Pin` itself must be mutable.
-    if (step === 'mutRef' && !(current.kind === 'adt' && current.def.builtin === 'Pin')) throughMutRef = true;
+    if (step === 'mutRef') throughMutRef = true;
     type = derefOnce(c.program, current)?.type ?? type;
   }
   const base = placeRoot(c, operand);

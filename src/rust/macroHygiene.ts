@@ -48,7 +48,7 @@ function bindingsIn(tokens: Token[]): { bindings: Binding[]; matchBodies: Set<nu
     if (token.text === 'let') bindings.push(...letBindings(tokens, index));
     else if (token.text === 'for') bindings.push(...forBindings(tokens, index));
     else if (token.text === 'match') {
-      const body = nextBrace(tokens, index + 1);
+      const body = conditionEnd(tokens, index, false);
       if (body !== undefined) matchBodies.add(body);
     } else if (token.text === '|' && opensClosure(tokens, 0, index)) {
       const close = patternEnd(tokens, index + 1, ['|']);
@@ -80,7 +80,7 @@ function letBindings(tokens: Token[], index: number): Binding[] {
 }
 
 /**
- * Where a condition that goes on after the `=` or `&&` at `start` ends: at a `&&` of the chain (when `atChain`) or
+ * Where an expression after `=`, `&&`, `in` or `match` at `start` ends: at a `&&` of a let chain (when `atChain`) or
  * the body's `{`. A `{ }` after `else` or an operator (`=`, `&&`, `==`, `+`, ...) is an operand of the condition, and
  * one after `if`, `match`, `while`, `for`, `loop` or `unsafe` closes that expression, so neither is the body's.
  */
@@ -89,7 +89,7 @@ function conditionEnd(tokens: Token[], start: number, atChain: boolean): number 
   for (let at = start + 1; at < tokens.length; at++) {
     const text = leafText(tokens[at]);
     if (isBrace(tokens[at])) {
-      if (startsOperand(tokens[at - 1])) continue;
+      if (at === start + 1 || startsOperand(tokens, at - 1)) continue;
       if (open === 0) return at;
       open--;
     } else if (text && SCRUTINEE_BLOCK_WORDS.has(text)) {
@@ -102,12 +102,14 @@ function conditionEnd(tokens: Token[], start: number, atChain: boolean): number 
 }
 
 /** Whether a `{ }` after this token is an operand: after `else` or an operator, not after an expression's end. */
-function startsOperand(token: Token | undefined): boolean {
-  const text = leafText(token);
+function startsOperand(tokens: Token[], index: number): boolean {
+  const text = leafText(tokens[index]);
   if (text === undefined) return false;
-  return text === 'else' || (!/^[\w'"]/.test(text) && ![')', ']', '?'].includes(text));
+  if ((text === '>' || text === '>>') && turbofishStart(tokens, index) !== index) return false;
+  return BLOCK_OPERAND_PREFIXES.has(text) || (!/^[\w'"]/.test(text) && ![')', ']', '?'].includes(text));
 }
 
+const BLOCK_OPERAND_PREFIXES = new Set(['else', 'const', 'async', 'move', 'if', 'while', 'match', 'in']);
 const SCRUTINEE_BLOCK_WORDS = new Set(['if', 'match', 'while', 'for', 'loop', 'unsafe']);
 
 /** A `for`'s names: in its pattern and its body, not in what it iterates. */
@@ -117,7 +119,7 @@ function forBindings(tokens: Token[], index: number): Binding[] {
   const inIndex = patternEnd(tokens, index + 1, ['in', ';']);
   if (leafText(tokens[inIndex]) !== 'in') return [];
   const names = patternNames(tokens.slice(index + 1, inIndex));
-  const body = nextBrace(tokens, inIndex);
+  const body = conditionEnd(tokens, inIndex, false);
   const pattern = { names, from: index + 1, to: inIndex };
   return body === undefined ? [pattern] : [pattern, { names, from: body, to: body + 1 }];
 }
@@ -162,11 +164,6 @@ function patternNames(tokens: Token[]): string[] {
   const names = new Set<string>();
   addPatternBinders(tokens, names);
   return [...names];
-}
-
-function nextBrace(tokens: Token[], from: number): number | undefined {
-  const index = tokens.findIndex((token, at) => at >= from && isBrace(token));
-  return index === -1 ? undefined : index;
 }
 
 function isBrace(token: Token | undefined): boolean {

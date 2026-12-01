@@ -1,6 +1,6 @@
 import type { Span } from '../ast';
 import { exactCapacity } from '../capacity';
-import { Deadlock, ProcessExit, RustPanic, UnsupportedAtRun } from '../runtime';
+import { Deadlock, isProgramPanic, ProcessExit, type RustPanic, UnsupportedAtRun } from '../runtime';
 import {
   BorrowGuard,
   CellBox,
@@ -148,13 +148,11 @@ export class Scheduler {
     thread.state = 'running';
     this.running.push(thread.id);
     try {
-      thread.result = thread.run();
-      thread.state = 'done';
+      thread.complete('done', thread.run());
     } catch (error) {
-      if (!(error instanceof RustPanic) || error instanceof UnsupportedAtRun || error instanceof Deadlock) throw error;
+      if (!isProgramPanic(error)) throw error;
       ctx.runtime.unwinding = false;
-      thread.state = 'panicked';
-      thread.result = error.message;
+      thread.complete('panicked', error.message);
       ctx.runtime.write('stderr', this.panicText(error, thread.id));
     } finally {
       this.running.pop();
@@ -215,13 +213,14 @@ function scheduler(ctx: NativeContext): Scheduler {
 }
 
 function spawn(ctx: NativeContext, f: Value): ThreadHandle {
+  ctx.interp.dropper.activate();
   return scheduler(ctx).spawn(() => {
     try {
       return call(ctx, f, []);
     } finally {
       // The thread owns its closure, whose captured values go when it ends, by a panic too.
       const closure = deref(f);
-      if (closure instanceof FnValue) closure.dropCaptures?.();
+      if (!ctx.runtime.exiting && closure instanceof FnValue) closure.dropCaptures?.();
     }
   });
 }
@@ -239,7 +238,8 @@ function join(ctx: NativeContext, handle: Value): Value {
     },
     thread.id
   );
-  return thread.state === 'panicked' ? err(ctx, thread.result) : ok(ctx, thread.result);
+  const result = thread.takeResult();
+  return thread.state === 'panicked' ? err(ctx, result) : ok(ctx, result);
 }
 
 function ended(thread: ThreadHandle): boolean {

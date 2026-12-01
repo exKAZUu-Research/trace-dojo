@@ -866,8 +866,8 @@ export abstract class ExpressionConverter extends MacroConverter {
     const retType = ret ? this.type(ret) : undefined;
     const bodyExpr = this.inContext(isAsync, () => this.expr(body));
     if (!isAsync) return { kind: 'closure', isMove, params, ret: retType, body: bodyExpr, span };
-    // `async |x| body` runs as `|x| async { body }`, whose future borrows what the closure captures.
-    const inner: Expr = { kind: 'closure', isMove, params: [], ret: retType, body: bodyExpr, isAsync: 'block', span };
+    const futureBody = captureAsyncInputs(params, bodyExpr);
+    const inner: Expr = { kind: 'closure', isMove, params: [], ret: retType, body: futureBody, isAsync: 'block', span };
     return { kind: 'closure', isMove, params, ret: undefined, body: inner, span };
   }
 
@@ -914,6 +914,36 @@ export abstract class ExpressionConverter extends MacroConverter {
   }
 }
 
+/** Async arguments move into the future even when their patterns leave all or part of them unused. */
+export function captureAsyncInputs(params: { pattern: Pattern; span: Span }[], body: Expr): Expr {
+  if (params.length === 0) return body;
+  const bindings: Stmt[] = [];
+  const bind = (pattern: Pattern, name: string, span: Span): void => {
+    bindings.push({
+      kind: 'let',
+      pattern,
+      init: pathExpr([name], span),
+      type: undefined,
+      else: undefined,
+      hidden: true,
+      span,
+    });
+  };
+  for (const [index, param] of params.entries()) {
+    const { pattern, span } = param;
+    if (pattern.kind === 'binding' && !pattern.sub && !pattern.byRef) {
+      bind({ ...pattern }, pattern.name, span);
+      continue;
+    }
+    const argument = `arg#${index}`;
+    const owned = `owned#${index}`;
+    param.pattern = { kind: 'binding', name: argument, mutable: false, sub: undefined, span };
+    bind({ kind: 'binding', name: owned, mutable: true, sub: undefined, span }, argument, span);
+    bind(pattern, owned, span);
+  }
+  return blockOf(bindings, body, body.span);
+}
+
 /** Expressions of unstable features, which stable rustc rejects (E0658). */
 const UNSTABLE_EXPRESSIONS: Record<string, string> = {
   gen_block: 'gen ブロック',
@@ -933,7 +963,7 @@ function asyncBlock(body: Block, isMove: boolean, span: Span): Expr {
 }
 
 /**
- * `future.await` as `{ let mut f = future; loop { match Future::poll(unsafe { Pin::new_unchecked(&mut f) }, &mut cx)
+ * `future.await` as `{ let mut f = IntoFuture::into_future(future); loop { match Future::poll(unsafe { Pin::new_unchecked(&mut f) }, &mut cx)
  * { Ready(v) => break v, Pending => thread::yield_now() } } }`: it polls the future until it is ready, letting waiting
  * threads run between polls, so the `async` block it is in never returns `Pending` itself.
  */
@@ -976,7 +1006,7 @@ function awaitLoop(future: Expr, span: Span): Expr {
     kind: 'let',
     pattern: binder,
     type: undefined,
-    init: future,
+    init: callExpr(['std', 'future', 'IntoFuture', 'into_future'], [future], span),
     else: undefined,
     span,
     hidden: true,

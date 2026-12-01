@@ -779,6 +779,7 @@ function cloneShared(t: Type & { kind: 'adt' }, target: Value): Value {
 function cloneFields(t: Type & { kind: 'adt' }, value: Value): Value {
   const { def } = t;
   if (value instanceof StructValue) {
+    if (def.isUnion) return copyValue(value);
     const types = fieldTypes(def, t.args, 0);
     hooks?.allocate(types.length);
     return new StructValue(
@@ -829,7 +830,8 @@ export function copyValue(value: Value): Value {
   if (Array.isArray(value)) return value.length === 0 ? value : cloneItems(value, copyValue);
   if (value instanceof FnValue) return value.duplicate?.(copyValue) ?? value;
   if (value instanceof RangeValue) return copyRange(value, copyValue);
-  if (value instanceof StructValue) return new StructValue(value.def, cloneItems(value.fields, copyValue));
+  if (value instanceof StructValue)
+    return new StructValue(value.def, cloneItems(value.fields, copyValue), value.unionStorage);
   if (value instanceof EnumValue) {
     return value.fields.length === 0
       ? value

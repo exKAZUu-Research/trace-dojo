@@ -5,6 +5,7 @@ import type { BuiltinAdt } from './types';
 export const STD_TRAITS_LEARNERS_IMPLEMENT = new Set([
   'Display',
   'Future',
+  'IntoFuture',
   'Debug',
   'Clone',
   'Copy',
@@ -221,7 +222,7 @@ const STD_MACROS: Record<string, ReadonlySet<string>> = {
 
 /** Whether a `use` path names a macro of the standard library (`use std::pin::pin;`), which needs no binding. */
 export function isStdMacroPath(path: readonly string[]): boolean {
-  const [crate, ...rest] = path;
+  const [crate, ...rest] = path[0] === '' ? path.slice(1) : path;
   if (crate !== 'std' && crate !== 'core' && crate !== 'alloc') return false;
   return STD_MACROS[rest.slice(0, -1).join('::')]?.has(rest.at(-1) ?? '') ?? false;
 }

@@ -1,6 +1,6 @@
 import { normalize } from './infer';
 import type { Program } from './items';
-import { Deadlock, type Frame, MOVED, RustPanic, UNASSIGNED, UnsupportedAtRun } from './runtime';
+import { type Frame, isProgramPanic, MOVED, type RustPanic, UNASSIGNED } from './runtime';
 import { concreteType, typeKey } from './runtimeTypes';
 import { type FnDef, type ImplDef, shallow, substitute, type Type, type TypeParam } from './types';
 import {
@@ -20,6 +20,7 @@ import {
   type SetValue,
   type SharedBox,
   StructValue,
+  type ThreadHandle,
   type Value,
   type WeakRef,
 } from './values';
@@ -148,17 +149,33 @@ export class Dropper {
    * an adapter drops its source and the iterators its state holds.
    */
   dropRest(iter: IterValue): void {
-    if (iter.rest && iter.ownedItemType) {
-      const peeked = (iter.peeked ?? []).filter((item): item is Value => item !== DONE);
-      for (const item of [...iter.rest(), ...peeked]) this.drop(item, iter.ownedItemType);
-    }
-    if (iter.adapterSource) this.dropRest(iter.adapterSource);
-    for (const part of Object.values(iter.adapterState ?? {})) if (part instanceof IterValue) this.dropRest(part);
-    // What it has left is gone, so a later drop of the same iterator drops nothing again.
+    const { rest, ownedItemType, peeked, peekedType, adapterSource, adapterState } = iter;
     iter.rest = undefined;
+    iter.peeked = undefined;
     iter.adapterSource = undefined;
     iter.adapterState = undefined;
-    iter.release();
+    const drops = [
+      () => {
+        if (rest && ownedItemType && this.needsDrop(ownedItemType)) {
+          dropEach(rest(), (item) => this.drop(item, ownedItemType));
+        }
+      },
+      () => {
+        if (adapterSource) this.dropRest(adapterSource);
+      },
+      () => {
+        if (peeked && peekedType)
+          dropEach(peeked, (item) => {
+            if (item !== DONE) this.drop(item, peekedType);
+          });
+      },
+      () =>
+        dropEach(Object.values(adapterState ?? {}), (part) => {
+          if (part instanceof IterValue) this.dropRest(part);
+        }),
+      () => iter.release(),
+    ];
+    dropEach(drops, (drop) => drop());
   }
 
   // code-gauge-allow functionNcss -- One case per kind of owning type.
@@ -179,6 +196,11 @@ export class Dropper {
       case 'AsyncFuture':
       case 'Ready': {
         (target as BorrowGuard | FutureValue).release();
+        return;
+      }
+      case 'JoinHandle':
+      case 'ScopedJoinHandle': {
+        (target as ThreadHandle).detach((result) => this.drop(result, t.args[0]));
         return;
       }
       case 'Receiver': {
@@ -225,9 +247,12 @@ export class Dropper {
         return;
       }
       default: {
-        break;
+        this.dropFields(target, t);
       }
     }
+  }
+
+  private dropFields(target: Value, t: Type & { kind: 'adt' }): void {
     if (!(target instanceof StructValue) && !(target instanceof EnumValue)) return;
     const variant = t.def.variants[target instanceof EnumValue ? target.variant : 0];
     const subst = argsOf(t);
@@ -287,7 +312,7 @@ function dropEach<T>(items: Iterable<T>, drop: (item: T) => void, frame?: Frame)
     try {
       drop(item);
     } catch (error) {
-      if (!(error instanceof RustPanic) || error instanceof UnsupportedAtRun || error instanceof Deadlock) throw error;
+      if (!isProgramPanic(error)) throw error;
       frame?.runtime.noteLeaving(error);
       panic ??= error;
     }
@@ -305,6 +330,8 @@ function dropHandle(target: Value, builtin: 'Sender' | 'BufWriter'): void {
 const COUNTED = new Set([
   'Rc',
   'AsyncFuture',
+  'JoinHandle',
+  'ScopedJoinHandle',
   'Weak',
   'Ref',
   'RefMut',

@@ -1194,6 +1194,12 @@ export class Checker {
     const steps = autoderefSteps(this.program, a.target).slice(0, target.kind === 'dyn' ? 1 : undefined);
     for (const step of steps) {
       if (!this.unifier.tryUnify(step.type, t.target) && !unsizesCellArray(this.unifier, step.type, t.target)) continue;
+      if (t.mutable) {
+        for (const [index, deref] of step.derefs.entries()) {
+          if (deref === 'ref') compileError(expr.span, '共有参照の先は書き換えられません。');
+          if (deref === 'user') this.requireTrait(steps[index].type, 'DerefMut', expr.span);
+        }
+      }
       if (step.derefs.length > 0 || (a.mutable && !t.mutable)) {
         this.setCoercion(expr, {
           kind: 'deref',

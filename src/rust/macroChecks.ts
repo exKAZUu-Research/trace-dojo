@@ -1,5 +1,8 @@
+import type { Node } from '@willbooster/web-tree-sitter';
+
 import type { Span } from './ast';
-import { syntaxError, unavailable } from './convertSyntax';
+import { isComment, type Reparse, syntaxError, unavailable } from './convertSyntax';
+import { type Token, tokenText } from './macroRules';
 
 /** The macros the standard library and the compiler give every crate, and those its modules give to `use`. */
 const STD_MACROS = new Set([
@@ -83,15 +86,49 @@ export function userMacroName(path: string): string {
   return path.replace(/^(?:crate|self)::/, '');
 }
 
-/**
- * The name of the `macro_rules!` macro that an invocation's path names, which must be at the module the path starts
- * from: only `#[macro_export]` puts one at the crate's root, which `self::` names only there.
- */
-export function reachableMacroName(path: string, span: Span, exported: Set<string>, atCrateRoot: boolean): string {
-  const name = userMacroName(path);
-  if (name === path || (exported.has(name) && (atCrateRoot || path.startsWith('crate::')))) return name;
-  return syntaxError(
-    span,
-    `マクロ ${path}! が見つかりません（パスで呼び出せるのは、#[macro_export] でクレートのルートに置いたマクロだけです）。`
-  );
+const PATH_TYPES = new Set(['type_identifier', 'scoped_type_identifier', 'primitive_type', 'generic_type']);
+
+const expressionFragment = (code: string): string => `const V: () = ${code};`;
+const typeFragment = (code: string): string => `type T = ${code};`;
+const patternFragment = (code: string): string => `fn f() { match x { ${code} => () } }`;
+const FRAGMENT_CONTEXTS: Partial<Record<string, (code: string) => string>> = {
+  expr: expressionFragment,
+  expr_2021: expressionFragment,
+  ty: typeFragment,
+  path: typeFragment,
+  pat: patternFragment,
+  pat_param: patternFragment,
+  meta: (code) => `#[${code}] struct S;`,
+  stmt: (code) => `fn f() { ${code}; }`,
+  item: (code) => code,
+  block: (code) => `fn f() ${code}`,
+  vis: (code) => `${code} struct S;`,
+};
+
+export function checkFragment(reparse: Reparse, fragment: string, tokens: Token[]): boolean {
+  const wrap = FRAGMENT_CONTEXTS[fragment];
+  if (!wrap) return true;
+  const source = wrap(tokenText(tokens));
+  return reparse(source, (root) => acceptsFragment(root, fragment), 'probe') === true;
+}
+
+function acceptsFragment(root: Node, fragment: string): boolean {
+  const node = root.firstNamedChild;
+  if (!node) return false;
+  if (fragment === 'stmt') {
+    const body = node.childForFieldName('body');
+    return body?.namedChildren.filter((child) => child.type !== 'empty_statement' && !isComment(child)).length === 1;
+  }
+  if (fragment === 'item') {
+    if (root.namedChildCount !== 1) return false;
+    return node.type !== 'expression_statement' || macroInvocationOf(node) !== undefined;
+  }
+  if (fragment !== 'path') return true;
+  const type = node.childForFieldName('type');
+  return !!type && (PATH_TYPES.has(type.type) || (type.type === 'function_type' && !!type.childForFieldName('trait')));
+}
+
+export function macroInvocationOf(statement: Node): Node | undefined {
+  const inner = statement.namedChildren.find((child) => !isComment(child));
+  return inner?.type === 'macro_invocation' ? inner : undefined;
 }

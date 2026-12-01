@@ -424,8 +424,8 @@ function sliceElementType(type: Type): Type | undefined {
 }
 
 /**
- * Usefulness over slices: each length up to the longest fixed pattern, and every longer length together, is a
- * constructor whose arguments are the elements; a pattern with `..` matches each length it fits in.
+ * Above the exact lengths, once no prefix can overlap any suffix, inserting more elements in the middle cannot
+ * change which arms match. Shorter lengths must each be checked separately.
  */
 // code-gauge-allow functionCognitiveComplexity -- Enumerates the lengths that tell the slice patterns apart.
 // code-gauge-allow functionNcss -- Splits slice patterns by length as rustc exhaustiveness does.
@@ -440,12 +440,7 @@ function usefulInSlices(
   budget: ExecutionBudget,
   depth: number
 ): Pat[] | undefined {
-  let longest = 0;
-  for (const pattern of [head, ...rows.map((row) => row[0])]) {
-    if (pattern?.kind !== 'slice') continue;
-    const length = pattern.prefix.length + pattern.suffix.length;
-    longest = Math.max(longest, pattern.variable ? length : length + 1);
-  }
+  const { longest, suffix } = sliceLengthBounds([head, ...rows.map((row) => row[0])]);
   const lengths: { length: number; orLonger: boolean }[] = [];
   if (fixedLength !== undefined) {
     lengths.push({ length: fixedLength, orLonger: false });
@@ -476,10 +471,29 @@ function usefulInSlices(
     const witness = useful(specialized, [...elements(head), ...rest], [...elemTypes, ...restTypes], budget, depth + 1);
     if (witness) {
       const args = witness.slice(0, length);
-      return [{ kind: 'slice', prefix: args, suffix: [], variable: orLonger }, ...witness.slice(length)];
+      const split = orLonger ? length - suffix : length;
+      return [
+        { kind: 'slice', prefix: args.slice(0, split), suffix: args.slice(split), variable: orLonger },
+        ...witness.slice(length),
+      ];
     }
   }
   return undefined;
+}
+
+function sliceLengthBounds(patterns: Pat[]): { longest: number; suffix: number } {
+  let exact = -1;
+  let prefix = 0;
+  let suffix = 0;
+  for (const pattern of patterns) {
+    if (pattern?.kind !== 'slice') continue;
+    if (!pattern.variable) exact = Math.max(exact, pattern.prefix.length);
+    else {
+      prefix = Math.max(prefix, pattern.prefix.length);
+      suffix = Math.max(suffix, pattern.suffix.length);
+    }
+  }
+  return { longest: Math.max(exact + 1, prefix + suffix), suffix };
 }
 
 function specialize(rows: Pat[][], ctor: string, arity: number): Pat[][] {
@@ -514,8 +528,9 @@ function describe(pattern: Pat, type: Type): string {
   if (pattern.kind === 'range') return describeRange(pattern, t);
   if (pattern.kind === 'slice') {
     const elem = sliceElementType(t) ?? t;
-    const parts = pattern.prefix.map((part) => describe(part, elem));
-    return `[${[...parts, ...(pattern.variable ? ['..'] : [])].join(', ')}]`;
+    const show = (part: Pat): string => describe(part, elem);
+    const parts = [...pattern.prefix.map(show), ...(pattern.variable ? ['..'] : []), ...pattern.suffix.map(show)];
+    return `[${parts.join(', ')}]`;
   }
   if (pattern.kind !== 'ctor') return '_';
   if (pattern.ctor === 'true' || pattern.ctor === 'false') return pattern.ctor;

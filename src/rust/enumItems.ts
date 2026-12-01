@@ -1,5 +1,5 @@
 import type { EnumItem } from './ast';
-import { constInteger, requiredConstInteger } from './constExpressions';
+import { constInteger, refuseConstInType } from './constExpressions';
 import { compileError, type TypeScope } from './items';
 import { intMax, intMin, type IntName, intType } from './types';
 
@@ -49,14 +49,7 @@ export function discriminants(item: EnumItem, scope: TypeScope): bigint[] {
           : 'フィールドを持つ列挙子がある列挙型の列挙子に値を書くには、#[repr(u8)] などで整数の型を指定してください（E0732）。'
       );
     }
-    const written = variant.discriminant;
-    const message = `列挙子の値には、${repr} の定数の式を書いてください。`;
-    // A written value that overflows the type evaluates as a wider integer, to report its range, not its form.
-    const wide = written && constInteger(written, scope, intType('i128'));
-    const discriminant =
-      written && wide === undefined
-        ? requiredConstInteger(written, scope, written.span, message, intType(repr))
-        : (wide ?? next);
+    const discriminant = variant.discriminant ? writtenDiscriminant(variant, repr, scope) : next;
     checkDiscriminantRange(variant, discriminant, repr);
     if (seen.has(discriminant)) {
       compileError(item.span, `列挙型 ${item.name} の判別値 ${discriminant} が2回使われています（E0081）。`);
@@ -65,6 +58,15 @@ export function discriminants(item: EnumItem, scope: TypeScope): bigint[] {
     next = discriminant + 1n;
     return discriminant;
   });
+}
+
+function writtenDiscriminant(variant: EnumItem['variants'][number], repr: IntName, scope: TypeScope): bigint {
+  const expr = variant.discriminant!;
+  const value = constInteger(expr, scope, intType(repr));
+  if (value !== undefined) return value;
+  const wide = constInteger(expr, scope, intType('i128'));
+  if (wide !== undefined) checkDiscriminantRange(variant, wide, repr);
+  return refuseConstInType(expr, scope, expr.span, `列挙子の値には、${repr} の定数の式を書いてください。`);
 }
 
 function checkDiscriminantRange(variant: EnumItem['variants'][number], discriminant: bigint, repr: IntName): void {

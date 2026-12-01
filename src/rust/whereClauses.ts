@@ -1,5 +1,5 @@
 import { CompileError } from '../interpreter/diagnostics';
-import type { Generics } from './ast';
+import type { BoundAst, Generics } from './ast';
 import { compileError, lowerBoundIfTrait, lowerType, type TypeScope } from './items';
 import { checkFnSugarBounds } from './lifetimeElision';
 import { checkConstParamType } from './typeParams';
@@ -37,8 +37,10 @@ export function typeParamBoundSteps(params: TypeParam[], generics: Generics, sco
   return generics.params.map((param, index) => () => {
     const target = params[index];
     checkConstParamType(param, scope);
-    target.bounds = param.bounds.flatMap((bound) => lowerBoundIfTrait(bound, scope, { kind: 'param', param: target }));
-    checkFnSugarBounds(target.bounds, param.span);
+    const bounds = param.bounds.flatMap((bound) => lowerBoundIfTrait(bound, scope, { kind: 'param', param: target }));
+    checkFnSugarBounds(bounds, param.span);
+    recordLifetimes(target, param.bounds);
+    target.bounds.unshift(...bounds);
   });
 }
 
@@ -72,6 +74,13 @@ export function wherePredicateSteps(
     const bounds = predicate.bounds.flatMap((bound) => lowerBoundIfTrait(bound, scope, type));
     checkFnSugarBounds(bounds, predicate.span);
     if (elsewhere?.(type.param, bounds)) return;
+    recordLifetimes(type.param, predicate.bounds);
     type.param.bounds.push(...bounds);
   });
+}
+
+function recordLifetimes(param: TypeParam, bounds: BoundAst[]): void {
+  for (const bound of bounds) {
+    if (bound.kind === 'lifetime' && !bound.capture) (param.outlives ??= []).push(bound.name);
+  }
 }

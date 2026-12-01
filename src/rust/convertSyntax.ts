@@ -6,7 +6,7 @@ import type { Attributes, Block, Expr, Item, PathAst, Pattern, Span, TypeAst } f
 import { AttributeReader } from './convertAttributes';
 
 /** Reparses the tokens of a macro's arguments as Rust code, keeping their rows and columns. */
-export type Reparse = (text: string, convert: (root: Node) => unknown) => unknown;
+export type Reparse = (text: string, convert: (root: Node) => unknown, mode?: 'probe') => unknown;
 
 export function unavailable(span: Span, what: string): never {
   syntaxError(span, `${what}は、この採点環境では使えません。`);

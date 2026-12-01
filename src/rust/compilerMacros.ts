@@ -133,7 +133,7 @@ function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
   if (file) return writeFile(c.program, target, format, newline, file, macro.target.span);
   if (written.kind === 'dyn' || written.kind === 'param') {
     const place = c.place(macro.target.kind === 'ref' ? macro.target.operand : macro.target);
-    return writeAbstract(c, target, place, written, { format, newline, span: macro.target.span });
+    return writeAbstract(c.program, place, written, { format, newline, span: macro.target.span });
   }
   return writeFormatter(c.program, target, format, newline);
 }
@@ -183,42 +183,26 @@ function writeToFile(program: Program, writer: Value, kind: WriterKind, frame: F
     appendByteValues(writer, utf8Bytes(newline, frame.runtime));
     return writeResult(program, false);
   }
-  const error =
+  const sink =
     kind === 'buffered'
-      ? writeBuffered(writer as BufferedWriter, format, frame, newline, span)
-      : writeIntoFile(program, writer, frame, formatted);
+      ? (chunk: string) => (writer as BufferedWriter).write(chunk)
+      : (chunk: string) => writeToStream(program, writer, chunk, span);
+  const error = writeChunks(sink, format, frame, newline, span);
   return error ? new EnumValue(program.adtDef('Result'), 1, [error]) : writeResult(program, false);
 }
 
-/**
- * `write!` to a file: the text the formatting made, then an error the file reports, or else the panic of a formatter
- * that failed while the file did not, as `write_fmt` raises.
- */
-function writeIntoFile(
-  program: Program,
-  writer: Value,
-  frame: Frame,
-  { format, newline, span }: WrittenText
-): Value | undefined {
-  const { text, failed } = formatPartly(format, frame);
-  const output = failed ? text : text + newline;
-  const error = output ? writeToStream(program, writer, output, span) : undefined;
-  if (!error && failed) throw new RustPanic(IO_WRITE_FAILURE.message, span, IO_WRITE_FAILURE.location);
-  return error;
-}
-
 /** `write!` to a `dyn Write` or a `W: Write`, which writes as the writer it holds when it runs does. */
-function writeAbstract(c: Compiler, target: Eval, place: PlaceEval, writer: Type, text: WrittenText): Eval {
-  const { program } = c;
+function writeAbstract(program: Program, place: PlaceEval, writer: Type, text: WrittenText): Eval {
   const { format, newline, span } = text;
   const declared = writer.kind === 'dyn' ? undefined : runtimeType(writer);
   return (frame) => {
-    let value = writerOf(target(frame));
+    const destination = place(frame);
+    let value = writerOf(destination);
     let type = declared?.(frame);
     if (value instanceof DynValue) [type, value] = [value.type, writerOf(value.value)];
     const t = writtenType(type!);
     if (t.kind === 'adt' && t.def.builtin === 'String') {
-      return writeIntoString(program, stringPlace(place(frame)), format, frame, newline);
+      return writeIntoString(program, stringPlace(destination), format, frame, newline);
     }
     const stream = outputStream(t);
     if (stream) {
@@ -239,8 +223,8 @@ function writerOf(target: Value): Value {
 }
 
 /** Writes to a `BufWriter` piece by piece, as `write_fmt` does, which decides when its buffer fills. */
-function writeBuffered(
-  writer: BufferedWriter,
+function writeChunks(
+  sink: (chunk: string) => Value | undefined,
   format: FormatEval,
   frame: Frame,
   newline: string,
@@ -248,13 +232,14 @@ function writeBuffered(
 ): Value | undefined {
   let error: Value | undefined;
   const write = (chunk: string): void => {
-    if (chunk !== '') error ??= writer.write(chunk);
+    if (!chunk) return;
+    error = sink(chunk);
+    if (error) throw new FmtFailure('');
   };
   const { failed } = formatPartly(format, frame, write);
   // A formatter that fails while the writer does not makes `write_fmt` panic.
   if (failed && !error) throw new RustPanic(IO_WRITE_FAILURE.message, span, IO_WRITE_FAILURE.location);
-  write(newline);
-  return error;
+  return error ?? (newline ? sink(newline) : undefined);
 }
 
 function writeStream(
