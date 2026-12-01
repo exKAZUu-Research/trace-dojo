@@ -314,14 +314,14 @@ export abstract class StatementCompiler extends CallCompiler {
       NORETURN,
       (frame) => {
         const result = site.final ?? site.value;
-        throw new Jump('break', jump.target, copyJumpValue(result)(frame), result.type, jump.unwoundDefers);
+        throw new Jump('break', jump.target, copyJumpValue(result)(frame), result.type, jump.defers);
       },
       span
     );
   }
 
   private unwindComptimeDefers(jump: Jump, target: JumpTarget): Jump {
-    const unwound = new Set(jump.unwoundDefers);
+    const unwound = new Set(jump.defers?.unwound);
     for (let scope: Scope | undefined = this.scope; scope && scope !== target.scope; scope = scope.parent) {
       const deferred = this.deferScopes.get(scope);
       if (!deferred) continue;
@@ -337,7 +337,9 @@ export abstract class StatementCompiler extends CallCompiler {
         entry.unwoundAtCompileTime = true;
       }
     }
-    return unwound.size > 0 ? new Jump(jump.kind, jump.target, jump.value, jump.type, unwound) : jump;
+    return unwound.size > 0
+      ? new Jump(jump.kind, jump.target, jump.value, jump.type, { ...jump.defers, unwound })
+      : jump;
   }
 
   /** Counts an iteration that `inline for` or `inline while` unrolls, against the evaluation quota. */
@@ -488,8 +490,11 @@ export abstract class StatementCompiler extends CallCompiler {
         }
       }
       const deferDeclarations = this.deferScopes.get(scope) ?? [];
-      for (const deferred of deferDeclarations) {
-        if (!noreturn || !deferred.unwoundAtCompileTime) deferred.exec = this.compileDefer(deferred);
+      const comptime = deferDeclarations.length > 0 && this.runsAtCompileTime(span);
+      for (let index = deferDeclarations.length - 1; index >= 0; index--) {
+        const deferred = deferDeclarations[index];
+        if (comptime ? !noreturn || !deferred.unwoundAtCompileTime : !noreturn && !deferred.statement.isErrdefer)
+          deferred.exec = this.compileDefer(deferred);
       }
       const slots = keepLocals ? [] : [...locals.values()].map((binding) => binding.slot).filter((slot) => slot >= 0);
       const execs = compiled.map((stmt) => stmt.exec);
@@ -909,6 +914,28 @@ export abstract class StatementCompiler extends CallCompiler {
     return this.withScope({ locals: new Map(), parent: scope }, () =>
       this.withUnstagedComptime(() => this.statementExpression(statement.body, statement.body).exec)
     );
+  }
+
+  private compileExitDefers(
+    span: Span,
+    stop: Scope | undefined,
+    error: 'none' | 'always' | 'possible' = 'none'
+  ): Jump['defers'] {
+    if (this.runsAtCompileTime(span)) return undefined;
+    let actions: Map<object, Exec> | undefined;
+    for (let scope: Scope | undefined = this.scope; scope && scope !== stop && !scope.namespace; scope = scope.parent) {
+      const entries = this.deferScopes.get(scope);
+      if (!entries) continue;
+      for (let index = entries.length - 1; index >= 0; index--) {
+        const entry = entries[index];
+        const { statement } = entry;
+        if (statement.isErrdefer && error === 'none') continue;
+        const compile = (): Exec => this.compileDefer(entry);
+        const exec = statement.isErrdefer && error === 'possible' ? this.underRuntimeCondition(compile) : compile();
+        (actions ??= new Map()).set(statement, exec);
+      }
+    }
+    return actions && { actions };
   }
 
   /** Runs a simple statement and records its step, as `StepTracker.runStatement` decides. */
@@ -1385,9 +1412,11 @@ export abstract class StatementCompiler extends CallCompiler {
           expression
         );
         const evaluate = copyJumpValue(operand);
-        return (frame) => new Jump('continue', id, evaluate(frame), operand.type);
+        const defers = this.compileExitDefers(expression, target.scope);
+        return (frame) => new Jump('continue', id, evaluate(frame), operand.type, defers);
       }
-      return () => new Jump('continue', id, undefined);
+      const defers = this.compileExitDefers(expression, target.scope);
+      return () => new Jump('continue', id, undefined, undefined, defers);
     }
     target.broken = true;
     if (!expression.value) {
@@ -1396,7 +1425,8 @@ export abstract class StatementCompiler extends CallCompiler {
       if (target.resultType && target.resultType.kind !== 'void' && target.kind !== 'loop') {
         this.coerce(site.value, target.resultType, expression);
       }
-      return () => new Jump('break', id, undefined);
+      const defers = this.compileExitDefers(expression, target.scope);
+      return () => new Jump('break', id, undefined, undefined, defers);
     }
     const value = this.compile(expression.value, target.resultType);
     const site: BreakSite = {
@@ -1404,8 +1434,9 @@ export abstract class StatementCompiler extends CallCompiler {
     };
     target.breaks.push(site);
     if (target.resultType) site.final = site.value;
+    const defers = this.compileExitDefers(expression, target.scope);
     return (frame) =>
-      new Jump('break', id, copyJumpValue(site.final ?? site.value)(frame), (site.final ?? site.value).type);
+      new Jump('break', id, copyJumpValue(site.final ?? site.value)(frame), (site.final ?? site.value).type, defers);
   }
 
   private returnMaker(expression: ExpressionOf<'return'>): (frame: Frame) => Jump {
@@ -1419,19 +1450,29 @@ export abstract class StatementCompiler extends CallCompiler {
       const type = known(TYPE, this.containerType(expression.value, fn.typeName), expression.value);
       const value = this.coerce(type, returnType, expression.value);
       const evaluate = value.eval;
-      return (frame) => new Jump('return', target, evaluate(frame), value.type);
+      const defers = this.compileExitDefers(expression, undefined);
+      return (frame) => new Jump('return', target, evaluate(frame), value.type, defers);
     }
     if (!expression.value) {
       const payload = returnType.kind === 'error_union' ? returnType.payload : returnType;
       if (payload.kind !== 'void') this.error(expression, `${typeName(returnType)} 型の値を返してください。`);
-      return () => new Jump('return', target, undefined);
+      const defers = this.compileExitDefers(expression, undefined);
+      return () => new Jump('return', target, undefined, undefined, defers);
     }
     let value = this.compile(expression.value, returnType);
     this.recordErrors(value.type, value);
     value = this.coerce(value, returnType, expression.value);
     if (!this.runsAtCompileTime(expression)) this.refuseComptimeVarReference(value, expression.value);
     const evaluate = copyJumpValue(value);
-    return (frame) => new Jump('return', target, evaluate(frame), value.type);
+    const result = staticResultOf(value);
+    const alwaysError = value.type.kind === 'error_set' || result?.value instanceof ErrorValue;
+    const mayFail = value.type.kind === 'error_union' && !errorUnionCannotFail(value);
+    const defers = this.compileExitDefers(
+      expression,
+      undefined,
+      alwaysError ? 'always' : mayFail ? 'possible' : 'none'
+    );
+    return (frame) => new Jump('return', target, evaluate(frame), value.type, defers);
   }
 
   protected growsErrorSet(set: ErrorSetType): boolean {
@@ -3453,12 +3494,13 @@ export abstract class StatementCompiler extends CallCompiler {
     const { target } = fn;
     const evaluate = operand.eval;
     const facts = payloadFacts(operand);
+    const defers = neverFails ? undefined : this.compileExitDefers(expression, undefined, 'always');
     return {
       ...runtime(
         payload,
         (frame) => {
           const value = evaluate(frame);
-          if (value instanceof ErrorValue) throw new Jump('return', target, value);
+          if (value instanceof ErrorValue) throw new Jump('return', target, value, undefined, defers);
           return value;
         },
         expression
@@ -3665,9 +3707,10 @@ function runDefers(frame: Frame, mark: number, completion: Jump | undefined, fnT
       while (frame.defers.length > mark) {
         const deferred = frame.defers.pop();
         if (!deferred) break;
-        if (deferred.source && completion?.unwoundDefers?.has(deferred.source)) continue;
+        if (deferred.source && completion?.defers?.unwound?.has(deferred.source)) continue;
         if (deferred.isErrdefer && error === undefined) continue;
-        deferred.run(frame);
+        const action = deferred.source === undefined ? undefined : completion?.defers?.actions?.get(deferred.source);
+        (action ?? deferred.run)(frame);
       }
     },
     completion?.type ? [completion.type] : undefined

@@ -72,6 +72,11 @@ export class CompileTimeCallDepthExceeded extends Error {
   }
 }
 
+interface JumpDefers {
+  readonly unwound?: ReadonlySet<object>;
+  readonly actions?: ReadonlyMap<object, (frame: Frame) => void>;
+}
+
 /** A `break`, `continue`, or `return` inside an expression, which unwinds to the construct it leaves. */
 export class Jump {
   constructor(
@@ -80,7 +85,7 @@ export class Jump {
     readonly target: object,
     readonly value: Value,
     readonly type?: Type,
-    readonly unwoundDefers?: ReadonlySet<object>
+    readonly defers?: JumpDefers
   ) {}
 }
 

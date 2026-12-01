@@ -9792,6 +9792,23 @@ test('deferred turtle queries skip primitive pending return values', () => {
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '1', uncaughtException: undefined });
 });
 
+test('a defer reads the comptime value at whichever exit the program takes', () => {
+  const source = `const std = @import("std");
+fn printAtExit(stop: bool) void {
+    comptime var value: u8 = 4;
+    defer std.debug.print("{}", .{value});
+    if (stop) return;
+    value += 2;
+}
+pub fn main() void {
+    printAtExit(true);
+    printAtExit(false);
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '46' });
+  const conditionalStore = source.replace('std.debug.print("{}", .{value})', 'value += 1');
+  expect(rows(conditionalStore)).toEqual([3]);
+});
+
 test('deferred turtle queries retain turtle-containing pending return values', () => {
   const source = `const std=@import("std");fn make()[1]Turtle{defer{const t=Turtle.init(0,0);std.debug.print("{}",.{t.canMoveForward()});}return .{Turtle.init(0,1)};}pub fn main()void{const a=make();_=a;}`;
   expect(executeProgram('zig', source)).toMatchObject({
@@ -10333,14 +10350,17 @@ pub fn main(init: std.process.Init) !void {
   });
 });
 
-test('a large std.testing string mismatch reaches the output limit', () => {
+test.each([
+  ['expectEqualStrings', '"x", actual', 150_000],
+  ['expectEqualSlices', '[]const u8, &.{actual}, &.{"x"}', 50_000],
+])('a large std.testing.%s mismatch reaches the output limit', (method, args, inputLength) => {
   const program = `const std = @import("std");
 pub fn main(init: std.process.Init) !void {
     const actual = try std.Io.Dir.cwd().readFileAlloc(init.io, "input", init.gpa, .unlimited);
     defer init.gpa.free(actual);
-    try std.testing.expectEqualStrings("x", actual);
+    try std.testing.${method}(${args});
 }`;
-  expect(executeProgram('zig', program, { files: { input: 'a'.repeat(150_000) } })).toEqual({
+  expect(executeProgram('zig', program, { files: { input: 'a'.repeat(inputLength) } })).toEqual({
     kind: 'limitExceeded',
     limit: 'output',
   });

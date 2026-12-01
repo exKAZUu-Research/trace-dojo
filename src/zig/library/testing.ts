@@ -22,10 +22,12 @@ import { unavailableMessage } from '../unavailable';
 import {
   ErrorValue,
   NULL,
+  optionalPayload,
   Pointer,
   scalarValuesEqual,
   type Slice,
   type Value,
+  type ZArray,
   type ZStruct,
   type ZUnion,
 } from '../values';
@@ -250,12 +252,15 @@ function optionalCheck(sema: SemaApi, child: Type, span: Span): Check {
   const payload = equalityCheck(sema, child, span);
   checkFormatOf(sema, 'any', child, span);
   return (e, a, frame) => {
-    if (e !== NULL && a !== NULL) return payload(e, a, frame);
+    if (e !== NULL && a !== NULL) return payload(optionalPayload(e), optionalPayload(a), frame);
     if (e === NULL && a === NULL) return;
     return e === NULL
-      ? { text: [...utf8('expected null, found '), ...format('any', a, child), 10], error: 'TestExpectedEqual' }
+      ? {
+          text: [...utf8('expected null, found '), ...format('any', optionalPayload(a), child), 10],
+          error: 'TestExpectedEqual',
+        }
       : {
-          text: [...utf8('expected '), ...format('any', e, child), ...utf8(', found null\n')],
+          text: [...utf8('expected '), ...format('any', optionalPayload(e), child), ...utf8(', found null\n')],
           error: 'TestExpectedEqual',
         };
   };
@@ -338,30 +343,29 @@ function slicesCheck(sema: SemaApi, element: Type, span: Span): Check {
     let index = 0;
     while (
       index < shortest &&
-      valuesEqual(element, expected[index], actual[index], (cost) => frame.runtime.spend(cost))
+      valuesEqual(element, expected.get(index), actual.get(index), (cost) => frame.runtime.spend(cost))
     )
       index++;
     if (index === shortest && expected.length === actual.length) return;
-    return { text: slicesReport(element, expected, actual, index, format), error: 'TestExpectedEqual' };
+    return { text: slicesReport(element, expected, actual, index, format, frame), error: 'TestExpectedEqual' };
   };
 }
 
-function elementsOf(value: Value): Value[] {
-  if (value instanceof Pointer) return elementsOf(value.load());
-  const indexed = value as Slice;
-  return Array.from({ length: indexed.length }, (_, index) => indexed.get(index));
+function elementsOf(value: Value): Slice | ZArray {
+  return value instanceof Pointer ? (value.load() as ZArray) : (value as Slice);
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Follows Zig's failEqualSlices line by line.
 function slicesReport(
   element: Type,
-  expected: readonly Value[],
-  actual: readonly Value[],
+  expected: Slice | ZArray,
+  actual: Slice | ZArray,
   diffIndex: number,
-  format: Formatter
+  format: Formatter,
+  frame: Frame
 ): number[] {
   const bytes = element.kind === 'int' && element.bits === 8 && !element.signed;
-  const out: number[] = [];
+  const out = new BytesOutput(frame);
   const write = (text: string): void => {
     out.push(...utf8(text));
   };
@@ -373,15 +377,18 @@ function slicesReport(
     const back = diffIndex - Math.min(diffIndex, alignment);
     start = back - (back % alignment);
   }
-  const section = (title: string, values: readonly Value[]): void => {
-    const window = values.slice(start, start + windowSize);
+  const section = (title: string, values: Slice | ZArray): void => {
+    const length = Math.max(0, Math.min(windowSize, values.length - start));
+    frame.runtime.spend(length);
+    const window = Array.from({ length }, (_, offset) => values.get(start + offset));
     write(`\n${title}  len: ${values.length} (0x${hex(values.length)})\n\n`);
     if (start > 0) write(bytes ? `... truncated, start index: 0x${hex(start)} ...\n` : '... truncated ...\n');
     if (bytes) writeByteRows(window.map(Number), write);
     else
       for (const [offset, value] of window.entries()) {
         write(`[${start + offset}]: `);
-        out.push(...format('any', value, element), 10);
+        format('any', value, element, out);
+        out.push(10);
       }
     const missing = values.length - (start + window.length);
     if (missing > 0)
@@ -394,7 +401,7 @@ function slicesReport(
   section('============ expected this output: =============', expected);
   section('============= instead found this: ==============', actual);
   write('\n================================================\n\n');
-  return out;
+  return out.bytes;
 }
 
 function hex(n: number): string {
@@ -533,15 +540,14 @@ function approximateCheck(name: string, mode: 'absolute' | 'relative', error: st
   });
 }
 
-type Formatter = (spec: string, value: Value, type: Type) => number[];
+type Formatter = (spec: string, value: Value, type: Type, output?: BytesOutput) => number[];
 
 const PLAIN: Options = { fill: 32, alignment: 'right' };
 
 /** Prints a value as `std.debug.print` prints it with the specifier. */
 function formatter(sema: SemaApi, span: Span): Formatter {
   const info = typeInfo(sema, span);
-  return (spec, value, type) => {
-    const out = new BytesOutput();
+  return (spec, value, type, out = new BytesOutput()) => {
     printValue(out, spec, PLAIN, value, type, info);
     return out.bytes;
   };
@@ -558,12 +564,20 @@ function checkFormatOf(sema: SemaApi, spec: string, type: Type, span: Span): voi
 
 class BytesOutput implements FormatOutput {
   readonly bytes: number[] = [];
+  constructor(private readonly frame?: Frame) {}
+
   get length(): number {
     return this.bytes.length;
   }
   push(...bytes: number[]): number {
-    this.bytes.push(...bytes);
+    this.writeView(bytes.length, (index) => bytes[index]);
     return this.bytes.length;
+  }
+
+  writeView(length: number, get: (index: number) => number): void {
+    checkOutputSize(this.length + length);
+    this.frame?.runtime.spend(length);
+    for (let index = 0; index < length; index++) this.bytes.push(get(index));
   }
 }
 
