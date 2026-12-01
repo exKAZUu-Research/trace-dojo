@@ -7,6 +7,8 @@ struct P { char a; int b; double c; };
 extern int shared;
 int readShared() { return shared; }
 int shared = 42;
+int definedFirst = 6;
+extern int definedFirst;
 int counter() { thread_local int calls = 0; return ++calls; }
 int check(int x) { if (x <= 0) throw std::invalid_argument("negative"); return x; }
 struct Guard {
@@ -24,7 +26,7 @@ int parse(int x) try {
 }
 int main() {
   std::cout << sizeof(Aligned) << alignof(Aligned) << sizeof(Mixed) << " " << offsetof(P, b) << offsetof(P, c) << alignof(double) << "\n";
-  std::cout << readShared() << counter() << counter() << "\n";
+  std::cout << readShared() << counter() << counter() << definedFirst << "\n";
   __typeof__(shared) t = 3;
   int e = __extension__ (t + 1);
   int z = 0;

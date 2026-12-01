@@ -3597,6 +3597,12 @@ export class Compiler extends CoroutineCompiler {
       );
       return declaredType;
     }
+    // `extern int g;` after the definition of `g` declares it again.
+    if (existing?.kind === 'global' && isExtern && !value) {
+      if (!sameType(existing.global.type, declaredType))
+        return this.error(declarator.row, `変数 ${name} の型が、前の宣言と違います。`);
+      return declaredType;
+    }
     if (existing) return this.error(declarator.row, `${name} はすでに宣言されています。`);
     if (isExtern && !value) {
       const global = this.declareStaticStorage(this.namespacedName(name), declaredType, declarator.row, true);
