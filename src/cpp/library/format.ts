@@ -1,3 +1,5 @@
+import { eastAsianWidth } from 'get-east-asian-width';
+
 import { formatFixed, formatGeneral, formatHex, formatScientific } from '../../interpreter/floatFormat';
 import { byteArray } from '../bytes';
 import type { Expr } from '../expr';
@@ -21,6 +23,8 @@ import { makeString, type StringValue } from './string';
 import { CONST_CHAR_PTR, constRef, generic, native, readCString, throwLibrary } from './support';
 
 /** How `std::format` writes an argument, which its type decides. */
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
 type ArgumentKind = 'integer' | 'char' | 'bool' | 'float' | 'string' | 'pointer';
 
 /** An argument of `std::format`, read when the call runs. */
@@ -598,33 +602,19 @@ function shortest(value: number, isFloat32: boolean): string {
   return `${body}e${exponent < 0 ? '-' : '+'}${String(Math.abs(exponent)).padStart(2, '0')}`;
 }
 
-/** The ranges of the code points two columns wide (C++20 [format.string.std]p11). */
-const WIDE_RANGES: readonly [number, number][] = [
-  [0x11_00, 0x11_5f],
-  [0x23_29, 0x23_2a],
-  [0x2e_80, 0x30_3e],
-  [0x30_40, 0xa4_cf],
-  [0xac_00, 0xd7_a3],
-  [0xf9_00, 0xfa_ff],
-  [0xfe_10, 0xfe_19],
-  [0xfe_30, 0xfe_6f],
-  [0xff_00, 0xff_60],
-  [0xff_e0, 0xff_e6],
-  [0x1_f3_00, 0x1_f6_4f],
-  [0x1_f9_00, 0x1_f9_ff],
-  [0x2_00_00, 0x2_ff_fd],
-  [0x3_00_00, 0x3_ff_fd],
-];
-
-function codePointColumns(codePoint: number): number {
-  return WIDE_RANGES.some(([low, high]) => low <= codePoint && codePoint <= high) ? 2 : 1;
+/**
+ * The columns of each extended grapheme cluster of a UTF-8 text, which its width and precision count: two when the
+ * cluster's first code point is East Asian Wide or Fullwidth, as libc++ estimates it.
+ */
+function clusterColumns(bytes: string): { text: string; columns: number }[] {
+  return [...GRAPHEMES.segment(decode(bytes))].map(({ segment }) => ({
+    text: segment,
+    columns: eastAsianWidth(segment.codePointAt(0) as number),
+  }));
 }
 
-/** The columns a UTF-8 text takes, which its width and precision count. */
 function columns(bytes: string): number {
-  let total = 0;
-  for (const char of decode(bytes)) total += codePointColumns(char.codePointAt(0) as number);
-  return total;
+  return clusterColumns(bytes).reduce((total, cluster) => total + cluster.columns, 0);
 }
 
 function decode(bytes: string): string {
@@ -634,11 +624,10 @@ function decode(bytes: string): string {
 function truncateColumns(bytes: string, limit: number): string {
   let total = 0;
   let kept = '';
-  for (const char of decode(bytes)) {
-    const width = codePointColumns(char.codePointAt(0) as number);
-    if (total + width > limit) break;
-    total += width;
-    kept += char;
+  for (const cluster of clusterColumns(bytes)) {
+    if (total + cluster.columns > limit) break;
+    total += cluster.columns;
+    kept += cluster.text;
   }
   return utf8(kept);
 }
