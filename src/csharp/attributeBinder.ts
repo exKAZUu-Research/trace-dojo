@@ -375,8 +375,40 @@ export abstract class AttributeBinder extends StatementBinder {
     return true;
   }
 
-  /** Whether `[Conditional]` may mark a method, which must return void and not override (CS0578, CS0243). */
+  /**
+   * Whether `[Conditional]` may mark a method: with a symbol that is an identifier, of a class or struct, not an
+   * explicit implementation, constructor, or operator, without `out` parameters, not an override, and returning void.
+   */
   private isConditionalTarget(method: MethodSymbol, attribute: BoundAttribute): boolean {
+    if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(String(attribute.args[0] ?? ''))) {
+      this.error(attribute.node, 'CS0633', "属性 'Conditional' に対する引数は、有効な識別子である必要があります");
+      return false;
+    }
+    if (method.owner.kind === 'interface') {
+      this.error(attribute.node, 'CS0582', 'インターフェイス メンバーに対して、条件付き属性は使用できません');
+      return false;
+    }
+    if (method.explicitInterface || method.kind === 'constructor' || method.kind === 'operator') {
+      // Roslyn names an explicit implementation with its interface, as `C.I.M()`.
+      const face = method.explicitInterface;
+      const shown = face
+        ? displayMethod(method).replace(`.${method.name}(`, `.${displayType(face)}.${method.name}(`)
+        : displayMethod(method);
+      this.error(
+        attribute.node,
+        'CS0577',
+        `条件付き属性は、コンストラクター、デストラクター、演算子、ラムダ式、明示的インターフェイスのいずれかの実装であるため、'${shown}' では無効です`
+      );
+      return false;
+    }
+    if (method.parameters.some((parameter) => parameter.refKind === 'out')) {
+      this.error(
+        attribute.node,
+        'CS0685',
+        `条件付きメンバー '${displayMethod(method)}' には out パラメーターを指定できません`
+      );
+      return false;
+    }
     if (method.isOverride) {
       this.error(
         attribute.node,
@@ -385,7 +417,7 @@ export abstract class AttributeBinder extends StatementBinder {
       );
       return false;
     }
-    if (method.returnType.kind !== 'void' && method.kind !== 'constructor') {
+    if (method.returnType.kind !== 'void') {
       this.error(
         attribute.node,
         'CS0578',
