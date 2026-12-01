@@ -24,7 +24,7 @@ type OptionRead =
  * changes `OPTIND`, and reports a bad option itself unless the option string starts with `:` or `OPTERR` is 0.
  */
 export const getoptsBuiltin: Builtin = (shell, args) => {
-  const [optstring, name, ...given] = args;
+  const [optstring, name, ...given] = args[0] === '--' ? args.slice(1) : args;
   if (name === undefined) {
     shell.fd2.write('getopts: usage: getopts optstring name [arg ...]\n');
     return 2;
@@ -45,8 +45,10 @@ export const getoptsBuiltin: Builtin = (shell, args) => {
   const [letter, optarg] = resultOf(read, silent);
   if (optarg === undefined) shell.unsetVariable('OPTARG');
   else shell.assignVariable('OPTARG', optarg);
-  shell.assignVariable(name, letter);
-  return read.kind === 'end' ? 1 : 0;
+  const stored = shell.assignVariable(name, letter);
+  if (read.kind === 'end') return 1;
+  // Bash fails with status 2 when it cannot store an option it read.
+  return stored ? 0 : 2;
 };
 
 /** The letter `getopts` stores and its `OPTARG`, where a silent option string reports a bad option in them. */
