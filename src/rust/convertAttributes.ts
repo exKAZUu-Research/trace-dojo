@@ -378,7 +378,7 @@ export class AttributeReader {
     const name = head.text;
     if (second?.type === 'token_tree') return this.combined(name, splitTopLevel(cfgTokens(second)), span);
     if (second?.type === '=') {
-      if (third?.type !== 'string_literal') syntaxError(span, 'cfg の条件の値は文字列で書いてください。');
+      if (!isCfgString(third)) syntaxError(span, 'cfg の条件の値は文字列で書いてください。');
       return false;
     }
     return name === 'debug_assertions';
@@ -393,6 +393,13 @@ export class AttributeReader {
     if (name === 'any') return parts.some((part) => this.condition(part, span));
     return syntaxError(span, `cfg の条件 ${name}(...) はありません。`);
   }
+}
+
+function isCfgString(value: Node | undefined): boolean {
+  return (
+    (value?.type === 'string_literal' && value.text.startsWith('"')) ||
+    (value?.type === 'raw_string_literal' && value.text.startsWith('r'))
+  );
 }
 
 function cfgTokens(tree: Node): Node[] {
