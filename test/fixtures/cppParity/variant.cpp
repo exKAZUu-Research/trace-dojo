@@ -32,7 +32,7 @@ int main() {
   std::cout << (a <= b) << (a >= c) << (c >= a) << (a > c) << "\n";
   std::variant<int, double> nanValue = 0.0 / 0.0, smaller = 1, larger = 2;
   std::cout << (nanValue <= nanValue) << (nanValue >= nanValue) << (nanValue != nanValue) << (smaller <= larger)
-            << (smaller >= larger) << "\n";
+            << (smaller >= larger) << ((nanValue <=> nanValue) == 0) << ((smaller <=> larger) < 0) << "\n";
   auto len = std::visit([](const auto& x) -> int { return sizeof(x); }, c);
   std::cout << len << " " << std::variant_size_v<decltype(c)> << "\n";
   v.emplace<std::string>("again");

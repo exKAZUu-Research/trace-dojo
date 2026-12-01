@@ -357,6 +357,23 @@ constexpr bool operator>=(const variant<T...>& a, const variant<T...>& b) {
   if (a.index() != b.index()) return a.index() > b.index();
   return __compare_at<0>(a, b, [](const auto& x, const auto& y) { return x >= y; });
 }
+template <class T>
+using __three_way_t = decltype(declval<const T&>() <=> declval<const T&>());
+template <class... T>
+using __variant_ordering_t = conditional_t<
+    (is_same_v<__three_way_t<T>, std::partial_ordering> || ...),
+    std::partial_ordering,
+    conditional_t<(is_same_v<__three_way_t<T>, std::weak_ordering> || ...), std::weak_ordering, std::strong_ordering>>;
+template <class... T>
+constexpr __variant_ordering_t<T...> operator<=>(const variant<T...>& a, const variant<T...>& b) {
+  if (a.index() != b.index()) return a.index() <=> b.index();
+  __variant_ordering_t<T...> result = std::strong_ordering::equal;
+  __compare_at<0>(a, b, [&](const auto& x, const auto& y) {
+    result = x <=> y;
+    return true;
+  });
+  return result;
+}
 template <class... T>
 void swap(variant<T...>& a, variant<T...>& b) {
   a.swap(b);
