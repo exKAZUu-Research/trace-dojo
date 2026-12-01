@@ -1,6 +1,7 @@
 import { LIMITS } from '../interpreter/limits';
+import { traitBoundTypes } from './boundLifetimes';
 import { isPseudo, normalize } from './infer';
-import { typeIdentity } from './runtimeTypes';
+import { typeIdentity, typeKey } from './runtimeTypes';
 import { type AdtDef, childTypes, type ClosureType, type ImplDef, shallow, substitute, type Type } from './types';
 
 /**
@@ -41,7 +42,7 @@ class DropLiveness {
   owns(type: Type, depth = 0): boolean {
     if (--this.remaining < 0 || depth >= LIMITS.maxCallDepth) return true;
     const raw = shallow(type);
-    if (raw.kind === 'adt' && isPseudo(raw.def) && !this.canNormalize(raw, depth)) return true;
+    if (raw.kind === 'adt' && isPseudo(raw.def) && !this.fitsTraversal(raw, depth)) return true;
     const t = normalize(raw);
     if (t.kind === 'ref' || t.kind === 'fn') return false;
     if (t.kind === 'opaque' || t.kind === 'dyn') return true;
@@ -63,22 +64,18 @@ class DropLiveness {
     return this.ownsField(t.def, t.args, depth + 1);
   }
 
-  private canNormalize(type: Type, depth: number): boolean {
+  private fitsTraversal(type: Type, depth: number, accept?: (type: Type) => boolean): boolean {
     if (--this.remaining < 0 || depth >= LIMITS.maxCallDepth) return false;
     const t = shallow(type);
-    const fits = (child: Type): boolean => this.canNormalize(child, depth + 1);
-    if (t.kind === 'dyn') {
-      if (t.trait.item && !fits(t.trait.item)) return false;
-      if (t.trait.fnSig && !fits(t.trait.fnSig.ret)) return false;
-      for (const value of t.trait.assoc?.values() ?? []) if (!fits(value)) return false;
-    }
-    return childTypes(t).every(fits);
+    if (accept && !accept(t)) return false;
+    const fits = (child: Type): boolean => this.fitsTraversal(child, depth + 1, accept);
+    const children = t.kind === 'dyn' ? traitBoundTypes(t.trait) : childTypes(t);
+    return children.length <= this.remaining && children.every(fits);
   }
 
   private ownsField(def: AdtDef, args: Type[], depth: number): boolean {
-    if (args.length > this.remaining) return true;
-    this.remaining -= args.length;
-    const key = args.map(typeIdentity).join(',');
+    const key = this.argumentsKey(args, depth);
+    if (key === undefined) return true;
     const states = this.states.get(def) ?? new Map<string, boolean | 'active'>();
     const previous = states.get(key);
     if (previous === 'active') {
@@ -92,7 +89,7 @@ class DropLiveness {
     const params = new Map(def.params.map((param, index) => [param, args[index]]));
     const live = def.variants.some((variant) =>
       variant.fields.some(({ type }) => {
-        if (params.size > 0 && !this.canNormalize(type, depth)) return true;
+        if (params.size > 0 && !this.fitsTraversal(type, depth)) return true;
         return this.owns(substitute(type, params), depth);
       })
     );
@@ -101,7 +98,29 @@ class DropLiveness {
     else states.delete(key);
     return live;
   }
+
+  private argumentsKey(args: Type[], depth: number): string | undefined {
+    if (args.length > this.remaining) return undefined;
+    this.remaining -= args.length;
+    const keys: string[] = [];
+    for (const arg of args) {
+      const structural = this.fitsTraversal(arg, depth, hasStructuralKey);
+      if (this.remaining < 0) return undefined;
+      keys.push(structural ? typeKey(arg) : `@${typeIdentity(arg)}`);
+    }
+    return keys.join(',');
+  }
 }
+
+/** The ordinary concrete shapes for which childTypes covers all of typeKey's recursion and the key is complete. */
+function hasStructuralKey(t: Type): boolean {
+  if (t.kind === 'array') return !t.lenType;
+  if (t.kind === 'ref') return !t.lifetime;
+  if (t.kind === 'adt') return !t.lifetimes?.length;
+  return !IDENTITY_KEY_TYPES.has(t.kind);
+}
+
+const IDENTITY_KEY_TYPES = new Set<Type['kind']>(['opaque', 'dyn', 'closure', 'fn', 'var']);
 
 /** The types a program's `Drop` impls are for. */
 export function dropImplTypes(impls: readonly ImplDef[]): Set<AdtDef> {
