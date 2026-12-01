@@ -1,4 +1,6 @@
+#include <bitset>
 #include <functional>
+#include <optional>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -54,4 +56,13 @@ int main() {
   std::unordered_set<Point> points{{1, 2}, {3, 4}, {1, 2}};
   std::cout << points.size() << points.count({3, 4}) << "\n";
   std::cout << std::is_placeholder_v<decltype(_2)> << std::is_bind_expression_v<decltype(minus10)> << "\n";
+  std::unordered_set<std::optional<int>> maybeKeys{std::nullopt, 5, 17, 3, 40};
+  for (auto& key : maybeKeys) std::cout << (key ? *key : -1) << ' ';
+  std::cout << std::hash<std::optional<std::string>>{}(std::string("ab")) << "\n";
+  std::unordered_set<std::bitset<8>> bitKeys{std::bitset<8>(3), std::bitset<8>(200), std::bitset<8>(9)};
+  for (auto& key : bitKeys) std::cout << key << ' ';
+  std::bitset<100> wide;
+  wide.set(70);
+  wide.set(3);
+  std::cout << std::hash<std::bitset<100>>{}(wide) << "\n";
 }

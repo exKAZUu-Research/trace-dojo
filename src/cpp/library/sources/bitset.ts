@@ -1,7 +1,9 @@
 import type { LibrarySource } from '../librarySources';
+import { HASH } from './hash';
 
 export const BITSET: LibrarySource = {
   names: ['bitset'],
+  uses: [HASH],
   source: String.raw`
 template <unsigned long N>
 class bitset {
@@ -124,6 +126,12 @@ public:
       if (__w[i] != 0) throw std::overflow_error("__bitset<_N_words, _Size>::to_ullong overflow error");
     return __w[0];
   }
+  // libc++ hashes a bitset as the exclusive or of its words.
+  constexpr unsigned long __hash_code() const noexcept {
+    unsigned long h = 0;
+    for (unsigned long i = 0; i < __words; ++i) h ^= __w[i];
+    return h;
+  }
   std::string to_string(char zero = '0', char one = '1') const {
     std::string s(N, zero);
     for (unsigned long i = 0; i < N; ++i)
@@ -197,5 +205,10 @@ std::istream& operator>>(std::istream& is, bitset<N>& b) {
   else b = bitset<N>(read);
   return is;
 }
+
+template <unsigned long N>
+struct hash<bitset<N>> {
+  unsigned long operator()(const bitset<N>& b) const noexcept { return b.__hash_code(); }
+};
 `,
 };

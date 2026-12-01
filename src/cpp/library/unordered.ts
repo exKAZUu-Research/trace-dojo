@@ -173,7 +173,8 @@ type KeyHash = (value: Value, frame: Frame, container?: Store) => bigint;
 function hashWith(compiler: ExpressionCompiler, keyType: Type, hasher: Type): KeyHash {
   if (hasher.kind !== 'class' || hasher.cls.library)
     return compiler.unsupported(0, `ハッシュ関数に ${typeName(hasher)} を使うこと`);
-  const call = functionObjectCall(compiler, keyType, hasher.cls, 1);
+  // A negative row is the library's, which a diagnostic reports where the program uses the container.
+  const call = functionObjectCall(compiler, keyType, hasher.cls, 1, -1);
   return (value, frame, container) => BigInt.asUintN(64, BigInt(call([value], frame, container) as number | bigint));
 }
 

@@ -10,8 +10,11 @@ export const HASH: LibrarySource = {
   names: ['hash'],
   uses: [TYPE_TRAITS, STRING_VIEW],
   source: String.raw`
-template <class T>
-struct hash {
+template <class T,
+          bool = is_integral_v<T> || is_enum_v<T> || is_same_v<T, float> || is_same_v<T, double> ||
+                 is_same_v<T, std::string> || is_same_v<T, std::string_view> || is_same_v<T, decltype(nullptr)> ||
+                 is_pointer_v<T>>
+struct __hash_base {
   unsigned long operator()(const T& value) const noexcept {
     if constexpr (is_integral_v<T> || is_enum_v<T>) {
       return static_cast<unsigned long>(value);
@@ -23,13 +26,17 @@ struct hash {
       return std::__builtin_hash_bytes(value.data(), value.size());
     } else if constexpr (is_same_v<T, decltype(nullptr)>) {
       return 0;
-    } else if constexpr (is_pointer_v<T>) {
-      return std::__builtin_hash_pointer(value);
     } else {
-      static_assert(is_integral_v<T>, "std::hash has no specialization for this type");
-      return 0;
+      return std::__builtin_hash_pointer(value);
     }
   }
 };
+
+// A type the library does not hash gets a hash without operator(), which a call reports as clang++ does.
+template <class T>
+struct __hash_base<T, false> {};
+
+template <class T>
+struct hash : __hash_base<T> {};
 `,
 };

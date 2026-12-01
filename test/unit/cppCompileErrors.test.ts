@@ -29,6 +29,23 @@ int main() { ${body} }`;
   });
 });
 
+test.each([
+  ['std::pair<int, int>', '#include <utility>'],
+  ['std::weak_ptr<int>', '#include <memory>'],
+])('reports that std::hash has no call operator for an unordered_set of %s', (key, include) => {
+  const program = `#include <unordered_set>
+${include}
+int main() {
+  std::unordered_set<${key}> keys;
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      { row: 3, message: `const std::hash<${key}> 型の値は関数として呼び出せません（operator() がありません）。` },
+    ],
+  });
+});
+
 test('keeps a transparent comparator distinct from the ordered container default', () => {
   const program = `#include <functional>
 #include <map>

@@ -1,4 +1,5 @@
 import type { LibrarySource } from '../librarySources';
+import { HASH } from './hash';
 import { TYPE_TRAITS } from './typeTraits';
 
 /**
@@ -10,7 +11,7 @@ const COMPARISONS = ['==', '!=', '<', '<=', '>', '>='];
 
 export const OPTIONAL: LibrarySource = {
   names: ['optional', 'nullopt_t', 'nullopt', 'make_optional'],
-  uses: [TYPE_TRAITS],
+  uses: [TYPE_TRAITS, HASH],
   source: String.raw`
 struct nullopt_t {
   explicit constexpr nullopt_t(int) {}
@@ -197,5 +198,9 @@ bool operator${op}(const U& a, const optional<T>& b) { return b.has_value() ? a 
 ).join('')}
 template <class T>
 void swap(optional<T>& a, optional<T>& b) { a.swap(b); }
+template <class T>
+struct hash<optional<T>> {
+  unsigned long operator()(const optional<T>& o) const { return o ? hash<remove_const_t<T>>{}(*o) : 0; }
+};
 `,
 };
