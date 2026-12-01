@@ -16,7 +16,7 @@ import {
 } from '../ops';
 import { dropEach, isProgramPanic, MOVED } from '../runtime';
 import { iteratorCapability } from '../traits';
-import { canReachTurtle } from '../turtleTypes';
+import { canHoldGuard, canReachTurtle } from '../turtleTypes';
 import { intMax, sameType, shallow, type Type } from '../types';
 import {
   CellPlace,
@@ -113,7 +113,7 @@ export function ownedIter(
     () => (front < back ? take(front++) : DONE),
     () => (front < back ? take(--back) : DONE),
     () => back - front,
-    canReachTurtle(storageType) ? [items] : []
+    canReachTurtle(storageType) || canHoldGuard(storageType) ? [items] : []
   );
   const remaining = (): Value[] => items.slice(front, back);
   iter.rest = projection ? () => remaining().map(projection.view) : remaining;

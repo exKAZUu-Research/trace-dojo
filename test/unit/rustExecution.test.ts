@@ -10751,6 +10751,21 @@ test('an iterator that owns its elements drops those it has not yielded when it 
   });
 });
 
+test('an owning iterator keeps its RefCell borrow active until it drops the guard', () => {
+  const program = rustMain(`    let cell = std::cell::RefCell::new(1);
+    let it = std::iter::once(cell.borrow_mut());
+    drop(it);
+    println!("{}", *cell.borrow());
+    let it = vec![cell.borrow_mut()].into_iter();
+    cell.borrow();
+    drop(it);`);
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+    uncaughtException: expect.stringContaining('RefCell already mutably borrowed'),
+  });
+});
+
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
 test('a generic associated type takes its own type arguments in signatures and paths', () => {
   const program = rustMain(
