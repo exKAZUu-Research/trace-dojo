@@ -563,10 +563,12 @@ export class Shell implements ArithmeticHost {
   }
 
   /**
-   * Waits for a `>(...)` whose command has ended: it reads its input to the end and runs now, unless something can
-   * still write to it, where Bash would wait forever.
+   * Waits for a `>(...)`: it reads its input to the end and runs now, unless something can still write to it, as the
+   * command it belongs to does until it ends, where Bash would wait forever.
    */
   private awaitSubstitution(file: OpenFile): void {
+    // The command it belongs to still holds it open, so its commands cannot read their input to the end.
+    if (this.processSubstitutions.some((active) => active.file === file)) throw new DeadlockError();
     const entry = this.lingeringSubstitutions.find((lingering) => lingering.file === file);
     if (!entry) return;
     if (this.isOpenHere(file) || this.isWrittenElsewhere(entry)) throw new DeadlockError();
