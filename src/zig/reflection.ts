@@ -29,7 +29,7 @@ import { decodeUtf8 } from './utf8';
 import { Cell, markConstantStorage, NULL, Pointer, Slice, type Value, ZArray, ZStruct, ZUnion } from './values';
 
 /**
- * The builtins that inspect types and steer the compiler: `@typeName`, `@typeInfo`, `@sizeOf`, `@field`,
+ * The builtins that inspect types and steer the compiler: `@typeName`, `@typeInfo`, `@field`,
  * `@compileError`, `@setEvalBranchQuota`, and the like.
  */
 export abstract class ReflectionCompiler extends BuiltinCompiler {
@@ -310,18 +310,6 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     };
   }
 
-  private resultTypeOf(expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): Type {
-    let target = resultType;
-    while (target?.kind === 'optional' || target?.kind === 'error_union')
-      target = target.kind === 'optional' ? target.child : target.payload;
-    if (!target)
-      return this.error(
-        expression,
-        `${expression.name} には結果の型が要ります（@as(T, ${expression.name}(...)) のように書いてください）。`
-      );
-    return target;
-  }
-
   /** `@field(object, "name")` as the field access `object.name`, which may also be assigned to. */
   protected fieldExpression(expression: ExpressionOf<'builtinCall'>): Expression {
     return {
@@ -370,16 +358,6 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
       return `@as(${typeName(type)}, ${JSON.stringify(decodeUtf8(array.values().map(Number)))})`;
     }
     return `@as(${typeName(type)}, ${constantText(value.value, type, typeName)})`;
-  }
-
-  private sizedType(arg: Expression, name: string): Type {
-    const type = this.compileType(arg);
-    this.resolveStorage(type, arg);
-    if (type.kind === 'anyopaque' || (type.kind === 'struct' && type.namespace.syntax?.containerKind === 'opaque'))
-      this.error(arg, `${name} は、大きさのない opaque 型 ${typeName(type)} には使えません。`);
-    if (this.requiresComptime(type, arg) && name !== '@alignOf')
-      this.error(arg, `${typeName(type)} 型はコンパイルのときだけの型なので、${name} は使えません。`);
-    return type;
   }
 
   private containerArgument(arg: Expression, name: string): Type {
