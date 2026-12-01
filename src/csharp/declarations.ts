@@ -130,8 +130,7 @@ export class DeclarationBinder extends BinderBase {
     const declared = this.declaredTypes.slice(start);
     // Usings resolve once every namespace exists, since a using may name a namespace declared later.
     if (!isLibrary && unit.options) this.implicitUsings = unit.options.implicitUsings;
-    for (const type of declared)
-      this.importInto(type.context, (this.namespaceUsings.get(type) ?? []).toReversed(), unit.usings);
+    for (const type of declared) this.importInto(type.context, this.namespaceUsings.get(type) ?? [], unit.usings);
     for (const type of declared) this.resolveBases(type);
     this.breakInheritanceCycles(declared);
     const ordered = this.orderByInheritance(declared);

@@ -307,7 +307,7 @@ export abstract class MemberBinder extends CallBinder {
     const inaccessibleType = this.inaccessibleNestedType;
     const parameter = typeArgs ? undefined : typeParameterNamed(name, typeContext);
     if (parameter) return { kind: 'typeRef', type: parameter, row: position.row };
-    const alias = typeArgs ? undefined : typeContext.aliases?.get(name);
+    const alias = typeArgs ? undefined : this.aliasNamed(name, typeContext);
     if (alias?.kind === 'type') return { kind: 'typeRef', type: alias.type, row: position.row };
     if (alias) return { kind: 'namespaceRef', path: alias.path, namespaces: alias.namespaces, row: position.row };
     const symbol = this.findTypeInScope(name, resolvedTypeArgs?.length ?? 0, typeContext);

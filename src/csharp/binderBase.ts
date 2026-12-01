@@ -83,9 +83,11 @@ export interface TypeContext {
 }
 
 /** What a `using` alias names: a type, or a namespace by its path. */
-export type UsingAlias =
+/** A using alias, with the depth of the namespace whose declaration has it (0 for the compilation unit). */
+export type UsingAlias = (
   | { kind: 'type'; type: Type }
-  | { kind: 'namespace'; path: string[]; namespaces: NamespaceSymbol[] };
+  | { kind: 'namespace'; path: string[]; namespaces: NamespaceSymbol[] }
+) & { depth?: number };
 
 /** The names that `using` directives bring into scope. */
 export interface Imports {
@@ -372,8 +374,12 @@ export class BinderBase {
   ): void {
     let imports = this.globalImports(unitUsings);
     imports = mergeImports(this.resolveUsings(unitUsings, [this.userRoot, this.library.root]), imports);
+    // From the outermost namespace in, so that an inner namespace's aliases hide an outer one's.
     for (const level of levels) {
-      imports = mergeImports(this.resolveUsings(level.usings, level.namespace), imports);
+      const depth = namespacePathOf(level.namespace[0]).length;
+      const own = this.resolveUsings(level.usings, level.namespace);
+      const aliases = new Map([...own.aliases].map(([name, alias]) => [name, { ...alias, depth }] as const));
+      imports = mergeImports({ ...own, aliases }, imports);
     }
     context.usings = imports.usings;
     context.aliases = imports.aliases;
@@ -750,6 +756,19 @@ export class BinderBase {
   /** Finds a type by its simple name, from the innermost scope out, as C#'s name lookup does. */
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
+  /**
+   * The using alias of a name in scope, unless a type of that name in a namespace nested deeper than the alias's
+   * declaration hides it, as C#'s lookup reaches a namespace's own members before the usings of an outer one.
+   */
+  aliasNamed(name: string, context: TypeContext): UsingAlias | undefined {
+    const alias = context.aliases?.get(name);
+    if (!alias) return undefined;
+    const path = context.namespace[0] ? namespacePathOf(context.namespace[0]) : [];
+    for (let length = path.length; length > (alias.depth ?? 0); length--)
+      if (this.namespacesAt(path.slice(0, length)).some((namespace) => namespace.findType(name, 0))) return undefined;
+    return alias;
+  }
+
   resolveNamedType(position: Position, name: string, args: Type[], context: TypeContext): Type {
     if (args.length === 0) {
       for (const parameter of context.methodTypeParameters.toReversed())
@@ -765,7 +784,7 @@ export class BinderBase {
       if (lookup.nested) return this.construct(position, lookup.nested.symbol, [...lookup.nested.outerArgs, ...args]);
       inaccessible ??= lookup.inaccessible;
     }
-    const alias = args.length === 0 ? context.aliases?.get(name) : undefined;
+    const alias = args.length === 0 ? this.aliasNamed(name, context) : undefined;
     if (alias?.kind === 'type') return alias.type;
     const found = this.findTypeInScope(name, args.length, context);
     if (found?.obsoleteError !== undefined)
