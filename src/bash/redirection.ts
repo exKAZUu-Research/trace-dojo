@@ -4,10 +4,10 @@ import { DescriptorTable, nullFile, type OpenFile } from './descriptors';
 import { descriptorOfPath } from './fileTests';
 import type { Shell } from './shell';
 
-/** A redirection that failed, whose message Bash prints before skipping the command with status 1. */
 /** The bytes a pipe holds on Linux, up to which Bash passes a here-document through one. */
 const PIPE_CAPACITY = 65_536;
 
+/** A redirection that failed, whose message Bash prints before skipping the command with status 1. */
 export class RedirectionError extends Error {
   constructor(message: string) {
     super(message);
