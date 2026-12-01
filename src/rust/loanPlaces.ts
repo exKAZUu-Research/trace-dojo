@@ -2,7 +2,7 @@ import type { Annotations } from './annotations';
 import type { Expr, Pattern } from './ast';
 import { normalize } from './infer';
 import { userIteratorImpl } from './iterTypes';
-import type { Place } from './loanGraph';
+import type { Place, Var } from './loanGraph';
 import {
   derefLayout,
   isNone,
@@ -15,7 +15,16 @@ import {
 } from './regions';
 import { type Regions, SignatureInstance } from './signatureInstance';
 import { arrayTryFrom } from './traitConversions';
-import { type FnDef, shallow, type Type } from './types';
+import { type ConstDef, type FnDef, shallow, type Type } from './types';
+
+export function staticPlace(roots: Map<ConstDef, Var>, def: ConstDef, allocate: () => Var): Place {
+  let root = roots.get(def);
+  if (root === undefined) {
+    root = allocate();
+    roots.set(def, root);
+  }
+  return { root, proj: [] };
+}
 
 export function relateIteratorItem(regions: Regions, from: Type, iterator: Layout, item: Layout): void {
   if (isNone(item)) return;

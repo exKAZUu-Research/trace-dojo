@@ -40,6 +40,7 @@ import {
   relateArrayBorrow,
   relateBinaryOperands,
   relateIteratorItem,
+  staticPlace,
   storedElement,
   tupleElem,
   variantOf,
@@ -72,6 +73,7 @@ import { relateReturnedError } from './tryErrors';
 import {
   type AdtDef,
   type ClosureType,
+  type ConstDef,
   type FnDef,
   resolve,
   shallow,
@@ -127,6 +129,7 @@ export class LoanBuilder {
   private readonly layouts: Layout[] = [];
   private current: number | undefined;
   private readonly vars = new Map<LocalVar, Var>();
+  private readonly staticVars = new Map<ConstDef, Var>();
   private readonly locals = new Map<Var, LocalVar>();
   private readonly loops: LoopFrame[] = [];
   private readonly scopes: StorageScope[] = [];
@@ -204,13 +207,12 @@ export class LoanBuilder {
     if (this.current !== undefined) this.exits.push(this.current);
     this.join(this.exits);
     this.endLocals(parameterLocals, end);
-    const inputs = [...defs, ...paramVars];
-    const regions = inputs.map((v) => regionsOf(this.layouts[v], 'borrowed'));
-    const staticInputs = requiredStaticInputs(this.graph.outlives, regions, this.staticRegion, this.shared.budget);
+    const inputs = [...defs, ...paramVars].map((v) => this.layouts[v]);
+    const staticInputs = requiredStaticInputs(this.graph.outlives, inputs, this.staticRegion, this.shared.budget);
     const relationError =
       signature &&
       signatureLifetimeError(signature, {
-        inputs: inputs.map((v) => this.layouts[v]),
+        inputs,
         inputTypes: [...receiver.map((local) => local.type), ...params.map(({ type }) => type ?? UNIT)],
         receivers: receiver.length,
         ret: { layout: this.layouts[this.returnVar], type: ret },
@@ -339,6 +341,8 @@ export class LoanBuilder {
     switch (expr.kind) {
       case 'path': {
         const res = this.annotations.paths.get(expr);
+        if (res?.kind === 'const' && res.def.ast.isStatic)
+          return staticPlace(this.staticVars, res.def, () => this.newVar(res.def.name, res.def.type));
         if (res?.kind !== 'local' && res?.kind !== 'capture') return undefined;
         return { root: this.varOf(res.local), proj: [] };
       }

@@ -6,6 +6,7 @@ import type { Block, Condition, Expr, FnItem, FormatArgs, Generics, MatchArm, Pa
 import { forEachDirect, patternBindingParts, patternBindings } from './astWalk';
 import { boundOutlivesError } from './boundOutlives';
 import { rejectGuardMove, withGuardLocals } from './checkerPlaces';
+import { isPlaceExpr } from './compilerCommon';
 import {
   checkConstDrop,
   ConstLint,
@@ -255,7 +256,7 @@ export class BorrowChecker {
     this.budget.spend();
     if (state === BOTTOM) return BOTTOM;
     if (mode === 'move' && this.annotations.reborrows.has(expr) && isMutReference(expr.ty)) mode = 'read';
-    if (this.constContext && mode !== 'move' && !this.placeOf(expr)) this.checkTemporaryDrop(expr, state);
+    if (mode !== 'move') this.checkDiscardedTemporary(expr, state);
     return this.exprInner(expr, state, mode);
   }
 
@@ -533,12 +534,17 @@ export class BorrowChecker {
   }
 
   private checkDiscardedTemporary(expr: Expr, state: State): void {
-    if (this.constContext && !this.placeOf(expr)) this.checkTemporaryDrop(expr, state);
+    if (this.constContext && !isPlaceExpr(expr, this.annotations)) this.checkTemporaryDrop(expr, state);
   }
 
   private patternSource(scrutinee: Expr, state: State): State {
     const place = this.placeOf(scrutinee);
-    if (!place) return this.expr(scrutinee, state, this.constContext ? 'move' : 'read');
+    if (!place)
+      return this.expr(
+        scrutinee,
+        state,
+        this.constContext && !isPlaceExpr(scrutinee, this.annotations) ? 'move' : 'read'
+      );
     if (place.indirect) return this.expr(scrutinee, state, 'read');
     return this.placeIndexes(scrutinee, state);
   }

@@ -3602,6 +3602,9 @@ test('accepts Rust const numeric methods and rejects destruction of values in co
   const program = `const VALUE: i32 = 2_i32.pow(3) + i32::abs(-3);
 const EMPTY: Vec<u16> = { let result = Vec::new(); result };
 const NO_DROP: () = { let _value: Option<String> = None; };
+static TEXT: String = String::new();
+const fn get() -> &'static String { &TEXT }
+const DISCARDED: () = { _ = TEXT; _ = *get(); };
 fn main() { println!("{} {}", VALUE, EMPTY.len()); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '11 0\n' });
   for (const invalid of [

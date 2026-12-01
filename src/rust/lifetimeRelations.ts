@@ -425,17 +425,18 @@ function relationError(longer: NamedRegion, shorter: Pick<NamedRegion, 'name' | 
 
 export function requiredStaticInputs(
   outlives: readonly (readonly [RVar, RVar])[],
-  inputRegions: readonly RVar[][],
+  inputs: readonly Layout[],
   staticRegion: RVar | undefined,
   budget: ExecutionBudget
 ): Set<RVar> {
   const required = new Set<RVar>();
-  if (staticRegion === undefined || inputRegions.length === 0) return required;
+  if (staticRegion === undefined || inputs.length === 0) return required;
   budget.spend(outlives.length);
   const edges = outlivesEdges(outlives);
   const reachable = new Set([staticRegion]);
   for (const region of reachable) for (const next of edges.get(region) ?? []) reachable.add(next);
-  for (const regions of inputRegions) {
+  for (const layout of inputs) {
+    const regions = regionsOf(layout, 'borrowed');
     budget.spend(regions.length);
     for (const region of regions) if (region !== staticRegion && reachable.has(region)) required.add(region);
   }
