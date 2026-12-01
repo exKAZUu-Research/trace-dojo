@@ -2197,6 +2197,34 @@ pub fn main() void { _ = prefix(null, LENGTH); }`;
   }
 });
 
+test.each(['0..(length orelse return)', '(length orelse return)..0'])(
+  'a terminal slice bound prevents slicing a null C pointer (%s)',
+  (bounds) => {
+    const source = `const std = @import("std");
+fn skip() void {
+    const p: [*c]const u8 = null;
+    const length: ?usize = null;
+    _ = p[${bounds}];
+}
+pub fn main() void { skip(); std.debug.print("done", .{}); }`;
+    expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'done' });
+  }
+);
+
+test('a zero-offset C pointer suffix preserves runtime null after evaluating the offset', () => {
+  const source = `const std = @import("std");
+fn suffix(p: [*c]const u8, n: usize) [*c]const u8 {
+    return p[begin: { std.debug.print("start|", .{}); break :begin n; }..];
+}
+pub fn main() void { std.debug.print("{}", .{suffix(null, 0) == null}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'start|true' });
+  const knownNull = 'pub fn main() void { const p: [*c]const u8 = null; _ = p[0..]; }';
+  expect(executeProgram('zig', knownNull)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('ヌルポインタ') }],
+  });
+});
+
 test('an optional C pointer distinguishes a present null pointer from absence', () => {
   const program = `const std = @import("std");
 noinline fn asOptional(ptr: [*c]u8) ?[*c]u8 { return ptr; }

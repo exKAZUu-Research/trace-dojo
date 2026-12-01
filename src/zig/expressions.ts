@@ -1239,9 +1239,14 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   private slice(expression: ExpressionOf<'slice'>): TExpr {
     const operand = this.compileLocation(expression.object);
+    if (operand.type.kind === 'noreturn') return operand;
     let type = operand.type;
-    const start = this.coerce(this.compile(expression.start, USIZE), USIZE, expression.start);
-    const end = expression.end ? this.coerce(this.compile(expression.end, USIZE), USIZE, expression.end) : undefined;
+    const lowerStart = this.compile(expression.start, USIZE);
+    if (lowerStart.type.kind === 'noreturn') return this.sliceExit(expression, [operand], lowerStart);
+    const start = this.coerce(lowerStart, USIZE, expression.start);
+    const lowerEnd = expression.end ? this.compile(expression.end, USIZE) : undefined;
+    if (lowerEnd?.type.kind === 'noreturn') return this.sliceExit(expression, [operand, start], lowerEnd);
+    const end = lowerEnd && this.coerce(lowerEnd, USIZE, expression.end);
     const first = staticResultOf(start)?.value as bigint | undefined;
     // Slicing an array slices it where it lives, as through a pointer to it.
     let base = operand;
@@ -1254,6 +1259,9 @@ export abstract class ExpressionCompiler extends SemaBase {
     let child: Type;
     let staticLen: bigint | undefined;
     let sourceSentinel: Sentinel | undefined;
+    const fromCPointer = type.kind === 'pointer' && type.size === 'c';
+    if (fromCPointer && staticResultOf(base)?.value === NULL)
+      this.error(expression, 'ヌルポインタからスライスは作れません。');
     const many = type.kind === 'pointer' && POINTER_OPERATIONS[pointerShapeOf(type)].unbounded;
     if (type.kind === 'pointer' && many) {
       child = type.child;
@@ -1268,10 +1276,7 @@ export abstract class ExpressionCompiler extends SemaBase {
         const pointer = this.combine(
           [operand, start],
           projectedPointerType(type, type.size, child, byteOffset(start, sizeOf(child))),
-          ([pointer, offset]) => {
-            const { target, index } = manyPointer(pointer);
-            return new Pointer(target, index + Number(offset as bigint));
-          },
+          ([pointer, offset]) => offsetManyPointer(pointer, offset as bigint, fromCPointer),
           expression
         );
         return this.comptimeVarReference(pointer, this.comptimeReferencedVarOf(base));
@@ -1310,9 +1315,6 @@ export abstract class ExpressionCompiler extends SemaBase {
     }
     const resultLength = first !== undefined && last !== undefined ? last - first : undefined;
     const offset = byteOffset(start, sizeOf(child));
-    const fromCPointer = type.size === 'c';
-    if (fromCPointer && staticResultOf(base)?.value === NULL)
-      this.error(expression, 'ヌルポインタからスライスは作れません。');
     const sliceQualifiers = fromCPointer ? { allowZero: false } : undefined;
     const resultType =
       resultLength === undefined
@@ -1395,6 +1397,11 @@ export abstract class ExpressionCompiler extends SemaBase {
       },
       variable
     );
+  }
+
+  private sliceExit(span: Span, before: readonly TExpr[], terminal: TExpr): TExpr {
+    const evaluators = valueEvaluators([...before, terminal], false);
+    return runtime(terminal.type, (frame) => evaluateHeld(frame, evaluators).at(-1), span);
   }
 
   private deferredLoad(value: TExpr): { operand: TExpr; read: (value: Value) => Value } {
@@ -1575,18 +1582,11 @@ export abstract class ExpressionCompiler extends SemaBase {
       return this.pointerDifference(pointer, right, expression);
     const offset = this.coerce(right, USIZE, expression.right);
     this.resolveStorage(leftType.child, expression);
-    const sign = operator === '+' ? 1 : -1;
+    const sign = operator === '+' ? 1n : -1n;
     const shifted = this.combine(
       [pointer, offset],
       projectedPointerType(leftType, leftType.size, leftType.child, byteOffset(offset, sizeOf(leftType.child))),
-      ([value, count]) => {
-        if (leftType.size === 'c' && value === NULL) {
-          if (count === 0n) return NULL;
-          throw new UnavailableOperation('pointer:nullOffset');
-        }
-        if (!(value instanceof Pointer)) throw new MemoryFault();
-        return new Pointer(value.target, value.index + sign * Number(count as bigint));
-      },
+      ([value, count]) => offsetManyPointer(value, sign * (count as bigint), leftType.size === 'c'),
       expression
     );
     return this.comptimeVarReference(shifted, this.comptimeReferencedVarOf(pointer));
@@ -2626,6 +2626,15 @@ function byteOffset(index: TExpr, stride: number): bigint | { stride: number } {
 function manyPointer(value: Value): Pointer {
   if (!(value instanceof Pointer)) throw new MemoryFault();
   return value;
+}
+
+function offsetManyPointer(value: Value, offset: bigint, fromCPointer: boolean): Value {
+  if (fromCPointer && value === NULL) {
+    if (offset === 0n) return NULL;
+    throw new UnavailableOperation('pointer:nullOffset');
+  }
+  const { target, index } = manyPointer(value);
+  return new Pointer(target, index + Number(offset));
 }
 
 function isConstIndexable(type: Type, place: Place | undefined): boolean {
