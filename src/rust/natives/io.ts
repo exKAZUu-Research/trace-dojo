@@ -508,9 +508,11 @@ define({
   'std::fs::copy': ([from, to], ctx) =>
     attempt(ctx, () => {
       const { files } = ctx.runtime.io;
-      const text = files.readFile(pathOf(from));
-      files.open(pathOf(to), { create: 'always', truncate: true, append: false }).write(text);
-      return BigInt(new TextEncoder().encode(text).length);
+      const readSource = files.openForReading(pathOf(from));
+      const destination = files.open(pathOf(to), { create: 'always', truncate: true, append: false });
+      const text = readSource();
+      destination.write(text);
+      return BigInt(utf8Length(text));
     }),
   'std::fs::exists': ([path], ctx) =>
     attempt(ctx, () => ctx.runtime.io.files.kindOf(pathOf(path), 'propagate') !== undefined),
