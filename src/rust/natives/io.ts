@@ -433,11 +433,14 @@ define({
     if (!stream && writeTarget(ctx.typeArgs[0]) !== 'file') {
       unsupportedAtRun(ctx, `BufWriter<${typeToString(writtenType(ctx.typeArgs[0]))}> を作ること`);
     }
-    return new BufferedWriter((bytes) => {
-      if (!stream) return writeToStream(runtime, ctx.interp.program, inner, bytes, span);
-      runtime.writeBytes(stream, bytes);
-      return;
-    });
+    return new BufferedWriter(
+      () => runtime.scheduler?.checkIoOrder(stream ? '出力' : 'ファイルを操作'),
+      (bytes) => {
+        if (!stream) return writeToStream(runtime, ctx.interp.program, inner, bytes, span);
+        runtime.writeBytes(stream, bytes);
+        return;
+      }
+    );
   },
   'Error::new': ([kind, error], ctx) =>
     ioError(ctx, {

@@ -527,9 +527,13 @@ const BUF_WRITER_CAPACITY = 8 * 1024;
 
 export class BufferedWriter {
   private readonly pending: number[] = [];
-  constructor(private readonly writeInner: (bytes: Uint8Array) => Value | undefined) {}
+  constructor(
+    private readonly checkOrder: () => void,
+    private readonly writeInner: (bytes: Uint8Array) => Value | undefined
+  ) {}
 
   write(bytes: Uint8Array): Value | undefined {
+    if (bytes.length > 0) this.checkOrder();
     if (this.pending.length + bytes.length > BUF_WRITER_CAPACITY) {
       const error = this.flush();
       if (error) return error;

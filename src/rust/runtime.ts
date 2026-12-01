@@ -5,7 +5,7 @@ import type { TracedFrame, TracedRuntime } from '../interpreter/traceRecorder';
 import { TurtleWorld } from '../interpreter/turtleWorld';
 import type { Span } from './ast';
 import type { Dropper } from './drops';
-import type { Scheduler } from './natives/threads';
+import type { Scheduler } from './natives/threadScheduler';
 import { canHoldGuard, canReachTurtle, turtleCaptureRoots } from './turtleTypes';
 import { shallow, type Type, type TypeParam } from './types';
 import { utf8Reader } from './utf8';
