@@ -2,6 +2,11 @@
 #include <vector>
 #include <string>
 #include <map>
+struct Holder {
+  int kind;
+  Holder(std::nullptr_t) : kind(0) {}
+  template <class F> Holder(F) : kind(1) {}
+};
 template <class T>
 class Stack {
   std::vector<T> items;
@@ -39,4 +44,7 @@ int main() {
   std::cout << Counter::count(std::vector<double>{1.0, 2.0}) << " " << sumAll(std::vector<double>{1.5, 2.5}) << " " << sumAll(std::vector<std::string>{"a", "b"}) << "\n";
   Node<int> n3{3, nullptr}, n2{2, &n3}, n1{1, &n2};
   std::cout << lengthOf(&n1) << "\n";
+  Holder fromNull = nullptr;
+  Holder fromInt = 4;
+  std::cout << fromNull.kind << fromInt.kind << "\n";
 }

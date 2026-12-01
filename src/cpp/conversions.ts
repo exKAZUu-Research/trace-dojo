@@ -362,16 +362,21 @@ function classConversion(
     if (distance > 0) return sequence(Rank.Conversion, (e) => host.copyObject(e, cls), { baseDistance: distance });
   }
   if (!allowUser) return undefined;
-  const viable: { constructor: FunctionInfo; first: ConversionSequence }[] = [];
+  const viable: { constructor: FunctionInfo; first: ConversionSequence; isTemplate: boolean }[] = [];
   for (const candidate of cls.constructors) {
-    const constructor = candidate.instantiate ? candidate.instantiate([expr], undefined) : candidate;
+    const isTemplate = candidate.instantiate !== undefined;
+    const constructor = isTemplate ? candidate.instantiate?.([expr], undefined) : candidate;
     if (!constructor || !host.isViableConstructor(constructor)) continue;
     const [param, ...rest] = constructor.params;
     if (!param || rest.some((other) => other.defaultValue === undefined && !other.isOptional)) continue;
     const first = implicitConversion(host, expr, param.type, false);
-    if (first) viable.push({ constructor, first });
+    if (first) viable.push({ constructor, first, isTemplate });
   }
-  const best = bestOf(viable, (a, b) => compareSequences(a.first, b.first));
+  // Of equally good conversions, a constructor that is no template specialization wins (C++20 [over.match.best]).
+  const best = bestOf(
+    viable,
+    (a, b) => compareSequences(a.first, b.first) || Number(b.isTemplate) - Number(a.isTemplate)
+  );
   if (!best) return undefined;
   return sequence(Rank.UserDefined, (e) => host.constructFrom(cls, best.constructor, e, e.row), {
     user: best.constructor,
