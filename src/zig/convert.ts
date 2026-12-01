@@ -1170,8 +1170,11 @@ function initializer(list: Node, span: Span, type: Expression | undefined): Expr
   return { kind: 'arrayInit', ...span, type, elements };
 }
 
+const POINTER_QUALIFIER_FLAG = { const: 'isConst', volatile: 'isVolatile', allowzero: 'allowZero' } as const;
+
 /** The qualifiers after a pointer's `*` or `[*]`, or a slice's `[]`, and the pointee type that ends them. */
 // code-gauge-allow functionNcss -- Walks the parts of one syntax node in source order.
+// code-gauge-allow functionCognitiveComplexity -- The source-order walk consumes alignment expressions with their qualifiers.
 function pointerParts(node: Node, after: number): PointerQualifiers & { child: Expression } {
   const qualifiers: PointerQualifiers = { isConst: false, isVolatile: false, allowZero: false };
   const children = node.children.slice(after);
@@ -1179,19 +1182,12 @@ function pointerParts(node: Node, after: number): PointerQualifiers & { child: E
   for (let index = 0; index < children.length; index++) {
     const part = children[index];
     switch (part.type) {
-      case 'const': {
-        if (qualifiers.isConst) fail(part, 'ポインタの const は1回だけ指定できます。');
-        qualifiers.isConst = true;
-        break;
-      }
-      case 'volatile': {
-        if (qualifiers.isVolatile) fail(part, 'ポインタの volatile は1回だけ指定できます。');
-        qualifiers.isVolatile = true;
-        break;
-      }
+      case 'const':
+      case 'volatile':
       case 'allowzero': {
-        if (qualifiers.allowZero) fail(part, 'ポインタの allowzero は1回だけ指定できます。');
-        qualifiers.allowZero = true;
+        const flag = POINTER_QUALIFIER_FLAG[part.type];
+        if (qualifiers[flag]) fail(part, `ポインタの ${part.type} は1回だけ指定できます。`);
+        qualifiers[flag] = true;
         break;
       }
       case 'align': {

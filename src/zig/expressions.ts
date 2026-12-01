@@ -1680,20 +1680,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     const fact = staticResultOf(left);
     if (fact?.value === NULL) {
       const fallback = this.compile(expression.right, resultType);
-      if (left.known) return fallback;
-      return {
-        ...runtime(
-          fallback.type,
-          (frame) => {
-            left.eval(frame);
-            return fallback.eval(frame);
-          },
-          expression
-        ),
-        staticResult: staticResultOf(fallback),
-        knownLength: fallback.knownLength,
-        valueFacts: fallback.valueFacts,
-      };
+      return left.known ? fallback : this.evaluateAfterOperands(expression, [left], fallback);
     }
     const forward = this.destructuringPayload(expression);
     if (fact) {

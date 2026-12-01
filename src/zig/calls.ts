@@ -204,7 +204,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
       () => lower(known(target.type, targetFact.value, target.span), known(tuple.type, tupleFact.value, tuple.span)),
       span
     );
-    return target.known && tuple.known ? result : this.evaluateBeforeCall([target, tuple], result, span);
+    return target.known && tuple.known ? result : this.evaluateAfterOperands(span, [target, tuple], result);
   }
 
   private callTupleValue(
@@ -324,24 +324,13 @@ export abstract class CallCompiler extends ReflectionCompiler {
     if (value instanceof NativeFn || value instanceof FnRef) {
       const target = callee.known ? callee : known(callee.type, value, callee.span);
       const result = this.callStatic(target, value, receiver, expression, resultType);
-      return callee.known ? result : this.evaluateBeforeCall([callee], result, expression);
+      return callee.known ? result : this.evaluateAfterOperands(expression, [callee], result);
     }
     const type = callee.type;
     const fnType =
       type.kind === 'fn' ? type : type.kind === 'pointer' && type.child.kind === 'fn' ? type.child : undefined;
     if (!fnType) return this.error(expression, `${typeName(type)} 型の値は、呼び出せません。`);
     return this.callPointer(callee, fnType, expression, receiver);
-  }
-
-  private evaluateBeforeCall(operands: readonly TExpr[], result: TExpr, span: Span): TExpr {
-    const evaluators = valueEvaluators([...operands, result], false);
-    return {
-      ...runtime(result.type, (frame) => evaluateHeld(frame, evaluators).at(-1), span),
-      staticResult: staticResultOf(result),
-      comptimeTransfer: result.comptimeTransfer,
-      knownLength: result.knownLength,
-      valueFacts: result.valueFacts,
-    };
   }
 
   private callStatic(

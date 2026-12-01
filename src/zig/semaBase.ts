@@ -703,11 +703,18 @@ export abstract class SemaBase implements SemaApi {
   }
 
   completeWithTerminalOperand(span: Span, before: readonly TExpr[], terminal: TExpr): TExpr {
-    if (before.length === 0) return terminal;
-    const evaluators = valueEvaluators([...before, terminal], false);
+    return this.evaluateAfterOperands(span, before, terminal);
+  }
+
+  protected evaluateAfterOperands(span: Span, before: readonly TExpr[], result: TExpr): TExpr {
+    if (before.length === 0) return result;
+    const evaluators = valueEvaluators([...before, result], false);
     return {
-      ...runtime(terminal.type, (frame) => evaluateHeld(frame, evaluators).at(-1), span),
-      comptimeTransfer: terminal.comptimeTransfer,
+      ...runtime(result.type, (frame) => evaluateHeld(frame, evaluators).at(-1), span),
+      staticResult: staticResultOf(result),
+      comptimeTransfer: result.comptimeTransfer,
+      knownLength: result.knownLength,
+      valueFacts: result.valueFacts,
     };
   }
 

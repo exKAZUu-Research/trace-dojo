@@ -1774,7 +1774,6 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   /** The code that writes an anonymous literal into the value at `holder.slots[index]`, or undefined for other values. */
-  // code-gauge-allow functionCognitiveComplexity -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
   private resultLocationStore(value: Expression, type: Type, unionPayload = false): ResultStore | undefined {
     value = unwrapParens(value);
     if (
@@ -1786,33 +1785,12 @@ export abstract class StatementCompiler extends CallCompiler {
     ) {
       return this.fieldStores(value, type, unionPayload);
     }
-    const tupleFields = type.kind === 'struct' && type.isTuple ? this.structFields(type, value) : undefined;
-    const tupleTypes = tupleFields?.map((field) => field.type);
-    if (value.kind === 'arrayInit' && !value.type && (type.kind === 'array' || tupleTypes)) {
-      const length = type.kind === 'array' ? type.length : BigInt((tupleTypes as Type[]).length);
-      if (BigInt(value.elements.length) !== length) {
-        this.error(value, `配列の長さが合いません（${length} 個が必要ですが、${value.elements.length} 個です）。`);
-      }
-      const stores: ResultStore[] = [];
-      for (const [index, element] of value.elements.entries()) {
-        const store = tupleFields
-          ? this.fieldStore(element, tupleFields[index], unionPayload)
-          : this.slotStore(element, (type as Extract<Type, { kind: 'array' }>).child, unionPayload);
-        stores.push(store);
-        if (store.noreturn) break;
-      }
-      const noreturn = stores.at(-1)?.noreturn ?? false;
-      if (!noreturn && type.kind === 'array' && type.sentinel !== undefined) {
-        stores.push(this.valueStore(type.child, known(type.child, type.sentinel.value, value), unionPayload));
-      }
-      return {
-        noreturn,
-        exec: (frame, holder, index) => {
-          const aggregate = holder.slots[index] as ZArray | ZStruct;
-          const offset = aggregate instanceof ZArray ? aggregate.offset : 0;
-          for (const [position, store] of stores.entries()) store.exec(frame, aggregate, offset + position);
-        },
-      };
+    if (
+      value.kind === 'arrayInit' &&
+      !value.type &&
+      (type.kind === 'array' || (type.kind === 'struct' && type.isTuple))
+    ) {
+      return this.positionalResultStore(value, type, unionPayload);
     }
     if (value.kind === 'structInit' && !value.type && type.kind === 'union' && value.fields.length === 1) {
       return this.unionStore(value, type);
@@ -1820,6 +1798,39 @@ export abstract class StatementCompiler extends CallCompiler {
     if (type.kind === 'optional') return this.optionalStore(value, type, unionPayload);
     if (type.kind === 'error_union') return this.errorUnionStore(value, type, unionPayload);
     return undefined;
+  }
+
+  private positionalResultStore(
+    value: ExpressionOf<'arrayInit'>,
+    type: Extract<Type, { kind: 'array' | 'struct' }>,
+    unionPayload: boolean
+  ): ResultStore {
+    const array = type.kind === 'array' ? type : undefined;
+    const tupleFields = type.kind === 'struct' ? this.structFields(type, value) : [];
+    const length = array?.length ?? BigInt(tupleFields.length);
+    if (BigInt(value.elements.length) !== length) {
+      this.error(value, `配列の長さが合いません（${length} 個が必要ですが、${value.elements.length} 個です）。`);
+    }
+    const stores: ResultStore[] = [];
+    for (const [index, element] of value.elements.entries()) {
+      const store = array
+        ? this.slotStore(element, array.child, unionPayload)
+        : this.fieldStore(element, tupleFields[index], unionPayload);
+      stores.push(store);
+      if (store.noreturn) break;
+    }
+    const noreturn = stores.at(-1)?.noreturn ?? false;
+    if (!noreturn && array?.sentinel !== undefined) {
+      stores.push(this.valueStore(array.child, known(array.child, array.sentinel.value, value), unionPayload));
+    }
+    return {
+      noreturn,
+      exec: (frame, holder, index) => {
+        const aggregate = holder.slots[index] as ZArray | ZStruct;
+        const offset = aggregate instanceof ZArray ? aggregate.offset : 0;
+        for (const [position, store] of stores.entries()) store.exec(frame, aggregate, offset + position);
+      },
+    };
   }
 
   private errorUnionStore(
