@@ -120,4 +120,8 @@ int main() {
   CountingDeleter counting;
   { std::unique_ptr<int, CountingDeleter&> byReference(new int(1), counting); }
   std::cout << counting.calls << "\n";
+  { std::unique_ptr<int, CountingDeleter&> first(new int(2), counting);
+    auto second = std::move(first);
+    std::cout << *second; }
+  std::cout << counting.calls << "\n";
 }

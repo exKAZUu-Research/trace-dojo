@@ -83,27 +83,27 @@ public:
   explicit unique_ptr(T* p) noexcept : __ptr(p) {}
   unique_ptr(T* p, const D& d) noexcept : __deleter_holder<D>(d), __ptr(p) {}
   unique_ptr(unique_ptr&& other) noexcept
-      : __deleter_holder<D>(std::move(other.get_deleter())), __ptr(other.release()) {}
+      : __deleter_holder<D>(std::forward<D>(other.get_deleter())), __ptr(other.release()) {}
   template <class U, class E>
     requires(is_convertible_v<U*, T*>)
   unique_ptr(unique_ptr<U, E>&& other) noexcept
-      : __deleter_holder<D>(std::move(other.get_deleter())), __ptr(other.release()) {}
+      : __deleter_holder<D>(std::forward<E>(other.get_deleter())), __ptr(other.release()) {}
   unique_ptr(const unique_ptr&) = delete;
   ~unique_ptr() { reset(); }
 
   // The deleter moves out before reset destroys the old object, which may own other (head = std::move(head->next)).
   unique_ptr& operator=(unique_ptr&& other) noexcept {
-    D deleter = std::move(other.get_deleter());
+    D deleter = std::forward<D>(other.get_deleter());
     reset(other.release());
-    get_deleter() = std::move(deleter);
+    get_deleter() = std::forward<D>(deleter);
     return *this;
   }
   template <class U, class E>
     requires(is_convertible_v<U*, T*>)
   unique_ptr& operator=(unique_ptr<U, E>&& other) noexcept {
-    E deleter = std::move(other.get_deleter());
+    E deleter = std::forward<E>(other.get_deleter());
     reset(other.release());
-    get_deleter() = std::move(deleter);
+    get_deleter() = std::forward<E>(deleter);
     return *this;
   }
   unique_ptr& operator=(nullptr_t) noexcept {
@@ -150,14 +150,14 @@ public:
   explicit unique_ptr(T* p) noexcept : __ptr(p) {}
   unique_ptr(T* p, const D& d) noexcept : __deleter_holder<D>(d), __ptr(p) {}
   unique_ptr(unique_ptr&& other) noexcept
-      : __deleter_holder<D>(std::move(other.get_deleter())), __ptr(other.release()) {}
+      : __deleter_holder<D>(std::forward<D>(other.get_deleter())), __ptr(other.release()) {}
   unique_ptr(const unique_ptr&) = delete;
   ~unique_ptr() { reset(); }
 
   unique_ptr& operator=(unique_ptr&& other) noexcept {
-    D deleter = std::move(other.get_deleter());
+    D deleter = std::forward<D>(other.get_deleter());
     reset(other.release());
-    get_deleter() = std::move(deleter);
+    get_deleter() = std::forward<D>(deleter);
     return *this;
   }
   unique_ptr& operator=(nullptr_t) noexcept {
