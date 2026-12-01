@@ -2302,7 +2302,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       const elements = expression.elements.map((element) =>
         this.coerce(this.compile(element, array.child), array.child, element)
       );
-      return this.aggregate(array, elements, expression, (values) => newArray(values, array.sentinel), true);
+      return this.aggregate(array, elements, expression, (values) => newArray(values, array.sentinel), 'comptime');
     }
     if (type?.kind === 'struct' && type.isTuple) {
       const fields = this.structFields(type, expression);

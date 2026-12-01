@@ -445,10 +445,14 @@ export abstract class SemaBase implements SemaApi {
 
   /** Refuses a value that code running when the program runs would hold while it refers into a `comptime var`. */
   protected refuseComptimeVarReference(value: TExpr, span: Span): void {
-    if (this.context.comptimeDepth > 0 || !this.comptimeVarReferences) return;
-    const facts = valueFactsOf(value);
-    if (facts && this.factsContainComptimeReference(facts, new WeakSet()))
+    if (this.context.comptimeDepth === 0 && this.hasComptimeVarReference(value))
       this.error(span, '実行時の値に、comptime var を指すポインタが入っています（実行時には使えません）。');
+  }
+
+  private hasComptimeVarReference(value: TExpr): boolean {
+    if (!this.comptimeVarReferences) return false;
+    const facts = valueFactsOf(value);
+    return facts !== undefined && this.factsContainComptimeReference(facts, new WeakSet());
   }
 
   private factsContainComptimeReference(facts: ValueFacts, seen: WeakSet<object>): boolean {
@@ -1478,7 +1482,7 @@ export abstract class SemaBase implements SemaApi {
     elements: readonly TExpr[],
     span: Span,
     build: (values: Value[]) => Value,
-    retainFacts: boolean | readonly number[] = false
+    retainFacts: boolean | 'comptime' | readonly number[] = false
   ): TExpr {
     this.reserveStorage(type, span);
     if (elements.every((element) => element.known)) {
@@ -1504,13 +1508,14 @@ export abstract class SemaBase implements SemaApi {
         },
         span
       ),
-      valueFacts: retainFacts
-        ? aggregateFacts(
-            elements,
-            () => this.spendCompilation(),
-            typeof retainFacts === 'boolean' ? undefined : retainFacts
-          )
-        : undefined,
+      valueFacts:
+        retainFacts === true || (retainFacts && elements.some((element) => this.hasComptimeVarReference(element)))
+          ? aggregateFacts(
+              elements,
+              () => this.spendCompilation(),
+              typeof retainFacts === 'object' ? retainFacts : undefined
+            )
+          : undefined,
     };
   }
 
