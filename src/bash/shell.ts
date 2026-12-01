@@ -52,7 +52,6 @@ import {
 import { readTrapAction, type Trap, type TrapCondition } from './trapBuiltins';
 import { TURTLE_PREDICATE_NAMES } from './turtle';
 import { isIdentifier, isValidFunctionName, type Job, VariableStore } from './variables';
-import { loopHeaderText, traceAssignment, traceLine, traceWords } from './xtrace';
 
 export { BASH_VERSION, type FunctionDefinition } from './runtime';
 export type { CompoundElement } from './variables';
@@ -94,7 +93,6 @@ interface ShellContextOptions {
   readonly traps?: Map<TrapCondition, Trap>;
   readonly shownTraps?: ReadonlyMap<TrapCondition, Trap>;
   readonly standardInputRedirected?: boolean;
-  readonly traceLevel?: number;
   readonly lineShift?: number;
   readonly readShift?: number;
   readonly loopDepth?: number;
@@ -166,15 +164,8 @@ export class Shell implements ArithmeticHost {
   private errexitIgnored: number;
   /** The status a running trap started with, which `exit` without an operand ends with there, as in Bash. */
   private trapStartStatus: number | undefined;
-  /**
-   * How many times `set -x` repeats the first character of `PS4`: once, and once more in each command substitution and
-   * `ERR` action.
-   */
-  traceLevel: number;
   /** Whether this shell is a subshell, where an error that abandons a line ends the whole subshell. */
   private inSubshell = false;
-  /** The trace level of this shell itself, outside any `ERR` action, which its `EXIT` action runs at. */
-  private readonly ownTraceLevel: number;
   /** The commands `trap` set for the shell's exit and for failed commands. */
   readonly traps: Map<TrapCondition, Trap>;
   /**
@@ -249,8 +240,6 @@ export class Shell implements ArithmeticHost {
     this.traps = options?.traps ?? new Map();
     this.shownTraps = options?.shownTraps;
     this.standardInputRedirected = options?.standardInputRedirected ?? false;
-    this.traceLevel = options?.traceLevel ?? 1;
-    this.ownTraceLevel = this.traceLevel;
     this.lineShift = options?.lineShift ?? 0;
     this.readShift = options?.readShift ?? 0;
     this.loopDepth = options?.loopDepth ?? 0;
@@ -396,10 +385,6 @@ export class Shell implements ArithmeticHost {
     };
     this.runningTraps.add(condition);
     this.trapStartStatus = status;
-    // Bash runs an `ERR` action as a string it evaluates, which traces one level deeper; `EXIT` runs at the shell's
-    // own level, even from an `exit` in an `ERR` action.
-    const traceLevel = this.traceLevel;
-    this.traceLevel = condition === 'ERR' ? traceLevel + 1 : this.ownTraceLevel;
     this.store.lastStatus = status;
     // Bash numbers an `ERR` action's lines from the failed command's line, and the `EXIT` action's from 1, as it
     // reads the action as a new script then (`SEVAL_RESETLINE`).
@@ -419,7 +404,6 @@ export class Shell implements ArithmeticHost {
     } finally {
       this.runningTraps.delete(condition);
       this.trapStartStatus = saved.trapStatus;
-      this.traceLevel = traceLevel;
       this.lineShift = saved.lineShift;
       this.currentRow = saved.row;
       this.store.lastStatus = status;
@@ -537,8 +521,7 @@ export class Shell implements ArithmeticHost {
         this.descriptorsWith(1, { output: capture.target, type: 'pipe' }),
         undefined,
         1,
-        false,
-        true
+        false
       ).run(body);
       // Bash starts the command alongside the shell, which has mostly written nothing yet when it is first polled.
       const file = { input: this.runtime.io.pipeReader(capture.read(), true), type: 'pipe' as const };
@@ -547,7 +530,7 @@ export class Shell implements ArithmeticHost {
       job.awaitEnd = () => file.input.markWritten();
     } else {
       // The commands copy the shell's state now, as Bash forks them here, though they run later.
-      const child = this.forkSubshell(this.fds.clone(), undefined, 1, false, true);
+      const child = this.forkSubshell(this.fds.clone(), undefined, 1, false);
       let ran = false;
       const file = {
         type: 'pipe' as const,
@@ -1135,16 +1118,12 @@ export class Shell implements ArithmeticHost {
    * with the variable set to the chosen word, or empty for a number out of range, until `break` or the end of input.
    * An empty line shows the menu again.
    */
-  // code-gauge-allow functionCognitiveComplexity -- Shows the menu, reads a reply, and binds the choice in the order of Bash's `select` loop.
   private runSelectIterations(
     statement: Extract<Statement, { kind: 'for' }>,
     values: readonly string[],
     last: { status: number }
   ): void {
     if (values.length === 0) return;
-    // Bash traces the header once, as the loop starts, not before each prompt.
-    this.currentRow = statement.row - this.lineShift;
-    if (this.options.xtrace) traceLine(this, `select ${loopHeaderText(statement)}`);
     for (let showsMenu = true; ;) {
       this.runtime.spend();
       this.currentRow = statement.row - this.lineShift;
@@ -1179,7 +1158,6 @@ export class Shell implements ArithmeticHost {
     for (const value of values) {
       this.runtime.spend();
       this.currentRow = statement.row - this.lineShift;
-      if (this.options.xtrace) traceLine(this, `for ${loopHeaderText(statement)}`);
       if (!this.bindLoopVariable(statement.variable, value, bindsObjects)) {
         last.status = 1;
         return;
@@ -1207,7 +1185,6 @@ export class Shell implements ArithmeticHost {
     const evaluateHeader = (source: ArithmeticSource, stepAfter: boolean): bigint | undefined => {
       this.currentRow = statement.row - this.lineShift;
       const expanded = this.expander.arithmeticText(source);
-      if (this.options.xtrace) traceLine(this, `(( ${expanded.trim()} ))`);
       const value = this.tryEvaluate(expanded, '((', true);
       if (value !== undefined && stepAfter) this.runtime.steps.step(statement.row);
       return value;
@@ -1302,7 +1279,6 @@ export class Shell implements ArithmeticHost {
   }
 
   private executeCase(statement: Extract<Statement, { kind: 'case' }>): number {
-    if (this.options.xtrace) traceLine(this, `case ${statement.value.text} in`);
     const value = this.leavingLine(() => this.expander.expandString(statement.value));
     let status = 0;
     let falling = false;
@@ -1566,8 +1542,6 @@ export class Shell implements ArithmeticHost {
     kind: 'function' | 'builtin' | 'notFound'
   ): number {
     return this.withTemporaryScope(statement.assignments, () => {
-      // Bash traces the expanded words before it applies the command's redirections, to the shell's own error output.
-      if (this.options.xtrace) traceWords(this, [name, ...args]);
       return this.withRedirects(statement.redirects, () => {
         let code = 127;
         if (kind === 'function') {
@@ -1592,8 +1566,6 @@ export class Shell implements ArithmeticHost {
     const [command] = operands(args);
     if (command !== undefined) rejectUnsupportedFeature(`外部コマンド（exec ${command}）`);
     const status = this.withTemporaryScope(statement.assignments, () => {
-      // Traced as any simple command is, before its redirections change the shell's own error output.
-      if (this.options.xtrace) traceWords(this, ['exec', ...args]);
       return this.applyPermanentRedirects(statement.redirects);
     });
     this.store.lastArgument = lastArg;
@@ -1654,16 +1626,12 @@ export class Shell implements ArithmeticHost {
         this.reportError(`${statement.name}: write error: ${error.message}`);
     });
     try {
-      const optionWords = statement.words
-        .slice(0, statement.words.length - statement.args.length)
-        .map((word) => word.text);
       const { status, assignsAnswer } = executeDeclarationCommand(
         this,
         statement.name,
         statement.staticOptions,
         statement.args,
-        session.run,
-        optionWords
+        session.run
       );
       return { status, stepMode: assignsAnswer ? 'statement' : 'binding', ranFunction: false };
     } catch (error) {
@@ -1719,7 +1687,6 @@ export class Shell implements ArithmeticHost {
       existing?.attributes.has('A') === true;
     rejectUnsupportedPrefixAssignment(assignment, existing?.attributes, isArray);
     const value = assignment.value ? this.expander.expandAssignmentValue(assignment.value) : '';
-    if (this.options.xtrace) traceAssignment(this, assignment.name, assignment.append ? '+=' : '=', value);
     const failure = this.store.bindTemporaryScalar(scopeIndex, assignment.name, value, assignment.append);
     if (failure) this.failures.handleStoreFailure('commandPrefix', failure);
   }
@@ -1806,7 +1773,6 @@ export class Shell implements ArithmeticHost {
       lineShift: firstRow !== undefined ? firstRow - this.currentRow : this.lineShift,
       // A command substitution does not keep `set -e` unless `inherit_errexit` is on.
       options: { ...this.options, errexit: this.options.errexit && this.options.inherit_errexit },
-      traceLevel: this.traceLevel + 1,
       readsFile: isFileReadSubstitution(body),
     });
     return { output: capture.read(), status };
@@ -1829,9 +1795,6 @@ export class Shell implements ArithmeticHost {
     // Its scope is a function's, so a `local -` in it restores the options as it ends.
     const setOptions = this.setOptionsToRestore;
     this.setOptionsToRestore = undefined;
-    // Bash traces its commands one level deeper, as it does those of `$(...)`.
-    const { traceLevel } = this;
-    this.traceLevel = traceLevel + 1;
     let status: number;
     let reply = '';
     try {
@@ -1848,7 +1811,6 @@ export class Shell implements ArithmeticHost {
       const restored = this.setOptionsToRestore;
       if (restored) for (const name of SET_OPTION_NAMES) this.options[name] = restored[name];
       this.setOptionsToRestore = setOptions;
-      this.traceLevel = traceLevel;
       this.store.popSubstitutionScope(scopeIndex);
       this.restoreDescriptors(saved, changed);
     }
@@ -1900,9 +1862,7 @@ export class Shell implements ArithmeticHost {
     fds: DescriptorTable,
     overrides?: SubshellOverrides,
     levels = 1,
-    resetsLoops = false,
-    /** Whether the child traces one level deeper, as the commands of a substitution do. */
-    tracesDeeper = false
+    resetsLoops = false
   ): {
     fds: DescriptorTable;
     shell: Shell;
@@ -1915,8 +1875,7 @@ export class Shell implements ArithmeticHost {
     const childShell = new Shell(this.runtime, {
       store: childStore,
       ...this.childContext(),
-      ...(overrides ? { options: overrides.options, traceLevel: overrides.traceLevel } : {}),
-      ...(tracesDeeper ? { traceLevel: this.traceLevel + 1 } : {}),
+      ...(overrides ? { options: overrides.options } : {}),
       fds,
       lineShift,
       readShift: lineShift,
@@ -1973,7 +1932,7 @@ export class Shell implements ArithmeticHost {
   /** What a subshell copies from this shell besides its variables: descriptors and options. */
   childContext(): Pick<
     ShellContextOptions,
-    'fds' | 'options' | 'ignoresErrexit' | 'traps' | 'shownTraps' | 'standardInputRedirected' | 'traceLevel'
+    'fds' | 'options' | 'ignoresErrexit' | 'traps' | 'shownTraps' | 'standardInputRedirected'
   > {
     // A subshell keeps the conditions the shell ignores, and with `set -E` its `ERR` trap.
     const traps = [...this.traps].filter(
@@ -1987,7 +1946,6 @@ export class Shell implements ArithmeticHost {
       traps: new Map(traps),
       shownTraps: this.shownTraps ?? new Map(this.traps),
       standardInputRedirected: this.standardInputRedirected,
-      traceLevel: this.traceLevel,
     };
   }
 
@@ -2049,7 +2007,6 @@ export class Shell implements ArithmeticHost {
 
   arithmeticStatus(source: ArithmeticSource, commandName: string): number {
     const expanded = this.expander.arithmeticText(source);
-    if (this.options.xtrace) traceLine(this, `(( ${expanded} ))`);
     const value = this.tryEvaluate(expanded, commandName, true);
     return value === undefined || value === 0n ? 1 : 0;
   }
@@ -2123,15 +2080,8 @@ export class Shell implements ArithmeticHost {
         message: `\`${assignment.text}': not a valid identifier`,
       });
     }
-    if (assignment.array) {
-      if (this.options.xtrace) traceLine(this, assignment.text);
-      return executeCompoundAssignment(this, assignment, context);
-    }
+    if (assignment.array) return executeCompoundAssignment(this, assignment, context);
     const value = assignment.value ? this.expander.expandAssignmentValue(assignment.value) : '';
-    if (this.options.xtrace) {
-      const target = assignment.subscript ? `${assignment.name}[${assignment.subscript.text}]` : assignment.name;
-      traceAssignment(this, target, assignment.append ? '+=' : '=', value);
-    }
     const target = assignment.subscript
       ? resolveSubscriptTarget(this, {
           name: assignment.name,
@@ -2161,7 +2111,6 @@ const REPORTS_DEFINITION_ROW: ReadonlySet<Statement['kind']> = new Set(['group',
 interface SubshellOverrides {
   lineShift: number;
   options: ShellOptionValues;
-  traceLevel: number;
   readsFile: boolean;
 }
 

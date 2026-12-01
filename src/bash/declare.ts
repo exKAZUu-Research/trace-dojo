@@ -12,11 +12,9 @@ import {
 } from './capabilities';
 import { printDeclarations } from './declarePrint';
 import type { FailureContext } from './failurePolicy';
-import { singleQuote } from './quoting';
 import type { Shell } from './shell';
 import { resolveTargetName } from './targets';
-import { type CompoundElement, type DestinationIntent, isIdentifier } from './variables';
-import { traceAssignment, traceLine, traceWords } from './xtrace';
+import { type DestinationIntent, isIdentifier } from './variables';
 
 const USAGES: Record<string, string> = {
   declare: 'declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]',
@@ -80,29 +78,25 @@ export function consumeDeclarationOptionToken(builtin: string, token: string, op
 }
 
 /** Runs a static `declaration` statement directly through per-operand `VariableStore` transactions. */
-// code-gauge-allow functionCognitiveComplexity -- Orders option checks, `-F`, tracing, header validation, listing, and operand execution as Bash does.
-// code-gauge-allow functionNcss -- Orders option checks, `-F`, tracing, header validation, listing, and operand execution as Bash does.
+// code-gauge-allow functionCognitiveComplexity -- Orders option checks, `local -`, header validation, and operand execution as Bash does.
+// code-gauge-allow functionNcss -- Orders option checks, `local -`, header validation, and operand execution as Bash does.
 export function executeDeclarationCommand(
   shell: Shell,
   builtin: string,
   staticOptions: StaticDeclarationOptions | undefined,
   args: readonly (Word | Assignment)[],
-  withRedirects: <T>(run: () => T) => T,
-  optionWords: readonly string[] = []
+  withRedirects: <T>(run: () => T) => T
 ): { status: number; assignsAnswer: boolean } {
   const savedGuards = shell.store.compoundGuardDepth();
   try {
     const prepared = staticOptions
       ? prepareNormalizedDeclaration(builtin, staticOptions, args)
       : prepareRuntimeOptionDeclaration(shell, builtin, args);
-    // `local -` makes the function restore the `set` options when it returns, as Bash does; the trace keeps the `-`.
-    const dashWords: string[] = [];
+    // `local -` makes the function restore the `set` options when it returns, as Bash does.
     if (builtin === 'local' && shell.isInFunction && prepared.operandArgs.some(isLoneDash)) {
       shell.restoreSetOptionsOnReturn();
-      dashWords.push('-');
       prepared.operandArgs = prepared.operandArgs.filter((arg) => !isLoneDash(arg));
       if (prepared.operandArgs.length === 0) {
-        if (shell.options.xtrace) traceWords(shell, [builtin, ...optionWords, ...dashWords]);
         withRedirects(() => {
           shell.store.lastArgument = '-';
         });
@@ -123,7 +117,6 @@ export function executeDeclarationCommand(
       );
     }
     const operands = collectReadyOperands(shell, prepared.operandArgs, state);
-    if (shell.options.xtrace) traceDeclaration(shell, builtin, [...optionWords, ...dashWords], operands);
     shell.store.leaveCompoundGuards(savedGuards);
     const headerCode = withRedirects(() => validateDeclarationHeader(shell, builtin, prepared.options));
     if (headerCode !== undefined) {
@@ -225,35 +218,6 @@ function applyBuiltinImpliedFlags(builtin: string, options: ParsedOptions): void
   else if (builtin === 'export') {
     if (options.set.delete('n')) options.unset.add('x');
     else options.set.add('x');
-  }
-}
-
-/** The trace of a declaration waiting for its compound operands to print first. */
-const pendingTraces = new WeakMap<Shell, { words: string[]; compounds: number }>();
-
-/**
- * Prints a declaration under `set -x` as Bash does: its words, a compound operand by its name alone, and for
- * `readonly` and `export` each assignment again as the assignment it makes.
- */
-// code-gauge-allow functionCognitiveComplexity -- Prints the words, defers them behind compound operands, and repeats `readonly` and `export` assignments, as Bash's trace does.
-function traceDeclaration(
-  shell: Shell,
-  builtin: string,
-  optionWords: readonly string[],
-  operands: readonly ReadyOperand[]
-): void {
-  const texts = operands.map((op) =>
-    op.kind === 'word' ? op.text : op.kind === 'scalar' ? op.parsed.rawText : op.arg.name
-  );
-  const compounds = operands.filter((op) => op.kind === 'compound').length;
-  // Bash expands a compound operand, which prints it, before it prints the command.
-  if (compounds > 0) pendingTraces.set(shell, { words: [builtin, ...optionWords, ...texts], compounds });
-  else traceWords(shell, [builtin, ...optionWords, ...texts]);
-  if (builtin !== 'readonly' && builtin !== 'export') return;
-  for (const op of operands) {
-    if (op.kind === 'scalar' && op.parsed.value !== undefined) {
-      traceAssignment(shell, op.parsed.name, op.parsed.append ? '+=' : '=', op.parsed.value);
-    }
   }
 }
 
@@ -455,7 +419,6 @@ function commitCompoundOperand(shell: Shell, req: CompoundOperandRequest): { ok:
         hasEnclosingTempBinding: shell.store.hasTemporaryBinding(req.name),
       });
     }
-    settleCompoundTrace(shell);
     shell.failures.handleStoreFailure(req.context, {
       ok: false,
       reason: 'cannotAssign',
@@ -495,7 +458,6 @@ function resolveCompoundTargetName(shell: Shell, req: CompoundOperandRequest): s
   const targetName = req.intent === 'visible' ? resolveTargetName(shell, req.name) : req.name;
   rejectUnsupportedVariableMutation(targetName, false);
   if (!isIdentifier(targetName)) {
-    settleCompoundTrace(shell);
     shell.failures.handleStoreFailure(req.context, {
       ok: false,
       reason: 'invalidIdentifier',
@@ -505,7 +467,6 @@ function resolveCompoundTargetName(shell: Shell, req: CompoundOperandRequest): s
   }
   const outerRo = req.intent === 'local' ? shell.store.outerReadonlyFailure(targetName) : undefined;
   if (outerRo) {
-    settleCompoundTrace(shell);
     shell.failures.handleStoreFailure('declarationOperand', outerRo, req.builtin);
     return undefined;
   }
@@ -542,7 +503,6 @@ function expandAndCommitCompound(
   const isDeclaration = req.builtin !== undefined;
   const beforeExpandDepth = shell.store.enterCompoundGuard(targetName, false);
   const expanded = shell.expander.expandCompound(req.words, isAssoc, isDeclaration, req.name);
-  if (isDeclaration && shell.options.xtrace) traceCompound(shell, req, expanded.elements);
   shell.store.leaveCompoundGuards(beforeExpandDepth);
   const { outcome, materializedArray } = shell.store.writeCompoundNamed({
     resolvedName: targetName,
@@ -566,32 +526,6 @@ function expandAndCommitCompound(
     return { ok: false, materialized: false };
   }
   return { ok: true, materialized: materializedArray };
-}
-
-/**
- * Prints a declaration's compound operand as `name=('a' ['k']='b')`, each element and subscript quoted, as Bash's
- * trace shows it.
- */
-function traceCompound(shell: Shell, req: CompoundOperandRequest, elements: readonly CompoundElement[]): void {
-  const texts = elements.map((element) => {
-    if (typeof element === 'string') return singleQuote(element);
-    if ('plain' in element) return singleQuote(element.plain);
-    return `[${singleQuote(element.key)}]${element.append ? '+=' : '='}${singleQuote(element.value)}`;
-  });
-  traceLine(shell, `${req.name}${req.append ? '+=' : '='}(${texts.join(' ')})`);
-  settleCompoundTrace(shell);
-}
-
-/**
- * Counts one compound operand of the declaration being traced as expanded, or skipped because it fails before it is
- * expanded, and prints the declaration's trace once none is left, before a failure is reported, as Bash does.
- */
-function settleCompoundTrace(shell: Shell): void {
-  const pending = pendingTraces.get(shell);
-  if (pending && --pending.compounds === 0) {
-    pendingTraces.delete(shell);
-    traceWords(shell, pending.words);
-  }
 }
 
 function executeScalarDeclarationOperand(
