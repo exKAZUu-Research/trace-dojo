@@ -185,6 +185,8 @@ export abstract class ConversionBinder extends LookupBinder {
   ): UserConversion | { ambiguous: UserConversion[] } | undefined {
     const source = expression.type;
     if (source.kind === 'error' || target.kind === 'error' || source.kind === 'void') return undefined;
+    const lifted = this.liftedUserConversion(expression, target, isExplicit);
+    if (lifted !== 'none') return lifted;
     const candidates = this.conversionCandidates(expression, target, isExplicit);
     if (candidates.length === 0) return undefined;
     const preferred = preferCheckedForms(candidates);
@@ -205,6 +207,32 @@ export abstract class ConversionBinder extends LookupBinder {
       return unlifted.length === 1 ? unlifted[0] : { ambiguous: chosen };
     }
     return chosen[0];
+  }
+
+  /**
+   * The user-defined conversion of a nullable value (§10.6.2): the operator chosen between the underlying types,
+   * lifted to the nullable target, or, for an explicit conversion to a non-nullable type, after unwrapping the value;
+   * 'none' for a value of another type.
+   */
+  private liftedUserConversion(
+    expression: BoundExpression,
+    target: Type,
+    isExplicit: boolean
+  ): UserConversion | { ambiguous: UserConversion[] } | undefined | 'none' {
+    const underlying = nullableUnderlying(expression.type);
+    if (!underlying) return 'none';
+    const targetUnderlying = nullableUnderlying(target);
+    const chosen = this.userConversion(
+      { kind: 'compoundOperand', type: underlying, row: expression.row },
+      targetUnderlying ?? target,
+      isExplicit
+    );
+    if (!chosen || 'ambiguous' in chosen) return chosen;
+    const { from, to } = chosen;
+    if (targetUnderlying && isPlainValueType(from) && isPlainValueType(to))
+      return { ...chosen, from: this.nullableOf(from), to: this.nullableOf(to), isLifted: true };
+    // An explicit conversion to a type that holds no null unwraps the value first, as `(T)s.Value` would.
+    return isExplicit && !targetUnderlying ? chosen : undefined;
   }
 
   /**
