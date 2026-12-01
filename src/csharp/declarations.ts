@@ -1204,9 +1204,8 @@ export class DeclarationBinder extends BinderBase {
   ): void {
     method.parameters = this.resolveParameters(member.parameters, context, undefined);
     method.returnType = this.resolveReturnType(member.returnType, context, method);
-    const receiver = member.parameters.findIndex((parameter) => parameter.isThis);
-    if (receiver !== -1)
-      this.checkExtensionReceiver(member.parameters[receiver], method.parameters[receiver].type, method, receiver);
+    for (const [index, parameter] of member.parameters.entries())
+      if (parameter.isThis) this.checkExtensionReceiver(parameter, method.parameters[index].type, method, index);
     if (owner.isStatic && !method.isStatic)
       this.error(member, 'CS0708', `'${member.name}': 静的クラスでインスタンスのメンバーを宣言することはできません`);
   }
