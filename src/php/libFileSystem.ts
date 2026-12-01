@@ -18,6 +18,7 @@ import {
   type Stream,
   takeResourceId,
 } from './streams';
+import { UnsupportedFeatureError } from './unsupported';
 import { PhpArray, type PhpObject, type Value } from './values';
 
 const s = (value: Value): string => value as string;
@@ -398,8 +399,7 @@ function globRegex(name: string, escapes: boolean): RegExp {
   try {
     return new RegExp(`^${source}$`);
   } catch {
-    // A bracket expression that is no valid class, such as the reversed range in `[z-a]`, matches no name in PHP.
-    return /(?!)/;
+    throw new UnsupportedFeatureError('glob の正しくない文字クラス（[z-a] など）');
   }
 }
 
