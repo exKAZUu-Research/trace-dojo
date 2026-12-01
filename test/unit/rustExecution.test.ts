@@ -10275,6 +10275,21 @@ fn main() {
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('Rust range patterns compare float endpoints in the inferred scrutinee type', () => {
+  const valid = rustMain(
+    `let x = 1.0;
+     let hit = match x { 1.00000002..=1.00000001 => true, _ => false };
+     let _: f32 = x;
+     println!("{}", hit);`
+  );
+  expect(executeProgram('rust', valid)).toMatchObject({ kind: 'executed', stdout: 'true\n' });
+  const empty = rustMain('let x = 1.0f32; match x { 1.00000001..1.00000002 => (), _ => () }');
+  expect(executeProgram('rust', empty)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0579') })],
+  });
+});
+
 test('range patterns, #[cfg] on a tuple element, and an operator trait method run', () => {
   const program = `use std::ops::Add;
 fn main() {

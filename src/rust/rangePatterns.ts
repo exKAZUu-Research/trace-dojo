@@ -1,8 +1,8 @@
 import type { Pattern } from './ast';
 import type { Checker } from './checker';
-import { constScalarValue } from './constExpressions';
 import { endValue } from './exhaustiveness';
 import { compileError } from './items';
+import { resolve } from './types';
 
 /** A range pattern runs forwards: `a..=b` with `a <= b` (E0030), and `a..b` with `a < b` (E0579). */
 export function checkRangeOrder(c: Checker, pattern: Extract<Pattern, { kind: 'range' }>): void {
@@ -20,12 +20,11 @@ export function checkRangeOrder(c: Checker, pattern: Extract<Pattern, { kind: 'r
 
 /** The value an end of a range pattern stands for: an integer, a code point, or a float. */
 function rangeEnd(c: Checker, end: Pattern): bigint | number | undefined {
-  if (end.kind === 'lit' && end.expr.kind === 'float') return end.expr.value;
-  // A constant's value (`LO..=HI`) is known before the program runs, as rustc checks it.
-  if (end.kind === 'path' && end.ty) {
-    const value = constScalarValue({ kind: 'path', path: end.path, span: end.span }, c.typeScope(), end.ty);
-    if (typeof value === 'bigint') return value;
-    if (typeof value === 'string') return BigInt(value.codePointAt(0) ?? 0);
+  if (end.kind === 'lit' && end.expr.kind === 'float') {
+    const type = resolve(end.expr.ty!, true);
+    return type.kind === 'float' && type.name === 'f32' ? end.expr.f32 : end.expr.value;
   }
+  const value = c.annotations.constPatterns.get(end);
+  if (typeof value === 'number') return value;
   return endValue(end, c.annotations);
 }

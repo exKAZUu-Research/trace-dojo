@@ -200,7 +200,7 @@ function rangePattern(c: Checker, pattern: Extract<Pattern, { kind: 'range' }>, 
   if (!pattern.inclusive && !pattern.end && pattern.start === undefined) {
     compileError(pattern.span, '範囲のパターンの書き方に誤りがあります。');
   }
-  checkRangeOrder(c, pattern);
+  c.deferCoverage(() => checkRangeOrder(c, pattern));
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Follows rustc checks for slice and array patterns with a rest element.
