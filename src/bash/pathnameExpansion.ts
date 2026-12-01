@@ -38,11 +38,20 @@ export function expandPathname(shell: Shell, pattern: string): string[] {
   return paths.toSorted(compareCollated);
 }
 
-/** The `/`-separated parts of a pattern, where Bash reads successive `**` parts as one, listing each path once. */
+/**
+ * The `/`-separated parts of a pattern, where Bash reads successive `**` parts as one, also across repeated slashes,
+ * listing each path once.
+ */
 function patternParts(shell: Shell, pattern: string): string[] {
   const parts = pattern.split('/');
   if (!shell.options.globstar) return parts;
-  return parts.filter((part, index) => part !== '**' || parts[index - 1] !== '**');
+  const kept: string[] = [];
+  for (const part of parts) {
+    const lastNonEmpty = kept.findLastIndex((keptPart) => keptPart !== '');
+    if (part === '**' && kept[lastNonEmpty] === '**') kept.length = lastNonEmpty + 1;
+    else kept.push(part);
+  }
+  return kept;
 }
 
 function expandPart(shell: Shell, directory: string, part: string, isLast: boolean): string[] {
@@ -73,16 +82,22 @@ function matchesName(shell: Shell, part: string, name: string): boolean {
 /**
  * Whether a pattern part spells out a leading `.`, which a name starting with `.` needs to match: it starts with one,
  * or, as Bash's `extglob_skipname` checks, it starts with an extended group other than `!(...)` one of whose
- * alternatives does.
+ * alternatives does, or with a `?(...)` or `*(...)` group, which may match nothing, followed by a part that does.
  */
 function namesLeadingDot(part: string, extglob: boolean): boolean {
   if (/^(\\)?\./.test(part)) return true;
   if (!extglob || !/^[*+?@]\(/.test(part)) return false;
-  return groupAlternatives(part.slice(2)).some((alternative) => namesLeadingDot(alternative, extglob));
+  const group = readGroup(part.slice(2));
+  if (!group) return false;
+  if (group.alternatives.some((alternative) => namesLeadingDot(alternative, extglob))) return true;
+  return '?*'.includes(part[0]) && namesLeadingDot(part.slice(2 + group.length), extglob);
 }
 
-/** The `|`-separated alternatives of a group whose text after its `(` is `text`, or none when it is not closed. */
-function groupAlternatives(text: string): string[] {
+/**
+ * The `|`-separated alternatives of a group whose text after its `(` is `text`, and the length through its `)`, or
+ * `undefined` when it is not closed.
+ */
+function readGroup(text: string): { alternatives: string[]; length: number } | undefined {
   const alternatives: string[] = [];
   let depth = 0;
   let start = 0;
@@ -94,11 +109,11 @@ function groupAlternatives(text: string): string[] {
       alternatives.push(text.slice(start, index));
       start = index + 1;
     } else if (c === ')') {
-      if (depth === 0) return [...alternatives, text.slice(start, index)];
+      if (depth === 0) return { alternatives: [...alternatives, text.slice(start, index)], length: index + 1 };
       depth--;
     }
   }
-  return [];
+  return undefined;
 }
 
 /**
