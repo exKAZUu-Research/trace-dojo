@@ -107,7 +107,7 @@ function projectionType(solver: TraitSolver, type: Type & { kind: 'adt' }): Type
   if (!projection) return undefined;
   const { trait, name } = projection;
   const self = normalize(shallow(type.args[0]));
-  const traitArgs = type.args.slice(1, 1 + trait.params.length);
+  const traitArgs = type.args.slice(1, 1 + trait.params.length).map((arg) => normalize(shallow(arg)));
   const assocArgs = type.args.slice(1 + trait.params.length);
   if (self.kind === 'var') return literalOperatorOutput(trait, name, self, traitArgs);
   const bounds = boundsOf(self);

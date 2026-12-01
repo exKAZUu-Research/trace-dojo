@@ -125,11 +125,12 @@ export function overloadedOperator(
   traitName: string,
   method: string,
   self: Type,
-  args: Type[],
+  operands: Type[],
   span: Span,
   describe: string
 ): Type {
   const trait = c.program.traitDef(traitName);
+  const args = operands.map((operand) => normalize(shallow(operand)));
   const ref = { trait, args };
   if (c.solver.implements(self, ref) === 'no') {
     compileError(
