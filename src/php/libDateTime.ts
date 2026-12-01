@@ -242,6 +242,8 @@ function applyInterval(moment: Moment, interval: PhpObject, sign: 1 | -1, method
 const pad2 = (value: number): string => `${value < 0 ? '-' : ''}${String(Math.abs(value)).padStart(2, '0')}`;
 
 function formatInterval(object: PhpObject, format: string): string {
+  if (intervalState(object).relative)
+    throw new UnsupportedFeatureError('日付の文字列から作った DateInterval の format');
   const fields = intervalFields(object);
   const days = prop(object, 'days');
   const specifiers: Record<string, () => string> = {
@@ -641,11 +643,7 @@ defineClass({
     },
     {
       signature: 'format(string $format): string',
-      impl: ({ thisObj, args }) => {
-        if (intervalState(thisObj).relative)
-          throw new UnsupportedFeatureError('日付の文字列から作った DateInterval の format');
-        return formatInterval(thisObj, args[0] as string);
-      },
+      impl: ({ thisObj, args }) => formatInterval(thisObj, args[0] as string),
     },
     ...serializationMethods(),
   ],
