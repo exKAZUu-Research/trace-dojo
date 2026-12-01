@@ -1737,19 +1737,29 @@ export abstract class ExpressionBinder extends LambdaBinder {
       this.unsupported(node, 'Add が要素の型を直接受け取らないコレクションへのスプレッド');
       return undefined;
     }
-    const builder = this.library.typeNamed('System.Linq.Internal.CollectionBuilder');
-    const method = builder.methods.find((candidate) => candidate.name === 'AddEach') as MethodSymbol;
     const enumerable = namedType(this.library.typeNamed('System.Collections.Generic.IEnumerable', 1), [elementType]);
+    return this.collectionBuilderCall('AddEach', [this.convert(items, enumerable, node), add], elementType, node.row);
+  }
+
+  /** A call of the library's `CollectionBuilder` helper that fills a collection expression's collection. */
+  private collectionBuilderCall(
+    name: string,
+    args: BoundExpression[],
+    elementType: Type,
+    row: number
+  ): BoundExpression {
+    const builder = this.library.typeNamed('System.Linq.Internal.CollectionBuilder');
+    const method = builder.methods.find((candidate) => candidate.name === name) as MethodSymbol;
     return {
       kind: 'call',
       method,
       receiver: undefined,
-      args: [this.convert(items, enumerable, node), add],
+      args,
       typeArgs: [elementType],
       owner: builder.declaredType,
       isVirtual: false,
       type: VOID_TYPE,
-      row: node.row,
+      row,
     };
   }
 
@@ -1759,21 +1769,14 @@ export abstract class ExpressionBinder extends LambdaBinder {
     elementType: Type,
     position: Position
   ): BoundExpression {
-    const builder = this.library.typeNamed('System.Linq.Internal.CollectionBuilder');
-    const method = builder.methods.find((candidate) => candidate.name === 'AddAll') as MethodSymbol;
     const enumerable = namedType(this.library.typeNamed('System.Collections.Generic.IEnumerable', 1), [elementType]);
     const target = namedType(this.library.typeNamed('System.Collections.Generic.ICollection', 1), [elementType]);
-    return {
-      kind: 'call',
-      method,
-      receiver: undefined,
-      args: [this.convert(collection, target, position), this.convert(items, enumerable, position)],
-      typeArgs: [elementType],
-      owner: builder.declaredType,
-      isVirtual: false,
-      type: VOID_TYPE,
-      row: position.row,
-    };
+    return this.collectionBuilderCall(
+      'AddAll',
+      [this.convert(collection, target, position), this.convert(items, enumerable, position)],
+      elementType,
+      position.row
+    );
   }
 
   /**
