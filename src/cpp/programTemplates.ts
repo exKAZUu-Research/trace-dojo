@@ -416,10 +416,10 @@ export class Deduction {
   }
 
   private matchInstance(pattern: Extract<Pattern, { kind: 'instance' }>, type: Type): boolean {
-    if (type.kind !== 'class') return false;
     const template = this.compiler.templateOfName(pattern.name);
     if (template instanceof Object && (template as ClassTemplateInfo).kind === 'alias')
       return this.matchAlias(pattern, template as ClassTemplateInfo, type);
+    if (type.kind !== 'class') return false;
     // A derived class's base that is an instance of the template matches too.
     for (let cls: ClassInfo | undefined = type.cls; cls; cls = cls.base) {
       const args = this.compiler.instanceArguments(cls, template);
@@ -451,7 +451,7 @@ export class Deduction {
     for (const [index, parameter] of alias.parameters.entries()) {
       const name = parameter.name ?? '';
       const argPattern = pattern.args[index];
-      if (!argPattern) return parameter.isPack === true;
+      if (!argPattern) return parameter.isPack === true || parameter.defaultValue !== undefined;
       if (parameter.isPack) {
         const packName = this.trailingPack(pattern.args.slice(index));
         return packName === undefined || this.bindPack(packName, inner.packs.get(name) ?? []);
@@ -459,7 +459,7 @@ export class Deduction {
       if (argPattern.kind === 'valueName') {
         const value = inner.values.get(name);
         if (value === undefined || !this.bindValue(argPattern.name, value)) return false;
-      } else if (argPattern.kind !== 'nondeduced') {
+      } else if (argPattern.kind !== 'nondeduced' && parameter.kind !== 'value') {
         const argument = inner.types.get(name);
         if (!argument || !this.match(argPattern, argument)) return false;
       }

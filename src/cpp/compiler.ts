@@ -3139,13 +3139,16 @@ export class Compiler extends CoroutineCompiler {
         else complete = false;
       }
       if (!complete) continue;
-      const constrained = spec.constraints.length > 0 || spec.parameters.some((parameter) => parameter.constraint);
       const template = {
         ...info,
         parameters: spec.parameters,
         enclosing: spec.enclosing,
         constraints: spec.constraints,
       };
+      // Deduction skips the arguments it cannot deduce from (`std::string`, `std::void_t<typename T::type>`), so the
+      // specialization matches only when its arguments, substituted, are the instance's (C++20 [temp.spec.partial.match]).
+      if (!this.substitutesTo(template, bindings, list, key)) continue;
+      const constrained = spec.constraints.length > 0 || spec.parameters.some((parameter) => parameter.constraint);
       if (constrained && !this.satisfies(template, bindings)) continue;
       const score = specificity(list);
       const pattern = positionalText(list.text, spec.parameters);
@@ -3165,6 +3168,15 @@ export class Compiler extends CoroutineCompiler {
       if (!best || score > best.score) best = { spec, bindings, score, pattern, constrained };
     }
     return best;
+  }
+
+  private substitutesTo(template: ProgramTemplate, bindings: TemplateBindings, list: Syntax, key: string): boolean {
+    try {
+      return argumentsKey(this.inTemplate(template, bindings, () => this.templateArguments(list))) === key;
+    } catch (error) {
+      if (!isSubstitutionFailure(error)) throw error;
+      return false;
+    }
   }
 
   /** Defines a class template's member that the program defines outside the class, for one instance. */
