@@ -9986,6 +9986,20 @@ fn size(_: Option<Obj<'static>>) -> impl std::fmt::Debug + use<> { 1 }`
   }
 });
 
+test('type alias defaults use the alias lifetime while written arguments keep the caller lifetime', () => {
+  const program = `type Obj<'a, T = Box<dyn std::fmt::Debug + 'a>, U = T> = (fn(&'a ()), T, U);
+fn size(_: Option<Obj<'_>>) -> impl std::fmt::Debug + use<> { 1 }
+fn explicit<'a>(_: Obj<'_, Box<dyn std::fmt::Debug + 'a>>) -> impl std::fmt::Debug + use<'a> { 1 }
+fn main() {}`;
+  for (const alias of ["Obj<'_>", 'Obj']) {
+    expect(executeProgram('rust', program.replace("Option<Obj<'_>>", `Option<${alias}>`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ row: 1, message: expect.stringContaining('use<...>') })],
+    });
+  }
+  expect(executeProgram('rust', program.replace("Option<Obj<'_>>", "Option<Obj<'static>>")).kind).toBe('executed');
+});
+
 test('an abstract associated type substitutes its own arguments into its result bounds', () => {
   const program = rustMain(
     '',

@@ -1519,15 +1519,15 @@ function lowerLocalTypeName(path: PathAst, scope: TypeScope): Type | undefined {
 
 function lowerAliasPath(path: PathAst, binding: TypeBinding & { kind: 'alias' }, written: Type[]): Type {
   // Resolving the alias lowers its parameters' defaults, which fill the arguments left out.
-  binding.resolve();
-  const args = withDefaults(binding.params, written);
+  const body = binding.resolve();
+  const named = path.segments.at(-1)?.lifetimes ?? [];
+  const lifetimes = new Map(binding.lifetimes.map((name, index) => [name, named[index]]));
+  const instantiate = (type: Type): Type => (lifetimes.size > 0 ? renameAliasLifetimes(type, lifetimes) : type);
+  const args = withDefaults(binding.params, written, instantiate);
   if (args.length !== binding.params.length) {
     compileError(path.span, `${path.segments.at(-1)!.name} には型引数を ${binding.params.length} 個書いてください。`);
   }
-  const named = path.segments.at(-1)?.lifetimes ?? [];
-  const lifetimes = new Map(binding.lifetimes.map((name, index) => [name, named[index]]));
-  const template = lifetimes.size > 0 ? renameAliasLifetimes(binding.resolve(), lifetimes) : binding.resolve();
-  const type = substitute(template, new Map(binding.params.map((param, index) => [param, args[index]])));
+  const type = substitute(instantiate(body), new Map(binding.params.map((param, index) => [param, args[index]])));
   if (type.kind === 'adt' && type.def.builtin === 'Iter' && !type.lifetimes?.length) {
     const inherited = args.flatMap((arg) =>
       arg.kind === 'adt' && arg.def.builtin === 'Iter' ? (arg.lifetimes ?? []) : []
