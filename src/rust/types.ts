@@ -248,7 +248,7 @@ export interface AdtDef {
   isUnion?: boolean;
   /** A struct with `#[repr(C)]`, whose fields stay in declaration order. */
   isReprC?: boolean;
-  /** A struct with `#[repr(transparent)]`, which may have one field with a size. */
+  /** A struct or single-variant enum with `#[repr(transparent)]`. */
   isReprTransparent?: boolean;
   /** A `#[repr]` that changes the layout in a way this environment does not compute (`packed`, an enum's `i16`). */
   reprAdjustsLayout?: boolean;

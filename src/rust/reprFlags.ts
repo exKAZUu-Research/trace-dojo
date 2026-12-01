@@ -14,22 +14,19 @@ export function reprFlags(
   const tagged = kind === 'enum' && hints?.some((hint) => hint === 'C' || /^[iu](?:8|16|32|64|128|size)$/.test(hint));
   return {
     isReprC: kind === 'struct' ? hints?.includes('C') : undefined,
-    isReprTransparent: kind === 'struct' ? hints?.includes('transparent') : undefined,
+    isReprTransparent: hints?.includes('transparent'),
     reprAdjustsLayout: tagged || hints?.some((hint) => hint === 'packed' || hint === 'align'),
   };
 }
 
-/**
- * Requires a `#[repr(transparent)]` struct to have at most one field with a size or an alignment (E0690), judged by
- * the field types' layouts: a program's own unit struct and `[u8; 0]` have neither, and a type parameter may have both.
- */
 export function checkTransparentFields(def: AdtDef): void {
   if (!def.isReprTransparent) return;
   const nontrivial = (def.variants[0]?.fields ?? []).filter((field) => !isTrivial(field.type));
   if (nontrivial.length > 1) {
+    const owner = def.kind === 'enum' ? '列挙子' : '構造体';
     compileError(
       def.span,
-      '#[repr(transparent)] の構造体には、大きさのあるフィールドを一つだけ書いてください（E0690）。'
+      `#[repr(transparent)] の${owner}には、サイズが 0 でないかアラインメントが 1 より大きいフィールドを二つ以上は書けません（E0690）。`
     );
   }
 }
