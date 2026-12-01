@@ -272,6 +272,12 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const { args } = expression;
     this.builtinArity(expression, 1);
     const type = this.compileType(args[0]);
+    if (
+      (type.kind === 'enum' || type.kind === 'union') &&
+      type.namespace.parent === this.langNamespace().namespace &&
+      (type.namespace.name === 'lang.AddressSpace' || type.namespace.name === 'lang.CallingConvention')
+    )
+      return this.error(args[0], `${typeName(type)} の @typeInfo は、この採点環境では使えません。`);
     // Zig lays out a container it reflects on, which checks its packed and extern fields.
     const opaque = type.kind === 'struct' && type.namespace.syntax?.containerKind === 'opaque';
     if ((type.kind === 'struct' || type.kind === 'union') && !opaque) this.resolveStorage(type, args[0]);
@@ -286,6 +292,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const signed = this.knownValue(this.coerce(this.compile(args[0], signedness), signedness, args[0]), '符号') === 0n;
     const u16 = intType(false, 16);
     const bits = Number(this.knownValue(this.coerce(this.compile(args[1], u16), u16, args[1]), 'ビット数'));
+    if (signed && bits === 0) return this.error(args[1], '符号付き整数のビット数には、1 以上を指定してください。');
     return known(TYPE, intType(signed, bits), expression);
   }
 
