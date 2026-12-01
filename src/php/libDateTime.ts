@@ -670,38 +670,53 @@ function intervalFromCopy(copy: IntervalCopy): PhpObject {
   return interval;
 }
 
-/** The dates a period yields, in order, made as the iteration reaches them. */
-function periodDates(period: PeriodState): Moment[] {
-  const dates: Moment[] = [];
-  let current = period.start;
-  if (!period.includeStart) current = advance(current, period.interval);
-  for (;;) {
-    if (period.end) {
-      const order = compareMoments(current, period.end);
-      if (order > 0 || (order === 0 && !period.includeEnd)) break;
-    } else if (dates.length >= period.recurrences) break;
-    dates.push(current);
-    current = advance(current, period.interval);
-  }
-  return dates;
-}
-
 /** An InternalIterator over a period's dates, which makes each DateTime object when the iteration reaches it. */
 function periodIterator(owner: PhpObject, exposed: boolean): PhpObject {
   const period = periodOf(owner);
-  const dates = periodDates(period);
+  const dates = new PeriodDates(period);
   return internalIterator(
     owner,
     {
-      count: () => dates.length,
+      has: (position) => dates.at(position) !== undefined,
       at: (position) => {
-        if (position >= dates.length) return;
-        period.current = advance(dates[position], period.interval);
-        return newDateObject(period.startClass, { ...dates[position] });
+        const date = dates.at(position);
+        if (!date) return;
+        period.current = advance(date, period.interval);
+        return newDateObject(period.startClass, { ...date });
       },
     },
     exposed
   );
+}
+
+/** The dates a period yields, in order, each made and paid for when the iteration first reaches it. */
+class PeriodDates {
+  private readonly dates: Moment[] = [];
+  private next: Moment;
+  private finished = false;
+
+  constructor(private readonly period: PeriodState) {
+    this.next = period.includeStart ? period.start : advance(period.start, period.interval);
+  }
+
+  at(position: number): Moment | undefined {
+    while (this.dates.length <= position && !this.finished) this.extend();
+    return this.dates[position];
+  }
+
+  private extend(): void {
+    rt().spend();
+    const { period } = this;
+    if (period.end) {
+      const order = compareMoments(this.next, period.end);
+      this.finished = order > 0 || (order === 0 && !period.includeEnd);
+    } else {
+      this.finished = this.dates.length >= period.recurrences;
+    }
+    if (this.finished) return;
+    this.dates.push(this.next);
+    this.next = advance(this.next, period.interval);
+  }
 }
 
 class PeriodHolder {
@@ -741,7 +756,7 @@ class PeriodHolder {
 
 defineClass({
   name: 'DatePeriod',
-  interfaces: ['IteratorAggregate'],
+  interfaces: ['IteratorAggregate', 'Traversable'],
   consts: { EXCLUDE_START_DATE, INCLUDE_END_DATE },
   methods: [
     {

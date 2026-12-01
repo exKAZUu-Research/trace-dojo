@@ -19,7 +19,7 @@ export function innerIteratorOf(object: PhpObject): InnerIterator {
 
 /** The elements an InternalIterator walks, read afresh at each step. */
 interface IteratorSource {
-  count(): number;
+  has(position: number): boolean;
   at(position: number): Value | undefined;
 }
 
@@ -39,7 +39,11 @@ class LiveIteratorState {
 }
 
 export function liveArrayIterator(owner: PhpObject, values: () => Value[], exposed = false): PhpObject {
-  return internalIterator(owner, { count: () => values().length, at: (position) => values()[position] }, exposed);
+  return internalIterator(
+    owner,
+    { has: (position) => position < values().length, at: (position) => values()[position] },
+    exposed
+  );
 }
 
 /** An InternalIterator whose elements `source` makes when the iteration reaches them. */
@@ -79,7 +83,7 @@ defineClass({
     },
     {
       signature: 'valid(): bool',
-      impl: ({ thisObj }) => liveState(thisObj).position < liveState(thisObj).source.count(),
+      impl: ({ thisObj }) => liveState(thisObj).source.has(liveState(thisObj).position),
     },
     {
       signature: 'rewind(): void',
