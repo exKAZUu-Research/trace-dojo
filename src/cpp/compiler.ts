@@ -2128,11 +2128,23 @@ export class Compiler extends CoroutineCompiler {
     if (!resolved.fn.native && resolved.fn.access === 'private')
       this.error(row, `${base.name} のコンストラクタは private です。`);
     const runs = this.callArguments(resolved.fn, this.convertArguments(resolved, args), row);
+    // `: Base()` value-initializes, which zero-initializes a base whose default constructor is defaulted.
+    const zeroes = initializer !== undefined && args.length === 0 && resolved.fn.isDefaulted === true;
     return this.fullExpression<undefined>((frame) =>
       holdAll<undefined>(frame, runs, (values) => {
         const self = receiver(frame);
-        (self.read() as CObject).cls = base;
-        invoke(frame, resolved.fn, values, self, row, true);
+        const object = self.read() as CObject;
+        object.cls = base;
+        const zeroInitialized = object.zeroInitialized;
+        if (zeroes && !zeroInitialized) {
+          zeroMembers(frame.runtime, base, object);
+          object.zeroInitialized = true;
+        }
+        try {
+          invoke(frame, resolved.fn, values, self, row, true);
+        } finally {
+          object.zeroInitialized = zeroInitialized;
+        }
         return;
       })
     );

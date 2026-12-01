@@ -3128,7 +3128,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   private constructArguments(cls: ClassInfo, args: Expr[], row: number, isBraced: boolean): Expr {
     if (!cls.isComplete && cls.library) return this.error(row, `クラス ${cls.name} はまだ定義されていません。`);
-    if (args.length === 0 && cls.library?.defaultInitializer) return this.defaultConstructed(cls, row, true);
+    if (args.length === 0 && (!cls.library || cls.library.defaultInitializer))
+      return this.defaultConstructed(cls, row, true);
     const list = args.length === 1 ? args[0].braced : undefined;
     if (list && cls.library) {
       const initialize = cls.library.listInitializer;
@@ -3158,7 +3159,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return this.copyObject(source, cls);
     }
     if (cls.constructors.length === 0 && !cls.library) {
-      if (args.length === 0) return this.defaultConstructed(cls, row, true);
       const aggregate = this.parenthesizedAggregate(cls, args, row);
       if (aggregate) return aggregate;
       return this.error(
