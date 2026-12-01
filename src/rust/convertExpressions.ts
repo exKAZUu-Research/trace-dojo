@@ -274,17 +274,26 @@ export abstract class ExpressionConverter extends MacroConverter {
         return awaitLoop(this.expr(node.namedChildren.find((child) => !isComment(child)) as Node), span);
       }
       case 'macro_invocation': {
-        if (this.isUserMacro(node)) return { ...this.userMacroExpr(node), span };
-        return this.literalMacro(node) ?? { kind: 'macro', macro: this.macro(node), span };
+        return this.macroInvocation(node, span);
       }
       case 'attributed_expression': {
-        // Attributes may stand on a statement and on the elements of a list, but on no other expression.
-        return syntaxError(span, '式に付けた属性は、不安定な機能なので使えません（E0658）。');
+        return this.rejectRequiredExpressionAttribute(node, span);
       }
       default: {
         return this.operatorExpr(node, span);
       }
     }
+  }
+
+  private macroInvocation(node: Node, span: Span): Expr {
+    if (this.isUserMacro(node)) return { ...this.userMacroExpr(node), span };
+    return this.literalMacro(node) ?? { kind: 'macro', macro: this.macro(node), span };
+  }
+
+  private rejectRequiredExpressionAttribute(node: Node, span: Span): never {
+    const { attributes } = splitAttributes(node);
+    if (!this.attributes.read(attributes)) unavailable(span, '必要な式を cfg で取り除くこと');
+    return syntaxError(span, '式に付けた属性は、不安定な機能なので使えません（E0658）。');
   }
 
   private specialBlock(node: Node, span: Span): Expr {
@@ -494,7 +503,7 @@ export abstract class ExpressionConverter extends MacroConverter {
         const operands = node.namedChildren.filter((child) => child.id !== length?.id && !isComment(child));
         const elems = this.listElements(operands);
         if (length) {
-          if (!elems[0]) syntaxError(this.span(operands[0] ?? node), '配列で繰り返す式は cfg で取り除けません。');
+          if (!elems[0]) unavailable(this.span(operands[0] ?? node), '配列で繰り返す式を cfg で取り除くこと');
           return { kind: 'arrayRepeat', value: this.expr(elems[0]), count: this.expr(length), span };
         }
         return { kind: 'array', elems: elems.map((child) => this.expr(child)), span };

@@ -9888,7 +9888,12 @@ test('reports a removed repeat operand but allows cfg to remove a listed array e
 }`;
   expect(executeProgram('rust', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [expect.objectContaining({ row: 2, message: expect.stringContaining('cfg') })],
+    diagnostics: [expect.objectContaining({ row: 2, message: expect.stringContaining('この採点環境では使えません') })],
+  });
+  const required = rustMain('    let _x = 1 + (#[cfg(any())] 2);');
+  expect(executeProgram('rust', required)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 1, message: expect.stringContaining('この採点環境では使えません') })],
   });
   expect(executeProgram('rust', program.replace('1u8; 4', '1u8, 4'))).toMatchObject({
     kind: 'executed',
