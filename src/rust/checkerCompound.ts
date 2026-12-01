@@ -4,9 +4,16 @@ import { isIntegral, numericOperand } from './checkerOperators';
 import { isPlaceExpr, requireMutablePlace } from './checkerPlaces';
 import { normalize } from './infer';
 import { compileError } from './items';
-import { BINARY_TRAITS, isOverloadable, literalSelf, overloadedOperator } from './operatorImpls';
+import {
+  BINARY_TRAITS,
+  isOverloadable,
+  isStringAddition,
+  literalSelf,
+  overloadedOperator,
+  stringAddition,
+} from './operatorImpls';
 import { rejectReferenceCastWrite } from './referenceCasting';
-import { REF_STR, resolve, shallow, type Type, typeToString, UNIT } from './types';
+import { resolve, shallow, type Type, typeToString, UNIT } from './types';
 
 function overloadedCompound(
   c: Checker,
@@ -29,11 +36,9 @@ export function checkCompoundAssign(c: Checker, expr: Extract<Expr, { kind: 'com
   // A target not known yet (a closure's parameter) picks the operator once its type is known, as `a + b` does: even a
   // number on the right may go to a program's impl (`impl AddAssign<i64> for P`).
   const unknown = t.kind === 'var' && !t.v.literal;
-  const early = unknown ? c.expr(expr.value, undefined) : undefined;
+  const early = unknown || isStringAddition(expr.op, t) ? c.expr(expr.value, undefined) : undefined;
   if (early) {
     c.deferredChecks.push(() => deferredCompound(c, expr, targetType, early));
-  } else if (expr.op === '+' && t.kind === 'adt' && t.def.builtin === 'String') {
-    c.coerceExpr(expr.value, REF_STR);
   } else {
     const shift = expr.op === '<<' || expr.op === '>>';
     const value = c.expr(expr.value, shift || isOverloadable(t) ? undefined : t);
@@ -76,7 +81,7 @@ function deferredCompound(
   if (known.kind === 'var' && !known.v.literal) {
     compileError(expr.span, `型が決まりません（${typeToString(resolve(target))} の型を書いてください）。`);
   }
-  if (expr.op === '+' && known.kind === 'adt' && known.def.builtin === 'String') c.coerce(expr.value, value, REF_STR);
+  if (isStringAddition(expr.op, known)) stringAddition(c, expr, known, value);
   else if (isOverloadable(known) || isOverloadable(numericOperand(value))) overloadedCompound(c, expr, target, value);
   else if (expr.op === '<<' || expr.op === '>>') checkShiftCompound(expr, target, value);
   else {

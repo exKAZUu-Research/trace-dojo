@@ -22,8 +22,10 @@ import {
   F64,
   hasVars,
   intType,
+  REF_STR,
   resolve,
   sameTraitInputs,
+  sameType,
   shallow,
   substitute,
   type TraitDef,
@@ -204,14 +206,20 @@ function operatorOutput(builtin: string, self: Type, args: Type[]): Type | undef
   // An untyped number on the left takes the type of the number on the right (`Add::add(2, x)`), but a shift does not.
   const right = args[0] && primitiveOperand(args[0]);
   if (right && untypedNumber(self, right) && builtin !== 'Shl' && builtin !== 'Shr') return right;
+  if (builtin === 'Add' && self.kind === 'adt' && self.def.builtin === 'String') {
+    return args[0] && sameType(args[0], REF_STR) ? self : undefined;
+  }
+  return defaultLiteralOutput(builtin, self, args[0]);
+}
+
+function defaultLiteralOutput(builtin: string, self: Type, right: Type | undefined): Type | undefined {
   // Two untyped numbers of one kind (`Add::add(4, 1)`), or one of a unary operator (`Neg::neg(5)`), select no impl, so
   // they fall back to `i32` or `f64` before the result meets the type expected of it, as rustc's fallback does.
   const lhs = normalize(shallow(self));
   const unary = builtin === 'Neg' || builtin === 'Not';
-  if (lhs.kind === 'var' && lhs.v.literal && (unary || (args[0] && literalKind(args[0]) === lhs.v.literal))) {
+  if (lhs.kind === 'var' && lhs.v.literal && (unary || (right && literalKind(right) === lhs.v.literal))) {
     return lhs.v.literal === 'int' ? intType('i32') : F64;
   }
-  if (builtin === 'Add' && self.kind === 'adt' && self.def.builtin === 'String') return self;
   return undefined;
 }
 

@@ -6,11 +6,18 @@ import { collectionKeyTraits } from './collectionBounds';
 import { normalize } from './infer';
 import { compileError } from './items';
 import { derefOnce } from './methods';
-import { BINARY_TRAITS, isOverloadable, literalSelf, overloadedOperator } from './operatorImpls';
+import {
+  BINARY_TRAITS,
+  isOverloadable,
+  isStringAddition,
+  literalSelf,
+  overloadedOperator,
+  stringAddition,
+} from './operatorImpls';
 import { isRawPointer } from './pointerCoercions';
 import { rejectReferenceCastWrite } from './referenceCasting';
 import { uncomparedStdType } from './traitBuiltins';
-import { BOOL, freshVar, intType, ref, REF_STR, resolve, shallow, type Type, typeToString, UNIT } from './types';
+import { BOOL, freshVar, intType, ref, resolve, shallow, type Type, typeToString, UNIT } from './types';
 
 /**
  * Gives each pending operator its result type once its operands' types are known: rustc waits while the left one is
@@ -69,6 +76,7 @@ function overloadedOutput(
 ): Type | undefined {
   const traits = BINARY_TRAITS[expr.op];
   if (!traits) return undefined;
+  if (isStringAddition(expr.op, left)) return stringAddition(c, expr, left, right);
   const set = setOperation(c, expr, left, right);
   if (set) return set;
   const lhs = numericOperand(left);
@@ -80,7 +88,6 @@ function overloadedOutput(
 function settledOutput(c: Checker, expr: Extract<Expr, { kind: 'binary' }>, l: Type, r: Type): Type | undefined {
   const bitwise = expr.op === '&' || expr.op === '|' || expr.op === '^';
   if (expr.op === '<<' || expr.op === '>>') return isIntegral(l) && isIntegral(r) ? l : undefined;
-  if (expr.op === '+' && l.kind === 'adt' && l.def.builtin === 'String' && isStrLike(r)) return l;
   if (bitwise && l.kind === 'bool' && c.unifier.tryUnify(l, r)) return l;
   return isArithmeticOperand(l) && !(bitwise && l.kind === 'float') && c.unifier.tryUnify(l, r) ? l : undefined;
 }
@@ -150,19 +157,16 @@ export function checkBinary(c: Checker, expr: Extract<Expr, { kind: 'binary' }>,
   if (left.kind === 'var' && !left.v.literal) {
     return pendingBinary(c, expr, leftType, c.expr(expr.right, undefined));
   }
-  if (op === '+' && left.kind === 'adt' && left.def.builtin === 'String') {
-    c.coerceExpr(expr.right, REF_STR);
-    return left;
-  }
   if (op === '+' && (left.kind === 'str' || (normalize(shallow(leftType)).kind === 'ref' && isStrLike(leftType)))) {
     compileError(
       expr.opSpan,
       '&str どうしは + でつなげません（String::from("...") + "..." や format! を使ってください）。'
     );
   }
-  if (isOverloadable(left)) {
+  const stringAdd = isStringAddition(op, left);
+  if (isOverloadable(left) || stringAdd) {
     const rightType = c.expr(expr.right, undefined);
-    if (unknownRightOperand(rightType) && setOperand(leftType, op)) {
+    if (unknownRightOperand(rightType) && (stringAdd || setOperand(leftType, op))) {
       return pendingBinary(c, expr, leftType, rightType);
     }
     return overloadedOutput(c, expr, leftType, rightType)!;

@@ -9,6 +9,7 @@ import {
   F64,
   INT_NAMES,
   intType,
+  REF_STR,
   resolve,
   sameTraitInputs,
   sameType,
@@ -31,6 +32,28 @@ export const BINARY_TRAITS: Record<string, [string, string]> = {
   '<<': ['Shl', 'shl'],
   '>>': ['Shr', 'shr'],
 };
+
+export function isStringAddition(op: string, left: Type): boolean {
+  const type = normalize(shallow(left));
+  return op === '+' && type.kind === 'adt' && type.def.builtin === 'String';
+}
+
+export function stringAddition(
+  c: Checker,
+  expr: Extract<Expr, { kind: 'binary' | 'compoundAssign' }>,
+  left: Type,
+  right: Type
+): Type {
+  const assign = expr.kind === 'compoundAssign';
+  const trait = assign ? 'AddAssign' : 'Add';
+  const ref = { trait: c.program.traitDef(trait), args: [right] };
+  if (isOverloadable(right) && c.solver.implements(left, ref) !== 'no') {
+    const method = assign ? 'add_assign' : 'add';
+    return overloadedOperator(c, expr, trait, method, left, [right], expr.span, assign ? '+=' : '+');
+  }
+  c.coerce(assign ? expr.value : expr.right, right, REF_STR);
+  return assign ? UNIT : left;
+}
 
 /** Whether an operand's type is one whose operators an impl of an operator trait gives, not the language. */
 export function isOverloadable(type: Type): boolean {
