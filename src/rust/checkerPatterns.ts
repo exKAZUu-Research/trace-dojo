@@ -452,17 +452,20 @@ function refPattern(
   }
   const target = t.target;
   checkPatternPart(c, pattern.pattern, target, 'move');
-  c.deferredChecks.push(() => {
-    // A `ref` or `ref mut` binding borrows what it matches, which moves nothing out of the reference.
-    const moved = patternBindingParts(pattern.pattern, c.annotations).filter((part) => !part.throughRef);
-    for (const { local } of moved) {
-      if (local.mode !== 'move' || c.solver.isCopy(resolve(local.type, true))) continue;
-      c.patternMoves.push({
-        span: local.span,
-        message: `& のパターンで取り出すと値が動くので、${typeToString(resolve(local.type))} には使えません（& を外してください）。`,
-      });
+  c.deferredChecks.push(() => checkReferenceBindings(c, pattern));
+}
+
+function checkReferenceBindings(c: Checker, pattern: Extract<Pattern, { kind: 'ref' }>): void {
+  for (const { local, throughRef } of patternBindingParts(pattern.pattern, c.annotations)) {
+    if (!pattern.mutable && local.patternRef === 'refMut') {
+      compileError(local.span, '共有参照の中の値を可変参照として借りられません（E0596）。');
     }
-  });
+    if (throughRef || local.mode !== 'move' || c.solver.isCopy(resolve(local.type, true))) continue;
+    c.patternMoves.push({
+      span: local.span,
+      message: `& のパターンで取り出すと値が動くので、${typeToString(resolve(local.type))} には使えません（& を外してください）。`,
+    });
+  }
 }
 
 function orPattern(c: Checker, pattern: Extract<Pattern, { kind: 'or' }>, type: Type, mode: LocalVar['mode']): void {

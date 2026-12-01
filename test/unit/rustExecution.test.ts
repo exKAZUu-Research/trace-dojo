@@ -4401,6 +4401,20 @@ test('whole-array writes through mutable rest bindings replace the backing eleme
   });
 });
 
+test('reference patterns require mutable access to bind a field by mutable reference', () => {
+  for (const signature of ['&ref mut n: &i32', '&(ref mut n,): &(i32,)', '&(n,): &&mut (i32,)']) {
+    expect(executeProgram('rust', rustMain('', `fn inspect(${signature}) {}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0596') })],
+    });
+  }
+  const program = rustMain(
+    'let mut value = (1,); bump(&mut value); println!("{}", value.0);',
+    'fn bump(&mut (ref mut n,): &mut (i32,)) { *n += 1; }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+});
+
 test('byte-string literal patterns cover empty and nonempty Rust byte arrays', () => {
   const program = rustMain(
     String.raw`let empty: &[u8; 0] = b"";
