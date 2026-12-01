@@ -1,7 +1,7 @@
 import type { Expr, FormatArgs, FormatPiece, MacroCall, Span } from './ast';
 import { stringByteLength, stringCapacity, StringGrowth } from './capacity';
 import type { Compiler, Eval, PlaceEval } from './compiler';
-import { derefAll, evaluateValues, stringish, withEvaluatedValues } from './compilerCommon';
+import { derefAll, dropEvaluated, evaluateValues, stringish, withEvaluatedValues } from './compilerCommon';
 import { compilePatternInput, takesWhole } from './compilerPatterns';
 import { borrowedOperand } from './compilerTemporaries';
 import type { WriteChunk } from './debugText';
@@ -12,7 +12,7 @@ import { allocVecElements } from './natives/capacityNatives';
 import { appendByteValues, writeTarget, writeToStream, writtenType } from './natives/io';
 import { sizeOf } from './natives/layout';
 import { dynHeld } from './natives/strings';
-import { cloneValue, valuesEqual } from './ops';
+import { cloneValue, valuesEqual, withPartialClone } from './ops';
 import { FmtFailure, type Frame, RustPanic, UnsupportedAtRun, writtenText } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { outputStream, resolve, shallow, type Type, typeToString } from './types';
@@ -398,15 +398,28 @@ function vecRepeatMacro(c: Compiler, macro: Macro<'vecRepeat'>, span: Span): Eva
     withEvaluatedValues(frame, operands, ([item, n]) => {
       const { runtime } = frame;
       const type = elemType(frame);
-      const length = allocVecElements({ runtime, span }, 0, n as bigint, sizeOf(type));
-      runtime.spend(Math.ceil(length / 16));
-      const items: Value[] = [];
-      return runtime.withRoots([items], () => {
-        for (let index = 1; index < length; index++) items.push(cloneValue(type, item));
-        if (length > 0) items.push(item);
-        return items;
-      });
+      return withPartialClone(
+        () => type,
+        false,
+        (items) => {
+          try {
+            const length = allocVecElements({ runtime, span }, 0, n as bigint, sizeOf(type));
+            runtime.spend(Math.ceil(length / 16));
+            fillRepeatedVec(items, item, type, length);
+          } catch (error) {
+            dropEvaluated(frame, error, { values: [item] }, [{ index: 0, read: value }]);
+            throw error;
+          }
+          if (items.length === 0) runtime.dropper?.drop(item, type);
+          return items;
+        }
+      );
     });
+}
+
+function fillRepeatedVec(items: Value[], seed: Value, type: Type, length: number): void {
+  for (let index = 1; index < length; index++) items.push(cloneValue(type, seed));
+  if (length > 0) items.push(seed);
 }
 
 function dbgMacro(c: Compiler, macro: Macro<'dbg'>, span: Span): Eval {

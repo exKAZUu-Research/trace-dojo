@@ -4278,6 +4278,38 @@ test('checks Rust const array overwrites and zero-length drops', () => {
   expect(executeProgram('rust', valid)).toMatchObject({ kind: 'executed', stdout: '0 0\n' });
 });
 
+test('a panicking vec! repeat releases its seed followed by the completed clones', () => {
+  const program = rustMain(
+    `let _ = std::thread::spawn(|| { let _v = vec![D(0, Cell::new(0)); 4]; }).join();`,
+    `use std::cell::Cell;
+     struct D(usize, Cell<usize>);
+     impl Clone for D {
+         fn clone(&self) -> Self {
+             let n = self.1.get() + 1;
+             self.1.set(n);
+             if n == 3 { panic!("third clone"); }
+             D(n, Cell::new(0))
+         }
+     }
+     impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'drop 0\ndrop 1\ndrop 2\n' });
+});
+
+test('empty Rust vec! repeats release the seed before evaluating the next expression', () => {
+  const program = rustMain(
+    `let shared = Rc::new(1);
+     let _ = (vec![shared.clone(); 0], println!("{}", Rc::strong_count(&shared)));
+     let _empty = vec![const { D(7) }; 0];
+     let _array: [D; 0] = [const { D(8) }; 0];
+     println!("end");`,
+    `use std::rc::Rc;
+     #[derive(Clone)] struct D(i32);
+     impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\ndrop 7\nend\n' });
+});
+
 test('drops an ordinary empty-array repeat operand before evaluating the next tuple element', () => {
   const program = rustMain(
     `let pair = ([make(1); 0], make(2));
