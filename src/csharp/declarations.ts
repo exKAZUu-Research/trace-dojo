@@ -4,6 +4,7 @@ import type {
   AttributeNode,
   CompilationUnit,
   ConstraintClause,
+  DestructorDeclaration,
   EventAccessorDeclaration,
   EventFieldDeclaration,
   Expression,
@@ -12,6 +13,7 @@ import type {
   IndexerDeclaration,
   MemberDeclaration,
   MethodDeclaration,
+  Modifier,
   Modifiers,
   NamespaceDeclaration,
   Parameter,
@@ -386,7 +388,39 @@ export class DeclarationBinder extends BinderBase {
     return true;
   }
 
+  /**
+   * Reports the modifiers that the kind of a member may not have, which other kinds may (CS0106, CS0267, CS1519), and
+   * drops them, so that the member's other checks do not take it as having them.
+   */
+  private dropInvalidModifiers(member: Exclude<MemberDeclaration, DestructorDeclaration>): void {
+    const kind = member.kind === 'field' && member.modifiers.set.has('const') ? 'const' : member.kind;
+    // An extension property's accessors report `required` once for the property.
+    const isExtensionAccessor = member.kind === 'method' && member.extension?.accessor !== undefined;
+    const invalid = new Set<Modifier>();
+    for (const [modifier, kinds] of MODIFIER_KINDS)
+      if (member.modifiers.set.has(modifier) && !kinds.has(kind) && !(modifier === 'required' && isExtensionAccessor))
+        invalid.add(modifier);
+    for (const modifier of invalid) {
+      const position = member.modifiers.positions.get(modifier) ?? member;
+      if (modifier === 'async' && kind === 'const')
+        this.error(position, 'CS1519', "メンバー宣言のトークン 'const' が無効です");
+      else this.error(position, 'CS0106', `修飾子 '${modifier}' がこの項目に対して有効ではありません`);
+    }
+    if (kind === 'field' && member.modifiers.set.has('partial'))
+      this.error(
+        member.modifiers.positions.get('partial') ?? member,
+        'CS0267',
+        "'partial' 修飾子は、'class'、'record'、'struct'、'interface'、'event'、インスタンス コンストラクター名、またはメソッドまたはプロパティの戻り値の型の直前にのみ使用できます。"
+      );
+    if (invalid.size > 0)
+      member.modifiers = {
+        set: new Set([...member.modifiers.set].filter((modifier) => !invalid.has(modifier))),
+        positions: member.modifiers.positions,
+      };
+  }
+
   private checkTypeModifiers(declaration: TypeDeclaration, containing: TypeSymbol | undefined): void {
+    this.dropInvalidModifiers(declaration);
     if (declaration.modifiers.set.has('file') && containing)
       this.error(
         declaration,
@@ -767,6 +801,8 @@ export class DeclarationBinder extends BinderBase {
 
   private declareMember(type: DeclaredType, member: MemberDeclaration): void {
     const { symbol } = type;
+    // A nested type's modifiers are checked with its declaration.
+    if (member.kind !== 'type' && member.kind !== 'destructor') this.dropInvalidModifiers(member);
     switch (member.kind) {
       case 'field': {
         for (const declarator of member.declarators) this.declareField(type, member, declarator);
@@ -2946,6 +2982,17 @@ function derivesFromClass(type: TypeSymbol, base: TypeSymbol): boolean {
 }
 
 /** The operators C# requires to be declared together. */
+/**
+ * The kinds of declaration that may have each modifier that only some kinds may, apart from `file`, which a top-level
+ * type alone may have and a nested one reports as CS9054.
+ */
+const MODIFIER_KINDS: ReadonlyMap<Modifier, ReadonlySet<string>> = new Map([
+  ['async', new Set(['method'])],
+  ['volatile', new Set(['field'])],
+  ['required', new Set(['field', 'property'])],
+  ['file', new Set(['type'])],
+]);
+
 const OPERATOR_PAIRS: Record<string, string> = {
   '==': '!=',
   '!=': '==',
