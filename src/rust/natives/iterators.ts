@@ -1460,6 +1460,8 @@ function repeatN(ctx: NativeContext, value: Value, count: bigint): IterValue {
   };
   const iter = new IterValue(take, take, () => left);
   iter.takeOwnedRest = () => {
+    if (left === 0n) return [];
+    left = 0n;
     const pending = original;
     original = undefined;
     return [pending];

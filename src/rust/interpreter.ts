@@ -857,6 +857,7 @@ function releaseConsumed(ctx: NativeContext, def: FnDef, args: Value[], result: 
 const KEEPS_CLOSURE = new Set([
   'Pin<_>::set',
   'std::thread::spawn',
+  'std::thread::scope',
   'Scope::spawn',
   'std::iter::once',
   'std::iter::repeat',
