@@ -387,13 +387,15 @@ export function declareFunctionTemplate(
 ): void {
   const written = fieldOf(node, 'declarator') as Syntax;
   // `Box<T>::operator bool() const` nests its conversion declarator inside the qualified name.
-  const declarator = functionDeclarator(written) ?? written;
+  const isQualifiedConversion =
+    written.type === 'qualified_identifier' && fieldOf(written, 'name')?.type === 'operator_cast';
+  const declarator = functionDeclarator(written) ?? (isQualifiedConversion ? written : undefined);
+  if (!declarator) return compiler.error(node.row, '関数の定義には (...) で引数を書いてください。');
   const nameNode = fieldOf(declarator, 'declarator') ?? declarator;
-  const isMemberOfClassTemplate =
-    nameNode.type === 'qualified_identifier' &&
-    fieldOf(nameNode, 'scope')?.type === 'template_type' &&
-    outer.length === 0;
-  if (written.type === 'qualified_identifier' ? !isMemberOfClassTemplate : declarator.type === 'operator_cast')
+  const isConversionTemplate = isQualifiedConversion
+    ? fieldOf(written, 'scope')?.type !== 'template_type' || outer.length > 0
+    : declarator.type === 'operator_cast';
+  if (isConversionTemplate)
     return compiler.unsupported(node.row, '変換関数のテンプレート（template <class U> operator U()）');
   if (nameNode.type === 'qualified_identifier') {
     defineTemplateMember(
