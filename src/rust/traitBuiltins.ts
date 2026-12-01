@@ -451,7 +451,7 @@ function autoTrait({ solver, t, name, all }: Goal): Answer {
   // A closure holds what it captures by reference as `&T` or `&mut T`, which need `T: Sync` and `T: Send` to send.
   if (t.kind === 'closure') return all(capturedTypes(t));
   // An `impl Trait` leaks the auto traits of its hidden type, as `unpin` explains.
-  if (t.kind === 'opaque') return t.opaque.hidden ? all([t.opaque.hidden]) : 'yes';
+  if (t.kind === 'opaque') return solver.opaqueAutoTrait(t, all);
   if (t.kind !== 'adt') return 'yes';
   return adtAutoTrait(solver, t, name, all);
 }
@@ -515,14 +515,12 @@ function containsType(outer: Type, inner: Type): boolean {
   return sameType(outer, inner) || childTypes(outer).some((child) => containsType(resolve(child), inner));
 }
 
-function unpin({ t, all }: Goal): Answer {
+function unpin({ solver, t, all }: Goal): Answer {
   if (t.kind === 'dyn') return 'no';
   if (t.kind === 'tuple') return all(t.elems);
   if (t.kind === 'array' || t.kind === 'slice') return all([t.elem]);
   if (t.kind === 'closure') return all(capturedTypes(t));
-  // An `impl Trait` leaks the auto traits of its hidden type. Functions returning one are checked first, so it is
-  // unknown only in another such function's body (or its own) when that one is checked later.
-  if (t.kind === 'opaque') return t.opaque.hidden ? all([t.opaque.hidden]) : 'yes';
+  if (t.kind === 'opaque') return solver.opaqueAutoTrait(t, all);
   if (t.kind !== 'adt' || ['Box', 'Pin', 'Rc', 'Arc', 'ConstPtr', 'MutPtr'].includes(t.def.builtin ?? '')) return 'yes';
   if (!t.def.builtin) return programAdtAutoTrait(t, 'Unpin', all);
   if (t.def.builtin === 'Ready') return 'yes';

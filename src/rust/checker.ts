@@ -12,7 +12,7 @@ import { wrapSelf } from './checkerCalls';
 import { settleClosures } from './checkerClosures';
 import { exprInner } from './checkerExpr';
 import { settleBinaries } from './checkerOperators';
-import { hasOpaque, opaqueResultsFirst } from './checkerOrder';
+import { hasOpaque, OpaqueObligations, opaqueResultsFirst } from './checkerOrder';
 import { checkLetInitializer, checkParamPatterns, checkPattern } from './checkerPatterns';
 import { checkConstOperations, ConstLint } from './constLint';
 import { checkCopyImpls, checkDropReceiver } from './copyImpls';
@@ -143,8 +143,7 @@ export class Checker {
   readonly varBounds = new Map<unknown, TraitRef[]>();
   body!: BodyContext;
   deferredChecks: (() => void)[] = [];
-  /** The `where` bounds of the function whose body is being checked, which its parameters carry meanwhile. */
-  private readonly bodyBounds = new Set<TraitRef>();
+  private readonly opaqueChecks = new OpaqueObligations();
   /** The argument being checked for an iterator parameter of a std function, which takes any `IntoIterator`. */
   iterableArgument: Expr | undefined;
   /** Closures whose capture analysis waits for a type, each with the analysis, which returns whether it is final. */
@@ -181,6 +180,7 @@ export class Checker {
     for (const fn of opaqueResultsFirst(this.program.pendingFns.splice(0))) this.checkFn(fn);
     while (this.nestedFns.length > 0) this.checkFn(this.nestedFns.shift()!);
     this.checkConsts(checkedConsts);
+    this.opaqueChecks.finish();
     this.checkMain();
     for (const row of this.atomicRows) {
       if (!this.claimedAtomicRows.has(row)) compileError({ row, col: 0 }, misplacedAtomicMessage);
@@ -610,20 +610,8 @@ export class Checker {
   checkFn(def: FnDef): void {
     const item = def.ast;
     if (!item?.body) return;
-    const bounds = def.extraBounds ?? [];
-    for (const { param, bound } of bounds) {
-      param.bounds.push(bound);
-      this.bodyBounds.add(bound);
-    }
-    try {
-      const body = item.body;
-      this.solver.withAssumptions(def.wherePredicates, () => this.checkFnBody(def, item, body));
-    } finally {
-      for (const { param, bound } of bounds) {
-        param.bounds.pop();
-        this.bodyBounds.delete(bound);
-      }
-    }
+    const body = item.body;
+    this.opaqueChecks.inFunction(this.solver, def, () => this.checkFnBody(def, item, body));
   }
 
   // code-gauge-allow functionNcss -- Sets up each part of a function body check in the order rustc does.
@@ -814,7 +802,7 @@ export class Checker {
     const remaining = this.obligations;
     this.obligations = [];
     for (const obligation of remaining) {
-      const answer = this.solver.implements(obligation.type, obligation.ref);
+      const answer = this.opaqueChecks.check(this.solver, obligation, () => this.unsatisfied(obligation));
       if (answer === 'no') this.unsatisfied(obligation);
       if (answer === 'unknown') {
         // rustc reports the variable whose type is not known, where one is.
@@ -1407,7 +1395,7 @@ export class Checker {
     for (const param of fn.params) {
       const arg = subst.get(param) as Type;
       // A bound of the method being checked holds of its own parameter there, not of each use of the parameter.
-      const declared = param.bounds.filter((bound) => !this.bodyBounds.has(bound));
+      const declared = param.bounds.filter((bound) => !this.opaqueChecks.bodyBounds.has(bound));
       const bounds = declared.map((bound) => substituteTraitRef(bound, subst));
       this.recordTypeBounds(arg, bounds);
       if (span) {

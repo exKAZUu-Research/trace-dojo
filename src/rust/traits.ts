@@ -55,6 +55,9 @@ const SAME_TYPE_OPERATORS = new Set([
 export class TraitSolver {
   private readonly implGoals: { trait: TraitDef; type: Type; args: Type[] }[] = [];
   private readonly sizedGoals: Type[] = [];
+  private opaqueAutoDepth = 0;
+  waitingForOpaque = false;
+
   /** The `where` bounds on types other than parameters that the body being checked may assume. */
   assumptions: readonly { type: Type; bound: TraitRef }[] = [];
 
@@ -89,6 +92,21 @@ export class TraitSolver {
     const implementation = this.implAnswer(trait, t, ref.args, ref.item);
     if (implementation !== 'no') return implementation;
     return trait.builtin ? builtinImplements(this, t, ref) : 'no';
+  }
+
+  opaqueAutoTrait(t: Type & { kind: 'opaque' }, all: (types: Type[]) => Answer): Answer {
+    if (this.opaqueAutoDepth >= MAX_TRAIT_DEPTH) return 'unknown';
+    const hidden = t.opaque.hidden;
+    if (!hidden) {
+      this.waitingForOpaque = true;
+      return 'unknown';
+    }
+    this.opaqueAutoDepth++;
+    try {
+      return all([hidden]);
+    } finally {
+      this.opaqueAutoDepth--;
+    }
   }
 
   private paramImplements(t: Type & { kind: 'param' }, ref: TraitRef): Answer {
