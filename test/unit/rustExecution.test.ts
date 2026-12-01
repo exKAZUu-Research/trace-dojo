@@ -10025,6 +10025,20 @@ fn main() {}`;
   expect(executeProgram('rust', program.replace("Option<Obj<'_>>", "Option<Obj<'static>>")).kind).toBe('executed');
 });
 
+test('trait methods require type-outlives bounds to follow from the declaration or signature', () => {
+  const program = `trait T { fn f<'a, A: 'a, B>(&'a self); }
+struct S;
+impl T for S { fn f<'b, X, Y>(&'b self) where Y: 'b {} }
+fn main() {}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0276') })],
+  });
+  expect(executeProgram('rust', program.replace("where Y: 'b", "where X: 'b")).kind).toBe('executed');
+  const implied = program.replace("&'a self", "&'a self, _: &'a B").replace("&'b self", "&'b self, _: &'b Y");
+  expect(executeProgram('rust', implied).kind).toBe('executed');
+});
+
 test('an abstract associated type substitutes its own arguments into its result bounds', () => {
   const program = rustMain(
     '',

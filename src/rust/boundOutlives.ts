@@ -29,16 +29,7 @@ export function boundOutlivesError({ generics, params, ret }: FnItem): LoanError
   const implied = [...params.map((param) => param.type), ...(ret ? [ret] : [])].flatMap((type) =>
     references(type, scope, 'implied')
   );
-  const declared = [
-    ...generics.params.map((param) => ({ name: param.name, bounds: param.bounds })),
-    ...generics.where.flatMap(({ type, bounds }) =>
-      type.kind === 'path' ? [{ name: typeParamName(type), bounds }] : []
-    ),
-  ];
-  const outlived = [
-    ...implied,
-    ...declared.flatMap(({ name, bounds }) => (name ? bounds.flatMap((bound) => declaredOutlives(name, bound)) : [])),
-  ];
+  const outlived = [...implied, ...declaredTypeOutlives(generics)];
   const longer = lifetimeOutlives(generics.lifetimeBounds ?? []);
   const missing = required.find(
     ({ param, lifetime }) => !outlived.some((each) => each.param === param && longer(each.lifetime, lifetime))
@@ -86,6 +77,16 @@ function checkLifetimeCount(item: ImplItem, trait: TraitDef, written: readonly s
     item.span,
     `トレイト ${trait.name} にはライフタイムを ${trait.lifetimes.length} 個書いてください（${code}）。`
   );
+}
+
+export function declaredTypeOutlives(generics: FnItem['generics']): { param: string; lifetime: string }[] {
+  const declared = [
+    ...generics.params.map((param) => ({ name: param.name, bounds: param.bounds })),
+    ...generics.where.flatMap(({ type, bounds }) =>
+      type.kind === 'path' ? [{ name: typeParamName(type), bounds }] : []
+    ),
+  ];
+  return declared.flatMap(({ name, bounds }) => (name ? bounds.flatMap((bound) => declaredOutlives(name, bound)) : []));
 }
 
 function declaredOutlives(param: string, bound: BoundAst): { param: string; lifetime: string }[] {

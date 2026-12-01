@@ -23,6 +23,27 @@ export function adtOutlives(root: AdtDef, budget: ExecutionBudget): (longer: str
   return lifetimeOutlives(inference.infer());
 }
 
+export function impliedTypeBounds(
+  types: Type[],
+  budget: ExecutionBudget,
+  require: (a: string, b: string) => void
+): void {
+  const declarations = new Map<AdtDef, Bound[]>();
+  const register = (type: Adt): void => {
+    if (!type.lifetimes?.length) return;
+    let bounds = declarations.get(type.def);
+    if (!bounds) {
+      bounds = new AdtBounds(type.def, budget).infer();
+      declarations.set(type.def, bounds);
+    }
+    for (const { name, outlives } of bounds) {
+      budget.spend(1 + outlives.length);
+      for (const shorter of outlives) applyBound(type, name, shorter, require);
+    }
+  };
+  for (const type of types) fieldBounds(type, undefined, require, register, budget);
+}
+
 class AdtBounds {
   private readonly uses: Map<AdtDef, FieldUse[]>;
   private readonly bounds = new Map<AdtDef, Map<string, Set<string>>>();
@@ -40,8 +61,7 @@ class AdtBounds {
     for (const { owner, longer, shorter } of this.pending) {
       for (const field of this.uses.get(owner) ?? []) {
         this.budget.spend();
-        const target = appliedLifetime(field.type, shorter);
-        if (target) for (const name of appliedNames(field.type, longer)) this.add(field.owner, name, target);
+        applyBound(field.type, longer, shorter, (name, target) => this.add(field.owner, name, target));
       }
     }
     return Array.from(this.bounds.get(this.root) ?? [], ([name, outlives]) => ({ name, outlives: [...outlives] }));
@@ -56,7 +76,7 @@ class AdtBounds {
       this.uses.set(type.def, fields);
     };
     for (const variant of owner.variants)
-      for (const field of variant.fields) fieldBounds(field.type, undefined, require, register);
+      for (const field of variant.fields) fieldBounds(field.type, undefined, require, register, this.budget);
   }
 
   private add(owner: AdtDef, longer: string, shorter: string): void {
@@ -86,8 +106,10 @@ function fieldBounds(
   field: Type,
   outer: string | undefined,
   require: (longer: string, shorter: string) => void,
-  register: (type: Adt) => void
+  register: (type: Adt) => void,
+  budget: ExecutionBudget
 ): void {
+  budget.spend();
   const type = outlivesType(field);
   if (type?.kind === 'adt') register(type);
   if (type && outer) {
@@ -95,12 +117,17 @@ function fieldBounds(
     for (const name of names) require(name, outer);
   }
   const region = fieldRegion(type, outer);
-  for (const part of childTypes(type ?? field)) fieldBounds(part, region, require, register);
+  for (const part of childTypes(type ?? field)) fieldBounds(part, region, require, register, budget);
 }
 
 function fieldRegion(type: Type | undefined, outer: string | undefined): string | undefined {
   if (!type || type.kind === 'fn') return undefined;
   return type.kind === 'ref' ? type.lifetime : outer;
+}
+
+function applyBound(type: Adt, longer: string, shorter: string, require: (name: string, target: string) => void): void {
+  const target = appliedLifetime(type, shorter);
+  if (target) for (const name of appliedNames(type, longer)) require(name, target);
 }
 
 function appliedLifetime(type: Adt, name: string): string | undefined {
@@ -115,7 +142,7 @@ function appliedNames(type: Adt, name: string): string[] {
   return arg ? typeComponents(arg) : [];
 }
 
-function typeComponents(field: Type): string[] {
+export function typeComponents(field: Type): string[] {
   const type = outlivesType(field);
   if (!type) return [];
   if (type.kind === 'fn') return signatureComponents(type);

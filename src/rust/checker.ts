@@ -29,6 +29,7 @@ import { compileError, ItemCollector, lowerType, Module, type Program, resolveIm
 import { intoIterItem, intoIterShape } from './iterTypes';
 import { checkElidedReturnLifetime, checkFieldLifetimes, checkFnTypeElision } from './lifetimeElision';
 import type { MacroNames } from './macroNames';
+import { checkMethodTypeOutlives } from './methodOutlives';
 import { derefOnce } from './methods';
 import { orderHint } from './orderingDiagnostics';
 import { CELLS, pointerCoercion, referenceDerefSteps } from './pointerCoercions';
@@ -360,6 +361,7 @@ export class Checker {
         );
       }
       const subst = implSubst(impl, traitRef, decl, fn);
+      checkMethodTypeOutlives(fn, decl, subst, this.budget);
       this.checkImplMethodGenerics(fn, decl, subst, span);
       const expected = decl.paramTypes.map((type) => deepNormalize(substitute(type, subst)));
       for (const [index, param] of expected.entries()) {
