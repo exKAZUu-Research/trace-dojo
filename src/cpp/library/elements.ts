@@ -106,7 +106,8 @@ export function swapElements(frame: Frame, a: Ptr, b: Ptr, ops: ElementOperation
     return;
   }
   const swap = swapFunction(ops.type);
-  if (swap) {
+  // A source member that no swap use compiled leaves the elements to the moves an algorithm requires.
+  if (swap && (swap.native || swap.compiled)) {
     invoke(frame, swap, [b], a, swap.row);
     return;
   }
@@ -126,6 +127,7 @@ function requireSwapUse(compiler: ExpressionCompiler, type: Type, row: number): 
   const swap = swapFunction(type);
   if (swap) {
     swap.nativeUses?.(row);
+    if (!swap.native) compiler.useFunction(swap, row);
     return;
   }
   requireMoves(compiler, type, row);
@@ -182,7 +184,11 @@ export function requireRelocation(compiler: ExpressionCompiler, type: Type, row:
 }
 
 function swapFunction(type: Type): FunctionInfo | undefined {
-  return type.kind === 'class' && type.cls.library ? type.cls.methods.get('swap')?.[0] : undefined;
+  if (type.kind !== 'class') return undefined;
+  // A class of the library's C++ source swaps through its member as the std::swap overload its source declares does,
+  // which a tuple of references needs to exchange what they refer to.
+  const isLibraryClass = type.cls.library !== undefined || type.cls.namespace?.qualifiedName === 'std';
+  return isLibraryClass ? type.cls.methods.get('swap')?.[0] : undefined;
 }
 
 export function assignElement(frame: Frame, location: Ptr, operations: ElementOperations, value: Value): void {

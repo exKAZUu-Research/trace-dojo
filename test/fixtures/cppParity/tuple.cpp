@@ -38,4 +38,11 @@ int main() {
   std::cout << std::get<1>(p) << "\n";
   std::tuple<const int, int> fixed{3, 4};
   std::cout << (Pair{1, 2} < Pair{1, 3}) << std::get<0>(fixed) << std::get<1>(fixed) << "\n";
+  int tiedA = 1, tiedB = 2, tiedC = 3, tiedD = 4;
+  auto leftTie = std::tie(tiedA, tiedB);
+  auto rightTie = std::tie(tiedC, tiedD);
+  std::swap(leftTie, rightTie);
+  std::cout << tiedA << tiedB << tiedC << tiedD;
+  swap(leftTie, rightTie);
+  std::cout << tiedA << tiedB << tiedC << tiedD << "\n";
 }

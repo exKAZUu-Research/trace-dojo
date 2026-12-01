@@ -113,9 +113,8 @@ public:
   }
 
   void swap(tuple& other) {
-    H moved = std::move(__head);
-    __head = std::move(other.__head);
-    other.__head = std::move(moved);
+    using std::swap;
+    swap(__head, other.__head);
     __tail().swap(other.__tail());
   }
 
