@@ -363,9 +363,12 @@ export function nextLeftmostLongestMatch(
   spend: () => void
 ): { start: number; end: number } | undefined {
   if (glob.extended) {
+    // A leading `*` already reaches every later start, so a pattern led by one that fails here fails everywhere.
+    const leadingStar = glob.extended.nodes[0]?.kind === 'star';
     for (let start = from; start <= chars.length; start++) {
       const end = extremeOf(glob.extended.endsFrom(chars, start, chars.length, spend), Math.max);
       if (end !== undefined && (end > start || start < chars.length || chars.length === 0)) return { start, end };
+      if (leadingStar) return undefined;
     }
     return undefined;
   }
