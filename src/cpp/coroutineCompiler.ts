@@ -692,7 +692,11 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       const lowered = this.lowerExpression(pieces, operand);
       const first = index < last ? this.evaluatedFirst(pieces, lowered, args) : lowered;
       replacements.set(operand, first);
-      if (index < last && this.isScalarLvalue(first)) reads.push({ index, at: pieces.length });
+      if (index < last && this.readsScalar(first)) {
+        // An lvalue argument passed by reference keeps designating its object; any other value is read now.
+        if (this.compileExpression(first).isLvalue) reads.push({ index, at: pieces.length });
+        else replacements.set(operand, this.capturedValue(pieces, first, pieces.length));
+      }
     }
     if (reads.length > 0) {
       const lowered = operands.map((operand) => replacements.get(operand) ?? operand);
@@ -750,22 +754,35 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       return this.unsupported(operand.row, 'co_await を引数に書いた、この形の関数呼び出し');
     }
     let first = operand;
-    if (!isPure(operand)) {
+    // A pure operator expression on an object calls its operator function, whose result is evaluated first too.
+    if (!isPure(operand) || this.isClassPrvalue(operand)) {
       if (operand.type === 'initializer_list') return this.unsupported(operand.row, 'co_await の前の {...}');
       const name = this.hiddenName('operand');
       pieces.push(this.retainingPiece(`auto&& ${name} = ${HIDDEN_PREFIX}value;`, { value: operand }));
       first = this.forwarded(name, operand.row);
     }
     // The object of a member access and the arguments of a call keep designating the object.
-    if (parent.type === 'field_expression' || parent.type === 'argument_list' || !this.isScalarLvalue(first))
-      return first;
+    if (parent.type === 'field_expression' || parent.type === 'argument_list' || !this.readsScalar(first)) return first;
     return this.capturedValue(pieces, first, pieces.length);
   }
 
-  private isScalarLvalue(node: Syntax): boolean {
+  /** Whether an expression gives a scalar value that is no constant, which resuming the coroutine may change. */
+  private readsScalar(node: Syntax): boolean {
     const expr = this.compileExpression(node);
     const { kind } = unqualified(nonReference(expr.type));
-    return expr.isLvalue && !expr.functions && kind !== 'class' && kind !== 'array' && kind !== 'function';
+    return (
+      expr.constant === undefined &&
+      !expr.functions &&
+      kind !== 'class' &&
+      kind !== 'array' &&
+      kind !== 'function' &&
+      kind !== 'void'
+    );
+  }
+
+  private isClassPrvalue(node: Syntax): boolean {
+    const expr = this.compileExpression(node);
+    return !expr.isLvalue && unqualified(expr.type).kind === 'class';
   }
 
   /** The value of an lvalue, read into a hidden variable by a statement inserted into `pieces` at `at`. */

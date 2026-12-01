@@ -51,11 +51,12 @@ Task co() {
   std::cout << sum << "\n";
   std::cout << std::to_string(co_await Aw{10}) + "!" << "\n";
   std::cout << static_cast<double>(co_await Aw{5}) / 2 << " " << (double)(co_await Aw{3}) / 4 << "\n";
+  std::cout << -g + co_await Aw{1} << " " << !g + co_await Aw{2} << " " << byValue(-g, co_await Aw{3}) << "\n";
 }
 
 int main() {
   Task t = co();
-  for (int i = 0; i < 11; i++) {
+  for (int i = 0; i < 14; i++) {
     g += 100;
     idx = (idx + 1) % 3;
     t.h.resume();
