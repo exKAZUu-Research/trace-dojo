@@ -26,14 +26,21 @@ interface Binding {
   to: number;
 }
 
+type GuardLets = Map<number, Pick<Binding, 'from' | 'to'>>;
+
 /** Where the variables of the rule's own patterns are in scope in a list of tokens, and which `{ }` groups hold arms. */
-function bindingsIn(tokens: Token[], budget?: ExecutionBudget): { bindings: Binding[]; matchBodies: Set<number> } {
-  const bindings: Binding[] = [];
+function bindingsIn(
+  tokens: Token[],
+  inMatch: boolean,
+  budget?: ExecutionBudget
+): { bindings: Binding[]; matchBodies: Set<number> } {
+  const guardLets: GuardLets = new Map();
+  const bindings = inMatch ? armBindings(tokens, guardLets, budget) : [];
   const matchBodies = new Set<number>();
   const closers = new Set<number>();
   for (const [index, token] of tokens.entries()) {
     if (token.kind !== 'leaf' || !token.fromRule || closers.has(index)) continue;
-    if (token.text === 'let') bindings.push(...letBindings(tokens, index, budget));
+    if (token.text === 'let') bindings.push(...letBindings(tokens, index, guardLets.get(index), budget));
     else if (token.text === 'for') bindings.push(...forBindings(tokens, index, budget));
     else if (token.text === 'match') {
       const body = conditionEnd(tokens, index, false, budget);
@@ -52,10 +59,16 @@ function bindingsIn(tokens: Token[], budget?: ExecutionBudget): { bindings: Bind
  * chain), from the end of its scrutinee through the body. Its own initializer does not see them
  * (`let double = double(x);` calls the function).
  */
-function letBindings(tokens: Token[], index: number, budget?: ExecutionBudget): Binding[] {
+function letBindings(
+  tokens: Token[],
+  index: number,
+  guard: Pick<Binding, 'from' | 'to'> | undefined,
+  budget?: ExecutionBudget
+): Binding[] {
   const patternStop = patternEnd(tokens, index + 1, ['=', ':', 'else', ';'], budget);
   const names = patternNames(tokens.slice(index + 1, patternStop), budget);
   const pattern = { names, from: index + 1, to: patternStop };
+  if (guard) return [pattern, { names, ...guard }];
   if (!['if', 'while', '&&'].includes(leafText(tokens[index - 1]) ?? '')) {
     return [pattern, { names, from: patternEnd(tokens, index + 1, [';'], budget), to: tokens.length }];
   }
@@ -72,15 +85,21 @@ function letBindings(tokens: Token[], index: number, budget?: ExecutionBudget): 
  * the body's `{`. A `{ }` after `else` or an operator (`=`, `&&`, `==`, `+`, ...) is an operand of the condition, and
  * one after `if`, `match`, `while`, `for`, `loop` or `unsafe` closes that expression, so neither is the body's.
  */
-function conditionEnd(tokens: Token[], start: number, atChain: boolean, budget?: ExecutionBudget): number | undefined {
+function conditionEnd(
+  tokens: Token[],
+  start: number,
+  atChain: boolean,
+  budget?: ExecutionBudget,
+  armArrow?: number
+): number | undefined {
   let open = 0;
-  for (let at = start + 1; at < tokens.length; at++) {
+  for (let at = start + 1; at < (armArrow ?? tokens.length); at++) {
     budget?.spend();
     const text = leafText(tokens[at]);
     if (isBrace(tokens[at])) {
       if (startsOperand(tokens, start + 1, at, budget)) continue;
-      if (open === 0) return at;
-      open--;
+      if (open > 0) open--;
+      else if (armArrow === undefined) return at;
     } else if (text && SCRUTINEE_BLOCK_WORDS.has(text)) {
       open++;
     } else if (atChain && text === '&&' && open === 0) {
@@ -154,15 +173,21 @@ function closureBindings(tokens: Token[], open: number, close: number, budget?: 
 }
 
 /** The names each arm of a `match` body binds, in scope in its pattern, guard, and body. */
-function armBindings(tokens: Token[], budget?: ExecutionBudget): Binding[] {
+function armBindings(tokens: Token[], guardLets: GuardLets, budget?: ExecutionBudget): Binding[] {
   const bindings: Binding[] = [];
   let start = 0;
   while (start < tokens.length) {
     const arrow = patternEnd(tokens, start, ['=>'], budget);
-    const names = patternNames(tokens.slice(start, patternEnd(tokens, start, ['if'], budget, arrow)), budget);
+    const guard = patternEnd(tokens, start, ['if'], budget, arrow);
+    const names = patternNames(tokens.slice(start, guard), budget);
     // An arm's body is a `{ ... }` block or an expression up to the next `,`.
     const end = isBrace(tokens[arrow + 1]) ? arrow + 2 : patternEnd(tokens, arrow + 1, [','], budget);
     bindings.push({ names, from: start, to: end });
+    for (let operand = guard + 1; operand < arrow;) {
+      const next = conditionEnd(tokens, operand - 1, true, budget, arrow) ?? arrow;
+      if (leafText(tokens[operand]) === 'let') guardLets.set(operand, { from: next, to: end });
+      operand = next + 1;
+    }
     start = leafText(tokens[end]) === ',' ? end + 1 : end;
   }
   return bindings;
@@ -235,11 +260,8 @@ function addPatternBinders(tokens: Token[], binders: Set<string>, budget?: Execu
 function renamed(tokens: Token[], outer: Visible, hygiene: Hygiene, inMatch = false): Token[] {
   hygiene.budget?.spend(outer.size + tokens.length);
   const visible = new Map(outer);
-  const { bindings, matchBodies } = bindingsIn(tokens, hygiene.budget);
-  const changes = scopeChanges(
-    inMatch ? [...bindings, ...armBindings(tokens, hygiene.budget)] : bindings,
-    hygiene.budget
-  );
+  const { bindings, matchBodies } = bindingsIn(tokens, inMatch, hygiene.budget);
+  const changes = scopeChanges(bindings, hygiene.budget);
   const out: Token[] = [];
   for (const [index, token] of tokens.entries()) {
     for (const { name, delta } of changes.get(index) ?? []) visible.set(name, (visible.get(name) ?? 0) + delta);

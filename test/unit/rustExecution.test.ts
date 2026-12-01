@@ -9390,6 +9390,19 @@ fn main() { println!("{} {}", patterns!(Some(_)), literals!(3)); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2 4\n' });
 });
 
+test('macro guard bindings cover later operands and the current match arm', () => {
+  const program = `macro_rules! read { ($caller:expr, $value:expr) => {
+    match $value {
+        Some(v) if let Some(n) = v && n > 1 => n + $caller,
+        Some(_) if let Some(n) = Some(2) => { n },
+        _ => $caller,
+    }
+}; }
+fn example(value: Option<Option<i32>>) -> i32 { let n = 10; read!(n, value) }
+fn main() { println!("{} {} {}", example(Some(Some(3))), example(Some(None)), example(None)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '13 2 10\n' });
+});
+
 test('keeps macro closure parameters after nested generic types separate from caller variables', () => {
   const program = `macro_rules! add {
     ($value:expr) => {{
