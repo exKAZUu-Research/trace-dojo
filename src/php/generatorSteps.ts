@@ -120,7 +120,10 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
     return { ...e, name: yield* hoist(e.name, false) };
   },
   *array(e) {
-    const hoisted = yield* hoistAll(e.items.flatMap((item) => itemSlots(item.key, item.value, item.byRef)));
+    const hoisted = yield* hoistAll(
+      e.items.flatMap((item) => itemSlots(item.key, item.value, item.byRef)),
+      true
+    );
     let index = 0;
     const items = e.items.map((item): ArrayItem => {
       const key = item.key ? hoisted[index++] : undefined;
@@ -265,14 +268,18 @@ function withArgs(args: Arg[], hoisted: Expr[]): Arg[] {
   return args.map((arg, index) => ({ ...arg, e: hoisted[index] }));
 }
 
-/** Hoists parts evaluated in order: those before the last that suspends are evaluated now, those after it stay. */
-function* hoistAll(slots: [Expr, boolean][]): Steps<Expr[]> {
+/**
+ * Hoists parts evaluated in order: those before the last that suspends are evaluated now, those after it stay.
+ * `copiesVariables` reads a variable passed by value now, as PHP's array literal copies each element when it adds it.
+ */
+function* hoistAll(slots: [Expr, boolean][], copiesVariables = false): Steps<Expr[]> {
   let last = -1;
   for (const [index, [e]] of slots.entries()) if (suspends(e)) last = index;
   const result: Expr[] = [];
   for (const [index, [e, place]] of slots.entries()) {
     if (index > last) result.push(e);
     else if (suspends(e)) result.push(yield* hoist(e, place));
+    else if (copiesVariables && !place && e.k === 'var') result.push(held(ev(e), e.row));
     else result.push(freeze(e, place));
   }
   return result;
