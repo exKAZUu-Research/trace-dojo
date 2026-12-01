@@ -489,6 +489,7 @@ export class FlowAnalyzer {
    */
   private tryStatement(statement: Extract<BoundStatement, { kind: 'try' }>, state: State): State {
     const start = this.suspensions.length;
+    const jumpsBefore = this.jumpCounts();
     const tryEnd = this.statement(statement.body, state);
     const handlerEntry = (): State => withoutLocals(state, this.suspensions.slice(start));
     let end = tryEnd;
@@ -501,9 +502,36 @@ export class FlowAnalyzer {
     if (!statement.finally) return end;
     const finallyBlock = statement.finally;
     if (this.statement(finallyBlock, handlerEntry()) === 'unreachable') return 'unreachable';
+    // A break, continue, or goto that leaves the try runs the finally block on its way out.
+    const afterFinally = (left: State): State =>
+      left === 'unreachable' ? left : this.silently(() => this.statement(finallyBlock, left));
+    this.applyToLeavingJumps(jumpsBefore, labelsWithin(statement.body), afterFinally);
     if (end === 'unreachable') return 'unreachable';
-    const reached = end;
-    return this.silently(() => this.statement(finallyBlock, reached));
+    return afterFinally(end);
+  }
+
+  /** How many states each kind of jump has recorded, from which a try statement tells the jumps that left it. */
+  private jumpCounts(): { breaks: number; continues: number; gotos: Map<object, number> } {
+    return {
+      breaks: this.jumps.breaks.length,
+      continues: this.jumps.continues.length,
+      gotos: new Map([...this.gotoStates].map(([target, states]) => [target, states.length])),
+    };
+  }
+
+  /** Maps the jump states recorded since the counts, except those of a `goto` to a target inside the statement. */
+  private applyToLeavingJumps(
+    before: ReturnType<FlowAnalyzer['jumpCounts']>,
+    inside: Set<object>,
+    apply: (state: State) => State
+  ): void {
+    const mapFrom = (states: State[], from: number): void => {
+      for (let index = from; index < states.length; index++) states[index] = apply(states[index]);
+    };
+    mapFrom(this.jumps.breaks, before.breaks);
+    mapFrom(this.jumps.continues, before.continues);
+    for (const [target, states] of this.gotoStates)
+      if (!inside.has(target)) mapFrom(states, before.gotos.get(target) ?? 0);
   }
 
   /** The states when a boolean expression is true and when it is false. */
@@ -1074,6 +1102,8 @@ export class FlowAnalyzer {
   /** Analyzes a lambda's body, which may read the locals assigned where it is created. */
   private lambda(method: MethodSymbol, delegateType: Type, state: State): void {
     if (!method.body) return;
+    // A suspension in the lambda's body suspends its own function, not the enclosing one's try statements.
+    const savedSuspensions = this.suspensions.length;
     const savedJumps = this.jumps;
     const savedOut = this.outParameters;
     this.jumps = { breaks: [], continues: [], returns: [] };
@@ -1088,6 +1118,7 @@ export class FlowAnalyzer {
     }
     this.jumps = savedJumps;
     this.outParameters = savedOut;
+    this.suspensions.length = savedSuspensions;
   }
 }
 
@@ -1128,4 +1159,22 @@ function labeledChain(statement: BoundStatement): Extract<BoundStatement, { kind
 function withoutLocals(state: State, locals: readonly LocalSymbol[]): State {
   if (state === 'unreachable' || locals.length === 0) return state;
   return new Set([...state].filter((local) => !locals.includes(local)));
+}
+
+/** The goto targets a statement holds, its labels and switch sections, which a jump to them never leaves it for. */
+function labelsWithin(statement: BoundStatement): Set<object> {
+  const found = new Set<object>();
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) for (const item of node) visit(item);
+    else if (node && typeof node === 'object' && Object.getPrototypeOf(node) === Object.prototype) {
+      const { kind } = node as { kind?: string };
+      if (kind === 'lambda') return;
+      if (kind === 'labeled') found.add((node as Extract<BoundStatement, { kind: 'labeled' }>).label);
+      if (kind === 'switch' && 'sections' in node)
+        for (const section of (node as { sections: object[] }).sections) found.add(section);
+      for (const value of Object.values(node)) visit(value);
+    }
+  };
+  visit(statement);
+  return found;
 }
