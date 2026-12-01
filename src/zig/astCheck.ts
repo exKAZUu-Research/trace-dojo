@@ -199,23 +199,27 @@ class AstChecker {
       }
       for (const block of body.comptimeBlocks)
         this.checkBody(() => this.withComptime(block, () => this.expression(block, 'value')));
-      // Zig reports a repeated name once, at the test that first has it.
-      const titles = new Map<string, TestDeclaration>();
-      const repeated = new Set<string>();
-      for (const test of body.tests) {
-        if (test.title !== undefined) {
-          const first = titles.get(test.title);
-          if (!first) titles.set(test.title, test);
-          else if (!repeated.has(test.title)) {
-            repeated.add(test.title);
-            this.error(first, 'テストの名前が、ほかのテストと同じです。');
-          }
-        }
-        if (test.decl && !names.has(test.decl.name)) this.reference(test.decl.name, test.decl, 'value');
-        this.checkBody(() => this.blockStatements(test.body.statements), true);
-      }
+      this.checkContainerTests(body.tests, names);
     } finally {
       this.scope = outer;
+    }
+  }
+
+  private checkContainerTests(tests: readonly TestDeclaration[], names: ReadonlySet<string>): void {
+    // Zig reports a repeated name once, at the test that first has it.
+    const titles = new Map<string, TestDeclaration>();
+    const repeated = new Set<string>();
+    for (const test of tests) {
+      if (test.title !== undefined) {
+        const first = titles.get(test.title);
+        if (!first) titles.set(test.title, test);
+        else if (!repeated.has(test.title)) {
+          repeated.add(test.title);
+          this.error(first, 'テストの名前が、ほかのテストと同じです。');
+        }
+      }
+      if (test.decl && !names.has(test.decl.name)) this.reference(test.decl.name, test.decl, 'value');
+      this.checkBody(() => this.blockStatements(test.body.statements), true);
     }
   }
 
@@ -232,6 +236,12 @@ class AstChecker {
 
   // code-gauge-allow functionCognitiveComplexity -- Mirrors one AstGen check over the constructs it covers.
   private checkFields(fields: readonly ContainerField[], container: Container | undefined): void {
+    const kind = container?.containerKind;
+    if (kind === 'enum' || kind === 'union') {
+      for (const field of fields) {
+        if (field.isComptime) this.error(field, `${kind} のフィールドには comptime を付けられません。`);
+      }
+    }
     if (container?.containerKind === 'enum') {
       this.checkEnumFields(fields, container);
       return;
