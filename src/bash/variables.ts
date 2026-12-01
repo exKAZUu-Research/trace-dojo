@@ -869,6 +869,8 @@ export class VariableStore {
     const target = followNameref ? this.resolveTargetName(name) : name;
     this.guardCompoundMutation(target);
     rejectUnsupportedVariableMutation(target, false);
+    // Bash starts `getopts` again when `OPTIND` is unset, as when it is assigned.
+    if (target === 'OPTIND') this.getopts.restart = true;
     const fnIdx = this.currentFunctionScopeIndex();
     for (let i = this.scopes.length - 1; i >= 0; i--) {
       const cell = this.scopes[i].map.get(target);
