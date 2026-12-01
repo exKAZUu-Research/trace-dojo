@@ -2051,6 +2051,19 @@ fn main() {
   });
 });
 
+test('mutable autoderef keeps the temporary wrapper until its statement ends', () => {
+  const program = `use std::ops::{Deref, DerefMut};
+struct W(String);
+impl Deref for W { type Target = String; fn deref(&self) -> &String { &self.0 } }
+impl DerefMut for W { fn deref_mut(&mut self) -> &mut String { &mut self.0 } }
+impl Drop for W { fn drop(&mut self) { println!("{}", self.0); } }
+fn main() {
+    W(String::from("a")).push_str("b");
+    println!("next");
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ab\nnext\n' });
+});
+
 test('drops uncaptured Rust fields when a move closure outlives their owner', () => {
   const program = `struct Pair { keep: Turtle, drop: Turtle }
 struct Outer { inner: Pair, other: Turtle }

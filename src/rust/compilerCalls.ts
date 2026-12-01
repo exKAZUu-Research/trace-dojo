@@ -1,9 +1,9 @@
 import type { MethodRes, ReceiverAdjust } from './annotations';
 import type { Expr, Span } from './ast';
 import type { Compiler, Eval } from './compiler';
-import { construct, derefAll, evaluateValues, isPlaceExpr, stripRefs } from './compilerCommon';
+import { construct, derefAll, evaluateValues, stripRefs } from './compilerCommon';
 import { placeThrough, valueThrough } from './compilerPlaces';
-import { borrowedOperand, dropsBorrowedTemporary, holdTemporary } from './compilerTemporaries';
+import { borrowedOperand } from './compilerTemporaries';
 import { normalize } from './infer';
 import { isUserIterator } from './iterTypes';
 import { derefOnce } from './methods';
@@ -112,9 +112,7 @@ function mutReceiver(
   iterFrom: ((frame: Frame) => Type) | undefined
 ): Eval {
   const place = placeThrough(c, receiver, derefs);
-  if (iterFrom) return borrowedIterator(c, place, iterFrom);
-  if (derefs.length === 0) return dropsBorrowedTemporary(c, receiver, place);
-  return derefs.every((step) => step === 'own') ? dropsOwnedTemporary(c, receiver, derefs, place) : place;
+  return iterFrom ? borrowedIterator(c, place, iterFrom) : place;
 }
 
 /** An iterator a `&mut` reaches (`(&mut it).take(2)`), which the adapter or consumer it is given to only borrows. */
@@ -147,18 +145,6 @@ function derefedType(c: Compiler, receiver: Expr, derefs: ReceiverAdjust['derefs
   let type = receiver.ty!;
   for (let index = 0; index < derefs.length; index++) type = derefOnce(c.program, type)?.type ?? type;
   return type;
-}
-
-/** A temporary owner (`Box::new(..)`) lent through to a `&mut self` method, whose value drops when its statement ends. */
-function dropsOwnedTemporary(c: Compiler, receiver: Expr, derefs: ReceiverAdjust['derefs'], place: Eval): Eval {
-  if (isPlaceExpr(receiver, c.annotations)) return place;
-  const dropped = c.droppedType(derefedType(c, receiver, derefs));
-  if (!dropped) return place;
-  return (frame) => {
-    const target = place(frame);
-    holdTemporary(frame, target, dropped(frame));
-    return target;
-  };
 }
 
 function isMutReference(type: Type | undefined): boolean {

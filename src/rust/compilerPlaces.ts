@@ -88,11 +88,7 @@ function pathPlace(c: Compiler, expr: ExprOf<'path'>): PlaceEval | undefined {
 function fieldPlace(c: Compiler, expr: ExprOf<'field'>, mutable: boolean): PlaceEval | undefined {
   const field = c.annotations.fields.get(expr);
   if (!field) return undefined;
-  const through = placeThrough(c, expr.operand, field.derefs, mutable);
-  // A temporary the field is taken from (`make().0`, or `boxed().0` through its `Box`, which is its value) goes when the
-  // statement ends, with what is left of it.
-  const owned = field.derefs.every((step) => step === 'own');
-  const base = owned ? (dropsBorrowedTemporary(c, expr.operand, through) as PlaceEval) : through;
+  const base = placeThrough(c, expr.operand, field.derefs, mutable);
   const { index } = field;
   if (field.range) return rangeFieldPlace(base, rangeEndpoint(expr.name));
   const fields = unionFields(field);
@@ -174,14 +170,6 @@ function derefPlace(c: Compiler, expr: ExprOf<'unary'>, mutable: boolean): Place
   return dropsBorrowedTemporary(c, expr.operand, compilePlace(c, expr.operand, mutable)) as PlaceEval;
 }
 
-/** The indexed place retains an owned temporary receiver for the borrow’s scope. */
-function indexedPlace(c: Compiler, operand: Expr, derefs: Derefs, mutable: boolean): PlaceEval {
-  const through = placeThrough(c, operand, derefs, mutable);
-  // Only a value reached without a guard's or reference's deref is the temporary it is dropped as, as for fields.
-  const owned = derefs.every((kind) => kind === 'own');
-  return owned ? (dropsBorrowedTemporary(c, operand, through) as PlaceEval) : through;
-}
-
 function indexPlace(c: Compiler, expr: ExprOf<'index'>, mutable: boolean): PlaceEval {
   const res = c.annotations.indexes.get(expr);
   if (!res) throw new Error('Unresolved index');
@@ -189,7 +177,7 @@ function indexPlace(c: Compiler, expr: ExprOf<'index'>, mutable: boolean): Place
     const read = compileIndex(c, expr);
     return (frame) => asPlace(read(frame));
   }
-  const base = indexedPlace(c, expr.operand, res.derefs, mutable);
+  const base = placeThrough(c, expr.operand, res.derefs, mutable);
   if (res.container === 'user') return userIndexCall(c, expr, res, 'IndexMut', 'index_mut', base) as PlaceEval;
   const index = c.value(expr.index);
   const span = res.overloaded || res.range ? expr.bracketSpan : expr.span;
@@ -254,10 +242,10 @@ function temporaryOwner(place: Place): CellPlace | ElementPlace | undefined {
 export function placeThrough(c: Compiler, operand: Expr, derefs: Derefs, mutable = true): PlaceEval {
   if (derefs.includes('ref') || (!mutable && derefs.includes('user'))) {
     // Through a shared reference, or a `Deref` only read, only reads happen, so a place over the value serves.
-    const read = valueThrough(c, operand, derefs);
+    const read = valueThrough(c, operand, derefs, true);
     return (frame) => readOnlyPlace(read(frame));
   }
-  const base = compilePlace(c, operand, mutable);
+  const base = dropsBorrowedTemporary(c, operand, compilePlace(c, operand, mutable)) as PlaceEval;
   if (!derefs.includes('mutRef') && !derefs.includes('user')) return base;
   const calls = userDerefs(c, operand, derefs, true);
   return (frame) => {
@@ -383,7 +371,7 @@ export function compileIndex(c: Compiler, expr: ExprOf<'index'>): Eval {
   if (res.range) {
     if (res.container === 'str') return strRangeIndex(c, base, index, span);
     // A read derefs through the program's `Deref`, not `DerefMut`, which the type may not implement.
-    const owner = res.derefs.includes('user') ? readPlace(base) : indexedPlace(c, expr.operand, res.derefs, false);
+    const owner = res.derefs.includes('user') ? readPlace(base) : placeThrough(c, expr.operand, res.derefs, false);
     return sliceRangeIndex(owner, index, span);
   }
   return (frame) => {
