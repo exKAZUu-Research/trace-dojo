@@ -2,6 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError } from '../interpreter/diagnostics';
 import { ExecutionBudget } from '../interpreter/limits';
+import { UTF8_ENCODER } from '../interpreter/programIo';
 import type {
   AssignOperator,
   BinaryOperator,
@@ -144,10 +145,6 @@ function testDeclaration(node: Node): TestDeclaration {
   };
 }
 
-/**
- * Rejects `extern` and `export`, which link with C code; `noinline` and `threadlocal` change only how the program
- * runs on its one thread, which a run does not observe.
- */
 function rejectExtern(node: Node): void {
   for (const child of node.children) {
     if (!child.isNamed && child.type === 'extern') unavailable(child, 'syntax:extern');
@@ -187,7 +184,7 @@ function functionDeclaration(node: Node): FunctionDeclaration {
     ...spanOf(node),
     ...identifierName(nameNode),
     isPub: hasToken(node, 'pub'),
-    isInline: hasToken(node, 'inline'),
+    inlineMode: hasToken(node, 'inline') ? 'inline' : hasToken(node, 'noinline') ? 'noinline' : undefined,
     params: parameters(node.childForFieldName('parameters') as Node),
     returnType,
     inferredErrorSet,
@@ -570,7 +567,12 @@ export function expression(node: Node): Expression {
       const name = (node.namedChildren.find((child) => child.type === 'builtin_identifier') as Node).text;
       const argsNode = node.namedChildren.find((child) => child.type === 'arguments');
       const args = argsNode ? expressionChildren(argsNode) : [];
-      return { kind: 'builtinCall', ...span, name, args: args.map((arg) => expression(arg)) };
+      let byteColumn: number | undefined;
+      if (name === '@src') {
+        conversionBudget.spend(span.col);
+        byteColumn = UTF8_ENCODER.encode(source.slice(node.startIndex - span.col, node.startIndex)).length;
+      }
+      return { kind: 'builtinCall', ...span, name, args: args.map((arg) => expression(arg)), byteColumn };
     }
     case 'unary_expression': {
       const operator = (node.childForFieldName('operator') as Node).type as UnaryOperator;

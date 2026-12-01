@@ -81,7 +81,13 @@ export abstract class CallCompiler extends ReflectionCompiler {
     );
     if (modifier === this.typeMember(modifierType, 'always_tail', expression).value)
       return this.error(expression, unavailableMessage('@call:alwaysTail'));
-    const compile = (): TExpr => this.compileTupleCall(args[1], args[2], expression, resultType);
+    const inlineMode =
+      modifier === this.typeMember(modifierType, 'always_inline', expression).value
+        ? 'inline'
+        : modifier === this.typeMember(modifierType, 'never_inline', expression).value
+          ? 'noinline'
+          : undefined;
+    const compile = (): TExpr => this.compileTupleCall(args[1], args[2], expression, resultType, inlineMode);
     return modifier === this.typeMember(modifierType, 'compile_time', expression).value
       ? this.comptimeValue(compile, expression)
       : compile();
@@ -91,9 +97,21 @@ export abstract class CallCompiler extends ReflectionCompiler {
     callee: Expression,
     tupleSyntax: Expression,
     span: Span,
-    resultType: Type | undefined
+    resultType: Type | undefined,
+    inlineMode: FunctionDeclaration['inlineMode']
   ): TExpr {
     const target = this.compile(callee);
+    if (inlineMode) {
+      const value = staticResultOf(target)?.value;
+      const declared =
+        value instanceof FnRef
+          ? value.decl.syntax.inlineMode
+          : value instanceof FnValue
+            ? value.fn.inlineMode
+            : undefined;
+      if (declared && declared !== inlineMode)
+        this.error(span, `@call で指定した呼び出し方は、関数の ${declared} 宣言と両立しません。`);
+    }
     const tuple = this.compile(tupleSyntax);
     if (tuple.type.kind !== 'struct' || !tuple.type.isTuple)
       return this.error(tupleSyntax, '@call の引数は、.{ 1, 2 } のようなタプルにしてください。');
@@ -608,6 +626,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
       comptimeArgs
     );
     const instance = new FunctionInstance(syntax.name, paramTypes, returnType);
+    instance.inlineMode = syntax.inlineMode;
     instance.atCompileTime = atCompileTime;
     if (syntax.params.every((param) => param.type !== undefined)) instance.identity = decl;
     instance.internal = decl.namespace.internal ?? false;

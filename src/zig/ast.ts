@@ -88,7 +88,7 @@ export interface FunctionDeclaration extends NamedSpan {
   kind: 'fn';
   name: string;
   isPub: boolean;
-  isInline: boolean;
+  inlineMode?: 'inline' | 'noinline';
   params: Parameter[];
   returnType: Expression;
   /** Whether the return type is written `!T`, an error union whose error set the compiler infers. */
@@ -186,7 +186,7 @@ export type Expression = Span &
     | { kind: 'deref'; operand: Expression }
     | { kind: 'unwrap'; operand: Expression }
     | { kind: 'call'; callee: Expression; args: Expression[] }
-    | { kind: 'builtinCall'; name: string; args: Expression[] }
+    | { kind: 'builtinCall'; name: string; args: Expression[]; byteColumn?: number }
     | { kind: 'unary'; operator: UnaryOperator; operand: Expression }
     | { kind: 'binary'; operator: BinaryOperator; left: Expression; right: Expression }
     | { kind: 'try'; operand: Expression }

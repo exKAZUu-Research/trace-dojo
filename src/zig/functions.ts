@@ -1,4 +1,4 @@
-import type { Span } from './ast';
+import type { FunctionDeclaration, Span } from './ast';
 import type { Frame } from './runtime';
 import type { SemaApi } from './semaBase';
 import type { Type } from './types';
@@ -16,6 +16,7 @@ export interface LocalInfo {
 /** A function compiled for one set of argument types (a generic function has one instance per set). */
 export class FunctionInstance {
   identity?: object;
+  inlineMode?: FunctionDeclaration['inlineMode'];
   slotCount = 0;
   readonly locals: LocalInfo[] = [];
   /** The slots that receive the arguments, in order. */

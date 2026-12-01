@@ -21,6 +21,7 @@ import {
   TYPE,
   type Type,
   typeName,
+  U8,
   type UnionType,
   VOID,
   withPointerAttributes,
@@ -230,7 +231,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
         file: this.nameSlice('main.zig'),
         fn_name: this.nameSlice(this.functionName() ?? ''),
         line: BigInt(expression.row + 1),
-        column: BigInt(expression.col + 1),
+        column: BigInt((expression.byteColumn ?? expression.col) + 1),
       }),
       expression
     );
@@ -342,12 +343,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
 
   /** A string that the compiler knows, such as a field's name given to `@field`. */
   protected comptimeText(arg: Expression): string {
-    const value = this.knownValue(this.compile(arg), '文字列');
-    let bytes: Value[] | undefined;
-    if (value instanceof Slice) bytes = value.values();
-    else if (value instanceof Pointer && value.load() instanceof ZArray) bytes = (value.load() as ZArray).values();
-    if (!bytes) return this.error(arg, '文字列が必要です。');
-    return decodeUtf8(bytes.map(Number));
+    return decodeUtf8(this.comptimeElements(arg, U8).map(Number));
   }
 
   /** The elements of an array or slice that the compiler knows, such as `@Tuple`'s types. */

@@ -259,7 +259,8 @@ class AstChecker {
       if (field.type) this.expression(field.type, 'value');
       if (field.value) this.expression(field.value, 'value');
       if (field.alignment) this.expression(field.alignment, 'value');
-      if (field.isComptime && !field.value) this.error(field, 'comptime のフィールドには初期値を書いてください。');
+      if (field.isComptime && !rejectsComptime && !field.value)
+        this.error(field, 'comptime のフィールドには初期値を書いてください。');
       if (container?.containerKind === 'struct' && !field.type && field.name !== undefined) {
         this.error(field, '構造体のフィールドには型を書いてください。');
       }
@@ -639,9 +640,9 @@ class AstChecker {
         break;
       }
       case 'binary': {
+        const { operator } = expression;
         this.expression(expression.left, 'value');
-        // The right side of `orelse` is the branch taken on null.
-        if (expression.operator === 'orelse') this.branchBody(expression.right);
+        if (operator === 'orelse' || operator === 'and' || operator === 'or') this.branchBody(expression.right);
         else this.expression(expression.right, 'value');
         break;
       }
@@ -813,6 +814,7 @@ class AstChecker {
   }
 
   private builtinCall(expression: Extract<Expression, { kind: 'builtinCall' }>): void {
+    if (expression.name === '@src' && !this.inFunction()) this.error(expression, '@src は関数の中でだけ使えます。');
     if (expression.name === '@branchHint') {
       if (!this.hintable) this.error(expression, '@branchHint は、関数か条件の分岐の最初の文に書いてください。');
       // The hint uses up its place, so another hint in the same statement is not first.
