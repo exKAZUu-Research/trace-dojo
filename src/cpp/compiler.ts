@@ -237,13 +237,13 @@ export class Compiler extends CoroutineCompiler {
     }
   }
 
-  protected override deduceClassTemplate(template: LibraryTemplate, args: Expr[], row: number): Type {
+  protected override deduceClassTemplate(template: LibraryTemplate, args: Expr[], row: number, isList: boolean): Type {
     const info = template.program;
     // `std::function f = callable;` takes the signature of the callable's `operator()`, which libc++'s guide reads
     // through a pointer to the member function.
     const signature = info?.namespace === this.libraryNamespace && info.name === 'function' && callSignature(args);
     if (signature && info?.kind === 'class') return this.instantiateClassTemplate(info, [signature], row);
-    if (info?.kind === 'class') return deduceProgramClass(this, info, args, row);
+    if (info?.kind === 'class') return deduceProgramClass(this, info, args, row, isList);
     const deduced = info ? undefined : this.library.deduceTemplateArguments(template.name, args);
     if (deduced && template.takesArrayBound)
       return template.instantiate(deduced[0], Number(templateValue(deduced[1] as TemplateArgument)));

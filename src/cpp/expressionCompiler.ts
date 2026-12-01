@@ -2627,7 +2627,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       for (const [index, arg] of nodes.entries())
         if (arg.type === 'lambda_expression') this.deducingLambdas.set(arg, args[index]);
       try {
-        const type = this.withDeducedClass(typeNode, args, () => this.resolveTypeSpecifier(typeNode));
+        const type = this.withDeducedClass(typeNode, args, () => this.resolveTypeSpecifier(typeNode), true);
         return this.listObject(type, list, node.row);
       } finally {
         this.deducingLambdas = saved;

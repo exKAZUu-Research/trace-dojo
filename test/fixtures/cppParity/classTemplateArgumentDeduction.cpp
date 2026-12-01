@@ -12,6 +12,7 @@ template <class T> struct Named { T value; Named(const char* s) : value(s) {} };
 Named(const char*) -> Named<std::string>;
 template <class T> struct Holder { T v; template <class U> Holder(U u, int) : v(u) {} };
 template <class T> Holder(T, int) -> Holder<T>;
+template <class T> struct List { std::vector<T> items; List(std::initializer_list<T> l) : items(l) {} };
 int main() {
   Box b(3);
   Box c{2.5};
@@ -31,6 +32,9 @@ int main() {
   std::vector copy = v;
   std::pair q{std::string("k"), 'c'};
   std::cout << v.size() << " " << w[2] << " " << p.second << " " << arr.size() << " " << *s.begin() << " " << copy.size() << " " << q.first << q.second << "\n";
+  List list{1, 2, 3};
+  auto words = List{std::string("a"), std::string("b")};
+  std::cout << list.items.size() << " " << words.items[1] << "\n";
   std::map m{std::pair{1, std::string("one")}, std::pair{2, std::string("two")}};
   std::cout << m[2] << " " << sizeof(arr) << "\n";
 }

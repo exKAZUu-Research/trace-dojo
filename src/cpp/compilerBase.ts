@@ -213,13 +213,14 @@ export abstract class CompilerBase {
 
   /**
    * Resolves a type with a class template's name without arguments at `node` (`std::vector v{1, 2};`) as the class an
-   * initializer's arguments deduce, which `deduce` gives (C++20 [over.match.class.deduct]).
+   * initializer's arguments deduce, which `deduce` gives (C++20 [over.match.class.deduct]). `isList` tells a braced
+   * initializer's elements, which list-initialization gives the initializer-list constructors first.
    */
-  protected withDeducedClass<T>(node: Syntax, args: Expr[], resolve: () => T): T {
+  protected withDeducedClass<T>(node: Syntax, args: Expr[], resolve: () => T, isList = false): T {
     const template = this.namedClassTemplate(node);
     if (!template) return resolve();
     const saved = this.deducedClass;
-    this.deducedClass = { node, type: this.deduceClassTemplate(template, args, node.row) };
+    this.deducedClass = { node, type: this.deduceClassTemplate(template, args, node.row, isList) };
     try {
       return resolve();
     } finally {
@@ -244,7 +245,7 @@ export abstract class CompilerBase {
     return !program || program.kind === 'class' ? entity.template : undefined;
   }
 
-  protected abstract deduceClassTemplate(template: LibraryTemplate, args: Expr[], row: number): Type;
+  protected abstract deduceClassTemplate(template: LibraryTemplate, args: Expr[], row: number, isList: boolean): Type;
 
   /** What `std::name` denotes when the library defines it in C++ source, which is compiled on its first use. */
   protected librarySourceEntity(_name: string): Entity | undefined {

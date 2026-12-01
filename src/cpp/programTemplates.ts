@@ -304,20 +304,13 @@ export class Deduction {
   /** Matches a call argument against a parameter's pattern, after the adjustments a call makes (C++20 [temp.deduct.call]). */
   matchArgument(pattern: Pattern, arg: Expr): boolean {
     if (arg.braced) {
-      // A braced list deduces the element type of a `std::initializer_list<T>` parameter from its elements.
-      const list = pattern.kind === 'reference' ? pattern.to : pattern;
-      if (
-        list.kind !== 'instance' ||
-        list.args.length !== 1 ||
-        list.name.text.replace(/^std::/, '').replace(/<.*$/s, '') !== 'initializer_list'
-      )
-        return true;
-      const [element] = list.args;
-      if (element.kind === 'valueName') return false;
-      return arg.braced.children.every(
-        (node) =>
-          node.type !== 'initializer_list' &&
-          this.match(element, unqualified(decay(nonReference(this.compiler.compileExpression(node).type))))
+      const { braced } = arg;
+      if (braced.children.some((node) => node.type === 'initializer_list'))
+        return this.matchInitializerList(pattern, () => []) === undefined;
+      return (
+        this.matchInitializerList(pattern, () =>
+          braced.children.map((node) => this.compiler.compileExpression(node).type)
+        ) ?? true
       );
     }
     let type = arg.type;
@@ -339,6 +332,24 @@ export class Deduction {
     if (type.kind === 'array') type = pointerTo(type.of);
     else if (type.kind === 'function') type = pointerTo(type);
     return this.match(pattern, unqualified(type));
+  }
+
+  /**
+   * Deduces the element type of a `std::initializer_list<T>` parameter from the types of a braced list's elements,
+   * telling whether they match, or undefined when the parameter is no initializer list, which a braced list deduces
+   * nothing from.
+   */
+  matchInitializerList(pattern: Pattern, elements: () => readonly Type[]): boolean | undefined {
+    const list = pattern.kind === 'reference' ? pattern.to : pattern;
+    if (
+      list.kind !== 'instance' ||
+      list.args.length !== 1 ||
+      list.name.text.replace(/^std::/, '').replace(/<.*$/s, '') !== 'initializer_list'
+    )
+      return undefined;
+    const [element] = list.args;
+    if (element.kind === 'valueName') return false;
+    return elements().every((type) => this.match(element, unqualified(decay(nonReference(type)))));
   }
 
   match(pattern: Pattern, type: Type): boolean {

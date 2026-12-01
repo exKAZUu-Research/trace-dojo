@@ -406,7 +406,12 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     this.deducingLambdas = new Map();
     for (const [index, arg] of nodes.entries())
       if (arg.type === 'lambda_expression') this.deducingLambdas.set(arg, args[index]);
-    return this.withDeducedClass(typeNode, args, () => this.specifiedType(node, true));
+    return this.withDeducedClass(
+      typeNode,
+      args,
+      () => this.specifiedType(node, true),
+      value.type === 'initializer_list'
+    );
   }
 
   private localDeclaration(

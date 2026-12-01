@@ -33,18 +33,25 @@ interface Candidate {
  * The instance of a program's class template that an initializer's arguments deduce, as the implicit guides of its
  * constructors, the guides the program declares, the copy deduction candidate, and an aggregate's members do (C++20
  * [over.match.class.deduct]). The guides the program declares win over the constructors, as the tie-breaker of
- * overload resolution makes them.
+ * overload resolution makes them. A braced list's elements try the initializer-list constructors first.
  */
 export function deduceProgramClass(
   compiler: Compiler,
   info: ClassTemplateInfo,
   args: readonly Expr[],
-  row: number
+  row: number,
+  isList: boolean
 ): Type {
   const [only] = args;
   // The copy deduction candidate: a single argument of an instance of the template deduces that instance.
   if (args.length === 1 && only.type.kind === 'class' && only.type.cls.templateOrigin === info) return only.type;
   const constructors = constructorCandidates(compiler, info);
+  if (isList && args.length > 0) {
+    for (const candidate of constructors) {
+      const deduced = tryListCandidate(compiler, candidate, args);
+      if (deduced) return deduced;
+    }
+  }
   const aggregate = constructors.length === 0 ? aggregateCandidate(compiler, info) : undefined;
   for (const group of [guideCandidates(compiler, info), constructors, aggregate ? [aggregate] : []]) {
     for (const candidate of group) {
@@ -77,6 +84,25 @@ function tryCandidate(compiler: Compiler, candidate: Candidate, args: readonly E
       if (!matches(deduction, pattern, arg)) return undefined;
     }
     if (index < args.length) return undefined;
+    return candidate.result(deduction);
+  } catch (error) {
+    if (isSubstitutionFailure(error)) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * The class an initializer-list constructor (`V(std::initializer_list<T>)`, its other parameters defaulted) deduces
+ * from all of a braced list's elements, or undefined when the candidate is no such constructor or deduces none.
+ */
+function tryListCandidate(compiler: Compiler, candidate: Candidate, args: readonly Expr[]): Type | undefined {
+  const [first, ...rest] = candidate.declarations;
+  if (!first || rest.some((declaration) => declaration.type !== 'optional_parameter_declaration')) return undefined;
+  const deduction = new Deduction(compiler, candidate.parameters);
+  try {
+    const pattern = deduction.pattern(first, fieldOf(first, 'declarator'));
+    if (args.some((arg) => arg.braced)) return undefined;
+    if (!deduction.matchInitializerList(pattern, () => args.map((arg) => arg.type))) return undefined;
     return candidate.result(deduction);
   } catch (error) {
     if (isSubstitutionFailure(error)) return undefined;
