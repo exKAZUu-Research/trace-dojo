@@ -238,8 +238,9 @@ export abstract class StatementCompiler extends CallCompiler {
     if (target.kind !== 'array' && (target.kind !== 'struct' || !target.isTuple))
       return this.compileValueOperand(expression, type);
     const previous = this.aggregateCoercionOperands;
-    const operands = resultLocationLeaves(expression, () => this.spendCompilation());
-    this.aggregateCoercionOperands = new Set([...(previous ?? []), ...operands]);
+    const operands = new Set(previous);
+    collectPositionalOperands(expression, operands, () => this.spendCompilation());
+    this.aggregateCoercionOperands = operands;
     try {
       return this.compileValueOperand(expression, type);
     } finally {
@@ -4686,6 +4687,18 @@ function resultLocationLeaves(expression: Expression, spend: () => void, payload
     return resultOperands(value).flatMap(leaves);
   }
   return [value];
+}
+
+function collectPositionalOperands(expression: Expression, operands: Set<Expression>, spend: () => void): void {
+  for (const leaf of resultLocationLeaves(expression, spend)) {
+    spend();
+    if (leaf.kind === 'comptime' || leaf.kind === 'nosuspend') {
+      collectPositionalOperands(leaf.operand, operands, spend);
+    } else if (leaf.kind === 'arrayInit' && !leaf.type) {
+      operands.add(leaf);
+      for (const element of leaf.elements) collectPositionalOperands(element, operands, spend);
+    }
+  }
 }
 
 /** The operands that receive an expression's result location, as Zig forwards it. */

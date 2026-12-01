@@ -126,18 +126,21 @@ pub fn main() void { check() catch |err| std.debug.print("{s}", .{@errorName(err
   });
 });
 
-test('@as converts a completed tuple while a declaration checks each reached element', () => {
+test.each([
+  ['struct { u8, u8 }', '.{ "invalid", try missing }'],
+  ['struct { struct { u8, u8 }, u8 }', '.{ .{ "invalid", try missing }, 0 }'],
+])('@as converts a completed tuple while a declaration checks each reached element (%s)', (type, literal) => {
   const program = `const std = @import("std");
-const Pair = struct { u8, u8 };
+const Pair = ${type};
 fn check() error{Missing}!void {
     const missing: error{Missing}!u8 = error.Missing;
-    _ = @as(Pair, result: { break :result .{ "invalid", try missing }; });
+    _ = @as(Pair, result: { break :result ${literal}; });
 }
 pub fn main() void { check() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
   const declaration = program.replace(
-    '_ = @as(Pair, result: { break :result .{ "invalid", try missing }; });',
-    'const pair: Pair = .{ "invalid", try missing }; _ = pair;'
+    `_ = @as(Pair, result: { break :result ${literal}; });`,
+    `const pair: Pair = ${literal}; _ = pair;`
   );
   expect(executeProgram('zig', declaration)).toMatchObject({ kind: 'compileError' });
 });
