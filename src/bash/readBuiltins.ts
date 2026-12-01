@@ -334,7 +334,8 @@ function mapfileNumbers(
 /** The words of a `mapfile -C` callback, which Bash evaluates as a command with the index and line appended. */
 function callbackWords(callback: string | undefined): string[] | undefined {
   if (callback === undefined) return undefined;
-  if (!/^[^\s'"`$\\;&|<>(){}]+( +[^\s'"`$\\;&|<>(){}]+)*$/.test(callback)) {
+  // Words needing expansion (quotes, parameters, globs, tildes) or other syntax would need the callback parsed.
+  if (!/^[^\s'"`$\\;&|<>(){}*?[~]+( +[^\s'"`$\\;&|<>(){}*?[~]+)*$/.test(callback)) {
     rejectUnsupportedFeature('文字列の評価（mapfile -C の引数の解釈）');
   }
   return callback.split(/ +/);
