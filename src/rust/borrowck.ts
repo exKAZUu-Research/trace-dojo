@@ -496,23 +496,29 @@ export class BorrowChecker {
     if (!expr.base) return current;
     const place = this.placeOf(expr.base);
     const res = this.annotations.paths.get(expr);
-    if (!place || res?.kind !== 'ctor') return this.expr(expr.base, current, 'move');
-    current = this.patternSource(expr.base, current);
+    if (res?.kind !== 'ctor') return this.expr(expr.base, current, 'move');
+    current = place ? this.patternSource(expr.base, current) : this.expr(expr.base, current, 'move');
     const given = new Set(expr.fields.map((field) => field.name));
     const subst = new Map(res.def.params.map((param, index) => [param, res.typeArgs[index]]));
     for (const field of res.def.variants[res.variant].fields) {
       if (given.has(field.name)) continue;
-      const path = `${place.path}.${field.name}`;
-      const varState = current.get(place.root);
-      if (varState) this.checkUsable(place.root, varState, expr.base.span, 'read', path);
-      const type = substituteType(field.type, subst);
-      if (this.isCopy(type)) continue;
-      if (place.indirect) this.cannotMoveOut(expr.base, '');
-      if (this.dropImpls.has(res.def)) cannotMoveOutOfDrop(expr.base, res.def);
-      this.checkDropMove(expr.base);
-      current = this.markMoved(current, { ...place, path }, expr.base.span, true);
+      const fieldPlace = place && { ...place, path: `${place.path}.${field.name}` };
+      current = this.takeUpdateField(expr.base, res.def, fieldPlace, substituteType(field.type, subst), current);
     }
     return current;
+  }
+
+  private takeUpdateField(base: Expr, def: AdtDef, place: PlacePath | undefined, type: Type, state: State): State {
+    if (place) {
+      const variable = state.get(place.root);
+      if (variable) this.checkUsable(place.root, variable, base.span, 'read', place.path);
+    }
+    if (this.isCopy(type)) return state;
+    if (place?.indirect) this.cannotMoveOut(base, '');
+    if (this.dropImpls.has(def)) cannotMoveOutOfDrop(base, def);
+    if (!place) return state;
+    this.checkDropMove(base);
+    return this.markMoved(state, place, base.span, true);
   }
 
   /** The states where a condition holds, after its pattern binds, and where it does not, which moves nothing. */

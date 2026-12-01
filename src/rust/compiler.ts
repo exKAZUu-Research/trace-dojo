@@ -775,10 +775,6 @@ export class Compiler {
     };
   }
 
-  /**
-   * A struct update's base, which gives up the fields it moves and copies the `Copy` ones. A temporary base keeps the
-   * fields the literal gives until its statement ends, when they drop.
-   */
   private structBase(
     baseExpr: Expr,
     fields: { type: Type }[],
@@ -787,16 +783,11 @@ export class Compiler {
   ): (frame: Frame, result: Value[]) => void {
     const read = this.read(baseExpr);
     const moved = fields.map((field, index) => !given.has(index) && !this.isCopy(substitute(field.type, subst)));
-    const left = isPlaceExpr(baseExpr, this.annotations)
-      ? []
-      : // The statement's end releases what it holds last first, so holding in reverse drops in declaration order.
-        [...given]
-          .toSorted((x, y) => y - x)
-          .map((index) => [index, runtimeType(substitute(fields[index].type, subst))] as const);
+    const temporary = isPlaceExpr(baseExpr, this.annotations) ? undefined : runtimeType(baseExpr.ty!);
     return (frame, result) => {
       const source = read(frame) as StructValue;
       takeFromBase(source, result, given, moved);
-      for (const [index, type] of left) holdTemporary(frame, source.fields[index], type(frame));
+      if (temporary) holdTemporary(frame, source, temporary(frame));
     };
   }
 
