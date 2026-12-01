@@ -583,7 +583,10 @@ export abstract class CompilerBase {
     }
   }
 
-  /** Compiles a declaration that only declares names or checks constants: `typedef`, `using`, or `static_assert`. */
+  /**
+   * Compiles a declaration that only declares names or checks constants: `typedef`, `using`, a namespace alias, or
+   * `static_assert`.
+   */
   declarationOnly(node: Syntax): void {
     switch (node.type) {
       case 'type_definition': {
@@ -602,6 +605,15 @@ export abstract class CompilerBase {
       }
       case 'static_assert_declaration': {
         this.staticAssert(node);
+        return;
+      }
+      case 'namespace_alias_definition': {
+        const name = (fieldOf(node, 'name') as Syntax).text;
+        const target = node.children.find((child) => child.field !== 'name') as Syntax;
+        const scope = this.resolveScope(target);
+        if (scope.kind !== 'namespace') return this.error(node.row, `${target.text} は名前空間ではありません。`);
+        if (!scope.ns) return this.unsupported(node.row, `名前空間 ${target.text} の別名`);
+        this.declareHere(name, { kind: 'namespace', name, ns: scope.ns }, node.row);
         return;
       }
       default: {

@@ -429,7 +429,8 @@ export class Compiler extends CoroutineCompiler {
       }
       case 'type_definition':
       case 'alias_declaration':
-      case 'static_assert_declaration': {
+      case 'static_assert_declaration':
+      case 'namespace_alias_definition': {
         this.declarationOnly(node);
         return;
       }
@@ -453,15 +454,6 @@ export class Compiler extends CoroutineCompiler {
       }
       case 'template_instantiation': {
         this.explicitInstantiation(node);
-        return;
-      }
-      case 'namespace_alias_definition': {
-        const name = (fieldOf(node, 'name') as Syntax).text;
-        const target = node.children.find((child) => child.field !== 'name') as Syntax;
-        const scope = this.resolveScope(target);
-        if (scope.kind !== 'namespace') return this.error(node.row, `${target.text} は名前空間ではありません。`);
-        if (!scope.ns) return this.unsupported(node.row, `名前空間 ${target.text} の別名`);
-        this.declareHere(name, { kind: 'namespace', name, ns: scope.ns }, node.row);
         return;
       }
       case 'expression_statement': {

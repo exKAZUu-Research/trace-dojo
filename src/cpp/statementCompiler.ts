@@ -268,7 +268,8 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       }
       case 'type_definition':
       case 'alias_declaration':
-      case 'static_assert_declaration': {
+      case 'static_assert_declaration':
+      case 'namespace_alias_definition': {
         this.declarationOnly(node);
         return () => {};
       }
