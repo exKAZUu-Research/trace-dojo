@@ -168,7 +168,7 @@ function onlyText(call: NativeCall, receiver: Value, format: Value, provider?: V
     call.frame.runtime,
     receiver as CsStruct,
     (format as string | undefined) ?? undefined,
-    providerCulture(call.frame.runtime, provider)
+    providerCulture(call.frame.runtime, provider, 'dateTime')
   );
 }
 
@@ -186,7 +186,7 @@ function parseArguments(
   return {
     text: argument('s') as string | undefined,
     format: argument('format') as string | undefined,
-    culture: providerCulture(call.frame.runtime, argument('provider')),
+    culture: providerCulture(call.frame.runtime, argument('provider'), 'dateTime'),
   };
 }
 

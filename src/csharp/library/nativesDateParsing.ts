@@ -124,7 +124,7 @@ function exactParseArguments(
         : formats === undefined
           ? undefined
           : [formats as string],
-    culture: providerCulture(call.frame.runtime, provider),
+    culture: providerCulture(call.frame.runtime, provider, 'dateTime'),
     styles: { leading: (styles & 1) !== 0, trailing: (styles & 2) !== 0, inner: (styles & 4) !== 0 },
   };
 }

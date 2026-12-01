@@ -1252,8 +1252,18 @@ namespace System {
     public static string ToString(double value);
     public static string ToString(decimal value);
     public static string ToString(object? value, IFormatProvider? provider);
+    public static string ToString(bool value, IFormatProvider? provider);
+    public static string ToString(char value, IFormatProvider? provider);
+    public static string ToString(sbyte value, IFormatProvider? provider);
+    public static string ToString(byte value, IFormatProvider? provider);
+    public static string ToString(short value, IFormatProvider? provider);
+    public static string ToString(ushort value, IFormatProvider? provider);
     public static string ToString(int value, IFormatProvider? provider);
+    public static string ToString(uint value, IFormatProvider? provider);
     public static string ToString(long value, IFormatProvider? provider);
+    public static string ToString(ulong value, IFormatProvider? provider);
+    public static string ToString(DateTime value, IFormatProvider? provider);
+    public static string ToString(string? value, IFormatProvider? provider);
     public static string ToString(float value, IFormatProvider? provider);
     public static string ToString(double value, IFormatProvider? provider);
     public static string ToString(decimal value, IFormatProvider? provider);

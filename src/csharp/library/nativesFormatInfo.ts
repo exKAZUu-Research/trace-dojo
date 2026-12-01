@@ -3,6 +3,7 @@ import {
   type CultureDatePattern,
   type CultureInfoState,
   FormatInfoState,
+  type FormatKind,
   requireCurrency,
   requireGregorian,
 } from '../cultures';
@@ -21,15 +22,13 @@ import { callImplementation, fail, failOutOfRange, libraryType, newArray, unsupp
 const NUMBER_FORMAT = 'System.Globalization.NumberFormatInfo';
 const DATE_TIME_FORMAT = 'System.Globalization.DateTimeFormatInfo';
 
-type Kind = 'number' | 'dateTime';
-
-function formatObject(call: NativeCall, cultureInfo: Value, kind: Kind): CsObject {
+function formatObject(call: NativeCall, cultureInfo: Value, kind: FormatKind): CsObject {
   const state = (cultureInfo as CsObject).native as CultureInfoState;
   let object = state.formats[kind];
   if (!object) {
     if (kind === 'dateTime') requireGregorian(state.culture, call.row);
     object = new CsObject(libraryType(call, kind === 'number' ? NUMBER_FORMAT : DATE_TIME_FORMAT), []);
-    object.native = new FormatInfoState(state.culture, state.isReadOnly);
+    object.native = new FormatInfoState(state.culture, state.isReadOnly, kind);
     state.formats[kind] = object;
   }
   return object;
@@ -85,7 +84,7 @@ function getFormat(call: NativeCall, cultureInfo: Value, formatType: Value): Val
  * `GetInstance`: the provider itself when it is a format object of the kind, else what its `GetFormat` gives for the
  * kind, or the current culture's for null or for a provider that gives none.
  */
-function formatInstance(kind: Kind): NativeMethod {
+function formatInstance(kind: FormatKind): NativeMethod {
   const typeName = kind === 'number' ? NUMBER_FORMAT : DATE_TIME_FORMAT;
   const isFormat = (value: Value): value is CsObject =>
     value instanceof CsObject && value.native instanceof FormatInfoState && value.type.symbol.fullName === typeName;

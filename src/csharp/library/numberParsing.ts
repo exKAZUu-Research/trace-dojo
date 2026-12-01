@@ -93,7 +93,7 @@ function parseArguments<T extends Value>(
   return {
     text: argument('s') as string | undefined,
     styles,
-    culture: providerCulture(call.frame.runtime, argument('provider')),
+    culture: providerCulture(call.frame.runtime, argument('provider'), 'number'),
   };
 }
 

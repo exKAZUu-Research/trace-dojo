@@ -300,7 +300,11 @@ function parseArguments(call: NativeCall, args: Value[]): { text: Value; styles:
   const hasStyles = call.method.parameters.some((parameter) => parameter.name === 'style');
   const styles = hasStyles ? (argument('style') as number) : NumberStyles.Integer;
   checkStyles(styles);
-  return { text: argument('value'), styles, culture: providerCulture(call.frame.runtime, argument('provider')) };
+  return {
+    text: argument('value'),
+    styles,
+    culture: providerCulture(call.frame.runtime, argument('provider'), 'number'),
+  };
 }
 
 const binary =
@@ -416,18 +420,22 @@ defineNatives({
   [`${BIG_INTEGER}.GetHashCode`]: (_call, receiver) => hashOf(bigIntegerValue(receiver)),
   [`${BIG_INTEGER}.ToString()`]: (_call, receiver) => bigIntegerValue(receiver).toString(),
   [`${BIG_INTEGER}.ToString(IFormatProvider)`]: (call, receiver, [provider]) =>
-    formatBigInteger(bigIntegerValue(receiver), undefined, providerCulture(call.frame.runtime, provider as Value)),
+    formatBigInteger(
+      bigIntegerValue(receiver),
+      undefined,
+      providerCulture(call.frame.runtime, provider as Value, 'number')
+    ),
   [`${BIG_INTEGER}.ToString(string)`]: (call, receiver, [format]) =>
     formatBigInteger(
       bigIntegerValue(receiver),
       format as string | undefined,
-      providerCulture(call.frame.runtime, undefined)
+      providerCulture(call.frame.runtime, undefined, 'number')
     ),
   [`${BIG_INTEGER}.ToString(string, IFormatProvider)`]: (call, receiver, [format, provider]) =>
     formatBigInteger(
       bigIntegerValue(receiver),
       format as string | undefined,
-      providerCulture(call.frame.runtime, provider as Value)
+      providerCulture(call.frame.runtime, provider as Value, 'number')
     ),
   [`${BIG_INTEGER}.Parse`]: (call, _receiver, args) => {
     const { text, styles, culture } = parseArguments(call, args as Value[]);

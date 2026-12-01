@@ -162,7 +162,7 @@ export function formatDateTimeOffset(
 }
 
 function offsetText(call: NativeCall, receiver: Value, format: Value, provider?: Value): string {
-  const culture = providerCulture(call.frame.runtime, provider);
+  const culture = providerCulture(call.frame.runtime, provider, 'dateTime');
   requireGregorian(culture, call.row);
   return formatDateTimeOffset(
     call.frame.runtime,

@@ -1,4 +1,4 @@
-import { type Culture, providerCulture } from '../cultures';
+import { providerCulture } from '../cultures';
 import type { Evaluator } from '../evaluator';
 import { formatNumber, type NumericKind } from '../format';
 import { PendingException } from '../numeric';
@@ -58,11 +58,13 @@ export function formatValue(
     const special = actualType.symbol.special;
     if (special === 'char' || special === 'bool' || special === 'string')
       return stringOf(evaluator, inner, actualType, frame);
-    const culture = providerCulture(evaluator.runtime, provider);
     const kind = special ? NUMERIC_KINDS[special] : undefined;
-    if (kind) return formatNumber(inner as number, kind, format, culture, special ? (INTEGER_BITS[special] ?? 32) : 32);
+    if (kind) {
+      const culture = providerCulture(evaluator.runtime, provider, 'number');
+      return formatNumber(inner as number, kind, format, culture, special ? (INTEGER_BITS[special] ?? 32) : 32);
+    }
     if (actualType.symbol.kind === 'enum' && format !== undefined) return formatEnum(actualType, inner, format);
-    const time = inner instanceof CsStruct ? formatTime(evaluator, inner, format, culture) : undefined;
+    const time = inner instanceof CsStruct ? formatTime(evaluator, inner, format, provider) : undefined;
     if (time !== undefined) return time;
   }
   return stringOf(evaluator, value, type, frame);
@@ -76,8 +78,10 @@ function formatTime(
   evaluator: Evaluator,
   value: CsStruct,
   format: string | undefined,
-  culture: Culture
+  provider: Value
 ): string | undefined {
+  const isNumber = value.type.symbol.fullName === 'System.Numerics.BigInteger';
+  const culture = providerCulture(evaluator.runtime, provider, isNumber ? 'number' : 'dateTime');
   switch (value.type.symbol.fullName) {
     case 'System.DateTime': {
       return formatDateTime(evaluator.runtime, value, format, culture);
@@ -86,7 +90,7 @@ function formatTime(
       return formatDateTimeOffset(evaluator.runtime, value, format, culture);
     }
     case 'System.TimeSpan': {
-      return formatTimeSpan(evaluator.runtime, value, format);
+      return formatTimeSpan(evaluator.runtime, value, format, culture);
     }
     case 'System.DateOnly':
     case 'System.TimeOnly': {

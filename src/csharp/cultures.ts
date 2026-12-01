@@ -273,10 +273,14 @@ export class CultureInfoState {
 }
 
 /** The state of a `NumberFormatInfo` or `DateTimeFormatInfo` object: its culture's data and whether it is read-only. */
+/** What a format info object formats: a NumberFormatInfo's numbers, or a DateTimeFormatInfo's dates and times. */
+export type FormatKind = 'number' | 'dateTime';
+
 export class FormatInfoState {
   constructor(
     readonly culture: Culture,
-    readonly isReadOnly: boolean
+    readonly isReadOnly: boolean,
+    readonly kind: FormatKind
   ) {}
 }
 
@@ -285,11 +289,13 @@ export function isCultureInfo(value: Value): value is CsObject & { native: Cultu
 }
 
 /**
- * The culture that an `IFormatProvider` argument formats with: a `CultureInfo`'s own or its format objects', or the
- * current culture for null. Any other provider is the program's own, whose `GetFormat` this grader does not call.
+ * The culture a provider formats or parses a kind of value in: a CultureInfo's, a format info's of that kind, or the
+ * current culture for a format info of the other kind, which supplies nothing for the value, as .NET's `GetFormat`
+ * returns null for it. A program's own provider is rejected.
  */
-export function providerCulture(runtime: Runtime, provider: Value): Culture {
-  if (provider instanceof CsObject && provider.native instanceof FormatInfoState) return provider.native.culture;
+export function providerCulture(runtime: Runtime, provider: Value, kind: FormatKind): Culture {
+  if (provider instanceof CsObject && provider.native instanceof FormatInfoState)
+    return provider.native.kind === kind ? provider.native.culture : currentCulture(runtime);
   if (isCultureInfo(provider)) return provider.native.culture;
   if (provider !== undefined)
     throw new CompileError([

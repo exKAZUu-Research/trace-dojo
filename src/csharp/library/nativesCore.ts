@@ -673,7 +673,7 @@ defineNatives({
   'System.Decimal..ctor': (call, _receiver, [value]) =>
     convertNumeric(value as NumericValue, specialOf(call.method.parameters[0].type) as SpecialType, 'decimal'),
   'System.Decimal.ToString()': (call, receiver) =>
-    decimalText(unboxed(receiver) as CsDecimal, providerCulture(call.frame.runtime, undefined).symbols),
+    decimalText(unboxed(receiver) as CsDecimal, providerCulture(call.frame.runtime, undefined, 'number').symbols),
   'System.Decimal.ToString(string?)': (call, receiver, [format]) =>
     formatValue(
       evaluatorOf(call),
@@ -683,7 +683,10 @@ defineNatives({
       call.frame
     ),
   'System.Decimal.ToString(IFormatProvider?)': (call, receiver, [provider]) =>
-    decimalText(unboxed(receiver) as CsDecimal, providerCulture(call.frame.runtime, provider as Value).symbols),
+    decimalText(
+      unboxed(receiver) as CsDecimal,
+      providerCulture(call.frame.runtime, provider as Value, 'number').symbols
+    ),
   'System.Decimal.ToString(string?, IFormatProvider?)': (call, receiver, [format, provider]) =>
     formatValue(
       evaluatorOf(call),
@@ -1068,9 +1071,11 @@ defineNativesKeepingStrings({
   // `ToString()` of the value, as the object it returns, or `ToString(provider)` with a culture of its own.
   'System.Convert.ToString': (call, _receiver, [value, provider]) => {
     const type = parameterType(call, 0);
+    // `ToString(string, provider)` returns the string itself, null included.
+    if (specialOf(type) === 'string') return value as Value;
     if (provider === undefined) return toStringValue(evaluatorOf(call), value as Value, type, call.frame);
     // Rejects a program's own provider; a CultureInfo or a format info formats in its culture.
-    providerCulture(call.frame.runtime, provider as Value);
+    providerCulture(call.frame.runtime, provider as Value, 'number');
     return freshString(formatValue(evaluatorOf(call), value as Value, type, undefined, call.frame, provider as Value));
   },
 });
@@ -1092,7 +1097,7 @@ function convertTo(call: NativeCall, args: (Value | VariableReference)[], target
   const { source, inner } = isUntyped ? convertibleOf(call, value) : { source: declared, inner: value };
   checkConvertible(source, target);
   if (source === 'string') {
-    const culture = providerCulture(call.frame.runtime, takesProvider ? second : undefined);
+    const culture = providerCulture(call.frame.runtime, takesProvider ? second : undefined, 'number');
     return convertString(inner as string | undefined, fromBase, target, culture);
   }
   if (source === 'bool') return boolNumber(inner as boolean, target);
@@ -1332,7 +1337,9 @@ import {
 /** An integer's `ToString()` or `ToString(provider)`, with the culture's negative sign. */
 function cultureIntegerString(call: NativeCall, receiver: Value, provider: Value): string | CsString {
   const value = unboxed(receiver) as number | bigint;
-  return call.frame.runtime.numberString(integerText(value, providerCulture(call.frame.runtime, provider).symbols));
+  return call.frame.runtime.numberString(
+    integerText(value, providerCulture(call.frame.runtime, provider, 'number').symbols)
+  );
 }
 
 const writers =

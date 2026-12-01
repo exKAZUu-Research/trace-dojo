@@ -1124,7 +1124,7 @@ export type Casing = 'invariant' | 'turkish' | 'cultural';
 function casingArgument(call: NativeCall, culture: Value): Casing {
   const takesCulture = call.method.parameters.some((parameter) => parameter.name === 'culture');
   if (takesCulture && culture === undefined && call.method.owner.name === 'Char') failNull('culture');
-  return casingOf(providerCulture(call.frame.runtime, culture));
+  return casingOf(providerCulture(call.frame.runtime, culture, 'number'));
 }
 
 export function casingOf(culture: Culture): Casing {

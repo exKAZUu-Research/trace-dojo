@@ -1,3 +1,4 @@
+import { INVARIANT } from '../cultures';
 import { defineNatives, type NativeCall } from '../natives';
 import { CsObject, CsStruct, type Value } from '../values';
 import { formatTimeSpan } from './nativesTime';
@@ -92,7 +93,7 @@ defineNatives({
   [`${STOPWATCH}.GetElapsedTime(long, long)`]: (call, _receiver, [start, end]) =>
     timeSpan(call, (end as bigint) - (start as bigint)),
   [`${STOPWATCH}.ToString`]: (call, receiver) =>
-    formatTimeSpan(call.frame.runtime, timeSpan(call, elapsedTicks(call, receiver)), undefined),
+    formatTimeSpan(call.frame.runtime, timeSpan(call, elapsedTicks(call, receiver)), undefined, INVARIANT),
 
   // .NET counts from the machine's start, which the run's start stands for; the 32-bit count wraps around.
   'System.Environment.get_TickCount': (call) => {

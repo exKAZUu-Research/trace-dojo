@@ -473,7 +473,13 @@ function dateLiteral(
 }
 
 /** Formats a TimeSpan: `[-][d.]hh:mm:ss[.fffffff]`, or with a custom format. */
-export function formatTimeSpan(budget: TextBudget, value: CsStruct, format: string | undefined): string {
+/** Formats a TimeSpan: `g` and `G` with the culture's decimal separator, `c` and custom formats with none of its own. */
+export function formatTimeSpan(
+  budget: TextBudget,
+  value: CsStruct,
+  format: string | undefined,
+  culture: Culture
+): string {
   const ticks = ticksOf(value);
   const negative = ticks < 0n;
   const magnitude = negative ? -ticks : ticks;
@@ -491,11 +497,12 @@ export function formatTimeSpan(budget: TextBudget, value: CsStruct, format: stri
   }
   if (format === 'g') {
     const { sign, days, hours, minutes, seconds, fraction } = span;
-    return `${sign}${days > 0n ? `${days}:` : ''}${hours}:${pad(minutes, 2)}:${pad(seconds, 2)}${fraction > 0n ? `.${fraction.toString().padStart(7, '0').replace(/0+$/, '')}` : ''}`;
+    const decimal = culture.symbols.decimalSeparator;
+    return `${sign}${days > 0n ? `${days}:` : ''}${hours}:${pad(minutes, 2)}:${pad(seconds, 2)}${fraction > 0n ? `${decimal}${fraction.toString().padStart(7, '0').replace(/0+$/, '')}` : ''}`;
   }
   if (format === 'G') {
     const { sign, days, hours, minutes, seconds, fraction } = span;
-    return `${sign}${days}:${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)}.${fraction.toString().padStart(7, '0')}`;
+    return `${sign}${days}:${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)}${culture.symbols.decimalSeparator}${fraction.toString().padStart(7, '0')}`;
   }
   return customTimeSpan(span, format, new MeteredText(budget));
 }
@@ -609,8 +616,13 @@ defineNatives({
   'System.TimeSpan.Equals': (_call, receiver, [other]) => timeEquals(receiver, other as Value),
   'System.TimeSpan.GetHashCode': (_call, receiver) =>
     Number(BigInt.asIntN(32, ticksOf(receiver) ^ (ticksOf(receiver) >> 32n))),
-  'System.TimeSpan.ToString': (call, receiver, [format]) =>
-    formatTimeSpan(call.frame.runtime, receiver as CsStruct, (format as string | undefined) ?? undefined),
+  'System.TimeSpan.ToString': (call, receiver, [format, provider]) =>
+    formatTimeSpan(
+      call.frame.runtime,
+      receiver as CsStruct,
+      (format as string | undefined) ?? undefined,
+      providerCulture(call.frame.runtime, provider as Value, 'dateTime')
+    ),
   'System.TimeSpan.FromDays': fromUnit(TICKS_PER_DAY),
   'System.TimeSpan.FromHours': fromUnit(TICKS_PER_HOUR),
   'System.TimeSpan.FromMinutes': fromUnit(TICKS_PER_MINUTE),
@@ -826,7 +838,7 @@ defineNatives({
 
 /** A DateTime's text in a format, with the culture of a format provider, the current culture's for null. */
 function dateText(call: NativeCall, receiver: Value, format: Value, provider?: Value): string {
-  const culture = providerCulture(call.frame.runtime, provider);
+  const culture = providerCulture(call.frame.runtime, provider, 'dateTime');
   requireGregorian(culture, call.row);
   return formatDateTime(call.frame.runtime, receiver as CsStruct, (format as string | undefined) ?? undefined, culture);
 }

@@ -242,7 +242,7 @@ function parseArguments(
           ? undefined
           : [format as string]
         : (arrayValues(formats) as string[]),
-    culture: providerCulture(call.frame.runtime, argument('formatProvider')),
+    culture: providerCulture(call.frame.runtime, argument('formatProvider'), 'dateTime'),
     assumeNegative: ((argument('styles') as number | undefined) ?? 0) === 1,
   };
 }
