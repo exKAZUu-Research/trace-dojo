@@ -3,7 +3,7 @@ import type { Compiler, Eval } from './compiler';
 import { compileGuardedMatcher, compilePatternInput, takesWhole } from './compilerPatterns';
 import { releaseIterator } from './drops';
 import { normalize } from './infer';
-import { ControlSignal, type Frame, RustPanic } from './runtime';
+import { ControlSignal, type Frame, isProgramPanic } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { resolve, shallow, type Type } from './types';
 import { DONE, type IterValue, type Place, UNIT_VALUE, type Value } from './values';
@@ -152,7 +152,7 @@ export function compileFor(c: Compiler, expr: ExprOf<'for'>): Eval {
           }
         } catch (error) {
           // A `return`, a `break` of an outer loop or a panic leaves the loop, which drops its iterator.
-          if (error instanceof ControlSignal || error instanceof RustPanic) leave();
+          if (error instanceof ControlSignal || isProgramPanic(error)) leave();
           throw error;
         }
         leave();

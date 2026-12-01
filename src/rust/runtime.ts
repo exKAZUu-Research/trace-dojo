@@ -335,10 +335,9 @@ export class Runtime implements TracedRuntime<Frame> {
    */
   readonly liveGuards: { release(): void }[] = [];
   unwinding: RustPanic | undefined;
-  /** Whether process termination skips further drops. */
+  /** Whether a terminal error or process exit has stopped execution of learner code. */
   exiting = false;
 
-  /** Notes what leaves a scope: a panic unwinds it, which poisons a lock its guards hold, and an exit drops nothing. */
   noteLeaving(error: unknown): void {
     if (isProgramPanic(error)) {
       if (this.unwinding && this.unwinding !== error) {
@@ -346,7 +345,7 @@ export class Runtime implements TracedRuntime<Frame> {
         throw new DoublePanic(this.unwinding, error, this.scheduler?.running.at(-1) ?? 1);
       }
       this.unwinding = error;
-    } else if (error instanceof ProcessExit) this.exiting = true;
+    } else if (!(error instanceof ControlSignal || error instanceof FmtFailure)) this.exiting = true;
   }
 
   /**

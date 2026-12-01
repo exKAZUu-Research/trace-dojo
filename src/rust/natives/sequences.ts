@@ -801,7 +801,7 @@ const heapNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> 
     try {
       vecNatives.extend([self, iter], ctx);
     } catch (error) {
-      if (error instanceof RustPanic) rebuildHeapTail(items, start, type);
+      if (isProgramPanic(error)) rebuildHeapTail(items, start, type);
       throw error;
     }
     rebuildHeapTail(items, start, type);
