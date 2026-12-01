@@ -56,16 +56,22 @@ export function boundOutlivesError({ generics, params, ret }: FnItem): LoanError
  */
 export function checkImplLifetimeBounds(item: ImplItem, trait: TraitDef): void {
   const written = item.trait?.segments.at(-1)?.lifetimes ?? [];
-  const named = new Map(trait.lifetimes.map((name, index) => [name, written[index]]));
+  // Each `'_` is a lifetime of its own, which no declared bound relates to another.
+  const named = new Map(
+    trait.lifetimes.map((name, index) => [name, written[index] === "'_" ? `'_${index}` : written[index]])
+  );
   const holds = lifetimeOutlives(item.generics.lifetimeBounds ?? []);
   for (const bound of trait.lifetimeBounds ?? []) {
     for (const shorter of bound.outlives) {
       const longer = named.get(bound.name);
       const target = shorter === "'static" ? shorter : named.get(shorter);
-      if (!longer || !target || longer === "'_" || target === "'_" || holds(longer, target)) continue;
+      if (!longer || !target || holds(longer, target)) continue;
+      const fix = `${longer}${target}`.includes("'_")
+        ? "impl では '_ の代わりにライフタイムに名前を付け、その間の境界を書いてください"
+        : `impl に ${longer}: ${target} を書いてください`;
       compileError(
         item.span,
-        `ライフタイムが足りません。トレイト ${trait.name} は ${bound.name}: ${shorter} を求めているので、impl に ${longer}: ${target} を書いてください（E0478）。`
+        `ライフタイムが足りません。トレイト ${trait.name} は ${bound.name}: ${shorter} を求めているので、${fix}（E0478）。`
       );
     }
   }
