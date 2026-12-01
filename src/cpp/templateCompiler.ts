@@ -540,7 +540,9 @@ function specializationKey(compiler: Compiler, info: FunctionTemplateInfo, spec:
   if (!declared) return undefined;
   const declarator = functionDeclarator(fieldOf(info.node as Syntax, 'declarator') as Syntax) as Syntax;
   const deduction = new Deduction(compiler, info.parameters);
-  const nameNode = fieldOf(functionDeclarator(fieldOf(spec, 'declarator') as Syntax) as Syntax, 'declarator');
+  let nameNode = fieldOf(functionDeclarator(fieldOf(spec, 'declarator') as Syntax) as Syntax, 'declarator');
+  // A namespace-qualified specialization (`N::M::f<int>`) names its arguments on the innermost name.
+  while (nameNode?.type === 'qualified_identifier') nameNode = fieldOf(nameNode, 'name');
   if (nameNode?.type === 'template_function')
     bindExplicit(deduction, info.parameters, compiler.templateArgumentsOf(fieldOf(nameNode, 'arguments') as Syntax));
   const declarations = fieldOf(declarator, 'parameters')?.children ?? [];
@@ -658,10 +660,20 @@ function defineTemplateMember(
   if (scope.type !== 'template_type') {
     // A member template of an ordinary class, defined outside it.
     const cls = compiler.resolveScope(scope);
+    // `template <> int N::f<int>(int)` specializes a namespace's function template as the unqualified form does, in
+    // the innermost namespace of `N::M::f`.
+    if (cls.kind === 'namespace' && cls.ns && parameters.length === 0) {
+      let ns = cls.ns;
+      let rest = fieldOf(qualified, 'name') as Syntax;
+      for (let inner = rest; inner.type === 'qualified_identifier'; inner = rest) {
+        const member = ns.member(fieldOf(inner, 'scope')?.text ?? '');
+        if (member?.kind !== 'namespace' || !member.ns) break;
+        ns = member.ns;
+        rest = fieldOf(inner, 'name') as Syntax;
+      }
+      return specializeNamespaceTemplate(compiler, ns, compiler.plainName(rest), node, rest);
+    }
     const name = compiler.plainName(fieldOf(qualified, 'name') as Syntax);
-    // `template <> int N::f<int>(int)` specializes a namespace's function template as the unqualified form does.
-    if (cls.kind === 'namespace' && cls.ns && parameters.length === 0)
-      return specializeNamespaceTemplate(compiler, cls.ns, name, node, fieldOf(qualified, 'name') as Syntax);
     if (cls.kind !== 'class') return compiler.error(node.row, `${scope.text} はクラスではありません。`);
     if (parameters.length === 0)
       return compiler.unsupported(node.row, `メンバ関数テンプレート ${cls.cls.name}::${name} の明示的特殊化`);
