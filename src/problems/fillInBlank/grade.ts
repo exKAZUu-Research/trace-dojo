@@ -1,7 +1,7 @@
 import type { ProgramExecution } from '../../interpreter/interpreter';
 import type { ExecutionLimitError } from '../../interpreter/limits';
 import { InterpreterStoppedError } from '../../interpreter/worker/interpreterRunner';
-import type { JavaChallengeTarget } from '../javaChallenges/types';
+import type { ChallengeTarget } from '../generation/types';
 import type { ProblemRunner } from '../problemRunner';
 import type { JavaDiagnostic } from './javaDiagnostics';
 import { isSameTurtleState } from './javaProgram';
@@ -27,7 +27,7 @@ const MAX_DIAGNOSTIC_LENGTH = 240;
 
 export async function gradeFillInBlankCode(
   runner: ProblemRunner,
-  problem: JavaChallengeTarget,
+  problem: ChallengeTarget,
   userProgram: string
 ): Promise<FillInBlankVerdict> {
   let execution: ProgramExecution;
