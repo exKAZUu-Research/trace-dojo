@@ -1426,7 +1426,9 @@ function lowerImplType(ast: Extract<TypeAst, { kind: 'impl' }>, scope: TypeScope
 function lowerDynType(ast: Extract<TypeAst, { kind: 'dyn' }>, scope: TypeScope): Type {
   const bounds = ast.bounds.flatMap((bound) => lowerBoundIfTrait(bound, scope, undefined));
   const auto = new Set(
-    bounds.filter(({ trait }) => trait.builtin === 'Send' || trait.builtin === 'Sync').map(({ trait }) => trait)
+    bounds
+      .filter(({ trait }) => trait.builtin === 'Send' || trait.builtin === 'Sync' || trait.builtin === 'Unpin')
+      .map(({ trait }) => trait)
   );
   const principal = bounds.filter(({ trait }) => !auto.has(trait));
   if (principal.length > 1) compileError(ast.span, 'dyn の主トレイトは 1 個だけ書いてください。');
