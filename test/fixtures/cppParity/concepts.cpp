@@ -1,5 +1,6 @@
 #include <iostream>
 #include <concepts>
+#include <memory>
 #include <string>
 template <class T> concept Small = sizeof(T) <= 2;
 template <class T> concept Addable = requires (T a, T b) { a + b; { a * b } -> std::convertible_to<T>; };
@@ -19,5 +20,6 @@ int main() {
   std::cout << "\n";
   std::cout << sizeOf(std::string("abc")) << " " << add(2, 3) << "\n";
   std::cout << Small<char> << Small<int> << Addable<std::string> << HasSize<int> << std::same_as<int, int> << "\n";
+  std::cout << std::copy_constructible<std::string> << std::copy_constructible<std::unique_ptr<int>> << "\n";
   static_assert(std::integral<long> && !std::integral<double>);
 }

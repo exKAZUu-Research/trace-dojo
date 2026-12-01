@@ -5,7 +5,17 @@ import type { Expr } from './expr';
 import { parseExpressionAt } from './parse';
 import { type ProgramTemplate, TemplateBindings, type TemplateParameter } from './programTemplates';
 import { fieldOf, type Syntax } from './syntax';
-import { isArithmetic, isSigned, nonReference, sameType, type Type, typeName, unqualified } from './types';
+import {
+  isArithmetic,
+  isSigned,
+  nonReference,
+  referenceTo,
+  sameType,
+  type Type,
+  typeName,
+  unqualified,
+  withConst,
+} from './types';
 
 /** A concept the program defines (`template <class T> concept C = ...;`). */
 export interface ConceptInfo extends ProgramTemplate {
@@ -34,7 +44,19 @@ const LIBRARY_CONCEPTS: Record<string, (compiler: Compiler, args: Type[], row: n
     ),
   default_initializable: (compiler, [a], row) =>
     compiles(compiler, () => compiler.valueInitialized(unqualified(a), row)),
-  copy_constructible: (compiler, [a], row) => convertible(compiler, a, unqualified(a), row),
+  // Copy construction from an lvalue, a const lvalue, and a const rvalue, besides the move from an rvalue.
+  copy_constructible: (compiler, [a], row) =>
+    [a, withConst(a)].every((from) =>
+      [from, referenceTo(from)].every((source) =>
+        compiles(compiler, () =>
+          compiler.directInitialization(
+            unqualified(a),
+            [{ ...value(source, row), isLvalue: source.kind === 'reference' }],
+            row
+          )
+        )
+      )
+    ),
   integral_or_floating: (_, [a]) => isArithmetic(a),
 };
 
