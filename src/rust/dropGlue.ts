@@ -1,4 +1,4 @@
-import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import { LIMITS } from '../interpreter/limits';
 import { normalize } from './infer';
 import { type AdtDef, childTypes, type ClosureType, type ImplDef, shallow, type Type, type TypeParam } from './types';
 
@@ -29,12 +29,13 @@ function valueCaptures(closure: ClosureType): Type[] {
 
 class DropLiveness {
   private remaining = 4096;
-  private readonly active = new Map<AdtDef, Set<string>>();
+  private cycleVisits = 0;
+  private readonly states = new Map<AdtDef, Map<string, boolean | 'active'>>();
 
   constructor(private readonly dropImpls: ReadonlySet<AdtDef>) {}
 
   owns(type: Type, params: ReadonlyMap<TypeParam, boolean> = new Map(), depth = 0): boolean {
-    if (--this.remaining < 0 || depth >= LIMITS.maxCallDepth) throw new ExecutionLimitError('operations');
+    if (--this.remaining < 0 || depth >= LIMITS.maxCallDepth) return true;
     const t = normalize(shallow(type));
     if (t.kind === 'param') return params.get(t.param) ?? false;
     if (t.kind === 'ref' || t.kind === 'fn') return false;
@@ -51,13 +52,21 @@ class DropLiveness {
   private ownsField(def: AdtDef, args: boolean[], depth: number): boolean {
     // Equal argument liveness gives the same answer, even when recursive fields nest their concrete types differently.
     const key = args.map(Number).join('');
-    const active = this.active.get(def) ?? new Set<string>();
-    if (active.has(key)) return false;
-    active.add(key);
-    this.active.set(def, active);
+    const states = this.states.get(def) ?? new Map<string, boolean | 'active'>();
+    const previous = states.get(key);
+    if (previous === 'active') {
+      this.cycleVisits++;
+      return false;
+    }
+    if (previous !== undefined) return previous;
+    states.set(key, 'active');
+    this.states.set(def, states);
+    const cycleVisits = this.cycleVisits;
     const params = new Map(def.params.map((param, index) => [param, args[index]]));
     const live = def.variants.some((variant) => variant.fields.some((field) => this.owns(field.type, params, depth)));
-    active.delete(key);
+    // A cycle may lead back to an ancestor whose other fields have yet to be visited.
+    if (live || cycleVisits === this.cycleVisits) states.set(key, live);
+    else states.delete(key);
     return live;
   }
 }
