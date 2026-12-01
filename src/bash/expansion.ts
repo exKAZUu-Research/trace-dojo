@@ -381,6 +381,8 @@ export class Expander {
       : this.shell.captureSubshell(read.body, part.row);
     this.lastSubstitutionStatus = status;
     this.shell.store.lastStatus = status;
+    // `${| ...; }` expands to the value of `REPLY`, which keeps its trailing newlines.
+    if (part.mode === 'reply') return [textSegment(output, inDouble, !inDouble)];
     if (output.includes('\0')) this.shell.reportError('warning: command substitution: ignored null byte in input');
     return [textSegment(output.replaceAll('\0', '').replace(/\n+$/, ''), inDouble, !inDouble)];
   }
