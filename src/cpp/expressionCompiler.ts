@@ -1091,7 +1091,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const [left, right] = this.stringComparisonOperands(writtenLeft, writtenRight, row);
     const a = promoteBitField(this.rvalue(left));
     const b = promoteBitField(this.rvalue(right));
-    if (isArithmetic(a.type) && isArithmetic(b.type) && !isScopedEnum(a.type)) {
+    // Values of one enumeration compare as their underlying values, a scoped enumeration's with its own only.
+    const scopedMismatch =
+      (isScopedEnum(a.type) || isScopedEnum(b.type)) && !sameType(unqualified(a.type), unqualified(b.type));
+    if (isArithmetic(a.type) && isArithmetic(b.type) && !scopedMismatch) {
       const common = commonType(unqualified(a.type) as never, unqualified(b.type) as never) as ArithmeticType;
       const x = convertArithmetic(a, common).run;
       const y = convertArithmetic(b, common).run;
