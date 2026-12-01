@@ -212,7 +212,8 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       }
       case '@as': {
         const type = this.compileType(args[0]);
-        return this.coerce(this.compile(args[1], type), type, args[1]);
+        const operand = this.compile(args[1], type);
+        return operand.type.kind === 'noreturn' ? operand : this.coerce(operand, type, args[1]);
       }
       case '@This': {
         return known(TYPE, this.thisType(expression), expression);
@@ -233,6 +234,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       case '@truncate': {
         const target = this.castTarget(expression, resultType, 'int');
         const operand = this.compile(args[0]);
+        if (operand.type.kind === 'noreturn') return operand;
         if (operand.type.kind !== 'int' && operand.type.kind !== 'comptime_int') {
           this.error(args[0], `@truncate は整数にだけ使えます（${typeName(operand.type)} 型です）。`);
         }
@@ -277,6 +279,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       case '@intFromFloat': {
         const target = this.castTarget(expression, resultType, 'int');
         const operand = this.compile(args[0]);
+        if (operand.type.kind === 'noreturn') return operand;
         if (operand.type.kind !== 'float' && operand.type.kind !== 'comptime_float') {
           this.error(args[0], `@intFromFloat は浮動小数点数にだけ使えます（${typeName(operand.type)} 型です）。`);
         }
@@ -533,6 +536,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
 
   private intCastBuiltin(arg: Expression, target: CastTargets['int'], span: Span): TExpr {
     const operand = this.compile(arg);
+    if (operand.type.kind === 'noreturn') return operand;
     if (operand.type.kind !== 'int' && operand.type.kind !== 'comptime_int') {
       return this.error(arg, `@intCast は整数にだけ使えます（${typeName(operand.type)} 型です）。`);
     }

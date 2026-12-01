@@ -2211,7 +2211,7 @@ pub fn main() void { skip(); std.debug.print("done", .{}); }`;
   }
 );
 
-test.each(['0..(try length)', '(try length)..0', '(try length)..'])(
+test.each(['0..(try length)', '(try length)..0', '(try length)..', '0..@as(usize, try length)'])(
   'a slice bound propagates an exact error before inspecting the pointer (%s)',
   (bounds) => {
     const source = `const std = @import("std");
