@@ -2084,9 +2084,10 @@ export class Shell implements ArithmeticHost {
 
   readTarget(target: ArithmeticTarget): string | undefined {
     const value = readResolvedTarget(this, target);
-    // Under `set -u` arithmetic reads a missing element of an existing array as 0, as Bash does.
+    // Under `set -u` arithmetic reads a missing element of an existing array as 0, as Bash does, also when the
+    // array is named without a subscript for its element 0.
     const missingElement =
-      (target.kind === 'indexedElement' || target.kind === 'associativeElement') &&
+      (target.kind === 'indexedElement' || target.kind === 'associativeElement' || target.kind === 'scalar') &&
       this.store.hasMaterializedTarget(target.name);
     if (
       value === undefined &&
