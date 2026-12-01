@@ -24,9 +24,14 @@ export function traitBoundTypes(bound: TraitRef): Type[] {
 
 /** The lifetimes a type names, with undefined for each it leaves out. */
 export function lifetimeNames(type: Type): (string | undefined)[] {
+  return meteredLifetimeNames(type);
+}
+
+export function meteredLifetimeNames(type: Type, budget?: ExecutionBudget): (string | undefined)[] {
+  budget?.spend();
   const t = shallow(type);
   const own = t.kind === 'dyn' && !t.lifetime ? [] : directLifetimes(t);
-  return [...own, ...childTypes(t).flatMap((child) => lifetimeNames(child))];
+  return [...own, ...childTypes(t).flatMap((child) => meteredLifetimeNames(child, budget))];
 }
 
 /** Whether a bound names a lifetime of its own (`dyn Fn(&'b i32)`), whose borrows a trait object then holds. */

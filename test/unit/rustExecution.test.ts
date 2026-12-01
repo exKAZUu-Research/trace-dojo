@@ -1350,6 +1350,25 @@ fn main() { println!("{}", C::SOURCE.is_none()); }`;
   }
 );
 
+test('associated constant callbacks accept every reference lifetime promised by the trait', () => {
+  const callback = "for<'a> Fn(&'a i32)";
+  const program = `trait Config { const F: Option<Box<dyn ${callback}>>; }
+struct C;
+impl Config for C { const F: Option<Box<dyn CALLBACK>> = None; }
+fn main() {}`;
+  for (const written of ["for<'b> Fn(&'b i32)", 'Fn(&i32)']) {
+    expect(executeProgram('rust', program.replace('CALLBACK', written)).kind).toBe('executed');
+  }
+  const staticOnly = "Fn(&'static i32)";
+  expect(executeProgram('rust', program.replace('CALLBACK', staticOnly))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0308') })],
+  });
+  expect(executeProgram('rust', program.replace(callback, staticOnly).replace('CALLBACK', callback)).kind).toBe(
+    'executed'
+  );
+});
+
 test('instantiates associated constants with concrete impl arguments', () => {
   const program = `use std::mem::size_of;
 struct Wrapper<T>(T);

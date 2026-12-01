@@ -1,4 +1,5 @@
 import type { ImplItem, Span } from './ast';
+import { checkConstCallbackTypes } from './constCallbackTypes';
 import { normalizeSignature } from './infer';
 import { compileError, type Module, visibilityScope, visibleFrom } from './items';
 import type { TraitSolver } from './traits';
@@ -84,12 +85,14 @@ export function checkImplConsts(
       const declared = trait.consts.get(name);
       if (!declared) continue;
       const expected = normalizeSignature(substitute(declared.type, subst), budget);
-      if (!sameType(expected, normalizeSignature(def.type, budget))) {
+      const actual = normalizeSignature(def.type, budget);
+      if (!sameType(expected, actual)) {
         compileError(
           def.ast.span,
           `定数 ${name} の型が、トレイト ${trait.name} の宣言（${typeToString(expected)}）と違います（E0326）。`
         );
       }
+      checkConstCallbackTypes(expected, actual, def.ast.span, budget);
     }
   });
 }
