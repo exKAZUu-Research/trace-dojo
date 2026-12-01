@@ -69,7 +69,7 @@ export function declareTemplate(compiler: Compiler, node: Syntax, owner?: ClassI
         defineTemplateMember(compiler, parameters, [], inner, nameNode);
         return;
       }
-      declareVariableTemplate(compiler, parameters, inner);
+      declareVariableTemplate(compiler, parameters, inner, constraint);
       return;
     }
     case 'class_specifier':
@@ -244,7 +244,12 @@ export function declareDeductionGuide(compiler: Compiler, parameters: TemplatePa
 }
 
 /** Declares a variable template (`template <class T> constexpr T zero = T();`). */
-function declareVariableTemplate(compiler: Compiler, parameters: TemplateParameter[], node: Syntax): void {
+function declareVariableTemplate(
+  compiler: Compiler,
+  parameters: TemplateParameter[],
+  node: Syntax,
+  constraint: Syntax | undefined
+): void {
   const declarators = fieldsOf(node, 'declarator');
   const declarator = declarators[0];
   if (declarators.length !== 1 || !declarator)
@@ -263,11 +268,23 @@ function declareVariableTemplate(compiler: Compiler, parameters: TemplateParamet
       node: { ...declaration, all: [{ ...nameNode, field: 'name' }, ...declaration.all] },
       enclosing: [...compiler.templateScopes],
       namespace: compiler.namespace,
+      constraints: constraint ? [constraint] : [],
     });
     return;
   }
   if (nameNode?.type !== 'identifier') return compiler.error(node.row, '変数テンプレートの名前を書いてください。');
-  const info = classTemplate(compiler, nameNode.text, 'variable', parameters, node, undefined);
+  // A misspelled class key (`template <class T> clas Box;`) reads as a variable template of an undeclared type.
+  const type = fieldOf(node, 'type');
+  if (
+    type?.type === 'type_identifier' &&
+    !parameters.some((parameter) => parameter.name === type.text) &&
+    !compiler.findName(type.text, true)
+  )
+    return compiler.error(type.row, `${type.text} は宣言されていません。`);
+  const info = {
+    ...classTemplate(compiler, nameNode.text, 'variable', parameters, node, undefined),
+    constraints: constraint ? [constraint] : [],
+  };
   compiler.declareHere(nameNode.text, compiler.templateEntity(info), node.row);
 }
 
@@ -312,6 +329,7 @@ function declareClassTemplate(
       node: withPlainName(node, written, qualifiedName),
       enclosing: [...compiler.templateScopes],
       namespace: compiler.namespace,
+      constraints: constraint ? [constraint] : [],
     });
     return;
   }
@@ -332,6 +350,7 @@ function declareClassTemplate(
       node,
       enclosing: [...compiler.templateScopes],
       namespace: compiler.namespace,
+      constraints: constraint ? [constraint] : [],
     });
     return;
   }

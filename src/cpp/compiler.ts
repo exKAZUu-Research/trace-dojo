@@ -3075,7 +3075,9 @@ export class Compiler extends CoroutineCompiler {
     row: number
   ): { spec: ClassSpecialization; bindings: TemplateBindings } | undefined {
     const key = argumentsKey(args);
-    let best: { spec: ClassSpecialization; bindings: TemplateBindings; score: number } | undefined;
+    let best:
+      | { spec: ClassSpecialization; bindings: TemplateBindings; score: number; pattern: string; constrained: boolean }
+      | undefined;
     for (const spec of info.specializations) {
       const declared = { ...info, enclosing: spec.enclosing, namespace: spec.namespace };
       const list = fieldOf(fieldOf(spec.node, 'name') as Syntax, 'arguments') as Syntax;
@@ -3137,13 +3139,30 @@ export class Compiler extends CoroutineCompiler {
         else complete = false;
       }
       if (!complete) continue;
+      const constrained = spec.constraints.length > 0 || spec.parameters.some((parameter) => parameter.constraint);
+      const template = {
+        ...info,
+        parameters: spec.parameters,
+        enclosing: spec.enclosing,
+        constraints: spec.constraints,
+      };
+      if (constrained && !this.satisfies(template, bindings)) continue;
       const score = specificity(list);
-      if (best && best.score === score)
+      const pattern = positionalText(list.text, spec.parameters);
+      if (best?.score === score) {
+        // A constrained specialization of the same arguments is the more specialized one (C++20 [temp.func.order]).
+        if (best.pattern === pattern && best.constrained !== constrained) {
+          if (constrained) best = { spec, bindings, score, pattern, constrained };
+          continue;
+        }
+        if (best.constrained || constrained)
+          return this.unsupported(row, `制約の包含関係による ${info.name} の部分特殊化の選択`);
         return this.error(
           row,
           `${info.name}${argumentsText(args)} に合う部分特殊化が複数あり、どれを使うのか決まりません。`
         );
-      if (!best || score > best.score) best = { spec, bindings, score };
+      }
+      if (!best || score > best.score) best = { spec, bindings, score, pattern, constrained };
     }
     return best;
   }

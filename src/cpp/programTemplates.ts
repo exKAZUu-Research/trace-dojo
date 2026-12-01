@@ -546,6 +546,8 @@ export interface ClassSpecialization {
   node: Syntax;
   enclosing: Scope[];
   namespace: NamespaceInfo | undefined;
+  /** The `requires` clause of a partial specialization, which, with its constrained parameters, selects it. */
+  constraints: readonly Syntax[];
 }
 
 export interface ClassTemplateInfo extends ProgramTemplate {
