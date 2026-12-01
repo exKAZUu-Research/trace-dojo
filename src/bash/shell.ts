@@ -183,13 +183,17 @@ export class Shell implements ArithmeticHost {
   private readonly processSubstitutions: {
     fd: number;
     file: OpenFile;
-    consumer?: { holder: DescriptorTable; finish: () => void };
+    consumer?: { holder: DescriptorTable; finish: (writerOpen?: boolean) => void };
   }[] = [];
   /**
    * The `>(...)` commands whose command has ended while something can still write to their input, which run once
    * nothing can, as their input then reaches its end.
    */
-  private readonly lingeringSubstitutions: { file: OpenFile; holder: DescriptorTable; finish: () => void }[] = [];
+  private readonly lingeringSubstitutions: {
+    file: OpenFile;
+    holder: DescriptorTable;
+    finish: (writerOpen?: boolean) => void;
+  }[] = [];
   /** Whether a `>(...)` command was left unrun as its command stopped early, which a coprocess that waited checks. */
   private leftSubstitutionUnrun = false;
   /**
@@ -550,10 +554,20 @@ export class Shell implements ArithmeticHost {
         file,
         consumer: {
           holder: child.fds,
-          finish: () => {
+          finish: (writerOpen = false) => {
             ran = true;
             job.awaitEnd = undefined;
-            child.fds.set(0, { input: this.runtime.io.pipeReader(capture.read()), pipe: true });
+            const text = capture.read();
+            // While something can still write to it, reading past what was written would wait forever.
+            const input = writerOpen
+              ? this.runtime.io.partReader(
+                  () => text,
+                  () => {
+                    throw new DeadlockError();
+                  }
+                )
+              : this.runtime.io.pipeReader(text);
+            child.fds.set(0, { input, pipe: true });
             job.status = child.run(body);
           },
         },
@@ -564,17 +578,21 @@ export class Shell implements ArithmeticHost {
   }
 
   /**
-   * Waits for a `>(...)`: it reads its input to the end and runs now, unless something can still write to it, as the
-   * command it belongs to does until it ends, where Bash would wait forever.
+   * Waits for a `>(...)`: its commands run now on what was written to it, and reading past that while something can
+   * still write to it, as the command it belongs to can until it ends, is a deadlock, where Bash would wait forever.
    */
   private awaitSubstitution(file: OpenFile): void {
-    // The command it belongs to still holds it open, so its commands cannot read their input to the end.
-    if (this.processSubstitutions.some((active) => active.file === file)) throw new DeadlockError();
+    const active = this.processSubstitutions.find((substitution) => substitution.file === file);
+    if (active?.consumer) {
+      const { consumer } = active;
+      active.consumer = undefined;
+      consumer.finish(true);
+      return;
+    }
     const entry = this.lingeringSubstitutions.find((lingering) => lingering.file === file);
     if (!entry) return;
-    if (this.isOpenHere(file) || this.isWrittenElsewhere(entry)) throw new DeadlockError();
     this.lingeringSubstitutions.splice(this.lingeringSubstitutions.indexOf(entry), 1);
-    entry.finish();
+    entry.finish(this.isOpenHere(file) || this.isWrittenElsewhere(entry));
   }
 
   private closeProcessSubstitutions(mark: number, completed: boolean): void {
