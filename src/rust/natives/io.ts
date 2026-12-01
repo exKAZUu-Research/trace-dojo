@@ -9,6 +9,7 @@ import { decodeUtf8, utf8Bytes, utf8Length } from '../utf8';
 import {
   BufferedWriter,
   DONE,
+  DynValue,
   EnumValue,
   type InputReader,
   IoStream,
@@ -172,7 +173,9 @@ function textToWrite(value: Value, span: Span): string {
 }
 
 function stream(value: Value): IoStream {
-  return deref(value) as IoStream;
+  let held = deref(value);
+  while (held instanceof DynValue) held = deref(held.value);
+  return held as IoStream;
 }
 
 function appendText(ctx: NativeContext, target: Value, text: string): number {
