@@ -466,10 +466,11 @@ export class DeclarationBinder extends BinderBase {
       symbol.interfaces.push(baseType);
       return;
     }
-    if (part.isLater && index === 0 && symbol.baseType && sameType(symbol.baseType, baseType)) return;
-    if (this.reportsInvalidBaseClass(symbol, node, baseType, index, part)) return;
+    const repeatsBase = part.isLater && index === 0 && symbol.baseType && sameType(symbol.baseType, baseType);
+    const isInvalid = !repeatsBase && this.reportsInvalidBaseClass(symbol, node, baseType, index, part);
+    // A class in the list, even an invalid one, makes a later class in the same list a second base class (CS1721).
     part.hasClass = true;
-    symbol.baseType = baseType;
+    if (!repeatsBase && !isInvalid) symbol.baseType = baseType;
   }
 
   private reportsInvalidBaseClass(
