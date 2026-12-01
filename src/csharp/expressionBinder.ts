@@ -862,20 +862,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
       );
       return { kind: 'default', type: ERROR_TYPE, row };
     }
-    const comparisons = leftOperand.elements.map((element, index) => {
-      const other = rightOperand.elements[index];
-      // A nested tuple compares as one at the top does, lifted when it is nullable.
-      if (this.isTupleOperand(element) && this.isTupleOperand(other))
-        return bindTupleEqualityOperator(this, operator, element, other, row, context);
-      const a = isTupleEqualityOperand(element) ? (element.literal as BoundExpression) : element;
-      const b = isTupleEqualityOperand(other) ? (other.literal as BoundExpression) : other;
-      // An element without a type, as `null` in `t == (1, null)`, takes the other element's type, as an operand does.
-      if (a.kind === 'unbound' && b.kind !== 'unbound')
-        return this.bindBinary(operator, this.convert(a, b.type, row), b, row);
-      if (b.kind === 'unbound' && a.kind !== 'unbound')
-        return this.bindBinary(operator, a, this.convert(b, a.type, row), row);
-      return this.bindBinary(operator, a, b, row);
-    });
+    const comparisons = leftOperand.elements.map((element, index) =>
+      this.compareTupleElements(operator, element, rightOperand.elements[index], row, context)
+    );
     let value = comparisons[0];
     for (const comparison of comparisons.slice(1)) {
       value = {
@@ -896,6 +885,27 @@ export abstract class ExpressionBinder extends LambdaBinder {
       type: this.boolType,
       row,
     };
+  }
+
+  /** Compares one pair of elements of two tuple equality operands. */
+  private compareTupleElements(
+    operator: '==' | '!=',
+    element: TupleEqualityElement,
+    other: TupleEqualityElement,
+    row: number,
+    context: BindContext
+  ): BoundExpression {
+    // A nested tuple compares as one at the top does, lifted when it is nullable.
+    if (this.isTupleOperand(element) && this.isTupleOperand(other))
+      return bindTupleEqualityOperator(this, operator, element, other, row, context);
+    const a = isTupleEqualityOperand(element) ? (element.literal as BoundExpression) : element;
+    const b = isTupleEqualityOperand(other) ? (other.literal as BoundExpression) : other;
+    // An element without a type, as `null` in `t == (1, null)`, takes the other element's type, as an operand does.
+    if (a.kind === 'unbound' && b.kind !== 'unbound')
+      return this.bindBinary(operator, this.convert(a, b.type, row), b, row);
+    if (b.kind === 'unbound' && a.kind !== 'unbound')
+      return this.bindBinary(operator, a, this.convert(b, a.type, row), row);
+    return this.bindBinary(operator, a, b, row);
   }
 
   /** A tuple, or a tuple literal without a natural type, as `(1, null)`. */
