@@ -3305,7 +3305,14 @@ export class Compiler extends CoroutineCompiler {
           if (item.kind === 'type' && !satisfiesTypeConstraint(this, parameter.constraint, item.type)) return false;
         }
       }
-      return (info.constraints ?? []).every((constraint) => evaluateConstraint(this, constraint));
+      const constraints = info.constraints ?? [];
+      if (constraints.length === 0) return true;
+      // A function template's trailing requires-clause sees the function's parameters (`requires (sizeof(a) > 1)`).
+      const written = info.node && fieldOf(info.node, 'declarator');
+      const declarator = written && functionDeclarator(written);
+      return this.withRequiresParameters(declarator && fieldOf(declarator, 'parameters'), () =>
+        constraints.every((constraint) => evaluateConstraint(this, constraint))
+      );
     });
   }
 

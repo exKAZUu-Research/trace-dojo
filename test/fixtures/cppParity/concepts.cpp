@@ -23,6 +23,8 @@ const char* number(std::integral auto) { return "integral"; }
 template <class T> const char* small(T) { return "any"; }
 template <class T> const char* small(T) requires Small<T> { return "small"; }
 template <class T> requires Addable<T> && (sizeof(T) >= 4) T add(T a, T b) { return a + b; }
+template <class T> const char* width(T a) requires (sizeof(a) > 1) { return "wide"; }
+template <class T> const char* width(T a) requires (sizeof(a) == 1) { return "narrow"; }
 template <class T>
 char sizeKind(const T& t) {
   if constexpr (requires { t.size(); })
@@ -49,4 +51,5 @@ int main() {
             << "\n";
   std::cout << sizeKind(std::optional<int>{}) << sizeKind(std::string("ab")) << "\n";
   std::cout << std::invocable<int, int> << std::predicate<int, int> << "\n";
+  std::cout << width(2) << " " << width('x') << "\n";
 }
