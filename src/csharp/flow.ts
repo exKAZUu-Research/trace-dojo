@@ -124,6 +124,8 @@ export class FlowAnalyzer {
   private readonly heldRows = new Map<LocalSymbol, Set<number>>();
   /** The states that the `goto`s analyzed so far carry to each label or switch section. */
   private readonly gotoStates = new Map<object, State[]>();
+  /** The state each label was entered with, which a later `goto` back to it may lack a suspended local of. */
+  private readonly labelEntries = new Map<object, State>();
 
   constructor(private diagnostics: FlowDiagnostics) {}
 
@@ -218,6 +220,7 @@ export class FlowAnalyzer {
       case 'labeled': {
         // A label is reached by falling into it and by the `goto`s before it; one after it carries its state at least.
         const entry = intersectAll(state, this.gotoStates.get(statement.label) ?? []);
+        this.labelEntries.set(statement.label, entry);
         return this.statement(statement.statement, entry);
       }
       case 'goto': {
@@ -243,9 +246,27 @@ export class FlowAnalyzer {
     }
   }
 
+  /**
+   * Analyzes statements; a `goto` back to a label among them that leaves a suspended local unassigned makes the
+   * statements from the label analyzed again without it, reporting only uses across the suspension, as a loop does.
+   */
   private statements(statements: BoundStatement[], state: State): State {
     let current = state;
     for (const inner of statements) current = this.statement(inner, current);
+    for (const [index, inner] of statements.entries()) {
+      if (inner.kind !== 'labeled') continue;
+      const entry = this.labelEntries.get(inner.label);
+      if (!entry || entry === 'unreachable') continue;
+      const reaching = this.gotoStates.get(inner.label) ?? [];
+      const carried = [...entry].filter(
+        (local) => this.suspended.has(local) && reaching.some((other) => !isAssigned(other, local))
+      );
+      if (carried.length > 0)
+        this.silently(() => {
+          let again: State = new Set([...entry].filter((local) => !carried.includes(local)));
+          for (const later of statements.slice(index)) again = this.statement(later, again);
+        });
+    }
     return current;
   }
 
@@ -331,13 +352,18 @@ export class FlowAnalyzer {
     if (state === 'unreachable') return first.exit;
     const carried = new Set([...state].filter((local) => this.suspended.has(local) && !isAssigned(first.next, local)));
     if (carried.size === 0) return first.exit;
+    return this.silently(() => this.loopPass(new Set([...state].filter((local) => !carried.has(local))), body).exit);
+  }
+
+  /** Runs a second pass of analysis that reports only uses across a suspension, which the first pass did not see. */
+  private silently<T>(run: () => T): T {
     const diagnostics = this.diagnostics;
     this.diagnostics = {
       ...SILENT,
       heldAcrossSuspension: (local, row) => diagnostics.heldAcrossSuspension(local, row),
     };
     try {
-      return this.loopPass(new Set([...state].filter((local) => !carried.has(local))), body).exit;
+      return run();
     } finally {
       this.diagnostics = diagnostics;
     }
@@ -751,7 +777,11 @@ export class FlowAnalyzer {
       case 'increment': {
         const before = this.targetPrefix(expression.target, state);
         if (expression.target.kind === 'local') this.read(expression.target.local, before, expression.row);
-        return this.expression(expression.operation, before);
+        const after = this.expression(expression.operation, before);
+        // The write comes after the operation, which an `await` in it may suspend, through a reference that then ends.
+        const root = rootLocal(expression.target);
+        if (root && (root.isRefLocal || isRefLikeType(root.type))) this.read(root, after, expression.row);
+        return after;
       }
       case 'deconstructAssign': {
         return this.deconstructTargets(expression.targets, this.expression(expression.value, state));
@@ -981,4 +1011,11 @@ function caseText(pattern: BoundPattern): string {
     return String(value);
   }
   return '...';
+}
+
+/** The local that a target is, or whose struct holds the field that it is. */
+function rootLocal(target: BoundLValue): LocalSymbol | undefined {
+  let current: BoundExpression = target as BoundExpression;
+  while (current.kind === 'field') current = current.receiver;
+  return current.kind === 'local' ? current.local : undefined;
 }
