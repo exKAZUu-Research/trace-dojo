@@ -58,6 +58,15 @@ export function requireMutablePlace(c: Checker, place: Expr, purpose: string, de
   );
 }
 
+export function rejectGuardMove(local: LocalVar, span: Span): void {
+  if (guardLocals.has(local)) {
+    compileError(
+      span,
+      `match のガード（if）の中では、パターンの変数 ${local.name} をムーブできません（E0507）。& を付けて参照にするか、.clone() で複製してください。`
+    );
+  }
+}
+
 export function withGuardLocals(locals: LocalVar[], run: () => void): void {
   const added = locals.filter((local) => !guardLocals.has(local));
   for (const local of added) guardLocals.add(local);

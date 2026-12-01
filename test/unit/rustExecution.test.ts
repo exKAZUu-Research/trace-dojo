@@ -9001,6 +9001,7 @@ test.each([
   ['{ let c = || show(k); c() }', '2'],
   ['{ let _j = id(k); true }', 'E0507'],
   ['{ let _j = k; true }', 'E0507'],
+  ['{ let _j = k; return; }', 'E0507'],
   ['{ *k = 5; true }', 'compileError'],
   ['bump(k)', 'compileError'],
   ['{ let mut c = || *k = 3; c(); true }', 'compileError'],
