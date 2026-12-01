@@ -2,7 +2,7 @@
 import { compareSync, encodeBase64, hashSync } from 'bcryptjs';
 
 import { ExecutionLimitError } from '../interpreter/limits';
-import { dec, enc, lower } from './bytes';
+import { bytesToString, dec, enc, lower } from './bytes';
 import { autoloadClass, findDeclaredClass } from './classes';
 import { throwError, warn } from './errors';
 import { defineAlias, defineConstant, defineFunction } from './native';
@@ -323,7 +323,7 @@ defineFunction('random_bytes(int $length): string', ({ args }) => {
   if (length < 1) throwError('ValueError', 'random_bytes(): Argument #1 ($length) must be greater than 0');
   rt().ensureStringFits(length);
   rt().spend(Math.ceil(length / 64));
-  return String.fromCodePoint(...randomBytes(length));
+  return bytesToString(randomBytes(length));
 });
 
 function randomBytes(length: number): Uint8Array {
