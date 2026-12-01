@@ -101,12 +101,11 @@ class ExtendedMatch {
   }
 
   /** Where a character or an `!(...)` group starting at `start` can end; the other elements are matched by sets. */
-  private nodeEnds(node: ExtendedNode, start: number): Iterable<number> {
+  private nodeEnds(node: Exclude<ExtendedNode, { kind: 'star' }>, start: number): Iterable<number> {
     this.spend();
     if (node.kind === 'character') {
       return start < this.limit && node.matcher.matches(this.chars[start]) ? [start + 1] : [];
     }
-    if (node.kind === 'star') return this.positionsFrom(start);
     // `!(...)` matches any text that none of its alternatives matches.
     const once = this.alternativeEnds(node, start);
     return this.positionsFrom(start).filter((end) => !once.has(end));
