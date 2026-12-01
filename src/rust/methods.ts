@@ -27,7 +27,6 @@ import {
   type TraitDef,
   type TraitRef,
   type Type,
-  type TypeParam,
 } from './types';
 
 export interface DerefStep {
@@ -472,10 +471,7 @@ export function projectionBounds(type: Type & { kind: 'adt' }): TraitRef[] | und
   const { trait, name } = type.def.projection!;
   const self = normalize(shallow(type.args[0]));
   if (self.kind === 'var' || hasVars(self)) return undefined;
-  const subst = new Map([
-    [trait.self, self],
-    ...trait.params.map((param, index): [TypeParam, Type] => [param, type.args[index + 1]]),
-  ]);
+  const subst = new Map(type.def.params.map((param, index) => [param, index === 0 ? self : type.args[index]]));
   return (trait.assocTypes.get(name)?.bounds ?? []).map((bound) => substituteTraitRef(bound, subst));
 }
 

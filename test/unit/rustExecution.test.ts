@@ -9616,6 +9616,19 @@ fn len(s: Text) -> impl std::fmt::Debug + use<> { s.0.len() }`
   });
 });
 
+test('an abstract associated type substitutes its own arguments into its result bounds', () => {
+  const program = rustMain(
+    '',
+    `trait Accept<T> {}
+trait Family { type Out<T>: Accept<T>; type Values<T>: Iterator<Item = T>; }
+fn require<A: Accept<u8>>(_: A) {}
+fn iterator<I: Iterator<Item = u8>>(_: I) {}
+fn use_it<F: Family>(a: F::Out<u8>, b: F::Values<u8>) { require(a); iterator(b); }`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  expect(executeProgram('rust', program.replace('Out<T>: Accept<T>', 'Out<T>: Accept<u16>')).kind).toBe('compileError');
+});
+
 test('an associated type definition enforces the bounds of a projection it names', () => {
   const program = rustMain(
     '',
