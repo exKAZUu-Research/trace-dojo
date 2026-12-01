@@ -394,6 +394,9 @@ public:
   constexpr auto size() { return ranges::size(__base); }
 };
 
+// The bound of an iota_view without one, which no value reaches.
+struct __unbounded_t {};
+
 template <class W, class Bound = W>
 class iota_view : public view_interface<iota_view<W, Bound>> {
   W __value;
@@ -437,14 +440,25 @@ public:
   public:
     constexpr sentinel() = default;
     constexpr sentinel(Bound bound, bool unbounded) : __bound(bound), __unbounded(unbounded) {}
-    friend constexpr bool operator==(const iterator& it, const sentinel& s) { return !s.__unbounded && *it == s.__bound; }
+    friend constexpr bool operator==(const iterator& it, const sentinel& s) {
+      if constexpr (is_same_v<Bound, __unbounded_t>)
+        return false;
+      else
+        return !s.__unbounded && *it == s.__bound;
+    }
     friend constexpr bool operator!=(const iterator& it, const sentinel& s) { return !(it == s); }
   };
 
   constexpr explicit iota_view(W value) : __value(value), __bound(), __unbounded(true) {}
   constexpr iota_view(W value, Bound bound) : __value(value), __bound(bound), __unbounded(false) {}
   constexpr iterator begin() const { return iterator(__value); }
-  constexpr sentinel end() const { return sentinel(__bound, __unbounded); }
+  // A bound of the iterator's type makes a common range, as the standard's iota_view<W, W> is.
+  constexpr auto end() const {
+    if constexpr (is_same_v<W, Bound>)
+      return iterator(__bound);
+    else
+      return sentinel(__bound, __unbounded);
+  }
   constexpr unsigned long size() const { return static_cast<unsigned long>(__bound - __value); }
 };
 
@@ -595,7 +609,7 @@ inline constexpr __closure<__elements_fn<1>> values{__elements_fn<1>{}};
 struct __iota_fn {
   template <class W>
   constexpr auto operator()(W value) const {
-    return iota_view<W>(value);
+    return iota_view<W, __unbounded_t>(value);
   }
   template <class W, class Bound>
   constexpr auto operator()(W value, Bound bound) const {

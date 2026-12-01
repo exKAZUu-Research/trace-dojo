@@ -76,4 +76,9 @@ int main() {
   std::vector<Keyed> keyed{{1}, {3}, {5}};
   std::cout << raw[0] << *std::ranges::find(raw, raw + 3, 2)
             << std::ranges::lower_bound(keyed.begin(), keyed.end(), 2, {}, &Keyed::key)->key << "\n";
+  auto counted = std::views::iota(1, 5);
+  std::vector<int> materialized(counted.begin(), counted.end());
+  int firstThree = 0;
+  for (int x : std::views::iota(1) | std::views::take(3)) firstThree += x;
+  std::cout << materialized.size() << firstThree << "\n";
 }
