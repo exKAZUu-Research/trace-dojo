@@ -523,14 +523,14 @@ export class Shell implements ArithmeticHost {
     this.startJob(job);
     if (direction === '<') {
       job.status = this.forkSubshell(
-        this.descriptorsWith(1, { output: capture.target, pipe: true }),
+        this.descriptorsWith(1, { output: capture.target, type: 'pipe' }),
         undefined,
         1,
         false,
         true
       ).run(body);
       // Bash starts the command alongside the shell, which has mostly written nothing yet when it is first polled.
-      const file = { input: this.runtime.io.pipeReader(capture.read(), true), pipe: true };
+      const file = { input: this.runtime.io.pipeReader(capture.read(), true), type: 'pipe' as const };
       this.fds.set(fd, file);
       this.processSubstitutions.push({ fd, file });
       job.awaitEnd = () => file.input.markWritten();
@@ -539,7 +539,7 @@ export class Shell implements ArithmeticHost {
       const child = this.forkSubshell(this.fds.clone(), undefined, 1, false, true);
       let ran = false;
       const file = {
-        pipe: true,
+        type: 'pipe' as const,
         output: {
           write: (text: string) => {
             // Answering what is written after the commands have read their input would need them to run alongside.
@@ -567,7 +567,7 @@ export class Shell implements ArithmeticHost {
                   }
                 )
               : this.runtime.io.pipeReader(text);
-            child.fds.set(0, { input, pipe: true });
+            child.fds.set(0, { input, type: 'pipe' });
             job.status = child.run(body);
           },
         },
@@ -812,13 +812,13 @@ export class Shell implements ArithmeticHost {
       const capture = isLast ? undefined : createCaptureBuffer((cost) => this.runtime.spend(cost));
       const fds = this.fds.clone();
       if (input) fds.set(0, input);
-      if (capture) fds.set(1, { output: capture.target, pipe: true });
+      if (capture) fds.set(1, { output: capture.target, type: 'pipe' });
       statuses.push(
         isLast && this.options.lastpipe && input
           ? this.runWithStandardInput(input, command)
           : this.runElementSubshell(command, fds)
       );
-      if (capture) input = { input: this.runtime.io.pipeReader(capture.read()), pipe: true };
+      if (capture) input = { input: this.runtime.io.pipeReader(capture.read()), type: 'pipe' };
     }
     this.store.pipeStatus = statuses;
     const last = statuses.at(-1) as number;
@@ -867,7 +867,7 @@ export class Shell implements ArithmeticHost {
     child.shell.standardInputRedirected = true;
     const job: Job = { status: 0, reported: false, descriptors: child.fds };
     const writeEnd: OpenFile = {
-      pipe: true,
+      type: 'pipe',
       output: {
         write: (text) => {
           if (output !== undefined) rejectUnsupportedFeature(`動き終わった coproc（${name}）への書き込み`);
@@ -883,7 +883,7 @@ export class Shell implements ArithmeticHost {
       const writable = (): boolean =>
         !shellEnds && (this.isOpenHere(writeEnd) || this.isWrittenElsewhere({ file: writeEnd }));
       child.fds.set(0, {
-        pipe: true,
+        type: 'pipe',
         input: this.runtime.io.partReader(
           () => input.read(),
           () => {
@@ -892,7 +892,7 @@ export class Shell implements ArithmeticHost {
           }
         ),
       });
-      child.fds.set(1, { output: capture.target, pipe: true });
+      child.fds.set(1, { output: capture.target, type: 'pipe' });
       try {
         job.status = child.run([body]);
       } catch (error) {
@@ -948,7 +948,7 @@ export class Shell implements ArithmeticHost {
     const readFd = pipeEnds[0];
     const writeFd = pipeEnds[3];
     readEnd = {
-      pipe: true,
+      type: 'pipe',
       input: this.runtime.io.partReader(
         () => output ?? '',
         () => {
@@ -1777,7 +1777,7 @@ export class Shell implements ArithmeticHost {
   captureSubshell(body: Statement[], startRow?: number): { output: string; status: number } {
     const capture = createCaptureBuffer((cost) => this.runtime.spend(cost));
     const firstRow = body[0]?.row ?? startRow;
-    const status = this.runSubshell(body, this.descriptorsWith(1, { output: capture.target, pipe: true }), {
+    const status = this.runSubshell(body, this.descriptorsWith(1, { output: capture.target, type: 'pipe' }), {
       lineShift: firstRow !== undefined ? firstRow - this.currentRow : this.lineShift,
       // A command substitution does not keep `set -e` unless `inherit_errexit` is on.
       options: { ...this.options, errexit: this.options.errexit && this.options.inherit_errexit },
@@ -1795,7 +1795,8 @@ export class Shell implements ArithmeticHost {
     const capture = createCaptureBuffer((cost) => this.runtime.spend(cost));
     const saved = this.saveDescriptors();
     const changed = mode === 'current' ? [1] : [];
-    if (mode === 'current') this.fds.set(1, { output: capture.target });
+    // Bash 5.3 collects it in an unnamed file.
+    if (mode === 'current') this.fds.set(1, { output: capture.target, type: 'file' });
     const scopeIndex = this.store.pushSubstitutionScope(mode === 'reply');
     // As in `$(...)`, `set -e` is off inside unless `inherit_errexit` is on, and the caller's setting comes back.
     const errexit = this.options.errexit;
@@ -1817,11 +1818,12 @@ export class Shell implements ArithmeticHost {
       }
       if (mode === 'reply') reply = this.store.readScalar('REPLY') ?? '';
     } finally {
+      this.options.errexit = errexit;
+      // A `local -` in it keeps the options as they were inside, `set -e` off included, which win as Bash restores them.
       const restored = this.setOptionsToRestore;
       if (restored) for (const name of SET_OPTION_NAMES) this.options[name] = restored[name];
       this.setOptionsToRestore = setOptions;
       this.traceLevel = traceLevel;
-      this.options.errexit = errexit;
       this.store.popSubstitutionScope(scopeIndex);
       this.restoreDescriptors(saved, changed);
     }

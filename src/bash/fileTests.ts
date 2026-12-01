@@ -64,7 +64,8 @@ function descriptorTest(shell: Shell, operator: string, fd: number): boolean {
   const file = shell.fds.get(fd);
   if (!file) return false;
   if (file.path !== undefined) return fileTest(shell, operator, file.path);
-  if (operator === '-p') return file.pipe === true;
+  if (operator === '-p') return file.type === 'pipe';
+  if (operator === '-f') return file.type === 'file';
   if (operator === '-a' || operator === '-e') return true;
   if (operator === '-r') return file.input !== undefined;
   if (operator === '-w') return file.output !== undefined;

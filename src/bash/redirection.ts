@@ -5,6 +5,9 @@ import { descriptorOfPath } from './fileTests';
 import type { Shell } from './shell';
 
 /** A redirection that failed, whose message Bash prints before skipping the command with status 1. */
+/** The bytes a pipe holds on Linux, up to which Bash passes a here-document through one. */
+const PIPE_CAPACITY = 65_536;
+
 export class RedirectionError extends Error {
   constructor(message: string) {
     super(message);
@@ -63,6 +66,16 @@ function applyRedirect(shell: Shell, redirect: Redirect, changed: number[]): voi
   }
 }
 
+/**
+ * What Bash 5.3 opens for the text of a here-document or here-string: `/dev/null` for none (neither pipe nor file), a pipe for text that fits
+ * in one, and an unnamed file otherwise.
+ */
+function hereDocumentFile(shell: Shell, text: string): OpenFile {
+  const input = shell.runtime.io.textReader(text);
+  if (text === '') return { input };
+  return { input, type: new TextEncoder().encode(text).length <= PIPE_CAPACITY ? 'pipe' : 'file' };
+}
+
 /** Opens `file` on a new descriptor that `{name}` names, which stays after the command, so it is not recorded. */
 function openDescriptorVariable(shell: Shell, name: string, file: OpenFile): void {
   const fd = shell.fds.allocate();
@@ -81,12 +94,9 @@ function openRedirectTarget(
 ): { file: OpenFile; withStandardError: boolean; movedFrom?: number } | 'close' {
   switch (redirect.kind) {
     case 'text': {
-      const text = shell.expander.expandString(redirect.body);
-      return {
-        // Bash 5.3 passes a here-document or here-string through a pipe.
-        file: { input: shell.runtime.io.textReader(redirect.appendsNewline ? `${text}\n` : text), pipe: true },
-        withStandardError: false,
-      };
+      const expanded = shell.expander.expandString(redirect.body);
+      const text = redirect.appendsNewline ? `${expanded}\n` : expanded;
+      return { file: hereDocumentFile(shell, text), withStandardError: false };
     }
     case 'file': {
       const path = expandTarget(shell, redirect.target);
