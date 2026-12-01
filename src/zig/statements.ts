@@ -133,6 +133,7 @@ interface InlineWhileIteration {
 /** A block, loop, or switch that `break` and `continue` may leave. */
 interface JumpTarget {
   readonly id: object;
+  readonly scope: Scope;
   readonly label?: string;
   readonly kind: 'loop' | 'block' | 'switch';
   readonly resultType?: Type;
@@ -151,9 +152,23 @@ interface BreakSite {
   final?: TExpr;
 }
 
+interface LexicalDefer {
+  statement: Extract<Statement, { kind: 'defer' }>;
+  scope: Scope;
+  exec?: Exec;
+  unwoundAtCompileTime?: boolean;
+}
+
 export abstract class StatementCompiler extends CallCompiler {
   protected fn: FnContext | undefined;
   private slotCounter = 0;
+  private destructureResults = new Map<Expression, () => TExpr>();
+  private readonly deferScopes = new WeakMap<Scope, LexicalDefer[]>();
+
+  override compile(expression: Expression, resultType?: Type): TExpr {
+    const destructure = this.destructureResults.get(expression);
+    return destructure ? destructure() : super.compile(expression, resultType);
+  }
 
   /** The atomic annotations' rows, when the program is traced. */
   protected abstract readonly tracing: boolean;
@@ -200,8 +215,7 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   private comptimeValueOf(compileCode: () => TExpr, span: Span): TExpr {
-    const targets = this.fn?.targets;
-    if (!targets?.length) return this.evaluateComptimeBlock(compileCode, span);
+    const targets = this.fn?.targets ?? [];
     const saved = targets.map((target) => ({
       target,
       breaks: target.breaks.length,
@@ -209,13 +223,13 @@ export abstract class StatementCompiler extends CallCompiler {
       continued: target.continued,
     }));
     let jump: Jump;
-    let destination: JumpTarget;
+    let destination: JumpTarget | undefined;
     try {
       return this.evaluateComptimeBlock(compileCode, span);
     } catch (error) {
       if (!(error instanceof Jump)) throw error;
       const target = saved.find((entry) => entry.target.id === error.target)?.target;
-      if (!target) throw error;
+      if (!target && (error.kind !== 'return' || this.fn?.target !== error.target)) throw error;
       jump = error;
       destination = target;
     } finally {
@@ -226,7 +240,15 @@ export abstract class StatementCompiler extends CallCompiler {
         target.continued = continued;
       }
     }
-    return this.comptimeJump(jump, destination, span);
+    return destination
+      ? this.comptimeJump(jump, destination, span)
+      : runtime(
+          NORETURN,
+          () => {
+            throw jump;
+          },
+          span
+        );
   }
 
   private evaluateComptimeBlock(compileCode: () => TExpr, span: Span): TExpr {
@@ -240,24 +262,29 @@ export abstract class StatementCompiler extends CallCompiler {
       targets: [],
     };
     const from = fn.instance.slotCount;
+    const outerFrame = this.context.comptimeFrame;
+    let frame: Frame | undefined;
+    const create = (): Frame => this.createComptimeFrame(fn.instance, from);
+    this.context.comptimeFrame ??= {
+      get frame() {
+        return (frame ??= create());
+      },
+      conditionDepth: this.context.runtimeConditionDepth,
+    };
     this.fn = fn;
     this.context.comptimeDepth++;
-    let compiled: TExpr;
     try {
-      compiled = compileCode();
+      const compiled = compileCode();
+      return compiled.known ? compiled : known(compiled.type, this.evaluateAtCompileTime(compiled), span);
     } finally {
       this.context.comptimeDepth--;
+      this.context.comptimeFrame = outerFrame;
       this.fn = outer;
     }
-    if (compiled.known) return compiled;
-    return known(
-      compiled.type,
-      this.evaluateAtCompileTime(compiled, { from, count: fn.instance.slotCount - from }),
-      span
-    );
   }
 
   private comptimeJump(jump: Jump, target: JumpTarget, span: Span): TExpr {
+    if (!this.context.comptimeFrame) jump = this.unwindComptimeDefers(jump, target);
     if (jump.kind === 'continue') target.continued = true;
     if (jump.kind !== 'break')
       return runtime(
@@ -274,10 +301,30 @@ export abstract class StatementCompiler extends CallCompiler {
       NORETURN,
       (frame) => {
         const result = site.final ?? site.value;
-        throw new Jump('break', jump.target, copyJumpValue(result)(frame), result.type);
+        throw new Jump('break', jump.target, copyJumpValue(result)(frame), result.type, jump.unwoundDefers);
       },
       span
     );
+  }
+
+  private unwindComptimeDefers(jump: Jump, target: JumpTarget): Jump {
+    const unwound = new Set(jump.unwoundDefers);
+    for (let scope: Scope | undefined = this.scope; scope && scope !== target.scope; scope = scope.parent) {
+      const deferred = this.deferScopes.get(scope);
+      if (!deferred) continue;
+      for (let index = deferred.length - 1; index >= 0; index--) {
+        const entry = deferred[index];
+        const { statement } = entry;
+        if (statement.isErrdefer || unwound.has(statement)) continue;
+        this.comptimeValue(() => {
+          const exec = this.compileDefer(entry);
+          return runtime(VOID, (frame) => void exec(frame), statement);
+        }, statement);
+        unwound.add(statement);
+        entry.unwoundAtCompileTime = true;
+      }
+    }
+    return unwound.size > 0 ? new Jump(jump.kind, jump.target, jump.value, jump.type, unwound) : jump;
   }
 
   /** Counts an iteration that `inline for` or `inline while` unrolls, against the evaluation quota. */
@@ -338,6 +385,8 @@ export abstract class StatementCompiler extends CallCompiler {
           }
           return slot;
         });
+        const frame = this.typeFunctionFrame(compilation);
+        this.context.comptimeFrame = frame ? { frame, conditionDepth: 0 } : undefined;
         const body = this.blockStatements(syntax.body.statements, syntax.body, true);
         const payload =
           compilation.returnType.kind === 'error_union' ? compilation.returnType.payload : compilation.returnType;
@@ -349,9 +398,9 @@ export abstract class StatementCompiler extends CallCompiler {
         }
         const { target } = fn;
         const exec = body.exec;
-        instance.body = (frame) => {
+        instance.body = (caller) => {
           try {
-            const completion = exec(frame);
+            const completion = exec(frame ?? caller);
             return completion?.kind === 'return' ? completion.value : undefined;
           } catch (error) {
             if (error instanceof Jump && error.target === target) return error.value;
@@ -364,6 +413,16 @@ export abstract class StatementCompiler extends CallCompiler {
     }
     instance.state = 'compiled';
     if (compilation.inferredErrors) compilation.inferredErrors.resolved = true;
+  }
+
+  private typeFunctionFrame(compilation: FunctionCompilation): Frame | undefined {
+    const { instance, syntax, comptimeArgs } = compilation;
+    if (!instance.atCompileTime || !this.requiresComptime(compilation.returnType, syntax)) return undefined;
+    if (!instance.paramSlots.every((_, index) => comptimeArgs[index]?.known)) return undefined;
+    const frame = this.createComptimeFrame(instance, 0);
+    for (const [index, slot] of instance.paramSlots.entries())
+      frame.slots[slot] = copyForStorage(comptimeArgs[index]?.value);
+    return frame;
   }
 
   protected functionName(): string | undefined {
@@ -391,18 +450,32 @@ export abstract class StatementCompiler extends CallCompiler {
     const scope: Scope = { locals, parent: this.scope };
     return this.withScope(scope, () => {
       const compiled: Stmt[] = [];
-      let hasDefers = false;
+      const active = this.context.comptimeFrame;
+      const steppingFrame = active?.conditionDepth === this.context.runtimeConditionDepth ? active.frame : undefined;
+      const initialDeferCount = steppingFrame?.defers.length;
       let noreturn = false;
       for (const statement of statements) {
         const stmt = this.statement(statement);
-        if (statement.kind === 'defer') hasDefers = true;
-        compiled.push(stmt);
+        if (steppingFrame && !stmt.noreturn) {
+          const completion = this.runComptimeFrame(statement, () => stmt.exec(steppingFrame));
+          if (completion) {
+            compiled.push({ exec: () => completion, noreturn: true });
+            noreturn = true;
+            break;
+          }
+        } else {
+          compiled.push(stmt);
+        }
         if (stmt.noreturn) {
           noreturn = true;
           break;
         }
       }
-      const slots = keepLocals ? [] : [...locals.values()].map((binding) => binding.slot);
+      const deferDeclarations = this.deferScopes.get(scope) ?? [];
+      for (const deferred of deferDeclarations) {
+        if (!noreturn || !deferred.unwoundAtCompileTime) deferred.exec = this.compileDefer(deferred);
+      }
+      const slots = keepLocals ? [] : [...locals.values()].map((binding) => binding.slot).filter((slot) => slot >= 0);
       const execs = compiled.map((stmt) => stmt.exec);
       const run = (frame: Frame): Jump | undefined => {
         for (const exec of execs) {
@@ -414,7 +487,7 @@ export abstract class StatementCompiler extends CallCompiler {
       const clear = (frame: Frame): void => {
         for (const slot of slots) frame.slots[slot] = UNASSIGNED;
       };
-      if (!hasDefers) {
+      if (deferDeclarations.length === 0) {
         if (slots.length === 0) return { exec: run, noreturn };
         return {
           exec: (frame) => {
@@ -430,7 +503,7 @@ export abstract class StatementCompiler extends CallCompiler {
       const fnTarget = this.fn?.target;
       return {
         exec: (frame) => {
-          const mark = frame.defers.length;
+          const mark = initialDeferCount ?? frame.defers.length;
           try {
             let completion: Jump | undefined;
             try {
@@ -557,6 +630,21 @@ export abstract class StatementCompiler extends CallCompiler {
 
   /** `comptime var a, var b = value;`: each declared target is a `comptime var` of its element. */
   private comptimeDestructure(statement: Extract<Statement, { kind: 'destructure' }>): Stmt {
+    if (statement.targets.every((target) => !target.declaration)) {
+      const result = this.comptimeValue(() => {
+        const destructure = this.destructure({ ...statement, isComptime: false });
+        return runtime(
+          VOID,
+          (frame) => {
+            const jump = destructure.exec(frame);
+            if (jump) throw jump;
+            return;
+          },
+          statement
+        );
+      }, statement);
+      return this.valueStmt(result);
+    }
     const value = this.comptimeValue(() => this.compile(statement.value), statement);
     const type = value.type;
     const isArray = type.kind === 'array';
@@ -574,25 +662,8 @@ export abstract class StatementCompiler extends CallCompiler {
       if (!declaration) {
         const destination = target.target as Expression;
         if (destination.kind === 'identifier' && isDiscardName(destination)) continue;
-        const variable = this.comptimeVariableOf(destination);
-        if (!variable) return this.error(target, 'comptime の分割代入で代入できるのは、comptime var か _ だけです。');
-        // Zig stores an anonymous literal reached through parentheses, branches, and block breaks element by element,
-        // so its later elements see what earlier targets stored; any other value is computed once, as here.
-        if (!reachesAnonymousLiteral(statement.value)) {
-          const { type } = this.compileLocation(destination);
-          this.refuseComptimeStoreUnderRuntimeCondition(variable, target);
-          const element = this.elementOf(value, index, elementTypes[index], isArray, statement);
-          this.storeComptimeCell(destination, this.coerce(element, type, target), variable);
-          continue;
-        }
-        const span = { row: target.row, col: target.col, endRow: target.endRow };
-        const element: Expression = {
-          ...span,
-          kind: 'index',
-          object: statement.value,
-          index: { ...span, kind: 'integer', value: BigInt(index) },
-        };
-        this.comptimeVarElementStore(destination, element);
+        const element = this.elementOf(value, index, elementTypes[index], isArray, statement);
+        this.destructureElementStore(destination, { ...target, kind: 'compiled', expression: element }, true);
         continue;
       }
       const element = this.elementOf(value, index, elementTypes[index], isArray, statement);
@@ -629,45 +700,14 @@ export abstract class StatementCompiler extends CallCompiler {
     if (!isDiscardName(declaration)) this.scope.locals?.set(name, binding);
   }
 
-  /**
-   * The `comptime var` that an assignment's target names or reaches into, as `x`, `x.f`, or `x[i]` do, directly or
-   * through a constant pointer or slice known to refer into it.
-   */
-  private comptimeVariableOf(target: Expression): LocalBinding | undefined {
-    switch (target.kind) {
-      case 'identifier': {
-        const binding = this.lookup(target.name);
-        if (binding?.kind !== 'local') return undefined;
-        if (binding.comptimeCell) return binding;
-        const value = binding.known ? binding.value : undefined;
-        return value instanceof Pointer || value instanceof Slice ? this.comptimeVarReferences?.get(value) : undefined;
-      }
-      case 'field':
-      case 'index':
-      case 'slice': {
-        return this.comptimeVariableOf(target.object);
-      }
-      case 'builtinCall': {
-        if (target.name === '@field' && target.args.length === 2) return this.comptimeVariableOf(target.args[0]);
-        return undefined;
-      }
-      case 'paren':
-      case 'unwrap':
-      case 'deref': {
-        return this.comptimeVariableOf(target.operand);
-      }
-      default: {
-        return undefined;
-      }
-    }
-  }
-
   // code-gauge-allow functionNcss -- Keeps aggregate target analysis and generated assignment order together.
   // code-gauge-allow functionCognitiveComplexity -- Keeps aggregate target analysis and generated assignment order together.
   private destructure(statement: Extract<Statement, { kind: 'destructure' }>): Stmt {
     if (statement.isComptime) return this.comptimeDestructure(statement);
     const sequential = this.sequentialDestructure(statement);
     if (sequential) return sequential;
+    const forwarded = this.forwardDestructureResult(statement);
+    if (forwarded) return this.valueStmt(forwarded);
     const value = this.compile(statement.value);
     const type = value.type;
     const count = statement.targets.length;
@@ -695,22 +735,7 @@ export abstract class StatementCompiler extends CallCompiler {
       }
       const destination = target.target as Expression;
       if (destination.kind === 'identifier' && isDiscardName(destination)) return () => {};
-      if (this.comptimeVariableOf(destination)) {
-        const span = { row: target.row, col: target.col, endRow: target.endRow };
-        const element: Expression = {
-          ...span,
-          kind: 'index',
-          object: statement.value,
-          index: { ...span, kind: 'integer', value: BigInt(index) },
-        };
-        return this.comptimeVarElementStore(destination, element);
-      }
-      const place = this.assignablePlace(destination);
-      const convert = this.coerce(elementExpression, place.type, target);
-      return (frame: Frame): void => {
-        const pointer = place.place.locate(frame);
-        storeInto(pointer.target, pointer.index, convert.eval(frame));
-      };
+      return this.destructureElementStore(destination, { ...target, kind: 'compiled', expression: elementExpression });
     });
     const evaluate = value.eval;
     const row = this.stepRow(statement);
@@ -725,6 +750,40 @@ export abstract class StatementCompiler extends CallCompiler {
       }),
       noreturn: false,
     };
+  }
+
+  private forwardDestructureResult(statement: Extract<Statement, { kind: 'destructure' }>): TExpr | undefined {
+    if (statement.targets.some((target) => target.declaration)) return undefined;
+    const results = destructureLeaves(statement.value);
+    if (results.length <= 1 && results[0] === unwrapParens(statement.value)) return undefined;
+    if (!results.some((result) => result.kind === 'arrayInit' && !result.type)) return undefined;
+    const previous = this.destructureResults;
+    this.destructureResults = new Map(previous);
+    try {
+      for (const result of results) {
+        const compileResult = (): TExpr => {
+          this.destructureResults.delete(result);
+          try {
+            const { exec } = this.destructure({ ...statement, value: result });
+            return runtime(
+              VOID,
+              (frame) => {
+                const jump = exec(frame);
+                if (jump) throw jump;
+                return;
+              },
+              result
+            );
+          } finally {
+            this.destructureResults.set(result, compileResult);
+          }
+        };
+        this.destructureResults.set(result, compileResult);
+      }
+      return this.compile(statement.value, VOID);
+    } finally {
+      this.destructureResults = previous;
+    }
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Prepares all initializer scopes before publishing sequential declarations.
@@ -749,18 +808,7 @@ export abstract class StatementCompiler extends CallCompiler {
         const discarded = this.compile(element).eval;
         return { store: (frame: Frame): void => void discarded(frame) };
       }
-      if (this.comptimeVariableOf(destination)) return { store: this.comptimeVarElementStore(destination, element) };
-      const place = this.assignablePlace(destination);
-      const evaluate = this.coerce(this.compile(element, place.type), place.type, element).eval;
-      const locate = place.place.locate;
-      return {
-        store: (frame: Frame): void => {
-          const pointer = locate(frame);
-          withHeldValues(frame, [pointer], () => storeInto(pointer.target, pointer.index, evaluate(frame)), [
-            pointerTo(place.type, place.place.isConst),
-          ]);
-        },
-      };
+      return { store: this.destructureElementStore(destination, element) };
     });
     const stores = prepared.map((item) => item.store ?? this.destructureDeclaration(item.target!, item.element!));
     return {
@@ -771,11 +819,12 @@ export abstract class StatementCompiler extends CallCompiler {
     };
   }
 
-  /** Stores an element into a `comptime var` as the single assignment `target = element` does, its one store path. */
-  private comptimeVarElementStore(target: Expression, element: Expression): (frame: Frame) => void {
+  private destructureElementStore(target: Expression, element: Expression, comptimeOnly = false): Exec {
     const { exec } = this.assignment(
       { ...element, kind: 'assign', operator: '=', targets: [target], value: element },
-      element
+      element,
+      false,
+      comptimeOnly
     );
     return (frame) => void exec(frame);
   }
@@ -809,7 +858,6 @@ export abstract class StatementCompiler extends CallCompiler {
   private assignablePlace(target: Expression): {
     place: NonNullable<TExpr['place']>;
     type: Type;
-    expression: TExpr;
   } {
     const expression = this.compileLocation(target);
     const place = expression.place;
@@ -820,23 +868,42 @@ export abstract class StatementCompiler extends CallCompiler {
         expression.local ? `定数「${expression.local.name}」には代入できません。` : '定数には代入できません。'
       );
     }
-    return { place, type: expression.type, expression };
+    return { place, type: expression.type };
   }
 
   private deferStatement(statement: Extract<Statement, { kind: 'defer' }>): Stmt {
     this.currentFn(statement);
-    const body = this.withScope({ locals: new Map(), parent: this.scope }, () =>
-      this.statementExpression(statement.body, statement.body)
-    );
-    const exec = body.exec;
+    const scope: Scope = { ...this.scope, locals: new Map(this.scope.locals) };
+    const deferred: LexicalDefer = { statement, scope };
+    const declarations = this.deferScopes.get(this.scope);
+    if (declarations) declarations.push(deferred);
+    else this.deferScopes.set(this.scope, [deferred]);
     const isErrdefer = statement.isErrdefer;
     return {
       exec: (frame) => {
-        frame.defers.push({ isErrdefer, run: (deferFrame) => void exec(deferFrame) });
+        frame.defers.push({ isErrdefer, source: statement, run: (deferFrame) => void deferred.exec?.(deferFrame) });
         return;
       },
       noreturn: false,
     };
+  }
+
+  private compileDefer(deferred: LexicalDefer): Exec {
+    const { statement, scope } = deferred;
+    return this.withScope({ locals: new Map(), parent: scope }, () =>
+      this.withUnstagedComptime(() => this.statementExpression(statement.body, statement.body).exec)
+    );
+  }
+
+  private withUnstagedComptime<T>(run: () => T): T {
+    const active = this.context.comptimeFrame;
+    if (!active) return run();
+    this.context.comptimeFrame = { ...active, conditionDepth: -1 };
+    try {
+      return run();
+    } finally {
+      this.context.comptimeFrame = active;
+    }
   }
 
   /** Runs a simple statement and records its step, as `StepTracker.runStatement` decides. */
@@ -916,33 +983,10 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   // code-gauge-allow functionNcss -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
-  private assignment(expression: ExpressionOf<'assign'>, span: Span): Stmt {
-    const row = this.stepRow(span);
+  private assignment(expression: ExpressionOf<'assign'>, span: Span, trace = true, comptimeOnly = false): Stmt {
+    const row = trace ? this.stepRow(span) : undefined;
     if (expression.targets.length !== 1) return this.error(expression, '書き方に誤りがあります。');
     const [target] = expression.targets;
-    const variable = this.comptimeVariableOf(target);
-    const cell = variable?.comptimeCell;
-    if (variable && cell) this.refuseComptimeStoreUnderRuntimeCondition(variable, expression);
-    if (variable && cell && this.context.comptimeDepth === 0) {
-      if (expression.operator === '=')
-        return this.storeComptimeCell(target, this.comptimeStoredValue(target, expression.value, variable), variable);
-      const value = this.compile(expression.value);
-      const operand: Expression = {
-        ...expression.value,
-        kind: 'compiled',
-        expression: known(value.type, this.requireComptimeOperand(value, variable).value, value.span),
-      };
-      // Zig stores to a `comptime var` as it analyzes the assignment, which runs no code when the program runs.
-      this.comptimeValue(
-        () => {
-          const exec = this.assignment({ ...expression, value: operand }, span).exec;
-          return runtime(VOID, (frame) => void exec(frame), expression);
-        },
-        expression,
-        variable
-      );
-      return { exec: () => {}, noreturn: false };
-    }
     if (target.kind === 'identifier' && isDiscardName(target)) {
       const discarded = unwrapParens(expression.value);
       const value =
@@ -955,7 +999,15 @@ export abstract class StatementCompiler extends CallCompiler {
         noreturn: value.type.kind === 'noreturn',
       };
     }
-    const { place, type, expression: targetExpression } = this.assignablePlace(target);
+    const from = this.fn?.instance.slotCount ?? 0;
+    const { place, type } = this.assignablePlace(target);
+    const owner = place.comptimeVar;
+    if (comptimeOnly && !owner) this.error(target, 'comptime の分割代入で代入できるのは、comptime var か _ だけです。');
+    if (owner) {
+      this.refuseComptimeStoreUnderRuntimeCondition(owner, expression);
+      if (this.context.comptimeDepth === 0 && !this.fn?.instance.atCompileTime)
+        return this.comptimeAssignment(expression, type, place, owner, from);
+    }
     if (expression.operator === '=') {
       const anonymous = this.anonymousInitAssignment(expression.value, type, place);
       if (anonymous) return { exec: this.simple(row, false, anonymous), noreturn: false };
@@ -976,7 +1028,6 @@ export abstract class StatementCompiler extends CallCompiler {
     const operator = expression.operator.slice(0, -1);
     const locationSlot = this.localSlot();
     const current = runtime(type, (frame) => (frame.slots[locationSlot] as Pointer).load(), target);
-    void targetExpression;
     const combined = this.compoundValue(current, operator, expression.value, expression);
     const evaluate = combined.eval;
     return {
@@ -993,45 +1044,49 @@ export abstract class StatementCompiler extends CallCompiler {
     };
   }
 
-  /** A `comptime` block inside a runtime branch still stores under the branch's condition, which Zig refuses. */
-  private refuseComptimeStoreUnderRuntimeCondition(variable: LocalBinding, span: Span): void {
-    const cell = variable.comptimeCell;
-    if (!cell || this.context.runtimeConditionDepth <= cell.conditionDepth) return;
-    // A function whose result exists only at compile time runs its loops then, which the grader analyzes only once.
-    if (this.runsAtCompileTime(span)) this.error(span, unavailableMessage('syntax:comptimeVarInComptimeLoop'));
-    this.error(span, `comptime var「${variable.name}」への代入が、実行時に決まる条件の中にあります。`);
-  }
-
-  /** Stores a known value into a `comptime var` as the compiler analyzes the store, which runs no code at run time. */
-  private storeComptimeCell(target: Expression, stored: TExpr, variable: LocalBinding): Stmt {
-    this.comptimeValue(
-      () => {
-        const { place } = this.assignablePlace(target);
-        return runtime(
-          VOID,
-          (frame) => {
-            const pointer = place.locate(frame);
-            storeInto(pointer.target, pointer.index, stored.eval(frame));
-          },
-          stored.span
-        );
-      },
-      stored.span,
-      variable
-    );
+  private comptimeAssignment(
+    expression: ExpressionOf<'assign'>,
+    type: Type,
+    place: NonNullable<TExpr['place']>,
+    owner: LocalBinding,
+    from: number
+  ): Stmt {
+    const addressType = place.pointerType ?? pointerTo(type, place.isConst);
+    const pointer =
+      place.compileTimePointer ??
+      (this.evaluateAtCompileTime(runtime(addressType, place.locate, expression.targets[0]), from) as Pointer);
+    const { value } = expression;
+    if (expression.operator === '=') {
+      const stored = this.coerce(this.compile(value, type), type, value);
+      storeInto(pointer.target, pointer.index, this.requireComptimeOperand(stored, owner).value);
+    } else {
+      const current = known(type, copyForStorage(pointer.load()), expression.targets[0]);
+      const operator = expression.operator.slice(0, -1);
+      const operandType = compoundOperandType(type, operator);
+      const right = this.compile(value, operandType);
+      const operand: Expression = {
+        ...value,
+        kind: 'compiled',
+        expression: known(right.type, this.requireComptimeOperand(right, owner).value, value),
+      };
+      const result = this.comptimeValue(
+        () => this.compoundValue(current, operator, operand, expression),
+        expression,
+        owner
+      );
+      storeInto(pointer.target, pointer.index, result.value);
+    }
     return { exec: () => {}, noreturn: false };
   }
 
-  /**
-   * The value `=` stores into a `comptime var`, which Zig analyzes where the assignment stands, so it must be known at
-   * compile time: a call to a runtime function gives a runtime value even when its arguments are known.
-   */
-  private comptimeStoredValue(target: Expression, value: Expression, variable: LocalBinding): TExpr {
-    const { type } = this.compileLocation(target);
-    const stored = this.coerce(this.compile(value, type), type, value);
-    const fact = this.requireComptimeOperand(stored, variable);
-    // The value's own code may use locals of the function, such as a block's, which compile-time evaluation cannot read.
-    return stored.known ? stored : known(stored.type, fact.value, stored.span);
+  /** A `comptime` block inside a runtime branch still stores under the branch's condition, which Zig refuses. */
+  private refuseComptimeStoreUnderRuntimeCondition(variable: LocalBinding, span: Span): void {
+    const cell = variable.comptimeCell;
+    if (!cell || this.fn?.instance.atCompileTime || this.context.runtimeConditionDepth <= cell.conditionDepth) return;
+    if (this.context.comptimeFrame && cell.conditionDepth >= this.context.comptimeFrame.conditionDepth) return;
+    // A function whose result exists only at compile time runs its loops then, which the grader analyzes only once.
+    if (this.runsAtCompileTime(span)) this.error(span, unavailableMessage('syntax:comptimeVarInComptimeLoop'));
+    this.error(span, `comptime var「${variable.name}」への代入が、実行時に決まる条件の中にあります。`);
   }
 
   /** The operand of a store into a `comptime var`, which, analyzed where the assignment stands, must be known then. */
@@ -1055,10 +1110,8 @@ export abstract class StatementCompiler extends CallCompiler {
     const holder = '\u0000compound';
     const binding = this.declareTemporary(holder, current);
     const position = { row: span.row, col: span.col, endRow: span.endRow };
-    const isShift = operator.startsWith('<<') || operator.startsWith('>>');
-    const movesPointer = current.type.kind === 'pointer' && (current.type.size === 'many' || current.type.size === 'c');
-    const right =
-      isShift || movesPointer ? undefined : this.coerce(this.compile(value, current.type), current.type, value);
+    const operandType = compoundOperandType(current.type, operator);
+    const right = operandType ? this.coerce(this.compile(value, operandType), operandType, value) : undefined;
     const rightHolder = '\u0000compoundValue';
     const rightBinding = right ? this.declareTemporary(rightHolder, right) : undefined;
     const synthetic: Expression = {
@@ -1301,6 +1354,7 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   private valueStore(type: Type, value: TExpr, unionPayload: boolean): ResultStore {
+    this.refuseComptimeVarReference(value, value.span);
     const evaluate = value.eval;
     if (!unionPayload || type.kind === 'union' || !hasValueDependentWrites(type, () => this.spendCompilation()))
       return (frame, holder, index) => storeInto(holder, index, evaluate(frame));
@@ -1384,9 +1438,9 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   private returnMaker(expression: ExpressionOf<'return'>): (frame: Frame) => Jump {
-    if (this.context.comptimeDepth > 0)
-      this.error(expression, '実行時に呼ばれる関数は、コンパイルのときに実行するブロックの中から return できません。');
     const fn = this.currentFn(expression);
+    if (this.context.comptimeDepth > 0 && !fn.instance.atCompileTime)
+      this.error(expression, '実行時に呼ばれる関数は、コンパイルのときに実行するブロックの中から return できません。');
     const { target, returnType } = fn;
     // A type function names the container it returns after its call, as `main.List(i32)`, under `!` and `?` too.
     const payload = unwrapResult(returnType);
@@ -1404,6 +1458,7 @@ export abstract class StatementCompiler extends CallCompiler {
     let value = this.compile(expression.value, returnType);
     this.recordErrors(value.type, value);
     value = this.coerce(value, returnType, expression.value);
+    if (!this.runsAtCompileTime(expression)) this.refuseComptimeVarReference(value, expression.value);
     const evaluate = copyJumpValue(value);
     return (frame) => new Jump('return', target, evaluate(frame), value.type);
   }
@@ -1494,6 +1549,7 @@ export abstract class StatementCompiler extends CallCompiler {
     }
     const target: JumpTarget = {
       id: {},
+      scope: this.scope,
       label: expression.label.name,
       kind: 'block',
       resultType: asStatement ? undefined : resultType,
@@ -1862,9 +1918,21 @@ export abstract class StatementCompiler extends CallCompiler {
     if (capture.byPointer) {
       const place = operand?.place;
       const pointerType = pointerTo(type, place?.isConst ?? true);
-      const binding = this.newLocal(capture.name, pointerType, true);
       const locate = place?.locate;
       const projectPointer = this.capturePointer(operand);
+      const owner = place?.comptimeVar;
+      const parent = place?.compileTimePointer;
+      const present = operand && staticResultOf(operand);
+      const pointer =
+        owner && parent && present && present.value !== NULL && !(present.value instanceof ErrorValue)
+          ? projectPointer(parent)
+          : undefined;
+      if (pointer && owner) this.recordComptimeReference(pointer, owner);
+      const binding = {
+        ...this.newLocal(capture.name, pointerType, true),
+        known: pointer !== undefined,
+        value: pointer,
+      };
       return {
         binding,
         byPointer: true,
@@ -1935,6 +2003,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const fn = this.currentFn(expression);
     const target: JumpTarget = {
       id: {},
+      scope: this.scope,
       label: expression.label?.name,
       kind: 'loop',
       resultType: asStatement ? undefined : resultType,
@@ -2100,6 +2169,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const fn = this.currentFn(expression);
     const target: JumpTarget = {
       id: {},
+      scope: this.scope,
       label: expression.label?.name,
       kind: 'loop',
       resultType: asStatement ? undefined : resultType,
@@ -2160,28 +2230,27 @@ export abstract class StatementCompiler extends CallCompiler {
     const operand = this.compile(expression.condition);
     const { type } = operand;
     if (type.kind === 'null' && expression.capture && !expression.elseCapture) return { matches: false };
-    const condition =
-      type.kind === 'optional' || type.kind === 'error_union'
-        ? operand
-        : this.coerce(operand, BOOL, expression.condition);
+    if (expression.elseCapture && type.kind !== 'error_union')
+      this.error(expression.condition, 'エラーを受け取る while の条件には error union 型が必要です。');
+    if (expression.capture && !expression.elseCapture && type.kind !== 'optional')
+      this.error(expression.condition, '値を受け取る while の条件には optional 型が必要です。');
+    const captures = expression.capture ?? expression.elseCapture;
+    const condition = captures ? operand : this.coerce(operand, BOOL, expression.condition);
     this.checkMemoryHeader(condition, expression.condition);
     const fact = staticResultOf(condition);
     if (!fact) this.error(expression.condition, 'inline while の条件が、コンパイルのときに決まりません。');
-    if (type.kind === 'optional') {
-      if (expression.elseCapture) this.error(expression.elseCapture, 'optional の条件の else では値を受け取れません。');
+    if (captures && type.kind === 'optional') {
       if (fact.value === NULL) return { matches: false };
       return {
         matches: true,
         binding: this.knownWhileCapture(expression.capture, type.child, optionalPayload(fact.value), operand),
       };
     }
-    if (type.kind === 'error_union') {
+    if (captures && type.kind === 'error_union') {
       if (fact.value instanceof ErrorValue)
         return { matches: false, binding: this.knownWhileCapture(expression.elseCapture, type.errorSet, fact.value) };
       return { matches: true, binding: this.knownWhileCapture(expression.capture, type.payload, fact.value, operand) };
     }
-    if (expression.capture) this.error(expression.capture, 'bool の条件からは値を受け取れません。');
-    if (expression.elseCapture) this.error(expression.elseCapture, 'bool の条件の else では値を受け取れません。');
     return { matches: fact.value === true };
   }
 
@@ -2205,12 +2274,7 @@ export abstract class StatementCompiler extends CallCompiler {
 
   private traceCapturePointer(binding: LocalBinding, span: Span): Pointer | undefined {
     const { type, value } = binding;
-    if (
-      !this.tracing ||
-      type.kind !== 'pointer' ||
-      !(value instanceof Pointer) ||
-      !this.comptimeVarReferences?.has(value)
-    )
+    if (!this.tracing || type.kind !== 'pointer' || !(value instanceof Pointer) || !this.comptimeReferenceOwner(value))
       return undefined;
     return new Pointer(new Cell(this.copyForCompilation(value.load(), type.child, span)), 0);
   }
@@ -2266,7 +2330,7 @@ export abstract class StatementCompiler extends CallCompiler {
         const result = run(frame);
         return result instanceof Jump ? result : undefined;
       },
-      noreturn: loop.noreturn || otherwise?.stmt?.noreturn === true,
+      noreturn: !target.broken && (loop.noreturn || otherwise?.stmt?.noreturn === true),
     };
     const value = runtime(
       stmt.noreturn ? NORETURN : valueType,
@@ -2325,6 +2389,7 @@ export abstract class StatementCompiler extends CallCompiler {
       return this.inlineFor(expression, sources, resultType, asStatement);
     const target: JumpTarget = {
       id: {},
+      scope: this.scope,
       label: expression.label?.name,
       kind: 'loop',
       resultType: asStatement ? undefined : resultType,
@@ -2594,6 +2659,7 @@ export abstract class StatementCompiler extends CallCompiler {
     );
     const target: JumpTarget = {
       id: {},
+      scope: this.scope,
       label: expression.label?.name,
       kind: 'loop',
       resultType: asStatement ? undefined : resultType,
@@ -2794,6 +2860,7 @@ export abstract class StatementCompiler extends CallCompiler {
     }
     const target: JumpTarget = {
       id: {},
+      scope: this.scope,
       label: expression.label?.name,
       kind: 'switch',
       resultType: asStatement ? undefined : resultType,
@@ -3158,8 +3225,11 @@ export abstract class StatementCompiler extends CallCompiler {
         if (capture.byPointer) {
           const payloadPointer =
             capturePayload && union ? this.unionPayloadPointer(union, captureType, each) : undefined;
-          const original = knownOperand?.pointer;
+          const owner = operand.place?.comptimeVar;
+          const original =
+            knownOperand?.pointer ?? (owner && knownOperand ? operand.place?.compileTimePointer : undefined);
           const constant = original && (payloadPointer ? payloadPointer(original) : original);
+          if (constant && owner) this.recordComptimeReference(constant, owner);
           const binding = {
             ...this.newLocal(
               capture.name,
@@ -3535,12 +3605,12 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 }
 
-/** Whether a value's result location reaches an anonymous literal, as `.{ a, b }` in `blk: { break :blk .{ a, b }; }`. */
-function reachesAnonymousLiteral(expression: Expression): boolean {
+function destructureLeaves(expression: Expression): Expression[] {
   const value = unwrapParens(expression);
-  if (value.kind === 'arrayInit') return !value.type;
-  if (value.kind === 'block' && value.label) return breaksWithLiteral(value, value.label.name);
-  return resultOperands(value).some(reachesAnonymousLiteral);
+  if (value.kind === 'if' && value.otherwise) return [value.consequent, value.otherwise].flatMap(destructureLeaves);
+  if (value.kind === 'switch') return value.cases.flatMap((each) => destructureLeaves(each.body));
+  if (value.kind === 'block' && value.label) return breakValues(value, value.label.name).flatMap(destructureLeaves);
+  return [value];
 }
 
 /** The operands that receive an expression's result location, as Zig forwards it. */
@@ -3568,33 +3638,36 @@ function resultOperands(expression: Expression): Expression[] {
   }
 }
 
-/** Whether code inside an expression breaks out of the block labeled `label` with an anonymous literal. */
-function breaksWithLiteral(expression: Expression, label: string): boolean {
+function breakValues(expression: Expression, label: string): Expression[] {
   switch (expression.kind) {
     case 'break': {
-      return (
-        expression.label?.name === label && expression.value !== undefined && reachesAnonymousLiteral(expression.value)
-      );
+      return expression.label?.name === label && expression.value ? [expression.value] : [];
     }
     case 'block': {
-      return expression.statements.some(
-        (statement) => statement.kind === 'expression' && breaksWithLiteral(statement.expression, label)
+      return expression.statements.flatMap((statement) =>
+        statement.kind === 'expression' ? breakValues(statement.expression, label) : []
       );
     }
     case 'while':
     case 'for': {
-      return [expression.body, ...(expression.otherwise ? [expression.otherwise] : [])].some((part) =>
-        breaksWithLiteral(part, label)
+      return [expression.body, ...(expression.otherwise ? [expression.otherwise] : [])].flatMap((part) =>
+        breakValues(part, label)
       );
     }
     default: {
-      return resultOperands(expression).some((part) => breaksWithLiteral(part, label));
+      return resultOperands(expression).flatMap((part) => breakValues(part, label));
     }
   }
 }
 
 function unwrapParens(expression: Expression): Expression {
   return expression.kind === 'paren' ? unwrapParens(expression.operand) : expression;
+}
+
+function compoundOperandType(type: Type, operator: string): Type | undefined {
+  if (operator.startsWith('<<') || operator.startsWith('>>')) return undefined;
+  if (type.kind === 'pointer' && (type.size === 'many' || type.size === 'c')) return undefined;
+  return type;
 }
 
 function runDefers(frame: Frame, mark: number, completion: Jump | undefined, fnTarget: object | undefined): void {
@@ -3606,6 +3679,7 @@ function runDefers(frame: Frame, mark: number, completion: Jump | undefined, fnT
       while (frame.defers.length > mark) {
         const deferred = frame.defers.pop();
         if (!deferred) break;
+        if (deferred.source && completion?.unwoundDefers?.has(deferred.source)) continue;
         if (deferred.isErrdefer && error === undefined) continue;
         deferred.run(frame);
       }

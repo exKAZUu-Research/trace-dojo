@@ -78,7 +78,8 @@ export class Jump {
     /** The block or loop it leaves, or the function for a return. */
     readonly target: object,
     readonly value: Value,
-    readonly type?: Type
+    readonly type?: Type,
+    readonly unwoundDefers?: ReadonlySet<object>
   ) {}
 }
 
@@ -104,6 +105,7 @@ export class Frame implements Slots, TracedFrame {
 export interface Deferred {
   isErrdefer: boolean;
   run: (frame: Frame) => void;
+  source?: object;
 }
 
 /** What a descriptor refers to: standard input, standard output or error, or a file or directory the program opened. */

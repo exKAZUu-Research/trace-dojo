@@ -10165,6 +10165,21 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'true false' });
 });
 
+test('nested compile-time expressions read ordinary locals from the enclosing evaluation', () => {
+  const program = `const std = @import("std");
+fn small(n: u8) bool { return n < 3; }
+pub fn main() void {
+    const result = comptime calculation: {
+        var n: u8 = 1;
+        n += 1;
+        const value: if (small(n)) u8 else u16 = @call(.compile_time, std.math.clamp, .{n, @as(u8, 0), @as(u8, 3)});
+        break :calculation .{ @typeName(@TypeOf(value)), value };
+    };
+    std.debug.print("{s} {d}", result);
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'u8 2' });
+});
+
 test('pointers into a comptime var read its value where they stand and store as the variable does', () => {
   const program = `const std = @import("std");
 const S = struct { a: i32, b: [3]u8 };
@@ -10198,6 +10213,19 @@ pub fn main() void {
 }`;
   expect(rows(runtimeArgument)).toEqual([5]);
   expect(rows(runtimeStore)).toEqual([5]);
+});
+
+test.each([
+  ['comptime var array: [2]u32 = .{ 4, 5 }; comptime var items: []u32 = array[0..];', { kind: 'compileError' }],
+  ['comptime var items: []const u32 = &.{ 4, 5 };', { kind: 'executed', stderr: '45' }],
+])('reslicing a comptime slice keeps the ownership of its backing storage (%s)', (declarations, expected) => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    ${declarations}
+    items = items[0..];
+    for (items) |item| std.debug.print("{d}", .{item});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject(expected);
 });
 
 test('a nested comptime pointer cannot escape to a runtime argument', () => {

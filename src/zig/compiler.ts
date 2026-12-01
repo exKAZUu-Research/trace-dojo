@@ -6,7 +6,7 @@ import type { FunctionDeclaration, SourceFile, Span } from './ast';
 import { checkSource } from './astCheck';
 import { BufferMemorySpace } from './bufferMemory';
 import { duringComptime } from './comptimeMemory';
-import type { FunctionInstance } from './functions';
+import { FunctionInstance } from './functions';
 import { withMemoryAccounting } from './memoryAccounting';
 import { MemoryFault } from './memoryFault';
 import { parseZig } from './parse';
@@ -16,7 +16,7 @@ import { TURTLE } from './library/turtle';
 import { BranchQuotaExceeded, CompileTimeCallDepthExceeded, Frame, Runtime, ZigPanic } from './runtime';
 import { addDecls, FnRef, type TExpr } from './semaBase';
 import { StatementCompiler } from './statements';
-import { type Decl, type Namespace, type StructType, TYPE, type Type, typeName } from './types';
+import { type Decl, type Namespace, type StructType, TYPE, type Type, typeName, VOID } from './types';
 import { type Slots, UNASSIGNED, type Value } from './values';
 
 /** A container-level variable, which the trace shows as Java shows a static field. */
@@ -185,24 +185,22 @@ class Compiler extends StatementCompiler {
   }
 
   /**
-   * Runs code at compile time, as a container-level declaration's initializer runs. The code may use only the slots
-   * from `ownSlots.from`, those of the locals it declares; another local's value is not known at compile time.
+   * Runs code in the enclosing compile-time activation or in one that can only access the slots it owns.
    */
-  // code-gauge-allow functionCognitiveComplexity -- Maps each way compile-time evaluation can fail to the compile error Zig gives.
-  protected evaluateAtCompileTime(expression: TExpr, ownSlots?: { from: number; count: number }): Value {
-    this.compilePendingBodies();
+  protected evaluateAtCompileTime(expression: TExpr, firstSlot = Number.POSITIVE_INFINITY): Value {
+    const frame =
+      this.context.comptimeFrame?.frame ??
+      this.createComptimeFrame(this.analyzedFunction() ?? new FunctionInstance('comptime', [], VOID), firstSlot);
+    return this.runComptimeFrame(expression.span, () => expression.eval(frame));
+  }
+
+  protected createComptimeFrame(instance: FunctionInstance, firstSlot: number): Frame {
     const runtime = new Runtime(undefined, this.compilationBudget);
     runtime.bufferMemory = this.bufferMemory;
     runtime.branchCount = this.context.evalBranches;
-    const firstOwnSlot = ownSlots?.from ?? Number.POSITIVE_INFINITY;
-    const frame = new Frame(
-      runtime,
-      { name: 'comptime', locals: [], isAtomic: false } as unknown as FunctionInstance,
-      undefined,
-      ownSlots ? ownSlots.from + ownSlots.count : 0
-    );
+    const frame = new Frame(runtime, instance, undefined, 0);
     const outsideOwn = (key: string | symbol): boolean =>
-      typeof key === 'string' && /^-?\d+$/.test(key) && Number(key) < firstOwnSlot;
+      typeof key === 'string' && /^-?\d+$/.test(key) && Number(key) < firstSlot;
     frame.slots = new Proxy(frame.slots, {
       get: (target, key, receiver) => {
         if (outsideOwn(key)) panic('unable to resolve comptime value');
@@ -215,16 +213,22 @@ class Compiler extends StatementCompiler {
         return Reflect.set(target, key, value, receiver);
       },
     });
+    return frame;
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- Maps each way compile-time evaluation can fail to the compile error Zig gives.
+  protected runComptimeFrame<T>(span: Span, run: () => T): T {
+    this.compilePendingBodies();
     try {
-      return duringComptime(() => expression.eval(frame));
+      return duringComptime(run);
     } catch (error) {
-      if (error instanceof MemoryFault) return this.error(expression.span, 'undefined のポインタは参照できません。');
+      if (error instanceof MemoryFault) return this.error(span, 'undefined のポインタは参照できません。');
       if (error instanceof BranchQuotaExceeded || error instanceof CompileTimeCallDepthExceeded)
-        return this.error({ ...expression.span, row: error.row ?? expression.span.row }, error.message);
+        return this.error({ ...span, row: error.row ?? span.row }, error.message);
       if (error instanceof ZigPanic) {
         if (error.text === 'unable to resolve comptime value')
-          return this.error(expression.span, 'コンパイルのときに値が決まりません（実行時に決まる値を使っています）。');
-        return this.error(expression.span, `コンパイルのときの計算が失敗しました: ${error.text}`);
+          return this.error(span, 'コンパイルのときに値が決まりません（実行時に決まる値を使っています）。');
+        return this.error(span, `コンパイルのときの計算が失敗しました: ${error.text}`);
       }
       throw error;
     }

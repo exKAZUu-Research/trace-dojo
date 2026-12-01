@@ -761,11 +761,20 @@ export abstract class ExpressionCompiler extends SemaBase {
    * runs when the program runs holds none.
    */
   protected comptimeVarReference(reference: TExpr, variable: LocalBinding | undefined): TExpr {
-    if (!variable || this.context.comptimeDepth > 0) return reference;
-    if (!reference.known || !(reference.value instanceof Pointer || reference.value instanceof Slice))
-      return this.error(reference.span, RUNTIME_COMPTIME_VAR_POSITION);
-    (this.comptimeVarReferences ??= new WeakMap()).set(reference.value, variable);
-    return reference;
+    if (!variable) return reference;
+    if (reference.known && (reference.value instanceof Pointer || reference.value instanceof Slice)) {
+      this.recordComptimeReference(reference.value, variable);
+      return reference;
+    }
+    if (this.context.comptimeDepth === 0) return this.error(reference.span, RUNTIME_COMPTIME_VAR_POSITION);
+    return {
+      ...reference,
+      eval: (frame) => {
+        const value = reference.eval(frame);
+        if (value instanceof Pointer || value instanceof Slice) this.recordComptimeReference(value, variable);
+        return value;
+      },
+    };
   }
 
   /** A read through a place in a `comptime var`, which takes the value where the code stands unless it runs at compile time. */
@@ -811,7 +820,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       address: () => pointer,
       locate: (frame) => (zero ? this.zeroPointer(evaluate(frame), type.child) : evaluate(frame)),
       compileTimePointer: pointer.known && pointer.value instanceof Pointer ? pointer.value : undefined,
-      comptimeVar: this.comptimeVarOf(pointer),
+      comptimeVar: this.comptimeReferencedVarOf(pointer),
     };
     if (zero) return { ...this.fixedResult(pointer, type.child, undefinedValue(type.child), span), place };
     const fact = staticResultOf(pointer);
@@ -1038,8 +1047,8 @@ export abstract class ExpressionCompiler extends SemaBase {
     const object = this.nullCPointerAtRuntime(this.compileLocation(expression.object));
     const index = this.coerce(this.compile(expression.index, USIZE), USIZE, expression.index);
     // A runtime index reads through a pointer or slice into a comptime var when the program runs, which Zig refuses.
-    if (!staticResultOf(index)) this.refuseComptimeVarReference(object, expression);
     const type = object.type;
+    if (type.kind === 'pointer' && !staticResultOf(index)) this.refuseComptimeVarReference(object, expression);
     if (type.kind === 'struct' && type.isTuple) {
       const position = Number(this.knownValue(index, 'タプルの添字') as bigint);
       return this.structField(object, type, String(position), expression);
@@ -1100,7 +1109,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     const place: Place = {
       isConst,
       pointerType: addressType,
-      comptimeVar: this.comptimeVarOf(object),
+      comptimeVar: type.kind === 'array' ? this.comptimeVarOf(object) : this.comptimeReferencedVarOf(object),
       address: () => ({
         ...runtime(addressType, locatePointer, expression),
         staticResult: this.constantResult(
@@ -1322,14 +1331,17 @@ export abstract class ExpressionCompiler extends SemaBase {
       return this.comptimeVarReference(slice, variable);
     }
     const evaluators = valueEvaluators(operands, false);
-    return {
-      ...runtime(resultType, (frame) => render(evaluateHeld(frame, evaluators)), expression),
-      staticResult:
-        sentinel === undefined || isConstantData(staticResultOf(base)?.value)
-          ? this.constantResult(operands, render, expression)
-          : undefined,
-      knownLength: base.known || base.knownLength !== undefined ? resultLength : undefined,
-    };
+    return this.comptimeVarReference(
+      {
+        ...runtime(resultType, (frame) => render(evaluateHeld(frame, evaluators)), expression),
+        staticResult:
+          sentinel === undefined || isConstantData(staticResultOf(base)?.value)
+            ? this.constantResult(operands, render, expression)
+            : undefined,
+        knownLength: base.known || base.knownLength !== undefined ? resultLength : undefined,
+      },
+      variable
+    );
   }
 
   private deferredLoad(value: TExpr): { operand: TExpr; read: (value: Value) => Value } {
@@ -2186,21 +2198,11 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   // Initializers ----------------------------------------------------------------------------------------------------
 
-  /** Whether two values known at compile time are one value, as Zig interns them: a slice by its elements. */
-  private sameComptimeValue(type: Type, a: Value, b: Value): boolean {
-    if (!(type.kind === 'pointer' && type.size === 'slice' && a instanceof Slice && b instanceof Slice))
-      return valuesEqual(type, a, b, () => this.spendCompilation());
-    if (a.length !== b.length) return false;
-    for (let index = 0; index < a.length; index++)
-      if (!this.sameComptimeValue(type.child, a.get(index), b.get(index))) return false;
-    return true;
-  }
-
   /** A comptime field takes only its own value, which Zig checks where a literal gives it. */
   protected checkComptimeField(compiled: TExpr, field: StructField, span: Span): void {
     const fact = staticResultOf(compiled);
     const expected = field.comptimeValue?.value;
-    if (!fact || !this.sameComptimeValue(field.type, fact.value, expected))
+    if (!fact || !valuesEqual(field.type, fact.value, expected, () => this.spendCompilation()))
       this.error(span, `comptime のフィールド「${field.name}」には、既定の値と同じ値しか入れられません。`);
   }
 

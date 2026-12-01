@@ -88,6 +88,7 @@ import {
   Slice,
   type Slots,
   Some,
+  storageLocation,
   type Value,
   ZArray,
   zeroArray,
@@ -268,6 +269,7 @@ export function isType(value: Value): value is Type {
 export interface AnalysisContext {
   /** How deep the compiler is in code that it runs itself, such as a `comptime` block. */
   comptimeDepth: number;
+  comptimeFrame?: { frame: Frame; conditionDepth: number };
   /**
    * The `comptime var` that the code the compiler runs stores to, when that code is such a store: it runs once where it
    * stands, so the other `comptime var`s it reads have the values they hold there.
@@ -324,8 +326,7 @@ export abstract class SemaBase implements SemaApi {
   }
 
   private readonly functionReferences = new WeakMap<Decl, FnRef>();
-  /** The `comptime var` that each pointer or slice the compiler made refers into. */
-  protected comptimeVarReferences: WeakMap<Pointer | Slice, LocalBinding> | undefined;
+  private comptimeStorage: WeakMap<object, LocalBinding> | undefined;
 
   resolveStorage(type: Type, span: Span): void {
     this.resolveLayout(type, span, new Set());
@@ -392,7 +393,9 @@ export abstract class SemaBase implements SemaApi {
   abstract findDecl(type: Type, name: string): Decl | undefined;
   abstract tupleType(fields: StructField[]): StructType;
   /** Evaluates a function call at compile time, as a container-level constant's initializer does. */
-  protected abstract evaluateAtCompileTime(expression: TExpr, ownSlots?: { from: number; count: number }): Value;
+  protected abstract evaluateAtCompileTime(expression: TExpr, firstSlot?: number): Value;
+  protected abstract createComptimeFrame(instance: FunctionInstance, firstSlot: number): Frame;
+  protected abstract runComptimeFrame<T>(span: Span, run: () => T): T;
   /** Compiles code that the compiler runs as it analyzes, such as a `comptime` block, and gives its value. */
   protected abstract comptimeValue(compileCode: () => TExpr, span: Span, store?: LocalBinding): TExpr;
   /** Runs an analysis of its own, as Zig analyzes each function and declaration apart from the one that uses it. */
@@ -427,7 +430,10 @@ export abstract class SemaBase implements SemaApi {
 
   /** Whether code here reads a `comptime var` when the compiler runs it, rather than as the value where it stands. */
   protected readsComptimeVarLive(variable: LocalBinding): boolean {
-    return this.context.comptimeDepth > 0 && (!this.context.comptimeStore || this.context.comptimeStore === variable);
+    return (
+      (this.context.comptimeDepth > 0 || this.analyzedFunction()?.atCompileTime === true) &&
+      (!this.context.comptimeStore || this.context.comptimeStore === variable)
+    );
   }
 
   protected runsAtCompileTime(span: Span): boolean {
@@ -445,18 +451,43 @@ export abstract class SemaBase implements SemaApi {
   }
 
   protected comptimeReferencedVarOf(expression: TExpr): LocalBinding | undefined {
-    const value = expression.known ? expression.value : undefined;
-    return value instanceof Pointer || value instanceof Slice ? this.comptimeVarReferences?.get(value) : undefined;
+    return this.comptimeReferenceOwner(staticResultOf(expression)?.value);
+  }
+
+  protected comptimeReferenceOwner(value: Value): LocalBinding | undefined {
+    if (!this.comptimeStorage) return undefined;
+    if (value instanceof Pointer)
+      return (
+        this.comptimeStorage.get(value.slotLocation().storage) ??
+        this.comptimeStorage.get(value.storageLocation().storage)
+      );
+    if (value instanceof Slice)
+      return this.comptimeStorage.get(storageLocation(value.target.slots, value.start).storage);
+    return undefined;
+  }
+
+  protected recordComptimeReference(value: Pointer | Slice, owner: LocalBinding): void {
+    const storage = (this.comptimeStorage ??= new WeakMap());
+    if (value instanceof Pointer) {
+      storage.set(value.slotLocation().storage, owner);
+      storage.set(value.storageLocation().storage, owner);
+    } else {
+      storage.set(storageLocation(value.target.slots, value.start).storage, owner);
+    }
   }
 
   /** Refuses a value that code running when the program runs would hold while it refers into a `comptime var`. */
   protected refuseComptimeVarReference(value: TExpr, span: Span): void {
-    if (this.context.comptimeDepth === 0 && this.hasComptimeVarReference(value))
+    if (
+      this.context.comptimeDepth === 0 &&
+      !this.analyzedFunction()?.atCompileTime &&
+      this.hasComptimeVarReference(value)
+    )
       this.error(span, '実行時の値に、comptime var を指すポインタが入っています（実行時には使えません）。');
   }
 
   private hasComptimeVarReference(value: TExpr): boolean {
-    if (!this.comptimeVarReferences) return false;
+    if (!this.comptimeStorage) return false;
     const facts = valueFactsOf(value);
     return facts !== undefined && this.factsContainComptimeReference(facts, new WeakSet());
   }
@@ -475,7 +506,7 @@ export abstract class SemaBase implements SemaApi {
     this.spendCompilation();
     if (typeof value !== 'object' || seen.has(value)) return false;
     seen.add(value);
-    if (value instanceof Pointer || value instanceof Slice) return this.comptimeVarReferences?.has(value) === true;
+    if (value instanceof Pointer || value instanceof Slice) return this.comptimeReferenceOwner(value) !== undefined;
     if (value instanceof Some) return this.valueContainsComptimeReference(value.value, seen);
     if (value instanceof ZUnion) return this.valueContainsComptimeReference(value.slots[0], seen);
     if (value instanceof ZStruct) return value.slots.some((field) => this.valueContainsComptimeReference(field, seen));
@@ -1271,7 +1302,7 @@ export abstract class SemaBase implements SemaApi {
     const converted = this.convertedPointer(expression, from, to, convert);
     const variable = this.comptimeReferencedVarOf(expression);
     if (variable && converted.known && (converted.value instanceof Pointer || converted.value instanceof Slice))
-      (this.comptimeVarReferences ??= new WeakMap()).set(converted.value, variable);
+      this.recordComptimeReference(converted.value, variable);
     return converted;
   }
 

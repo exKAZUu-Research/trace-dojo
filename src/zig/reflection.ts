@@ -152,7 +152,8 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const quota = Number(
       this.knownValue(this.coerce(this.compile(args[0], intType(false, 32)), intType(false, 32)), '上限')
     );
-    this.context.evalBranches.quota = Math.max(this.context.evalBranches.quota, quota);
+    if (!this.runsAtCompileTime(expression) && this.context.runtimeConditionDepth === 0)
+      this.context.evalBranches.quota = Math.max(this.context.evalBranches.quota, quota);
     return runtime(
       VOID,
       (frame) => {
