@@ -1,4 +1,5 @@
 // code-gauge-allow-file fileNcss -- Call resolution, signature analysis, and instantiation share the same compiler state.
+import { LIMITS } from '../interpreter/limits';
 import { alignmentOperand, checkNoalias } from './admissibility';
 import { PANIC, panic } from './arith';
 import { isDiscardName } from './ast';
@@ -8,7 +9,7 @@ import { FunctionInstance } from './functions';
 import { isPublicStdMember } from './library/native';
 import { callableNative } from './nativeAdapter';
 import { ReflectionCompiler } from './reflection';
-import { BranchQuotaExceeded, type Frame, Jump } from './runtime';
+import { BranchQuotaExceeded, CompileTimeCallDepthExceeded, type Frame, Jump } from './runtime';
 import {
   addDecls,
   copyForFrame,
@@ -64,6 +65,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
   private readonly parameterScopes = new Map<string, Scope>();
   private readonly instanceIds = new WeakMap<object, number>();
   private nextInstanceId = 1;
+  private specializationDepth = 0;
 
   protected abstract compileFunctionBody(compilation: FunctionCompilation): void;
   protected abstract atomicRow(fn: FunctionDeclaration): boolean;
@@ -578,14 +580,32 @@ export abstract class CallCompiler extends ReflectionCompiler {
   }
 
   /** The instance of a function for argument types, compiling its body the first time. */
-  // code-gauge-allow functionCognitiveComplexity -- Resolves parameter and return types in the same specialization scope.
-  // code-gauge-allow functionNcss -- Keeps specialization identity and its compilation inputs together.
   instantiate(
     ref: FnRef,
     argTypes: readonly Type[],
     span: Span,
     args: readonly TExpr[] = [],
     atCompileTime = false,
+    signature?: FnType
+  ): FunctionInstance {
+    if (this.specializationDepth >= LIMITS.maxCallDepth)
+      return this.error(span, new CompileTimeCallDepthExceeded(span.row).message);
+    this.specializationDepth++;
+    try {
+      return this.instantiateFunction(ref, argTypes, span, args, atCompileTime, signature);
+    } finally {
+      this.specializationDepth--;
+    }
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- Resolves parameter and return types in the same specialization scope.
+  // code-gauge-allow functionNcss -- Keeps specialization identity and its compilation inputs together.
+  private instantiateFunction(
+    ref: FnRef,
+    argTypes: readonly Type[],
+    span: Span,
+    args: readonly TExpr[],
+    atCompileTime: boolean,
     signature?: FnType
   ): FunctionInstance {
     const { decl } = ref;

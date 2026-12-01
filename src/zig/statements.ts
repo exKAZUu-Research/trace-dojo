@@ -601,7 +601,7 @@ export abstract class StatementCompiler extends CallCompiler {
         return this.variableDeclaration(statement);
       }
       case 'destructure': {
-        return this.destructure(statement);
+        return this.destructureStatement(statement);
       }
       case 'expression': {
         return this.statementExpression(statement.expression, statement);
@@ -625,6 +625,23 @@ export abstract class StatementCompiler extends CallCompiler {
     if (value.type.kind !== 'void' && value.type.kind !== 'noreturn')
       return this.error(body, `${typeName(value.type)} 型の値を使っていません（捨てるときは _ = ... と書きます）。`);
     return this.valueStmt(value);
+  }
+
+  private destructureStatement(statement: Extract<Statement, { kind: 'destructure' }>): Stmt {
+    const compiled = this.destructure(statement);
+    const steps = this.fn?.comptimeTrace?.steps;
+    const row = this.stepRow(statement);
+    if (!steps || row === undefined) return compiled;
+    const record = this.simple(row, false, () => {});
+    return {
+      exec: (frame) => {
+        const before = steps.length;
+        const completion = compiled.exec(frame);
+        if (steps.length > before) steps.push(record);
+        return completion;
+      },
+      noreturn: compiled.noreturn,
+    };
   }
 
   private variableDeclaration(statement: Extract<Statement, { kind: 'var' }>): Stmt {

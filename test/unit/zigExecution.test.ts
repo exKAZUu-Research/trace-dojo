@@ -10209,6 +10209,22 @@ pub fn main() void { std.debug.print("{}", .{result}); }`;
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '1' });
 });
 
+test('recursive comptime specializations are bounded by the call depth limit', () => {
+  const program = `fn depth(comptime n: u32) u32 {
+    if (n == 0) return 0;
+    return 1 + depth(n - 1);
+}
+pub fn main() void {
+    @setEvalBranchQuota(1_000_000);
+    const result = comptime depth(${LIMITS.maxCallDepth * 6});
+    _ = result;
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining(`${LIMITS.maxCallDepth} 段の深さを超えました`) }],
+  });
+});
+
 test('@call forwards compile-time and runtime tuple fields to supported library functions', () => {
   const program = `const std = @import("std");
 pub fn main() void {

@@ -567,13 +567,21 @@ test('comptime destructuring records newly declared and overwritten values toget
   const source = `pub fn main() void {
     comptime var a, var b = [2]u8{1, 2};
     comptime a, b = .{3, 4};
+    comptime {
+      a += 1;
+      a, b = .{5, 6};
+      b += 1;
+    }
     _ = .{a, b};
   }`;
   const result = traceProgram('zig', source, source);
   expect(result.uncaughtException).toBeUndefined();
-  expect(result.traceItems.slice(1, 3)).toMatchObject([
+  expect(result.traceItems.slice(1, 6)).toMatchObject([
     { line: 2, vars: { a: 1, b: 2 } },
     { line: 3, vars: { a: 3, b: 4 } },
+    { line: 5, vars: { a: 4, b: 4 } },
+    { line: 6, vars: { a: 5, b: 6 } },
+    { line: 7, vars: { a: 5, b: 7 } },
   ]);
 });
 
