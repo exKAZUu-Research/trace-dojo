@@ -5,7 +5,7 @@ import type { Pattern } from './ast';
 import type { Known } from './constLint';
 import { escapeDebug } from './fmt';
 import { normalize } from './infer';
-import { type AdtDef, intMax, intMin, type IntName, isSigned, shallow, type Type } from './types';
+import { type AdtDef, intMax, intMin, type IntName, isSigned, shallow, stripRefs, type Type } from './types';
 
 /**
  * A pattern reduced to what decides matching: a constructor with subpatterns, or anything (a wildcard or binding).
@@ -27,7 +27,7 @@ const EMPTY_RANGE: Pat = { kind: 'ctor', ctor: 'empty', args: [] };
 /** Lowers a checked pattern, using the paths the checker resolved to tell variants from bindings. */
 // code-gauge-allow functionCognitiveComplexity -- One case per kind of pattern or type.
 // code-gauge-allow functionNcss -- One case per kind of pattern or type.
-export function lowerPattern(pattern: Pattern, annotations: Annotations): Pat {
+export function lowerPattern(pattern: Pattern, annotations: Annotations, budget: ExecutionBudget): Pat {
   switch (pattern.kind) {
     case 'wild': {
       return ANY;
@@ -35,8 +35,8 @@ export function lowerPattern(pattern: Pattern, annotations: Annotations): Pat {
     case 'binding': {
       const res = annotations.paths.get(pattern);
       if (res?.kind === 'ctor') return { kind: 'ctor', ctor: `v${res.variant}`, args: [] };
-      if (res?.kind === 'const') return lowerConstPattern(pattern, annotations);
-      return pattern.sub ? lowerPattern(pattern.sub, annotations) : ANY;
+      if (res?.kind === 'const') return lowerConstPattern(pattern, annotations, budget);
+      return pattern.sub ? lowerPattern(pattern.sub, annotations, budget) : ANY;
     }
     case 'lit': {
       const { expr } = pattern;
@@ -50,18 +50,26 @@ export function lowerPattern(pattern: Pattern, annotations: Annotations): Pat {
       return lowerRange(pattern, annotations);
     }
     case 'slice': {
-      return lowerSlice(pattern, annotations);
+      return lowerSlice(pattern, annotations, budget);
     }
     case 'rest': {
       return ANY;
     }
     case 'tuple': {
-      return { kind: 'ctor', ctor: 'tuple', args: pattern.elems.map((elem) => lowerPattern(elem, annotations)) };
+      return {
+        kind: 'ctor',
+        ctor: 'tuple',
+        args: pattern.elems.map((elem) => lowerPattern(elem, annotations, budget)),
+      };
     }
     case 'tupleStruct': {
       const res = annotations.paths.get(pattern);
       const variant = res?.kind === 'ctor' ? res.variant : 0;
-      return { kind: 'ctor', ctor: `v${variant}`, args: pattern.elems.map((elem) => lowerPattern(elem, annotations)) };
+      return {
+        kind: 'ctor',
+        ctor: `v${variant}`,
+        args: pattern.elems.map((elem) => lowerPattern(elem, annotations, budget)),
+      };
     }
     case 'struct': {
       const res = annotations.paths.get(pattern);
@@ -69,30 +77,30 @@ export function lowerPattern(pattern: Pattern, annotations: Annotations): Pat {
       const variant = res.def.variants[res.variant];
       const args = variant.fields.map((field) => {
         const sub = pattern.fields.find((f) => f.name === field.name);
-        return sub ? lowerPattern(sub.pattern, annotations) : ANY;
+        return sub ? lowerPattern(sub.pattern, annotations, budget) : ANY;
       });
       return { kind: 'ctor', ctor: `v${res.variant}`, args };
     }
     case 'path': {
       const res = annotations.paths.get(pattern);
       if (res?.kind === 'ctor') return { kind: 'ctor', ctor: `v${res.variant}`, args: [] };
-      return res?.kind === 'const' || res?.kind === 'builtinConst' ? lowerConstPattern(pattern, annotations) : ANY;
+      return res?.kind === 'const' || res?.kind === 'builtinConst'
+        ? lowerConstPattern(pattern, annotations, budget)
+        : ANY;
     }
     case 'ref': {
       // References are transparent: types are matched through them.
-      return lowerPattern(pattern.pattern, annotations);
+      return lowerPattern(pattern.pattern, annotations, budget);
     }
     case 'or': {
-      return { kind: 'or', alts: pattern.alternatives.map((alt) => lowerPattern(alt, annotations)) };
+      return { kind: 'or', alts: pattern.alternatives.map((alt) => lowerPattern(alt, annotations, budget)) };
     }
   }
 }
 
 /** A constant in a pattern (`MAX`, `u8::MAX`); a `char` one is a code point of the ranges a `char` match splits. */
-function lowerConstPattern(pattern: Pattern, annotations: Annotations): Pat {
-  const value = annotations.constPatterns.get(pattern);
-  const type = pattern.ty && normalize(shallow(pattern.ty));
-  return type?.kind === 'char' && typeof value === 'string' ? pointRange(value) : lowerConstantValue(value);
+function lowerConstPattern(pattern: Pattern, annotations: Annotations, budget: ExecutionBudget): Pat {
+  return lowerConstantValue(annotations.constPatterns.get(pattern), pattern.ty, budget);
 }
 
 function pointRange(char: string): Pat {
@@ -124,8 +132,12 @@ export function endValue(end: Pattern, annotations: Annotations): bigint | undef
   return undefined;
 }
 
-function lowerSlice(pattern: Extract<Pattern, { kind: 'slice' }>, annotations: Annotations): Pat {
-  const elems = pattern.elems.map((elem) => lowerPattern(elem, annotations));
+function lowerSlice(
+  pattern: Extract<Pattern, { kind: 'slice' }>,
+  annotations: Annotations,
+  budget: ExecutionBudget
+): Pat {
+  const elems = pattern.elems.map((elem) => lowerPattern(elem, annotations, budget));
   const rest = pattern.restIndex;
   if (rest === undefined) return { kind: 'slice', prefix: elems, suffix: [], variable: false };
   const prefix = elems.slice(0, rest);
@@ -154,10 +166,12 @@ function rangeDomain(type: Type): [bigint, bigint][] | undefined {
   return undefined;
 }
 
-function lowerConstantValue(value: Known | undefined): Pat {
+function lowerConstantValue(value: Known | undefined, type: Type | undefined, budget: ExecutionBudget): Pat {
+  const t = type && stripRefs(normalize(shallow(type)));
+  if (t?.kind === 'char' && typeof value === 'string') return pointRange(value);
   if (typeof value === 'bigint') return { kind: 'range', lo: value, hi: value };
   if (typeof value === 'object' && value.ctor) {
-    return { kind: 'ctor', ctor: value.ctor, args: [...value.fields.values()].map(lowerConstantValue) };
+    return lowerConstantFields(value.fields, value.ctor, t, budget);
   }
   const ctor =
     typeof value === 'boolean'
@@ -166,6 +180,30 @@ function lowerConstantValue(value: Known | undefined): Pat {
         ? 'const'
         : `lit:${value}`;
   return { kind: 'ctor', ctor, args: [] };
+}
+
+function lowerConstantFields(
+  fields: Map<string, Known | undefined>,
+  ctor: string,
+  t: Type | undefined,
+  budget: ExecutionBudget
+): Pat {
+  budget.spend(fields.size + 1);
+  if (t?.kind === 'array' || t?.kind === 'slice') {
+    const prefix = Array.from(fields.values(), (item) => lowerConstantValue(item, t.elem, budget));
+    return { kind: 'slice', prefix, suffix: [], variable: false };
+  }
+  const types = constantFieldTypes(t, ctor);
+  const args = Array.from(fields.values(), (item, index) => lowerConstantValue(item, types[index], budget));
+  return { kind: 'ctor', ctor, args };
+}
+
+function constantFieldTypes(type: Type | undefined, ctor: string): Type[] {
+  if (type?.kind === 'tuple') return type.elems;
+  if (type?.kind !== 'adt') return [];
+  const fields = type.def.variants[Number(ctor.slice(1))]?.fields ?? [];
+  const subst = new Map(type.def.params.map((param, index) => [param, type.args[index]]));
+  return fields.map((field) => substituteParams(field.type, subst));
 }
 
 /**

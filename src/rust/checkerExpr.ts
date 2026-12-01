@@ -507,7 +507,9 @@ function coerceArm(c: Checker, body: Expr, type: Type, result: Type): void {
 
 function checkExhaustive(c: Checker, expr: Extract<Expr, { kind: 'match' }>, scrutinee: Type): void {
   // An arm with a guard may not run for a value its pattern matches, so it covers nothing.
-  const patterns = expr.arms.filter((arm) => !arm.guard).map((arm) => lowerPattern(arm.pattern, c.annotations));
+  const patterns = expr.arms
+    .filter((arm) => !arm.guard)
+    .map((arm) => lowerPattern(arm.pattern, c.annotations, c.budget));
   const missing = missingPattern(
     patterns,
     placeType(resolve(scrutinee, true), expr.scrutinee, c.annotations),

@@ -4286,6 +4286,17 @@ test('drops an ordinary empty-array repeat operand before evaluating the next tu
   });
 });
 
+test('array constants cover the same cases as written slice patterns in Rust matches', () => {
+  const program = rustMain(
+    `let a = match [true] { YES => 1, [false] => 2 };
+     let b = match (Some([false]),) { WRAPPED => 3, (Some([false]),) => 4, (None,) => 5 };
+     println!("{} {}", a, b);`,
+    `const YES: [bool; 1] = [true];
+     const WRAPPED: (Option<[bool; 1]>,) = (Some(YES),);`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 4\n' });
+});
+
 test('inline Rust constants have their own control-flow boundaries', () => {
   for (const body of [
     'let _ = const { return; };',

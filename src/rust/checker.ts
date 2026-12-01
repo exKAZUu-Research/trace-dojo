@@ -1369,7 +1369,7 @@ export class Checker {
     if (pattern.kind === 'binding' && !pattern.sub && !this.annotations.paths.has(pattern)) return;
     if (pattern.kind === 'wild') return;
     this.deferCoverage(() => {
-      const lowered = lowerPattern(pattern, this.annotations);
+      const lowered = lowerPattern(pattern, this.annotations, this.budget);
       if (!isIrrefutable(lowered, resolve(type, true), this.budget)) {
         const name = { let: 'let', assignment: '分割代入', for: 'for', fn: '関数の引数' }[where];
         compileError(
