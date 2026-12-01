@@ -1547,8 +1547,9 @@ export class Shell implements ArithmeticHost {
     lastArg: string,
     kind: 'function' | 'builtin' | 'notFound'
   ): number {
-    return this.withTemporaryScope(statement.assignments, () => {
-      return this.withRedirects(statement.redirects, () => {
+    // Bash expands and applies the redirections before the prefix assignments take effect.
+    return this.withRedirects(statement.redirects, () => {
+      return this.withTemporaryScope(statement.assignments, () => {
         let code = 127;
         if (kind === 'function') {
           this.deepenForElementCall(statement);
