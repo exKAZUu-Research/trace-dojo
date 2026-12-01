@@ -13,7 +13,7 @@ import { unwrapResult } from './expressions';
 import { FunctionInstance } from './functions';
 import { hasValueDependentWrites, sizeOf } from './layout';
 import { memorySpace } from './memoryAccounting';
-import { type Frame, Jump, withHeldValues } from './runtime';
+import { type ComptimeTraceSink, type Frame, Jump, withHeldValues } from './runtime';
 import {
   copyForFrame,
   copyForStorage,
@@ -71,6 +71,7 @@ import {
   Pointer,
   Slice,
   type Slots,
+  Some,
   storeInto,
   type Value,
   ZArray,
@@ -94,10 +95,15 @@ interface FnContext {
   /** What a `return` jumps to. */
   readonly target: object;
   recordsSteps: boolean;
-  comptimeTrace?: { writes: Set<LocalBinding>; steps?: Exec[] };
   targets: JumpTarget[];
   /** The name that a struct, enum, or union the function returns takes, as `main.List(i32)` for a generic one. */
   typeName?: string;
+}
+
+interface ComptimeTraceSite {
+  fn: FunctionInstance;
+  scope: Scope;
+  steps: Exec[];
 }
 
 interface SwitchMatch {
@@ -170,6 +176,8 @@ export abstract class StatementCompiler extends CallCompiler {
   private destructureResults = new Map<Expression, () => TExpr>();
   private destructurePayloads = new Map<Expression, (value: TExpr) => TExpr>();
   private readonly deferScopes = new WeakMap<Scope, LexicalDefer[]>();
+  private comptimeTraceSite?: ComptimeTraceSite;
+  private comptimeDestructureWrites?: Set<LocalBinding>;
 
   override compile(expression: Expression, resultType?: Type): TExpr {
     const destructure = this.destructureResults.get(expression);
@@ -596,6 +604,10 @@ export abstract class StatementCompiler extends CallCompiler {
   // Statements ------------------------------------------------------------------------------------------------------
 
   private statement(statement: Statement): Stmt {
+    return this.withComptimeTraceSite(() => this.lowerStatement(statement));
+  }
+
+  private lowerStatement(statement: Statement): Stmt {
     switch (statement.kind) {
       case 'var': {
         return this.variableDeclaration(statement);
@@ -610,7 +622,7 @@ export abstract class StatementCompiler extends CallCompiler {
         return this.deferStatement(statement);
       }
       case 'comptime': {
-        return this.withComptimeTrace(statement, () => this.explicitComptimeStatement(statement), true);
+        return this.explicitComptimeStatement(statement);
       }
     }
   }
@@ -629,16 +641,12 @@ export abstract class StatementCompiler extends CallCompiler {
 
   private destructureStatement(statement: Extract<Statement, { kind: 'destructure' }>): Stmt {
     const compiled = this.destructure(statement);
-    const steps = this.fn?.comptimeTrace?.steps;
     const row = this.stepRow(statement);
-    if (!steps || row === undefined) return compiled;
-    const record = this.simple(row, false, () => {});
+    if (!this.tracing) return compiled;
     return {
       exec: (frame) => {
-        const before = steps.length;
-        const completion = compiled.exec(frame);
-        if (steps.length > before) steps.push(record);
-        return completion;
+        const trace = frame.runtime.comptimeTrace;
+        return trace ? trace.group(frame, statement, row, () => compiled.exec(frame)) : compiled.exec(frame);
       },
       noreturn: compiled.noreturn,
     };
@@ -680,6 +688,20 @@ export abstract class StatementCompiler extends CallCompiler {
     const binding = this.declareComptimeLocal(statement, statement.isConst, value);
     const row = (statement.value as Expression).kind === 'undefined' ? undefined : this.stepRow(statement);
     return this.traceComptimeWrite(binding, statement, row);
+  }
+
+  private tracedComptimeDestructure(statement: Extract<Statement, { kind: 'destructure' }>): Stmt {
+    const site = this.comptimeTraceSite;
+    if (!site || this.comptimeDestructureWrites) return this.comptimeDestructure(statement);
+    const writes = new Set<LocalBinding>();
+    this.comptimeDestructureWrites = writes;
+    try {
+      const compiled = this.comptimeDestructure(statement);
+      if (writes.size > 0) site.steps.push(this.traceComptimeWrites(writes, statement, this.stepRow(statement)).exec);
+      return compiled;
+    } finally {
+      this.comptimeDestructureWrites = undefined;
+    }
   }
 
   /** `comptime var a, var b = value;`: each declared target is a `comptime var` of its element. */
@@ -801,7 +823,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (isNamed) this.scope.locals?.set(name, binding);
     if (traced) {
       fn.locals.push({ name, slot, type: value.type, isReceiver: false });
-      this.fn?.comptimeTrace?.writes.add(binding);
+      this.comptimeDestructureWrites?.add(binding);
     }
     return binding;
   }
@@ -809,7 +831,7 @@ export abstract class StatementCompiler extends CallCompiler {
   // code-gauge-allow functionNcss -- Keeps aggregate target analysis and generated assignment order together.
   // code-gauge-allow functionCognitiveComplexity -- Keeps aggregate target analysis and generated assignment order together.
   private destructure(statement: Extract<Statement, { kind: 'destructure' }>): Stmt {
-    if (statement.isComptime) return this.withComptimeTrace(statement, () => this.comptimeDestructure(statement));
+    if (statement.isComptime) return this.tracedComptimeDestructure(statement);
     const sequential = this.sequentialDestructure(statement);
     if (sequential) return sequential;
     const forwarded = this.forwardDestructureResult(statement);
@@ -1073,6 +1095,10 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   private statementExpression(expression: Expression, span: Span): Stmt {
+    return this.withComptimeTraceSite(() => this.lowerStatementExpression(expression, span));
+  }
+
+  private lowerStatementExpression(expression: Expression, span: Span): Stmt {
     switch (expression.kind) {
       case 'if': {
         return this.ifStatement(expression);
@@ -1146,7 +1172,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (comptimeOnly && !owner) this.error(target, 'comptime の分割代入で代入できるのは、comptime var か _ だけです。');
     if (owner) {
       this.refuseComptimeStoreUnderRuntimeCondition(owner, expression);
-      this.fn?.comptimeTrace?.writes.add(owner);
+      this.comptimeDestructureWrites?.add(owner);
       if (this.context.comptimeDepth === 0 && !this.fn?.instance.atCompileTime)
         return this.comptimeAssignment(expression, type, place, owner, from, row);
     }
@@ -1164,6 +1190,7 @@ export abstract class StatementCompiler extends CallCompiler {
             withHeldValues(frame, [pointer], () => storeInto(pointer.target, pointer.index, evaluate(frame)), [
               pointerTo(type, place.isConst),
             ]);
+            return pointer;
           },
           owner,
           span,
@@ -1188,6 +1215,7 @@ export abstract class StatementCompiler extends CallCompiler {
           } finally {
             frame.slots[locationSlot] = UNASSIGNED;
           }
+          return pointer;
         },
         owner,
         span,
@@ -1198,21 +1226,16 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   private storeStep(
-    store: (frame: Frame) => void,
+    store: (frame: Frame) => Pointer,
     owner: LocalBinding | undefined,
     span: Span,
     row: number | undefined,
     onlyCalls = false
   ): Exec {
-    const steps = this.fn?.comptimeTrace?.steps;
-    if (!steps || !owner) return this.simple(row, onlyCalls, store);
-    const scope = this.scope;
-    const owners = new Set([owner]);
-    return (frame) => {
-      store(frame);
-      steps.push(this.traceComptimeWrites(owners, span, row, scope).exec);
-      return;
-    };
+    return this.simple(row, onlyCalls, (frame) => {
+      const pointer = store(frame);
+      frame.runtime.comptimeTrace?.store(frame, pointer, owner, span, row);
+    });
   }
 
   private comptimeAssignment(
@@ -1239,17 +1262,14 @@ export abstract class StatementCompiler extends CallCompiler {
     return this.traceComptimeWrite(owner, expression, row);
   }
 
-  private withComptimeTrace(span: Span, lower: () => Stmt, individual = false): Stmt {
+  private withComptimeTraceSite(lower: () => Stmt): Stmt {
     const fn = this.fn;
-    if (!fn?.instance.recordsSteps || fn.instance.atCompileTime || this.context.comptimeDepth > 0 || fn.comptimeTrace)
-      return lower();
-    const writes = new Set<LocalBinding>();
+    if (!fn?.instance.recordsSteps || fn.instance.atCompileTime || this.context.comptimeDepth > 0) return lower();
+    const outer = this.comptimeTraceSite;
     const steps: Exec[] = [];
-    fn.comptimeTrace = { writes, steps: individual ? steps : undefined };
+    this.comptimeTraceSite = { fn: fn.instance, scope: this.scope, steps };
     try {
       const statement = lower();
-      if (steps.length === 0 && writes.size > 0)
-        steps.push(this.traceComptimeWrites(writes, span, this.stepRow(span)).exec);
       if (steps.length === 0) return statement;
       return {
         exec: (frame) => {
@@ -1259,8 +1279,38 @@ export abstract class StatementCompiler extends CallCompiler {
         noreturn: statement.noreturn,
       };
     } finally {
-      fn.comptimeTrace = undefined;
+      this.comptimeTraceSite = outer;
     }
+  }
+
+  protected createComptimeTraceSink(): ComptimeTraceSink | undefined {
+    const site = this.comptimeTraceSite;
+    if (!site) return undefined;
+    let group: Set<LocalBinding> | undefined;
+    const record = (owners: ReadonlySet<LocalBinding>, frame: Frame, span: Span, row: number | undefined): void => {
+      const sourceRow = comptimeTraceRow(frame, site, row);
+      site.steps.push(this.traceComptimeWrites(owners, span, sourceRow, site.scope).exec);
+    };
+    return {
+      store: (frame, pointer, owner, span, row) => {
+        const changed = owner ?? this.comptimeReferenceOwner(pointer);
+        if (!changed) return;
+        const writes = this.comptimeDestructureWrites ?? group;
+        if (writes) writes.add(changed);
+        else record(new Set([changed]), frame, span, row);
+      },
+      group: (frame, span, row, run) => {
+        if (group || this.comptimeDestructureWrites) return run();
+        const writes = new Set<LocalBinding>();
+        group = writes;
+        try {
+          return run();
+        } finally {
+          group = undefined;
+          if (writes.size > 0) record(writes, frame, span, row);
+        }
+      },
+    };
   }
 
   private traceComptimeWrite(owner: LocalBinding, span: Span, row: number | undefined): Stmt {
@@ -1268,7 +1318,7 @@ export abstract class StatementCompiler extends CallCompiler {
       !owner.comptimeCell ||
       !this.fn?.instance.recordsSteps ||
       this.fn.instance.atCompileTime ||
-      this.fn.comptimeTrace
+      this.comptimeDestructureWrites
     )
       return { exec: () => {}, noreturn: false };
     return this.traceComptimeWrites(new Set([owner]), span, row);
@@ -1282,17 +1332,17 @@ export abstract class StatementCompiler extends CallCompiler {
     initialScope = this.scope
   ): Stmt {
     const snapshots: { slot: number; value: Value }[] = [];
-    for (const { slot, type, comptimeCell } of owners) {
-      if (slot >= 0 && comptimeCell)
-        snapshots.push({ slot, value: this.copyForCompilation(comptimeCell.slots[0], type, span) });
-    }
     for (let scope: Scope | undefined = initialScope; scope && !scope.namespace; scope = scope.parent) {
       for (const binding of scope.locals?.values() ?? []) {
         this.spendCompilation();
-        const owner = this.comptimeReferenceOwner(binding.value);
-        if (binding.slot === -1 || !owner || !owners.has(owner)) continue;
-        const value = this.traceComptimeReference(binding, span);
-        if (value) snapshots.push({ slot: binding.slot, value });
+        const { slot, type, comptimeCell } = binding;
+        if (slot < 0) continue;
+        if (comptimeCell && owners.has(binding)) {
+          snapshots.push({ slot, value: this.copyForCompilation(comptimeCell.slots[0], type, span) });
+          continue;
+        }
+        const value = this.traceComptimeReference(binding, span, owners);
+        if (value !== undefined) snapshots.push({ slot, value });
       }
     }
     if (snapshots.length === 0) return { exec: () => {}, noreturn: false };
@@ -1363,7 +1413,7 @@ export abstract class StatementCompiler extends CallCompiler {
     value: Expression,
     type: Type,
     place: NonNullable<TExpr['place']>
-  ): ((frame: Frame) => void) | undefined {
+  ): ((frame: Frame) => Pointer) | undefined {
     const store = this.resultLocationStore(value, type);
     if (!store) return undefined;
     const locate = place.locate;
@@ -1372,6 +1422,7 @@ export abstract class StatementCompiler extends CallCompiler {
       withHeldValues(frame, [pointer], () => store(frame, pointer.target, pointer.index), [
         pointerTo(type, place.isConst),
       ]);
+      return pointer;
     };
   }
 
@@ -2603,9 +2654,23 @@ export abstract class StatementCompiler extends CallCompiler {
     return { ...this.newLocal(capture.name, pointerType, true), known: true, value: pointer };
   }
 
-  private traceComptimeReference(binding: LocalBinding, span: Span): Pointer | Slice | undefined {
-    const { type, value } = binding;
-    if (!this.tracing || type.kind !== 'pointer' || !this.comptimeReferenceOwner(value)) return undefined;
+  private traceComptimeReference(binding: LocalBinding, span: Span, owners?: ReadonlySet<LocalBinding>): Value {
+    return this.tracing ? this.traceReferenceValue(binding.value, binding.type, span, owners) : undefined;
+  }
+
+  private traceReferenceValue(value: Value, type: Type, span: Span, owners?: ReadonlySet<LocalBinding>): Value {
+    if (type.kind === 'optional' && value !== NULL) {
+      this.spendCompilation();
+      const snapshot = this.traceReferenceValue(optionalPayload(value), type.child, span, owners);
+      return snapshot !== undefined && value instanceof Some ? new Some(snapshot) : snapshot;
+    }
+    if (type.kind === 'error_union' && !(value instanceof ErrorValue)) {
+      this.spendCompilation();
+      return this.traceReferenceValue(value, type.payload, span, owners);
+    }
+    if (type.kind !== 'pointer') return undefined;
+    const owner = this.comptimeReferenceOwner(value);
+    if (!owner || (owners && !owners.has(owner))) return undefined;
     if (value instanceof Pointer)
       return new Pointer(new Cell(this.copyForCompilation(value.load(), type.child, span)), 0);
     if (!(value instanceof Slice) || isUndefinedMemory(value) || value.undefinedHeader) return undefined;
@@ -4067,6 +4132,11 @@ export abstract class StatementCompiler extends CallCompiler {
   protected comptimeInt(): Type {
     return COMPTIME_INT;
   }
+}
+
+function comptimeTraceRow(frame: Frame, trace: ComptimeTraceSite, row: number | undefined): number | undefined {
+  if (row === undefined || frame.fn === trace.fn) return row;
+  return frame.runtime.frames[0]?.callRow ?? frame.callRow;
 }
 
 function destructureLeaves(expression: Expression, payloads: Expression[]): Expression[] {

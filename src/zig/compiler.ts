@@ -198,6 +198,7 @@ class Compiler extends StatementCompiler {
     const runtime = new Runtime(undefined, this.compilationBudget);
     runtime.bufferMemory = this.bufferMemory;
     runtime.branchCount = this.context.evalBranches;
+    runtime.comptimeTrace = this.createComptimeTraceSink();
     const frame = new Frame(runtime, instance, undefined, 0);
     const outsideOwn = (key: string | symbol): boolean =>
       typeof key === 'string' && /^-?\d+$/.test(key) && Number(key) < firstSlot;

@@ -585,25 +585,26 @@ test('comptime destructuring records newly declared and overwritten values toget
   ]);
 });
 
-test('compile-time block traces preserve successive slice values before a labeled break', () => {
-  const source = `pub fn main() void {
+test('compile-time block traces refresh optional slice aliases through calls and jumps', () => {
+  const source = `fn change(bytes: *[2]u8) void { bytes[0] = 'z'; }
+  pub fn main() void {
     comptime var bytes = [2]u8{'a', 'b'};
-    const view: []const u8 = &bytes;
-    const result: u8 = outer: {
-      comptime {
-        bytes[0] = 'z';
-        bytes[1] = 'x';
-        break :outer 7;
-      }
+    const view: ?[]const u8 = &bytes;
+    comptime {
+      change(&bytes);
+    }
+    const result: u8 = comptime outer: {
+      bytes[1] = 'x';
+      break :outer 7;
     };
     _ = .{bytes, view, result};
   }`;
   const result = traceProgram('zig', source, source);
   expect(result.uncaughtException).toBeUndefined();
-  expect(result.traceItems.filter((item) => [3, 6, 7].includes(item.line))).toMatchObject([
-    { line: 3, vars: { bytes: [97, 98], view: 'ab' } },
+  expect(result.traceItems.filter((item) => [4, 6, 9].includes(item.line))).toMatchObject([
+    { line: 4, vars: { bytes: [97, 98], view: 'ab' } },
     { line: 6, vars: { bytes: [122, 98], view: 'zb' } },
-    { line: 7, vars: { bytes: [122, 120], view: 'zx' } },
+    { line: 9, vars: { bytes: [122, 120], view: 'zx' } },
   ]);
   expect(result.finalVars).toMatchObject({ bytes: [122, 120], view: 'zx', result: 7 });
 });

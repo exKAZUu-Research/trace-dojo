@@ -11,13 +11,15 @@ import {
 import { StepTracker } from '../interpreter/stepTracker';
 import type { TracedFrame } from '../interpreter/traceRecorder';
 import { TurtleWorld } from '../interpreter/turtleWorld';
+import type { Span } from './ast';
 import { BufferMemorySpace } from './bufferMemory';
 import { rejectRuntimeEffect } from './comptimeMemory';
 import type { FunctionInstance } from './functions';
+import type { LocalBinding } from './semaBase';
 import { TurtleReachability } from './turtleReachability';
 import type { Type } from './types';
 import { unavailableMessage } from './unavailable';
-import { type Slots, UNASSIGNED, type Value } from './values';
+import { type Pointer, type Slots, UNASSIGNED, type Value } from './values';
 
 /** A panic, which ends the program: Zig's safety checks and `@panic` cannot be caught. */
 export class ZigPanic extends Error {
@@ -47,6 +49,11 @@ export class ProgramExit extends Error {
 export interface BranchCount {
   count: number;
   quota: number;
+}
+
+export interface ComptimeTraceSink {
+  store(frame: Frame, pointer: Pointer, owner: LocalBinding | undefined, span: Span, row: number | undefined): void;
+  group(frame: Frame, span: Span, row: number | undefined, run: () => Jump | undefined): Jump | undefined;
 }
 
 /** Compile-time evaluation that took more backward branches than `@setEvalBranchQuota` allows. */
@@ -132,6 +139,7 @@ export class Runtime {
   private activeFrameSlots = 0;
   /** The backward branches of the analysis that evaluates code at compile time, which a run of the program lacks. */
   branchCount: BranchCount | undefined;
+  comptimeTrace?: ComptimeTraceSink;
   /** What each descriptor that a `std.Io.File` holds refers to, standard streams included. */
   private readonly descriptors = new Map<number, Descriptor>();
   private nextDescriptor = 3;
