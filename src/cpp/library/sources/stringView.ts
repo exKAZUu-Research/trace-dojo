@@ -142,8 +142,7 @@ public:
   friend constexpr bool operator<=(string_view a, string_view b) noexcept { return a.compare(b) <= 0; }
   friend constexpr bool operator>=(string_view a, string_view b) noexcept { return a.compare(b) >= 0; }
   friend std::ostream& operator<<(std::ostream& os, string_view s) {
-    for (unsigned long i = 0; i < s.__size; ++i) os << s.__data[i];
-    return os;
+    return os << std::string(s.__data, s.__size);
   }
 };
 

@@ -1,3 +1,4 @@
+#include <iomanip>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -36,4 +37,5 @@ int main() {
   }
   auto literal = "lit"sv;
   std::cout << literal.size() << literal << "\n";
+  std::cout << std::left << std::setw(6) << literal << "|" << std::right << std::setw(3) << ""sv << "|\n";
 }
