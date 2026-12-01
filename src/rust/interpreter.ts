@@ -28,7 +28,7 @@ import {
   StackOverflow,
   UnsupportedAtRun,
 } from './runtime';
-import { concreteType, matchConcrete, typeIdentity, typeKey } from './runtimeTypes';
+import { concreteType, DispatchTypeIds, matchConcrete, typeIdentity, typeKey } from './runtimeTypes';
 import { nativeArgumentTypes, turtleCaptureRoots } from './turtleTypes';
 import {
   type AdtDef,
@@ -86,6 +86,7 @@ export class Interpreter implements CallSupport {
   readonly formatter: Formatter;
   readonly compiler: Compiler;
   readonly restoreOperations: () => void;
+  private readonly dispatchTypes = new DispatchTypeIds(() => this.runtime.spend());
   private readonly dispatchCache = new Map<string, Dispatch | undefined>();
   private readonly constValues = new Map<ConstDef, Map<string, Value>>();
   private readonly constFns = new Map<ConstDef, CompiledFn>();
@@ -215,8 +216,8 @@ export class Interpreter implements CallSupport {
   ): Dispatch | undefined {
     const self = this.revealType(receiver, revealing);
     const traitArgs = suppliedArgs.map((type) => this.revealType(type, revealing));
-    const argKey = traitArgs.map(typeKey).join(',');
-    const key = `${typeIdentity(trait)}|${typeKey(self)}|${name}|${argKey}`;
+    const argKey = traitArgs.map((type) => this.dispatchTypes.id(type)).join(',');
+    const key = `${typeIdentity(trait)}|${this.dispatchTypes.id(self)}|${name}|${argKey}`;
     if (this.dispatchCache.has(key)) return this.dispatchCache.get(key);
     let result: Dispatch | undefined;
     for (const impl of this.program.impls) {

@@ -139,7 +139,12 @@ function selfType(ctx: NativeContext): Type {
   return ctx.typeArgs[0];
 }
 
+// The orphan rules leave std's Default implementation as the only one for these receivers.
+const BUILTIN_DEFAULT_RECEIVERS = new Set<Type['kind']>(['array', 'tuple', 'int', 'float', 'bool', 'char']);
+
 export function defaultValue(ctx: NativeContext, type: Type): Value {
+  const t = normalize(shallow(type));
+  if (BUILTIN_DEFAULT_RECEIVERS.has(t.kind)) return builtinDefaultValue(ctx, t);
   const method = ctx.interp.program.traitDef('Default').methods.get('default')!;
   return ctx.interp.callFn(method, [type], [], undefined, ctx.span, ctx.frame);
 }

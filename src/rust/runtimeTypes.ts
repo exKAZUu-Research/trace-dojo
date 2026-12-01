@@ -1,3 +1,4 @@
+import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import { deepNormalize } from './infer';
 import type { Frame } from './runtime';
 import {
@@ -44,6 +45,35 @@ export function typeKey(type: Type): string {
   return typeShapeKey(type, typeKey);
 }
 
+/** Interns one level at a time so dispatch keys contain child IDs even for nested associated bindings. */
+export class DispatchTypeIds {
+  private readonly byType = new WeakMap<Type, string>();
+  private readonly shapes = new Map<string, string>();
+
+  constructor(private readonly spend: () => void) {}
+
+  id(type: Type, depth = 0): string {
+    const t = shallow(type);
+    const existing = this.byType.get(t);
+    if (depth > 0 || existing === undefined) this.spend();
+    if (existing !== undefined) return existing;
+    if (depth >= LIMITS.maxCallDepth) throw new ExecutionLimitError('operations');
+    const childId = (child: Type): string => this.id(child, depth + 1);
+    const hidden = t.kind === 'opaque' ? t.opaque.hidden : undefined;
+    const id = hidden ? childId(hidden) : this.intern(typeShapeKey(t, childId));
+    this.byType.set(t, id);
+    return id;
+  }
+
+  private intern(shape: string): string {
+    const known = this.shapes.get(shape);
+    if (known !== undefined) return known;
+    const id = String(this.shapes.size);
+    this.shapes.set(shape, id);
+    return id;
+  }
+}
+
 export function typeShapeKey(type: Type, child: (type: Type) => string): string {
   const t = shallow(type);
   switch (t.kind) {
@@ -70,8 +100,7 @@ export function typeShapeKey(type: Type, child: (type: Type) => string): string 
       return `P${t.param.id}`;
     }
     case 'dyn': {
-      const auto = (t.autoTraits ?? []).map(typeIdentity).toSorted((a, b) => a - b);
-      return `dyn ${concreteTraitKey(t.trait, child)}+${auto.join(',')}`;
+      return dynTypeKey(t, child);
     }
     case 'fn': {
       return functionTypeKey(t, child);
@@ -96,13 +125,19 @@ function functionTypeKey(t: Type & { kind: 'fn' }, child: (type: Type) => string
   return item + (isUnsafeFn(t) ? 'unsafe ' : '') + signatureKey(t, child);
 }
 
-function concreteTraitKey(ref: TraitRef, child: (type: Type) => string): string {
+function dynTypeKey(t: Type & { kind: 'dyn' }, child: (type: Type) => string): string {
+  const ref = t.trait;
+  const auto = (t.autoTraits ?? []).map(typeIdentity).toSorted((a, b) => a - b);
   const item = ref.item ? `Item=${child(ref.item)}` : '';
   const signature = ref.fnSig ? signatureKey(ref.fnSig, child) : '';
-  const bindings = Array.from(ref.assoc ?? [], ([name, type]) => [name, child(type)]).toSorted(([a], [b]) =>
-    a.localeCompare(b)
-  );
-  return `${ref.trait.path}#${typeIdentity(ref.trait)}<${ref.args.map(child).join(',')}|${item}|${signature}|${JSON.stringify(bindings)}>`;
+  const bindings = [...(ref.assoc ?? [])]
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([name, type]) => {
+      const value = child(type);
+      return `${name.length}:${name}${value.length}:${value}`;
+    })
+    .join('');
+  return `dyn ${ref.trait.path}#${typeIdentity(ref.trait)}<${ref.args.map(child).join(',')}|${item}|${signature}|${bindings}>+${auto.join(',')}`;
 }
 
 function signatureKey(signature: { params: Type[]; ret: Type }, child: (type: Type) => string): string {
