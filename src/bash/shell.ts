@@ -351,7 +351,7 @@ export class Shell implements ArithmeticHost {
 
   /**
    * Runs a trap's commands with `$?` holding the status that set it off, numbering their lines as that command's,
-   * and restores `$?` afterwards. A trap does not set itself off while it runs.
+   * and restores `$?` and `PIPESTATUS` afterwards. A trap does not set itself off while it runs.
    */
   private runTrap(condition: TrapCondition, status: number): void {
     const set = this.traps.get(condition);
@@ -376,7 +376,12 @@ export class Shell implements ArithmeticHost {
       reportError();
       return;
     }
-    const saved = { lineShift: this.lineShift, row: this.currentRow, trapStatus: this.trapStartStatus };
+    const saved = {
+      lineShift: this.lineShift,
+      row: this.currentRow,
+      trapStatus: this.trapStartStatus,
+      pipeStatus: this.store.pipeStatus,
+    };
     this.runningTraps.add(condition);
     this.trapStartStatus = status;
     // Bash runs an `ERR` action as a string it evaluates, which traces one level deeper; `EXIT` runs at the shell's
@@ -406,6 +411,7 @@ export class Shell implements ArithmeticHost {
       this.lineShift = saved.lineShift;
       this.currentRow = saved.row;
       this.store.lastStatus = status;
+      this.store.pipeStatus = saved.pipeStatus;
     }
   }
 
