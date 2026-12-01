@@ -1289,6 +1289,15 @@ export class DeclarationBinder extends BinderBase {
       );
     } else if (!method.isStatic) {
       this.error(parameter, 'CS1105', '拡張メソッドはスタティックでなければなりません');
+    } else if (parameter.modifier === 'out') {
+      this.error(parameter, 'CS8328', " パラメーター修飾子 'out' は 'this' と一緒に使用することはできません");
+    } else if (parameter.modifier === 'in' && (type.kind === 'typeParameter' || !isValueType(type))) {
+      // `in` and `ref readonly` receivers must be concrete value types, which a type parameter is not.
+      this.error(
+        parameter,
+        'CS8338',
+        `拡張メソッド '${method.name}' の最初の 'in' または 'ref readonly' パラメーターは、具象 (非ジェネリック) の値型である必要があります。`
+      );
     } else if (parameter.modifier === 'ref' && !isValueType(type)) {
       this.error(
         parameter,
