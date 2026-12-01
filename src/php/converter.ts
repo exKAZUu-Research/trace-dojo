@@ -177,7 +177,7 @@ export class Converter extends DeclarationConverter {
   /**
    * Converts a statement, followed by the ticks PHP runs after it under `declare(ticks=N)`: one after each statement
    * (an `echo`, `global`, `static` or `unset` list counts each item), but none after declarations, blocks, empty
-   * statements, `if`, and `switch`.
+   * statements, `if`, `switch`, and `try`. PHP also ticks after a `try` whose `catch` ran, which is not reproduced.
    */
   private statement(node: Node, topLevel: boolean): Stmt[] {
     const statements = this.untickedStatement(node, topLevel);
@@ -210,7 +210,8 @@ export class Converter extends DeclarationConverter {
         case 'block':
         case 'label':
         case 'if':
-        case 'switch': {
+        case 'switch':
+        case 'try': {
           return [statement];
         }
         default: {
