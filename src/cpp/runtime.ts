@@ -227,8 +227,9 @@ export class Runtime implements TracedRuntime<Frame> {
   readonly constructionOwners: CObject[] = [];
   /** The functions `at_quick_exit` registered, which `quick_exit` calls, the last registered first. */
   readonly quickExitHandlers: FunctionRef[] = [];
-  /** The function `std::set_terminate` installed, which `std::terminate` calls. */
-  terminateHandler: FunctionRef | undefined;
+  /** The function `std::set_terminate` installed, with a call of it, which `terminate` makes. */
+  terminateHandler: { ref: FunctionRef; call: (frame: Frame) => void } | undefined;
+  private isTerminating = false;
   /** The state of `rand`. */
   randomState = 1;
   /** The objects with static storage duration that have destructors, in the order their construction completed. */
@@ -312,10 +313,32 @@ export class Runtime implements TracedRuntime<Frame> {
         throw exception;
       }
     }
-    const description = this.describeUncaught(frame, exception);
     // The exception object stays live while the program ends, so the final state reaches what it holds.
     this.unwinding.add(exception);
-    throw this.abort(description);
+    return this.terminate(frame, exception);
+  }
+
+  /**
+   * Ends the program as `std::terminate` does, without unwinding: the installed handler runs, and libc++abi aborts
+   * if it returns. `exception` is the uncaught exception that calls it, which the handler may rethrow with `throw;`.
+   */
+  terminate(frame: Frame, exception?: CppException): never {
+    const handler = this.terminateHandler;
+    if (this.isTerminating) throw this.abortWithMessage('libc++abi: terminate_handler unexpectedly threw an exception');
+    if (!handler) {
+      if (exception) throw this.abort(this.describeUncaught(frame, exception));
+      throw this.abortWithMessage('libc++abi: terminating');
+    }
+    this.onAbort();
+    if (exception) this.handling.push(exception);
+    this.isTerminating = true;
+    this.withoutOuterHandlers(() => handler.call(frame));
+    throw this.abortWithMessage('libc++abi: terminate_handler unexpectedly returned');
+  }
+
+  private abortWithMessage(message: string): ProgramAbort {
+    this.write('stderr', `${message}\n`);
+    return this.abort(message);
   }
 
   /** Ends the program at an uncaught exception, which stops without unwinding, after `onAbort` sees that state. */

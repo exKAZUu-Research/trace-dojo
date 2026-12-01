@@ -720,23 +720,15 @@ function programEndings(): [string, FunctionInfo[]][] {
     [
       'set_terminate',
       [
-        native('set_terminate', [HANDLER], HANDLER, ([handler], { frame }) => {
+        native('set_terminate', [HANDLER], HANDLER, ([handler], { frame, row }) => {
           const previous = frame.runtime.terminateHandler;
-          frame.runtime.terminateHandler = handler as FunctionRef | undefined;
-          return previous ?? NULL_PTR;
+          const ref = handler as FunctionRef | undefined;
+          frame.runtime.terminateHandler =
+            ref && !ref.isNull ? { ref, call: (caller) => callHandler(caller, ref, row) } : undefined;
+          return previous?.ref ?? NULL_PTR;
         }),
       ],
     ],
-    [
-      'terminate',
-      [
-        native('terminate', [], VOID, (_, { frame, row }) => {
-          const handler = frame.runtime.terminateHandler;
-          if (handler && !handler.isNull) callHandler(frame, handler, row);
-          else frame.runtime.write('stderr', 'libc++abi: terminating\n');
-          return abort();
-        }),
-      ],
-    ],
+    ['terminate', [native('terminate', [], VOID, (_, { frame }) => frame.runtime.terminate(frame))]],
   ];
 }

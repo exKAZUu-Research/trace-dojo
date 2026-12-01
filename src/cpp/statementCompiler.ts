@@ -2054,7 +2054,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     if (!valueNode) {
       return (frame) => {
         const current = frame.runtime.handling.at(-1);
-        if (!current) throw frame.runtime.abort('libc++abi: terminating');
+        if (!current) return frame.runtime.terminate(frame);
         return frame.runtime.throwException(frame, current);
       };
     }
