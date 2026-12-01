@@ -286,10 +286,14 @@ export function isCultureInfo(value: Value): value is CsObject & { native: Cultu
 
 /**
  * The culture that an `IFormatProvider` argument formats with: a `CultureInfo`'s own or its format objects', or the
- * current culture for null
- * and for a provider of the program's, whose `GetFormat` can return no format object this grader has.
+ * current culture for null. Any other provider is the program's own, whose `GetFormat` this grader does not call.
  */
 export function providerCulture(runtime: Runtime, provider: Value): Culture {
   if (provider instanceof CsObject && provider.native instanceof FormatInfoState) return provider.native.culture;
-  return isCultureInfo(provider) ? provider.native.culture : currentCulture(runtime);
+  if (isCultureInfo(provider)) return provider.native.culture;
+  if (provider !== undefined)
+    throw new CompileError([
+      { row: 0, message: 'プログラムで定義した IFormatProvider は、この採点環境では使えません。' },
+    ]);
+  return currentCulture(runtime);
 }
