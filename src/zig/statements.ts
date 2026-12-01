@@ -585,7 +585,8 @@ export abstract class StatementCompiler extends CallCompiler {
     alignment?: number
   ): LocalBinding {
     this.resolveStorage(type, value.span);
-    if ((!isConst || !value.known) && !this.runsAtCompileTime(value.span)) {
+    const fact = staticResultOf(value);
+    if ((!isConst || !fact) && !this.runsAtCompileTime(value.span)) {
       if (!isConst) runtimeVariableType(this, name, type, value.span, 'local');
       this.refuseComptimeVarReference(value, value.span);
     }
@@ -599,8 +600,8 @@ export abstract class StatementCompiler extends CallCompiler {
       isConst,
       knownLength: isConst ? value.knownLength : undefined,
       valueFacts: isConst ? valueFactsOf(value) : undefined,
-      known: Boolean(isConst && (value.known || value.staticResult)),
-      value: isConst ? (value.known ? value.value : value.staticResult?.value) : undefined,
+      known: Boolean(isConst && fact),
+      value: isConst ? fact?.value : undefined,
       alignment,
     };
     if (!isDiscardName({ name, quotedName })) {
@@ -682,7 +683,8 @@ export abstract class StatementCompiler extends CallCompiler {
     const evaluate = value.eval;
     const row = isUndefined ? undefined : this.stepRow(statement);
     const run = (frame: Frame): void => {
-      frame.slots[slot] = copyForFrame(frame, snapshot ?? evaluate(frame), type);
+      const evaluated = evaluate(frame);
+      frame.slots[slot] = copyForFrame(frame, snapshot ?? evaluated, type);
     };
     return { exec: this.simple(row, isObjectCreation(valueSyntax), run), noreturn: false };
   }

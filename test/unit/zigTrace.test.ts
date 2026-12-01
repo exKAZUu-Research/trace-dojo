@@ -615,6 +615,19 @@ test('compile-time block traces refresh aggregate-held aliases through calls and
   expect(result.finalVars).toMatchObject({ bytes: [122, 120], result: 7 });
 });
 
+test('a constant slice alias keeps effects in its statically known bounds', () => {
+  const source = `const std = @import("std");
+  pub fn main() void {
+    comptime var a: [2]u8 = .{4, 5};
+    var n: u8 = 0;
+    const s = a[(blk: { n += 1; break :blk 0; })..2];
+    a[0] = 6;
+    std.debug.print("{d} {d}", .{s[0], n});
+  }`;
+  const result = traceProgram('zig', source, source);
+  expect(result).toMatchObject({ stderr: '6 1', finalVars: { n: 1 } });
+});
+
 test('inline while traces each compile-time condition before its body or else', () => {
   const source = `const std = @import("std");
   fn run(stop: bool) void {
