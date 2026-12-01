@@ -35,7 +35,10 @@ function methodTypePredicates(fn: FnDef, budget: ExecutionBudget): { param: stri
   const predicates = ast.generics.params.flatMap(({ name, bounds }) =>
     outlivesBounds(bounds).map((lifetime) => ({ param: name, lifetime }))
   );
-  for (const { type, lifetime } of fn.whereOutlives ?? []) {
+  const impliedStatic = (fn.wherePredicates ?? []).flatMap(({ type, bound }) =>
+    bound.trait.builtin !== 'Static' && impliesStatic([bound], budget) ? [{ type, lifetime: "'static" }] : []
+  );
+  for (const { type, lifetime } of [...(fn.whereOutlives ?? []), ...impliedStatic]) {
     checkPredicateType(type, fn, budget);
     for (const param of typeComponents(type)) predicates.push({ param, lifetime });
   }

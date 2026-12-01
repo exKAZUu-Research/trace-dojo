@@ -10096,6 +10096,24 @@ fn main() {}`;
   }
 });
 
+test('a trait bound on a composite method parameter implies its static supertrait', () => {
+  const program = `type Wrapper<T> = (T,);
+trait Owned: 'static {}
+impl<X: 'static> Owned for Vec<X> {}
+trait T { fn f<X>(&self) where Vec<X>: Owned; }
+struct S;
+impl T for S { fn f<Y: 'static>(&self) {} }
+fn main() {}`;
+  for (const wrapper of ['Vec<X>', '(X,)', 'Wrapper<X>']) {
+    const method = program.replaceAll('Vec<X>', wrapper);
+    expect(executeProgram('rust', method).kind).toBe('executed');
+    expect(executeProgram('rust', method.replace("trait Owned: 'static", 'trait Owned'))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0276') })],
+    });
+  }
+});
+
 test('an abstract associated type substitutes its own arguments into its result bounds', () => {
   const program = rustMain(
     '',
