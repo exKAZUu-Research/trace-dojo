@@ -184,11 +184,35 @@ export abstract class StatementCompiler extends CallCompiler {
   // Functions -------------------------------------------------------------------------------------------------------
 
   protected compileFunctionBody(compilation: FunctionCompilation): void {
+    const { instance, syntax, comptimeArgs } = compilation;
+    if (
+      instance.atCompileTime &&
+      !this.requiresComptime(compilation.returnType, syntax) &&
+      syntax.params.every((_, index) => comptimeArgs[index]?.known)
+    ) {
+      instance.paramSlots = syntax.params.map((_, index) => index);
+      instance.slotCount = instance.paramSlots.length;
+      instance.stagedBody = (frame) => this.runCompileTimeFunction(compilation, frame);
+      instance.state = 'compiled';
+      return;
+    }
     const { evalBranches } = this.context;
     this.separateAnalysis(() => {
       if (compilation.instance.atCompileTime) this.context.evalBranches = evalBranches;
       this.compileFunctionBodyAlone(compilation);
     });
+  }
+
+  private runCompileTimeFunction(compilation: FunctionCompilation, frame: Frame): Value {
+    const branches = frame.runtime.branchCount;
+    return this.analyzeCompileTimeCall(() =>
+      this.separateAnalysis(() => {
+        if (branches) this.context.evalBranches = branches;
+        frame.fn.slotCount = 0;
+        this.compileFunctionBodyAlone({ ...compilation, instance: frame.fn }, frame);
+        return frame.fn.body?.(frame);
+      })
+    );
   }
 
   protected separateAnalysis<T>(run: () => T): T {
@@ -338,7 +362,7 @@ export abstract class StatementCompiler extends CallCompiler {
 
   // code-gauge-allow functionNcss -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
   // code-gauge-allow functionCognitiveComplexity -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
-  private compileFunctionBodyAlone(compilation: FunctionCompilation): void {
+  private compileFunctionBodyAlone(compilation: FunctionCompilation, activeFrame?: Frame): void {
     const { instance, syntax, namespace } = compilation;
     instance.state = 'compiling';
     instance.recordsSteps = this.tracing && !namespace.internal;
@@ -385,7 +409,7 @@ export abstract class StatementCompiler extends CallCompiler {
           }
           return slot;
         });
-        const frame = this.typeFunctionFrame(compilation);
+        const frame = activeFrame ?? this.typeFunctionFrame(compilation);
         this.context.comptimeFrame = frame ? { frame, conditionDepth: 0 } : undefined;
         const body = this.blockStatements(syntax.body.statements, syntax.body, true);
         const payload =

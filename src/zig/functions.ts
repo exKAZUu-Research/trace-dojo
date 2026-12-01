@@ -22,6 +22,7 @@ export class FunctionInstance {
   paramSlots: number[] = [];
   /** Runs the body in a frame whose parameters are bound, returning the function's value. */
   body: ((frame: Frame) => Value) | undefined;
+  stagedBody?: (frame: Frame) => Value;
   /** Whether `// atomic` marks the function, so that its calls count as part of the caller's step. */
   isAtomic = false;
   /** Whether the function records steps, which only a traced program's functions do. */

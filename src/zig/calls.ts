@@ -599,19 +599,19 @@ export abstract class CallCompiler extends ReflectionCompiler {
         isMethod,
       });
     // A function that a struct's field defaults refer to compiles after the struct, as Zig analyzes it separately.
-    const analyze = atCompileTime
-      ? (): void => {
-          this.compileTimeAnalyses++;
-          try {
-            compile();
-          } finally {
-            this.compileTimeAnalyses--;
-          }
-        }
-      : compile;
+    const analyze = atCompileTime ? (): void => this.analyzeCompileTimeCall(compile) : compile;
     if (this.resolvingFields > 0) this.pendingBodies.push(analyze);
     else analyze();
     return instance;
+  }
+
+  protected analyzeCompileTimeCall<T>(run: () => T): T {
+    this.compileTimeAnalyses++;
+    try {
+      return run();
+    } finally {
+      this.compileTimeAnalyses--;
+    }
   }
 
   private comptimeArgument(argument: TExpr, isComptime = false): TExpr | undefined {
@@ -739,11 +739,12 @@ export abstract class CallCompiler extends ReflectionCompiler {
     rt.spend();
     rt.backwardBranch(callRow);
     if (fn.native) return copyForFrame(caller, fn.native(args, caller), fn.returnType);
-    const body = fn.body;
+    const body = fn.stagedBody ?? fn.body;
     if (!body) return panic('関数がまだ準備できていません。');
+    const instance = fn.stagedBody ? compileTimeActivation(fn) : fn;
     const origin = caller.fn.internal ? caller.nativeCallRow : callRow;
     const result = rt.withFrame(
-      fn,
+      instance,
       fn.internal ? undefined : (origin ?? callRow),
       fn.internal ? origin : undefined,
       (frame) => {
@@ -784,6 +785,15 @@ export abstract class CallCompiler extends ReflectionCompiler {
   protected pointerValue(value: Value): value is Pointer {
     return value instanceof Pointer;
   }
+}
+
+function compileTimeActivation(fn: FunctionInstance): FunctionInstance {
+  const instance = new FunctionInstance(fn.name, fn.params, fn.returnType);
+  instance.internal = fn.internal;
+  instance.atCompileTime = true;
+  instance.paramSlots = fn.paramSlots;
+  instance.slotCount = fn.paramSlots.length;
+  return instance;
 }
 
 function isTExpr(value: Expression | TExpr): value is TExpr {
