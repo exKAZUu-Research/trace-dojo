@@ -55,6 +55,10 @@ function indent(from: number, to: number): string {
 
 function displayWidth(text: string): number {
   let width = 0;
-  for (const character of text) width += eastAsianWidth(character.codePointAt(0) as number) === 2 ? 2 : 1;
+  for (const character of text) {
+    // Combining marks and format characters such as the zero-width joiner take no column, as `wcwidth` gives.
+    if (/[\p{Mn}\p{Me}\p{Cf}]/u.test(character)) continue;
+    width += eastAsianWidth(character.codePointAt(0) as number) === 2 ? 2 : 1;
+  }
   return width;
 }
