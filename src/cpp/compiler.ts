@@ -4987,12 +4987,15 @@ function parameterSignature(node: Syntax, templateParameters: readonly TemplateP
 
 /** What partial ordering compares a function template's instance by. */
 function templateOrder(info: FunctionTemplateInfo, node: Syntax): NonNullable<FunctionInfo['templateOrder']> {
+  const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
+  const parameters = (declarator && fieldOf(declarator, 'parameters')?.children) ?? [];
   const constraints = [...info.constraints, ...info.parameters.map((parameter) => parameter.constraint)]
     .filter((constraint): constraint is Syntax => constraint !== undefined)
     .map((constraint) => constraint.text)
     .join('|');
   return {
     specificity: parameterSpecificity(node),
+    hasTrailingPack: parameters.at(-1)?.type === 'variadic_parameter_declaration',
     signature: parameterSignature(node, info.parameters),
     constraints: positionalText(constraints, info.parameters).replaceAll(/\s+/g, ''),
   };

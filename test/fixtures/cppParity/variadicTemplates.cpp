@@ -8,6 +8,8 @@ template <class... Ts> std::size_t count(Ts...) { return sizeof...(Ts); }
 template <class... Ts> bool allPositive(Ts... xs) { return (... && (xs > 0)); }
 void print() { std::cout << "end\n"; }
 template <class T, class... Rest> void print(T first, Rest... rest) { std::cout << first << " "; print(rest...); }
+template <class T> void list(const T& last) { std::cout << last << "\n"; }
+template <class T, class... Rest> void list(const T& first, const Rest&... rest) { std::cout << first << ", "; list(rest...); }
 template <class... Ts> std::vector<int> toVector(Ts... xs) { return {static_cast<int>(xs)...}; }
 template <class... Ts> void each(Ts... xs) { ((std::cout << "[" << xs << "]"), ...); std::cout << "\n"; }
 template <class... Ts> struct Holder { static const int size = sizeof...(Ts); };
@@ -17,6 +19,8 @@ int main() {
   std::cout << count() << count(1, 'a', "s") << "\n";
   std::cout << allPositive(1, 2, 3) << allPositive(1, -2) << allPositive() << "\n";
   print(1, "two", 3.0);
+  list(1);
+  list(1, "two", 3.5);
   std::vector<int> v = toVector(1.9, 2, 'A');
   for (int x : v) std::cout << x << " ";
   std::cout << "\n";

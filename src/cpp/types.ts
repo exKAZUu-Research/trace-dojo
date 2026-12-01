@@ -241,6 +241,7 @@ export interface FunctionInfo {
   templateOrder?: {
     /** How specialized the parameter types are, which partial ordering prefers more of. */
     readonly specificity: number;
+    readonly hasTrailingPack: boolean;
     /** The parameter types as written, with the template's parameters named by position. */
     readonly signature: string;
     /** The constraints as written, with the template's parameters named by position, or empty when there are none. */
