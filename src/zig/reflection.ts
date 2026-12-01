@@ -123,10 +123,17 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   private builtinTypeName(expression: ExpressionOf<'builtinCall'>): TExpr {
     const { args } = expression;
     this.builtinArity(expression, 1);
-    const type = this.compileType(args[0]);
+    const operand = this.compile(args[0]);
+    if (operand.type.kind === 'noreturn') return operand;
+    if (operand.type.kind !== 'type')
+      return this.error(args[0], `型が必要ですが、${typeName(operand.type)} 型の値です。`);
+    const resolved = this.knownOrdinaryOperand(operand);
+    if (resolved.type.kind === 'noreturn') return resolved;
+    const type = staticResultOf(resolved)?.value as Type;
     // A library function the grader implements natively has no Zig signature to name.
     if (type === NATIVE_FN_TYPE) return this.error(expression, unavailableMessage('reflection:libraryFn'));
-    return this.text(typeName(type), expression);
+    const name = this.text(typeName(type), expression);
+    return this.fixedResult(resolved, name.type, name.value, expression);
   }
 
   private builtinCompileError(expression: ExpressionOf<'builtinCall'>): TExpr {
@@ -161,7 +168,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   private builtinSetEvalBranchQuota(expression: ExpressionOf<'builtinCall'>): TExpr {
     const { args } = expression;
     this.builtinArity(expression, 1);
-    const operand = this.compilerSettingOperand(args[0], intType(false, 32));
+    const operand = this.knownOrdinaryOperand(this.compileValueOperand(args[0], intType(false, 32)));
     if (operand.type.kind === 'noreturn') return operand;
     const quota = Number(staticResultOf(operand)?.value);
     if (!this.runsAtCompileTime(expression)) {
@@ -260,7 +267,9 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     const [setting] = args;
     const type = parameter ? this.langMember(parameter, expression) : BOOL;
     const operand =
-      name === '@branchHint' ? this.compileComptimeOperand(setting, type) : this.compilerSettingOperand(setting, type);
+      name === '@branchHint'
+        ? this.compileComptimeOperand(setting, type)
+        : this.knownOrdinaryOperand(this.compileValueOperand(setting, type));
     if (operand.type.kind === 'noreturn') return operand;
     const value = staticResultOf(operand)?.value;
     if (name === '@setRuntimeSafety' && value === false)
@@ -268,11 +277,10 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     return this.fixedResult(operand, VOID, undefined, expression);
   }
 
-  private compilerSettingOperand(arg: Expression, type: Type): TExpr {
-    const operand = this.compileValueOperand(arg, type);
+  private knownOrdinaryOperand(operand: TExpr): TExpr {
     if (operand.type.kind === 'noreturn' || staticResultOf(operand)) return operand;
-    if (this.runsAtCompileTime(arg)) return this.comptimeValue(() => operand, arg);
-    return this.error(arg, '設定の値は、コンパイルのときに決まっていなければなりません。');
+    if (this.runsAtCompileTime(operand.span)) return this.comptimeValue(() => operand, operand.span);
+    return this.error(operand.span, 'コンパイルのときに値が決まりません（実行時に決まる値を使っています）。');
   }
 
   private builtinPrefetch(expression: ExpressionOf<'builtinCall'>): TExpr {

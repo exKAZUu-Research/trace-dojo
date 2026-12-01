@@ -121,6 +121,20 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing 2' });
 });
 
+test('@typeName preserves ordinary operand effects and transfers', () => {
+  const program = `const std = @import("std");
+fn check() error{Missing}!void {
+    const missing: error{Missing}!type = error.Missing;
+    _ = @typeName(try missing);
+}
+pub fn main() void {
+    check() catch |err| std.debug.print("{s}|", .{@errorName(err)});
+    const name = @typeName(kind: { std.debug.print("source|", .{}); break :kind u8; });
+    std.debug.print("{s}", .{name});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing|source|u8' });
+});
+
 test('a reached array element converts before a later element can transfer control', () => {
   const program = `const std = @import("std");
 fn raw() [*c]u8 { return null; }
