@@ -1,9 +1,10 @@
-// code-gauge-allow-file fileNcss -- The binder base keeps the type resolution that every later binder stage shares together.
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import type { Position, TypeNode, UsingDirective } from './ast';
 import type { LambdaInfo } from './bound';
 import { Conversions, type WellKnownTypes } from './conversions';
 import { IMPLICIT_USINGS, NamespaceSymbol } from './namespaces';
+// code-gauge-allow-file fileNcss -- The binder base keeps the type resolution that every later binder stage shares together.
+import { speculatively } from './scopes';
 import {
   arrayType,
   displayType,
@@ -240,7 +241,8 @@ export class BinderBase {
   protected quietly<T>(bind: () => T): T | undefined {
     const count = this.diagnostics.length;
     try {
-      return bind();
+      // What the binding declares goes too, so that the binding that reports declares it once.
+      return speculatively(bind);
     } catch (error) {
       if (error instanceof CompileError || error instanceof TooManyErrors) return undefined;
       throw error;

@@ -2,6 +2,63 @@ import type { TypeContext } from './binderBase';
 import type { BoundStatement, LabelSymbol } from './bound';
 import { type LocalSymbol, type MethodSymbol, type NamedType, type Type } from './types';
 
+/**
+ * The undoing of what a speculative binding declares, recorded while {@link speculatively} runs one: the names, locals,
+ * and captures that scopes gain, which the binding's result does not keep.
+ */
+let undoLog: (() => void)[] | undefined;
+
+/** Runs a binding whose declarations are dropped afterwards, as a probe of an expression's type must leave none. */
+export function speculatively<T>(run: () => T): T {
+  const outer = undoLog;
+  const own: (() => void)[] = [];
+  undoLog = own;
+  try {
+    return run();
+  } finally {
+    undoLog = outer;
+    for (const undo of own.toReversed()) undo();
+  }
+}
+
+function recordUndo(undo: () => void): void {
+  undoLog?.push(undo);
+}
+
+/** A map whose additions a speculative binding undoes. */
+class ScopeMap<K, V> extends Map<K, V> {
+  override set(key: K, value: V): this {
+    const had = this.has(key);
+    const previous = this.get(key);
+    super.set(key, value);
+    recordUndo(() => (had ? super.set(key, previous as V) : super.delete(key)));
+    return this;
+  }
+}
+
+/** A set whose additions a speculative binding undoes. */
+class ScopeSet<T> extends Set<T> {
+  override add(value: T): this {
+    if (!this.has(value)) recordUndo(() => super.delete(value));
+    return super.add(value);
+  }
+}
+
+/** A list whose additions a speculative binding undoes. */
+class ScopeList<T> extends Array<T> {
+  static override get [Symbol.species](): ArrayConstructor {
+    return Array;
+  }
+
+  override push(...items: T[]): number {
+    const length = super.push(...items);
+    recordUndo(() => {
+      this.length -= items.length;
+    });
+    return length;
+  }
+}
+
 /** The function whose body is being bound: a method, an accessor, a lambda, or a local function. */
 export class FunctionScope {
   /** The types that the `return` statements of a lambda return, from which its return type is inferred. */
@@ -9,7 +66,7 @@ export class FunctionScope {
   /** Whether a `return` statement returned a value, for lambdas whose return type is inferred. */
   returnsValue = false;
   /** The locals of enclosing functions that this function reads or writes. */
-  readonly captures = new Set<LocalSymbol>();
+  readonly captures: Set<LocalSymbol> = new ScopeSet<LocalSymbol>();
   /** How many loops and switch statements enclose the statement being bound, which `break` may leave. */
   breakDepth = 0;
   /** How many loops enclose the statement being bound, which `continue` may continue. */
@@ -53,6 +110,9 @@ export class FunctionScope {
     local.slot = this.method.locals.length;
     local.owner = this.method;
     this.method.locals.push(local);
+    recordUndo(() => {
+      this.method.locals.pop();
+    });
   }
 }
 
@@ -66,13 +126,13 @@ export interface PendingSwitch {
 
 /** A block's names: its locals and local functions, and the names declared later in it, which may not be used yet. */
 export class LocalScope {
-  readonly variables = new Map<string, LocalSymbol>();
-  readonly localFunctions = new Map<string, MethodSymbol>();
+  readonly variables: Map<string, LocalSymbol> = new ScopeMap<string, LocalSymbol>();
+  readonly localFunctions: Map<string, MethodSymbol> = new ScopeMap<string, MethodSymbol>();
   /** The names a block declares anywhere in it, which hide outer names from its start. */
-  readonly declaredLater = new Set<string>();
-  readonly locals: LocalSymbol[] = [];
+  readonly declaredLater: Set<string> = new ScopeSet<string>();
+  readonly locals: LocalSymbol[] = new ScopeList<LocalSymbol>();
   /** The labels of the block's statements, which `goto` in the block and the blocks inside it may jump to. */
-  readonly labels = new Map<string, LabelSymbol>();
+  readonly labels: Map<string, LabelSymbol> = new ScopeMap<string, LabelSymbol>();
 
   constructor(
     readonly parent: LocalScope | undefined,
@@ -122,7 +182,9 @@ export function captureUpToOwner(fn: FunctionScope, local: LocalSymbol): boolean
   ) {
     if (current.captures.has(local)) continue;
     current.captures.add(local);
+    const wasCaptured = local.isCaptured;
     local.isCaptured = true;
+    recordUndo(() => (local.isCaptured = wasCaptured));
     isChanged = true;
   }
   return isChanged;
