@@ -627,8 +627,26 @@ struct min_max_result {
   T max;
 };
 
+template <class R>
+concept __is_range = is_array_v<remove_cvref_t<R>> || requires(R& r) { r.begin(); };
+
+template <class I, class S>
+struct __iterator_range {
+  I __first;
+  S __last;
+  constexpr I begin() const { return __first; }
+  constexpr S end() const { return __last; }
+};
+
 struct __for_each_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class F, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, F f, P proj = {}) const {
     auto it = ranges::begin(range);
     for (; it != ranges::end(range); ++it) std::invoke(f, std::invoke(proj, *it));
@@ -638,7 +656,14 @@ struct __for_each_fn {
 inline constexpr __for_each_fn for_each{};
 
 struct __find_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class T, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, const T& value, P proj = {}) const {
     auto it = ranges::begin(range);
     while (it != ranges::end(range) && !(std::invoke(proj, *it) == value)) ++it;
@@ -648,7 +673,14 @@ struct __find_fn {
 inline constexpr __find_fn find{};
 
 struct __find_if_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class F, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, F pred, P proj = {}) const {
     auto it = ranges::begin(range);
     while (it != ranges::end(range) && !std::invoke(pred, std::invoke(proj, *it))) ++it;
@@ -658,7 +690,14 @@ struct __find_if_fn {
 inline constexpr __find_if_fn find_if{};
 
 struct __find_if_not_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class F, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, F pred, P proj = {}) const {
     auto it = ranges::begin(range);
     while (it != ranges::end(range) && std::invoke(pred, std::invoke(proj, *it))) ++it;
@@ -668,7 +707,14 @@ struct __find_if_not_fn {
 inline constexpr __find_if_not_fn find_if_not{};
 
 struct __count_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class T, class P = identity>
+    requires __is_range<R>
   constexpr long operator()(R&& range, const T& value, P proj = {}) const {
     long n = 0;
     for (auto it = ranges::begin(range); it != ranges::end(range); ++it)
@@ -679,7 +725,14 @@ struct __count_fn {
 inline constexpr __count_fn count{};
 
 struct __count_if_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class F, class P = identity>
+    requires __is_range<R>
   constexpr long operator()(R&& range, F pred, P proj = {}) const {
     long n = 0;
     for (auto it = ranges::begin(range); it != ranges::end(range); ++it)
@@ -690,7 +743,14 @@ struct __count_if_fn {
 inline constexpr __count_if_fn count_if{};
 
 struct __all_of_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class F, class P = identity>
+    requires __is_range<R>
   constexpr bool operator()(R&& range, F pred, P proj = {}) const {
     for (auto it = ranges::begin(range); it != ranges::end(range); ++it)
       if (!std::invoke(pred, std::invoke(proj, *it))) return false;
@@ -700,7 +760,14 @@ struct __all_of_fn {
 inline constexpr __all_of_fn all_of{};
 
 struct __any_of_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class F, class P = identity>
+    requires __is_range<R>
   constexpr bool operator()(R&& range, F pred, P proj = {}) const {
     for (auto it = ranges::begin(range); it != ranges::end(range); ++it)
       if (std::invoke(pred, std::invoke(proj, *it))) return true;
@@ -710,7 +777,14 @@ struct __any_of_fn {
 inline constexpr __any_of_fn any_of{};
 
 struct __none_of_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class F, class P = identity>
+    requires __is_range<R>
   constexpr bool operator()(R&& range, F pred, P proj = {}) const {
     return !__any_of_fn{}(range, pred, proj);
   }
@@ -718,7 +792,14 @@ struct __none_of_fn {
 inline constexpr __none_of_fn none_of{};
 
 struct __min_element_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class C = less, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, C comp = {}, P proj = {}) const {
     auto best = ranges::begin(range);
     if (best == ranges::end(range)) return best;
@@ -731,7 +812,14 @@ struct __min_element_fn {
 inline constexpr __min_element_fn min_element{};
 
 struct __max_element_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class C = less, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, C comp = {}, P proj = {}) const {
     auto best = ranges::begin(range);
     if (best == ranges::end(range)) return best;
@@ -772,7 +860,14 @@ struct __max_fn {
 inline constexpr __max_fn max{};
 
 struct __sort_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class C = less, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, C comp = {}, P proj = {}) const {
     auto first = ranges::begin(range);
     auto last = ranges::end(range);
@@ -785,7 +880,14 @@ struct __sort_fn {
 inline constexpr __sort_fn sort{};
 
 struct __stable_sort_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class C = less, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, C comp = {}, P proj = {}) const {
     auto first = ranges::begin(range);
     auto last = ranges::end(range);
@@ -798,7 +900,14 @@ struct __stable_sort_fn {
 inline constexpr __stable_sort_fn stable_sort{};
 
 struct __reverse_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R>
+    requires __is_range<R>
   constexpr auto operator()(R&& range) const {
     auto first = ranges::begin(range);
     auto last = ranges::end(range);
@@ -815,7 +924,14 @@ struct __reverse_fn {
 inline constexpr __reverse_fn reverse{};
 
 struct __copy_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class O>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, O out) const {
     auto it = ranges::begin(range);
     for (; it != ranges::end(range); ++it) {
@@ -828,7 +944,14 @@ struct __copy_fn {
 inline constexpr __copy_fn copy{};
 
 struct __copy_if_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class O, class F, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, O out, F pred, P proj = {}) const {
     auto it = ranges::begin(range);
     for (; it != ranges::end(range); ++it) {
@@ -843,7 +966,14 @@ struct __copy_if_fn {
 inline constexpr __copy_if_fn copy_if{};
 
 struct __transform_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class O, class F, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, O out, F f, P proj = {}) const {
     auto it = ranges::begin(range);
     for (; it != ranges::end(range); ++it) {
@@ -856,7 +986,14 @@ struct __transform_fn {
 inline constexpr __transform_fn transform{};
 
 struct __fill_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class T>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, const T& value) const {
     auto it = ranges::begin(range);
     for (; it != ranges::end(range); ++it) *it = value;
@@ -878,7 +1015,14 @@ struct __equal_fn {
 inline constexpr __equal_fn equal{};
 
 struct __binary_search_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class T, class C = less>
+    requires __is_range<R>
   constexpr bool operator()(R&& range, const T& value, C comp = {}) const {
     return std::binary_search(ranges::begin(range), ranges::end(range), value, comp);
   }
@@ -886,7 +1030,14 @@ struct __binary_search_fn {
 inline constexpr __binary_search_fn binary_search{};
 
 struct __lower_bound_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class T, class C = less, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, const T& value, C comp = {}, P proj = {}) const {
     return std::lower_bound(ranges::begin(range), ranges::end(range), value, [&](const auto& element, const T& v) {
       return static_cast<bool>(std::invoke(comp, std::invoke(proj, element), v));
@@ -896,7 +1047,14 @@ struct __lower_bound_fn {
 inline constexpr __lower_bound_fn lower_bound{};
 
 struct __upper_bound_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class T, class C = less, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, const T& value, C comp = {}, P proj = {}) const {
     return std::upper_bound(ranges::begin(range), ranges::end(range), value, [&](const T& v, const auto& element) {
       return static_cast<bool>(std::invoke(comp, v, std::invoke(proj, element)));
@@ -906,7 +1064,14 @@ struct __upper_bound_fn {
 inline constexpr __upper_bound_fn upper_bound{};
 
 struct __is_sorted_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class C = less, class P = identity>
+    requires __is_range<R>
   constexpr bool operator()(R&& range, C comp = {}, P proj = {}) const {
     auto it = ranges::begin(range);
     if (!(it != ranges::end(range))) return true;
@@ -941,7 +1106,14 @@ struct __minmax_fn {
 inline constexpr __minmax_fn minmax{};
 
 struct __replace_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class T, class U, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, const T& old_value, const U& new_value, P proj = {}) const {
     auto it = ranges::begin(range);
     for (; it != ranges::end(range); ++it)
@@ -952,7 +1124,14 @@ struct __replace_fn {
 inline constexpr __replace_fn replace{};
 
 struct __replace_if_fn {
+  // The iterator-pair form, which runs the range form over the pair.
+  template <class I, class S, class... A>
+    requires(!__is_range<I>)
+  constexpr auto operator()(I first, S last, A&&... args) const {
+    return (*this)(__iterator_range<I, S>{first, last}, std::forward<A>(args)...);
+  }
   template <class R, class F, class U, class P = identity>
+    requires __is_range<R>
   constexpr auto operator()(R&& range, F pred, const U& new_value, P proj = {}) const {
     auto it = ranges::begin(range);
     for (; it != ranges::end(range); ++it)

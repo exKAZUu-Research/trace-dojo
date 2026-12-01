@@ -57,4 +57,10 @@ int main() {
   auto [low, high] = std::ranges::minmax(sorted);
   std::cout << *std::ranges::lower_bound(sorted, 2) << (std::ranges::upper_bound(sorted, 3) - sorted.begin())
             << std::ranges::is_sorted(sorted) << low << high << "\n";
+  std::vector<int> pairs{3, 1, 3, 5};
+  std::ranges::sort(pairs.begin(), pairs.end());
+  std::ranges::replace(pairs.begin(), pairs.end(), 3, 4);
+  std::cout << *std::ranges::lower_bound(pairs.begin(), pairs.end(), 2)
+            << std::ranges::count(pairs.begin(), pairs.end(), 4) << std::ranges::is_sorted(pairs.begin(), pairs.end())
+            << "\n";
 }
