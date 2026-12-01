@@ -432,7 +432,9 @@ export abstract class SemaBase implements SemaApi {
   protected runsAtCompileTime(span: Span): boolean {
     const instance = this.analyzedFunction();
     return (
-      this.context.comptimeDepth > 0 || (instance !== undefined && this.requiresComptime(instance.returnType, span))
+      this.context.comptimeDepth > 0 ||
+      instance?.atCompileTime === true ||
+      (instance !== undefined && this.requiresComptime(instance.returnType, span))
     );
   }
 
