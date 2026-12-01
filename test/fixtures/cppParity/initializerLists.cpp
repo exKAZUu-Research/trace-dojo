@@ -32,4 +32,6 @@ int main() {
   std::cout << words.size() << " " << sizeof(words) << "\n";
   auto list = {7, 8, 9};
   std::cout << list.size() << " " << *list.begin() << "\n";
+  int low = 4, high = 11;
+  std::cout << largest({low, high, 7}) << "\n";
 }

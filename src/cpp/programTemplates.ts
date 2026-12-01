@@ -187,6 +187,7 @@ export class Deduction {
   private isExact = false;
   /** The packs lists of template arguments bind (`variant<T...>`), which every such list must agree on. */
   private readonly listPacks = new Map<string, Type[]>();
+  private readonly bracedElementTypes = new Map<Syntax, readonly Type[]>();
 
   /** Matches a pattern against a template argument of a partial specialization. */
   matchSpecializationArgument(pattern: Pattern, type: Type): boolean {
@@ -299,6 +300,25 @@ export class Deduction {
     return node.children.some((child) => this.mentionsParameter(child));
   }
 
+  /**
+   * Compiles the elements of the call's braced arguments where the call is, before deduction moves to the scope of
+   * the template's declaration, where the call's local names are not visible.
+   */
+  compileBracedArguments(args: readonly Expr[]): void {
+    for (const { braced } of args) {
+      if (!braced || braced.children.some((node) => node.type === 'initializer_list')) continue;
+      try {
+        this.bracedElementTypes.set(
+          braced,
+          braced.children.map((node) => this.compiler.compileExpression(node).type)
+        );
+      } catch (error) {
+        // An element that is no expression on its own (a designator) deduces nothing, which matching reports.
+        if (!isSubstitutionFailure(error)) throw error;
+      }
+    }
+  }
+
   /** Matches a call argument against a parameter's pattern, after the adjustments a call makes (C++20 [temp.deduct.call]). */
   matchArgument(pattern: Pattern, arg: Expr): boolean {
     if (arg.braced) {
@@ -306,8 +326,11 @@ export class Deduction {
       if (braced.children.some((node) => node.type === 'initializer_list'))
         return this.matchInitializerList(pattern, () => []) === undefined;
       return (
-        this.matchInitializerList(pattern, () =>
-          braced.children.map((node) => this.compiler.compileExpression(node).type)
+        this.matchInitializerList(
+          pattern,
+          () =>
+            this.bracedElementTypes.get(braced) ??
+            braced.children.map((node) => this.compiler.compileExpression(node).type)
         ) ?? true
       );
     }

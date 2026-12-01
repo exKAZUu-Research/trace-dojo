@@ -467,6 +467,7 @@ function instantiateFunction(
   const node = info.node as Syntax;
   const deduction = new Deduction(compiler, info.parameters);
   if (explicit && !bindExplicit(deduction, info.parameters, explicit)) return undefined;
+  deduction.compileBracedArguments(args);
   // The names in the parameters' types are those the template's declaration sees, not the call's.
   const deduced = compiler.inTemplate(info, undefined, () => deduceFromArguments(deduction, node, args));
   if (!deduced) return undefined;
