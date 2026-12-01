@@ -14,19 +14,20 @@ export const RANGES: LibrarySource = {
   source: String.raw`
 namespace ranges {
 
+// Each takes a range as a forwarding reference, as the standard's do (a view a pipe makes), and uses it as an lvalue.
 template <class R>
-constexpr auto begin(R& r) {
-  if constexpr (is_array_v<R>) return r + 0;
+constexpr auto begin(R&& r) {
+  if constexpr (is_array_v<remove_reference_t<R>>) return r + 0;
   else return r.begin();
 }
 template <class R>
-constexpr auto end(R& r) {
-  if constexpr (is_array_v<R>) return r + extent_v<R>;
+constexpr auto end(R&& r) {
+  if constexpr (is_array_v<remove_reference_t<R>>) return r + extent_v<remove_reference_t<R>>;
   else return r.end();
 }
 template <class R>
-constexpr auto size(R& r) {
-  if constexpr (is_array_v<R>) return extent_v<R>;
+constexpr auto size(R&& r) {
+  if constexpr (is_array_v<remove_reference_t<R>>) return extent_v<remove_reference_t<R>>;
   else if constexpr (requires { r.size(); }) return r.size();
   else {
     unsigned long count = 0;
@@ -35,11 +36,11 @@ constexpr auto size(R& r) {
   }
 }
 template <class R>
-constexpr bool empty(R& r) {
+constexpr bool empty(R&& r) {
   return !(ranges::begin(r) != ranges::end(r));
 }
 template <class R>
-constexpr long distance(R& r) {
+constexpr long distance(R&& r) {
   long count = 0;
   for (auto it = ranges::begin(r); it != ranges::end(r); ++it) ++count;
   return count;

@@ -134,4 +134,7 @@ int main() {
   auto [lowName, highName] = std::ranges::minmax(firstName, secondName);
   std::cout << std::ranges::max(firstName, secondName) << std::ranges::min(firstName, secondName) << lowName
             << highName << std::ranges::max(conceptVector, std::vector<int>{1, 5})[1] << "\n";
+  std::cout << std::ranges::distance(conceptVector | std::views::filter([](int v) { return v > 1; }))
+            << std::ranges::distance(std::views::iota(1, 5)) << std::ranges::size(std::views::iota(1, 5))
+            << std::ranges::empty(conceptVector | std::views::take(0)) << "\n";
 }
