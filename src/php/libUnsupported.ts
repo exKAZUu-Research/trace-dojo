@@ -72,8 +72,8 @@ const UNSUPPORTED_CLASSES: [string, string[]][] = [
       'ReflectionEnum',
     ],
   ],
-  ['Fiber', ['Fiber']],
-  ['弱い参照の表（WeakMap）', ['WeakMap']],
+  ['中断と再開ができる処理', ['Fiber']],
+  ['弱い参照の表', ['WeakMap']],
   ['データベース', ['PDO', 'mysqli', 'SQLite3']],
 ];
 
