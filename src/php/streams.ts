@@ -308,7 +308,7 @@ class FileStore implements ByteStore {
 
   write(offset: number, data: string): void {
     const bytes = this.current();
-    ensureFileFits(bytes.length, offset + data.length);
+    ensureFileFits(offset + data.length);
     const text = offset === bytes.length ? decodeStrict(data) : undefined;
     if (text === undefined) this.replace(spliced(bytes, offset, data));
     else {
@@ -319,7 +319,7 @@ class FileStore implements ByteStore {
 
   truncate(length: number): void {
     const bytes = this.current();
-    ensureFileFits(bytes.length, length);
+    ensureFileFits(length);
     this.replace(resized(bytes, length));
   }
 
@@ -344,11 +344,13 @@ class FileStore implements ByteStore {
   }
 }
 
-/** Stops the run before a file's bytes grow to `end` beyond what the run may store, before they are built. */
-function ensureFileFits(length: number, end: number): void {
-  if (end <= length) return;
-  if (end > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
-  rt().spend(Math.ceil((end - length + 1) / 64));
+/**
+ * Stops the run before a file's bytes grow to `end` beyond what the run may store, before they are built. The file
+ * system counts stored text in UTF-16 units, at least a third of its UTF-8 bytes, and checks the exact amount and
+ * charges the write itself once the text is written.
+ */
+function ensureFileFits(end: number): void {
+  if (end > 3 * LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
 }
 
 /** Bytes with `data` written at `offset`, past a gap of NUL bytes when the offset lies past their end. */
