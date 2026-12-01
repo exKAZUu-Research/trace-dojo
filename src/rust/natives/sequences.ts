@@ -18,7 +18,7 @@ import {
   valuesEqual,
   withCloneResults,
 } from '../ops';
-import { dropEach, MOVED, RustPanic } from '../runtime';
+import { dropEach, isProgramPanic, MOVED, RustPanic } from '../runtime';
 import { shallow, type Type } from '../types';
 import {
   DONE,
@@ -605,10 +605,18 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
   dedup_by_key: ([self, f], ctx) => dedupBy(vec(self), compareByKey(ctx, f, valuesEqual), dropOne(ctx)),
   resize: ([self, newLen, value], ctx) => {
     const items = vec(self);
-    const grows = (newLen as bigint) > BigInt(items.length);
-    resizeVec(ctx, items, newLen as bigint, (last) => (last ? value : cloneValue(elemType(ctx), value)));
-    // The value goes into the last new slot; when nothing grows it is dropped, after the removed elements.
-    if (!grows) dropRemoved(ctx, [value]);
+    let transferred = false;
+    try {
+      resizeVec(ctx, items, newLen as bigint, (last) => {
+        if (!last) return cloneValue(elemType(ctx), value);
+        transferred = true;
+        return value;
+      });
+    } catch (error) {
+      if (!transferred && isProgramPanic(error)) dropRemoved(ctx, [value]);
+      throw error;
+    }
+    if (!transferred) dropRemoved(ctx, [value]);
     return UNIT_VALUE;
   },
   resize_with: ([self, newLen, f], ctx) => resizeVec(ctx, vec(self), newLen as bigint, () => call(ctx, f, [])),
