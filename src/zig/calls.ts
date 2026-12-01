@@ -109,10 +109,18 @@ export abstract class CallCompiler extends ReflectionCompiler {
     if (args.length !== 3)
       this.error(expression, `@call の引数の数が合いません（3 個が必要ですが、${args.length} 個です）。`);
     const modifierType = this.langMember('CallModifier', expression);
-    const modifier = this.knownValue(
-      this.coerce(this.compile(args[0], modifierType), modifierType, args[0]),
-      '呼び出し方'
+    const mode = this.comptimeValue(
+      () => this.coerce(this.compile(args[0], modifierType), modifierType, args[0]),
+      args[0]
     );
+    if (mode.type.kind === 'noreturn') {
+      if (this.readsComptimeVarLive()) return mode;
+      return this.error(
+        args[0],
+        '@call の呼び出し方を決める途中で、コンパイル時に実行時の関数から戻ることはできません。'
+      );
+    }
+    const modifier = mode.value;
     if (modifier === this.typeMember(modifierType, 'always_tail', expression).value)
       return this.error(expression, unavailableMessage('@call:alwaysTail'));
     const inlineMode =
@@ -121,28 +129,65 @@ export abstract class CallCompiler extends ReflectionCompiler {
         : modifier === this.typeMember(modifierType, 'never_inline', expression).value
           ? 'noinline'
           : undefined;
-    const compile = (): TExpr => this.compileTupleCall(args[1], args[2], expression, resultType, inlineMode);
-    return modifier === this.typeMember(modifierType, 'compile_time', expression).value
-      ? this.comptimeValue(compile, expression)
-      : compile();
+    const compileTime = modifier === this.typeMember(modifierType, 'compile_time', expression).value;
+    return this.compileTupleCall(expression, resultType, inlineMode, compileTime);
   }
 
   private compileTupleCall(
-    callee: Expression,
-    tupleSyntax: Expression,
-    span: Span,
+    expression: ExpressionOf<'builtinCall'>,
     resultType: Type | undefined,
-    inlineMode: FunctionDeclaration['inlineMode']
+    inlineMode: FunctionDeclaration['inlineMode'],
+    compileTime: boolean
   ): TExpr {
+    const [, callee, tupleSyntax] = expression.args;
     const operand = this.compile(callee);
+    if (operand.type.kind === 'noreturn') return operand;
     const target = inlineMode === 'inline' ? this.stageControlOperand(operand) : operand;
-    if (inlineMode) this.checkCallInlineMode(target, inlineMode, span);
+    if (inlineMode) this.checkCallInlineMode(target, inlineMode, expression);
     const forceInline = inlineMode === 'inline';
     const ref = target.value as unknown;
     const typedInline = ref instanceof FnRef && ref.decl.syntax.inlineMode === 'inline';
     const tupleResult =
       forceInline || typedInline ? this.collectOperandExits(() => this.compile(tupleSyntax)) : undefined;
     const tuple = tupleResult?.result ?? this.compile(tupleSyntax);
+    if (tuple.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [target], tuple);
+    const lower = (callable: TExpr, args: TExpr): TExpr =>
+      this.callTupleValue(callable, args, expression, resultType, forceInline);
+    if (compileTime) return this.comptimeTupleCall(target, tuple, lower, expression);
+    const call = (): TExpr => lower(target, tuple);
+    return tupleResult?.conditionalExit ? this.underRuntimeCondition(call) : call();
+  }
+
+  private comptimeTupleCall(
+    target: TExpr,
+    tuple: TExpr,
+    lower: (target: TExpr, tuple: TExpr) => TExpr,
+    span: Span
+  ): TExpr {
+    const targetFact = staticResultOf(target);
+    const tupleFact = staticResultOf(tuple);
+    if (!targetFact || !tupleFact || this.readsComptimeVarLive())
+      return this.comptimeValue(() => lower(target, tuple), span);
+    const result = this.comptimeValue(
+      () => lower(known(target.type, targetFact.value, target.span), known(tuple.type, tupleFact.value, tuple.span)),
+      span
+    );
+    if (target.known && tuple.known) return result;
+    const evaluators = valueEvaluators([target, tuple, result], false);
+    return {
+      ...runtime(result.type, (frame) => evaluateHeld(frame, evaluators).at(-1), span),
+      staticResult: staticResultOf(result),
+    };
+  }
+
+  private callTupleValue(
+    target: TExpr,
+    tuple: TExpr,
+    expression: ExpressionOf<'builtinCall'>,
+    resultType: Type | undefined,
+    forceInline: boolean
+  ): TExpr {
+    const [, callee, tupleSyntax] = expression.args;
     if (tuple.type.kind !== 'struct' || !tuple.type.isTuple)
       return this.error(tupleSyntax, '@call の引数は、.{ 1, 2 } のようなタプルにしてください。');
     if (!staticResultOf(tuple)) this.refuseComptimeVarReference(tuple, tupleSyntax);
@@ -152,7 +197,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const source = slot === undefined ? tuple : { ...tuple, eval: (frame: Frame) => frame.slots[slot] };
     const callable = calleeSlot === undefined ? target : { ...target, eval: (frame: Frame) => frame.slots[calleeSlot] };
     const call: ExpressionOf<'call'> = {
-      ...span,
+      ...expression,
       kind: 'call',
       callee,
       forceInline,
@@ -164,8 +209,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
         expression: this.tupleElement(source, index, field, tupleSyntax),
       })),
     };
-    const lower = (): TExpr => this.callValue(callable, undefined, call, resultType);
-    const result = tupleResult?.conditionalExit ? this.underRuntimeCondition(lower) : lower();
+    const result = this.callValue(callable, undefined, call, resultType);
     if (slot === undefined) return result;
     return {
       ...runtime(
@@ -180,7 +224,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
             if (calleeSlot !== undefined) frame.slots[calleeSlot] = UNASSIGNED;
           }
         },
-        span
+        expression
       ),
       staticResult: staticResultOf(result),
     };
@@ -205,6 +249,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const { callee } = expression;
     if (callee.kind === 'field') {
       const object = this.compileLocation(callee.object);
+      if (object.type.kind === 'noreturn') return object;
       if (object.type.kind === 'type') {
         const member = this.typeMember(this.knownValue(object, '型') as Type, callee.name, callee);
         return this.callValue(member, undefined, expression, resultType);
@@ -247,6 +292,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     expression: ExpressionOf<'call'>,
     resultType: Type | undefined
   ): TExpr {
+    if (callee.type.kind === 'noreturn') return callee;
     const value = callee.value as unknown;
     if (callee.known && value instanceof NativeFn) {
       if (

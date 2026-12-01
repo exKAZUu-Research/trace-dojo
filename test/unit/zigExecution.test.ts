@@ -10586,6 +10586,88 @@ pub fn main() void {
   });
 });
 
+test.each([
+  ['output[index("place|")] += (try missing).?;', 'place|cleanup|Missing'],
+  ['(try missing).? += index("rhs|");', 'cleanup|Missing'],
+  ['output[index("first|")], (try missing).? = .{ index("rhs|"), 0 };', 'first|cleanup|Missing'],
+  ['(try missing).?, output[index("later|")] = .{ index("rhs|"), 0 };', 'cleanup|Missing'],
+])('assignment preserves effects before a guaranteed error (%s)', (assignment, stderr) => {
+  const source = `const std = @import("std");
+fn index(comptime label: []const u8) usize { std.debug.print("{s}", .{label}); return 0; }
+fn run() error{Missing}!void {
+    const missing: error{Missing}!?usize = error.Missing;
+    var output = [_]usize{0};
+    _ = &output;
+    errdefer std.debug.print("cleanup|", .{});
+    ${assignment}
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr, uncaughtException: undefined });
+});
+
+test('destructuring evaluates destinations before sequential result stores', () => {
+  const source = `const std = @import("std");
+fn note(comptime label: []const u8, value: usize) usize {
+    std.debug.print("{s}|", .{label});
+    return value;
+}
+pub fn main() void {
+    var output = [_]usize{0, 0};
+    output[note("first", 0)], output[note("second", 1)] = .{ note("init1", 4), note("init2", output[0]) };
+    std.debug.print("{d} {d}", .{ output[0], output[1] });
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'executed',
+    stderr: 'first|second|init1|init2|4 4',
+    uncaughtException: undefined,
+  });
+});
+
+test('comptime destructuring evaluates the destination before a function initializer', () => {
+  const source = `const std = @import("std");
+fn values(order: *u32) struct {u32, u32} {
+    order.* = order.* * 10 + 2;
+    return .{4, 5};
+}
+pub fn main() void {
+    comptime var order: u32 = 0;
+    comptime var output = [_]u32{0};
+    comptime output[place: { order = 1; break :place 0; }], const next = values(&order);
+    std.debug.print("{d}|{d}|{d}", .{order, output[0], next});
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'executed',
+    stderr: '12|4|5',
+    uncaughtException: undefined,
+  });
+});
+
+test.each([
+  ['(try receiver).method(arg());', 'cleanup|Missing'],
+  ['(try callback)(arg());', 'cleanup|Missing'],
+  ['@call(.always_inline, try callback, .{arg()});', 'cleanup|Missing'],
+  ['@call(.compile_time, try callback, .{arg()});', 'cleanup|Missing'],
+  [
+    '@call(.auto, callee: { std.debug.print("callee|", .{}); break :callee method; }, try args);',
+    'callee|cleanup|Missing',
+  ],
+])('calls preserve reached operand effects before a guaranteed error (%s)', (call, stderr) => {
+  const source = `const std = @import("std");
+const Receiver = struct { fn method(_: Receiver, _: usize) void {} };
+fn method(_: usize) void {}
+fn arg() usize { std.debug.print("arg|", .{}); return 1; }
+fn run() error{Missing}!void {
+    const receiver: error{Missing}!Receiver = error.Missing;
+    const callback: error{Missing}!*const fn (usize) void = error.Missing;
+    const args: error{Missing}!struct {usize} = error.Missing;
+    _ = .{ &receiver, &callback, &args };
+    errdefer std.debug.print("cleanup|", .{});
+    ${call}
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr, uncaughtException: undefined });
+});
+
 test('@call forwards compile-time and runtime tuple fields to supported library functions', () => {
   const program = `const std = @import("std");
 pub fn main() void {
@@ -10595,6 +10677,19 @@ pub fn main() void {
     std.debug.print("{} {}", .{ same, different });
 }`;
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'true false' });
+});
+
+test('@call compile_time keeps runtime effects of its known operands in source order', () => {
+  const source = `const std = @import("std");
+fn plus(n: usize) usize { var result = n; result += 1; return result; }
+pub fn main() void {
+    const result = @call(.compile_time, callee: {
+        std.debug.print("callee|", .{});
+        break :callee plus;
+    }, .{arg: { std.debug.print("arg|", .{}); break :arg @as(usize, 4); }});
+    std.debug.print("{d}", .{result});
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'callee|arg|5' });
 });
 
 test('nested compile-time expressions read ordinary locals from the enclosing evaluation', () => {

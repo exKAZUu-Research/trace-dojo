@@ -88,6 +88,31 @@ interface Stmt {
   noreturn: boolean;
 }
 
+interface AssignmentPlace {
+  kind: 'place';
+  place: NonNullable<TExpr['place']>;
+  type: Type;
+  from: number;
+  conditionalExit: boolean;
+}
+
+type AssignmentTarget = AssignmentPlace | { kind: 'terminal'; value: TExpr };
+type Destructure = Extract<Statement, { kind: 'destructure' }>;
+type DestructurePlaces = ReadonlyMap<Expression, AssignmentPlace>;
+interface ComptimeDestructureDeclaration {
+  declaration: NonNullable<Destructure['targets'][number]['declaration']>;
+  value: TExpr;
+}
+
+interface DestructureAddress {
+  address: TExpr;
+  slot?: number;
+}
+
+type DestructurePreparation =
+  | { kind: 'places'; places: DestructurePlaces; addresses: DestructureAddress[]; conditionalExit: boolean }
+  | { kind: 'terminal'; value: TExpr };
+
 interface FnContext {
   instance: FunctionInstance;
   returnType: Type;
@@ -721,95 +746,88 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   /** `comptime var a, var b = value;`: each declared target is a `comptime var` of its element. */
-  // code-gauge-allow functionCognitiveComplexity -- The tuple and array paths share arity checks and ordered target stores.
-  // code-gauge-allow functionNcss -- The tuple and array paths share arity checks and ordered target stores.
-  private comptimeDestructure(statement: Extract<Statement, { kind: 'destructure' }>): Stmt {
+  private comptimeDestructure(statement: Destructure): Stmt {
     const initializer = unwrapParens(statement.value);
-    if (initializer.kind === 'arrayInit' && !initializer.type)
-      return this.comptimeDestructureLiteral(statement, initializer.elements);
-    if (statement.targets.every((target) => !target.declaration)) {
-      const result = this.comptimeValue(() => {
-        const destructure = this.destructure({ ...statement, isComptime: false });
-        return runtime(
-          VOID,
-          (frame) => {
-            const jump = destructure.exec(frame);
-            if (jump) throw jump;
-            return;
-          },
+    const elements = initializer.kind === 'arrayInit' && !initializer.type ? initializer.elements : undefined;
+    if (!elements && statement.targets.every((target) => !target.declaration)) {
+      return this.valueStmt(
+        this.comptimeValue(
+          () => this.destructureResultValue(this.destructure({ ...statement, isComptime: false }), statement),
           statement
-        );
-      }, statement);
-      return this.valueStmt(result);
+        )
+      );
     }
-    const value = this.comptimeValue(() => this.compile(statement.value), statement);
-    const type = value.type;
+    const declarations: ComptimeDestructureDeclaration[] = [];
+    const result = this.comptimeValue(() => {
+      const prepared = this.prepareDestructurePlaces(statement);
+      if (prepared.kind === 'terminal') return prepared.value;
+      const frame = this.context.comptimeFrame!.frame;
+      return this.runComptimeFrame(statement, () =>
+        this.executeDestructure(frame, prepared.addresses, () => {
+          const values = elements ?? this.comptimeDestructureElements(statement);
+          this.storeComptimeDestructure(statement, values, declarations, prepared.places);
+          return known(VOID, undefined, statement);
+        })
+      );
+    }, statement);
+    if (result.type.kind !== 'noreturn')
+      for (const { declaration, value } of declarations)
+        this.declareComptimeLocal(declaration, declaration.isConst, value);
+    return this.valueStmt(result);
+  }
+
+  private storeComptimeDestructure(
+    statement: Destructure,
+    elements: readonly Expression[],
+    declarations: ComptimeDestructureDeclaration[],
+    places: DestructurePlaces
+  ): void {
+    if (elements.length !== statement.targets.length)
+      this.error(
+        statement,
+        `分割代入の数が合いません（${statement.targets.length} 個ですが、値は ${elements.length} 個です）。`
+      );
+    for (const [index, target] of statement.targets.entries()) {
+      const element = elements[index];
+      const { declaration } = target;
+      if (declaration) {
+        const type = declaration.type && this.compileType(declaration.type);
+        const operand = this.compile(element, type);
+        const value = type ? this.coerce(operand, type, element) : operand;
+        const stored = value.known ? value : known(value.type, this.evaluateAtCompileTime(value), element);
+        declarations.push({ declaration, value: stored });
+      } else {
+        const destination = target.target as Expression;
+        if (destination.kind === 'identifier' && isDiscardName(destination)) {
+          this.evaluateAtCompileTime(this.compile(element));
+        } else {
+          const store = this.destructureElementStore(destination, element, places.get(destination)!, true);
+          this.evaluateAtCompileTime(runtime(VOID, (frame) => void store(frame), element));
+        }
+      }
+    }
+  }
+
+  private comptimeDestructureElements(statement: Destructure): Expression[] {
+    const compiled = this.compile(statement.value);
+    const value = compiled.known
+      ? compiled
+      : known(compiled.type, this.evaluateAtCompileTime(compiled), statement.value);
+    const { type } = value;
     const fields = type.kind === 'struct' && type.isTuple ? this.structFields(type, statement) : undefined;
     const count = statement.targets.length;
     const length = type.kind === 'array' ? type.length : fields && BigInt(fields.length);
     if (length === undefined) this.error(statement, `${typeName(type)} 型の値は、分割して代入できません。`);
     if (length !== BigInt(count))
       this.error(statement, `分割代入の数が合いません（${count} 個ですが、値は ${length} 個です）。`);
-    for (const [index, target] of statement.targets.entries()) {
-      const declaration = target.declaration;
+    return statement.targets.map((target, index) => {
       const elementType = type.kind === 'array' ? type.child : fields![index].type;
-      const element = this.elementOf(value, index, elementType, type.kind === 'array', statement);
-      if (!declaration) {
-        const destination = target.target as Expression;
-        if (destination.kind === 'identifier' && isDiscardName(destination)) continue;
-        this.destructureElementStore(destination, { ...target, kind: 'compiled', expression: element }, true);
-        continue;
-      }
-      const declared = declaration.type ? this.compileType(declaration.type) : undefined;
-      this.declareComptimeLocal(
-        declaration,
-        declaration.isConst,
-        declared ? this.coerce(element, declared, target) : element
-      );
-    }
-    return { exec: () => {}, noreturn: false };
-  }
-
-  // code-gauge-allow functionCognitiveComplexity -- Each target is processed in source order so later operands can read earlier stores.
-  private comptimeDestructureLiteral(
-    statement: Extract<Statement, { kind: 'destructure' }>,
-    elements: readonly Expression[]
-  ): Stmt {
-    if (elements.length !== statement.targets.length)
-      this.error(
-        statement,
-        `分割代入の数が合いません（${statement.targets.length} 個ですが、値は ${elements.length} 個です）。`
-      );
-    const declarations: {
-      declaration: NonNullable<(typeof statement.targets)[number]['declaration']>;
-      value: TExpr;
-    }[] = [];
-    const result = this.comptimeValue(() => {
-      for (const [index, target] of statement.targets.entries()) {
-        const element = elements[index];
-        const { declaration } = target;
-        if (declaration) {
-          const type = declaration.type && this.compileType(declaration.type);
-          const operand = this.compile(element, type);
-          const value = type ? this.coerce(operand, type, element) : operand;
-          const stored = value.known ? value : known(value.type, this.evaluateAtCompileTime(value), element);
-          declarations.push({ declaration, value: stored });
-        } else {
-          const destination = target.target as Expression;
-          if (destination.kind === 'identifier' && isDiscardName(destination)) {
-            this.evaluateAtCompileTime(this.compile(element));
-            continue;
-          }
-          const store = this.destructureElementStore(destination, element, true);
-          this.evaluateAtCompileTime(runtime(VOID, (frame) => void store(frame), element));
-        }
-      }
-      return known(VOID, undefined, statement);
-    }, statement);
-    if (result.type.kind !== 'noreturn')
-      for (const { declaration, value } of declarations)
-        this.declareComptimeLocal(declaration, declaration.isConst, value);
-    return this.valueStmt(result);
+      return {
+        ...target,
+        kind: 'compiled',
+        expression: this.elementOf(value, index, elementType, type.kind === 'array', target),
+      };
+    });
   }
 
   /** A local that the compiler holds: a constant's known value, or the cell of a `comptime var`. */
@@ -846,11 +864,27 @@ export abstract class StatementCompiler extends CallCompiler {
 
   // code-gauge-allow functionNcss -- Keeps aggregate target analysis and generated assignment order together.
   // code-gauge-allow functionCognitiveComplexity -- Keeps aggregate target analysis and generated assignment order together.
-  private destructure(statement: Extract<Statement, { kind: 'destructure' }>): Stmt {
+  private destructure(statement: Destructure, places?: DestructurePlaces): Stmt {
     if (statement.isComptime) return this.tracedComptimeDestructure(statement);
-    const sequential = this.sequentialDestructure(statement);
+    if (!places) {
+      const prepared = this.prepareDestructurePlaces(statement);
+      if (prepared.kind === 'terminal') {
+        const { eval: evaluate } = prepared.value;
+        return { exec: this.simple(this.stepRow(statement), false, (frame) => void evaluate(frame)), noreturn: true };
+      }
+      const { places, addresses, conditionalExit } = prepared;
+      const lower = (): Stmt => this.destructure(statement, places);
+      const continuation = conditionalExit ? this.underRuntimeCondition(lower) : lower();
+      return addresses.length > 0
+        ? {
+            ...continuation,
+            exec: (frame) => this.executeDestructure(frame, addresses, () => continuation.exec(frame)),
+          }
+        : continuation;
+    }
+    const sequential = this.sequentialDestructure(statement, places);
     if (sequential) return sequential;
-    const forwarded = this.forwardDestructureResult(statement);
+    const forwarded = this.forwardDestructureResult(statement, places);
     if (forwarded) return this.valueStmt(forwarded);
     const value = this.compile(statement.value);
     const type = value.type;
@@ -880,7 +914,11 @@ export abstract class StatementCompiler extends CallCompiler {
       }
       const destination = target.target as Expression;
       if (destination.kind === 'identifier' && isDiscardName(destination)) return () => {};
-      return this.destructureElementStore(destination, { ...target, kind: 'compiled', expression: elementExpression });
+      return this.destructureElementStore(
+        destination,
+        { ...target, kind: 'compiled', expression: elementExpression },
+        places.get(destination)!
+      );
     });
     const evaluate = value.eval;
     const row = this.stepRow(statement);
@@ -897,7 +935,64 @@ export abstract class StatementCompiler extends CallCompiler {
     };
   }
 
-  private forwardDestructureResult(statement: Extract<Statement, { kind: 'destructure' }>): TExpr | undefined {
+  private prepareDestructurePlaces(statement: Destructure): DestructurePreparation {
+    const places = new Map<Expression, AssignmentPlace>();
+    const addresses: DestructureAddress[] = [];
+    let conditionalExit = false;
+    for (const { target } of statement.targets) {
+      if (!target || (target.kind === 'identifier' && isDiscardName(target))) continue;
+      const prepared = this.assignablePlace(target, conditionalExit);
+      if (prepared.kind === 'terminal') {
+        return {
+          kind: 'terminal',
+          value: this.completeWithTerminalOperand(
+            statement,
+            addresses.map(({ address }) => address),
+            prepared.value
+          ),
+        };
+      }
+      conditionalExit = prepared.conditionalExit;
+      const { place, type } = prepared;
+      if (place.comptimeVar && !this.readsComptimeVarLive()) {
+        const address = place.address?.();
+        const fixed = address && staticResultOf(address);
+        if (address && !address.known && fixed?.value instanceof Pointer) {
+          addresses.push({ address });
+          prepared.place = { ...place, address: () => known(address.type, fixed.value, target) };
+        }
+      } else {
+        const addressType = place.pointerType ?? pointerTo(type, place.isConst);
+        const slot = this.localSlot();
+        addresses.push({ address: runtime(addressType, place.locate, target), slot });
+        prepared.place = {
+          ...place,
+          locate: (frame) => frame.slots[slot] as Pointer,
+          address: () => runtime(addressType, (frame) => frame.slots[slot], target),
+        };
+      }
+      places.set(target, prepared);
+    }
+    return { kind: 'places', places, addresses, conditionalExit };
+  }
+
+  private executeDestructure<T>(frame: Frame, addresses: readonly DestructureAddress[], run: () => T): T {
+    const mark = frame.temporaries.length;
+    try {
+      for (const { address, slot } of addresses) {
+        const pointer = address.eval(frame);
+        if (slot === undefined) continue;
+        frame.slots[slot] = pointer;
+        frame.temporaries.push({ value: pointer, type: address.type });
+      }
+      return run();
+    } finally {
+      for (const { slot } of addresses) if (slot !== undefined) frame.slots[slot] = UNASSIGNED;
+      frame.temporaries.length = mark;
+    }
+  }
+
+  private forwardDestructureResult(statement: Destructure, places: DestructurePlaces): TExpr | undefined {
     if (statement.targets.some((target) => target.declaration)) return undefined;
     const payloads: Expression[] = [];
     const results = destructureLeaves(statement.value, payloads, () => this.spendCompilation());
@@ -911,7 +1006,7 @@ export abstract class StatementCompiler extends CallCompiler {
       for (const payload of payloads) {
         this.destructurePayloads.set(payload, (value) =>
           this.destructureResultValue(
-            this.destructure({ ...statement, value: { ...value.span, kind: 'compiled', expression: value } }),
+            this.destructure({ ...statement, value: { ...value.span, kind: 'compiled', expression: value } }, places),
             value.span
           )
         );
@@ -920,7 +1015,7 @@ export abstract class StatementCompiler extends CallCompiler {
         const compileResult = (): TExpr => {
           this.destructureResults.delete(result);
           try {
-            return this.destructureResultValue(this.destructure({ ...statement, value: result }), result);
+            return this.destructureResultValue(this.destructure({ ...statement, value: result }, places), result);
           } finally {
             this.destructureResults.set(result, compileResult);
           }
@@ -947,7 +1042,7 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Prepares all initializer scopes before publishing sequential declarations.
-  private sequentialDestructure(statement: Extract<Statement, { kind: 'destructure' }>): Stmt | undefined {
+  private sequentialDestructure(statement: Destructure, places: DestructurePlaces): Stmt | undefined {
     const value = unwrapParens(statement.value);
     if (value.kind !== 'arrayInit' || value.type) return undefined;
     if (value.elements.length !== statement.targets.length) {
@@ -968,7 +1063,7 @@ export abstract class StatementCompiler extends CallCompiler {
         const discarded = this.compile(element).eval;
         return { store: (frame: Frame): void => void discarded(frame) };
       }
-      return { store: this.destructureElementStore(destination, element) };
+      return { store: this.destructureElementStore(destination, element, places.get(destination)!) };
     });
     const stores = prepared.map((item) => item.store ?? this.destructureDeclaration(item.target!, item.element!));
     return {
@@ -979,12 +1074,18 @@ export abstract class StatementCompiler extends CallCompiler {
     };
   }
 
-  private destructureElementStore(target: Expression, element: Expression, comptimeOnly = false): Exec {
+  private destructureElementStore(
+    target: Expression,
+    element: Expression,
+    place: AssignmentPlace,
+    comptimeOnly = false
+  ): Exec {
     const { exec } = this.assignment(
       { ...element, kind: 'assign', operator: '=', targets: [target], value: element },
       element,
       false,
-      comptimeOnly
+      comptimeOnly,
+      place
     );
     return (frame) => void exec(frame);
   }
@@ -1015,11 +1116,13 @@ export abstract class StatementCompiler extends CallCompiler {
     );
   }
 
-  private assignablePlace(target: Expression): {
-    place: NonNullable<TExpr['place']>;
-    type: Type;
-  } {
-    const expression = this.compileLocation(target);
+  private assignablePlace(target: Expression, afterConditionalExit = false): AssignmentTarget {
+    const from = this.fn?.instance.slotCount ?? 0;
+    const { result: expression, conditionalExit } = this.collectOperandExits(
+      () => this.compileLocation(target),
+      afterConditionalExit
+    );
+    if (expression.type.kind === 'noreturn') return { kind: 'terminal', value: expression };
     const place = expression.place;
     if (!place) return this.error(target, 'この式には代入できません。');
     if (place.isConst) {
@@ -1028,7 +1131,7 @@ export abstract class StatementCompiler extends CallCompiler {
         expression.local ? `定数「${expression.local.name}」には代入できません。` : '定数には代入できません。'
       );
     }
-    return { place, type: expression.type };
+    return { kind: 'place', place, type: expression.type, from, conditionalExit };
   }
 
   private deferStatement(statement: Extract<Statement, { kind: 'defer' }>): Stmt {
@@ -1166,7 +1269,13 @@ export abstract class StatementCompiler extends CallCompiler {
 
   // code-gauge-allow functionNcss -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
   // code-gauge-allow functionCognitiveComplexity -- Target analysis, compile-time ownership, and emitted stores share the same place.
-  private assignment(expression: ExpressionOf<'assign'>, span: Span, trace = true, comptimeOnly = false): Stmt {
+  private assignment(
+    expression: ExpressionOf<'assign'>,
+    span: Span,
+    trace = true,
+    comptimeOnly = false,
+    prepared?: AssignmentPlace
+  ): Stmt {
     const row = trace ? this.stepRow(span) : undefined;
     if (expression.targets.length !== 1) return this.error(expression, '書き方に誤りがあります。');
     const [target] = expression.targets;
@@ -1182,9 +1291,14 @@ export abstract class StatementCompiler extends CallCompiler {
         noreturn: value.type.kind === 'noreturn',
       };
     }
-    const from = this.fn?.instance.slotCount ?? 0;
-    const { result, conditionalExit } = this.collectOperandExits(() => this.assignablePlace(target));
-    const { place, type } = result;
+    const result = prepared ?? this.assignablePlace(target);
+    if (result.kind === 'terminal') {
+      return {
+        exec: this.simple(row, false, (frame) => void result.value.eval(frame)),
+        noreturn: true,
+      };
+    }
+    const { place, type, from, conditionalExit } = result;
     const owner = place.comptimeVar;
     if (comptimeOnly && !owner) this.error(target, 'comptime の分割代入で代入できるのは、comptime var か _ だけです。');
     if (owner) {
