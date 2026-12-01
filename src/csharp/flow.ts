@@ -1166,15 +1166,21 @@ function labelsWithin(statement: BoundStatement): Set<object> {
   const found = new Set<object>();
   const visit = (node: unknown): void => {
     if (Array.isArray(node)) for (const item of node) visit(item);
-    else if (node && typeof node === 'object' && Object.getPrototypeOf(node) === Object.prototype) {
-      const { kind } = node as { kind?: string };
-      if (kind === 'lambda') return;
-      if (kind === 'labeled') found.add((node as Extract<BoundStatement, { kind: 'labeled' }>).label);
-      if (kind === 'switch' && 'sections' in node)
-        for (const section of (node as { sections: object[] }).sections) found.add(section);
+    else if (isBoundNode(node) && node.kind !== 'lambda') {
+      addTargets(node, found);
       for (const value of Object.values(node)) visit(value);
     }
   };
   visit(statement);
   return found;
+}
+
+function isBoundNode(node: unknown): node is { kind?: string } {
+  return node !== null && typeof node === 'object' && Object.getPrototypeOf(node) === Object.prototype;
+}
+
+function addTargets(node: { kind?: string }, found: Set<object>): void {
+  if (node.kind === 'labeled') found.add((node as Extract<BoundStatement, { kind: 'labeled' }>).label);
+  if (node.kind === 'switch' && 'sections' in node)
+    for (const section of (node as { sections: object[] }).sections) found.add(section);
 }
