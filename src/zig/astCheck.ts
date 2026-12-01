@@ -106,6 +106,7 @@ interface DeferScope {
 /** A function's body, which `return` and `try` need. */
 interface FunctionScope {
   kind: 'function';
+  inBody: boolean;
   parent: Scope | undefined;
 }
 
@@ -303,7 +304,7 @@ class AstChecker {
   /** Checks the body of a test or a `comptime` declaration, which AstGen checks as it checks a function's. */
   private checkBody(check: () => void, isFunction = false): void {
     const outer = this.scope;
-    if (isFunction) this.scope = { kind: 'function', parent: outer };
+    if (isFunction) this.scope = { kind: 'function', inBody: true, parent: outer };
     this.functionDepth++;
     try {
       this.withBlock(check);
@@ -346,8 +347,8 @@ class AstChecker {
 
   private checkFunction(fn: FunctionDeclaration): void {
     const outer = this.scope;
-    this.scope = { kind: 'function', parent: outer };
-    const params: BlockScope = { kind: 'block', locals: new Map(), parent: this.scope };
+    const functionScope: FunctionScope = { kind: 'function', inBody: false, parent: outer };
+    const params: BlockScope = { kind: 'block', locals: new Map(), parent: functionScope };
     this.functionDepth++;
     try {
       // Each parameter is in scope for the types of the later ones and the return type.
@@ -359,6 +360,7 @@ class AstChecker {
       }
       for (const attribute of [fn.alignment, fn.addressSpace]) if (attribute) this.expression(attribute, 'value');
       this.typeExpression(fn.returnType);
+      functionScope.inBody = true;
       this.blockStatements(fn.body.statements, true);
       this.checkUsed(params);
     } catch (error) {
@@ -843,7 +845,7 @@ class AstChecker {
   }
 
   private builtinCall(expression: Extract<Expression, { kind: 'builtinCall' }>): void {
-    if (expression.name === '@src' && !this.inFunction()) this.error(expression, '@src は関数の中でだけ使えます。');
+    if (expression.name === '@src' && !this.inFunction(true)) this.error(expression, '@src は関数の中でだけ使えます。');
     if (expression.name === '@branchHint') {
       if (!this.hintable) this.error(expression, '@branchHint は、関数か条件の分岐の最初の文に書いてください。');
       // The hint uses up its place, so another hint in the same statement is not first.
@@ -1048,10 +1050,10 @@ class AstChecker {
     }
   }
 
-  private inFunction(): boolean {
+  private inFunction(requireBody = false): boolean {
     for (let scope = this.scope; scope; scope = scope.parent) {
       this.budget.spend();
-      if (scope.kind === 'function') return true;
+      if (scope.kind === 'function') return !requireBody || scope.inBody;
       if (scope.kind === 'namespace') return false;
     }
     return false;

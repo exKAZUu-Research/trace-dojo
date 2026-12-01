@@ -2420,6 +2420,8 @@ export abstract class StatementCompiler extends CallCompiler {
     if (!fact) this.error(expression.condition, 'inline while の条件が、コンパイルのときに決まりません。');
     if (captures && capturedType) {
       if (fact.value === NULL) return { matches: false };
+      if (type.kind === 'pointer' && expression.capture?.byPointer)
+        return this.error(expression.capture, 'ポインタで受け取る while の条件には、optional 型が必要です。');
       return {
         matches: true,
         binding: this.knownWhileCapture(expression.capture, capturedType, optionalPayload(fact.value), operand),
