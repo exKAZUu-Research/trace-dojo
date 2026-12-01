@@ -9563,7 +9563,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   });
 });
 
-// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program; threads run in a fixed order.
+// The cooperative scheduler can complete the rendezvous when the caller waits on that channel.
 test.each([
   ['the rendezvous channel', '', { kind: 'executed', stdout: 'sent\n7\n' }],
   ['the start channel', 'ready.recv().unwrap();', { kind: 'compileError', diagnostics: [{ row: 6 }] }],
