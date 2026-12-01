@@ -1144,7 +1144,7 @@ export abstract class StatementBinder extends PatternBinder {
           `反復子ブロックを伴うメソッド '${name}' が '${displayType(returnType)}' を返すには 'async' でなければなりません`
         );
       // An async method's return type that no async method has is reported as such (CS1983) instead.
-      else if (returnType.kind !== 'error' && !method.isAsync) {
+      else if (returnType.kind !== 'error' && (!method.isAsync || this.asyncShapeOf(returnType))) {
         this.error(
           at,
           'CS1624',
