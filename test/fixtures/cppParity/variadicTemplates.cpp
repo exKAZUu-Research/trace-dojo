@@ -15,6 +15,22 @@ template <class T, int... N> T halfSum() { return (T(N) + ... + T(0)) / 2; }
 template <class... Ts> std::vector<int> toVector(Ts... xs) { return {static_cast<int>(xs)...}; }
 template <class... Ts> void each(Ts... xs) { ((std::cout << "[" << xs << "]"), ...); std::cout << "\n"; }
 template <class... Ts> struct Holder { static const int size = sizeof...(Ts); };
+template <int... N>
+int pick() {
+  return 1;
+}
+template <>
+int pick<1, 2>() {
+  return 2;
+}
+template <class... T>
+int none(T...) {
+  return 1;
+}
+template <>
+int none<>() {
+  return 3;
+}
 int main() {
   std::cout << sum(1, 2, 3) << " " << sum(1.5, 2) << " " << sumFrom(1, 2) << "\n";
   printAll(1, " and ", 2.5, std::string("!"));
@@ -29,4 +45,5 @@ int main() {
   std::cout << "\n";
   each(1, "x", 2.5);
   std::cout << Holder<int, char, double>::size << "\n";
+  std::cout << pick<1, 2>() << pick<1>() << none() << none(1) << "\n";
 }

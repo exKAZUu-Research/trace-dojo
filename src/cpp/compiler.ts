@@ -2806,6 +2806,15 @@ export class Compiler extends CoroutineCompiler {
     );
   }
 
+  /** Whether every function template of a name has a type parameter pack, which a specialization cannot bind. */
+  allFunctionTemplatesTakeTypePacks(name: string, owner: ClassInfo | undefined): boolean {
+    return this.functionTemplates(name, owner).every((fn) =>
+      (fn.templatePattern as FunctionTemplateInfo).parameters.some(
+        (parameter) => parameter.isPack && parameter.kind === 'type'
+      )
+    );
+  }
+
   functionTemplateNamed(name: string, owner: ClassInfo | undefined, row: number): FunctionTemplateInfo {
     const [pattern] = this.functionTemplates(name, owner);
     if (!pattern) return this.error(row, `${name} は関数テンプレートではありません。`);

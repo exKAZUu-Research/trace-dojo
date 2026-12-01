@@ -367,8 +367,11 @@ export function declareFunctionTemplate(
   const name = compiler.plainName(nameNode);
   if (parameters.length === 0 || nameNode.type === 'template_function') {
     const pattern = compiler.functionTemplateNamed(name, owner, nameNode.row);
-    // A specialization's arguments are matched against an instance's without binding a pack's elements.
-    if (pattern.parameters.some((parameter) => parameter.isPack))
+    // A specialization's arguments are matched against an instance's without binding a type pack's elements; an
+    // empty argument list (`va<>`) and value packs bind.
+    const explicit = nameNode.type === 'template_function' ? fieldOf(nameNode, 'arguments') : undefined;
+    const isEmptyList = explicit !== undefined && !explicit.children.some((child) => child.isNamed);
+    if (!isEmptyList && compiler.allFunctionTemplatesTakeTypePacks(name, owner))
       return compiler.unsupported(node.row, `可変長の関数テンプレート ${name} の明示的特殊化`);
     pattern.specializations.push(node);
     return;
