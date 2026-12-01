@@ -184,7 +184,7 @@ export abstract class ConversionBinder extends LookupBinder {
     const preferred = preferCheckedForms(candidates);
     const sourceType = this.mostSpecificSource(
       preferred.map((candidate) => candidate.from),
-      source
+      expression
     );
     const targetType = this.mostSpecificTarget(
       preferred.map((candidate) => candidate.to),
@@ -215,14 +215,16 @@ export abstract class ConversionBinder extends LookupBinder {
     const names = isExplicit ? ['op_Implicit', 'op_Explicit'] : ['op_Implicit'];
     if (isExplicit && this.checkedContext) names.push('op_CheckedExplicit');
     const operators = owners.flatMap((owner) => names.flatMap((name) => this.lookupOperators(owner, name)));
+    // An explicit conversion also takes an operator whose source the value's type encompasses, or whose target
+    // encompasses the target, by a standard implicit conversion the other way (§10.5.5), not any explicit one.
     const fromFits = (from: Type): boolean =>
       sameType(source, from) ||
       this.standardImplicitOf(expression, from) !== undefined ||
-      (isExplicit && this.conversions.explicit(source, from) !== undefined);
+      (isExplicit && this.conversions.implicit(from, source) !== undefined);
     const toFits = (to: Type): boolean =>
       sameType(to, target) ||
       this.conversions.implicit(to, target) !== undefined ||
-      (isExplicit && this.conversions.explicit(to, target) !== undefined);
+      (isExplicit && this.conversions.implicit(target, to) !== undefined);
     const candidates: UserConversion[] = [];
     for (const { method, owner } of operators) {
       const substitution = substitutionOf(owner);
@@ -246,9 +248,11 @@ export abstract class ConversionBinder extends LookupBinder {
    * The most specific source type of the operators (C# spec §10.5.5): the source itself if one takes it; else the most
    * encompassed of those that encompass it; else, as only an explicit conversion has, the most encompassing of all.
    */
-  private mostSpecificSource(types: Type[], source: Type): Type | undefined {
+  private mostSpecificSource(types: Type[], expression: BoundExpression): Type | undefined {
+    const source = expression.type;
     if (types.some((type) => sameType(type, source))) return source;
-    const encompassing = types.filter((type) => this.conversions.implicit(source, type) !== undefined);
+    // A constant's own conversions count, as a non-negative long constant's to ulong does.
+    const encompassing = types.filter((type) => this.standardImplicitOf(expression, type) !== undefined);
     return encompassing.length > 0 ? this.mostEncompassed(encompassing) : this.mostEncompassing(types);
   }
 
