@@ -215,6 +215,7 @@ export class SignatureInstance {
     };
     if (t.kind === 'dyn' && t.objectLifetime === 'static' && actual.kind === 'opaque') {
       edge(this.staticRegion(), actual.region);
+      this.bindDynTrait(t.trait, actual);
       return;
     }
     // An `impl Trait + 'static` result names no lifetime of the inputs, so it borrows from none of them.
@@ -255,9 +256,9 @@ export class SignatureInstance {
     // A trait object holds its trait's arguments as part of its type, so every lifetime they name binds it, unlike an
     // `impl Trait`'s, which may shrink to the result's (`namedOutliving`).
     const named = boundLifetimes(trait).filter((name): name is string => name !== undefined && name !== "'_");
-    // The named lifetimes only outlive the result, which an invariant edge would make them equal to (and so `'static`
-    // for a `dyn` whose object lifetime is the default).
-    for (const name of named) for (const region of regionsOf(actual)) this.outlives(this.lifetime(name), region);
+    // They outlive the object's borrows, which last while it is used, not its object lifetime, which may be `'static`.
+    const regions = actual.kind === 'opaque' && actual.borrows ? [actual.borrows] : regionsOf(actual);
+    for (const name of named) for (const region of regions) this.outlives(this.lifetime(name), region);
   }
 
   /**

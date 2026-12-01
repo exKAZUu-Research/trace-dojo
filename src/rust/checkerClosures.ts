@@ -4,10 +4,11 @@ import { forEachDirect, patternBindingParts } from './astWalk';
 import type { Checker } from './checker';
 import { checkParamPatterns } from './checkerPatterns';
 import { neverCompletes } from './divergence';
+import { dropImplTypes } from './dropGlue';
 import { compileError } from './items';
 import { type CaptureMode, captureProjections, projectedBindings } from './loanCaptures';
 import { receiverReborrow } from './receiverReborrow';
-import { dropImplTypes, typeAfter } from './regions';
+import { typeAfter } from './regions';
 import type { TraitSolver } from './traits';
 import {
   callableSignature,

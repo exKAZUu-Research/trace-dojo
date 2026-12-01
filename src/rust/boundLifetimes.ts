@@ -17,3 +17,8 @@ export function lifetimeNames(type: Type): (string | undefined)[] {
   if (t.kind === 'dyn' && t.lifetime) own.push(t.lifetime);
   return [...own, ...childTypes(t).flatMap((child) => lifetimeNames(child))];
 }
+
+/** Whether a bound names a lifetime of its own (`dyn Fn(&'b i32)`), whose borrows a trait object then holds. */
+export function namesBoundLifetime(bound: TraitRef): boolean {
+  return boundLifetimes(bound).some((name) => name !== undefined && name !== "'_");
+}

@@ -14,13 +14,14 @@ import {
   sameKnown,
   writeKnownField,
 } from './constLint';
+import { dropImplTypes } from './dropGlue';
 import { normalize } from './infer';
 import { compileError } from './items';
 import { LoanBuilder } from './loanBuilder';
 import { captureStoragePlaces } from './loanCaptures';
 import type { LoanError } from './loanGraph';
 import { receiverReborrow } from './receiverReborrow';
-import { dropImplTypes, typeAfter } from './regions';
+import { typeAfter } from './regions';
 import type { TraitSolver } from './traits';
 import { type AdtDef, resolve, shallow, substitute as substituteType, type Type } from './types';
 

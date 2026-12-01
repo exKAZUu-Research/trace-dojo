@@ -5,6 +5,7 @@ import type { Block, Condition, Expr, FormatArgs, Pattern, Span, Stmt } from './
 import { patternBindingParts, patternBindings } from './astWalk';
 import { checkAnnotatedParams, type ClosureSummary, relateSummaryCall, summarizeClosure } from './closureSummaries';
 import { isPlaceExpr } from './compilerCommon';
+import { dropImplTypes, dropSlots, hasDropGlue } from './dropGlue';
 import { normalize } from './infer';
 import {
   type HiddenPart,
@@ -44,12 +45,9 @@ import { isMutableReference, reborrowedIteratorLayout, reborrowsIterator } from 
 import {
   derefLayout,
   derefSteps,
-  dropImplTypes,
-  dropSlots,
   elementLayout,
   fieldIndex,
   fieldLayout,
-  hasDropGlue,
   isNone,
   type Layout,
   layoutOf,
@@ -153,8 +151,11 @@ export class LoanBuilder {
     fn: { params: Pattern[]; body: Block; ret: Type; end: Span; signature: SignatureNames },
     check: LoanCheck
   ): void {
-    const dropImpls = dropImplTypes(solver.program.impls);
-    const builder = new LoanBuilder(annotations, solver, context, { ...check, summaries: new Map(), dropImpls });
+    const builder = new LoanBuilder(annotations, solver, context, {
+      ...check,
+      summaries: new Map(),
+      dropImpls: dropImplTypes(solver.program.impls),
+    });
     const params = fn.params.map((pattern) => ({ pattern, type: pattern.ty }));
     builder.build(params, fn.body, fn.ret, fn.end, fn.signature);
   }

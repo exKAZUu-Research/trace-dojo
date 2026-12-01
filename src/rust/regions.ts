@@ -1,14 +1,6 @@
+import { namesBoundLifetime } from './boundLifetimes';
 import { normalize } from './infer';
-import {
-  type AdtDef,
-  childTypes,
-  type ClosureType,
-  type DerefKind,
-  type ImplDef,
-  shallow,
-  type Type,
-  type TypeParam,
-} from './types';
+import { type AdtDef, childTypes, type ClosureType, type DerefKind, shallow, type Type, type TypeParam } from './types';
 
 /** A region: the points where the borrows of a reference (or of a lifetime parameter) must stay valid. */
 export type RVar = number;
@@ -33,6 +25,11 @@ export type Layout =
       referenceObject?: boolean;
       /** A trait object whose lifetime is neither written nor a reference's (`Arc<dyn Job>` in a closure's type). */
       unwrittenObject?: boolean;
+      /**
+       * A trait object's borrows of what its trait names (`dyn Fn(&'b i32)`), apart from its object lifetime, which may
+       * be `'static`: they last while the value is used, which keeps `'b` alive no longer than that.
+       */
+      borrows?: RVar;
     }
   | { kind: 'none' };
 
@@ -86,6 +83,7 @@ export function layoutOf(
         object: true,
         referenceObject: t.objectLifetime === 'reference',
         unwrittenObject: t.objectLifetime === undefined && t.lifetime === undefined,
+        ...(namesBoundLifetime(t.trait) && { borrows: fresh() }),
       };
     }
     case 'param':
@@ -154,110 +152,6 @@ export function isNone(layout: Layout): boolean {
 }
 
 /**
- * The parts of a value whose drop uses what they borrow: an `impl Trait`, a `dyn` in a `Box`, and what runs a `Drop`
- * impl of the program (`dropImpls`), itself or in a field.
- */
-export function dropSlots(type: Type, dropImpls: ReadonlySet<AdtDef>, proj: string[] = []): string[][] {
-  const t = normalize(shallow(type));
-  const slots = (part: Type, at: string[] = []): string[][] => dropSlots(part, dropImpls, at);
-  if (t.kind === 'tuple') return t.elems.flatMap((elem, index) => slots(elem, [...proj, String(index)]));
-  if (t.kind === 'array' && t.len > 0 && slots(t.elem).length > 0) return [proj];
-  // An `impl Trait` value may have drop glue, so rustc counts its drop as a use of what it borrows.
-  if (t.kind === 'opaque') return [proj];
-  if (t.kind === 'closure') return valueCaptures(t.closure).some((part) => slots(part).length > 0) ? [proj] : [];
-  if (t.kind !== 'adt') return [];
-  if (t.def.builtin === 'Box') {
-    const target = normalize(shallow(t.args[0]));
-    return target.kind === 'dyn' ? [proj] : slots(target, [...proj, '#']);
-  }
-  const runsDrop = t.def.builtin ? GUARDS.has(t.def.builtin) : runsDropImpl(t, dropImpls, new Set());
-  return runsDrop || t.args.some((arg) => slots(arg).length > 0) ? [proj] : [];
-}
-
-/** The types of what a closure owns: the variables (or their parts) it captures by value. */
-function valueCaptures(closure: ClosureType): Type[] {
-  return (closure.captures ?? []).filter(({ mode }) => mode === 'value').map(({ type }) => type);
-}
-
-/** Whether dropping a program's ADT runs a `Drop` impl of the program: its own or one its fields hold, however deep. */
-function runsDropImpl(t: Type & { kind: 'adt' }, dropImpls: ReadonlySet<AdtDef>, visited: Set<AdtDef>): boolean {
-  if (dropImpls.has(t.def)) return true;
-  if (visited.has(t.def)) return false;
-  visited.add(t.def);
-  return t.def.variants.some((variant) => variant.fields.some(({ type }) => holdsDropImpl(type, dropImpls, visited)));
-}
-
-/** Whether a field's type holds a value that runs a `Drop` impl of the program, through std's types (`Vec<D>`). */
-function holdsDropImpl(type: Type, dropImpls: ReadonlySet<AdtDef>, visited: Set<AdtDef>): boolean {
-  const t = normalize(shallow(type));
-  if (t.kind === 'ref') return false;
-  if (t.kind === 'adt' && !t.def.builtin) return runsDropImpl(t, dropImpls, visited);
-  if (t.kind === 'adt' && GUARDS.has(t.def.builtin!)) return true;
-  return childTypes(t).some((child) => holdsDropImpl(child, dropImpls, visited));
-}
-
-/** The types a program's `Drop` impls are for. */
-export function dropImplTypes(impls: readonly ImplDef[]): Set<AdtDef> {
-  const types = new Set<AdtDef>();
-  for (const impl of impls) {
-    const self = shallow(impl.selfType);
-    if (impl.trait?.trait.builtin === 'Drop' && self.kind === 'adt') types.add(self.def);
-  }
-  return types;
-}
-
-/**
- * Whether a value of a type owns something its drop frees or has a `Drop` impl (`dropImpls`), so that rustc drops it
- * with a `Drop` terminator.
- */
-export function hasDropGlue(type: Type, dropImpls: ReadonlySet<AdtDef>, visited = new Set<AdtDef>()): boolean {
-  const t = normalize(shallow(type));
-  if (t.kind === 'dyn' || t.kind === 'opaque') return true;
-  const inner = (part: Type): boolean => hasDropGlue(part, dropImpls, visited);
-  if (t.kind === 'tuple' || t.kind === 'array') return childTypes(t).some(inner);
-  if (t.kind === 'closure') return valueCaptures(t.closure).some(inner);
-  if (t.kind !== 'adt') return false;
-  if (OWNING.has(t.def.builtin ?? '') || dropImpls.has(t.def)) return true;
-  if (t.args.some(inner)) return true;
-  // Only a program's type can hold itself through its fields; std's (`Option<Option<String>>`) are walked each time.
-  if (t.def.builtin || visited.has(t.def)) return false;
-  visited.add(t.def);
-  return t.def.variants.some((variant) => variant.fields.some((field) => inner(field.type)));
-}
-
-/**
- * std's types whose `Drop` uses what they hold: the guards, which give back the borrow of their cell or lock, a
- * channel's ends, which free the values still in the channel, and a `BufWriter`, which flushes into its writer.
- */
-const GUARDS = new Set([
-  'Ref',
-  'RefMut',
-  'MutexGuard',
-  'RwLockReadGuard',
-  'RwLockWriteGuard',
-  'Sender',
-  'SyncSender',
-  'Receiver',
-  'BufWriter',
-]);
-
-const OWNING = new Set([
-  ...GUARDS,
-  'String',
-  'Vec',
-  'HashMap',
-  'HashSet',
-  'BTreeMap',
-  'BTreeSet',
-  'VecDeque',
-  'BinaryHeap',
-  'Box',
-  'Rc',
-  'Arc',
-  'Weak',
-]);
-
-/**
  * The regions of a layout. `borrowed` leaves out a trait object's lifetime that is neither written nor a reference's
  * (`Arc<dyn Job>` inside a closure's `&Arc<dyn Job>`), which may be `'static` itself, so a parameter does not borrow
  * it; a written one (`dyn Fn() + 'a`) is borrowed. `structured` leaves out those of closures, type parameters and
@@ -281,8 +175,9 @@ export function regionsOf(layout: Layout, selection: 'all' | 'borrowed' | 'struc
       return inner(layout.elem);
     }
     case 'opaque': {
-      if (selection === 'structured' || elided || (selection === 'borrowed' && layout.unwrittenObject)) return [];
-      return [layout.region];
+      if (selection === 'structured' || elided) return [];
+      const borrows = layout.borrows ? [layout.borrows] : [];
+      return selection === 'borrowed' && layout.unwrittenObject ? borrows : [layout.region, ...borrows];
     }
     case 'none': {
       return [];
@@ -337,12 +232,22 @@ export function relate(outlives: Outlives, sup: Layout, sub: Layout, invariant =
     relate(outlives, sup.elem, sub.elem, invariant);
     return;
   }
-  if (sup.kind === 'opaque' && sub.kind === 'opaque') {
-    both(sup.region, sub.region);
-    return;
-  }
-  // The shapes differ (a coercion, or a type the layouts do not follow): any borrow may flow anywhere.
-  for (const a of regionsOf(sup)) for (const b of regionsOf(sub)) both(a, b);
+  const pairs =
+    sup.kind === 'opaque' && sub.kind === 'opaque'
+      ? opaqueRegionPairs(sup, sub)
+      : // The shapes differ (a coercion, or a type the layouts do not follow): any borrow may flow anywhere.
+        regionsOf(sup).flatMap((a) => regionsOf(sub).map((b): [RVar, RVar] => [a, b]));
+  for (const [a, b] of pairs) both(a, b);
+}
+
+/** The regions of two opaque layouts that stand for each other: their own, and a trait object's borrows. */
+function opaqueRegionPairs(
+  sup: Extract<Layout, { kind: 'opaque' }>,
+  sub: Extract<Layout, { kind: 'opaque' }>
+): [RVar, RVar][] {
+  const pairs: [RVar, RVar][] = [[sup.region, sub.region]];
+  if (sup.borrows !== undefined && sub.borrows !== undefined) pairs.push([sup.borrows, sub.borrows]);
+  return pairs;
 }
 
 function relateAdt(outlives: Outlives, sup: AdtLayout, sub: AdtLayout, invariant: boolean): void {
