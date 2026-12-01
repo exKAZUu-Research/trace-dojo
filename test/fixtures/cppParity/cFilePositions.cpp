@@ -20,4 +20,13 @@ int main() {
   printf("%s", fgets(buffer, sizeof buffer, in));
   printf("%d %d %d\n", FOPEN_MAX, (int)sizeof buffer, EOF);
   fclose(in);
+  FILE* log = fopen("log.txt", "w");
+  fputs("héllo\n", log);
+  long written = ftell(log);
+  fclose(log);
+  log = fopen("log.txt", "a");
+  long start = ftell(log);
+  fprintf(log, "%d\n", 42);
+  printf("%ld %ld %ld %d\n", written, start, ftell(log), feof(log));
+  fclose(log);
 }

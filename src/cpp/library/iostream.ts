@@ -3,7 +3,7 @@ import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import { type FileHandle, FileSystemError } from '../../interpreter/programIo';
 import { byteArray, byteAt } from '../bytes';
 import { scalarValue } from '../conversions';
-import { CppRuntimeError } from '../errors';
+import { CppRuntimeError, unsupportedMessage } from '../errors';
 import type { Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
 import { utf8 } from '../literals';
@@ -117,7 +117,10 @@ export class StreamValue extends Store {
   private encoded: { source: string; bytes: Uint8Array } | undefined;
   /** Where reading continues in the buffer. */
   position = 0;
-  /** Where writing continues in the buffer, overwriting what is there, as `basic_stringbuf`'s put area does. */
+  /**
+   * Where writing continues in the buffer, overwriting what is there, as `basic_stringbuf`'s put area does, or the
+   * byte offset in the file a file stream writes to.
+   */
   writePosition = 0;
   state: number = IO_STATE.goodbit;
   /** The number of characters the last unformatted input extracted (`gcount()`). */
@@ -129,6 +132,11 @@ export class StreamValue extends Store {
   file: FileHandle | undefined;
   /** Whether a file stream has a file open. */
   isOpen = false;
+  /**
+   * Whether a file stream open both to read and to write has read or written, since it reads the file as it was
+   * when opened and writes it through a separate position, so it may do only one of them.
+   */
+  private fileDirection: 'read' | 'write' | undefined;
   private readonly decoder = new TextDecoder();
 
   constructor(
@@ -163,6 +171,8 @@ export class StreamValue extends Store {
         });
       this.startWith(reads ? utf8(files.readFile(path)) : '');
       this.position = 0;
+      this.writePosition = appends ? utf8(files.readFile(path)).length : 0;
+      this.fileDirection = undefined;
       this.isOpen = true;
       this.state = IO_STATE.goodbit;
     } catch (error) {
@@ -211,7 +221,18 @@ export class StreamValue extends Store {
   }
 
   get buffer(): string {
+    this.useFileFor('read');
     return this.content.bytes;
+  }
+
+  private useFileFor(direction: 'read' | 'write'): void {
+    if (!this.file || !(this.mode & OPEN_MODE.in)) return;
+    if (this.fileDirection !== undefined && this.fileDirection !== direction)
+      throw new CppRuntimeError(
+        'custom',
+        unsupportedMessage('読み書き両用で開いたファイルを、読み込みと書き込みの両方に使うこと')
+      );
+    this.fileDirection = direction;
   }
 
   /** The buffer as an array, encoded once per content so that repeated `scanf` calls cost only what they read. */
@@ -268,7 +289,9 @@ export class StreamValue extends Store {
         this.state |= IO_STATE.badbit;
         return;
       }
+      this.useFileFor('write');
       this.file.write(this.decoder.decode(byteArray(bytes), { stream: true }));
+      this.writePosition += bytes.length;
     } else {
       frame.runtime.write(this.target, bytes);
     }
