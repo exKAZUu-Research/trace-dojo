@@ -57,6 +57,7 @@ export class DartObject {
 export interface NativeState {
   values(): Iterable<Value>;
   roots?(): Iterable<Value>;
+  weakEntries?(): Iterable<readonly [DartObject, Value]>;
   [key: string]: unknown;
 }
 

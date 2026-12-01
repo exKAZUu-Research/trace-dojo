@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { challengeBases } from '../../src/problems/challenge/definitions';
-import { javaChallengeDefinitions } from '../../src/problems/javaChallenges/definitions';
-import { instantiateJavaChallenge } from '../../src/problems/javaChallenges/instantiate';
+import { challengeBases } from '../../src/problems/catalog/java/definitions';
 import { practiceDefinitions } from '../../src/problems/practice/definitions';
 import { problemIdToProgram } from '../../src/problems/problemData';
 import { browserEngines, openBrowserInterpreterPage } from '../helpers/browserInterpreterSession';
@@ -19,6 +17,26 @@ describe.each(browserEngines)('%s', (engine) => {
 
     const session = await openBrowserInterpreterPage('test/helpers/browserProblemPage.ts', 'runProblemJobs', engine);
     try {
+      for (const format of ['fillInBlank', 'bugFix'] as const) {
+        const offer = {
+          status: 'generate' as const,
+          format,
+          courseId: 'tuBeginner1',
+          lectureIndex: 0,
+          ticket: 'browser-test',
+          predecessor: 0,
+          candidates: [challengeBases[0].id],
+          seed: 'browser-seed',
+        };
+        const exercise = await session.page.evaluate((request) => globalThis.generateProblem(request), offer);
+        expect(exercise?.snapshot.displayProgram).not.toEqual(challengeBases[0].java);
+        const model = await nodeRunner.executeProgram('java', challengeBases[0].java);
+        expect(model).toMatchObject({
+          kind: 'executed',
+          finalBoard: exercise?.snapshot.finalBoard,
+          finalTurtles: exercise?.snapshot.finalTurtles,
+        });
+      }
       for (let start = 0; start < jobs.length; start += JOBS_PER_MESSAGE) {
         const actual = await session.page.evaluate(
           (chunk) => globalThis.runProblemJobs(chunk),
@@ -47,12 +65,5 @@ function productJobs(): ProblemJob[] {
       seed,
     }))
   );
-  const sources = new Set(
-    Object.entries(javaChallengeDefinitions).flatMap(([id, definition]) => [
-      definition.correctProgram,
-      instantiateJavaChallenge(id, definition.problemFormat).displayProgram,
-    ])
-  );
-  for (const source of sources) jobs.push({ kind: 'execute', source });
   return jobs;
 }

@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'vitest';
 
 import { fillBlanks } from '../../src/problems/fillInBlank/blanks';
-import { fillInBlankProblemDefinitions } from '../../src/problems/fillInBlank/definitions';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import type { InstantiatedProblem } from '../../src/problems/instantiateTemplate';
-import { instantiateProblem, nodeRunner } from '../helpers/nodeProblems';
+import { blankPrograms as fillInBlankProblemDefinitions } from '../fixtures/blankPrograms';
+import { instantiateProblem } from '../helpers/blankProblem';
+import { nodeRunner } from '../helpers/nodeProblems';
 
 const catalogIds = Object.keys(fillInBlankProblemDefinitions);
 
