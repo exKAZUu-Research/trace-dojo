@@ -24,7 +24,7 @@ export function parseRust(source: string, budget: ExecutionBudget): Crate {
       if (mode === 'probe') return probeSyntax(text, convert, () => budget.spend());
       return reparseTokens(text, convert);
     };
-    return new Converter(source, reparseMacro).convertCrate(root);
+    return new Converter(source, reparseMacro, false, budget).convertCrate(root);
   });
 }
 

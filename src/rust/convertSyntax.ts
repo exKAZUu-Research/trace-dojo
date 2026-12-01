@@ -2,6 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import { eastAsianWidth } from 'get-east-asian-width';
 
 import { CompileError } from '../interpreter/diagnostics';
+import type { ExecutionBudget } from '../interpreter/limits';
 import type { Attributes, Block, Expr, Item, PathAst, Pattern, Span, TypeAst } from './ast';
 import { AttributeReader } from './convertAttributes';
 
@@ -36,7 +37,8 @@ export abstract class SyntaxConverter {
     source: string,
     protected readonly reparse: Reparse,
     /** Whether the source is the standard library's declarations, which may leave out bodies and values. */
-    protected readonly isStd = false
+    protected readonly isStd = false,
+    protected readonly budget?: ExecutionBudget
   ) {
     for (const [row, line] of source.split('\n').entries()) {
       if (/[\t\u0080-\uFFFF]/.test(line)) this.columns.set(row, measureColumns(line));

@@ -3,7 +3,8 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import type { Expr } from './ast';
 import { isComment } from './convertSyntax';
 import { writtenName } from './macroHygiene';
-import { isStringLiteral, spacedBeforeParen } from './macroRules';
+import { isStringLiteral } from './macroRules';
+import { spacedBeforeParen } from './macroStringify';
 
 /**
  * The text `stringify!` gives tokens: with one space where spaces or newlines separate them and `joinsAfter` keeps

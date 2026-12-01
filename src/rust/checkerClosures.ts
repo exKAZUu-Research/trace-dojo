@@ -103,7 +103,7 @@ function analyzeCaptures(
 ): void {
   closure.span = expr.span;
   const analyze = (): boolean => {
-    const { isSettled, ...captureInfo } = closureKindOf(fn, expr.body, c.annotations, c.solver);
+    const { isSettled, ...captureInfo } = closureKindOf(fn, expr, c.annotations, c.solver);
     fn.closureKind = captureInfo.kind;
     Object.assign(closure, captureInfo);
     if (futureState) updateFutureState(c, fn, expr, closure, futureState);
@@ -152,19 +152,22 @@ export function closureSignature(c: Checker, type: Type): { params: Type[]; ret:
  */
 function closureKindOf(
   fn: FnContext,
-  body: Expr,
+  expr: Extract<Expr, { kind: 'closure' }>,
   annotations: Annotations,
   solver: TraitSolver
 ): Pick<ClosureType, 'kind' | 'movedAt' | 'captures'> & { isSettled: boolean } {
   const uses = new CaptureUses(new Set(fn.captures), annotations, solver);
-  uses.visit(body, true);
+  uses.visit(expr.body, true);
   fn.movedCaptures = [...uses.moved];
-  const modeOf = (place: Expr, binding?: LocalVar): CaptureMode => (fn.isMove ? 'value' : uses.modeOf(place, binding));
   const ownership = { isCopy: uses.isCopy, dropImpls: dropImplTypes(solver.program.impls) };
   fn.projectedCaptures = new Map(
     fn.captures.map((local) => {
-      const fallback = fn.isMove || uses.moved.has(local) ? 'value' : uses.mutated.has(local) ? 'mut' : 'ref';
-      return [local, captureProjections(annotations, body, local, modeOf, fallback, ownership)];
+      const ownsInput = expr.isAsync === 'fn' && local.owner === fn.parent;
+      const byValue = fn.isMove || ownsInput;
+      const modeOf = (place: Expr, binding?: LocalVar): CaptureMode =>
+        byValue ? 'value' : uses.modeOf(place, binding);
+      const fallback = byValue || uses.moved.has(local) ? 'value' : uses.mutated.has(local) ? 'mut' : 'ref';
+      return [local, captureProjections(annotations, expr.body, local, modeOf, fallback, ownership)];
     })
   );
   const captures = [...fn.projectedCaptures.values()].flat();

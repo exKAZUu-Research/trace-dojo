@@ -1,7 +1,9 @@
 import type { Node, Tree } from '@willbooster/web-tree-sitter';
 
+import type { ExecutionBudget } from '../interpreter/limits';
 import type { Span } from './ast';
 import { type Token, type TokenPlace, tokenText } from './macroRules';
+import { chargeTokens } from './macroStringify';
 
 /**
  * A macro's expansion as reparsed: its text starts at `base`, `places` tells where its tokens are in the program, and
@@ -14,7 +16,8 @@ interface Expansion {
 }
 
 /** The text of an expansion's tokens, and where those written in the program are in it. */
-export function expansionText(tokens: Token[]): { code: string; places: TokenPlace[] } {
+export function expansionText(tokens: Token[], budget?: ExecutionBudget): { code: string; places: TokenPlace[] } {
+  chargeTokens(tokens, budget);
   const places: TokenPlace[] = [];
   return { code: tokenText(tokens, false, places), places };
 }

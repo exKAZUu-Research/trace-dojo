@@ -1,5 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import type { ExecutionBudget } from '../interpreter/limits';
 import type { Span } from './ast';
 import { INNER_ATTRIBUTE_PLACE, innerDocText, rejectAttributeDocComments } from './convertAttributes';
 import { hygienic, isFormatMacro, leafText, opensClosure } from './macroHygiene';
@@ -13,8 +14,8 @@ import {
   itemEnd,
   matchLiteral,
   mergedLifetime,
-  PATH_BODY_MARK,
 } from './macroItems';
+import { chargeTokens, stringified } from './macroStringify';
 
 /**
  * A token of a macro's input or rules: a single token, or a group in delimiters with the tokens inside. `spaced` tells
@@ -239,6 +240,14 @@ const STOPS: Record<string, ReadonlySet<string>> = {
   meta: new Set([',', ';']),
 };
 
+interface ExpansionContext {
+  name: string;
+  expansion: number;
+  lookup: (name: string) => MacroRule[] | undefined;
+  check: CheckFragment;
+  budget?: ExecutionBudget;
+}
+
 /**
  * Expands an invocation with the first rule whose matcher matches its tokens, giving the tokens of the result; the
  * rule's own variables take the number of the expansion in the program.
@@ -246,15 +255,12 @@ const STOPS: Record<string, ReadonlySet<string>> = {
 export function expand(
   rules: MacroRule[],
   input: Token[],
-  name: string,
-  expansion: number,
-  lookup: (name: string) => MacroRule[] | undefined,
-  check: CheckFragment
+  { name, expansion, lookup, check, budget }: ExpansionContext
 ): Token[] {
   for (const rule of rules) {
     const bindings = new Map<string, Binding>();
     if (matchParts(rule.matcher, input, 0, bindings, check) === input.length) {
-      const output = transcribe(rule.transcriber, bindings);
+      const output = transcribe(rule.transcriber, bindings, budget);
       if (output.some((token, index) => leafText(token) === '#' && leafText(output[index + 1]) === '!')) {
         throw new MacroError(INNER_ATTRIBUTE_PLACE);
       }
@@ -458,9 +464,10 @@ function closureParamsEnd(tokens: Token[], index: number): number {
   return tokens.length;
 }
 
-function transcribe(parts: Part[], bindings: Map<string, Binding>): Token[] {
+function transcribe(parts: Part[], bindings: Map<string, Binding>, budget?: ExecutionBudget): Token[] {
   const out: Token[] = [];
   for (const part of parts) {
+    budget?.spend(part.kind === 'token' ? 1 + part.token.text.length : 1);
     switch (part.kind) {
       case 'token': {
         out.push({ ...part.token, fromRule: true });
@@ -468,28 +475,26 @@ function transcribe(parts: Part[], bindings: Map<string, Binding>): Token[] {
       }
       case 'group': {
         const { open, close, spaced, closeSpaced } = part;
-        out.push({ kind: 'group', open, close, tokens: transcribe(part.parts, bindings), spaced, closeSpaced });
+        out.push({ kind: 'group', open, close, tokens: transcribe(part.parts, bindings, budget), spaced, closeSpaced });
         break;
       }
       case 'var': {
-        out.push(...transcribeVar(part.name, bindings));
+        for (const token of transcribeVar(part.name, bindings, budget)) out.push(token);
         break;
       }
       case 'rep': {
-        out.push(...transcribeRepetition(part, bindings));
+        for (const token of transcribeRepetition(part, bindings, budget)) out.push(token);
         break;
       }
     }
   }
-  return stringified(
-    out.flatMap((token, index) =>
-      bareLiteral(token, out[index + 1])
-        ? token.tokens
-        : barePath(token, out[index + 1])
-          ? barePathTokens(token, out[index + 1])
-          : [token]
-    )
-  );
+  return stringified(out.flatMap(ungroupFragment), budget);
+}
+
+function ungroupFragment(token: Token, index: number, tokens: Token[]): Token[] {
+  const next = tokens[index + 1];
+  if (bareLiteral(token, next)) return token.tokens;
+  return barePath(token, next) ? barePathTokens(token, next) : [token];
 }
 
 /**
@@ -503,7 +508,11 @@ function bareLiteral(token: Token, next: Token | undefined): token is Token & { 
   return leafText(next) !== '.' && leafText(next) !== '?';
 }
 
-function transcribeRepetition(part: Part & { kind: 'rep' }, bindings: Map<string, Binding>): Token[] {
+function transcribeRepetition(
+  part: Part & { kind: 'rep' },
+  bindings: Map<string, Binding>,
+  budget?: ExecutionBudget
+): Token[] {
   const names = variablesIn(part.parts).filter((name) => bindings.get(name)?.kind === 'rep');
   if (names.length === 0) throw new MacroError('マクロの繰り返しの中に、繰り返す変数がありません。');
   const counts = names.map((name) => (bindings.get(name) as Binding & { kind: 'rep' }).rounds.length);
@@ -512,13 +521,14 @@ function transcribeRepetition(part: Part & { kind: 'rep' }, bindings: Map<string
   }
   const rounds: Token[][] = [];
   for (let round = 0; round < counts[0]; round++) {
+    budget?.spend(1 + bindings.size + (part.separator?.length ?? 0));
     const scope = new Map(bindings);
     for (const name of names) {
       for (const [inner, binding] of (bindings.get(name) as Binding & { kind: 'rep' }).rounds[round]) {
         scope.set(inner, binding);
       }
     }
-    rounds.push(transcribe(part.parts, scope));
+    rounds.push(transcribe(part.parts, scope, budget));
   }
   return joinRounds(rounds, part.separator);
 }
@@ -535,92 +545,12 @@ function joinRounds(rounds: Token[][], separator: string | undefined): Token[] {
   });
 }
 
-/**
- * Replaces each `stringify!(...)` in a transcription with the string literal of its tokens as written, so that an
- * `expr` variable shows without the parentheses its expansion keeps it in.
- */
-function stringified(tokens: Token[]): Token[] {
-  const out: Token[] = [];
-  for (let index = 0; index < tokens.length; index++) {
-    const token = tokens[index];
-    const bang = tokens[index + 1];
-    const args = tokens[index + 2];
-    if (
-      token.kind !== 'leaf' ||
-      token.text !== 'stringify' ||
-      bang?.kind !== 'leaf' ||
-      bang.text !== '!' ||
-      args?.kind !== 'group'
-    ) {
-      out.push(token);
-      continue;
-    }
-    // A `std::` or `core::` before the macro's name goes with it.
-    const path =
-      out.at(-1)?.kind === 'leaf' &&
-      (out.at(-1) as Token & { kind: 'leaf' }).text === '::' &&
-      ['std', 'core'].includes((out.at(-2) as { text?: string } | undefined)?.text ?? '');
-    const first = path ? (out.splice(-2)[0] as Token) : token;
-    const text = writtenText(args.tokens)
-      .replaceAll('\\', String.raw`\\`)
-      .replaceAll('"', String.raw`\"`);
-    out.push({ kind: 'leaf', text: `"${text}"`, type: 'string_literal', spaced: first.spaced });
-    index += 2;
-  }
-  return out;
-}
-
-/**
- * The text of tokens as `stringify!` gives it: with the spaces the source has between them where `spacedAfter` keeps
- * them, and none inside `( )` and `[ ]`, as rustc prints tokens.
- */
-function writtenText(tokens: Token[], top = true, tight = false): string {
-  return tokens
-    .filter((token) => token.kind !== 'leaf' || token.text !== PATH_BODY_MARK)
-    .map((token, index, shown) => {
-      const glued = (index === 0 && tight) || !spacedAfter(shown[index - 1], token);
-      const space = (index > 0 || !top) && token.spaced && !glued ? ' ' : '';
-      return `${space}${token.kind === 'leaf' ? token.text : groupText(token, top && index === 0, tight && index === 0)}`;
-    })
-    .join('');
-}
-
-/** A group's text: its brackets and what is in them, which a variable's invisible group shows bare. */
-function groupText(group: Token & { kind: 'group' }, first: boolean, tight: boolean): string {
-  const bracket = group.open === '(' || group.open === '[';
-  const inner = writtenText(group.tokens, group.invisible ? first : false, bracket || tight);
-  if (group.invisible) return inner;
-  return `${group.open}${inner}${group.closeSpaced && inner && !bracket ? ' ' : ''}${group.close}`;
-}
-
-/**
- * Whether rustc's token printing keeps a space that the source has between two tokens: not before `,` and `;`, not
- * around `.`, and not before the `(` of a name other than a keyword.
- */
-export function spacedAfter(previous: Token | undefined, token: Token): boolean {
-  if (leafText(previous) === '.') return false;
-  if (token.kind === 'leaf') return token.text !== ',' && token.text !== ';' && token.text !== '.';
-  if (token.open !== '(' || previous?.kind !== 'leaf') return true;
-  return spacedBeforeParen(previous.text);
-}
-
-/** Whether rustc's token printing keeps a source space between a token and a `(` after it. */
-export function spacedBeforeParen(previous: string): boolean {
-  return !/^[\p{L}_]/u.test(previous) || SPACED_BEFORE_PARENS.has(previous);
-}
-
-/** The keywords after which rustc keeps a space before `(`: all of edition 2024's but `fn`, `pub` and `Self`. */
-const SPACED_BEFORE_PARENS = new Set(
-  '_ abstract as async await become box break const continue crate do dyn else enum extern false final for gen if impl in let loop macro match mod move mut override priv ref return self static struct super trait true try type typeof unsafe unsized use virtual where while yield'.split(
-    ' '
-  )
-);
-
-function transcribeVar(name: string, bindings: Map<string, Binding>): Token[] {
+function transcribeVar(name: string, bindings: Map<string, Binding>, budget?: ExecutionBudget): Token[] {
   if (name === 'crate') return [{ kind: 'leaf', text: 'crate', type: 'crate' }];
   const binding = bindings.get(name);
   if (!binding) return [{ kind: 'leaf', text: `$${name}`, type: 'metavariable' }];
   if (binding.kind === 'rep') throw new MacroError(`マクロの変数 $${name} は、$( ... ) の中で使ってください。`);
+  chargeTokens(binding.tokens, budget);
   // An expression is one operand where it lands, as rustc keeps it one node: `$x * 2` of `1 + 1` is 4.
   if (binding.fragment === 'expr' || binding.fragment === 'expr_2021') {
     return [{ kind: 'group', open: '(', close: ')', tokens: binding.tokens, invisible: true }];

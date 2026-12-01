@@ -26,7 +26,7 @@ const FAT_POINTER: Layout = { size: 16, align: 8, niche: { size: 8, available: 1
 /** `RawVec`'s capacity is at most `isize::MAX`, which leaves the values above it as a niche of `Vec` and `String`. */
 const CAPACITY_NICHE: Niche = { size: 8, available: 2n ** 63n };
 
-const POINTER_BUILTINS = new Set(['Box', 'Rc', 'Arc', 'Weak']);
+const POINTER_BUILTINS = new Set(['Box', 'Rc', 'Arc', 'Weak', 'ConstPtr', 'MutPtr']);
 
 const COLLECTION_LAYOUTS: Partial<Record<string, Layout>> = {
   String: { size: 24, align: 8, niche: CAPACITY_NICHE },
@@ -117,7 +117,8 @@ export function holdsArgsBehindPointer(builtin: string): boolean {
 function builtinLayout(builtin: string | undefined, args: Type[]): Layout | undefined {
   const collection = COLLECTION_LAYOUTS[builtin as string];
   if (collection) return collection;
-  if (POINTER_BUILTINS.has(builtin as string)) return pointerTo(args[0]);
+  if (POINTER_BUILTINS.has(builtin as string))
+    return pointerTo(args[0], builtin === 'ConstPtr' || builtin === 'MutPtr');
   // A `Cell` is its value without the value's niche, a `RefCell` its borrow count (an `isize`) and then the value,
   // whose niche it hides too.
   if (builtin === 'Cell' || builtin === 'RefCell') {
@@ -147,10 +148,12 @@ function scalar(size: number): Layout {
   return { size, align: size };
 }
 
-/** A reference or a `Box`: a pointer that is never null, with a length or a vtable after it for unsized targets. */
-function pointerTo(target: Type): Layout {
+function pointerTo(target: Type, nullable = false): Layout {
   const t = normalize(shallow(target));
-  return t.kind === 'str' || t.kind === 'slice' || t.kind === 'dyn' ? FAT_POINTER : POINTER;
+  // Dynamic metadata is a non-null vtable even when a raw pointer's data address is null.
+  if (t.kind === 'dyn') return FAT_POINTER;
+  const layout = t.kind === 'str' || t.kind === 'slice' ? FAT_POINTER : POINTER;
+  return nullable ? { size: layout.size, align: layout.align } : layout;
 }
 
 function adtLayout(def: AdtDef, args: Type[]): Layout {

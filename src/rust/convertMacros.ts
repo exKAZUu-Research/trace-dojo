@@ -134,14 +134,14 @@ export abstract class MacroConverter extends PatternConverter {
     let expansion: ReturnType<typeof expansionText>;
     try {
       expansion = expansionText(
-        expand(
-          rules,
-          tree ? tokensOf(tree, (token) => this.span(token)) : [],
+        expand(rules, tree ? tokensOf(tree, (token) => this.span(token)) : [], {
           name,
-          ++this.macros.expansions,
-          (called) => this.unqualifiedMacro(called),
-          (fragment, tokens) => checkFragment(this.reparse, fragment, tokens)
-        )
+          expansion: ++this.macros.expansions,
+          lookup: (called) => this.unqualifiedMacro(called),
+          check: (fragment, tokens) => checkFragment(this.reparse, fragment, tokens),
+          budget: this.budget,
+        }),
+        this.budget
       );
     } catch (error) {
       if (error instanceof MacroError) syntaxError(span, error.message);
