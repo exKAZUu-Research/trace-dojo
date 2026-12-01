@@ -4592,6 +4592,35 @@ test('struct literals retain result locations while stored tuples coerce to arra
   });
 });
 
+test('numeric reads in compile-time functions can index arrays and determine types', () => {
+  const source = `const std = @import("std");
+fn choose() u8 {
+    comptime var index = 0;
+    index += 1;
+    const values = [_]u8{2, 4};
+    return values[index];
+}
+fn Shape() type {
+    comptime var length: u16 = 2;
+    length += 1;
+    const small: u8 = length;
+    return [small]u8;
+}
+fn half() f32 {
+    comptime var value = 3;
+    value += 1;
+    const exact: comptime_float = value;
+    const result: f32 = exact;
+    return result / 2;
+}
+const selected = choose();
+const fraction = half();
+pub fn main() void {
+    std.debug.print("{d} {d} {d} {d}", .{selected, comptime choose(), @typeInfo(Shape()).array.len, fraction});
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '4 4 3 2' });
+});
+
 test('known floats coerce exactly to narrower floats and integral destinations', () => {
   const source = `const std=@import("std");const k:f64=0.25;fn f(x:f32)f32{return x;}pub fn main()void{const a:f64=0.5;const b:f32=a;const c:f64=3;const d:i32=c;var x:f16=k;x+=1;std.debug.print("{d} {d} {} {d} {d}",.{b,f(a),d,x,@as(f32,@as(f128,0.125))});}`;
   expect(executeProgram('zig', source)).toMatchObject({

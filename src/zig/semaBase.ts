@@ -1200,23 +1200,25 @@ export abstract class SemaBase implements SemaApi {
         return this.coerceToInt(expression, to, span);
       }
       case 'comptime_int': {
-        if (from.kind === 'int' && expression.known) return known(to, expression.value, span);
-        if (from.kind === 'comptime_float' && expression.known) {
-          const value = expression.value as BigFloat;
-          if (!isIntegral(value)) this.error(span, fractional(value, to));
-          return known(to, truncateToBigInt(value), span);
-        }
+        if (!expression.known && !this.readsComptimeVarLive()) return undefined;
+        if (from.kind === 'int') return { ...expression, type: to };
+        if (from.kind === 'comptime_float')
+          return this.derived(expression, to, (value) => {
+            const float = value as BigFloat;
+            if (!isIntegral(float)) this.error(span, fractional(float, to));
+            return truncateToBigInt(float);
+          });
         return undefined;
       }
       case 'float': {
         return this.coerceToFloat(expression, to, span);
       }
       case 'comptime_float': {
-        if (from.kind === 'comptime_int' && expression.known) {
-          return known(to, asBigFloat(floatFromBigInt(expression.value as bigint, 128)), span);
-        }
-        if (from.kind === 'float' && expression.known)
-          return known(to, roundTo(asBigFloat(expression.value as AnyFloat), 128), span);
+        if (!expression.known && !this.readsComptimeVarLive()) return undefined;
+        if (from.kind === 'comptime_int' || from.kind === 'int')
+          return this.derived(expression, to, (value) => asBigFloat(floatFromBigInt(value as bigint, 128)));
+        if (from.kind === 'float')
+          return this.derived(expression, to, (value) => roundTo(asBigFloat(value as AnyFloat), 128));
         return undefined;
       }
       case 'optional': {
@@ -1290,59 +1292,49 @@ export abstract class SemaBase implements SemaApi {
     }
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Checks each rule of Zig's type coercion or container analysis in turn.
   private coerceToInt(expression: TExpr, to: IntType, span: Span): TExpr | undefined {
     const from = expression.type;
-    if (from.kind === 'comptime_int' || (from.kind === 'int' && expression.known)) {
-      if (!expression.known && this.context.comptimeDepth > 0) return this.checkedComptimeInt(expression, to);
-      if (!expression.known) return undefined;
-      const value = expression.value as bigint;
-      if (!fitsInt(value, to)) this.error(span, `${typeName(to)} 型では、整数 ${value} を表せません。`);
-      return known(to, value, span);
-    }
-    if (from.kind === 'int' && intWidens(from, to)) return { ...expression, type: to };
-    if (from.kind === 'int' && this.context.comptimeDepth > 0) return this.checkedComptimeInt(expression, to);
-    if (from.kind === 'int') return undefined;
-    if ((from.kind === 'comptime_float' || from.kind === 'float') && expression.known) {
-      const value = asBigFloat(expression.value as AnyFloat);
-      if (!isIntegral(value)) this.error(span, fractional(value, to));
-      const integer = truncateToBigInt(value);
+    if (from.kind === 'int' && intWidens(from, to) && !expression.known) return { ...expression, type: to };
+    if (!expression.known && !this.readsComptimeVarLive()) return undefined;
+    const check = (integer: bigint): bigint => {
       if (!fitsInt(integer, to)) this.error(span, `${typeName(to)} 型では、整数 ${integer} を表せません。`);
-      return known(to, integer, span);
+      return integer;
+    };
+    if (from.kind === 'comptime_int' || from.kind === 'int')
+      return this.derived(expression, to, (value) => check(value as bigint));
+    if (from.kind === 'comptime_float' || from.kind === 'float') {
+      return this.derived(expression, to, (value) => {
+        const float = asBigFloat(value as AnyFloat);
+        if (!isIntegral(float)) this.error(span, fractional(float, to));
+        return check(truncateToBigInt(float));
+      });
     }
     return undefined;
-  }
-
-  /**
-   * An integer that code the compiler runs reads as it runs, such as a `comptime var` in a `comptime` block's loop,
-   * which Zig knows at every step: whether it fits the type is checked when the code runs.
-   */
-  private checkedComptimeInt(expression: TExpr, to: IntType): TExpr {
-    return this.derived(expression, to, (value) =>
-      fitsInt(value as bigint, to) ? value : panic(`${typeName(to)} cannot represent integer value ${value as bigint}`)
-    );
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Checks each rule of Zig's type coercion or container analysis in turn.
   private coerceToFloat(expression: TExpr, to: Extract<Type, { kind: 'float' }>, span: Span): TExpr | undefined {
     const from = expression.type;
-    if (from.kind === 'comptime_float' && expression.known) {
-      return known(to, floatOf(expression.value as BigFloat, to.bits), span);
+    const canCheckValue = expression.known || this.readsComptimeVarLive();
+    if (from.kind === 'comptime_float' && canCheckValue)
+      return this.derived(expression, to, (value) => floatOf(value as BigFloat, to.bits));
+    if ((from.kind === 'comptime_int' || from.kind === 'int') && canCheckValue) {
+      return this.derived(expression, to, (value) => {
+        const integer = value as bigint;
+        const converted = floatFromBigInt(integer, to.bits);
+        if (isInfinite(converted) || truncateToBigInt(converted) !== integer)
+          this.error(span, `${typeName(to)} 型では、整数 ${integer} を表せません。`);
+        return converted;
+      });
     }
-    if ((from.kind === 'comptime_int' || from.kind === 'int') && expression.known) {
-      const integer = expression.value as bigint;
-      const converted = floatFromBigInt(integer, to.bits);
-      if (isInfinite(converted) || truncateToBigInt(converted) !== integer) {
-        this.error(span, `${typeName(to)} 型では、整数 ${integer} を表せません。`);
-      }
-      return known(to, converted, span);
-    }
-    if (from.kind === 'float' && expression.known) {
-      const value = asBigFloat(expression.value as AnyFloat);
-      const converted = floatOf(value, to.bits);
-      if (value.kind !== 'nan' && compareFloats(value, converted) !== 0)
-        this.error(span, `${typeName(to)} 型では、浮動小数点数を正確に表せません。`);
-      return known(to, converted, span);
+    if (from.kind === 'float' && canCheckValue) {
+      return this.derived(expression, to, (value) => {
+        const float = asBigFloat(value as AnyFloat);
+        const converted = floatOf(float, to.bits);
+        if (float.kind !== 'nan' && compareFloats(float, converted) !== 0)
+          this.error(span, `${typeName(to)} 型では、浮動小数点数を正確に表せません。`);
+        return converted;
+      });
     }
     if (from.kind === 'float' && from.bits <= to.bits) {
       if (to.bits <= 64) return { ...expression, type: to };
