@@ -1425,10 +1425,14 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   /**
    * The operand a built-in operator takes for an object of a class that the program wrote: the value of its only
-   * implicit conversion function (C++20 [over.built]), or the object itself.
+   * implicit conversion function (C++20 [over.built]), which for a closure without captures converts it to a pointer
+   * to its function (`+[](int a) { ... }`), or the object itself.
    */
   private builtinOperand(expr: Expr): Expr {
     if (expr.type.kind !== 'class' || expr.type.cls.library) return expr;
+    const { cls } = expr.type;
+    const [call] = cls.isLambda && cls.fields.length === 0 ? (cls.methods.get('operator()') ?? []) : [];
+    if (call) return this.convert(expr, pointerTo(functionTypeOf(call)), expr.row);
     const [only, ...others] = conversionFunctions(expr.type.cls).filter((fn) => !fn.isExplicit);
     return only && others.length === 0 ? this.callConversion(expr, only) : expr;
   }

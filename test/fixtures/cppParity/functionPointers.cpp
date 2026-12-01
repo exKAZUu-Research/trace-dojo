@@ -35,4 +35,7 @@ int main() {
   std::cout << (*pa)[2] << sizeof(pa) << "\n";
   UnOp op = twice;
   std::cout << (op == twice) << (op == &square) << (square != op) << (true ? op : square)(5) << (false ? op : &square)(5) << "\n";
+  auto viaPlus = +[](int x) { return x * 3; };
+  UnOp unary = viaPlus;
+  std::cout << viaPlus(4) << (unary == viaPlus) << "\n";
 }
