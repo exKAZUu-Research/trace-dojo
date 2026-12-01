@@ -1067,7 +1067,8 @@ export abstract class StatementCompiler extends CallCompiler {
   private forwardDestructureResult(statement: Destructure, places: DestructurePlaces): TExpr | undefined {
     if (statement.targets.some((target) => target.declaration)) return undefined;
     const payloads: Expression[] = [];
-    const results = resultLocationLeaves(statement.value, () => this.spendCompilation(), { payloads });
+    const partialIfs: ExpressionOf<'if'>[] = [];
+    const results = resultLocationLeaves(statement.value, () => this.spendCompilation(), { payloads, partialIfs });
     if (results.length <= 1 && results[0] === unwrapParens(statement.value)) return undefined;
     if (!results.some((result) => result.kind === 'arrayInit' && !result.type)) return undefined;
     const previous = this.destructureResults;
@@ -1096,6 +1097,9 @@ export abstract class StatementCompiler extends CallCompiler {
           }
         };
         this.destructureResults.set(result, compileResult);
+      }
+      for (const partialIf of partialIfs) {
+        this.destructureResults.set(partialIf, () => this.ifCompiled(partialIf, VOID, false, true).value);
       }
       return this.compile(statement.value, VOID);
     } finally {
@@ -2342,18 +2346,23 @@ export abstract class StatementCompiler extends CallCompiler {
   private ifCompiled(
     expression: ExpressionOf<'if'>,
     resultType: Type | undefined,
-    asStatement: boolean
+    asStatement: boolean,
+    requiresConsequent = false
   ): { stmt: Stmt; value: TExpr } {
     const source = this.compile(expression.condition);
     if (source.type.kind === 'noreturn') return { stmt: this.valueStmt(source), value: source };
     const condition = this.stageControlOperand(source, expression.capture?.byPointer);
     const conditionResult = staticResultOf(condition);
     const kind = conditionKind(condition.type, expression.capture !== undefined);
+    const checkConsequent = (reached: boolean): void => {
+      if (requiresConsequent && !reached) this.error(expression, 'void 型の値は、分割して代入できません。');
+    };
     if (kind === 'bool') {
       const test = this.coerce(condition, BOOL, expression.condition);
       if (expression.capture) this.error(expression.capture, 'bool の条件からは値を受け取れません。');
       if (expression.elseCapture) this.error(expression.elseCapture, 'bool の条件の else では値を受け取れません。');
       const result = staticResultOf(test);
+      checkConsequent(result?.value === true);
       if (result)
         return this.selectedBranch(
           result.value ? expression.consequent : expression.otherwise,
@@ -2376,6 +2385,7 @@ export abstract class StatementCompiler extends CallCompiler {
       const child = nullablePayloadType(condition.type) as Type;
       this.checkMemoryHeader(condition, expression.condition);
       if (expression.elseCapture) this.error(expression.elseCapture, 'optional の条件の else では値を受け取れません。');
+      checkConsequent(conditionResult !== undefined && conditionResult.value !== NULL);
       if (conditionResult) {
         const present = conditionResult.value !== NULL;
         return this.selectedBranch(
@@ -4705,11 +4715,17 @@ function comptimeTraceRow(frame: Frame, trace: ComptimeTraceSite, row: number | 
 function resultLocationLeaves(
   expression: Expression,
   spend: () => void,
-  context: { discard?: boolean; payloads?: Expression[] }
+  context: { discard?: boolean; payloads?: Expression[]; partialIfs?: ExpressionOf<'if'>[] }
 ): Expression[] {
   const value = unwrapParens(expression);
   const leaves = (child: Expression): Expression[] => resultLocationLeaves(child, spend, context);
-  if (value.kind === 'if' && (value.otherwise || context.discard)) return resultOperands(value).flatMap(leaves);
+  if (value.kind === 'if') {
+    if (value.otherwise || context.discard) return resultOperands(value).flatMap(leaves);
+    if (context.partialIfs) {
+      context.partialIfs.push(value);
+      return leaves(value.consequent);
+    }
+  }
   if (value.kind === 'switch') return value.cases.flatMap((each) => leaves(each.body));
   if (value.kind === 'block' && value.label) return breakValues(value, value.label.name, false, spend).flatMap(leaves);
   if (value.kind === 'while' || value.kind === 'for') {
