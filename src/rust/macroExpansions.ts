@@ -63,15 +63,19 @@ export class ExpansionRows {
   }
 
   tokenOrigin(node: Node, at: Span): TokenOrigin {
-    const formatText = this.formatText(node);
-    return formatText === undefined ? at : { ...at, formatText };
+    const origin = this.exactOrigin(node);
+    return origin ? { ...at, fragment: origin.fragment, formatText: origin.formatText } : at;
   }
 
   formatText(node: Node): string | undefined {
+    return this.exactOrigin(node)?.formatText;
+  }
+
+  private exactOrigin(node: Node): TokenOrigin | undefined {
     const expansion = this.expansions.get(node.tree);
     if (!expansion) return undefined;
     const place = placeAt(expansion, node.startIndex);
-    return place?.offset === node.startIndex - expansion.base ? place.at.formatText : undefined;
+    return place?.offset === node.startIndex - expansion.base ? place.at : undefined;
   }
 
   private convertingIn<T>(expansion: Expansion | undefined, convert: (root: Node) => T): (root: Node) => T {

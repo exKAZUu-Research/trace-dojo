@@ -16,6 +16,7 @@ import {
 import { chargeTokens } from './macroStringify';
 
 export interface TokenOrigin extends Span {
+  fragment?: { kind: string };
   /** The literal with hygienic format captures, used only if the resolved macro consumes it as a format string. */
   formatText?: string;
 }
@@ -29,6 +30,7 @@ export type Token =
   | { kind: 'leaf'; text: string; type: string; spaced?: boolean; fromRule?: true; at?: TokenOrigin }
   | {
       kind: 'group';
+      at?: TokenOrigin;
       open: string;
       close: string;
       tokens: Token[];
@@ -142,6 +144,7 @@ function group(leaves: (Token & { kind: 'leaf' })[], start: number, close?: stri
         tokens: mark ? inner.slice(1) : inner,
         spaced: leaf.spaced,
         closeSpaced,
+        at: leaf.at,
         ...mark,
       });
       index = next;
@@ -285,10 +288,10 @@ function matchPart(
   if (token?.kind === 'leaf') context.budget?.spend(token.text.length);
   switch (part.kind) {
     case 'token': {
-      return token?.kind === 'leaf' && token.text === part.token.text ? position + 1 : -1;
+      return token?.kind === 'leaf' && !token.at?.fragment && token.text === part.token.text ? position + 1 : -1;
     }
     case 'group': {
-      if (token?.kind !== 'group' || token.open !== part.open) return -1;
+      if (token?.kind !== 'group' || token.at?.fragment || token.open !== part.open) return -1;
       return matchParts(part.parts, token.tokens, 0, bindings, context) === token.tokens.length ? position + 1 : -1;
     }
     case 'var': {
@@ -323,7 +326,7 @@ function matchRepetition(
     let cursor = position;
     if (rounds.length > 0 && part.separator !== undefined) {
       const separator = tokens[cursor];
-      if (separator?.kind !== 'leaf' || separator.text !== part.separator) break;
+      if (separator?.kind !== 'leaf' || separator.at?.fragment || separator.text !== part.separator) break;
       cursor++;
     }
     const round = new Map<string, Binding>();
@@ -380,8 +383,13 @@ function transcribe(parts: Part[], bindings: Map<string, Binding>, budget?: Exec
 
 function ungroupFragment(token: Token, index: number, tokens: Token[]): Token[] {
   const next = tokens[index + 1];
-  if (bareLiteral(token, next)) return token.tokens;
-  return barePath(token, next) ? barePathTokens(token, next) : [token];
+  const bare = bareLiteral(token, next)
+    ? token.tokens
+    : barePath(token, next)
+      ? barePathTokens(token, next)
+      : undefined;
+  if (!bare) return [token];
+  return token.at?.fragment ? markFragment(bare, token.at.fragment, token.at) : bare;
 }
 
 /**
@@ -438,6 +446,19 @@ function transcribeVar(name: string, bindings: Map<string, Binding>, budget?: Ex
   if (!binding) return [{ kind: 'leaf', text: `$${name}`, type: 'metavariable' }];
   if (binding.kind === 'rep') throw new MacroError(`マクロの変数 $${name} は、$( ... ) の中で使ってください。`);
   chargeTokens(binding.tokens, budget);
+  const first = binding.tokens[0]?.at;
+  const inherited = binding.fragment === 'tt' ? first?.fragment : undefined;
+  const transparent = ['tt', 'ident', 'lifetime'].includes(binding.fragment);
+  if (transparent && !inherited) return binding.tokens;
+  const tokens = fragmentTokens(binding);
+  return first ? markFragment(tokens, { kind: inherited?.kind ?? binding.fragment }, first) : tokens;
+}
+
+function markFragment(tokens: Token[], fragment: { kind: string }, fallback: TokenOrigin): Token[] {
+  return tokens.map((token) => ({ ...token, at: { ...(token.at ?? fallback), fragment } }));
+}
+
+function fragmentTokens(binding: Extract<Binding, { kind: 'one' }>): Token[] {
   // An expression is one operand where it lands, as rustc keeps it one node: `$x * 2` of `1 + 1` is 4.
   if (binding.fragment === 'expr' || binding.fragment === 'expr_2021') {
     return [{ kind: 'group', open: '(', close: ')', tokens: binding.tokens, invisible: true }];
@@ -487,6 +508,7 @@ function tokenPart(token: Token, places: TokenPlace[] | undefined, start: number
     if (token.at) places?.push({ offset: start, at: token.at });
     return token.text;
   }
+  if (token.at?.fragment) places?.push({ offset: start, at: token.at });
   const open = `${token.open}${token.invisible ? (token.path === 'type' ? TYPE_MARK : EXPR_MARK) : ''}`;
   return `${open}${tokenText(token.tokens, true, places, start + open.length)}${token.closeSpaced ? ' ' : ''}${token.close}`;
 }

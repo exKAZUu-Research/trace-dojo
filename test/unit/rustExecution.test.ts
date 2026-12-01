@@ -9319,6 +9319,18 @@ fn main() { let y: P = h(); println!("{} {} {}", f(P::new(1)).len(), y.x, string
   }
 });
 
+test('matching a forwarded Rust macro fragment preserves its captured syntax', () => {
+  const program = `macro_rules! number { (3) => { 0 }; ($n:literal) => { $n }; }
+macro_rules! relay { ($n:literal) => { number!($n) }; }
+macro_rules! pattern { (Some(_)) => { 0 }; ($p:pat) => { 1 }; }
+macro_rules! via_tt { ($whole:tt) => { pattern!($whole) }; }
+macro_rules! pass { ($p:pat) => { via_tt!($p) }; }
+macro_rules! named { (value) => { 4 }; ($i:ident) => { 0 }; }
+macro_rules! name { ($i:ident) => { named!($i) }; }
+fn main() { println!("{} {} {} {} {}", number!(3), relay!(3), pattern!(Some(_)), pass!(Some(_)), name!(value)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 3 0 1 4\n' });
+});
+
 test('keeps macro closure parameters after nested generic types separate from caller variables', () => {
   const program = `macro_rules! add {
     ($value:expr) => {{

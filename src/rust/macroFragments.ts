@@ -1,7 +1,7 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import { leafText, opensClosure, startsOperand } from './macroHygiene';
 import { beginsItem, isAngleOpener, isIdent, isPathStart, itemEnd, matchLiteral, nextAngleDepth } from './macroItems';
-import type { Part, Token } from './macroRules';
+import { MacroError, type Part, type Token } from './macroRules';
 
 /** What may follow each kind of fragment, where rustc ends the fragment. */
 const STOPS: Record<string, ReadonlySet<string>> = {
@@ -33,6 +33,8 @@ export function matchFragment(
   budget?: ExecutionBudget
 ): number {
   const token = tokens[start];
+  const forwarded = matchForwarded(fragment, tokens, start, budget);
+  if (forwarded !== undefined) return forwarded;
   if (fragment === 'literal') return matchLiteral(tokens, start);
   const single = SINGLE_TOKEN_FRAGMENTS[fragment] as ((token: Token) => boolean) | undefined;
   if (single) return token && single(token) ? start + 1 : -1;
@@ -56,14 +58,16 @@ function matchUntilStop(
   budget?: ExecutionBudget
 ): number {
   if (fragment === 'vis') return visEnd(tokens, start);
-  const stops = new Set<string>(STOPS[fragment]);
-  if (following?.kind === 'token') stops.add(following.token.text);
-  if (following?.kind === 'rep' && following.separator) stops.add(following.separator);
+  const stops = fragmentStops(fragment, following);
   const types = fragment === 'ty' || fragment === 'path';
   let depth = 0;
   let end = start;
   while (end < tokens.length && !(depth === 0 && stopsAt(tokens, start, end, stops, types))) {
     budget?.spend(1 + (leafText(tokens[end])?.length ?? 0));
+    if (tokens[end].at?.fragment) {
+      end = forwardedEnd(tokens, end, budget);
+      continue;
+    }
     if (EXPRESSIONS.has(fragment) && opensClosure(tokens, start, end, budget)) {
       end = closureParamsEnd(tokens, end, budget);
       continue;
@@ -76,8 +80,47 @@ function matchUntilStop(
   return end > start ? end : -1;
 }
 
+function fragmentStops(fragment: string, following: Part | undefined): Set<string> {
+  const stops = new Set<string>(STOPS[fragment]);
+  if (following?.kind === 'token') stops.add(following.token.text);
+  if (following?.kind === 'rep' && following.separator) stops.add(following.separator);
+  return stops;
+}
+
+function matchForwarded(
+  fragment: string,
+  tokens: Token[],
+  start: number,
+  budget?: ExecutionBudget
+): number | undefined {
+  const opaque = tokens[start]?.at?.fragment;
+  if (!opaque) return;
+  if (fragment === 'tt' || (fragment === opaque.kind && ['literal', 'block', 'item', 'vis'].includes(fragment)))
+    return forwardedEnd(tokens, start, budget);
+  if (fragment === 'ident' || fragment === 'lifetime') return -1;
+  if (!acceptsForwarded(fragment, opaque.kind))
+    throw new MacroError('異なる種類として受け取り直すマクロの構文片は、この採点環境では使えません。');
+}
+
+function acceptsForwarded(fragment: string, original: string): boolean {
+  if (original === fragment) return true;
+  if (EXPRESSIONS.has(fragment)) return ['expr', 'expr_2021', 'literal', 'block', 'path'].includes(original);
+  if (fragment === 'pat' || fragment === 'pat_param') return ['literal', 'path', 'pat', 'pat_param'].includes(original);
+  return fragment === 'ty' && original === 'path';
+}
+
+function forwardedEnd(tokens: Token[], start: number, budget?: ExecutionBudget): number {
+  const fragment = tokens[start].at!.fragment;
+  let end = start + 1;
+  while (end < tokens.length && tokens[end].at?.fragment === fragment) {
+    budget?.spend();
+    end++;
+  }
+  return end;
+}
+
 function stopsAt(tokens: Token[], start: number, index: number, stops: ReadonlySet<string>, types: boolean): boolean {
-  if (!stops.has(stopText(tokens[index], index > start) ?? '')) return false;
+  if (tokens[index].at?.fragment || !stops.has(stopText(tokens[index], index > start) ?? '')) return false;
   // A type goes on into a bracket group after `&`, `*const` or `dyn` (`&[u8]`), ending only after a complete type.
   return !types || tokens[index].kind !== 'group' || endsType(tokens, index - 1);
 }
