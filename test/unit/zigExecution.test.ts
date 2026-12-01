@@ -2147,6 +2147,24 @@ pub fn main() void { show("abcd", 1, 3); }`;
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'bc|ab' });
 });
 
+test.each([
+  ['[*:0]const u8', 'std.mem.span(p)', '"abc"'],
+  ['[]const u8', "std.mem.sliceTo(p, ':')", '"abc:def"'],
+])('%s conversions preserve the level of null in nested optional results', (type, operation, text) => {
+  const source = `const std = @import("std");
+fn show(p: ??${type}) void {
+    if (${operation}) |inner| {
+        if (inner) |s| std.debug.print("{s}|", .{s}) else std.debug.print("inner null|", .{});
+    } else std.debug.print("outer null|", .{});
+}
+pub fn main() void {
+    show(${text});
+    show(@as(?${type}, null));
+    show(null);
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'abc|inner null|outer null|' });
+});
+
 test('an optional C pointer distinguishes a present null pointer from absence', () => {
   const program = `const std = @import("std");
 noinline fn asOptional(ptr: [*c]u8) ?[*c]u8 { return ptr; }

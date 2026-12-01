@@ -1358,7 +1358,7 @@ export abstract class SemaBase implements SemaApi {
   private coerceToOptional(expression: TExpr, to: Extract<Type, { kind: 'optional' }>, span: Span): TExpr | undefined {
     const from = expression.type;
     if (from.kind === 'null') return known(to, NULL, span);
-    if (from.kind === 'optional' && inMemoryCoercible(from.child, to.child)) return { ...expression, type: to };
+    if (from.kind === 'optional' && inMemoryCoercible(from, to)) return { ...expression, type: to };
     if (from.kind === 'optional' && to.child.kind !== 'optional') return undefined;
     // A null C pointer cannot be the payload of a nonnullable pointer type, so it becomes the optional's null.
     if (

@@ -44,6 +44,7 @@ import {
   isUndefinedMemory,
   NULL,
   optionalPayload,
+  optionalSome,
   type Pointer,
   scalarValuesEqual,
   Slice,
@@ -536,10 +537,14 @@ function elementsUntil(
   return { target, start, length: position - start };
 }
 
-/** A pointer or slice that `std.mem.span` and the like take, seen through an optional, and what it points to. */
 function pointerOperand(sema: SemaApi, operandType: Type, span: Span, name: string): PointerOperand {
-  const optional = operandType.kind === 'optional';
-  const type = operandType.kind === 'optional' ? operandType.child : operandType;
+  let optionalDepth = 0;
+  let type = operandType;
+  while (type.kind === 'optional') {
+    sema.spendCompilation();
+    optionalDepth++;
+    type = type.child;
+  }
   if (type.kind !== 'pointer') return sema.error(span, `${name} にはポインタかスライスを渡してください。`);
   const array = type.size === 'one' && type.child.kind === 'array' ? type.child : undefined;
   const child = array ? array.child : type.child;
@@ -549,12 +554,12 @@ function pointerOperand(sema: SemaApi, operandType: Type, span: Span, name: stri
     type.size === 'c'
       ? new Sentinel(sema.knownValue(sema.coerce(sema.compile(zero, child), child, span), '番兵'))
       : (array ?? type).sentinel;
-  return { type, optional, array, child, sentinel };
+  return { type, optionalDepth, array, child, sentinel };
 }
 
 interface PointerOperand {
   type: Extract<Type, { kind: 'pointer' }>;
-  optional: boolean;
+  optionalDepth: number;
   array: Extract<Type, { kind: 'array' }> | undefined;
   child: Type;
   sentinel: Sentinel | undefined;
@@ -567,7 +572,7 @@ function sentinelSpan(name: string, kind: SentinelSpanKind): () => Member {
     const args = expectArgs(sema, call, kind === 'sliceTo' ? 2 : 1, name);
     const operand = sema.compile(args[0]);
     const pointer = pointerOperand(sema, operand.type, call.span, name);
-    const { type, optional, array, child, sentinel } = pointer;
+    const { type, optionalDepth, array, child, sentinel } = pointer;
     const end =
       kind === 'sliceTo'
         ? sema.knownValue(sema.coerce(sema.compile(args[1], child), child, args[1]), '終わりの値')
@@ -578,30 +583,56 @@ function sentinelSpan(name: string, kind: SentinelSpanKind): () => Member {
     // A many-item pointer's scan for another value also stops at its sentinel, which Zig never reads past.
     const guard = end !== undefined && type.size === 'many' ? sentinel?.value : undefined;
     const sliceType = pointerOf('slice', child, { ...type, sentinel: resultSentinel(pointer, end) });
-    const resultType = kind === 'len' ? USIZE : optional ? optionalOf(sliceType) : sliceType;
-    const evaluate = operand.eval;
     const span = (value: Value, frame: Frame): Value => {
-      // A C pointer has no null to give back, which std.mem asserts against.
-      if (value === NULL) return optional ? NULL : panic(PANIC.unreachable);
-      const payload = optionalPayload(value);
-      if (payload === NULL) return panic(PANIC.unreachable);
-      const { target, start, length } = elementsUntil(payload, array !== undefined, stop, frame, guard);
+      if (value === NULL) return panic(PANIC.unreachable);
+      const { target, start, length } = elementsUntil(value, array !== undefined, stop, frame, guard);
       return kind === 'len' ? BigInt(length) : new Slice(target, start, length);
     };
-    return runtime(resultType, (frame) => span(evaluate(frame), frame), call.span);
+    return spanThroughOptionals(operand, kind === 'len' ? USIZE : sliceType, optionalDepth, span, call.span);
   });
 }
 
 type SentinelSpanKind = 'span' | 'len' | 'sliceTo';
 
+function spanThroughOptionals(
+  operand: TExpr,
+  leafType: Type,
+  optionalDepth: number,
+  spanValue: (value: Value, frame: Frame) => Value,
+  span: Span
+): TExpr {
+  const payloadTypes: Type[] = [];
+  let resultType = leafType;
+  for (let depth = 0; depth < optionalDepth; depth++) {
+    payloadTypes.push(resultType);
+    resultType = optionalOf(resultType);
+  }
+  return runtime(
+    resultType,
+    (frame) => {
+      let value = operand.eval(frame);
+      let remaining = optionalDepth;
+      while (remaining > 0 && value !== NULL) {
+        frame.runtime.spend();
+        value = optionalPayload(value);
+        remaining--;
+      }
+      let result = remaining > 0 ? NULL : spanValue(value, frame);
+      for (let depth = remaining; depth < optionalDepth; depth++) result = optionalSome(result, payloadTypes[depth]);
+      return result;
+    },
+    span
+  );
+}
+
 /**
  * Whether `std.mem` takes the pointer: `span` and `len` take a many-item pointer with a sentinel or a C pointer, and
  * only `span` sees through an optional; `sliceTo` also takes a slice or a pointer to an array.
  */
-function acceptsOperand(kind: SentinelSpanKind, { type, optional, sentinel }: PointerOperand): boolean {
+function acceptsOperand(kind: SentinelSpanKind, { type, optionalDepth, sentinel }: PointerOperand): boolean {
   const shape = pointerShapeOf(type);
   if (kind === 'sliceTo') return shape !== 'one';
-  if (kind === 'len' && optional) return false;
+  if (kind === 'len' && optionalDepth > 0) return false;
   const { span } = POINTER_OPERATIONS[shape];
   return span === 'always' || (span === 'sentinel' && sentinel !== undefined);
 }
