@@ -96,7 +96,11 @@ function assignRead(
   { arrayName, names, wholeText }: { arrayName: string | undefined; names: readonly string[]; wholeText: boolean }
 ): number {
   const ifs = shell.store.readScalar('IFS') ?? DEFAULT_IFS;
-  if (arrayName !== undefined) return shell.assignIndexedArray(arrayName, splitAll(text, ifs), 'read') ? 0 : 1;
+  if (arrayName !== undefined) {
+    // `-N` keeps the characters whole, as one element.
+    const elements = wholeText ? [text.chars.join('')] : splitAll(text, ifs);
+    return shell.assignIndexedArray(arrayName, elements, 'read') ? 0 : 1;
+  }
   if (names.length === 0) return shell.assignVariable('REPLY', text.chars.join('')) ? 0 : 1;
   if (wholeText) return assignAll(shell, names, [text.chars.join('')]);
   return assignAll(shell, names, splitAmong(text, ifs, names.length));
