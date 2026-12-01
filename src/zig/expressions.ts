@@ -841,7 +841,8 @@ export abstract class ExpressionCompiler extends SemaBase {
         return this.error(span, '多要素のポインタは .* で参照できません（p[0] のように添字を使います）。');
       return this.error(span, `${typeName(type)} 型はポインタではないので、.* で参照できません。`);
     }
-    if (type.child.kind === 'fn') return { ...pointer, type: type.child, place: undefined, local: undefined };
+    if (type.child.kind === 'fn')
+      return { ...pointer, type: type.child, place: undefined, local: undefined, functionAddress: pointer };
     const comptime = this.requiresComptime(type.child, span);
     if (sizeOf(type.child) !== 0) this.checkMemoryOperand(pointer, span);
     const evaluate = (frame: Frame): Pointer => manyPointer(pointer.eval(frame));
@@ -939,6 +940,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   private placeAddress(expression: TExpr): TExpr {
+    if (expression.functionAddress) return expression.functionAddress;
     const place = expression.place;
     const span = expression.span;
     if (expression.type.kind === 'fn' && expression.type.genericParams && expression.value instanceof FnRef)

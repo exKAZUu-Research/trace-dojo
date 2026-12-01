@@ -135,6 +135,7 @@ export interface TExpr {
   readonly value: Value;
   readonly eval: Eval;
   readonly place?: Place;
+  readonly functionAddress?: TExpr;
   readonly span: Span;
   /** The local that the expression names, if it names one directly. */
   readonly local?: LocalBinding;
@@ -1206,6 +1207,8 @@ export abstract class SemaBase implements SemaApi {
   protected tryCoerce(expression: TExpr, to: Type, span: Span): TExpr | undefined {
     const from = expression.type;
     if (from === to || from.kind === 'noreturn') return expression;
+    if (to.kind === 'pointer' && expression.functionAddress && staticResultOf(expression))
+      return this.tryCoerce(expression.functionAddress, to, span);
     if (!expression.known && expression.staticResult) {
       const converted = this.tryCoerce(known(expression.type, expression.staticResult.value, span), to, span);
       if (!converted) return undefined;

@@ -10894,18 +10894,23 @@ pub fn main() void {
   });
 });
 
-test('function pointers preserve the declaration alignment', () => {
+test('function pointers preserve alignment through dereference and address formation', () => {
   const source = `const std = @import("std");
 fn aligned() align(32) void {}
-pub fn main() void {
-    const inferred = &aligned;
-    const explicit: *align(32) const fn () void = aligned;
+fn invoke(pointer: *align(32) const fn () void) void {
+    const explicit = &pointer.*;
     explicit();
-    std.debug.print("{s} {}", .{ @typeName(@TypeOf(inferred)), @TypeOf(inferred) == @TypeOf(explicit) });
-}`;
+    std.debug.print("{s}", .{@typeName(@TypeOf(explicit))});
+}
+pub fn main() void {
+    const pointer = &aligned;
+    const implicit: *align(32) const fn () void = pointer.*;
+    invoke(implicit);
+}
+`;
   expect(executeProgram('zig', source)).toMatchObject({
     kind: 'executed',
-    stderr: '*align(32) const fn () void true',
+    stderr: '*align(32) const fn () void',
     uncaughtException: undefined,
   });
 });
