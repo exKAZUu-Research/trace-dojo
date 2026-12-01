@@ -863,6 +863,8 @@ class AstChecker {
       return;
     }
     for (const arg of expression.args) this.expression(arg, 'value');
+    if (expression.name === '@as' && expression.args.length === 2 && divertsControl(unwrapParens(expression.args[1])))
+      this.minorError(expression, 'この式には、決して実行がたどり着きません。');
   }
 
   private assignment(expression: Extract<Expression, { kind: 'assign' }>): void {

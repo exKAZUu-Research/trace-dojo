@@ -2225,6 +2225,17 @@ pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}
   }
 );
 
+test.each([
+  '_ = (return)[@as(usize, @compileError("unreached"))..0];',
+  'while (true) { const p: [*c]const u8 = null; _ = p[(continue)..@as(usize, @compileError("unreached"))]; }',
+])('lexical cast diagnostics still apply after a terminal slice operand (%s)', (statement) => {
+  const source = `pub fn main() void { ${statement} }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('実行がたどり着きません') }],
+  });
+});
+
 test('a zero-offset C pointer suffix preserves runtime null after evaluating the offset', () => {
   const source = `const std = @import("std");
 fn suffix(p: [*c]const u8, n: usize) [*c]const u8 {
