@@ -1582,7 +1582,7 @@ pub mod ffi {
         pub fn count_bytes(&self) -> usize;
         pub fn is_empty(&self) -> bool;
     }
-    pub fn c_str_literal(bytes: &'static [u8]) -> &'static CStr;
+    pub const fn c_str_literal(bytes: &'static [u8]) -> &'static CStr;
 }
 pub mod future {
     use super::pin::Pin;

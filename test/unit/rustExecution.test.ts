@@ -3545,6 +3545,11 @@ fn main() {
   }
 });
 
+test('C string literals provide static data in constant initializers', () => {
+  const program = rustMain('    assert_eq!(TEXT.to_bytes(), b"hello");', 'const TEXT: &std::ffi::CStr = c"hello";');
+  expect(executeProgram('rust', program).kind).toBe('executed');
+});
+
 test('a borrowed result elides its lifetime from a pinned receiver', () => {
   const program = rustMain(
     '    let mut s = S(2); *Pin::new(&mut s).value() = 5; assert_eq!(s.0, 5);',
