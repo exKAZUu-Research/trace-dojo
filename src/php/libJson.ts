@@ -19,7 +19,7 @@ import { type CleanupException, isCleanupException, newThrowable, throwError, wi
 import { nextChar } from './htmlEntities';
 import { defineConstant, defineFunction } from './native';
 import { ExitSignal, PhpThrow, rt } from './runtime';
-import { PhpArray, type PhpClass, PhpObject, type PropDecl, Ref, UNDEFINED_RESULT, type Value } from './values';
+import { PhpArray, type PhpClass, type PhpObject, type PropDecl, Ref, UNDEFINED_RESULT, type Value } from './values';
 
 const FLAGS: [string, bigint][] = [
   ['JSON_HEX_TAG', 1n],
@@ -158,16 +158,15 @@ class JsonEncoder {
         return this.encodeString(value, this.flags);
       }
     }
-    if (value instanceof PhpObject) {
-      if (value.isResource) return this.fail(8);
-      if (value.cls.kind === 'enum') {
-        const backingValue = value.props.get('value');
-        return backingValue === undefined ? this.fail(11) : this.encode(backingValue as Value, level);
-      }
-    }
+    if (value instanceof PhpArray) return this.encodeContainer(value, level);
+    if (value.isResource) return this.fail(8);
     const serializable = rt().classes.get('jsonserializable') as PhpClass;
-    if (value instanceof PhpArray || !value.cls.isSubclassOf(serializable)) return this.encodeContainer(value, level);
-    return this.encodeSerializable(value, level);
+    if (value.cls.isSubclassOf(serializable)) return this.encodeSerializable(value, level);
+    if (value.cls.kind === 'enum') {
+      const backingValue = value.props.get('value');
+      return backingValue === undefined ? this.fail(11) : this.encode(backingValue as Value, level);
+    }
+    return this.encodeContainer(value, level);
   }
 
   private encodeSerializable(value: PhpObject, level: number): string {
