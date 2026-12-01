@@ -43,4 +43,11 @@ int main() {
   std::cout << fs::exists("backup/sub/moved.txt") << fs::exists("backup/sub/deep") << "\n";
   std::cout << fs::remove_all("work") << " " << fs::remove_all("backup") << " " << fs::exists("work") << "\n";
   std::cout << fs::create_directory("solo") << fs::create_directory("solo") << fs::remove("solo") << "\n";
+  { std::ofstream("japanese.txt") << "日本語"; }
+  std::cout << fs::file_size("japanese.txt") << " ";
+  fs::resize_file("japanese.txt", 3);
+  std::string kept;
+  std::getline(std::ifstream("japanese.txt"), kept);
+  fs::resize_file("japanese.txt", 5);
+  std::cout << kept << " " << fs::file_size("japanese.txt") << "\n";
 }

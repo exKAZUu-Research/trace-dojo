@@ -1,6 +1,8 @@
 import { ERROR_NUMBERS, errorMessage } from '../../c/library/appleErrno';
 import { FileSystemError, type VirtualFileSystem } from '../../interpreter/programIo';
-import { byteArray } from '../bytes';
+import { byteArray, byteAt } from '../bytes';
+import { CppRuntimeError, unsupportedMessage } from '../errors';
+import { utf8 } from '../literals';
 import type { Frame } from '../runtime';
 import { BOOL, CONST_CHAR, type FunctionInfo, INT, LLONG, pointerTo, type Type, ULLONG } from '../types';
 import type { Ptr } from '../values';
@@ -25,7 +27,7 @@ export function filesystemFunctions(library: Library): Map<string, FunctionInfo[
     }),
     fileNative('__builtin_fs_file_size', [PATH], LLONG, (files, [p]) => {
       if (files.kindOf(p as string) === 'directory') throw new FileSystemError('EISDIR', p as string);
-      return BigInt(files.readFile(p as string).length);
+      return BigInt(utf8(files.readFile(p as string)).length);
     }),
     fileNative('__builtin_fs_create_directory', [PATH, BOOL], INT, (files, [p], [, recursive]) =>
       createDirectory(files, p as string, recursive !== 0)
@@ -117,7 +119,14 @@ function resizeFile(files: VirtualFileSystem, path: string, length: number): num
   const kind = files.kindOf(path);
   if (kind !== 'file') throw new FileSystemError(kind ? 'EISDIR' : 'ENOENT', path);
   const content = files.readFile(path);
-  const resized = length <= content.length ? content.slice(0, length) : content.padEnd(length, '\0');
+  const bytes = utf8(content);
+  // A file holds text, so it cannot end with part of a character.
+  if (length < bytes.length && (byteAt(bytes, length) & 0xc0) === 0x80)
+    throw new CppRuntimeError('custom', unsupportedMessage('文字の途中でファイルを切り詰めること'));
+  const resized =
+    length <= bytes.length
+      ? new TextDecoder().decode(byteArray(bytes.slice(0, length)))
+      : content + '\0'.repeat(length - bytes.length);
   files.open(path, { create: 'never', truncate: true, append: false }).write(resized);
   return 0;
 }
