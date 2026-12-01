@@ -572,7 +572,6 @@ export class BorrowChecker {
     return state;
   }
 
-  /** Binds a pattern's variables to a value that it destructures, as every pattern does after reading its place. */
   private bindValue(pattern: Pattern, state: State, known?: ReadonlyMap<LocalVar, Known>): State {
     this.checkDropDestructure(pattern);
     let current = state;
@@ -1133,7 +1132,6 @@ function diverges(ret: Type): boolean {
   return normalize(shallow(ret)).kind === 'never';
 }
 
-/** A place's fields and dereferences, from the one nearest its base. */
 function projectionsFromBase(expr: Expr): Extract<Expr, { kind: 'field' | 'unary' }>[] {
   const steps: Extract<Expr, { kind: 'field' | 'unary' }>[] = [];
   for (let current = expr; current.kind === 'field' || (current.kind === 'unary' && current.op === '*');) {

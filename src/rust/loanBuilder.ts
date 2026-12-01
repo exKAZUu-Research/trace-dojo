@@ -592,7 +592,6 @@ export class LoanBuilder {
     return place ?? this.valuePlace(this.value(expr));
   }
 
-  /** Binds a pattern's variables from a place, returning how the binding accesses its parts. */
   private bind(pattern: Pattern, source: Place): Access[] {
     const binding: Binding = { accesses: [], gens: [], defs: [], relations: [], dropSources: [] };
     this.bindPart(binding, pattern, source, undefined);

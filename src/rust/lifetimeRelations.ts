@@ -54,10 +54,8 @@ export function signatureLifetimeError(
 }
 
 export interface SignatureRegions {
-  /** The parameters (`self` first): what each holds, its type, and its name and position. */
   inputs: { layout: Layout; type: Type; name: string; span: Span }[];
   ret: { layout: Layout; type: Type };
-  /** The parts of the return value that are hidden types of `impl Trait`s, with the bounds of each. */
   hidden: HiddenPart[];
   /** Whether the first input is `&self` or `&mut self`, whose lifetime a left-out return lifetime is. */
   refSelf: boolean;
@@ -73,7 +71,6 @@ export interface SignatureRegions {
 export interface HiddenPart {
   layout: Layout;
   bounds: TraitRef[];
-  /** The lifetimes its bounds write (`+ 'a`). */
   outlives: string[];
 }
 
@@ -160,7 +157,6 @@ function boundedReached(
   return (region) => reachedNamed(region, bounded, byRegion, signature.staticRegion).map((each) => byRegion.get(each)!);
 }
 
-/** The regions of the iterators in a layout. */
 function iteratorRegions(layout: Layout): RVar[] {
   if (layout.kind === 'adt') {
     return [...(layout.def.builtin === 'Iter' ? layout.own : []), ...layout.args.flatMap(iteratorRegions)];

@@ -77,7 +77,6 @@ function settleBinary(
   }
 }
 
-/** The result of an operator whose left side turned out to be a type an operator trait's impl takes (a struct). */
 function overloadedOutput(
   c: Checker,
   expr: Extract<Expr, { kind: 'binary' }>,

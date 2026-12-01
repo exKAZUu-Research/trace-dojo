@@ -1,7 +1,7 @@
 import { LIMITS } from '../interpreter/limits';
 import { traitBoundTypes } from './boundLifetimes';
 import { isPseudo, normalize } from './infer';
-import { typeIdentity, typeShapeKey } from './runtimeTypes';
+import { typeShapeKey } from './runtimeTypes';
 import { type AdtDef, childTypes, type ClosureType, type ImplDef, shallow, substitute, type Type } from './types';
 
 /**
@@ -24,7 +24,6 @@ export function dropSlots(type: Type, dropImpls: ReadonlySet<AdtDef>, proj: stri
   return new DropLiveness(dropImpls, 'liveness').owns(t) ? [proj] : [];
 }
 
-/** The types of what a closure owns: the variables (or their parts) it captures by value. */
 function valueCaptures(closure: ClosureType): Type[] {
   return (closure.captures ?? []).filter(({ mode }) => mode === 'value').map(({ type }) => type);
 }
@@ -144,16 +143,7 @@ function exactShapeKey(t: Type, child: (type: Type) => string): string {
       return JSON.stringify([shape, t.boundLifetimes]);
     }
     case 'dyn': {
-      return JSON.stringify([
-        shape,
-        t.lifetime,
-        t.objectLifetime,
-        t.trait.boundLifetimes,
-        t.autoTraits?.map(typeIdentity).toSorted((a, b) => a - b),
-        Array.from(t.trait.assoc ?? [], ([name, value]) => [name, child(value)]).toSorted(([a], [b]) =>
-          a.localeCompare(b)
-        ),
-      ]);
+      return JSON.stringify([shape, t.lifetime, t.objectLifetime, t.trait.boundLifetimes]);
     }
     case 'closure': {
       return JSON.stringify([
@@ -170,7 +160,6 @@ function exactShapeKey(t: Type, child: (type: Type) => string): string {
   }
 }
 
-/** The types a program's `Drop` impls are for. */
 export function dropImplTypes(impls: readonly ImplDef[]): Set<AdtDef> {
   const types = new Set<AdtDef>();
   for (const impl of impls) {
