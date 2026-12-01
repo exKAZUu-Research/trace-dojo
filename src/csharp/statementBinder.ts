@@ -1,5 +1,6 @@
 import type {
   Block,
+  Designation,
   Expression,
   MemberInitializer,
   MethodDeclaration,
@@ -737,7 +738,14 @@ export abstract class StatementBinder extends PatternBinder {
     }
     return resource.declarators.map((declarator) => {
       const declaration = this.bindLocalDeclaration(
-        { kind: 'localDeclaration', isConst: false, type: resource.type, declarators: [declarator], ...position },
+        {
+          kind: 'localDeclaration',
+          isConst: false,
+          type: resource.type,
+          declarators: [declarator],
+          row: position.row,
+          column: position.column,
+        },
         context
       );
       if (!declarator.initializer)
@@ -855,10 +863,18 @@ export abstract class StatementBinder extends PatternBinder {
         return this.bindExpressionStatement(statement, context);
       }
       case 'localDeclaration': {
-        return this.bindLocalDeclaration(statement, context);
+        const bound = this.bindLocalDeclaration(statement, context);
+        if (statement.isIteration)
+          for (const declarator of statement.declarators) {
+            const local = context.scope.variables.get(declarator.name);
+            if (local) local.isReadonly = true;
+          }
+        return bound;
       }
       case 'deconstruction': {
-        return this.bindDeconstruction(statement, context);
+        const bound = this.bindDeconstruction(statement, context);
+        if (statement.isIteration) this.markIterationVariables(statement.designation, context);
+        return bound;
       }
       case 'localFunction': {
         this.bindLocalFunctionBody(statement.declaration, context);
@@ -1100,10 +1116,10 @@ export abstract class StatementBinder extends PatternBinder {
                 ...position,
               },
             ],
-            ...(isRef ? { isRefIteration: true as const } : {}),
+            ...(isRef ? { isRefIteration: true as const } : { isIteration: true as const }),
             ...position,
           }
-        : { kind: 'deconstruction', designation: statement.variable, value: current, ...position };
+        : { kind: 'deconstruction', designation: statement.variable, value: current, isIteration: true, ...position };
     const block = (statements: Statement[]): Block => ({
       kind: 'block',
       statements,
@@ -1146,6 +1162,14 @@ export abstract class StatementBinder extends PatternBinder {
     ]);
     const bound = this.bindStatement(lowered, context);
     return bound;
+  }
+
+  /** Makes the variables of an `await foreach` loop read-only, as the synchronous foreach's are. */
+  private markIterationVariables(designation: Designation, context: BindContext): void {
+    for (const name of designatedNames(designation)) {
+      const local = context.scope.variables.get(name);
+      if (local) local.isReadonly = true;
+    }
   }
 
   private bindYield(statement: Extract<Statement, { kind: 'yield' }>, context: BindContext): BoundStatement {
@@ -3113,3 +3137,10 @@ const CONVERTED_GOVERNING_SPECIALS = new Set<string>([
   'char',
   'string',
 ]);
+
+/** The names of the variables a designation declares, a deconstruction's nested ones included. */
+function designatedNames(designation: Designation): string[] {
+  if (designation.kind === 'single') return [designation.name];
+  if (designation.kind === 'discard') return [];
+  return designation.elements.flatMap((element) => designatedNames(element));
+}

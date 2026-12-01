@@ -361,12 +361,20 @@ export type Statement =
       using?: 'using' | 'await using';
       /** The variable of an `await foreach (ref T x in e)` loop, which `Current` initializes by reference. */
       isRefIteration?: true;
+      /** The variable of an `await foreach` loop, which is read-only unless it is a `ref` one. */
+      isIteration?: true;
       /** A `scoped` local (C# 11), whose reference or ref struct value may not leave the method. */
       isScoped?: true;
       /** Modifiers other than `const` (`static`, `readonly`, ...), which a local may not have (CS0106). */
       invalidModifiers?: string[];
     } & Position)
-  | ({ kind: 'deconstruction'; designation: Designation; value: Expression } & Position)
+  | ({
+      kind: 'deconstruction';
+      designation: Designation;
+      value: Expression;
+      /** The variables of an `await foreach` loop, which are read-only. */
+      isIteration?: true;
+    } & Position)
   | ({ kind: 'unsafe'; body: Block } & Position)
   | ({ kind: 'fixed'; type: TypeNode; declarators: VariableDeclarator[]; body: Statement } & Position)
   | ({ kind: 'localFunction'; declaration: MethodDeclaration } & Position)
