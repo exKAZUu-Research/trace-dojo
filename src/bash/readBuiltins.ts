@@ -42,7 +42,8 @@ export const readBuiltin: Builtin = (shell, args) => {
     shell.reportError(`read: \`${invalid}': not a valid identifier`);
     return 1;
   }
-  const count = readCount(shell, options.get('N') ?? options.get('n'));
+  if (options.has('N')) rejectUnsupportedFeature('read -N（区切りを無視した文字数での読み込み）');
+  const count = readCount(shell, options.get('n'));
   if (count === 'invalid') return 1;
   const reader = inputReader(shell, 'read', options.get('u'));
   if (!reader) return 1;
@@ -56,12 +57,12 @@ export const readBuiltin: Builtin = (shell, args) => {
   }
   const delimiter = delimiterOption(options.get('d'));
   const text = readText(reader, {
-    delimiter: options.has('N') ? undefined : delimiter,
+    delimiter,
     count,
     raw: options.has('r'),
     timesOut: options.get('t') !== undefined,
   });
-  const status = assignRead(shell, text, { arrayName, names, wholeText: options.has('N') });
+  const status = assignRead(shell, text, { arrayName, names });
   // Bash saves the partial input of a `read -t` that times out and returns 142.
   if (text.timedOut) return 142;
   return status !== 0 ? status : text.complete ? 0 : 1;
@@ -89,20 +90,15 @@ function zeroTimeoutStatus(shell: Shell, timeout: string | undefined, reader: Te
   return reader.readyToPoll ? 0 : 1;
 }
 
-/** Assigns what `read` read to its `-a` array, its names split by `IFS`, its names whole with `-N`, or `REPLY`. */
+/** Assigns what `read` read to its `-a` array, its names split by `IFS`, or `REPLY`. */
 function assignRead(
   shell: Shell,
   text: ReadText,
-  { arrayName, names, wholeText }: { arrayName: string | undefined; names: readonly string[]; wholeText: boolean }
+  { arrayName, names }: { arrayName: string | undefined; names: readonly string[] }
 ): number {
   const ifs = shell.store.readScalar('IFS') ?? DEFAULT_IFS;
-  if (arrayName !== undefined) {
-    // `-N` keeps the characters whole, as one element, or none when it read none.
-    const elements = wholeText ? (text.chars.length > 0 ? [text.chars.join('')] : []) : splitAll(text, ifs);
-    return shell.assignIndexedArray(arrayName, elements, 'read') ? 0 : 1;
-  }
+  if (arrayName !== undefined) return shell.assignIndexedArray(arrayName, splitAll(text, ifs), 'read') ? 0 : 1;
   if (names.length === 0) return shell.assignVariable('REPLY', text.chars.join('')) ? 0 : 1;
-  if (wholeText) return assignAll(shell, names, [text.chars.join('')]);
   return assignAll(shell, names, splitAmong(text, ifs, names.length));
 }
 
@@ -148,7 +144,7 @@ function inputReader(shell: Shell, builtin: string, fdText: string | undefined):
 /** Reads characters up to the delimiter, which it consumes, or up to `count` characters, or to the end. */
 function readText(
   reader: TextReader,
-  options: { delimiter: string | undefined; count: number | undefined; raw: boolean; timesOut?: boolean }
+  options: { delimiter: string; count: number | undefined; raw: boolean; timesOut?: boolean }
 ): ReadText {
   const chars: string[] = [];
   const escaped: boolean[] = [];
@@ -164,7 +160,7 @@ function readText(
 // code-gauge-allow functionCognitiveComplexity -- Handles counts, the delimiter, NULs, and backslash escapes and continuations as Bash's `read` does.
 function readTextInto(
   reader: TextReader,
-  { delimiter, count, raw }: { delimiter: string | undefined; count: number | undefined; raw: boolean },
+  { delimiter, count, raw }: { delimiter: string; count: number | undefined; raw: boolean },
   chars: string[],
   escaped: boolean[]
 ): ReadText {
