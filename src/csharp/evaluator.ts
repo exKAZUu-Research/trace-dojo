@@ -702,11 +702,14 @@ export class Evaluator extends PointerEvaluator {
       case 'convert': {
         const { elementConversions } = expression;
         if (elementConversions) {
-          const tuple = this.evaluate(expression.operand, frame) as CsStruct;
+          const tuple = this.evaluate(expression.operand, frame) as CsStruct | undefined;
+          // A lifted conversion takes a null tuple to null.
+          if (tuple === undefined) return undefined;
           const fields = elementConversions.map((conversion, index) =>
             this.withOperand(frame, tuple.fields[index], () => this.evaluate(conversion, frame))
           );
-          return new CsStruct(frame.resolve(expression.type) as NamedType, fields);
+          const type = frame.resolve(expression.type);
+          return new CsStruct((nullableUnderlying(type) ?? type) as NamedType, fields);
         }
         if (expression.userCall) {
           const operand = this.evaluate(expression.operand, frame);

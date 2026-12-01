@@ -115,10 +115,12 @@ export abstract class ConversionBinder extends LookupBinder {
    * conversion of its kind, a user-defined one included, which the standard conversions of `conversions.ts` leave out.
    */
   private tupleElementsConvert(from: Type, target: Type, isExplicit: boolean, row: number): boolean {
-    if (!isValueTuple(from) || !isValueTuple(target) || from.args.length !== target.args.length) return false;
-    return from.args.every((element, index) => {
+    const pair = tuplePair(from, target);
+    if (!pair) return false;
+    const [source, destination] = pair;
+    return source.args.every((element, index) => {
       const operand: BoundExpression = { kind: 'compoundOperand', type: element, row };
-      const to = target.args[index];
+      const to = destination.args[index];
       if (this.implicitConversionOf(operand, to)) return true;
       if (!isExplicit) return false;
       if (this.conversions.explicit(element, to)) return true;
@@ -134,20 +136,24 @@ export abstract class ConversionBinder extends LookupBinder {
     mode: ConversionMode,
     row: number
   ): BoundExpression {
-    const from = expression.type as NamedType;
-    const elementConversions = from.args.map((element, index) =>
-      this.convert({ kind: 'compoundOperand', type: element, row }, target.args[index], row, mode)
+    const [source, destination] = tuplePair(expression.type, target) as [NamedType, NamedType];
+    const elementConversions = source.args.map((element, index) =>
+      this.convert({ kind: 'compoundOperand', type: element, row }, destination.args[index], row, mode)
     );
-    return {
+    const isLifted = !sameType(source, expression.type);
+    const converted: BoundExpression = {
       kind: 'convert',
       operand: expression,
       conversion: 'tuple',
-      from,
+      from: expression.type,
       isExplicit: mode === 'explicit',
       elementConversions,
-      type: target,
+      isLifted,
+      type: isLifted ? target : destination,
       row,
     };
+    // A tuple converted to a nullable tuple type wraps the converted tuple.
+    return sameType(converted.type, target) ? converted : this.convert(converted, target, row);
   }
 
   /** The standard implicit conversion of an expression to a type (C# spec §10.4.2), if any. */
@@ -659,4 +665,16 @@ function preferCheckedForms(candidates: UserConversion[]): UserConversion[] {
           sameType(other.to, candidate.to)
       )
   );
+}
+
+/**
+ * The tuple types a tuple conversion converts between element by element: the target's own or, for a nullable
+ * target, its underlying one, and the value's own or, lifted to a nullable target, its underlying one.
+ */
+function tuplePair(from: Type, target: Type): [NamedType, NamedType] | undefined {
+  const destination = nullableUnderlying(target) ?? target;
+  const source = (nullableUnderlying(target) && nullableUnderlying(from)) ?? from;
+  if (!isValueTuple(source) || !isValueTuple(destination) || source.args.length !== destination.args.length)
+    return undefined;
+  return [source, destination];
 }
