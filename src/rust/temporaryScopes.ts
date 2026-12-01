@@ -134,8 +134,18 @@ function retainOperand(
 ): void {
   if (!child.ty) return;
   const borrowed = operandBorrow(parent, child, annotations);
-  if (borrowed && !isPlaceExpr(child, annotations)) temporaries.push(child.ty);
+  if (borrowed || projectsOperand(parent, child)) {
+    const owner = temporaryType(child, annotations);
+    if (owner) temporaries.push(owner);
+  }
   if (retainsPreviousOperands(parent)) pending.push(borrowed ?? child.ty);
+}
+
+function projectsOperand(parent: Expr, child: Expr): boolean {
+  return (
+    (parent.kind === 'field' || parent.kind === 'index' || (parent.kind === 'unary' && parent.op === '*')) &&
+    parent.operand === child
+  );
 }
 
 function hasChildScopes(expr: Expr): boolean {

@@ -75,8 +75,8 @@ export function compileUnary(c: Compiler, expr: ExprOf<'unary'>): Eval {
 export function compileBinary(c: Compiler, expr: ExprOf<'binary'>): Eval {
   const { op } = expr;
   if (op === '&&' || op === '||') {
-    const left = c.value(expr.left);
-    const right = c.value(expr.right);
+    const left = c.releasingTemporaries(c.value(expr.left));
+    const right = c.releasingTemporaries(c.value(expr.right));
     return op === '&&'
       ? (frame) => (left(frame) as boolean) && (right(frame) as boolean)
       : (frame) => (left(frame) as boolean) || (right(frame) as boolean);

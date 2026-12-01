@@ -323,7 +323,7 @@ export class Compiler {
    * Runs an expression whose temporaries go at its end, also when it breaks out, and gives its value; `before` takes
    * the value before the temporaries go, as the value is the last of them.
    */
-  private releasingTemporaries(value: Eval, before?: (frame: Frame, result: Value) => void): Eval {
+  releasingTemporaries(value: Eval, before?: (frame: Frame, result: Value) => void): Eval {
     return (frame) => {
       const mark = frame.runtime.liveGuards.length;
       try {
