@@ -842,6 +842,11 @@ export class FlowAnalyzer {
     const { receiver } = expression;
     if (receiver.kind !== 'local' || !isStructLocal(receiver.local)) return this.receiver(receiver, state);
     const local = receiver.local;
+    // A suspension took the whole local away, which its field reads report as uses of it across the suspension.
+    if (this.suspended.has(local) && !isAssigned(state, local)) {
+      this.read(local, state, expression.row);
+      return state;
+    }
     const variable = this.fieldOf(local, expression.field);
     if (local.isHidden || isAssigned(state, local) || isAssigned(state, variable) || this.reported.has(variable))
       return state;
