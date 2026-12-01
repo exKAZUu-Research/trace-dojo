@@ -50,6 +50,9 @@ test.each([
   ['map', 'std::map<int, int>::value_compare* comparison = nullptr;', 'value_compare'],
   ['random', 'std::uniform_int_distribution<int>::param_type* parameters = nullptr;', 'param_type'],
   ['functional', 'std::less<>::is_transparent* marker = nullptr;', 'is_transparent'],
+  ['filesystem', 'try {} catch (const std::filesystem::filesystem_error& error) { error.code(); }', 'code'],
+  ['filesystem', 'std::filesystem::path("a/b").lexically_relative("a");', 'lexically_relative'],
+  ['string_view', 'std::string_view("abc").find("bc", 0, 2);', 'find（const char [3], int, int）'],
 ])('reports an unavailable member of the standard <%s> library', (header, body, member) => {
   const program = `#include <${header}>
 bool isOdd(int value) { return value % 2 != 0; }

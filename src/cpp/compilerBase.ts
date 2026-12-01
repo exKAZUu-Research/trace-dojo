@@ -10,6 +10,7 @@ import { fieldOf, fieldsOf, hasToken, type Syntax } from './syntax';
 import {
   CHARACTER_TYPES,
   type CharacterTypeName,
+  classDisplayName,
   ClassInfo,
   classType,
   type EnumInfo,
@@ -430,6 +431,8 @@ export abstract class CompilerBase {
 
   protected missingMember(cls: ClassInfo, name: string, row: number): never {
     if (isSdkMemberDeclared(cls, name)) this.unsupported(row, `${cls.name}::${name}`);
+    // The library's C++ source leaves out the standard members it does not support.
+    if (cls.isLibrarySource) this.unsupported(row, `${classDisplayName(cls)}::${name}`);
     return this.error(row, `${cls.name} に ${name} というメンバはありません。`);
   }
 

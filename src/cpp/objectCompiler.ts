@@ -26,6 +26,7 @@ import {
   type Access,
   allowsConstantCopy,
   allowsMemberAssignment,
+  classDisplayName,
   type ClassInfo,
   type ClassType,
   classType,
@@ -703,6 +704,10 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const best = this.chooseOverload(description, viable, row);
     if (best) return best;
     const argTypes = args.map((arg) => (arg.functions ? `関数 ${arg.functions.name}` : typeName(arg.type))).join(', ');
+    // The library's C++ source leaves out the standard overloads it does not support.
+    const owner = candidates[0]?.owner;
+    if (owner?.isLibrarySource && candidates.every((candidate) => candidate.owner === owner))
+      this.unsupported(row, `${classDisplayName(owner)}::${candidates[0].name}（${argTypes}）`);
     const callNote = args.some((arg) => arg.functions)
       ? '（関数を呼び出すには、名前の後に (...) を書いてください）'
       : '';
