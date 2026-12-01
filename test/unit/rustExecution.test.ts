@@ -9221,6 +9221,25 @@ fn main() { println!("{} {}", n::f(), m::alias!()); }`;
   expect(executeProgram('rust', program.replace('pub use', 'use')).kind).toBe('compileError');
 });
 
+test('descendants can qualify or import a private macro alias from a parent module', () => {
+  const program = `mod m {
+    use crate::show as a;
+    pub(self) use crate::show as b;
+    pub mod child {
+        use super::b as z;
+        pub fn f() -> i32 { super::a!() + crate::m::a!() + z!() }
+        pub mod glob { use super::super::*; pub fn f() -> i32 { b!() } }
+    }
+}
+mod defs { #[macro_export] macro_rules! show { () => { 1 } } }
+fn main() { println!("{} {}", m::child::f(), m::child::glob::f()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 1\n' });
+  expect(executeProgram('rust', program.replace('super::a!()', 'a!()')).kind).toBe('compileError');
+  expect(executeProgram('rust', program.replace('fn main()', 'mod sibling { use crate::m::a; } fn main()')).kind).toBe(
+    'compileError'
+  );
+});
+
 test('macro glob imports respect restricted re-export visibility and explicit and textual names', () => {
   const program = `mod n { use super::m::*; pub fn f() -> i32 { alias!() } }
 mod m { pub(super) use crate::show as alias; }
@@ -9661,7 +9680,14 @@ fn main() {
 
 test('a future is Send when its Rc temporaries end before await', () => {
   expect(checkSendFuture('Rc::new(1) == Rc::new(2) || ready(true).await')).toMatchObject({ stdout: 'accepted\n' });
-  for (const body of ['(Rc::new(1), true && ready(true).await)', 'match Rc::new(1) { _ => ready(true).await }']) {
+  expect(checkSendFuture('let _ = (format!("{:?}", Rc::new(1)), ready(2).await);')).toMatchObject({
+    stdout: 'accepted\n',
+  });
+  for (const body of [
+    '(Rc::new(1), true && ready(true).await)',
+    'match Rc::new(1) { _ => ready(true).await }',
+    'println!("{:?} {}", Rc::new(1), ready(2).await);',
+  ]) {
     expect(checkSendFuture(body)).toMatchObject({
       kind: 'compileError',
       diagnostics: [expect.objectContaining({ message: expect.stringContaining('Send') })],

@@ -1,6 +1,6 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations } from './annotations';
-import type { Block, Condition, Expr, MatchArm, Pattern } from './ast';
+import type { Block, Condition, Expr, MacroCall, MatchArm, Pattern } from './ast';
 import { forEachDirect } from './astWalk';
 import { isPlaceExpr } from './compilerCommon';
 import { constInteger } from './constExpressions';
@@ -37,6 +37,15 @@ function visitSuspensions(expr: Expr, temporaries: Type[], analysis: SuspensionA
   if ((expr.kind === 'if' || expr.kind === 'while') && expr.cond.kind === 'let') {
     return visitLetSuspensions(expr.cond, expr, temporaries, analysis);
   }
+  if (expr.kind === 'macro' && 'format' in expr.macro && expr.macro.kind !== 'write') {
+    const suspends = visitOperands(expr, [], analysis);
+    if (suspends) analysis.addTypes(temporaries);
+    return suspends;
+  }
+  return visitOperands(expr, temporaries, analysis);
+}
+
+function visitOperands(expr: Expr, temporaries: Type[], analysis: SuspensionAnalysis): boolean {
   const scoped = hasChildScopes(expr);
   let suspends = expr.kind === 'block' && analysis.sites.has(expr);
   const pending: Type[] = [];
@@ -138,7 +147,7 @@ function retainOperand(
     const owner = temporaryType(child, annotations);
     if (owner) temporaries.push(owner);
   }
-  if (retainsPreviousOperands(parent)) pending.push(borrowed ?? child.ty);
+  if (borrowed || retainsPreviousOperands(parent)) pending.push(borrowed ?? child.ty);
 }
 
 function projectsOperand(parent: Expr, child: Expr): boolean {
@@ -156,12 +165,19 @@ function hasChildScopes(expr: Expr): boolean {
 function operandBorrow(parent: Expr, child: Expr, annotations: Annotations): Type | undefined {
   if (!child.ty) return;
   if (parent.kind === 'ref') return ref(child.ty, parent.mutable);
+  if (parent.kind === 'macro' && borrowsFormatOperand(parent.macro, child)) return ref(child.ty);
   if (parent.kind === 'binary' && ['==', '!=', '<', '<=', '>', '>='].includes(parent.op)) return ref(child.ty);
   if (parent.kind !== 'methodCall' || parent.receiver !== child) return;
   const receiver = annotations.methods.get(parent)?.receiver;
   if (receiver && receiver.autoref !== 'none') {
     return ref(typeAfter(child.ty, receiver.derefs) ?? child.ty, receiver.autoref === 'mut');
   }
+}
+
+function borrowsFormatOperand(macro: MacroCall, child: Expr): boolean {
+  if (macro.kind === 'assert') return child !== macro.cond;
+  if (macro.kind === 'write') return child !== macro.target;
+  return 'format' in macro;
 }
 
 function retainsPreviousOperands(expr: Expr): boolean {
