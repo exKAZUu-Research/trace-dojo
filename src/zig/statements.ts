@@ -464,7 +464,10 @@ export abstract class StatementCompiler extends CallCompiler {
     return this.withScope(scope, () => {
       const compiled: Stmt[] = [];
       const active = this.context.comptimeFrame;
-      const steppingFrame = active?.conditionDepth === this.context.runtimeConditionDepth ? active.frame : undefined;
+      const steppingFrame =
+        active && !active.unstaged && active.conditionDepth === this.context.runtimeConditionDepth
+          ? active.frame
+          : undefined;
       const initialDeferCount = steppingFrame?.defers.length;
       let noreturn = false;
       for (const statement of statements) {
@@ -906,17 +909,6 @@ export abstract class StatementCompiler extends CallCompiler {
     return this.withScope({ locals: new Map(), parent: scope }, () =>
       this.withUnstagedComptime(() => this.statementExpression(statement.body, statement.body).exec)
     );
-  }
-
-  private withUnstagedComptime<T>(run: () => T): T {
-    const active = this.context.comptimeFrame;
-    if (!active) return run();
-    this.context.comptimeFrame = { ...active, conditionDepth: -1 };
-    try {
-      return run();
-    } finally {
-      this.context.comptimeFrame = active;
-    }
   }
 
   /** Runs a simple statement and records its step, as `StepTracker.runStatement` decides. */

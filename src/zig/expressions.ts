@@ -605,7 +605,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     const parent = this.knownAddress(base);
     const offset = type.layout === 'extern' ? fieldOffsets(type)[index] / 8 : undefined;
     const addressType = this.fieldAddressType(base, field.type, field.alignment, offset);
-    if (parent) return knownAt(field.type, project(parent), span, addressType);
+    if (parent) return knownAt(project(parent), addressType, base.place?.comptimeVar, span);
     const fieldPlace = this.projectedPlace(base, addressType, project);
     const facts = fieldFacts(valueFactsOf(base), index);
     const result = facts?.exact
@@ -635,7 +635,7 @@ export abstract class ExpressionCompiler extends SemaBase {
         (parent) => new Pointer(view(parent.load()), 0)
       );
       const parent = this.knownAddress(base);
-      if (parent) return knownAt(field.type, project(parent), span, addressType);
+      if (parent) return knownAt(project(parent), addressType, base.place?.comptimeVar, span);
       return {
         ...this.derived(base, field.type, (value) => view(value).slots[0]),
         span,
@@ -661,7 +661,7 @@ export abstract class ExpressionCompiler extends SemaBase {
         );
       }
       const parent = this.knownAddress(base);
-      if (parent) return knownAt(field.type, project(parent), span, addressType);
+      if (parent) return knownAt(project(parent), addressType, base.place?.comptimeVar, span);
     }
     const fieldPlace = this.projectedPlace(base, addressType, project);
     return {
@@ -980,7 +980,10 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (location && operand.known && operand.value === NULL)
       return this.error(expression, 'null の optional は参照できません。');
     const parent = operand.value === NULL ? undefined : this.knownAddress(operand);
-    if (parent) return knownAt(child, this.optionalPayloadPointer(parent, child), expression);
+    if (parent) {
+      const pointerType = pointerTo(child, operand.place?.isConst ?? true);
+      return knownAt(this.optionalPayloadPointer(parent, child), pointerType, operand.place?.comptimeVar, expression);
+    }
     const evaluate = operand.eval;
     const place = operand.place;
     const unwrapPlace: Place | undefined = place && {
@@ -1087,10 +1090,11 @@ export abstract class ExpressionCompiler extends SemaBase {
         throw error;
       }
     };
+    const comptimeVar = type.kind === 'array' ? this.comptimeVarOf(object) : this.comptimeReferencedVarOf(object);
     const arrayAddress = index.known && type.kind === 'array' ? this.knownAddress(object) : undefined;
     if (index.known && (arrayAddress || (object.known && type.kind !== 'array' && isConstantData(object.value)))) {
       const pointer = projectKnown(arrayAddress ?? object.value, index.value as bigint);
-      return knownAt(child, pointer, expression, addressType);
+      return knownAt(pointer, addressType, comptimeVar, expression);
     }
     const base = this.deferredLoad(object);
     const evaluateObject = base.operand.eval;
@@ -1111,7 +1115,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     const place: Place = {
       isConst,
       pointerType: addressType,
-      comptimeVar: type.kind === 'array' ? this.comptimeVarOf(object) : this.comptimeReferencedVarOf(object),
+      comptimeVar,
       address: () => ({
         ...runtime(addressType, locatePointer, expression),
         staticResult: this.constantResult(
@@ -2445,10 +2449,16 @@ function valueKey(value: Value): string {
   return `object ${objectId(value)}`;
 }
 
-function knownAt(type: Type, pointer: Pointer, span: Span, pointerType?: PointerType): TExpr {
+function knownAt(pointer: Pointer, pointerType: PointerType, comptimeVar: LocalBinding | undefined, span: Span): TExpr {
   return {
-    ...known(type, pointer.load(), span),
-    place: { isConst: pointerType?.isConst ?? true, pointerType, locate: () => pointer, compileTimePointer: pointer },
+    ...known(pointerType.child, pointer.load(), span),
+    place: {
+      isConst: pointerType.isConst,
+      pointerType,
+      comptimeVar,
+      locate: () => pointer,
+      compileTimePointer: pointer,
+    },
   };
 }
 

@@ -10138,7 +10138,7 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '10|11|0|1|Done' });
 });
 
-test('an ordinary comptime for reads slice bounds computed earlier in the block', () => {
+test('an ordinary comptime for reads calculated bounds and evaluates each branch with its capture', () => {
   const program = `const std = @import("std");
 pub fn main() void {
     const total = comptime blk: {
@@ -10146,12 +10146,18 @@ pub fn main() void {
         var n: usize = 1;
         n += 1;
         var sum: usize = 0;
-        for (numbers[0..n], 2..) |value, index| sum += value * index;
+        for (numbers[0..n], 2..) |value, index| {
+            if (value > 2) {
+                sum += value * index;
+            } else {
+                sum += value;
+            }
+        }
         break :blk sum;
     };
     std.debug.print("{}", .{total});
 }`;
-  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '16' });
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '14' });
 });
 
 test('@call forwards compile-time and runtime tuple fields to supported library functions', () => {
@@ -10190,13 +10196,14 @@ pub fn main() void {
     p.a += 10;
     const q = &s.b;
     q[1] = 9;
+    p.b[0] += 4;
     const sl = s.b[0..2];
     comptime var a: i32 = 0;
     var y: i32 = 0;
     y, a = .{ 7, 8 };
-    std.debug.print("{d} {d} {d} {d} {d} {d}\\n", .{ x, p.a, s.a, sl[1], a, y });
+    std.debug.print("{d} {d} {d} {d} {d} {d} {d}\\n", .{ x, p.a, s.a, sl[0], sl[1], a, y });
 }`;
-  expect(executeProgram('zig', program)).toMatchObject({ stderr: '1 11 11 9 8 7\n' });
+  expect(executeProgram('zig', program)).toMatchObject({ stderr: '1 11 11 5 9 8 7\n' });
   const runtimeArgument = `fn f(p: *i32) void {
     p.* += 1;
 }

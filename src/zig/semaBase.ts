@@ -270,7 +270,7 @@ export function isType(value: Value): value is Type {
 export interface AnalysisContext {
   /** How deep the compiler is in code that it runs itself, such as a `comptime` block. */
   comptimeDepth: number;
-  comptimeFrame?: { frame: Frame; conditionDepth: number };
+  comptimeFrame?: { frame: Frame; conditionDepth: number; unstaged?: boolean };
   /** How many branches on runtime conditions and runtime loop bodies enclose the code being compiled. */
   runtimeConditionDepth: number;
   /** The backward branches that the analysis has evaluated, against the evaluation quota. */
@@ -534,12 +534,29 @@ export abstract class SemaBase implements SemaApi {
   /** Compiles code inside a branch on a runtime condition or a runtime loop's body, where a `comptime var` is fixed. */
   protected underRuntimeCondition<T>(run: () => T): T {
     // A branch in code that the compiler runs is decided as it runs, so it is no runtime condition.
-    if (this.context.comptimeDepth > 0) return run();
+    if (this.context.comptimeDepth > 0) return this.withUnstagedComptime(run);
     this.context.runtimeConditionDepth++;
     try {
       return run();
     } finally {
       this.context.runtimeConditionDepth--;
+    }
+  }
+
+  protected withUnstagedComptime<T>(run: () => T): T {
+    const active = this.context.comptimeFrame;
+    if (!active || active.unstaged) return run();
+    this.context.comptimeFrame = {
+      get frame() {
+        return active.frame;
+      },
+      conditionDepth: active.conditionDepth,
+      unstaged: true,
+    };
+    try {
+      return run();
+    } finally {
+      this.context.comptimeFrame = active;
     }
   }
 
@@ -1365,7 +1382,7 @@ export abstract class SemaBase implements SemaApi {
   private coerceToCPointer(expression: TExpr, to: Extract<Type, { kind: 'pointer' }>, span: Span): TExpr | undefined {
     const from = expression.type;
     if (from.kind === 'null') return known(to, NULL, span);
-    if (from.kind !== 'optional' || from.child.kind !== 'pointer') return undefined;
+    if (from.kind !== 'optional' || from.child.kind !== 'pointer' || pointerAllowsZero(from.child)) return undefined;
     // Only a pointer whose value stays as it is converts, since the optional's null stays null.
     if (pointerCoercionOf(from.child, to)?.convert !== 'retype') return undefined;
     return this.tryCoerce({ ...expression, type: from.child }, to, span) && { ...expression, type: to };
