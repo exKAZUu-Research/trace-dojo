@@ -387,7 +387,10 @@ export abstract class AsyncExecutor extends IteratorExecutor {
     });
   }
 
-  /** `DisposeAsync` of an async iterator: runs the finally blocks around the `yield return` it is suspended at. */
+  /**
+   * `DisposeAsync` of an async iterator: runs the finally blocks around the `yield return` it is suspended at, through
+   * the awaits in them, and completes the returned task when they end.
+   */
   disposeAsyncIterator(state: IteratorState): TaskState {
     const task = this.runtime.scheduler.newTask();
     if (state.status !== 'suspended' || !state.steps) {
@@ -396,23 +399,47 @@ export abstract class AsyncExecutor extends IteratorExecutor {
       return task;
     }
     const steps = state.steps;
-    state.status = 'after';
-    this.runtime.pushFrame(state.frame);
-    try {
-      steps.return(undefined);
-    } finally {
-      this.runtime.popFrame();
-    }
-    task.complete(undefined);
+    state.status = 'running';
+    this.advanceDisposal(state, task, () => this.resumeBody(state.frame, steps, true));
     return task;
   }
 
+  private advanceDisposal(
+    state: IteratorState,
+    task: TaskState,
+    step: () => IteratorResult<Suspension, unknown>
+  ): void {
+    let result: IteratorResult<Suspension, unknown>;
+    try {
+      result = step();
+    } catch (error) {
+      state.status = 'after';
+      const thrown = this.asThrow(error);
+      if (!thrown) throw error;
+      task.fault([thrown]);
+      return;
+    }
+    if (result.done) {
+      state.status = 'after';
+      task.complete(undefined);
+      return;
+    }
+    // A finally block cannot `yield return` (CS1625), so the body can suspend here only at an `await`.
+    const { awaiting } = result.value as { awaiting: Awaiting };
+    const steps = state.steps as Steps<unknown>;
+    const resume = (): void => this.advanceDisposal(state, task, () => this.resumeBody(state.frame, steps));
+    this.resumeAfter(awaiting, state.frame, resume, () => {
+      if (state.status === 'after') return 'done';
+      return state.frame.isSuspended ? 'awaiting' : 'running';
+    });
+  }
+
   /** Runs a suspended body's frame again until the body next suspends or ends. */
-  protected resumeBody<T>(frame: Frame, steps: Steps<T>): IteratorResult<Suspension, T> {
+  protected resumeBody<T>(frame: Frame, steps: Steps<T>, leaving = false): IteratorResult<Suspension, T> {
     frame.isSuspended = false;
     this.runtime.pushFrame(frame);
     try {
-      const result = steps.next();
+      const result = leaving ? steps.return(undefined as T) : steps.next();
       if (!result.done) frame.isSuspended = true;
       return result;
     } finally {
