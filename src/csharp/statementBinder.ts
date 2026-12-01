@@ -32,6 +32,7 @@ import { displayExtensionMember } from './declarations';
 import { discardResult } from './lambdaBinder';
 import type { MemberLookup } from './lookup';
 import { propertyDisplay } from './memberBinder';
+import { operandsOf } from './operands';
 import { PatternBinder } from './patternBinder';
 import type { Space } from './patternSpace';
 import { TRANSPARENT_PREFIX } from './queries';
@@ -60,6 +61,7 @@ import {
   type ParameterSymbol,
   pointeeOf,
   type PropertySymbol,
+  refKeyword,
   type SafeContext,
   sameType,
   specialOf,
@@ -1740,13 +1742,83 @@ export abstract class StatementBinder extends PatternBinder {
       case 'call':
       case 'invokeDelegate':
       case 'property': {
-        // What a method returns by reference lives as long as the variables passed to it by reference.
-        return this.argumentsContext(target.args, undefined, fn);
+        // What a method returns by reference lives as long as the variables and ref struct values passed to it.
+        return this.argumentsContext(this.invocationOf(target) as Invocation, fn);
       }
       default: {
         return 'local';
       }
     }
+  }
+
+  /**
+   * The arguments of a call-like expression with the parameters they are passed to, and its receiver, which Roslyn's
+   * method-arguments-must-match rule reads for every form alike: a call, a delegate invocation, a property or indexer,
+   * and an object creation.
+   */
+  private invocationOf(expression: BoundExpression): Invocation | undefined {
+    switch (expression.kind) {
+      case 'call': {
+        const { method } = expression;
+        return {
+          args: expression.args,
+          receiver: expression.receiver,
+          parameters: method.parameters,
+          method,
+          name: () => displayMethod(method),
+        };
+      }
+      case 'invokeDelegate': {
+        const delegate = expression.target.type;
+        const invoke = delegate.kind === 'named' ? delegate.symbol.invoke : undefined;
+        if (!invoke) return undefined;
+        return {
+          args: expression.args,
+          receiver: undefined,
+          parameters: invoke.parameters,
+          method: invoke,
+          name: () => `${displayType(delegate)}.Invoke(${displayParameters(invoke.parameters)})`,
+        };
+      }
+      case 'property': {
+        return {
+          args: expression.args,
+          receiver: expression.receiver,
+          parameters: expression.property.parameters,
+          method: undefined,
+          // An indexer is named with its parameters' kinds, as `P.this[in int]`.
+          name: () =>
+            expression.property.parameters.length > 0
+              ? `${displayType(expression.owner)}.this[${displayParameters(expression.property.parameters)}]`
+              : propertyDisplay(expression),
+        };
+      }
+      case 'new': {
+        const { constructor } = expression;
+        return {
+          args: expression.args,
+          receiver: undefined,
+          parameters: constructor?.parameters ?? [],
+          method: constructor,
+          name: () => (constructor ? displayMethod(constructor) : ''),
+        };
+      }
+      default: {
+        return undefined;
+      }
+    }
+  }
+
+  /**
+   * How far an argument lets what the call returns refer: a `ref` or `out` one's variable, an `in` one's variable or,
+   * for a value, the temporary that holds it, and a ref struct value's own context.
+   */
+  private argumentContext(arg: BoundArgument, parameter: ParameterSymbol | undefined, fn: FunctionScope): SafeContext {
+    if (arg.kind === 'refArgument') return this.refContextOf(arg.target, fn);
+    const value = this.valueContextOf(arg, fn);
+    if (parameter?.refKind !== 'in') return value;
+    const reference = isVariable(arg, false) ? this.refContextOf(arg as BoundLValue, fn) : 'local';
+    return narrowerContext(value, reference);
   }
 
   /**
@@ -1756,6 +1828,8 @@ export abstract class StatementBinder extends PatternBinder {
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   valueContextOf(value: BoundExpression, fn: FunctionScope): SafeContext {
     if (!isRefLikeType(value.type)) return 'caller';
+    const invocation = this.invocationOf(value);
+    if (invocation && value.kind !== 'new') return this.argumentsContext(invocation, fn);
     switch (value.kind) {
       case 'local': {
         if (value.local.isParameter) return value.local.isScoped && !value.local.refKind ? 'local' : 'caller';
@@ -1769,7 +1843,7 @@ export abstract class StatementBinder extends PatternBinder {
         return this.valueContextOf(value.receiver, fn);
       }
       case 'new': {
-        let context = this.argumentsContext(value.args, undefined, fn);
+        let context = this.argumentsContext(invocation as Invocation, fn);
         for (const entry of value.initializer ?? [])
           if (entry.kind === 'memberInit') {
             if (entry.refTarget) context = narrowerContext(context, this.refContextOf(entry.refTarget, fn));
@@ -1777,30 +1851,38 @@ export abstract class StatementBinder extends PatternBinder {
           }
         return context;
       }
-      case 'call': {
-        return this.argumentsContext(value.args, value.receiver, fn);
-      }
       case 'conditional': {
         return narrowerContext(this.valueContextOf(value.whenTrue, fn), this.valueContextOf(value.whenFalse, fn));
       }
+      case 'switch': {
+        return this.narrowestValueContext(
+          value.arms.map((arm) => arm.value),
+          fn
+        );
+      }
+      case 'sequence':
+      case 'assign': {
+        return this.valueContextOf(value.value, fn);
+      }
       default: {
-        return 'caller';
+        // Any other expression refers to no more than its operands do.
+        return this.narrowestValueContext(operandsOf(value), fn);
       }
     }
   }
 
+  /** The narrowest of the values' contexts, which a value made of them refers to no further than. */
+  private narrowestValueContext(values: BoundExpression[], fn: FunctionScope): SafeContext {
+    let context: SafeContext = 'caller';
+    for (const value of values) context = narrowerContext(context, this.valueContextOf(value, fn));
+    return context;
+  }
+
   /** How far what a call returns may refer to: no further than the variables and ref struct values passed to it. */
-  private argumentsContext(
-    args: BoundArgument[],
-    receiver: BoundExpression | undefined,
-    fn: FunctionScope
-  ): SafeContext {
+  private argumentsContext({ args, receiver, parameters }: Invocation, fn: FunctionScope): SafeContext {
     let context: SafeContext = receiver ? this.valueContextOf(receiver, fn) : 'caller';
-    for (const arg of args)
-      context = narrowerContext(
-        context,
-        arg.kind === 'refArgument' ? this.refContextOf(arg.target, fn) : this.valueContextOf(arg, fn)
-      );
+    for (const [index, arg] of args.entries())
+      context = narrowerContext(context, this.argumentContext(arg, parameters[index], fn));
     return context;
   }
 
@@ -1820,26 +1902,19 @@ export abstract class StatementBinder extends PatternBinder {
     required: SafeContext,
     fn: FunctionScope
   ): void {
-    const args = value.kind === 'new' || value.kind === 'call' ? value.args : [];
-    const offending = args.findIndex(
-      (arg) =>
-        !outlives(
-          arg.kind === 'refArgument' ? this.refContextOf(arg.target, fn) : this.valueContextOf(arg, fn),
-          required
-        )
-    );
-    const method = value.kind === 'new' ? value.constructor : value.kind === 'call' ? value.method : undefined;
-    if (method && offending !== -1) {
-      const arg = args[offending];
-      if (arg.kind === 'refArgument') this.reportRefEscape(arg.target, arg.row, fn);
-      else this.reportValueEscape(arg, arg.row, required, fn);
-      this.refSafetyError(
-        position,
-        'CS8347',
-        `パラメーター '${method.parameters[offending]?.name}' によって参照される変数が宣言のスコープ外に公開される可能性があるため、このコンテキストで '${displayMethod(method)}' の結果を使用することはできません`
-      );
+    // A conditional or switch reports the first branch or arm that goes too far.
+    const branch =
+      value.kind === 'conditional'
+        ? [value.whenTrue, value.whenFalse]
+        : value.kind === 'switch'
+          ? value.arms.map((arm) => arm.value)
+          : [];
+    const escaping = branch.find((part) => !outlives(this.valueContextOf(part, fn), required));
+    if (escaping) {
+      this.reportValueEscape(escaping, position, required, fn);
       return;
     }
+    if (this.reportsArgumentEscape(value, position, required, fn)) return;
     const name =
       value.kind === 'local' ? escapingLocalName(value.local) : this.describeEscapingValue(value, required, fn);
     this.refSafetyError(
@@ -1847,6 +1922,48 @@ export abstract class StatementBinder extends PatternBinder {
       'CS8352',
       `参照される変数が宣言のスコープ外に公開される可能性があるため、このコンテキストで変数 '${name}' を使用することはできません`
     );
+  }
+
+  /**
+   * Reports a call-like expression's argument, or receiver, that lets what it gives go too far, and the call itself
+   * (CS8347) for an argument, as Roslyn does; tells whether one did.
+   */
+  private reportsArgumentEscape(
+    value: BoundExpression,
+    position: Position | number,
+    required: SafeContext,
+    fn: FunctionScope
+  ): boolean {
+    const invocation = this.invocationOf(value);
+    if (!invocation) return false;
+    const { args, receiver, parameters, name } = invocation;
+    if (receiver && !outlives(this.valueContextOf(receiver, fn), required)) {
+      this.reportValueEscape(receiver, position, required, fn);
+      return true;
+    }
+    const offending = args.findIndex(
+      (arg, index) => !outlives(this.argumentContext(arg, parameters[index], fn), required)
+    );
+    if (offending === -1) return false;
+    const arg = args[offending];
+    if (arg.kind === 'refArgument') this.reportRefEscape(arg.target, arg.row, fn);
+    else if (parameters[offending]?.refKind === 'in' && !outlives(this.valueContextOf(arg, fn), required))
+      this.reportValueEscape(arg, arg.row, required, fn);
+    else if (parameters[offending]?.refKind === 'in')
+      if (isVariable(arg, false)) this.reportRefEscape(arg as BoundLValue, arg.row, fn);
+      else
+        this.refSafetyError(
+          arg.row,
+          'CS8156',
+          '参照渡しによって渡したり返したりすることができないため、このコンテキストで使用できない式があります'
+        );
+    else this.reportValueEscape(arg, arg.row, required, fn);
+    this.refSafetyError(
+      position,
+      'CS8347',
+      `パラメーター '${parameters[offending]?.name}' によって参照される変数が宣言のスコープ外に公開される可能性があるため、このコンテキストで '${name()}' の結果を使用することはできません`
+    );
+    return true;
   }
 
   /** How Roslyn names a ref struct value that goes too far: by the source of its `F = ref x` initializer, as here. */
@@ -1895,8 +2012,8 @@ export abstract class StatementBinder extends PatternBinder {
     // A ref field refers to what its ref struct may, and a call returning by ref to what its arguments may, which
     // Roslyn reports as the argument and then the call (CS8347).
     if (target.kind === 'field' && target.field.byRef) this.reportValueEscape(target.receiver, position, 'return', fn);
-    else if ((target as BoundExpression).kind === 'call')
-      this.reportValueEscape(target as BoundExpression, position, 'return', fn);
+    else if (['call', 'invokeDelegate', 'property'].includes(target.kind))
+      this.reportsArgumentEscape(target as BoundExpression, position, 'return', fn);
     else if (target.kind === 'refConditional') {
       // Either side of `c ? ref a : ref b` may be the variable; Roslyn reports the first that does not escape.
       const side = [target.whenTrue, target.whenFalse].find((candidate) => this.refScopeOf(candidate, fn) !== 'return');
@@ -2584,7 +2701,7 @@ export abstract class StatementBinder extends PatternBinder {
       seen.hasDefault = true;
       return 'default';
     }
-    const pattern = this.bindPattern(label.pattern, value.type, context);
+    const pattern = this.bindPatternOn(label.pattern, value, context);
     const guard = label.guard ? this.bindAs(label.guard, this.boolType, context) : undefined;
     const constant = this.constantOfPattern(pattern);
     let isDuplicate = false;
@@ -3152,4 +3269,21 @@ function designatedNames(designation: Designation): string[] {
   if (designation.kind === 'single') return [designation.name];
   if (designation.kind === 'discard') return [];
   return designation.elements.flatMap((element) => designatedNames(element));
+}
+
+/** The arguments of a call-like expression, the parameters they go to, and its receiver, as invocationOf gives them. */
+interface Invocation {
+  args: BoundArgument[];
+  receiver: BoundExpression | undefined;
+  parameters: readonly ParameterSymbol[];
+  method: MethodSymbol | undefined;
+  /** How Roslyn names the member in CS8347. */
+  name: () => string;
+}
+
+/** A method's parameters as Roslyn's diagnostics list them, such as `ref int, string`. */
+function displayParameters(parameters: readonly ParameterSymbol[]): string {
+  return parameters
+    .map((parameter) => `${parameter.refKind ? `${refKeyword(parameter)} ` : ''}${displayType(parameter.type)}`)
+    .join(', ');
 }

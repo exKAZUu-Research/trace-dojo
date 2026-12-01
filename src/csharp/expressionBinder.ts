@@ -109,6 +109,18 @@ export abstract class ExpressionBinder extends LambdaBinder {
   abstract refScopeOf(target: BoundLValue, fn: FunctionScope): 'return' | 'local';
   abstract refContextOf(target: BoundLValue, fn: FunctionScope): SafeContext;
   abstract valueContextOf(value: BoundExpression, fn: FunctionScope): SafeContext;
+
+  /** Binds a pattern on an input, whose variables of a ref struct type may refer to what the input refers to. */
+  protected bindPatternOn(pattern: Pattern, input: BoundExpression, context: BindContext): BoundPattern {
+    const firstLocal = context.fn.locals.length;
+    const bound = this.bindPattern(pattern, input.type, context);
+    if (input.kind !== 'unbound' && isRefLikeType(input.type)) {
+      const inputContext = this.valueContextOf(input, context.fn);
+      for (const local of context.fn.locals.slice(firstLocal))
+        if (isRefLikeType(local.type)) local.valueContext = inputContext;
+    }
+    return bound;
+  }
   abstract checkValueEscape(value: BoundExpression, required: SafeContext, context: BindContext): void;
   abstract checkReadonlyField(
     field: FieldSymbol,
@@ -421,7 +433,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
         this.isTypeTestOperator = isTypeTest;
         this.isUnderIsPattern = true;
         try {
-          const pattern = this.bindPattern(node.pattern, operand.type, context);
+          const pattern = this.bindPatternOn(node.pattern, operand, context);
           return { kind: 'is', operand, pattern, type: this.boolType, row };
         } finally {
           this.isTypeTestOperator = saved;
@@ -3313,7 +3325,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
       const arms = node.arms.map((arm) => {
         const scope = new LocalScope(context.scope, context.fn);
         const armContext: BindContext = { scope, fn: context.fn };
-        const pattern = this.bindPattern(arm.pattern, value.type, armContext);
+        const pattern = this.bindPatternOn(arm.pattern, value, armContext);
         const guard = arm.guard ? this.bindAs(arm.guard, this.boolType, armContext) : undefined;
         if (value.type.kind !== 'error') this.checkArmReachable(handled, { pattern, guard }, arm.pattern);
         const result = this.bindAllowingThrow(arm.value, armContext);
