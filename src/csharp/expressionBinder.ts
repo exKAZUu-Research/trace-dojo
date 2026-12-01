@@ -1572,8 +1572,10 @@ export abstract class ExpressionBinder extends LambdaBinder {
       );
       return { kind: 'default', type: ERROR_TYPE, row };
     }
+    const listItems = namedType(this.library.typeNamed('System.Collections.Generic.IEnumerable', 1), [elementType]);
     for (const element of elements) {
-      if (element.spread && !isList) {
+      // A list adds a spread of its own element type by AddRange, and any other spread one element at a time.
+      if (element.spread && (!isList || !this.implicitConversionOf(element.value, listItems))) {
         const added = this.addSpread(receiver, element.value, elementType, node, context);
         if (!added) return { kind: 'default', type: ERROR_TYPE, row };
         sideEffects.push(added);
@@ -1738,27 +1740,66 @@ export abstract class ExpressionBinder extends LambdaBinder {
     node: Expression,
     context: BindContext
   ): BoundExpression | undefined {
+    const enumerable = (element: Type): NamedType =>
+      namedType(this.library.typeNamed('System.Collections.Generic.IEnumerable', 1), [element]);
     const target = namedType(this.library.typeNamed('System.Collections.Generic.ICollection', 1), [elementType]);
-    if (this.implicitConversionOf(collection, target)) return this.addAll(collection, items, elementType, node);
-    const action = namedType(this.library.typeNamed('System.Action', 1), [elementType]);
-    const group = this.bindInstanceMember(collection, 'Add', undefined, node, context);
-    const add =
-      group.kind === 'methodGroup' ? this.bindMethodGroupConversion(group, action, false, node.row) : undefined;
-    if (!add) {
-      this.unsupported(node, 'Add が要素の型を直接受け取らないコレクションへのスプレッド');
+    if (this.implicitConversionOf(collection, target) && this.implicitConversionOf(items, enumerable(elementType)))
+      return this.addAll(collection, items, elementType, node);
+    // Each element goes to the collection's Add as a `foreach` with `Add` passes it, converted as the call converts it:
+    // `(c, x) => c.Add(x)`, typed by the collection and the spread's own element type.
+    const source = this.collectionElementType(items.type) ?? elementType;
+    const position = { row: node.row, column: node.column };
+    const name = (text: string): Expression => ({ kind: 'name', name: text, typeArgs: undefined, ...position });
+    const lambda: Expression = {
+      kind: 'lambda',
+      parameters: [
+        { name: '\0collection', type: undefined, modifier: undefined, ...position },
+        { name: '\0item', type: undefined, modifier: undefined, ...position },
+      ],
+      body: {
+        kind: 'invocation',
+        target: {
+          kind: 'memberAccess',
+          target: name('\0collection'),
+          name: 'Add',
+          typeArgs: undefined,
+          nameRow: node.row,
+          ...position,
+        },
+        args: [{ name: undefined, modifier: undefined, value: name('\0item'), ...position }],
+        ...position,
+      },
+      isStatic: true,
+      returnType: undefined,
+      ...position,
+    };
+    const action = namedType(this.library.typeNamed('System.Action', 2), [collection.type, source]);
+    const count = this.diagnostics.length;
+    const fits = this.quietly(() => {
+      const add = this.convert(this.bindValue(lambda, context), action, node);
+      return add.type.kind !== 'error' && this.diagnostics.length === count;
+    });
+    if (!fits || !this.implicitConversionOf(items, enumerable(source))) {
+      // Roslyn reports an element its Add does not take as an element that has no implicit conversion, an explicit
+      // one notwithstanding.
+      this.error(
+        node,
+        'CS0029',
+        `型 '${displayType(source, true)}' を '${displayType(elementType, true)}' に暗黙的に変換できません`
+      );
       return undefined;
     }
-    const enumerable = namedType(this.library.typeNamed('System.Collections.Generic.IEnumerable', 1), [elementType]);
-    return this.collectionBuilderCall('AddEach', [this.convert(items, enumerable, node), add], elementType, node.row);
+    const added = this.convert(this.bindValue(lambda, context), action, node);
+    return this.collectionBuilderCall(
+      'AddEach',
+      [collection, this.convert(items, enumerable(source), node), added],
+      [collection.type, source],
+      node.row
+    );
   }
 
   /** A call of the library's `CollectionBuilder` helper that fills a collection expression's collection. */
-  private collectionBuilderCall(
-    name: string,
-    args: BoundExpression[],
-    elementType: Type,
-    row: number
-  ): BoundExpression {
+  private collectionBuilderCall(name: string, args: BoundExpression[], typeArgs: Type[], row: number): BoundExpression {
     const builder = this.library.typeNamed('System.Linq.Internal.CollectionBuilder');
     const method = builder.methods.find((candidate) => candidate.name === name) as MethodSymbol;
     return {
@@ -1766,7 +1807,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
       method,
       receiver: undefined,
       args,
-      typeArgs: [elementType],
+      typeArgs,
       owner: builder.declaredType,
       isVirtual: false,
       type: VOID_TYPE,
@@ -1785,7 +1826,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return this.collectionBuilderCall(
       'AddAll',
       [this.convert(collection, target, position), this.convert(items, enumerable, position)],
-      elementType,
+      [elementType],
       position.row
     );
   }
