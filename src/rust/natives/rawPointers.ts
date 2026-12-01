@@ -2,7 +2,7 @@ import { pointee } from '../compilerPlaces';
 import { copyRepresentation } from '../ops';
 import { ElementPlace, PastEndPlace, RawPtr, sliceLength, UNIT_VALUE, type Value } from '../values';
 import { isZeroSized } from './layout';
-import { define, deref, type NativeContext, none, panic, some } from './support';
+import { define, deref, type NativeContext, none, panic, some, unsupportedAtRun } from './support';
 
 function pointer(value: unknown): RawPtr {
   return deref(value as never) as RawPtr;
@@ -14,7 +14,8 @@ function read([p]: Value[], ctx: NativeContext): Value {
 
 function moved(value: unknown, count: number, ctx: NativeContext): RawPtr {
   const ptr = pointer(value);
-  if (count === 0 || isZeroSized(ctx.typeArgs[0], ctx)) return ptr;
+  if (count === 0) return ptr;
+  if (isZeroSized(ctx.typeArgs[0], ctx)) unsupportedAtRun(ctx, 'サイズが 0 の型のポインタを 0 以外の個数ずらすこと');
   const { place } = ptr;
   // A single value is an array of one, so a pointer to it may move one past it and back.
   if (place instanceof PastEndPlace && count === -1) return new RawPtr(place.of);

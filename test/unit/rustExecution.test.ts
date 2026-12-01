@@ -10211,6 +10211,27 @@ test('a safe callable bound accepts a closure wrapping an unsafe call', () => {
   });
 });
 
+test('public layout queries follow inline storage and pointer offsets require a nonzero element size', () => {
+  const sizes = `use std::{cell::RefCell, mem::size_of};
+struct Inline<T>(T);
+fn main() {
+    println!("{} {}", size_of::<Inline<Box<RefCell<u8>>>>(), size_of::<Vec<RefCell<u8>>>());
+    let z: *const () = std::ptr::null();
+    let data = [2u8, 3];
+    unsafe { println!("{} {}", z.offset(0).is_null(), *data.as_ptr().add(1)); }
+}`;
+  expect(executeProgram('rust', sizes)).toMatchObject({ kind: 'executed', stdout: '8 24\ntrue 3\n' });
+  for (const program of [
+    sizes.replace('Inline<Box<RefCell<u8>>>', 'Inline<Option<RefCell<u8>>>'),
+    sizes.replace('z.offset(0)', 'z.offset(1)'),
+  ]) {
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('は、この採点環境では使えません。') })],
+    });
+  }
+});
+
 test('unsafe code reaches raw pointers, mutable statics, unsafe functions, and unions', () => {
   const program = `static mut COUNTER: u32 = 0;
 unsafe fn twice(x: i32) -> i32 { x * 2 }

@@ -1,6 +1,7 @@
 import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import { normalize } from '../infer';
 import { fieldTypes } from '../interpreter';
+import type { Module } from '../items';
 import { type AdtDef, type IntName, shallow, type Type } from '../types';
 import { type NativeContext, unsupportedAtRun } from './support';
 
@@ -64,9 +65,32 @@ export function sizeOf(type: Type): number {
   return layoutOf(type).size;
 }
 
+const NATIVE_WRAPPER_MODULES = new Set([
+  'std::cell',
+  'std::ffi',
+  'std::fs',
+  'std::future',
+  'std::path',
+  'std::pin',
+  'std::rc',
+  'std::sync',
+  'std::sync::mpsc',
+  'std::task',
+  'std::thread',
+  'std::time',
+]);
+const NATIVE_IO_WRAPPERS = new Set(['Stdin', 'StdinLock', 'BufReader', 'BufWriter']);
+
+function hasPrivateNativeLayout(def: AdtDef): boolean {
+  const module = def.module as Module | undefined;
+  if (!module?.isStd || def.kind !== 'struct') return false;
+  return NATIVE_WRAPPER_MODULES.has(module.path) || (module.path === 'std::io' && NATIVE_IO_WRAPPERS.has(def.name));
+}
+
 export function checkedSizeOf(type: Type, ctx: NativeContext): number {
   return layoutOf(type, (def) => {
     ctx.runtime.spend();
+    if (def && hasPrivateNativeLayout(def)) unsupportedAtRun(ctx, `${def.name} を含む型の大きさ（size_of）`);
     if (def?.isUnion) unsupportedAtRun(ctx, 'union を含む型の大きさ（size_of）');
     if (def?.reprAdjustsLayout) unsupportedAtRun(ctx, '#[repr] で配置を変えた型の大きさ（size_of）');
   }).size;
