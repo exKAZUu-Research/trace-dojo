@@ -147,7 +147,7 @@ function isTriviallyCopyable(type: Type, row: number): boolean {
   const { cls } = type;
   if (cls.library) return cls.library.kind === 'array' && isTriviallyCopyable(cls.library.args[0], row);
   // The library's C++ source writes its classes' copies by hand where libc++ makes them trivial for some arguments.
-  if (cls.row < 0 && !cls.isLambda) return unsupported(row, `${typeName(type)} のトリビアルなコピーの判定`);
+  if (cls.isLibrarySource) return unsupported(row, `${typeName(type)} のトリビアルなコピーの判定`);
   return (
     !cls.isPolymorphic &&
     !cls.hasUserDestructor &&
