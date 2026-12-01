@@ -346,7 +346,9 @@ function applyFileDirective(text: string, row: number, options: BuildOptions, sy
       },
     ]);
   }
-  const name = value.slice(0, separator).trim();
+  const written = value.slice(0, separator).trim();
+  // MSBuild property names are case-insensitive.
+  const name = KNOWN_PROPERTIES.get(written.toLowerCase()) ?? written;
   const setting = value.slice(separator + 1).trim();
   const flag = setting.toLowerCase() === 'true';
   switch (name) {
@@ -378,8 +380,22 @@ function applyFileDirective(text: string, row: number, options: BuildOptions, sy
       if (IGNORED_PROPERTIES.has(name) || IGNORED_SETTINGS[name] === setting.toLowerCase()) return;
     }
   }
-  unsupported({ row, column: 0 }, `\`#:property ${name}=${setting}\``);
+  unsupported({ row, column: 0 }, `\`#:property ${written}=${setting}\``);
 }
+
+/** The property names the directive handles, by their lowercase spelling. */
+const KNOWN_PROPERTIES = new Map(
+  [
+    'AllowUnsafeBlocks',
+    'CheckForOverflowUnderflow',
+    'InvariantGlobalization',
+    'ImplicitUsings',
+    'DefineConstants',
+    'LangVersion',
+    ...IGNORED_PROPERTIES,
+    ...Object.keys(IGNORED_SETTINGS),
+  ].map((name) => [name.toLowerCase(), name])
+);
 
 /** Defines the symbols of a `DefineConstants` value, or returns false for one that only MSBuild can expand. */
 function defineConstants(setting: string, symbols: Set<string>): boolean {
