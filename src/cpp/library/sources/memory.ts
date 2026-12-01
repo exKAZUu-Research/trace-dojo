@@ -453,6 +453,23 @@ template <class T, class... Args>
 shared_ptr<T> make_shared(Args&&... args) {
   return shared_ptr<T>(new T(std::forward<Args>(args)...));
 }
+template <class T>
+  requires(is_unbounded_array_v<T>)
+shared_ptr<T> make_shared(unsigned long n) {
+  return shared_ptr<T>(new remove_extent_t<T>[n]());
+}
+template <class T, class U>
+  requires(is_unbounded_array_v<T> && is_convertible_v<const U&, remove_extent_t<T>>)
+shared_ptr<T> make_shared(unsigned long n, const U& value) {
+  shared_ptr<T> p(new remove_extent_t<T>[n]());
+  for (unsigned long i = 0; i < n; ++i) p[i] = static_cast<remove_extent_t<T>>(value);
+  return p;
+}
+template <class T>
+  requires(is_bounded_array_v<T>)
+shared_ptr<T> make_shared() {
+  return shared_ptr<T>(new remove_extent_t<T>[extent_v<T>]());
+}
 
 template <class T, class U>
 shared_ptr<T> static_pointer_cast(const shared_ptr<U>& p) noexcept {

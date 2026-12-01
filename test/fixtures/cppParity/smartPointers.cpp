@@ -137,4 +137,9 @@ int main() {
     first.swap(second);
     std::cout << "swapped\n";
   }
+  auto sharedInts = std::make_shared<int[]>(3);
+  sharedInts[1] = 7;
+  auto sharedWords = std::make_shared<std::string[]>(2, "hi");
+  auto sharedFixed = std::make_shared<double[4]>();
+  std::cout << sharedInts[1] << sharedInts[0] << sharedWords[1] << sharedFixed[3] << "\n";
 }
