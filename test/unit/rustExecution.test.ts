@@ -3582,6 +3582,21 @@ fn main() {
   }
 });
 
+test('CStr byte slices share their backing storage with and without the terminator', () => {
+  const program = rustMain(`for text in [c"", cr"abc"] {
+      let bytes = text.to_bytes();
+      let terminated = text.to_bytes_with_nul();
+      assert!(bytes.as_ptr() == terminated.as_ptr());
+      assert!(terminated.as_ptr() == text.to_bytes_with_nul().as_ptr());
+      println!("{:?} {:?} {} {} {:?}", text, terminated, text.count_bytes(), text.is_empty(), text.to_str().unwrap());
+  }`);
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout: '"" [0] 0 true ""\n"abc" [97, 98, 99, 0] 3 false "abc"\n',
+  });
+});
+
 test('C string literals provide static data in constant initializers', () => {
   const program = rustMain('    assert_eq!(TEXT.to_bytes(), b"hello");', 'const TEXT: &std::ffi::CStr = c"hello";');
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', uncaughtException: undefined });

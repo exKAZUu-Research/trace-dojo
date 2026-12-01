@@ -441,7 +441,7 @@ export class Formatter {
       }
       case 'CStr': {
         // std writes it with `write_str`, which ignores the width and the precision.
-        const text = `"${cStrDebugText((v as bigint[]).map(Number))}"`;
+        const text = `"${cStrDebugText(sliceItems(v).map(Number))}"`;
         return padString(text, { ...spec, width: undefined, precision: undefined }, write);
       }
       case 'File': {

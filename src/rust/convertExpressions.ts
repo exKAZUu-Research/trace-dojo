@@ -1124,6 +1124,7 @@ function cStringExpr(bytes: number[], span: Span): Expr {
     span,
     internal: true as const,
   }));
+  bytes.push(0);
   return {
     kind: 'call',
     callee: { kind: 'path', path: { segments, span }, span },

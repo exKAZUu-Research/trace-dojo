@@ -1579,7 +1579,7 @@ pub mod io {
     impl<W: Write + ?Sized> Write for Box<W> {}
 }
 pub mod ffi {
-    /** A C string: its bytes without the terminating NUL, which no byte inside is. */
+    /** A C string has one terminating NUL and no interior NUL bytes. */
     pub struct CStr { inner: [u8] }
     impl CStr {
         pub fn to_bytes(&self) -> &[u8];
