@@ -70,10 +70,16 @@ export const readBuiltin: Builtin = (shell, args) => {
   return status !== 0 ? status : text.complete ? 0 : 1;
 };
 
-/** The delimiter of `-d`: its first character, or a NUL for an empty one, defaulting to a newline. */
+/**
+ * The delimiter of `-d`: its first character, or a NUL for an empty one, defaulting to a newline. Bash delimits by the
+ * first byte of the option, which splits a non-ASCII character between records, so such a delimiter is unsupported.
+ */
 function delimiterOption(text: string | undefined): string {
   if (text === undefined) return '\n';
-  return text === '' ? '\0' : String.fromCodePoint(text.codePointAt(0) as number);
+  if (text === '') return '\0';
+  const delimiter = String.fromCodePoint(text.codePointAt(0) as number);
+  if (delimiter > '\u007F') rejectUnsupportedFeature(`ASCII 以外の区切り文字（-d ${delimiter}）`);
+  return delimiter;
 }
 
 /**
