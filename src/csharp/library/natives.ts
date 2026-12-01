@@ -22,6 +22,7 @@ import './nativesDebug';
 import './nativesIterators';
 import './nativesPath';
 import './nativesIo';
+import './nativesIoAsync';
 import './nativesConsole';
 import './nativesFileInfo';
 import './nativesStreams';
