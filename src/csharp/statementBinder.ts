@@ -2813,7 +2813,7 @@ export abstract class StatementBinder extends PatternBinder {
           'CS1988',
           '非同期メソッドには ref、in、out パラメーターを指定できません'
         );
-      else this.checkAsyncParameterType(parameter.position ?? method.row, parameter.type);
+      else this.checkAsyncParameterType(parameter.position ?? method.row, parameter.type, parameter.refKind);
     const valueType =
       method.async.kind === 'asyncEnumerable' || method.async.kind === 'asyncEnumerator'
         ? VOID_TYPE

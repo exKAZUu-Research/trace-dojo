@@ -424,8 +424,8 @@ export abstract class LambdaBinder extends MemberBinder {
 
   /** Reports misplaced `params` parameters and optional parameters, and default values that are no constants. */
   /** An async method's or lambda's parameter cannot be of a ref struct type, which its state machine cannot keep. */
-  protected checkAsyncParameterType(position: Position | number, type: Type): void {
-    if (isRefLikeType(type))
+  protected checkAsyncParameterType(position: Position | number, type: Type, refKind: string | undefined): void {
+    if (refKind === undefined && isRefLikeType(type))
       this.error(
         position,
         'CS4012',
@@ -438,7 +438,7 @@ export abstract class LambdaBinder extends MemberBinder {
     for (const [index, parameter] of node.parameters.entries()) {
       const type = parameterTypes[index] ?? ERROR_TYPE;
       if (parameter.isScoped) this.checkScoped(parameter, type, parameter.modifier);
-      if (node.isAsync && !parameter.modifier) this.checkAsyncParameterType(parameter, type);
+      if (node.isAsync) this.checkAsyncParameterType(parameter, type, parameter.modifier);
       if (parameter.isParams) {
         if (index !== node.parameters.length - 1)
           this.error(
