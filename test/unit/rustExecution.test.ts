@@ -10242,6 +10242,12 @@ test.each([
     "fn f<'a, T>(x: &'a T, g: impl Fn(&'a T)) {}",
     undefined,
   ],
+  [
+    'an implied static bound outlives a named callback input',
+    "fn f<'a, T>(x: &'static T, g: impl Fn(&'a T)) {}",
+    undefined,
+  ],
+  ['a static callback input without a type bound', "fn f<T>(g: impl Fn(&'static T)) {}", 'E0310'],
 ])('checks the lifetimes a function body relates against its signature: %s', (_name, items, error) => {
   const execution = executeProgram('rust', rustMain('', items));
   if (error === undefined) expect(execution.kind).toBe('executed');

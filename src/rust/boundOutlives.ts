@@ -18,9 +18,9 @@ interface Outlives {
 export function boundOutlivesError({ generics, params, ret }: FnItem): LoanError | undefined {
   const scope = {
     params: new Set(generics.params.filter((param) => !param.constType).map((param) => param.name)),
-    lifetimes: new Set(generics.lifetimes),
+    lifetimes: new Set(["'static", ...generics.lifetimes]),
   };
-  if (scope.params.size === 0 || scope.lifetimes.size === 0) return undefined;
+  if (scope.params.size === 0) return undefined;
   // Only an argument's `impl Trait` is checked, where rustc's requirement is certain; a bound in the generics or a
   // `where` clause is left as accepted.
   const required = params
@@ -37,7 +37,7 @@ export function boundOutlivesError({ generics, params, ret }: FnItem): LoanError
   return (
     missing && {
       span: missing.span,
-      message: `型引数 ${missing.param} が ${missing.lifetime} のあいだ生きているとは限りません。${missing.param}: ${missing.lifetime} を書いてください（E0309）。`,
+      message: `型引数 ${missing.param} が ${missing.lifetime} のあいだ生きているとは限りません。${missing.param}: ${missing.lifetime} を書いてください（${missing.lifetime === "'static" ? 'E0310' : 'E0309'}）。`,
     }
   );
 }
