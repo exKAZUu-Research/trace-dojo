@@ -22,7 +22,6 @@ import {
   known,
   knownLengthOf,
   type LocalBinding,
-  mergeErrorSets,
   newAnalysisContext,
   runtime,
   type Scope,
@@ -3630,10 +3629,6 @@ export abstract class StatementCompiler extends CallCompiler {
       },
       expression
     );
-  }
-
-  protected mergedErrors(a: ErrorSetType, b: ErrorSetType): ErrorSetType {
-    return mergeErrorSets(a, b);
   }
 
   protected intRange(type: IntType): [bigint, bigint] {

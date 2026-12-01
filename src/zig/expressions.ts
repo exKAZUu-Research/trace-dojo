@@ -278,7 +278,7 @@ export abstract class ExpressionCompiler extends SemaBase {
         return known(TYPE, errorUnionOf(errorSet, this.compileType(expression.payload)), expression);
       }
       case 'errorSetType': {
-        return known(TYPE, errorSetOf(expression.names), expression);
+        return known(TYPE, this.orderedErrorSet(expression.names), expression);
       }
       case 'fnType': {
         const declared = expression.params.map((param) => {
@@ -1494,7 +1494,7 @@ export abstract class ExpressionCompiler extends SemaBase {
         if (left.kind !== 'error_set' || right.kind !== 'error_set')
           this.error(expression, '|| は、エラー集合の型どうしにだけ使えます。');
         if (left.names === undefined || right.names === undefined) return known(TYPE, ANYERROR, expression);
-        return known(TYPE, errorSetOf([...left.names, ...right.names]), expression);
+        return known(TYPE, this.mergedErrors(left, right), expression);
       }
       case '<<':
       case '>>':

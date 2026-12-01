@@ -9,11 +9,13 @@ import { known, NATIVE_FN_TYPE, runtime, type TExpr } from './semaBase';
 import {
   BOOL,
   ENUM_LITERAL,
+  type ErrorSetType,
   type FnType,
   type IntType,
   intType,
   NORETURN,
   optionalOf,
+  pointerAllowsZero,
   sliceOf,
   type StructField,
   type StructType,
@@ -33,6 +35,8 @@ import { Cell, markConstantStorage, NULL, Pointer, Slice, type Value, ZArray, ZS
  * `@compileError`, `@setEvalBranchQuota`, and the like.
  */
 export abstract class ReflectionCompiler extends BuiltinCompiler {
+  protected abstract resolveReflectedErrorSet(type: ErrorSetType, span: Span): void;
+
   protected compileBuiltin(expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     return this.reflectionBuiltin(expression) ?? super.compileBuiltin(expression, resultType);
   }
@@ -481,7 +485,8 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
         return variant('error_union', { error_set: type.errorSet, payload: type.payload });
       }
       case 'error_set': {
-        return variant('error_set', { error_names: type.names ? this.names([...type.names]) : NULL });
+        this.resolveReflectedErrorSet(type, span);
+        return variant('error_set', { error_names: type.names ? this.names(this.errorNamesInOrder(type)) : NULL });
       }
       case 'array': {
         return variant('array', {
@@ -500,7 +505,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
           attrs: this.structValue(attributes, span, {
             const: type.isConst,
             volatile: type.isVolatile ?? false,
-            allowzero: type.allowZero ?? false,
+            allowzero: pointerAllowsZero(type),
             addrspace: this.knownValue(addressSpace, 'アドレス空間'),
             align: optionalAlignment(type.alignment),
           }),

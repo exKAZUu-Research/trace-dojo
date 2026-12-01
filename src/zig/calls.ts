@@ -421,6 +421,15 @@ export abstract class CallCompiler extends ReflectionCompiler {
 
   private readonly declarationTypes = new WeakMap<Decl, FnType>();
   private readonly resolvingSignatures = new Set<Decl>();
+  private readonly inferredErrorSetOwners = new WeakMap<ErrorSetType, FnRef>();
+
+  protected resolveReflectedErrorSet(type: ErrorSetType, span: Span): void {
+    if (type.resolved !== false) return;
+    const owner = this.inferredErrorSetOwners.get(type);
+    if (owner) this.instantiate(owner, this.declarationType(owner.decl, span).params, span);
+    this.compilePendingBodies();
+    if (type.resolved === false) this.error(span, 'この関数から推論されるエラー集合が決まりません。');
+  }
 
   protected declarationType(decl: Extract<Decl, { kind: 'fn' }>, span: Span): FnType {
     const cached = this.declarationTypes.get(decl);
@@ -435,16 +444,16 @@ export abstract class CallCompiler extends ReflectionCompiler {
       const syntax = decl.syntax;
       if (syntax.alignment) alignmentOperand(this, syntax.alignment);
       if (syntax.addressSpace) this.addressSpace(syntax.addressSpace);
-      if (decl.syntax.inferredErrorSet && result !== ANYTYPE)
-        result = errorUnionOf(
-          {
-            kind: 'error_set',
-            names: new Set(),
-            inferredFrom: `${decl.namespace.name}.${decl.syntax.name}`,
-            resolved: false,
-          },
-          result
-        );
+      if (decl.syntax.inferredErrorSet && result !== ANYTYPE) {
+        const errors: ErrorSetType = {
+          kind: 'error_set',
+          names: new Set(),
+          inferredFrom: `${decl.namespace.name}.${decl.syntax.name}`,
+          resolved: false,
+        };
+        if (unknown.size === 0) this.inferredErrorSetOwners.set(errors, new FnRef(decl));
+        result = errorUnionOf(errors, result);
+      }
       const isGeneric = unknown.size > 0 || result === ANYTYPE;
       const type = fnType(
         params,

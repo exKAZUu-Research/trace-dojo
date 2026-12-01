@@ -327,10 +327,28 @@ export abstract class SemaBase implements SemaApi {
   }
 
   private readonly functionReferences = new WeakMap<Decl, FnRef>();
+  private readonly errorNameOrder = new WeakMap<ErrorSetType, readonly string[]>();
   private comptimeStorage: WeakMap<object, LocalBinding> | undefined;
 
   resolveStorage(type: Type, span: Span): void {
     this.resolveLayout(type, span, new Set());
+  }
+
+  protected orderedErrorSet(names: readonly string[]): ErrorSetType {
+    const type = errorSetOf(names);
+    if (!this.errorNameOrder.has(type)) this.errorNameOrder.set(type, [...new Set(names)]);
+    return type;
+  }
+
+  protected errorNamesInOrder(type: ErrorSetType): readonly string[] {
+    return this.errorNameOrder.get(type) ?? [...(type.names ?? [])];
+  }
+
+  protected mergedErrors(a: ErrorSetType, b: ErrorSetType): ErrorSetType {
+    const merged = mergeErrorSets(a, b);
+    if (merged !== a && merged !== b && !this.errorNameOrder.has(merged))
+      this.errorNameOrder.set(merged, [...new Set([...this.errorNamesInOrder(a), ...this.errorNamesInOrder(b)])]);
+    return merged;
   }
 
   requiresComptime(type: Type, span: Span): boolean {
@@ -1646,13 +1664,13 @@ export abstract class SemaBase implements SemaApi {
       const child = this.peerPair(a.kind === 'optional' ? a.child : a, b.kind === 'optional' ? b.child : b, all);
       return child ? optionalOf(child) : undefined;
     }
-    if (a.kind === 'error_set' && b.kind === 'error_set') return mergeErrorSets(a, b);
+    if (a.kind === 'error_set' && b.kind === 'error_set') return this.mergedErrors(a, b);
     if (a.kind === 'error_union' || b.kind === 'error_union' || a.kind === 'error_set' || b.kind === 'error_set') {
       const setA = a.kind === 'error_union' ? a.errorSet : a.kind === 'error_set' ? a : undefined;
       const setB = b.kind === 'error_union' ? b.errorSet : b.kind === 'error_set' ? b : undefined;
       const payloadA = a.kind === 'error_union' ? a.payload : a.kind === 'error_set' ? undefined : a;
       const payloadB = b.kind === 'error_union' ? b.payload : b.kind === 'error_set' ? undefined : b;
-      const set = setA && setB ? mergeErrorSets(setA, setB) : ((setA ?? setB) as ErrorSetType);
+      const set = setA && setB ? this.mergedErrors(setA, setB) : ((setA ?? setB) as ErrorSetType);
       const payload = payloadA && payloadB ? this.peerPair(payloadA, payloadB, all) : (payloadA ?? payloadB);
       return payload ? errorUnionOf(set, payload) : undefined;
     }
