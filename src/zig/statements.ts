@@ -15,6 +15,7 @@ import { hasValueDependentWrites, sizeOf } from './layout';
 import { memorySpace } from './memoryAccounting';
 import { type ComptimeTraceSink, type Frame, Jump, TRACE_REFERENCE_DEPTH, withHeldValues } from './runtime';
 import {
+  type AnalysisContext,
   copyForFrame,
   copyForStorage,
   errorSetIncludes,
@@ -299,9 +300,13 @@ export abstract class StatementCompiler extends CallCompiler {
   }
 
   protected separateAnalysis<T>(run: () => T): T {
+    return this.withFunctionAnalysis(undefined, newAnalysisContext(), run);
+  }
+
+  private withFunctionAnalysis<T>(currentFn: FnContext | undefined, analysis: AnalysisContext, run: () => T): T {
     const { fn, context } = this;
-    this.fn = undefined;
-    this.context = newAnalysisContext();
+    this.fn = currentFn;
+    this.context = analysis;
     try {
       return run();
     } finally {
@@ -503,15 +508,17 @@ export abstract class StatementCompiler extends CallCompiler {
         if (!body.noreturn) fn.inlineCall?.returns.push(known(compilation.returnType, undefined, syntax.body));
         const { target } = fn;
         const exec = body.exec;
-        instance.body = (caller) => {
+        const execute = (activation: Frame): Value => {
           try {
-            const completion = exec(frame ?? caller);
+            const completion = exec(activation);
             return completion?.kind === 'return' ? completion.value : undefined;
           } catch (error) {
             if (error instanceof Jump && error.target === target) return error.value;
             throw error;
           }
         };
+        const analysis = this.context;
+        instance.body = frame ? () => this.withFunctionAnalysis(fn, analysis, () => execute(frame)) : execute;
       });
     } finally {
       this.fn = outerFn;

@@ -98,17 +98,27 @@ pub fn main(init: std.process.Init) !void {
   });
 });
 
-test('a terminal initializer returns from a compiler-executed function before declaring the variable', () => {
+test('a terminal initializer runs compiler-executed cleanup once with its local state', () => {
   const program = `const std = @import("std");
-fn check() error{Missing}!void {
+fn check(tally: *u8) error{Missing}!void {
     const missing: error{Missing}!u8 = error.Missing;
+    errdefer {
+        var change: u8 = 1;
+        change += 1;
+        tally.* += change;
+    }
     comptime var count: u8 = try missing;
     count += 1;
 }
 pub fn main() void {
-    (comptime check()) catch |err| std.debug.print("{s}", .{@errorName(err)});
+    const result = comptime value: {
+        var tally: u8 = 0;
+        check(&tally) catch |err| break :value .{ @errorName(err), tally };
+        unreachable;
+    };
+    std.debug.print("{s} {d}", result);
 }`;
-  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing 2' });
 });
 
 test('a reached array element converts before a later element can transfer control', () => {

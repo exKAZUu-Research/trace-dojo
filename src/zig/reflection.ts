@@ -180,11 +180,9 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   }
 
   private builtinHasDecl(expression: ExpressionOf<'builtinCall'>): TExpr {
-    const { name, args } = expression;
-    this.builtinArity(expression, 2);
-    const type = this.containerArgument(args[0], name);
-    const declName = this.comptimeName(args[1]);
-    if (typeof declName !== 'string') return declName;
+    const operands = this.containerQueryOperands(expression);
+    if (!Array.isArray(operands)) return operands;
+    const [type, declName] = operands;
     const decl = this.findDecl(type, declName);
     const exists = decl
       ? decl.kind === 'native' || decl.syntax.isPub
@@ -193,13 +191,11 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   }
 
   private builtinHasField(expression: ExpressionOf<'builtinCall'>): TExpr {
-    const { name, args } = expression;
-    this.builtinArity(expression, 2);
-    const type = this.containerArgument(args[0], name);
+    const operands = this.containerQueryOperands(expression);
+    if (!Array.isArray(operands)) return operands;
+    const [type, fieldName] = operands;
     if (type.kind === 'struct' && type.namespace.syntax?.containerKind === 'opaque')
-      return this.error(args[0], `${typeName(type)} 型には、@hasField を使えません。`);
-    const fieldName = this.comptimeName(args[1]);
-    if (typeof fieldName !== 'string') return fieldName;
+      return this.error(expression.args[0], `${typeName(type)} 型には、@hasField を使えません。`);
     const libraryField = type.kind === 'struct' && isPublicStdField(type.namespace.name, fieldName);
     const exists = libraryField || this.fieldNames(type, expression).includes(fieldName);
     if (!exists && this.incompleteLanguageMetadata(type))
@@ -218,11 +214,9 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   }
 
   private builtinFieldType(expression: ExpressionOf<'builtinCall'>): TExpr {
-    const { name, args } = expression;
-    this.builtinArity(expression, 2);
-    const type = this.containerArgument(args[0], name);
-    const fieldName = this.comptimeName(args[1]);
-    if (typeof fieldName !== 'string') return fieldName;
+    const operands = this.containerQueryOperands(expression);
+    if (!Array.isArray(operands)) return operands;
+    const [type, fieldName] = operands;
     this.refuseLeftOutField(type, fieldName, expression);
     const fields =
       type.kind === 'struct'
@@ -231,7 +225,8 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
           ? this.unionFields(type)
           : [];
     const field = fields.find((each) => each.name === fieldName);
-    if (!field) return this.error(args[1], `${typeName(type)} 型には、フィールド「${fieldName}」がありません。`);
+    if (!field)
+      return this.error(expression.args[1], `${typeName(type)} 型には、フィールド「${fieldName}」がありません。`);
     return known(TYPE, field.type, expression);
   }
 
@@ -418,14 +413,18 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     return `@as(${typeName(type)}, ${contents})`;
   }
 
-  private containerArgument(arg: Expression, name: string): Type {
-    const type = this.compileType(arg);
+  private containerQueryOperands(expression: ExpressionOf<'builtinCall'>): [Type, string] | TExpr {
+    this.builtinArity(expression, 2);
+    const [typeSyntax, nameSyntax] = expression.args;
+    const type = this.compileType(typeSyntax);
+    const name = this.comptimeName(nameSyntax);
+    if (typeof name !== 'string') return name;
     if (type.kind !== 'struct' && type.kind !== 'enum' && type.kind !== 'union')
       return this.error(
-        arg,
-        `${name} には、構造体・enum・union・opaque の型を書いてください（${typeName(type)} 型です）。`
+        typeSyntax,
+        `${expression.name} には、構造体・enum・union・opaque の型を書いてください（${typeName(type)} 型です）。`
       );
-    return type;
+    return [type, name];
   }
 
   private fieldNames(type: Type, span: Span): string[] {
