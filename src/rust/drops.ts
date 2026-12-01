@@ -123,9 +123,10 @@ export class Dropper {
       if (target instanceof DynValue) this.drop(target.value, target.type);
       return;
     }
-    if (t.kind === 'tuple' || t.kind === 'array') {
-      const items = value as Value[];
-      this.dropParts(items, (index) => (t.kind === 'tuple' ? t.elems[index] : t.elem));
+    if (t.kind === 'tuple') {
+      this.dropParts(value as Value[], (index) => t.elems[index]);
+    } else if (t.kind === 'array') {
+      this.dropParts(value as Value[], () => t.elem);
     }
   }
 
@@ -142,7 +143,7 @@ export class Dropper {
   dropStrong(box: SharedBox, pointee: Type): void {
     if (box.strong === 0) return;
     box.strong--;
-    if (box.strong === 0) this.drop(box.value, pointee);
+    if (box.strong === 0) this.dropPointee(box.value, pointee);
   }
 
   /**
@@ -223,9 +224,7 @@ export class Dropper {
       }
       case 'Pin':
       case 'Box': {
-        const content = this.concrete(t.args[0]);
-        if (content.kind === 'slice') this.dropParts(sliceItems(value), () => content.elem);
-        else this.drop(value, content);
+        this.dropPointee(value, t.args[0]);
         return;
       }
       case 'Iter': {
@@ -270,6 +269,12 @@ export class Dropper {
     const variant = t.def.variants[target instanceof EnumValue ? target.variant : 0];
     const subst = argsOf(t);
     if (variant) this.dropParts(target.fields, (index) => substitute(variant.fields[index].type, subst));
+  }
+
+  private dropPointee(value: Value, type: Type): void {
+    const pointee = this.concrete(type);
+    if (pointee.kind === 'slice') this.dropParts(sliceItems(value), () => pointee.elem);
+    else this.drop(value, pointee);
   }
 
   private dropParts(parts: Value[], typeAt: (index: number) => Type): void {
