@@ -29,6 +29,7 @@ import type {
 } from './ast';
 import { checkEnumRepr, checkStructRepr, rejectLateInnerAttributes } from './convertAttributes';
 import { captureAsyncInputs, ExpressionConverter } from './convertExpressions';
+import { crossModule } from './convertMacroScope';
 import { isComment, splitAttributes, syntaxError, unavailable } from './convertSyntax';
 import { macroInvocationOf } from './macroChecks';
 
@@ -46,7 +47,9 @@ export class Converter extends ExpressionConverter {
     rejectLateInnerAttributes(root.namedChildren);
     // An inner `#![cfg(..)]` at the top that does not hold removes the whole program.
     if (!this.innerCfgHolds(root, 'module')) return { items };
-    this.collectMacroExports(root, 0);
+    const publicImports: [UseItem, number][] = [];
+    this.collectMacroExports(root, 0, publicImports);
+    for (const [item, depth] of publicImports) this.rejectMacroReexport(item, depth);
     this.collectMacroImports(root);
     for (const child of root.namedChildren) {
       if (isComment(child) || child.type === 'inner_attribute_item') continue;
@@ -62,23 +65,32 @@ export class Converter extends ExpressionConverter {
     return { items, macroExports: new Set(this.exportedMacros.keys()) };
   }
 
-  private collectMacroExports(scope: Node, depth: number): void {
+  private collectMacroExports(scope: Node, depth: number, publicImports: [UseItem, number][]): void {
     for (const child of scope.namedChildren) {
       this.budget?.spend();
-      const { attributes, target } = splitAttributes(child);
-      if (target?.type !== 'macro_definition' && target?.type !== 'mod_item') continue;
-      const attrs = this.attributes.read(attributes, 'item');
-      if (!attrs) continue;
-      if (target.type === 'mod_item') this.collectModuleExports(target, depth);
-      else if (attrs.macroExport) this.predeclareExport(target);
+      this.collectMacroExport(child, depth, publicImports);
     }
   }
 
-  private collectModuleExports(module: Node, depth: number): void {
-    const body = module.childForFieldName('body');
-    if (!body || !this.innerCfgHolds(body, 'module')) return;
-    if (depth === 0) this.collectReexports(this.identifier(this.field(module, 'name')), body);
-    this.collectMacroExports(body, depth + 1);
+  private collectMacroExport(node: Node, depth: number, publicImports: [UseItem, number][]): void {
+    const { attributes, target } = splitAttributes(node);
+    if (!target || !['macro_definition', 'mod_item', 'use_declaration'].includes(target.type)) return;
+    const attrs = this.attributes.read(attributes, 'item');
+    if (!attrs) return;
+    switch (target.type) {
+      case 'use_declaration': {
+        if (crossModule(this.visibility(target))) publicImports.push([this.useItem(target), depth]);
+        break;
+      }
+      case 'mod_item': {
+        const body = target.childForFieldName('body');
+        if (body && this.innerCfgHolds(body, 'module')) this.collectMacroExports(body, depth + 1, publicImports);
+        break;
+      }
+      default: {
+        if (attrs.macroExport) this.predeclareExport(target);
+      }
+    }
   }
 
   // code-gauge-allow functionNcss -- One case per kind of syntax node.
@@ -132,7 +144,7 @@ export class Converter extends ExpressionConverter {
         return this.modItem(node, span, attrs);
       }
       case 'use_declaration': {
-        return this.useItem(node);
+        return this.checkImportedMacros(this.useItem(node));
       }
       case 'attributed_declaration': {
         return this.attributed(node);
@@ -409,8 +421,7 @@ export class Converter extends ExpressionConverter {
       attrs?.macroUse
     );
     this.modulePath.pop();
-    const macroExports = this.modulePath.length === 0 ? this.exportedModuleNames(name) : undefined;
-    return { kind: 'mod', name, span, vis: this.visibility(node), items, macroExports };
+    return { kind: 'mod', name, span, vis: this.visibility(node), items };
   }
 
   private whereClause(node: Node, generics: Generics): void {

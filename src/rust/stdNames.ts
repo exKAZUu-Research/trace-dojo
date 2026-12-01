@@ -222,12 +222,16 @@ const STD_MACROS: Record<string, ReadonlySet<string>> = {
   pin: new Set(['pin']),
 };
 
+export function stdMacroNames(path: readonly string[]): ReadonlySet<string> | undefined {
+  const [crate, ...parts] = path[0] === '' ? path.slice(1) : path;
+  if (!['std', 'core', 'alloc'].includes(crate)) return;
+  const module = parts.join('::');
+  return Object.hasOwn(STD_MACROS, module) ? STD_MACROS[module] : undefined;
+}
+
 /** Whether a `use` path names a macro of the standard library (`use std::pin::pin;`), which needs no binding. */
 export function isStdMacroPath(path: readonly string[]): boolean {
-  const [crate, ...rest] = path[0] === '' ? path.slice(1) : path;
-  if (crate !== 'std' && crate !== 'core' && crate !== 'alloc') return false;
-  const module = rest.slice(0, -1).join('::');
-  return Object.hasOwn(STD_MACROS, module) && STD_MACROS[module].has(rest.at(-1) ?? '');
+  return stdMacroNames(path.slice(0, -1))?.has(path.at(-1) ?? '') ?? false;
 }
 
 export function unavailableStdItem(segments: string[], span: Span): never {

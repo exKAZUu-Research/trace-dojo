@@ -9554,57 +9554,36 @@ fn main() { println!("{}", cat!("a", 2)); }`;
   });
 });
 
-test('a module can re-export standard macros for qualified calls and imports', () => {
-  const program = `mod m { pub use std::{concat as cat, compile_error as fail}; }
-use m::cat as text;
-#[cfg(any())] m::fail!("configured error");
-fn main() { println!("{} {}", text!("a", 2), m::cat!("b", 3)); }`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'a2 b3\n' });
-  const selected = program.replace('cfg(any())', 'cfg(all())');
-  expect(executeProgram('rust', selected)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [expect.objectContaining({ row: 2, message: 'configured error' })],
-  });
+test('diagnoses public macro re-exports at their declarations', () => {
+  const program = `mod m { pub use crate::show as alias; }
+mod defs { #[macro_export] macro_rules! show { () => { 1 } } }
+fn main() {}`;
+  for (const source of [
+    program,
+    program.replace('pub use crate::show', 'pub(super) use std::concat'),
+    program.replace('pub use crate::show as alias', 'pub(in crate) use crate::*'),
+    program.replace('pub use crate::show as alias', 'use std::concat as cat; pub use self::cat as alias'),
+    program.replace('pub use crate::show', 'macro_rules! local { () => { 1 } } pub(crate) use local'),
+  ]) {
+    expect(executeProgram('rust', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ row: 0, message: expect.stringContaining('再公開') })],
+    });
+  }
+  expect(executeProgram('rust', program.replace('pub use', '#[cfg(any())] pub use')).kind).toBe('executed');
 });
 
-test('a root module can publicly re-export a macro for imports and qualified calls', () => {
-  const program = `mod n { use crate::m::alias; pub fn f() -> i32 { alias!() } }
-mod m { pub use crate::show as alias; }
-#[macro_export] macro_rules! show { () => { 1 } }
-fn main() { println!("{} {}", n::f(), m::alias!()); }`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 1\n' });
-  expect(executeProgram('rust', program.replace('pub use', 'use')).kind).toBe('compileError');
-});
-
-test('descendants can qualify or import a private macro alias from a parent module', () => {
-  const program = `mod m {
-    use crate::show as a;
-    pub(self) use crate::show as b;
-    pub mod child {
-        use super::b as z;
-        pub fn f() -> i32 { super::a!() + crate::m::a!() + z!() }
-        pub mod glob { use super::super::*; pub fn f() -> i32 { b!() } }
-    }
+test('keeps direct local macro imports and ordinary public re-exports', () => {
+  const program = `mod source { pub fn value() -> i32 { 7 } }
+mod m {
+    pub use crate::source::value;
+    pub(self) use std::concat as cat;
+    use crate::show as alias;
+    pub fn run() { println!("{} {} {}", cat!("a", 2), alias!(), value()); }
 }
 mod defs { #[macro_export] macro_rules! show { () => { 1 } } }
-fn main() { println!("{} {}", m::child::f(), m::child::glob::f()); }`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 1\n' });
-  expect(executeProgram('rust', program.replace('super::a!()', 'a!()')).kind).toBe('compileError');
-  expect(executeProgram('rust', program.replace('fn main()', 'mod sibling { use crate::m::a; } fn main()')).kind).toBe(
-    'compileError'
-  );
-});
-
-test('macro glob imports respect restricted re-export visibility and explicit and textual names', () => {
-  const program = `mod n { use super::m::*; pub fn f() -> i32 { alias!() } }
-mod m { pub(super) use crate::show as alias; }
-mod another { pub(in crate) use crate::show as alias2; }
-mod explicit { use crate::m::*; use crate::other as alias; pub fn f() -> i32 { alias!() } }
-mod textual { use crate::m::*; macro_rules! alias { () => { 3 } } pub fn f() -> i32 { alias!() } }
-#[macro_export] macro_rules! show { () => { 1 } }
-#[macro_export] macro_rules! other { () => { 2 } }
-fn main() { println!("{} {} {} {}", n::f(), another::alias2!(), explicit::f(), textual::f()); }`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 1 2 3\n' });
+fn main() { m::run(); println!("{}", m::value()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'a2 1 7\n7\n' });
 });
 
 test('qualified macro paths distinguish standard macros and exports at the crate root', () => {

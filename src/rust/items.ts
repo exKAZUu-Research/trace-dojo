@@ -1154,7 +1154,7 @@ function resolveImportedName(
     if (!typeEntry && !valueEntry && parent.module.isStd && !isStdMacroPath(path))
       unavailableStdItem([...parent.module.path.split('::'), last], span);
     const macro = parent.module.macroExports?.has(last)
-      ? { binding: true as const, visibleWithin: parent.module.imports.get(last)?.visibleWithin }
+      ? { binding: true as const, visibleWithin: undefined }
       : undefined;
     for (const binding of [typeEntry, valueEntry, macro]) checkVisible(binding, module, last, span);
     return { types: typeEntry, values: valueEntry, macro };

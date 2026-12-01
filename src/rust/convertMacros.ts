@@ -48,7 +48,7 @@ export abstract class MacroConverter extends MacroScopeConverter {
     const path = macroPath(this.field(node, 'macro'), this.budget);
     const name = path.at(-1)!;
     const tree = node.namedChildren.find((child) => child.type === 'token_tree');
-    const rules = this.userMacro(path, span) ?? missingMacro(path.join('::'), span);
+    const rules = this.userMacro(path) ?? missingMacro(path.join('::'), span);
     if (this.macros.depth >= MAX_MACRO_DEPTH)
       syntaxError(span, `マクロ ${name}! の展開が深すぎます（再帰の上限を超えました）。`);
     const number = ++this.macros.expansions;
@@ -179,7 +179,7 @@ export abstract class MacroConverter extends MacroScopeConverter {
 
   private builtinMacroName(node: Node): string {
     const path = macroPath(this.field(node, 'macro'), this.budget);
-    const imported = this.importedMacro(path, this.span(node));
+    const imported = this.importedMacro(path);
     return typeof imported === 'string' ? imported : path.join('::').replace(/^(?:::)?(?:std|core|alloc)::/, '');
   }
 
