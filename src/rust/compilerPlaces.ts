@@ -174,12 +174,12 @@ function derefPlace(c: Compiler, expr: ExprOf<'unary'>, mutable: boolean): Place
   return dropsBorrowedTemporary(c, expr.operand, compilePlace(c, expr.operand, mutable)) as PlaceEval;
 }
 
-/** The place an index reads into; a temporary indexed mutably (`&mut make_vec()[0]`) goes when its statement ends. */
+/** The indexed place retains an owned temporary receiver for the borrow’s scope. */
 function indexedPlace(c: Compiler, operand: Expr, derefs: Derefs, mutable: boolean): PlaceEval {
   const through = placeThrough(c, operand, derefs, mutable);
   // Only a value reached without a guard's or reference's deref is the temporary it is dropped as, as for fields.
   const owned = derefs.every((kind) => kind === 'own');
-  return mutable && owned ? (dropsBorrowedTemporary(c, operand, through) as PlaceEval) : through;
+  return owned ? (dropsBorrowedTemporary(c, operand, through) as PlaceEval) : through;
 }
 
 function indexPlace(c: Compiler, expr: ExprOf<'index'>, mutable: boolean): PlaceEval {
@@ -194,7 +194,7 @@ function indexPlace(c: Compiler, expr: ExprOf<'index'>, mutable: boolean): Place
   const index = c.value(expr.index);
   const span = res.overloaded || res.range ? expr.bracketSpan : expr.span;
   if (res.container === 'map') {
-    const read = mapEntryAt(c, expr, index, span);
+    const read = mapEntryAt(expr, (frame) => base(frame).get(), index, span);
     return (frame) => new ElementPlace(read(frame), 1);
   }
   if (res.range) {
@@ -377,13 +377,13 @@ export function compileIndex(c: Compiler, expr: ExprOf<'index'>): Eval {
   // A range goes through the `Index` impls, which report their panics at the `[`, as `Vec`'s indexes do.
   const span = res.overloaded || res.range ? expr.bracketSpan : expr.span;
   if (res.container === 'map') {
-    const read = mapEntryAt(c, expr, index, span);
+    const read = mapEntryAt(expr, base, index, span);
     return (frame) => read(frame)[1];
   }
   if (res.range) {
     if (res.container === 'str') return strRangeIndex(c, base, index, span);
     // A read derefs through the program's `Deref`, not `DerefMut`, which the type may not implement.
-    const owner = res.derefs.includes('user') ? readPlace(base) : placeThrough(c, expr.operand, res.derefs);
+    const owner = res.derefs.includes('user') ? readPlace(base) : indexedPlace(c, expr.operand, res.derefs, false);
     return sliceRangeIndex(owner, index, span);
   }
   return (frame) => {
@@ -428,9 +428,7 @@ function userIndexCall(
   };
 }
 
-function mapEntryAt(c: Compiler, expr: ExprOf<'index'>, index: Eval, span: Span): (frame: Frame) => [Value, Value] {
-  const res = c.annotations.indexes.get(expr)!;
-  const base = valueThrough(c, expr.operand, res.derefs);
+function mapEntryAt(expr: ExprOf<'index'>, base: Eval, index: Eval, span: Span): (frame: Frame) => [Value, Value] {
   const keyType = runtimeType(expr.index.ty!);
   return (frame) => {
     const map = base(frame) as MapValue;

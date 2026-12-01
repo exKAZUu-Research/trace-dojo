@@ -6279,6 +6279,21 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'drop 1\ntrue\ndrop 3\n' });
 });
 
+test('drops temporary Rust indexing receivers at the end of the borrow', () => {
+  const program = `use std::collections::HashMap;
+struct D(i32);
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() {
+    {
+        let slice = &vec![D(1)][..];
+        println!("{}", slice.len());
+    }
+    println!("{}", HashMap::from([(1, D(2))])[&1].0);
+    println!("done");
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\ndrop 1\n2\ndrop 2\ndone\n' });
+});
+
 test('supports reverse terminator splitting and explicit collection range bounds', () => {
   const program = `use std::collections::{BTreeMap, VecDeque};
 use std::ops::Bound::{Excluded, Included};
