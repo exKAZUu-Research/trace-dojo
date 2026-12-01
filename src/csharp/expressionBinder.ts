@@ -608,7 +608,6 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return result;
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   /**
    * A `+` chain of interpolated strings, which C# takes as one interpolated string (C# 10), so that it converts to a
    * handler as one does; its text is the concatenation's.
@@ -632,6 +631,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return bound;
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   private bindInterpolated(node: Extract<Expression, { kind: 'interpolated' }>, context: BindContext): BoundExpression {
     const parts: InterpolationParts = [];
     const holes: Position[] = [];
