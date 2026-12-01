@@ -191,13 +191,12 @@ function addParamBinders(params: Token[], binders: Set<string>, budget?: Executi
   }
 }
 
-/** The lowercase words of a pattern that bind nothing: keywords and the literals `true` and `false`. */
-const PATTERN_WORDS = new Set(['_', 'mut', 'ref', 'in', 'if', 'true', 'false', 'self']);
+function identifierName(token: Extract<Token, { kind: 'leaf' }>): string | undefined {
+  if (token.type !== 'identifier' && token.type !== 'type_identifier' && token.type !== 'primitive_type') return;
+  return token.text === '_' ? undefined : token.text.replace(/^r#/, '');
+}
 
-/**
- * The variables a pattern of a rule's own code binds: its lowercase names, but not the paths, functions, and
- * constructors they are parts of (`Some(x)`, `S::A`), nor the field names of a struct pattern (`S { a: x }`).
- */
+/** Candidate names in a rule's pattern. The checker resolves constants and unit constructors in the item namespace. */
 function addPatternBinders(tokens: Token[], binders: Set<string>, budget?: ExecutionBudget): void {
   for (const [index, token] of tokens.entries()) {
     budget?.spend(token.kind === 'leaf' ? 1 + token.text.length : 1);
@@ -209,8 +208,8 @@ function addPatternBinders(tokens: Token[], binders: Set<string>, budget?: Execu
     const before = leafText(tokens[index - 1]);
     if (after === '(' || after === '::' || after === '{' || after === '!' || after === ':' || before === '::') continue;
     if (tokens[index + 1]?.kind === 'group' && (tokens[index + 1] as { open: string }).open !== '[') continue;
-    const isName = /^[\p{Ll}_][\p{L}\p{N}_]*$/u.test(token.text);
-    if (isName && token.fromRule && !PATTERN_WORDS.has(token.text)) binders.add(token.text);
+    const name = identifierName(token);
+    if (name && token.fromRule) binders.add(name);
   }
 }
 
@@ -294,7 +293,8 @@ function renamedLeaf(
   const token = tokens[index] as Token & { kind: 'leaf' };
   const before = leafText(tokens[index - 1]);
   const after = leafText(tokens[index + 1]);
-  const named = (visible.get(token.text) ?? 0) > 0;
+  const name = identifierName(token);
+  const named = name !== undefined && (visible.get(name) ?? 0) > 0;
   const isVariable = named && before !== '.' && before !== '::' && after !== '!' && after !== '::';
   if (!isVariable) return [token];
   const fieldPlace = inStruct && (index === 0 || before === ',');

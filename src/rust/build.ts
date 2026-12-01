@@ -90,7 +90,7 @@ function typeCheck(
   collector.collectCrate(crate, program.root);
   collector.finish();
   resolveImports(program.root);
-  const checker = new Checker(program, atomicRows, budget);
+  const checker = new Checker(program, atomicRows, budget, macroNames);
   checker.checkProgram();
   evaluateConstants(checker, budget);
   budget.spend(0);

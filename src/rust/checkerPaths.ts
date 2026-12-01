@@ -217,10 +217,10 @@ function missingTraitItem(trait: TraitDef, name: string, span: Span): never {
 }
 
 function singleNameRes(c: Checker, segment: PathAst['segments'][number], span: Span): PathRes {
-  const name = segment.name;
-  if (name === '_') return { kind: 'discard' };
-  const local = c.findLocal(name);
+  if (segment.name === '_') return { kind: 'discard' };
+  const local = c.findLocal(segment.name);
   if (local) return c.localRes(local);
+  const name = c.macroNames.written(segment.name);
   const constParam = c.body.typeParams.get(name);
   if (constParam?.constType) return { kind: 'constParam', param: constParam, type: constParam.constType() };
   if (name === 'self') compileError(span, 'self は、self を引数に取るメソッドの中にだけ書けます。');
@@ -522,7 +522,7 @@ interface StructPathRes {
 
 // code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.
 export function resolveStructPath(c: Checker, path: PathAst, span: Span): StructPathRes {
-  const names = path.segments.map((segment) => segment.name);
+  const names = path.segments.map((segment) => c.macroNames.written(segment.name));
   const last = path.segments.at(-1)!;
   if (names.length === 1 && names[0] === 'Self') {
     const self = c.body.selfType ? shallow(c.body.selfType) : undefined;

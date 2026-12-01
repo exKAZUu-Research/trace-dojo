@@ -282,7 +282,7 @@ function bindingPattern(
     return;
   }
   if (inherited) inheritedBinding(pattern, t);
-  else checkVariantBinding(pattern, matched, mode);
+  else checkVariantBinding(pattern, matched, mode, c.macroNames.written(pattern.name));
   const byRef = pattern.byRef && ref(type, pattern.byRef === 'refMut');
   const localType = byRef ?? (mode === 'move' ? type : ref(t, mode === 'refMut'));
   const existing = c.orBindings?.get(pattern.name);
@@ -316,9 +316,14 @@ function inheritedBinding(pattern: Extract<Pattern, { kind: 'binding' }>, t: Typ
   if (t.kind === 'ref') pattern.inheritedRef = t.mutable ? 'refMut' : 'ref';
 }
 
-function checkVariantBinding(pattern: Extract<Pattern, { kind: 'binding' }>, type: Type, mode: LocalVar['mode']): void {
+function checkVariantBinding(
+  pattern: Extract<Pattern, { kind: 'binding' }>,
+  type: Type,
+  mode: LocalVar['mode'],
+  name: string
+): void {
   if (pattern.mutable || pattern.sub || mode !== 'move' || type.kind !== 'adt' || type.def.kind !== 'enum') return;
-  if (type.def.variants.some((variant) => variant.shape === 'unit' && variant.name === pattern.name)) {
+  if (type.def.variants.some((variant) => variant.shape === 'unit' && variant.name === name)) {
     compileError(
       pattern.span,
       `パターンの名前 ${pattern.name} は列挙型の選択肢と同じです。${type.def.name}::${pattern.name} と書いてください。`

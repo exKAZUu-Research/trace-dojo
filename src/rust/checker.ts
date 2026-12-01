@@ -27,6 +27,7 @@ import { checkInherentItems } from './inherentItems';
 import { compileError, ItemCollector, lowerType, Module, type Program, resolveImports, type TypeScope } from './items';
 import { intoIterItem, intoIterShape } from './iterTypes';
 import { checkElidedReturnLifetime, checkFieldLifetimes, checkFnTypeElision } from './lifetimeElision';
+import type { MacroNames } from './macroNames';
 import { derefOnce } from './methods';
 import { orderHint } from './orderingDiagnostics';
 import { CELLS, pointerCoercion, referenceDerefSteps } from './pointerCoercions';
@@ -162,7 +163,8 @@ export class Checker {
   constructor(
     readonly program: Program,
     readonly atomicRows: ReadonlySet<number>,
-    readonly budget: ExecutionBudget
+    readonly budget: ExecutionBudget,
+    readonly macroNames: MacroNames
   ) {
     this.solver = new TraitSolver(program, this.unifier);
     this.adtStorage = new AdtStorage(budget);

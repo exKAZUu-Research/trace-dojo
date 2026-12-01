@@ -9071,6 +9071,21 @@ fn main() { let y: P = h(); println!("{} {} {}", f(P::new(1)).len(), y.x, string
   }
 });
 
+test('rule-introduced raw and uppercase locals leave caller arguments and constant patterns intact', () => {
+  const program = `macro_rules! add { ($e:expr) => {{ let r#type = 2; $e + r#type }}; }
+macro_rules! named { ($e:expr) => {{ let r#value = 2; $e + value }}; }
+macro_rules! upper { ($e:expr) => {{ let UPPER = 2; $e + UPPER }}; }
+const NUMBER: i32 = 8;
+macro_rules! constants { ($e:expr) => {{ match $e { Some(NUMBER) => NUMBER, None => 0, Some(x) => x } }}; }
+fn main() {
+    let r#type = 1;
+    let value = 3;
+    let UPPER = 4;
+    println!("{} {} {} {} {}", add!(r#type), named!(value), upper!(UPPER), constants!(Some(7)), constants!(None));
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 5 6 7 0\n' });
+});
+
 test('qualified macro paths distinguish standard macros and exports at the crate root', () => {
   const program = `#[macro_export]
 macro_rules! println { () => { std::println!("root") }; }
