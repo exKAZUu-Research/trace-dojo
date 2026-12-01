@@ -1485,7 +1485,7 @@ export class Shell implements ArithmeticHost {
     this.store.deepenSubshellLevel();
   }
 
-  /** Runs a function or a builtin by name with arguments that need no expansion, as a builtin's callback does. */
+  /** Runs a function or a builtin by name with arguments that need no expansion, as `command` and `builtin` do. */
   invokeCommand(name: string, args: string[], { skipFunctions = false } = {}): number {
     const hasFunction = !skipFunctions && this.store.hasFunction(name);
     const classified = classifyCommandName(name, hasFunction, this.isRegularBuiltin(name));

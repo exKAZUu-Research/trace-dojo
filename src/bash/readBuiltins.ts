@@ -12,8 +12,6 @@ const READ_USAGE =
 const MAPFILE_USAGE =
   'mapfile [-d delim] [-n count] [-O origin] [-s count] [-t] [-u fd] [-C callback] [-c quantum] [array]';
 const DEFAULT_IFS = ' \t\n';
-/** How many lines `mapfile -C` reads between calls of its callback when `-c` does not say. */
-const DEFAULT_CALLBACK_QUANTUM = 5000;
 
 /** What `read` read: its characters, which of them a backslash quoted, and whether it reached its delimiter. */
 interface ReadText {
@@ -260,13 +258,17 @@ function splitAll(text: ReadText, ifs: string): string[] {
   return fields;
 }
 
-/** `mapfile` and `readarray`, which read lines into an indexed array. */
-// code-gauge-allow functionCognitiveComplexity -- Reads records with skipping, counting, origin, and callbacks, as the options of Bash `mapfile` combine.
-// code-gauge-allow functionNcss -- Reads records with skipping, counting, origin, and callbacks, as the options of Bash `mapfile` combine.
+/**
+ * `mapfile` and `readarray`, which read lines into an indexed array. A `-C` callback is a string the shell would have
+ * to evaluate, as `eval` does, so it and its `-c` quantum are unsupported.
+ */
+// code-gauge-allow functionCognitiveComplexity -- Validates the array before reading, then reads records with skipping, counting, and an origin, as the options of Bash `mapfile` combine.
+// code-gauge-allow functionNcss -- Validates the array before reading, then reads records with skipping, counting, and an origin, as the options of Bash `mapfile` combine.
 export const mapfileBuiltin: Builtin = (shell, args, name) => {
   const parsed = parseBuiltinOptions(shell, name, args, 'd:n:O:s:tu:C:c:', MAPFILE_USAGE);
   if (typeof parsed === 'number') return parsed;
   const { options, operands } = parsed;
+  if (options.has('C') || options.has('c')) rejectUnsupportedFeature(`文字列の評価（${name} のコールバック）`);
   const arrayName = operands[0] ?? 'MAPFILE';
   if (!isIdentifier(arrayName)) {
     shell.reportError(`${name}: \`${arrayName}': not a valid identifier`);
@@ -280,14 +282,12 @@ export const mapfileBuiltin: Builtin = (shell, args, name) => {
     shell.reportError(`${name}: ${arrayName}: not an indexed array`);
     return 1;
   }
-  const callback = callbackWords(options.get('C'));
   const delimiter = delimiterOption(options.get('d'));
-  // As Bash does, the array is cleared (unless `-O` is given) before any input is read, and each record is assigned
-  // at its index after the callback for it runs, so the callback sees and may change the records before it.
+  // As Bash does, the array is cleared (unless `-O` is given) before any input is read.
   if (!shell.assignIndexedArray(arrayName, [], 'mapfile', numbers.origin, options.has('O'))) return 1;
-  let stored = 0;
+  const values: string[] = [];
   let skipped = 0;
-  while (numbers.count === 0 || stored < numbers.count) {
+  while (numbers.count === 0 || values.length < numbers.count) {
     const line = readRecord(reader, delimiter);
     if (line === undefined) break;
     if (skipped < numbers.skip) {
@@ -296,54 +296,28 @@ export const mapfileBuiltin: Builtin = (shell, args, name) => {
     }
     const record = options.has('t') && line.endsWith(delimiter) ? line.slice(0, -delimiter.length) : line;
     // Bash keeps a record as a C string, which ends at its first NUL.
-    const value = record.split('\0', 1)[0];
-    const index = numbers.origin + stored;
-    if (callback && (stored + 1) % numbers.quantum === 0) {
-      shell.invokeCommand(callback[0], [...callback.slice(1), String(index), value]);
-    }
-    if (!shell.assignIndexedArray(arrayName, [value], 'mapfile', index, true)) return 1;
-    stored++;
+    values.push(record.split('\0', 1)[0]);
   }
-  return 0;
+  return shell.assignIndexedArray(arrayName, values, 'mapfile', numbers.origin, true) ? 0 : 1;
 };
 
 function mapfileNumbers(
   shell: Shell,
   name: string,
   options: ReadonlyMap<string, string>
-): { count: number; origin: number; skip: number; quantum: number } | undefined {
-  const values: Record<string, number> = { n: 0, O: 0, s: 0, c: DEFAULT_CALLBACK_QUANTUM };
-  for (const letter of ['n', 'O', 's', 'c']) {
+): { count: number; origin: number; skip: number } | undefined {
+  const values: Record<string, number> = { n: 0, O: 0, s: 0 };
+  const labels: Record<string, string> = { n: 'line count', O: 'array origin', s: 'line count' };
+  for (const letter of ['n', 'O', 's']) {
     const text = options.get(letter);
     if (text === undefined) continue;
-    const labels: Record<string, string> = {
-      n: 'line count',
-      O: 'array origin',
-      s: 'line count',
-      c: 'callback quantum',
-    };
-    if (!/^\d+$/.test(text) || (letter === 'c' && Number(text) === 0)) {
+    if (!/^\d+$/.test(text)) {
       shell.reportError(`${name}: ${text}: invalid ${labels[letter]}`);
       return undefined;
     }
     values[letter] = Number(text);
   }
-  return { count: values.n, origin: values.O, skip: values.s, quantum: values.c };
-}
-
-/** The words of a `mapfile -C` callback, which Bash evaluates as a command with the index and line appended. */
-function callbackWords(callback: string | undefined): string[] | undefined {
-  if (callback === undefined) return undefined;
-  // Words needing expansion (quotes, parameters, globs, tildes) or other syntax would need the callback parsed.
-  if (!/^[^\s'"`$\\;&|<>(){}*?[~]+( +[^\s'"`$\\;&|<>(){}*?[~]+)*$/.test(callback)) {
-    rejectUnsupportedFeature('文字列の評価（mapfile -C の引数の解釈）');
-  }
-  const words = callback.split(/ +/);
-  // A word starting with `#` begins a comment, and a leading `NAME=value` is an assignment for the command.
-  if (words.some((word) => word.startsWith('#')) || /^[A-Za-z_]\w*=/.test(words[0])) {
-    rejectUnsupportedFeature('文字列の評価（mapfile -C の引数の解釈）');
-  }
-  return words;
+  return { count: values.n, origin: values.O, skip: values.s };
 }
 
 /** The next record up to and including its delimiter, or the rest of the input, or `undefined` at the end. */
