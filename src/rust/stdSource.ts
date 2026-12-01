@@ -905,8 +905,8 @@ pub mod result {
 pub mod ptr {
     pub struct ConstPtr<T>;
     pub struct MutPtr<T>;
-    pub fn null<T>() -> ConstPtr<T>;
-    pub fn null_mut<T>() -> MutPtr<T>;
+    pub const fn null<T>() -> ConstPtr<T>;
+    pub const fn null_mut<T>() -> MutPtr<T>;
     impl<T> ConstPtr<T> {
         pub unsafe fn add(self, count: usize) -> ConstPtr<T>;
         pub unsafe fn sub(self, count: usize) -> ConstPtr<T>;
