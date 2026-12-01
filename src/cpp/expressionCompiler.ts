@@ -1638,8 +1638,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const object = operator === '->*' ? this.arrow(left, row) : left;
     if (object.type.kind !== 'class' || !object.type.cls.isDerivedFrom(memberType.cls))
       return this.error(row, `${typeName(object.type)} には、${typeName(memberType)} の指すメンバがありません。`);
+    // The object of a temporary (`S{}.*pm`) binds the implicit object parameter as an lvalue would.
     const base = this.convert(
-      this.materialize(object),
+      { ...this.materialize(object), isXvalue: false },
       referenceTo(classType(memberType.cls, isConstType(object.type))),
       row
     );
@@ -1710,6 +1711,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   addressOf(operand: Expr, row: number): Expr {
     if (operand.functions) {
+      const library = operand.functions.candidates.find((fn) => fn.owner?.library && !fn.isStatic);
+      if (library) return this.unsupported(row, `ライブラリのメンバ関数へのポインタ（&${library.displayName}）`);
       if (operand.functions.object || operand.functions.candidates.some((fn) => fn.owner && !fn.isStatic))
         return this.error(row, 'メンバ関数へのポインタは、&クラス名::関数名 と書いて作ってください。');
       return operand;

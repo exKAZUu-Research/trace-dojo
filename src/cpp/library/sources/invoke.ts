@@ -87,24 +87,23 @@ struct __is_reference_wrapper : false_type {};
 template <class T>
 struct __is_reference_wrapper<reference_wrapper<T>> : true_type {};
 
-template <class T>
-constexpr decltype(auto) __object_of(T&& object) {
-  if constexpr (__is_reference_wrapper<remove_cvref_t<T>>::value) return object.get();
-  else if constexpr (is_pointer_v<remove_cvref_t<T>>) return *object;
-  else return std::forward<T>(object);
+// The object INVOKE applies a member pointer to: the object itself when .* applies to it (IsDirect), the referent of a
+// reference_wrapper, or what a pointer or a smart pointer points to (C++20 [func.require]).
+template <bool IsDirect, class T>
+constexpr decltype(auto) __receiver(T&& object) {
+  if constexpr (IsDirect) return std::forward<T>(object);
+  else if constexpr (__is_reference_wrapper<remove_cvref_t<T>>::value) return object.get();
+  else return *std::forward<T>(object);
 }
-
 template <class F, class T, class... Args>
 constexpr decltype(auto) __invoke_member(F member, T&& object, Args&&... args) {
-  if constexpr (__is_reference_wrapper<remove_cvref_t<T>>::value) return (object.get().*member)(std::forward<Args>(args)...);
-  else if constexpr (is_pointer_v<remove_cvref_t<T>>) return ((*object).*member)(std::forward<Args>(args)...);
-  else return (std::forward<T>(object).*member)(std::forward<Args>(args)...);
+  constexpr bool isDirect = requires { (declval<T>().*declval<F>())(declval<Args>()...); };
+  return (__receiver<isDirect>(std::forward<T>(object)).*member)(std::forward<Args>(args)...);
 }
 template <class F, class T>
 constexpr decltype(auto) __invoke_data(F member, T&& object) {
-  if constexpr (__is_reference_wrapper<remove_cvref_t<T>>::value) return object.get().*member;
-  else if constexpr (is_pointer_v<remove_cvref_t<T>>) return (*object).*member;
-  else return std::forward<T>(object).*member;
+  constexpr bool isDirect = requires { declval<T>().*declval<F>(); };
+  return __receiver<isDirect>(std::forward<T>(object)).*member;
 }
 
 template <class F, class... Args>

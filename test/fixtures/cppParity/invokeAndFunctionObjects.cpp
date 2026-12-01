@@ -1,6 +1,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <memory>
 struct S { int v = 3; int get(int a) const { return v + a; } };
 int main() {
   S s;
@@ -9,4 +10,7 @@ int main() {
   std::cout << std::plus<int>{}(1, 2) << std::hash<int>{}(5) << "\n";
   auto nf = std::not_fn([](int x) { return x > 2; }); std::cout << nf(1) << "\n";
   auto mf = std::mem_fn(&S::get); std::cout << mf(s, 1) << "\n";
+  auto shared = std::make_shared<S>();
+  auto bound = std::bind(&S::get, shared, std::placeholders::_1);
+  std::cout << bound(2) << std::mem_fn(&S::v)(shared) << std::invoke(&S::get, S{}, 1) << "\n";
 }
