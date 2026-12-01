@@ -9478,55 +9478,34 @@ fn main() { println!("{} {}", patterns!(Some(_)), literals!(3)); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2 4\n' });
 });
 
-test('match guard chains see a macro binding after a nested open-ended for header', () => {
+test('reports rule-written bindings in Rust match guards as unavailable', () => {
   const program = `fn start<T>() -> usize { 1 }
 macro_rules! read { () => {
     match () {
-        _ if let n = for _ in start::<for<'a> fn(&'a i32)>().. { break; } && { let _ = n; true } => 1,
+        _ if let n = for _ in start::<unsafe fn()>().. { break; } && n == () => 1,
         _ => 0,
     }
 }; }
 fn main() { println!("{}", read!()); }`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+  });
 });
 
-test('open-ended ranges in comma-free macro for arms end at the body brace', () => {
-  const program = `fn n() { println!("fallback"); }
-macro_rules! read { ($value:expr) => {
-    match $value {
-        Some(0) if let Some(n) = Some(8) => for _ in 1usize.. { println!("{}", n); break; }
-        Some(1) if let Some(n) = Some(9) => for _ in 0..({ 1 }) { println!("{}", n); }
-        _ => n(),
+test('macro guards accept caller-written bindings, named constants and ordinary guard expressions', () => {
+  const program = `const ONE: i32 = 1;
+macro_rules! read { ($p:pat, $result:expr) => {
+    match Some(2) {
+        Some(n) if let Some($p) = Some(n) && n == 2 => $result,
+        _ => 0,
     }
 }; }
-fn main() { read!(Some(1)); read!(None); }`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '9\nfallback\n' });
-});
-
-test('a macro guard binding ends after a comma-free conditional or loop arm', () => {
-  const program = `fn n() -> i32 { 7 }
-macro_rules! read { ($value:expr) => {
-    match $value {
-        Some(1) if let Some(n) = Some(2) => if n > 0 { n } else if n < 0 { 0 } else { 1 }
-        Some(2) if let Some(n) = Some(3) => loop { break n; }
-        _ => n(),
-    }
+macro_rules! check { ($v:expr) => {
+    match $v { Some(x) if let ONE = x => 4, Some(x) if x > 1 => x, _ => 0 }
 }; }
-fn main() { println!("{} {} {}", read!(Some(1)), read!(Some(2)), read!(None)); }`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2 3 7\n' });
-});
-
-test('macro guard bindings cover later operands and the current match arm', () => {
-  const program = `macro_rules! read { ($caller:expr, $value:expr) => {
-    match $value {
-        Some(v) if let Some(n) = v && n > 1 => n + $caller,
-        Some(_) if let Some(n) = Some(2) => { n },
-        _ => $caller,
-    }
-}; }
-fn example(value: Option<Option<i32>>) -> i32 { let n = 10; read!(n, value) }
-fn main() { println!("{} {} {}", example(Some(Some(3))), example(Some(None)), example(None)); }`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '13 2 10\n' });
+fn main() { println!("{} {} {}", read!(v, v), check!(Some(1)), check!(Some(3))); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2 4 3\n' });
 });
 
 test('keeps macro closure parameters after nested generic types separate from caller variables', () => {

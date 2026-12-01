@@ -429,6 +429,7 @@ export type Pattern = PatternBase &
     | { kind: 'wild' }
     | {
         kind: 'binding';
+        fromMacroRule?: boolean;
         name: string;
         mutable: boolean;
         byRef?: 'ref' | 'refMut';

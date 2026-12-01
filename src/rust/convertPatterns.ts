@@ -82,7 +82,14 @@ export abstract class PatternConverter extends SyntaxConverter {
     switch (node.type) {
       case 'identifier': {
         if (node.text === '_') return { kind: 'wild', span };
-        return { kind: 'binding', name: this.identifier(node), mutable: false, sub: undefined, span };
+        return {
+          kind: 'binding',
+          fromMacroRule: this.expansionRows.fromRule(node),
+          name: this.identifier(node),
+          mutable: false,
+          sub: undefined,
+          span,
+        };
       }
       case 'mut_pattern': {
         return this.mutableBinding(node, span);
@@ -185,7 +192,8 @@ export abstract class PatternConverter extends SyntaxConverter {
   }
 
   private fieldPattern(node: Node): { name: string; pattern: Pattern; span: Span } {
-    const binding = this.identifier(this.field(node, 'name'));
+    const nameNode = this.field(node, 'name');
+    const binding = this.identifier(nameNode);
     const name = this.macroNames.written(binding);
     const sub = node.childForFieldName('pattern');
     const span = this.span(node);
@@ -195,7 +203,15 @@ export abstract class PatternConverter extends SyntaxConverter {
     const byRef = /^\s*ref\b/.test(node.text) ? (mutable ? 'refMut' : 'ref') : undefined;
     return {
       name,
-      pattern: { kind: 'binding', name: binding, mutable: mutable && !byRef, byRef, sub: undefined, span },
+      pattern: {
+        kind: 'binding',
+        fromMacroRule: this.expansionRows.fromRule(nameNode),
+        name: binding,
+        mutable: mutable && !byRef,
+        byRef,
+        sub: undefined,
+        span,
+      },
       span,
     };
   }

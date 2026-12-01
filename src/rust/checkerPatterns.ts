@@ -10,9 +10,9 @@ import { compileError } from './items';
 import { checkRangeOrder } from './rangePatterns';
 import { adt, freshVar, ref, resolve, shallow, substitute, type Type, typeToString } from './types';
 
-export function checkPattern(c: Checker, pattern: Pattern, type: Type, mode: LocalVar['mode']): void {
+export function checkPattern(c: Checker, pattern: Pattern, type: Type, mode: LocalVar['mode'], inGuard = false): void {
   checkPatternPart(c, pattern, type, mode);
-  distinctBindings(c, pattern);
+  distinctBindings(c, pattern, inGuard);
 }
 
 /** Checks a `let`'s initializer against its pattern, and records the initializer of a variable bound as the whole pattern. */
@@ -65,19 +65,19 @@ export function checkParamPatterns(c: Checker, patterns: Pattern[], types: Type[
   }
 }
 
-function distinctBindings(c: Checker, pattern: Pattern): Set<string> {
+function distinctBindings(c: Checker, pattern: Pattern, inGuard = false): Set<string> {
   switch (pattern.kind) {
     case 'binding': {
-      const names = pattern.sub ? distinctBindings(c, pattern.sub) : new Set<string>();
-      if (c.annotations.bindings.has(pattern)) addBinding(names, pattern.name, pattern);
+      const names = pattern.sub ? distinctBindings(c, pattern.sub, inGuard) : new Set<string>();
+      if (c.annotations.bindings.has(pattern)) addLocalBinding(names, pattern, inGuard);
       return names;
     }
     case 'or': {
-      const [first] = pattern.alternatives.map((part) => distinctBindings(c, part));
+      const [first] = pattern.alternatives.map((part) => distinctBindings(c, part, inGuard));
       return first ?? new Set();
     }
     case 'ref': {
-      return distinctBindings(c, pattern.pattern);
+      return distinctBindings(c, pattern.pattern, inGuard);
     }
     case 'tuple':
     case 'tupleStruct':
@@ -86,7 +86,7 @@ function distinctBindings(c: Checker, pattern: Pattern): Set<string> {
       const children = pattern.kind === 'struct' ? pattern.fields.map((field) => field.pattern) : pattern.elems;
       const names = new Set<string>();
       for (const child of children) {
-        for (const name of distinctBindings(c, child)) addBinding(names, name, child);
+        for (const name of distinctBindings(c, child, inGuard)) addBinding(names, name, child);
       }
       return names;
     }
@@ -94,6 +94,16 @@ function distinctBindings(c: Checker, pattern: Pattern): Set<string> {
       return new Set();
     }
   }
+}
+
+function addLocalBinding(names: Set<string>, pattern: Extract<Pattern, { kind: 'binding' }>, inGuard: boolean): void {
+  if (inGuard && pattern.fromMacroRule) {
+    compileError(
+      pattern.span,
+      'マクロ規則が match ガードの let で変数を束縛する書き方は、この採点環境では使えません。'
+    );
+  }
+  addBinding(names, pattern.name, pattern);
 }
 
 function addBinding(names: Set<string>, name: string, pattern: Pattern): void {

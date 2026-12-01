@@ -16,6 +16,7 @@ import {
 import { chargeTokens } from './macroStringify';
 
 export interface TokenOrigin extends Span {
+  fromRule?: true;
   fragment?: { kind: string };
   /** The literal with hygienic format captures, used only if the resolved macro consumes it as a format string. */
   formatText?: string;
@@ -532,7 +533,7 @@ export function tokenText(tokens: Token[], inGroup = false, places?: TokenPlace[
 
 function tokenPart(token: Token, places: TokenPlace[] | undefined, start: number): string {
   if (token.kind === 'leaf') {
-    if (token.at) places?.push({ offset: start, at: token.at });
+    if (token.at) places?.push({ offset: start, at: token.fromRule ? { ...token.at, fromRule: true } : token.at });
     return token.text;
   }
   if (token.at?.fragment) places?.push({ offset: start, at: token.at });

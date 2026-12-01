@@ -397,13 +397,13 @@ function findLoop(c: Checker, label: string | undefined, span: Span, keyword: st
   return compileError(span, `${keyword} は、ループの中にだけ書けます。`);
 }
 
-function checkCondition(c: Checker, cond: Condition): void {
+function checkCondition(c: Checker, cond: Condition, inGuard = false): void {
   if (cond.kind === 'expr') {
     c.coerceExpr(cond.expr, BOOL);
     return;
   }
   const type = c.expr(cond.value, undefined);
-  checkPattern(c, cond.pattern, type, 'move');
+  checkPattern(c, cond.pattern, type, 'move', inGuard);
   requireRefMutSource(c, cond.pattern, cond.value);
 }
 
@@ -491,7 +491,7 @@ function matchExpr(c: Checker, expr: Extract<Expr, { kind: 'match' }>, expected:
 /** A guard sees the arm's bindings as shared, so it writes neither them nor through a `ref mut` one. */
 function checkGuard(c: Checker, guard: Condition[]): void {
   withGuardLocals([...(c.body.scopes.at(-1)?.values() ?? [])], () => {
-    for (const cond of guard) checkCondition(c, cond);
+    for (const cond of guard) checkCondition(c, cond, true);
   });
 }
 

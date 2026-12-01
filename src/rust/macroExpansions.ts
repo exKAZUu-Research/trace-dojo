@@ -64,7 +64,11 @@ export class ExpansionRows {
 
   tokenOrigin(node: Node, at: Span): TokenOrigin {
     const origin = this.exactOrigin(node);
-    return origin ? { ...at, fragment: origin.fragment, formatText: origin.formatText } : at;
+    return origin ? { ...at, fragment: origin.fragment, formatText: origin.formatText, fromRule: origin.fromRule } : at;
+  }
+
+  fromRule(node: Node): boolean {
+    return this.exactOrigin(node)?.fromRule === true;
   }
 
   formatText(node: Node): string | undefined {
