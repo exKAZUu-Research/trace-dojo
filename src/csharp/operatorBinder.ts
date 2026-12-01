@@ -72,10 +72,17 @@ export abstract class OperatorBinder extends ConversionBinder {
         { fn: { typeContext: undefined } }
       );
     }
-    const userDefined =
-      this.userOperator(UNARY_OPERATOR_NAMES[operator], [operand], row) ??
-      this.throughImplicitConversions([operand], row, ([converted]) => this.bindUnary(operator, converted, row));
+    const userDefined = this.userOperator(UNARY_OPERATOR_NAMES[operator], [operand], row);
     if (userDefined) return userDefined;
+    const predefined = (value: BoundExpression): BoundExpression => this.bindPredefinedUnary(operator, value, row);
+    return (
+      this.withoutErrors(() => predefined(operand)) ??
+      this.throughImplicitConversions([operand], row, ([converted]) => predefined(converted)) ??
+      predefined(operand)
+    );
+  }
+
+  private bindPredefinedUnary(operator: string, operand: BoundExpression, row: number): BoundExpression {
     const underlying = nullableUnderlying(operand.type);
     const type = underlying ?? operand.type;
     const special = specialOf(type);
@@ -231,14 +238,30 @@ export abstract class OperatorBinder extends ConversionBinder {
     const special =
       this.utf8Concatenation(operator, left, right, row) ?? this.bindPointerOperator(operator, left, right, row);
     if (special) return special;
-    const userDefined =
-      this.userOperator(OPERATOR_NAMES[operator], [left, right], row) ??
-      this.throughImplicitConversions([left, right], row, ([a, b]) =>
-        this.bindBinary(operator, a, b, row, shownOperator)
-      );
+    const userDefined = this.userOperator(OPERATOR_NAMES[operator], [left, right], row);
     if (userDefined) return userDefined;
+    // Concatenation takes a string over the object of an operand that converts to string (better conversion target).
     if (operator === '+' && (this.isString(left.type) || this.isString(right.type)))
-      return this.concatenation(left, right, row);
+      return this.concatenation(this.asStringOperand(left, row), this.asStringOperand(right, row), row);
+    const predefined = (a: BoundExpression, b: BoundExpression): BoundExpression =>
+      this.bindPredefinedBinary(operator, a, b, row, shownOperator);
+    return (
+      this.withoutErrors(() => predefined(left, right)) ??
+      this.throughImplicitConversions([left, right], row, ([a, b]) => predefined(a, b)) ??
+      predefined(left, right)
+    );
+  }
+
+  /** The predefined operators on the operands as they are: equality, delegates, enums, and numbers. */
+  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  private bindPredefinedBinary(
+    operator: string,
+    left: BoundExpression,
+    right: BoundExpression,
+    row: number,
+    shownOperator: string
+  ): BoundExpression {
     if (EQUALITY.has(operator)) {
       const equality = this.bindEquality(operator, left, right, row);
       if (equality) return equality;
@@ -311,11 +334,25 @@ export abstract class OperatorBinder extends ConversionBinder {
     };
   }
 
+  /** What a binding gives when it reports nothing, discarding what it reports otherwise. */
+  private withoutErrors(bind: () => BoundExpression): BoundExpression | undefined {
+    const count = this.diagnostics.length;
+    return this.quietly(() => {
+      const result = bind();
+      return this.diagnostics.length === count && result.type.kind !== 'error' ? result : undefined;
+    });
+  }
+
+  /** An operand of a concatenation, converted to string when its own implicit conversion gives one. */
+  private asStringOperand(operand: BoundExpression, row: number): BoundExpression {
+    const target = this.implicitTargetsOf(operand.type).find((type) => this.isString(type));
+    return target ? this.convert(operand, target, row) : operand;
+  }
+
   /**
-   * A predefined operator that applies once an operand of a program's type converts by one of its own implicit
-   * conversions to a library type, as overload resolution among the predefined operators takes them (C# spec
-   * §12.4.5): of the operand types that bind, the one that converts to each other wins, as `int` over `double`, and
-   * `string` over the `object` of a concatenation; when none does, the operands go on as they are.
+   * A predefined operator that applies only once an operand of a program's type converts by one of its own implicit
+   * conversions to a library type, lifted for a nullable one (C# spec §12.4.5): of the operators that bind, the one
+   * whose parameter types are each no worse a conversion target for its operand, and one better, than every other's.
    */
   private throughImplicitConversions(
     operands: BoundExpression[],
@@ -330,24 +367,48 @@ export abstract class OperatorBinder extends ConversionBinder {
     if (options.every((choices, index) => choices[0] === operands[index])) return undefined;
     const bound: { expression: BoundExpression; types: Type[] }[] = [];
     for (const choice of combinations(options)) {
-      const count = this.diagnostics.length;
-      const expression = this.quietly(() => {
-        const result = bind(choice);
-        return this.diagnostics.length === count && result.type.kind !== 'error' ? result : undefined;
-      });
-      if (expression) bound.push({ expression, types: choice.map((operand) => operand.type) });
+      const expression = this.withoutErrors(() => bind(choice));
+      if (expression) bound.push({ expression, types: parameterTypesOf(expression, choice) });
     }
-    if (bound.length === 0) return undefined;
+    const originals = operands.map((operand) => operand.type);
     const best = bound.find((candidate) =>
-      bound.every((other) =>
-        candidate.types.every((type, index) => this.conversions.implicit(type, other.types[index]) !== undefined)
-      )
+      bound.every((other) => other === candidate || this.isBetterOperator(candidate.types, other.types, originals))
     );
     return best?.expression;
   }
 
-  /** The library types that a program's type converts to by its own implicit conversion operators. */
+  /** Whether one operator's parameter types are better than another's for operands of the given types. */
+  private isBetterOperator(types: Type[], others: Type[], operandTypes: Type[]): boolean {
+    let isBetter = false;
+    for (const [index, type] of types.entries()) {
+      const comparison = this.compareConversionTargets(operandTypes[index], type, others[index]);
+      if (comparison < 0) return false;
+      if (comparison > 0) isBetter = true;
+    }
+    return isBetter;
+  }
+
+  /** 1 when `a` is the better conversion target for a value of type `from`, -1 when `b` is, 0 when neither is. */
+  private compareConversionTargets(from: Type, a: Type, b: Type): number {
+    if (sameType(a, b)) return 0;
+    if (sameType(from, a)) return 1;
+    if (sameType(from, b)) return -1;
+    const aToB = this.conversions.implicit(a, b) !== undefined;
+    const bToA = this.conversions.implicit(b, a) !== undefined;
+    return aToB === bToA ? 0 : aToB ? 1 : -1;
+  }
+
+  /**
+   * The library types that a program's type converts to by its own implicit conversion operators, and a nullable one
+   * to their nullable forms, as a lifted conversion takes it.
+   */
   private implicitTargetsOf(type: Type): Type[] {
+    const underlying = nullableUnderlying(type);
+    if (underlying) {
+      return this.implicitTargetsOf(underlying).map((target) =>
+        isValueTypeOf(target) && !nullableUnderlying(target) ? this.nullableOf(target) : target
+      );
+    }
     if (type.kind !== 'named' || type.symbol.isLibrary) return [];
     const targets: Type[] = [];
     for (
@@ -803,4 +864,15 @@ function combinations<T>(lists: T[][]): T[][] {
 
 function isLibraryType(type: Type): boolean {
   return type.kind === 'named' && type.symbol.isLibrary;
+}
+
+/** The parameter types of the operator a binding chose, read from its converted operands. */
+function parameterTypesOf(bound: BoundExpression, operands: BoundExpression[]): Type[] {
+  if (bound.kind === 'binary') return [bound.left.type, bound.right.type];
+  if (bound.kind === 'unary') return [bound.operand.type];
+  return operands.map((operand) => operand.type);
+}
+
+function isValueTypeOf(type: Type): boolean {
+  return type.kind === 'named' && type.symbol.isValueType;
 }
