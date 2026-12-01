@@ -45,18 +45,29 @@ export function setUnionField(
 ): void {
   if (owner.fields[index] === MOVED) {
     const written = owner.fields.findIndex((field) => field !== MOVED);
-    if (written !== -1) {
-      const width = unionFieldWidth(types[index], runtime, span);
-      const previousWidth = unionFieldWidth(types[written], runtime, span);
-      const initialized = Math.max(previousWidth, owner.unionStorage?.length ?? 0);
-      owner.unionStorage =
-        width < initialized ? initializedBytes(owner, types, written, previousWidth, runtime) : undefined;
-    } else {
-      owner.unionStorage = undefined;
-    }
+    owner.unionStorage = written === -1 ? undefined : preservedBytes(owner, types, written, index, { runtime, span });
     owner.fields.fill(MOVED);
   }
   owner.fields[index] = value;
+}
+
+function preservedBytes(
+  owner: StructValue,
+  types: Type[],
+  written: number,
+  next: number,
+  { runtime, span }: UnionAccess
+): Uint8Array | undefined {
+  try {
+    const width = unionFieldWidth(types[next], runtime, span);
+    const previousWidth = unionFieldWidth(types[written], runtime, span);
+    if (width < Math.max(previousWidth, owner.unionStorage?.length ?? 0)) {
+      return initializedBytes(owner, types, written, previousWidth, runtime);
+    }
+  } catch (error) {
+    if (!(error instanceof UnsupportedAtRun)) throw error;
+  }
+  return undefined;
 }
 
 function unionFieldWidth(type: Type, runtime: Runtime, span: Span): number {
