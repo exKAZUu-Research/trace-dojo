@@ -302,11 +302,11 @@ export class Compiler extends AttributeBinder {
       else if (bound.type.kind !== 'void' && bound.type.kind !== 'error')
         bound = this.convert(bound, this.dynamicType, node.syntax);
       const diagnostic = this.diagnostics[saved];
-      if (diagnostic) return { message: this.runtimeBinderMessage(diagnostic.message, types, target) };
+      if (diagnostic) return { message: this.runtimeBinderMessage(diagnostic.message, types, target, node.row) };
       return { bound, method };
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
-      return { message: this.runtimeBinderMessage(error.diagnostics.at(-1)?.message ?? '', types, target) };
+      return { message: this.runtimeBinderMessage(error.diagnostics.at(-1)?.message ?? '', types, target, node.row) };
     } finally {
       this.diagnostics.length = saved;
       this.isLateBinding = false;
@@ -361,7 +361,7 @@ export class Compiler extends AttributeBinder {
    * The runtime binder's message for the compile error that binding an operation to its runtime types gave, which names
    * the operands' types and the target type as the runtime binder does, where the compile error names them as Roslyn.
    */
-  private runtimeBinderMessage(text: string, types: Type[], target: Type | undefined): string {
+  private runtimeBinderMessage(text: string, types: Type[], target: Type | undefined, row: number): string {
     // Roslyn's messages name a type with or without its namespace, depending on the error.
     const names = new Map(
       [...types, ...(target ? [target] : [])].flatMap((type) =>
@@ -375,11 +375,11 @@ export class Compiler extends AttributeBinder {
       }
       return quoted;
     };
-    return this.runtimeBinderText(text).replaceAll(/'([^']*)'/g, (_, quoted: string) => `'${requalify(quoted)}'`);
+    return this.runtimeBinderText(text, row).replaceAll(/'([^']*)'/g, (_, quoted: string) => `'${requalify(quoted)}'`);
   }
 
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
-  private runtimeBinderText(text: string): string {
+  private runtimeBinderText(text: string, row: number): string {
     const code = /^(CS\d+): /.exec(text)?.[1];
     const quoted = [...text.matchAll(/'([^']*)'/g)].map((match) => match[1]);
     switch (code) {
@@ -404,6 +404,10 @@ export class Compiler extends AttributeBinder {
       case 'CS0149': {
         return 'Cannot invoke a non-delegate type';
       }
+      case 'CS0034': {
+        // The runtime binder reports an ambiguous operator as one that does not apply.
+        return `Operator '${quoted[2]}' cannot be applied to operands of type '${quoted[0]}' and '${quoted[1]}'`;
+      }
       case 'CS0019': {
         return `Operator '${quoted[0]}' cannot be applied to operands of type '${quoted[1]}' and '${quoted[2]}'`;
       }
@@ -426,7 +430,12 @@ export class Compiler extends AttributeBinder {
         return `Property or indexer '${quoted[0]}' cannot be assigned to -- it is read only`;
       }
       default: {
-        return text.replace(/^CS\d+: /, '');
+        // An error whose runtime binder message is not known here, or that the grader cannot run, ends the run as
+        // unavailable rather than showing the compiler's Japanese text as the exception's message.
+        const message = code
+          ? `実行時バインディングが ${code} になる dynamic 操作は、この採点環境では使えません。`
+          : text;
+        throw new CompileError([{ row, message }]);
       }
     }
   }
