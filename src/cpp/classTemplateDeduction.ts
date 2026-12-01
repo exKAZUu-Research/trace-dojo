@@ -253,7 +253,8 @@ function aggregateCandidate(compiler: Compiler, info: ClassTemplateInfo): Candid
     });
   }
   for (const member of body.children) {
-    if (member.type !== 'field_declaration') continue;
+    // A static data member is no element of the aggregate.
+    if (member.type !== 'field_declaration' || compiler.hasSpecifier(member, 'static')) continue;
     for (const declarator of member.children.filter((child) => child.field === 'declarator')) {
       if (functionDeclarator(declarator)) continue;
       declarations.push({ ...member, all: [fieldOf(member, 'type') as Syntax, declarator], children: [] });

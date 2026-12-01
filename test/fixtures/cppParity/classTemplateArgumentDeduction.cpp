@@ -9,6 +9,7 @@
 template <class T> struct Box { T v; Box(T x) : v(x) {} };
 template <class T, class U> struct Two { T a; U b; Two(T x, U y) : a(x), b(y) {} };
 template <class T> struct Agg { T x; T y; };
+template <class T> struct Counted { T value; static constexpr int limit = 3; };
 template <class T> struct Named { T value; Named(const char* s) : value(s) {} };
 Named(const char*) -> Named<std::string>;
 template <class T> struct Holder { T v; template <class U> Holder(U u, int) : v(u) {} };
@@ -75,4 +76,6 @@ int main() {
   std::map mapFromRange(m.begin(), m.end());
   std::vector iterators{v.begin(), v.end()};
   std::cout << fromRange[0] + fromRange[2] << " " << setFromRange.size() << " " << mapFromRange[1] << " " << iterators[1] - iterators[0] << "\n";
+  Counted counted{2.5};
+  std::cout << counted.value << counted.limit << "\n";
 }
