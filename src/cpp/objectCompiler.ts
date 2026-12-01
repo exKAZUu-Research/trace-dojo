@@ -31,6 +31,7 @@ import {
   type Access,
   allowsConstantCopy,
   allowsMemberAssignment,
+  allowsMemberMoveAssignment,
   classDisplayName,
   type ClassInfo,
   type ClassType,
@@ -1132,18 +1133,12 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     sourceIsConst = true
   ): void {
     const context: ObjectUseContext = { seen: new Set(), sourceIsConst, requiresComplete: true };
-    const movesByDefault = operation === 'move-assign' && type.kind === 'class' && type.cls.movesByAssignment;
-    if ((operation === 'assign' || operation === 'move-assign') && !movesByDefault)
-      this.checkLibraryAssignment(type, row);
+    if (operation === 'assign' || operation === 'move-assign') this.checkLibraryAssignment(type, row, operation);
     if (operation === 'move' || operation === 'move-assign') {
       this.checkMoveOperation(type, operation === 'move' ? 'copy' : 'assign', row, context);
       return;
     }
     this.checkObjectUse(type, operation, row, context);
-  }
-
-  private checkLibraryAssignment(type: Type, row: number): void {
-    if (!allowsMemberAssignment(type)) this.error(row, `${typeName(type)} 型の要素には代入できません。`);
   }
 
   private readonly copyDefaults = new Map<FunctionInfo, Eval<unknown>[]>();
@@ -1181,6 +1176,11 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     seen.add(cls);
     if (cls.base) this.checkMoveOperation(classType(cls.base), fallback, row, { access: cls, seen, baseObject: cls });
     for (const field of cls.ownFields) this.checkMoveOperation(field.type, fallback, row, { access: cls, seen });
+  }
+
+  private checkLibraryAssignment(type: Type, row: number, operation: 'assign' | 'move-assign' = 'assign'): void {
+    const allows = operation === 'assign' ? allowsMemberAssignment(type) : allowsMemberMoveAssignment(type);
+    if (!allows) this.error(row, `${typeName(type)} 型の要素には代入できません。`);
   }
 
   protected invokeStoredCopy(frame: Frame, fn: FunctionInfo, source: Ptr, target: Ptr): void {

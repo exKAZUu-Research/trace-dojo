@@ -504,7 +504,7 @@ export function allowsConstantCopy(type: Type): boolean {
 export function allowsMemberAssignment(type: Type): boolean {
   if (type.kind === 'reference' || isConstType(type)) return false;
   if (type.kind === 'array') return allowsMemberAssignment(type.of);
-  return type.kind !== 'class' || !type.cls.isAssignmentDeleted;
+  return type.kind !== 'class' || !(type.cls.isAssignmentDeleted || type.cls.isCopyAssignmentDeletedByMove);
 }
 
 /** Whether a member of a type can be move-assigned, as an implicit move assignment does. */

@@ -2328,6 +2328,7 @@ export class Compiler extends CoroutineCompiler {
     if (move) return !move.isDeleted;
     const copy = written.find((fn) => !takesRvalue(fn));
     if (copy) return !copy.isDeleted;
+    if (cls.isCopyAssignmentDeletedByMove) return false;
     return (
       (!cls.base || cls.base.movesByAssignment) &&
       cls.ownFields.every((field) => allowsMemberMoveAssignment(field.type))

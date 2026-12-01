@@ -87,6 +87,9 @@ struct Unique {
     return *this;
   }
 };
+struct HoldsUnique {
+  Unique u{5};
+};
 struct CopyOnly {
   int v = 1;
   CopyOnly() = default;
@@ -167,4 +170,10 @@ int main() {
   uniques.emplace_back(1);
   std::sort(uniques.begin(), uniques.end(), [](const Unique& x, const Unique& y) { return x.v < y.v; });
   std::cout << original2.inner.d.size() << assignedCopy.inner.d.size() << uniques[0].v << "\n";
+  std::swap(uniques[0], uniques[1]);
+  uniques.erase(uniques.begin());
+  HoldsUnique firstUnique, secondUnique;
+  secondUnique.u.v = 6;
+  std::swap(firstUnique, secondUnique);
+  std::cout << uniques.size() << uniques[0].v << firstUnique.u.v << secondUnique.u.v << "\n";
 }

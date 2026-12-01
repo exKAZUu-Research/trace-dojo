@@ -791,7 +791,7 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
       isConstType(args[1].type)
     )
       return;
-    if (type.kind === 'class' && type.cls.isNoncopyable) return;
+    if (type.kind === 'class' && type.cls.library && type.cls.isNoncopyable) return;
     const ops = elementOperations(compiler(), type, args[0].row, 'swap');
     return native('swap', [referenceTo(type), referenceTo(type)], VOID, ([a, b], { frame }) => {
       swapElements(frame, a as Ptr, b as Ptr, ops);
