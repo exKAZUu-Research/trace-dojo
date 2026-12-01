@@ -237,9 +237,16 @@ class AstChecker {
   // code-gauge-allow functionCognitiveComplexity -- Mirrors one AstGen check over the constructs it covers.
   private checkFields(fields: readonly ContainerField[], container: Container | undefined): void {
     const kind = container?.containerKind;
-    if (kind === 'enum' || kind === 'union') {
+    const layout = container?.layout ?? 'auto';
+    const rejectsComptime =
+      kind === 'struct' && layout !== 'auto'
+        ? `${layout} struct`
+        : kind === 'enum' || kind === 'union'
+          ? kind
+          : undefined;
+    if (rejectsComptime) {
       for (const field of fields) {
-        if (field.isComptime) this.error(field, `${kind} のフィールドには comptime を付けられません。`);
+        if (field.isComptime) this.error(field, `${rejectsComptime} のフィールドには comptime を付けられません。`);
       }
     }
     if (container?.containerKind === 'enum') {
