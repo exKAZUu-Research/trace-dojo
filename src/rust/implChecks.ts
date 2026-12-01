@@ -1,6 +1,15 @@
-import type { ImplItem, SelfParam } from './ast';
+import type { ImplItem, SelfParam, Span } from './ast';
 import { compileError, lowerType, type Module, type TypeScope } from './items';
 import { type FnDef, sameType, type TraitDef, typeToString } from './types';
+
+export function checkMethodQualifiers(fn: FnDef, decl: FnDef, trait: TraitDef, span: Span): void {
+  if (fn.selfMode !== decl.selfMode || fn.selfWrapper !== decl.selfWrapper) {
+    compileError(span, `メソッド ${fn.name} の self の受け取り方が、トレイト ${trait.name} の宣言と違います。`);
+  }
+  if (Boolean(fn.ast?.isUnsafe) !== Boolean(decl.ast?.isUnsafe)) {
+    compileError(span, `メソッド ${fn.name} の unsafe 指定が、トレイト ${trait.name} の宣言と違います（E0053）。`);
+  }
+}
 
 /** An `unsafe trait` needs an `unsafe impl` (E0200), and only it may have one (E0199). */
 export function checkImplSafety(item: ImplItem, trait: TraitDef): void {

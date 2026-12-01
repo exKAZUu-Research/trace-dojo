@@ -22,6 +22,7 @@ import { checkDynAssocTypes } from './dynAssocTypes';
 import { requireSizedSource } from './dynSource';
 import { isIrrefutable, lowerPattern } from './exhaustiveness';
 import { placeType } from './exhaustivePlaces';
+import { checkMethodQualifiers } from './implChecks';
 import { deepNormalize, isPseudo, normalize, Unifier } from './infer';
 import { checkInherentItems } from './inherentItems';
 import { compileError, ItemCollector, lowerType, Module, type Program, resolveImports, type TypeScope } from './items';
@@ -342,7 +343,6 @@ export class Checker {
     return true;
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.
   private checkImplSignatures(impl: ImplDef): void {
     const traitRef = impl.trait;
     if (!traitRef || (impl.module as Module).isStd) return;
@@ -352,9 +352,7 @@ export class Checker {
       const decl = trait.methods.get(fn.name);
       if (!decl || !fn.ast) continue;
       const span = fn.ast.span;
-      if (decl.selfMode !== fn.selfMode || decl.selfWrapper !== fn.selfWrapper) {
-        compileError(span, `メソッド ${fn.name} の self の受け取り方が、トレイト ${trait.name} の宣言と違います。`);
-      }
+      checkMethodQualifiers(fn, decl, trait, span);
       if (decl.paramTypes.length !== fn.paramTypes.length) {
         compileError(
           span,
