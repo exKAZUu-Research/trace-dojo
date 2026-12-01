@@ -14,6 +14,7 @@ import { boundsOf } from './methods';
 import { turtleImplSource } from './natives/core';
 import { parseRust, parseWith } from './parse';
 import { STD_SOURCE } from './stdSource';
+import { indexesByBorrowedKey } from './traitBuiltins';
 import { arrayTryFrom, intoConversion } from './traitConversions';
 import { RANGE_TYPES, TraitSolver } from './traits';
 import {
@@ -141,7 +142,7 @@ function projectionType(solver: TraitSolver, type: Type & { kind: 'adt' }): Type
   }
   return (
     (iteration ? intoIterItem(self) : undefined) ??
-    builtinAssocType(trait, name, self, traitArgs) ??
+    builtinAssocType(solver, trait, name, self, traitArgs) ??
     implAssocType(solver, { trait, name, self, traitArgs, assocArgs })
   );
 }
@@ -190,12 +191,18 @@ function implAssocType(
   return found;
 }
 
-function builtinAssocType(trait: TraitDef, name: string, self: Type, args: Type[]): Type | undefined {
+function builtinAssocType(
+  solver: TraitSolver,
+  trait: TraitDef,
+  name: string,
+  self: Type,
+  args: Type[]
+): Type | undefined {
   const builtin = trait.builtin;
   if (!builtin) return undefined;
   if (name === 'Output' && OPERATOR_OUTPUTS.has(builtin)) return operatorOutput(builtin, self, args);
   if (name === 'Target' && (builtin === 'Deref' || builtin === 'DerefMut')) return derefTarget(self);
-  if (name === 'Output' && (builtin === 'Index' || builtin === 'IndexMut')) return indexOutput(self, args);
+  if (name === 'Output' && (builtin === 'Index' || builtin === 'IndexMut')) return indexOutput(solver, self, args);
   return undefined;
 }
 
@@ -261,14 +268,14 @@ function derefTarget(self: Type): Type | undefined {
   return self.def.builtin === 'Vec' ? { kind: 'slice', elem: self.args[0] } : undefined;
 }
 
-function indexOutput(self: Type, args: Type[]): Type | undefined {
+function indexOutput(solver: TraitSolver, self: Type, args: Type[]): Type | undefined {
   const index = args[0] && normalize(shallow(args[0]));
   const sequence = self.kind === 'adt' && (self.def.builtin === 'Vec' || self.def.builtin === 'VecDeque');
   const elem = self.kind === 'array' || self.kind === 'slice' ? self.elem : sequence ? self.args[0] : undefined;
   if (elem && index && isIntegerIndex(index)) return elem;
   if (index && isRange(index)) return rangeIndexOutput(self, elem);
   const map = self.kind === 'adt' && (self.def.builtin === 'HashMap' || self.def.builtin === 'BTreeMap');
-  return map ? self.args[1] : undefined;
+  return map && index?.kind === 'ref' && indexesByBorrowedKey(solver, self, index) !== 'no' ? self.args[1] : undefined;
 }
 
 /** An integer, or an untyped integer literal (`Index::index(&v, 1)`), which is the `usize` a sequence takes. */

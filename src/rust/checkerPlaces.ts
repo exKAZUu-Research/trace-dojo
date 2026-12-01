@@ -6,6 +6,7 @@ import { collectionKeyTraits } from './collectionBounds';
 import { normalize } from './infer';
 import { compileError, visibleFrom } from './items';
 import { autoderefSteps, derefOnce, lookupMethod } from './methods';
+import { indexesByBorrowedKey } from './traitBuiltins';
 import { RANGE_TYPES } from './traits';
 import {
   type AdtDef,
@@ -264,7 +265,7 @@ export function checkIndex(c: Checker, expr: Extract<Expr, { kind: 'index' }>): 
     if (t.kind === 'var')
       compileError(expr.span, '型が決まらないので、[ ] で要素を取り出せません（変数の型を書いてください）。');
     if (t.kind === 'adt' && (t.def.builtin === 'HashMap' || t.def.builtin === 'BTreeMap')) {
-      return indexMap(c, expr, t.def.builtin, t.args, step);
+      return indexMap(c, expr, t, step);
     }
     const isDeque = t.kind === 'adt' && t.def.builtin === 'VecDeque';
     if (t.kind === 'slice' || t.kind === 'array' || t.kind === 'str' || isDeque) {
@@ -281,8 +282,17 @@ type DerefStep = ReturnType<typeof autoderefSteps>[number];
 /** `x[i]` on a type with an `Index` impl of the program, or a type parameter bounded by `Index`. */
 function userIndex(c: Checker, expr: Extract<Expr, { kind: 'index' }>, t: Type, step: DerefStep): Type | undefined {
   if (t.kind !== 'param' && !(t.kind === 'adt' && !t.def.builtin)) return undefined;
+  return resolveIndexImpl(c, expr, t, step, c.expr(expr.index, undefined));
+}
+
+function resolveIndexImpl(
+  c: Checker,
+  expr: Extract<Expr, { kind: 'index' }>,
+  t: Type,
+  step: DerefStep,
+  indexType: Type
+): Type | undefined {
   const trait = c.program.traitDef('Index');
-  const indexType = c.expr(expr.index, undefined);
   // A parameter's bounds, with their supertraits (`IndexMut<usize>` brings `Index<usize>`), may name one index type.
   if (t.kind === 'param') {
     const indexes = allSupertraits(t.param.bounds, t).filter((bound) => bound.trait === trait);
@@ -293,31 +303,61 @@ function userIndex(c: Checker, expr: Extract<Expr, { kind: 'index' }>, t: Type, 
   const ref = { trait, args: [indexType] };
   if (c.solver.implements(t, ref) === 'no') return undefined;
   c.require(t, ref, expr.span);
+  recordIndexImpl(c, expr, step, [t, indexType]);
+  return projectionOf(trait, 'Output', t, [indexType]);
+}
+
+function recordIndexImpl(
+  c: Checker,
+  expr: Extract<Expr, { kind: 'index' }>,
+  step: DerefStep,
+  implTypes: [Type, Type]
+): void {
   c.annotations.indexes.set(expr, {
     container: 'user',
     range: false,
     derefs: step.derefs,
     overloaded: true,
-    implTypes: [t, indexType],
+    implTypes,
   });
-  return projectionOf(trait, 'Output', t, [indexType]);
 }
 
 function indexMap(
   c: Checker,
   expr: Extract<Expr, { kind: 'index' }>,
-  map: 'HashMap' | 'BTreeMap',
-  [keyType, valueType]: Type[],
+  map: Type & { kind: 'adt' },
   step: DerefStep
 ): Type {
-  const indexType = c.expr(expr.index, ref(keyType));
+  const indexType = c.expr(expr.index, ref(map.args[0]));
+  const key = normalize(shallow(indexType));
+  const inner = key.kind === 'ref' ? normalize(shallow(key.target)) : key;
+  if (inner.kind !== 'var' || inner.v.literal) return selectMapIndex(c, expr, map, step, indexType);
+  const result = freshVar();
+  recordIndexImpl(c, expr, step, [map, indexType]);
+  c.deferredChecks.push(() => c.unifyOrError(expr.span, result, selectMapIndex(c, expr, map, step, indexType)));
+  return result;
+}
+
+function selectMapIndex(
+  c: Checker,
+  expr: Extract<Expr, { kind: 'index' }>,
+  map: Type & { kind: 'adt' },
+  step: DerefStep,
+  indexType: Type
+): Type {
+  const [keyType, valueType] = map.args;
+  if (indexesByBorrowedKey(c.solver, map, normalize(shallow(indexType))) === 'no') {
+    const output = resolveIndexImpl(c, expr, map, step, indexType);
+    if (output) return output;
+  }
   // A key whose type is not known yet is a reference whose target the `Borrow` bound settles later.
   if (normalize(shallow(indexType)).kind === 'var') c.unifier.tryUnify(indexType, ref(freshVar()));
   const it = normalize(shallow(indexType));
-  if (it.kind !== 'ref') compileError(expr.index.span, `HashMap の [ ] には、キーの参照（&key）を書いてください。`);
+  if (it.kind !== 'ref')
+    compileError(expr.index.span, `${map.def.name} の [ ] には、キーの参照（&key）を書いてください。`);
   c.require(keyType, { trait: c.program.traitDef('Borrow'), args: [it.target] }, expr.index.span);
   // `Index` asks of the map's key and of the key looked up what the map's own lookups do.
-  for (const bound of collectionKeyTraits(map)) {
+  for (const bound of collectionKeyTraits(map.def.builtin)) {
     c.requireTrait(keyType, bound, expr.span);
     c.requireTrait(it.target, bound, expr.index.span);
   }

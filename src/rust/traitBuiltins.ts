@@ -291,7 +291,7 @@ function indexes({ solver, t, ref }: Goal, mutable: boolean): Answer {
   return indexesByBorrowedKey(solver, t, index);
 }
 
-function indexesByBorrowedKey(solver: TraitSolver, t: AdtType, index: Type | undefined): Answer {
+export function indexesByBorrowedKey(solver: TraitSolver, t: AdtType, index: Type | undefined): Answer {
   if (!index || index.kind === 'var') return 'unknown';
   if (index.kind !== 'ref' || index.mutable) return 'no';
   const key = t.args[0];
