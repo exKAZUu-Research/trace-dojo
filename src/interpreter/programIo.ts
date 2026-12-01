@@ -295,6 +295,9 @@ class FileNode {
 class DirectoryNode {
   readonly kind = 'directory';
   readonly children = new Map<string, FileNode | DirectoryNode>();
+  isLinked = true;
+
+  constructor(public location?: { parent: DirectoryNode; name: string }) {}
 }
 
 /**
@@ -387,9 +390,34 @@ export class FileHandle {
   }
 }
 
-/** A directory opened as a file, which opens for reading as POSIX allows, though each read of it fails. */
 export class DirectoryHandle {
   isClosed = false;
+
+  constructor(
+    private readonly node: DirectoryNode,
+    private readonly budget: ExecutionBudget
+  ) {}
+
+  path(): string {
+    const names: string[] = [];
+    let current = this.node;
+    while (current.location) {
+      this.budget.spend();
+      const { parent, name } = current.location;
+      if (!current.isLinked) throw new FileSystemError('ENOENT', name);
+      names.push(name);
+      current = parent;
+    }
+    return `/${names.toReversed().join('/')}`;
+  }
+
+  entries(): { name: string; kind: 'file' | 'directory' }[] {
+    const children = this.node.children;
+    this.budget.spend(children.size);
+    return [...children]
+      .toSorted(([left], [right]) => (left < right ? -1 : 1))
+      .map(([name, child]) => ({ name, kind: child.kind }));
+  }
 }
 
 type FileSystemNode = FileNode | DirectoryNode;
@@ -575,13 +603,21 @@ export class VirtualFileSystem {
     access: { read: boolean; write?: OpenMode; allowDirectory?: boolean }
   ): FileHandle | DirectoryHandle {
     if (access.write) return this.open(path, access.write, access.read);
-    if (this.kindOf(path) === 'directory') {
+    const { node } = this.locate(path);
+    if (!node) throw new FileSystemError('ENOENT', path);
+    if (node.kind === 'directory') {
       if (access.allowDirectory === false) throw new FileSystemError('EISDIR', path);
-      return new DirectoryHandle();
+      return new DirectoryHandle(node, this.budget);
     }
-    const node = this.fileNodeOf(path);
     node.rejectPendingByteWrite?.();
     return new FileHandle(this, node, false, false, true);
+  }
+
+  openDirectory(path: string): DirectoryHandle {
+    const { node } = this.locate(path);
+    if (!node) throw new FileSystemError('ENOENT', path);
+    if (node.kind !== 'directory') throw new FileSystemError('ENOTDIR', path);
+    return new DirectoryHandle(node, this.budget);
   }
 
   writeAt(node: FileNode, position: number, text: string): void {
@@ -668,7 +704,7 @@ export class VirtualFileSystem {
     if (!recursive) {
       const { parent, name, node, names } = this.locate(path);
       if (name === '' || node) throw new FileSystemError('EEXIST', path);
-      parent.children.set(name, new DirectoryNode());
+      parent.children.set(name, new DirectoryNode({ parent, name }));
       return `/${names.join('/')}`;
     }
     const { components } = this.componentsOf(path);
@@ -677,7 +713,7 @@ export class VirtualFileSystem {
     for (const [index, name] of components.entries()) {
       const current = (steps.at(-1) as Step).directory;
       if (name !== '.' && name !== '..' && !current.children.has(name)) {
-        current.children.set(name, new DirectoryNode());
+        current.children.set(name, new DirectoryNode({ parent: current, name }));
         firstCreated ??= `/${[...steps.slice(1).map((step) => step.name), name].join('/')}`;
       }
       if (current.children.get(name)?.kind === 'file' && index === components.length - 1) {
@@ -740,6 +776,7 @@ export class VirtualFileSystem {
     if (conflict) throw new FileSystemError(conflict, to);
     source.parent.children.delete(source.name);
     target.parent.children.set(target.name, node);
+    if (node.kind === 'directory') node.location = { parent: target.parent, name: target.name };
     if (existing) this.release(existing);
   }
 
@@ -758,11 +795,9 @@ export class VirtualFileSystem {
     return Object.fromEntries(files.toSorted(([a], [b]) => (a < b ? -1 : 1)));
   }
 
-  /** Stops counting the contents of a file that no path names, though a handle may still write to it. */
   private release(node: FileSystemNode): void {
-    if (node.kind !== 'file') return;
-    this.storedLength -= node.content.length;
     node.isLinked = false;
+    if (node.kind === 'file') this.storedLength -= node.content.length;
   }
 
   private fileNodeOf(path: string): FileNode {
