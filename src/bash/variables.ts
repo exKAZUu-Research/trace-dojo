@@ -1149,10 +1149,12 @@ export class VariableStore {
       cell.attributes.add('a');
     }
     cell.userAssigned = true;
-    let next = hooks.append ? maxElementIndex(map) + 1n : 0n;
+    // An append finds where it starts only for an element without an index, as scanning a large array is costly.
+    let next = hooks.append ? undefined : 0n;
+    const nextIndex = (): bigint => (next ??= maxElementIndex(map) + 1n);
     for (const rawElement of elements) {
       const item = unpackIndexedElement(rawElement);
-      const resolved = resolveCompoundIndexedKey(cell.name, item, next, hooks.evalIndex);
+      const resolved = resolveCompoundIndexedKey(cell.name, item, nextIndex, hooks.evalIndex);
       if (typeof resolved !== 'bigint') return resolved;
       const prep = this.prepareConvertedString(
         cell,
@@ -1382,10 +1384,10 @@ function convertForCell(
 function resolveCompoundIndexedKey(
   cellName: string,
   item: { key: string | undefined; value: string; append: boolean },
-  next: bigint,
+  next: () => bigint,
   evalIndex: (resolvedName: string, rawKey: string) => bigint | undefined
 ): bigint | StoreFailure {
-  if (item.key === undefined) return next;
+  if (item.key === undefined) return next();
   const shown = formatKeyedCompoundElement(item.key, item.value, item.append);
   if (item.key === '') return { ok: false, reason: 'badSubscript', message: `${shown}: bad array subscript` };
   if (item.key === '@' || item.key === '*') {
