@@ -119,7 +119,7 @@ interface MarkerScope {
 type Scope = NamespaceScope | BlockScope | LabelScope | LoopScope | DeferScope | FunctionScope | MarkerScope;
 
 /** How an expression's value is used: read, referred to by address (which counts as mutating a `var`), or discarded. */
-type Use = 'value' | 'ref' | 'discard';
+type Use = 'value' | 'ref' | 'projection' | 'discard';
 
 class AstChecker {
   readonly errors: SourceDiagnostic[] = [];
@@ -456,18 +456,17 @@ class AstChecker {
     }
     let crossedNamespace = false;
     let crossesContainer = false;
-    let functionInContainer = false;
     for (let scope = this.scope; scope; scope = scope.parent) {
       this.budget.spend();
       if (scope.kind === 'block') {
         const local = scope.locals.get(name);
         if (!local) continue;
-        if (crossedNamespace && local.category === 'local variable' && (!local.isComptime || functionInContainer)) {
+        if (crossedNamespace && local.category === 'local variable' && !local.isComptime) {
           this.error(span, `変数「${name}」は、型の中の関数からは使えません。`);
         }
         if (crossedNamespace && local.isComptime && use === 'ref')
           this.error(span, '型の宣言には、comptime var のアドレスを取り込めません。');
-        if (crossesContainer) this.recordCapture(scope, name);
+        if (crossesContainer) this.recordCapture(scope, name, local.isComptime && use === 'projection');
         if (use === 'discard') local.discardSpan ??= span;
         else local.used = true;
         if (use === 'ref') local.usedAsLvalue = true;
@@ -477,17 +476,17 @@ class AstChecker {
         if (scope.names.has(name)) return;
         crossesContainer ||= scope.container !== undefined;
         crossedNamespace ||= !scope.captureOnly;
-      } else if (scope.kind === 'function' && !crossedNamespace) {
-        functionInContainer = true;
       }
     }
     if (span.quotedName || primitiveType(name) === undefined) this.error(span, `「${name}」は宣言されていません。`);
   }
 
-  private recordCapture(binding: BlockScope, name: string): void {
+  private recordCapture(binding: BlockScope, name: string, projected: boolean): void {
     for (let scope = this.scope; scope && scope !== binding; scope = scope.parent) {
       this.budget.spend();
-      if (scope.kind === 'namespace') scope.container?.capturedNames?.add(name);
+      if (scope.kind !== 'namespace' || !scope.container) continue;
+      scope.container.capturedNames?.add(name);
+      if (projected) (scope.container.projectedCaptures ??= new Set()).add(name);
     }
   }
 
@@ -619,11 +618,11 @@ class AstChecker {
         break;
       }
       case 'field': {
-        this.expression(expression.object, use === 'ref' ? 'ref' : 'value');
+        this.expression(expression.object, use === 'ref' ? 'ref' : 'projection');
         break;
       }
       case 'index': {
-        this.expression(expression.object, use === 'ref' ? 'ref' : 'value');
+        this.expression(expression.object, use === 'ref' ? 'ref' : 'projection');
         this.expression(expression.index, 'value');
         break;
       }
@@ -639,7 +638,7 @@ class AstChecker {
         break;
       }
       case 'unwrap': {
-        this.expression(expression.operand, use === 'ref' ? 'ref' : 'value');
+        this.expression(expression.operand, use === 'ref' ? 'ref' : 'projection');
         break;
       }
       case 'call': {
@@ -652,8 +651,8 @@ class AstChecker {
         break;
       }
       case 'builtinCall': {
-        if (expression.name === '@field' && use === 'ref' && expression.args.length === 2) {
-          this.expression(expression.args[0], 'ref');
+        if (expression.name === '@field' && expression.args.length === 2) {
+          this.expression(expression.args[0], use === 'ref' ? 'ref' : 'projection');
           this.expression(expression.args[1], 'value');
           break;
         }

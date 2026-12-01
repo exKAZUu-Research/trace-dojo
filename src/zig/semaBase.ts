@@ -682,6 +682,12 @@ export abstract class SemaBase implements SemaApi {
       this.spendCompilation();
       const binding = this.lookup(name);
       if (binding?.kind !== 'local' || (!binding.isConst && !binding.comptimeCell)) return undefined;
+      const { kind } = binding.type;
+      if (
+        container.projectedCaptures?.has(name) &&
+        (kind === 'array' || kind === 'struct' || kind === 'union' || kind === 'optional')
+      )
+        this.error(container, '型の宣言には、comptime var のアドレスを取り込めません。');
       let captured = binding;
       if (binding.comptimeCell) {
         captured = {

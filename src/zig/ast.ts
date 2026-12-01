@@ -136,6 +136,7 @@ export interface TestDeclaration extends Span {
 
 export interface Container extends Span {
   capturedNames?: Set<string>;
+  projectedCaptures?: Set<string>;
   kind: 'container';
   containerKind: 'struct' | 'enum' | 'union' | 'opaque';
   layout: 'auto' | 'extern' | 'packed';
