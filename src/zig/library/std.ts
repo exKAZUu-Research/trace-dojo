@@ -275,8 +275,8 @@ function addIoMembers(): void {
       },
       () => ({ type: fnType([], FILE) })
     ),
-    reader: fnMember('File.reader', (sema, call) => fileReader(sema, call)),
-    readerStreaming: fnMember('File.readerStreaming', (sema, call) => fileReader(sema, call)),
+    reader: fnMember('File.reader', (sema, call) => fileReader(sema, call, false)),
+    readerStreaming: fnMember('File.readerStreaming', (sema, call) => fileReader(sema, call, true)),
     close: fnMember('File.close', (sema, call) => {
       const file = fileOf(sema, call);
       const [io] = compileArgs(sema, expectArgs(sema, call, 1, 'close'), [IO]);
@@ -306,12 +306,12 @@ function addIoMembers(): void {
     Writer: typeMember(() => FILE_WRITER),
     writer: fnMember(
       'File.writer',
-      (sema, call) => fileWriter(sema, call),
+      (sema, call) => fileWriter(sema, call, false),
       () => ({ type: fnType([FILE, IO, sliceOf(U8, false)], FILE_WRITER), receiver: true })
     ),
     writerStreaming: fnMember(
       'File.writerStreaming',
-      (sema, call) => fileWriter(sema, call),
+      (sema, call) => fileWriter(sema, call, true),
       () => ({ type: fnType([FILE, IO, sliceOf(U8, false)], FILE_WRITER), receiver: true })
     ),
     writeStreamingAll: fnMember(
@@ -327,7 +327,7 @@ function addIoMembers(): void {
             io.eval(frame);
             const value = bytes.eval(frame);
             const written = frame.runtime.writeOutput(file.state.fd as number, writerBytes(frame, value as Slice));
-            return written ? undefined : ErrorValue.of('NotOpenForWriting');
+            return written === undefined ? ErrorValue.of('NotOpenForWriting') : undefined;
           },
           call.span
         );
@@ -514,7 +514,7 @@ function fileOf(sema: SemaApi, call: NativeCall): TExpr {
 }
 
 /** `file.reader(io, &buffer)`: a File.Reader whose interface reads into the buffer. */
-function fileReader(sema: SemaApi, call: NativeCall): TExpr {
+function fileReader(sema: SemaApi, call: NativeCall, streaming: boolean): TExpr {
   const file = fileOf(sema, call);
   const [, buffer] = expectArgs(sema, call, 2, 'reader');
   const [io] = compileArgs(sema, [call.args[0]], [IO]);
@@ -526,14 +526,14 @@ function fileReader(sema: SemaApi, call: NativeCall): TExpr {
     (frame) => {
       const descriptor = fileDescriptor(evaluateFile(frame));
       io.eval(frame);
-      return new ZStruct([readerValue(evaluateBuffer(frame) as Slice, descriptor)]);
+      return new ZStruct([readerValue(evaluateBuffer(frame) as Slice, descriptor, streaming)]);
     },
     call.span
   );
 }
 
 /** `file.writer(io, &buffer)`: a File.Writer whose interface buffers up to the buffer's length. */
-function fileWriter(sema: SemaApi, call: NativeCall): TExpr {
+function fileWriter(sema: SemaApi, call: NativeCall, streaming: boolean): TExpr {
   const file = fileOf(sema, call);
   const [, buffer] = expectArgs(sema, call, 2, 'writer');
   const [io] = compileArgs(sema, [call.args[0]], [IO]);
@@ -548,7 +548,13 @@ function fileWriter(sema: SemaApi, call: NativeCall): TExpr {
       io.eval(frame);
       const buffer = evaluateBuffer(frame) as Slice;
       const capacity = buffer.length;
-      const state: WriterState = { fd: target.state.fd as number, buffer, end: 0, capacity };
+      const state: WriterState = {
+        fd: target.state.fd as number,
+        buffer,
+        end: 0,
+        capacity,
+        filePosition: streaming ? undefined : 0,
+      };
       return new ZStruct([writerValue(state)]);
     },
     call.span

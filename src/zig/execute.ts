@@ -72,7 +72,12 @@ function executeMain(runtime: Runtime, program: CompiledProgram, onEnd?: (frame:
   } catch (error) {
     uncaughtException = describeUncaught(error);
   }
-  runtime.finishOutput();
+  try {
+    runtime.finishOutput();
+  } catch (error) {
+    const finishError = describeUncaught(error);
+    uncaughtException ??= finishError;
+  }
   return {
     finalBoard: runtime.world.boardText(),
     finalTurtles: runtime.world.turtleTraces(),

@@ -368,5 +368,5 @@ export function fileDescriptor(value: Value): number {
 /** The length of an open file in bytes. */
 export function openFileLength(frame: Frame, descriptor: number): bigint {
   const file = frame.runtime.openFileAt(descriptor);
-  return BigInt(file ? byteLength(file.content) : 0);
+  return BigInt(file?.byteLength ?? 0);
 }

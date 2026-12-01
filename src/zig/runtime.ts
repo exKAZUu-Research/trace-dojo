@@ -5,8 +5,7 @@ import {
   OutputChannel,
   type ProgramInput,
   ProgramIO,
-  type StandardInput,
-  type TextReader,
+  StandardInput,
 } from '../interpreter/programIo';
 import { StepTracker } from '../interpreter/stepTracker';
 import type { TracedFrame } from '../interpreter/traceRecorder';
@@ -160,7 +159,7 @@ export class Runtime {
     const handle = this.openDescriptor(descriptor);
     // Closing a closed descriptor is the use after free that a Debug build's close asserts against.
     if (!handle) throw new ZigPanic('reached unreachable code');
-    if (handle instanceof FileHandle) this.writing(() => handle.close());
+    if (handle instanceof FileHandle) handle.close();
     else if (handle instanceof OutputChannel) {
       handle.finishBytes();
       handle.isClosed = true;
@@ -173,49 +172,46 @@ export class Runtime {
     return handle instanceof FileHandle ? handle : undefined;
   }
 
-  /**
-   * The text that standard input or an open file reads, or `undefined` for a descriptor that is unknown, closed, or not
-   * open for reading, or a directory, whose reads the OS refuses.
-   */
-  inputReader(descriptor: number): TextReader | undefined {
+  readInput(descriptor: number, count: number, position: number | undefined): Uint8Array | undefined {
     rejectRuntimeEffect();
     const handle = this.openDescriptor(descriptor);
-    if (handle instanceof FileHandle) return handle.reader;
-    return handle && 'reader' in handle ? handle.reader : undefined;
+    if (handle instanceof StandardInput) return handle.readBytes(count);
+    if (handle instanceof FileHandle && handle.canRead) return handle.readBytes(count, position);
+    return undefined;
   }
 
   /**
    * Writes to standard output, standard error, or a file open for writing, telling whether the descriptor accepts
    * writes: an unknown or closed descriptor, or one not open for writing, does not, as the OS refuses them.
    */
-  writeOutput(fd: number, bytes: readonly number[]): boolean {
+  writeOutput(fd: number, bytes: readonly number[], position?: number): number | undefined {
     rejectRuntimeEffect();
     const handle = this.openDescriptor(fd);
     const data = new Uint8Array(bytes);
-    if (handle instanceof OutputChannel) handle.writeBytes(data);
-    else if (handle instanceof FileHandle && handle.canWrite) this.writing(() => handle.writeUtf8Chunk(data));
-    else return false;
-    return true;
+    if (handle instanceof OutputChannel) {
+      handle.writeBytes(data);
+      return data.length;
+    }
+    if (handle instanceof FileHandle && handle.canWrite) {
+      try {
+        return handle.writeUtf8Chunk(data, rejectIncompleteFileWrite, position);
+      } catch (error) {
+        if (error instanceof TypeError) rejectIncompleteFileWrite();
+        throw error;
+      }
+    }
+    return undefined;
   }
 
   finishOutput(): void {
     this.io.stdout.finishBytes();
     this.io.stderr.finishBytes();
+    this.io.files.requireCompleteByteWrites();
   }
 
   private openDescriptor(descriptor: number): Descriptor | undefined {
     const handle = this.descriptors.get(descriptor);
     return handle && !handle.isClosed ? handle : undefined;
-  }
-
-  /** Writes to a file, which holds text, so bytes that are not UTF-8 end the program. */
-  private writing(write: () => void): void {
-    try {
-      write();
-    } catch (error) {
-      if (error instanceof TypeError) throw new UnavailableOperation('io:nonUtf8File');
-      throw error;
-    }
   }
 
   /** Counts slots that a program allocates, ending it as Zig does when memory runs out. */
@@ -264,6 +260,10 @@ export class Runtime {
     const turtles = this.turtleReachability.collect(this.globals, this.frames);
     this.world.retain((turtle) => turtles.has(turtle));
   }
+}
+
+function rejectIncompleteFileWrite(): never {
+  throw new UnavailableOperation('io:nonUtf8File');
 }
 
 export class OutOfMemory extends Error {

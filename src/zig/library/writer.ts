@@ -38,6 +38,7 @@ export interface WriterState extends Record<string, unknown> {
   buffer: Slice;
   end: number;
   capacity: number;
+  filePosition?: number;
   growth?: NativeHandle;
   flushAfterFormat?: boolean;
 }
@@ -184,6 +185,7 @@ export function writerValue(state: WriterState): ZStruct {
   const cached = headers.get(state);
   if (cached) return cached;
   const header = new ZStruct([state.buffer, BigInt(state.end), state.fd, state.capacity, state.growth]);
+  if (state.filePosition !== undefined) header.slots.push(state.filePosition);
   bindWriterState(state, header);
   return header;
 }
@@ -203,7 +205,7 @@ function bindWriterState(state: WriterState, header: ZStruct): void {
   registerNativeReferences(state, () => [{ value: header, type: WRITER }]);
   headers.set(state, header);
   states.set(header, state);
-  for (const [index, name] of ['buffer', 'end', 'fd', 'capacity', 'growth'].entries()) {
+  for (const [index, name] of ['buffer', 'end', 'fd', 'capacity', 'growth', 'filePosition'].entries()) {
     Object.defineProperty(state, name, {
       enumerable: true,
       configurable: true,
@@ -300,7 +302,7 @@ export function writeTo(frame: Frame, state: WriterState, bytes: WriteBytes): Va
     }
     checkOutputSize(end);
     frame.runtime.spend(state.end + length);
-    const written = frame.runtime.writeOutput(state.fd, [
+    const written = writeFileBytes(frame, state, state.fd, [
       ...bufferedBytes(frame, state),
       ...materializeBytes(frame, bytes),
     ]);
@@ -362,9 +364,17 @@ export function flushWriter(frame: Frame, state: WriterState): Value {
   }
   if (state.fd === undefined) return undefined;
   checkOutputSize(state.end);
-  if (!frame.runtime.writeOutput(state.fd, bufferedBytes(frame, state))) return ErrorValue.of('WriteFailed');
+  if (!writeFileBytes(frame, state, state.fd, bufferedBytes(frame, state))) return ErrorValue.of('WriteFailed');
   state.end = 0;
   return undefined;
+}
+
+function writeFileBytes(frame: Frame, state: WriterState, fd: number, bytes: readonly number[]): boolean {
+  const position = state.filePosition;
+  const written = frame.runtime.writeOutput(fd, bytes, position);
+  if (written === undefined) return false;
+  if (position !== undefined) state.filePosition = position + written;
+  return true;
 }
 
 export function writerEndAfter(state: WriterState, length: bigint): number {

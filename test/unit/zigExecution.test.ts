@@ -10116,6 +10116,36 @@ pub fn main(init: std.process.Init) !void {
   });
 });
 
+test('Zig streaming file I/O shares a byte offset and positional I/O keeps its own', () => {
+  const program = `const std = @import("std");
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
+    const dir = std.Io.Dir.cwd();
+    try dir.writeFile(io, .{ .sub_path = "records.txt", .data = "abcdef\\ntwo\\nthird\\n" });
+    const file = try dir.openFile(io, "records.txt", .{ .mode = .read_write });
+    defer file.close(io);
+    try file.writeStreamingAll(io, "日本\\n");
+    var positional_buf: [8]u8 = undefined;
+    var positional = file.reader(io, &positional_buf);
+    std.debug.print("{s}|", .{ (try positional.interface.takeDelimiter('\\n')).? });
+    var streaming_buf: [6]u8 = undefined;
+    var streaming = file.readerStreaming(io, &streaming_buf);
+    std.debug.print("{s}|", .{ (try streaming.interface.takeDelimiter('\\n')).? });
+    var write_buf: [8]u8 = undefined;
+    var writer = file.writer(io, &write_buf);
+    try writer.interface.writeAll("漢");
+    try writer.interface.flush();
+    try file.writeStreamingAll(io, "XY");
+    std.debug.print("{s}\\n", .{ (try streaming.interface.takeDelimiter('\\n')).? });
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({
+    kind: 'executed',
+    stderr: '日本|two|thd\n',
+    uncaughtException: undefined,
+    finalFiles: { 'records.txt': '漢本\ntwo\nthXYd\n' },
+  });
+});
+
 test('a directory reads a whole file into a buffer or an allocation', () => {
   const program = `const std = @import("std");
 pub fn main(init: std.process.Init) !void {

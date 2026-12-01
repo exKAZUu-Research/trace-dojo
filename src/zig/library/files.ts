@@ -1,5 +1,5 @@
 import { FileSystemError, type FileSystemErrorCode } from '../../interpreter/programIo';
-import { type Frame, UnavailableOperation } from '../runtime';
+import type { Frame } from '../runtime';
 import { known, type NativeCall, runtime, type SemaApi, type TExpr } from '../semaBase';
 import {
   type EnumType,
@@ -30,9 +30,7 @@ import {
 import { writeTo } from './writer';
 
 /**
- * `std.Io`'s Reader and Limit, which read standard input and files from the run's virtual file system, which Java's
- * programs share. They cover what learners' programs use; the members of Zig's library they leave out report
- * 「使えません」.
+ * `std.Io`'s Reader and Limit, for reading standard input and files from the run's virtual file system.
  */
 
 // std.Io.Limit --------------------------------------------------------------------------------------------------------
@@ -70,13 +68,12 @@ export function limitOf(value: Value): number {
 // std.Io.Reader -------------------------------------------------------------------------------------------------------
 
 /**
- * `std.Io.Reader`, whose value holds the caller's buffer, which a piece it returns is copied into, and the descriptor
- * it reads through, whose text programIo reads.
+ * `std.Io.Reader` holds the caller's buffer, its file descriptor, and the reader's positions in the file and buffer.
  */
 export const READER: StructType = nativeStruct('Io.Reader', {}, [], {
   kind: 'reader',
   args: [],
-  storageSlots: 2,
+  storageSlots: 5,
   byteSize: 40,
 });
 
@@ -93,9 +90,8 @@ export const FILE_READER: StructType = nativeStruct(
   }
 );
 
-/** A reader's value: the caller's buffer and the descriptor it reads. */
-export function readerValue(buffer: Slice, descriptor: number): ZStruct {
-  return new ZStruct([buffer, BigInt(descriptor)]);
+export function readerValue(buffer: Slice, descriptor: number, streaming: boolean): ZStruct {
+  return new ZStruct([buffer, descriptor, streaming ? undefined : 0, 0, 0]);
 }
 
 const READ_ERROR = errorSetOf(['ReadFailed', 'EndOfStream']);
@@ -111,37 +107,53 @@ class ReadError extends Error {
   }
 }
 
-/**
- * The next piece of the input up to the delimiter, copied into the start of the reader's buffer: with the delimiter
- * when `through`, and read past it when `take`. At the end of the input the piece is the rest, or `undefined` when
- * none is left. A piece longer than the buffer, or a rest without the delimiter that fills it, fails with
- * `StreamTooLong`, as Zig's buffered reader does.
- */
-function delimitedPiece(
-  frame: Frame,
-  reader: ZStruct,
-  delimiter: number,
-  options: { through: boolean; take: 'none' | 'piece' | 'delimiter' }
-): Slice | undefined {
-  const [buffer, descriptor] = reader.slots as [Slice, bigint];
-  const input = frame.runtime.inputReader(Number(descriptor));
-  if (!input) throw new ReadError('ReadFailed');
-  // The run's input is text, which a delimiter byte that is not ASCII cannot split.
-  if (delimiter >= 0x80) throw new UnavailableOperation('io:nonAsciiDelimiter');
-  const separator = String.fromCodePoint(delimiter);
-  const peeked = input.peekThrough(separator);
-  if (peeked === '') return undefined;
-  const found = peeked.endsWith(separator);
-  const bytes = new TextEncoder().encode(peeked);
-  // Zig fills the whole buffer before it can tell a missing delimiter from the end of the input.
-  if (found ? bytes.length > buffer.length : bytes.length >= buffer.length) throw new ReadError('StreamTooLong');
-  const pieceText = found && !options.through ? peeked.slice(0, -1) : peeked;
-  const piece = found && !options.through ? bytes.subarray(0, -1) : bytes;
-  frame.runtime.spend(piece.length);
-  for (const [index, byte] of piece.entries()) buffer.set(index, BigInt(byte));
-  if (options.take === 'piece') input.skip(pieceText.length);
-  if (options.take === 'delimiter') input.skip(peeked.length);
-  return new Slice(buffer.target, buffer.start, piece.length);
+type ReaderMode = 'inclusive' | 'exclusive' | 'consume';
+type ReaderSlots = [buffer: Slice, descriptor: number, position: number | undefined, seek: number, end: number];
+
+function delimitedPiece(frame: Frame, reader: ZStruct, delimiter: number, mode: ReaderMode): Slice | undefined {
+  const slots = reader.slots as ReaderSlots;
+  const [buffer, descriptor, position, seek, end] = slots;
+  const match = findDelimiter(frame, buffer, delimiter, seek, end);
+  if (match !== undefined) return takePiece(slots, match, mode, true);
+  const remaining = end - seek;
+  if (remaining === buffer.length) throw new ReadError('StreamTooLong');
+  const bytes = readInput(frame, descriptor, buffer.length - remaining, position);
+  if (bytes.length === 0) return takePiece(slots, end, mode, false);
+
+  frame.runtime.spend(remaining + bytes.length);
+  for (let index = 0; index < remaining; index++) buffer.set(index, buffer.get(seek + index));
+  for (const [index, byte] of bytes.entries()) buffer.set(remaining + index, BigInt(byte));
+  const filled = remaining + bytes.length;
+  if (position !== undefined) slots[2] = position + bytes.length;
+  slots[3] = 0;
+  slots[4] = filled;
+  const next = bytes.indexOf(delimiter);
+  if (next !== -1) return takePiece(slots, remaining + next, mode, true);
+  if (filled === buffer.length) throw new ReadError('StreamTooLong');
+  return takePiece(slots, filled, mode, false);
+}
+
+function findDelimiter(frame: Frame, buffer: Slice, delimiter: number, seek: number, end: number): number | undefined {
+  const byte = BigInt(delimiter);
+  for (let index = seek; index < end; index++) {
+    frame.runtime.spend();
+    if (buffer.get(index) === byte) return index;
+  }
+  return undefined;
+}
+
+function readInput(frame: Frame, fd: number, count: number, position: number | undefined): Uint8Array {
+  const bytes = frame.runtime.readInput(fd, count, position);
+  if (!bytes) throw new ReadError('ReadFailed');
+  return bytes;
+}
+
+function takePiece(slots: ReaderSlots, end: number, mode: ReaderMode, found: boolean): Slice | undefined {
+  const buffer = slots[0];
+  const seek = slots[3];
+  if (!found && (mode === 'inclusive' || seek === end)) return undefined;
+  slots[3] = end + Number(found && mode !== 'exclusive');
+  return new Slice(buffer.target, buffer.start + seek, end - seek + Number(mode === 'inclusive'));
 }
 
 /** A delimiter method of `std.Io.Reader`, which reads through the reader its receiver points to. */
@@ -168,25 +180,17 @@ addMembers(READER, {
   takeDelimiterExclusive: delimiterMethod(
     'takeDelimiterExclusive',
     errorUnionOf(DELIMITER_ERROR, SLICE),
-    (frame, reader, delimiter) =>
-      delimitedPiece(frame, reader, delimiter, { through: false, take: 'piece' }) ?? ErrorValue.of('EndOfStream')
+    (frame, reader, delimiter) => delimitedPiece(frame, reader, delimiter, 'exclusive') ?? ErrorValue.of('EndOfStream')
   ),
   takeDelimiterInclusive: delimiterMethod(
     'takeDelimiterInclusive',
     errorUnionOf(DELIMITER_ERROR, SLICE),
-    (frame, reader, delimiter) => {
-      const piece = delimitedPiece(frame, reader, delimiter, { through: true, take: 'none' });
-      const last = piece && piece.length > 0 ? piece.get(piece.length - 1) : undefined;
-      // Zig's inclusive take needs the delimiter, which the rest of the input lacks.
-      if (!piece || last !== BigInt(delimiter)) return ErrorValue.of('EndOfStream');
-      return delimitedPiece(frame, reader, delimiter, { through: true, take: 'delimiter' }) as Slice;
-    }
+    (frame, reader, delimiter) => delimitedPiece(frame, reader, delimiter, 'inclusive') ?? ErrorValue.of('EndOfStream')
   ),
   takeDelimiter: delimiterMethod(
     'takeDelimiter',
     errorUnionOf(errorSetOf(['ReadFailed', 'StreamTooLong']), optionalOf(SLICE)),
-    (frame, reader, delimiter) =>
-      delimitedPiece(frame, reader, delimiter, { through: false, take: 'delimiter' }) ?? NULL
+    (frame, reader, delimiter) => delimitedPiece(frame, reader, delimiter, 'consume') ?? NULL
   ),
 });
 
