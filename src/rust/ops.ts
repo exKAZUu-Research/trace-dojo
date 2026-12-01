@@ -41,6 +41,7 @@ export interface UserImpls {
     error: unknown
   ): void;
   withRoots<T>(values: Value[], use: () => T): T;
+  isEq(type: Type): boolean;
   eq?(method: 'eq' | 'ne', type: Type, a: Value, b: Value, rhs: Type): boolean | undefined;
   order?(method: OrderMethod, type: Type, a: Value, b: Value, rhs: Type): boolean | undefined;
   cmp?(type: Type, a: Value, b: Value, partial: boolean, rhs?: Type): { order: number | undefined } | undefined;
@@ -266,20 +267,38 @@ export function valuesUnequal(type: Type, a: Value, b: Value, rhs: Type = type):
   if (t.kind === 'adt' || right.kind === 'adt') {
     const user = hooks?.eq?.('ne', t, leftValue, rightValue, right);
     if (user !== undefined) return user;
-    if (t.kind === 'adt' && t.def.builtin === 'Box' && right.kind === 'adt' && right.def.builtin === 'Box') {
-      return valuesUnequal(t.args[0], leftValue, rightValue, right.args[0]);
-    }
   }
+  if (t.kind === 'adt') return adtUnequal(t, leftValue, rightValue, right);
   if (t.kind === 'array' || t.kind === 'slice') return compareSequence(t.elem, leftValue, rightValue, right, 'ne');
-  if (t.kind === 'adt' && (t.def.builtin === 'Vec' || t.def.builtin === 'VecDeque')) {
-    return compareSequence(t.args[0], leftValue, rightValue, right, 'ne');
-  }
   if (t.kind === 'tuple' && right.kind === 'tuple') {
     return t.elems.some((elem, index) =>
       valuesUnequal(elem, (leftValue as Value[])[index], (rightValue as Value[])[index], right.elems[index])
     );
   }
   return !valuesEqual(t, leftValue, rightValue, right);
+}
+
+function adtUnequal(t: Type & { kind: 'adt' }, x: Value, y: Value, rhs: Type): boolean {
+  switch (t.def.builtin) {
+    case 'Rc':
+    case 'Arc': {
+      return compareShared(t.args[0], x, y, true);
+    }
+    case 'Box': {
+      if (rhs.kind === 'adt' && rhs.def.builtin === 'Box') return valuesUnequal(t.args[0], x, y, rhs.args[0]);
+      break;
+    }
+    case 'Vec':
+    case 'VecDeque': {
+      return compareSequence(t.args[0], x, y, rhs, 'ne');
+    }
+  }
+  return !valuesEqual(t, x, y, rhs);
+}
+
+function compareShared(type: Type, left: Value, right: Value, unequal: boolean): boolean {
+  if (left === right && hooks?.isEq(type)) return !unequal;
+  return (unequal ? valuesUnequal : valuesEqual)(type, pointee(left), pointee(right));
 }
 
 // code-gauge-allow functionNcss -- One case per kind of type.
@@ -308,7 +327,9 @@ function adtEqual(t: Type & { kind: 'adt' }, x: Value, y: Value, rhs: Type): boo
       return withCellPair(x, y, [1482, 15, 34], (left, right) => valuesEqual(t.args[0], left, right));
     }
     case 'Rc':
-    case 'Arc':
+    case 'Arc': {
+      return compareShared(t.args[0], x, y, false);
+    }
     case 'Cell': {
       return valuesEqual(t.args[0], pointee(x), pointee(y));
     }

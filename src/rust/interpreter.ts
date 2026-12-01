@@ -133,6 +133,7 @@ export class Interpreter implements CallSupport {
         );
       },
       withRoots: (values, use) => this.runtime.withRoots(values, use),
+      isEq: (type) => this.checker.solver.implements(type, { trait: this.program.traitDef('Eq'), args: [] }) === 'yes',
       eq: (method, type, a, b, rhs) => {
         const found = this.userTraitMethod('PartialEq', type, method, rhs);
         if (!found) return;
@@ -350,10 +351,8 @@ export class Interpreter implements CallSupport {
 
   private constContext: { span: Span; staticInitializer: boolean } | undefined;
 
-  private readonly statics = new Map<ConstDef, Place>();
-
   staticPlace(def: ConstDef, frame: Frame): Place {
-    let place = this.statics.get(def);
+    let place = this.runtime.statics.get(def);
     if (!place) {
       const storage = new CellPlace(this.constValue(def, frame, []));
       const checkWrite = (): void => {
@@ -374,7 +373,7 @@ export class Interpreter implements CallSupport {
         storage,
         checkWrite
       );
-      this.statics.set(def, place);
+      this.runtime.statics.set(def, place);
     }
     return place;
   }

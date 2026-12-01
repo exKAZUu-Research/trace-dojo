@@ -7,7 +7,7 @@ import type { Span } from './ast';
 import type { Dropper } from './drops';
 import type { Scheduler } from './natives/threadScheduler';
 import { canHoldGuard, canReachTurtle, turtleCaptureRoots } from './turtleTypes';
-import { shallow, type Type, type TypeParam } from './types';
+import { type ConstDef, shallow, type Type, type TypeParam } from './types';
 import { utf8Reader } from './utf8';
 import {
   AccessorPlace,
@@ -216,6 +216,7 @@ export class ControlSignal {
 export class Runtime implements TracedRuntime<Frame> {
   readonly world = new TurtleWorld();
   readonly frames: Frame[] = [];
+  readonly statics = new Map<ConstDef, Place>();
   readonly steps = new StepTracker();
   readonly io: ProgramIO;
   /** The descriptor the next `File` opened gets, after standard input, output and error. */
@@ -411,6 +412,7 @@ export class Runtime implements TracedRuntime<Frame> {
       pushAll(stack, frame.temporaries);
       pushAll(stack, frame.captureRoots);
     }
+    pushAll(stack, this.statics.values());
     for (const roots of this.nativeRoots) pushAll(stack, roots);
     if (this.scheduler) pushAll(stack, this.scheduler.pendingClosures());
     const turtles = new Set<unknown>();
