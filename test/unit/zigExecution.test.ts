@@ -2211,6 +2211,20 @@ pub fn main() void { skip(); std.debug.print("done", .{}); }`;
   }
 );
 
+test.each(['0..(try length)', '(try length)..0', '(try length)..'])(
+  'a slice bound propagates an exact error before inspecting the pointer (%s)',
+  (bounds) => {
+    const source = `const std = @import("std");
+fn run() error{Missing}!void {
+    const p: [*c]const u8 = null;
+    const length: error{Missing}!usize = error.Missing;
+    _ = p[${bounds}];
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+    expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
+  }
+);
+
 test('a zero-offset C pointer suffix preserves runtime null after evaluating the offset', () => {
   const source = `const std = @import("std");
 fn suffix(p: [*c]const u8, n: usize) [*c]const u8 {

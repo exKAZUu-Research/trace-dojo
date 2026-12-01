@@ -4241,7 +4241,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (type.kind !== 'error_union') {
       return this.error(expression, `try はエラー共用体の値にだけ使えます（${typeName(type)} 型です）。`);
     }
-    const errorSet = type.kind === 'error_union' ? type.errorSet : type;
+    const errorSet = type.errorSet;
     this.resolveConsumedErrors(errorSet, expression.operand);
     const returnType = fn.returnType;
     const neverFails = errorUnionCannotFail(operand);
@@ -4260,10 +4260,11 @@ export abstract class StatementCompiler extends CallCompiler {
         `try で返すエラー ${typeName(errorSet)} は、戻り値の型 ${typeName(returnType)} に含まれません。`
       );
     }
-    const payload = type.kind === 'error_union' ? type.payload : NORETURN;
+    const alwaysFails = staticResultOf(operand)?.value instanceof ErrorValue;
+    const payload = alwaysFails ? NORETURN : type.payload;
     const { target } = fn;
     const evaluate = operand.eval;
-    const facts = payloadFacts(operand);
+    const facts = alwaysFails ? undefined : payloadFacts(operand);
     if (!neverFails) fn.inlineCall?.returns.push(undefined);
     const defers = neverFails ? undefined : this.compileExitDefers(expression, undefined, 'always');
     return {
