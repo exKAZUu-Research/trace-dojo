@@ -571,9 +571,10 @@ function startsCompoundCommand(source: string, index: number): boolean {
 
 /**
  * What a simple command's words set `extglob` to, as `shopt -s extglob` or `shopt -u extglob` does, written with
- * quotes, grouped flags such as `-sq`, or after `builtin` or `command`.
+ * quotes, grouped flags such as `-sq`, or after `builtin` or `command`; uncertain when an operand that expands may
+ * name it.
  */
-function extglobSetBy(written: readonly string[]): boolean | undefined {
+function extglobSetBy(written: readonly string[]): { on: boolean; uncertain: boolean } | undefined {
   const words = written.map((word) => word.replaceAll(/['"\\]/g, ''));
   while (words[0] === 'builtin' || words[0] === 'command') words.shift();
   if (words[0] !== 'shopt') return undefined;
@@ -582,10 +583,12 @@ function extglobSetBy(written: readonly string[]): boolean | undefined {
   for (; index < words.length && /^-[a-z]+$/.test(words[index]); index++) flags += words[index].slice(1);
   if (words[index] === '--') index++;
   // With `-o`, `shopt` names `set -o` options, of which `extglob` is none, so it changes nothing.
-  if (flags.includes('o') || !words.slice(index).includes('extglob') || flags.includes('s') === flags.includes('u')) {
-    return undefined;
-  }
-  return flags.includes('s');
+  if (flags.includes('o') || flags.includes('s') === flags.includes('u')) return undefined;
+  const operands = words.slice(index);
+  if (operands.includes('extglob')) return { on: flags.includes('s'), uncertain: false };
+  // An operand that expands, such as `$name`, may name `extglob`, which only the run can tell.
+  if (operands.some((operand) => /[$`]/.test(operand))) return { on: flags.includes('s'), uncertain: true };
+  return undefined;
 }
 
 /** Whether the text before `index`, past blanks, ends a command, so that a word at `index` starts one. */
@@ -1400,8 +1403,8 @@ class ShellGrammarValidator {
     const setting = this.separateShellDepth === 0 ? extglobSetBy(words) : undefined;
     if (setting !== undefined) {
       // A function named `shopt` may take the call instead of the builtin.
-      const uncertain = this.conditionalDepth > 0 || this.text.shoptShadowed;
-      this.lineExtglob.push({ on: setting, uncertain, inFunction: this.functionDepth > 0 });
+      const uncertain = setting.uncertain || this.conditionalDepth > 0 || this.text.shoptShadowed;
+      this.lineExtglob.push({ on: setting.on, uncertain, inFunction: this.functionDepth > 0 });
     }
   }
 
