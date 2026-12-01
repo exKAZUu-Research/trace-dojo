@@ -4,6 +4,7 @@ import { isDiscardName } from './ast';
 import type { Expression, ExpressionOf, FunctionDeclaration, SourceFile, Span } from './ast';
 import { constantKey, unwrapResult } from './expressions';
 import { FunctionInstance } from './functions';
+import { isPublicStdMember } from './library/native';
 import { callableNative } from './nativeAdapter';
 import { ReflectionCompiler } from './reflection';
 import { type Frame, Jump } from './runtime';
@@ -160,6 +161,8 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const decl = this.findDecl(type, name);
     if (!decl) {
       if (type.kind === 'union' && this.fieldIndexes(this.unionFields(type)).has(name)) return undefined;
+      if (type.namespace.internal && isPublicStdMember(type.namespace.name, name))
+        return { callee: this.typeMember(type, name, span) };
       return this.error(span, `${typeName(type)} 型には、メソッド「${name}」がありません。`);
     }
     return { callee: this.resolveDecl(decl, span) };

@@ -1937,6 +1937,7 @@ export const PUBLIC_STD_MEMBERS: Record<string, readonly string[]> = {
   'lang.Type.Pointer': ['sentinel', 'Size', 'Attributes'],
   'lang.Type.Array': ['sentinel'],
   'lang.Type.Struct': ['FieldAttributes'],
+  'lang.Type.Struct.FieldAttributes': ['defaultValue'],
   'lang.Type.Enum': ['Mode'],
   'lang.Type.Union': ['FieldAttributes'],
   'lang.Type.Fn': ['ParamAttributes', 'Attributes'],
