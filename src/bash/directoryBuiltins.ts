@@ -97,6 +97,10 @@ export const pushdBuiltin: Builtin = (shell, args) => {
   const parsed = parseStackArguments(shell, 'pushd', args, PUSHD_USAGE);
   if (typeof parsed === 'number') return parsed;
   const { noChange, operands } = parsed;
+  if (operands.length > 1) {
+    shell.reportError('pushd: too many arguments');
+    return 1;
+  }
   const stack = shell.store.directoryStack;
   const [operand] = operands;
   if (operand === undefined) {
