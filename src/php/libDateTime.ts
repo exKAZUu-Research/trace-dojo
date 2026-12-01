@@ -300,7 +300,7 @@ function serializationMethods(): NativeMethod[] {
 /** Initializes a DateTime from a string as php_date_initialize does, or reports why it cannot. */
 export function initializeDate(object: PhpObject, text: string, zoneObject: Value): string | undefined {
   const zone = zoneObject instanceof PhpObject ? zoneOf(zoneObject) : defaultZone();
-  const result = momentFromString(text, zone);
+  const result = momentFromString(text === '' ? 'now' : text, zone);
   if ('sse' in result) {
     setMoment(object, result);
     return undefined;
