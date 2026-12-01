@@ -275,34 +275,50 @@ function addIoMembers(): void {
       },
       () => ({ type: fnType([], FILE) })
     ),
-    reader: fnMember('File.reader', (sema, call) => fileReader(sema, call, false)),
-    readerStreaming: fnMember('File.readerStreaming', (sema, call) => fileReader(sema, call, true)),
-    close: fnMember('File.close', (sema, call) => {
-      const file = fileOf(sema, call);
-      const [io] = compileArgs(sema, expectArgs(sema, call, 1, 'close'), [IO]);
-      const evaluate = file.eval;
-      return runtime(
-        VOID,
-        (frame) => {
-          io.eval(frame);
-          frame.runtime.closeDescriptor(fileDescriptor(evaluate(frame)));
-        },
-        call.span
-      );
-    }),
-    length: fnMember('File.length', (sema, call) => {
-      const file = fileOf(sema, call);
-      const [io] = compileArgs(sema, expectArgs(sema, call, 1, 'length'), [IO]);
-      const evaluate = file.eval;
-      return runtime(
-        errorUnionOf(ANYERROR, U64),
-        (frame) => {
-          io.eval(frame);
-          return openFileLength(frame, fileDescriptor(evaluate(frame)));
-        },
-        call.span
-      );
-    }),
+    reader: fnMember(
+      'File.reader',
+      (sema, call) => fileReader(sema, call, false),
+      () => ({ type: fnType([FILE, IO, sliceOf(U8, false)], FILE_READER), receiver: true })
+    ),
+    readerStreaming: fnMember(
+      'File.readerStreaming',
+      (sema, call) => fileReader(sema, call, true),
+      () => ({ type: fnType([FILE, IO, sliceOf(U8, false)], FILE_READER), receiver: true })
+    ),
+    close: fnMember(
+      'File.close',
+      (sema, call) => {
+        const file = fileOf(sema, call);
+        const [io] = compileArgs(sema, expectArgs(sema, call, 1, 'close'), [IO]);
+        return runtime(
+          VOID,
+          (frame) => {
+            const fd = fileDescriptor(file.eval(frame));
+            io.eval(frame);
+            frame.runtime.closeDescriptor(fd);
+          },
+          call.span
+        );
+      },
+      () => ({ type: fnType([FILE, IO], VOID), receiver: true })
+    ),
+    length: fnMember(
+      'File.length',
+      (sema, call) => {
+        const file = fileOf(sema, call);
+        const [io] = compileArgs(sema, expectArgs(sema, call, 1, 'length'), [IO]);
+        return runtime(
+          errorUnionOf(ANYERROR, U64),
+          (frame) => {
+            const fd = fileDescriptor(file.eval(frame));
+            io.eval(frame);
+            return openFileLength(frame, fd);
+          },
+          call.span
+        );
+      },
+      () => ({ type: fnType([FILE, IO], errorUnionOf(ANYERROR, U64)), receiver: true })
+    ),
     Writer: typeMember(() => FILE_WRITER),
     writer: fnMember(
       'File.writer',
