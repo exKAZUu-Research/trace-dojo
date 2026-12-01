@@ -1,6 +1,6 @@
 import { BTree, type TreeKey } from './btree';
 import { TableMap } from './capacity';
-import { allocateCollectionSnapshot, hashKey, valuesEqual } from './ops';
+import { allocateCollectionSnapshot, hashKey, spendCollectionWork, valuesEqual } from './ops';
 import type { Type } from './types';
 import type { RangeEndpoint, Value } from './values';
 
@@ -37,6 +37,7 @@ export class CollectionEntries<V> {
     const candidates = this.hashBuckets.get(hash);
     if (candidates) {
       for (const candidate of candidates) {
+        spendCollectionWork(1);
         const entry = this.table.get(candidate) as V;
         if (valuesEqual(type, value, this.keyOf(entry))) return candidate;
       }

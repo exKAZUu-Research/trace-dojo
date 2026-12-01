@@ -607,8 +607,7 @@ export function compareStrings(a: string, b: string): number {
   return a.codePointAt(index)! < b.codePointAt(index)! ? -1 : 1;
 }
 
-/** A text that equal values of a type share and unequal ones do not, which keys maps and sets. */
-// code-gauge-allow functionNcss -- One case per kind of type.
+/** Equal keys must select the same bucket, including keys looked up by a borrowed value. */
 export function hashKey(type: Type, value: Value): string {
   const t = derefType(type);
   const x = deref(value);
@@ -629,34 +628,39 @@ export function hashKey(type: Type, value: Value): string {
     }
     case 'array':
     case 'slice': {
-      return `[${sliceItems(x)
-        .map((item) => hashKey(t.elem, item))
-        .join(',')}]`;
+      return sequenceKey(t.elem, x);
     }
     case 'adt': {
-      const { def } = t;
-      if (def.builtin === 'String') return encodeStringKey(textOf(x));
-      if (def.builtin === 'Vec' || def.builtin === 'VecDeque') {
-        // A key looked up by a slice (`Borrow<[T]>`) hashes as the `Vec` it equals.
-        return `[${sliceItems(x)
-          .map((item) => hashKey(t.args[0], item))
-          .join(',')}]`;
-      }
-      if (def.builtin === 'Box') return hashKey(t.args[0], x);
-      if (x instanceof StructValue) {
-        const types = fieldTypes(def, t.args, 0);
-        return `{${types.map((type, index) => hashKey(type, x.fields[index])).join(',')}}`;
-      }
-      if (x instanceof EnumValue) {
-        const types = fieldTypes(def, t.args, x.variant);
-        return `${x.variant}{${types.map((type, index) => hashKey(type, x.fields[index])).join(',')}}`;
-      }
-      return String(x);
+      return adtKey(t, x);
     }
     default: {
       return String(x);
     }
   }
+}
+
+function sequenceKey(type: Type, value: Value): string {
+  return `[${sliceItems(value)
+    .map((item) => hashKey(type, item))
+    .join(',')}]`;
+}
+
+function adtKey(t: Extract<Type, { kind: 'adt' }>, x: Value): string {
+  const { def } = t;
+  if (def.builtin === 'String') return encodeStringKey(textOf(x));
+  if (def.builtin === 'Vec' || def.builtin === 'VecDeque') return sequenceKey(t.args[0], x);
+  if (def.builtin === 'Duration') return String((x as DurationValue).nanos);
+  if (def.builtin === 'Rc' || def.builtin === 'Arc') return hashKey(t.args[0], pointee(x));
+  if (def.builtin === 'Box') return hashKey(t.args[0], x);
+  if (x instanceof StructValue) {
+    const types = fieldTypes(def, t.args, 0);
+    return `{${types.map((type, index) => hashKey(type, x.fields[index])).join(',')}}`;
+  }
+  if (x instanceof EnumValue) {
+    const types = fieldTypes(def, t.args, x.variant);
+    return `${x.variant}{${types.map((type, index) => hashKey(type, x.fields[index])).join(',')}}`;
+  }
+  return String(x);
 }
 
 function encodeStringKey(value: string): string {
