@@ -622,7 +622,8 @@ function compareQualificationTargets(first: Type | undefined, second: Type | und
 
 /**
  * Orders two function templates' instances that their calls' conversions tie (C++20 [temp.func.order]): the more
- * specialized parameter types, then the parameter list without a trailing pack, then, between parameter lists alike,
+ * specialized parameter types, then the parameter list without a trailing pack, then the more specialized reference
+ * parameters, then, between parameter lists alike,
  * a constrained template over an unconstrained one.
  */
 export function compareTemplates(a: FunctionInfo, b: FunctionInfo): number {
@@ -630,11 +631,30 @@ export function compareTemplates(a: FunctionInfo, b: FunctionInfo): number {
   const right = b.templateOrder ?? UNORDERED_TEMPLATE;
   if (left.specificity !== right.specificity) return Math.sign(left.specificity - right.specificity);
   if (left.hasTrailingPack !== right.hasTrailingPack) return left.hasTrailingPack ? -1 : 1;
+  const references = compareReferenceParameters(left.references, right.references);
+  if (references !== 0) return references;
   if (left.signature !== right.signature || (left.constraints === '') === (right.constraints === '')) return 0;
   return left.constraints === '' ? -1 : 1;
 }
 
-const UNORDERED_TEMPLATE = { specificity: 0, hasTrailingPack: false, signature: '', constraints: '' };
+const UNORDERED_TEMPLATE = { specificity: 0, hasTrailingPack: false, references: [], signature: '', constraints: '' };
+
+/** Orders parameter lists by their reference parameters, when every pair of them orders the same way or not at all. */
+function compareReferenceParameters(
+  left: readonly (number | undefined)[],
+  right: readonly (number | undefined)[]
+): number {
+  if (left.length !== right.length) return 0;
+  let order = 0;
+  for (const [index, rank] of left.entries()) {
+    const other = right[index];
+    if (rank === undefined || other === undefined || rank === other) continue;
+    const sign = Math.sign(rank - other);
+    if (order !== 0 && sign !== order) return 0;
+    order = sign;
+  }
+  return order;
+}
 
 /** The feature that choosing between templates by the subsumption of their constraints is. */
 export const SUBSUMPTION = '制約の包含による関数テンプレートの選択';

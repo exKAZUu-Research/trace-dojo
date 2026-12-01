@@ -5217,16 +5217,23 @@ function templateOrder(info: FunctionTemplateInfo, node: Syntax): NonNullable<Fu
     .map((constraint) => constraint.text)
     .join('|');
   return {
-    specificity: parameterSpecificity(node),
+    specificity: parameterListSpecificity(parameters, info.parameters),
     hasTrailingPack: parameters.at(-1)?.type === 'variadic_parameter_declaration',
+    references: parameters.map(referenceRank),
     signature: parameterSignature(node, info.parameters),
     constraints: positionalText(constraints, info.parameters).replaceAll(/\s+/g, ''),
   };
 }
 
-function parameterSpecificity(node: Syntax): number {
-  const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
-  return parameterListSpecificity((declarator && fieldOf(declarator, 'parameters')?.children) ?? []);
+/**
+ * How a reference parameter orders against another reference parameter (C++20 [temp.deduct.partial]p9): an lvalue
+ * reference over an rvalue one, then the more cv-qualified; undefined for a parameter of no reference type.
+ */
+function referenceRank(parameter: Syntax): number | undefined {
+  const declarator = fieldOf(parameter, 'declarator');
+  if (!declarator?.type.endsWith('reference_declarator')) return undefined;
+  const isConst = parameter.children.some((child) => child.type === 'type_qualifier' && child.text === 'const');
+  return (hasToken(declarator, '&&') ? 0 : 2) + (isConst ? 1 : 0);
 }
 
 /** How much a partial specialization's argument list constrains its arguments, for choosing the most specialized. */

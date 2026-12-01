@@ -528,8 +528,14 @@ function instantiateFunction(
   return instance;
 }
 
-/** How much a parameter list's types constrain their arguments: pointers, arrays, and instances. */
-export function parameterListSpecificity(parameters: readonly Syntax[]): number {
+/**
+ * How much a parameter list's types constrain their arguments: pointers, arrays, and instances, and, given the
+ * template's parameters, a pointer to const, a type naming none of them, and each repeat of one (`f(T, T)`).
+ */
+export function parameterListSpecificity(
+  parameters: readonly Syntax[],
+  templateParameters?: readonly TemplateParameter[]
+): number {
   const count = (syntax: Syntax): number =>
     ([
       'pointer_declarator',
@@ -540,7 +546,28 @@ export function parameterListSpecificity(parameters: readonly Syntax[]): number 
     ].includes(syntax.type)
       ? 1
       : 0) + syntax.children.reduce((sum, child) => sum + count(child), 0);
-  return parameters.reduce((sum, parameter) => sum + count(parameter), 0);
+  const shapes = parameters.reduce((sum, parameter) => sum + count(parameter), 0);
+  if (!templateParameters) return shapes;
+  const names = new Set(templateParameters.flatMap((parameter) => (parameter.name ? [parameter.name] : [])));
+  const seen = new Set<string>();
+  let extra = 0;
+  for (const parameter of parameters) {
+    const named = new Set(identifiersIn(parameter).filter((name) => names.has(name)));
+    if (named.size === 0 && parameter.type !== 'variadic_parameter_declaration') extra++;
+    for (const name of named) {
+      if (seen.has(name)) extra++;
+      seen.add(name);
+    }
+    const declarator = fieldOf(parameter, 'declarator');
+    const isConst = parameter.children.some((child) => child.type === 'type_qualifier' && child.text === 'const');
+    if (isConst && declarator?.type.endsWith('pointer_declarator')) extra++;
+  }
+  return shapes + extra;
+}
+
+function identifiersIn(node: Syntax): string[] {
+  if (node.type === 'type_identifier' || node.type === 'identifier') return [node.text];
+  return node.children.flatMap(identifiersIn);
 }
 
 /**

@@ -243,6 +243,8 @@ export interface FunctionInfo {
     /** How specialized the parameter types are, which partial ordering prefers more of. */
     readonly specificity: number;
     readonly hasTrailingPack: boolean;
+    /** How each reference parameter orders against another's, which breaks ties between reference parameters. */
+    readonly references: readonly (number | undefined)[];
     /** The parameter types as written, with the template's parameters named by position. */
     readonly signature: string;
     /** The constraints as written, with the template's parameters named by position, or empty when there are none. */
