@@ -9428,6 +9428,67 @@ test.each([
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('Option and Result methods drop discarded arguments and transfer the selected values', () => {
+  const program = rustMain(
+    `    let chosen = Some(D(1)).unwrap_or(D(2));
+    println!("keep {}", chosen.0);
+    let other: Result<D, D> = Err(D(3));
+    let right: Result<D, D> = Ok(D(4));
+    drop(other.and(right));
+    drop(Some(D(5)).xor(Some(D(6))));
+    drop(Some(D(7)).map_or(D(8), |v| { println!("map {}", v.0); D(9) }));`,
+    'struct D(i32);\nimpl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 2\nkeep 1\ndrop 4\ndrop 3\ndrop 5\ndrop 6\nmap 7\ndrop 7\ndrop 8\ndrop 9\ndrop 1\n',
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('a folding iterator drops its accumulator once when fetching or folding panics', () => {
+  const program = rustMain(
+    `    let _ = std::thread::spawn(|| {
+        [1, 2].into_iter().map(|n| if n == 1 { D(1) } else { panic!("next") }).reduce(|a, _| a);
+    }).join();
+    let _ = std::thread::spawn(|| {
+        [1].into_iter().fold(D(2), |_a, _| panic!("callback"));
+    }).join();`,
+    'struct D(i32);\nimpl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'drop 1\ndrop 2\n' });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('seeded iterators drop pending elements and transfer the ones they yield', () => {
+  const program = rustMain(
+    `    drop(std::iter::repeat(D(1)));
+    let zero = std::iter::repeat_n(D(2), 0);
+    println!("zero");
+    drop(zero);
+    let mut short = std::iter::repeat_n(D(3), 2);
+    drop(short.next());
+    println!("one left");
+    drop(short);
+    let mut full = std::iter::repeat_n(D(4), 1);
+    let last = full.next();
+    drop(full);
+    println!("last");
+    drop(last);
+    let mut it = std::iter::successors(Some(D(5)), |x| Some(D(x.0 + 1)));
+    let first = it.next();
+    drop(it);
+    println!("first");
+    drop(first);`,
+    '#[derive(Clone)] struct D(i32);\nimpl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 1\ndrop 2\nzero\ndrop 3\none left\ndrop 3\nlast\ndrop 4\ndrop 6\nfirst\ndrop 5\n',
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
 test('an iterator that owns its elements drops those it has not yielded when it goes', () => {
   const program = rustMain(
     `    let first = vec![D(1), D(2), D(3)].into_iter().next();

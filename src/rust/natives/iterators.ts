@@ -15,7 +15,6 @@ import {
   needsCopy,
   testPartialOrder,
   valuesEqual,
-  valuesUnequal,
   withCloneResults,
 } from '../ops';
 import { isProgramPanic, MOVED } from '../runtime';
@@ -50,7 +49,6 @@ import { extreme, extremeByKey } from './extremes';
 import { layoutOf, sizeOf } from './layout';
 import { outcomeIter } from './options';
 import { rangeIterator } from './rangeIterator';
-import { lessByPartialOrd, sortSlice } from './sorting';
 import { collectString } from './stringBuilder';
 import { sumOrProduct } from './sums';
 import {
@@ -67,6 +65,7 @@ import {
   some,
   unsupportedAtRun,
 } from './support';
+import { collectTree } from './treeCollection';
 
 export function arrayIter(
   array: Value[],
@@ -1131,16 +1130,41 @@ function each<T>(
   }
 }
 
-function foldItems(ctx: NativeContext, iter: IterValue, init: Value, fn: Value, direction: 'fold' | 'back'): Value {
+function withAccumulator(ctx: NativeContext, init: Value, type: Type, run: (acc: CellPlace) => Value): Value {
   const acc = new CellPlace(init);
   return ctx.runtime.withRoots([acc], () => {
+    try {
+      return run(acc);
+    } catch (error) {
+      if (isProgramPanic(error)) {
+        ctx.runtime.noteLeaving(error);
+        ctx.interp.dropper.drop(acc.value, type);
+      }
+      throw error;
+    }
+  });
+}
+
+function callFold(ctx: NativeContext, fn: Value, acc: CellPlace, item: Value): Value {
+  const previous = acc.value;
+  acc.value = MOVED;
+  return call(ctx, fn, [previous, item]);
+}
+
+function foldItems(
+  ctx: NativeContext,
+  iter: IterValue,
+  init: Value,
+  fn: Value,
+  direction: 'fold' | 'back',
+  type: Type
+): Value {
+  return withAccumulator(ctx, init, type, (acc) => {
     each(
       ctx,
       iter,
       (item) => {
-        const previous = acc.value;
-        acc.value = undefined;
-        acc.value = call(ctx, fn, [previous, item]);
+        acc.value = callFold(ctx, fn, acc, item);
       },
       direction
     );
@@ -1148,19 +1172,17 @@ function foldItems(ctx: NativeContext, iter: IterValue, init: Value, fn: Value, 
   });
 }
 
-function tryFoldItems(ctx: NativeContext, iter: IterValue, accumulator: Value, callback: Value): Value {
+function tryFoldItems(ctx: NativeContext, iter: IterValue, init: Value, callback: Value): Value {
   const type = normalize(shallow(ctx.typeArgs[3])) as Type & { kind: 'adt' };
   const success = type.def.builtin === 'Option' ? 1 : 0;
-  for (;;) {
-    ctx.runtime.spend();
-    const result = ctx.runtime.withRoots([accumulator], () => {
-      const item = nextOf(iter);
-      return item === DONE ? DONE : (deref(call(ctx, callback, [accumulator, item])) as EnumValue);
+  return withAccumulator(ctx, init, ctx.typeArgs[2], (acc) => {
+    const residual = each(ctx, iter, (item) => {
+      const result = deref(callFold(ctx, callback, acc, item)) as EnumValue;
+      if (result.variant === success) acc.value = result.fields[0];
+      else return result;
     });
-    if (result === DONE) return new EnumValue(type.def, success, [accumulator]);
-    if (result.variant !== success) return result;
-    accumulator = result.fields[0];
-  }
+    return residual ?? new EnumValue(type.def, success, [acc.value]);
+  });
 }
 
 /** `Iterator::eq`, which stops at the first difference. */
@@ -1252,14 +1274,14 @@ define({
     const item = nthBack(ctx, iterOf(self), n as bigint);
     return option(ctx, item === DONE ? undefined : item, item !== DONE);
   },
-  'IterImpl<_, _>::fold': ([self, init, f], ctx) => foldItems(ctx, iterOf(self), init, f, 'fold'),
+  'IterImpl<_, _>::fold': ([self, init, f], ctx) => foldItems(ctx, iterOf(self), init, f, 'fold', ctx.typeArgs[2]),
   'IterImpl<_, _>::try_fold': ([self, init, f], ctx) => tryFoldItems(ctx, iterOf(self), init, f),
-  'IterImpl<_, _>::rfold': ([self, init, f], ctx) => foldItems(ctx, iterOf(self), init, f, 'back'),
+  'IterImpl<_, _>::rfold': ([self, init, f], ctx) => foldItems(ctx, iterOf(self), init, f, 'back', ctx.typeArgs[2]),
   'IterImpl<_, _>::reduce': ([self, f], ctx) => {
     const iter = iterOf(self);
     const first = nextOf(iter);
     if (first === DONE) return none(ctx);
-    return some(ctx, foldItems(ctx, iter, first, f, 'fold'));
+    return some(ctx, foldItems(ctx, iter, first, f, 'fold', ctx.typeArgs[0]));
   },
   'IterImpl<_, _>::for_each': ([self, f], ctx) => {
     each(ctx, iterOf(self), (item) => void call(ctx, f, [item]), 'fold');
@@ -1354,7 +1376,10 @@ define({
   'IterImpl<_, _>::unzip': ([self], ctx) => unzip(ctx, iterOf(self)),
   'std::iter::repeat': ([value], ctx) => repeated(ctx, value),
   'std::iter::repeat_with': ([f], ctx) => fromFunction(ctx, new IteratorCallback(f, ctx.typeArgs[1]), true),
-  'std::iter::repeat_n': ([value, n], ctx) => repeatN(ctx, value, n as bigint),
+  'std::iter::repeat_n': ([value, n], ctx) => {
+    if (n === 0n) ctx.discardedArgs = [0];
+    return repeatN(ctx, value, n as bigint);
+  },
   'std::iter::once': ([value], ctx) => {
     const iter = ownedIter([value], ctx.typeArgs[0]);
     return described(iter, (show, item, target) => {
@@ -1374,6 +1399,8 @@ function repeated(ctx: NativeContext, value: Value): IterValue {
   const type = ctx.typeArgs[0];
   const take = (): Next => cloneValue(type, value);
   const iter = new IterValue(take, take, undefined, [value]);
+  iter.ownedRest = () => [value];
+  iter.ownedItemType = type;
   iter.fork = () => repeated(ctx, cloneValue(type, value));
   return described(iter, (show, item) =>
     fieldsPart('Repeat', [['element', (indent, sink) => show(value, item, indent, sink)]])
@@ -1392,7 +1419,9 @@ function repeatN(ctx: NativeContext, value: Value, count: bigint): IterValue {
     return result;
   };
   const iter = new IterValue(take, take, () => left);
-  iter.stateRoots = () => [original];
+  iter.ownedRest = () => (left > 0n ? [original] : []);
+  iter.ownedItemType = type;
+  iter.stateRoots = iter.ownedRest;
   iter.fork = () => repeatN(ctx, left > 0n ? cloneValue(type, original) : undefined, left);
   return described(iter, (show, item) => {
     const element: DebugPart = (indent, sink) => show(original, item, indent, sink);
@@ -1424,13 +1453,24 @@ function successors(ctx: NativeContext, start: EnumValue, callback: IteratorCall
       const current = next.value as EnumValue;
       if (current.variant === 0) return DONE;
       const value = current.fields[0];
-      next.value = deref(call(ctx, callback.value, [value])) as EnumValue;
+      try {
+        next.value = deref(call(ctx, callback.value, [value])) as EnumValue;
+      } catch (error) {
+        next.value = none(ctx);
+        if (isProgramPanic(error)) {
+          ctx.runtime.noteLeaving(error);
+          ctx.runtime.withRoots([value], () => ctx.interp.dropper.drop(value, ctx.typeArgs[0]));
+        }
+        throw error;
+      }
       return value;
     },
     undefined,
     undefined,
     [callback.value, next]
   );
+  iter.ownedRest = () => (next.value as EnumValue).fields;
+  iter.ownedItemType = ctx.typeArgs[0];
   iter.fork = () => {
     const current = next.value as EnumValue;
     const cloned =
@@ -1731,6 +1771,9 @@ export function reserveHashInput(
 }
 
 function collectBulk(ctx: NativeContext, iter: IterValue, target: Type & { kind: 'adt' }, item: Type): Value {
+  if (target.def.builtin === 'BTreeMap' || target.def.builtin === 'BTreeSet') {
+    return collectTree(ctx, () => nextForFold(iter), target, item);
+  }
   const items = collectAll(ctx, iter, undefined, true);
   ctx.runtime.allocate(items.length);
   return ctx.runtime.withRoots(items, () => {
@@ -1742,61 +1785,9 @@ function collectBulk(ctx: NativeContext, iter: IterValue, target: Type & { kind:
       case 'BinaryHeap': {
         return heapify(items, target.args[0]);
       }
-      case 'BTreeMap': {
-        return collectBTreeMap(ctx, items as [Value, Value][], target.args[0], item);
-      }
-      case 'BTreeSet': {
-        return collectBTreeSet(ctx, items, target.args[0]);
-      }
       default: {
         throw new Error(`collect into ${target.def.name}`);
       }
-    }
-  });
-}
-
-function collectBTreeMap(ctx: NativeContext, pairs: [Value, Value][], key: Type, item: Type): MapValue {
-  const map = new MapValue(true);
-  sortSlice(ctx, pairs, true, (a, b) => (compareValues(key, (a as Value[])[0], (b as Value[])[0]) ?? 0) < 0, item);
-  addLastOfEqualKeys(
-    ctx,
-    pairs,
-    (entry) => entry[0],
-    key,
-    (entry) => map.entries.appendOrdered(entry),
-    (entry) => ctx.interp.dropper.drop(entry, item)
-  );
-  return map;
-}
-
-function collectBTreeSet(ctx: NativeContext, items: Value[], elem: Type): SetValue {
-  const set = new SetValue(true);
-  sortSlice(ctx, items, true, lessByPartialOrd(elem), elem);
-  addLastOfEqualKeys(
-    ctx,
-    items,
-    (value) => value,
-    elem,
-    (value) => set.entries.appendOrdered(value),
-    (value) => ctx.interp.dropper.drop(value, elem)
-  );
-  return set;
-}
-
-function addLastOfEqualKeys<T extends Value>(
-  ctx: NativeContext,
-  items: T[],
-  keyOf: (item: T) => Value,
-  keyType: Type,
-  add: (item: T) => void,
-  drop: (item: T) => void
-): void {
-  ctx.runtime.withRoots(items, () => {
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index];
-      // std's dedup of sorted keys asks whether they differ, which may run a user `ne`; it drops the earlier of equal ones.
-      if (index + 1 === items.length || valuesUnequal(keyType, keyOf(item), keyOf(items[index + 1]))) add(item);
-      else drop(item);
     }
   });
 }

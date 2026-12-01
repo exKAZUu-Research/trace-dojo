@@ -16,7 +16,7 @@ import {
   needsCopy,
   testPartialOrder,
   valuesEqual,
-  withCloneResults,
+  withPartialClone,
 } from '../ops';
 import { dropEach, isProgramPanic, MOVED, RustPanic } from '../runtime';
 import { shallow, type Type } from '../types';
@@ -294,8 +294,8 @@ const sliceNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
   rchunks_exact_mut: chunksNative(true, true, true),
   chunk_by: ([self, predicate], ctx) => groupedSlice(ctx, deref(self), predicate),
   fill: ([self, value], ctx) => fillSlice(ctx, deref(self), value, elemType(ctx)),
-  to_vec: ([self], ctx) => clonedItems(ctx, sliceItems(deref(self))),
-  to_owned: ([self], ctx) => clonedItems(ctx, sliceItems(deref(self))),
+  to_vec: ([self], ctx) => cloneValue({ kind: 'slice', elem: elemType(ctx) }, deref(self), ctx.span),
+  to_owned: ([self], ctx) => cloneValue({ kind: 'slice', elem: elemType(ctx) }, deref(self), ctx.span),
   into_vec: ([self]) => exactCapacity(sliceItems(deref(self))),
   rotate_left: ([self, mid], ctx) => {
     const slice = deref(self);
@@ -454,11 +454,6 @@ function isTrivialClone(type: Type): boolean {
   }
 }
 
-function clonedItems(ctx: NativeContext, items: Value[]): Value[] {
-  ctx.runtime.allocate(items.length);
-  return withCloneResults(() => items.map((item) => cloneValue(elemType(ctx), item)));
-}
-
 function joinSlices(ctx: NativeContext, slices: Value, separator: Value): Value[] {
   const count = sliceLength(slices);
   const separatorSize = BigInt(sliceLength(separator));
@@ -471,15 +466,18 @@ function joinSlices(ctx: NativeContext, slices: Value, separator: Value): Value[
   const size = sizeOf(elem);
   checkVecCapacity(ctx, 0, length, size);
   ctx.runtime.allocate(Number(length), length * BigInt(size));
-  const joined: Value[] = [];
-  return ctx.runtime.withRoots(joined, () => {
-    for (let i = 0; i < count; i++) {
-      ctx.runtime.spend();
-      if (i > 0) appendClones(ctx, joined, elem, separator);
-      appendClones(ctx, joined, elem, deref(sliceGet(slices, i)));
+  return withPartialClone(
+    () => elem,
+    false,
+    (joined) => {
+      for (let i = 0; i < count; i++) {
+        ctx.runtime.spend();
+        if (i > 0) appendClones(ctx, joined, elem, separator);
+        appendClones(ctx, joined, elem, deref(sliceGet(slices, i)));
+      }
+      return joined;
     }
-    return joined;
-  });
+  );
 }
 
 function appendClones(ctx: NativeContext, dest: Value[], elem: Type, source: Value): void {
@@ -577,8 +575,9 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
     return UNIT_VALUE;
   },
   extend_from_slice: ([self, other], ctx) => {
-    const items = vec(self);
-    for (const item of clonedItems(ctx, sliceItems(deref(other)))) items.push(item);
+    const source = deref(other);
+    ctx.runtime.allocate(sliceLength(source));
+    appendClones(ctx, vec(self), elemType(ctx), source);
     return UNIT_VALUE;
   },
   append: ([self, other]) => {
@@ -613,7 +612,10 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
         return value;
       });
     } catch (error) {
-      if (!transferred && isProgramPanic(error)) dropRemoved(ctx, [value]);
+      if (!transferred && isProgramPanic(error)) {
+        ctx.runtime.noteLeaving(error);
+        dropRemoved(ctx, [value]);
+      }
       throw error;
     }
     if (!transferred) dropRemoved(ctx, [value]);
@@ -853,10 +855,18 @@ natives['[_]::map'] = ([self, f], ctx) => {
   const items = sliceItems(deref(self));
   // The callback owns each element it is given, so the consumed array no longer holds it.
   const moves = !ctx.interp.checker.solver.isCopy(elemType(ctx));
-  return callForEach(ctx, items, (item, index) => {
-    if (moves) items[index] = MOVED;
-    return call(ctx, f, [item]);
-  });
+  return callForEach(
+    ctx,
+    items,
+    (item, index) => {
+      if (moves) items[index] = MOVED;
+      return call(ctx, f, [item]);
+    },
+    (outputs) => {
+      dropEach(outputs, (value) => ctx.interp.dropper.drop(value, ctx.typeArgs[1]), ctx.frame);
+      if (moves) dropEach(items, (value) => ctx.interp.dropper.drop(value, elemType(ctx)), ctx.frame);
+    }
+  );
 };
 natives['&[_]::into_iter'] = ([self]) => sliceIter(deref(self), false);
 natives['&mut [_]::into_iter'] = ([self]) => sliceIter(deref(self), true);

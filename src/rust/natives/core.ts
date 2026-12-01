@@ -2,6 +2,7 @@ import { TURTLE_METHOD_NAMES, type TurtleState } from '../../interpreter/turtleW
 import { exactCapacity, madeString, sizeTable, StringGrowth } from '../capacity';
 import { DEFAULT_SPEC } from '../fmt';
 import { normalize } from '../infer';
+import { fieldTypes } from '../interpreter';
 import {
   castValue,
   cloneValue,
@@ -11,8 +12,8 @@ import {
   valuesEqual,
   valuesUnequal,
 } from '../ops';
-import { FmtFailure, ProcessExit, RustPanic } from '../runtime';
-import { intMax, type IntName, resolve, sameType, shallow, substitute as substituteType, type Type } from '../types';
+import { dropEach, FmtFailure, ProcessExit, RustPanic } from '../runtime';
+import { intMax, type IntName, resolve, sameType, shallow, type Type } from '../types';
 import { utf8Bytes, utf8Reader } from '../utf8';
 import {
   CellBox,
@@ -161,11 +162,14 @@ function builtinDefaultValue(ctx: NativeContext, type: Type): Value {
     }
     case 'tuple': {
       ctx.runtime.allocate(t.elems.length);
-      return callForEach(ctx, t.elems, (elem) => defaultValue(ctx, elem));
+      return defaultFields(ctx, t.elems);
     }
     case 'array': {
       ctx.runtime.allocate(t.len);
-      return callForEach(ctx, Array.from({ length: t.len }), () => defaultValue(ctx, t.elem));
+      return defaultFields(
+        ctx,
+        Array.from({ length: t.len }, () => t.elem)
+      );
     }
     case 'ref': {
       return normalize(shallow(t.target)).kind === 'slice' ? [] : '';
@@ -232,14 +236,24 @@ function adtDefaultValue(ctx: NativeContext, t: Type & { kind: 'adt' }): Value {
     }
   }
   if (t.def.kind === 'enum') return new EnumValue(t.def, t.def.defaultVariant ?? 0, []);
-  const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
-  const defFields = t.def.variants[0].fields;
-  ctx.runtime.allocate(defFields.length);
-  const fields = callForEach(ctx, defFields, (field) => {
-    const fieldType = subst.size > 0 ? substituteType(field.type, subst) : field.type;
-    return defaultValue(ctx, fieldType);
-  });
-  return new StructValue(t.def, fields);
+  ctx.runtime.allocate(t.def.variants[0].fields.length);
+  return new StructValue(t.def, defaultFields(ctx, fieldTypes(t.def, t.args, 0)));
+}
+
+function defaultFields(ctx: NativeContext, types: Type[]): Value[] {
+  return callForEach(
+    ctx,
+    types,
+    (type) => defaultValue(ctx, type),
+    (values) => {
+      values.reverse();
+      dropEach(
+        values.entries(),
+        ([index, value]) => ctx.interp.dropper.drop(value, types[values.length - index - 1]),
+        ctx.frame
+      );
+    }
+  );
 }
 
 function defaultBoxValue(ctx: NativeContext, type: Type): Value {

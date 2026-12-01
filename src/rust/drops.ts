@@ -19,6 +19,7 @@ import {
   type MapValue,
   type SetValue,
   type SharedBox,
+  sliceItems,
   StructValue,
   type ThreadHandle,
   type Value,
@@ -138,10 +139,13 @@ export class Dropper {
       if (box && box.weak > 0) box.weak--;
       return;
     }
-    const box = target as SharedBox;
+    this.dropStrong(target as SharedBox, t.args[0]);
+  }
+
+  dropStrong(box: SharedBox, pointee: Type): void {
     if (box.strong === 0) return;
     box.strong--;
-    if (box.strong === 0) this.drop(box.value, t.args[0]);
+    if (box.strong === 0) this.drop(box.value, pointee);
   }
 
   /**
@@ -204,13 +208,10 @@ export class Dropper {
         (target as ThreadHandle).detach((result) => this.drop(result, t.args[0]));
         return;
       }
-      case 'Receiver': {
-        this.dropReceiver(target as ChannelEnd, t.args[0]);
-        return;
-      }
+      case 'Receiver':
       case 'Sender':
       case 'BufWriter': {
-        dropHandle(target, t.def.builtin);
+        this.dropHandle(target, t.def.builtin, t.args[0]);
         return;
       }
       case 'RefCell':
@@ -222,7 +223,9 @@ export class Dropper {
       }
       case 'Pin':
       case 'Box': {
-        this.drop(value, t.args[0]);
+        const content = this.concrete(t.args[0]);
+        if (content.kind === 'slice') dropEach(sliceItems(value), (item) => this.drop(item, content.elem));
+        else this.drop(value, content);
         return;
       }
       case 'Iter': {
@@ -286,12 +289,20 @@ export class Dropper {
     this.drop(value, type);
   }
 
-  /** The messages a channel holds and no one received go with its `Receiver`, in the order sent. */
-  private dropReceiver(channel: ChannelEnd, messageType: Type): void {
-    channel.receiverDropped = true;
-    for (const [index, message] of channel.queue.splice(0).entries()) {
-      if (!channel.waitingSends.has(channel.received + index + 1)) this.drop(message, messageType);
+  private dropHandle(target: Value, builtin: 'Sender' | 'Receiver' | 'BufWriter', messageType: Type): void {
+    if (builtin === 'BufWriter') {
+      (target as BufferedWriter).flush();
+      return;
     }
+    const channel = target as ChannelEnd;
+    if (builtin === 'Sender') {
+      channel.senders--;
+      return;
+    }
+    channel.receiverDropped = true;
+    dropEach(channel.queue.splice(0).entries(), ([index, message]) => {
+      if (!channel.waitingSends.has(channel.received + index + 1)) this.drop(message, messageType);
+    });
   }
 
   private implFor(t: Type & { kind: 'adt' }): ImplDef | undefined {
@@ -311,12 +322,6 @@ export function releaseIterator(iter: IterValue): void {
 /** Runs `drops` in order, going on past a panic as unwinding does, then passes the first panic on. */
 export function dropInTurn(frame: Frame, drops: readonly (() => void)[]): void {
   dropEach(drops, (drop) => drop(), frame);
-}
-
-/** A `Sender`, or a `BufWriter`, going: which passes on what the buffer holds, ignoring a failure as std. */
-function dropHandle(target: Value, builtin: 'Sender' | 'BufWriter'): void {
-  if (builtin === 'Sender') (target as ChannelEnd).senders--;
-  else (target as BufferedWriter).flush();
 }
 
 /** The types whose drop counts (an `Rc`'s strong count) or ends a borrow (a `RefCell`'s guard). */

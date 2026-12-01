@@ -1,6 +1,7 @@
 import { changeString, keepVecCapacity, reserveVec } from '../capacity';
 import { normalize } from '../infer';
 import { cloneValue } from '../ops';
+import { dropEach, isProgramPanic } from '../runtime';
 import { shallow, substitute, type Type } from '../types';
 import {
   AccessorPlace,
@@ -31,7 +32,23 @@ export function cloneFromDefault(ctx: NativeContext, type: Type, target: Place, 
     return;
   }
   if (t.kind === 'adt' && cloneBuiltin(ctx, t, target, value)) return;
-  target.set(cloneValue(t, value));
+  replaceWithClone(ctx, t, target, value);
+}
+
+function replaceWithClone(ctx: NativeContext, type: Type, target: Place, source: Value): void {
+  const replacement = cloneValue(type, source, ctx.span);
+  let previous: Value;
+  try {
+    previous = target.get();
+    target.set(replacement);
+  } catch (error) {
+    if (isProgramPanic(error)) {
+      ctx.runtime.noteLeaving(error);
+      ctx.interp.dropper.drop(replacement, type);
+    }
+    throw error;
+  }
+  ctx.interp.dropper.drop(previous, type);
 }
 
 function cloneBuiltin(ctx: NativeContext, type: Extract<Type, { kind: 'adt' }>, target: Place, value: Value): boolean {
@@ -49,13 +66,13 @@ function cloneBuiltin(ctx: NativeContext, type: Extract<Type, { kind: 'adt' }>, 
     case 'VecDeque': {
       const items = deref(target) as Value[];
       keepVecCapacity(items, items.length);
-      items.length = 0;
       resetDequeHead(items);
+      truncateForClone(ctx, inner, items, 0);
       cloneVecInto(ctx, inner, items, value as Value[]);
       return true;
     }
     case 'Box': {
-      cloneBoxInto(ctx, inner, target, value);
+      cloneBoxInto(ctx, type, target, value);
       return true;
     }
     case 'Option':
@@ -68,12 +85,13 @@ function cloneBuiltin(ctx: NativeContext, type: Extract<Type, { kind: 'adt' }>, 
   }
 }
 
-function cloneBoxInto(ctx: NativeContext, inner: Type, target: Place, source: Value): void {
+function cloneBoxInto(ctx: NativeContext, box: Extract<Type, { kind: 'adt' }>, target: Place, source: Value): void {
+  const [inner] = box.args;
   const content = normalize(shallow(inner));
   const previous = deref(target);
   if (content.kind !== 'slice') cloneInto(ctx, inner, target, source);
   else if (sliceLength(previous) === sliceLength(source)) cloneSliceInto(ctx, content.elem, previous, source);
-  else target.set(cloneValue(content, source));
+  else replaceWithClone(ctx, box, target, source);
 }
 
 function cloneEnumInto(
@@ -104,7 +122,7 @@ function cloneSliceInto(ctx: NativeContext, elem: Type, target: Value, source: V
 
 function cloneVecInto(ctx: NativeContext, elem: Type, target: Value[], source: Value[]): void {
   keepVecCapacity(target, target.length);
-  target.length = Math.min(target.length, source.length);
+  truncateForClone(ctx, elem, target, source.length);
   for (const [index] of target.entries()) cloneInto(ctx, elem, new ElementPlace(target, index), source[index]);
   const extra = source.length - target.length;
   const size = sizeOf(elem);
@@ -115,4 +133,15 @@ function cloneVecInto(ctx: NativeContext, elem: Type, target: Value[], source: V
     ctx.runtime.spend();
     target.push(cloneValue(elem, source[index]));
   }
+}
+
+function truncateForClone(ctx: NativeContext, elem: Type, target: Value[], length: number): void {
+  if (target.length <= length) return;
+  if (!ctx.interp.dropper.needsDrop(elem)) {
+    target.length = length;
+    return;
+  }
+  ctx.runtime.spend(target.length - length);
+  const removed = target.splice(length);
+  ctx.runtime.withRoots([removed], () => dropEach(removed, (value) => ctx.interp.dropper.drop(value, elem), ctx.frame));
 }

@@ -2,6 +2,7 @@ import { exactCapacity } from '../capacity';
 import { normalize } from '../infer';
 import { derefOnce } from '../methods';
 import { cloneValue, copyValue } from '../ops';
+import { isProgramPanic, RustPanic } from '../runtime';
 import { shallow, type Type } from '../types';
 import { BorrowGuard, CellBox, type Place, SharedBox, textOf, UNIT_VALUE, type Value, WeakRef } from '../values';
 import { defaultValue } from './core';
@@ -70,8 +71,28 @@ const SHARED_POINTER_NATIVES: Record<string, Native> = {
       box.strong = 0;
       return box.value;
     }
-    box.strong--;
-    return cloneValue(elemType(ctx), box.value);
+    const type = elemType(ctx);
+    const { dropper } = ctx.interp;
+    let result: Value;
+    try {
+      result = cloneValue(type, box.value);
+    } catch (error) {
+      if (isProgramPanic(error)) {
+        ctx.runtime.noteLeaving(error);
+        dropper.dropStrong(box, type);
+      }
+      throw error;
+    }
+    try {
+      ctx.runtime.withRoots([result], () => dropper.dropStrong(box, type));
+    } catch (error) {
+      if (isProgramPanic(error)) {
+        ctx.runtime.noteLeaving(error);
+        dropper.drop(result, type);
+      }
+      throw error;
+    }
+    return result;
   },
   'Rc<_>::get_mut': ([rc], ctx) => {
     const box = shared(rc);
@@ -133,7 +154,15 @@ define({
   'RefCell<_>::borrow_mut': ([self], ctx) => borrowCell(ctx, cell(self), true),
   'RefCell<_>::replace': ([self, value], ctx) => {
     const target = cell(self);
-    requireUnborrowed(ctx, target);
+    try {
+      requireUnborrowed(ctx, target);
+    } catch (error) {
+      if (error instanceof RustPanic) {
+        ctx.runtime.noteLeaving(error);
+        dropValue(ctx, value, elemType(ctx));
+      }
+      throw error;
+    }
     const old = target.value;
     target.value = value;
     return old;

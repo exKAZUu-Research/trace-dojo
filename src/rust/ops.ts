@@ -832,7 +832,11 @@ function cloneElements(items: Value[], typeAt: (index: number) => Type, reverse:
   });
 }
 
-function withPartialClone<T>(typeAt: (index: number) => Type, reverse: boolean, build: (initialized: Value[]) => T): T {
+export function withPartialClone<T>(
+  typeAt: (index: number) => Type,
+  reverse: boolean,
+  build: (initialized: Value[]) => T
+): T {
   const initialized: Value[] = [];
   const run = (): T => {
     try {

@@ -20,10 +20,37 @@ function isOk(value: Value): boolean {
   return opt(value).variant === 0;
 }
 
+function discarding(ctx: NativeContext, indices: readonly number[], result: Value): Value {
+  ctx.discardedArgs = indices;
+  return result;
+}
+
+function unwrapOr([self, fallback]: Value[], ctx: NativeContext): Value {
+  return successful(self) ? discarding(ctx, [1], opt(self).fields[0]) : discarding(ctx, [0], fallback);
+}
+
+function successful(self: Value): boolean {
+  return opt(self).def.builtin === 'Option' ? isSome(self) : isOk(self);
+}
+
+function mapOr([self, fallback, f]: Value[], ctx: NativeContext): Value {
+  if (!successful(self)) return discarding(ctx, [0], fallback);
+  ctx.discardedArgs = [1];
+  return call(ctx, f, [taken(ctx, self)]);
+}
+
+function choose(ctx: NativeContext, self: Value, other: Value, keepSelf: boolean): Value {
+  return keepSelf ? discarding(ctx, [1], self) : discarding(ctx, [0], other);
+}
+
 function inspectVariant(variant: number): (args: Value[], ctx: NativeContext) => Value {
   return ([self, f], ctx) => {
     const value = opt(self);
-    if (value.variant === variant) call(ctx, f, [value.fields[0]]);
+    if (value.variant === variant) {
+      ctx.discardedArgs = [0];
+      call(ctx, f, [value.fields[0]]);
+      ctx.discardedArgs = undefined;
+    }
     return self;
   };
 }
@@ -45,26 +72,31 @@ const optionNatives: Record<string, (args: Value[], ctx: NativeContext) => Value
     if (!isSome(self)) panic(ctx, textOf(msg));
     return opt(self).fields[0];
   },
-  unwrap_or: ([self, fallback]) => (isSome(self) ? opt(self).fields[0] : fallback),
+  unwrap_or: unwrapOr,
   unwrap_or_else: ([self, f], ctx) => (isSome(self) ? opt(self).fields[0] : call(ctx, f, [])),
   unwrap_or_default: ([self], ctx) => (isSome(self) ? opt(self).fields[0] : defaultValue(ctx, ctx.typeArgs[0])),
   map: ([self, f], ctx) => (isSome(self) ? some(ctx, call(ctx, f, [taken(ctx, self)])) : none(ctx)),
-  map_or: ([self, fallback, f], ctx) => (isSome(self) ? call(ctx, f, [taken(ctx, self)]) : fallback),
+  map_or: mapOr,
   map_or_else: ([self, fallback, f], ctx) =>
     isSome(self) ? call(ctx, f, [taken(ctx, self)]) : call(ctx, fallback, []),
   inspect: inspectVariant(1),
   and_then: ([self, f], ctx) => (isSome(self) ? call(ctx, f, [taken(ctx, self)]) : none(ctx)),
-  and: ([self, other], ctx) => (isSome(self) ? other : none(ctx)),
-  or: ([self, other]) => (isSome(self) ? self : other),
+  and: ([self, other], ctx) => (isSome(self) ? discarding(ctx, [0], other) : discarding(ctx, [1], none(ctx))),
+  or: ([self, other], ctx) => choose(ctx, self, other, isSome(self)),
   or_else: ([self, f], ctx) => (isSome(self) ? self : call(ctx, f, [])),
   xor: ([self, other], ctx) => {
     if (isSome(self) && !isSome(other)) return self;
     if (!isSome(self) && isSome(other)) return other;
-    return none(ctx);
+    return discarding(ctx, [0, 1], none(ctx));
   },
-  filter: ([self, f], ctx) =>
-    isSome(self) && (deref(call(ctx, f, [opt(self).fields[0]])) as boolean) ? self : none(ctx),
-  ok_or: ([self, error], ctx) => (isSome(self) ? ok(ctx, opt(self).fields[0]) : err(ctx, error)),
+  filter: ([self, f], ctx) => {
+    if (!isSome(self)) return self;
+    ctx.discardedArgs = [0];
+    if (!deref(call(ctx, f, [opt(self).fields[0]]))) return none(ctx);
+    ctx.discardedArgs = undefined;
+    return self;
+  },
+  ok_or: ([self, error], ctx) => (isSome(self) ? discarding(ctx, [1], ok(ctx, opt(self).fields[0])) : err(ctx, error)),
   ok_or_else: ([self, f], ctx) => (isSome(self) ? ok(ctx, opt(self).fields[0]) : err(ctx, call(ctx, f, []))),
   take: ([self], ctx) => {
     const place = placeOf(self);
@@ -85,13 +117,16 @@ const optionNatives: Record<string, (args: Value[], ctx: NativeContext) => Value
   },
   insert: ([self, value], ctx) => {
     const place = placeOf(self);
+    const old = opt(self);
     const created = some(ctx, value) as EnumValue;
     place.set(created);
+    if (isSome(old)) ctx.runtime.withRoots([old], () => ctx.interp.dropper.drop(old.fields[0], ctx.typeArgs[0]));
     return new ElementPlace(created.fields, 0);
   },
   get_or_insert: ([self, value], ctx) => {
     const place = placeOf(self);
     if (!isSome(place.get())) place.set(some(ctx, value));
+    else ctx.discardedArgs = [1];
     return new ElementPlace((place.get() as EnumValue).fields, 0);
   },
   get_or_insert_with: ([self, f], ctx) => {
@@ -105,7 +140,9 @@ const optionNatives: Record<string, (args: Value[], ctx: NativeContext) => Value
   iter_mut: ([self]) => outcomeIter(opt(self), 'mut'),
   into_iter: ([self], ctx) => outcomeIter(opt(self), 'value', ctx.typeArgs[0]),
   zip: ([self, other], ctx) =>
-    isSome(self) && isSome(other) ? some(ctx, [opt(self).fields[0], opt(other).fields[0]]) : none(ctx),
+    isSome(self) && isSome(other)
+      ? some(ctx, [opt(self).fields[0], opt(other).fields[0]])
+      : discarding(ctx, [0, 1], none(ctx)),
 };
 
 /**
@@ -123,10 +160,12 @@ function taken(ctx: NativeContext, self: Value, payloadType = 0): Value {
 const resultNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
   is_ok: ([self]) => isOk(self),
   is_err: ([self]) => !isOk(self),
-  is_ok_and: ([self, f], ctx) => isOk(self) && (deref(call(ctx, f, [taken(ctx, self)])) as boolean),
-  is_err_and: ([self, f], ctx) => !isOk(self) && (deref(call(ctx, f, [taken(ctx, self, 1)])) as boolean),
+  is_ok_and: ([self, f], ctx) => (isOk(self) ? deref(call(ctx, f, [taken(ctx, self)])) : discarding(ctx, [0], false)),
+  is_err_and: ([self, f], ctx) =>
+    !isOk(self) ? deref(call(ctx, f, [taken(ctx, self, 1)])) : discarding(ctx, [0], false),
   unwrap: ([self], ctx) => {
     if (!isOk(self)) {
+      ctx.discardedArgs = [0];
       panic(
         ctx,
         `called \`Result::unwrap()\` on an \`Err\` value: ${debugText(ctx, opt(self).fields[0], ctx.typeArgs[1])}`
@@ -135,11 +174,15 @@ const resultNatives: Record<string, (args: Value[], ctx: NativeContext) => Value
     return opt(self).fields[0];
   },
   expect: ([self, msg], ctx) => {
-    if (!isOk(self)) panic(ctx, `${textOf(msg)}: ${debugText(ctx, opt(self).fields[0], ctx.typeArgs[1])}`);
+    if (!isOk(self)) {
+      ctx.discardedArgs = [0];
+      panic(ctx, `${textOf(msg)}: ${debugText(ctx, opt(self).fields[0], ctx.typeArgs[1])}`);
+    }
     return opt(self).fields[0];
   },
   unwrap_err: ([self], ctx) => {
     if (isOk(self)) {
+      ctx.discardedArgs = [0];
       panic(
         ctx,
         `called \`Result::unwrap_err()\` on an \`Ok\` value: ${debugText(ctx, opt(self).fields[0], ctx.typeArgs[0])}`
@@ -148,25 +191,32 @@ const resultNatives: Record<string, (args: Value[], ctx: NativeContext) => Value
     return opt(self).fields[0];
   },
   expect_err: ([self, msg], ctx) => {
-    if (isOk(self)) panic(ctx, `${textOf(msg)}: ${debugText(ctx, opt(self).fields[0], ctx.typeArgs[0])}`);
+    if (isOk(self)) {
+      ctx.discardedArgs = [0];
+      panic(ctx, `${textOf(msg)}: ${debugText(ctx, opt(self).fields[0], ctx.typeArgs[0])}`);
+    }
     return opt(self).fields[0];
   },
-  unwrap_or: ([self, fallback]) => (isOk(self) ? opt(self).fields[0] : fallback),
+  unwrap_or: unwrapOr,
   unwrap_or_else: ([self, f], ctx) => (isOk(self) ? opt(self).fields[0] : call(ctx, f, [taken(ctx, self, 1)])),
-  unwrap_or_default: ([self], ctx) => (isOk(self) ? opt(self).fields[0] : defaultValue(ctx, ctx.typeArgs[0])),
+  unwrap_or_default: ([self], ctx) => {
+    if (isOk(self)) return opt(self).fields[0];
+    ctx.discardedArgs = [0];
+    return defaultValue(ctx, ctx.typeArgs[0]);
+  },
   map: ([self, f], ctx) => (isOk(self) ? ok(ctx, call(ctx, f, [taken(ctx, self)])) : self),
-  map_or: ([self, fallback, f], ctx) => (isOk(self) ? call(ctx, f, [taken(ctx, self)]) : fallback),
+  map_or: mapOr,
   map_or_else: ([self, fallback, f], ctx) =>
     isOk(self) ? call(ctx, f, [taken(ctx, self)]) : call(ctx, fallback, [taken(ctx, self, 1)]),
   map_err: ([self, f], ctx) => (isOk(self) ? self : err(ctx, call(ctx, f, [taken(ctx, self, 1)]))),
   inspect: inspectVariant(0),
   inspect_err: inspectVariant(1),
   and_then: ([self, f], ctx) => (isOk(self) ? call(ctx, f, [taken(ctx, self)]) : self),
-  and: ([self, other]) => (isOk(self) ? other : self),
-  or: ([self, other]) => (isOk(self) ? self : other),
+  and: ([self, other], ctx) => choose(ctx, self, other, !isOk(self)),
+  or: ([self, other], ctx) => choose(ctx, self, other, isOk(self)),
   or_else: ([self, f], ctx) => (isOk(self) ? self : call(ctx, f, [taken(ctx, self, 1)])),
-  ok: ([self], ctx) => (isOk(self) ? some(ctx, opt(self).fields[0]) : none(ctx)),
-  err: ([self], ctx) => (isOk(self) ? none(ctx) : some(ctx, opt(self).fields[0])),
+  ok: ([self], ctx) => (isOk(self) ? some(ctx, opt(self).fields[0]) : discarding(ctx, [0], none(ctx))),
+  err: ([self], ctx) => (isOk(self) ? discarding(ctx, [0], none(ctx)) : some(ctx, opt(self).fields[0])),
   as_ref: ([self], ctx) => (isOk(self) ? ok(ctx, opt(self).fields[0]) : err(ctx, opt(self).fields[0])),
   as_mut: ([self], ctx) => {
     const place = new ElementPlace(opt(self).fields, 0);
@@ -174,7 +224,10 @@ const resultNatives: Record<string, (args: Value[], ctx: NativeContext) => Value
   },
   iter: ([self]) => outcomeIter(opt(self), 'ref'),
   iter_mut: ([self]) => outcomeIter(opt(self), 'mut'),
-  into_iter: ([self], ctx) => outcomeIter(opt(self), 'value', ctx.typeArgs[0]),
+  into_iter: ([self], ctx) => {
+    if (!isOk(self)) ctx.discardedArgs = [0];
+    return outcomeIter(opt(self), 'value', ctx.typeArgs[0]);
+  },
 };
 
 const natives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {};

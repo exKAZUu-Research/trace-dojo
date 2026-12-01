@@ -790,7 +790,7 @@ function callWithCleanup(ctx: NativeContext, def: FnDef, args: Value[], call: ()
     }
     throw error;
   }
-  if (!receiver && !args.some((arg) => releaseOf(arg))) return result;
+  if (!receiver && !ctx.discardedArgs && !args.some((arg) => releaseOf(arg))) return result;
   const ret = shallow(def.ret);
   try {
     const transferred = ret.kind === 'adt' && ret.def.builtin === 'Iter';
@@ -798,7 +798,8 @@ function callWithCleanup(ctx: NativeContext, def: FnDef, args: Value[], call: ()
       dropNativeArguments(ctx, def, args, transferred ? undefined : receiver, result)
     );
   } catch (error) {
-    if (isProgramPanic(error)) {
+    // An outcome method has already moved its choice to the return place when it drops the other argument.
+    if (!ctx.discardedArgs && isProgramPanic(error)) {
       const bindings = new Map(def.params.map((param, index) => [param, ctx.typeArgs[index]]));
       ctx.interp.dropper.drop(result, substitute(def.ret, bindings));
     }
@@ -819,7 +820,17 @@ function dropNativeArguments(
       if (receiver) ctx.interp.dropper.dropRest(receiver);
     },
     () => releaseConsumed(ctx, def, args, result),
+    () => dropDiscarded(ctx, def, args),
   ]);
+}
+
+function dropDiscarded(ctx: NativeContext, def: FnDef, args: Value[]): void {
+  const indices = ctx.discardedArgs;
+  if (!indices) return;
+  const types = nativeArgumentTypes(def, ctx.typeArgs);
+  ctx.runtime.withRoots(args, () =>
+    dropEach(indices, (index) => ctx.interp.dropper.drop(args[index], types[index]), ctx.frame)
+  );
 }
 
 function ownedIteratorReceiver(def: FnDef, receiver: Value): IterValue | undefined {
@@ -844,6 +855,7 @@ function releaseConsumed(ctx: NativeContext, def: FnDef, args: Value[], result: 
       // A method's receiver is taken by value only for `self`.
       const borrowed = (index === 0 && def.selfMode !== undefined && def.selfMode !== 'value') || !type;
       if (!release || arg === result || borrowed || normalize(shallow(type)).kind === 'ref') return;
+      if (ctx.discardedArgs?.includes(index)) return;
       if (result instanceof IterValue) (result.releases ??= []).push(release);
       else if (!keepsParam(def, index)) release();
     },
@@ -851,8 +863,14 @@ function releaseConsumed(ctx: NativeContext, def: FnDef, args: Value[], result: 
   );
 }
 
-/** Natives that keep a closure to run later, which then drop its captured values themselves. */
-const KEEPS_CLOSURE = new Set(['std::thread::spawn', 'Scope::spawn']);
+/** These natives take ownership of their argument and handle its destructor even when the argument is a closure. */
+const KEEPS_CLOSURE = new Set([
+  'std::thread::spawn',
+  'Scope::spawn',
+  'std::iter::once',
+  'std::iter::repeat',
+  'std::iter::repeat_n',
+]);
 
 function releaseOf(value: Value): (() => void) | undefined {
   if (value instanceof FnValue && value.dropCaptures) return value.dropCaptures;

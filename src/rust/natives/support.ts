@@ -1,6 +1,6 @@
 import type { Span } from '../ast';
 import type { Interpreter } from '../interpreter';
-import { type Frame, type Runtime, RustPanic, UnsupportedAtRun } from '../runtime';
+import { type Frame, isProgramPanic, type Runtime, RustPanic, UnsupportedAtRun } from '../runtime';
 import type { IntName, Type } from '../types';
 import { EnumValue, isPlace, type Place, type Value } from '../values';
 
@@ -12,6 +12,8 @@ export interface NativeContext {
   span: Span;
   /** The concrete types of the native's type parameters: its impl's, then its own. */
   typeArgs: Type[];
+  /** By-value arguments still owned by this native when it returns or unwinds. */
+  discardedArgs?: readonly number[];
 }
 
 export type Native = (args: Value[], ctx: NativeContext) => Value;
@@ -90,12 +92,21 @@ export function ordering(ctx: NativeContext, order: number): Value {
 export function callForEach<T>(
   ctx: NativeContext,
   items: readonly T[],
-  run: (item: T, index: number) => Value
+  run: (item: T, index: number) => Value,
+  onPanic: (initialized: Value[]) => void
 ): Value[] {
   const results: Value[] = [];
   return ctx.runtime.withRoots([results], () => {
-    for (const [index, item] of items.entries()) results.push(run(item, index));
-    return results;
+    try {
+      for (const [index, item] of items.entries()) results.push(run(item, index));
+      return results;
+    } catch (error) {
+      if (isProgramPanic(error)) {
+        ctx.runtime.noteLeaving(error);
+        onPanic(results);
+      }
+      throw error;
+    }
   });
 }
 
