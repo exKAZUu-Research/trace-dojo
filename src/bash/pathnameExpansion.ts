@@ -39,16 +39,16 @@ export function expandPathname(shell: Shell, pattern: string): string[] {
 }
 
 /**
- * The `/`-separated parts of a pattern, where Bash reads successive `**` parts as one, also across repeated slashes,
- * listing each path once.
+ * The `/`-separated parts of a pattern, where Bash reads successive `**` parts as one, listing each path once; at the
+ * start of the pattern also across repeated slashes.
  */
 function patternParts(shell: Shell, pattern: string): string[] {
   const parts = pattern.split('/');
   if (!shell.options.globstar) return parts;
   const kept: string[] = [];
   for (const part of parts) {
-    const lastNonEmpty = kept.findLastIndex((keptPart) => keptPart !== '');
-    if (part === '**' && kept[lastNonEmpty] === '**') kept.length = lastNonEmpty + 1;
+    const leading = kept[0] === '**' && kept.slice(1).every((keptPart) => keptPart === '');
+    if (part === '**' && (kept.at(-1) === '**' || leading)) kept.length = leading ? 1 : kept.length;
     else kept.push(part);
   }
   return kept;
