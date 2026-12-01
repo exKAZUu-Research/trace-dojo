@@ -1808,7 +1808,7 @@ function peerPointers(a: Extract<Type, { kind: 'pointer' }>, b: Extract<Type, { 
     const child = peerMemoryType(elementA, elementB, isConst);
     return child ? sliceOf(child, isConst, sentinel) : undefined;
   }
-  if (a.child.kind === 'array' && b.child.kind === 'array') {
+  if (a.size === 'one' && b.size === 'one' && a.child.kind === 'array' && b.child.kind === 'array') {
     const left = a.child,
       right = b.child;
     const child = peerMemoryType(left.child, right.child, isConst);
@@ -1817,14 +1817,15 @@ function peerPointers(a: Extract<Type, { kind: 'pointer' }>, b: Extract<Type, { 
       ? pointerTo(arrayOf(left.length, child, sentinel), isConst)
       : sliceOf(child, isConst, sentinel);
   }
-  const size = a.size === b.size ? a.size : (retypedSize(a, b) ?? retypedSize(b, a));
-  const child = size && peerMemoryType(a.child, b.child, isConst);
-  if (!size || !child) return undefined;
+  const peer = pointerPeerShape(a, b) ?? pointerPeerShape(b, a);
+  if (!peer) return undefined;
+  const child = peerMemoryType(peer.from, peer.to, isConst);
+  if (!child) return undefined;
   const alignment =
     a.alignment === undefined && b.alignment === undefined
       ? undefined
       : Math.min(a.alignment ?? alignOf(a.child), b.alignment ?? alignOf(b.child));
-  return pointerOf(size, child, {
+  return pointerOf(peer.size, child, {
     isConst,
     isVolatile: a.isVolatile === true || b.isVolatile === true,
     allowZero: a.allowZero === true || b.allowZero === true,
@@ -1833,9 +1834,16 @@ function peerPointers(a: Extract<Type, { kind: 'pointer' }>, b: Extract<Type, { 
   });
 }
 
-/** The size two pointers of different sizes share: the one that the other converts to without changing its value. */
-function retypedSize(from: PointerType, to: PointerType): PointerType['size'] | undefined {
-  return POINTER_COERCIONS[`${pointerShapeOf(from, true)} ${to.size}`]?.convert === 'retype' ? to.size : undefined;
+function pointerPeerShape(
+  from: PointerType,
+  to: PointerType
+): { size: PointerType['size']; from: Type; to: Type } | undefined {
+  if (from.size === to.size) return { size: to.size, from: from.child, to: to.child };
+  const coercion = POINTER_COERCIONS[`${pointerShapeOf(from, to.size === 'c')} ${to.size}`];
+  if (coercion?.convert === 'retype') return { size: to.size, from: from.child, to: to.child };
+  if (to.size === 'many' && coercion?.element === 'arrayChild' && from.child.kind === 'array')
+    return { size: to.size, from: from.child.child, to: to.child };
+  return undefined;
 }
 
 function peerMemoryType(a: Type, b: Type, isConst: boolean): Type | undefined {
