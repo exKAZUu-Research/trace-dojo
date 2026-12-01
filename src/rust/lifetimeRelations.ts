@@ -218,6 +218,13 @@ function paired(types: readonly Type[], parts: Layout[]): [Type, Layout][] {
   return parts.flatMap((part, index) => (types[index] ? [[types[index], part]] : []));
 }
 
+/** The regions of the hidden types of `impl Trait + 'static`s, which hold no shorter borrow. */
+export function staticHiddenRegions(hidden: HiddenPart[]): RVar[] {
+  return hidden
+    .filter(({ bounds }) => bounds.some(({ trait }) => trait.builtin === 'Static'))
+    .flatMap(({ layout }) => regionsOf(layout));
+}
+
 /**
  * The regions of the items of a hidden iterator (`IterImpl<T, S>`), named as its `Iterator<Item = ..>` bound names
  * them.

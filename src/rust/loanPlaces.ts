@@ -1,4 +1,4 @@
-import type { Annotations } from './annotations';
+import type { Annotations, MethodRes } from './annotations';
 import type { Expr, Pattern } from './ast';
 import { normalize } from './infer';
 import { userIteratorImpl } from './iterTypes';
@@ -15,7 +15,7 @@ import {
 } from './regions';
 import { type Regions, SignatureInstance } from './signatureInstance';
 import { arrayTryFrom } from './traitConversions';
-import { type ConstDef, type FnDef, shallow, type Type } from './types';
+import { type ConstDef, type FnDef, sameType, shallow, type Type } from './types';
 
 export function staticPlace(roots: Map<ConstDef, Var>, def: ConstDef, allocate: () => Var): Place {
   let root = roots.get(def);
@@ -159,10 +159,16 @@ export function variantOf(annotations: Annotations, pattern: Pattern): number {
 }
 
 /** The argument a collection's method stores in it (`push`, `insert`), whose drop goes with the collection. */
-export function storedElement<V>(fn: FnDef, args: V[]): V | undefined {
-  const key = fn.nativeKey;
+export function storedElement(method: MethodRes, args: (Var | undefined)[]): Place | undefined {
+  const key = method.fn.nativeKey;
   if (!key || !/^(Vec|VecDeque|BinaryHeap)<_>::(push|push_back|push_front|insert|extend)$/.test(key)) return undefined;
-  return args[key.endsWith('::insert') ? 1 : 0];
+  const root = args[key.endsWith('::insert') ? 1 : 0];
+  if (root === undefined) return undefined;
+  if (!key.endsWith('::extend')) return { root, proj: [] };
+  const [element, yielded] = method.typeArgs;
+  const item = normalize(shallow(yielded));
+  const copied = item.kind === 'ref' && sameType(item.target, element);
+  return { root, proj: copied ? ['[]', '*'] : ['[]'] };
 }
 
 /** For a reference coerced through shared references (`&&'a str` to `&str`), the inner reference's layout. */

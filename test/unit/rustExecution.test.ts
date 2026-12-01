@@ -11123,6 +11123,21 @@ test('a raw borrow of an unprojected raw dereference preserves its pointer', () 
   });
 });
 
+test('extending a vector stores yielded borrows and releases iterator callback borrows', () => {
+  const program = rustMain(
+    `    let label = String::from("label"); let mut out = Vec::new();
+    { let prefix = String::from("prefix"); out.extend((0..1).map(|_| { print!("{}", prefix); D(&label) })); }
+    drop(out);`,
+    `struct D<'a>(&'a String); impl<'a> Drop for D<'a> { fn drop(&mut self) { println!("{}", self.0); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'prefixlabel\n',
+    uncaughtException: undefined,
+  });
+  expect(executeProgram('rust', program.replace('D(&label)', 'D(&prefix)')).kind).toBe('compileError');
+});
+
 test('an abstract associated type substitutes its own arguments into its result bounds', () => {
   const program = rustMain(
     '',

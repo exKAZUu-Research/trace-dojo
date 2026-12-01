@@ -8,11 +8,11 @@ import { isPlaceExpr } from './compilerCommon';
 import { dropImplTypes, dropSlots, hasDropGlue } from './dropGlue';
 import { normalize } from './infer';
 import {
-  type HiddenPart,
   hiddenParts,
   requiredStaticInputs,
   signatureLifetimeError,
   type SignatureNames,
+  staticHiddenRegions,
   staticInputError,
   staticItemBoundError,
 } from './lifetimeRelations';
@@ -129,6 +129,7 @@ export class LoanBuilder {
   private readonly layouts: Layout[] = [];
   private current: number | undefined;
   private readonly vars = new Map<LocalVar, Var>();
+  private readonly captureRegions = new Map<ClosureType, Map<LocalVar, RVar>>();
   private readonly staticVars = new Map<ConstDef, Var>();
   private readonly locals = new Map<Var, LocalVar>();
   private readonly loops: LoopFrame[] = [];
@@ -1207,19 +1208,14 @@ export class LoanBuilder {
     const accesses: Access[] = [];
     if (activation) accesses.push({ place: activation.place, kind: 'deep', span: expr.span, activates: activation });
     const result = this.callPoint(expr, [receiver, ...args], accesses);
-    if (target && method && this.current !== undefined)
-      this.storeCollectionElement(target, method.fn, args, this.current);
+    const stored = method && storedElement(method, args);
+    if (target && stored && this.current !== undefined) this.storeDrop(this.current, target, stored);
     if (activation && this.current !== undefined) activation.activation = this.current;
     const inputs = [receiver, ...args].map((v) => this.layout(v));
     if (method) this.relateCall(method.fn, method.typeArgs, inputs, this.layout(result));
     else this.applyClosure(NONE, inputs, this.layout(result));
     if (method && normalize(shallow(method.fn.ret)).kind === 'never') this.current = undefined;
     return result;
-  }
-
-  private storeCollectionElement(target: Place, fn: FnDef, args: Value[], point: number): void {
-    const argument = storedElement(fn, args);
-    if (argument !== undefined) this.storeDrop(point, target, { root: argument, proj: [] });
   }
 
   /** A method's receiver after its adjustment: autoref borrows it, and `&mut` references (also by value) reborrow. */
@@ -1314,7 +1310,7 @@ export class LoanBuilder {
     const call = {
       args,
       result,
-      callee: callee.region,
+      captureLoan: (local: LocalVar): RVar => this.captureRegions.get(closure)?.get(local) ?? callee.region,
       higherRanked,
       higherRankedResult,
       higherRankedEscape,
@@ -1356,12 +1352,16 @@ export class LoanBuilder {
     const uses: Var[] = [];
     const accesses: Access[] = [];
     const gens: Loan[] = [];
-    const captured: Place[] = [];
+    const byLocal = new Map<LocalVar, RVar>();
+    this.captureRegions.set(signature, byLocal);
     context.reborrowedCaptures = new Set();
     for (const local of context.captures) {
       const projections = context.projectedCaptures?.get(local) ?? [];
       if (projections.length === 0) continue;
       const root = this.varOf(local);
+      const region = this.fresh();
+      byLocal.set(local, region);
+      this.outlives(region, closureRegion);
       uses.push(root);
       const captureType = normalize(shallow(local.type));
       const reborrow =
@@ -1369,18 +1369,17 @@ export class LoanBuilder {
       if (reborrow) context.reborrowedCaptures.add(local);
       for (const { proj, type, mode } of projections) {
         const place: Place = { root, proj };
-        captured.push(reborrow ? { root, proj: [] } : place);
+        outlivesAll(this.outlives, this.placeLayout(reborrow ? { root, proj: [] } : place), region);
         if (mode === 'value') {
           accesses.push({ place, kind: this.readKind(type), span: expr.span });
           continue;
         }
         const mutable = mode === 'mut';
-        gens.push({ place, mutable, region: closureRegion, span: expr.span, point: -1, captured: true });
+        gens.push({ place, mutable, region, span: expr.span, point: -1, captured: true });
         accesses.push({ place, kind: mutable ? 'deep' : 'read', span: expr.span });
       }
     }
     this.point({ uses, defs: [temp], accesses, gens });
-    for (const place of captured) outlivesAll(this.outlives, this.placeLayout(place), closureRegion);
     return temp;
   }
 
@@ -1407,7 +1406,8 @@ export class LoanBuilder {
     const escaping = loans.find(
       (loan) =>
         this.holdsCapturedPlace(loan.place) &&
-        summarizeClosure({ ...body, captureLoans: [loan.region] }).captures.length > 0
+        summarizeClosure({ ...body, captureLoans: [[this.locals.get(loan.place.root)!, loan.region]] }).captures
+          .length > 0
     );
     if (escaping) {
       const name = this.locals.get(escaping.place.root)?.name;
@@ -1421,7 +1421,10 @@ export class LoanBuilder {
     }
     const annotated = expectedSignature || closure.isAsync ? [] : closure.params;
     return checkAnnotatedParams(
-      summarizeClosure({ ...body, captureLoans: loans.map((loan) => loan.region) }),
+      summarizeClosure({
+        ...body,
+        captureLoans: loans.map((loan) => [this.locals.get(loan.place.root)!, loan.region]),
+      }),
       { params: annotated, layouts: paramVars.map((v) => this.layouts[v]), staticRegion: this.staticRegion },
       this.shared.errors
     );
@@ -1545,11 +1548,4 @@ export class LoanBuilder {
     if (!type) return true;
     return this.solver.isCopy(resolve(type, true));
   }
-}
-
-/** The regions of the hidden types of `impl Trait + 'static`s, which hold no shorter borrow. */
-function staticHiddenRegions(hidden: HiddenPart[]): RVar[] {
-  return hidden
-    .filter(({ bounds }) => bounds.some(({ trait }) => trait.builtin === 'Static'))
-    .flatMap(({ layout }) => regionsOf(layout));
 }

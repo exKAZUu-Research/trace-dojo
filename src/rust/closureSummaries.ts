@@ -13,7 +13,7 @@ import type { ClosureType } from './types';
 export interface ClosureSummary {
   edges: [number, number, number][];
   capturedRegions: [LocalVar, number, number][];
-  captures: number[];
+  captures: [LocalVar, number][];
   /** `[param, region of the param]` for the regions of its parameters that a variable it captures may hold. */
   escapes: [number, number][];
   /** The closure's body, where rustc reports a parameter's borrow that escapes the call. */
@@ -25,14 +25,14 @@ export interface ClosureBody {
   ret: RVar[];
   params: RVar[][];
   captures: [LocalVar, RVar[]][];
-  captureLoans: RVar[];
+  captureLoans: [LocalVar, RVar][];
   span: Span;
 }
 
 export interface SummaryCall {
   args: Layout[];
   result: Layout;
-  callee: RVar;
+  captureLoan: (local: LocalVar) => RVar;
   higherRanked: boolean[];
   higherRankedResult: ReadonlySet<RVar>;
   /** The arguments taken for every lifetime that nothing captured may keep, the result's lifetimes notwithstanding. */
@@ -59,7 +59,9 @@ export function summarizeClosure(body: ClosureBody): ClosureSummary {
       for (const retRegion of reached([region])) summary.capturedRegions.push([local, index, retRegion]);
     }
   }
-  summary.captures = reached(body.captureLoans);
+  summary.captures = body.captureLoans.flatMap(([local, loan]) =>
+    reached([loan]).map((result): [LocalVar, number] => [local, result])
+  );
   return summary;
 }
 
@@ -196,5 +198,5 @@ function relateCaptures(summary: ClosureSummary, call: SummaryCall, retRegions: 
     const from = call.captured(local, region);
     if (from !== undefined) captured(from, retRegion);
   }
-  for (const retRegion of summary.captures) captured(call.callee, retRegion);
+  for (const [local, retRegion] of summary.captures) captured(call.captureLoan(local), retRegion);
 }
