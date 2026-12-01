@@ -178,11 +178,17 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     for (const [index, node] of nodes.entries()) {
       for (const label of labelsIn(node)) labels.set(label, index);
     }
-    const { enclosingLabels } = this.context;
+    const { enclosingLabels, scope } = this.context;
     enclosingLabels.push(labels);
     let compiled: LabeledExec[];
+    // The slots of the variables each statement declares in the block are `scope.slots` from its start to the next's.
+    const slotStarts: number[] = [];
     try {
-      compiled = nodes.map((node) => this.compileStatement(node));
+      compiled = nodes.map((node) => {
+        slotStarts.push(scope.slots.length);
+        return this.compileStatement(node);
+      });
+      slotStarts.push(scope.slots.length);
     } finally {
       enclosingLabels.pop();
     }
@@ -204,7 +210,13 @@ export abstract class StatementCompiler extends ExpressionCompiler {
         const completion = entering !== undefined && exec.enter ? exec.enter(frame, entering) : exec(frame);
         entering = undefined;
         if (completion === GOTO && labels.has(frame.gotoLabel)) {
-          index = labels.get(frame.gotoLabel) as number;
+          const target = labels.get(frame.gotoLabel) as number;
+          // Jumping back past a declaration ends the lifetime of its variable (C++20 [stmt.jump]p2).
+          if (target <= index) {
+            const slots = scope.slots.slice(slotStarts[target], slotStarts[index + 1]);
+            endScope(frame, { slots, statics: [], destructibles: scope.destructibles });
+          }
+          index = target;
           entering = frame.gotoLabel;
           continue;
         }
