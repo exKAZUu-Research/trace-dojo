@@ -1,6 +1,7 @@
 // code-gauge-allow-file fileNcss -- One native per method of the standard library.
 import { inPlaceCapacity, reserveVec, setVecCapacity, sizeTable, type TableMap, vecCapacity } from '../capacity';
 import type { DebugPart } from '../debugText';
+import type { Dropper } from '../drops';
 import { normalize } from '../infer';
 import { type DebugValue, described, fieldsPart, iteratorDebug, numberPart, optionPart } from '../iterDebug';
 import { forwardedIterator, intoIterItem, intoIterShape, isUserIterator } from '../iterTypes';
@@ -46,7 +47,7 @@ import { dequeIterator } from './dequeHead';
 import { extreme, extremeByKey } from './extremes';
 import { compareIterators, itemsSorted } from './iteratorComparisons';
 import { layoutOf, sizeOf } from './layout';
-import { outcomeIter } from './options';
+import { outcomeIter, ownedOutcomeIter } from './options';
 import { rangeIterator } from './rangeIterator';
 import { collectString } from './stringBuilder';
 import { sumOrProduct } from './sums';
@@ -143,37 +144,42 @@ export function sliceIter(slice: Value, places: boolean): IterValue {
 }
 
 // code-gauge-allow functionCognitiveComplexity -- One case per kind of iterable type.
-export function toIterator(value: Value, from: Type): Value {
+export function toIterator(value: Value, from: Type, dropper: Dropper): Value {
   const t = normalize(shallow(from));
   const dynamic = deref(value);
   if (t.kind === 'ref' && t.mutable && dynamic instanceof IterValue) return borrowedView(dynamic);
   if (value instanceof IterValue) return value;
   if (dynamic instanceof DynValue) {
-    const iter = toIterator(deref(dynamic.value), dynamic.type);
+    const iter = toIterator(deref(dynamic.value), dynamic.type, dropper);
     return t.kind === 'ref' && iter instanceof IterValue ? borrowedView(iter) : iter;
   }
-  if (t.kind === 'opaque' && t.opaque.hidden) return toIterator(value, t.opaque.hidden);
+  if (t.kind === 'opaque' && t.opaque.hidden) return toIterator(value, t.opaque.hidden, dropper);
   if (t.kind === 'array') return ownedIter(sliceItems(value), t.elem);
   if (t.kind === 'ref') {
     const target = normalize(shallow(t.target));
     const v = t.mutable ? (deref(value) as Value) : value;
     if (target.kind === 'array' || target.kind === 'slice') return sliceIter(v, t.mutable);
     if (target.kind === 'adt') {
-      const iter = collectionIter(target, v, t.mutable ? 'mut' : 'ref');
+      const iter = collectionIter(target, v, t.mutable ? 'mut' : 'ref', dropper);
       if (iter) return iter;
     }
   }
   if (t.kind === 'adt') {
-    const iter = collectionIter(t, value, 'value');
+    const iter = collectionIter(t, value, 'value', dropper);
     if (iter) return iter;
   }
   throw new Error(`Cannot iterate ${t.kind}`);
 }
 
-function collectionIter(type: Type & { kind: 'adt' }, value: Value, mode: 'value' | 'ref' | 'mut'): Value | undefined {
+function collectionIter(
+  type: Type & { kind: 'adt' },
+  value: Value,
+  mode: 'value' | 'ref' | 'mut',
+  dropper: Dropper
+): Value | undefined {
   switch (type.def.builtin) {
     case 'Box': {
-      return boxedIterator(normalize(shallow(type.args[0])), value, mode);
+      return boxedIterator(normalize(shallow(type.args[0])), value, mode, dropper);
     }
     case 'Vec':
     case 'BinaryHeap': {
@@ -198,7 +204,9 @@ function collectionIter(type: Type & { kind: 'adt' }, value: Value, mode: 'value
     }
     case 'Option':
     case 'Result': {
-      return outcomeIter(value as EnumValue, mode, type.args[0]);
+      return mode === 'value'
+        ? ownedOutcomeIter(value as EnumValue, type.args, dropper)
+        : outcomeIter(value as EnumValue, mode);
     }
     case 'Iter': {
       return mode === 'value' ? undefined : value;
@@ -209,11 +217,16 @@ function collectionIter(type: Type & { kind: 'adt' }, value: Value, mode: 'value
   }
 }
 
-function boxedIterator(content: Type, value: Value, mode: 'value' | 'ref' | 'mut'): Value | undefined {
+function boxedIterator(
+  content: Type,
+  value: Value,
+  mode: 'value' | 'ref' | 'mut',
+  dropper: Dropper
+): Value | undefined {
   if (content.kind === 'slice' || (content.kind === 'array' && mode !== 'value')) {
     return mode === 'value' ? ownedIter(sliceItems(value), content.elem) : sliceIter(value, mode === 'mut');
   }
-  return content.kind === 'adt' ? collectionIter(content, value, mode) : undefined;
+  return content.kind === 'adt' ? collectionIter(content, value, mode, dropper) : undefined;
 }
 
 /** A map's entries as tuples, in key order for a `BTreeMap`; `mut` yields places for the values. */

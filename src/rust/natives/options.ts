@@ -1,3 +1,4 @@
+import type { Dropper } from '../drops';
 import { DEFAULT_SPEC } from '../fmt';
 import { described, fieldsPart, optionPart } from '../iterDebug';
 import { cloneValue, copyRepresentation } from '../ops';
@@ -138,7 +139,7 @@ const optionNatives: Record<string, (args: Value[], ctx: NativeContext) => Value
   as_mut: ([self], ctx) => (isSome(self) ? some(ctx, new ElementPlace(opt(self).fields, 0)) : none(ctx)),
   iter: ([self]) => outcomeIter(opt(self), 'ref'),
   iter_mut: ([self]) => outcomeIter(opt(self), 'mut'),
-  into_iter: ([self], ctx) => outcomeIter(opt(self), 'value', ctx.typeArgs[0]),
+  into_iter: ([self], ctx) => ownedOutcomeIter(opt(self), ctx.typeArgs, ctx.interp.dropper),
   zip: ([self, other], ctx) =>
     isSome(self) && isSome(other)
       ? some(ctx, [opt(self).fields[0], opt(other).fields[0]])
@@ -224,10 +225,7 @@ const resultNatives: Record<string, (args: Value[], ctx: NativeContext) => Value
   },
   iter: ([self]) => outcomeIter(opt(self), 'ref'),
   iter_mut: ([self]) => outcomeIter(opt(self), 'mut'),
-  into_iter: ([self], ctx) => {
-    if (!isOk(self)) ctx.discardedArgs = [0];
-    return outcomeIter(opt(self), 'value', ctx.typeArgs[0]);
-  },
+  into_iter: ([self], ctx) => ownedOutcomeIter(opt(self), ctx.typeArgs, ctx.interp.dropper),
 };
 
 const natives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {};
@@ -272,6 +270,15 @@ natives['Result<Option<_>, _>::transpose'] = ([self], ctx) => {
   return inner.variant === 1 ? some(ctx, ok(ctx, inner.fields[0])) : none(ctx);
 };
 define(natives);
+
+export function ownedOutcomeIter(value: EnumValue, types: Type[], dropper: Dropper): IterValue {
+  if (value.def.builtin === 'Result' && value.variant === 1) {
+    const error = value.fields[0];
+    value.fields[0] = MOVED;
+    dropper.drop(error, types[1]);
+  }
+  return outcomeIter(value, 'value', types[0]);
+}
 
 export function outcomeIter(value: EnumValue, mode: 'value' | 'ref' | 'mut', owned?: Type): IterValue {
   const isOption = value.def.builtin === 'Option';

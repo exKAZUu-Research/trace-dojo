@@ -396,7 +396,7 @@ export class Interpreter implements CallSupport {
       if (normalize(shallow(type)).kind !== 'ref') iter.releases = [() => this.dropper.drop(value, receiver)];
       return iter;
     }
-    return toIterator(value, type);
+    return toIterator(value, type, this.dropper);
   }
 
   /** A trait object (`Box<dyn Iterator>`, `&mut dyn Iterator`) holding the program's own iterator, iterated as that iterator. */

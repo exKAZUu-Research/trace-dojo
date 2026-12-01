@@ -10829,6 +10829,23 @@ test('Option and Result methods drop discarded arguments and transfer the select
   });
 });
 
+test('iterating an owned Result drops its error when conversion starts', () => {
+  const program = rustMain(
+    `let result: Result<i32, D> = Err(D(1));
+     for _ in &result {}
+     println!("borrowed");
+     for _ in result {}
+     let items = [Err(D(2)), Ok(7)];
+     println!("{:?}", items.into_iter().flatten().next());`,
+    'struct D(i32); impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'borrowed\ndrop 1\ndrop 2\nSome(7)\n',
+    uncaughtException: undefined,
+  });
+});
+
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
 test('a folding iterator drops its accumulator once when fetching or folding panics', () => {
   const program = rustMain(
