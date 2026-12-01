@@ -136,7 +136,7 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing|source|u8' });
 });
 
-test('a reached array element converts before a later element can transfer control', () => {
+test('a discarded array checks each reached element while an addressed array converts as a value', () => {
   const program = `const std = @import("std");
 fn raw() [*c]u8 { return null; }
 fn check() error{Missing}!void {
@@ -149,27 +149,39 @@ pub fn main() void { check() catch |err| std.debug.print("{s}", .{@errorName(err
     stderr: '',
     uncaughtException: 'panic: cast causes pointer to be null',
   });
+  expect(executeProgram('zig', program.replace('_ = [2]*u8', '_ = &[2]*u8'))).toMatchObject({
+    kind: 'executed',
+    stderr: 'Missing',
+    uncaughtException: undefined,
+  });
 });
 
 test.each([
   ['struct { u8, u8 }', '.{ "invalid", try missing }'],
   ['struct { struct { u8, u8 }, u8 }', '.{ .{ "invalid", try missing }, 0 }'],
-  ['struct { struct { pair: [2]u8 }, u8 }', '.{ .{ .pair = [2]u8{ "invalid", try missing } }, 0 }'],
-])('@as converts a completed tuple while a declaration checks each reached element (%s)', (type, literal) => {
-  const program = `const std = @import("std");
+  [
+    'struct { struct { pair: [2]u8 }, u8 }',
+    '.{ .{ .pair = [2]u8{ "invalid", try missing } }, 0 }',
+    '.{ .{ .pair = .{ "invalid", try missing } }, 0 }',
+  ],
+])(
+  '@as converts a completed tuple while a destination checks each reached element (%s)',
+  (type, literal, initializer = literal) => {
+    const program = `const std = @import("std");
 const Pair = ${type};
 fn check() error{Missing}!void {
     const missing: error{Missing}!u8 = error.Missing;
     _ = @as(Pair, result: { break :result ${literal}; });
 }
 pub fn main() void { check() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
-  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
-  const declaration = program.replace(
-    `_ = @as(Pair, result: { break :result ${literal}; });`,
-    `const pair: Pair = ${literal}; _ = pair;`
-  );
-  expect(executeProgram('zig', declaration)).toMatchObject({ kind: 'compileError' });
-});
+    expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'Missing' });
+    const declaration = program.replace(
+      `_ = @as(Pair, result: { break :result ${literal}; });`,
+      `const pair: Pair = ${initializer}; _ = pair;`
+    );
+    expect(executeProgram('zig', declaration)).toMatchObject({ kind: 'compileError' });
+  }
+);
 
 test('slice equality checks the comparison domain of a nested union', () => {
   const program = `const std = @import("std");

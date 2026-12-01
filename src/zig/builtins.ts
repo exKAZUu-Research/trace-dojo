@@ -212,7 +212,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       }
       case '@as': {
         const type = this.compileType(args[0]);
-        return this.compileExplicitCoercion(args[1], type);
+        return this.compileValueOperand(args[1], type);
       }
       case '@This': {
         return known(TYPE, this.thisType(expression), expression);

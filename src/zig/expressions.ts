@@ -176,10 +176,9 @@ export abstract class ExpressionCompiler extends SemaBase {
   protected abstract localSlot(): number;
   protected abstract langMember(name: string, span: Span): Type;
   protected abstract dynamicFieldAccess(expression: ExpressionOf<'builtinCall'>, load: boolean): TExpr;
-  protected abstract compileExplicitCoercion(expression: Expression, type: Type): TExpr;
   protected abstract destructuringPayload(expression: Expression): ((value: TExpr) => TExpr) | undefined;
 
-  protected aggregateCoercionOperands?: ReadonlySet<Expression>;
+  protected orderedInitializers?: ReadonlySet<Expression>;
 
   compile(expression: Expression, resultType?: Type): TExpr {
     this.compilationBudget.spend();
@@ -2446,7 +2445,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   // code-gauge-allow functionNcss -- The result location and element coercion depend on the same initializer shape.
   protected arrayInit(expression: ExpressionOf<'arrayInit'>, resultType: Type | undefined): TExpr {
     const type = this.positionalInitializerType(expression, resultType);
-    const deferCoercion = this.aggregateCoercionOperands?.has(expression);
+    const deferCoercion = !this.orderedInitializers?.has(expression);
     if (type?.kind === 'array') {
       const array = type;
       if (deferCoercion)

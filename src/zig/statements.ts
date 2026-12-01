@@ -234,18 +234,36 @@ export abstract class StatementCompiler extends CallCompiler {
     return this.checkNativeArgument(expression, value);
   }
 
-  protected compileExplicitCoercion(expression: Expression, type: Type): TExpr {
-    const target = unwrapResult(type);
-    if (target.kind !== 'array' && target.kind !== 'struct' && target.kind !== 'union')
-      return this.compileValueOperand(expression, type);
-    const previous = this.aggregateCoercionOperands;
-    const operands = new Set(previous);
-    collectAggregateOperands(expression, operands, () => this.spendCompilation());
-    this.aggregateCoercionOperands = operands;
+  protected override compileDeclValue(
+    value: Expression,
+    declared: Type | undefined,
+    name: string,
+    owner?: string
+  ): TExpr {
+    const compile = (): TExpr => super.compileDeclValue(value, declared, name, owner);
+    return this.withInitializerContext(value, declared, compile);
+  }
+
+  private compileInitializer(value: Expression, type: Type): TExpr {
+    return this.withInitializerContext(value, type, () => this.compileValueOperand(value, type));
+  }
+
+  private withInitializerContext(value: Expression, type: Type | undefined, compile: () => TExpr): TExpr {
+    const target = type && unwrapResult(type);
+    if (target?.kind !== 'array' && target?.kind !== 'struct' && target?.kind !== 'union') return compile();
+    return this.withOrderedInitializers(value, false, compile);
+  }
+
+  private withOrderedInitializers(value: Expression, discard: boolean, compile: () => TExpr): TExpr {
+    const operands = new Set<Expression>();
+    collectOrderedInitializers(value, operands, () => this.spendCompilation(), discard);
+    if (operands.size === 0) return compile();
+    const previous = this.orderedInitializers;
+    this.orderedInitializers = new Set([...(previous ?? []), ...operands]);
     try {
-      return this.compileValueOperand(expression, type);
+      return compile();
     } finally {
-      this.aggregateCoercionOperands = previous;
+      this.orderedInitializers = previous;
     }
   }
 
@@ -1353,8 +1371,9 @@ export abstract class StatementCompiler extends CallCompiler {
     const [target] = expression.targets;
     if (target.kind === 'identifier' && isDiscardName(target)) {
       const discarded = unwrapParens(expression.value);
-      const value =
-        discarded.kind === 'catch' ? this.compileCatch(discarded, undefined, true) : this.compile(expression.value);
+      const value = this.withOrderedInitializers(discarded, true, () =>
+        discarded.kind === 'catch' ? this.compileCatch(discarded, undefined, true) : this.compile(expression.value)
+      );
       this.rejectDiscardedError(value.type, expression.value);
       // Zig does not load a variable that `_ = x;` discards, which a comptime block may name though x is a runtime one.
       const evaluate = discarded.kind === 'identifier' ? () => {} : value.eval;
@@ -1382,7 +1401,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (expression.operator === '=') {
       const anonymous = this.anonymousInitAssignment(expression.value, type, place);
       if (anonymous) return { exec: this.storeStep(anonymous.store, owner, span, row), noreturn: anonymous.noreturn };
-      const value = this.compileValueOperand(expression.value, type);
+      const value = this.compileInitializer(expression.value, type);
       this.refuseComptimeVarReference(value, expression.value);
       const evaluate = value.eval;
       const onlyCalls = isObjectCreation(expression.value);
@@ -1460,7 +1479,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const { value } = expression;
     const { result: stored, conditionalExit } = this.collectOperandExits(() =>
       expression.operator === '='
-        ? this.compileValueOperand(value, type)
+        ? this.compileInitializer(value, type)
         : this.compoundValue(
             known(type, copyForStorage(pointer.load()), expression.targets[0]),
             expression.operator.slice(0, -1),
@@ -1990,7 +2009,7 @@ export abstract class StatementCompiler extends CallCompiler {
   private slotStore(value: Expression, type: Type, unionPayload: boolean): ResultStore {
     return (
       this.resultLocationStore(value, type, unionPayload) ??
-      this.valueStore(type, this.compileValueOperand(value, type), unionPayload)
+      this.valueStore(type, this.compileInitializer(value, type), unionPayload)
     );
   }
 
@@ -2112,7 +2131,8 @@ export abstract class StatementCompiler extends CallCompiler {
       const defers = this.compileExitDefers(expression, undefined);
       return () => new Jump('return', target, undefined, undefined, defers);
     }
-    const operand = this.compile(expression.value, returnType);
+    const returned = expression.value;
+    const operand = this.withInitializerContext(returned, returnType, () => this.compile(returned, returnType));
     this.recordErrors(operand.type, operand);
     const value = this.coerce(operand, returnType, expression.value);
     this.recordReturnValue(value, expression, inlineCall);
@@ -4698,16 +4718,23 @@ function resultLocationLeaves(expression: Expression, spend: () => void, payload
   return [value];
 }
 
-function collectAggregateOperands(expression: Expression, operands: Set<Expression>, spend: () => void): void {
+function collectOrderedInitializers(
+  expression: Expression,
+  operands: Set<Expression>,
+  spend: () => void,
+  discard: boolean
+): void {
   for (const leaf of resultLocationLeaves(expression, spend)) {
     spend();
     if (leaf.kind === 'comptime' || leaf.kind === 'nosuspend') {
-      collectAggregateOperands(leaf.operand, operands, spend);
-    } else if (leaf.kind === 'arrayInit') {
+      collectOrderedInitializers(leaf.operand, operands, spend, discard);
+    } else if (leaf.kind === 'arrayInit' && (discard || !leaf.type)) {
       operands.add(leaf);
-      for (const element of leaf.elements) collectAggregateOperands(element, operands, spend);
-    } else if (leaf.kind === 'structInit') {
-      for (const field of leaf.fields) collectAggregateOperands(field.value, operands, spend);
+      if (!discard) {
+        for (const element of leaf.elements) collectOrderedInitializers(element, operands, spend, false);
+      }
+    } else if (!discard && leaf.kind === 'structInit' && !leaf.type) {
+      for (const field of leaf.fields) collectOrderedInitializers(field.value, operands, spend, false);
     }
   }
 }
