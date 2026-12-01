@@ -1796,6 +1796,8 @@ export class Shell implements ArithmeticHost {
     // Bash 5.3 collects it in an unnamed file.
     if (mode === 'current') this.fds.set(1, { output: capture.target, type: 'file' });
     const scopeIndex = this.store.pushSubstitutionScope(mode === 'reply');
+    // Its steps show its own scope, as a function's do, with no call of its own to show.
+    this.runtime.frames.push({ callRow: undefined, isAtomic: false, store: this.store, scopeIndex });
     // As in `$(...)`, `set -e` is off inside unless `inherit_errexit` is on, and the caller's setting comes back.
     const errexit = this.options.errexit;
     this.options.errexit = errexit && this.options.inherit_errexit;
@@ -1818,6 +1820,7 @@ export class Shell implements ArithmeticHost {
       const restored = this.setOptionsToRestore;
       if (restored) for (const name of SET_OPTION_NAMES) this.options[name] = restored[name];
       this.setOptionsToRestore = setOptions;
+      this.runtime.frames.pop();
       this.store.popSubstitutionScope(scopeIndex);
       this.restoreDescriptors(saved, changed);
     }
