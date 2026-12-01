@@ -1334,6 +1334,22 @@ fn main() { println!("{}", C::F.unwrap()(3)); }`;
   });
 });
 
+test.each(['Keyed<Key = TYPE>', "for<'a> Fn(&'a i32) -> TYPE"])(
+  'trait constants normalize associated types inside dyn %s',
+  (object) => {
+    const program = `trait Keyed { type Key; }
+trait Config { type Value: 'static; const SOURCE: Option<Box<dyn ${object.replace('TYPE', 'Self::Value')}>>; }
+struct C;
+impl Config for C { type Value = i32; const SOURCE: Option<Box<dyn ${object.replace('TYPE', 'i32')}>> = None; }
+fn main() { println!("{}", C::SOURCE.is_none()); }`;
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\n' });
+    expect(executeProgram('rust', program.replace('type Value = i32;', 'type Value = u8;'))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0326') })],
+    });
+  }
+);
+
 test('instantiates associated constants with concrete impl arguments', () => {
   const program = `use std::mem::size_of;
 struct Wrapper<T>(T);

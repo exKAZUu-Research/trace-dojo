@@ -23,7 +23,7 @@ import { requireSizedSource } from './dynSource';
 import { isIrrefutable, lowerPattern } from './exhaustiveness';
 import { placeType } from './exhaustivePlaces';
 import { checkMethodQualifiers } from './implChecks';
-import { deepNormalize, isPseudo, normalize, Unifier } from './infer';
+import { deepNormalize, isPseudo, normalize, normalizeSignature, Unifier } from './infer';
 import { checkInherentItems } from './inherentItems';
 import { compileError, ItemCollector, lowerType, Module, type Program, resolveImports, type TypeScope } from './items';
 import { intoIterItem, intoIterShape } from './iterTypes';
@@ -363,13 +363,13 @@ export class Checker {
       const subst = implSubst(impl, traitRef, decl, fn);
       const provenStatic = checkMethodTypeOutlives(fn, decl, subst, this.budget);
       this.checkImplMethodGenerics(fn, decl, subst, span, provenStatic);
-      const expected = decl.paramTypes.map((type) => deepNormalize(substitute(type, subst)));
+      const expected = decl.paramTypes.map((type) => normalizeSignature(substitute(type, subst), this.budget));
       for (const [index, param] of expected.entries()) {
-        const written = deepNormalize(fn.paramTypes[index]);
+        const written = normalizeSignature(fn.paramTypes[index], this.budget);
         if (!sameType(param, written)) this.implSignatureMismatch(fn, trait, param, written, span);
       }
-      const result = deepNormalize(substitute(decl.ret, subst));
-      const written = deepNormalize(fn.ret);
+      const result = normalizeSignature(substitute(decl.ret, subst), this.budget);
+      const written = normalizeSignature(fn.ret, this.budget);
       if (!this.compatibleImplResult(result, written)) this.implSignatureMismatch(fn, trait, result, written, span);
     }
   }

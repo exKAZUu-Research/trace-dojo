@@ -1,9 +1,11 @@
+import { type ExecutionBudget, ExecutionLimitError } from '../interpreter/limits';
 import {
   type AdtDef,
   childTypes,
   constValueType,
   intType,
   mapChildren,
+  MAX_TRAIT_DEPTH,
   sameAutoTraits,
   shallow,
   type Type,
@@ -187,6 +189,7 @@ interface PseudoTypes {
 }
 
 let pseudoTypes: PseudoTypes | undefined;
+let projectionDepth = 0;
 
 export function setPseudoTypes(types: PseudoTypes): void {
   pseudoTypes = types;
@@ -200,8 +203,14 @@ export function setPseudoTypes(types: PseudoTypes): void {
 export function normalize(type: Type): Type {
   if (type.kind !== 'adt' || !isPseudo(type.def)) return type;
   if (type.def.builtin === 'Projection') {
-    const projected = pseudoTypes?.projection(type);
-    return projected ? normalize(shallow(projected)) : type;
+    if (projectionDepth >= MAX_TRAIT_DEPTH) throw new ExecutionLimitError('operations');
+    projectionDepth++;
+    try {
+      const projected = pseudoTypes?.projection(type);
+      return projected ? normalize(shallow(projected)) : type;
+    } finally {
+      projectionDepth--;
+    }
   }
   const arg = normalize(shallow(type.args[0]));
   if (type.def.builtin === 'Indexed') return indexed(type, arg);
@@ -273,9 +282,19 @@ export function isPseudo(def: AdtDef): boolean {
 }
 
 export function deepNormalize(type: Type): Type {
+  return normalizeChildren(type, 0);
+}
+
+export function normalizeSignature(type: Type, budget: ExecutionBudget): Type {
+  return normalizeChildren(type, 0, budget);
+}
+
+function normalizeChildren(type: Type, depth: number, signatureBudget?: ExecutionBudget): Type {
+  signatureBudget?.spend();
+  if (signatureBudget && depth >= MAX_TRAIT_DEPTH) throw new ExecutionLimitError('operations');
   const t = normalize(shallow(type));
-  if (t.kind === 'dyn' || (t.kind === 'fn' && t.item)) return t;
-  return mapChildren(t, deepNormalize);
+  if ((t.kind === 'dyn' && !signatureBudget) || (t.kind === 'fn' && t.item)) return t;
+  return mapChildren(t, (child) => normalizeChildren(child, depth + 1, signatureBudget));
 }
 
 function unsafeItem(t: Type & { kind: 'fn' }): boolean {

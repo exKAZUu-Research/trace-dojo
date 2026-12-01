@@ -1,5 +1,5 @@
 import type { ImplItem, Span } from './ast';
-import { deepNormalize } from './infer';
+import { normalizeSignature } from './infer';
 import { compileError, type Module, visibilityScope, visibleFrom } from './items';
 import type { TraitSolver } from './traits';
 import {
@@ -72,6 +72,7 @@ export function checkImplConsts(
     }
   }
   defer(() => {
+    const { budget } = (impl.module as Module).program;
     const subst: Subst = new Map([
       [trait.self, impl.selfType],
       ...trait.params.map((param, index): [TraitDef['self'], Type] => [
@@ -82,8 +83,8 @@ export function checkImplConsts(
     for (const [name, def] of impl.consts) {
       const declared = trait.consts.get(name);
       if (!declared) continue;
-      const expected = deepNormalize(substitute(declared.type, subst));
-      if (!sameType(expected, deepNormalize(def.type))) {
+      const expected = normalizeSignature(substitute(declared.type, subst), budget);
+      if (!sameType(expected, normalizeSignature(def.type, budget))) {
         compileError(
           def.ast.span,
           `定数 ${name} の型が、トレイト ${trait.name} の宣言（${typeToString(expected)}）と違います（E0326）。`
