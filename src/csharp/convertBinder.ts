@@ -396,7 +396,6 @@ export abstract class ConversionBinder extends LookupBinder {
     };
   }
 
-  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   convert(
     expression: BoundExpression,
