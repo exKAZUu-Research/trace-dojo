@@ -426,7 +426,20 @@ export class Deduction {
       if (!args) continue;
       const packName = this.trailingPack(pattern.args);
       const fixed = packName === undefined ? pattern.args : pattern.args.slice(0, -1);
-      if (packName === undefined ? args.length !== fixed.length : args.length < fixed.length) return false;
+      if (args.length < fixed.length) {
+        // The library's containers keep no defaulted arguments, such as `std::set`'s comparator, to deduce from.
+        if (typeof template === 'string')
+          return this.compiler.unsupported(pattern.name.row, `${pattern.name.text} の既定のテンプレート引数の推論`);
+        return false;
+      }
+      // A pattern may leave out defaulted arguments (`std::unique_ptr<T>` for `unique_ptr<int, default_delete<int>>`),
+      // which the instance's parameter types then check in overload resolution.
+      const omitsDefaults =
+        typeof template === 'string' ||
+        (template as ProgramTemplate).parameters
+          .slice(fixed.length)
+          .every((parameter) => parameter.defaultValue !== undefined || parameter.isPack);
+      if (packName === undefined && args.length > fixed.length && !omitsDefaults) return false;
       for (const [index, argPattern] of fixed.entries()) {
         const argument = args[index];
         if (argPattern.kind === 'valueName') {

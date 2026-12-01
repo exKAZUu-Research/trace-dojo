@@ -65,6 +65,7 @@ import {
   TemplateBindings,
   type TemplateParameter,
   templateValue,
+  valueArgument,
 } from './programTemplates';
 import { type CompiledFunction, type Eval, type Exec, type Frame, holdAll, RETURN, type Runtime } from './runtime';
 import { type CaptureLookup, type Entity, FunctionContext, NamespaceInfo } from './scopes';
@@ -113,6 +114,7 @@ import {
   sameParameters,
   sameType,
   type SecondaryBase,
+  SIZE_T,
   sizeOf,
   type Type,
   typeName,
@@ -2786,7 +2788,12 @@ export class Compiler extends CoroutineCompiler {
   /** The template arguments of a class that is an instance of a template, or undefined when it is not one. */
   instanceArguments(cls: ClassInfo, template: object | string | undefined): readonly Type[] | undefined {
     if (template === undefined) return undefined;
-    if (typeof template === 'string') return cls.library?.kind === template ? cls.library.args : undefined;
+    if (typeof template === 'string') {
+      if (cls.library?.kind !== template) return undefined;
+      // `std::array<T, N>` deduces its extent too.
+      const extent = template === 'array' ? cls.library.aggregateArray?.type.length : undefined;
+      return extent === undefined ? cls.library.args : [...cls.library.args, valueArgument(SIZE_T, extent)];
+    }
     return cls.templateOrigin === template ? cls.templateArgs : undefined;
   }
 
