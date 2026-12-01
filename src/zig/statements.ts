@@ -302,7 +302,11 @@ export abstract class StatementCompiler extends CallCompiler {
     } catch (error) {
       if (!(error instanceof Jump)) throw error;
       const target = saved.find((entry) => entry.target.id === error.target)?.target;
-      if (!target && (error.kind !== 'return' || this.fn?.target !== error.target)) throw error;
+      if (!target) {
+        const fn = this.fn;
+        if (error.kind !== 'return' || !fn || fn.target !== error.target) throw error;
+        this.checkComptimeReturn(fn, span);
+      }
       jump = error;
       destination = target;
     } finally {
@@ -2015,8 +2019,7 @@ export abstract class StatementCompiler extends CallCompiler {
 
   private returnMaker(expression: ExpressionOf<'return'>): (frame: Frame) => Jump {
     const fn = this.currentFn(expression);
-    if (this.context.comptimeDepth > 0 && !fn.instance.atCompileTime)
-      this.error(expression, '実行時に呼ばれる関数は、コンパイルのときに実行するブロックの中から return できません。');
+    if (this.context.comptimeDepth > 0) this.checkComptimeReturn(fn, expression);
     const { target, returnType, inlineCall } = fn;
     // A type function names the container it returns after its call, as `main.List(i32)`, under `!` and `?` too.
     const payload = unwrapResult(returnType);
@@ -2063,6 +2066,11 @@ export abstract class StatementCompiler extends CallCompiler {
 
   protected growsErrorSet(set: ErrorSetType): boolean {
     return this.fn?.inferredErrors === set;
+  }
+
+  private checkComptimeReturn(fn: FnContext, span: Span): void {
+    if (!fn.instance.atCompileTime)
+      this.error(span, '実行時に呼ばれる関数は、コンパイルのときに実行するブロックの中から return できません。');
   }
 
   /** Adds the errors a returned value may hold to the function's inferred error set. */
@@ -2915,14 +2923,14 @@ export abstract class StatementCompiler extends CallCompiler {
       const snapshot = binding && this.traceComptimeReference(binding, expression);
       fn.targets.push(target);
       try {
-        const { body, continuation } = this.withScope({ locals, parent: this.scope }, () => {
+        const { body, continuation, advances } = this.withScope({ locals, parent: this.scope }, () => {
           const body = this.loopBody(expression.body, false);
+          const reachesContinuation = !body.noreturn || target.continued;
           const next = expression.continueExpression;
-          const continuation =
-            next && (!body.noreturn || target.continued)
-              ? this.withoutSteps(() => this.statementExpression(next, expression)).exec
-              : undefined;
-          return { body, continuation };
+          if (!next || !reachesContinuation) return { body, continuation: undefined, advances: reachesContinuation };
+          target.continued = false;
+          const continuation = this.withoutSteps(() => this.statementExpression(next, expression));
+          return { body, continuation: continuation.exec, advances: !continuation.noreturn || target.continued };
         });
         iterations.push({
           condition,
@@ -2930,7 +2938,7 @@ export abstract class StatementCompiler extends CallCompiler {
           continuation,
           binding: snapshot && binding ? { ...binding, value: snapshot } : binding,
         });
-        if (body.noreturn && !target.continued) {
+        if (!advances) {
           noreturn = !target.broken;
           break;
         }

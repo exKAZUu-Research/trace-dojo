@@ -1831,8 +1831,10 @@ export abstract class SemaBase implements SemaApi {
     if (a === b) return a;
     if (a.kind === 'undefined') return b;
     if (b.kind === 'undefined') return a;
-    if (a.kind === 'null') return b.kind === 'optional' ? b : optionalOf(b);
-    if (b.kind === 'null') return a.kind === 'optional' ? a : optionalOf(a);
+    if (a.kind === 'null' || b.kind === 'null') {
+      const other = a.kind === 'null' ? b : a;
+      return other.kind === 'optional' || (other.kind === 'pointer' && other.size === 'c') ? other : optionalOf(other);
+    }
     if (a.kind === 'optional' || b.kind === 'optional') {
       const child = this.peerPair(a.kind === 'optional' ? a.child : a, b.kind === 'optional' ? b.child : b, span, all);
       return child ? optionalOf(child) : undefined;

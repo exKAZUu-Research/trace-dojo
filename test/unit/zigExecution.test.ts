@@ -2285,6 +2285,31 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'false true true false' });
 });
 
+test('a C pointer and null keep the C pointer type in either branch order', () => {
+  const source = `const std = @import("std");
+fn show(flag: bool, p: [*c]u8) void {
+    const a = if (flag) p else null;
+    const b = if (flag) null else p;
+    std.debug.print("{} {} {} {}", .{ @TypeOf(a) == [*c]u8, a == null, @TypeOf(b) == [*c]u8, b == null });
+}
+pub fn main() void { show(true, null); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'true true true true' });
+});
+
+test.each(['s', 'x'])('formatting a C pointer requires its zero terminator (%s)', (spec) => {
+  const source = `const std = @import("std");
+fn print(p: [*c]const u8) void { std.debug.print("{${spec}}", .{p}); }
+pub fn main() void {
+    var bytes = [_]u8{ 'o', 'k' };
+    print(&bytes);
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'executed',
+    stderr: '',
+    uncaughtException: 'Segmentation fault',
+  });
+});
+
 test('array view pointers compare by region storage and offset', () => {
   const source = `const std=@import("std");pub fn main()void{var a=[_]u8{1,2,3,4};_= &a;const region=a[1..3];std.debug.print("{} {} {} {}",.{region==a[1..3],region!=a[1..3],region==a[2..4],&a==a[0..4]});}`;
   expect(executeProgram('zig', source)).toMatchObject({
@@ -10758,6 +10783,49 @@ pub fn main() void { _ = E.a; }`;
     kind: 'compileError',
     diagnostics: [{ message: expect.stringContaining('enum') }],
   });
+});
+
+test.each(['volatile', 'allowzero'])('a pointer qualifier may only appear once (%s)', (qualifier) => {
+  const source = `pub fn main() void {
+    var value: u32 = 9;
+    const pointer: *${qualifier} ${qualifier} u32 = &value;
+    _ = pointer.*;
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining(qualifier) }],
+  });
+});
+
+test('a compile-time error return requires a caller executing at compile time', () => {
+  const source = `const std = @import("std");
+fn run() error{Bad}!void {
+    const missing: error{Bad}!u8 = error.Bad;
+    comptime { _ = try missing; }
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('コンパイル') }],
+  });
+  expect(executeProgram('zig', source.replace('run() catch', '(comptime run()) catch'))).toMatchObject({
+    kind: 'executed',
+    stderr: 'Bad',
+    uncaughtException: undefined,
+  });
+});
+
+test('a terminal inline while continuation runs after a reached body continue', () => {
+  const source = `const std = @import("std");
+fn run() error{Done}!void {
+    const done: error{Done}!void = error.Done;
+    inline while (true) : (try done) {
+        std.debug.print("once|", .{});
+        continue;
+    }
+}
+pub fn main() void { run() catch |err| std.debug.print("{s}", .{@errorName(err)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'once|Done' });
 });
 
 test('nested compile-time expressions read ordinary locals from the enclosing evaluation', () => {

@@ -781,6 +781,31 @@ export function optionalPayload(value: Value): Value {
   return value instanceof Some ? value.value : value;
 }
 
+export function scanLength(
+  target: Slots,
+  start: number,
+  stop: Value | undefined,
+  spend: () => void,
+  limit?: number,
+  guard?: Value
+): number {
+  if (start < 0) throw new MemoryFault();
+  const end = limit ?? target.slots.length;
+  let position = start;
+  while (position < end) {
+    const element = target.slots[position];
+    if (
+      (stop !== undefined && scalarValuesEqual(element, stop)) ||
+      (guard !== undefined && scalarValuesEqual(element, guard))
+    )
+      break;
+    spend();
+    position++;
+  }
+  if (limit === undefined && position >= end) throw new MemoryFault();
+  return position - start;
+}
+
 export function scalarValuesEqual(a: Value, b: Value): boolean {
   if (a instanceof BigFloat && b instanceof BigFloat) return compareFloats(a, b) === 0;
   if (a instanceof Pointer && b instanceof Pointer) return a.equals(b);

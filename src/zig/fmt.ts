@@ -24,6 +24,7 @@ import {
   ErrorValue,
   NULL,
   Pointer,
+  scanLength,
   Slice,
   Some,
   type Value,
@@ -839,12 +840,7 @@ export function stringBytes(value: Value, type?: Type): ByteView {
 /** The bytes from a many-item or C pointer up to the value that ends them. */
 function sentinelSlice(pointer: Pointer, end: Value): Slice {
   const { target, index } = pointer;
-  let length = 0;
-  while (index + length < target.slots.length && target.slots[index + length] !== end) {
-    spendMemory();
-    length++;
-  }
-  return new Slice(target, index, length);
+  return new Slice(target, index, scanLength(target, index, end, spendMemory));
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Streams three input bytes per quartet with bounded lazy reads and explicit padding.

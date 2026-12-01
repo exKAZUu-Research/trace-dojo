@@ -1180,18 +1180,22 @@ function pointerParts(node: Node, after: number): PointerQualifiers & { child: E
     const part = children[index];
     switch (part.type) {
       case 'const': {
+        if (qualifiers.isConst) fail(part, 'ポインタの const は1回だけ指定できます。');
         qualifiers.isConst = true;
         break;
       }
       case 'volatile': {
+        if (qualifiers.isVolatile) fail(part, 'ポインタの volatile は1回だけ指定できます。');
         qualifiers.isVolatile = true;
         break;
       }
       case 'allowzero': {
+        if (qualifiers.allowZero) fail(part, 'ポインタの allowzero は1回だけ指定できます。');
         qualifiers.allowZero = true;
         break;
       }
       case 'align': {
+        if (qualifiers.alignment) fail(part, 'ポインタの align は1回だけ指定できます。');
         const close = children.findIndex((each, position) => position > index && each.type === ')');
         const operands = children.slice(index + 1, close).filter((each) => isExpressionNode(each));
         qualifiers.alignment = expression(operands[0]);
@@ -1200,10 +1204,12 @@ function pointerParts(node: Node, after: number): PointerQualifiers & { child: E
         break;
       }
       case 'byte_alignment': {
+        if (qualifiers.alignment) fail(part, 'ポインタの align は1回だけ指定できます。');
         qualifiers.alignment = onlyChild(part);
         break;
       }
       case 'address_space': {
+        if (qualifiers.addressSpace) fail(part, 'ポインタの addrspace は1回だけ指定できます。');
         qualifiers.addressSpace = onlyChild(part);
         break;
       }

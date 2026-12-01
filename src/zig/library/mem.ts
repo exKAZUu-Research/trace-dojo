@@ -6,7 +6,6 @@ import { zeroPhysicalValue } from '../bufferMemory';
 import { enumLookup } from '../enumLookup';
 import { type AnyFloat, BigFloat, compareFloats, floatFromBigInt, minMaxFloat } from '../floats';
 import { sizeOf } from '../layout';
-import { MemoryFault } from '../memoryFault';
 import { isArithmeticType } from '../operands';
 import type { Frame } from '../runtime';
 import {
@@ -47,6 +46,7 @@ import {
   optionalSome,
   type Pointer,
   scalarValuesEqual,
+  scanLength,
   Slice,
   storageByteLocation,
   storageLocation,
@@ -524,17 +524,7 @@ function elementsUntil(
     target = (value as Pointer).target;
     start = (value as Pointer).index;
   }
-  let position = start;
-  const end = limit ?? target.slots.length;
-  const stopsAt = (element: Value): boolean =>
-    (stop !== undefined && scalarValuesEqual(element, stop)) ||
-    (guard !== undefined && scalarValuesEqual(element, guard));
-  while (position < end && !stopsAt(target.slots[position])) {
-    frame.runtime.spend();
-    position++;
-  }
-  if (limit === undefined && position >= target.slots.length) throw new MemoryFault();
-  return { target, start, length: position - start };
+  return { target, start, length: scanLength(target, start, stop, () => frame.runtime.spend(), limit, guard) };
 }
 
 function pointerOperand(sema: SemaApi, operandType: Type, span: Span, name: string): PointerOperand {
