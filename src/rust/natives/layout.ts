@@ -72,10 +72,20 @@ export function checkedSizeOf(type: Type, ctx: NativeContext): number {
   }).size;
 }
 
-export function layoutOf(type: Type, check?: (def?: AdtDef) => void): Layout {
+export function isZeroSized(type: Type, ctx: NativeContext): boolean {
+  const layout = layoutOf(type, (def) => {
+    ctx.runtime.spend();
+    // An explicit discriminant occupies storage even on a single fieldless variant. Its width cannot affect zero size.
+    if (def?.reprAdjustsLayout === 'enumTag') return scalar(1);
+  });
+  return layout.size === 0;
+}
+
+export function layoutOf(type: Type, check?: (def?: AdtDef) => Layout | void): Layout {
   const fieldLayout = (field: Type): Layout => layoutOf(field, check);
   const t = normalize(shallow(type));
-  check?.(t.kind === 'adt' ? t.def : undefined);
+  const known = check?.(t.kind === 'adt' ? t.def : undefined);
+  if (known) return known;
   switch (t.kind) {
     case 'int': {
       return scalar(intBytes(t.name));
@@ -96,8 +106,9 @@ export function layoutOf(type: Type, check?: (def?: AdtDef) => void): Layout {
       return t.item ? { size: 0, align: 1 } : POINTER;
     }
     case 'closure': {
-      const captures = t.closure.captures ?? [];
-      return structLayout(captures.map(({ type, mode }) => (mode === 'value' ? fieldLayout(type) : pointerTo(type))));
+      return structLayout(
+        (t.closure.captures ?? []).map(({ type, mode }) => (mode === 'value' ? fieldLayout(type) : pointerTo(type)))
+      );
     }
     case 'array': {
       const elem = fieldLayout(t.elem);

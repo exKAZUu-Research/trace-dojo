@@ -12,10 +12,11 @@ export function reprFlags(
   kind: AdtDef['kind']
 ): Pick<AdtDef, 'isReprC' | 'isReprTransparent' | 'reprAdjustsLayout'> {
   const tagged = kind === 'enum' && hints?.some((hint) => hint === 'C' || /^[iu](?:8|16|32|64|128|size)$/.test(hint));
+  const alignment = hints?.some((hint) => hint === 'packed' || hint === 'align');
   return {
     isReprC: kind === 'struct' ? hints?.includes('C') : undefined,
     isReprTransparent: hints?.includes('transparent'),
-    reprAdjustsLayout: tagged || hints?.some((hint) => hint === 'packed' || hint === 'align'),
+    reprAdjustsLayout: tagged ? 'enumTag' : alignment ? 'alignment' : undefined,
   };
 }
 

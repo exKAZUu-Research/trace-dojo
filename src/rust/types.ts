@@ -251,7 +251,7 @@ export interface AdtDef {
   /** A struct or single-variant enum with `#[repr(transparent)]`. */
   isReprTransparent?: boolean;
   /** A `#[repr]` that changes the layout in a way this environment does not compute (`packed`, an enum's `i16`). */
-  reprAdjustsLayout?: boolean;
+  reprAdjustsLayout?: 'enumTag' | 'alignment';
   projection?: { trait: TraitDef; name: string };
 }
 
