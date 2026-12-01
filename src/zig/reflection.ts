@@ -136,9 +136,14 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
   }
 
   private builtinCompileLog(expression: ExpressionOf<'builtinCall'>): TExpr {
-    const { args } = expression;
-    const parts = args.map((arg) => this.logText(this.compile(arg)));
-    return this.error(expression, `@compileLog が残っています（出力: ${parts.join(', ')}）。`);
+    const args = expression.args.map((arg) => this.compile(arg));
+    const report = (values: TExpr[]): never =>
+      this.error(
+        expression,
+        `@compileLog が残っています（出力: ${values.map((value) => this.logText(value)).join(', ')}）。`
+      );
+    if (!this.runsAtCompileTime(expression)) return report(args);
+    return runtime(VOID, (frame) => report(args.map((arg) => known(arg.type, arg.eval(frame), arg.span))), expression);
   }
 
   private builtinSetEvalBranchQuota(expression: ExpressionOf<'builtinCall'>): TExpr {
