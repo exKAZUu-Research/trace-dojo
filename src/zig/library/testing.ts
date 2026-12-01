@@ -5,7 +5,7 @@ import { activeUnionIndex, unionTagValue } from '../bufferMemory';
 import { type AnyFloat } from '../floats';
 import { checkFormat, FormatError, type FormatOutput, type Options, printValue } from '../fmt';
 import type { Frame } from '../runtime';
-import { type NativeCall, runtime, type SemaApi, type TExpr } from '../semaBase';
+import { type NativeCall, runtime, type SemaApi, staticResultOf, type TExpr } from '../semaBase';
 import {
   ANYERROR,
   BOOL,
@@ -19,7 +19,16 @@ import {
   VOID,
 } from '../types';
 import { unavailableMessage } from '../unavailable';
-import { ErrorValue, NULL, Pointer, type Slice, type Value, type ZStruct, type ZUnion } from '../values';
+import {
+  ErrorValue,
+  NULL,
+  Pointer,
+  scalarValuesEqual,
+  type Slice,
+  type Value,
+  type ZStruct,
+  type ZUnion,
+} from '../values';
 import { approximatelyEqual } from './math';
 import { expectArgs, fnMember, type Member, nativeStruct } from './native';
 import { typeInfo } from './print';
@@ -55,6 +64,12 @@ const MEMBERS: Record<string, () => Member> = {
   expectEqual: fnMember('std.testing.expectEqual', (sema, call) => {
     const [expectedArg, actualArg] = expectArgs(sema, call, 2, 'std.testing.expectEqual');
     const [expected, actual] = peerOperands(sema, [expectedArg, actualArg], call.span);
+    if (expected.type.kind === 'fn') {
+      const left = staticResultOf(expected);
+      const right = staticResultOf(actual);
+      if (left && right && !scalarValuesEqual(left.value, right.value))
+        checkFormatOf(sema, 'any', expected.type, call.span);
+    }
     const check = equalityCheck(sema, expected.type, call.span);
     return failing(call.span, ['TestExpectedEqual'], [expected, actual], ([e, a], frame) => check(e, a, frame));
   }),
@@ -188,6 +203,12 @@ function equalityCheck(sema: SemaApi, type: Type, span: Span): Check {
     case 'enum':
     case 'error_set': {
       return differ('any');
+    }
+    case 'fn': {
+      return (e, a) =>
+        scalarValuesEqual(e, a)
+          ? undefined
+          : { text: utf8('expected the same function body\n'), error: 'TestExpectedEqual' };
     }
     case 'pointer': {
       return type.size === 'slice' ? sliceIdentityCheck(sema, type, span) : differ('*');
