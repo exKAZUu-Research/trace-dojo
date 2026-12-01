@@ -141,7 +141,7 @@ function exactShapeKey(t: Type, child: (type: Type) => string): string {
       return JSON.stringify([shape, t.lifetime]);
     }
     case 'fn': {
-      return JSON.stringify([shape, t.isUnsafe ?? false, t.boundLifetimes]);
+      return JSON.stringify([shape, t.boundLifetimes]);
     }
     case 'dyn': {
       return JSON.stringify([

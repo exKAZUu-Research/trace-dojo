@@ -1,6 +1,16 @@
 import { deepNormalize } from './infer';
 import type { Frame } from './runtime';
-import { hasParams, resolve, shallow, type Subst, substitute, type TraitRef, type Type, type TypeParam } from './types';
+import {
+  hasParams,
+  isUnsafeFn,
+  resolve,
+  shallow,
+  type Subst,
+  substitute,
+  type TraitRef,
+  type Type,
+  type TypeParam,
+} from './types';
 
 /** A type that the compiler resolved, which the running frame completes when it mentions type parameters. */
 export type RuntimeType = (frame: Frame) => Type;
@@ -62,7 +72,8 @@ export function typeShapeKey(type: Type, child: (type: Type) => string): string 
       return `dyn ${concreteTraitKey(t.trait, child)}`;
     }
     case 'fn': {
-      return (t.item ? `item${typeIdentity(t.item)}:` : '') + signatureKey(t, child);
+      const item = t.item ? `item${typeIdentity(t.item)}:` : '';
+      return item + (isUnsafeFn(t) ? 'unsafe ' : '') + signatureKey(t, child);
     }
     case 'closure': {
       return `closure${t.closure.id}`;
@@ -138,7 +149,7 @@ export function matchConcrete(
     }
     case 'fn': {
       const other = c as typeof p;
-      return p.item === other.item && matchSignature(p, other, match);
+      return p.item === other.item && isUnsafeFn(p) === isUnsafeFn(other) && matchSignature(p, other, match);
     }
     case 'closure': {
       return p.closure.id === (c as typeof p).closure.id;
