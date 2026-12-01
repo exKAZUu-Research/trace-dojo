@@ -208,11 +208,10 @@ export class AttributeReader {
    */
   read(nodes: Node[], on: 'item' | 'variant' | 'other' = 'other'): Attributes | undefined {
     const attrs: Attributes = { derives: [] };
-    // rustc removes what a `#[cfg]` leaves out before it reads the other attributes, wherever they stand.
-    const [cfgs, others] = partition(nodes, (node) => attributeName(node) === 'cfg');
-    if (!cfgs.every((node) => this.apply(node, attrs))) return undefined;
-    for (const node of others) {
-      if (isComment(node)) continue;
+    if (nodes.length === 0) return attrs;
+    const active = this.activeAttributes(nodes, attrs);
+    if (!active) return undefined;
+    for (const node of active) {
       if (!this.apply(node, attrs)) return undefined;
       if (on !== 'item' && attrs.derives.length > 0) {
         syntaxError(this.span(node), '#[derive] は、構造体と列挙型にだけ付けられます。');
@@ -226,18 +225,39 @@ export class AttributeReader {
     return attrs;
   }
 
+  private activeAttributes(nodes: Node[], attrs: Attributes): Node[] | undefined {
+    const [cfgs, pending] = partition(nodes, (node) => attributeName(node) === 'cfg');
+    if (!cfgs.every((node) => this.apply(node, attrs))) return undefined;
+    pending.reverse();
+    const active: Node[] = [];
+    while (pending.length > 0) {
+      const node = pending.pop()!;
+      if (isComment(node)) continue;
+      const name = attributeName(node);
+      if (name === 'cfg_attr') {
+        for (const child of this.expandCfgAttr(node).toReversed()) pending.push(child);
+      } else if (name === 'cfg') {
+        if (!this.apply(node, attrs)) return undefined;
+      } else active.push(node);
+    }
+    return active;
+  }
+
   /**
    * Checks an inner attribute (`#![...]`), which applies to the module or block it is in, telling whether that stays
    * (`#![cfg(test)]` removes it).
    */
-  readInner(node: Node, place: 'module' | 'function' | 'block'): boolean {
+  readInner(nodes: Node[], place: 'module' | 'function' | 'block'): boolean {
     // An inner attribute applies to a module or a block, which `#[derive]` and `#[repr]` never fit; `#[inline]` fits a
     // function's own body only.
     this.inner = true;
     try {
-      const attrs = this.read([node], 'other');
+      const attrs = this.read(nodes, 'other');
       if (attrs?.isInline && place !== 'function')
-        syntaxError(this.span(node), '#[inline] は、関数にだけ付けられます。');
+        syntaxError(
+          this.span(nodes.find((node) => attributeName(node) === 'inline') ?? nodes[0]),
+          '#[inline] は、関数にだけ付けられます。'
+        );
       return attrs !== undefined;
     } finally {
       this.inner = false;
@@ -271,9 +291,6 @@ export class AttributeReader {
       case 'cfg': {
         if (!args) syntaxError(span, '#[cfg] には条件を書いてください（#[cfg(test)] など）。');
         return this.condition(cfgTokens(args), span);
-      }
-      case 'cfg_attr': {
-        return this.cfgAttr(args, attrs, span);
       }
       case 'test': {
         // A program built without `--test` leaves out its tests.
@@ -339,22 +356,23 @@ export class AttributeReader {
     }
   }
 
-  private cfgAttr(args: Node | null, attrs: Attributes, span: Span): boolean {
+  private expandCfgAttr(node: Node): Node[] {
+    const attribute = node.namedChildren.find((child) => child.type === 'attribute')!;
+    const args = attribute.childForFieldName('arguments');
+    const span = this.span(node);
+    checkedAttributePath(node, attribute, args);
     const tokens = args ? cfgTokens(args) : [];
     const comma = topLevelComma(tokens);
     if (comma === -1) syntaxError(span, '#[cfg_attr] には、条件と属性を書いてください。');
-    if (!this.condition(tokens.slice(0, comma), span)) return true;
+    if (!this.condition(tokens.slice(0, comma), span)) return [];
     // Each attribute after the condition applies, as its own `#[...]` (`#[cfg_attr(test, derive(Debug), allow(x))]`).
-    for (const part of splitTopLevel(tokens.slice(comma + 1))) {
+    return splitTopLevel(tokens.slice(comma + 1)).flatMap((part) => {
       const text = args!.text.slice(
         part[0].startIndex - args!.startIndex,
         (part.at(-1) as Node).endIndex - args!.startIndex
       );
-      for (const attribute of this.reparseAttributes(`#[${text}]`)) {
-        if (!this.apply(attribute, attrs)) return false;
-      }
-    }
-    return true;
+      return this.reparseAttributes(`#[${text}]`);
+    });
   }
 
   cfgMacro(tree: Node, span: Span): boolean {

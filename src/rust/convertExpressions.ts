@@ -137,15 +137,15 @@ export abstract class ExpressionConverter extends MacroConverter {
   // code-gauge-allow functionCognitiveComplexity -- Skips comments and attributes as rustc does.
   private blockChildren(node: Node): Node[] {
     const children: Node[] = [];
-    rejectLateInnerAttributes(node.namedChildren);
-    for (const child of node.namedChildren) {
-      if (isComment(child)) continue;
-      if (child.type === 'inner_attribute_item') {
-        this.checkInnerAttributePlace(node, child);
-        // An inner `#![cfg(..)]` that does not hold removes what the block holds.
-        if (!this.attributes.readInner(child, node.parent?.type === 'function_item' ? 'function' : 'block')) return [];
-        continue;
-      }
+    const named = node.namedChildren;
+    rejectLateInnerAttributes(named);
+    const inner = named.filter((child) => child.type === 'inner_attribute_item');
+    if (inner.length > 0) {
+      this.checkInnerAttributePlace(node, inner[0]);
+      if (!this.attributes.readInner(inner, node.parent?.type === 'function_item' ? 'function' : 'block')) return [];
+    }
+    for (const child of named) {
+      if (isComment(child) || child.type === 'inner_attribute_item') continue;
       if (child.type === 'attribute_item')
         syntaxError(this.span(child), '属性の後には、それを付ける文を書いてください。');
       if (child.type !== 'attributed_declaration' && child.type !== 'attributed_expression') {
@@ -898,14 +898,9 @@ export abstract class ExpressionConverter extends MacroConverter {
    */
   private closureParams(list: Node): { pattern: Pattern; type: TypeAst | undefined; span: Span }[] {
     const params: { pattern: Pattern; type: TypeAst | undefined; span: Span }[] = [];
-    let removed = false;
-    for (const child of list.children) {
-      if (isComment(child) || (!child.isNamed && child.type !== '_')) continue;
-      if (child.type === 'attribute_item') {
-        removed ||= !this.attributes.read([child]);
-      } else if (removed) {
-        removed = false;
-      } else if (child.type === 'parameter') {
+    const children = list.children.filter((child) => child.isNamed || child.type === '_');
+    for (const { node: child } of this.withAttributes(children)) {
+      if (child.type === 'parameter') {
         const pattern = this.withOuterMut(child, this.pattern(this.field(child, 'pattern')), this.span(child));
         params.push({ pattern, type: this.type(this.field(child, 'type')), span: this.span(child) });
       } else {

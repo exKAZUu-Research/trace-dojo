@@ -143,7 +143,7 @@ export class Converter extends ExpressionConverter {
         return syntaxError(span, '属性の後には、それを付ける項目を書いてください。');
       }
       case 'inner_attribute_item': {
-        this.attributes.readInner(node, 'module');
+        this.attributes.readInner([node], 'module');
         return undefined;
       }
       case 'empty_statement': {
@@ -197,7 +197,7 @@ export class Converter extends ExpressionConverter {
   /** Whether the inner attributes of a module, a function's body or the file keep it (`#![cfg(test)]` removes it). */
   private innerCfgHolds(body: Node | null, place: 'module' | 'function'): boolean {
     const inner = body?.namedChildren.filter((child) => child.type === 'inner_attribute_item') ?? [];
-    return inner.every((child) => this.attributes.readInner(child, place));
+    return this.attributes.readInner(inner, place);
   }
 
   private attributed(node: Node): Item | undefined {

@@ -9307,6 +9307,23 @@ fn main() { println!("{} {} {}", a(&1), b(&2), c(&3)); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 2 3\n' });
 });
 
+test('cfg_attr can exclude an item before its other attributes are validated', () => {
+  const program = `#[path = "release.rs"]
+#[cfg_attr(debug_assertions, cfg(any()))]
+mod release;
+#[cfg_attr(all(), path = "missing.rs", cfg_attr(all(), cfg(any())))]
+mod another;
+#[cfg_attr(any(), cfg(any()))]
+fn active() -> i32 { 7 }
+fn main() { println!("{}", active()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7\n' });
+  const retained = program.replace('cfg_attr(debug_assertions, cfg(any()))', 'cfg_attr(any(), cfg(any()))');
+  expect(executeProgram('rust', retained)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('#[path]') })],
+  });
+});
+
 test('a root module can publicly re-export a macro for imports and qualified calls', () => {
   const program = `mod n { use crate::m::alias; pub fn f() -> i32 { alias!() } }
 mod m { pub use crate::show as alias; }
