@@ -118,7 +118,11 @@ function parseTimeSpan(input: string, culture: Culture): bigint | Failure {
   const [days, hours, minutes, seconds, fraction] = shape.map((index) =>
     index === undefined ? '' : found.numbers[index]
   );
-  return ticksOfComponents(isNegative, days, hours, minutes, seconds, fraction);
+  const ticks = ticksOfComponents(isNegative, days, hours, minutes, seconds, fraction);
+  // .NET reads `a:b:c` as days, hours, and minutes when it is out of range as hours, minutes, and seconds.
+  if (found.shape === '::' && typeof ticks !== 'bigint')
+    return ticksOfComponents(isNegative, hours, minutes, seconds, '', '');
+  return ticks;
 }
 
 function trimmed(text: string): string {
