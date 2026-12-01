@@ -2,6 +2,7 @@ import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import { deepNormalize } from './infer';
 import type { Frame } from './runtime';
 import {
+  constValueType,
   hasParams,
   isUnsafeFn,
   resolve,
@@ -171,8 +172,7 @@ export function matchConcrete(
       return matchTypeList(p.elems, (c as typeof p).elems, match);
     }
     case 'array': {
-      const other = c as typeof p;
-      return p.len === other.len && matchConcrete(p.elem, other.elem, params, subst);
+      return matchArray(p, c as typeof p, match);
     }
     case 'slice': {
       return matchConcrete(p.elem, (c as typeof p).elem, params, subst);
@@ -203,6 +203,18 @@ export function matchConcrete(
       return true;
     }
   }
+}
+
+function matchArray(
+  a: Type & { kind: 'array' },
+  b: Type & { kind: 'array' },
+  match: (a: Type, b: Type) => boolean
+): boolean {
+  const lengthMatches =
+    a.lenType || b.lenType
+      ? match(a.lenType ?? constValueType(a.len), b.lenType ?? constValueType(b.len))
+      : a.len === b.len;
+  return lengthMatches && match(a.elem, b.elem);
 }
 
 function matchTraitRef(a: TraitRef, b: TraitRef, match: (a: Type, b: Type) => boolean): boolean {
