@@ -134,14 +134,41 @@ class LambdaCaptures implements CaptureLookup {
 
   private readonly implicitCaptures = new Map<string, Capture>();
 
-  /** Captures every variable of the enclosing scopes that a body names, and the enclosing object if there is one. */
-  captureNamed(body: Syntax): void {
-    const visit = (node: Syntax): void => {
-      if (node.type === 'identifier') this.lookup(node.text);
-      for (const child of node.children) visit(child);
+  /**
+   * Captures every variable of the enclosing scopes that a lambda's parameters and body name, except where its own
+   * declarations hide them, and the enclosing object if there is one.
+   */
+  captureNamed(lambda: Syntax): void {
+    const scopes: Set<string>[] = [];
+    const visit = (node: Syntax, parent: Syntax | undefined): void => {
+      if (node.type === 'identifier') {
+        if (!scopes.some((scope) => scope.has(node.text))) this.lookup(node.text);
+        return;
+      }
+      if (node.type === 'lambda_capture_initializer') {
+        visit(fieldOf(node, 'right') as Syntax, node);
+        scopes.at(-1)?.add((fieldOf(node, 'left') as Syntax).text);
+        return;
+      }
+      const opensScope =
+        SCOPE_NODES.has(node.type) || (node.type === 'parameter_list' && parent?.type !== 'lambda_declarator');
+      if (opensScope) scopes.push(new Set());
+      // The range of `for (x : range)` is evaluated before `x` is declared (C++20 [stmt.ranged]).
+      const children =
+        node.type === 'for_range_loop'
+          ? node.children.toSorted((a, b) => rangeOrder(a) - rangeOrder(b))
+          : node.children;
+      for (const child of children) {
+        if (node === lambda && child.field === 'captures') continue;
+        if (child.field === 'declarator' && DECLARING_NODES.has(node.type)) {
+          for (const name of declaredNames(child)) scopes.at(-1)?.add(name);
+        }
+        visit(child, node);
+      }
+      if (opensScope) scopes.pop();
     };
-    visit(body);
-    if (this.enclosingClass && !this.enclosing.isStaticContext && !this.thisCapture) this.thisObject(body.row);
+    visit(lambda, undefined);
+    if (this.enclosingClass && !this.enclosing.isStaticContext && !this.thisCapture) this.thisObject(lambda.row);
   }
 
   /** The enclosing object, which the body's implicit member accesses and `this` use. */
@@ -174,6 +201,39 @@ class LambdaCaptures implements CaptureLookup {
     this.closure.fields.push(field);
     return field;
   }
+}
+
+/** The syntax that opens a block scope, whose declarations hide outer names until it ends. */
+const SCOPE_NODES = new Set([
+  'lambda_expression',
+  'compound_statement',
+  'for_statement',
+  'for_range_loop',
+  'if_statement',
+  'while_statement',
+  'switch_statement',
+  'catch_clause',
+]);
+
+/** The syntax whose `declarator` children declare names. */
+const DECLARING_NODES = new Set([
+  'declaration',
+  'parameter_declaration',
+  'optional_parameter_declaration',
+  'variadic_parameter_declaration',
+  'for_range_loop',
+]);
+
+function rangeOrder(child: Syntax): number {
+  return child.field === 'initializer' || child.field === 'right' ? 0 : 1;
+}
+
+function declaredNames(declarator: Syntax): string[] {
+  if (declarator.type === 'identifier') return [declarator.text];
+  if (declarator.type === 'structured_binding_declarator')
+    return declarator.children.filter((child) => child.type === 'identifier').map((child) => child.text);
+  const inner = fieldOf(declarator, 'declarator');
+  return inner ? declaredNames(inner) : [];
 }
 
 /**
@@ -254,7 +314,7 @@ function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; 
   if (isGeneric) {
     // A generic lambda's call operator is a template, whose instances compile after the closure object's captures
     // are known: a default capture captures every variable of the enclosing scopes the body names.
-    if (defaultCapture) captures.captureNamed(node.children.find((child) => child.field === 'body') as Syntax);
+    if (defaultCapture) captures.captureNamed(node);
     const parameterList = templateList ? templateParameters(templateList) : [];
     compiler.declareGenericLambda(
       closure,

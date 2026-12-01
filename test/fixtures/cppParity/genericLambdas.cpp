@@ -4,6 +4,7 @@
 #include <string>
 auto twice(auto x) { return x + x; }
 void show(const auto& v) { for (const auto& x : v) std::cout << x << ' '; std::cout << '\n'; }
+struct Noisy { int v = 7; Noisy() {} Noisy(const Noisy& o) : v(o.v) { std::cout << "copy "; } };
 struct Printer { void print(auto x) const { std::cout << "<" << x << ">"; } };
 int main() {
   auto add = [](auto a, auto b) { return a + b; };
@@ -21,4 +22,8 @@ int main() {
   std::cout << "\n";
   auto counter = [n = 0](auto step) mutable { n += step; return n; };
   std::cout << counter(2) << counter(3) << "\n";
+  Noisy noisy;
+  auto hidden = [=](auto noisy) { int base = noisy; for (auto v : {1, 2}) base += v; return base; };
+  auto blockLocal = [=](auto i) { { int noisy = i; (void)noisy; } return noisy.v + i; };
+  std::cout << hidden(1) << " " << blockLocal(1) << "\n";
 }
