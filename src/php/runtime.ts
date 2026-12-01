@@ -530,17 +530,14 @@ export class Runtime {
 
   /**
    * Prints an error message that starts with a newline, as the `display_errors` setting asks. A message that no longer
-   * fits in a full output buffer, as after the buffer exhausted the memory limit, goes past the buffers.
+   * fits in the innermost output buffer, as after the buffer exhausted the memory limit, goes past the buffers, since
+   * storing it there would exhaust the limit again while the error is being reported.
    */
   displayError(text: string): void {
     if (this.displayErrors === 'stderr') this.echoError(text.slice(1));
     if (this.displayErrors !== 'stdout') return;
-    try {
-      this.echo(text);
-    } catch (error) {
-      if (!(error instanceof FatalError)) throw error;
-      this.echo(text, false);
-    }
+    const buffer = this.outputBuffers.at(-1);
+    this.echo(text, !buffer || buffer.data.length + text.length <= LIMITS.maxStringLength);
   }
 
   /** The autoloaders `spl_autoload_register` registered, in the order PHP calls them. */
