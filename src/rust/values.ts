@@ -292,7 +292,7 @@ export class IterValue {
 
   fork: (() => IterValue) | undefined;
   ownedItemType?: Type;
-  ownedRest?: () => Value[];
+  takeOwnedRest?: (needsDrop: boolean) => Value[];
   /** An adapter's source and own state, whose iterators (`chain`'s second, `zip`'s other) go when the adapter does. */
   adapterSource?: IterValue;
   adapterState?: object;

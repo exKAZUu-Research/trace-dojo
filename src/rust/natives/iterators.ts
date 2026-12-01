@@ -117,7 +117,10 @@ export function ownedIter(
   );
   const remaining = (): Value[] => items.slice(front, back);
   iter.rest = projection ? () => remaining().map(projection.view) : remaining;
-  iter.ownedRest = remaining;
+  iter.takeOwnedRest = (needsDrop) => {
+    iter.roots.length = 0;
+    return needsDrop ? remaining() : [];
+  };
   iter.ownedItemType = storageType;
   iter.fork = () => {
     allocateCollectionSnapshot(back - front);
@@ -426,7 +429,11 @@ class ScanState extends CellPlace {
   }
 
   attach(iter: IterValue): void {
-    (iter.releases ??= []).push(() => this.ctx.interp.dropper.drop(this.value, this.type));
+    (iter.releases ??= []).push(() => {
+      const owned = this.value;
+      this.value = MOVED;
+      this.ctx.interp.dropper.drop(owned, this.type);
+    });
   }
 }
 
@@ -1429,7 +1436,10 @@ function repeated(ctx: NativeContext, value: Value): IterValue {
   const type = ctx.typeArgs[0];
   const take = (): Next => cloneValue(type, value);
   const iter = new IterValue(take, take, undefined, [value]);
-  iter.ownedRest = () => [value];
+  iter.takeOwnedRest = () => {
+    iter.roots.length = 0;
+    return [value];
+  };
   iter.ownedItemType = type;
   iter.fork = () => repeated(ctx, cloneValue(type, value));
   return described(iter, (show, item) =>
@@ -1449,9 +1459,13 @@ function repeatN(ctx: NativeContext, value: Value, count: bigint): IterValue {
     return result;
   };
   const iter = new IterValue(take, take, () => left);
-  iter.ownedRest = () => (left > 0n ? [original] : []);
+  iter.takeOwnedRest = () => {
+    const pending = original;
+    original = undefined;
+    return [pending];
+  };
   iter.ownedItemType = type;
-  iter.stateRoots = iter.ownedRest;
+  iter.stateRoots = () => [original];
   iter.fork = () => repeatN(ctx, left > 0n ? cloneValue(type, original) : undefined, left);
   return described(iter, (show, item) => {
     const element: DebugPart = (indent, sink) => show(original, item, indent, sink);
@@ -1479,29 +1493,13 @@ function fromFunction(ctx: NativeContext, callback: IteratorCallback, repeat = f
 
 function successors(ctx: NativeContext, start: EnumValue, callback: IteratorCallback): IterValue {
   const next = new CellPlace(start);
-  const iter = new IterValue(
-    () => {
-      const current = next.value as EnumValue;
-      if (current.variant === 0) return DONE;
-      const value = current.fields[0];
-      try {
-        next.value = deref(call(ctx, callback.value, [value])) as EnumValue;
-      } catch (error) {
-        next.value = none(ctx);
-        if (isProgramPanic(error)) {
-          ctx.runtime.noteLeaving(error);
-          ctx.runtime.withRoots([value], () => ctx.interp.dropper.drop(value, ctx.typeArgs[0]));
-        }
-        throw error;
-      }
-      return value;
-    },
-    undefined,
-    undefined,
-    [callback.value, next]
-  );
+  const iter = new IterValue(() => nextSuccessor(ctx, next, callback), undefined, undefined, [callback.value, next]);
   callback.attach(iter);
-  iter.ownedRest = () => (next.value as EnumValue).fields;
+  iter.takeOwnedRest = () => {
+    const pending = next.value as EnumValue;
+    next.value = none(ctx);
+    return pending.fields;
+  };
   iter.ownedItemType = ctx.typeArgs[0];
   iter.fork = () => {
     const current = next.value as EnumValue;
@@ -1522,6 +1520,23 @@ function successors(ctx: NativeContext, start: EnumValue, callback: IteratorCall
       ['next', optionPart(value === undefined ? undefined : (indent, sink) => show(value, item, indent, sink))],
     ]);
   });
+}
+
+function nextSuccessor(ctx: NativeContext, next: CellPlace, callback: IteratorCallback): Next {
+  const current = next.value as EnumValue;
+  if (current.variant === 0) return DONE;
+  const value = current.fields[0];
+  try {
+    next.value = deref(call(ctx, callback.value, [value])) as EnumValue;
+  } catch (error) {
+    next.value = none(ctx);
+    if (isProgramPanic(error)) {
+      ctx.runtime.noteLeaving(error);
+      ctx.runtime.withRoots([value], () => ctx.interp.dropper.drop(value, ctx.typeArgs[0]));
+    }
+    throw error;
+  }
+  return value;
 }
 
 /** An iterator reached through `&mut` (`by_ref`): it advances the iterator, which its owner drops. */

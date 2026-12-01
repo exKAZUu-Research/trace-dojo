@@ -152,35 +152,43 @@ export class Dropper {
    */
   dropRest(iter: IterValue): void {
     if (this.runtime().exiting) return;
-    const { ownedRest, ownedItemType, peeked, peekedType, adapterSource, adapterState } = iter;
+    const { takeOwnedRest, ownedItemType, adapterSource, adapterState } = iter;
     iter.rest = undefined;
-    iter.ownedRest = undefined;
-    iter.peeked = undefined;
+    iter.takeOwnedRest = undefined;
     iter.adapterSource = undefined;
     iter.adapterState = undefined;
     const drops = [
       () => {
-        if (ownedRest && ownedItemType && this.needsDrop(ownedItemType)) {
-          dropEach(ownedRest(), (item) => this.drop(item, ownedItemType));
+        if (takeOwnedRest && ownedItemType) {
+          const remaining = takeOwnedRest(this.needsDrop(ownedItemType));
+          this.dropElements(remaining, ownedItemType);
         }
       },
       () => {
         if (adapterSource) this.dropRest(adapterSource);
       },
-      () => this.dropPeeked(peeked, peekedType),
+      () => this.dropPeeked(iter),
       () =>
         dropEach(Object.values(adapterState ?? {}), (part) => {
           if (part instanceof IterValue) this.dropRest(part);
         }),
       () => releaseIterator(iter),
     ];
-    dropEach(drops, (drop) => drop());
+    try {
+      this.runtime().withRoots([iter], () => dropEach(drops, (drop) => drop()));
+    } finally {
+      iter.roots.length = 0;
+      iter.stateRoots = undefined;
+      iter.peeked = undefined;
+    }
   }
 
-  private dropPeeked(peeked: IterValue['peeked'], type: Type | undefined): void {
-    if (!peeked || !type) return;
-    dropEach(peeked, (item) => {
-      if (item !== DONE) this.drop(item, type);
+  private dropPeeked(iter: IterValue): void {
+    const { peeked, peekedType } = iter;
+    if (!peeked || !peekedType) return;
+    dropEach(peeked.entries(), ([index, item]) => {
+      peeked[index] = DONE;
+      if (item !== DONE) this.drop(item, peekedType);
     });
   }
 
