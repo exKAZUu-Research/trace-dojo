@@ -15,7 +15,10 @@ export function expandPathname(shell: Shell, pattern: string): string[] {
   rejectControlVariable(shell.store.readScalar('GLOBIGNORE'), 'GLOBIGNORE', 'パス名展開');
   rejectControlVariable(shell.store.readScalar('GLOBSORT'), 'GLOBSORT', 'パス名展開の並び順');
   const absolute = pattern.startsWith('/');
-  const parts = pattern.split('/');
+  // Bash reads successive `**` parts as one, so each path they reach is listed once.
+  const parts = pattern
+    .split('/')
+    .filter((part, index, all) => !(shell.options.globstar && part === '**' && all[index - 1] === '**'));
   if (absolute) parts.shift();
   let paths: string[] = [absolute ? '/' : ''];
   for (const [index, part] of parts.entries()) {
