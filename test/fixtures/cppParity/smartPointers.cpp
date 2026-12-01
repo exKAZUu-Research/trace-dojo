@@ -29,6 +29,13 @@ void closeLink(Link* link) {
   std::cout << "close " << link->v << "\n";
   delete link;
 }
+struct CountingDeleter {
+  int calls = 0;
+  void operator()(int* p) {
+    ++calls;
+    delete p;
+  }
+};
 struct Shape {
   virtual ~Shape() = default;
   virtual double area() const = 0;
@@ -110,4 +117,7 @@ int main() {
   std::shared_ptr<int> shared = std::make_shared<int>(1);
   shared = nullptr;
   std::cout << (shared == nullptr) << "\n";
+  CountingDeleter counting;
+  { std::unique_ptr<int, CountingDeleter&> byReference(new int(1), counting); }
+  std::cout << counting.calls << "\n";
 }

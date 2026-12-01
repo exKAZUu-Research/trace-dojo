@@ -58,6 +58,16 @@ public:
   constexpr const D& __deleter() const noexcept { return __d; }
 };
 
+// A reference deleter (a function reference or D&) refers to the deleter it was given, with no default construction.
+template <class D>
+class __deleter_holder<D&, false> {
+  D& __d;
+
+public:
+  constexpr __deleter_holder(D& d) : __d(d) {}
+  constexpr D& __deleter() const noexcept { return __d; }
+};
+
 template <class T, class D = default_delete<T>>
 class unique_ptr : private __deleter_holder<D> {
   T* __ptr = nullptr;
