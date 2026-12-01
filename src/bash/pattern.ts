@@ -545,14 +545,16 @@ function hasActiveStartAtOrBefore(state: Int32Array, count: number, limitStart: 
 function matchesAtom(atom: GlobAtom, ch: string): boolean {
   if (atom.kind === 'any' || atom.kind === 'star') return true;
   if (atom.kind === 'char') return ch === atom.c;
-  const candidates = atom.fold ? [ch, ch.toLowerCase(), ch.toUpperCase()] : [ch];
-  // Bash folds case for the characters and ranges of a bracket expression, comparing characters by their lowercase on
-  // both sides as its `towlower` does, but a class such as `[:upper:]` tests the character itself.
+  // Bash folds case for the characters and ranges of a bracket expression, comparing the character and the range's
+  // ends by their lowercase as its `towlower` does, but a class such as `[:upper:]` tests the character itself.
   const hit = atom.specs.some((spec) => {
-    if (spec.kind === 'char' && atom.fold) return lowerCase(ch) === lowerCase(spec.c);
-    return spec.kind === 'char' || spec.kind === 'range'
-      ? candidates.some((candidate) => matchesSpec(spec, candidate))
-      : matchesSpec(spec, ch);
+    if (!atom.fold || (spec.kind !== 'char' && spec.kind !== 'range')) return matchesSpec(spec, ch);
+    const lower = lowerCase(ch);
+    if (spec.kind === 'char') return lower === lowerCase(spec.c);
+    const code = lower.codePointAt(0) as number;
+    const low = lowerCase(String.fromCodePoint(spec.low)).codePointAt(0) as number;
+    const high = lowerCase(String.fromCodePoint(spec.high)).codePointAt(0) as number;
+    return code >= low && code <= high;
   });
   return hit !== atom.negated;
 }
