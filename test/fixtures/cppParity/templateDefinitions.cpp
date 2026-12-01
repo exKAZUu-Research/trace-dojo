@@ -21,6 +21,7 @@ class Box {
   T value;
 };
 template <class T> T Box<T>::get() const { return value; }
+template <class T> int Box<T>::count = 10;
 template <class T> struct Pair { T first, second; T sum() const { return first + second; } };
 template <class T> struct Traits { static const char* name() { return "other"; } };
 template <> struct Traits<int> { static const char* name() { return "int"; } };
@@ -43,6 +44,8 @@ int main() {
   std::cout << times(2) << " " << times<double, 2>(1.5) << "\n";
   Box<int> b(4);
   b.set(5);
+  Box<int>::count += 2;
+  std::cout << Box<int>::count << " " << Box<double>::count << "\n";
   std::cout << b.get() << " " << b.doubled().get() << "\n";
   Box<std::string> s("hi");
   std::cout << s.get() << s.doubled().get() << "\n";

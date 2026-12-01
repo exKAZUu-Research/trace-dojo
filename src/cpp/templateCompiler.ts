@@ -61,6 +61,14 @@ export function declareTemplate(compiler: Compiler, node: Syntax, owner?: ClassI
         return;
       }
       if (owner || outer.length > 0) return compiler.unsupported(inner.row, 'メンバの変数テンプレート');
+      const declarator = fieldsOf(inner, 'declarator')[0];
+      const nameNode = declarator && declaratorName(declarator);
+      if (nameNode?.type === 'qualified_identifier') {
+        if (fieldOf(nameNode, 'scope')?.type !== 'template_type')
+          return compiler.unsupported(inner.row, `テンプレートでの ${nameNode.text} の定義`);
+        defineTemplateMember(compiler, parameters, [], inner, nameNode);
+        return;
+      }
       declareVariableTemplate(compiler, parameters, inner);
       return;
     }
@@ -265,7 +273,12 @@ function withPlainName(node: Syntax, written: Syntax, plain: Syntax): Syntax {
 /** The name a declarator declares, inside its pointer, reference, and initializer parts. */
 function declaratorName(declarator: Syntax): Syntax | undefined {
   let current: Syntax | undefined = declarator;
-  while (current && current.type !== 'identifier' && current.type !== 'template_function')
+  while (
+    current &&
+    current.type !== 'identifier' &&
+    current.type !== 'template_function' &&
+    current.type !== 'qualified_identifier'
+  )
     current = fieldOf(current, 'declarator') ?? current.children[0];
   return current;
 }
