@@ -282,10 +282,12 @@ export const mapfileBuiltin: Builtin = (shell, args, name) => {
   }
   const callback = callbackWords(options.get('C'));
   const delimiter = delimiterOption(options.get('d'));
-  const lines: string[] = [];
+  // As Bash does, the array is cleared (unless `-O` is given) before any input is read, and each record is assigned
+  // at its index after the callback for it runs, so the callback sees and may change the records before it.
+  if (!shell.assignIndexedArray(arrayName, [], 'mapfile', numbers.origin, options.has('O'))) return 1;
+  let stored = 0;
   let skipped = 0;
-  let lineCount = 1;
-  while (numbers.count === 0 || lines.length < numbers.count) {
+  while (numbers.count === 0 || stored < numbers.count) {
     const line = readRecord(reader, delimiter);
     if (line === undefined) break;
     if (skipped < numbers.skip) {
@@ -293,14 +295,14 @@ export const mapfileBuiltin: Builtin = (shell, args, name) => {
       continue;
     }
     const value = options.has('t') && line.endsWith(delimiter) ? line.slice(0, -delimiter.length) : line;
-    if (callback && lineCount % numbers.quantum === 0) {
-      shell.assignIndexedArray(arrayName, lines, 'mapfile', numbers.origin, options.has('O'));
-      shell.invokeCommand(callback[0], [...callback.slice(1), String(numbers.origin + lines.length), value]);
+    const index = numbers.origin + stored;
+    if (callback && (stored + 1) % numbers.quantum === 0) {
+      shell.invokeCommand(callback[0], [...callback.slice(1), String(index), value]);
     }
-    lines.push(value);
-    lineCount++;
+    if (!shell.assignIndexedArray(arrayName, [value], 'mapfile', index, true)) return 1;
+    stored++;
   }
-  return shell.assignIndexedArray(arrayName, lines, 'mapfile', numbers.origin, options.has('O')) ? 0 : 1;
+  return 0;
 };
 
 function mapfileNumbers(
