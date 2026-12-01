@@ -71,24 +71,19 @@ static string OverloadText(MethodBase method)
 static string TypeText(Type type)
 {
     if (type.IsByRef) type = type.GetElementType()!;
-    if (type.IsPointer)
-    {
-        var element = TypeText(type.GetElementType()!);
-        return element is "*" or "!" ? element : $"{element}*";
-    }
-    if (IsSpan(type))
-    {
-        var element = TypeText(type.GetGenericArguments()[0]);
-        return element is "*" or "!" ? element : $"{element}~";
-    }
+    if (type.IsPointer) return ElementText(type.GetElementType()!, "*");
+    if (IsSpan(type)) return ElementText(type.GetGenericArguments()[0], "~");
     if (type.IsByRefLike || type.IsFunctionPointer) return "!";
     if (type.ContainsGenericParameters || type.IsGenericType) return "*";
-    if (type.IsArray)
-    {
-        var element = TypeText(type.GetElementType()!);
-        return element is "*" or "!" ? element : $"{element}[{new string(',', type.GetArrayRank() - 1)}]";
-    }
+    if (type.IsArray) return ElementText(type.GetElementType()!, $"[{new string(',', type.GetArrayRank() - 1)}]");
     return type.FullName!;
+}
+
+// An element's text with a suffix, or `*` or `!` alone for an element that is one.
+static string ElementText(Type element, string suffix)
+{
+    var text = TypeText(element);
+    return text is "*" or "!" ? text : $"{text}{suffix}";
 }
 
 static bool IsSpan(Type type) =>
