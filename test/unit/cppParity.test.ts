@@ -1912,6 +1912,19 @@ test.each(fs.readdirSync(FIXTURE_DIR).filter((name) => name.endsWith('.cpp')))(
   }
 );
 
+test.each([
+  ['fputc', 'FILE* f = fopen("w.bin", "wb"); fputc(200, f); fclose(f);'],
+  ['an unfinished UTF-8 sequence', String.raw`std::ofstream o("w.txt"); o << "\xE3\x81";`],
+])('rejects writing bytes that are not UTF-8 to a file by %s', (_name, body) => {
+  const program = `#include <cstdio>
+#include <fstream>
+int main() { ${body} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: 'UTF-8 でないバイト列のファイルへの書き込みは、この採点環境では使えません。',
+  });
+});
+
 test('reads standard input through std::cin and the C functions in turn', () => {
   const program = fs.readFileSync(
     path.join(import.meta.dirname, '..', 'fixtures', 'cppInput', 'standardInput.cpp'),

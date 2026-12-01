@@ -137,7 +137,7 @@ export class StreamValue extends Store {
    * when opened and writes it through a separate position, so it may do only one of them.
    */
   private fileDirection: 'read' | 'write' | undefined;
-  private decoder = new TextDecoder();
+  private decoder = fileDecoder();
 
   constructor(
     private readonly kind: StreamKind,
@@ -186,7 +186,7 @@ export class StreamValue extends Store {
       this.state |= IO_STATE.failbit;
       return false;
     }
-    this.file?.write(this.decoder.decode());
+    this.file?.write(decodeFileBytes(() => this.decoder.decode()));
     this.file = undefined;
     this.isOpen = false;
     return true;
@@ -222,7 +222,7 @@ export class StreamValue extends Store {
     source.file = undefined;
     source.isOpen = false;
     source.fileDirection = undefined;
-    source.decoder = new TextDecoder();
+    source.decoder = fileDecoder();
   }
 
   /** A new stream that the move constructor makes from this one. */
@@ -330,7 +330,7 @@ export class StreamValue extends Store {
         return;
       }
       this.useFileFor('write');
-      this.file.write(this.decoder.decode(byteArray(bytes), { stream: true }));
+      this.file.write(decodeFileBytes(() => this.decoder.decode(byteArray(bytes), { stream: true })));
       this.writePosition += bytes.length;
     } else {
       frame.runtime.write(this.target, bytes);
@@ -951,6 +951,24 @@ export class Streams {
         return native('getline', [parameter, stringRef, CHAR], referenceTo(base), readLine, { optional: 1 });
       }),
     ];
+  }
+}
+
+/**
+ * A decoder of the bytes a program writes to a file, which keeps a byte order mark and rejects bytes that are not
+ * UTF-8, since the run's files hold text.
+ */
+function fileDecoder(): TextDecoder {
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+}
+
+function decodeFileBytes(decode: () => string): string {
+  try {
+    return decode();
+  } catch (error) {
+    if (error instanceof TypeError)
+      throw new CppRuntimeError('custom', unsupportedMessage('UTF-8 でないバイト列のファイルへの書き込み'));
+    throw error;
   }
 }
 

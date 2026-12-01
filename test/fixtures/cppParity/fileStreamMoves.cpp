@@ -43,4 +43,10 @@ int main() {
   std::string word;
   in2 >> word;
   std::cout << word << in1.is_open() << "\n";
+  {
+    std::ofstream marked("bom.txt");
+    marked << "\xEF\xBB\xBF" << "a\n" << "\xE3\x81";
+    marked << "\x82\n";
+  }
+  std::cout << slurp("bom.txt").size() << "\n";
 }
