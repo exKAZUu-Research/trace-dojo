@@ -21,11 +21,11 @@ type Stop = number | undefined;
  */
 export function scanFormat(
   frame: Frame,
-  input: string,
+  input: Uint8Array,
   format: string,
   args: readonly unknown[]
 ): { count: number; consumed: number } {
-  const scanner = new Scanner(frame, byteArray(input), byteArray(format), args as VariadicArgument[]);
+  const scanner = new Scanner(frame, input, byteArray(format), args as VariadicArgument[]);
   const count = scanner.scan();
   return { count, consumed: scanner.position };
 }

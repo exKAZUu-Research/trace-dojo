@@ -114,6 +114,7 @@ export class StreamValue extends Store {
   fill = ' ';
   flags: number = FLAGS.skipws | FLAGS.dec;
   private content = new StringValue('');
+  private encoded: { source: string; bytes: Uint8Array } | undefined;
   /** Where reading continues in the buffer. */
   position = 0;
   /** Where writing continues in the buffer, overwriting what is there, as `basic_stringbuf`'s put area does. */
@@ -211,6 +212,13 @@ export class StreamValue extends Store {
 
   get buffer(): string {
     return this.content.bytes;
+  }
+
+  /** The buffer as an array, encoded once per content so that repeated `scanf` calls cost only what they read. */
+  get bufferArray(): Uint8Array {
+    const source = this.buffer;
+    if (this.encoded?.source !== source) this.encoded = { source, bytes: byteArray(source) };
+    return this.encoded.bytes;
   }
 
   /** Starts the stream with the bytes it reads, before the program runs (standard input). */

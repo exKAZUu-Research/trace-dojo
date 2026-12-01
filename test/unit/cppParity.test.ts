@@ -1925,6 +1925,18 @@ test('reads standard input through std::cin and the C functions in turn', () => 
   });
 });
 
+test('reads long standard input with scanf within the time limit', () => {
+  const program = `#include <cstdio>
+int main() {
+  long sum = 0;
+  int x;
+  while (scanf("%d", &x) == 1) sum += x;
+  printf("%ld\\n", sum);
+}`;
+  const execution = executeProgram('cpp', program, { stdin: '12345\n'.repeat(40_000) });
+  expect(execution).toMatchObject({ kind: 'executed', stdout: '493800000\n' });
+});
+
 test('reads and writes the files of the run with fstream and the C file functions', () => {
   const program = `#include <cstdio>
 #include <fstream>

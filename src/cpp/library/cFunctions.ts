@@ -401,8 +401,12 @@ function addInputFunctions(library: Library, add: (fn: FunctionInfo) => void, st
       [CONST_CHAR_PTR, CONST_CHAR_PTR],
       INT,
       ([text, format, ...args], { frame }) =>
-        scanFormat(frame, readCString(text as Ptr, frame.runtime), readCString(format as Ptr, frame.runtime), args)
-          .count,
+        scanFormat(
+          frame,
+          byteArray(readCString(text as Ptr, frame.runtime)),
+          readCString(format as Ptr, frame.runtime),
+          args
+        ).count,
       { isVariadic: true }
     )
   );
@@ -425,7 +429,7 @@ function addInputFunctions(library: Library, add: (fn: FunctionInfo) => void, st
       ([text, format, list], { frame }) =>
         scanFormat(
           frame,
-          readCString(text as Ptr, frame.runtime),
+          byteArray(readCString(text as Ptr, frame.runtime)),
           readCString(format as Ptr, frame.runtime),
           remainingArguments(list as Ptr)
         ).count
@@ -469,7 +473,7 @@ function addInputFunctions(library: Library, add: (fn: FunctionInfo) => void, st
 
 /** Reads what a `scanf` format describes from where a stream's reading continues. */
 function scanFrom(stream: StreamValue, frame: Frame, format: Ptr, args: unknown[]): number {
-  const input = stream.buffer.slice(stream.position);
+  const input = stream.bufferArray.subarray(stream.position);
   const { count, consumed } = scanFormat(frame, input, readCString(format, frame.runtime), args);
   stream.position += consumed;
   if (stream.position >= stream.buffer.length) stream.state |= IO_STATE.eofbit;
