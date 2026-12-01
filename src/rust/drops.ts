@@ -42,7 +42,7 @@ export class Dropper {
   constructor(
     private readonly program: Program,
     private readonly call: Call,
-    private readonly withRoots: Runtime['withRoots'],
+    private readonly runtime: () => Runtime,
     /** The type an `impl Trait` stands for, which is what drops. */
     private readonly reveal: (type: Type) => Type = (type) => type
   ) {
@@ -101,7 +101,7 @@ export class Dropper {
   /** Drops a value of a concrete type: its `Drop` impl first, then its fields, elements, or contents in order. */
   // code-gauge-allow functionCognitiveComplexity -- One case per kind of owning type.
   drop(value: Value, type: Type): void {
-    if (value === MOVED || (value as unknown) === UNASSIGNED || !this.needsDrop(type)) return;
+    if (this.runtime().exiting || value === MOVED || (value as unknown) === UNASSIGNED || !this.needsDrop(type)) return;
     const t = this.concrete(type);
     if (t.kind === 'adt') {
       const impl = this.implFor(t);
@@ -150,6 +150,7 @@ export class Dropper {
    * an adapter drops its source and the iterators its state holds.
    */
   dropRest(iter: IterValue): void {
+    if (this.runtime().exiting) return;
     const { ownedRest, ownedItemType, peeked, peekedType, adapterSource, adapterState } = iter;
     iter.rest = undefined;
     iter.ownedRest = undefined;
@@ -165,12 +166,7 @@ export class Dropper {
       () => {
         if (adapterSource) this.dropRest(adapterSource);
       },
-      () => {
-        if (peeked && peekedType)
-          dropEach(peeked, (item) => {
-            if (item !== DONE) this.drop(item, peekedType);
-          });
-      },
+      () => this.dropPeeked(peeked, peekedType),
       () =>
         dropEach(Object.values(adapterState ?? {}), (part) => {
           if (part instanceof IterValue) this.dropRest(part);
@@ -178,6 +174,13 @@ export class Dropper {
       () => releaseIterator(iter),
     ];
     dropEach(drops, (drop) => drop());
+  }
+
+  private dropPeeked(peeked: IterValue['peeked'], type: Type | undefined): void {
+    if (!peeked || !type) return;
+    dropEach(peeked, (item) => {
+      if (item !== DONE) this.drop(item, type);
+    });
   }
 
   // code-gauge-allow functionNcss -- One case per kind of owning type.
@@ -270,7 +273,7 @@ export class Dropper {
   }
 
   private dropParts(parts: Value[], typeAt: (index: number) => Type): void {
-    this.withRoots(parts, () => {
+    this.runtime().withRoots(parts, () => {
       dropEach(parts.entries(), ([index, part]) => {
         parts[index] = MOVED;
         this.drop(part, typeAt(index));

@@ -101,7 +101,7 @@ export class Interpreter implements CallSupport {
         const frame = this.runtime.frames.at(-1) as Frame;
         return this.callFn(fn, typeArgs, args, undefined, { row: 0, col: 1 }, frame);
       },
-      (values, use) => this.runtime.withRoots(values, use),
+      () => this.runtime,
       (type) => this.revealType(type)
     );
     this.compiler = new Compiler(program, checker, this, tracing);
