@@ -193,7 +193,7 @@ export class Runtime {
     const handle = this.openDescriptor(fd);
     const data = new Uint8Array(bytes);
     if (handle instanceof OutputChannel) handle.writeBytes(data);
-    else if (handle instanceof FileHandle && handle.canWrite) this.writing(() => handle.writeBytes(data));
+    else if (handle instanceof FileHandle && handle.canWrite) this.writing(() => handle.writeUtf8Chunk(data));
     else return false;
     return true;
   }

@@ -78,6 +78,8 @@ export function consumeDeclarationOptionToken(builtin: string, token: string, op
 }
 
 /** Runs a static `declaration` statement directly through per-operand `VariableStore` transactions. */
+// code-gauge-allow functionCognitiveComplexity -- Orders option checks, `local -`, header validation, and operand execution as Bash does.
+// code-gauge-allow functionNcss -- Orders option checks, `local -`, header validation, and operand execution as Bash does.
 export function executeDeclarationCommand(
   shell: Shell,
   builtin: string,
@@ -90,6 +92,17 @@ export function executeDeclarationCommand(
     const prepared = staticOptions
       ? prepareNormalizedDeclaration(builtin, staticOptions, args)
       : prepareRuntimeOptionDeclaration(shell, builtin, args);
+    // `local -` makes the function restore the `set` options when it returns, as Bash does.
+    if (builtin === 'local' && shell.isInFunction && prepared.operandArgs.some(isLoneDash)) {
+      shell.restoreSetOptionsOnReturn();
+      prepared.operandArgs = prepared.operandArgs.filter((arg) => !isLoneDash(arg));
+      if (prepared.operandArgs.length === 0) {
+        withRedirects(() => {
+          shell.store.lastArgument = '-';
+        });
+        return { status: 0, assignsAnswer: false };
+      }
+    }
     const state: DeclarationRunState = {
       status: 0,
       assignsAnswer: false,
@@ -208,6 +221,13 @@ function applyBuiltinImpliedFlags(builtin: string, options: ParsedOptions): void
   }
 }
 
+/** Whether an operand is written as a lone `-`, as `local -` is. */
+function isLoneDash(arg: Word | Assignment | ReadyOperand): boolean {
+  if ('append' in arg) return false;
+  if ('kind' in arg) return arg.kind === 'word' && arg.text === '-';
+  return arg.text === '-';
+}
+
 function hasValidBuiltinContext(shell: Shell, builtin: string, options: ParsedOptions): boolean {
   return (
     options.invalidOption === undefined &&
@@ -324,10 +344,16 @@ function executeCompoundDeclarationOperand(
 ): boolean {
   state.lastArgText = arg.name;
   if (!setsNameref) state.assignsAnswer = true;
+  // A compound value without `-a` or `-A` is assigned as a plain array assignment is: its failure abandons the line,
+  // and its readonly error ends the shell under `set -e`. With them, a failure abandons the line outside a function
+  // and fails the builtin inside one. A local that would shadow a readonly variable fails the builtin either way.
+  const inFunction = shell.isInFunction && builtin !== 'readonly' && builtin !== 'export';
   const failCtx: FailureContext =
-    shell.isInFunction && builtin !== 'readonly' && builtin !== 'export'
-      ? 'declarationLocalCompound'
-      : 'declarationGlobalCompound';
+    !set.has('a') && !set.has('A')
+      ? 'arrayAssignment'
+      : inFunction
+        ? 'declarationLocalCompound'
+        : 'declarationGlobalCompound';
   const committed = withRedirects(() =>
     commitCompoundOperand(shell, {
       builtin,
@@ -441,7 +467,7 @@ function resolveCompoundTargetName(shell: Shell, req: CompoundOperandRequest): s
   }
   const outerRo = req.intent === 'local' ? shell.store.outerReadonlyFailure(targetName) : undefined;
   if (outerRo) {
-    shell.failures.handleStoreFailure(req.context, outerRo, req.builtin);
+    shell.failures.handleStoreFailure('declarationOperand', outerRo, req.builtin);
     return undefined;
   }
   return targetName;
@@ -566,7 +592,13 @@ function executeUnsubscriptedDeclaration(
     append: op.append,
     evalInt: (expr) => shell.evaluateFatalReadonly(expr, false, builtin),
   });
-  if (failure) return shell.failures.handleStoreFailure('declarationOperand', failure, builtin);
+  if (failure) {
+    // `readonly` and `export` assign as a plain assignment does, whose readonly error names no builtin.
+    const assigns = failure.reason === 'readonly' && (builtin === 'readonly' || builtin === 'export');
+    return assigns
+      ? shell.failures.handleStoreFailure('builtinAssignment', failure)
+      : shell.failures.handleStoreFailure('declarationOperand', failure, builtin);
+  }
   if (materializedArray) onMaterialize();
   return true;
 }
