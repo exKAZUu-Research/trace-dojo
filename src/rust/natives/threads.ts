@@ -1,5 +1,5 @@
 import { exactCapacity } from '../capacity';
-import { isProgramPanic, ProcessExit, type Runtime, UnsupportedAtRun } from '../runtime';
+import { isProgramPanic, type Runtime, UnsupportedAtRun } from '../runtime';
 import {
   BorrowGuard,
   CellBox,
@@ -88,9 +88,7 @@ function threadScope(ctx: NativeContext, f: Value): Value {
   try {
     result = call(ctx, f, [scoped]);
   } catch (error) {
-    // The scope waits for its threads when its body panics too, before the panic goes on, but not when the process
-    // exits. The body's unwinding is not theirs, so a lock they let go stays unpoisoned.
-    if (!(error instanceof ProcessExit)) settle();
+    if (isProgramPanic(error)) settle();
     throw error;
   }
   return ctx.runtime.withRoots([result], () => {
