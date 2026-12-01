@@ -190,6 +190,11 @@ export type BoundExpression =
       userCall?: BoundExpression;
       /** Whether a user-defined conversion is lifted, so that a null operand converts to null without the call. */
       isLifted?: boolean;
+      /**
+       * For a tuple value converted element by element with a user-defined conversion among them, each element's
+       * conversion, read as a `compoundOperand`.
+       */
+      elementConversions?: BoundExpression[];
       isChecked?: boolean;
     } & Base)
   | ({ kind: 'assign'; target: BoundLValue; value: BoundExpression } & Base)

@@ -1,7 +1,7 @@
 import type { Expression, Position } from './ast';
 import type { TypeContext } from './binderBase';
 import type { BoundArgument, BoundExpression } from './bound';
-import { type ConversionKind, INTEGRAL_RANGES, isEnum, isNumeric } from './conversions';
+import { type ConversionKind, INTEGRAL_RANGES, isEnum, isNumeric, isValueTuple } from './conversions';
 import { CsDecimal } from './decimal';
 import { type InterpolationSource, interpolationTargetOf } from './interpolatedConversions';
 import { LookupBinder } from './lookup';
@@ -106,7 +106,48 @@ export abstract class ConversionBinder extends LookupBinder {
     if (expression.kind === 'unbound') return undefined;
     if (this.interpolationConvertingTo(expression, target)) return 'interpolatedString';
     const user = this.userConversion(expression, target, false);
-    return user && !('ambiguous' in user) ? 'userDefined' : undefined;
+    if (user && !('ambiguous' in user)) return 'userDefined';
+    return this.tupleElementsConvert(expression.type, target, false, expression.row) ? 'tuple' : undefined;
+  }
+
+  /**
+   * Whether a tuple value converts to a tuple type element by element (C# spec §10.2.13, §10.3.6), each element by any
+   * conversion of its kind, a user-defined one included, which the standard conversions of `conversions.ts` leave out.
+   */
+  private tupleElementsConvert(from: Type, target: Type, isExplicit: boolean, row: number): boolean {
+    if (!isValueTuple(from) || !isValueTuple(target) || from.args.length !== target.args.length) return false;
+    return from.args.every((element, index) => {
+      const operand: BoundExpression = { kind: 'compoundOperand', type: element, row };
+      const to = target.args[index];
+      if (this.implicitConversionOf(operand, to)) return true;
+      if (!isExplicit) return false;
+      if (this.conversions.explicit(element, to)) return true;
+      const user = this.userConversion(operand, to, true);
+      return (user && !('ambiguous' in user)) || this.tupleElementsConvert(element, to, true, row);
+    });
+  }
+
+  /** A tuple value converted element by element, as {@link tupleElementsConvert} allows. */
+  private convertTupleElements(
+    expression: BoundExpression,
+    target: NamedType,
+    mode: ConversionMode,
+    row: number
+  ): BoundExpression {
+    const from = expression.type as NamedType;
+    const elementConversions = from.args.map((element, index) =>
+      this.convert({ kind: 'compoundOperand', type: element, row }, target.args[index], row, mode)
+    );
+    return {
+      kind: 'convert',
+      operand: expression,
+      conversion: 'tuple',
+      from,
+      isExplicit: mode === 'explicit',
+      elementConversions,
+      type: target,
+      row,
+    };
   }
 
   /** The standard implicit conversion of an expression to a type (C# spec §10.4.2), if any. */
@@ -353,6 +394,12 @@ export abstract class ConversionBinder extends LookupBinder {
       if (user) return this.applyUserConversion(expression, target, user, mode === 'explicit', row);
     }
     const kind = standard;
+    if (!kind && this.tupleElementsConvert(expression.type, target, mode === 'explicit', row)) {
+      // A tuple literal converts each element itself, as its constants fold or report as theirs.
+      if (expression.kind === 'tuple')
+        return this.applyConversion(expression, target, 'tuple', mode === 'explicit', row);
+      return this.convertTupleElements(expression, target as NamedType, mode, row);
+    }
     if (!kind) {
       this.reportMissingConversion(expression, target, row, mode);
       return {

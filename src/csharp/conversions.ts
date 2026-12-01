@@ -335,7 +335,7 @@ function isImplicitNumeric(from: Type, to: Type): boolean {
   return fromSpecial !== undefined && toSpecial !== undefined && implicitNumeric(fromSpecial, toSpecial);
 }
 
-function isValueTuple(type: Type): type is NamedType {
+export function isValueTuple(type: Type): type is NamedType {
   return type.kind === 'named' && specialOf(type) === 'valueTuple';
 }
 
