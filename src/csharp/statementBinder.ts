@@ -3013,20 +3013,21 @@ function labelsOf(statements: Statement[]): Set<string> {
 function gotosIn(statements: Statement[]): { label: string; position: Position }[] {
   const found: { label: string; position: Position }[] = [];
   const visit = (node: unknown): void => {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      for (const item of node) visit(item);
-      return;
-    }
-    const { kind } = node as { kind?: string };
-    if (kind === 'lambda' || kind === 'localFunction') return;
-    if (kind === 'goto') {
-      const jump = node as Extract<Statement, { kind: 'goto' }>;
-      if (jump.target.kind === 'label') found.push({ label: jump.target.name, position: jump });
-      return;
-    }
-    for (const value of Object.values(node)) visit(value);
+    if (Array.isArray(node)) for (const item of node) visit(item);
+    else if (node && typeof node === 'object') visitNode(node as { kind?: string }, found, visit);
   };
   visit(statements);
   return found;
+}
+
+function visitNode(
+  node: { kind?: string },
+  found: { label: string; position: Position }[],
+  visit: (node: unknown) => void
+): void {
+  if (node.kind === 'lambda' || node.kind === 'localFunction') return;
+  const jump = node as Partial<Extract<Statement, { kind: 'goto' }>>;
+  if (node.kind === 'goto' && jump.target?.kind === 'label')
+    found.push({ label: jump.target.name, position: jump as Position });
+  else if (node.kind !== 'goto') for (const value of Object.values(node)) visit(value);
 }
