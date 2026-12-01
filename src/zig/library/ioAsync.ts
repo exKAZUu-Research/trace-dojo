@@ -7,7 +7,7 @@ import { addMembers, compileArgs, expectArgs, fnMember, type Member, nativeStruc
 
 // Asynchronous calls --------------------------------------------------------------------------------------------------
 
-const futures = new Map<Type, StructType>();
+const futures = new WeakMap<Type, StructType>();
 
 /** `std.Io.Future(T)`, which holds the result of a call that `io.async` ran to its end when it started. */
 export function futureType(result: Type): StructType {
