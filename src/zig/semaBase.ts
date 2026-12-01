@@ -56,12 +56,10 @@ import {
   type Namespace,
   NULL_TYPE,
   optionalOf,
-  pointerOf,
-  pointerTo,
   type PointerType,
+  projectedPointerType,
   sameSentinel,
   Sentinel,
-  sliceOf,
   type StructField,
   type StructType,
   TYPE,
@@ -84,6 +82,7 @@ import {
   markConstantStorage,
   NativeHandle,
   NULL,
+  optionalSome,
   Pointer,
   Slice,
   type Slots,
@@ -105,6 +104,7 @@ export interface Place {
   readonly locate: (frame: Frame) => Pointer;
   readonly compileTimePointer?: Pointer;
   readonly address?: () => TExpr;
+  readonly pointerType?: PointerType;
   /**
    * Whether the value read here is a copy of a `comptime var`'s value where the code stands, whose parts come from the
    * copy while addresses and stores still reach the variable.
@@ -1179,15 +1179,19 @@ export abstract class SemaBase implements SemaApi {
       from.kind === 'pointer' &&
       from.size === 'c' &&
       to.child.kind === 'pointer' &&
+      to.child.size !== 'c' &&
       // Only whether the conversion exists matters, so the value, which may be a known null, is not converted.
       this.tryCoerce({ ...expression, known: false, value: undefined }, to.child, span)
     )
       return { ...expression, type: to, place: undefined };
     const payload = this.tryCoerce(expression, to.child, span);
     if (!payload) return undefined;
-    if (to.child.kind !== 'optional')
-      return { ...payload, type: to, place: undefined, valueFacts: { payload: valueFactsOf(payload) } };
-    return { ...this.derived(payload, to, (value) => new Some(value)), valueFacts: { payload: valueFactsOf(payload) } };
+    const child = to.child;
+    const converted =
+      child.kind === 'optional' || (child.kind === 'pointer' && child.size === 'c')
+        ? this.derived(payload, to, (value) => optionalSome(value, child))
+        : { ...payload, type: to, place: undefined };
+    return { ...converted, valueFacts: { payload: valueFactsOf(payload) } };
   }
 
   private coerceToErrorSet(expression: TExpr, to: ErrorSetType, span: Span): TExpr | undefined {
@@ -1807,12 +1811,23 @@ function peerPointers(a: Extract<Type, { kind: 'pointer' }>, b: Extract<Type, { 
   const leftSentinel = pointerSentinel(a),
     rightSentinel = pointerSentinel(b);
   const sentinel = sameSentinel(leftSentinel, rightSentinel) ? leftSentinel : undefined;
+  const alignment =
+    a.alignment === undefined && b.alignment === undefined
+      ? undefined
+      : Math.min(a.alignment ?? alignOf(a.child), b.alignment ?? alignOf(b.child));
+  const attributes = {
+    isConst,
+    isVolatile: a.isVolatile === true || b.isVolatile === true,
+    allowZero: a.allowZero === true || b.allowZero === true,
+    alignment,
+    sentinel,
+  };
   if (a.size === 'slice' || b.size === 'slice') {
     const elementA = elementOf(a);
     const elementB = elementOf(b);
     if (!elementA || !elementB) return undefined;
     const child = peerMemoryType(elementA, elementB, isConst);
-    return child ? sliceOf(child, isConst, sentinel) : undefined;
+    return child ? projectedPointerType(a, 'slice', child, 0n, attributes) : undefined;
   }
   if (a.size === 'one' && b.size === 'one' && a.child.kind === 'array' && b.child.kind === 'array') {
     const left = a.child,
@@ -1820,24 +1835,14 @@ function peerPointers(a: Extract<Type, { kind: 'pointer' }>, b: Extract<Type, { 
     const child = peerMemoryType(left.child, right.child, isConst);
     if (!child) return undefined;
     return left.length === right.length
-      ? pointerTo(arrayOf(left.length, child, sentinel), isConst)
-      : sliceOf(child, isConst, sentinel);
+      ? projectedPointerType(a, 'one', arrayOf(left.length, child, sentinel), 0n, attributes)
+      : projectedPointerType(a, 'slice', child, 0n, attributes);
   }
   const peer = pointerPeerShape(a, b) ?? pointerPeerShape(b, a);
   if (!peer) return undefined;
   const child = peerMemoryType(peer.from, peer.to, isConst);
   if (!child) return undefined;
-  const alignment =
-    a.alignment === undefined && b.alignment === undefined
-      ? undefined
-      : Math.min(a.alignment ?? alignOf(a.child), b.alignment ?? alignOf(b.child));
-  return pointerOf(peer.size, child, {
-    isConst,
-    isVolatile: a.isVolatile === true || b.isVolatile === true,
-    allowZero: a.allowZero === true || b.allowZero === true,
-    alignment,
-    sentinel,
-  });
+  return projectedPointerType(a, peer.size, child, 0n, attributes);
 }
 
 function pointerPeerShape(

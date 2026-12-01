@@ -61,6 +61,7 @@ export const UNAVAILABLE: ReadonlyMap<string, Unavailable> = new Map<string, Una
   ['@call:alwaysTail', { what: '@call(.always_tail, ...)（CPU やコンパイラに依存する末尾呼び出しの指定）' }],
   ['testing:bitUnion', { what: 'packed union と extern union の std.testing.expectEqual' }],
   ['pointer:differentMemory', { what: '別々のメモリを指すポインタどうしの引き算' }],
+  ['pointer:nullOffset', { what: 'ヌル C ポインタから、0 以外のアドレスを計算する操作' }],
   ['reflection:libraryFn', { what: '標準ライブラリの関数の型の @typeInfo と @typeName' }],
   ['@Vector', { what: 'ベクトル（@Vector）' }],
   ['@reduce', { what: 'ベクトル（@reduce）' }],

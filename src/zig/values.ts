@@ -443,13 +443,15 @@ export class NullValue {
 
 export const NULL = NullValue.instance;
 
-/** A non-null value of an optional whose payload is itself optional, so that `?(?T)` tells its two nulls apart. */
+/** A present optional whose payload can itself be null. */
 export class Some {
   constructor(readonly value: Value) {}
 }
 
 export function optionalSome(value: Value, payload: Type): Value {
-  return payload.kind === 'optional' ? new Some(value) : value;
+  return payload.kind === 'optional' || (value === NULL && payload.kind === 'pointer' && payload.size === 'c')
+    ? new Some(value)
+    : value;
 }
 
 /** A function, as a value of a function type or a function pointer. */

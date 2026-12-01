@@ -2100,6 +2100,36 @@ pub fn main()!void{var b:[2]u8=undefined;var w=std.Io.Writer.fixed(&b);const n=t
   });
 });
 
+test('indexing, pointer arithmetic, and inline captures preserve the alignment of their offsets', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    var data: [2]u8 align(8) = .{ 1, 2 };
+    const array: *allowzero align(8) volatile [2]u8 = &data;
+    std.debug.print("{s}|{s}|{s}\\n", .{
+        @typeName(@TypeOf(array.ptr)), @typeName(@TypeOf(array.ptr + 1)), @typeName(@TypeOf(&array[1])),
+    });
+    inline for (array) |*item| std.debug.print("{s}\\n", .{@typeName(@TypeOf(item))});
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({
+    kind: 'executed',
+    stderr:
+      '[*]allowzero align(8) volatile u8|[*]align(1) volatile u8|*align(1) volatile u8\n' +
+      '*allowzero align(8) volatile u8\n*align(1) volatile u8\n',
+  });
+});
+
+test('an optional C pointer distinguishes a present null pointer from absence', () => {
+  const program = `const std = @import("std");
+noinline fn asOptional(ptr: [*c]u8) ?[*c]u8 { return ptr; }
+pub fn main() void {
+    const ptr: [*c]u8 = null;
+    const value = asOptional(ptr);
+    if (ptr != null) @compileError("unexpected pointer");
+    std.debug.print("{} {}", .{ value == null, if (value) |p| p == null else false });
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'false true' });
+});
+
 test('array view pointers compare by region storage and offset', () => {
   const source = `const std=@import("std");pub fn main()void{var a=[_]u8{1,2,3,4};_= &a;const region=a[1..3];std.debug.print("{} {} {} {}",.{region==a[1..3],region!=a[1..3],region==a[2..4],&a==a[0..4]});}`;
   expect(executeProgram('zig', source)).toMatchObject({

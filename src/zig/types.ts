@@ -426,11 +426,24 @@ export function pointerOf(size: PointerType['size'], child: Type, attributes: Po
 
 /** The same kind of pointer with other attributes, such as `@constCast`'s result. */
 export function withPointerAttributes(type: PointerType, changes: Partial<PointerAttributes>): PointerType {
-  return pointerOf(type.size, type.child, {
+  return projectedPointerType(type, type.size, type.child, 0n, changes);
+}
+
+export function projectedPointerType(
+  type: PointerType,
+  size: PointerType['size'],
+  child: Type,
+  byteOffset: bigint | { stride: number },
+  changes?: Partial<PointerAttributes>
+): PointerType {
+  const bytes = typeof byteOffset === 'bigint' ? byteOffset : BigInt(byteOffset.stride);
+  const alignment =
+    type.alignment === undefined || bytes === 0n ? type.alignment : Math.min(type.alignment, Number(bytes & -bytes));
+  return pointerOf(size, child, {
     isConst: type.isConst,
     isVolatile: type.isVolatile,
-    allowZero: type.allowZero,
-    alignment: type.alignment,
+    allowZero: (type.allowZero || type.size === 'c') && (typeof byteOffset !== 'bigint' || bytes === 0n),
+    alignment,
     sentinel: type.sentinel,
     ...changes,
   });

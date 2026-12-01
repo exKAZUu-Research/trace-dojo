@@ -45,6 +45,7 @@ import {
   NORETURN,
   pointerOf,
   pointerTo,
+  projectedPointerType,
   type StructField,
   TYPE,
   type Type,
@@ -108,6 +109,7 @@ interface ForOperand {
   element: (value: Value, index: number, frame: Frame) => Value;
   evaluate: TExpr['eval'];
   type: Type;
+  elementTypeAt?: (index: number) => Type;
   staticLength?: bigint;
   elementFact?: { value: Value };
   constantElement?: (index: number) => { value: Value } | undefined;
@@ -2479,7 +2481,6 @@ export abstract class StatementCompiler extends CallCompiler {
     if (readsElement || (byPointer && !unrolled)) this.refuseComptimeVarReference(compiled, span);
     const type = compiled.type;
     let child: Type;
-    let isConst: boolean;
     let viewOf: (value: Value) => { slots: { slots: Value[] }; start: number; length: bigint };
     let evaluate = compiled.eval;
     let staticLength: bigint | undefined;
@@ -2487,7 +2488,6 @@ export abstract class StatementCompiler extends CallCompiler {
       child = type.child;
       staticLength = type.length;
       if (byPointer) this.error(span, '配列を |*x| で受け取るには、for (&arr) |*x| と書いてください。');
-      isConst = true;
       viewOf = (value) => {
         const array = value as ZArray;
         return { slots: array, start: array.offset, length: array.lengthValue };
@@ -2495,7 +2495,6 @@ export abstract class StatementCompiler extends CallCompiler {
     } else if (type.kind === 'pointer' && type.size === 'one' && type.child.kind === 'array') {
       const arrayType = type.child;
       child = arrayType.child;
-      isConst = type.isConst;
       staticLength = arrayType.length;
       viewOf = (value) => {
         const array = arrayPointerView(value as Pointer, arrayType, sizeOf(arrayType.child));
@@ -2503,7 +2502,6 @@ export abstract class StatementCompiler extends CallCompiler {
       };
     } else if (type.kind === 'pointer' && type.size === 'slice') {
       child = type.child;
-      isConst = type.isConst;
       const length = knownLengthOf(compiled);
       const value = staticResultOf(compiled)?.value;
       staticLength = value instanceof Slice ? value.lengthValue : length;
@@ -2525,7 +2523,9 @@ export abstract class StatementCompiler extends CallCompiler {
       const read = evaluate;
       evaluate = (frame) => copyForFrame(frame, read(frame), type);
     }
-    const elementType = byPointer ? pointerTo(child, isConst) : child;
+    const pointerType = byPointer && type.kind === 'pointer' ? type : undefined;
+    const stride = sizeOf(child);
+    const elementType = pointerType ? projectedPointerType(pointerType, 'one', child, { stride }) : child;
     const elementFact =
       byPointer && hasUndefinedMemory(compiled)
         ? {
@@ -2548,6 +2548,10 @@ export abstract class StatementCompiler extends CallCompiler {
     return {
       rootType: type,
       type: elementType,
+      elementTypeAt:
+        pointerType && unrolled
+          ? (index) => projectedPointerType(pointerType, 'one', child, BigInt(index) * BigInt(stride))
+          : undefined,
       elementFact,
       constantElement: knownElements
         ? (index) => elementFact ?? this.constantResult([compiled], ([value]) => readElement(value, index), span)
@@ -2699,10 +2703,11 @@ export abstract class StatementCompiler extends CallCompiler {
     const hasCapture = capture && !isDiscardName(capture);
     const variable = capture?.byPointer ? this.comptimeReferencedVarOf(source) : undefined;
     const elements = Array.from({ length: Number(count) }, (_, index) => {
+      const elementType = plan.elementTypeAt?.(index) ?? plan.type;
       const value = hasCapture ? plan.constantElement?.(index) : undefined;
       return value
-        ? this.comptimeVarReference(known(plan.type, value.value, operand), variable)
-        : runtime(plan.type, (frame) => plan.element(evaluate(frame), index, frame), operand);
+        ? this.comptimeVarReference(known(elementType, value.value, operand), variable)
+        : runtime(elementType, (frame) => plan.element(evaluate(frame), index, frame), operand);
     });
     return { elements, evaluateOperand: source.known ? undefined : plan.evaluate };
   }
