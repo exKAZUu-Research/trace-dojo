@@ -302,7 +302,7 @@ export function formatDate(
   const patterns: Record<string, string | undefined> = { ...INVARIANT_DATE_FORMATS, ...culture.datePatterns };
   const isOffset = 'offset' in zone;
   if (format === 'U') {
-    if (isOffset) throw new PendingException('System.FormatException', 'Input string was not in a correct format.');
+    if (isOffset) throw badFormat();
     // "U" writes the full date and time pattern of the value converted from local time to UTC, which stops at
     // DateTime.MinValue.
     const universal = zone.kind === UTC ? ticks : clampedDateTicks(ticks - localOffsetAt(ticks));
@@ -317,8 +317,7 @@ export function formatDate(
     const month = INVARIANT.abbreviatedMonthNames[parts.month - 1];
     return `${day}, ${pad(parts.day, 2)} ${month} ${pad(parts.year, 4)} ${pad(parts.hour, 2)}:${pad(parts.minute, 2)}:${pad(parts.second, 2)} GMT`;
   }
-  if (pattern === undefined)
-    throw new PendingException('System.FormatException', 'Input string was not in a correct format.');
+  if (pattern === undefined) throw badFormat();
   return customDate(parts, pattern, culture, new MeteredText(budget));
 }
 
@@ -457,12 +456,19 @@ function dateLiteral(
   if (char === ':') return { text: culture.timeSeparator, length: 1 };
   if (char === "'" || char === '"') {
     const end = pattern.indexOf(char, index + 1);
-    const close = end === -1 ? pattern.length : end;
-    return { text: pattern.slice(index + 1, close), length: close - index + 1 };
+    if (end === -1) throw badFormat();
+    return { text: pattern.slice(index + 1, end), length: end - index + 1 };
   }
-  if (char === '\\') return { text: pattern[index + 1] ?? '', length: 2 };
-  // `%` marks the next character as a custom specifier, as in `%d`, which would otherwise be a standard format.
-  if (char === '%') return { text: '', length: 1 };
+  if (char === '\\') {
+    if (index + 1 >= pattern.length) throw badFormat();
+    return { text: pattern[index + 1], length: 2 };
+  }
+  // `%` marks the next character as a custom specifier, as in `%d`, which would otherwise be a standard format; .NET
+  // formats that character alone, so a `%` with none, or with a `%` or `\` that cannot stand alone, is malformed.
+  if (char === '%') {
+    if (index + 1 >= pattern.length || pattern[index + 1] === '%' || pattern[index + 1] === '\\') throw badFormat();
+    return { text: '', length: 1 };
+  }
   return { text: char.repeat(count), length: count };
 }
 
@@ -521,17 +527,18 @@ function customTimeSpan(span: TimeSpanParts, format: string, result: MeteredText
       result.append(field);
       index += count - 1;
     } else if (char === '\\') {
-      result.append(format[index + 1] ?? '');
+      if (index + 1 >= format.length) throw badFormat();
+      result.append(format[index + 1]);
       index++;
-    } else if (char === '%' && index + 1 < format.length) {
+    } else if (char === '%' && index + 1 < format.length && format[index + 1] !== '\\') {
       // `%` marks the next character as a custom specifier, as in `%d`.
     } else if (char === "'") {
       const end = format.indexOf("'", index + 1);
-      if (end === -1) throw new PendingException('System.FormatException', 'Input string was not in a correct format.');
+      if (end === -1) throw badFormat();
       result.read(end - index);
       result.append(format.slice(index + 1, end));
       index = end;
-    } else throw new PendingException('System.FormatException', 'Input string was not in a correct format.');
+    } else throw badFormat();
   }
   return result.toString();
 }
@@ -841,4 +848,8 @@ export function addedMonths(ticks: bigint, months: number, paramName: string): b
     );
   const day = Math.min(parts.day, daysInMonth(year, month));
   return BigInt(daysFromCivil(year, month, day)) * TICKS_PER_DAY + (ticks % TICKS_PER_DAY);
+}
+
+function badFormat(): PendingException {
+  return new PendingException('System.FormatException', 'Input string was not in a correct format.');
 }
