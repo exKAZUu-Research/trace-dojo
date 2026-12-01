@@ -604,13 +604,14 @@ export abstract class StatementCompiler extends CallCompiler {
 
   /** A local that the compiler holds: a constant's known value, or the cell of a `comptime var`. */
   private declareComptimeLocal(
-    declaration: { name: string; quotedName?: boolean },
+    declaration: { name: string; quotedName?: boolean; alignment?: Expression },
     isConst: boolean,
     value: TExpr
   ): void {
     const { name } = declaration;
+    const alignment = declaration.alignment ? alignmentOperand(this, declaration.alignment) : undefined;
     const binding: LocalBinding = isConst
-      ? { kind: 'local', name, slot: -1, type: value.type, isConst: true, known: true, value: value.value }
+      ? { kind: 'local', name, slot: -1, type: value.type, isConst: true, known: true, value: value.value, alignment }
       : {
           kind: 'local',
           name,
@@ -618,6 +619,7 @@ export abstract class StatementCompiler extends CallCompiler {
           type: value.type,
           isConst: false,
           known: false,
+          alignment,
           comptimeCell: { slots: [copyForStorage(value.value)], conditionDepth: this.context.runtimeConditionDepth },
         };
     if (!isDiscardName(declaration)) this.scope.locals?.set(name, binding);

@@ -357,6 +357,7 @@ export abstract class ExpressionCompiler extends SemaBase {
         locate: () => new Pointer(cell, 0),
         compileTimePointer: new Pointer(cell, 0),
         comptimeVar: binding,
+        alignment: binding.alignment,
       };
       // Code that the compiler runs reads the variable when it runs; other code, its value where the code stands.
       if (this.readsComptimeVarLive(binding))
