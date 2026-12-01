@@ -44,7 +44,8 @@ class DropLiveness {
     if (t.kind === 'closure') return valueCaptures(t.closure).some(inner);
     if (t.kind === 'array' && t.len === 0) return false;
     if (t.kind !== 'adt') return childTypes(t).some(inner);
-    if (this.dropImpls.has(t.def)) return true;
+    // An unresolved associated type can own a destructor even if its type arguments only borrow.
+    if (t.def.projection || this.dropImpls.has(t.def)) return true;
     if (t.def.builtin) return GUARDS.has(t.def.builtin) || t.args.some(inner);
     return this.ownsField(t.def, t.args.map(inner), depth + 1);
   }
@@ -92,7 +93,7 @@ export function hasDropGlue(type: Type, dropImpls: ReadonlySet<AdtDef>, visited 
   if (t.kind === 'tuple' || t.kind === 'array') return childTypes(t).some(inner);
   if (t.kind === 'closure') return valueCaptures(t.closure).some(inner);
   if (t.kind !== 'adt') return false;
-  if (OWNING.has(t.def.builtin ?? '') || dropImpls.has(t.def)) return true;
+  if (t.def.projection || OWNING.has(t.def.builtin ?? '') || dropImpls.has(t.def)) return true;
   if (t.args.some(inner)) return true;
   // Only a program's type can hold itself through its fields; std's (`Option<Option<String>>`) are walked each time.
   if (t.def.builtin || visited.has(t.def)) return false;

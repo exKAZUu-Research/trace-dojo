@@ -1319,6 +1319,21 @@ fn main() { println!("{} {:?}", C::DEFAULT, C::MAYBE); }`;
   });
 });
 
+test('trait constants normalize function pointer inputs and outputs', () => {
+  const program = `trait Config { type Value; const F: Option<fn(Self::Value) -> Self::Value>; }
+struct C;
+fn next(x: i32) -> i32 { x + 1 }
+impl Config for C { type Value = i32; const F: Option<fn(i32) -> i32> = Some(next); }
+fn main() { println!("{}", C::F.unwrap()(3)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4\n' });
+  expect(
+    executeProgram('rust', program.replace('fn(i32) -> i32> = Some(next)', 'fn(u8) -> i32> = None'))
+  ).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0326') })],
+  });
+});
+
 test('instantiates associated constants with concrete impl arguments', () => {
   const program = `use std::mem::size_of;
 struct Wrapper<T>(T);

@@ -274,7 +274,7 @@ export function isPseudo(def: AdtDef): boolean {
 
 export function deepNormalize(type: Type): Type {
   const t = normalize(shallow(type));
-  if (t.kind === 'dyn' || t.kind === 'fn') return t;
+  if (t.kind === 'dyn' || (t.kind === 'fn' && t.item)) return t;
   return mapChildren(t, deepNormalize);
 }
 
