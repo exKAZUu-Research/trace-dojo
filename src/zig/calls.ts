@@ -143,7 +143,6 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const operand = this.compile(callee);
     if (operand.type.kind === 'noreturn') return operand;
     const target = inlineMode === 'inline' ? this.stageControlOperand(operand) : operand;
-    if (inlineMode) this.checkCallInlineMode(target, inlineMode, expression);
     const forceInline = inlineMode === 'inline';
     const ref = target.value as unknown;
     const typedInline = ref instanceof FnRef && ref.decl.syntax.inlineMode === 'inline';
@@ -151,6 +150,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
       forceInline || typedInline ? this.collectOperandExits(() => this.compile(tupleSyntax)) : undefined;
     const tuple = tupleResult?.result ?? this.compile(tupleSyntax);
     if (tuple.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [target], tuple);
+    if (inlineMode) this.checkCallInlineMode(target, inlineMode, expression);
     const lower = (callable: TExpr, args: TExpr): TExpr =>
       this.callTupleValue(callable, args, expression, resultType, forceInline);
     if (compileTime) return this.comptimeTupleCall(target, tuple, lower, expression);

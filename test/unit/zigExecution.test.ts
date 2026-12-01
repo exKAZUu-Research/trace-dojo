@@ -10647,6 +10647,8 @@ test.each([
   ['(try callback)(arg());', 'cleanup|Missing'],
   ['@call(.always_inline, try callback, .{arg()});', 'cleanup|Missing'],
   ['@call(.compile_time, try callback, .{arg()});', 'cleanup|Missing'],
+  ['@call(.always_inline, noInline, try args);', 'cleanup|Missing'],
+  ['@call(.never_inline, mustInline, try args);', 'cleanup|Missing'],
   [
     '@call(.auto, callee: { std.debug.print("callee|", .{}); break :callee method; }, try args);',
     'callee|cleanup|Missing',
@@ -10655,6 +10657,8 @@ test.each([
   const source = `const std = @import("std");
 const Receiver = struct { fn method(_: Receiver, _: usize) void {} };
 fn method(_: usize) void {}
+noinline fn noInline(_: usize) void {}
+inline fn mustInline(_: usize) void {}
 fn arg() usize { std.debug.print("arg|", .{}); return 1; }
 fn run() error{Missing}!void {
     const receiver: error{Missing}!Receiver = error.Missing;
