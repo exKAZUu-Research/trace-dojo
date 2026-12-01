@@ -859,6 +859,10 @@ inline constexpr __max_element_fn max_element{};
 
 struct __min_fn {
   template <class T, class C = less, class P = identity>
+  constexpr T operator()(std::initializer_list<T> list, C comp = {}, P proj = {}) const {
+    return *__min_element_fn{}(list, comp, proj);
+  }
+  template <class T, class C = less, class P = identity>
     requires(!requires(T& t) { t.begin(); })
   constexpr const T& operator()(const T& a, const T& b, C comp = {}, P proj = {}) const {
     return std::invoke(comp, std::invoke(proj, b), std::invoke(proj, a)) ? b : a;
@@ -872,6 +876,10 @@ struct __min_fn {
 inline constexpr __min_fn min{};
 
 struct __max_fn {
+  template <class T, class C = less, class P = identity>
+  constexpr T operator()(std::initializer_list<T> list, C comp = {}, P proj = {}) const {
+    return *__max_element_fn{}(list, comp, proj);
+  }
   template <class T, class C = less, class P = identity>
     requires(!requires(T& t) { t.begin(); })
   constexpr const T& operator()(const T& a, const T& b, C comp = {}, P proj = {}) const {
@@ -1110,6 +1118,11 @@ struct __is_sorted_fn {
 inline constexpr __is_sorted_fn is_sorted{};
 
 struct __minmax_fn {
+  template <class T, class C = less, class P = identity>
+  constexpr min_max_result<T> operator()(std::initializer_list<T> list, C comp = {}, P proj = {}) const {
+    using I = decltype(list.begin());
+    return (*this)(__iterator_range<I, I>{list.begin(), list.end()}, comp, proj);
+  }
   template <class T, class C = less, class P = identity>
     requires(!requires(T& t) { t.begin(); })
   constexpr min_max_result<const T&> operator()(const T& a, const T& b, C comp = {}, P proj = {}) const {

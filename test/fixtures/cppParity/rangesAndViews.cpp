@@ -93,4 +93,8 @@ int main() {
   int doubledArray[3] = {};
   std::ranges::transform(sourceArray, sourceArray + 3, doubledArray, [](int v) { return v * 2; });
   std::cout << doubledArray[2] << "\n";
+  int bracedLow = 4, bracedHigh = 9;
+  auto bracedRange = std::ranges::minmax({3, 1, 4, 1, 5});
+  std::cout << std::ranges::max({bracedLow, 5, bracedHigh}) << std::ranges::min({4, 2, 3}, std::ranges::greater{})
+            << std::ranges::max({-7, 3, 5}, {}, [](int v) { return v * v; }) << bracedRange.min << bracedRange.max << "\n";
 }
