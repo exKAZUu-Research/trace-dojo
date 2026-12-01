@@ -11255,13 +11255,21 @@ function runTraitObjectFactory(signature: string): ReturnType<typeof executeProg
 }
 
 test('callable outputs infer trait lifetime arguments from a single input', () => {
-  for (const signature of ['fn(&i32) -> Box<dyn Label>', 'fn(Box<dyn Label>) -> Box<dyn Label>']) {
+  for (const signature of [
+    'fn(&i32) -> Box<dyn Label>',
+    'fn(Box<dyn Label>) -> Box<dyn Label>',
+    "fn((&'static i32, Box<dyn Label<'static>>)) -> Box<dyn Label>",
+  ]) {
     expect(runTraitObjectFactory(signature).kind).toBe('executed');
   }
   for (const signature of [
     'fn() -> Box<dyn Label>',
     'Box<dyn Fn() -> Box<dyn Label>>',
+    'Box<dyn Fn(fn() -> Box<dyn Label>)>',
+    'Box<dyn Fn() -> Box<dyn Fn() -> Box<dyn Label>>>',
     "fn(&i32, &i32) -> Box<dyn Label<'_>>",
+    "fn(&'static i32, &'static i32) -> Box<dyn Label>",
+    'fn((&i32, &i32)) -> Box<dyn Label>',
     "fn(Box<dyn for<'x> Label<'x>>) -> Box<dyn Label>",
   ]) {
     expect(runTraitObjectFactory(signature)).toMatchObject({

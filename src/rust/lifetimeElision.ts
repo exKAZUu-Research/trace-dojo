@@ -33,48 +33,47 @@ function checkInputCapture(fn: FnDef, receiver: FnItem['selfParam'], span: Span)
   }
 }
 
-/** Counts the places for a lifetime in a type: all of them, or only those left out. */
-function lifetimePlaces(type: Type, onlyElided: boolean, boundNames: readonly string[] = []): number {
+type CountLifetime = (name: string | undefined, boundNames: readonly string[]) => number;
+
+function lifetimePlaces(type: Type, onlyElided: boolean): number {
+  const named = new Set<string>();
+  const count: CountLifetime = (name, bound) => {
+    if (name === undefined || name === "'_") return 1;
+    if (onlyElided || bound.includes(name) || named.has(name)) return 0;
+    named.add(name);
+    return 1;
+  };
+  return countTypeLifetimes(type, count, []);
+}
+
+function countTypeLifetimes(type: Type, count: CountLifetime, bound: readonly string[]): number {
   const t = shallow(type);
   if (t.kind === 'fn') return 0;
-  const count = (name: string | undefined): number => countLifetime(name, onlyElided, boundNames);
-  if (t.kind === 'dyn' || t.kind === 'opaque') return objectLifetimePlaces(t, onlyElided, boundNames);
-  let places = t.kind === 'ref' ? count(t.lifetime) : 0;
+  if (t.kind === 'dyn' || t.kind === 'opaque') return objectLifetimePlaces(t, count, bound);
+  let places = t.kind === 'ref' ? count(t.lifetime, bound) : 0;
   if (t.kind === 'adt')
-    for (const [index] of (t.def.lifetimeParams ?? []).entries()) places += count(t.lifetimes?.[index]);
+    for (const [index] of (t.def.lifetimeParams ?? []).entries()) places += count(t.lifetimes?.[index], bound);
   const parts = t.kind === 'ref' ? [t.target] : t.kind === 'adt' ? t.args : childTypesOf(t);
-  for (const part of parts) places += lifetimePlaces(part, onlyElided, boundNames);
+  for (const part of parts) places += countTypeLifetimes(part, count, bound);
   return places;
 }
 
 function objectLifetimePlaces(
   t: Extract<Type, { kind: 'dyn' | 'opaque' }>,
-  onlyElided: boolean,
+  count: CountLifetime,
   bound: readonly string[]
 ): number {
-  const object = t.kind === 'dyn' && t.lifetime !== undefined ? countLifetime(t.lifetime, onlyElided, bound) : 0;
+  const object = t.kind === 'dyn' && t.lifetime !== undefined ? count(t.lifetime, bound) : 0;
   const bounds = t.kind === 'dyn' ? [t.trait] : t.opaque.bounds;
-  return bounds.reduce((total, trait) => total + traitLifetimePlaces(trait, onlyElided, bound), object);
+  return bounds.reduce((total, trait) => total + traitLifetimePlaces(trait, count, bound), object);
 }
 
-function traitLifetimePlaces(trait: TraitRef, onlyElided: boolean, outer: readonly string[]): number {
+function traitLifetimePlaces(trait: TraitRef, count: CountLifetime, outer: readonly string[]): number {
   const bound = trait.boundLifetimes?.length ? [...outer, ...trait.boundLifetimes] : outer;
   let places = 0;
-  for (const [index] of trait.trait.lifetimes.entries()) {
-    places += countLifetime(trait.lifetimes?.[index], onlyElided, bound);
-  }
-  for (const part of traitArgumentTypes(trait)) places += lifetimePlaces(part, onlyElided, bound);
+  for (const [index] of trait.trait.lifetimes.entries()) places += count(trait.lifetimes?.[index], bound);
+  for (const part of traitArgumentTypes(trait)) places += countTypeLifetimes(part, count, bound);
   return places;
-}
-
-function countLifetime(name: string | undefined, onlyElided: boolean, bound: readonly string[]): number {
-  return Number(name === undefined || name === "'_" || (!onlyElided && !bound.includes(name)));
-}
-
-/** The types that the bounds of a trait object or an `impl Trait` name: their arguments and the associated types they set. */
-function boundTypes(t: Extract<Type, { kind: 'dyn' | 'opaque' }>): Type[] {
-  const bounds = t.kind === 'dyn' ? [t.trait] : t.opaque.bounds;
-  return bounds.flatMap(traitArgumentTypes);
 }
 
 /**
@@ -91,7 +90,6 @@ export function checkFnSugarElision(type: Type, span: Span): void {
   }
   if (t.kind === 'dyn' || t.kind === 'opaque') {
     checkFnSugarBounds(t.kind === 'dyn' ? [t.trait] : t.opaque.bounds, span);
-    for (const part of boundTypes(t)) checkFnSugarElision(part, span);
     return;
   }
   const parts = t.kind === 'ref' ? [t.target] : t.kind === 'adt' ? t.args : childTypesOf(t);
@@ -109,7 +107,10 @@ export function checkFnTypeElision(type: Type, span: Span): void {
 }
 
 export function checkFnSugarBounds(bounds: readonly TraitRef[], span: Span): void {
-  for (const { fnSig } of bounds) if (fnSig) checkOwnElision(fnSig, span, 'Fn');
+  for (const bound of bounds) {
+    if (bound.fnSig) checkOwnElision(bound.fnSig, span, 'Fn');
+    for (const part of traitBoundTypes(bound)) checkFnSugarElision(part, span);
+  }
 }
 
 function checkOwnElision(sig: { params: readonly Type[]; ret: Type }, span: Span, form: 'fn' | 'Fn'): void {
