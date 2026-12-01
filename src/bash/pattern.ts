@@ -285,8 +285,11 @@ export function shortestPrefixMatch(
   return scanStates(glob.atoms, chars, start, chars.length, true, spend);
 }
 
-function extremeOf(positions: ReadonlySet<number>, pick: (...values: number[]) => number): number | undefined {
-  return positions.size === 0 ? undefined : pick(...positions);
+function extremeOf(positions: ReadonlySet<number>, pick: (a: number, b: number) => number): number | undefined {
+  let extreme: number | undefined;
+  // Folding keeps a long value's many positions out of one call's arguments, which engines limit.
+  for (const position of positions) extreme = extreme === undefined ? position : pick(extreme, position);
+  return extreme;
 }
 
 /** The start of a suffix of `chars` that an extended pattern matches, the last or the first such start. */
