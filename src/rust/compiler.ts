@@ -34,6 +34,7 @@ import type { Program } from './items';
 import { type CaptureMode, captureStoragePlaces } from './loanCaptures';
 import { derefOnce } from './methods';
 import { castValue, copyValue, needsCopy } from './ops';
+import { isRawPointer } from './pointerCoercions';
 import { ControlSignal, type Frame, type FunctionInfo, MOVED, RustPanic, UNASSIGNED } from './runtime';
 import { concreteType, runtimeType } from './runtimeTypes';
 import { markExtendedTemporaries } from './temporaryScopes';
@@ -1149,6 +1150,9 @@ function fieldRoot(expr: Expr): Expr {
 
 function readRef(c: Compiler, expr: ExprOf<'ref'>): Eval {
   if (expr.raw) {
+    const operand = expr.operand;
+    if (operand.kind === 'unary' && operand.op === '*' && isRawPointer(normalize(shallow(operand.operand.ty!))))
+      return c.value(operand.operand);
     const place = c.place(expr.operand, expr.mutable);
     return (frame) => new RawPtr(place(frame));
   }

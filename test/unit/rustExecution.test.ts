@@ -11047,6 +11047,17 @@ test('generic associated type implementations honor the parameter bounds in thei
   expect(executeProgram('rust', gatBoundProgram('T: Copy', 'U> = U where U: Clone')).kind).toBe('compileError');
 });
 
+test('a raw borrow of an unprojected raw dereference preserves its pointer', () => {
+  const program = rustMain(
+    '    let p = std::ptr::null::<i32>(); let q = unsafe { &raw const *p }; println!("{}", q.is_null());'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\n',
+    uncaughtException: undefined,
+  });
+});
+
 test('an abstract associated type substitutes its own arguments into its result bounds', () => {
   const program = rustMain(
     '',
