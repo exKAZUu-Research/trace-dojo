@@ -90,4 +90,7 @@ int main() {
   std::ranges::copy(sourceArray, copiedArray);
   std::ranges::transform(sourceArray, copiedArray, [](int v) { return v * 10; });
   std::cout << copiedArray[2] << "\n";
+  int doubledArray[3] = {};
+  std::ranges::transform(sourceArray, sourceArray + 3, doubledArray, [](int v) { return v * 2; });
+  std::cout << doubledArray[2] << "\n";
 }

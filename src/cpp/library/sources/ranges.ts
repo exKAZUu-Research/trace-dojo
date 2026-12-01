@@ -650,8 +650,9 @@ struct min_max_result {
 template <class R>
 concept __is_range = is_array_v<remove_cvref_t<R>> || requires(R& r) { r.begin(); };
 
-// Whether a range form's arguments are an array name and an iterator into it, which the iterator-pair form takes;
-// a range form whose next parameter is an output iterator takes one argument fewer than its pair form, so needs no test.
+// Whether a range form's arguments are an array name and an iterator into it, which the iterator-pair form takes. A
+// range form with an output iterator instead requires its function to apply to the range's elements, which a pair
+// call's output iterator does not.
 template <class R, class S>
 concept __iterator_pair = is_array_v<remove_cvref_t<R>> && requires(R& r, S s) { ranges::begin(r) != s; };
 
@@ -976,7 +977,7 @@ struct __copy_if_fn {
     return (*this)(__iterator_range<I, S>{first, last}, out, pred, proj);
   }
   template <class R, class O, class F, class P = identity>
-    requires __is_range<R>
+    requires(__is_range<R> && requires(F& f, P& p, R& r) { std::invoke(f, std::invoke(p, *ranges::begin(r))); })
   constexpr auto operator()(R&& range, O out, F pred, P proj = {}) const {
     auto it = ranges::begin(range);
     for (; it != ranges::end(range); ++it) {
@@ -998,7 +999,7 @@ struct __transform_fn {
     return (*this)(__iterator_range<I, S>{first, last}, out, f, proj);
   }
   template <class R, class O, class F, class P = identity>
-    requires __is_range<R>
+    requires(__is_range<R> && requires(F& f, P& p, R& r) { std::invoke(f, std::invoke(p, *ranges::begin(r))); })
   constexpr auto operator()(R&& range, O out, F f, P proj = {}) const {
     auto it = ranges::begin(range);
     for (; it != ranges::end(range); ++it) {
