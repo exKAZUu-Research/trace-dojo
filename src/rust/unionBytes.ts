@@ -2,7 +2,7 @@ import type { Span } from './ast';
 import { floatBits, floatFromBits } from './floatBits';
 import { normalize } from './infer';
 import { fieldTypes } from './interpreter';
-import { containsAdt, layoutOf, reprCLayout, tupleLayout } from './natives/layout';
+import { layoutOf, reprCLayout, tupleLayout } from './natives/layout';
 import { MOVED, type Runtime, RustPanic, SLOT_BYTES, UnsupportedAtRun } from './runtime';
 import { intBits, shallow, type Type } from './types';
 import { StructValue, type Value } from './values';
@@ -26,9 +26,10 @@ export function readUnionField(
   if (owner.fields[index] !== MOVED) return owner.fields[index];
   const written = owner.fields.findIndex((field) => field !== MOVED);
   if (written === -1) throw new RustPanic('共用体のフィールドに値がありません。', span);
-  requireUnionLayouts(types[index], types[written], span);
-  const bytes = initializedBytes(owner, types, written, runtime);
-  if (bytes && layoutOf(types[index]).size <= bytes.length) {
+  const width = unionFieldWidth(types[index], runtime, span);
+  const previousWidth = unionFieldWidth(types[written], runtime, span);
+  const bytes = initializedBytes(owner, types, written, previousWidth, runtime);
+  if (bytes && width <= bytes.length) {
     const value = readBytes({ bytes, runtime }, 0, types[index]);
     if (value !== undefined) return value;
   }
@@ -44,19 +45,29 @@ export function setUnionField(
 ): void {
   if (owner.fields[index] === MOVED) {
     const written = owner.fields.findIndex((field) => field !== MOVED);
-    if (written !== -1) requireUnionLayouts(types[index], types[written], span);
-    const width = layoutOf(types[index]).size;
-    const initialized = written === -1 ? 0 : Math.max(layoutOf(types[written]).size, owner.unionStorage?.length ?? 0);
-    owner.unionStorage = width < initialized ? initializedBytes(owner, types, written, runtime) : undefined;
+    if (written !== -1) {
+      const width = unionFieldWidth(types[index], runtime, span);
+      const previousWidth = unionFieldWidth(types[written], runtime, span);
+      const initialized = Math.max(previousWidth, owner.unionStorage?.length ?? 0);
+      owner.unionStorage =
+        width < initialized ? initializedBytes(owner, types, written, previousWidth, runtime) : undefined;
+    } else {
+      owner.unionStorage = undefined;
+    }
     owner.fields.fill(MOVED);
   }
   owner.fields[index] = value;
 }
 
-function requireUnionLayouts(target: Type, source: Type, span: Span): void {
-  if ([target, source].some((type) => containsAdt(type, (def) => def.reprAdjustsLayout === true))) {
-    throw new UnsupportedAtRun('#[repr] で配置を変えた型を含む共用体の読み替えは、この採点環境では使えません。', span);
-  }
+function unionFieldWidth(type: Type, runtime: Runtime, span: Span): number {
+  return layoutOf(type, (def) => {
+    runtime.spend();
+    if (def.reprAdjustsLayout)
+      throw new UnsupportedAtRun(
+        '#[repr] で配置を変えた型を含む共用体の読み替えは、この採点環境では使えません。',
+        span
+      );
+  }).size;
 }
 
 /** The active field may have changed through a nested mutable place since its wider field was saved. */
@@ -64,9 +75,10 @@ function initializedBytes(
   owner: StructValue,
   types: Type[],
   written: number,
+  previousWidth: number,
   runtime: Runtime
 ): Uint8Array | undefined {
-  const size = owner.unionStorage?.length ?? layoutOf(types[written]).size;
+  const size = owner.unionStorage?.length ?? previousWidth;
   runtime.allocate(Math.ceil(size / SLOT_BYTES), size);
   const bytes = owner.unionStorage ? new Uint8Array(owner.unionStorage) : new Uint8Array(size);
   return writeBytes({ bytes, runtime }, 0, owner.fields[written], types[written]) ? bytes : undefined;

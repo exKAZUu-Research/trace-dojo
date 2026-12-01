@@ -69,7 +69,8 @@ export function sizeOf(type: Type): number {
   return layoutOf(type).size;
 }
 
-export function layoutOf(type: Type): Layout {
+export function layoutOf(type: Type, check?: (def: AdtDef) => void): Layout {
+  const fieldLayout = (field: Type): Layout => layoutOf(field, check);
   const t = normalize(shallow(type));
   switch (t.kind) {
     case 'int': {
@@ -92,17 +93,18 @@ export function layoutOf(type: Type): Layout {
     }
     case 'closure': {
       const captures = t.closure.captures ?? [];
-      return structLayout(captures.map(({ type, mode }) => (mode === 'value' ? layoutOf(type) : pointerTo(type))));
+      return structLayout(captures.map(({ type, mode }) => (mode === 'value' ? fieldLayout(type) : pointerTo(type))));
     }
     case 'array': {
-      const elem = layoutOf(t.elem);
+      const elem = fieldLayout(t.elem);
       return { size: elem.size * t.len, align: elem.align, niche: t.len > 0 ? elem.niche : undefined };
     }
     case 'tuple': {
-      return tupleLayout(t.elems.map((elem) => layoutOf(elem))).layout;
+      return tupleLayout(t.elems.map(fieldLayout)).layout;
     }
     case 'adt': {
-      return builtinLayout(t.def.builtin, t.args) ?? adtLayout(t.def, t.args);
+      check?.(t.def);
+      return builtinLayout(t.def.builtin, t.args, fieldLayout) ?? adtLayout(t.def, t.args, fieldLayout);
     }
     default: {
       return { size: 0, align: 1 };
@@ -110,12 +112,11 @@ export function layoutOf(type: Type): Layout {
   }
 }
 
-/** Whether a builtin's layout is a pointer or a collection's header, which holds no value of its arguments inline. */
-export function holdsArgsBehindPointer(builtin: string): boolean {
-  return COLLECTION_LAYOUTS[builtin] !== undefined || POINTER_BUILTINS.has(builtin);
-}
-
-export function builtinLayout(builtin: string | undefined, args: Type[]): Layout | undefined {
+export function builtinLayout(
+  builtin: string | undefined,
+  args: Type[],
+  fieldLayout: (type: Type) => Layout = layoutOf
+): Layout | undefined {
   const collection = COLLECTION_LAYOUTS[builtin as string];
   if (collection) return collection;
   if (POINTER_BUILTINS.has(builtin as string))
@@ -123,20 +124,20 @@ export function builtinLayout(builtin: string | undefined, args: Type[]): Layout
   // A `Cell` is its value without the value's niche, a `RefCell` its borrow count (an `isize`) and then the value,
   // whose niche it hides too.
   if (builtin === 'Cell' || builtin === 'RefCell') {
-    const { size, align } = layoutOf(args[0]);
+    const { size, align } = fieldLayout(args[0]);
     return builtin === 'Cell' ? { size, align } : structLayout([scalar(8), { size, align }]);
   }
   // A `Mutex` or `RwLock` is its lock word, its poison flag and its value, none of which has a niche, as macOS has them.
   if (builtin === 'Mutex' || builtin === 'RwLock') {
-    const { size, align } = layoutOf(args[0]);
+    const { size, align } = fieldLayout(args[0]);
     return structLayout([scalar(8), scalar(1), { size, align }]);
   }
   const opaque = OPAQUE_LAYOUTS[builtin as string];
   if (opaque) return opaque;
   // std's holds `start`, `end`, and `exhausted: bool`.
   if (builtin === 'RangeInclusive') {
-    const bound = layoutOf(args[0]);
-    return structLayout([bound, bound, layoutOf({ kind: 'bool' })]);
+    const bound = fieldLayout(args[0]);
+    return structLayout([bound, bound, fieldLayout({ kind: 'bool' })]);
   }
   return undefined;
 }
@@ -180,8 +181,8 @@ function metadataTail(target: Type, depth: number, tails: Map<AdtDef, Type>): Ty
   return argument ? metadataTail(argument, depth + 1, tails) : tail;
 }
 
-function adtLayout(def: AdtDef, args: Type[]): Layout {
-  const variants = def.variants.map((_, index) => fieldTypes(def, args, index).map((field) => layoutOf(field)));
+function adtLayout(def: AdtDef, args: Type[], fieldLayout: (type: Type) => Layout): Layout {
+  const variants = def.variants.map((_, index) => fieldTypes(def, args, index).map(fieldLayout));
   if (def.kind === 'struct' && def.isReprC) return reprCLayout(variants[0] ?? []).layout;
   if (def.kind === 'struct' || variants.length === 1) return structLayout(variants[0] ?? []);
   if (variants.length === 0) return { size: 0, align: 1 };
@@ -288,21 +289,4 @@ function largestNiche(niches: (Niche | undefined)[]): Niche | undefined {
 
 function alignUp(offset: number, align: number): number {
   return Math.ceil(offset / align) * align;
-}
-
-/** Whether a type holds, inline, a value of a definition `test` picks (a union, a packed struct). */
-export function containsAdt(type: Type, test: (def: AdtDef) => boolean, seenDefs = new Set<unknown>()): boolean {
-  const t = normalize(shallow(type));
-  if (t.kind === 'array') return containsAdt(t.elem, test, seenDefs);
-  if (t.kind === 'tuple') return t.elems.some((elem) => containsAdt(elem, test, seenDefs));
-  if (t.kind !== 'adt') return false;
-  if (test(t.def)) return true;
-  // A pointer or a collection's header holds no value inline, whatever it points to (`Box<U>`, `Vec<U>`).
-  if (t.def.builtin && holdsArgsBehindPointer(t.def.builtin)) return false;
-  if (t.args.some((arg) => containsAdt(arg, test, seenDefs))) return true;
-  // Fields are walked unsubstituted, once per definition: a definition reached through a parameter is caught
-  // by the argument check above, and substituting would never end on a polymorphically recursive type.
-  if (seenDefs.has(t.def)) return false;
-  seenDefs.add(t.def);
-  return t.def.variants.some((variant) => variant.fields.some((field) => containsAdt(field.type, test, seenDefs)));
 }

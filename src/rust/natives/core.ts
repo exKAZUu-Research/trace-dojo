@@ -36,7 +36,7 @@ import {
 import { intoStringBytes } from './capacityNatives';
 import { cloneFromDefault } from './cloning';
 import { collectInto } from './iterators';
-import { containsAdt, sizeOf } from './layout';
+import { layoutOf, sizeOf } from './layout';
 import {
   call,
   callForEach,
@@ -354,13 +354,12 @@ define({
     return isBytes ? utf8Reader.bytesView(textOf(value), ctx.runtime) : value;
   },
   'std::mem::size_of': (_args, ctx) => {
-    // A union shares one storage among its fields, which this interpreter keeps apart, so it has no size here.
-    if (containsAdt(ctx.typeArgs[0], (def) => def.isUnion === true))
-      unsupportedAtRun(ctx, 'union を含む型の大きさ（size_of）');
-    if (containsAdt(ctx.typeArgs[0], (def) => def.reprAdjustsLayout === true)) {
-      unsupportedAtRun(ctx, '#[repr] で配置を変えた型の大きさ（size_of）');
-    }
-    return BigInt(sizeOf(ctx.typeArgs[0]));
+    const layout = layoutOf(ctx.typeArgs[0], (def) => {
+      ctx.runtime.spend();
+      if (def.isUnion) unsupportedAtRun(ctx, 'union を含む型の大きさ（size_of）');
+      if (def.reprAdjustsLayout) unsupportedAtRun(ctx, '#[repr] で配置を変えた型の大きさ（size_of）');
+    });
+    return BigInt(layout.size);
   },
   'std::mem::swap': ([x, y]) => {
     const a = placeOf(x);
