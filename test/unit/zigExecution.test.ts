@@ -10342,6 +10342,20 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: 'u8 2' });
 });
 
+test('compile-time stores preserve runtime address and operand effects in order', () => {
+  const source = `const std = @import("std");
+  pub fn main() void {
+    comptime var a: [2]u8 = .{2, 0};
+    var n: u8 = 0;
+    const p: [*]u8 = &a;
+    (p + blk: { n = n * 10 + 1; break :blk 0; })[0] += blk: { n = n * 10 + 2; break :blk 5; };
+    const past = a[blk: { n = n * 10 + 3; break :blk 0; }];
+    a[0] = 9;
+    std.debug.print("{d}/{d}/{d}", .{past, a[0], n});
+  }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '7/9/123' });
+});
+
 test('pointers into a comptime var read its value where they stand and store as the variable does', () => {
   const program = `const std = @import("std");
 const S = struct { a: i32, b: [3]u8 };

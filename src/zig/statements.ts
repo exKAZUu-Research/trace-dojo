@@ -1248,19 +1248,35 @@ export abstract class StatementCompiler extends CallCompiler {
     row: number | undefined
   ): Stmt {
     const addressType = place.pointerType ?? pointerTo(type, place.isConst);
+    const address = place.address?.();
+    const exact = address && staticResultOf(address)?.value;
+    const fixed = exact instanceof Pointer ? exact : undefined;
     const pointer =
       place.compileTimePointer ??
+      fixed ??
       (this.evaluateAtCompileTime(runtime(addressType, place.locate, expression.targets[0]), from) as Pointer);
     const { value } = expression;
-    if (expression.operator === '=') {
-      const stored = this.coerce(this.compile(value, type), type, value);
-      storeInto(pointer.target, pointer.index, this.requireComptimeOperand(stored, owner).value);
-    } else {
-      const current = known(type, copyForStorage(pointer.load()), expression.targets[0]);
-      const result = this.compoundValue(current, expression.operator.slice(0, -1), value, expression);
-      storeInto(pointer.target, pointer.index, this.requireComptimeOperand(result, owner).value);
-    }
-    return this.traceComptimeWrite(owner, expression, row);
+    const stored =
+      expression.operator === '='
+        ? this.coerce(this.compile(value, type), type, value)
+        : this.compoundValue(
+            known(type, copyForStorage(pointer.load()), expression.targets[0]),
+            expression.operator.slice(0, -1),
+            value,
+            expression
+          );
+    storeInto(pointer.target, pointer.index, this.requireComptimeOperand(stored, owner).value);
+    const trace = this.traceComptimeWrite(owner, expression, row);
+    const evaluateAddress = fixed && address && !address.known ? address.eval : undefined;
+    if (!evaluateAddress && stored.known) return trace;
+    return {
+      exec: (frame) => {
+        evaluateAddress?.(frame);
+        if (!stored.known) stored.eval(frame);
+        return trace.exec(frame);
+      },
+      noreturn: false,
+    };
   }
 
   private withComptimeTraceSite(lower: () => Stmt): Stmt {

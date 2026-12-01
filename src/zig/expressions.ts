@@ -783,8 +783,9 @@ export abstract class ExpressionCompiler extends SemaBase {
    */
   protected comptimeVarReference(reference: TExpr, variable: LocalBinding | undefined): TExpr {
     if (!variable) return reference;
-    if (reference.known && (reference.value instanceof Pointer || reference.value instanceof Slice)) {
-      this.recordComptimeReference(reference.value, variable);
+    const value = staticResultOf(reference)?.value;
+    if (value instanceof Pointer || value instanceof Slice) {
+      this.recordComptimeReference(value, variable);
       return reference;
     }
     if (this.context.comptimeDepth === 0) return this.error(reference.span, RUNTIME_COMPTIME_VAR_POSITION);
@@ -801,9 +802,16 @@ export abstract class ExpressionCompiler extends SemaBase {
   /** A read through a place in a `comptime var`, which takes the value where the code stands unless it runs at compile time. */
   protected comptimeVarRead(result: TExpr, place: Place): TExpr {
     const variable = place.comptimeVar;
-    if (!variable || this.readsComptimeVarLive() || !place.compileTimePointer) return result;
+    if (!variable || this.readsComptimeVarLive()) return result;
+    const address = place.address?.();
+    const exact = address && staticResultOf(address)?.value;
+    const pointer = place.compileTimePointer ?? (exact instanceof Pointer ? exact : undefined);
+    if (!pointer) return result;
+    const value = copyForStorage(pointer.load());
     return {
-      ...known(result.type, copyForStorage(place.compileTimePointer.load()), result.span),
+      ...(address && exact instanceof Pointer
+        ? this.fixedResult(address, result.type, value, result.span)
+        : known(result.type, value, result.span)),
       place: { ...place, snapshot: true },
     };
   }
@@ -920,7 +928,9 @@ export abstract class ExpressionCompiler extends SemaBase {
     const pointer = expression.place?.compileTimePointer;
     // A place in a `comptime var` is where the compiler keeps it, which its address is known to be.
     const fixed =
-      !address.known && pointer && expression.place?.comptimeVar ? known(address.type, pointer, address.span) : address;
+      !staticResultOf(address) && pointer && expression.place?.comptimeVar
+        ? known(address.type, pointer, address.span)
+        : address;
     return this.comptimeVarReference(fixed, expression.place?.comptimeVar);
   }
 
