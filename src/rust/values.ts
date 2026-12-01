@@ -81,6 +81,7 @@ export interface IoErrorPayload {
   code?: FileSystemErrorCode | 'EBADF';
   kind: string;
   message?: string;
+  staticMessage?: true;
   wrapped?: { value: Value; type: Type };
 }
 

@@ -124,7 +124,7 @@ export function ioErrorDebug(value: Value, indent: number | undefined): string {
       ]
     : [
         ['kind', payload.kind],
-        ['error', JSON.stringify(payload.message ?? '')],
+        [payload.staticMessage ? 'message' : 'error', JSON.stringify(payload.message ?? '')],
       ];
   // An error made from a kind alone (`io::Error::from(kind)`) shows the kind.
   if (!payload.code && payload.message === undefined) {
@@ -132,7 +132,7 @@ export function ioErrorDebug(value: Value, indent: number | undefined): string {
       ? `Kind(${payload.kind})`
       : `Kind(\n${'    '.repeat(indent + 1)}${payload.kind},\n${'    '.repeat(indent)})`;
   }
-  const name = payload.code ? 'Os' : 'Custom';
+  const name = payload.code ? 'Os' : payload.staticMessage ? 'Error' : 'Custom';
   if (indent === undefined) return `${name} { ${fields.map(([key, text]) => `${key}: ${text}`).join(', ')} }`;
   const pad = '    '.repeat(indent + 1);
   return `${name} {\n${fields.map(([key, text]) => `${pad}${key}: ${text},\n`).join('')}${'    '.repeat(indent)}}`;
@@ -289,7 +289,10 @@ function readText(ctx: NativeContext, reader: InputReader, line = false): string
 class InvalidUtf8 extends Error {}
 
 function invalidData(ctx: NativeContext): Value {
-  return err(ctx, ioError(ctx, { kind: 'InvalidData', message: 'stream did not contain valid UTF-8' }));
+  return err(
+    ctx,
+    ioError(ctx, { kind: 'InvalidData', message: 'stream did not contain valid UTF-8', staticMessage: true })
+  );
 }
 
 function readLineInto(ctx: NativeContext, reader: InputReader, buf: Value): Value {
@@ -510,6 +513,7 @@ define({
         ioError(ctx, {
           kind: 'InvalidInput',
           message: 'the source path is neither a regular file nor a symlink to a regular file',
+          staticMessage: true,
         })
       );
     }
