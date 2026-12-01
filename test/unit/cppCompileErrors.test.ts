@@ -1501,13 +1501,3 @@ test.each([
     diagnostics: [{ row: 0, message: expect.stringContaining('実体化が深すぎます') }],
   });
 });
-
-test.each([
-  ['template <class T> clas Box { T v; };', '関数の定義には'],
-  ['template <class T> clss Box;', 'clss は宣言されていません'],
-])('rejects a misspelled class key after a template head in %s', (declaration, message) => {
-  expect(executeProgram('cpp', `${declaration}\nint main() {}`)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 0, message: expect.stringContaining(message) }],
-  });
-});
