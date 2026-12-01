@@ -409,7 +409,8 @@ export function evChain(e: Expr, discardResult = false): Chain {
     }
     case 'yield':
     case 'yieldFrom': {
-      throw new Error('A yield runs only as a step of its generator');
+      // A generator runs `yield` only in the statement parts it suspends; elsewhere, as in a foreach target, it stops.
+      throw new UnsupportedFeatureError('この位置の yield');
     }
   }
 }
