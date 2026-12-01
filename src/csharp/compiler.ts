@@ -40,6 +40,7 @@ import {
   ERROR_TYPE,
   FieldSymbol,
   isDynamicType,
+  isValueType,
   type LocalSymbol,
   MethodSymbol,
   type NamedType,
@@ -318,8 +319,10 @@ export class Compiler extends AttributeBinder {
     const local = this.declareLocal(lateOperandName(index), type, node.syntax, context);
     local.isHidden = true;
     const operand = node.operands[index];
-    // The operand of a `ref` or `out` argument refers to the caller's variable.
-    local.isRefLocal = operand.kind === 'refArgument';
+    // The operand of a `ref` or `out` argument refers to the caller's variable, and a `dynamic` receiver of a value
+    // type to the value in its box, which the operation changes in place, as .NET's runtime binder does.
+    local.isRefLocal =
+      operand.kind === 'refArgument' || (index === node.receiver && isDynamicType(operand.type) && isValueType(type));
     // A constant stays one, whose value converts as a literal's does, as `ulong + 1` takes the 1 as a ulong.
     if (operand.kind === 'constant' && !isDynamicType(operand.type)) {
       local.isConst = true;

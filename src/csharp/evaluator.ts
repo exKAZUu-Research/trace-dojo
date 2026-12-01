@@ -1570,8 +1570,10 @@ export class Evaluator extends PointerEvaluator {
       );
       for (const [index, local] of method.locals.entries()) {
         const value = values[index];
-        // An operand bound as a value type takes the value out of its box.
-        inner.slots[local.slot] = value instanceof CsBox && isValueType(local.type) ? copyValue(value.value) : value;
+        // An operand bound as a value type takes the value out of its box, or refers to it there as a receiver.
+        if (value instanceof CsBox && isValueType(local.type))
+          inner.slots[local.slot] = local.isRefLocal ? boxContents(value) : copyValue(value.value);
+        else inner.slots[local.slot] = value;
       }
       return this.evaluate(bound, inner);
     } finally {
@@ -1719,6 +1721,17 @@ function referenceIn(slot: Value): Reference {
     },
     () => {
       throw NULL_REFERENCE();
+    }
+  );
+}
+
+/** The struct in a box as a variable, which a member of the struct changes in place, as one of a boxed value does. */
+function boxContents(box: CsBox): Reference {
+  const struct = box.value as CsStruct;
+  return new Reference(
+    () => struct,
+    (changed) => {
+      struct.fields.splice(0, struct.fields.length, ...(changed as CsStruct).fields);
     }
   );
 }
