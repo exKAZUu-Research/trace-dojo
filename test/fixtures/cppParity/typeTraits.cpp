@@ -10,6 +10,14 @@ template <class T>
 std::enable_if_t<std::is_integral_v<T>, const char*> kind(T) { return "integral"; }
 template <class T>
 std::enable_if_t<std::is_floating_point_v<T>, const char*> kind(T) { return "floating"; }
+template <class T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
+const char* sort(T) { return "integral"; }
+template <class T, std::enable_if_t<std::is_floating_point_v<T>, int> = 0>
+const char* sort(T) { return "floating"; }
+template <class T, std::enable_if_t<std::is_integral_v<T>, bool> = true>
+int halve(T);
+template <class U, std::enable_if_t<std::is_integral_v<U>, bool>>
+int halve(U x) { return x / 2; }
 template <class T>
 const char* describe() {
   if constexpr (std::is_pointer_v<T>) return "pointer";
@@ -20,7 +28,7 @@ int main() {
   std::cout << std::boolalpha;
   std::cout << std::is_same<int, int>::value << std::is_same_v<int, long> << "\n";
   std::cout << std::is_integral_v<char> << std::is_integral_v<double> << std::is_floating_point<float>::value << "\n";
-  std::cout << kind(3) << " " << kind(2.5) << "\n";
+  std::cout << kind(3) << " " << kind(2.5) << " " << sort(3) << " " << sort(2.5) << " " << halve(9) << "\n";
   std::cout << describe<int*>() << " " << describe<std::string>() << " " << describe<int>() << "\n";
   std::cout << std::is_same_v<std::remove_reference_t<int&>, int> << std::is_same_v<std::decay_t<const int&>, int>
             << std::is_same_v<std::decay_t<int[3]>, int*> << "\n";

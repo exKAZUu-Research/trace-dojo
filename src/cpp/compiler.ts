@@ -56,6 +56,7 @@ import {
   argumentsText,
   type ClassTemplateInfo,
   Deduction,
+  positionalText,
   type ProgramTemplate,
   type TemplateArgument,
   TemplateBindings,
@@ -2755,22 +2756,24 @@ export class Compiler extends CoroutineCompiler {
 
   /**
    * The function template of a name that a declaration with these template parameters and this function
-   * declaration redeclares: the same number of template parameters and the same parameter types as written.
+   * declaration redeclares: the same number of template parameters and the same parameter types as written, whatever
+   * the template parameters are named.
    */
   functionTemplateIfAny(
     name: string,
     owner: ClassInfo | undefined,
-    count: number,
+    parameters: readonly TemplateParameter[],
     declaration?: Syntax,
     overloadText?: string
   ): FunctionTemplateInfo | undefined {
     const patterns = this.functionTemplates(name, owner).map((fn) => fn.templatePattern as FunctionTemplateInfo);
-    const signature = declaration && parameterSignature(declaration);
+    const signature = declaration && parameterSignature(declaration, parameters);
     return patterns.find(
       (pattern) =>
-        pattern.parameters.length === count &&
+        pattern.parameters.length === parameters.length &&
         (overloadText === undefined || pattern.overloadText === overloadText) &&
-        (signature === undefined || (pattern.node && parameterSignature(pattern.node) === signature))
+        (signature === undefined ||
+          (pattern.node && parameterSignature(pattern.node, pattern.parameters) === signature))
     );
   }
 
@@ -3094,7 +3097,7 @@ export class Compiler extends CoroutineCompiler {
     if (member.memberParameters.length > 0) {
       // A member template's definition, which its pattern in the instance uses.
       const name = this.plainName(fieldOf(member.qualified, 'name') as Syntax);
-      const pattern = this.functionTemplateIfAny(name, cls, member.memberParameters.length);
+      const pattern = this.functionTemplateIfAny(name, cls, member.memberParameters);
       if (pattern) pattern.node = member.node;
       return;
     }
@@ -4966,7 +4969,7 @@ function argumentClass(type: Type): ClassInfo | undefined {
 }
 
 /** A function declaration's parameter types as written, without the parameters' names, to match redeclarations. */
-function parameterSignature(node: Syntax): string {
+function parameterSignature(node: Syntax, templateParameters: readonly TemplateParameter[]): string {
   const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
   const parameters = declarator ? fieldOf(declarator, 'parameters') : undefined;
   return (parameters?.children ?? [])
@@ -4975,7 +4978,7 @@ function parameterSignature(node: Syntax): string {
       const written = fieldOf(parameter, 'declarator');
       const shape = written ? written.text.replaceAll(/[\p{L}_][\p{L}\p{N}_]*/gu, '') : '';
       const isConst = parameter.children.some((child) => child.type === 'type_qualifier') ? 'const ' : '';
-      return `${isConst}${type}${shape}`.replaceAll(/\s+/g, '');
+      return positionalText(`${isConst}${type}${shape}`, templateParameters).replaceAll(/\s+/g, '');
     })
     .join(',');
 }

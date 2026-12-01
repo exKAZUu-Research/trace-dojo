@@ -114,6 +114,27 @@ export function templateParameters(list: Syntax): TemplateParameter[] {
   });
 }
 
+/** Declaration text with a template's parameters named by their positions, which redeclarations may rename. */
+export function positionalText(text: string, parameters: readonly TemplateParameter[]): string {
+  return text.replaceAll(/[\p{L}_][\p{L}\p{N}_]*/gu, (word) => {
+    const index = parameters.findIndex((parameter) => parameter.name === word);
+    return index === -1 ? word : `$${index}`;
+  });
+}
+
+/**
+ * The template head (C++20 [temp.over.link]) as redeclarations agree on it: each parameter's kind, pack, value type,
+ * and constraint, without default arguments.
+ */
+export function templateHeadText(parameters: readonly TemplateParameter[]): string {
+  return parameters
+    .map(
+      (parameter) =>
+        `${parameter.kind}${parameter.isPack ? '...' : ''} ${parameter.valueType?.text ?? ''} ${parameter.constraint?.text ?? ''}`
+    )
+    .join(',');
+}
+
 /** What a template's parameters are bound to while one of its instances is compiled. */
 export class TemplateBindings {
   readonly scope = new Scope();

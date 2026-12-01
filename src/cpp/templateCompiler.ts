@@ -7,9 +7,11 @@ import {
   type ClassTemplateInfo,
   Deduction,
   isSubstitutionFailure,
+  positionalText,
   type ProgramTemplate,
   type TemplateArgument,
   TemplateBindings,
+  templateHeadText,
   type TemplateParameter,
   templateParameters,
   templateValue,
@@ -21,9 +23,11 @@ import { type Access, type ClassInfo, type FunctionInfo, type Type, VOID } from 
 /** A function template the program declares, which a call instantiates from its arguments. */
 interface FunctionTemplateInfo extends ProgramTemplate {
   readonly instances: Map<string, FunctionInfo | undefined>;
+  readonly constraints: Syntax[];
   /**
-   * The return type, the qualifiers of the object, and the constraints as written, which tell overloads apart from
-   * redeclarations, as SFINAE on the return type (`std::enable_if_t<...>`) and ref-qualifiers do.
+   * The template head, the return type, the qualifiers of the object, and the constraints as written, which tell
+   * overloads apart from redeclarations, as SFINAE on a template parameter or the return type (`std::enable_if_t<...>`)
+   * and ref-qualifiers do.
    */
   readonly overloadText: string;
   readonly access: Access;
@@ -340,22 +344,37 @@ export function declareFunctionTemplate(
     pattern.specializations.push(node);
     return;
   }
-  const overloadText = [
-    fieldOf(node, 'type'),
-    ...declarator.children.filter((child) => child.type === 'type_qualifier' || child.type === 'ref_qualifier'),
-    constraint,
-    declarator.children.find((child) => child.type === 'requires_clause'),
-    ...parameters.map((parameter) => parameter.constraint),
-  ]
-    .map((clause) => clause?.text ?? '')
-    .join('|');
-  const existing = compiler.functionTemplateIfAny(name, owner, parameters.length, node, overloadText);
-  if (existing) {
-    if (node.type === 'function_definition') existing.node = node;
-    return;
-  }
+  const overloadText = positionalText(
+    [
+      templateHeadText(parameters),
+      ...[
+        fieldOf(node, 'type'),
+        ...declarator.children.filter((child) => child.type === 'type_qualifier' || child.type === 'ref_qualifier'),
+        constraint,
+        declarator.children.find((child) => child.type === 'requires_clause'),
+      ].map((clause) => clause?.text ?? ''),
+    ].join('|'),
+    parameters
+  );
   // A trailing requires clause (`void f(T) requires C<T>`) constrains the template as the leading one does.
   const trailing = declarator.children.find((child) => child.type === 'requires_clause');
+  const constraints = [constraint, trailing].filter((clause): clause is Syntax => clause !== undefined);
+  const existing = compiler.functionTemplateIfAny(name, owner, parameters, node, overloadText);
+  if (existing) {
+    if (node.type !== 'function_definition') return;
+    // The definition may name the parameters differently, so the template takes its names, keeping earlier defaults.
+    existing.node = node;
+    existing.parameters.splice(
+      0,
+      Infinity,
+      ...parameters.map((parameter, index) => ({
+        ...parameter,
+        defaultValue: parameter.defaultValue ?? existing.parameters[index]?.defaultValue,
+      }))
+    );
+    existing.constraints.splice(0, Infinity, ...constraints);
+    return;
+  }
   const info: FunctionTemplateInfo = {
     name,
     parameters,
@@ -364,7 +383,7 @@ export function declareFunctionTemplate(
     namespace: compiler.namespace,
     owner,
     enclosing: [...compiler.templateScopes],
-    constraints: [constraint, trailing].filter((clause): clause is Syntax => clause !== undefined),
+    constraints,
     instances: new Map(),
     access,
     specializations: [],
@@ -555,7 +574,7 @@ function defineTemplateMember(
     const cls = compiler.resolveScope(scope);
     if (cls.kind !== 'class') return compiler.error(node.row, `${scope.text} はクラスではありません。`);
     const name = compiler.plainName(fieldOf(qualified, 'name') as Syntax);
-    const pattern = compiler.functionTemplateIfAny(name, cls.cls, parameters.length, node);
+    const pattern = compiler.functionTemplateIfAny(name, cls.cls, parameters, node);
     if (!pattern)
       return compiler.error(node.row, `${cls.cls.name} にメンバ関数テンプレート ${name} は宣言されていません。`);
     pattern.node = node;
