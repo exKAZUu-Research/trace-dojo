@@ -1,3 +1,4 @@
+import { CompileError } from '../interpreter/diagnostics';
 import { alignmentOperand, runtimeVariableType } from './admissibility';
 import { valueSlots } from './allocation';
 // code-gauge-allow-file duplicateLines -- Library types repeat the same shape of method on purpose, each over its own state.
@@ -44,6 +45,7 @@ import {
   NORETURN,
   pointerOf,
   pointerTo,
+  primitiveType,
   projectedPointerType,
   type StructField,
   TYPE,
@@ -2092,7 +2094,12 @@ export abstract class StatementCompiler extends CallCompiler {
   ): { stmt: Stmt; value: TExpr } {
     if (expression.isInline) return this.inlineWhile(expression, resultType, asStatement);
     const active = this.activeComptimeFrame();
-    if (active) return this.comptimeWhile(expression, asStatement ? undefined : resultType, active);
+    if (active) {
+      const reusable = this.tryReusableComptimeLoop(expression, () =>
+        this.whileLoop(expression, resultType, asStatement)
+      );
+      return reusable ?? this.comptimeWhile(expression, asStatement ? undefined : resultType, active);
+    }
     const fn = this.currentFn(expression);
     const target = this.loopTarget(expression, asStatement ? undefined : resultType);
     // A runtime loop evaluates its condition on every iteration, as its body is.
@@ -2270,6 +2277,16 @@ export abstract class StatementCompiler extends CallCompiler {
       fn.targets.pop();
     }
     return this.withLoopBinding(binding, () => this.comptimeLoopElse(expression, resultType));
+  }
+
+  private tryReusableComptimeLoop<T>(expression: ExpressionOf<'while' | 'for'>, lower: () => T): T | undefined {
+    if (!reusableComptimeLoopSyntax(expression, () => this.spendCompilation())) return undefined;
+    try {
+      return this.withUnstagedComptime(lower);
+    } catch (error) {
+      if (!(error instanceof CompileError)) throw error;
+      return undefined;
+    }
   }
 
   private withLoopBinding<T>(binding: LocalBinding | undefined, run: () => T): T {
@@ -2553,12 +2570,21 @@ export abstract class StatementCompiler extends CallCompiler {
     asStatement: boolean
   ): { stmt: Stmt; value: TExpr } {
     const fn = this.currentFn(expression);
+    const active = expression.isInline ? undefined : this.activeComptimeFrame();
+    if (active) {
+      const reusable = this.tryReusableComptimeLoop(expression, () =>
+        this.forLoop(expression, resultType, asStatement)
+      );
+      if (reusable) return reusable;
+    }
     const sources = expression.operands.map((operand) => this.compileForSource(operand));
     const atCompileTime = !expression.isInline && this.runsAtCompileTime(expression);
-    const active = expression.isInline ? undefined : this.activeComptimeFrame();
-    if (active && !sources.some(isTupleForSource))
-      return this.comptimeFor(expression, asStatement ? undefined : resultType, active, sources);
-    if (expression.isInline || (atCompileTime && sources.every(canUnrollForSource)))
+    const tuple = sources.some(isTupleForSource);
+    if (active && !tuple) return this.comptimeFor(expression, asStatement ? undefined : resultType, active, sources);
+    if (
+      expression.isInline ||
+      (atCompileTime && (!this.context.comptimeFrame?.unstaged || tuple) && sources.every(canUnrollForSource))
+    )
       return this.inlineFor(expression, sources, resultType, asStatement);
     const target = this.loopTarget(expression, asStatement ? undefined : resultType);
     const operands = this.forOperands(expression, sources);
@@ -4004,6 +4030,49 @@ function runInlineWhileIteration(
   } finally {
     if (binding) frame.slots[binding.slot] = UNASSIGNED;
   }
+}
+
+const reusableComptimeLoopKinds = new Set([
+  'arrayInit',
+  'assign',
+  'binary',
+  'block',
+  'bool',
+  'break',
+  'continue',
+  'deref',
+  'expression',
+  'field',
+  'float',
+  'for',
+  'identifier',
+  'if',
+  'index',
+  'integer',
+  'null',
+  'paren',
+  'slice',
+  'unary',
+  'undefined',
+  'unwrap',
+  'var',
+  'while',
+]);
+
+function reusableComptimeLoopSyntax(node: unknown, spend: () => void): boolean {
+  if (!node || typeof node !== 'object') return true;
+  spend();
+  if ('kind' in node) {
+    if (!reusableComptimeLoopKinds.has(String(node.kind))) return false;
+    if ((node.kind === 'break' || node.kind === 'continue') && 'label' in node && node.label) return false;
+    if (node.kind === 'var') {
+      const declaration = node as Extract<Statement, { kind: 'var' }>;
+      const type = declaration.type;
+      if (declaration.isComptime || declaration.alignment || declaration.addressSpace) return false;
+      if (type && (type.kind !== 'identifier' || !primitiveType(type.name))) return false;
+    }
+  }
+  return Object.values(node).every((child) => reusableComptimeLoopSyntax(child, spend));
 }
 
 function forIterationCount(operands: readonly ForOperand[], values: readonly Value[], frame: Frame): bigint {

@@ -10196,6 +10196,19 @@ pub fn main() void {
   expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '6' });
 });
 
+test('compile-time arithmetic loops can run up to the execution budget', () => {
+  const program = `const std = @import("std");
+const result = blk: {
+    @setEvalBranchQuota(100_000);
+    var x: u32 = 40;
+    var i: usize = 0;
+    while (i < 50_000) : (i += 1) x = if (x % 2 == 0) x / 2 else 3 * x + 1;
+    break :blk x;
+};
+pub fn main() void { std.debug.print("{}", .{result}); }`;
+  expect(executeProgram('zig', program)).toMatchObject({ kind: 'executed', stderr: '1' });
+});
+
 test('@call forwards compile-time and runtime tuple fields to supported library functions', () => {
   const program = `const std = @import("std");
 pub fn main() void {
