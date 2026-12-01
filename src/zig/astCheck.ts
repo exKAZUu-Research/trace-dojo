@@ -465,6 +465,8 @@ class AstChecker {
         if (crossedNamespace && local.category === 'local variable' && (!local.isComptime || functionInContainer)) {
           this.error(span, `変数「${name}」は、型の中の関数からは使えません。`);
         }
+        if (crossedNamespace && local.isComptime && use === 'ref')
+          this.error(span, '型の宣言には、comptime var のアドレスを取り込めません。');
         if (crossesContainer) this.recordCapture(scope, name);
         if (use === 'discard') local.discardSpan ??= span;
         else local.used = true;

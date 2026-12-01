@@ -696,6 +696,8 @@ export abstract class SemaBase implements SemaApi {
         if (!frame || binding.slot < 0 || !Object.hasOwn(frame.slots, binding.slot)) return undefined;
         captured = { ...binding, known: true, value: frame.slots[binding.slot] };
       }
+      if (this.hasComptimeVarReference(known(captured.type, captured.value, container)))
+        this.error(container, '型の宣言が取り込む値に、comptime var を指すポインタが入っています。');
       const value = this.captureConstantKey(captured.value);
       keys.push(JSON.stringify([name, typeId(captured.type), value]));
       bindings.set(name, captured);
