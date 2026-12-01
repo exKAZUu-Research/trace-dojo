@@ -1,7 +1,7 @@
 import { promote } from '../c/types';
 import { isBaseAccessible } from './access';
 import { AUTO, type Declared, hasAuto, isAuto, isDecltypeAuto } from './compilerBase';
-import { convertArithmetic, permitsQualificationConversion } from './conversions';
+import { conversionFunctions, convertArithmetic, permitsQualificationConversion } from './conversions';
 import { CppException, CppRuntimeError } from './errors';
 import {
   constantExpr,
@@ -1703,7 +1703,14 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     const valueNode = fieldOf(conditionClause, 'value');
     if (!valueNode) return this.error(node.row, 'switch 文の () に値を書いてください。');
     const { declare, expr: subjectExpr } = this.conditionValue(valueNode);
-    const subject = this.rvalue(subjectExpr);
+    const subject = this.rvalue(this.builtinOperand(subjectExpr));
+    // C++20 [stmt.switch] picks the only conversion to an integral type among several conversion functions.
+    if (
+      subject.type.kind === 'class' &&
+      !subject.type.cls.library &&
+      conversionFunctions(subject.type.cls).filter((fn) => !fn.isExplicit).length > 1
+    )
+      return this.unsupported(node.row, '変換関数が複数あるクラスの値での switch');
     if (!isInteger(subject.type))
       return this.error(node.row, `switch 文の () には整数を書いてください（${typeName(subject.type)}）。`);
     const promoted = promote(subject.type);

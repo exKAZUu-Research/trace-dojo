@@ -28,6 +28,10 @@ struct Celsius {
   double c;
   operator double() const { return c; }
 };
+struct Index {
+  int i;
+  operator int() const { return i; }
+};
 enum Color { RED, GREEN };
 std::ostream& operator<<(std::ostream& os, Color c) { return os << (c == RED ? "red" : "green"); }
 int main() {
@@ -52,5 +56,13 @@ int main() {
   int scaled = 2;
   scaled *= t;
   std::cout << sum << " " << scaled << "\n";
+  int digits[3] = {4, 5, 6};
+  Index at{2};
+  int* grown = new int[at]{7, 8};
+  switch (at) {
+    case 2: std::cout << digits[at] << at[digits] << grown[Index{1}] << "\n"; break;
+    default: std::cout << "other\n";
+  }
+  delete[] grown;
   std::cout << RED << " " << GREEN << "\n";
 }

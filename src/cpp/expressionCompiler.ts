@@ -1475,7 +1475,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
    * implicit conversion function (C++20 [over.built]), which for a closure without captures converts it to a pointer
    * to its function (`+[](int a) { ... }`), or the object itself.
    */
-  private builtinOperand(expr: Expr): Expr {
+  protected builtinOperand(expr: Expr): Expr {
     if (expr.type.kind !== 'class' || expr.type.cls.library) return expr;
     const { cls } = expr.type;
     const [call] = cls.isLambda && cls.fields.length === 0 ? (cls.methods.get('operator()') ?? []) : [];
@@ -2144,8 +2144,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const libraryResult = this.libraryOperator('[]', [array, index], row);
     if (libraryResult) return libraryResult;
     if (index.braced) return this.error(row, 'この型の [] の中に {...} は書けません。');
-    const left = this.rvalue(array);
-    const right = this.rvalue(index);
+    const left = this.rvalue(this.builtinOperand(array));
+    const right = this.rvalue(this.builtinOperand(index));
     const reversed = isInteger(left.type) && right.type.kind === 'pointer';
     const pointer = reversed ? right : left;
     const offset = reversed ? left : right;
@@ -3440,7 +3440,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   private newArray(elementType: Type, lengthNode: Syntax, argsNode: Syntax | undefined, row: number): Expr {
     this.checkAllocatedElement(elementType, row);
-    const lengthExpr = this.rvalue(this.compileExpression(lengthNode));
+    const lengthExpr = this.rvalue(this.builtinOperand(this.compileExpression(lengthNode)));
     if (!isInteger(lengthExpr.type))
       return this.error(row, `new[] の要素の数には整数を書いてください（${typeName(lengthExpr.type)}）。`);
     const length = convertArithmetic(lengthExpr, LONG).run;
