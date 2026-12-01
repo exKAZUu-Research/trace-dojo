@@ -1444,7 +1444,12 @@ defineNatives({
   'System.Exception.ToString': (call, receiver) => exceptionText(evaluatorOf(call), receiver as CsObject),
   'System.Exception.GetBaseException': (_call, receiver) => {
     let current = receiver as CsObject;
-    while ((current.native as ExceptionState).inner) current = (current.native as ExceptionState).inner as CsObject;
+    // An AggregateException's own GetBaseException goes in only while it holds exactly one inner exception.
+    if (exceptionState(current).innerExceptions) {
+      while (exceptionState(current).innerExceptions?.length === 1) current = exceptionState(current).inner as CsObject;
+      return current;
+    }
+    while (exceptionState(current).inner) current = exceptionState(current).inner as CsObject;
     return current;
   },
   'System.ArgumentNullException.ThrowIfNull': (_call, _receiver, [value, name]) => {
@@ -1782,4 +1787,8 @@ export { compareCulture, defaultCompare, CsThrow, mathMax, mathMin, roundEven };
 
 function toBig(value: Value): bigint {
   return BigInt(unboxed(value) as number | bigint);
+}
+
+function exceptionState(exception: CsObject): ExceptionState {
+  return exception.native as ExceptionState;
 }

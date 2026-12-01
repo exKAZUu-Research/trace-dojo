@@ -304,6 +304,9 @@ export function exceptionText(evaluator: Evaluator, exception: CsObject): string
   if (state.fileName !== undefined) text += `\nFile name: '${state.fileName}'`;
   if (state.inner)
     text += `\n ---> ${exceptionText(evaluator, state.inner)}\n   --- End of inner exception stack trace ---`;
+  // An AggregateException appends the inner exceptions after its first, each numbered.
+  for (const [index, inner] of (state.innerExceptions ?? []).entries())
+    if (inner !== state.inner) text += `\n ---> (Inner Exception #${index}) ${exceptionText(evaluator, inner)}<---\n`;
   return text;
 }
 

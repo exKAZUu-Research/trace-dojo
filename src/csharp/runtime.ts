@@ -66,6 +66,8 @@ export interface ExceptionState {
   /** The string object of the message, which `Message` returns each time .NET returns the stored message. */
   messageString?: string | CsString;
   inner: CsObject | undefined;
+  /** An AggregateException's inner exceptions, the first of which is `inner`. */
+  innerExceptions?: CsObject[];
   paramName?: string | undefined;
   /** The program's string object of the parameter name; the library's names are literals, so interned. */
   paramNameString?: string | CsString;

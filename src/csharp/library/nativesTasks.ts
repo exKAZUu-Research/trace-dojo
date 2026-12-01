@@ -72,12 +72,8 @@ function aggregateOf(runtime: Runtime, inner: CsObject[]): CsObject {
     `One or more errors occurred.${messages}`,
     inner[0]
   );
-  (exception.native as AggregateState).innerExceptions = inner;
+  (exception.native as ExceptionState).innerExceptions = inner;
   return exception;
-}
-
-interface AggregateState extends ExceptionState {
-  innerExceptions?: CsObject[];
 }
 
 /** `GetResult()` of an awaiter: the result of its task, waiting for it, or its first exception. */
@@ -788,7 +784,7 @@ defineNatives({
     setAggregate(receiver, message as Value, (inner as { values: Value[] }).values as CsObject[]);
   },
   'System.AggregateException.get_InnerExceptions': (call, receiver) => {
-    const inner = ((receiver as CsObject).native as AggregateState).innerExceptions ?? [];
+    const inner = ((receiver as CsObject).native as ExceptionState).innerExceptions ?? [];
     const exceptionType = libraryType(call, 'System.Exception');
     const collection = new CsObject(
       libraryType(call, 'System.Collections.ObjectModel.ReadOnlyCollection', [exceptionType]),
@@ -805,7 +801,7 @@ defineNatives({
 function setAggregate(receiver: Value, message: Value, inner: CsObject[]): void {
   const base = isString(message) ? stringText(message) : 'One or more errors occurred.';
   const listed = inner.map((exception) => ` (${exceptionMessage(exception)})`).join('');
-  const state: AggregateState = {
+  const state: ExceptionState = {
     message: `${base}${listed}`,
     inner: inner[0],
     wasThrown: false,
