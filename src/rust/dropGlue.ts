@@ -1,7 +1,7 @@
 import { LIMITS } from '../interpreter/limits';
 import { traitBoundTypes } from './boundLifetimes';
 import { isPseudo, normalize } from './infer';
-import { typeIdentity, typeKey } from './runtimeTypes';
+import { typeIdentity, typeShapeKey } from './runtimeTypes';
 import { type AdtDef, childTypes, type ClosureType, type ImplDef, shallow, substitute, type Type } from './types';
 
 /**
@@ -31,6 +31,7 @@ function valueCaptures(closure: ClosureType): Type[] {
 
 class DropLiveness {
   private remaining = 4096;
+  private readonly typeIds = new Map<string, number>();
   private cycleVisits = 0;
   private readonly states = new Map<AdtDef, Map<string, boolean | 'active'>>();
 
@@ -64,11 +65,12 @@ class DropLiveness {
     return this.ownsField(t.def, t.args, depth + 1);
   }
 
-  private fitsTraversal(type: Type, depth: number, accept?: (type: Type) => boolean): boolean {
+  private fitsTraversal(type: Type, depth: number): boolean {
     if (--this.remaining < 0 || depth >= LIMITS.maxCallDepth) return false;
     const t = shallow(type);
-    if (accept && !accept(t)) return false;
-    const fits = (child: Type): boolean => this.fitsTraversal(child, depth + 1, accept);
+    const fits = (child: Type): boolean => this.fitsTraversal(child, depth + 1);
+    this.remaining -= keyMetadataLength(t);
+    if (this.remaining < 0) return false;
     const children = t.kind === 'dyn' ? traitBoundTypes(t.trait) : childTypes(t);
     return children.length <= this.remaining && children.every(fits);
   }
@@ -102,25 +104,71 @@ class DropLiveness {
   private argumentsKey(args: Type[], depth: number): string | undefined {
     if (args.length > this.remaining) return undefined;
     this.remaining -= args.length;
-    const keys: string[] = [];
-    for (const arg of args) {
-      const structural = this.fitsTraversal(arg, depth, hasStructuralKey);
-      if (this.remaining < 0) return undefined;
-      keys.push(structural ? typeKey(arg) : `@${typeIdentity(arg)}`);
-    }
-    return keys.join(',');
+    if (!args.every((arg) => this.fitsTraversal(arg, depth))) return undefined;
+    return args.map((arg) => this.typeId(arg)).join(',');
+  }
+
+  private typeId(type: Type): string {
+    const child = (part: Type): string => this.typeId(part);
+    const key = exactShapeKey(shallow(type), child);
+    const id = this.typeIds.get(key) ?? this.typeIds.size;
+    this.typeIds.set(key, id);
+    return String(id);
   }
 }
 
-/** The ordinary concrete shapes for which childTypes covers all of typeKey's recursion and the key is complete. */
-function hasStructuralKey(t: Type): boolean {
-  if (t.kind === 'array') return !t.lenType;
-  if (t.kind === 'ref') return !t.lifetime;
-  if (t.kind === 'adt') return !t.lifetimes?.length;
-  return !IDENTITY_KEY_TYPES.has(t.kind);
+function keyMetadataLength(t: Type): number {
+  if (t.kind === 'fn') return t.boundLifetimes?.length ?? 0;
+  if (t.kind === 'adt') return t.lifetimes?.length ?? 0;
+  if (t.kind === 'opaque') return t.opaque.outlives.length;
+  if (t.kind === 'dyn') return (t.autoTraits?.length ?? 0) + (t.trait.boundLifetimes?.length ?? 0);
+  return 0;
 }
 
-const IDENTITY_KEY_TYPES = new Set<Type['kind']>(['opaque', 'dyn', 'closure', 'fn', 'var']);
+/** Adds the distinctions erased by runtime dispatch, using child IDs to keep each key to one level. */
+function exactShapeKey(t: Type, child: (type: Type) => string): string {
+  if (t.kind === 'opaque') return JSON.stringify(['opaque', t.opaque.id, t.opaque.outlives, t.opaque.args.map(child)]);
+  if (t.kind === 'var') return `var#${t.v.id}`;
+  const shape = typeShapeKey(t, child);
+  switch (t.kind) {
+    case 'array': {
+      return t.lenType ? JSON.stringify([shape, child(t.lenType)]) : shape;
+    }
+    case 'adt': {
+      return JSON.stringify([shape, t.lifetimes]);
+    }
+    case 'ref': {
+      return JSON.stringify([shape, t.lifetime]);
+    }
+    case 'fn': {
+      return JSON.stringify([shape, t.isUnsafe ?? false, t.boundLifetimes]);
+    }
+    case 'dyn': {
+      return JSON.stringify([
+        shape,
+        t.lifetime,
+        t.objectLifetime,
+        t.trait.boundLifetimes,
+        t.autoTraits?.map(typeIdentity).toSorted((a, b) => a - b),
+        Array.from(t.trait.assoc ?? [], ([name, value]) => [name, child(value)]).toSorted(([a], [b]) =>
+          a.localeCompare(b)
+        ),
+      ]);
+    }
+    case 'closure': {
+      return JSON.stringify([
+        shape,
+        t.closure.kind,
+        t.closure.params.map(child),
+        child(t.closure.ret),
+        t.closure.captures?.map(({ type, mode }) => [mode, child(type)]),
+      ]);
+    }
+    default: {
+      return shape;
+    }
+  }
+}
 
 /** The types a program's `Drop` impls are for. */
 export function dropImplTypes(impls: readonly ImplDef[]): Set<AdtDef> {

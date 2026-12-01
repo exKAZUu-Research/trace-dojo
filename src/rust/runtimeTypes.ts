@@ -30,6 +30,10 @@ export function typeIdentity(definition: object): number {
 
 /** A key that equal concrete types share, for caches of impl lookups. */
 export function typeKey(type: Type): string {
+  return typeShapeKey(type, typeKey);
+}
+
+export function typeShapeKey(type: Type, child: (type: Type) => string): string {
   const t = shallow(type);
   switch (t.kind) {
     case 'int':
@@ -37,37 +41,37 @@ export function typeKey(type: Type): string {
       return t.name;
     }
     case 'tuple': {
-      return `(${t.elems.map(typeKey).join(',')})`;
+      return `(${t.elems.map(child).join(',')})`;
     }
     case 'array': {
-      return `[${typeKey(t.elem)};${t.len}]`;
+      return `[${child(t.elem)};${t.len}]`;
     }
     case 'slice': {
-      return `[${typeKey(t.elem)}]`;
+      return `[${child(t.elem)}]`;
     }
     case 'ref': {
-      return `&${t.mutable ? 'mut ' : ''}${typeKey(t.target)}`;
+      return `&${t.mutable ? 'mut ' : ''}${child(t.target)}`;
     }
     case 'adt': {
-      return `${t.def.path}#${typeIdentity(t.def)}<${t.args.map(typeKey).join(',')}>`;
+      return `${t.def.path}#${typeIdentity(t.def)}<${t.args.map(child).join(',')}>`;
     }
     case 'param': {
       return `P${t.param.id}`;
     }
     case 'dyn': {
-      return `dyn ${concreteTraitKey(t.trait)}`;
+      return `dyn ${concreteTraitKey(t.trait, child)}`;
     }
     case 'fn': {
-      return (t.item ? `item${typeIdentity(t.item)}:` : '') + signatureKey(t);
+      return (t.item ? `item${typeIdentity(t.item)}:` : '') + signatureKey(t, child);
     }
     case 'closure': {
       return `closure${t.closure.id}`;
     }
     case 'opaque': {
-      return t.opaque.hidden ? typeKey(t.opaque.hidden) : `opaque${t.opaque.id}`;
+      return t.opaque.hidden ? child(t.opaque.hidden) : `opaque${t.opaque.id}`;
     }
     case 'var': {
-      return t.v.binding ? typeKey(t.v.binding) : '_';
+      return t.v.binding ? child(t.v.binding) : '_';
     }
     default: {
       return t.kind;
@@ -75,14 +79,14 @@ export function typeKey(type: Type): string {
   }
 }
 
-function concreteTraitKey(ref: TraitRef): string {
-  const item = ref.item ? `Item=${typeKey(ref.item)}` : '';
-  const signature = ref.fnSig ? signatureKey(ref.fnSig) : '';
-  return `${ref.trait.path}#${typeIdentity(ref.trait)}<${ref.args.map(typeKey).join(',')}|${item}|${signature}>`;
+function concreteTraitKey(ref: TraitRef, child: (type: Type) => string): string {
+  const item = ref.item ? `Item=${child(ref.item)}` : '';
+  const signature = ref.fnSig ? signatureKey(ref.fnSig, child) : '';
+  return `${ref.trait.path}#${typeIdentity(ref.trait)}<${ref.args.map(child).join(',')}|${item}|${signature}>`;
 }
 
-function signatureKey(signature: { params: Type[]; ret: Type }): string {
-  return `fn(${signature.params.map(typeKey).join(',')})->${typeKey(signature.ret)}`;
+function signatureKey(signature: { params: Type[]; ret: Type }, child: (type: Type) => string): string {
+  return `fn(${signature.params.map(child).join(',')})->${child(signature.ret)}`;
 }
 
 // code-gauge-allow functionNcss -- One case per kind of type.
