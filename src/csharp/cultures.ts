@@ -273,8 +273,11 @@ export class CultureInfoState {
 }
 
 /** The state of a `NumberFormatInfo` or `DateTimeFormatInfo` object: its culture's data and whether it is read-only. */
-/** What a format info object formats: a NumberFormatInfo's numbers, or a DateTimeFormatInfo's dates and times. */
-export type FormatKind = 'number' | 'dateTime';
+/**
+ * What a culture's info object serves: a NumberFormatInfo's numbers, a DateTimeFormatInfo's dates and times, or a
+ * TextInfo's casing, which formats nothing.
+ */
+export type FormatKind = 'number' | 'dateTime' | 'text';
 
 export class FormatInfoState {
   constructor(

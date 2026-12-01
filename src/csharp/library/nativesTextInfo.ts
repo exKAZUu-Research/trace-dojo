@@ -163,7 +163,7 @@ function textInfoOf(call: NativeCall, cultureInfo: Value): CsObject {
   const state = (cultureInfo as CsObject).native as CultureInfoState;
   if (!state.formats.text) {
     const object = new CsObject(libraryType(call, TEXT_INFO), []);
-    object.native = new TextInfoState(state.culture, state.isReadOnly);
+    object.native = new TextInfoState(state.culture, state.isReadOnly, 'text');
     state.formats.text = object;
   }
   return state.formats.text;
