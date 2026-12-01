@@ -2761,7 +2761,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   /**
    * `typeid(T)` or `typeid(e)`: the `std::type_info` of a type, or of the dynamic type of a polymorphic object, which
-   * names the type as Apple clang++ does (C++20 [expr.typeid]).
+   * compares equal only to the `std::type_info` of the same type (C++20 [expr.typeid]).
    */
   private typeidExpression(node: Syntax): Expr {
     const { row } = node;
