@@ -526,9 +526,12 @@ export class Shell implements ArithmeticHost {
   openProcessSubstitution(direction: '<' | '>', body: Statement[]): string {
     const fd = this.highestFreeDescriptor(PROCESS_SUBSTITUTION_FIRST_FD);
     const capture = createCaptureBuffer((cost) => this.runtime.spend(cost));
-    // Bash gives a process substitution a process ID, which `$!` holds and `wait` waits for.
+    // Bash gives a process substitution a process ID, which `$!` holds and `wait` waits for; the commands inherit
+    // the `$!` from before it.
     const job: Job = { status: 0, reported: false };
-    this.startJob(job);
+    const previousPid = this.store.lastBackgroundPid;
+    const pid = this.startJob(job);
+    this.store.lastBackgroundPid = previousPid;
     if (direction === '<') {
       job.status = this.forkSubshell(
         this.descriptorsWith(1, { output: capture.target, type: 'pipe' }),
@@ -582,6 +585,7 @@ export class Shell implements ArithmeticHost {
       });
       job.awaitEnd = () => this.awaitSubstitution(file);
     }
+    this.store.lastBackgroundPid = pid;
     return `/dev/fd/${fd}`;
   }
 
@@ -968,8 +972,11 @@ export class Shell implements ArithmeticHost {
             job.dispose?.();
             return false;
           }
-          if (output === '') job.settleWait?.();
-          return output !== '';
+          if (output !== '') return true;
+          // Its output ends at once, which reaps it as reading the end of its output later does.
+          job.settleWait?.();
+          job.dispose?.();
+          return false;
         },
         // A poll never starts the coprocess; polling one that has not run again would wait for it here forever.
         () => {
