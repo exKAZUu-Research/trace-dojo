@@ -679,7 +679,7 @@ export class Shell implements ArithmeticHost {
       case 'pipeline':
       case 'background':
       case 'coproc': {
-        status = this.executeProcessStatement(statement);
+        status = this.executeProcessStatement(statement, guarded);
         break;
       }
     }
@@ -733,7 +733,8 @@ export class Shell implements ArithmeticHost {
 
   /** Runs a statement that Bash runs in other processes: a subshell, a pipeline, a background command, or a coprocess. */
   private executeProcessStatement(
-    statement: Extract<Statement, { kind: 'subshell' | 'pipeline' | 'background' | 'coproc' }>
+    statement: Extract<Statement, { kind: 'subshell' | 'pipeline' | 'background' | 'coproc' }>,
+    guarded: boolean
   ): number {
     const trapped = this.errTrapSet;
     switch (statement.kind) {
@@ -749,7 +750,7 @@ export class Shell implements ArithmeticHost {
         return status;
       }
       case 'pipeline': {
-        const status = this.executePipeline(statement.commands);
+        const status = this.executePipeline(statement.commands, guarded);
         this.checkErrexit(status, trapped);
         return status;
       }
@@ -821,7 +822,7 @@ export class Shell implements ArithmeticHost {
    * Runs a pipeline's commands one after another, each in a subshell that reads what the one before it wrote, since
    * builtins and functions run in one process here; with `lastpipe`, the last runs in this shell.
    */
-  private executePipeline(commands: readonly Statement[]): number {
+  private executePipeline(commands: readonly Statement[], guarded: boolean): number {
     // Bash decides how to combine the statuses as the pipeline starts, before a `lastpipe` command can change it.
     const { pipefail } = this.options;
     const statuses: number[] = [];
@@ -834,7 +835,7 @@ export class Shell implements ArithmeticHost {
       if (capture) fds.set(1, { output: capture.target, type: 'pipe' });
       statuses.push(
         isLast && this.options.lastpipe && input
-          ? this.runWithStandardInput(input, command)
+          ? this.runWithStandardInput(input, command, guarded)
           : this.runElementSubshell(command, fds)
       );
       if (capture) input = { input: this.runtime.io.pipeReader(capture.read()), type: 'pipe' };
@@ -1019,11 +1020,11 @@ export class Shell implements ArithmeticHost {
     }
   }
 
-  private runWithStandardInput(input: OpenFile, command: Statement): number {
+  private runWithStandardInput(input: OpenFile, command: Statement, guarded: boolean): number {
     const saved = this.saveDescriptors();
     this.fds.set(0, input);
     try {
-      return this.execute(command);
+      return this.execute(command, guarded);
     } finally {
       this.restoreDescriptors(saved, [0]);
     }
