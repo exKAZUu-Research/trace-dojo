@@ -1,0 +1,23 @@
+#include <cstdio>
+int main() {
+  FILE* out = fopen("data.txt", "w");
+  fputs("hello world\n", out);
+  fclose(out);
+  FILE* in = fopen("data.txt", "r");
+  fseek(in, 0, SEEK_END);
+  long size = ftell(in);
+  fseek(in, 6, SEEK_SET);
+  fseek(in, 1, SEEK_CUR);
+  int c = fgetc(in);
+  fseek(in, -6, SEEK_END);
+  char word[8];
+  fscanf(in, "%7s", word);
+  printf("%ld %c %s\n", size, c, word);
+  fclose(in);
+  char path[FILENAME_MAX] = "data.txt";
+  char buffer[BUFSIZ];
+  in = fopen(path, "r");
+  printf("%s", fgets(buffer, sizeof buffer, in));
+  printf("%d %d %d\n", FOPEN_MAX, (int)sizeof buffer, EOF);
+  fclose(in);
+}
