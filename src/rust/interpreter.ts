@@ -70,6 +70,8 @@ import {
   type Value,
 } from './values';
 
+type FrameEnd = (frame: Frame, result: Value | undefined) => void;
+
 interface Dispatch {
   fn: FnDef;
   /** The impl's type parameters bound by matching its self type, or undefined for a trait's own method. */
@@ -280,41 +282,19 @@ export class Interpreter implements CallSupport {
     args: Value[],
     callRow: number | undefined,
     captures: Place[],
-    options?: { onEnd?: (frame: Frame, result: Value | undefined) => void; trackedCaller?: Span }
+    options?: { onEnd?: FrameEnd; trackedCaller?: Span }
   ): Value {
     const { runtime } = this;
     runtime.dropper ??= this.dropper;
-    const frame = new Frame(runtime, compiled.info, callRow, typeArgs, captures);
-    frame.trackedCaller = options?.trackedCaller;
-    runtime.pushFrame(frame);
-    const guards = runtime.liveGuards.length;
-    let result: Value | undefined;
     try {
-      runtime.withRoots(args, () => compiled.bind(frame, args));
-      result = compiled.body(frame);
+      const frame = new Frame(runtime, compiled.info, callRow, typeArgs, captures);
+      frame.trackedCaller = options?.trackedCaller;
+      runtime.pushFrame(frame);
+      return runFrame(frame, compiled, args, options?.onEnd);
     } catch (error) {
-      // A panic leaving the body from its tail (`v.get(10).unwrap()`) unwinds as one from a statement does, which the
-      // guards released below see (a `MutexGuard` poisons its lock).
       runtime.noteLeaving(error);
-      if (!(error instanceof ControlSignal) || error.kind !== 'return') throw error;
-      result = error.value;
-    } finally {
-      try {
-        // `onEnd` sees the variables as the body left them. Then the temporaries of the body's tail or `return` value
-        // go first (edition 2024), then the body's variables, then the parameters; `process::exit` drops nothing.
-        options?.onEnd?.(frame, result);
-        dropInTurn(frame, [
-          () => runtime.releaseGuards(frame, guards, result),
-          () => {
-            if (!runtime.exiting && runtime.dropper) dropFrameLocals(runtime.dropper, frame, compiled);
-          },
-        ]);
-      } finally {
-        runtime.popFrame();
-        if (compiled.info.isAtomic) runtime.steps.completeAtomicCall();
-      }
+      throw error;
     }
-    return result;
   }
 
   private callNative(def: FnDef, typeArgs: Type[], args: Value[], span: Span, frame: Frame): Value {
@@ -933,6 +913,38 @@ function dropCapture(dropper: Dropper, { place, owned, ownedFields }: ClosureCap
 
 function fieldsOf(value: Value): Value[] {
   return value instanceof StructValue ? value.fields : (value as Value[]);
+}
+
+function runFrame(frame: Frame, compiled: CompiledFn, args: Value[], onEnd?: FrameEnd): Value {
+  const { runtime } = frame;
+  const guards = runtime.liveGuards.length;
+  let result: Value | undefined;
+  try {
+    runtime.withRoots(args, () => compiled.bind(frame, args));
+    result = compiled.body(frame);
+  } catch (error) {
+    // A panic leaving the body from its tail (`v.get(10).unwrap()`) unwinds as one from a statement does, which the
+    // guards released below see (a `MutexGuard` poisons its lock).
+    runtime.noteLeaving(error);
+    if (!(error instanceof ControlSignal) || error.kind !== 'return') throw error;
+    result = error.value;
+  } finally {
+    try {
+      // `onEnd` sees the variables as the body left them. Then the temporaries of the body's tail or `return` value
+      // go first (edition 2024), then the body's variables, then the parameters; `process::exit` drops nothing.
+      onEnd?.(frame, result);
+      dropInTurn(frame, [
+        () => runtime.releaseGuards(frame, guards, result),
+        () => {
+          if (!runtime.exiting && runtime.dropper) dropFrameLocals(runtime.dropper, frame, compiled);
+        },
+      ]);
+    } finally {
+      runtime.popFrame();
+      if (compiled.info.isAtomic) runtime.steps.completeAtomicCall();
+    }
+  }
+  return result;
 }
 
 /**
