@@ -415,19 +415,28 @@ function instantiateFunction(
   if (!bindings) return undefined;
   const key = argumentsKey(bindings.args);
   if (info.instances.has(key)) return info.instances.get(key);
+  const specialization = info.specializations.find((spec) => specializationKey(compiler, info, spec) === key);
   let instance: FunctionInfo | undefined;
   try {
     if (!compiler.satisfies(info, bindings)) return undefined;
-    const specialization = info.specializations.find((spec) => specializationKey(compiler, info, spec) === key);
-    instance = specialization
-      ? compiler.declareTemplateFunction(info, new TemplateBindings(), specialization)
-      : compiler.declareTemplateFunction(info, bindings, node);
+    if (!specialization) instance = compiler.declareTemplateFunction(info, bindings, node);
   } catch (error) {
     if (!isSubstitutionFailure(error)) throw error;
-    instance = undefined;
+    info.instances.set(key, undefined);
+    return undefined;
   }
+  // The explicit specialization a call chooses is no substitution, so its errors are the program's.
+  if (specialization)
+    instance = compiler.declareTemplateFunction(info, new TemplateBindings(), withPlainFunctionName(specialization));
   info.instances.set(key, instance);
   return instance;
+}
+
+/** An explicit specialization declared under its template's plain name, as `twice` for `twice<int>`. */
+function withPlainFunctionName(spec: Syntax): Syntax {
+  const nameNode = fieldOf(functionDeclarator(fieldOf(spec, 'declarator') as Syntax) as Syntax, 'declarator');
+  if (nameNode?.type !== 'template_function') return spec;
+  return withPlainName(spec, nameNode, fieldOf(nameNode, 'name') as Syntax);
 }
 
 /** Deduces a function template's parameters from a call's arguments, telling whether every argument matches. */
