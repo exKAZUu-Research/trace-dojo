@@ -1333,6 +1333,10 @@ export abstract class CallBinder extends OperatorBinder {
     row: number,
     description: CallDescription
   ): void {
+    this.lastInapplicable = {
+      description,
+      parameterCounts: candidates.map((candidate) => candidate.method.parameters.length),
+    };
     if (explicitTypeArgs && this.reportTypeArgumentCount(candidates, explicitTypeArgs.length, row)) return;
     const byArity = candidates.filter(
       (candidate) =>
@@ -1605,6 +1609,12 @@ export abstract class CallBinder extends OperatorBinder {
 
   /** The runtime binder's message for the last call whose argument did not convert, which names its method or delegate. */
   protected lastInconvertibleCall: string | undefined;
+
+  /**
+   * The call that no candidate applied to last, with the candidates' parameter counts, from which the runtime binder's
+   * message tells a delegate's from a method's and a misnamed argument from a wrong count.
+   */
+  protected lastInapplicable: { description: CallDescription; parameterCounts: number[] } | undefined;
 
   protected abstract rejectUnknownLibraryMember(type: Type, name: string, position: number): void;
 

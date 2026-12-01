@@ -393,14 +393,39 @@ export class Compiler extends AttributeBinder {
       case 'CS0122': {
         return `'${quoted[0]}' is inaccessible due to its protection level`;
       }
-      case 'CS7036': {
-        // A required parameter without an argument, which the runtime binder reports as the count no overload takes.
+      case 'CS7036':
+      case 'CS1593': {
+        // A required parameter without an argument, or too many, which the runtime binder reports as the count that
+        // the delegate or no overload takes.
         const count = node.syntax.kind === 'invocation' ? node.syntax.args.length : 0;
-        return `No overload for method '${methodName(quoted[1])}' takes ${count} arguments`;
+        const failed = this.lastInapplicable?.description;
+        if (failed?.kind === 'delegate')
+          return `Delegate '${simpleTypeName(failed.name)}' does not take '${count}' arguments`;
+        return `No overload for method '${methodName(code === 'CS7036' ? quoted[1] : failed?.name)}' takes ${count} arguments`;
       }
-      case 'CS1739': {
-        return `The best overload for '${quoted[0]}' does not have a parameter named '${quoted[1]}'`;
+      case 'CS1739':
+      case 'CS1740': {
+        // A named argument that no parameter has, or one named twice: the runtime binder names the parameter when an
+        // overload takes that many arguments, and otherwise reports the count.
+        const count = node.syntax.kind === 'invocation' ? node.syntax.args.length : 0;
+        const name = methodName(this.lastInapplicable?.description.name ?? quoted[0]);
+        const takesCount = this.lastInapplicable?.parameterCounts.some((parameters) => parameters >= count);
+        if (code === 'CS1739' && takesCount)
+          return `The best overload for '${name}' does not have a parameter named '${quoted[1]}'`;
+        return `No overload for method '${name}' takes ${count} arguments`;
       }
+      case 'CS1955': {
+        return `Non-invocable member '${quoted[0]}' cannot be used like a method.`;
+      }
+      case 'CS0308': {
+        return `The non-generic method '${quoted[0]}' cannot be used with type arguments`;
+      }
+      case 'CS0271':
+      case 'CS0272': {
+        const accessor = code === 'CS0271' ? 'get' : 'set';
+        return `The property or indexer '${quoted[0]}' cannot be used in this context because the ${accessor} accessor is inaccessible`;
+      }
+      case 'CS1615':
       case 'CS1620': {
         return this.lastInconvertibleCall ?? this.unmappedBinderError(code, node.row);
       }
@@ -1359,6 +1384,12 @@ const MAX_GENERIC_NESTING = 16;
 const MAX_LAYOUT_WORK = 1_000_000;
 
 /** A method's name in a diagnostic's display of it, as `M` in `P.M(int)`. */
+/** A type's name without its namespace and type arguments, as the runtime binder names a delegate: `Func`. */
+function simpleTypeName(display: string): string {
+  const name = display.replace(/<.*$/, '');
+  return name.slice(name.lastIndexOf('.') + 1);
+}
+
 function methodName(display: string | undefined): string {
   const name = (display ?? '').replace(/\(.*$/, '');
   return name.slice(name.lastIndexOf('.') + 1).replace(/<.*$/, '');
