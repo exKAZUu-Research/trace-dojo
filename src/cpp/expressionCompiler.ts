@@ -1834,7 +1834,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       row,
       run: (frame) => frame.pending.at(-1) as unknown as Ptr,
     };
-    const right = scalarValue(this, source);
+    const right = scalarValue(this, this.builtinOperand(source));
     const operand: Expr = { ...right, run: (frame) => frame.pending.at(-2) as Value };
     const factors = right.type.kind === 'float' ? this.floatingProducts.get(right.run) : undefined;
     if (factors && right.type.kind === 'float') {

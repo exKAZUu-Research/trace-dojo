@@ -47,5 +47,10 @@ int main() {
   Celsius t{36.5};
   double dd = t;
   std::cout << dd + 1 << " " << t * 2 << "\n";
+  double sum = 0.5;
+  sum += t;
+  int scaled = 2;
+  scaled *= t;
+  std::cout << sum << " " << scaled << "\n";
   std::cout << RED << " " << GREEN << "\n";
 }
