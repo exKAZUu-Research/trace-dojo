@@ -211,8 +211,8 @@ export class Runtime implements TracedRuntime<Frame> {
   readonly sharedExceptions = new Map<object, CppException>();
   /** Whether the run evaluates a constant expression while compiling, where only constexpr functions may run. */
   isConstantEvaluation = false;
-  /** How many constexpr functions of the program the constant evaluation called. */
-  constexprCalls = 0;
+  /** How many constexpr functions and constexpr objects of the program the constant evaluation used. */
+  constantUses = 0;
   /** The arguments of the library functions running now, the innermost last, which their callables come from. */
   readonly nativeArguments: unknown[][] = [];
   readonly budget = new ExecutionBudget();

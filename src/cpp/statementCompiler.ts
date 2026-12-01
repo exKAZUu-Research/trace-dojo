@@ -552,8 +552,10 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     }
     entity.isConstexpr = this.isConstexpr(declaration);
     entity.foldedValue = this.initializerFoldedValue(type, init);
-    if (entity.isConstexpr)
+    if (entity.isConstexpr) {
       entity.constant = this.requireConstantInitializer(type, value, declarator.row, !hasToken(declarator, '='));
+      entity.constantStore = this.constantObject(type, init);
+    }
     // A constexpr variable holds its value from the start, as the compiler evaluated its initializer.
     const evaluated = entity.isConstexpr && isInteger(type) && !init.isConstant ? entity.constant : undefined;
     if (evaluated !== undefined) init = initializerWithConstancy(() => evaluated, true);

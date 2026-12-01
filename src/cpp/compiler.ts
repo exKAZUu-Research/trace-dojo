@@ -3739,6 +3739,7 @@ export class Compiler extends CoroutineCompiler {
       global.foldedValue = this.initializerFoldedValue(type, init.run);
       if ((type.kind === 'class' || type.kind === 'array') && isConstType(type))
         global.hasConstantObjectValue = init.isConstant;
+      this.keepConstantGlobal(global, type, init.run);
       if (global.isConstexprPointer && init.isConstant) global.constantPointee = init.run.constantPointee;
       if (global.isConstexprPointer && !init.isConstant)
         this.error(row, 'constexpr の変数の初期値には定数式を書いてください。');
@@ -3804,6 +3805,13 @@ export class Compiler extends CoroutineCompiler {
     return { run, isConstant: run.isConstant === true, isCreation, constant: this.initializerConstant(type, run) };
   }
 
+  /** Keeps the value of a constexpr array or object with static storage duration for constant evaluation. */
+  private keepConstantGlobal(global: GlobalInfo, type: Type, init: Initializer): void {
+    if (!global.isConstexpr) return;
+    const box = this.constantObject(type, init);
+    if (box) this.constantGlobals[global.index] = box;
+  }
+
   staticInitializer(
     global: GlobalInfo,
     type: Type,
@@ -3817,6 +3825,7 @@ export class Compiler extends CoroutineCompiler {
     global.foldedValue = this.initializerFoldedValue(type, init.run);
     if ((type.kind === 'class' || type.kind === 'array') && isConstType(type))
       global.hasConstantObjectValue = init.isConstant;
+    this.keepConstantGlobal(global, type, init.run);
     const register = this.staticRegistration(type, row);
     const initialize = this.fullExpression<undefined>((frame) => {
       const box = frame.runtime.globals[index] as Box;

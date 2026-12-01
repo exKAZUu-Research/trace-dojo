@@ -2,7 +2,7 @@ import type { ConstantLocation, Expr } from './expr';
 import type { LibraryTemplate } from './library/registry';
 import type { Frame, LocalInfo } from './runtime';
 import type { ClassInfo, FieldInfo, FunctionInfo, GlobalInfo, StaticFieldInfo, Type } from './types';
-import type { Value } from './values';
+import type { Box, Value } from './values';
 
 export interface ConstantReference {
   value?: number | bigint;
@@ -19,6 +19,8 @@ export type Entity =
       isConstexpr?: boolean;
       constant?: number | bigint;
       foldedValue?: number | bigint;
+      /** The value of a constexpr array or object, which constant evaluation reads in place of the variable's. */
+      constantStore?: Box;
       constantReference?: ConstantReference;
       staticStorage?: GlobalInfo;
     }

@@ -3,7 +3,8 @@
 constexpr int fact(int n) { return n <= 1 ? 1 : n * fact(n - 1); }
 constexpr int fib(int n) { int a = 0, b = 1; for (int i = 0; i < n; ++i) { int t = a + b; a = b; b = t; } return a; }
 consteval int square(int x) { return x * x; }
-struct Corner { int x, y; };
+struct Corner { int x, y; constexpr int sum() const { return x + y; } };
+constexpr int primes[4] = {2, 3, 5, 7};
 consteval Corner corner(int side) { return {side, side * 2}; }
 consteval const char* label() { return "corner"; }
 template <class T> auto describe(T x) {
@@ -27,4 +28,10 @@ int main() {
   constexpr Corner fixedCorner = corner(2);
   Corner runCorner = corner(3);
   std::cout << label() << fixedCorner.x + fixedCorner.y << runCorner.y << "\n";
+  constexpr int digits[3] = {1, 2, 3};
+  constexpr int lastDigit = digits[2];
+  constexpr Corner literalCorner{4, 5};
+  static_assert(literalCorner.sum() == 9 && primes[3] == 7);
+  constexpr int cornerX = literalCorner.x;
+  std::cout << lastDigit << cornerX << primes[1] << "\n";
 }

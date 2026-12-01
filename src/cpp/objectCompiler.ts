@@ -18,6 +18,7 @@ import { CppException, CppRuntimeError, unsupported } from './errors';
 import {
   type Expr,
   hasConstantObject,
+  type Initializer,
   type InitializerTarget,
   mapMemberConstants,
   type TemporaryBinding,
@@ -48,6 +49,7 @@ import {
   type Type,
   typeName,
   unqualified,
+  VOID,
 } from './types';
 import {
   ArrayStore,
@@ -83,7 +85,7 @@ export function invoke(
   if (runtime.isConstantEvaluation && !fn.native) {
     if (!fn.isConstexpr && !fn.owner?.isLambda)
       throw new CppRuntimeError('custom', `${fn.displayName} は constexpr ではありません。`);
-    runtime.constexprCalls++;
+    runtime.constantUses++;
   }
   if (fn.owner && self) self = self.forClass(fn.owner);
   if (fn.native) {
@@ -914,21 +916,25 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const value = this.rvalue(expr);
     if (value.constant !== undefined) return value.constant;
     if (!isArithmeticType(value.type)) return undefined;
-    const result = this.evaluateConstant(value)?.result;
+    const result = this.evaluateConstant(value, true)?.result;
     return typeof result === 'number' || typeof result === 'bigint' ? result : undefined;
   }
 
-  /** Evaluates an expression as the compiler does a constant one, or gives undefined when it is no constant. */
-  private evaluateConstant(expr: Expr): { result: unknown } | undefined {
+  /**
+   * Evaluates an expression as the compiler does a constant one, or gives undefined when it is no constant. With
+   * `requiresUse`, an expression that uses no constexpr function or object is a constant only when the compiler folded
+   * it, which the caller has found it is not.
+   */
+  private evaluateConstant(expr: Expr, requiresUse: boolean): { result: unknown } | undefined {
     if (this.isEvaluatingConstant) return undefined;
     const runtime = new Runtime();
     runtime.isConstantEvaluation = true;
+    runtime.globals = this.constantGlobals;
     this.isEvaluatingConstant = true;
     try {
       const frame = runtime.pushFrame(undefined, undefined, undefined, undefined);
       const result = withTemporaries(frame, () => expr.run(frame));
-      // An expression that calls no constexpr function is a constant only when the compiler folded it.
-      return runtime.constexprCalls === 0 ? undefined : { result };
+      return requiresUse && runtime.constantUses === 0 ? undefined : { result };
     } catch {
       return undefined;
     } finally {
@@ -937,6 +943,29 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   }
 
   private isEvaluatingConstant = false;
+  /** The storage of the constexpr arrays and objects with static storage duration, which constant evaluation reads. */
+  protected readonly constantGlobals: Store[] = [];
+
+  /**
+   * The storage holding the value of a constexpr array or object, which constant evaluation reads in place of the
+   * variable's, or undefined when its initializer is no constant.
+   */
+  protected constantObject(type: Type, init: Initializer): Box | undefined {
+    if (type.kind !== 'class' && type.kind !== 'array') return undefined;
+    const box = new Box();
+    box.elementSize = sizeOf(type);
+    const initialize: Expr = {
+      type: VOID,
+      isLvalue: false,
+      row: 0,
+      run: (frame) => {
+        box.value = staticZero(frame.runtime, type, box.location(0));
+        initializeAt(frame, type, box.location(0), box.value, (target) => init(frame, target, true));
+        return 0;
+      },
+    };
+    return this.evaluateConstant(initialize, false) ? box : undefined;
+  }
   /** Whether the expression compiled now is an unevaluated operand (`sizeof`, `decltype`, `noexcept`). */
   protected isUnevaluated = false;
 
@@ -951,7 +980,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
    */
   private immediateCall(fn: FunctionInfo, call: Expr): Expr {
     const message = `consteval の関数 ${fn.displayName} の呼び出しは、定数式でなければなりません。`;
-    if (!isArithmeticType(call.type)) return this.evaluateConstant(call) ? call : this.error(call.row, message);
+    if (!isArithmeticType(call.type)) return this.evaluateConstant(call, true) ? call : this.error(call.row, message);
     const value = this.constantValueOf(call);
     if (value === undefined) return this.error(call.row, message);
     return { type: call.type, isLvalue: false, row: call.row, run: () => value, constant: value };

@@ -500,7 +500,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     switch (entity.kind) {
       case 'local': {
         const { slot, type } = entity.local;
-        const constant = entity.constant;
+        const { constant, constantStore } = entity;
         if (entity.isReference) {
           const reference = entity.constantReference;
           return {
@@ -522,6 +522,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
           ...arithmeticVariableValue(type, constant, entity.foldedValue, entity.isConstexpr),
           constantDesignation: true,
           run: (frame) => {
+            if (constantStore && frame.runtime.isConstantEvaluation) {
+              frame.runtime.constantUses++;
+              return new Ptr(constantStore, 0);
+            }
             const store = frame.slots[slot];
             if (!store) throw new CppRuntimeError('uninitialized');
             return new Ptr(store as Store, 0);
@@ -903,7 +907,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const evaluateObject = object ? this.materialize(object).run : undefined;
     const locate = (frame: Frame): Ptr => {
       evaluateObject?.(frame);
-      const box = frame.runtime.globals[index] as Box;
+      const box = frame.runtime.globals[index] as Box | undefined;
+      // Constant evaluation has the storage of the constexpr arrays and objects only.
+      if (!box) throw new CppRuntimeError('custom', '定数式の中では、この変数を読めません。');
+      if (frame.runtime.isConstantEvaluation) frame.runtime.constantUses++;
       return isReference ? (box.get(0) as Ptr) : new Ptr(box, 0);
     };
     return {
