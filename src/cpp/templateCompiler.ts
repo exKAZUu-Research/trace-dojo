@@ -385,8 +385,16 @@ export function declareFunctionTemplate(
   access: Access,
   constraint: Syntax | undefined
 ): void {
-  const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax) as Syntax;
+  const written = fieldOf(node, 'declarator') as Syntax;
+  // `Box<T>::operator bool() const` nests its conversion declarator inside the qualified name.
+  const declarator = functionDeclarator(written) ?? written;
   const nameNode = fieldOf(declarator, 'declarator') ?? declarator;
+  const isMemberOfClassTemplate =
+    nameNode.type === 'qualified_identifier' &&
+    fieldOf(nameNode, 'scope')?.type === 'template_type' &&
+    outer.length === 0;
+  if (written.type === 'qualified_identifier' ? !isMemberOfClassTemplate : declarator.type === 'operator_cast')
+    return compiler.unsupported(node.row, '変換関数のテンプレート（template <class U> operator U()）');
   if (nameNode.type === 'qualified_identifier') {
     defineTemplateMember(
       compiler,

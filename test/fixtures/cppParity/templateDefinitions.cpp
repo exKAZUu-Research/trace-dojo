@@ -14,6 +14,7 @@ class Box {
  public:
   Box(T v) : value(v) {}
   T get() const;
+  explicit operator bool() const;
   void set(T v) { value = v; }
   Box<T> doubled() const { return Box(value + value); }
   static int count;
@@ -21,6 +22,7 @@ class Box {
   T value;
 };
 template <class T> T Box<T>::get() const { return value; }
+template <class T> Box<T>::operator bool() const { return value != T(); }
 template <class T> int Box<T>::count = 10;
 template <class T> struct Pair { T first, second; T sum() const { return first + second; } };
 template <class T> struct Traits { static const char* name() { return "other"; } };
@@ -70,7 +72,7 @@ int main() {
   b.set(5);
   Box<int>::count += 2;
   std::cout << Box<int>::count << " " << Box<double>::count << "\n";
-  std::cout << b.get() << " " << b.doubled().get() << "\n";
+  std::cout << b.get() << " " << b.doubled().get() << " " << (b ? "t" : "f") << (Box<int>(0) ? "t" : "f") << "\n";
   Box<std::string> s("hi");
   std::cout << s.get() << s.doubled().get() << "\n";
   Pair<double> p{1.5, 2.25};
