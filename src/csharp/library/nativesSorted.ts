@@ -221,8 +221,10 @@ function addOrFail(
 function sortedFrom(call: NativeCall, prefix: string, source: Value, comparer: Value): SortedState {
   if (source === undefined) failNull('dictionary');
   const state = newSorted(call, comparer, typeArgument(call, 0), typeArgument(call, 1));
-  for (const pair of iterate(call, source, 'dictionary'))
-    addOrFail(call, prefix, state, (pair as CsStruct).fields[0], (pair as CsStruct).fields[1]);
+  const pairs = [...iterate(call, source, 'dictionary')] as CsStruct[];
+  // SortedList's constructor allocates the source's count, where SortedDictionary has no capacity.
+  if (prefix.includes('SortedList')) state.capacity = pairs.length;
+  for (const pair of pairs) addOrFail(call, prefix, state, pair.fields[0], pair.fields[1]);
   return state;
 }
 
