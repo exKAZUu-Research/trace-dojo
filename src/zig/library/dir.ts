@@ -184,7 +184,9 @@ function text(value: Value, frame: Frame): string {
   return decodeUtf8(slice.values().map(Number));
 }
 
-function joined(directory: string, path: string): string {
+function joined(directory: string, path: string, emptyPathIsInvalid = false): string {
+  if (path.includes('\0')) throw new FileSystemError('EINVAL', path);
+  if (path.length === 0) throw new FileSystemError(emptyPathIsInvalid ? 'EINVAL' : 'ENOENT', path);
   return path.startsWith('/') || directory === '.' ? path : `${directory}/${path}`;
 }
 
@@ -316,7 +318,8 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       errorUnionOf(DIR_READ_FILE_ERROR, SLICE),
       (frame, dir, [, path, buffer]) => {
         const destination = buffer as Slice;
-        const bytes = wholeFileBytes(frame, joined(dir, text(path, frame))).subarray(0, destination.length);
+        const bytes = wholeFileBytes(frame, joined(dir, text(path, frame)), destination.length);
+        if (bytes instanceof ErrorValue) return bytes;
         frame.runtime.spend(bytes.length);
         for (const [index, byte] of bytes.entries()) destination.set(index, BigInt(byte));
         return new Slice(destination.target, destination.start, bytes.length);
@@ -350,7 +353,7 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       'createDirPath',
       [io, CONST_U8_SLICE],
       errorUnionOf(DIR_CREATE_PATH_ERROR, VOID),
-      (frame, dir, [, path]) => makeDirectory(frame, joined(dir, text(path, frame)), true)
+      (frame, dir, [, path]) => makeDirectory(frame, joined(dir, text(path, frame), true), true)
     ),
     StatFileOptions: typeMember(() => STAT_FILE_OPTIONS),
     statFile: dirMethod(
@@ -479,9 +482,11 @@ function readFileAlloc(sema: SemaApi, call: NativeCall): TExpr {
     (frame) => {
       const [directory, , name, gpa, count] = evaluators.map((evaluate) => evaluate(frame));
       return attempt(() => {
-        const bytes = wholeFileBytes(frame, joined(dirPath(directory), text(name, frame)));
+        const maximum = limitOf(count);
+        const bytes = wholeFileBytes(frame, joined(dirPath(directory), text(name, frame)), maximum);
+        if (bytes instanceof ErrorValue) return bytes;
         // Zig reads up to the limit and fails when the file reaches it.
-        if ((count as bigint) !== UNLIMITED && bytes.length >= limitOf(count)) return ErrorValue.of('StreamTooLong');
+        if ((count as bigint) !== UNLIMITED && bytes.length >= maximum) return ErrorValue.of('StreamTooLong');
         return ownBytes(frame, gpa, [...bytes]);
       });
     },
@@ -490,8 +495,20 @@ function readFileAlloc(sema: SemaApi, call: NativeCall): TExpr {
 }
 
 /** The bytes of a whole file, as `readFile` and `readFileAlloc` read them. */
-function wholeFileBytes(frame: Frame, target: string): Uint8Array {
-  return new TextEncoder().encode(frame.runtime.io.files.readFile(target));
+function wholeFileBytes(frame: Frame, target: string, limit: number): Uint8Array | ErrorValue {
+  const opened = openPath(frame, target, 0, {
+    create: false,
+    truncate: false,
+    exclusive: false,
+    allowDirectory: false,
+  });
+  if (opened instanceof ErrorValue) return opened;
+  const descriptor = fileDescriptor(opened);
+  try {
+    return frame.runtime.readInput(descriptor, limit, undefined) ?? ErrorValue.of('NotOpenForReading');
+  } finally {
+    frame.runtime.closeDescriptor(descriptor);
+  }
 }
 
 // Descriptors ---------------------------------------------------------------------------------------------------------
