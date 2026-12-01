@@ -617,24 +617,31 @@ test('compile-time block traces refresh aggregate-held aliases through calls and
 
 test('inline while traces each compile-time condition before its body or else', () => {
   const source = `const std = @import("std");
-  pub fn main() void {
+  fn run(stop: bool) void {
     comptime var n: u8 = 0;
-    const final = inline while (comptime condition: {
+    const final = loop: inline while (comptime condition: {
       n += 1;
       break :condition n < 3;
     }) {
+      if (stop) break :loop n;
       std.debug.print("{d}", .{n});
     } else n;
-    std.debug.print(" {d}", .{final});
-  }`;
+    std.debug.print(":{d}/{d}|", .{final, n});
+  }
+  pub fn main() void { run(true); run(false); }`;
   const result = traceProgram('zig', source, source);
-  expect(result).toMatchObject({ stderr: '12 3', finalVars: { n: 3, final: 3 } });
-  expect(result.traceItems.filter((item) => item.line === 5 || item.line === 8)).toMatchObject([
+  expect(result).toMatchObject({ stderr: ':1/3|12:3/3|' });
+  expect(result.traceItems.filter((item) => item.line === 5 || item.line === 9)).toMatchObject([
+    { line: 5, vars: { n: 1, stop: true } },
     { line: 5, vars: { n: 1 } },
-    { line: 8, vars: { n: 1 } },
+    { line: 9, vars: { n: 1 } },
     { line: 5, vars: { n: 2 } },
-    { line: 8, vars: { n: 2 } },
+    { line: 9, vars: { n: 2 } },
     { line: 5, vars: { n: 3 } },
+  ]);
+  expect(result.traceItems.filter((item) => item.line === 11)).toMatchObject([
+    { vars: { final: 1, n: 3, stop: true } },
+    { vars: { final: 3, n: 3, stop: false } },
   ]);
 });
 

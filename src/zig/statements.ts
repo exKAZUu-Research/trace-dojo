@@ -178,6 +178,7 @@ export abstract class StatementCompiler extends CallCompiler {
   private readonly deferScopes = new WeakMap<Scope, LexicalDefer[]>();
   private comptimeTraceSite?: ComptimeTraceSite;
   private comptimeDestructureWrites?: Set<LocalBinding>;
+  private unrolledComptimeWrites?: Set<LocalBinding>;
 
   override compile(expression: Expression, resultType?: Type): TExpr {
     const destructure = this.destructureResults.get(expression);
@@ -1298,6 +1299,19 @@ export abstract class StatementCompiler extends CallCompiler {
     };
   }
 
+  private withUnrolledComptimeWrites<T>(lower: () => T): T {
+    if (!this.comptimeTraceSite) return lower();
+    const outer = this.unrolledComptimeWrites;
+    const writes = new Set<LocalBinding>();
+    this.unrolledComptimeWrites = writes;
+    try {
+      return lower();
+    } finally {
+      this.unrolledComptimeWrites = outer;
+      if (outer) for (const owner of writes) outer.add(owner);
+    }
+  }
+
   protected createComptimeTraceSink(): ComptimeTraceSink | undefined {
     const site = this.comptimeTraceSite;
     if (!site) return undefined;
@@ -1346,6 +1360,8 @@ export abstract class StatementCompiler extends CallCompiler {
     row: number | undefined,
     initialScope = this.scope
   ): Stmt {
+    const unrolled = this.unrolledComptimeWrites;
+    if (unrolled && unrolled !== owners) for (const owner of owners) unrolled.add(owner);
     const snapshots: { slot: number; value: Value }[] = [];
     for (let scope: Scope | undefined = initialScope; scope && !scope.namespace; scope = scope.parent) {
       for (const binding of scope.locals?.values() ?? []) {
@@ -2297,7 +2313,8 @@ export abstract class StatementCompiler extends CallCompiler {
     resultType: Type | undefined,
     asStatement: boolean
   ): { stmt: Stmt; value: TExpr } {
-    if (expression.isInline) return this.inlineWhile(expression, resultType, asStatement);
+    if (expression.isInline)
+      return this.withUnrolledComptimeWrites(() => this.inlineWhile(expression, resultType, asStatement));
     const active = this.activeComptimeFrame();
     if (active) {
       const reusable = this.tryReusableComptimeLoop(expression, () =>
@@ -2768,7 +2785,9 @@ export abstract class StatementCompiler extends CallCompiler {
     const valueType = asStatement ? VOID : this.loopType(target, otherwise?.value, !exhausted, expression);
     const otherwiseExec = otherwise?.stmt?.exec;
     const otherwiseValue = otherwise?.value ? this.coerce(otherwise.value, valueType, expression).eval : undefined;
-    const run = (frame: Frame): Jump | { value: Value } | undefined => {
+    const writes = this.unrolledComptimeWrites;
+    const restore = writes?.size ? this.traceComptimeWrites(writes, expression, undefined).exec : undefined;
+    const runLoop = (frame: Frame): Jump | { value: Value } | undefined => {
       prepare?.(frame);
       for (let index = 0; index < count; index++) {
         frame.runtime.spend();
@@ -2785,6 +2804,13 @@ export abstract class StatementCompiler extends CallCompiler {
         if (otherwiseBinding) frame.slots[otherwiseBinding.slot] = UNASSIGNED;
       }
     };
+    const run = restore
+      ? (frame: Frame): Jump | { value: Value } | undefined => {
+          const result = runLoop(frame);
+          if (!(result instanceof Jump) || result.kind !== 'return') restore(frame);
+          return result;
+        }
+      : runLoop;
     const stmt: Stmt = {
       exec: (frame) => {
         const result = run(frame);
@@ -2871,7 +2897,7 @@ export abstract class StatementCompiler extends CallCompiler {
       expression.isInline ||
       (atCompileTime && (!this.context.comptimeFrame?.unstaged || tuple) && sources.every(canUnrollForSource))
     )
-      return this.inlineFor(expression, sources, resultType, asStatement);
+      return this.withUnrolledComptimeWrites(() => this.inlineFor(expression, sources, resultType, asStatement));
     const target = this.loopTarget(expression, asStatement ? undefined : resultType);
     const operands = this.forOperands(expression, sources);
     const lengths = operands.flatMap((operand) => (operand.staticLength === undefined ? [] : [operand.staticLength]));
