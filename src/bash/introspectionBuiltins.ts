@@ -37,9 +37,10 @@ type CommandKind = 'keyword' | 'function' | 'builtin';
  * up, as Bash looks them up only with `expand_aliases`, which a script has off. A name that Bash would find as a
  * program on `PATH` stops the program, since this environment has no programs.
  */
-function kindOf(shell: Shell, name: string): CommandKind | undefined {
+function kindOf(shell: Shell, name: string, skipFunctions = false): CommandKind | undefined {
   if (KEYWORDS.has(name)) return 'keyword';
-  const classified = classifyCommandName(name, shell.store.hasFunction(name), shell.isRegularBuiltin(name));
+  const hasFunction = !skipFunctions && shell.store.hasFunction(name);
+  const classified = classifyCommandName(name, hasFunction, shell.isRegularBuiltin(name));
   switch (classified.kind) {
     case 'function': {
       return 'function';
@@ -111,7 +112,8 @@ export const typeBuiltin: Builtin = (shell, args) => {
     rejectUnsupportedFeature(`type -${options.has('a') ? 'a' : 'P'}（PATH の検索）`);
   let status = 0;
   for (const name of operands) {
-    const kind = kindOf(shell, name);
+    // `-f` leaves functions out, as Bash's `type -f` does.
+    const kind = kindOf(shell, name, options.has('f'));
     if (kind === undefined) {
       if (!options.has('t') && !options.has('p')) shell.reportError(`type: ${name}: not found`);
       status = 1;
