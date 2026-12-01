@@ -8,6 +8,9 @@ struct Person {
   std::string name;
   int age;
 };
+struct Keyed {
+  int key;
+};
 int main() {
   std::vector<int> v{5, 3, 8, 1, 9, 2, 7};
   for (int x : v | std::views::filter([](int n) { return n % 2 == 1; }) | std::views::transform([](int n) { return n * n; }))
@@ -68,4 +71,9 @@ int main() {
   std::string text(tenfold.begin(), tenfold.end());
   for (int x : tenfold | std::views::reverse) std::cout << x << " ";
   std::cout << picked.size() << text.size() << "\n";
+  int raw[3] = {3, 1, 2};
+  std::ranges::sort(raw, raw + 3);
+  std::vector<Keyed> keyed{{1}, {3}, {5}};
+  std::cout << raw[0] << *std::ranges::find(raw, raw + 3, 2)
+            << std::ranges::lower_bound(keyed.begin(), keyed.end(), 2, {}, &Keyed::key)->key << "\n";
 }
