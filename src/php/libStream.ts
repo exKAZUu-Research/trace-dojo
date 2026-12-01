@@ -84,7 +84,9 @@ export function openPathOrFailure(path: string, modeText: string): Stream | stri
   }
   let stream: Stream | undefined;
   const failure = fileSystemFailure(() => {
-    stream = fileStream(files.open(host, { ...OPEN_MODES[kind], append: false }), mode);
+    const standard = files.resolveStreamPath(host);
+    if (standard) stream = standard === 'stdin' ? standardInputStream() : standardOutputStream(standard);
+    else stream = fileStream(files.open(host, { ...OPEN_MODES[kind], append: false }), mode);
   });
   return failure ?? (stream as Stream);
 }
