@@ -642,7 +642,7 @@ export class ItemCollector {
   // code-gauge-allow functionCognitiveComplexity -- Follows Rust's name resolution case by case.
   private checkTraitImpl(item: ImplItem, impl: ImplDef, trait: TraitDef): void {
     checkImplMethods(item, trait);
-    checkImplLifetimeBounds(item, trait);
+    this.bodies.push(() => checkImplLifetimeBounds(item, impl, trait, this.program.budget));
     checkImplConsts(item, impl, trait, (check) => this.bodies.push(check));
     for (const name of trait.assocTypes.keys()) {
       if (!impl.assocTypes.has(name))

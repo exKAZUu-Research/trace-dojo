@@ -11098,6 +11098,20 @@ test('generic associated type implementations honor the parameter bounds in thei
   expect(executeProgram('rust', gatBoundProgram('T: Copy', 'U> = U where U: Clone')).kind).toBe('compileError');
 });
 
+test('trait impls can use lifetime relations implied by their self type', () => {
+  const items = `trait Rel<'a, 'b: 'a> {}
+struct Pair<'a, 'b>(&'a &'b i32);
+impl<'a, 'b> Rel<'a, 'b> for Pair<'a, 'b> {}
+impl<'a, 'b> Rel<'a, 'b> for &'a &'b i32 {}`;
+  expect(executeProgram('rust', rustMain('', items)).kind).toBe('executed');
+  expect(
+    executeProgram('rust', rustMain('', items.replace("for &'a &'b i32", "for (&'a i32, &'b i32)")))
+  ).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0478') })],
+  });
+});
+
 test('a raw borrow of an unprojected raw dereference preserves its pointer', () => {
   const program = rustMain(
     '    let p = std::ptr::null::<i32>(); let q = unsafe { &raw const *p }; println!("{}", q.is_null());'

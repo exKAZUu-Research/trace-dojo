@@ -1,8 +1,9 @@
 import type { ExecutionBudget } from '../interpreter/limits';
+import { impliedTypeBounds } from './adtOutlives';
 import type { BoundAst, FnItem, ImplItem, Span, TypeAst } from './ast';
 import { compileError } from './items';
 import type { LoanError } from './loanGraph';
-import type { TraitDef } from './types';
+import type { ImplDef, TraitDef } from './types';
 
 interface Outlives {
   param: string;
@@ -46,28 +47,52 @@ export function boundOutlivesError({ generics, params, ret }: FnItem): LoanError
  * Rejects an impl that does not name a lifetime for each of a trait's lifetime parameters, or names them without
  * declaring the bounds the trait declares between them (`impl<'a, 'b> Tr<'a, 'b>` for `trait Tr<'a, 'b: 'a>`), as rustc does (E0726, E0107, E0478).
  */
-export function checkImplLifetimeBounds(item: ImplItem, trait: TraitDef): void {
+export function checkImplLifetimeBounds(item: ImplItem, impl: ImplDef, trait: TraitDef, budget: ExecutionBudget): void {
   const written = item.trait?.segments.at(-1)?.lifetimes ?? [];
   checkLifetimeCount(item, trait, written);
+  if (!trait.lifetimeBounds?.length) return;
   // Each `'_` is a lifetime of its own, which no declared bound relates to another.
   const named = new Map(
     trait.lifetimes.map((name, index) => [name, written[index] === "'_" ? `'_${index}` : written[index]])
   );
-  const holds = lifetimeOutlives(item.generics.lifetimeBounds ?? []);
-  for (const bound of trait.lifetimeBounds ?? []) {
+  const holds = implHeaderOutlives(item, impl, budget);
+  for (const bound of trait.lifetimeBounds) {
     for (const shorter of bound.outlives) {
       const longer = named.get(bound.name);
       const target = shorter === "'static" ? shorter : named.get(shorter);
       if (!longer || !target || holds(longer, target)) continue;
-      const fix = `${longer}${target}`.includes("'_")
-        ? "impl では '_ の代わりにライフタイムに名前を付け、その間の境界を書いてください"
-        : `impl に ${longer}: ${target} を書いてください`;
-      compileError(
-        item.span,
-        `ライフタイムが足りません。トレイト ${trait.name} は ${bound.name}: ${shorter} を求めているので、${fix}（E0478）。`
-      );
+      missingImplBound(item, trait.name, bound.name, shorter, longer, target);
     }
   }
+}
+
+function missingImplBound(
+  item: ImplItem,
+  traitName: string,
+  required: string,
+  shorter: string,
+  longer: string,
+  target: string
+): never {
+  const fix = `${longer}${target}`.includes("'_")
+    ? "impl では '_ の代わりにライフタイムに名前を付け、その間の境界を書いてください"
+    : `impl に ${longer}: ${target} を書いてください`;
+  return compileError(
+    item.span,
+    `ライフタイムが足りません。トレイト ${traitName} は ${required}: ${shorter} を求めているので、${fix}（E0478）。`
+  );
+}
+
+function implHeaderOutlives(
+  item: ImplItem,
+  impl: ImplDef,
+  budget: ExecutionBudget
+): (longer: string, shorter: string) => boolean {
+  const bounds: { name: string; outlives: string[] }[] = [...(item.generics.lifetimeBounds ?? [])];
+  impliedTypeBounds([impl.selfType, ...(impl.trait?.args ?? [])], budget, (name, shorter) =>
+    bounds.push({ name, outlives: [shorter] })
+  );
+  return lifetimeOutlives(bounds, budget);
 }
 
 function checkLifetimeCount(item: ImplItem, trait: TraitDef, written: readonly string[]): void {
