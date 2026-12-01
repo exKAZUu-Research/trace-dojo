@@ -16,7 +16,7 @@ import { placeType } from './exhaustivePlaces';
 import { constParamOf } from './genericArgs';
 import { isPseudo, normalize } from './infer';
 import { compileError } from './items';
-import { inferredIteratorItem, intoIterItem } from './iterTypes';
+import { inferredIteratorItem, intoIterItem, unavailableIteration } from './iterTypes';
 import { RANGE_TYPES } from './traits';
 import {
   arrayOfLength,
@@ -529,6 +529,7 @@ function forExpr(c: Checker, expr: Extract<Expr, { kind: 'for' }>): Type {
   if (resolved.kind === 'var') compileError(expr.iterable.span, '繰り返すものの型が決まりません。');
   const item = inferredIteratorItem(c, resolved, expr.iterable.span) ?? intoIterItem(resolved);
   if (!item) {
+    unavailableIteration(resolved, expr.iterable.span);
     const t = typeToString(resolve(iterable));
     if (resolved.kind === 'adt' && resolved.def.builtin === 'String') {
       compileError(

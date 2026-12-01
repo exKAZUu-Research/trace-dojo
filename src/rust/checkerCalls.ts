@@ -18,6 +18,7 @@ import { requireMutablePlace } from './checkerPlaces';
 import { normalize } from './infer';
 import type { Module, Program } from './items';
 import { compileError } from './items';
+import { unavailableIteration } from './iterTypes';
 import { failedInherentBound } from './methodBounds';
 import { autoderefSteps, boundsOf, derefOnce, lookupMethod } from './methods';
 import { isRawPointer } from './pointerCoercions';
@@ -370,6 +371,7 @@ export function checkMethodCall(
       `メソッド ${expr.method} は、トレイト ${first.name} と ${found.ambiguousWith.name} の両方にあります（${first.name}::${expr.method}(...) の形で、どちらかを選んでください）。`
     );
   }
+  if (expr.method === 'into_iter' && found.fn.nativeKey) unavailableIteration(receiverType, expr.methodSpan);
   checkMethodVisible(c, found.fn, expr.methodSpan);
   checkTraitInScope(c, found.fn, stripped, expr.methodSpan, `メソッド ${expr.method}`);
   const { fn } = found;
@@ -377,9 +379,7 @@ export function checkMethodCall(
   // rustc refuses `d.drop()` (E0040) before it checks the receiver's mutability.
   rejectDropCall(fn, expr.methodSpan);
   checkReceiverAdjust(c, expr, found.adjust, fn.selfMode);
-  rejectRawDerefAutoref(expr, found.adjust);
-  const throughReference = found.adjust.derefs.some((step) => step === 'ref' || step === 'mutRef');
-  if (found.adjust.autoref !== 'none' && !throughReference) rejectStaticMutBorrow(c, expr.receiver, expr.receiver.span);
+  checkImplicitReceiverBorrow(c, expr, found.adjust);
   const sig = c.instantiate(fn, found.typeArgs, expr.methodSpan);
   if (expr.args.length !== sig.params.length) {
     compileError(
@@ -531,6 +531,16 @@ function checkReceiverAdjust(
     );
   }
   requireMutablePlace(c, expr.receiver, `メソッド ${expr.method} で書き換える`, derefs);
+}
+
+function checkImplicitReceiverBorrow(
+  c: Checker,
+  expr: Extract<Expr, { kind: 'methodCall' }>,
+  adjust: ReceiverAdjust
+): void {
+  rejectRawDerefAutoref(expr, adjust);
+  const throughReference = adjust.derefs.some((step) => step === 'ref' || step === 'mutRef');
+  if (adjust.autoref !== 'none' && !throughReference) rejectStaticMutBorrow(c, expr.receiver, expr.receiver.span);
 }
 
 // The std methods rustc marks `#[rustc_no_implicit_autorefs]`, whose implicit borrow of `*p` it denies, by the type

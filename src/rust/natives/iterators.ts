@@ -173,11 +173,7 @@ export function toIterator(value: Value, from: Type): Value {
 function collectionIter(type: Type & { kind: 'adt' }, value: Value, mode: 'value' | 'ref' | 'mut'): Value | undefined {
   switch (type.def.builtin) {
     case 'Box': {
-      const content = normalize(shallow(type.args[0]));
-      if (content.kind === 'array' || content.kind === 'slice') {
-        return mode === 'value' ? ownedIter(sliceItems(value), content.elem) : sliceIter(value, mode === 'mut');
-      }
-      return content.kind === 'adt' ? collectionIter(content, value, mode) : undefined;
+      return boxedIterator(normalize(shallow(type.args[0])), value, mode);
     }
     case 'Vec':
     case 'BinaryHeap': {
@@ -211,6 +207,13 @@ function collectionIter(type: Type & { kind: 'adt' }, value: Value, mode: 'value
       return undefined;
     }
   }
+}
+
+function boxedIterator(content: Type, value: Value, mode: 'value' | 'ref' | 'mut'): Value | undefined {
+  if (content.kind === 'slice' || (content.kind === 'array' && mode !== 'value')) {
+    return mode === 'value' ? ownedIter(sliceItems(value), content.elem) : sliceIter(value, mode === 'mut');
+  }
+  return content.kind === 'adt' ? collectionIter(content, value, mode) : undefined;
 }
 
 /** A map's entries as tuples, in key order for a `BTreeMap`; `mut` yields places for the values. */
@@ -1142,7 +1145,6 @@ const TRUSTED_LEN_SHAPES = new Set([
   'RangeInclusiveShape',
   'VecIntoIterShape',
   'ArrayIntoIterShape',
-  'BoxedArrayIntoIterShape',
   'VecDrainShape',
   'OptionIterShape',
   'VecDequeIntoIterShape',

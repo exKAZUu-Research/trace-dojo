@@ -9,7 +9,6 @@ import {
   adt,
   allSupertraits,
   CHAR,
-  constValueType,
   freshVar,
   hasVars,
   type ImplDef,
@@ -79,7 +78,8 @@ export function intoIterItem(type: Type): Type | undefined {
       return t.args[0];
     }
     case 'Box': {
-      return boxedElement(t) ?? iteratorItem(normalize(shallow(t.args[0])));
+      const content = normalize(shallow(t.args[0]));
+      return content.kind === 'slice' ? content.elem : iteratorItem(content);
     }
     case 'Range':
     case 'RangeInclusive':
@@ -90,6 +90,14 @@ export function intoIterItem(type: Type): Type | undefined {
       return undefined;
     }
   }
+}
+
+export function unavailableIteration(type: Type, span?: Span): string | undefined {
+  const t = normalize(shallow(type));
+  if (t.kind !== 'adt' || t.def.builtin !== 'Box' || normalize(shallow(t.args[0])).kind !== 'array') return;
+  const message = 'Box<[T; N]> の所有権を移す繰り返しは、この採点環境では使えません。';
+  if (span) compileError(span, message);
+  return message;
 }
 
 function boxedElement(t: Type): Type | undefined {
@@ -163,11 +171,6 @@ export function intoIterShape(program: Program, type: Type): Type | undefined {
   if (t.kind === 'array') return program.shapeType('ArrayIntoIterShape', [t.elem]);
   if (t.kind === 'adt' && t.def.builtin === 'Box') {
     const content = normalize(shallow(t.args[0]));
-    if (content.kind === 'array')
-      return program.shapeType('BoxedArrayIntoIterShape', [
-        content.elem,
-        content.lenType ?? constValueType(content.len),
-      ]);
     if (content.kind === 'slice') return program.shapeType('ArrayIntoIterShape', [content.elem]);
   }
   if (isUserIterator(t)) return program.shapeType('UserIterShape', [t]);

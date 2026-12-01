@@ -26,7 +26,7 @@ import { checkMethodQualifiers } from './implChecks';
 import { deepNormalize, isPseudo, normalize, normalizeSignature, Unifier } from './infer';
 import { checkInherentItems } from './inherentItems';
 import { compileError, ItemCollector, lowerType, Module, type Program, resolveImports, type TypeScope } from './items';
-import { intoIterItem, intoIterShape } from './iterTypes';
+import { intoIterItem, intoIterShape, unavailableIteration } from './iterTypes';
 import { checkElidedReturnLifetime, checkFieldLifetimes, checkFnTypeElision } from './lifetimeElision';
 import type { MacroNames } from './macroNames';
 import { checkMethodTypeOutlives } from './methodOutlives';
@@ -1096,6 +1096,7 @@ export class Checker {
     if (a.kind === 'ref' && t.kind === 'ref' && (!t.mutable || a.mutable) && this.coerceRef(expr, a, t)) return;
     if (this.coerceBox(expr, a, t)) return;
     if (expr === this.iterableArgument && t.kind === 'adt' && t.def.builtin === 'Iter') {
+      unavailableIteration(a, expr.span);
       const item = intoIterItem(a);
       const shape = intoIterShape(this.program, a);
       if (

@@ -6486,6 +6486,22 @@ test('drops collection owners after the last use of a mutable element place', ()
   }
 });
 
+test('reports owned boxed array iteration as unavailable and permits mutable iteration', () => {
+  const boxed = 'let mut values = Box::new([1, 2]);';
+  const borrowed = rustMain(`${boxed}
+    for n in (&mut values).into_iter() { *n += 1; }
+    println!("{:?}", values);`);
+  expect(executeProgram('rust', borrowed)).toMatchObject({ kind: 'executed', stdout: '[2, 3]\n' });
+
+  for (const iterable of ['values', 'values.into_iter()']) {
+    const owned = rustMain(`${boxed} for n in ${iterable} { println!("{}", n); }`);
+    expect(executeProgram('rust', owned)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+    });
+  }
+});
+
 test('keeps boxed Rust array map results sized through autoderef', () => {
   const program = `fn main() {
     let boxed = Box::new([1, 2]);

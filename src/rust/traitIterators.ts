@@ -14,7 +14,6 @@ const LEAF_SHAPES: Record<string, Capability[]> = {
   SliceIterMutShape: ['back', 'exact'],
   VecIntoIterShape: ['back', 'exact'],
   ArrayIntoIterShape: ['back', 'exact'],
-  BoxedArrayIntoIterShape: ['back', 'exact'],
   VecDrainShape: ['back', 'exact'],
   BinaryHeapDrainShape: ['back', 'exact'],
   StringDrainShape: ['back'],

@@ -993,12 +993,15 @@ pub mod boxed {
         pub fn as_ref(&self) -> &T;
         pub fn as_mut(&mut self) -> &mut T;
     }
-    impl<T, const N: usize> Box<[T; N]> {
-        pub fn into_iter(self) -> IterImpl<T, BoxedArrayIntoIterShape<T, N>>;
-    }
     impl<T> Box<[T]> {
         pub fn into_vec(self) -> Vec<T>;
         pub fn into_iter(self) -> IterImpl<T, ArrayIntoIterShape<T>>;
+    }
+    impl<T, const N: usize> &Box<[T; N]> {
+        pub fn into_iter(self) -> IterImpl<&T, SliceIterShape>;
+    }
+    impl<T, const N: usize> &mut Box<[T; N]> {
+        pub fn into_iter(self) -> IterImpl<&mut T, SliceIterMutShape>;
     }
     impl<T> &Box<[T]> {
         pub fn into_iter(self) -> IterImpl<&T, SliceIterShape>;
@@ -1043,7 +1046,6 @@ pub mod iter {
         pub struct SliceIterMutShape;
         pub struct VecIntoIterShape<T>;
         pub struct ArrayIntoIterShape<T>;
-        pub struct BoxedArrayIntoIterShape<T, const N: usize>;
         pub struct VecDrainShape;
         pub struct StringDrainShape;
         pub struct WindowsShape;

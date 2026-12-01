@@ -3,7 +3,7 @@ import { collectionKeyAnswer } from './collectionBounds';
 import { isPseudo, normalize } from './infer';
 import type { Module } from './items';
 import { debugOperands, supportsDebug } from './iterDebug';
-import { intoIterItem, isIterator } from './iterTypes';
+import { intoIterItem, isIterator, unavailableIteration } from './iterTypes';
 import { derefOnce } from './methods';
 import { arrayTryFrom, conversionExists, inferNumericSource, intoConversion } from './traitConversions';
 import { doubleEndedSearcher, iteratorCapability } from './traitIterators';
@@ -522,7 +522,6 @@ function unpin({ solver, t, all }: Goal): Answer {
   if (t.kind === 'closure') return all(capturedTypes(t));
   if (t.kind === 'opaque') return solver.opaqueAutoTrait(t, all);
   if (t.kind !== 'adt' || ['Box', 'Pin', 'Rc', 'Arc', 'ConstPtr', 'MutPtr'].includes(t.def.builtin ?? '')) return 'yes';
-  if (isIteratorShape(t.def) && t.def.name === 'BoxedArrayIntoIterShape') return all(typeArguments(t));
   if (!t.def.builtin) return programAdtAutoTrait(t, 'Unpin', all);
   if (t.def.builtin === 'Ready') return 'yes';
   return t.def.builtin === 'AsyncFuture' ? 'no' : all(t.args);
@@ -796,6 +795,7 @@ const UNDEBUGGED_STD_TYPES: ReadonlySet<string> = new Set(['Metadata', 'ThreadSc
  * `PathBuf` or `CStr`, or `{:?}` of an `fs::Metadata` or `thread::Scope`.
  */
 export function unsupportedStdHint(type: Type, trait: string): string | undefined {
+  if (trait === 'IntoIterator') return unavailableIteration(type);
   if (trait === 'Debug') {
     const name = heldStdType(type, UNDEBUGGED_STD_TYPES);
     return name && `${name} の {:?} は、この採点環境では使えません。`;
