@@ -138,9 +138,13 @@ export function sliceIter(slice: Value, places: boolean): IterValue {
 // code-gauge-allow functionCognitiveComplexity -- One case per kind of iterable type.
 export function toIterator(value: Value, from: Type): Value {
   const t = normalize(shallow(from));
-  if (value instanceof IterValue) return value;
   const dynamic = deref(value);
-  if (dynamic instanceof DynValue) return toIterator(deref(dynamic.value), dynamic.type);
+  if (t.kind === 'ref' && t.mutable && dynamic instanceof IterValue) return borrowedView(dynamic);
+  if (value instanceof IterValue) return value;
+  if (dynamic instanceof DynValue) {
+    const iter = toIterator(deref(dynamic.value), dynamic.type);
+    return t.kind === 'ref' && iter instanceof IterValue ? borrowedView(iter) : iter;
+  }
   if (t.kind === 'opaque' && t.opaque.hidden) return toIterator(value, t.opaque.hidden);
   if (t.kind === 'array') return ownedIter(sliceItems(value), t.elem);
   if (t.kind === 'ref') {
@@ -1226,9 +1230,28 @@ define({
   'FromIterator::from_iter': ([source], ctx) => {
     const [target, item, from] = ctx.typeArgs;
     const iter = ctx.interp.toIter(source, from) as IterValue;
-    return ctx.runtime.withRoots([iter], () =>
-      collectIterator(ctx, iter, target, item, intoIterShape(ctx.interp.program, from))
-    );
+    return ctx.runtime.withRoots([iter], () => {
+      let result: Value;
+      try {
+        result = collectIterator(ctx, iter, target, item, intoIterShape(ctx.interp.program, from));
+      } catch (error) {
+        if (isProgramPanic(error)) {
+          ctx.runtime.noteLeaving(error);
+          ctx.interp.dropper.dropRest(iter);
+        }
+        throw error;
+      }
+      try {
+        ctx.runtime.withRoots([result], () => ctx.interp.dropper.dropRest(iter));
+      } catch (error) {
+        if (isProgramPanic(error)) {
+          ctx.runtime.noteLeaving(error);
+          ctx.interp.dropper.drop(result, target);
+        }
+        throw error;
+      }
+      return result;
+    });
   },
   'IterImpl<_, _>::collect': ([self], ctx) =>
     collectIterator(ctx, iterOf(self), ctx.typeArgs[2], ctx.typeArgs[0], ctx.typeArgs[1]),

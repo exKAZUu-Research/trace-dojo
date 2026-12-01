@@ -6246,6 +6246,33 @@ fn main() {
   });
 });
 
+test('drops the remaining Rust FromIterator input when collection panics', () => {
+  const program = `use std::collections::HashMap;
+struct D(i32);
+impl Drop for D {
+    fn drop(&mut self) {
+        println!("{}", self.0);
+        if self.0 == 0 { panic!("stop"); }
+    }
+}
+fn main() {
+    let _map = HashMap::from_iter(vec![(0, D(0)), (0, D(1)), (1, D(2))]);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0\n1\n2\n' });
+});
+
+test('leaves the rest of a borrowed Rust iterator with its owner after FromIterator stops early', () => {
+  const program = `struct D(i32);
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() {
+    let mut items = vec![Some(D(1)), None, Some(D(3))].into_iter();
+    let result: Option<Vec<D>> = FromIterator::from_iter(&mut items);
+    println!("{}", result.is_none());
+    drop(items.next());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'drop 1\ntrue\ndrop 3\n' });
+});
+
 test('supports reverse terminator splitting and explicit collection range bounds', () => {
   const program = `use std::collections::{BTreeMap, VecDeque};
 use std::ops::Bound::{Excluded, Included};
