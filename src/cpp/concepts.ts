@@ -39,19 +39,22 @@ const LIBRARY_CONCEPTS: Record<string, (compiler: Compiler, args: Type[], row: n
     ),
   default_initializable: (compiler, [a], row) =>
     compiles(compiler, () => compiler.valueInitialized(unqualified(a), row)),
-  // Copy construction from an lvalue, a const lvalue, and a const rvalue, besides the move from an rvalue.
+  // Copy construction from an lvalue, a const lvalue, and a const rvalue, besides the move from an rvalue; an lvalue
+  // reference type binds every one of them, as reference collapsing makes them all lvalues of it.
   copy_constructible: (compiler, [a], row) =>
-    [a, withConst(a)].every((from) =>
-      [from, referenceTo(from)].every((source) =>
-        compiles(compiler, () =>
-          compiler.directInitialization(
-            unqualified(a),
-            [{ ...value(source, row), isLvalue: source.kind === 'reference' }],
-            row
+    a.kind === 'reference'
+      ? !a.isRvalue
+      : [a, withConst(a)].every((from) =>
+          [from, referenceTo(from)].every((source) =>
+            compiles(compiler, () =>
+              compiler.directInitialization(
+                unqualified(a),
+                [{ ...value(source, row), isLvalue: source.kind === 'reference' }],
+                row
+              )
+            )
           )
-        )
-      )
-    ),
+        ),
 };
 
 function isDerived(a: Type, b: Type): boolean {

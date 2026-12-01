@@ -37,4 +37,6 @@ int main() {
             << std::movable<std::unique_ptr<int>> << std::copyable<std::unique_ptr<int>>
             << std::predicate<bool (*)(int), int> << std::assignable_from<int&, int> << "\n";
   static_assert(std::integral<long> && !std::integral<double>);
+  std::cout << std::copy_constructible<int&> << std::copy_constructible<const int&> << std::copy_constructible<int&&>
+            << "\n";
 }
