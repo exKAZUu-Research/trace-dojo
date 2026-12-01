@@ -56,9 +56,6 @@ const OPAQUE_LAYOUTS: Partial<Record<string, Layout>> = {
   Thread: { size: 8, align: 8, niche: { size: 8, available: 1n } },
   // A lazily allocated condition variable and the address of its mutex.
   Condvar: { size: 16, align: 8 },
-  // Two pointers: the value and its borrow count or lock.
-  Ref: FAT_POINTER,
-  RefMut: FAT_POINTER,
   MutexGuard: FAT_POINTER,
   RwLockReadGuard: FAT_POINTER,
   RwLockWriteGuard: FAT_POINTER,
@@ -121,6 +118,7 @@ export function builtinLayout(
   if (collection) return collection;
   if (POINTER_BUILTINS.has(builtin as string))
     return pointerTo(args[0], builtin === 'ConstPtr' || builtin === 'MutPtr');
+  if (builtin === 'Ref' || builtin === 'RefMut') return structLayout([pointerTo(args[0]), POINTER]);
   // A `Cell` is its value without the value's niche, a `RefCell` its borrow count (an `isize`) and then the value,
   // whose niche it hides too.
   if (builtin === 'Cell' || builtin === 'RefCell') {
