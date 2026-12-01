@@ -4,6 +4,8 @@ import type { Attributes, Span } from './ast';
 import { isComment, syntaxError, unavailable } from './convertSyntax';
 import { INT_NAMES, type IntName } from './types';
 
+const DENIED_CONST_LINTS = new Set(['unconditional_panic', 'arithmetic_overflow', 'overflowing_literals']);
+
 const DERIVABLE = new Set(['Debug', 'Clone', 'Copy', 'PartialEq', 'Eq', 'PartialOrd', 'Ord', 'Hash', 'Default']);
 
 /** Attributes that only tune lints, documentation, code generation, or other tools, which change no behavior here. */
@@ -337,11 +339,17 @@ export class AttributeReader {
     }
   }
 
-  /** `deny(unsafe_code)` and `forbid(unsafe_code)` are unavailable; this leaves every other lint level be. */
   private readLintLevel(node: Node, level: string, args: Node | null): void {
-    const lints = argumentNodes(args?.namedChildren ?? []).map((part) => part.text);
-    if ((level === 'deny' || level === 'forbid') && lints.includes('unsafe_code')) {
-      unavailable(this.span(node), `unsafe のコードを禁じる属性（#[${level}(unsafe_code)]）`);
+    const deny = level === 'deny' || level === 'forbid';
+    const tokens = args ? cfgTokens(args) : [];
+    for (const [index, lint] of tokens.entries()) {
+      if (tokens[index - 1]?.type === '::' || tokens[index + 1]?.type === '::') continue;
+      if (deny && lint.text === 'unsafe_code') {
+        unavailable(this.span(node), `unsafe のコードを禁じる属性（#[${level}(unsafe_code)]）`);
+      }
+      if (!deny && DENIED_CONST_LINTS.has(lint.text)) {
+        unavailable(this.span(lint), `定数の検査レベルを変更する属性（#[${level}(${lint.text})]）`);
+      }
     }
   }
 
