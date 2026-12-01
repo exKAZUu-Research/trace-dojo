@@ -873,19 +873,9 @@ export abstract class StatementBinder extends PatternBinder {
       case 'expression': {
         return this.bindExpressionStatement(statement, context);
       }
-      case 'localDeclaration': {
-        const bound = this.bindLocalDeclaration(statement, context);
-        if (statement.isIteration)
-          this.markIterationVariables(
-            statement.declarators.map(({ name }) => name),
-            context
-          );
-        return bound;
-      }
+      case 'localDeclaration':
       case 'deconstruction': {
-        const bound = this.bindDeconstruction(statement, context);
-        if (statement.isIteration) this.markIterationVariables(designatedNames(statement.designation), context);
-        return bound;
+        return this.bindDeclarationStatement(statement, context);
       }
       case 'localFunction': {
         this.bindLocalFunctionBody(statement.declaration, context);
@@ -1175,8 +1165,29 @@ export abstract class StatementBinder extends PatternBinder {
     return bound;
   }
 
-  /** Makes the variables of an `await foreach` loop read-only, as the synchronous foreach's are. */
-  private markIterationVariables(names: string[], context: BindContext): void {
+  /**
+   * A local declaration or deconstruction, whose variables, when it is an `await foreach` loop's, are read-only as the
+   * synchronous foreach's are.
+   */
+  private bindDeclarationStatement(
+    statement: Extract<Statement, { kind: 'localDeclaration' | 'deconstruction' }>,
+    context: BindContext
+  ): BoundStatement {
+    if (statement.kind === 'deconstruction') {
+      const bound = this.bindDeconstruction(statement, context);
+      if (statement.isIteration) this.markReadonly(designatedNames(statement.designation), context);
+      return bound;
+    }
+    const bound = this.bindLocalDeclaration(statement, context);
+    if (statement.isIteration)
+      this.markReadonly(
+        statement.declarators.map(({ name }) => name),
+        context
+      );
+    return bound;
+  }
+
+  private markReadonly(names: string[], context: BindContext): void {
     for (const name of names) {
       const local = context.scope.variables.get(name);
       if (local) local.isReadonly = true;
