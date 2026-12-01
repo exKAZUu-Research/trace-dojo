@@ -697,7 +697,7 @@ export class Checker {
         item,
         this.body.fn,
         this.body.retType,
-        def.impl?.lifetimeBounds,
+        (def.impl ?? def.trait)?.lifetimeBounds,
         def.ret
       )
     );

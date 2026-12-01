@@ -492,6 +492,7 @@ export class ItemCollector {
       module,
       assocTypes: new Map(),
       consts: new Map(),
+      lifetimeBounds: item.generics.lifetimeBounds,
     };
     if (module.isStd && module.path !== 'std::io') {
       def.builtin = item.name;

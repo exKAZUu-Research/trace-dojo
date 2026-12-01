@@ -426,12 +426,13 @@ export class SignatureInstance {
 
   /**
    * The lifetimes the types of an `impl Trait`'s bounds name (`Item = &'b i32`, `Fn(&'b i32)`) that bind
-   * the result: an elided one, which is an input's, and a named one the function or its impl declares to outlive one of `shorter`
+   * the result: an elided one, which is an input's, and a named one the function, its impl or its trait declares to outlive one of `shorter`
    * (`'b: 'a` for `+ 'a`), which the result living for `'a` keeps alive. Another named one may shrink to the result's
    * and so binds nothing.
    */
   private namedOutliving(bounds: readonly TraitRef[], shorter: readonly string[]): (string | undefined)[] {
-    const declared = [...(this.fn.ast?.generics.lifetimeBounds ?? []), ...(this.fn.impl?.lifetimeBounds ?? [])];
+    const enclosing = (this.fn.impl ?? this.fn.trait)?.lifetimeBounds ?? [];
+    const declared = [...(this.fn.ast?.generics.lifetimeBounds ?? []), ...enclosing];
     const outlives = (name: string): boolean =>
       declared.some((each) => each.name === name && each.outlives.some((other) => shorter.includes(other)));
     return bounds

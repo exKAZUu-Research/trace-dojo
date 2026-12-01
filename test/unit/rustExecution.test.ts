@@ -8954,6 +8954,14 @@ fn main() { let v = 3; let f; { let t = String::from("x"); let h = Holder { data
     undefined,
   ],
   [
+    'a closure parameter lifetime its trait declares to outlive the bound goes first',
+    `trait Pick<'a, 'b: 'a> { fn data(&self) -> &'a i32; fn pick(&self, tag: &'b str) -> impl Fn(&'b str) -> usize + 'a { let d = *self.data() as usize + tag.len(); move |t: &str| d + t.len() } }
+struct Holder<'a> { data: &'a i32 }
+impl<'a, 'b: 'a> Pick<'a, 'b> for Holder<'a> { fn data(&self) -> &'a i32 { self.data } }
+fn main() { let v = 3; let f; { let t = String::from("x"); let h = Holder { data: &v }; f = h.pick(&t); } println!("{}", f("ab")); }`,
+    undefined,
+  ],
+  [
     'a dyn result whose trait names an undeclared lifetime that goes first',
     `fn f<'a, 'b>(_a: &'a i32, _w: &'b i32) -> Box<dyn Fn(&'b i32) -> i32 + 'a> { Box::new(|x: &i32| *x + 1) }
 fn main() { let a = 1; let g; { let w = 2; g = f(&a, &w); } println!("{}", g(&3)); }`,
