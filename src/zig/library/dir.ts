@@ -107,6 +107,7 @@ const OPEN_MODE: EnumType = nativeEnum('Io.Dir.OpenFileOptions.Mode', ['read_onl
 
 const OPEN_FILE_OPTIONS: StructType = optionsStruct('Io.Dir.OpenFileOptions', [
   { name: 'mode', type: OPEN_MODE, hasDefault: true, defaultValue: 0n },
+  { name: 'allow_directory', type: BOOL, hasDefault: true, defaultValue: true },
 ]);
 addMembers(OPEN_FILE_OPTIONS, { Mode: typeMember(() => OPEN_MODE) });
 
@@ -197,14 +198,13 @@ function openPath(
   frame: Frame,
   target: string,
   mode: number,
-  flags: { create: boolean; truncate: boolean; exclusive: boolean }
+  flags: { create: boolean; truncate: boolean; exclusive: boolean; allowDirectory?: boolean }
 ): Value {
   const create = flags.create ? (flags.exclusive ? 'exclusive' : 'always') : 'never';
-  if (flags.create && frame.runtime.io.files.kindOf(target) === 'directory')
-    throw new FileSystemError('EISDIR', target);
   const opened = frame.runtime.io.files.openHandle(target, {
     read: mode !== 1,
     write: mode === 0 ? undefined : { create, truncate: flags.create && flags.truncate, append: false },
+    allowDirectory: flags.allowDirectory,
   });
   return handle('file', { fd: frame.runtime.openFile(opened) });
 }
@@ -230,12 +230,15 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
       'openFile',
       [io, CONST_U8_SLICE, OPEN_FILE_OPTIONS],
       openError,
-      (frame, dir, [, path, options]) =>
-        openPath(frame, joined(dir, text(path, frame)), Number((options as ZStruct).slots[0] as bigint), {
+      (frame, dir, [, path, options]) => {
+        const [mode, allowDirectory] = (options as ZStruct).slots as [bigint, boolean];
+        return openPath(frame, joined(dir, text(path, frame)), Number(mode), {
           create: false,
           truncate: false,
           exclusive: false,
-        })
+          allowDirectory,
+        });
+      }
     ),
     createFile: dirMethod(
       'createFile',

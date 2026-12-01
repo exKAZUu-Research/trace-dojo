@@ -570,12 +570,15 @@ export class VirtualFileSystem {
    * Opens a file to read, to write with `write`'s mode, or both, as POSIX `open` does: a directory opens only to read,
    * and a file opened to read reads its text as it is when read.
    */
-  openHandle(path: string, access: { read: boolean; write?: OpenMode }): FileHandle | DirectoryHandle {
+  openHandle(
+    path: string,
+    access: { read: boolean; write?: OpenMode; allowDirectory?: boolean }
+  ): FileHandle | DirectoryHandle {
+    if (access.write) return this.open(path, access.write, access.read);
     if (this.kindOf(path) === 'directory') {
-      if (access.write) throw new FileSystemError('EISDIR', path);
+      if (access.allowDirectory === false) throw new FileSystemError('EISDIR', path);
       return new DirectoryHandle();
     }
-    if (access.write) return this.open(path, access.write, access.read);
     const node = this.fileNodeOf(path);
     node.rejectPendingByteWrite?.();
     return new FileHandle(this, node, false, false, true);
