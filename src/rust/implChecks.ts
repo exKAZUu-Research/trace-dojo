@@ -55,24 +55,29 @@ export function earlyBoundLifetimes(fn: FnDef, budget: ExecutionBudget): string[
   const uses = fn.ast?.lifetimeUses;
   if (!uses || !fn.ast) return [];
   if (uses.output.length === 0) return uses.bounds;
-  const inputs = inputLifetimes(fn, budget);
   const bound = new Set(uses.bounds);
-  for (const name of uses.output) if (!inputs.has(name)) bound.add(name);
+  for (const name of uses.output) if (!constrainsInputLifetime(fn, name, budget)) bound.add(name);
   return fn.ast.generics.lifetimes.filter((name) => bound.has(name));
 }
 
-function inputLifetimes(fn: FnDef, budget: ExecutionBudget): Set<string | undefined> {
-  const inputs = new Set<string | undefined>([fn.ast?.selfParam?.lifetime]);
+function constrainsInputLifetime(fn: FnDef, name: string, budget: ExecutionBudget): boolean {
+  if (fn.ast?.selfParam?.lifetime === name) return true;
   const types = new Set<Type>(fn.paramTypes);
   for (const type of types) {
     budget.spend();
     if (type.kind === 'adt' && type.def.projection) continue;
-    for (const name of directLifetimes(type)) inputs.add(name);
+    if (directLifetimes(type).includes(name)) return true;
+    if (bindsLifetime(type, name)) continue;
     const children = type.kind === 'dyn' ? traitBoundTypes(type.trait) : childTypes(type);
     budget.spend(children.length);
     for (const child of children) types.add(child);
   }
-  return inputs;
+  return false;
+}
+
+function bindsLifetime(type: Type, name: string): boolean {
+  if (type.kind === 'fn') return !!type.boundLifetimes?.includes(name);
+  return type.kind === 'dyn' && !!type.trait.boundLifetimes?.includes(name);
 }
 
 function directLifetimes(type: Type): (string | undefined)[] {
