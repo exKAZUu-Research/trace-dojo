@@ -506,6 +506,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
       case 'pointer': {
         const pointer = nested('Pointer') as StructType;
         const attributes = this.memberType(pointer, 'Attributes', span) as StructType;
+        const addressSpace = this.typeMember(this.langMember('AddressSpace', span), 'generic', span);
         const size = { one: 0n, many: 1n, slice: 2n, c: 3n }[type.size];
         return variant('pointer', {
           size,
@@ -513,6 +514,7 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
             const: type.isConst,
             volatile: type.isVolatile ?? false,
             allowzero: type.allowZero ?? false,
+            addrspace: this.knownValue(addressSpace, 'アドレス空間'),
             align: optionalAlignment(type.alignment),
           }),
           child: type.child,
