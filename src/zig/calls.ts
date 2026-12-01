@@ -302,7 +302,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     if (!atCompileTime && declaredResult === ANYTYPE && this.specializationRequiresComptime(ref, args, expression)) {
       atCompileTime = true;
       for (const [index, arg] of args.entries()) {
-        if (!arg.known) args[index] = this.comptimeValue(() => arg, arg.span);
+        if (!staticResultOf(arg)) args[index] = this.comptimeValue(() => arg, arg.span);
       }
     }
     const argTypes = args.map((arg) => arg.type);
