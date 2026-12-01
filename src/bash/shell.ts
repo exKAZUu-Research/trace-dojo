@@ -784,6 +784,8 @@ export class Shell implements ArithmeticHost {
    * builtins and functions run in one process here; with `lastpipe`, the last runs in this shell.
    */
   private executePipeline(commands: readonly Statement[]): number {
+    // Bash decides how to combine the statuses as the pipeline starts, before a `lastpipe` command can change it.
+    const { pipefail } = this.options;
     const statuses: number[] = [];
     let input: OpenFile | undefined;
     for (const [index, command] of commands.entries()) {
@@ -801,7 +803,7 @@ export class Shell implements ArithmeticHost {
     }
     this.store.pipeStatus = statuses;
     const last = statuses.at(-1) as number;
-    if (!this.options.pipefail) return last;
+    if (!pipefail) return last;
     return statuses.findLast((status) => status !== 0) ?? 0;
   }
 
