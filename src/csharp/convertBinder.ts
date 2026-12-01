@@ -221,6 +221,10 @@ export abstract class ConversionBinder extends LookupBinder {
   ): UserConversion | { ambiguous: UserConversion[] } | undefined | 'none' {
     const underlying = nullableUnderlying(expression.type);
     if (!underlying) return 'none';
+    // An operator that takes the nullable value as it is, as `operator S(int? v)`, converts it without lifting.
+    const takesNullable = (candidate: UserConversion): boolean =>
+      !candidate.isLifted && this.standardImplicitOf(expression, candidate.from) !== undefined;
+    if (this.conversionCandidates(expression, target, isExplicit).some(takesNullable)) return 'none';
     const targetUnderlying = nullableUnderlying(target);
     const chosen = this.userConversion(
       { kind: 'compoundOperand', type: underlying, row: expression.row },
