@@ -25,19 +25,22 @@ import {
   VOID,
   withConst,
 } from '../types';
-import { CObject, holdValues, Ptr, type Value } from '../values';
+import { CObject, holdValues, Ptr, type Store, type Value } from '../values';
 import { MapValue, NodePositions } from './containerValues';
 import {
   assignElement,
+  copyFunctionObject,
   destroyElements,
   type ElementOperations,
   elementOperations,
   equalTo,
   functionObjectCall,
+  functionObjectKeeper,
   lessThan,
   requireDefaultConstruction,
   requireElementUse,
   swapElements,
+  swapFunctionObjects,
   type ValueComparison,
 } from './elements';
 import {
@@ -440,6 +443,7 @@ export class OrderedValue extends MapValue {
 
   assignFrom(frame: Frame, source: OrderedValue, operations: ElementOperations): void {
     if (this === source) return;
+    copyFunctionObject(this, source);
     frame.runtime.spend(Math.ceil((this.length + source.length) / 64));
     const mark = frame.pending.length;
     try {
@@ -465,6 +469,7 @@ export class OrderedValue extends MapValue {
   swap(other: OrderedValue): void {
     this.nodes.swap(other.nodes);
     [this.tree, other.tree] = [other.tree, this.tree];
+    swapFunctionObjects(this, other);
   }
 
   get length(): number {
@@ -517,13 +522,14 @@ export function comparatorOrder(
 }
 
 /**
- * The order of a comparator class the program wrote (a function object or a lambda's closure type), whose objects
- * hold nothing, so that any of them compares as the container's does.
+ * The order of a comparator class the program wrote (a function object or a lambda's closure type), with the object
+ * the container keeps.
  */
 function programComparatorOrder(compiler: ExpressionCompiler, keyType: Type, cls: ClassInfo, row: number): Order {
   const call = functionObjectCall(compiler, unqualified(keyType), cls, 2, row);
-  const less = (a: Value, b: Value, frame: Frame): boolean => Number(call([a, b], frame)) !== 0;
-  return (a, b, frame) => (less(a, b, frame) ? -1 : less(b, a, frame) ? 1 : 0);
+  const less = (a: Value, b: Value, frame: Frame, container?: Store): boolean =>
+    Number(call([a, b], frame, container)) !== 0;
+  return (a, b, frame, container) => (less(a, b, frame, container) ? -1 : less(b, a, frame, container) ? 1 : 0);
 }
 
 /** The members of an ordered associative container that compare keys, besides `erase` of a key. */
@@ -628,7 +634,7 @@ export function orderedClass(
     while (low < high) {
       const middle = (low + high) >> 1;
       frame.runtime.spend();
-      const comparison = order(keyOf(self.entries[middle]), key, frame);
+      const comparison = order(keyOf(self.entries[middle]), key, frame, self);
       if (comparison < 0 || (upper && comparison === 0)) low = middle + 1;
       else high = middle;
     }
@@ -636,7 +642,7 @@ export function orderedClass(
   };
   const find = (frame: Frame, self: OrderedValue, key: Value): number => {
     const at = bound(frame, self, key, false);
-    return at < self.entries.length && order(keyOf(self.entries[at]), key, frame) === 0 ? at : -1;
+    return at < self.entries.length && order(keyOf(self.entries[at]), key, frame, self) === 0 ? at : -1;
   };
   /** Inserts an entry, giving its position and whether it was inserted, as `insert` does. */
   const insert = (frame: Frame, self: OrderedValue, entry: Value, hint?: Ptr): [number, boolean] => {
@@ -652,9 +658,9 @@ export function orderedClass(
     return [at, true];
   };
   const hintedPosition = (frame: Frame, self: OrderedValue, key: Value, hint: number): number => {
-    if (hint < self.entries.length && order(keyOf(self.entries[hint]), key, frame) < 0)
+    if (hint < self.entries.length && order(keyOf(self.entries[hint]), key, frame, self) < 0)
       return bound(frame, self, key, false);
-    if (hint > 0 && order(key, keyOf(self.entries[hint - 1]), frame) < 0) return bound(frame, self, key, true);
+    if (hint > 0 && order(key, keyOf(self.entries[hint - 1]), frame, self) < 0) return bound(frame, self, key, true);
     return hint;
   };
   const destroyAll = (frame: Frame, entries: Value[]): void => {
@@ -798,6 +804,7 @@ export function orderedClass(
     copy: (frame, source) => {
       const target = make();
       const original = source as OrderedValue;
+      copyFunctionObject(target, original);
       if (original.size !== 0n) target.assignFrom(frame, original, ops());
       return target;
     },
@@ -808,17 +815,21 @@ export function orderedClass(
   };
   cls.constructors = [
     nativeConstructor(cls, [], make, {
-      uses: (row) => compiler.requireLibraryObjectUse(entryType, 'destroy', row),
+      uses: (row) => {
+        compiler.requireLibraryObjectUse(entryType, 'destroy', row);
+        if (custom?.kind === 'class' && custom.cls.fields.length > 0) requireDefaultConstruction(compiler, custom, row);
+      },
     }),
   ];
-  // The comparator a container of a program's comparator class is given orders it as any other object does.
-  if (custom?.kind === 'class' && !custom.cls.library)
+  if (custom?.kind === 'class' && !custom.cls.library) {
+    const keep = functionObjectKeeper(compiler, custom);
     cls.constructors.push(
-      nativeConstructor(cls, [constRef(custom)], make, {
+      nativeConstructor(cls, [constRef(custom)], ([comparison], { frame }) => keep(frame, make(), comparison), {
         isExplicit: true,
         uses: (row) => compiler.requireLibraryObjectUse(entryType, 'destroy', row),
       })
     );
+  }
   addRangeMembers(compiler, cls, entryType, table);
   const method = (
     memberName: string,

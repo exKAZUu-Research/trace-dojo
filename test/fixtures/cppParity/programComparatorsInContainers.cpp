@@ -23,4 +23,13 @@ int main() {
   std::priority_queue<int, std::vector<int>, decltype(cmp)> pq2(cmp);
   pq2.push(3); pq2.push(1);
   std::cout << pq2.top() << "\n";
+  std::vector<int> dist{3, 1, 2};
+  auto byDist = [&dist](int a, int b) { return dist[a] < dist[b]; };
+  std::set<int, decltype(byDist)> ordered(byDist);
+  for (int i = 0; i < 3; ++i) ordered.insert(i);
+  std::priority_queue<int, std::vector<int>, decltype(byDist)> nearest(byDist);
+  for (int i = 0; i < 3; ++i) nearest.push(i);
+  auto copied = ordered;
+  for (int x : copied) std::cout << x;
+  std::cout << nearest.top() << "\n";
 }

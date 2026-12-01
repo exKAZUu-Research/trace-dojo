@@ -468,6 +468,7 @@ export function moveValue(frame: Frame, type: Type, target: Value, source: Value
   } else if (target instanceof SequenceValue && source instanceof SequenceValue && ownsMovableSequence(type)) {
     cls.operations?.destroy?.(frame, target);
     target.takeItems(source);
+    copyFunctionObject(target, source);
   } else if (target instanceof SequenceValue && source instanceof SequenceValue && cls.library?.aggregateArray) {
     const element = cls.library.aggregateArray.type.of;
     for (const [index, value] of source.items.entries()) {
@@ -540,7 +541,8 @@ function defaultConstructor(
 /** A comparison of two elements, as `<` or a comparator object or function gives it. */
 export type Compare = (frame: Frame, a: Value, b: Value) => boolean;
 
-export type ValueComparison<T> = (a: Value, b: Value, frame: Frame) => T;
+/** A comparison of two values, which a container whose comparator holds state passes itself to. */
+export type ValueComparison<T> = (a: Value, b: Value, frame: Frame, container?: Store) => T;
 
 /**
  * Applies an operator function the program declares to two objects of a class it wrote, or undefined when it declares
@@ -759,9 +761,39 @@ export function truthy(value: Value): boolean {
 
 export { CObject, FunctionRef, SequenceValue, Store, StringValue };
 
+/** The comparator or other function object a container was given, by the container's storage. */
+export const containerFunctionObjects = new WeakMap<Store, Value>();
+
+/** Makes a container keep a copy of the function object (a `const T&` argument) it was constructed with. */
+export function functionObjectKeeper(
+  compiler: ExpressionCompiler,
+  type: Type
+): <T extends Store>(frame: Frame, container: T, object: unknown) => T {
+  let operations: ElementOperations | undefined;
+  return (frame, container, object) => {
+    operations ??= elementOperations(compiler, unqualified(type), 0);
+    containerFunctionObjects.set(container, operations.copy(frame, (object as Ptr).read()));
+    return container;
+  };
+}
+
+/** Gives a copied or assigned container the function object of its source. */
+export function copyFunctionObject(target: Store, source: Store): void {
+  const object = containerFunctionObjects.get(source);
+  if (object === undefined) containerFunctionObjects.delete(target);
+  else containerFunctionObjects.set(target, object);
+}
+
+export function swapFunctionObjects(a: Store, b: Store): void {
+  const first = containerFunctionObjects.get(a);
+  copyFunctionObject(a, b);
+  if (first === undefined) containerFunctionObjects.delete(b);
+  else containerFunctionObjects.set(b, first);
+}
+
 /**
- * Calls a function object of a class the program writes with keys, as a container does with its own object of the
- * class, which holds nothing, so that any object of the class gives the same results.
+ * Calls a function object of a class the program writes with keys: the object the container was given
+ * (`containerFunctionObjects`), or for a class that holds nothing, any object of it.
  */
 export function functionObjectCall(
   compiler: ExpressionCompiler,
@@ -769,11 +801,15 @@ export function functionObjectCall(
   cls: ClassInfo,
   arity: number,
   row = 0
-): (keys: Value[], frame: Frame) => Value {
-  if (cls.fields.length > 0)
-    return compiler.unsupported(row, `値を持つ関数オブジェクト（${cls.name}）をコンテナに使うこと`);
-  const object = new CObject(cls, []);
-  const callee: Expr = { type: classType(cls, true), isLvalue: true, row, run: () => new Ptr(new Box(object), 0) };
+): (keys: Value[], frame: Frame, container?: Store) => Value {
+  const empty = new CObject(cls, []);
+  const objects: Value[] = [];
+  const callee: Expr = {
+    type: classType(cls, true),
+    isLvalue: true,
+    row,
+    run: () => new Ptr(new Box(objects.at(-1) as Value), 0),
+  };
   const operands: Value[][] = [];
   const operand = (index: number): Expr => ({
     type: withConst(keyType),
@@ -786,12 +822,24 @@ export function functionObjectCall(
     Array.from({ length: arity }, (_, index) => operand(index)),
     row
   );
-  return (keys, frame) => {
+  const held = (frame: Frame, container: Store | undefined): Value => {
+    if (cls.fields.length === 0 || !container) return empty;
+    let object = containerFunctionObjects.get(container);
+    if (object === undefined) {
+      // A container constructed without a comparator value-initializes its own.
+      object = elementOperations(compiler, classType(cls), row).make(frame);
+      containerFunctionObjects.set(container, object);
+    }
+    return object;
+  };
+  return (keys, frame, container) => {
+    objects.push(held(frame, container));
     operands.push(keys);
     try {
       return withTemporaries(frame, () => call.run(frame) as Value);
     } finally {
       operands.pop();
+      objects.pop();
     }
   };
 }

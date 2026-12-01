@@ -165,19 +165,19 @@ const rotate = (value: bigint, shift: number): bigint =>
 
 const shiftMix = (value: bigint): bigint => value ^ (value >> 47n);
 
-type KeyHash = (value: Value, frame: Frame) => bigint;
+type KeyHash = (value: Value, frame: Frame, container?: Store) => bigint;
 
 /** The hash a hash function object the program writes, or `std::hash` of a program's class, gives a key. */
 function hashWith(compiler: ExpressionCompiler, keyType: Type, hasher: Type): KeyHash {
   if (hasher.kind !== 'class' || hasher.cls.library)
     return compiler.unsupported(0, `ハッシュ関数に ${typeName(hasher)} を使うこと`);
   const call = functionObjectCall(compiler, keyType, hasher.cls, 1);
-  return (value, frame) => BigInt.asUintN(64, BigInt(call([value], frame) as number | bigint));
+  return (value, frame, container) => BigInt.asUintN(64, BigInt(call([value], frame, container) as number | bigint));
 }
 
 function programEquality(compiler: ExpressionCompiler, keyType: Type, cls: ClassInfo): ValueComparison<boolean> {
   const call = functionObjectCall(compiler, keyType, cls, 2);
-  return (a, b, frame) => Number(call([a, b], frame)) !== 0;
+  return (a, b, frame, container) => Number(call([a, b], frame, container)) !== 0;
 }
 
 /** `std::hash<T>` of a key, as libc++ computes it for the key types it hashes. */
@@ -430,14 +430,14 @@ export class HashValue extends MapValue {
   }
 
   lookup(frame: Frame, key: Value): HashNode | undefined {
-    const hash = this.hash(key, frame);
+    const hash = this.hash(key, frame, this);
     const count = this.buckets.length;
     if (count === 0) return;
     const index = constrain(hash, count);
     let node = this.buckets[index]?.next;
     for (; node && (node.hash === hash || constrain(node.hash, count) === index); node = node.next) {
       frame.runtime.spend();
-      if (node.hash === hash && this.equal(this.keyOf(node.value), key, frame)) return node;
+      if (node.hash === hash && this.equal(this.keyOf(node.value), key, frame, this)) return node;
     }
   }
 
@@ -447,7 +447,7 @@ export class HashValue extends MapValue {
     const existing = this.lookup(frame, key);
     if (existing) return [existing, false];
     frame.runtime.reserve(3);
-    const hash = this.hash(key, frame);
+    const hash = this.hash(key, frame, this);
     let count = this.buckets.length;
     if (this.size + 1 > count * this.maxLoadFactor || count === 0) {
       this.rehash(
