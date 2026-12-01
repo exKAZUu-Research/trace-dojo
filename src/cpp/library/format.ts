@@ -8,7 +8,6 @@ import {
   ClassInfo,
   classType,
   type FunctionInfo,
-  isCharType,
   LONG,
   nonReference,
   type Type,
@@ -206,7 +205,7 @@ function argumentKind(type: Type): ArgumentKind | undefined {
   if (plain.kind === 'int') {
     if (plain.name === 'bool') return 'bool';
     if (plain.enumeration) return undefined;
-    if (plain.name === 'char' || isCharType(plain)) return plain.character ? undefined : 'char';
+    if (plain.name === 'char') return plain.character ? undefined : 'char';
     return 'integer';
   }
   if (plain.kind === 'float') return 'float';

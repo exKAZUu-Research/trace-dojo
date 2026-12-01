@@ -1,3 +1,4 @@
+#include <cstdint>
 #include <format>
 #include <iostream>
 #include <string>
@@ -33,4 +34,7 @@ int main() {
   }
   std::cout << std::format("{:e} {:.0f} {:.1f} {}", 0.0, 2.5, 0.05, 1e100) << "\n";
   std::cout << std::format("{} {}", 18446744073709551615ull, -9223372036854775807ll - 1) << "\n";
+  std::int8_t small = -5;
+  std::uint8_t byte = 200;
+  std::cout << std::format("{} {} {:x} [{:{}}]", small, byte, byte, 1, byte % 8) << "\n";
 }
