@@ -15,8 +15,6 @@ const INERT_ATTRIBUTES = new Set([
   'non_exhaustive',
   'automatically_derived',
   'used',
-  'macro_export',
-  'macro_use',
   'should_panic',
   'ignore',
   'collapse_debuginfo',
@@ -169,6 +167,31 @@ function attributeName(node: Node): string | undefined {
   return node.namedChildren.find((child) => child.type === 'attribute')?.namedChildren[0]?.text;
 }
 
+function checkOtherAttribute(name: string, span: Span): boolean {
+  if (Object.hasOwn(UNAVAILABLE_ATTRIBUTES, name)) unavailable(span, UNAVAILABLE_ATTRIBUTES[name]);
+  if (UNSAFE_ATTRIBUTES.has(name)) {
+    syntaxError(span, `#[${name}] は unsafe な属性なので、#[unsafe(${name})] と書いてください。`);
+  }
+  if (INERT_ATTRIBUTES.has(name)) return true;
+  return syntaxError(span, `属性 #[${name}] が見つかりません。`);
+}
+
+function checkedAttributePath(node: Node, attribute: Node, args: Node | null): string[] {
+  const pathNode = attribute.namedChildren[0];
+  const path =
+    pathNode.type === 'scoped_identifier' ? pathNode.text.split('::').map((part) => part.trim()) : [pathNode.text];
+  // rustc passes a tool attribute's `( ... )` on as tokens, doc comments included, and parses the rest.
+  const toolTokens = path.length > 1 && TOOL_NAMESPACES.has(path[0]) ? args : undefined;
+  rejectDocComments(
+    node
+      .descendantsOfType(['line_comment', 'block_comment'])
+      .filter(
+        (comment) => !toolTokens || comment.startIndex < toolTokens.startIndex || comment.endIndex > toolTokens.endIndex
+      )
+  );
+  return path;
+}
+
 export class AttributeReader {
   /** Whether the attribute being read is an inner one (`#![..]`), of which a tool's (`#![rustfmt::skip]`) is unstable. */
   private inner = false;
@@ -234,20 +257,8 @@ export class AttributeReader {
     const attribute = node.namedChildren.find((child) => child.type === 'attribute');
     if (!attribute) return true;
     const span = this.span(node);
-    const pathNode = attribute.namedChildren[0];
-    const path =
-      pathNode.type === 'scoped_identifier' ? pathNode.text.split('::').map((part) => part.trim()) : [pathNode.text];
     const args = attribute.childForFieldName('arguments');
-    // rustc passes a tool attribute's `( ... )` on as tokens, doc comments included, and parses the rest.
-    const toolTokens = path.length > 1 && TOOL_NAMESPACES.has(path[0]) ? args : undefined;
-    rejectDocComments(
-      node
-        .descendantsOfType(['line_comment', 'block_comment'])
-        .filter(
-          (comment) =>
-            !toolTokens || comment.startIndex < toolTokens.startIndex || comment.endIndex > toolTokens.endIndex
-        )
-    );
+    const path = checkedAttributePath(node, attribute, args);
     if (path.length > 1) {
       if (this.toolAttribute(path, span)) return true;
       syntaxError(span, `属性 #[${path.join('::')}] が見つかりません。`);
@@ -293,6 +304,12 @@ export class AttributeReader {
         this.readLintLevel(node, name, args);
         return true;
       }
+      case 'macro_export':
+      case 'macro_use': {
+        if (args?.namedChildCount) unavailable(span, `引数を指定した #[${name}${args.text}]`);
+        attrs[name === 'macro_export' ? 'macroExport' : 'macroUse'] = true;
+        return true;
+      }
       case 'inline': {
         attrs.isInline = true;
         return true;
@@ -301,12 +318,7 @@ export class AttributeReader {
         return syntaxError(span, '#![feature] は、安定版の Rust では使えません（E0554）。');
       }
       default: {
-        if (Object.hasOwn(UNAVAILABLE_ATTRIBUTES, name)) unavailable(span, UNAVAILABLE_ATTRIBUTES[name]);
-        if (UNSAFE_ATTRIBUTES.has(name)) {
-          syntaxError(span, `#[${name}] は unsafe な属性なので、#[unsafe(${name})] と書いてください。`);
-        }
-        if (INERT_ATTRIBUTES.has(name)) return true;
-        return syntaxError(span, `属性 #[${name}] が見つかりません。`);
+        return checkOtherAttribute(name, span);
       }
     }
   }

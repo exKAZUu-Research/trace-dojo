@@ -2,6 +2,7 @@ import type { ExecutionBudget } from '../interpreter/limits';
 import type { Coercion, LocalVar, PathRes } from './annotations';
 import type { Expr, Pattern } from './ast';
 import { forEachDirect, walkBlock } from './astWalk';
+import { BorrowChecker } from './borrowck';
 import type { Checker } from './checker';
 import type { Known } from './constLint';
 import { Interpreter } from './interpreter';
@@ -37,6 +38,10 @@ export function evaluateConstants(checker: Checker, budget: ExecutionBudget): vo
   ) {
     for (const checks of checker.coverageChecks.values()) for (const check of checks) check.run();
     return;
+  }
+  if (checker.annotations.inlineConstants.size > 0) {
+    const moves = new BorrowChecker(checker.annotations, checker.solver, budget, true);
+    for (const [block, context] of checker.annotations.inlineConstants) moves.checkConst(block, context);
   }
   const evaluation = new ConstantEvaluation(checker, budget);
   try {

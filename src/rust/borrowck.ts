@@ -97,6 +97,7 @@ export class BorrowChecker {
   }
 
   checkConst(expr: Expr, context: FnContext): void {
+    this.budget.spend(1 + context.locals.length);
     this.expr(
       expr,
       new Map(context.locals.map((local) => [local, { init: 'no', movedAt: undefined, partial: new Set() }])),

@@ -25,9 +25,9 @@ import {
   readsThroughUserImpl,
   takesWhole,
 } from './compilerPatterns';
-import { compileField, compileIndex, compilePlace, readPlace, unionFields, userDerefCall } from './compilerPlaces';
+import { compileField, compileIndex, compilePlace, readPlace, userDerefCall } from './compilerPlaces';
 import { dropsBorrowedTemporary, holdTemporary } from './compilerTemporaries';
-import type { Dropper } from './drops';
+import { dropInTurn, type Dropper } from './drops';
 import type { Formatter } from './fmt';
 import { normalize } from './infer';
 import type { Program } from './items';
@@ -822,7 +822,7 @@ export class Compiler {
     const value = this.value(expr.value);
     // A union's field holds no value that drops (std allows only `Copy` and `ManuallyDrop` ones), so writing it
     // reads nothing, whichever field the union holds.
-    const unionField = expr.target.kind === 'field' && unionFields(expr.target) !== undefined;
+    const unionField = expr.target.kind === 'field' && this.annotations.fields.get(expr.target)?.union;
     const dropped = unionField ? undefined : this.droppedType(expr.target.ty);
     if (res?.kind === 'discard') {
       const discarded = this.droppedType(expr.value.ty);
@@ -1188,8 +1188,7 @@ function scoped(run: Eval, declared: number[]): Eval {
       if (error instanceof ControlSignal) result = error.value;
       throw error;
     } finally {
-      frame.runtime.releaseGuards(frame, mark, result);
-      frame.endScope(declared);
+      dropInTurn(frame, [() => frame.runtime.releaseGuards(frame, mark, result), () => frame.endScope(declared)]);
     }
   };
 }

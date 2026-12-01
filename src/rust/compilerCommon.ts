@@ -3,7 +3,7 @@ import type { Expr } from './ast';
 import type { Eval } from './compiler';
 import { normalize } from './infer';
 import { copyValue, needsCopy } from './ops';
-import { ControlSignal, type Frame, isProgramPanic, UNASSIGNED } from './runtime';
+import { ControlSignal, dropEach, type Frame, isProgramPanic, UNASSIGNED } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { type AdtDef, shallow, type Type } from './types';
 import { EnumValue, isPlace, type Place, StructValue, type Value } from './values';
@@ -53,9 +53,13 @@ export function dropEvaluated(frame: Frame, error: unknown, evaluated: [Value, E
   const { dropper } = frame.runtime;
   if (!dropper || !(error instanceof ControlSignal || isProgramPanic(error))) return;
   frame.runtime.noteLeaving(error);
-  for (const [value, read] of evaluated.toReversed()) {
-    if (read.valueType && !read.borrowed) dropper.drop(value, runtimeType(read.valueType)(frame));
-  }
+  dropEach(
+    evaluated.toReversed(),
+    ([value, read]) => {
+      if (read.valueType && !read.borrowed) dropper.drop(value, runtimeType(read.valueType)(frame));
+    },
+    frame
+  );
 }
 
 export class LocalPlace implements Place {

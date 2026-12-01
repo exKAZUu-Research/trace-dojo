@@ -48,6 +48,8 @@ export interface Attributes {
   reprHints?: string[];
   /** Whether `#[inline]` is written, which only functions take. */
   isInline?: boolean;
+  macroExport?: boolean;
+  macroUse?: boolean;
 }
 
 export interface Generics {

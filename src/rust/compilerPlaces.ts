@@ -1,14 +1,15 @@
-import type { IndexRes } from './annotations';
+import type { FieldRes, IndexRes } from './annotations';
 import type { Expr, Span } from './ast';
 import { madeString, stringCapacity } from './capacity';
 import type { Compiler, Eval, PlaceEval } from './compiler';
 import { derefAll, evaluateValues, LocalPlace } from './compilerCommon';
 import { dropsBorrowedTemporary } from './compilerTemporaries';
 import { normalize } from './infer';
+import { fieldTypes } from './interpreter';
 import { derefOnce } from './methods';
 import { type Frame, RustPanic } from './runtime';
 import { runtimeType } from './runtimeTypes';
-import { type DerefKind, resolve, shallow, substitute, type Type } from './types';
+import { type DerefKind, hasParams, resolve, shallow, type Type } from './types';
 import { readUnionField, setUnionField } from './unionBytes';
 import { decodeUtf8 } from './utf8';
 import {
@@ -94,9 +95,10 @@ function fieldPlace(c: Compiler, expr: ExprOf<'field'>, mutable: boolean): Place
   const base = owned ? (dropsBorrowedTemporary(c, expr.operand, through) as PlaceEval) : through;
   const { index } = field;
   if (field.range) return rangeFieldPlace(base, rangeEndpoint(expr.name));
-  const union = unionFields(expr);
-  if (union) {
+  const fields = unionFields(field);
+  if (fields) {
     return (frame) => {
+      const union = fields(frame);
       const place = base(frame);
       const owner = place.get() as StructValue;
       return new AccessorPlace(
@@ -346,8 +348,8 @@ export function compileField(c: Compiler, expr: ExprOf<'field'>): Eval {
     const endpoint = rangeEndpoint(expr.name);
     return (frame) => (base(frame) as RangeValue)[endpoint];
   }
-  const union = unionFields(expr);
-  if (union) return (frame) => readUnionField(base(frame) as StructValue, union, index, expr.span);
+  const fields = unionFields(field);
+  if (fields) return (frame) => readUnionField(base(frame) as StructValue, fields(frame), index, expr.span);
   return (frame) => {
     const owner = base(frame);
     if (Array.isArray(owner)) return owner[index];
@@ -355,12 +357,12 @@ export function compileField(c: Compiler, expr: ExprOf<'field'>): Eval {
   };
 }
 
-export function unionFields(expr: ExprOf<'field'>): Type[] | undefined {
-  let t = normalize(shallow(expr.operand.ty!));
-  while (t.kind === 'ref') t = normalize(shallow(t.target));
-  if (t.kind !== 'adt' || !t.def.isUnion) return undefined;
-  const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
-  return t.def.variants[0].fields.map((field) => resolve(substitute(field.type, subst), true));
+function unionFields({ union }: FieldRes): ((frame: Frame) => Type[]) | undefined {
+  if (!union) return undefined;
+  const types = fieldTypes(union.def, union.args, 0).map((type) => resolve(type, true));
+  if (!types.some(hasParams)) return () => types;
+  const concrete = types.map(runtimeType);
+  return (frame) => concrete.map((type) => type(frame));
 }
 
 export function compileIndex(c: Compiler, expr: ExprOf<'index'>): Eval {

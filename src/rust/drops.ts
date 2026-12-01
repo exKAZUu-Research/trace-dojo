@@ -174,7 +174,7 @@ export class Dropper {
         dropEach(Object.values(adapterState ?? {}), (part) => {
           if (part instanceof IterValue) this.dropRest(part);
         }),
-      () => iter.release(),
+      () => releaseIterator(iter),
     ];
     dropEach(drops, (drop) => drop());
   }
@@ -300,6 +300,12 @@ export class Dropper {
       return self.kind === 'adt' && self.def === t.def;
     });
   }
+}
+
+export function releaseIterator(iter: IterValue): void {
+  const releases = iter.releases;
+  iter.releases = undefined;
+  if (releases) dropEach(releases, (release) => release());
 }
 
 /** Runs `drops` in order, going on past a panic as unwinding does, then passes the first panic on. */

@@ -61,6 +61,7 @@ export interface MethodRes {
 }
 
 export interface FieldRes {
+  union?: Extract<Type, { kind: 'adt' }>;
   derefs: DerefKind[];
   index: number;
   /** `Range`'s fields live on a `RangeValue`. */

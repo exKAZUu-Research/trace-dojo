@@ -215,6 +215,7 @@ export function checkField(c: Checker, expr: Extract<Expr, { kind: 'field' }>): 
         derefs: step.derefs,
         index,
         range: RANGE_TYPES.has(t.def.builtin as string),
+        union: t.def.isUnion ? t : undefined,
       });
       return substitute(field.type, subst);
     }

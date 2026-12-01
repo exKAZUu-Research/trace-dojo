@@ -5,7 +5,7 @@ import type { Checker } from './checker';
 import { type CallSupport, type ClosureCapture, type CompiledFn, Compiler } from './compiler';
 import { derefAll, stripRefs } from './compilerCommon';
 import type { WriteChunk } from './debugText';
-import { dropInTurn, Dropper } from './drops';
+import { dropInTurn, Dropper, releaseIterator } from './drops';
 import { Formatter, type Spec } from './fmt';
 import { normalize } from './infer';
 import { compileError, type Module, type Program } from './items';
@@ -293,8 +293,12 @@ export class Interpreter implements CallSupport {
         // `onEnd` sees the variables as the body left them. Then the temporaries of the body's tail or `return` value
         // go first (edition 2024), then the body's variables, then the parameters; `process::exit` drops nothing.
         options?.onEnd?.(frame, result);
-        runtime.releaseGuards(frame, guards, result);
-        if (!runtime.exiting && runtime.dropper) dropFrameLocals(runtime.dropper, frame, compiled);
+        dropInTurn(frame, [
+          () => runtime.releaseGuards(frame, guards, result),
+          () => {
+            if (!runtime.exiting && runtime.dropper) dropFrameLocals(runtime.dropper, frame, compiled);
+          },
+        ]);
       } finally {
         runtime.popFrame();
         if (compiled.info.isAtomic) runtime.steps.completeAtomicCall();
@@ -344,22 +348,7 @@ export class Interpreter implements CallSupport {
       '{closure}',
       roots
     );
-    fn.dropCaptures = () => {
-      for (const { place, owned, ownedFields } of captures) {
-        for (const { path, type } of ownedFields ?? []) {
-          let container = place.get();
-          for (const index of path.slice(0, -1)) container = fieldsOf(container)[index];
-          const items = fieldsOf(container);
-          const value = items[path.at(-1) as number];
-          items[path.at(-1) as number] = MOVED;
-          this.dropper.drop(value, type);
-        }
-        if (!owned) continue;
-        const value = place.get();
-        place.set(MOVED);
-        this.dropper.drop(value, owned);
-      }
-    };
+    fn.dropCaptures = () => dropEach(captures, (capture) => dropCapture(this.dropper, capture), frame);
     fn.duplicate = (copy) =>
       this.makeClosure(
         compiled,
@@ -867,7 +856,7 @@ const KEEPS_CLOSURE = new Set(['std::thread::spawn', 'Scope::spawn']);
 
 function releaseOf(value: Value): (() => void) | undefined {
   if (value instanceof FnValue && value.dropCaptures) return value.dropCaptures;
-  if (value instanceof IterValue && value.releases) return () => value.release();
+  if (value instanceof IterValue && value.releases) return () => releaseIterator(value);
   return undefined;
 }
 
@@ -893,6 +882,24 @@ function mentions(type: Type, param: TypeParam): boolean {
   const t = shallow(type);
   if (t.kind === 'param') return t.param === param;
   return childTypes(t).some((child) => mentions(child, param));
+}
+
+function dropCapture(dropper: Dropper, { place, owned, ownedFields }: ClosureCapture): void {
+  if (owned) {
+    const value = place.get();
+    place.set(MOVED);
+    dropper.drop(value, owned);
+  } else if (ownedFields) {
+    dropEach(ownedFields, ({ path, type }) => {
+      let container = place.get();
+      for (const index of path.slice(0, -1)) container = fieldsOf(container)[index];
+      const items = fieldsOf(container);
+      const field = path.at(-1)!;
+      const value = items[field];
+      items[field] = MOVED;
+      dropper.drop(value, type);
+    });
+  }
 }
 
 function fieldsOf(value: Value): Value[] {

@@ -14,6 +14,7 @@ import {
   type ImplDef,
   INT_NAMES,
   intType,
+  MAX_TRAIT_DEPTH,
   sameTraitInputs,
   sameType,
   shallow,
@@ -145,7 +146,7 @@ export class TraitSolver {
   }
 
   sizedTail(owner: Type, tail: Type, all: (types: Type[]) => Answer): Answer {
-    if (this.sizedGoals.length >= 64 || this.sizedGoals.some((type) => sameType(type, owner))) return 'no';
+    if (this.sizedGoals.length >= MAX_TRAIT_DEPTH || this.sizedGoals.some((type) => sameType(type, owner))) return 'no';
     this.sizedGoals.push(owner);
     try {
       return all([tail]);
@@ -366,7 +367,10 @@ export class TraitSolver {
   }
 
   private implAnswer(trait: TraitDef, type: Type, args: Type[], item?: Type): Answer {
-    if (this.implGoals.length >= 64 || this.implGoals.some((goal) => matchesImplGoal(goal, trait, type, args))) {
+    if (
+      this.implGoals.length >= MAX_TRAIT_DEPTH ||
+      this.implGoals.some((goal) => matchesImplGoal(goal, trait, type, args))
+    ) {
       return 'no';
     }
     this.implGoals.push({ trait, type, args });

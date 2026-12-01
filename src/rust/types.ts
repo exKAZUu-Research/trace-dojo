@@ -2,6 +2,9 @@
 import type { ConstItem, FieldAst, FnItem, Span } from './ast';
 import type { Module } from './items';
 
+/** The maximum nesting of trait goals, including the associated equalities used to resolve a goal. */
+export const MAX_TRAIT_DEPTH = 64;
+
 export type DerefKind = 'ref' | 'mutRef' | 'own' | 'user';
 
 export type IntName = 'i8' | 'i16' | 'i32' | 'i64' | 'i128' | 'isize' | 'u8' | 'u16' | 'u32' | 'u64' | 'u128' | 'usize';

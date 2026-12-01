@@ -139,12 +139,3 @@ export function firstExpression(root: Node): Node | undefined {
     ? statement.namedChildren.find((child) => !isComment(child))
     : statement;
 }
-
-export function hasOuterAttribute(node: Node, name: string): boolean {
-  for (let sibling = node.previousNamedSibling; sibling; sibling = sibling.previousNamedSibling) {
-    if (isComment(sibling)) continue;
-    if (sibling.type !== 'attribute_item') return false;
-    if (sibling.text.replaceAll(/\s/g, '') === `#[${name}]`) return true;
-  }
-  return false;
-}

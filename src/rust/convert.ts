@@ -81,10 +81,10 @@ export class Converter extends ExpressionConverter {
         return this.enumItem(node, attrs ?? { derives: [] });
       }
       case 'trait_item': {
-        return this.traitItem(node);
+        return this.associatedItemEnabled(node) ? this.traitItem(node) : undefined;
       }
       case 'impl_item': {
-        return this.implItem(node);
+        return this.associatedItemEnabled(node) ? this.implItem(node) : undefined;
       }
       case 'const_item': {
         return this.constItem(node, this.isStd);
@@ -112,7 +112,7 @@ export class Converter extends ExpressionConverter {
         };
       }
       case 'mod_item': {
-        return this.modItem(node, span);
+        return this.modItem(node, span, attrs);
       }
       case 'use_declaration': {
         return this.useItem(node);
@@ -131,7 +131,7 @@ export class Converter extends ExpressionConverter {
         return undefined;
       }
       case 'macro_definition': {
-        this.defineMacro(node);
+        this.defineMacro(node, attrs?.macroExport);
         return undefined;
       }
       case 'function_signature_item': {
@@ -378,7 +378,7 @@ export class Converter extends ExpressionConverter {
     return generics;
   }
 
-  private modItem(node: Node, span: Span): Item | undefined {
+  private modItem(node: Node, span: Span, attrs?: Attributes): Item | undefined {
     const body = node.childForFieldName('body');
     if (!body) unavailable(span, '別のファイルのモジュール（mod 名前;）');
     const name = this.identifier(this.field(node, 'name'));
@@ -386,12 +386,16 @@ export class Converter extends ExpressionConverter {
     if (!this.innerCfgHolds(body, 'module')) return undefined;
     const items: Item[] = [];
     this.modulePath.push(name);
-    this.inMacroScope(node, () => {
-      for (const child of body.namedChildren) {
-        if (isComment(child) || child.type === 'inner_attribute_item') continue;
-        items.push(...this.itemsOf(child));
-      }
-    });
+    this.inMacroScope(
+      node,
+      () => {
+        for (const child of body.namedChildren) {
+          if (isComment(child) || child.type === 'inner_attribute_item') continue;
+          items.push(...this.itemsOf(child));
+        }
+      },
+      attrs?.macroUse
+    );
     this.modulePath.pop();
     return { kind: 'mod', name, span, vis: this.visibility(node), items };
   }
@@ -693,17 +697,21 @@ export class Converter extends ExpressionConverter {
     };
   }
 
+  private associatedItemEnabled(node: Node): boolean {
+    const body = node.childForFieldName('body');
+    if (body) rejectLateInnerAttributes(body.namedChildren);
+    return this.innerCfgHolds(body, 'module');
+  }
+
   /**
    * The members of an impl's or a trait's body, without comments, the `;` that ends a macro invocation (`getter!(x);`),
    * a statement of its own in the tree, and the inner attributes at its start.
    */
   private associatedSyntax(body: Node | null | undefined): Node[] {
     const children = body?.namedChildren ?? [];
-    rejectLateInnerAttributes(children);
-    return children.filter((child) => {
-      if (child.type === 'inner_attribute_item') this.attributes.readInner(child, 'module');
-      return !isComment(child) && child.type !== 'empty_statement' && child.type !== 'inner_attribute_item';
-    });
+    return children.filter(
+      (child) => !isComment(child) && child.type !== 'empty_statement' && child.type !== 'inner_attribute_item'
+    );
   }
 
   private withEnclosingGenerics(generics: Generics, convert: () => void): void {

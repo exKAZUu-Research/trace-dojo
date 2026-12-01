@@ -1,6 +1,7 @@
 import type { Condition, Expr, MatchArm, Pattern } from './ast';
 import type { Compiler, Eval } from './compiler';
 import { compileGuardedMatcher, compilePatternInput, takesWhole } from './compilerPatterns';
+import { releaseIterator } from './drops';
 import { normalize } from './infer';
 import { ControlSignal, type Frame, RustPanic } from './runtime';
 import { runtimeType } from './runtimeTypes';
@@ -156,7 +157,7 @@ export function compileFor(c: Compiler, expr: ExprOf<'for'>): Eval {
     const source = iterable(frame);
     const iterator = c.support.toIter(source, fromType(frame), expr.iterable.span) as IterValue;
     const leave = (): void => {
-      if (borrowed) iterator.release();
+      if (borrowed) releaseIterator(iterator);
       else frame.runtime.dropper?.dropRest(iterator);
     };
     return frame.runtime.withRoots([iterator], () =>

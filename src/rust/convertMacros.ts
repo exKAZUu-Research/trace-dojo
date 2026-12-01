@@ -10,7 +10,6 @@ import {
   checkFragment,
   expressionExpansion,
   firstExpression,
-  hasOuterAttribute,
   macroInvocationOf,
   missingMacro,
   userMacroName,
@@ -49,12 +48,12 @@ export abstract class MacroConverter extends PatternConverter {
    * Runs the conversion of a module or a block, after which the macros defined in it are out of scope, as rustc scopes
    * `macro_rules!` by the text that contains it; `#[macro_use]` on a module keeps them.
    */
-  protected inMacroScope<T>(node: Node, run: () => T): T {
+  protected inMacroScope<T>(node: Node, run: () => T, macroUse = false): T {
     const outer = this.userMacros;
     const aliases = this.stdMacroAliases;
     const body = node.childForFieldName('body');
     this.stdMacroAliases = new Map(body ? [] : aliases);
-    if (!hasOuterAttribute(node, 'macro_use')) this.userMacros = new Map(outer);
+    if (!macroUse) this.userMacros = new Map(outer);
     try {
       this.collectMacroImports(body ?? node);
       return run();
@@ -64,7 +63,7 @@ export abstract class MacroConverter extends PatternConverter {
     }
   }
 
-  protected defineMacro(node: Node): void {
+  protected defineMacro(node: Node, macroExport = false): void {
     const name = this.identifier(this.field(node, 'name'));
     const rules = node.namedChildren
       .filter((child) => child.type === 'macro_rule')
@@ -82,7 +81,7 @@ export abstract class MacroConverter extends PatternConverter {
           throw error;
         }
       });
-    if (hasOuterAttribute(node, 'macro_export')) this.exportedMacros.set(name, rules);
+    if (macroExport) this.exportedMacros.set(name, rules);
     this.userMacros.set(name, rules);
   }
 

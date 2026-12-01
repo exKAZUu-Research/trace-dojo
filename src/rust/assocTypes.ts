@@ -1,3 +1,4 @@
+import { ExecutionLimitError } from '../interpreter/limits';
 import type { PathAst, Span } from './ast';
 import { compileError, lowerType, type Module, resolveTraitPath, type TypeScope } from './items';
 import { intoIterItem, iterationBound } from './iterTypes';
@@ -9,6 +10,7 @@ import {
   type AssocTypeDef,
   freshVar,
   type ImplDef,
+  MAX_TRAIT_DEPTH,
   newTypeParam,
   sameTraitInputs,
   shallow,
@@ -73,9 +75,8 @@ export function assocTypeOf(
     const item = assocItem(t.param, scope);
     if (item) return item;
   }
-  if (bound.item && name === 'Item') return bound.item;
-  const set = bound.assoc?.get(name) ?? declaredAssocType(t, bound, name);
-  if (set) return set;
+  const set = (name === 'Item' ? bound.item : undefined) ?? bound.assoc?.get(name) ?? declaredAssocType(t, bound, name);
+  if (set) return resolveDeclaredEqualities(set);
   // The iterator types std's collections make are pseudo-types of this environment, which no projection names.
   if (bound.trait.builtin === 'IntoIterator' && name === 'IntoIter') {
     compileError(span, `${typeToString(self)}::IntoIter は、この採点環境では使えません。`);
@@ -93,6 +94,23 @@ export function assocTypeOf(
     return assocParam(t.param, bound, assoc, scope.assocParams);
   }
   return projectionOf(bound.trait, name, self, bound.args);
+}
+
+function resolveDeclaredEqualities(type: Type): Type {
+  let result = shallow(type);
+  const seen = new Set<Type>();
+  while (result.kind === 'adt' && result.def.projection) {
+    if (seen.has(result)) break;
+    if (seen.size >= MAX_TRAIT_DEPTH) throw new ExecutionLimitError('operations');
+    seen.add(result);
+    const { trait, name } = result.def.projection;
+    const [self, ...args] = result.args;
+    if (args.length !== trait.params.length) break;
+    const next = declaredAssocType(shallow(self), { trait, args }, name);
+    if (!next) break;
+    result = shallow(next);
+  }
+  return result;
 }
 
 function declaredAssocType(self: Type, bound: TraitRef, name: string): Type | undefined {
