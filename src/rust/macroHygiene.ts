@@ -97,7 +97,7 @@ function conditionEnd(
     budget?.spend();
     const text = leafText(tokens[at]);
     if (isBrace(tokens[at])) {
-      if (startsOperand(tokens, start + 1, at, budget)) continue;
+      if (conditionOperand(tokens, start + 1, at, armArrow, budget)) continue;
       if (open > 0) open--;
       else if (armArrow === undefined) return at;
     } else if (text && SCRUTINEE_BLOCK_WORDS.has(text)) {
@@ -109,7 +109,17 @@ function conditionEnd(
   return undefined;
 }
 
-/** Whether the next token starts an operand after a keyword or operator. */
+function conditionOperand(
+  tokens: Token[],
+  start: number,
+  at: number,
+  armArrow: number | undefined,
+  budget?: ExecutionBudget
+): boolean {
+  if (armArrow === undefined && leafText(tokens[at - 1]) === '..') return false;
+  return startsOperand(tokens, start, at, budget);
+}
+
 export function startsOperand(tokens: Token[], start: number, index: number, budget?: ExecutionBudget): boolean {
   if (index === start) return true;
   const previous = index - 1;

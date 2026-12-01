@@ -9478,6 +9478,19 @@ fn main() { println!("{} {}", patterns!(Some(_)), literals!(3)); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2 4\n' });
 });
 
+test('open-ended ranges in comma-free macro for arms end at the body brace', () => {
+  const program = `fn n() { println!("fallback"); }
+macro_rules! read { ($value:expr) => {
+    match $value {
+        Some(0) if let Some(n) = Some(8) => for _ in 1usize.. { println!("{}", n); break; }
+        Some(1) if let Some(n) = Some(9) => for _ in 0..({ 1 }) { println!("{}", n); }
+        _ => n(),
+    }
+}; }
+fn main() { read!(Some(1)); read!(None); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '9\nfallback\n' });
+});
+
 test('a macro guard binding ends after a comma-free conditional or loop arm', () => {
   const program = `fn n() -> i32 { 7 }
 macro_rules! read { ($value:expr) => {
