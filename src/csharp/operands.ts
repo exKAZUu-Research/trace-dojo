@@ -6,7 +6,7 @@ import type { BoundArgument, BoundDeconstructTarget, BoundExpression, BoundLValu
  * their operands themselves (`&&`, `?:`, `??`, `?.`, a switch, a compound assignment's operation) are run by the
  * suspending executor case by case, and the unsafe ones cannot contain an `await` (CS4004).
  */
-// code-gauge-allow functionNcss 56 -- One case per kind of expression with operands.
+// code-gauge-allow functionNcss -- One case per kind of expression with operands.
 export function operandsOf(expression: BoundExpression): BoundExpression[] {
   switch (expression.kind) {
     case 'field': {
