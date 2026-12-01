@@ -1373,8 +1373,9 @@ export abstract class ExpressionCompiler extends SemaBase {
     };
     const variable = this.comptimeReferencedVarOf(base);
     if (variable && this.context.comptimeDepth === 0) {
-      if (!operands.every((each) => each.known)) return this.error(expression, RUNTIME_COMPTIME_VAR_POSITION);
-      const slice = known(resultType, render(operands.map((each) => each.value as Value)), expression);
+      const fact = this.constantResult(operands, render, expression);
+      if (!fact) return this.error(expression, RUNTIME_COMPTIME_VAR_POSITION);
+      const slice = this.combine(operands, resultType, render, expression, fact);
       return this.comptimeVarReference(slice, variable);
     }
     const evaluators = valueEvaluators(operands, false);

@@ -10389,9 +10389,10 @@ test('compile-time stores preserve runtime address and operand effects in order'
     (p + blk: { n = n * 10 + 1; break :blk 0; })[0] += blk: { n = n * 10 + 2; break :blk 5; };
     const past = a[blk: { n = n * 10 + 3; break :blk 0; }];
     a[0] = 9;
-    std.debug.print("{d}/{d}/{d}", .{past, a[0], n});
+    const len = a[(blk: { n += 1; break :blk 0; })..2].len;
+    std.debug.print("{d}/{d}/{d}/{d}", .{past, a[0], n, len});
   }`;
-  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '7/9/123' });
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '7/9/124/2' });
 });
 
 test('pointers into a comptime var read its value where they stand and store as the variable does', () => {
