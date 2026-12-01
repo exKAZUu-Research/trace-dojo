@@ -1402,10 +1402,13 @@ export abstract class StatementBinder extends PatternBinder {
     for (const modifier of statement.invalidModifiers ?? [])
       this.error(statement, 'CS0106', `修飾子 '${modifier}' がこの項目に対して有効ではありません`);
     if (statement.type.kind === 'refType') return this.bindRefLocals(statement, statement.type, context);
-    // `var s = stackalloc ...` makes a Span, which this grader does not run.
+    // `var s = stackalloc ...` makes a Span outside unsafe code, which this grader does not run, and a pointer in it.
     if (
       statement.type.kind === 'varType' &&
-      statement.declarators.some((declarator) => declarator.initializer?.kind === 'stackalloc')
+      statement.declarators.some(
+        ({ initializer }) =>
+          initializer?.kind === 'stackalloc' && !(initializer.isUnsafe && !initializer.isParenthesized)
+      )
     )
       this.unsupported(statement, 'Span への `stackalloc`');
     const isVar = statement.type.kind === 'varType' && !this.findTypeInScope('var', 0, context.fn.typeContext);
@@ -1869,7 +1872,11 @@ export abstract class StatementBinder extends PatternBinder {
   ): BoundStatement {
     const { initializer } = declarator;
     const saved = this.diagnostics.length;
-    const inferred = declaredType ? { type: declaredType } : this.inferLocalType(declarator, context);
+    const inferred: { type: Type; value?: BoundExpression } = declaredType
+      ? { type: declaredType }
+      : initializer?.kind === 'stackalloc' && initializer.isUnsafe && !initializer.isParenthesized
+        ? this.pointerStackalloc(initializer, context)
+        : this.inferLocalType(declarator, context);
     const { type } = inferred;
     let { value } = inferred;
     if (type.kind === 'named' && type.symbol.isStatic) {
@@ -1904,6 +1911,15 @@ export abstract class StatementBinder extends PatternBinder {
     // A ref struct local may refer to what its initializer refers to, and later takes nothing that dies sooner.
     if (value && isRefLikeType(type)) local.valueContext = this.valueContextOf(value, context.fn);
     return { kind: 'localDeclaration', local, value, row: declarator.row, step: 'none' };
+  }
+
+  /** The pointer that `var p = stackalloc ...` declares in unsafe code (Roslyn types the local `T*` there). */
+  private pointerStackalloc(
+    initializer: Extract<Expression, { kind: 'stackalloc' }>,
+    context: BindContext
+  ): { type: Type; value: BoundExpression } {
+    const value = this.bindStackalloc(initializer, undefined, context);
+    return { type: value.type, value };
   }
 
   /** The type of an implicitly typed local, from its initializer, which it binds when that gives the type. */
