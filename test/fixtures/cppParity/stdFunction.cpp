@@ -1,3 +1,5 @@
+#include <memory>
+#include <optional>
 #include <iostream>
 #include <functional>
 #include <vector>
@@ -46,4 +48,11 @@ int main() {
   int (*nothing)(int) = nullptr;
   std::function<int(int)> fromNull = nothing;
   std::cout << static_cast<bool>(fromNull) << "\n";
+  std::optional<int> held = 5;
+  std::function<int()> fromOptional = [held] { return *held; };
+  auto shared = std::make_shared<int>(7);
+  std::function<int()> fromShared = [shared] { return *shared; };
+  std::function<int()> movedShared = std::move(fromShared);
+  std::function<int()> bound = std::bind(std::plus<int>(), 1, 2);
+  std::cout << fromOptional() << movedShared() << bound() << "\n";
 }

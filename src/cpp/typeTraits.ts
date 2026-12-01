@@ -80,6 +80,8 @@ export const TYPE_TRAITS: Readonly<Record<string, Trait>> = {
     type.kind === 'array' || (type.kind === 'class' && compiler.isAggregateClass(type.cls)),
   __is_standard_layout: (_, [type]) => type.kind !== 'class' || (type.cls.isComplete && isStandardLayout(type.cls)),
   __is_trivially_copyable: (_, [type], row) => isTriviallyCopyable(type, row),
+  // std::function's choice of its own storage, which classes of the library's C++ source may also answer.
+  __is_trivially_copyable_storage: (_, [type], row) => isTriviallyCopyable(type, row, true),
   __is_trivial: (_, [type], row) => isTriviallyCopyable(type, row) && hasVacuousInitialization(unqualified(type)),
 };
 
@@ -140,21 +142,23 @@ function isEmpty(cls: ClassInfo): boolean {
   return !cls.library && !cls.isPolymorphic && cls.fields.length === 0 && (!cls.base || isEmpty(cls.base));
 }
 
-function isTriviallyCopyable(type: Type, row: number): boolean {
-  if (type.kind === 'array') return isTriviallyCopyable(type.of, row);
+function isTriviallyCopyable(type: Type, row: number, answersLibrarySource = false): boolean {
+  if (type.kind === 'array') return isTriviallyCopyable(type.of, row, answersLibrarySource);
   if (type.kind === 'reference' || type.kind === 'void' || type.kind === 'function') return false;
   if (type.kind !== 'class') return true;
   const { cls } = type;
-  if (cls.library) return cls.library.kind === 'array' && isTriviallyCopyable(cls.library.args[0], row);
+  if (cls.library)
+    return cls.library.kind === 'array' && isTriviallyCopyable(cls.library.args[0], row, answersLibrarySource);
   // The library's C++ source writes its classes' copies by hand where libc++ makes them trivial for some arguments.
-  if (cls.isLibrarySource) return unsupported(row, `${typeName(type)} のトリビアルなコピーの判定`);
+  if (cls.isLibrarySource && !answersLibrarySource)
+    return unsupported(row, `${typeName(type)} のトリビアルなコピーの判定`);
   return (
     !cls.isPolymorphic &&
     !cls.hasUserDestructor &&
     !cls.constructors.some((fn) => !fn.native && !fn.isDefaulted && copiesOrMoves(fn.params[0]?.type, cls)) &&
     !(cls.methods.get('operator=') ?? []).some((fn) => !fn.isDefaulted && copiesOrMoves(fn.params[0]?.type, cls)) &&
-    (!cls.base || isTriviallyCopyable(classType(cls.base), row)) &&
-    cls.ownFields.every((field) => isTriviallyCopyable(field.type, row))
+    (!cls.base || isTriviallyCopyable(classType(cls.base), row, answersLibrarySource)) &&
+    cls.ownFields.every((field) => isTriviallyCopyable(field.type, row, answersLibrarySource))
   );
 }
 

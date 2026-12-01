@@ -22,7 +22,7 @@ struct __callable_of final : __callable<R, Args...> {
   explicit __callable_of(F&& f) : __f(std::move(f)) {}
   R __call(Args... args) override { return std::invoke_r<R>(__f, std::forward<Args>(args)...); }
   __callable<R, Args...>* __clone() const override { return new __callable_of(__f); }
-  bool __is_small() const override { return sizeof(F) <= 3 * sizeof(void*) && is_trivially_copyable_v<F>; }
+  bool __is_small() const override { return sizeof(F) <= 3 * sizeof(void*) && __is_trivially_copyable_storage(F); }
 };
 
 template <class F, class... Args>
