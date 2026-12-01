@@ -182,16 +182,13 @@ export abstract class ConversionBinder extends LookupBinder {
     const candidates = this.conversionCandidates(expression, target, isExplicit);
     if (candidates.length === 0) return undefined;
     const preferred = preferCheckedForms(candidates);
-    // The most encompassed source and the most encompassing target, unless one is the exact type (§10.5.3).
-    const sourceType = this.mostSpecificType(
+    const sourceType = this.mostSpecificSource(
       preferred.map((candidate) => candidate.from),
-      source,
-      true
+      source
     );
-    const targetType = this.mostSpecificType(
+    const targetType = this.mostSpecificTarget(
       preferred.map((candidate) => candidate.to),
-      target,
-      false
+      target
     );
     if (!sourceType || !targetType) return { ambiguous: preferred };
     const chosen = preferred.filter(
@@ -245,17 +242,37 @@ export abstract class ConversionBinder extends LookupBinder {
     return candidates;
   }
 
-  /** The type among some that every other converts to (a source) or from (a target), or the exact type if present. */
-  private mostSpecificType(types: Type[], exact: Type, isSource: boolean): Type | undefined {
-    return (
-      types.find((type) => sameType(type, exact)) ??
-      types.find((type) =>
-        types.every(
-          (other) =>
-            sameType(type, other) ||
-            (isSource ? this.conversions.implicit(type, other) : this.conversions.implicit(other, type)) !== undefined
-        )
-      )
+  /**
+   * The most specific source type of the operators (C# spec §10.5.5): the source itself if one takes it; else the most
+   * encompassed of those that encompass it; else, as only an explicit conversion has, the most encompassing of all.
+   */
+  private mostSpecificSource(types: Type[], source: Type): Type | undefined {
+    if (types.some((type) => sameType(type, source))) return source;
+    const encompassing = types.filter((type) => this.conversions.implicit(source, type) !== undefined);
+    return encompassing.length > 0 ? this.mostEncompassed(encompassing) : this.mostEncompassing(types);
+  }
+
+  /**
+   * The most specific target type of the operators (§10.5.5): the target itself if one gives it; else the most
+   * encompassing of those it encompasses; else, as only an explicit conversion has, the most encompassed of all.
+   */
+  private mostSpecificTarget(types: Type[], target: Type): Type | undefined {
+    if (types.some((type) => sameType(type, target))) return target;
+    const encompassed = types.filter((type) => this.conversions.implicit(type, target) !== undefined);
+    return encompassed.length > 0 ? this.mostEncompassing(encompassed) : this.mostEncompassed(types);
+  }
+
+  /** The type among some that converts implicitly to every other, if one does. */
+  private mostEncompassed(types: Type[]): Type | undefined {
+    return types.find((type) =>
+      types.every((other) => sameType(type, other) || this.conversions.implicit(type, other) !== undefined)
+    );
+  }
+
+  /** The type among some that every other converts implicitly to, if one is. */
+  private mostEncompassing(types: Type[]): Type | undefined {
+    return types.find((type) =>
+      types.every((other) => sameType(type, other) || this.conversions.implicit(other, type) !== undefined)
     );
   }
 
