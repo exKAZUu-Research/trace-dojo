@@ -288,6 +288,16 @@ int main() { ${statement} }`;
   });
 });
 
+test.each([
+  'int main() { union { int a; long b; }; a = 4; }',
+  'static union { int a; long b; };\nint main() { a = 4; }',
+])('an anonymous union outside a class gets an unsupported diagnostic: %s', (program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'クラスの外の無名共用体は、この採点環境では使えません。' }],
+  });
+});
+
 test.each(['Derived()', 'make()'])('a reference cannot bind to an inaccessible base of %s', (source) => {
   const program = `struct Base {};
 class Derived : private Base {};

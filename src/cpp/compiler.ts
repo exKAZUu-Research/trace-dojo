@@ -294,7 +294,7 @@ export class Compiler extends CoroutineCompiler {
   }
 
   private compileProgram(root: Syntax): CompiledProgram {
-    for (const item of root.children) this.topLevel(item);
+    for (const [index, item] of root.children.entries()) this.topLevel(item, root.children[index + 1]);
     const objectUses = this.pendingObjectUses;
     this.pendingObjectUses = undefined;
     for (const check of objectUses ?? []) check();
@@ -400,7 +400,8 @@ export class Compiler extends CoroutineCompiler {
     }
   }
 
-  private topLevel(node: Syntax): void {
+  /** @param next The item after `node`, which a storage class without a declaration (`static union { ... };`) leads. */
+  private topLevel(node: Syntax, next?: Syntax): void {
     if (node.row >= 0) this.userRow = node.row;
     switch (node.type) {
       case 'preproc_include': {
@@ -415,6 +416,7 @@ export class Compiler extends CoroutineCompiler {
       case 'struct_specifier':
       case 'union_specifier':
       case 'enum_specifier': {
+        this.rejectAnonymousUnion(node);
         this.resolveTypeSpecifier(node);
         return;
       }
@@ -463,6 +465,7 @@ export class Compiler extends CoroutineCompiler {
         return;
       }
       default: {
+        if (node.type === 'storage_class_specifier' && next) this.rejectAnonymousUnion(next);
         this.error(node.row, `${node.text.split('\n')[0]} は、関数の外には書けません。`);
       }
     }
@@ -479,8 +482,8 @@ export class Compiler extends CoroutineCompiler {
     const saved = this.namespace;
     try {
       for (const name of names) this.namespace = this.openNamespace(name, hasToken(node, 'inline'), node.row);
-      const body = fieldOf(node, 'body');
-      for (const item of body?.children ?? []) this.topLevel(item);
+      const items = fieldOf(node, 'body')?.children ?? [];
+      for (const [index, item] of items.entries()) this.topLevel(item, items[index + 1]);
     } finally {
       this.namespace = saved;
     }
@@ -3374,6 +3377,7 @@ export class Compiler extends CoroutineCompiler {
         typeNode?.type === 'union_specifier' ||
         typeNode?.type === 'enum_specifier'
       ) {
+        this.rejectAnonymousUnion(typeNode);
         this.resolveTypeSpecifier(typeNode);
         return;
       }
