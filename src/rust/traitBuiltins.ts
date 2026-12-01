@@ -460,7 +460,8 @@ function adtAutoTrait(solver: TraitSolver, t: AdtType, name: string, all: Goal['
   if (t.def.builtin === 'AsyncFuture') return all([t.args[1]]);
   if (t.def.builtin) return builtinAutoTrait(solver, t, name, all);
   // std's types written here without fields, such as an iterator's shape (`MapShape<S, F>`), hold their arguments.
-  if ((t.def.module as Module | undefined)?.isStd) return all(t.args);
+  const module = t.def.module as Module | undefined;
+  if (module?.isStd) return module.path === 'std::future' && t.def.name === 'Pending' ? 'yes' : all(t.args);
   return programAdtAutoTrait(t, name, all);
 }
 
@@ -514,7 +515,6 @@ function containsType(outer: Type, inner: Type): boolean {
   return sameType(outer, inner) || childTypes(outer).some((child) => containsType(resolve(child), inner));
 }
 
-/** Every type may move after it is pinned, except the futures of `async` blocks and what holds one. */
 function unpin({ t, all }: Goal): Answer {
   if (t.kind === 'dyn') return 'no';
   if (t.kind === 'tuple') return all(t.elems);
@@ -525,6 +525,7 @@ function unpin({ t, all }: Goal): Answer {
   if (t.kind === 'opaque') return t.opaque.hidden ? all([t.opaque.hidden]) : 'yes';
   if (t.kind !== 'adt' || ['Box', 'Pin', 'Rc', 'Arc', 'ConstPtr', 'MutPtr'].includes(t.def.builtin ?? '')) return 'yes';
   if (!t.def.builtin) return programAdtAutoTrait(t, 'Unpin', all);
+  if (t.def.builtin === 'Ready') return 'yes';
   return t.def.builtin === 'AsyncFuture' ? 'no' : all(t.args);
 }
 
