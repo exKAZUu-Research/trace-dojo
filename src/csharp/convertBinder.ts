@@ -87,7 +87,8 @@ export abstract class ConversionBinder extends LookupBinder {
   /** The interpolated string that an expression is, if it converts to the type by an interpolated string conversion. */
   protected interpolationConvertingTo(expression: BoundExpression, target: Type): InterpolationSource | undefined {
     const source = this.interpolations.get(expression);
-    return source && interpolationTargetOf(target) ? source : undefined;
+    const kind = interpolationTargetOf(target);
+    return source && kind && !(source.isChain && kind === 'formattable') ? source : undefined;
   }
 
   isConstant(expression: BoundExpression): expression is Extract<BoundExpression, { kind: 'constant' }> {

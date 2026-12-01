@@ -381,6 +381,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
         return this.bindExpression(node.operand, context);
       }
       case 'binary': {
+        const chain = interpolatedChain(node);
+        if (chain) return this.bindInterpolatedChain(chain, node, context);
         return this.bindBinaryExpression(node, context);
       }
       case 'assign': {
@@ -607,6 +609,29 @@ export abstract class ExpressionBinder extends LambdaBinder {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  /**
+   * A `+` chain of interpolated strings, which C# takes as one interpolated string (C# 10), so that it converts to a
+   * handler as one does; its text is the concatenation's.
+   */
+  private bindInterpolatedChain(
+    chain: Extract<Expression, { kind: 'interpolated' }>[],
+    node: Expression,
+    context: BindContext
+  ): BoundExpression {
+    const sources = chain.map((part) => {
+      const bound = this.bindInterpolated(part, context);
+      return this.interpolations.get(bound) as InterpolationSource;
+    });
+    const parts = sources.flatMap((source) => source.parts);
+    const holes = sources.flatMap((source) => source.holes);
+    const bound =
+      holes.length === 0
+        ? this.constant(parts.join(''), this.stringType, node.row)
+        : { kind: 'interpolated' as const, parts, type: this.stringType, row: node.row };
+    this.interpolations.set(bound, { parts, position: node, holes, context, isChain: true });
+    return bound;
+  }
+
   private bindInterpolated(node: Extract<Expression, { kind: 'interpolated' }>, context: BindContext): BoundExpression {
     const parts: InterpolationParts = [];
     const holes: Position[] = [];
@@ -3235,4 +3260,13 @@ function takesOneArgument(parameters: readonly ParameterSymbol[]): boolean {
 /** Whether a call may leave out a parameter's argument: an optional parameter's or a `params` one's. */
 function isOptionalParameter(parameter: ParameterSymbol): boolean {
   return parameter.defaultValue !== undefined || parameter.defaultSyntax !== undefined || parameter.isParams;
+}
+
+/** The interpolated strings of a `+` chain made of them only, from left to right, or undefined for another expression. */
+function interpolatedChain(node: Expression): Extract<Expression, { kind: 'interpolated' }>[] | undefined {
+  if (node.kind === 'interpolated') return [node];
+  if (node.kind !== 'binary' || node.operator !== '+') return undefined;
+  const left = interpolatedChain(node.left);
+  const right = left && interpolatedChain(node.right);
+  return left && right ? [...left, ...right] : undefined;
 }

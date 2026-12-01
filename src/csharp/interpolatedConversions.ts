@@ -29,6 +29,8 @@ export interface InterpolationSource {
   position: Position;
   holes: Position[];
   context: BindContext;
+  /** Whether it is a `+` chain of interpolated strings, which converts to a handler but not to FormattableString. */
+  isChain?: true;
 }
 
 /** The kind of interpolated string conversion to a type: to FormattableString or IFormattable, or to a handler. */
