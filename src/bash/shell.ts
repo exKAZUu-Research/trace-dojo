@@ -492,7 +492,7 @@ export class Shell implements ArithmeticHost {
   private checkErrexit(status: number, trapped: boolean): void {
     if (status === 0 || this.errexitIgnored > 0) return;
     if (trapped) this.runTrap('ERR', status);
-    if (this.options.errexit) throw new ExitSignal(status);
+    if (this.options.errexit) throw new ExitSignal(status, false, true);
   }
 
   /** Whether an `ERR` trap is set now, which a command that fails after this runs. */
@@ -697,10 +697,16 @@ export class Shell implements ArithmeticHost {
     const trapped = this.errTrapSet;
     const status = this.withRedirects(statement.redirects, () => {
       redirected = true;
-      if (statement === this.pipeInputStatement) return this.runRedirectedBody(statement.body, guarded, true);
-      return this.withStandardInputMark(statement.redirects, () =>
-        this.runRedirectedBody(statement.body, guarded, this.standardInputRedirected)
-      );
+      try {
+        if (statement === this.pipeInputStatement) return this.runRedirectedBody(statement.body, guarded, true);
+        return this.withStandardInputMark(statement.redirects, () =>
+          this.runRedirectedBody(statement.body, guarded, this.standardInputRedirected)
+        );
+      } catch (error) {
+        // `set -e` ending the shell in here runs the `EXIT` trap with these redirections in place, as in Bash.
+        if (!(error instanceof ExitSignal) || !error.byErrexit) throw error;
+        this.exitShell(error.status);
+      }
     });
     // A failed redirection fails the compound command itself, while its body applies the rules on its own.
     if (!redirected) this.checkErrexit(status, trapped);

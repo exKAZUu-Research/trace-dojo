@@ -56,10 +56,13 @@ export class ExitSignal {
   /**
    * `byExpansionError` marks an expansion error that ends a non-interactive shell, such as `${x?}` or an unset
    * variable under `set -u`, which keeps the status the shell was ending with when it happens in the `EXIT` trap.
+   * `byErrexit` marks `set -e` ending the shell, whose `EXIT` trap Bash runs with the redirections of the compound
+   * commands around the failure still in place, though after leaving the functions it was in.
    */
   constructor(
     readonly status: number,
-    readonly byExpansionError = false
+    readonly byExpansionError = false,
+    readonly byErrexit = false
   ) {}
 }
 
