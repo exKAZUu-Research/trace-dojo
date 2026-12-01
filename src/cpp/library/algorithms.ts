@@ -5,6 +5,7 @@ import { CppRuntimeError, overflowError } from '../errors';
 import { evaluatesWithoutSideEffects, type Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
 import { constructArray, initializeAt, withTemporaries } from '../objectCompiler';
+import { memberOperators } from '../operatorOverloads';
 import { type Frame, holdAll } from '../runtime';
 import {
   BOOL,
@@ -899,13 +900,38 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
       ? functionCallback(compiler(), callback.functions, [iteratorOperand(info)], callback.row)
       : callableCallback(compiler(), callback, [iteratorOperand(info)]);
     if (!action) return;
-    // The function object is taken by value, and its copy, which the calls may change, is returned.
+    // The copy of the function object, which the calls may change, is returned.
     const functionObject = callback.functions ? undefined : unqualified(callback.type);
-    const types = functionObject ? [...params(args).slice(0, 2), functionObject] : params(args);
-    return native('for_each', types, functionObject ?? VOID, ([first, last, f], { frame }) => {
+    return native('for_each', params(args), functionObject ?? VOID, ([first, last, f], { frame }) => {
       const values = range(first, last, info, frame);
       for (let index = 0; index < values.length; index++) action(frame, values.location(index));
       return functionObject && (f as Value);
+    });
+  });
+  define('generate', [[0, 1], [2]], (args) => {
+    const info = writableRangeAt(args, 0);
+    if (!info || args.length !== 3) return;
+    const operation = compileOperation(compiler(), args[2], []);
+    if (!operation) return;
+    const assign = outputAssignment(compiler(), operation, info, args[0].row);
+    return native('generate', params(args), VOID, ([first, last], { frame }) => {
+      const { length } = range(first, last, info, frame);
+      const out = new Output(first as Ptr, info, frame, assign);
+      for (let index = 0; index < length; index++)
+        withTemporaries(frame, () => out.write(invokeOperation(frame, operation)));
+    });
+  });
+  define('generate_n', [[0], [1], [2]], (args) => {
+    const output = args.length === 3 ? outputOf(args[0]) : undefined;
+    if (!output || !isInteger(unqualified(args[1].type))) return;
+    const operation = compileOperation(compiler(), args[2], []);
+    if (!operation) return;
+    const assign = outputAssignment(compiler(), operation, output, args[0].row);
+    return native('generate_n', params(args), unqualified(args[0].type), ([first, count], { frame }) => {
+      const out = new Output(first as Ptr, output, frame, assign);
+      for (let index = 0; index < Number(count); index++)
+        withTemporaries(frame, () => out.write(invokeOperation(frame, operation)));
+      return out.end;
     });
   });
 
@@ -1368,10 +1394,11 @@ const params = (args: Expr[]): Type[] =>
   args.map((arg) => {
     if (arg.functions) return { kind: 'function', ret: VOID, params: [] };
     const type = arg.type.kind === 'array' ? { kind: 'pointer' as const, to: arg.type.of } : unqualified(arg.type);
-    const kind = type.kind === 'class' ? type.cls.library?.kind : undefined;
-    return type.kind === 'class' && kind !== 'iterator' && kind !== 'functor' && kind !== 'back_insert_iterator'
-      ? constRef(type)
-      : type;
+    if (type.kind !== 'class') return type;
+    const kind = type.cls.library?.kind;
+    if (kind === 'iterator' || kind === 'functor' || kind === 'back_insert_iterator') return type;
+    // Algorithms take a function object by value, so the calls change their own copy, not the caller's object.
+    return !type.cls.library && memberOperators(type.cls, 'operator()').length > 0 ? type : constRef(type);
   });
 
 const range = (first: unknown, last: unknown, info: IteratorInfo, frame: Frame): Range =>

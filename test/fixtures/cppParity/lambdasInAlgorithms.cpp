@@ -4,6 +4,7 @@
 #include <numeric>
 #include <string>
 struct Sum { int total = 0; void operator()(int x) { total += x; } };
+struct Counted { int n = 0; bool operator()(int a, int b) { ++n; return a < b; } };
 struct ByLength { bool operator()(const std::string& a, const std::string& b) const { return a.size() < b.size(); } };
 int main() {
   std::vector<int> v = {5, 2, 8, 1, 9, 3};
@@ -37,4 +38,9 @@ int main() {
   Sum result = std::for_each(v.begin(), v.end(), adder);
   auto counter = std::for_each(v.begin(), v.end(), [n = 0](int) mutable { return ++n; });
   std::cout << adder.total << " " << result.total << " " << counter(0) << "\n";
+  Counted counted;
+  std::sort(v.begin(), v.end(), counted);
+  auto next = [n = 0]() mutable { return n += 3; };
+  std::generate(w.begin(), w.end(), next);
+  std::cout << counted.n << " " << w.back() << " " << next() << "\n";
 }
