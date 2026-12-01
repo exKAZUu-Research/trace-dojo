@@ -6,7 +6,7 @@ import { PANIC, panic } from './arith';
 import { isDiscardName } from './ast';
 import type { Capture, Expression, ExpressionOf, Label, Span, Statement, SwitchCase } from './ast';
 import { activeUnionIndex, physicalUnion } from './bufferMemory';
-import { CallCompiler, type FunctionCompilation } from './calls';
+import { CallCompiler, type FunctionCompilation, type InlineCallAnalysis } from './calls';
 import { constantText } from './constantText';
 import { enumLookup } from './enumLookup';
 import { unwrapResult } from './expressions';
@@ -96,6 +96,7 @@ interface FnContext {
   readonly target: object;
   recordsSteps: boolean;
   targets: JumpTarget[];
+  inlineCall?: InlineCallAnalysis;
   /** The name that a struct, enum, or union the function returns takes, as `main.List(i32)` for a generic one. */
   typeName?: string;
 }
@@ -212,7 +213,7 @@ export abstract class StatementCompiler extends CallCompiler {
   // Functions -------------------------------------------------------------------------------------------------------
 
   protected compileFunctionBody(compilation: FunctionCompilation): void {
-    const { instance, syntax, comptimeArgs } = compilation;
+    const { instance, syntax, comptimeArgs, inlineCall } = compilation;
     if (
       instance.atCompileTime &&
       !this.requiresComptime(compilation.returnType, syntax) &&
@@ -226,7 +227,8 @@ export abstract class StatementCompiler extends CallCompiler {
     }
     const { evalBranches } = this.context;
     this.separateAnalysis(() => {
-      if (compilation.instance.atCompileTime) this.context.evalBranches = evalBranches;
+      if (instance.atCompileTime || inlineCall) this.context.evalBranches = evalBranches;
+      if (inlineCall) this.context.runtimeConditionDepth = inlineCall.conditionDepth;
       this.compileFunctionBodyAlone(compilation);
     });
   }
@@ -396,6 +398,7 @@ export abstract class StatementCompiler extends CallCompiler {
       target: {},
       recordsSteps: instance.recordsSteps,
       targets: [],
+      inlineCall: compilation.inlineCall,
       typeName:
         unwrapResult(compilation.returnType).kind === 'type' && comptimeArgs.length === syntax.params.length
           ? `${namespace.name}.${syntax.name}(${comptimeArgs.join(',')})`
@@ -439,6 +442,7 @@ export abstract class StatementCompiler extends CallCompiler {
             `関数「${syntax.name}」の最後に return がありません（${typeName(compilation.returnType)} 型の値を返してください）。`
           );
         }
+        if (!body.noreturn) fn.inlineCall?.returns.push(known(compilation.returnType, undefined, syntax.body));
         const { target } = fn;
         const exec = body.exec;
         instance.body = (caller) => {
@@ -1405,10 +1409,20 @@ export abstract class StatementCompiler extends CallCompiler {
     };
   }
 
-  private withUnrolledComptimeWrites<T>(lower: () => T): T {
+  protected captureInlineWrites<T>(span: Span, lower: () => T): { result: T; replay?: (frame: Frame) => void } {
+    if (!this.comptimeTraceSite) return { result: lower() };
+    const writes = new Set<LocalBinding>();
+    const result = this.withUnrolledComptimeWrites(lower, writes);
+    return {
+      result,
+      replay: writes.size > 0 ? this.traceComptimeWrites(writes, span, this.stepRow(span)).exec : undefined,
+    };
+  }
+
+  private withUnrolledComptimeWrites<T>(lower: () => T, tracked?: Set<LocalBinding>): T {
     if (!this.comptimeTraceSite) return lower();
     const outer = this.unrolledComptimeWrites;
-    const writes = new Set<LocalBinding>();
+    const writes = tracked ?? new Set<LocalBinding>();
     this.unrolledComptimeWrites = writes;
     try {
       return lower();
@@ -1852,7 +1866,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const fn = this.currentFn(expression);
     if (this.context.comptimeDepth > 0 && !fn.instance.atCompileTime)
       this.error(expression, '実行時に呼ばれる関数は、コンパイルのときに実行するブロックの中から return できません。');
-    const { target, returnType } = fn;
+    const { target, returnType, inlineCall } = fn;
     // A type function names the container it returns after its call, as `main.List(i32)`, under `!` and `?` too.
     const payload = unwrapResult(returnType);
     if (expression.value?.kind === 'container' && fn.typeName && payload.kind === 'type') {
@@ -1865,13 +1879,21 @@ export abstract class StatementCompiler extends CallCompiler {
     if (!expression.value) {
       const payload = returnType.kind === 'error_union' ? returnType.payload : returnType;
       if (payload.kind !== 'void') this.error(expression, `${typeName(returnType)} 型の値を返してください。`);
+      inlineCall?.returns.push(known(returnType, undefined, expression));
       const defers = this.compileExitDefers(expression, undefined);
       return () => new Jump('return', target, undefined, undefined, defers);
     }
     const operand = this.compile(expression.value, returnType);
     this.recordErrors(operand.type, operand);
     const value = this.coerce(operand, returnType, expression.value);
-    if (!this.runsAtCompileTime(expression)) this.refuseComptimeVarReference(value, expression.value);
+    const exactInlineReturn =
+      inlineCall &&
+      inlineCall.returns.length === 0 &&
+      this.context.runtimeConditionDepth === inlineCall.conditionDepth &&
+      staticResultOf(value);
+    if (!exactInlineReturn && !this.runsAtCompileTime(expression))
+      this.refuseComptimeVarReference(value, expression.value);
+    inlineCall?.returns.push(value);
     const evaluate = copyJumpValue(value);
     const result = staticResultOf(operand);
     const alwaysError = operand.type.kind === 'error_set' || result?.value instanceof ErrorValue;
@@ -4242,6 +4264,7 @@ export abstract class StatementCompiler extends CallCompiler {
     const { target } = fn;
     const evaluate = operand.eval;
     const facts = payloadFacts(operand);
+    if (!neverFails) fn.inlineCall?.returns.push(undefined);
     const defers = neverFails ? undefined : this.compileExitDefers(expression, undefined, 'always');
     return {
       ...runtime(

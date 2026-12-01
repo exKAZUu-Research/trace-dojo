@@ -10597,6 +10597,29 @@ test.each([
   expect(executeProgram('zig', source)).toMatchObject(expected);
 });
 
+test('an inline call can forward a comptime pointer to the caller without allowing runtime-controlled writes', () => {
+  const source = `const std = @import("std");
+inline fn forward(p: *u8) *u8 { return p; }
+inline fn bump(p: *u8) void { p.* += 1; }
+fn run(flag: bool) u8 {
+    _ = &flag;
+    comptime var n: u8 = 3;
+    const p = forward(&n);
+    bump(p);
+    return n;
+}
+pub fn main() void { std.debug.print("{d}", .{run(true)}); }`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '4' });
+  expect(executeProgram('zig', source.replace('bump(p);', 'if (flag) bump(p);'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('実行時に決まる条件') }],
+  });
+  expect(executeProgram('zig', source.replace('inline fn bump', 'noinline fn bump'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('comptime var を指すポインタ') }],
+  });
+});
+
 test('error propagation and function returns coexist with compile-time stores', () => {
   const source = `const std = @import("std");
   fn check(fail: bool) error{Fail}!void { if (fail) return error.Fail; }

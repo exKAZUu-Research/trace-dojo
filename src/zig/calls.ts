@@ -55,6 +55,18 @@ export interface FunctionCompilation {
   returnType: Type;
   inferredErrors?: ErrorSetType;
   isMethod: boolean;
+  inlineCall?: InlineCallAnalysis;
+}
+
+export interface InlineCallAnalysis {
+  readonly conditionDepth: number;
+  readonly returns: (TExpr | undefined)[];
+}
+
+interface InstantiationOptions {
+  atCompileTime?: boolean;
+  signature?: FnType;
+  inlineCall?: InlineCallAnalysis;
 }
 
 /** How deeply analyses of calls that the compiler runs for their argument values may nest. */
@@ -62,6 +74,8 @@ const MAX_COMPILE_TIME_ANALYSIS_DEPTH = 64;
 
 export abstract class CallCompiler extends ReflectionCompiler {
   private nativeArguments?: Set<Expression>;
+
+  protected abstract captureInlineWrites<T>(span: Span, lower: () => T): { result: T; replay?: (frame: Frame) => void };
 
   compileNativeComptimeArgument(expression: Expression): TExpr {
     const scope = this.nativeArguments;
@@ -123,7 +137,12 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const operand = this.compile(callee);
     const target = inlineMode === 'inline' ? this.stageControlOperand(operand) : operand;
     if (inlineMode) this.checkCallInlineMode(target, inlineMode, span);
-    const tuple = this.compile(tupleSyntax);
+    const forceInline = inlineMode === 'inline';
+    const ref = target.value as unknown;
+    const typedInline = ref instanceof FnRef && ref.decl.syntax.inlineMode === 'inline';
+    const tupleResult =
+      forceInline || typedInline ? this.collectOperandExits(() => this.compile(tupleSyntax)) : undefined;
+    const tuple = tupleResult?.result ?? this.compile(tupleSyntax);
     if (tuple.type.kind !== 'struct' || !tuple.type.isTuple)
       return this.error(tupleSyntax, '@call の引数は、.{ 1, 2 } のようなタプルにしてください。');
     const fields = this.structFields(tuple.type, tupleSyntax);
@@ -135,6 +154,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
       ...span,
       kind: 'call',
       callee,
+      forceInline,
       args: fields.map((field, index) => ({
         row: tupleSyntax.row,
         col: tupleSyntax.col,
@@ -143,22 +163,26 @@ export abstract class CallCompiler extends ReflectionCompiler {
         expression: this.tupleElement(source, index, field, tupleSyntax),
       })),
     };
-    const result = this.callValue(callable, undefined, call, resultType);
+    const lower = (): TExpr => this.callValue(callable, undefined, call, resultType);
+    const result = tupleResult?.conditionalExit ? this.underRuntimeCondition(lower) : lower();
     if (slot === undefined) return result;
-    return runtime(
-      result.type,
-      (frame) => {
-        if (calleeSlot !== undefined) frame.slots[calleeSlot] = target.eval(frame);
-        try {
-          frame.slots[slot] = tuple.eval(frame);
-          return result.eval(frame);
-        } finally {
-          frame.slots[slot] = UNASSIGNED;
-          if (calleeSlot !== undefined) frame.slots[calleeSlot] = UNASSIGNED;
-        }
-      },
-      span
-    );
+    return {
+      ...runtime(
+        result.type,
+        (frame) => {
+          if (calleeSlot !== undefined) frame.slots[calleeSlot] = target.eval(frame);
+          try {
+            frame.slots[slot] = tuple.eval(frame);
+            return result.eval(frame);
+          } finally {
+            frame.slots[slot] = UNASSIGNED;
+            if (calleeSlot !== undefined) frame.slots[calleeSlot] = UNASSIGNED;
+          }
+        },
+        span
+      ),
+      staticResult: staticResultOf(result),
+    };
   }
 
   private checkCallInlineMode(target: TExpr, mode: NonNullable<FunctionDeclaration['inlineMode']>, span: Span): void {
@@ -325,6 +349,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
   ): TExpr {
     const syntax = ref.decl.syntax;
     const params = syntax.params;
+    const inline = syntax.inlineMode === 'inline' || expression.forceInline === true;
     const argExpressions: (Expression | TExpr)[] = receiver ? [receiver, ...expression.args] : [...expression.args];
     if (argExpressions.length !== params.length) {
       const offset = receiver ? 1 : 0;
@@ -346,6 +371,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     // A parameter's type may refer to earlier parameters, as `b: @TypeOf(a)` does.
     const declaredTypes: (Type | undefined)[] = [];
     const args: TExpr[] = [];
+    let conditionalExit = false;
     for (const [index, arg] of argExpressions.entries()) {
       const declared = this.parameterType(
         ref.decl,
@@ -357,15 +383,20 @@ export abstract class CallCompiler extends ReflectionCompiler {
       declaredTypes.push(declared);
       const expected = signature?.genericParams?.[index] ?? signature?.params[index];
       const argumentType = expected && expected !== ANYTYPE ? expected : declared;
-      let bound: TExpr;
-      if (index === 0 && receiver)
-        bound = this.bindReceiver(isTExpr(arg) ? arg : this.compile(arg, argumentType), argumentType, expression);
-      else if (isTExpr(arg)) bound = argumentType ? this.coerce(arg, argumentType, arg.span) : arg;
-      else if (params[index].isComptime || implicitComptime)
-        // Zig evaluates a comptime parameter's argument at compile time, as `comptime` before it would.
-        bound = this.comptimeValue(() => this.compileArgument(arg, argumentType), arg);
-      else bound = this.compileArgument(arg, argumentType);
-      if (declared && argumentType !== declared) bound = this.coerce(bound, declared, bound.span);
+      const bind = (): TExpr => {
+        let bound: TExpr;
+        if (index === 0 && receiver)
+          bound = this.bindReceiver(isTExpr(arg) ? arg : this.compile(arg, argumentType), argumentType, expression);
+        else if (isTExpr(arg)) bound = argumentType ? this.coerce(arg, argumentType, arg.span) : arg;
+        else if (params[index].isComptime || implicitComptime)
+          bound = this.comptimeValue(() => this.compileArgument(arg, argumentType), arg);
+        else bound = this.compileArgument(arg, argumentType);
+        return declared && argumentType !== declared ? this.coerce(bound, declared, bound.span) : bound;
+      };
+      const lowered: { result: TExpr; conditionalExit: boolean } | undefined =
+        inline && !atCompileTime ? this.collectOperandExits(bind, conditionalExit) : undefined;
+      conditionalExit = lowered?.conditionalExit ?? false;
+      const bound = lowered?.result ?? bind();
       if (params[index].isComptime && !staticResultOf(bound))
         this.error(
           bound.span,
@@ -390,17 +421,32 @@ export abstract class CallCompiler extends ReflectionCompiler {
         );
       }
     }
-    const instance = this.instantiate(ref, argTypes, expression, args, atCompileTime, signature);
-    if (!this.requiresComptime(instance.returnType, expression)) {
-      for (const arg of args) this.refuseComptimeVarReference(arg, arg.span);
-    }
+    const inlineCall: InlineCallAnalysis | undefined =
+      inline && !atCompileTime
+        ? { conditionDepth: this.context.runtimeConditionDepth + Number(conditionalExit), returns: [] }
+        : undefined;
+    if (!atCompileTime)
+      for (const arg of args) if (!inlineCall || !staticResultOf(arg)) this.refuseComptimeVarReference(arg, arg.span);
+    const instantiate = (): FunctionInstance =>
+      this.instantiate(ref, argTypes, expression, args, { atCompileTime, signature, inlineCall });
+    const { result: instance, replay } = inlineCall
+      ? this.captureInlineWrites(expression, instantiate)
+      : { result: instantiate(), replay: undefined };
     const evaluators = valueEvaluators(args);
     const row = expression.row;
-    const call = runtime(
-      instance.returnType,
-      (frame) => this.invoke(instance, evaluateHeld(frame, evaluators), row, frame, true),
-      expression
-    );
+    const returned = inlineCall?.returns.length === 1 ? inlineCall.returns[0] : undefined;
+    const call = {
+      ...runtime(
+        instance.returnType,
+        (frame) => {
+          const value = this.invoke(instance, evaluateHeld(frame, evaluators), row, frame, true);
+          replay?.(frame);
+          return value;
+        },
+        expression
+      ),
+      staticResult: returned && staticResultOf(returned),
+    };
     const result = this.requiresComptime(instance.returnType, expression)
       ? this.comptimeCall(ref, instance, args, call)
       : call;
@@ -456,7 +502,6 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const type = receiver.type;
     if (declared.kind === 'pointer' && declared.size === 'one' && type === declared.child) {
       const address = this.addressOf(receiver);
-      this.refuseComptimeVarReference(address, receiver.span);
       if (address.type.kind === 'pointer' && address.type.isConst && !declared.isConst) {
         this.error(
           span,
@@ -614,14 +659,13 @@ export abstract class CallCompiler extends ReflectionCompiler {
     argTypes: readonly Type[],
     span: Span,
     args: readonly TExpr[] = [],
-    atCompileTime = false,
-    signature?: FnType
+    options: InstantiationOptions = {}
   ): FunctionInstance {
     if (this.specializationDepth >= LIMITS.maxCallDepth)
       return this.error(span, new CompileTimeCallDepthExceeded(span.row).message);
     this.specializationDepth++;
     try {
-      return this.instantiateFunction(ref, argTypes, span, args, atCompileTime, signature);
+      return this.instantiateFunction(ref, argTypes, span, args, options);
     } finally {
       this.specializationDepth--;
     }
@@ -634,14 +678,14 @@ export abstract class CallCompiler extends ReflectionCompiler {
     argTypes: readonly Type[],
     span: Span,
     args: readonly TExpr[],
-    atCompileTime: boolean,
-    signature?: FnType
+    options: InstantiationOptions
   ): FunctionInstance {
+    const { atCompileTime = false, signature, inlineCall } = options;
     const { decl } = ref;
     const syntax = decl.syntax;
     const paramTypes: Type[] = [];
     const comptimeArgs = args.map((arg, index) =>
-      this.comptimeArgument(arg, syntax.params[index]?.isComptime || atCompileTime)
+      this.comptimeArgument(arg, syntax.params[index]?.isComptime || atCompileTime || inlineCall !== undefined)
     );
     for (const [index] of syntax.params.entries()) {
       const type = this.parameterType(decl, index, paramTypes, comptimeArgs, signature) ?? argTypes[index];
@@ -649,8 +693,10 @@ export abstract class CallCompiler extends ReflectionCompiler {
         this.error(span, `関数「${syntax.name}」は anytype の引数を持つので、呼び出さずに値としては使えません。`);
       paramTypes.push(type);
     }
-    const key = `${this.specializationKey(decl, paramTypes, comptimeArgs)}${atCompileTime ? ' at compile time' : ''}${signature ? ` as ${typeId(signature)}` : ''}`;
-    const existing = this.instances.get(key);
+    const key = inlineCall
+      ? undefined
+      : `${this.specializationKey(decl, paramTypes, comptimeArgs)}${atCompileTime ? ' at compile time' : ''}${signature ? ` as ${typeId(signature)}` : ''}`;
+    const existing = key === undefined ? undefined : this.instances.get(key);
     if (existing) {
       if (existing.state === 'pending' && this.resolvingFields === 0) this.compilePendingBodies();
       return existing;
@@ -686,7 +732,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     if (syntax.params.every((param) => param.type !== undefined)) instance.identity = decl;
     instance.internal = decl.namespace.internal ?? false;
     instance.isAtomic = !instance.internal && this.atomicRow(syntax);
-    this.instances.set(key, instance);
+    if (key !== undefined) this.instances.set(key, instance);
     const isMethod = decl.namespace !== this.root;
     const compile = (): void =>
       this.compileFunctionBody({
@@ -698,10 +744,11 @@ export abstract class CallCompiler extends ReflectionCompiler {
         returnType,
         inferredErrors,
         isMethod,
+        inlineCall,
       });
     // A function that a struct's field defaults refer to compiles after the struct, as Zig analyzes it separately.
     const analyze = atCompileTime ? (): void => this.analyzeCompileTimeCall(compile) : compile;
-    if (this.resolvingFields > 0) this.pendingBodies.push(analyze);
+    if (!inlineCall && this.resolvingFields > 0) this.pendingBodies.push(analyze);
     else analyze();
     return instance;
   }

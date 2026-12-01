@@ -726,6 +726,25 @@ test('native memory calls trace grouped writes to their compile-time destination
   ]);
 });
 
+test('inline calls trace each compile-time write in the calling frame', () => {
+  const source = `const std = @import("std");
+inline fn bump(p: *u8, delta: u8) void {
+    p.* += delta;
+}
+pub fn main() void {
+    comptime var n: u8 = 0;
+    bump(&n, 1);
+    @call(.always_inline, bump, .{&n, 2});
+    std.debug.print("{d}", .{n});
+}`;
+  const result = traceProgram('zig', source, source);
+  expect(result.stderr).toBe('3');
+  expect(result.traceItems.filter((item) => item.line === 7 || item.line === 8)).toMatchObject([
+    { line: 7, vars: { n: 1 } },
+    { line: 8, vars: { n: 3 } },
+  ]);
+});
+
 test('bulk writes update comptime storage and trace after their runtime operand effects', () => {
   const source = `const std = @import("std");
 pub fn main() void {

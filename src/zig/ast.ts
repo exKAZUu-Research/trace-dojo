@@ -186,7 +186,7 @@ export type Expression = Span &
       }
     | { kind: 'deref'; operand: Expression }
     | { kind: 'unwrap'; operand: Expression }
-    | { kind: 'call'; callee: Expression; args: Expression[] }
+    | { kind: 'call'; callee: Expression; args: Expression[]; forceInline?: boolean }
     | { kind: 'builtinCall'; name: string; args: Expression[]; byteColumn?: number }
     | { kind: 'unary'; operator: UnaryOperator; operand: Expression }
     | { kind: 'binary'; operator: BinaryOperator; left: Expression; right: Expression }
