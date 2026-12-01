@@ -71,6 +71,8 @@ interface Cell {
 interface ScopeEntry {
   readonly kind: 'global' | 'function' | 'temp';
   readonly map: Map<string, Cell>;
+  /** Where `getopts` was when the function was called, which a local `OPTIND` gets back as it returns. */
+  readonly getopts?: GetoptsState;
 }
 
 export interface CallFrameEntry {
@@ -404,7 +406,7 @@ export class VariableStore {
   }
 
   pushFunctionScope(fnName: string, callLine: number, args: string[]): number {
-    this.scopes.push({ kind: 'function', map: new Map() });
+    this.scopes.push({ kind: 'function', map: new Map(), getopts: { ...this.getopts } });
     const scopeIndex = this.scopes.length - 1;
     this.positional.push([...args]);
     this.calls.push({ name: fnName, line: callLine });
@@ -415,6 +417,9 @@ export class VariableStore {
   popFunctionScope(scopeIndex: number): void {
     this.calls.pop();
     this.positional.pop();
+    // As Bash does, a function that made `OPTIND` local leaves `getopts` where the caller had it.
+    const { map, getopts } = this.scopes[scopeIndex];
+    if (getopts && map.has('OPTIND')) this.getopts = getopts;
     this.scopes.length = scopeIndex;
   }
 
