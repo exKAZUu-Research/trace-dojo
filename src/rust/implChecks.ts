@@ -1,9 +1,9 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { ImplItem, SelfParam } from './ast';
-import { traitBoundTypes } from './boundLifetimes';
+import { containsFreeLifetime } from './boundLifetimes';
 import { lifetimeOutlives } from './boundOutlives';
 import { compileError, lowerType, type Module, type TypeScope } from './items';
-import { childTypes, type FnDef, sameType, type TraitDef, type Type, typeToString } from './types';
+import { type FnDef, sameType, type TraitDef, typeToString } from './types';
 
 export function checkMethodQualifiers(fn: FnDef, decl: FnDef, trait: TraitDef, budget: ExecutionBudget): void {
   const span = fn.ast!.span;
@@ -62,27 +62,7 @@ export function earlyBoundLifetimes(fn: FnDef, budget: ExecutionBudget): string[
 
 function constrainsInputLifetime(fn: FnDef, name: string, budget: ExecutionBudget): boolean {
   if (fn.ast?.selfParam?.lifetime === name) return true;
-  const types = new Set<Type>(fn.paramTypes);
-  for (const type of types) {
-    budget.spend();
-    if (type.kind === 'adt' && type.def.projection) continue;
-    if (directLifetimes(type).includes(name)) return true;
-    if (bindsLifetime(type, name)) continue;
-    const children = type.kind === 'dyn' ? traitBoundTypes(type.trait) : childTypes(type);
-    budget.spend(children.length);
-    for (const child of children) types.add(child);
-  }
-  return false;
-}
-
-function bindsLifetime(type: Type, name: string): boolean {
-  if (type.kind === 'fn') return !!type.boundLifetimes?.includes(name);
-  return type.kind === 'dyn' && !!type.trait.boundLifetimes?.includes(name);
-}
-
-function directLifetimes(type: Type): (string | undefined)[] {
-  if (type.kind === 'ref' || type.kind === 'dyn') return [type.lifetime];
-  return type.kind === 'adt' ? (type.lifetimes ?? []) : [];
+  return containsFreeLifetime(fn.paramTypes, name, budget, true);
 }
 
 function acceptsReceiverLifetime(fn: FnDef, decl: FnDef, trait: TraitDef): boolean {

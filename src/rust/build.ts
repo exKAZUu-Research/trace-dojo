@@ -82,7 +82,7 @@ function typeCheck(
   budget: ExecutionBudget
 ): BuiltProgram {
   budget.spend(Math.ceil(source.length / 64));
-  const program = new Program();
+  const program = new Program(budget);
   const collector = new ItemCollector(program);
   // Declaring the standard library is the same work for every program, so its time is not the program's.
   budget.excludingTime(() => declareStd(program, collector));

@@ -104,7 +104,11 @@ export function withDefaultArgs(def: AdtDef, written: Type[]): Type[] {
 }
 
 /** The written arguments followed by the defaults of the parameters they leave out, when every one has one. */
-export function withDefaults(params: TypeParam[], written: Type[], instantiate?: (type: Type) => Type): Type[] {
+export function withDefaults(
+  params: TypeParam[],
+  written: Type[],
+  instantiate: typeof substitute = substitute
+): Type[] {
   if (written.length >= params.length) return written;
   const missing = params.slice(written.length);
   if (!missing.every((param) => lowerDefault(param))) return written;
@@ -112,7 +116,7 @@ export function withDefaults(params: TypeParam[], written: Type[], instantiate?:
   const args = [...written];
   for (const param of missing) {
     const template = param.defaultType as Type;
-    const type = substitute(instantiate ? instantiate(template) : template, subst);
+    const type = instantiate(template, subst);
     subst.set(param, type);
     args.push(type);
   }

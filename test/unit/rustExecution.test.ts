@@ -10134,6 +10134,34 @@ fn use_pair<'a>(_: Pair<'a>) {}`
   expect(executeProgram('rust', outside).kind).toBe('executed');
 });
 
+test('callable alias type arguments diagnose capture of free lifetimes only', () => {
+  const explicit = `type C<R> = dyn for<'a> Fn(&'a str) -> R;
+trait T { fn f<'a>(&self, _: Box<C<&'a str>>) -> &'a str; }
+struct S;
+impl T for S { fn f<'b>(&self, _: Box<C<&'b str>>) -> &'b str { "ok" } }
+fn main() {}`;
+  const defaulted = explicit
+    .replace('C<R>', "C<'x, R = &'x str>")
+    .replace("C<&'a str>", "C<'a>")
+    .replace("C<&'b str>", "C<'b>");
+  for (const program of [explicit, defaulted]) {
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        expect.objectContaining({ row: 1, message: expect.stringContaining('この採点環境では使えません') }),
+      ],
+    });
+    const distinct = program.replace("for<'a> Fn(&'a str)", "for<'n> Fn(&'n str)");
+    expect(executeProgram('rust', distinct).kind).toBe('executed');
+  }
+  const bound = rustMain(
+    '',
+    `type C<R> = dyn for<'a> Fn(&'a str) -> R;
+fn f(_: Box<C<for<'a> fn(&'a str)>>) {}`
+  );
+  expect(executeProgram('rust', bound).kind).toBe('executed');
+});
+
 test('an abstract associated type substitutes its own arguments into its result bounds', () => {
   const program = rustMain(
     '',

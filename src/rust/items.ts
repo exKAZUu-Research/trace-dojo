@@ -1,5 +1,6 @@
-// code-gauge-allow-file fileNcss -- Follows Rust's name resolution case by case.
 import { CompileError } from '../interpreter/diagnostics';
+// code-gauge-allow-file fileNcss -- Follows Rust's name resolution case by case.
+import type { ExecutionBudget } from '../interpreter/limits';
 import { checkImplConsts, lookupAssociatedConst } from './assocConsts';
 import {
   assocItem,
@@ -49,7 +50,7 @@ import {
   unavailableStdItem,
 } from './stdNames';
 import { TraitSolver } from './traits';
-import { renameAliasLifetimes, typeAlias } from './typeAliases';
+import { instantiateAliasType, typeAlias } from './typeAliases';
 import { declareTypeParams } from './typeParams';
 import {
   adt,
@@ -72,7 +73,6 @@ import {
   newOpaque,
   newTypeParam,
   STR,
-  substitute,
   type TraitDef,
   type TraitRef,
   type Type,
@@ -198,7 +198,7 @@ export class Program {
   /** The bodies to check after every item's signature is known. */
   readonly pendingFns: FnDef[] = [];
 
-  constructor() {
+  constructor(readonly budget: ExecutionBudget) {
     this.std = new Module(this, 'std', undefined, true);
     this.root = new Module(this, 'crate', undefined, false);
     this.externPrelude = new Module(this, '', undefined, false);
@@ -1489,7 +1489,7 @@ function lowerPathType(path: PathAst, scope: TypeScope): Type {
       return lowerAdtPath(path, binding.def, args, scope);
     }
     case 'alias': {
-      return lowerAliasPath(path, binding, args);
+      return lowerAliasPath(path, binding, args, scope.module.program.budget);
     }
     case 'trait': {
       return compileError(
@@ -1518,18 +1518,23 @@ function lowerLocalTypeName(path: PathAst, scope: TypeScope): Type | undefined {
   return undefined;
 }
 
-function lowerAliasPath(path: PathAst, binding: TypeBinding & { kind: 'alias' }, written: Type[]): Type {
+function lowerAliasPath(
+  path: PathAst,
+  binding: TypeBinding & { kind: 'alias' },
+  written: Type[],
+  budget: ExecutionBudget
+): Type {
   // Resolving the alias lowers its parameters' defaults, which fill the arguments left out.
   const body = binding.resolve();
   const named = path.segments.at(-1)?.lifetimes ?? [];
   const lifetimes = new Map(binding.lifetimes.map((name, index) => [name, named[index]]));
-  const instantiate = (type: Type): Type =>
-    lifetimes.size > 0 ? renameAliasLifetimes(type, lifetimes, path.span) : type;
+  const instantiate = (type: Type, subst: Map<TypeParam, Type>): Type =>
+    instantiateAliasType(type, lifetimes, subst, path.span, budget);
   const args = withDefaults(binding.params, written, instantiate);
   if (args.length !== binding.params.length) {
     compileError(path.span, `${path.segments.at(-1)!.name} には型引数を ${binding.params.length} 個書いてください。`);
   }
-  const type = substitute(instantiate(body), new Map(binding.params.map((param, index) => [param, args[index]])));
+  const type = instantiate(body, new Map(binding.params.map((param, index) => [param, args[index]])));
   if (type.kind === 'adt' && type.def.builtin === 'Iter' && !type.lifetimes?.length) {
     const inherited = args.flatMap((arg) =>
       arg.kind === 'adt' && arg.def.builtin === 'Iter' ? (arg.lifetimes ?? []) : []
