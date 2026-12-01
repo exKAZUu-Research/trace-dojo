@@ -64,7 +64,6 @@ export class TraitSolver {
 
   /** Whether `type` implements the trait, binding variables of closure signatures as a side effect. */
   // code-gauge-allow functionCognitiveComplexity -- One rule per trait or conversion of the standard library.
-  // code-gauge-allow functionNcss -- Routes Rust trait obligations by receiver type.
   implements(type: Type, ref: TraitRef): Answer {
     const t = normalize(shallow(type));
     const assumed = this.assumptionAnswer(t, ref);
@@ -74,15 +73,7 @@ export class TraitSolver {
     const { trait } = ref;
     if (t.kind === 'never') return 'yes';
     if (t.kind === 'var') return this.varImplements(t, ref);
-    // Type parameters are `Sized` unless they opt out with `?Sized`.
-    if (t.kind === 'param') {
-      if (trait.builtin === 'Sized' || (trait.builtin === 'Static' && t.param.outlivesStatic)) return 'yes';
-      const answer = this.boundAnswer(t.param.bounds, ref, t);
-      if (answer !== 'no') return answer;
-      const implementation = this.implAnswer(trait, t, ref.args);
-      if (implementation !== 'no') return implementation;
-      return trait.builtin && PARAMETER_BLANKET_TRAITS.has(trait.builtin) ? this.builtinOnly(t, ref) : 'no';
-    }
+    if (t.kind === 'param') return this.paramImplements(t, ref);
     if (t.kind === 'adt' && isPseudo(t.def)) return this.pseudoImplements(t, ref);
     if (t.kind === 'opaque' || t.kind === 'dyn') {
       const bounds =
@@ -96,8 +87,18 @@ export class TraitSolver {
     if (ref.fnSig) return this.closureImplements(t, ref);
     const implementation = this.implAnswer(trait, t, ref.args, ref.item);
     if (implementation !== 'no') return implementation;
-    if (trait.builtin) return builtinImplements(this, t, ref);
-    return 'no';
+    return trait.builtin ? builtinImplements(this, t, ref) : 'no';
+  }
+
+  private paramImplements(t: Type & { kind: 'param' }, ref: TraitRef): Answer {
+    const { trait } = ref;
+    if ((trait.builtin === 'Sized' && !t.param.maybeUnsized) || (trait.builtin === 'Static' && t.param.outlivesStatic))
+      return 'yes';
+    const answer = this.boundAnswer(t.param.bounds, ref, t);
+    if (answer !== 'no') return answer;
+    const implementation = this.implAnswer(trait, t, ref.args);
+    if (implementation !== 'no') return implementation;
+    return trait.builtin && PARAMETER_BLANKET_TRAITS.has(trait.builtin) ? this.builtinOnly(t, ref) : 'no';
   }
 
   private assumptionAnswer(type: Type, ref: TraitRef): Answer | undefined {
@@ -169,12 +170,16 @@ export class TraitSolver {
 
   /**
    * An associated type of a type parameter that no bound sets has the bounds its trait declares for it (and is
-   * `Sized`); of a type not known yet, nothing is known.
+   * `Sized` unless declared `?Sized`); of a type not known yet, nothing is known.
    */
   private projectionImplements(type: Type & { kind: 'adt' }, ref: TraitRef): Answer {
     const bounds = projectionBounds(type);
     if (!bounds) return 'unknown';
-    if (ref.trait.builtin === 'Sized') return 'yes';
+    if (ref.trait.builtin === 'Sized') {
+      const projection = type.def.projection;
+      if (!projection || !projection.trait.assocTypes.get(projection.name)?.maybeUnsized) return 'yes';
+      return this.boundAnswer(bounds, ref, type);
+    }
     const answer = this.boundAnswer(bounds, ref, type);
     return answer === 'no' ? this.builtinOnly(type, ref) : answer;
   }
