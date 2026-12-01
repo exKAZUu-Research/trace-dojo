@@ -490,10 +490,7 @@ function dropOne(ctx: NativeContext): (item: Value) => void {
 }
 
 function dropRemoved(ctx: NativeContext, removed: Value[]): void {
-  const { dropper } = ctx.interp;
-  if (!dropper.active) return;
-  const type = elemType(ctx);
-  dropEach(removed, (item) => dropper.drop(item, type));
+  ctx.interp.dropper.dropElements(removed, elemType(ctx));
 }
 
 const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {

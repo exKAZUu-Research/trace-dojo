@@ -2,7 +2,7 @@ import type { TableMap } from '../capacity';
 import type { CollectionEntries, CollectionKey } from '../collectionEntries';
 import { normalize } from '../infer';
 import { cloneValue, compareValues, testPartialOrder, valuesEqual } from '../ops';
-import { dropEach, isProgramPanic } from '../runtime';
+import { isProgramPanic } from '../runtime';
 import { shallow, type Type } from '../types';
 import { DONE, ElementPlace, EntryValue, type IterValue, MapValue, SetValue, UNIT_VALUE, type Value } from '../values';
 import { checkTableCapacity } from './capacityNatives';
@@ -146,7 +146,7 @@ function mapEntryNatives(): Record<string, Native> {
       const { entries } = map(self);
       const removed = entries.snapshot();
       entries.clear();
-      discardAll(ctx, removed, { kind: 'tuple', elems: ctx.typeArgs });
+      ctx.interp.dropper.dropElements(removed, { kind: 'tuple', elems: ctx.typeArgs });
       return UNIT_VALUE;
     },
   };
@@ -298,7 +298,7 @@ function setNatives(sorted: boolean): Record<string, (args: Value[], ctx: Native
       const { entries } = set(self);
       const removed = entries.snapshot();
       entries.clear();
-      discardAll(ctx, removed, ctx.typeArgs[0]);
+      ctx.interp.dropper.dropElements(removed, ctx.typeArgs[0]);
       return UNIT_VALUE;
     },
     iter: ([self], ctx) => setIter(set(self), keyType(ctx)),
@@ -564,10 +564,6 @@ natives['&HashSet<_>::into_iter'] = ([self], ctx) => setIter(set(self), keyType(
 natives['&BTreeSet<_>::into_iter'] = ([self], ctx) => setIter(set(self), keyType(ctx));
 void cloneValue;
 define(natives);
-
-function discardAll(ctx: NativeContext, values: readonly Value[], type: Type | undefined): void {
-  dropEach(values, (value) => discard(ctx, value, type));
-}
 
 /** Drops a value a native was given and does not keep, as std drops it. */
 function discard(ctx: NativeContext, value: Value, type: Type | undefined): void {

@@ -248,11 +248,11 @@ export class Dropper {
   }
 
   private dropCollection(value: Value, args: Type[]): void {
-    if (Array.isArray(value)) this.dropParts(value, () => args[0]);
+    if (Array.isArray(value)) this.dropElements(value, args[0]);
     else if (value instanceof MapValue) {
       const item: Type = { kind: 'tuple', elems: args };
-      this.dropParts(value.entries.snapshot(), () => item);
-    } else if (value instanceof SetValue) this.dropParts(value.entries.snapshot(), () => args[0]);
+      this.dropElements(value.entries.snapshot(), item);
+    } else if (value instanceof SetValue) this.dropElements(value.entries.snapshot(), args[0]);
   }
 
   private dropFields(target: Value, t: Type & { kind: 'adt' }): void {
@@ -275,6 +275,10 @@ export class Dropper {
     const pointee = this.concrete(type);
     if (pointee.kind === 'slice') this.dropParts(sliceItems(value), () => pointee.elem);
     else this.drop(value, pointee);
+  }
+
+  dropElements(elements: Value[], type: Type): void {
+    if (this.needsDrop(type)) this.dropParts(elements, () => type);
   }
 
   private dropParts(parts: Value[], typeAt: (index: number) => Type): void {
