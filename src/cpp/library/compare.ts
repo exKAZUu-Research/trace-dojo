@@ -2,6 +2,7 @@ import type { Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
 import { BOOL, ClassInfo, classType, type Type, typeName } from '../types';
 import { CObject, type Ptr, type Value } from '../values';
+import { nativeConstructor } from './support';
 
 /** The value an ordering holds for "unordered", as libc++ stores it. */
 export const UNORDERED = -127;
@@ -42,7 +43,19 @@ export function orderingClasses(): Map<OrderingName, ClassInfo> {
       cls.constants.set(constant, (row) => orderingValue(cls, value, row));
     }
   }
-  // A stronger ordering converts to a weaker one, keeping its value.
+  // A stronger ordering converts to a weaker one, keeping its value (C++20 [cmp.categories]).
+  for (const [index, name] of ORDERINGS.entries()) {
+    const cls = classes.get(name) as ClassInfo;
+    for (const stronger of ORDERINGS.slice(0, index)) {
+      cls.constructors.push(
+        nativeConstructor(
+          cls,
+          [classType(classes.get(stronger) as ClassInfo)],
+          ([source]) => new CObject(cls, [orderingNumber(source as Value)])
+        )
+      );
+    }
+  }
   return classes;
 }
 

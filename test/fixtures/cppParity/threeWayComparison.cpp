@@ -8,6 +8,10 @@ struct Version {
   int major, minor;
   auto operator<=>(const Version&) const = default;
 };
+struct Score {
+  int points;
+  std::weak_ordering operator<=>(const Score& other) const { return points <=> other.points; }
+};
 struct Name {
   std::string first, last;
   bool operator==(const Name&) const = default;
@@ -49,4 +53,6 @@ int main() {
   std::vector<Version> vs = {{3, 1}, {1, 2}};
   std::sort(vs.begin(), vs.end());
   std::cout << vs[0].major << ((std::string("a") <=> std::string("b")) < 0) << "\n";
+  std::partial_ordering partial = 1 <=> 2;
+  std::cout << (Score{1} < Score{2}) << (partial < 0) << "\n";
 }
