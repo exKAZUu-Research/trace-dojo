@@ -1117,7 +1117,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
       this.conditionalParts.set(node, parts);
     }
     const { condition, whenTrue, whenFalse } = parts;
-    const type = target ?? this.bestCommonType([whenTrue, whenFalse]);
+    const type = target ?? this.bestCommonType([whenTrue, whenFalse], true);
     // Without a common type the conditional takes its target's (C# 9), so it waits for one; CS0173 is reported if
     // none comes.
     if (!type) return undefined;
@@ -1164,7 +1164,11 @@ export abstract class ExpressionBinder extends LambdaBinder {
   }
 
   /** The type that every expression converts to among their own types, as `?:`, `switch`, and `new[]` choose. */
-  protected bestCommonType(expressions: BoundExpression[]): Type | undefined {
+  /**
+   * @param byExpression Whether an expression's own conversions count, as a constant's do, which C# allows a
+   *   conditional's branches; an array's elements, a switch expression's arms, and a lambda's returns count by type.
+   */
+  protected bestCommonType(expressions: BoundExpression[], byExpression = false): Type | undefined {
     const typed = expressions.filter(
       (expression) => expression.kind !== 'unbound' && expression.type.kind !== 'null' && expression.kind !== 'throw'
     );
@@ -1174,7 +1178,14 @@ export abstract class ExpressionBinder extends LambdaBinder {
     if (candidates.some((type) => type.kind === 'error')) return ERROR_TYPE;
     const viable = candidates.filter((candidate) =>
       expressions.every(
-        (expression) => expression.kind === 'throw' || this.implicitConversionOf(expression, candidate) !== undefined
+        (expression) =>
+          expression.kind === 'throw' ||
+          this.implicitConversionOf(
+            byExpression || expression.kind === 'unbound' || expression.type.kind === 'null'
+              ? expression
+              : { kind: 'compoundOperand', type: expression.type, row: expression.row },
+            candidate
+          ) !== undefined
       )
     );
     if (viable.length === 0) {
