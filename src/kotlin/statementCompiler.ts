@@ -905,6 +905,13 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (!target.isVar) {
       if (this.flow.maybeAssigned.has(target))
         this.error(row, `val で宣言した ${target.name} には、再び代入できません。`);
+      const initializer = this.uninitializedProperties;
+      if (
+        !(target instanceof VariableSymbol) &&
+        !context.isProbe &&
+        initializer?.context === context.directExecutionContext()
+      )
+        initializer.deferred?.write({ property: target, row });
       this.recordLoopValWrite(context, target, row);
     }
     this.flow.assigned.add(target);

@@ -109,6 +109,16 @@ export interface Place {
 
 type SuperExpression = Extract<Expression, { kind: 'super' }>;
 
+export interface InitializerAccess {
+  property: PropertySymbol;
+  row: number;
+}
+
+export interface InitializerReads {
+  read: (access: InitializerAccess, assigned: boolean) => void;
+  write: (access: InitializerAccess) => void;
+}
+
 export abstract class ExpressionCompiler extends CallCompiler {
   protected compileDelegateExpression(
     scope: Scope,
@@ -137,11 +147,21 @@ export abstract class ExpressionCompiler extends CallCompiler {
    * While a class's initializer compiles, the properties whose initializers come later, which kotlinc does not let it
    * read by their simple names.
    */
-  protected uninitializedProperties: { context: FunctionContext; properties: Set<PropertySymbol> } | undefined;
+  protected uninitializedProperties:
+    | {
+        context: FunctionContext;
+        properties: Set<PropertySymbol>;
+        deferred?: InitializerReads;
+      }
+    | undefined;
 
   protected checkInitialized(context: FunctionContext, property: PropertySymbol, name: string, row: number): void {
     const pending = this.uninitializedProperties;
     if (pending?.context !== context.directExecutionContext()) return;
+    if (pending.deferred) {
+      if (!context.isProbe) pending.deferred.read({ property, row }, this.flow.assigned.has(property));
+      return;
+    }
     const awaitsAssignment = this.mayInitializeVal(pending.context, property) && !this.flow.assigned.has(property);
     if (awaitsAssignment || pending.properties.has(property))
       this.error(row, `プロパティ ${name} には、まだ値が入っていません。`);

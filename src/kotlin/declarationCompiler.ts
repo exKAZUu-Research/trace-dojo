@@ -21,7 +21,15 @@ import type {
   TypeAliasDecl,
   TypeParameterDecl,
 } from './ast';
-import { type Compiled, convertRepr, FunctionContext, type PackageScope, type Repr, Scope } from './compilerBase';
+import {
+  type Compiled,
+  convertRepr,
+  type Flow,
+  FunctionContext,
+  type PackageScope,
+  type Repr,
+  Scope,
+} from './compilerBase';
 import type { FileContext, MemberRef } from './compilerCore';
 import { describeUnavailableImport, unavailableMessage } from './convertSupport';
 import { type DataArrayField, dataArrayField, dataFieldString } from './dataFields';
@@ -35,6 +43,7 @@ import {
   propertyRepr,
   setPropertyValue,
 } from './dispatch';
+import type { InitializerAccess } from './expressionCompiler';
 import { hashOf, stringHash, valueEquals } from './format';
 import {
   aliasedOverrides,
@@ -119,11 +128,11 @@ export interface PropertyEntry {
   state: 'pending' | 'compiling' | 'done';
   /** The initializer, compiled in the class's initializer or the file's, when its type had to be inferred first. */
   initializer: Compiled | undefined;
-  /**
-   * An initializer that is an object expression, compiled once when the property's type is inferred: compiling it
-   * again would declare another anonymous class, which the type inferred from the first does not include.
-   */
-  inferredObject?: Compiled;
+  initializerFlow?: {
+    reads: (InitializerAccess & { assigned: boolean })[];
+    writes: InitializerAccess[];
+    flow: Flow;
+  };
   /** The slot of a delegate the property is delegated to. */
   delegateSlot: number | undefined;
   /** For a top-level property, the global that holds its delegate. */

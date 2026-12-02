@@ -511,12 +511,12 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       if (decl.initializer && !symbol.type) {
         const context = this.initializerContext(entry);
         const scope = this.initializerScope(entry, context);
-        const compiled = this.inPropertyInitializer(entry, context, () =>
+        const compiled = this.compileInitializerBeforeLayout(entry, context, () =>
           this.compileExpression(scope, context, decl.initializer as Expression)
         );
+        entry.initializer = compiled;
         const type = this.approximatedDeclarationType(resolved(compiled.type), symbol.visibility);
         symbol.type = compiled.integerLiteral ? this.primitiveType(this.primitiveOf(type) ?? 'Int') : type;
-        if (decl.initializer.kind === 'object') entry.inferredObject = compiled;
       }
       if (decl.delegate) this.compileMemberDelegate(entry);
       else if (!symbol.type && decl.getter?.body) {
@@ -532,6 +532,32 @@ export abstract class BodyCompiler extends DeclarationCompiler {
 
   private initializerContexts = new Map<ClassEntry | FileContext, FunctionContext>();
   private activeFileInitializers = new Map<FunctionContext, PropertyEntry>();
+
+  private compileInitializerBeforeLayout(
+    entry: PropertyEntry,
+    context: FunctionContext,
+    compile: () => Compiled
+  ): Compiled {
+    if (!entry.cls) return this.inPropertyInitializer(entry, context, compile);
+    const saved = this.uninitializedProperties;
+    const reads: NonNullable<PropertyEntry['initializerFlow']>['reads'] = [];
+    const writes: NonNullable<PropertyEntry['initializerFlow']>['writes'] = [];
+    this.uninitializedProperties = {
+      context,
+      properties: new Set(),
+      deferred: {
+        read: (access, assigned) => reads.push({ ...access, assigned }),
+        write: (access) => writes.push(access),
+      },
+    };
+    try {
+      const compiled = compile();
+      entry.initializerFlow = { reads, writes, flow: this.flow.copy() };
+      return compiled;
+    } finally {
+      this.uninitializedProperties = saved;
+    }
+  }
 
   protected inPropertyInitializer<T>(entry: PropertyEntry, context: FunctionContext, compile: () => T): T {
     if (entry.cls) return compile();
@@ -779,7 +805,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const { symbol, decl } = entry;
     const context = this.initializerContext(entry);
     const scope = this.initializerScope(entry, context);
-    const delegate = this.inPropertyInitializer(entry, context, () =>
+    const delegate = this.compileInitializerBeforeLayout(entry, context, () =>
       this.compileDelegateExpression(scope, context, decl.delegate as Expression, symbol.type, decl.isVar)
     );
     entry.initializer = delegate;
@@ -1183,6 +1209,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
           : []
       )
     );
+    const saved = this.uninitializedProperties;
     this.uninitializedProperties = { context, properties: uninitialized };
     const steps: ((frame: Frame) => void)[] = [];
     for (const member of decl.members) {
@@ -1198,7 +1225,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         });
       }
     }
-    this.uninitializedProperties = undefined;
+    this.uninitializedProperties = saved;
     return steps;
   }
 
@@ -1211,14 +1238,9 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     context: FunctionContext
   ): ((frame: Frame) => void) | undefined {
     const propertyEntry = this.entryOfProperty.get(property) as PropertyEntry;
+    this.applyInitializerFlow(propertyEntry, context);
     if (member.delegate) {
-      const delegate = this.compileDelegateExpression(
-        scope,
-        context,
-        member.delegate,
-        member.type ? property.type : undefined,
-        member.isVar
-      );
+      const delegate = propertyEntry.initializer as Compiled;
       const slot = propertyEntry.delegateSlot as number;
       const evaluate = delegate.eval;
       const store = (frame: Frame): void => {
@@ -1228,7 +1250,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     }
     if (!member.initializer || property.slot === undefined) return undefined;
     const compiled =
-      propertyEntry.inferredObject ?? this.compileExpression(scope, context, member.initializer, property.type);
+      propertyEntry.initializer ?? this.compileExpression(scope, context, member.initializer, property.type);
     const type = property.type as KType;
     const evaluate = convertRepr(
       this.expectType(compiled, type, member.initializer.row),
@@ -1244,6 +1266,28 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     // shows the constant from the start.
     const isQuiet = entry.symbol.isObject && compiled.constant !== undefined;
     return isQuiet ? store : this.withStep(member.row, store, compiled.isCreation === true);
+  }
+
+  private applyInitializerFlow(entry: PropertyEntry, context: FunctionContext): void {
+    const effects = entry.initializerFlow;
+    if (!effects) return;
+    const pending = this.uninitializedProperties?.properties;
+    for (const { property, row, assigned } of effects.reads) {
+      if (
+        pending?.has(property) ||
+        (!assigned && this.mayInitializeVal(context, property) && !this.flow.assigned.has(property))
+      )
+        this.error(row, `プロパティ ${property.name} には、まだ値が入っていません。`);
+    }
+    for (const { property, row } of effects.writes) {
+      if (this.flow.maybeAssigned.has(property))
+        this.error(row, `val で宣言した ${property.name} には、再び代入できません。`);
+    }
+    for (const property of effects.flow.assigned)
+      if (!(property instanceof VariableSymbol)) this.flow.assigned.add(property);
+    for (const property of effects.flow.maybeAssigned)
+      if (!(property instanceof VariableSymbol)) this.flow.maybeAssigned.add(property);
+    if (effects.flow.isDead) this.flow.isDead = true;
   }
 
   /** Makes a class's constructor create an instance and run the initializer on it, after its companion's. */
@@ -1286,10 +1330,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   }
 
   protected mayInitializeVal(context: FunctionContext, symbol: PropertySymbol): boolean {
-    if (!symbol.owner || symbol.slot === undefined) return false;
+    if (!symbol.owner) return false;
     const entry = this.entryOfProperty.get(symbol);
     // A lateinit property is read whenever the code says, which throws at run time when nothing assigned it yet.
     if (!entry || entry.decl.initializer || entry.decl.delegate || symbol.isLateinit) return false;
+    if (symbol.slot === undefined && !this.hasBackingField(entry.decl, symbol)) return false;
     const owner = this.entryOfClass.get(symbol.owner) as ClassEntry;
     if (this.secondaryConstructorContexts.get(context) === owner && !owner.decl.primaryConstructor) return true;
     return this.initializerContexts.get(owner) === context;

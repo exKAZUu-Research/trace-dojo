@@ -2,6 +2,47 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('reuses Kotlin property initializers containing local classes and delegates with captured state', () => {
+  const source = `import kotlin.reflect.KProperty
+interface Readable { fun read(): Int }
+private val create = { class Local(val value: Int); Local(4) }
+
+class Holder(input: Int) {
+    val values = listOf(input, input + 1).map { n -> object : Readable { override fun read() = n } }
+    val later by lazy { object : Readable { override fun read() = values[0].read() } }
+    val direct: Int by object {
+        operator fun getValue(holder: Holder, property: KProperty<*>): Int = input
+    }
+}
+
+fun main() {
+    val holder = Holder(3)
+    println(holder.values.map { it.read() })
+    println(holder.later.read() + holder.direct + create().value)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[3, 4]\n10\n' });
+});
+
+test('preserves definite assignment across an inferred Kotlin property initializer', () => {
+  const source = `class Holder(flag: Boolean) {
+    val before: Int
+    init { before = 3 }
+    val after: Int
+    val field = if (flag) { after = before + 1; after } else { after = before; after }
+    init { println(after) }
+}
+fun main() { println(Holder(true).field) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n4\n' });
+});
+
+test.each([
+  'val first = second\nval second: Int = 3',
+  'val earlier: Int\ninit { earlier = 1 }\nval repeated = if (true) { earlier = 2; 1 } else 0',
+])('keeps initializer order checks for inferred Kotlin properties in %s', (members) => {
+  const source = `class Order {\n${members}\n}\nfun main() {}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
 test('compiles a Kotlin common source against JVM implementations in their packages and class scopes', () => {
   const source = `import sample.*
 fun main() { println(common()) }`;

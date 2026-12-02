@@ -208,7 +208,7 @@ export class Compiler extends SuspendCompiler {
       const scope = this.initializerScope(entry, context);
       const type = entry.symbol.type as KType;
       const compiled =
-        entry.inferredObject ??
+        entry.initializer ??
         this.withOptIns(entry.symbol.optIns, () =>
           this.inPropertyInitializer(entry, context, () => this.compileExpression(scope, context, initializer, type))
         );
