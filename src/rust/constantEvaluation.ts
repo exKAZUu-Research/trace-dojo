@@ -2,7 +2,6 @@ import type { ExecutionBudget } from '../interpreter/limits';
 import type { Coercion, LocalVar, PathRes } from './annotations';
 import type { Expr, Pattern } from './ast';
 import { forEachDirect, walkBlock } from './astWalk';
-import { BorrowChecker } from './borrowck';
 import type { Checker } from './checker';
 import type { Known } from './constLint';
 import { Interpreter } from './interpreter';
@@ -20,41 +19,20 @@ import {
   substituteTraitRef,
   type Type,
 } from './types';
-import {
-  CellBox,
-  DynValue,
-  EnumValue,
-  FnValue,
-  type FunctionInstance,
-  FutureValue,
-  isPlace,
-  NaNValue,
-  PastEndPlace,
-  RangeValue,
-  RawPtr,
-  SharedBox,
-  sliceItems,
-  SliceView,
-  StructValue,
-  type Value,
-} from './values';
+import { EnumValue, isPlace, NaNValue, RangeValue, sliceItems, SliceView, StructValue, type Value } from './values';
 
 type ConstPath = Extract<PathRes, { kind: 'const' }>;
+interface FunctionInstance {
+  fn: FnDef;
+  typeArgs: Type[];
+}
 
 export function evaluateConstants(checker: Checker, budget: ExecutionBudget): void {
   const { program } = checker;
   const constants = program.consts.filter((def) => !def.module.isStd && def.ast.value);
-  if (
-    constants.length === 0 &&
-    checker.annotations.constPatterns.size === 0 &&
-    checker.annotations.inlineConstants.size === 0
-  ) {
+  if (constants.length === 0 && checker.annotations.constPatterns.size === 0) {
     for (const checks of checker.coverageChecks.values()) for (const check of checks) check.run();
     return;
-  }
-  if (checker.annotations.inlineConstants.size > 0) {
-    const moves = new BorrowChecker(checker.annotations, checker.solver, budget, true);
-    for (const [block, context] of checker.annotations.inlineConstants) moves.checkConst(block, context);
   }
   const evaluation = new ConstantEvaluation(checker, budget);
   try {
@@ -87,7 +65,7 @@ class ConstantEvaluation {
   run(constants: ConstDef[]): void {
     for (const def of this.checker.coverageChecks.keys()) this.checkCoverage(def);
     for (const def of constants) if (!isGeneric(def)) this.validate(def, []);
-    if (!constants.some(isGeneric) && this.checker.annotations.inlineConstants.size === 0) return;
+    if (!constants.some(isGeneric)) return;
     const { paths, unevaluatedRepeatOperands } = this.checker.annotations;
     for (const [node, res] of paths) {
       if (res.kind === 'const' && !unevaluatedRepeatOperands.has(node)) {
@@ -160,11 +138,6 @@ class ConstantEvaluation {
     const { annotations } = this.checker;
     this.budget.spend();
     if (annotations.unevaluatedRepeatOperands.has(expr)) return;
-    if (expr.kind === 'block' && expr.isConst) {
-      const value = this.interpreter.evaluateInlineConstant(expr, annotations.inlineConstants.get(expr)!, subst);
-      this.followConstantValue(value);
-      return;
-    }
     const path = annotations.paths.get(expr);
     if (path?.kind === 'const') this.validate(path.def, instantiations(path.typeArgs, subst));
     if (path?.kind === 'fn' && this.usedFunctionValue(expr)) this.enqueue(path, subst);
@@ -207,13 +180,7 @@ class ConstantEvaluation {
 
   private validate(def: ConstDef, types: Type[]): void {
     if ((!def.ast.value && !def.trait) || !types.every(concrete) || !this.firstInstance(def, types)) return;
-    this.followConstantValue(this.interpreter.evaluateCheckedConstant(def, types));
-  }
-
-  private followConstantValue(value: Value): void {
-    if (this.checker.annotations.inlineConstants.size > 0 && typeof value === 'object') {
-      for (const functionInstance of constantFunctions(value, this.budget)) this.pending.push(functionInstance);
-    }
+    this.interpreter.evaluateCheckedConstant(def, types);
   }
 
   private firstInstance(def: ConstDef | FnDef, types: Type[]): boolean {
@@ -227,54 +194,6 @@ class ConstantEvaluation {
     instances.add(key);
     return true;
   }
-}
-
-function* constantFunctions(root: Value, budget: ExecutionBudget): IterableIterator<FunctionInstance> {
-  const visited = new Set<object>();
-  const pending: Iterator<Value>[] = [[root].values()];
-  while (pending.length > 0) {
-    const next = pending.at(-1)!.next();
-    if (next.done) {
-      pending.pop();
-      continue;
-    }
-    budget.spend();
-    const value = next.value;
-    if (typeof value !== 'object' || visited.has(value)) continue;
-    visited.add(value);
-    if (value instanceof FnValue && value.instance) {
-      yield value.instance;
-    } else {
-      const parts = constantParts(value);
-      if (parts) pending.push(parts);
-    }
-  }
-}
-
-function constantParts(value: Value): Iterator<Value> | undefined {
-  if (Array.isArray(value)) return value.values();
-  if (value instanceof StructValue || value instanceof EnumValue) return value.fields.values();
-  if (value instanceof FnValue) return constantClosureCaptures(value);
-  if (value instanceof FutureValue) return value.roots.values();
-  if (value instanceof SliceView) return constantSlice(value);
-  if (isPlace(value)) return [value.get()].values();
-  if (value instanceof RawPtr && value.place && !(value.place instanceof PastEndPlace)) return [value.place].values();
-  if (value instanceof DynValue || value instanceof CellBox || value instanceof SharedBox)
-    return [value.value].values();
-  if (value instanceof RangeValue) return [value.start, value.end].values();
-  return undefined;
-}
-
-function constantClosureCaptures(value: FnValue): Iterator<Value> | undefined {
-  const span = value.constantClosure?.inlineConstSpan;
-  if (span) {
-    compileError(span, '定数から得たクロージャ内の const ブロックは、この採点環境では使えません。');
-  }
-  return value.constantClosure?.captures.values();
-}
-
-function* constantSlice(slice: SliceView): IterableIterator<Value> {
-  for (let index = slice.start; index < slice.end; index++) yield slice.base[index];
 }
 
 function instantiations(types: Type[], subst?: Subst): Type[] {

@@ -1,5 +1,4 @@
 import type { Block, Condition, Expr } from './ast';
-import { forEachDirect } from './astWalk';
 import type { Checker } from './checker';
 import { checkCall, checkMethodCall } from './checkerCalls';
 import { checkClosure } from './checkerClosures';
@@ -11,7 +10,6 @@ import { pathExpr, structExpr } from './checkerPaths';
 import { checkPattern, requireRefMutSource } from './checkerPatterns';
 import { checkField, checkIndex, withGuardLocals } from './checkerPlaces';
 import { requiredConstInteger } from './constExpressions';
-import { checkConstOperations } from './constLint';
 import { lowerPattern, missingPattern } from './exhaustiveness';
 import { placeType } from './exhaustivePlaces';
 import { constParamOf } from './genericArgs';
@@ -140,31 +138,6 @@ function literalExpr(
   }
 }
 
-/** `const { ... }`, which may use no variable from outside it (E0435) and only what constants may do. */
-function constBlock(c: Checker, block: Block, expected: Type | undefined): Type {
-  const parent = c.body;
-  for (let fn = parent.fn; fn.isClosure && !fn.inlineConstSpan; fn = fn.parent!) fn.inlineConstSpan = block.span;
-  const outer = new Set(parent.scopes.flatMap((scope) => [...scope.bindings.values()]));
-  c.body = { ...parent, constInitializer: parent.fn, loops: [] };
-  let type: Type;
-  try {
-    type = c.checkBlock(block, expected);
-  } finally {
-    c.body = parent;
-  }
-  const visit = (expr: Expr): void => {
-    const res = expr.kind === 'path' ? c.annotations.paths.get(expr) : undefined;
-    if ((res?.kind === 'local' || res?.kind === 'capture') && outer.has(res.local)) {
-      compileError(expr.span, `const ブロックの中では、外の変数 ${res.local.name} を使えません（E0435）。`);
-    }
-    forEachDirect(expr, visit);
-  };
-  visit(block);
-  checkConstOperations(block, c.annotations);
-  c.annotations.inlineConstants.set(block, c.body.fn);
-  return type;
-}
-
 function controlFlowExpr(
   c: Checker,
   expr: Extract<
@@ -175,7 +148,6 @@ function controlFlowExpr(
 ): Type {
   switch (expr.kind) {
     case 'block': {
-      if (expr.isConst) return constBlock(c, expr, expected);
       if (!expr.isUnsafe) return c.checkBlock(expr, expected);
       c.body.unsafeDepth++;
       try {

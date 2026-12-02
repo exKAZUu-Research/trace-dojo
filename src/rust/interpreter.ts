@@ -1,7 +1,6 @@
 // code-gauge-allow-file fileNcss -- The runtime entry points share one interpreter.
 import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
-import type { FnContext } from './annotations';
-import type { Block, Span } from './ast';
+import type { Span } from './ast';
 import type { Checker } from './checker';
 import { type CallSupport, type ClosureCapture, type CompiledFn, Compiler } from './compiler';
 import { derefAll, stripRefs } from './compilerCommon';
@@ -349,9 +348,7 @@ export class Interpreter implements CallSupport {
     const fn = new FnValue(
       (args, callRow) => this.invoke(compiled, typeArgs, args, callRow, places),
       '{closure}',
-      roots,
-      undefined,
-      this.constContext ? { captures: places, inlineConstSpan: compiled.inlineConstSpan } : undefined
+      roots
     );
     fn.dropCaptures = () =>
       this.runtime.withRoots(roots, () => dropEach(captures, (capture) => dropCapture(this.dropper, capture), frame));
@@ -508,16 +505,6 @@ export class Interpreter implements CallSupport {
     const value = this.inConstContext(def.ast.span, () => this.evaluateConst(def, frame, types), def.ast.isStatic);
     if (typeof value !== 'object' || def.ast.isStatic) instances.set(key, value);
     return value;
-  }
-
-  evaluateInlineConstant(block: Block, context: FnContext, types: ReadonlyMap<TypeParam, Type>): Value {
-    const compiled = this.compiler.compileConst(block, context);
-    try {
-      return this.inConstContext(block.span, () => this.invoke(compiled, types, [], undefined, []));
-    } catch (error) {
-      if (error instanceof RustPanic) compileError(error.span, `定数の計算中にエラーが起きました。 ${error.message}`);
-      throw error;
-    }
   }
 
   inConstContext(span: Span, run: () => Value, staticInitializer = false): Value {

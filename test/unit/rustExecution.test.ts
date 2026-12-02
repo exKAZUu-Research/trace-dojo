@@ -3235,6 +3235,7 @@ test.each([
   ],
   ['available-in-Rust deque append', 'let mut a = std::collections::VecDeque::from([1]); a.append(&mut a.clone());'],
   ['atomics (stage D)', '    let n = std::sync::atomic::AtomicUsize::new(0);'],
+  ['inline const blocks', '    let n = const { 1 + 2 };'],
   [
     'a receive found while running that only a waiting thread could send to',
     `    let (tx1, rx1) = std::sync::mpsc::channel();
@@ -4517,20 +4518,17 @@ test('empty Rust vec! repeats release the seed before evaluating the next expres
   const program = rustMain(
     `let shared = Rc::new(1);
      let _ = (vec![shared.clone(); 0], println!("{}", Rc::strong_count(&shared)));
-     let _empty = vec![const { D(7) }; 0];
-     let _array: [D; 0] = [const { D(8) }; 0];
      println!("end");`,
     `use std::rc::Rc;
      #[derive(Clone)] struct D(i32);
      impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }`
   );
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\ndrop 7\nend\n' });
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\nend\n' });
 });
 
 test('drops an ordinary empty-array repeat operand before evaluating the next tuple element', () => {
   const program = rustMain(
     `let pair = ([make(1); 0], make(2));
-     let _: [D; 0] = [const { D(3) }; 0];
      println!("end");`,
     `struct D(i32);
      impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
@@ -4678,37 +4676,6 @@ test('array constants cover the same cases as written slice patterns in Rust mat
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 4\n' });
 });
 
-test('overloaded indexing evaluates inline constants in the selected implementation', () => {
-  const panic = 'let _: () = const { panic!("index constant") };';
-  const items = (read: boolean, write: boolean): string => `use std::ops::{Index, IndexMut};
-    struct Item(i32);
-    impl Index<usize> for Item {
-        type Output = i32;
-        fn index(&self, _: usize) -> &i32 { ${read ? panic : ''} &self.0 }
-    }
-    impl IndexMut<usize> for Item {
-        fn index_mut(&mut self, _: usize) -> &mut i32 { ${write ? panic : ''} &mut self.0 }
-    }
-    fn show<T: Index<usize, Output = i32>>(item: &T) { println!("{}", item[0usize]); }
-    fn set<T: IndexMut<usize, Output = i32>>(item: &mut T) { item[0usize] = 42; }`;
-  const read = 'show(&Item(7));';
-  const write = 'let mut item = Item(7); set(&mut item); println!("{}", item.0);';
-  for (const [body, definitions] of [
-    [read, items(true, false)],
-    [write, items(false, true)],
-  ]) {
-    expect(executeProgram('rust', rustMain(body, definitions))).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message: expect.stringContaining('index constant') })],
-    });
-  }
-  expect(executeProgram('rust', rustMain(read, items(false, true)))).toMatchObject({ kind: 'executed', stdout: '7\n' });
-  expect(executeProgram('rust', rustMain(write, items(true, false)))).toMatchObject({
-    kind: 'executed',
-    stdout: '42\n',
-  });
-});
-
 test('index operands keep their inferred locals when lookup follows Deref', () => {
   const program = rustMain(
     `let wrapped = Wrapped(Grid(42));
@@ -4758,133 +4725,6 @@ test('PathBuf supports derived defaults and generic path dereferencing', () => {
      fn mutable<P: DerefMut<Target = Path>>(path: &mut P) -> &mut Path { DerefMut::deref_mut(path) }`
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '[]\n[report.txt]\n' });
-});
-
-test('inline constants allow closures to capture bindings declared inside the constant', () => {
-  const program = rustMain(
-    'let f: fn() -> i32 = const { || { let n = 3; let inner = || n; inner() } }; println!("{}", f());'
-  );
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3\n' });
-  const outside = rustMain('let n = 3; let f = || const { || n }; let _ = f;');
-  expect(executeProgram('rust', outside)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0435') })],
-  });
-});
-
-test('inline const inside a closure created by a constant receives an unsupported-feature diagnostic', () => {
-  for (const [call, items] of [
-    ['RUN()', 'const RUN: fn() -> i32 = || const { 7 };'],
-    ['Handler::RUN()', 'struct Handler; impl Handler { const RUN: fn() -> i32 = || const { 7 }; }'],
-    ['RUN()', 'const RUN: fn() -> i32 = || { let inner = || const { 7 }; inner() };'],
-  ]) {
-    expect(executeProgram('rust', rustMain(`println!("{}", ${call});`, items))).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
-    });
-  }
-
-  for (const setup of [
-    'let run: fn() = const { || { let _: i32 = const { panic!("inner") }; } };',
-    'let runs: [fn(); 1] = const { [(|| { let _: i32 = const { panic!("inner") }; }) as fn()] }; let run = runs[0];',
-  ]) {
-    expect(executeProgram('rust', rustMain(`${setup} println!("started"); run();`))).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
-    });
-  }
-
-  const program = rustMain(
-    'let local = || const { const { 3 } }; println!("{} {} {}", RUN(), NUMBER, local());',
-    'const RUN: fn() -> i32 = || 7; const NUMBER: i32 = const { 5 };'
-  );
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7 5 3\n' });
-});
-
-test('constant evaluation checks closures returned by const functions', () => {
-  const make = 'const fn make() -> fn() -> i32 { || const { 7 } }';
-  for (const [setup, item] of [
-    ['let run = const { make() };', ''],
-    ['let run = RUN;', 'const RUN: fn() -> i32 = make();'],
-    ['let run = RUN;', 'static RUN: fn() -> i32 = make();'],
-  ]) {
-    const program = rustMain(`${setup} println!("{}", run());`, `${make} ${item}`);
-    expect(executeProgram('rust', program)).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
-    });
-  }
-  expect(executeProgram('rust', rustMain('println!("{}", make()());', make))).toMatchObject({
-    kind: 'executed',
-    stdout: '7\n',
-  });
-  const discarded = rustMain(
-    'println!("{N}");',
-    'const fn number() -> i32 { let _unused = (|| const { 7i32 }, 1); 42 } const N: i32 = number();'
-  );
-  expect(executeProgram('rust', discarded)).toMatchObject({ kind: 'executed', stdout: '42\n' });
-});
-
-test('named function pointers in constant values are checked before execution', () => {
-  const check = 'fn check() { let _: i32 = const { panic!("inline constant failure") }; }';
-  for (const [call, item] of [
-    ['RUN()', 'const RUN: fn() = check;'],
-    ['Handler::RUN()', 'struct Handler; impl Handler { const RUN: fn() = check; }'],
-    ['RUN[0]()', 'static RUN: [fn(); 1] = [check];'],
-  ]) {
-    const program = rustMain(`println!("started"); ${call};`, `${check} ${item}`);
-    expect(executeProgram('rust', program)).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message: expect.stringContaining('inline constant failure') })],
-    });
-  }
-
-  const program = rustMain(
-    'println!("{}", RUN[0]());',
-    'fn answer() -> i32 { const { 7 } } const RUN: [fn() -> i32; 1] = [answer];'
-  );
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7\n' });
-});
-
-test('inline constants and raw pointer constants expose their named callable values to validation', () => {
-  const check = 'fn check() { let _: i32 = const { panic!("inline constant failure") }; }';
-  for (const [body, items] of [
-    ['let run: fn() = const { check }; run();', ''],
-    ['let runs: [fn(); 1] = const { [check as fn()] }; runs[0]();', ''],
-    ['unsafe { (*RUN)(); }', 'const RUN: *const fn() = &(check as fn());'],
-    ['unsafe { (*RUN)[0](); }', 'const RUN: *const [fn(); 1] = &([check as fn()]);'],
-  ]) {
-    expect(executeProgram('rust', rustMain(`println!("started"); ${body}`, `${check} ${items}`))).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message: expect.stringContaining('inline constant failure') })],
-    });
-  }
-});
-
-test('inline Rust constants have their own control-flow boundaries', () => {
-  for (const body of [
-    'let _ = const { return; };',
-    'loop { const { break }; break; }',
-    "'top: loop { const { continue 'top }; break; }",
-  ]) {
-    expect(executeProgram('rust', rustMain(body)).kind).toBe('compileError');
-  }
-  const program = rustMain(
-    `let n = const { loop { break 3 } };
-     let f: fn() -> i32 = const { || { return 4; } };
-     println!("{} {}", n, f());`
-  );
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 4\n' });
-});
-
-test('skips inline constants and their associated constant uses in empty Rust array repeats', () => {
-  const program = rustMain(
-    `let a: [u8; 0] = [const { panic!("skipped"); 1u8 }; 0];
-     let b = [const { S::<u8>::BAD }; 0];
-     println!("{} {}", a.len(), b.len());`,
-    'struct S<T>(T); impl<T> S<T> { const BAD: u8 = panic!("skipped"); }'
-  );
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 0\n' });
 });
 
 test('evaluates Rust repeated constants before each owned array element is used', () => {

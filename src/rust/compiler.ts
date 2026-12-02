@@ -75,7 +75,6 @@ export interface CompiledFn {
   info: FunctionInfo;
   bind: (frame: Frame, args: Value[]) => void;
   body: Eval;
-  inlineConstSpan?: Span;
   /** The slots the body's own variables are in, in the order declared, which go the last declared first. */
   bodySlots?: readonly number[];
   /** The slots each parameter binds, in the order declared; the parameters go after the body, the last one first. */
@@ -111,7 +110,6 @@ export interface CallSupport {
   convertError(value: Value, from: Type, to: Type, frame: Frame): Value;
   strSlice(text: string, range: RangeValue | undefined, span: Span): string;
   dropper: Dropper;
-  inConstContext(span: Span, run: () => Value): Value;
   staticPlace(def: ConstDef, frame: Frame): Place;
 }
 
@@ -274,7 +272,7 @@ export class Compiler {
       return tail ? tail(frame) : UNIT_VALUE;
     };
     const evaluate = clearsLocals && (tail || declared.length > 0) ? scoped(run, declared) : run;
-    return block.isConst ? (frame) => this.support.inConstContext(block.span, () => evaluate(frame)) : evaluate;
+    return evaluate;
   }
 
   /** The slots of a block's variables, and of the temporaries a `let` that binds none extends, in order. */
@@ -704,12 +702,7 @@ export class Compiler {
         const span = expr.span;
         return (frame) => {
           const args = typeArgs.map((arg) => arg(frame));
-          return new FnValue(
-            (values, callRow) => this.support.callFn(fn, args, values, callRow, span, frame),
-            fn.name,
-            [],
-            { fn, typeArgs: args }
-          );
+          return new FnValue((values, callRow) => this.support.callFn(fn, args, values, callRow, span, frame), fn.name);
         };
       }
       case 'ctor': {
@@ -883,7 +876,6 @@ export class Compiler {
       info: functionInfo,
       bind: () => {},
       body: () => {},
-      inlineConstSpan: context.inlineConstSpan,
     };
     this.withFn(context, () => {
       // A closure's steps are recorded as its function's are.

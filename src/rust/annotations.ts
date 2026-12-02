@@ -39,7 +39,6 @@ export interface FnContext {
   isAtomic: boolean;
   isMove: boolean;
   closureKind: 'Fn' | 'FnMut' | 'FnOnce';
-  inlineConstSpan?: Span;
   /** For a closure, the captured variables it moves out, which it captures by value even without `move`. */
   movedCaptures?: LocalVar[];
   projectedCaptures?: Map<LocalVar, ProjectedCapture[]>;
@@ -140,7 +139,6 @@ export interface OperatorRes {
 /** What the type checker learned about a function body, which the borrow checker and the compiler read. */
 export class Annotations {
   readonly paths = new Map<Expr | Pattern, PathRes>();
-  readonly inlineConstants = new Map<Block, FnContext>();
   readonly constPatterns = new Map<Pattern, Known | undefined>();
   readonly unevaluatedRepeatOperands = new Set<Expr | Pattern>();
   readonly functionInitializers = new Map<Expr, LocalVar | undefined>();
@@ -163,7 +161,6 @@ export class Annotations {
   readonly loops = new Map<Expr, { item: Type; from: Type }>();
 
   isConstantRepeatOperand(expr: Expr): boolean {
-    if (expr.kind === 'block') return expr.isConst === true;
     const path = this.paths.get(expr);
     return path?.kind === 'const' && !path.def.ast.isStatic;
   }

@@ -5,7 +5,7 @@ import { CollectionEntries, type CollectionKey } from './collectionEntries';
 import type { DebugPart } from './debugText';
 import type { DebugValue } from './iterDebug';
 import type { Runtime } from './runtime';
-import type { AdtDef, FnDef, Type } from './types';
+import type { AdtDef, Type } from './types';
 
 /**
  * A value at run time. Types decide how a value reads, so values carry no types: integers are bigints, floats
@@ -269,18 +269,11 @@ export function sliceBase(value: Value): { base: Value[]; start: number } {
   return { base: value as Value[], start: 0 };
 }
 
-export interface FunctionInstance {
-  fn: FnDef;
-  typeArgs: Type[];
-}
-
 export class FnValue {
   constructor(
     readonly call: (args: Value[], callRow: number | undefined) => Value,
     readonly name: string,
-    readonly roots: unknown[] = [],
-    readonly instance?: FunctionInstance,
-    readonly constantClosure?: { captures: readonly Place[]; inlineConstSpan?: Span }
+    readonly roots: unknown[] = []
   ) {}
 
   /**

@@ -21,6 +21,7 @@ import { PATH_BODY_MARK } from './macroItems';
 import { TYPE_MARK } from './macroRules';
 
 const UNSUPPORTED_EXPRESSIONS: Record<string, string> = {
+  const_block: 'const ブロック',
   attribute_item: '式に付けた属性',
   attributed_expression: '式に付けた属性',
 };
@@ -121,7 +122,7 @@ export abstract class ExpressionConverter extends MacroConverter {
    */
   private checkInnerAttributePlace(block: Node, attribute: Node): void {
     let outer = block.parent;
-    if (outer && ['unsafe_block', 'const_block', 'async_block'].includes(outer.type)) outer = outer.parent;
+    if (outer && ['unsafe_block', 'async_block'].includes(outer.type)) outer = outer.parent;
     if (outer?.type === 'if_expression' || outer?.type === 'else_clause') {
       syntaxError(this.span(attribute), 'if や else のブロックには、内側の属性（#![...]）を書けません。');
     }
@@ -252,7 +253,6 @@ export abstract class ExpressionConverter extends MacroConverter {
         return this.structExpr(node);
       }
       case 'unsafe_block':
-      case 'const_block':
       case 'async_block': {
         return this.specialBlock(node, span);
       }
@@ -300,7 +300,6 @@ export abstract class ExpressionConverter extends MacroConverter {
   private specialBlock(node: Node, span: Span): Expr {
     const inner =
       node.childForFieldName('body') ?? (node.namedChildren.find((child) => child.type === 'block') as Node);
-    if (node.type === 'const_block') return { ...this.block(inner), isConst: true, span };
     if (node.type === 'unsafe_block') return { ...this.block(inner), isUnsafe: true, span };
     const isMove = node.children.some((child) => child.type === 'move');
     return asyncBlock(
