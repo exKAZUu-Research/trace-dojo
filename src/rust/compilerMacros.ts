@@ -138,7 +138,8 @@ function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
   const file = writeTarget(written);
   if (file) return writeFile(c.program, target, format, newline, file, macro.target.span);
   if (written.kind === 'dyn' || written.kind === 'param') {
-    const place = c.place(macro.target.kind === 'ref' ? macro.target.operand : macro.target);
+    const destination = macro.target.kind === 'ref' ? macro.target.operand : macro.target;
+    const place = dropsBorrowedTemporary(c, destination, c.place(destination)) as PlaceEval;
     return writeAbstract(c.program, place, written, { format, newline, span: macro.target.span });
   }
   return writeFormatter(c.program, target, format, newline);
