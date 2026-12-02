@@ -102,21 +102,7 @@ function describeMainResult(interp: Interpreter, result: Value, type: Type): str
 }
 
 function describeUncaught(error: unknown, notesBacktrace: boolean): string | undefined {
-  if (error instanceof DoublePanic) {
-    const first = describePanic(error.first, notesBacktrace, error.thread);
-    const second = describePanic(error.second, false, error.thread);
-    return `${first}
-
-${second}
-panic in a destructor during cleanup
-thread caused non-unwinding panic. aborting.`;
-  }
-  if (error instanceof ThreadResultAbort) {
-    const parent = error.parent ? `${describePanic(error.parent, notesBacktrace, error.thread)}\n\n` : '';
-    const panic = describePanic(error.panic, notesBacktrace && !error.parent, error.thread);
-    return `${parent}${panic}\nfatal runtime error: thread result panicked on drop, aborting`;
-  }
-  if (error instanceof ProcessExit) return undefined;
+  if (error instanceof ProcessExit) return describeExit(error, notesBacktrace);
   if (error instanceof UnsupportedAtRun) compileError(error.span, error.message);
   if (error instanceof RustPanic) return describePanic(error, notesBacktrace);
   if (error instanceof StackOverflow || (error instanceof RangeError && /call stack/i.test(error.message))) {
@@ -137,4 +123,22 @@ thread caused non-unwinding panic. aborting.`;
   }
   if (error instanceof ControlSignal) throw new TypeError(`Unexpected ${error.kind} outside its loop or function`);
   throw error;
+}
+
+function describeExit(error: ProcessExit, notesBacktrace: boolean): string | undefined {
+  const messages = error.precedingPanics
+    .toReversed()
+    .map(({ panic, thread }, index) => describePanic(panic, notesBacktrace && index === 0, thread));
+  const note = notesBacktrace && messages.length === 0;
+  if (error instanceof DoublePanic) {
+    messages.push(
+      describePanic(error.first, note, error.thread),
+      `${describePanic(error.second, false, error.thread)}\npanic in a destructor during cleanup\nthread caused non-unwinding panic. aborting.`
+    );
+  } else if (error instanceof ThreadResultAbort) {
+    messages.push(
+      `${describePanic(error.panic, note, error.thread)}\nfatal runtime error: thread result panicked on drop, aborting`
+    );
+  }
+  return messages.join('\n\n') || undefined;
 }

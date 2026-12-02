@@ -210,6 +210,8 @@ export function writtenText(format: () => string): string {
 }
 
 export class ProcessExit {
+  readonly precedingPanics: { panic: RustPanic; thread: number }[] = [];
+
   constructor(readonly code: number) {}
 }
 
@@ -226,8 +228,7 @@ export class DoublePanic extends ProcessExit {
 export class ThreadResultAbort extends ProcessExit {
   constructor(
     readonly panic: RustPanic,
-    readonly thread: number,
-    readonly parent?: RustPanic
+    readonly thread: number
   ) {
     super(134);
   }

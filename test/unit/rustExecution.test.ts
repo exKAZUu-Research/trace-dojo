@@ -11949,6 +11949,13 @@ test('completed thread results unwind their own fields before aborting an unwind
       /parent panic[\s\S]*result destructor[\s\S]*thread result panicked on drop/
     ),
   });
+  const double = program.replace('println!("field")', 'panic!("field panic")');
+  expect(executeProgram('rust', double)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringMatching(
+      /parent panic[\s\S]*result destructor[\s\S]*field panic[\s\S]*non-unwinding panic/
+    ),
+  });
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
