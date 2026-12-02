@@ -1073,6 +1073,12 @@ function knownEqual(left: Known | undefined, right: Known | undefined): boolean 
       ...[...names].map((name) => knownEqual(knownField(left, name), knownField(right, name))),
     ]);
   }
-  if (left.ctor !== right.ctor || left.fields.size !== right.fields.size) return false;
-  return allKnownMatches([...left.fields].map(([name, value]) => knownEqual(value, right.fields.get(name))));
+  if (left.ctor !== undefined && right.ctor !== undefined && left.ctor !== right.ctor) return false;
+  let equal = left.ctor === right.ctor && left.fields.size === right.fields.size;
+  for (const [name, value] of left.fields) {
+    const fieldEqual = knownEqual(value, right.fields.get(name));
+    if (fieldEqual === false) return false;
+    equal &&= fieldEqual === true;
+  }
+  return equal ? true : undefined;
 }

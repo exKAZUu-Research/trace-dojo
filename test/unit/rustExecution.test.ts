@@ -6453,6 +6453,22 @@ test('panic lints evaluate refutable named patterns when the matched value is kn
   }
 });
 
+test('panic lints visit named aggregate patterns with partially known inputs', () => {
+  const arm = 'VALUE => { let a = [0]; let _n = a[1]; }, _ => {}';
+  const option = 'const VALUE: Option<i32> = Some(1);';
+  for (const [items, input] of [
+    [option, 'Some(1)'],
+    ['const VALUE: [i32; 1] = [1];', '[1]'],
+    ['#[derive(PartialEq, Eq)] struct Point { x: i32 } const VALUE: Point = Point { x: 1 };', '(Point { x: 1 })'],
+  ]) {
+    expect(executeProgram('rust', rustMain(`match ${input} { ${arm} }`, items))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+    });
+  }
+  expect(executeProgram('rust', rustMain(`match None::<i32> { ${arm} }`, option)).kind).toBe('executed');
+});
+
 test('a successful match drops guard locals before the arm pattern bindings', () => {
   const program = rustMain(
     `match Probe("arm") {
