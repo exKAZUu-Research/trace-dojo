@@ -1920,6 +1920,8 @@ export abstract class SemaBase implements SemaApi {
     }
     if (a.kind === 'enum_literal' && (b.kind === 'enum' || b.kind === 'union')) return b;
     if (b.kind === 'enum_literal' && (a.kind === 'enum' || a.kind === 'union')) return a;
+    if (a.kind === 'enum' && b.kind === 'union' && b.tagType === a) return b;
+    if (b.kind === 'enum' && a.kind === 'union' && a.tagType === b) return a;
     if (a.kind === 'pointer' && b.kind === 'pointer') return peerPointers(a, b);
     if (isTupleType(a) && isTupleType(b)) return this.peerTuples(a, b, span);
     if (a.kind === 'noreturn') return b;
