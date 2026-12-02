@@ -11557,6 +11557,19 @@ test('Rust filesystem operations reject embedded NULs in input paths', () => {
   });
 });
 
+test('read-only Rust directory handles report the error on direct and buffered reads', () => {
+  const program = rustMain(
+    `let mut file = File::open(".").unwrap();
+     let mut buf = [0u8; 1];
+     let direct = file.read(&mut buf).unwrap_err();
+     let other = OpenOptions::new().read(true).open(".").unwrap();
+     let buffered = BufReader::new(other).lines().next().unwrap().unwrap_err();
+     println!("{:?} {:?}", direct.kind(), buffered.kind());`,
+    'use std::fs::{File, OpenOptions}; use std::io::{Read, BufRead, BufReader};'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'IsADirectory IsADirectory\n' });
+});
+
 test('Rust filesystem queries distinguish an empty pathname from the root', () => {
   const program = rustMain(
     `let empty = Path::new("");

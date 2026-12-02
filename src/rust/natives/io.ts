@@ -159,16 +159,17 @@ function attempt(ctx: NativeContext, run: () => Value): Value {
   try {
     return ok(ctx, run());
   } catch (error) {
-    if (error instanceof InvalidUtf8) return invalidData(ctx);
-    if (error instanceof InvalidInput) {
-      return err(
-        ctx,
-        ioError(ctx, { kind: 'InvalidInput', message: error.message, staticMessage: error.staticMessage })
-      );
-    }
-    if (!(error instanceof FileSystemError)) throw error;
-    return err(ctx, ioError(ctx, { code: error.code, kind: OS_ERRORS[error.code][2] }));
+    return readOrFileError(ctx, error);
   }
+}
+
+function readOrFileError(ctx: NativeContext, error: unknown): Value {
+  if (error instanceof InvalidUtf8) return invalidData(ctx);
+  if (error instanceof InvalidInput) {
+    return err(ctx, ioError(ctx, { kind: 'InvalidInput', message: error.message, staticMessage: error.staticMessage }));
+  }
+  if (!(error instanceof FileSystemError)) throw error;
+  return err(ctx, ioError(ctx, { code: error.code, kind: OS_ERRORS[error.code][2] }));
 }
 
 function pathOf(value: Value): string {
@@ -245,8 +246,7 @@ function linesOf(ctx: NativeContext, source: Value): IterValue {
     try {
       line = readText(ctx, reader, true);
     } catch (error) {
-      if (error instanceof InvalidUtf8) return invalidData(ctx);
-      throw error;
+      return readOrFileError(ctx, error);
     }
     if (line === '') return DONE;
     const content = line.endsWith('\r\n') ? line.slice(0, -2) : line.endsWith('\n') ? line.slice(0, -1) : line;
@@ -342,7 +342,15 @@ function readLineInto(ctx: NativeContext, reader: InputReader, buf: Value): Valu
 function openInput(ctx: NativeContext, path: string): InputReader {
   const { files } = ctx.runtime.io;
   if (files.resolveStreamPath(path) === 'stdin') return ctx.runtime.io.stdin.reader;
-  const read = files.openForReadingBytes(path);
+  let read: ReturnType<typeof files.openForReadingBytes>;
+  try {
+    read = files.openForReadingBytes(path);
+  } catch (error) {
+    if (!(error instanceof FileSystemError) || error.code !== 'EISDIR') throw error;
+    return () => {
+      throw error;
+    };
+  }
   let position = 0;
   return (count, delimiter) => {
     const bytes = read(position, count, delimiter);
