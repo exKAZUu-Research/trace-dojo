@@ -4,7 +4,7 @@ import { BuiltinCompiler } from './builtins';
 import { constantText } from './constantText';
 import { bitSizeOf } from './layout';
 import { isPublicStdDeclaration, isPublicStdField, leftOutStdField, publicStdDeclarations } from './library/native';
-import { known, NATIVE_FN_TYPE, runtime, staticResultOf, type TExpr } from './semaBase';
+import { isType, known, NATIVE_FN_TYPE, runtime, staticResultOf, type TExpr } from './semaBase';
 import {
   BOOL,
   ENUM_LITERAL,
@@ -348,7 +348,8 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
     this.builtinArity(expression, 1);
     const operand = this.compileComptimeOperand(args[0], sliceOf(TYPE, true));
     if (operand.type.kind === 'noreturn') return operand;
-    const types = this.comptimeElements(operand) as Type[];
+    const types = this.comptimeElements(operand);
+    if (!types.every((type) => isType(type))) return this.error(args[0], 'undefined の型は使えません。');
     return known(
       TYPE,
       this.tupleType(types.map((type, index) => ({ name: String(index), type, hasDefault: false }))),
