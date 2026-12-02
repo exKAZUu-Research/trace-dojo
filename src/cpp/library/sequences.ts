@@ -857,7 +857,7 @@ function listMethods(
   method: ListMethod,
   editor: SequenceEditor
 ): void {
-  const less = lessThan(element);
+  const less = lessOperator(element);
   const equal = equalTo(element);
   for (const isConst of [false, true]) {
     const iterator = cls.memberTypes.get(isConst ? 'const_iterator' : 'iterator') as Type;
@@ -874,15 +874,12 @@ function listMethods(
     frame.runtime.spend(self.length);
     self.reorder((items) => items.toReversed());
   });
+  // A program's operator< may observe the list, so sorting with it shows each splice, as `sort(comp)` does.
+  const plain = unqualified(element);
+  const sortsInPlace = plain.kind === 'class' && !plain.cls.library;
   method('sort', [], VOID, (self, _args, frame) => {
     if (!less) throw new CppRuntimeError('custom', `${typeName(element)} の値は < で比べられません。`);
-    frame.runtime.spend(self.length);
-    self.reorder((items) =>
-      items.toSorted((a, b) => {
-        frame.runtime.spend();
-        return less(a.value, b.value, frame);
-      })
-    );
+    (sortsInPlace ? listSortInPlace : listSort)(frame, self, (a, b) => less(a.read(), b.read(), frame));
   });
   const unique = (self: SequenceValue, frame: Frame, same: (a: Ptr, b: Ptr) => boolean): bigint =>
     removeListRuns(frame, self, editor, 1, (first, candidate) => same(self.location(first), self.location(candidate)));
