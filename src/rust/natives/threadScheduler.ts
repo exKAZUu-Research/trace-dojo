@@ -104,17 +104,19 @@ export class Scheduler {
     this.pending.delete(thread.id);
     if (this.pending.size === 0) this.nextPendingId = this.nextId;
     thread.state = 'running';
+    const caller = this.running.at(-1) ?? 1;
     this.running.push(thread.id);
-    const parentUnwinding = ctx.runtime.unwinding;
-    ctx.runtime.unwinding = undefined;
     try {
-      thread.complete('done', task.run());
-    } catch (error) {
-      if (!isProgramPanic(error)) throw error;
-      thread.complete('panicked', error.message);
-      ctx.runtime.write('stderr', this.panicText(error, thread.id));
+      ctx.runtime.withUnwindBoundary(() => {
+        try {
+          thread.complete('done', task.run());
+        } catch (error) {
+          if (!isProgramPanic(error)) throw error;
+          thread.complete('panicked', error.message);
+          ctx.runtime.write('stderr', this.panicText(error, thread.id));
+        }
+      }, caller);
     } finally {
-      ctx.runtime.unwinding = parentUnwinding;
       this.running.pop();
     }
   }

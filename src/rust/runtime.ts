@@ -382,6 +382,19 @@ export class Runtime implements TracedRuntime<Frame> {
   /** Whether a terminal error or process exit has stopped execution of learner code. */
   exiting = false;
 
+  withUnwindBoundary(run: () => void, caller = this.scheduler?.running.at(-1) ?? 1): void {
+    const parent = this.unwinding;
+    this.unwinding = undefined;
+    try {
+      run();
+    } catch (error) {
+      if (parent && error instanceof ProcessExit) error.precedingPanics.push({ panic: parent, thread: caller });
+      throw error;
+    } finally {
+      this.unwinding = parent;
+    }
+  }
+
   noteLeaving(error: unknown): void {
     if (isProgramPanic(error)) {
       if (this.unwinding && this.unwinding !== error) {

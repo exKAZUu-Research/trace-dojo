@@ -1,15 +1,6 @@
 import { isPseudo, normalize } from './infer';
 import type { Program } from './items';
-import {
-  dropEach,
-  type Frame,
-  isProgramPanic,
-  MOVED,
-  ProcessExit,
-  type Runtime,
-  ThreadResultAbort,
-  UNASSIGNED,
-} from './runtime';
+import { dropEach, type Frame, isProgramPanic, MOVED, type Runtime, ThreadResultAbort, UNASSIGNED } from './runtime';
 import { concreteType } from './runtimeTypes';
 import { type AdtDef, type FnDef, type ImplDef, shallow, substitute, type Type, type TypeParam } from './types';
 import {
@@ -358,21 +349,16 @@ export class Dropper {
 
   private dropThreadResult(result: Value, type: Type): void {
     const runtime = this.runtime();
-    const parent = runtime.unwinding;
-    runtime.unwinding = undefined;
-    try {
-      this.drop(result, type);
-    } catch (error) {
-      const thread = runtime.scheduler?.running.at(-1) ?? 1;
-      const abort = isProgramPanic(error) ? new ThreadResultAbort(error, thread) : error;
-      if (abort instanceof ProcessExit) {
-        if (parent) abort.precedingPanics.push({ panic: parent, thread });
+    runtime.withUnwindBoundary(() => {
+      try {
+        this.drop(result, type);
+      } catch (error) {
+        if (!isProgramPanic(error)) throw error;
+        const abort = new ThreadResultAbort(error, runtime.scheduler?.running.at(-1) ?? 1);
         runtime.noteLeaving(abort);
+        throw abort;
       }
-      throw abort;
-    } finally {
-      runtime.unwinding = parent;
-    }
+    });
   }
 
   private implFor(t: Type & { kind: 'adt' }): ImplDef | undefined {

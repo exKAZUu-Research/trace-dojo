@@ -11958,6 +11958,23 @@ test('completed thread results unwind their own fields before aborting an unwind
   });
 });
 
+test('a pending scoped worker retains the panic that started scope cleanup', () => {
+  const program = rustMain(
+    `std::thread::scope(|scope| {
+         let (_sender, receiver) = std::sync::mpsc::channel::<()>();
+         scope.spawn(move || { assert!(receiver.recv().is_err()); Bomb });
+         panic!("parent panic");
+     });`,
+    'struct Bomb; impl Drop for Bomb { fn drop(&mut self) { panic!("result destructor"); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringMatching(
+      /thread 'main'.*\nparent panic[\s\S]*thread '<unnamed>'.*\nresult destructor[\s\S]*thread result panicked on drop/
+    ),
+  });
+});
+
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
 test('closures kept in collections, fields a move closure owns, and loop-body temporaries go where rustc drops them', () => {
   const program = `use std::cell::RefCell;
