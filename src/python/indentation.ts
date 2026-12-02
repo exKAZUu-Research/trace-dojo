@@ -104,6 +104,7 @@ export interface LogicalLine {
   /** Whether the line has a colon outside brackets and strings. */
   hasColon: boolean;
   misplacedClause?: SourceDiagnostic;
+  unclosedDelimiterRow?: number;
   /** Whether the line is a decorator, which the next line must follow at the same indentation. */
   isDecorator: boolean;
 }
@@ -216,6 +217,7 @@ class NestingLimitError extends Error {
 }
 
 interface LineTokens {
+  unclosedDelimiterRow?: number;
   lastToken: string;
   end: number;
   endRow: number;
@@ -286,12 +288,12 @@ class Scanner {
   readLogicalLine(): LineTokens {
     this.bracketLevel = 0;
     const tokens: LineTokens = { lastToken: '', end: this.index, endRow: this.row, hasColon: false };
-    let depth = 0;
+    const delimiterRows: number[] = [];
     while (!this.done) {
       const ch = this.peek() as string;
       if (ch === '\n') {
         this.advance();
-        if (depth === 0) break;
+        if (delimiterRows.length === 0) break;
         continue;
       }
       if (this.skipTrivia(ch)) continue;
@@ -299,20 +301,21 @@ class Scanner {
         tokens.lastToken = 'string';
       } else {
         if ('([{'.includes(ch)) {
-          depth++;
+          delimiterRows.push(this.row);
           this.openBracket();
         }
         if (')]}'.includes(ch)) {
-          depth = Math.max(0, depth - 1);
+          delimiterRows.pop();
           this.bracketLevel = Math.max(0, this.bracketLevel - 1);
         }
-        if (ch === ':' && depth === 0 && this.peek(1) !== '=') tokens.hasColon = true;
+        if (ch === ':' && delimiterRows.length === 0 && this.peek(1) !== '=') tokens.hasColon = true;
         this.index++;
         tokens.lastToken = ch;
       }
       tokens.end = this.index;
       tokens.endRow = this.row;
     }
+    tokens.unclosedDelimiterRow = delimiterRows.at(-1);
     return tokens;
   }
 

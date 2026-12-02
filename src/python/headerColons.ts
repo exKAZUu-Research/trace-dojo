@@ -38,6 +38,10 @@ function completedPrefixErrors(
   const last = before.at(-1);
   if (!last) return undefined;
   if (!indentationError && (pendingTries.length === 0 || last.opensBlock)) return undefined;
+  if (!indentationError && last.unclosedDelimiterRow !== undefined) {
+    const earlier = syntaxErrorsOf(codeBefore(source, lines, before.slice(0, -1)));
+    return earlier.length > 0 ? earlier : [{ row: last.unclosedDelimiterRow, message: '括弧が閉じていません。' }];
+  }
   const errors = syntaxErrorsOf(codeBefore(source, lines, before));
   // An error found only in the completion is one of the last line.
   for (const error of errors) error.row = Math.min(error.row, last.endRow);
