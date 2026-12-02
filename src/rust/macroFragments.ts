@@ -46,8 +46,7 @@ function matchesSingleToken(part: Part | string, token: Token): boolean {
 }
 
 function startsSimpleFragment(fragment: string | undefined, token: Token): boolean {
-  if (fragment === 'tt') return true;
-  if (token.at?.fragment) return fragment === 'literal' && token.at.fragment.kind === 'literal';
+  if (token.at?.fragment) return takesForwardedWhole(fragment, token.at.fragment.kind);
   if (fragment === 'literal') return literalStart(token);
   const matches = SINGLE_TOKEN_FRAGMENTS[fragment ?? ''];
   return matches?.(token) === true;
@@ -129,12 +128,15 @@ function matchForwarded(
 ): number | undefined {
   const opaque = tokens[start]?.at?.fragment;
   if (!opaque) return;
-  if (fragment === 'tt' || (fragment === opaque.kind && ['literal', 'block', 'item', 'vis'].includes(fragment)))
-    return forwardedEnd(tokens, start, budget);
+  if (takesForwardedWhole(fragment, opaque.kind)) return forwardedEnd(tokens, start, budget);
   if (fragment === 'ident' || fragment === 'lifetime') return -1;
   if (acceptsForwarded(fragment, opaque.kind)) return;
   if (!mayReinterpret(fragment, opaque.kind, tokens[start], budget)) return -1;
   throw new MacroError('異なる種類として受け取り直すマクロの構文片は、この採点環境では使えません。');
+}
+
+function takesForwardedWhole(fragment: string | undefined, original: string): boolean {
+  return fragment === 'tt' || (fragment === original && ['literal', 'block', 'item', 'vis'].includes(original));
 }
 
 function acceptsForwarded(fragment: string, original: string): boolean {

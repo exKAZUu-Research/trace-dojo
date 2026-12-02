@@ -9761,6 +9761,18 @@ test('literal fragment ambiguity is detected for direct and forwarded macro argu
   }
 });
 
+test('a forwarded block competes with a token tree in an optional repetition', () => {
+  const program = rustMain(
+    'let _ = forward!({ 1 });',
+    `macro_rules! choose { ($($a:block)? $b:tt) => { 1 }; ($($fallback:tt)*) => { 2 }; }
+     macro_rules! forward { ($b:block) => { choose!($b) }; }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('曖昧') })],
+  });
+});
+
 test('matching a forwarded Rust macro fragment preserves its captured syntax', () => {
   const program = `macro_rules! number { (3) => { 0 }; ($n:literal) => { $n }; }
 macro_rules! relay { ($n:literal) => { number!($n) }; }
