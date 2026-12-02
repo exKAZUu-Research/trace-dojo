@@ -6254,6 +6254,18 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'Index(value=2)\n' });
 });
 
+test('resolves a custom OptIn annotation before checking its arguments', () => {
+  const source = `package example
+annotation class OptIn(val reason: String)
+
+@OptIn("demo")
+fun answer() = 42
+
+@example.OptIn(reason = "demo")
+fun main() { println(answer()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+});
+
 test.each([
   '@OptIn(MissingMarker::class) fun main() {}',
   '@OptIn(123) fun main() {}',

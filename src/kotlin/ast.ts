@@ -32,8 +32,6 @@ export interface Annotation {
   useSiteTarget: string | undefined;
   /** The arguments, or `undefined` when the annotation has no parentheses. */
   args: Argument[] | undefined;
-  /** The classes `@OptIn` names, which must be opt-in markers. */
-  markers?: { row: number; path: string[] }[];
 }
 
 export const VISIBILITY_KEYWORDS = ['private', 'protected', 'internal', 'public'] as const;
