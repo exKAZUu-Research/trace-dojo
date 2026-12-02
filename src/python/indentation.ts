@@ -39,6 +39,11 @@ export function findIndentationError(
   }
   if (limitError) return { diagnostic: limitError, lineIndex: Math.max(0, lines.length - 1) };
   // At the end of the input, CPython reports the last line.
+  if (previous?.isDecorator)
+    return {
+      diagnostic: { row: lastRow(source), message: 'デコレータの後には関数かクラスの定義が必要です。' },
+      lineIndex: lines.length,
+    };
   if (!previous?.opensBlock) return undefined;
   return { diagnostic: { row: lastRow(source), message: expectedBlock(previous) }, lineIndex: lines.length };
 }
