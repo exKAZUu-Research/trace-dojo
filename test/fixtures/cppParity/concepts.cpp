@@ -33,6 +33,9 @@ char sizeKind(const T& t) {
   else
     return 'N';
 }
+template <class T, class U = int> concept SameAsDefault = std::same_as<T, U>;
+struct NonConstEq { int v; bool operator==(NonConstEq& o) { return v == o.v; } };
+struct ExplicitCopy { ExplicitCopy() {} explicit ExplicitCopy(const ExplicitCopy&) {} };
 int main() {
   std::cout << half(7) << " " << half(7.0) << "\n";
   std::cout << kind('a') << " " << kind(1.0) << "\n";
@@ -54,4 +57,6 @@ int main() {
   std::cout << std::invocable<int, int> << std::predicate<int, int> << "\n";
   std::cout << width(2) << " " << width('x') << "\n";
   std::cout << Movable<std::string> << "\n";
+  std::cout << SameAsDefault<int> << SameAsDefault<long> << std::equality_comparable<NonConstEq>
+            << std::copy_constructible<ExplicitCopy> << std::convertible_to<ExplicitCopy&, ExplicitCopy> << "\n";
 }

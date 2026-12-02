@@ -5,6 +5,7 @@
 auto twice(auto x) { return x + x; }
 void show(const auto& v) { for (const auto& x : v) std::cout << x << ' '; std::cout << '\n'; }
 struct Noisy { int v = 7; Noisy() {} Noisy(const Noisy& o) : v(o.v) { std::cout << "copy "; } };
+struct Limits { static constexpr int v = 7; };
 struct Printer { void print(auto x) const { std::cout << "<" << x << ">"; } };
 int main() {
   auto add = [](auto a, auto b) { return a + b; };
@@ -46,4 +47,15 @@ int main() {
     return made.size();
   };
   std::cout << makesVector(0) << "\n";
+  {
+    Noisy v;
+    auto qualified = [=](auto y) { return Limits::v + y; };
+    std::cout << qualified(1) << " " << v.v << "\n";
+  }
+  auto throwing = []() noexcept(false) { throw 5; };
+  try {
+    throwing();
+  } catch (int e) {
+    std::cout << "caught " << e << "\n";
+  }
 }

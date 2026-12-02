@@ -60,3 +60,12 @@ ticket 3
 ticket gone 3
 1110
 1
+move fragile 1
+move fragile -1
+dtor fragile 1
+dtor fragile -1
+dtor fragile 1
+caught -1
+ctor suspended
+transferred
+caught 2
