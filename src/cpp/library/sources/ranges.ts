@@ -149,6 +149,8 @@ public:
   constexpr ref_view(R& range) : __range(std::addressof(range)) {}
   constexpr auto begin() const { return ranges::begin(*__range); }
   constexpr auto end() const { return ranges::end(*__range); }
+  template <class S = R>
+    requires sized_range<S>
   constexpr auto size() const { return ranges::size(*__range); }
   constexpr R& base() const { return *__range; }
 };
@@ -162,6 +164,8 @@ public:
   constexpr auto end() { return ranges::end(__range); }
   constexpr auto begin() const { return ranges::begin(__range); }
   constexpr auto end() const { return ranges::end(__range); }
+  template <class S = R>
+    requires sized_range<const S>
   constexpr auto size() const { return ranges::size(__range); }
 };
 
@@ -349,6 +353,8 @@ public:
     if constexpr (is_same_v<iterator_t<V>, sentinel_t<V>>) return iterator(*this, __base.end());
     else return sentinel{__base.end()};
   }
+  template <class S = V>
+    requires sized_range<S>
   constexpr auto size() { return ranges::size(__base); }
 };
 
@@ -398,6 +404,8 @@ public:
     if constexpr (__uses_base_iterators) return __base.begin() + static_cast<long>(size());
     else return iterator(__base.begin(), __base.end(), 0);
   }
+  template <class S = V>
+    requires sized_range<S>
   constexpr auto size() {
     long whole = static_cast<long>(ranges::size(__base));
     return static_cast<unsigned long>(whole < __count ? whole : __count);
@@ -417,6 +425,8 @@ public:
     return it;
   }
   constexpr auto end() { return __base.end(); }
+  template <class S = V>
+    requires sized_range<S>
   constexpr auto size() {
     long whole = static_cast<long>(ranges::size(__base));
     return static_cast<unsigned long>(whole < __count ? 0 : whole - __count);
@@ -488,6 +498,8 @@ public:
   constexpr reverse_view(V base) : __base(std::move(base)) {}
   constexpr auto begin() { return std::make_reverse_iterator(__base.end()); }
   constexpr auto end() { return std::make_reverse_iterator(__base.begin()); }
+  template <class S = V>
+    requires sized_range<S>
   constexpr auto size() { return ranges::size(__base); }
 };
 
@@ -524,6 +536,8 @@ public:
   constexpr elements_view(V base) : __base(std::move(base)) {}
   constexpr iterator begin() { return iterator(__base.begin()); }
   constexpr iterator end() { return iterator(__base.end()); }
+  template <class S = V>
+    requires sized_range<S>
   constexpr auto size() { return ranges::size(__base); }
 };
 

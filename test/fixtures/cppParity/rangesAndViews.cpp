@@ -137,4 +137,8 @@ int main() {
   std::cout << std::ranges::distance(conceptVector | std::views::filter([](int v) { return v > 1; }))
             << std::ranges::distance(std::views::iota(1, 5)) << std::ranges::size(std::views::iota(1, 5))
             << std::ranges::empty(conceptVector | std::views::take(0)) << "\n";
+  for (auto x : std::views::iota(1) | std::views::transform([](int x) { return x * x; }) | std::views::take(3))
+    std::cout << x;
+  for (auto x : std::views::iota(1) | std::views::drop(2) | std::views::take(2)) std::cout << x;
+  std::cout << "\n";
 }
