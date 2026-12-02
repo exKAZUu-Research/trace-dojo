@@ -1,6 +1,4 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { CompiledProgram } from './compiler';
 import { stringOf } from './format';
@@ -10,19 +8,10 @@ import { Frame, type FunctionInfo, KotlinThrow, ProgramExit, Runtime } from './r
 import { KObject, startRunIdentities, type Value } from './values';
 
 export function executeKotlinProgram(source: string, input?: ProgramInput): ProgramExecution {
-  let compiled: CompiledProgram;
-  try {
-    compiled = compileKotlinSource(source, input?.kotlinSources);
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    throw error;
-  }
-  try {
-    return { kind: 'executed', ...runProgram(new Runtime(libraryExceptions(), input), compiled) };
-  } catch (error) {
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => compileKotlinSource(source, input?.kotlinSources),
+    (compiled) => runProgram(new Runtime(libraryExceptions(), input), compiled)
+  );
 }
 
 const ROOT_INFO: FunctionInfo = {
@@ -80,7 +69,7 @@ export function runProgram(
   } catch (error) {
     uncaughtException = describeUncaught(root, error);
   }
-  return { finalBoard: runtime.world.boardText(), finalTurtles, uncaughtException, ...runtime.io.output() };
+  return programRunOf(runtime, uncaughtException, finalTurtles);
 }
 
 function describeUncaught(root: Frame, error: unknown): string | undefined {

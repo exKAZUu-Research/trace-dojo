@@ -1,6 +1,4 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import { buildProgram, type BuiltProgram } from './build';
 import { DEFAULT_SPEC } from './fmt';
@@ -20,14 +18,10 @@ import { resolve, shallow, type Type } from './types';
 import { EnumValue, type Value } from './values';
 
 export function executeRustProgram(source: string, input?: ProgramInput): ProgramExecution {
-  try {
-    const built = buildProgram(source);
-    return { kind: 'executed', ...runProgram(new Runtime(input), built, false) };
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => buildProgram(source),
+    (built) => runProgram(new Runtime(input), built, false)
+  );
 }
 
 /** The commit of Rust 1.99.1, which the paths of its standard library's sources in panic messages name. */
@@ -76,12 +70,7 @@ export function runProgram(
     interp.restoreOperations();
   }
   runtime.finishOutput();
-  return {
-    finalBoard: runtime.world.boardText(),
-    finalTurtles: runtime.world.turtleTraces(),
-    uncaughtException,
-    ...runtime.io.output(),
-  };
+  return programRunOf(runtime, uncaughtException);
 }
 
 function describeMainResult(interp: Interpreter, result: Value, type: Type): string | undefined {
