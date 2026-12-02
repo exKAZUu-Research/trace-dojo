@@ -3,8 +3,7 @@ import { TYPE_TRAITS } from './typeTraits';
 
 /**
  * `std::forward_list`, which keeps its elements in a `std::list` so that its iterators are the list's, which the
- * library's algorithms take. Its `before_begin()` is the list's `end()`, which `insert_after` and the other members
- * that take the position before an element treat as the position before the first one.
+ * library's algorithms take, and its `before_begin()` is the list's position before its first element.
  */
 export const FORWARD_LIST: LibrarySource = {
   names: ['forward_list'],
@@ -17,12 +16,10 @@ class forward_list {
   using __list_iterator = typename std::list<T>::iterator;
   using __list_const_iterator = typename std::list<T>::const_iterator;
 
-  __list_iterator __after(__list_const_iterator position) {
-    if (position == __items.cend()) return __items.begin();
-    auto it = __items.begin();
-    std::advance(it, std::distance(__items.cbegin(), position) + 1);
-    return it;
+  __list_iterator __mutable(__list_const_iterator position) {
+    return position == __items.__before_begin() ? __items.__before_begin() : __items.erase(position, position);
   }
+  __list_iterator __after(__list_const_iterator position) { return std::next(__mutable(position)); }
 
 public:
   using value_type = T;
@@ -64,9 +61,9 @@ public:
 
   T& front() { return __items.front(); }
   const T& front() const { return __items.front(); }
-  iterator before_begin() noexcept { return __items.end(); }
-  const_iterator before_begin() const noexcept { return __items.cend(); }
-  const_iterator cbefore_begin() const noexcept { return __items.cend(); }
+  iterator before_begin() noexcept { return __items.__before_begin(); }
+  const_iterator before_begin() const noexcept { return __items.__before_begin(); }
+  const_iterator cbefore_begin() const noexcept { return __items.__before_begin(); }
   iterator begin() noexcept { return __items.begin(); }
   const_iterator begin() const noexcept { return __items.cbegin(); }
   const_iterator cbegin() const noexcept { return __items.cbegin(); }
@@ -96,19 +93,19 @@ public:
   }
   iterator insert_after(const_iterator position, unsigned long count, const T& value) {
     iterator first = __after(position);
-    if (count == 0) return first == __items.begin() && position == __items.cend() ? __items.end() : std::prev(first);
+    if (count == 0) return __mutable(position);
     return std::next(__items.insert(first, count, value), static_cast<long>(count) - 1);
   }
   iterator insert_after(const_iterator position, std::initializer_list<T> values) {
     iterator first = __after(position);
-    if (values.size() == 0) return position == __items.cend() ? __items.end() : std::prev(first);
+    if (values.size() == 0) return __mutable(position);
     return std::next(__items.insert(first, values.begin(), values.end()), static_cast<long>(values.size()) - 1);
   }
   template <class It>
     requires(!is_integral_v<It>)
   iterator insert_after(const_iterator position, It first, It last) {
     iterator at = __after(position);
-    iterator inserted = position == __items.cend() ? __items.end() : std::prev(at);
+    iterator inserted = __mutable(position);
     for (; first != last; ++first) inserted = __items.insert(at, *first);
     return inserted;
   }

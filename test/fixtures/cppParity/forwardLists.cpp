@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <forward_list>
 #include <iostream>
+#include <iterator>
 #include <numeric>
 #include <string>
 struct Valued {
@@ -55,4 +56,12 @@ int main() {
   std::cout << " ";
   for (int x : b) std::cout << x;
   std::cout << " " << *last << "\n";
+  std::forward_list<int> odd{1, 2, 3, 4, 5};
+  for (auto prev = odd.before_begin(); std::next(prev) != odd.end();) {
+    if (*std::next(prev) % 2 == 0) odd.erase_after(prev);
+    else ++prev;
+  }
+  auto kept = odd.insert_after(odd.before_begin(), 0, 9);
+  for (int x : odd) std::cout << x;
+  std::cout << " " << (kept == odd.before_begin()) << *std::next(odd.cbefore_begin()) << "\n";
 }

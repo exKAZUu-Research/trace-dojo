@@ -19,6 +19,9 @@ import {
 /** The value of a variable or an element that the program has not written yet. */
 export const UNINIT = Symbol('uninitialized');
 
+/** The index of the iterator `std::forward_list::before_begin()` gives on its `std::list`, from which `++` reaches the first element. */
+export const BEFORE_BEGIN = -1;
+
 export class PartialScalar {
   constructor(
     readonly bits: bigint,
@@ -606,7 +609,7 @@ export class Ptr {
     const { store, index } = this;
     if (!store) return;
     store.checkAlive();
-    if (index < 0 || index > store.iteratorLength) throw new CppRuntimeError('invalidIterator');
+    if (index < BEFORE_BEGIN || index > store.iteratorLength) throw new CppRuntimeError('invalidIterator');
   }
 
   sharesRange(other: Ptr): boolean {

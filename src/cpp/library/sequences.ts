@@ -34,7 +34,7 @@ import {
   VOID,
   withConst,
 } from '../types';
-import { ArrayStore, CObject, endLifetime, holdValues, NULL_PTR, type Ptr, type Value } from '../values';
+import { ArrayStore, BEFORE_BEGIN, CObject, endLifetime, holdValues, NULL_PTR, Ptr, type Value } from '../values';
 import { bitReferences } from './bitReference';
 import { sequenceAddress, SequenceValue } from './containerValues';
 import {
@@ -859,6 +859,10 @@ function listMethods(
 ): void {
   const less = lessThan(element);
   const equal = equalTo(element);
+  for (const isConst of [false, true]) {
+    const iterator = cls.memberTypes.get(isConst ? 'const_iterator' : 'iterator') as Type;
+    method('__before_begin', [], iterator, (self) => new Ptr(self, BEFORE_BEGIN), { isConst });
+  }
   // `checkElementRequirement` stops a call of these members for elements without == or <.
   method('remove', [constRef(element)], SIZE_T, (self, [value], frame) => {
     if (!equal) throw new CppRuntimeError('custom', `${typeName(element)} の値は == で比べられません。`);
