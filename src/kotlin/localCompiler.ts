@@ -43,7 +43,7 @@ import {
   substitute,
   type Substitution,
 } from './types';
-import { type KObject, UNIT, type Value } from './values';
+import { type CallableReference, KObject, UNIT, type Value } from './values';
 
 /** What is written before `::`, as the compiler reads it. */
 type ReferenceTarget = { kind: 'free' } | { kind: 'unbound'; type: KType } | { kind: 'bound'; receiver: Compiled };
@@ -51,6 +51,7 @@ type ReferenceTarget = { kind: 'free' } | { kind: 'unbound'; type: KType } | { k
 /** The signature of what a reference names, which gives the reference its type without an expected one. */
 interface ReferencedSignature {
   kind: 'function' | 'property';
+  symbol: FunctionSymbol | PropertySymbol;
   params: KType[];
   returnType: KType;
   isMutable: boolean;
@@ -77,20 +78,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const referenceScope = new Scope(scope, context);
     const target = this.referenceTarget(referenceScope, context, expression);
     const expectedFunction = this.expectedFunctionType(expected);
-    if (expectedFunction) {
-      const fitted = this.fitReferenceParameters(target, expectedFunction);
-      const isProperty = !this.namesFunction(referenceScope, target, name, row);
-      // A property's reference takes only the receiver it is unbound from, as `String::length` is `(String) -> Int`.
-      if (isProperty && fitted.params.length !== (target.kind === 'unbound' ? 1 : 0)) {
-        const actual = this.compileReference(scope, context, expression, undefined).type;
-        return this.error(row, typeMismatchMessage(expected as KType, actual));
-      }
-      const lambda = referenceLambda(target, name, fitted.params.length, row, isProperty);
-      return this.withBoundReceiver(
-        target,
-        this.compileLambda(referenceScope, context, lambda, fitted, false, false, true)
-      );
-    }
+    if (expectedFunction && this.namesFunction(referenceScope, target, name, row))
+      return this.compileTypedFunctionReference(referenceScope, context, target, expression, expectedFunction);
     const signature = this.referencedSignature(referenceScope, target, name, row);
     const params = target.kind === 'unbound' ? [target.type, ...signature.params] : signature.params;
     const getter = this.compileLambda(
@@ -103,16 +92,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       true
     );
     if (signature.kind === 'function') {
-      return this.withBoundReceiver(
+      return this.withReferenceIdentity(
+        referenceScope,
+        context,
         target,
-        this.referenceObject(
-          `FunctionReference${params.length}`,
-          `KFunction${params.length}`,
-          [...params, signature.returnType],
-          [getter],
-          name,
-          row
-        )
+        this.functionReferenceObject(getter, params, signature.returnType, name, row),
+        signature.symbol
       );
     }
     const receiverTypes = target.kind === 'unbound' ? [target.type] : [];
@@ -136,7 +121,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const arity = receiverTypes.length;
     const kind = `${signature.isMutable ? 'Mutable' : ''}PropertyReference${arity}`;
     const typeName = `K${signature.isMutable ? 'Mutable' : ''}Property${arity}`;
-    return this.withBoundReceiver(
+    return this.withReferenceIdentity(
+      referenceScope,
+      context,
       target,
       this.referenceObject(
         kind,
@@ -145,8 +132,36 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         setter ? [getter, setter] : [getter],
         name,
         row
-      )
+      ),
+      signature.symbol
     );
+  }
+
+  private compileTypedFunctionReference(
+    scope: Scope,
+    context: FunctionContext,
+    target: ReferenceTarget,
+    { name, row }: Extract<Expression, { kind: 'reference' }>,
+    expected: FunctionType
+  ): Compiled {
+    const fitted = this.fitReferenceParameters(target, expected);
+    const lambda = referenceLambda(target, name, fitted.params.length, row, false);
+    const getter = this.compileLambda(scope, context, lambda, fitted, false, false, true);
+    const { calledFunction: declaration, ...callable } = getter;
+    if (!declaration) return this.withReferenceIdentity(scope, context, target, callable);
+    const arity = fitted.params.length - Number(target.kind === 'unbound');
+    const coercesToUnit =
+      isNonNullClass(fitted.returnType, this.core.unit) &&
+      (declaration.isConstructor || !isNonNullClass(declaration.returnType, this.core.unit));
+    const adapted =
+      coercesToUnit || arity !== declaration.params.length || declaration.params.some((param) => param.isVararg);
+    const adaptation = adapted ? arity * 2 + Number(coercesToUnit) : undefined;
+    const type = callable.type as FunctionType;
+    const reference =
+      !adapted && type.params.length < this.core.functionInterfaces.length
+        ? { ...this.functionReferenceObject(callable, type.params, type.returnType, name, row), type }
+        : callable;
+    return this.withReferenceIdentity(scope, context, target, reference, declaration, adaptation);
   }
 
   /** A reference's expected type as a function type: a function type, or a `FunctionN` interface. */
@@ -244,10 +259,16 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     this.flow.assigned.add(variable);
     const { write } = this.variableAccess(context, variable);
     // The variable holds the receiver as its type holds values, as an Int's raw number, which reads of it expect.
-    const value = coerce(compiled, reprOf(this.core, compiled.type));
+    const repr = reprOf(this.core, compiled.type);
+    const value = coerce(compiled, repr);
+    const store: Eval = (frame) => {
+      const receiver = value(frame);
+      write(frame, receiver);
+      return receiver;
+    };
     return {
       kind: 'bound',
-      receiver: { ...compiled, eval: (frame) => (write(frame, value(frame)), undefined) },
+      receiver: { ...compiled, repr: 'ref', eval: convertRepr(store, repr, 'ref') },
     };
   }
 
@@ -256,18 +277,66 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return { kind: 'class', cls, args: cls.typeParameters.map(() => ({ variance: 'star' })), nullable: false };
   }
 
-  /** Evaluates a bound reference's receiver once, when the reference is created, before the reference itself. */
-  private withBoundReceiver(target: ReferenceTarget, reference: Compiled): Compiled {
-    if (target.kind !== 'bound') return reference;
-    const store = target.receiver.eval;
+  // code-gauge-allow functionParameterCount -- binding and adaptation are determined by the selected reference.
+  private withReferenceIdentity(
+    scope: Scope,
+    context: FunctionContext,
+    target: ReferenceTarget,
+    reference: Compiled,
+    declaration?: CallableReference['declaration'],
+    adaptation?: number
+  ): Compiled {
+    const memberOwner = declaration?.owner;
+    const constructor = declaration?.kind === 'function' && declaration.isConstructor;
+    const implicit =
+      target.kind === 'free' && memberOwner && !constructor
+        ? this.implicitReferenceReceiver(scope, memberOwner)
+        : undefined;
+    const captured =
+      target.kind === 'bound'
+        ? target.receiver.eval
+        : implicit
+          ? convertRepr(this.receiverAccess(context, implicit), reprOf(this.core, implicit.type), 'ref')
+          : target.kind === 'free' && memberOwner?.isObject && !constructor
+            ? this.objectInstance(memberOwner)
+            : undefined;
+    if (!captured && !declaration) return reference;
+    const receiverType =
+      target.kind === 'bound' ? target.receiver.type : target.kind === 'unbound' ? target.type : implicit?.type;
+    const receiverClass = receiverType && resolved(receiverType);
+    const owner = memberOwner && receiverClass?.kind === 'class' ? receiverClass.cls : memberOwner;
     const create = reference.eval;
     return {
       ...reference,
       eval: (frame) => {
-        store(frame);
-        return create(frame);
+        const binding: CallableReference['binding'] = captured ? { receiver: captured(frame) } : undefined;
+        const value = create(frame);
+        if (value instanceof KObject && declaration)
+          value.callableReference = { declaration, owner, binding, adaptation };
+        return value;
       },
     };
+  }
+
+  private implicitReferenceReceiver(scope: Scope, owner: ClassSymbol): ReceiverSymbol | undefined {
+    return this.receiversOf(scope).find((receiver) => receiver.cls?.isSubclassOf(owner));
+  }
+
+  private functionReferenceObject(
+    getter: Compiled,
+    params: KType[],
+    returnType: KType,
+    name: string,
+    row: number
+  ): Compiled {
+    return this.referenceObject(
+      `FunctionReference${params.length}`,
+      `KFunction${params.length}`,
+      [...params, returnType],
+      [getter],
+      name,
+      row
+    );
   }
 
   /** Creates a `KFunctionN` or `KPropertyN` reference object around the lambdas that read and write the target. */
@@ -324,6 +393,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         : substitute(this.ensureReturnType(symbol, row), substitution);
       return {
         kind: 'function',
+        symbol,
         params: symbol.params.map((param) => substitute(param.type, substitution)),
         returnType,
         isMutable: false,
@@ -337,11 +407,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       return this.error(row, `${name} が見つかりません。`);
     }
     const { symbol, substitution } = property;
+    const implicit = !receiverType && symbol.owner ? this.implicitReferenceReceiver(scope, symbol.owner) : undefined;
     return {
       kind: 'property',
+      symbol,
       params: [],
       returnType: substitute(this.ensurePropertyType(symbol, row), substitution),
-      isMutable: symbol.isVar && symbol.setterVisibility !== 'private',
+      isMutable: symbol.isVar && this.isVisible(scope, symbol, receiverType ?? implicit?.type, symbol.setterVisibility),
     };
   }
 
@@ -382,7 +454,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   private freeProperty(scope: Scope, name: string): { symbol: PropertySymbol; substitution: Substitution } | undefined {
     for (const receiver of this.receiversOf(scope)) {
       const member = this.membersOf<PropertySymbol>(this.receiverTypeOf(receiver), name, 'property')[0];
-      if (member) return { symbol: member.symbol, substitution: new Map() };
+      if (member) return member;
     }
     const symbol = this.topLevelPlainProperty(name);
     return symbol && { symbol, substitution: new Map() };

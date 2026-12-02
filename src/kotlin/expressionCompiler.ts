@@ -2463,7 +2463,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         lambdaContext,
         bodyBlock,
         returnsUnit ? undefined : lambdaResultHint(expectedReturn),
-        returnsUnit || (acceptsInferredUnit(this.unitType, expectedReturn) ? 'inferUnit' : false)
+        (!isSynthetic && returnsUnit) || (acceptsInferredUnit(this.unitType, expectedReturn) ? 'inferUnit' : false)
       ),
       expectedReturn,
       lambda.row
@@ -2502,7 +2502,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       resultEval,
       functionClass: this.core.function,
     });
-    return { type, repr: 'ref', eval: evaluate };
+    return { type, repr: 'ref', eval: evaluate, calledFunction: isSynthetic ? body.calledFunction : undefined };
   }
 
   /** The parameters of a lambda, declared or `it`, with the types that they declare or the expected type gives them. */

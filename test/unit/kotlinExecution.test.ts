@@ -7875,6 +7875,73 @@ fun pick(f: (String, Int) -> Int) = 2`;
   });
 });
 
+test('compares Kotlin callable references by their declaration, receiver, and adaptation', () => {
+  const source = `fun length(x: Int = 0) = x
+fun length(x: String) = x.length
+val label = "ready"
+data class Owner(val n: Int) {
+    fun add(x: Int) = n + x
+    fun reference(): (Int) -> Int = ::add
+}
+fun main() {
+    val first: (Int) -> Int = ::length
+    val second: (Int) -> Int = ::length
+    val other: (String) -> Int = ::length
+    val adapted: () -> Int = ::length
+    val receiver = Owner(2)
+    val property: () -> String = ::label
+    println(listOf(first == second, first.hashCode() == second.hashCode(), first == other, first == adapted))
+    println(listOf(receiver::add == Owner(2)::add, receiver::add == Owner(3)::add, receiver.reference() == receiver::add))
+    println(listOf(property == ::label, setOf(property, ::label).size, mapOf(receiver::add to "key")[Owner(2)::add]))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[true, true, false, false]\n[true, false, true]\n[true, 1, key]\n',
+  });
+});
+
+test('prefers Kotlin reflection overloads applicable to function and property references', () => {
+  const source = `import kotlin.reflect.KFunction
+import kotlin.reflect.KProperty
+val title = "ready"
+fun size() = title.length
+fun kind(ref: Any) = "any"
+fun kind(ref: KProperty<*>) = "property"
+fun kind(ref: KFunction<Int>) = "function"
+fun main() { println(listOf(kind(::title), kind(::size))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[property, function]\n' });
+});
+
+test('lets Kotlin property references write through setters visible at their creation site', () => {
+  const source = `import kotlin.reflect.KMutableProperty0
+import kotlin.reflect.KMutableProperty1
+open class Counter {
+    var value = 0
+        private set
+    var count = 0
+        protected set
+    fun bound(): KMutableProperty0<Int> = this::value
+    fun unbound(): KMutableProperty1<Counter, Int> = Counter::value
+}
+class Sub : Counter() {
+    fun own(): KMutableProperty0<Int> = this::count
+}
+fun main() {
+    val item = Sub()
+    val another = Counter()
+    item.bound().set(2)
+    item.unbound().set(another, 3)
+    item.own().set(4)
+    val outside: Any = item::value
+    val outsideProtected: Any = item::count
+    println(listOf(item.value, another.value, item.count, outside is KMutableProperty0<*>, outsideProtected is KMutableProperty0<*>))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[2, 3, 4, false, false]\n' });
+  expect(executeProgram('kotlin', source.replace('item.own().set(4)', 'item.count = 4'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('initializes an enum entry with a body once, with the arguments it passes', () => {
   const source = `enum class P(val n: Int) {
     X(1) { override fun d() = "x$n" };

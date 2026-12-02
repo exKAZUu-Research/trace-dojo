@@ -1107,13 +1107,22 @@ export abstract class CallCompiler extends CompilerCore {
   private referenceFits(type: KType): boolean {
     if (this.samOf(type)) return true;
     const actual = resolved(type);
-    if (actual.kind === 'class')
+    if (actual.kind === 'class') {
       return (
         actual.cls === this.core.function ||
         actual.cls === this.core.any ||
-        this.core.functionInterfaces.includes(actual.cls)
+        this.core.functionInterfaces.includes(actual.cls) ||
+        this.isReflectionCallable(actual)
       );
+    }
     return actual.kind !== 'nothing';
+  }
+
+  private isReflectionCallable(type: KType): boolean {
+    const actual = resolved(type);
+    if (actual.kind !== 'class') return false;
+    const callable = this.findQualifiedClass(['kotlin', 'reflect', 'KCallable']);
+    return callable !== undefined && actual.cls.isSubclassOf(callable);
   }
 
   /** Whether a lambda's parameters fit a function type, which only its number of parameters can tell before inference. */
@@ -1179,7 +1188,11 @@ export abstract class CallCompiler extends CompilerCore {
       // A lambda that declares a parameter's type compares as a value of either function type would, as
       // `(Number) -> Unit` is more specific than `(Int) -> Unit`; an untyped one is ranked by its result later.
       const comparesSam = a.candidate.isSamConstructor !== b.candidate.isSamConstructor;
-      if (!aType || !bType || (!comparesSam && !compiled && !hasTypedParameters(args[index]?.value))) continue;
+      if (!aType || !bType) continue;
+      const expression = args[index]?.value;
+      const comparesReference =
+        expression?.kind === 'reference' && (this.isReflectionCallable(aType) || this.isReflectionCallable(bType));
+      if (!comparesSam && !comparesReference && !compiled && !hasTypedParameters(expression)) continue;
       // An integer literal is an Int unless only another integer type fits, as `1..4` calls `rangeTo(Int)`; a type
       // parameter fits any, so `maxOf(Long, Long)` is as specific as `maxOf(T, T)` for `maxOf(1, 2L)`.
       if (compiled?.integerLiteral && aType.kind !== 'param' && bType.kind !== 'param') {
@@ -1353,9 +1366,14 @@ export abstract class CallCompiler extends CompilerCore {
    * Whether code of a scope may use a private or protected member, as kotlinc decides: a private one inside its class at
    * any depth, or its companion's class, and a protected one inside a subclass, through a receiver of that subclass.
    */
-  protected isVisible(scope: Scope, member: FunctionSymbol | PropertySymbol, receiverType: KType | undefined): boolean {
-    if (!this.isDeclarationInFileScope(member)) return false;
-    const { owner, visibility } = member;
+  protected isVisible(
+    scope: Scope,
+    member: FunctionSymbol | PropertySymbol,
+    receiverType: KType | undefined,
+    visibility = member.visibility
+  ): boolean {
+    if (!this.isDeclarationInFileScope(member, this.file, visibility)) return false;
+    const { owner } = member;
     if (!owner || visibility === 'public' || visibility === 'internal') return true;
     const classes = this.enclosingClasses(scope);
     // A class sees the private members of its companion object.

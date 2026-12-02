@@ -27,6 +27,7 @@ import type {
   PropertySymbol,
   TypeAliasSymbol,
   TypeParameterSymbol,
+  Visibility,
 } from './symbols';
 import { VariableSymbol } from './symbols';
 import {
@@ -211,10 +212,14 @@ export abstract class CompilerCore {
     this.declarationOrigins.set(symbol, { file, owner });
   }
 
-  protected isDeclarationInFileScope(symbol: FileDeclaration, file = this.file): boolean {
+  protected isDeclarationInFileScope(
+    symbol: FileDeclaration,
+    file = this.file,
+    visibility: Visibility = symbol.visibility
+  ): boolean {
     if (file.isLibrary) return true;
     const origin = this.declarationOrigins.get(symbol);
-    return !origin || file === origin.file || symbol.visibility !== 'private' || origin.owner !== undefined;
+    return !origin || file === origin.file || visibility !== 'private' || origin.owner !== undefined;
   }
 
   protected declarationsShareFile(first: FileDeclaration, second: FileDeclaration): boolean {

@@ -824,9 +824,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const type = resolved(substitute(this.ensurePropertyType(symbol, row), member.substitution));
     const initializes = initializer !== undefined && this.mayInitializeVal(initializer, symbol);
     if (!symbol.isVar && !initializes) this.error(row, `val で宣言した ${symbol.name} には、再び代入できません。`);
-    this.checkAccessible(scope, symbol, row, member.isSuper ? undefined : receiver?.type);
-    if (symbol.isVar && symbol.setterVisibility === 'private' && !this.isInsideClass(scope, symbol.owner)) {
-      this.error(row, `${symbol.name} の set は private なので、クラスの外からは代入できません。`);
+    const receiverType = member.isSuper ? undefined : receiver?.type;
+    this.checkAccessible(scope, symbol, row, receiverType);
+    if (symbol.isVar && !this.isVisible(scope, symbol, receiverType, symbol.setterVisibility)) {
+      this.error(row, `${symbol.name} の set は ${symbol.setterVisibility} なので、ここからは代入できません。`);
     }
     const receiverEval: Eval = receiver ? convertRepr(receiver.eval, receiver.repr, receiverRepr(symbol)) : () => NULL;
     const repr = this.propertyReprOf(symbol);
@@ -849,10 +850,6 @@ export abstract class StatementCompiler extends OperatorCompiler {
   protected abstract propertyReprOf(symbol: PropertySymbol): Repr;
 
   protected abstract nothing(): KType;
-
-  protected isInsideClass(scope: Scope, cls: ClassSymbol | undefined): boolean {
-    return this.receiversOf(scope).some((receiver) => receiver.cls !== undefined && receiver.cls === cls);
-  }
 
   /**
    * `a[i]` as a place: `set` stores into it, and for a compound assignment `get` reads it. The receiver and indexes

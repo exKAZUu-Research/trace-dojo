@@ -1,6 +1,6 @@
 import { TURTLE_METHOD_NAMES, type TurtleState } from '../../interpreter/turtleWorld';
 import { runtimeClassOf } from '../dispatch';
-import { defaultToString, formatPrimitive, hashOf, identityHash, stringHash, stringOf } from '../format';
+import { defaultToString, formatPrimitive, hashOf, identityHash, stringHash, stringOf, valueEquals } from '../format';
 import {
   arithmeticOperation,
   type ArithmeticOperator,
@@ -278,8 +278,8 @@ function defineBooleans(): void {
 // code-gauge-allow functionNcss -- registers the natives of one class together, in the order the prelude declares them.
 function defineAnyAndString(): void {
   defineNative('kotlin.Any.<init>()', () => UNIT);
-  defineNative('kotlin.Any.equals(Any?)', (_frame, receiver, [other]) => receiver === other);
-  defineNative('kotlin.Any.hashCode()', (_frame, receiver) => identityHash(receiver));
+  defineNative('kotlin.Any.equals(Any?)', (frame, receiver, [other]) => anyEquals(frame, receiver, other));
+  defineNative('kotlin.Any.hashCode()', (_frame, receiver) => anyHash(receiver));
   defineNative('kotlin.Any.toString()', (frame, receiver) => {
     const text = defaultToString(receiver);
     frame.runtime.allocateString(frame, text.length);
@@ -324,6 +324,24 @@ function defineAnyAndString(): void {
     return UNIT;
   });
   defineNative('kotlin.Array.iterator()', (frame, receiver) => arrayIterator(frame, receiver as KObject));
+}
+
+function anyEquals(frame: Frame, receiver: Value, other: Value): boolean {
+  if (receiver === other) return true;
+  if (!(receiver instanceof KObject) || !(other instanceof KObject)) return false;
+  const left = receiver.callableReference;
+  const right = other.callableReference;
+  if (!left || !right || left.declaration !== right.declaration || left.owner !== right.owner) return false;
+  if (left.adaptation !== right.adaptation) return false;
+  if (!left.binding || !right.binding) return left.binding === right.binding;
+  return valueEquals(frame, left.binding.receiver, right.binding.receiver);
+}
+
+function anyHash(value: Value): number {
+  const reference = value instanceof KObject ? value.callableReference : undefined;
+  if (!reference) return identityHash(value);
+  const { declaration, owner, adaptation } = reference;
+  return toInt32(stringHash(`${owner?.kotlinName ?? declaration.packageName}.${declaration.name}`) + (adaptation ?? 0));
 }
 
 /** `String.compareTo`, which compares UTF-16 code units, as Java's does. */

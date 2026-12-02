@@ -2,7 +2,7 @@ import { type HashEntry as SharedHashEntry, HashStore } from '../interpreter/has
 import type { TurtleState } from '../interpreter/turtleWorld';
 import type { Frame, Suspension } from './runtime';
 import type { StringBuilderStorage } from './stringBuilderStorage';
-import type { ClassSymbol } from './symbols';
+import type { ClassSymbol, FunctionSymbol, PropertySymbol } from './symbols';
 
 /**
  * A Kotlin value. Values of the primitive types (`Int`, `Double`, `Char`, ...) are numbers, except `Long` and `ULong`,
@@ -10,6 +10,13 @@ import type { ClassSymbol } from './symbols';
  * JVM, so that their type survives. `Boolean`s are booleans either way, strings are strings, and `null` is `undefined`.
  */
 export type Value = number | bigint | boolean | string | Boxed | KObject | UnitValue | undefined;
+
+export interface CallableReference {
+  declaration: FunctionSymbol | PropertySymbol;
+  owner: ClassSymbol | undefined;
+  binding: { receiver: Value } | undefined;
+  adaptation: number | undefined;
+}
 
 /** Kotlin's `Unit`, an object that prints as `kotlin.Unit`. */
 export const UNIT: unique symbol = Symbol('Unit');
@@ -147,6 +154,7 @@ export class KObject {
   readOnlyCollection?: boolean;
   /** What a function value runs, with the arguments its type lists (a receiver first). */
   function?: KFunction;
+  callableReference?: CallableReference;
   /** What a suspend function value runs, as a coroutine's step. */
   suspendFunction?: KSuspendFunction;
   /** Set by the Turtle constructor. */
