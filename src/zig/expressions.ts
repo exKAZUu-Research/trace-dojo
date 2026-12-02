@@ -120,6 +120,7 @@ import {
   FnValue,
   hasAggregateStorage,
   hasUndefinedHeader,
+  isAllocated,
   isUndefinedMemory,
   markConstantStorage,
   NULL,
@@ -841,7 +842,8 @@ export abstract class ExpressionCompiler extends SemaBase {
     const address = place.address?.();
     const exact = address && staticResultOf(address)?.value;
     const pointer = place.compileTimePointer ?? (exact instanceof Pointer ? exact : undefined);
-    if (!pointer) return result;
+    // An address outside the allocation (as a buffer's end) has no value to read until something accesses it.
+    if (!pointer || !isAllocated(pointer.target, pointer.index)) return result;
     const value = copyForStorage(pointer.load());
     return {
       ...(address && exact instanceof Pointer
@@ -895,7 +897,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       load && type.isConst && isConstantData(fact?.value)
         ? { ...this.derived(pointer, type.child, (value) => (value as Pointer).load()), span, place }
         : runtime(type.child, (frame) => evaluate(frame).load(), span, place);
-    return this.validateComptimeLoad(load ? this.comptimeVarRead(result, place) : result, load);
+    return this.validateComptimeLoad(this.comptimeVarRead(result, place), load);
   }
 
   private validateComptimeLoad(expression: TExpr, load = true): TExpr {
