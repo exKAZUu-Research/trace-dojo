@@ -1,6 +1,15 @@
 import { isPseudo, normalize } from './infer';
 import type { Program } from './items';
-import { dropEach, type Frame, isProgramPanic, MOVED, type Runtime, ThreadResultAbort, UNASSIGNED } from './runtime';
+import {
+  dropEach,
+  type Frame,
+  isProgramPanic,
+  MOVED,
+  ProcessExit,
+  type Runtime,
+  type RustPanic,
+  UNASSIGNED,
+} from './runtime';
 import { concreteType } from './runtimeTypes';
 import { type AdtDef, type FnDef, type ImplDef, shallow, substitute, type Type, type TypeParam } from './types';
 import {
@@ -29,6 +38,15 @@ import {
 } from './values';
 
 type Call = (fn: FnDef, typeArgs: Type[], args: Value[]) => Value;
+
+export class ThreadResultAbort extends ProcessExit {
+  constructor(
+    readonly panic: RustPanic,
+    readonly thread: number
+  ) {
+    super(134);
+  }
+}
 
 /**
  * Drops values as Rust does when their owner goes away: runs the program's `Drop` impls, then drops the parts of the

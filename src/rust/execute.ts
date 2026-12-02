@@ -3,6 +3,7 @@ import { ExecutionLimitError } from '../interpreter/limits';
 import type { ProgramExecution, ProgramRun } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import { buildProgram, type BuiltProgram } from './build';
+import { ThreadResultAbort } from './drops';
 import { DEFAULT_SPEC } from './fmt';
 import { Interpreter } from './interpreter';
 import { compileError, type Module } from './items';
@@ -16,7 +17,6 @@ import {
   Runtime,
   RustPanic,
   StackOverflow,
-  ThreadResultAbort,
   UnsupportedAtRun,
 } from './runtime';
 import { resolve, shallow, type Type } from './types';
