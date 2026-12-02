@@ -145,7 +145,14 @@ function compiles(compiler: Compiler, compile: () => unknown): boolean {
 }
 
 function isEmpty(cls: ClassInfo): boolean {
-  return !cls.library && !cls.isPolymorphic && cls.fields.length === 0 && (!cls.base || isEmpty(cls.base));
+  return (
+    !cls.library &&
+    !cls.isUnion &&
+    !cls.isPolymorphic &&
+    cls.virtualBases.length === 0 &&
+    cls.ownFields.every((field) => field.isBase && field.type.kind === 'class' && isEmpty(field.type.cls)) &&
+    (!cls.base || isEmpty(cls.base))
+  );
 }
 
 function isTriviallyCopyable(type: Type, row: number, answersLibrarySource = false): boolean {
