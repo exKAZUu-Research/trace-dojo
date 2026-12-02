@@ -11688,6 +11688,27 @@ test('opaque I/O wrappers reject collection capacity that needs their inline lay
   }
 });
 
+test('stored standard types require their declared borrow lifetimes', () => {
+  const imports = 'use std::{sync::MutexGuard, task::Context};';
+  for (const declaration of [
+    'struct Holder { context: Context }',
+    'enum Holder { Locked(MutexGuard<i32>) }',
+    "struct Holder { context: Context<'_> }",
+  ]) {
+    expect(executeProgram('rust', rustMain('', `${imports} ${declaration}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+    });
+  }
+  const program = rustMain(
+    'println!("declared");',
+    `${imports}
+    struct Holder<'a> { context: Context<'a>, guard: MutexGuard<'a, i32> }
+    fn borrow(_: &Context, _: MutexGuard<i32>) {}`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'declared\n' });
+});
+
 test('an existing task context keeps its waker lifetime when moved or borrowed', () => {
   const imports = `use std::task::{Context, Waker}; struct Wrapper<'a>(Context<'a>);`;
   const program = rustMain(

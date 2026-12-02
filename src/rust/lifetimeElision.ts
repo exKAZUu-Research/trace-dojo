@@ -7,7 +7,7 @@ import {
   traitBoundTypes,
   writtenAliasArguments,
 } from './boundLifetimes';
-import { compileError, type Module } from './items';
+import { compileError } from './items';
 import { borrowsSelf, childTypes, type FnDef, shallow, type TraitRef, type Type } from './types';
 
 /**
@@ -223,9 +223,10 @@ function checkStoredTrait(trait: TraitRef, span: Span, declared: string[], what:
 }
 
 function checkAdtLifetimes(t: Extract<Type, { kind: 'adt' }>, span: Span, declared: string[], what: string): void {
-  if ((t.def.module as Module | undefined)?.isStd) return;
   const expected = t.def.lifetimeParams?.length ?? 0;
   const lifetimes = t.lifetimes ?? [];
+  // IterImpl also models owning iterators, which have no borrow lifetime at all.
+  if (t.def.builtin === 'Iter' && lifetimes.length === 0) return;
   if (lifetimes.length !== expected) {
     compileError(span, `${what} ${t.def.name} には、ライフタイムを ${expected} 個書いてください（E0106）。`);
   }
