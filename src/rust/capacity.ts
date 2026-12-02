@@ -128,13 +128,16 @@ export function concatStrings(left: Value, right: Value): StringValue {
   return madeString(a.text + b.text, capacity, a.byteLength + b.byteLength);
 }
 
+/** The entry size a table assumes until it is told one, larger than the byte that decides its size class. */
+export const DEFAULT_ENTRY_SIZE = 8;
+
 /**
  * The entries of a `HashMap` or a `HashSet`, whose table grows and shrinks as hashbrown's does, which gives
  * `capacity()`: the elements plus the room left before the table grows.
  */
 export class TableMap<K, V> extends Map<K, V> {
   /** The size of a key and its value, by which hashbrown makes tables of tiny entries larger. */
-  entrySize = 8;
+  entrySize = DEFAULT_ENTRY_SIZE;
   /** The number of buckets, a power of two, or 0 for the empty table that allocates nothing. */
   private buckets = 0;
   private growthLeft = 0;
