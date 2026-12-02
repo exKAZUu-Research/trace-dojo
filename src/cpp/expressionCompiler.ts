@@ -18,7 +18,7 @@ import {
   scalarValue,
   sequence,
 } from './conversions';
-import { CppRuntimeError } from './errors';
+import { CppRuntimeError, unsupportedMessage } from './errors';
 import {
   constantExpr,
   constantLocationOf,
@@ -53,7 +53,7 @@ import { constructArray, initializeAt, invoke, isMovable, ObjectCompiler, zeroOf
 import { hasUserType, memberOperators, overloadedOperator, withOverloads } from './operatorOverloads';
 import { expandPacks, PACK_ELEMENT, packElements, packsIn, withPackElement } from './packs';
 import { parseExpressionAt } from './parse';
-import { erasePointee, recoverPointee } from './pointerCasts';
+import { erasePointee, IncompatiblePointer, recoverPointee } from './pointerCasts';
 import type { ClassTemplateInfo } from './programTemplates';
 import { type Eval, type Frame, holdAll } from './runtime';
 import type { Entity } from './scopes';
@@ -3501,6 +3501,11 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         const written = place(frame) as Ptr;
         if (written.isNull) throw new CppRuntimeError('nullAccess');
         const location = pointee.kind === 'void' ? recoverPointee(written, type) : written;
+        if (location instanceof IncompatiblePointer)
+          throw new CppRuntimeError(
+            'custom',
+            unsupportedMessage(`${typeName(location.pointee)} の場所に ${typeName(type)} を作る配置 new`)
+          );
         initializeAt(frame, type, location, location.readRaw(), (target) =>
           initialize(frame, target, false, 'full-expression')
         );
