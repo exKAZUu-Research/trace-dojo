@@ -2,6 +2,47 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('uses the delegate returned by provideDelegate for Kotlin property reads and writes', () => {
+  const source = `import kotlin.reflect.KProperty
+class Provider(val initial: Int) {
+    operator fun provideDelegate(thisRef: Host?, property: KProperty<*>): Delegate {
+        println("provide $initial for \${thisRef?.base ?: -1}")
+        return Delegate(initial)
+    }
+}
+class Delegate(var stored: Int) {
+    operator fun getValue(thisRef: Host?, property: KProperty<*>): Int = stored + (thisRef?.base ?: 0)
+    operator fun setValue(thisRef: Host?, property: KProperty<*>, next: Int) {
+        stored = next - (thisRef?.base ?: 0)
+    }
+}
+class Host(val base: Int) { var member by Provider(3) }
+val top by Provider(1)
+val Host.extra by Provider(2)
+fun main() {
+    val host = Host(10)
+    var local by Provider(4)
+    println(listOf(top, host.extra, host.member, local))
+    host.member = 5
+    local = 6
+    println(listOf(host.member, local))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'provide 1 for -1\nprovide 2 for -1\nprovide 3 for 10\nprovide 4 for -1\n[1, 12, 13, 4]\n[5, 6]\n',
+  });
+});
+
+test('uses an ordinary Kotlin delegate when its provider does not apply', () => {
+  const source = `import kotlin.reflect.KProperty
+class Delegate {
+    operator fun provideDelegate(thisRef: String, property: KProperty<*>): Delegate = error("wrong provider")
+    operator fun getValue(thisRef: Any?, property: KProperty<*>) = 5
+}
+fun main() { val local by Delegate(); println(local) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '5\n' });
+});
+
 test('retains Kotlin smart casts through short-circuit conditions that suspend', () => {
   const source = `suspend fun SequenceScope<Int>.tick(n: Int): Boolean {
     yield(n)

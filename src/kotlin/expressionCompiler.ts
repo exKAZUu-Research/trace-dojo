@@ -2214,7 +2214,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     receiver: Compiled,
     name: string,
     row: number,
-    shown: string,
+    shown: string | undefined,
     modifier: 'isOperator' | 'isInfix'
   ): Candidate[][] {
     const isNullableReceiver = isNullable(resolved(receiver.type));
@@ -2228,7 +2228,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         : []
     );
     const fitting = levels.filter((level) => level.length > 0);
-    if (fitting.length > 0) return fitting;
+    if (fitting.length > 0 || shown === undefined) return fitting;
     const members = this.memberCandidates(nonNull(receiver.type), name).filter(
       (candidate) => candidate.symbol[modifier]
     );

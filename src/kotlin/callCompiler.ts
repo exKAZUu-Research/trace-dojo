@@ -400,7 +400,7 @@ export abstract class CallCompiler extends CompilerCore {
     );
   }
 
-  private hasApplicableLevel(
+  protected hasApplicableLevel(
     scope: Scope,
     context: FunctionContext,
     levels: DeclaredCallLevel[],

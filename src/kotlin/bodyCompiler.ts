@@ -806,11 +806,24 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const { symbol, decl } = entry;
     const context = this.initializerContext(entry);
     const scope = this.initializerScope(entry, context);
-    const delegate = this.compileInitializerBeforeLayout(entry, context, () =>
-      this.compileDelegateExpression(scope, context, decl.delegate as Expression, symbol.type, decl.isVar)
-    );
+    const { row } = decl;
+    const instance: ArgumentSyntax = { row, name: undefined, value: { kind: 'this', row, label: undefined } };
+    const noInstance: ArgumentSyntax = { row, name: undefined, value: { kind: 'null', row } };
+    const property = this.propertyReference(scope, decl.name, row);
+    const delegate = this.compileInitializerBeforeLayout(entry, context, () => {
+      const source = this.compileDelegateExpression(
+        scope,
+        context,
+        decl.delegate as Expression,
+        symbol.type,
+        decl.isVar
+      );
+      return this.providedDelegate(scope, context, source, [entry.cls ? instance : noInstance, property], row);
+    });
     entry.initializer = delegate;
     const holderScope = new Scope(scope, context);
+    if (symbol.extensionReceiver)
+      holderScope.receiver = new ReceiverSymbol(symbol.extensionReceiver, context, undefined);
     const holder = new VariableSymbol('\0delegate', delegate.type, false, 0, -1, decl.row);
     holder.owner = context;
     const held = new Handoff<{ delegate: Value; value: Value }>();
@@ -818,15 +831,13 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     holderScope.variables.set(holder.name, holder);
     this.flow.assigned.add(holder);
     const holderCompiled = this.compileName(holderScope, context, holder.name, decl.row);
-    const thisArgument: ArgumentSyntax = entry.cls
-      ? { row: decl.row, name: undefined, value: { kind: 'this', row: decl.row, label: undefined } }
-      : { row: decl.row, name: undefined, value: { kind: 'null', row: decl.row } };
+    const thisArgument = entry.cls || symbol.extensionReceiver ? instance : noInstance;
     const getter = this.compileDelegateCall(
       holderScope,
       context,
       holderCompiled,
       'getValue',
-      [thisArgument, this.propertyReference(holderScope, decl.name, decl.row)],
+      [thisArgument, property],
       decl.row,
       symbol.type
     );
@@ -863,7 +874,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         'setValue',
         [
           thisArgument,
-          this.propertyReference(holderScope, decl.name, decl.row),
+          property,
           { row: decl.row, name: undefined, value: { kind: 'name', row: decl.row, name: '\0value' } },
         ],
         decl.row

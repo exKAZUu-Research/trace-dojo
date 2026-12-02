@@ -305,19 +305,20 @@ export abstract class StatementCompiler extends OperatorCompiler {
     declared: KType | undefined
   ): Exec {
     const { row, name } = statement;
-    const delegate = this.compileDelegateExpression(
+    const args = [this.nullArgument(row), this.propertyReference(scope, name, row)];
+    const source = this.compileDelegateExpression(
       scope,
       context,
       statement.delegate as Expression,
       declared,
       statement.isVar
     );
+    const delegate = this.providedDelegate(scope, context, source, args, row);
     const holder = this.newVariable(scope, context, `\0${name}`, delegate.type, false, row, false);
     scope.variables.delete(`\0${name}`);
     this.flow.assigned.add(holder);
     const held = new Handoff<{ delegate: Value; value?: Value }>();
     const delegateCompiled: Compiled = { type: delegate.type, repr: delegate.repr, eval: () => held.get().delegate };
-    const args = [this.nullArgument(row), this.propertyReference(scope, name, row)];
     const getter = this.compileDelegateCall(scope, context, delegateCompiled, 'getValue', args, row, declared);
     const type = declared ?? getter.type;
     if (declared && !isSubtype(getter.type, declared)) this.error(row, typeMismatchMessage(declared, getter.type));
@@ -366,6 +367,29 @@ export abstract class StatementCompiler extends OperatorCompiler {
 
   /** The `KProperty` argument of a delegate's `getValue` and `setValue`, as a name the compiler understands. */
   protected abstract propertyReference(scope: Scope, name: string, row: number): ArgumentSyntax;
+
+  protected providedDelegate(
+    scope: Scope,
+    context: FunctionContext,
+    source: Compiled,
+    args: ArgumentSyntax[],
+    row: number
+  ): Compiled {
+    const name = 'provideDelegate';
+    const levels = this.syntaxCandidateLevels(scope, source, name, row, undefined, 'isOperator');
+    const syntax = { args, row, name, hasTrailingLambda: false, explicitTypeArgs: [] };
+    if (
+      !this.hasApplicableLevel(
+        scope,
+        context,
+        levels.map((candidates) => ({ candidates, receiver: source })),
+        syntax,
+        undefined
+      )
+    )
+      return source;
+    return this.compileDelegateCall(scope, context, source, name, args, row);
+  }
 
   protected compileDelegateCall(
     scope: Scope,
