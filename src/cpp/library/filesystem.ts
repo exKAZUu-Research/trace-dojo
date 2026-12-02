@@ -1,4 +1,5 @@
 import { ERROR_NUMBERS, errorMessage } from '../../c/library/appleErrno';
+import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import { FileSystemError, type VirtualFileSystem } from '../../interpreter/programIo';
 import { byteArray, byteAt } from '../bytes';
 import { CppRuntimeError, unsupportedMessage } from '../errors';
@@ -123,10 +124,9 @@ function resizeFile(files: VirtualFileSystem, path: string, length: number): num
   // A file holds text, so it cannot end with part of a character.
   if (length < bytes.length && (byteAt(bytes, length) & 0xc0) === 0x80)
     throw new CppRuntimeError('custom', unsupportedMessage('文字の途中でファイルを切り詰めること'));
-  const resized =
-    length <= bytes.length
-      ? new TextDecoder().decode(byteArray(bytes.slice(0, length)))
-      : content + '\0'.repeat(length - bytes.length);
+  const gap = length - bytes.length;
+  if (content.length + gap > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+  const resized = gap <= 0 ? new TextDecoder().decode(byteArray(bytes.slice(0, length))) : content + '\0'.repeat(gap);
   files.open(path, { create: 'never', truncate: true, append: false }).write(resized);
   return 0;
 }
