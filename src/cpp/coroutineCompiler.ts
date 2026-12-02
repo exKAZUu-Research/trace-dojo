@@ -8,7 +8,7 @@ import { parseStatementAt } from './parse';
 import { BREAK, type CompiledFunction, type Eval, type Exec, type Frame, GOTO, RETURN } from './runtime';
 import { Scope } from './scopes';
 import { endScope, runHandler, StatementCompiler, type StatementMode } from './statementCompiler';
-import { fieldOf, type Syntax } from './syntax';
+import { fieldOf, findReturnStatement, OTHER_BODIES, type Syntax } from './syntax';
 import { type ClassInfo, type FunctionInfo, nonReference, referenceTo, type Type, unqualified } from './types';
 import { Box, endLifetime, Ptr, type Store, UNINIT, type Value } from './values';
 
@@ -20,18 +20,6 @@ const HIDDEN_PREFIX = '__coro_';
 
 /** The nodes that make a function a coroutine (C++20 [dcl.fct.def.coroutine]p1). */
 const COROUTINE_NODES = new Set(['co_await_expression', 'co_yield_statement', 'co_return_statement']);
-
-/** The nodes whose code belongs to another function, or is not evaluated. */
-const OTHER_BODIES = new Set([
-  'lambda_expression',
-  'class_specifier',
-  'struct_specifier',
-  'union_specifier',
-  'function_definition',
-  'sizeof_expression',
-  'decltype',
-  'requires_expression',
-]);
 
 /** The expressions whose operands are evaluated in the order they are written, before the expression itself. */
 const OPERAND_EXPRESSIONS = new Set([
@@ -1061,16 +1049,6 @@ function evaluatesFirstOperandFirst(node: Syntax): boolean {
   if (node.type === 'conditional_expression' || node.type === 'comma_expression') return true;
   const operator = node.type === 'binary_expression' && node.all.find((child) => child.field === 'operator')?.type;
   return operator !== undefined && operator !== false && SHORT_CIRCUIT_OPERATORS.has(operator);
-}
-
-function findReturnStatement(node: Syntax): Syntax | undefined {
-  if (node.type === 'return_statement') return node;
-  if (OTHER_BODIES.has(node.type)) return undefined;
-  for (const child of node.children) {
-    const found = findReturnStatement(child);
-    if (found) return found;
-  }
-  return undefined;
 }
 
 function unparenthesized(node: Syntax): Syntax {

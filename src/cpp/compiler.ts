@@ -3685,7 +3685,7 @@ export class Compiler extends CoroutineCompiler {
       }
       const memberInit = isTryBlock ? undefined : initialization;
       const statements = isTryBlock
-        ? this.functionTryBlock(body, initialization, fn.isConstructor || fn.isDestructor)
+        ? this.functionTryBlock(body, initialization, fn)
         : this.compileStatements(body.children);
       this.endBody('ループや if・switch の中のラベルへ、その外から goto で移ること');
       // A function whose `auto` return type no `return` statement decided returns nothing.

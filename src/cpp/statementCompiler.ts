@@ -41,9 +41,10 @@ import {
 } from './runtime';
 import { type ConstantReference, type Entity, Scope } from './scopes';
 import { isObjectCreation, onlyCalls } from './stepRules';
-import { fieldOf, fieldsOf, hasToken, type Syntax, tokenOf } from './syntax';
+import { fieldOf, fieldsOf, findReturnStatement, hasToken, type Syntax, tokenOf } from './syntax';
 import {
   decay,
+  type FunctionInfo,
   type GlobalInfo,
   hasVacuousInitialization,
   INT,
@@ -2035,9 +2036,15 @@ export abstract class StatementCompiler extends ExpressionCompiler {
    * A function-try-block, whose handlers catch what the member initializers and the body throw; a constructor's or a
    * destructor's handler rethrows the exception when it completes (C++20 [except.handle]p15).
    */
-  protected functionTryBlock(node: Syntax, initialization: Exec | undefined, rethrows: boolean): Exec {
-    if (!rethrows) return this.tryStatement(node, initialization);
-    const all = node.all.map((child) => (child.type === 'catch_clause' ? withRethrow(child) : child));
+  protected functionTryBlock(node: Syntax, initialization: Exec | undefined, fn: FunctionInfo): Exec {
+    if (!fn.isConstructor && !fn.isDestructor) return this.tryStatement(node, initialization);
+    const all = node.all.map((child) => {
+      if (child.type !== 'catch_clause') return child;
+      const returnStatement = fn.isConstructor ? findReturnStatement(child) : undefined;
+      if (returnStatement)
+        this.error(returnStatement.row, 'コンストラクタの関数 try ブロックの catch には return を書けません。');
+      return withRethrow(child);
+    });
     return this.tryStatement({ ...node, all, children: all.filter((child) => child.isNamed) }, initialization);
   }
 

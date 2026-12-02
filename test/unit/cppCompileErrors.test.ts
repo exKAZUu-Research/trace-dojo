@@ -1342,6 +1342,7 @@ Gen f() {
   goto nowhere; }`,
     13,
   ],
+  ["a return in a constructor's function-try-block handler", 'struct A { A() try {} catch (int) {\n  return; } };', 1],
 ])('the interpreter rejects %s', (_, program, row) => {
   const execution = executeProgram('cpp', program.includes('int main') ? program : `${program}\nint main() {}`);
   expect(execution).toMatchObject({ kind: 'compileError', diagnostics: [{ row }] });

@@ -66,3 +66,26 @@ export function tokenOf(node: Syntax, tokens: readonly string[]): string | undef
 export function namespaceParts(node: Syntax): Syntax[] {
   return node.children.flatMap((part) => (part.type === 'nested_namespace_specifier' ? namespaceParts(part) : [part]));
 }
+
+/** The nodes whose code belongs to another function, or is not evaluated. */
+export const OTHER_BODIES = new Set([
+  'lambda_expression',
+  'class_specifier',
+  'struct_specifier',
+  'union_specifier',
+  'function_definition',
+  'sizeof_expression',
+  'decltype',
+  'requires_expression',
+]);
+
+/** The first `return` statement in `node` that returns from its function, not from a lambda or a local class's. */
+export function findReturnStatement(node: Syntax): Syntax | undefined {
+  if (node.type === 'return_statement') return node;
+  if (OTHER_BODIES.has(node.type)) return undefined;
+  for (const child of node.children) {
+    const found = findReturnStatement(child);
+    if (found) return found;
+  }
+  return undefined;
+}
