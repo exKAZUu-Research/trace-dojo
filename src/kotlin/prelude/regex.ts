@@ -50,28 +50,32 @@ internal class MatchGroups(private val list: List<MatchGroup?>, private val name
     MatchNamedGroupCollection, Collection<MatchGroup?> by list {
     // Shown as a list, as Kotlin/JVM's groups are an AbstractCollection.
     override fun toString(): String = list.toString()
-    // As java.util.regex.Matcher.group, which throws for a group the pattern lacks.
-    override fun get(index: Int): MatchGroup? =
-        if (index < 0 || index >= list.size) throw IndexOutOfBoundsException("No group \$index") else list[index]
+    override fun get(index: Int): MatchGroup? = list[index]
     override fun get(name: String): MatchGroup? {
         val index = names[name] ?: throw IllegalArgumentException("No group with name <\$name>")
         return list[index]
     }
 }
 
+private class MatchList<T>(override val size: Int, private val read: (Int) -> T) : IndexedList<T>() {
+    override fun get(index: Int): T {
+        if (index !in 0 until size) throw IndexOutOfBoundsException("No group \$index")
+        return read(index)
+    }
+}
+
 /** A match, from the group boundaries \`data\` holds in pairs, the whole match's first, with -1 for a group that took no part. */
-internal class MatcherMatchResult(private val regex: Regex, private val input: String, private val data: IntArray, private val names: Map<String, Int>) : MatchResult {
+internal class MatcherMatchResult(private val regex: Regex, private val input: CharSequence, private val data: IntArray, names: Map<String, Int>) : MatchResult {
     override val range: IntRange get() = data[0] until data[1]
     override val value: String get() = input.substring(data[0], data[1])
-    override val groupValues: List<String>
-        get() = List(data.size / 2) { index -> if (data[2 * index] < 0) "" else input.substring(data[2 * index], data[2 * index + 1]) }
-    override val groups: MatchGroupCollection
-        get() = MatchGroups(
-            List(data.size / 2) { index ->
-                if (data[2 * index] < 0) null else MatchGroup(input.substring(data[2 * index], data[2 * index + 1]), data[2 * index] until data[2 * index + 1])
-            },
-            names
-        )
+    override val groupValues: List<String> = MatchList(data.size / 2) { index ->
+        if (data[2 * index] < 0) "" else input.substring(data[2 * index], data[2 * index + 1])
+    }
+    override val groups: MatchGroupCollection = MatchGroups(MatchList(data.size / 2) { index ->
+        val start = data[2 * index]
+        val end = data[2 * index + 1]
+        if (start < 0) null else MatchGroup(input.substring(start, end), start until end)
+    }, names)
     override fun next(): MatchResult? {
         val nextIndex = data[1] + if (data[0] == data[1]) 1 else 0
         return if (nextIndex <= input.length) regex.find(input, nextIndex) else null
@@ -102,9 +106,8 @@ external class Regex {
     fun find(input: CharSequence, startIndex: Int = 0): MatchResult? {
         // Kotlin/JVM's find leaves the check to java.util.regex.Matcher.find, whose message this is.
         if (startIndex < 0 || startIndex > input.length) throw IndexOutOfBoundsException("Illegal start index")
-        val text = input.toString()
-        val data = matchData(text, startIndex, false) ?: return null
-        return MatcherMatchResult(this, text, data, groupNames())
+        val data = matchData(input.toString(), startIndex, false) ?: return null
+        return MatcherMatchResult(this, input, data, groupNames())
     }
 
     fun findAll(input: CharSequence, startIndex: Int = 0): Sequence<MatchResult> {
@@ -114,14 +117,13 @@ external class Regex {
     }
 
     fun matchEntire(input: CharSequence): MatchResult? {
-        val text = input.toString()
-        val data = matchData(text, 0, true) ?: return null
-        return MatcherMatchResult(this, text, data, groupNames())
+        val data = matchData(input.toString(), 0, true) ?: return null
+        return MatcherMatchResult(this, input, data, groupNames())
     }
 
-    infix fun matches(input: CharSequence): Boolean = matchEntire(input) != null
+    infix fun matches(input: CharSequence): Boolean = matchData(input.toString(), 0, true) != null
 
-    fun containsMatchIn(input: CharSequence): Boolean = find(input) != null
+    fun containsMatchIn(input: CharSequence): Boolean = matchData(input.toString(), 0, false) != null
 
     fun replace(input: CharSequence, transform: (MatchResult) -> CharSequence): String {
         var match: MatchResult? = find(input) ?: return input.toString()

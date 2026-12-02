@@ -8089,6 +8089,33 @@ test('applies Kotlin regex case flags to numeric and named backreferences', () =
   });
 });
 
+test('reads Kotlin regex group views and later matches from the current mutable input', () => {
+  const source = `fun main() {
+    val text = StringBuilder("a b")
+    val first = Regex("(?<word>[a-z])").find(text)!!
+    val values = first.groupValues
+    val sublist = first.destructured.toList()
+    val groups = first.groups
+    text[0] = 'x'
+    text[2] = 'y'
+    println(first.value)
+    println(values[1])
+    println(values.listIterator(1).next())
+    println(sublist.single())
+    println(groups["word"]?.value)
+    println(first.next()?.value)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'x\nx\nx\nx\nx\ny\n' });
+});
+
+test('reports a missing Kotlin regex group when it is accessed through groupValues', () => {
+  const source = 'fun main() { println(Regex("(a)").find("a")!!.groupValues[3]) }';
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: 'java.lang.IndexOutOfBoundsException: No group 3',
+  });
+});
+
 test('advances zero-width regex matches by UTF-16 offsets', () => {
   const source = `fun main() {
     println(Regex("").findAll("🙂").take(5).map { it.range.first }.toList())
