@@ -63,14 +63,14 @@ function zigSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[])
   const first = errors.toSorted((a, b) => a.row - b.row)[0];
   const node = firstErrorNode(root);
   if (!node) return [first];
-  const targeted = previousDeclarationError(node, source);
+  const token = previousCodeToken(node);
+  const targeted = recoveredDocumentationError(node) ?? initializerSuffixError(token, source);
   if (targeted) return [targeted];
   const opens = (node.text.match(/\{/g) ?? []).length;
   const closes = (node.text.match(/\}/g) ?? []).length;
   if (node.isError && node.endIndex >= source.trimEnd().length && opens > closes) {
     return [{ ...first, row: root.endPosition.row }];
   }
-  const token = previousCodeToken(node);
   if (!token || token.endPosition.row >= node.startPosition.row) return [first];
   // A `}` ends a literal that needs `;` inside a function, but a declaration at the top level.
   if (/[\w)\]"']$/.test(token.text) || (token.type === '}' && insideBlock(node))) {
@@ -79,21 +79,21 @@ function zigSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[])
   return [first];
 }
 
-function previousDeclarationError(node: Node, source: string): SourceDiagnostic | undefined {
-  let preceding = node.previousNamedSibling;
-  while (preceding?.type === 'comment') preceding = preceding.previousNamedSibling;
-  const documentation = recoveredDocumentationError(node, preceding);
-  if (documentation) return documentation;
-  if (
-    preceding?.type === 'struct_initializer' &&
-    /^(?:\s|\/\/[^\n]*\n)*(?:\.(?!\.)|\[|\()/.test(source.slice(preceding.endIndex))
-  )
-    return { row: preceding.startPosition.row, message: INITIALIZER_SUFFIX_ERROR };
+function initializerSuffixError(token: Node | undefined, source: string): SourceDiagnostic | undefined {
+  if (token?.type !== '}') return undefined;
+  for (let part = token.parent; part?.endIndex === token.endIndex; part = part.parent) {
+    if (
+      part.type === 'struct_initializer' &&
+      /^(?:\s|\/\/[^\n]*\n)*(?:\.(?!\.)|\[|\()/.test(source.slice(part.endIndex))
+    )
+      return { row: part.startPosition.row, message: INITIALIZER_SUFFIX_ERROR };
+  }
   return undefined;
 }
 
-function recoveredDocumentationError(error: Node, previous: Node | null): SourceDiagnostic | undefined {
-  let doc = previous;
+function recoveredDocumentationError(error: Node): SourceDiagnostic | undefined {
+  let doc = error.previousNamedSibling;
+  while (doc?.type === 'comment') doc = doc.previousNamedSibling;
   let target = error.firstChild;
   if (target?.type === 'doc_comment') {
     doc = target;
