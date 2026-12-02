@@ -90,6 +90,7 @@ import {
   type FunctionTemplateInfo,
   inventParameters,
   parameterListSpecificity,
+  withDeclaredDefaults,
   withDeclaredName,
 } from './templateCompiler';
 import {
@@ -3094,6 +3095,7 @@ export class Compiler extends CoroutineCompiler {
       fn.isTemplate = true;
       fn.isInline = true;
       fn.templateOrder = templateOrder(info, node);
+      fn.params = withDeclaredDefaults(info, fn.params);
       this.checkTrailingDefaults(fn.params);
       this.bindDefaultArguments(fn);
       if (node.type === 'function_definition') {

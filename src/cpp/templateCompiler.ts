@@ -19,7 +19,7 @@ import {
 } from './programTemplates';
 import type { NamespaceInfo } from './scopes';
 import { fieldOf, fieldsOf, type Syntax } from './syntax';
-import { type Access, type ClassInfo, type FunctionInfo, type Type, VOID } from './types';
+import { type Access, type ClassInfo, type FunctionInfo, type ParamInfo, type Type, VOID } from './types';
 
 /** A function template the program declares, which a call instantiates from its arguments. */
 interface FunctionTemplateInfo extends ProgramTemplate {
@@ -34,6 +34,8 @@ interface FunctionTemplateInfo extends ProgramTemplate {
   readonly access: Access;
   /** The explicit specializations (`template <> void f<int>(int)`), by their arguments' key once known. */
   readonly specializations: Syntax[];
+  /** The default arguments of the declaration that the definition replacing `node` redeclares, by parameter. */
+  declaredDefaults?: readonly (Syntax | undefined)[];
 }
 
 /**
@@ -460,7 +462,7 @@ export function declareFunctionTemplate(
   if (existing) {
     if (node.type !== 'function_definition') return;
     // The definition may name the parameters differently, so the template takes its names, keeping earlier defaults.
-    existing.node = node;
+    redefine(existing, node);
     existing.parameters.splice(
       0,
       Infinity,
@@ -526,7 +528,9 @@ function instantiateFunction(
   if (explicit && !bindExplicit(deduction, info.parameters, explicit)) return undefined;
   deduction.compileBracedArguments(args);
   // The names in the parameters' types are those the template's declaration sees, not the call's.
-  const deduced = compiler.inTemplate(info, undefined, () => deduceFromArguments(deduction, node, args));
+  const deduced = compiler.inTemplate(info, undefined, () =>
+    deduceFromArguments(deduction, node, args, info.declaredDefaults)
+  );
   if (!deduced) return undefined;
   const bindings = completeBindings(compiler, info, deduction);
   if (!bindings) return undefined;
@@ -605,11 +609,16 @@ function withPlainFunctionName(spec: Syntax): Syntax {
 }
 
 /** Deduces a function template's parameters from a call's arguments, telling whether every argument matches. */
-function deduceFromArguments(deduction: Deduction, node: Syntax, args: Expr[]): boolean {
+function deduceFromArguments(
+  deduction: Deduction,
+  node: Syntax,
+  args: Expr[],
+  declaredDefaults: FunctionTemplateInfo['declaredDefaults']
+): boolean {
   const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax) as Syntax;
   const declarations = fieldOf(declarator, 'parameters')?.children ?? [];
   let index = 0;
-  for (const declaration of declarations) {
+  for (const [position, declaration] of declarations.entries()) {
     const pattern = deduction.pattern(declaration, fieldOf(declaration, 'declarator'));
     if (declaration.type === 'variadic_parameter_declaration') {
       if (!deduction.matchPackArguments(pattern, args.slice(index))) return false;
@@ -618,7 +627,7 @@ function deduceFromArguments(deduction: Deduction, node: Syntax, args: Expr[]): 
     }
     const arg = args[index];
     if (!arg) {
-      if (declaration.type === 'optional_parameter_declaration') continue;
+      if (declaration.type === 'optional_parameter_declaration' || declaredDefaults?.[position]) continue;
       return false;
     }
     index++;
@@ -790,7 +799,7 @@ function defineTemplateMember(
     const pattern = compiler.functionTemplateIfAny(name, cls.cls, parameters, node);
     if (!pattern)
       return compiler.error(node.row, `${cls.cls.name} にメンバ関数テンプレート ${name} は宣言されていません。`);
-    pattern.node = node;
+    redefine(pattern, node);
     return;
   }
   const info = compiler.classTemplateNamed(fieldOf(scope, 'name') as Syntax);
@@ -805,6 +814,28 @@ function defineTemplateMember(
   for (const instance of info.instances.values()) {
     if (instance.kind === 'class' && instance.cls.isComplete) compiler.defineTemplateMember(instance.cls, member);
   }
+}
+
+/** Makes a definition the node of the function template it defines, keeping its declaration's default arguments. */
+function redefine(info: FunctionTemplateInfo, definition: Syntax): void {
+  if (info.node) {
+    const declarator = functionDeclarator(fieldOf(info.node, 'declarator') as Syntax);
+    const parameters = (declarator && fieldOf(declarator, 'parameters')?.children) ?? [];
+    info.declaredDefaults = parameters.map((parameter) =>
+      parameter.type === 'optional_parameter_declaration' ? fieldOf(parameter, 'default_value') : undefined
+    );
+  }
+  info.node = definition;
+}
+
+/** A function template instance's parameters with the default arguments its template's declaration gives them. */
+export function withDeclaredDefaults(info: FunctionTemplateInfo, params: ParamInfo[]): ParamInfo[] {
+  const defaults = info.declaredDefaults;
+  if (defaults?.length !== params.length) return params;
+  return params.map((param, index) => {
+    const node = defaults[index];
+    return node && !param.defaultValue ? { ...param, defaultValue: { node } } : param;
+  });
 }
 
 export type { FunctionTemplateInfo };

@@ -72,6 +72,16 @@ template <class T>
 T shapes::square(T side) {
   return side * side;
 }
+template <class T>
+T scaled(T x, int k = 3);
+template <class T>
+T scaled(T x, int k) {
+  return x * k;
+}
+struct Printer {
+  template <class T> void put(T x, char end = '\n');
+};
+template <class T> void Printer::put(T x, char end) { std::cout << x << end; }
 template <class T> struct Cell {
   T v;
   template <class X> X as() const;
@@ -105,4 +115,7 @@ int main() {
   std::cout << shapes::sides(1) << shapes::sides(1.5) << " " << shapes::square(3) << shapes::square(0.5) << "\n";
   std::cout << outer::inner::code<int>() << outer::inner::code<char>() << "\n";
   std::cout << Cell<int>{7}.as<double>() << "\n";
+  Printer printer;
+  printer.put(scaled(2), ' ');
+  printer.put(scaled(1.5, 2));
 }
