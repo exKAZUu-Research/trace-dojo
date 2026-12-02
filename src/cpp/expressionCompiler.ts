@@ -2464,8 +2464,14 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
           target.kind === 'pointer' &&
           source.kind === 'pointer' &&
           sameType(unqualified(target.to), unqualified(source.to), false)
-        )
+        ) {
+          if (isConstType(source.to) && !isConstType(target.to))
+            return this.error(
+              row,
+              `reinterpret_cast では const を外せません（${typeName(source)} から ${typeName(type)}）。`
+            );
           return this.explicitConversion(value, type, row, 'C');
+        }
         return this.unsupported(row, 'reinterpret_cast（値のメモリ上の表し方は、CPU や OS によって違います）');
       }
       default: {
