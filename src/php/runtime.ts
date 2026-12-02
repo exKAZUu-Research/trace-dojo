@@ -215,9 +215,11 @@ export class Runtime {
 
   beginSilence(): () => void {
     const generation = this.reportingGeneration;
+    const saved = this.activeSilence > 0 ? this.reporting & 4437n : this.reporting;
     this.activeSilence++;
     return () => {
       if (this.reportingGeneration === generation) this.activeSilence--;
+      else if ((saved & ~4437n) !== 0n && (this.reporting & ~4437n) === 0n) this.reporting = saved;
     };
   }
   nativeStringConversionPending = false;
