@@ -210,6 +210,10 @@ struct variant_alternative<I, variant<T...>> {
   using type = typename __type_at<I, T...>::type;
 };
 template <unsigned long I, class V>
+struct variant_alternative<I, const V> {
+  using type = const typename variant_alternative<I, V>::type;
+};
+template <unsigned long I, class V>
 using variant_alternative_t = typename variant_alternative<I, V>::type;
 
 template <class A, class... T>

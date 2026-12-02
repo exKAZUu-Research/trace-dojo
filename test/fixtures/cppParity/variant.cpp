@@ -69,4 +69,6 @@ int main() {
   std::variant<int, std::string> moved = std::string("hello");
   std::string taken = std::get<std::string>(std::move(moved));
   std::cout << taken << " [" << std::get<std::string>(moved) << "]\n";
+  std::variant_alternative_t<0, const std::variant<int, double>> constant = 3;
+  std::cout << constant << "\n";
 }
