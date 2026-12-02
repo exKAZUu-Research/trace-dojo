@@ -3298,7 +3298,13 @@ export class Compiler extends CoroutineCompiler {
       // A member template's definition, which its pattern in the instance uses.
       const name = this.plainName(fieldOf(member.qualified, 'name') as Syntax);
       const pattern = this.functionTemplateIfAny(name, cls, member.memberParameters);
-      if (pattern) pattern.node = member.node;
+      if (!pattern) return;
+      // The definition's template heads may name the class's and the member's parameters differently from the
+      // declaration (`template <class V> template <class Y> Y Box<V>::as()`), and its body uses its own names.
+      pattern.node = member.node;
+      pattern.enclosing = [...template.enclosing, bindings.scope];
+      for (const [index, parameter] of pattern.parameters.entries())
+        parameter.name = member.memberParameters[index]?.name ?? parameter.name;
       return;
     }
     this.inTemplate(template, bindings, () => {

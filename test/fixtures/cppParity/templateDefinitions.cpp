@@ -72,6 +72,14 @@ template <class T>
 T shapes::square(T side) {
   return side * side;
 }
+template <class T> struct Cell {
+  T v;
+  template <class X> X as() const;
+};
+template <class V> template <class Y> Y Cell<V>::as() const {
+  V copy = v;
+  return static_cast<Y>(copy) / 2;
+}
 int main() {
   std::cout << twice(3) << " " << twice(1.5) << " " << twice<long>(4) << "\n";
   std::cout << maxOf(3, 7) << " " << maxOf(std::string("a"), std::string("b")) << "\n";
@@ -96,4 +104,5 @@ int main() {
   std::cout << Fact<5>::value << " " << factorial<6> << " " << kind<int>() << " " << kind<char>() << "\n";
   std::cout << shapes::sides(1) << shapes::sides(1.5) << " " << shapes::square(3) << shapes::square(0.5) << "\n";
   std::cout << outer::inner::code<int>() << outer::inner::code<char>() << "\n";
+  std::cout << Cell<int>{7}.as<double>() << "\n";
 }

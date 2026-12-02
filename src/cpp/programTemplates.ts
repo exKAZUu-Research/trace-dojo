@@ -602,7 +602,7 @@ export interface ProgramTemplate {
   /** The class whose member the template is. */
   readonly owner: ClassInfo | undefined;
   /** The bindings of the templates the template is declared in, such as a class template's for a member template. */
-  readonly enclosing: Scope[];
+  enclosing: Scope[];
   /** The `requires` clauses the declaration's arguments must satisfy. */
   readonly constraints?: readonly Syntax[];
 }
