@@ -72,8 +72,7 @@ function zigSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[])
     return [{ ...first, row: root.endPosition.row }];
   }
   if (!token || token.endPosition.row >= node.startPosition.row) return [first];
-  // A `}` ends a literal that needs `;` inside a function, but a declaration at the top level.
-  if (/[\w)\]"']$/.test(token.text) || (token.type === '}' && insideBlock(node))) {
+  if (/[\w)\]"']$/.test(token.text) || closesValueRequiringSemicolon(token)) {
     return [{ row: token.endPosition.row, message: '「;」が足りません。' }];
   }
   return [first];
@@ -121,8 +120,12 @@ function previousCodeToken(node: Node): Node | undefined {
   return undefined;
 }
 
-function insideBlock(node: Node): boolean {
-  for (let current = node.parent; current; current = current.parent) if (current.type === 'block') return true;
+function closesValueRequiringSemicolon(token: Node): boolean {
+  if (token.type !== '}') return false;
+  for (let part = token.parent; part; part = part.parent) {
+    if (part.type === 'block' || part.type === 'source_file') return false;
+    if (['variable_declaration', 'assignment_expression', 'return_expression'].includes(part.type)) return true;
+  }
   return false;
 }
 
