@@ -1443,8 +1443,8 @@ export class Compiler extends CoroutineCompiler {
         const type = this.typeOfEntity(item, scopeNode);
         if (type.kind !== 'class' || !cls.isDerivedFrom(type.cls))
           return this.error(node.row, `${typeName(type)} は ${cls.name} の親クラスではありません。`);
-        const methods = memberOperators(type.cls, name);
-        this.useBaseMembers(cls, type.cls, name, methods, methods, access, node.row);
+        const functions = memberOperators(type.cls, name);
+        this.useBaseMembers(cls, type.cls, name, { kind: 'functions', functions }, access, node.row);
       }
       return;
     }
@@ -1469,17 +1469,7 @@ export class Compiler extends CoroutineCompiler {
       entity.kind !== 'type'
     )
       return this.error(node.row, `${target.text} はメンバではありません。`);
-    if (entity.kind === 'type') return;
-    const functions = entity.kind === 'functions' ? entity.functions : [];
-    this.useBaseMembers(
-      cls,
-      base,
-      name,
-      entity.kind === 'functions' ? functions : [entity.field],
-      functions,
-      access,
-      node.row
-    );
+    if (entity.kind !== 'type') this.useBaseMembers(cls, base, name, entity, access, node.row);
   }
 
   /** Gives the class the base's members of `name` with the access of the section the using-declaration stands in. */
@@ -1487,14 +1477,13 @@ export class Compiler extends CoroutineCompiler {
     cls: ClassInfo,
     base: ClassInfo,
     name: string,
-    members: readonly { access: Access; owner?: ClassInfo }[],
-    functions: readonly FunctionInfo[],
+    entity: Extract<Entity, { kind: 'functions' | 'field' | 'staticField' }>,
     access: Access,
     row: number
   ): void {
-    this.checkUsingAccess(cls, base, members, row, name);
+    this.checkUsingAccess(cls, base, entity.kind === 'functions' ? entity.functions : [entity.field], row, name);
     cls.usingAccess.set(name, access);
-    if (functions.length > 0) cls.methods.set(name, [...(cls.methods.get(name) ?? []), ...functions]);
+    if (entity.kind === 'functions') cls.methods.set(name, [...(cls.methods.get(name) ?? []), ...entity.functions]);
   }
 
   /**
