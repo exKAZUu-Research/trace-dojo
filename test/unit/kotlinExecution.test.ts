@@ -9135,6 +9135,39 @@ fun main() { C { println("ran") } }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test.each([
+  'println(value); value = n',
+  'if (n < 0) return; value = n',
+  'run { if (n < 0) return }; value = n',
+  'try { if (n < 0) return; value = n } finally { println(n) }',
+])('checks Kotlin secondary constructor initialization along %s', (body) => {
+  const source = `class Item { val value: Int; constructor(n: Int) { ${body} } }
+fun main() { println(Item(1).value) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('keeps Kotlin secondary constructor assignments across returns and finally blocks', () => {
+  const source = `class Value {
+    val early: Int
+    val late: Int
+    init { early = 1 }
+    constructor(n: Int) {
+        try { if (n < 0) return }
+        finally { late = early + n }
+    }
+    constructor(flag: Boolean) : this(1) { if (flag) return }
+}
+class Last {
+    val value: Int
+    constructor(n: Int) {
+        try { value = n }
+        finally { return }
+    }
+}
+fun main() { println(listOf(Value(-1).late, Value(2).late, Value(true).late, Last(4).value)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[0, 3, 2, 4]\n' });
+});
+
 test('binds references to members of objects and companion objects', () => {
   const source = `object Util { fun sq(x: Int) = x * x }
 class A {

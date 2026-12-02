@@ -2312,6 +2312,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       target.returnedTypes.push(this.unitType);
     }
     const frameOf = this.frameAccess(context, target);
+    if (!context.isProbe && !this.flow.isDead) target.constructorReturns?.push(this.flow.copy());
     this.flow.isDead = true;
     return {
       type: NOTHING,

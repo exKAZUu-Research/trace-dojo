@@ -1,6 +1,6 @@
 import { annotationSite } from './annotationSites';
 // code-gauge-allow-file fileNcss -- the compiler of one area of Kotlin, whose parts call each other closely.
-import type { Expression, ParameterDecl, PropertyDecl, SecondaryConstructorDecl } from './ast';
+import type { Expression, ParameterDecl, PropertyDecl, SecondaryConstructorDecl, Statement } from './ast';
 import type { ArgumentSyntax, Candidate, ResolvedCall } from './callCompiler';
 import {
   type Compiled,
@@ -1006,16 +1006,14 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         }
       const bodyScope = new Scope(headerScope, context);
       bodyScope.receiver = new ReceiverSymbol(thisType, context, entry.symbol, entry.symbol.name);
-      const body = this.compileStatementsValue(
+      const initializeClass = decl.delegation?.kind === 'this' ? undefined : classSteps?.initialize;
+      const body = this.compileSecondaryBody(
+        entry,
         bodyScope,
         context,
         decl.body?.statements ?? [],
-        undefined,
-        true,
-        false
-      ).eval;
-      if (classSteps && decl.delegation?.kind !== 'this') this.checkValsInitialized(entry);
-      const initializeClass = decl.delegation?.kind === 'this' ? undefined : classSteps?.initialize;
+        initializeClass !== undefined
+      );
       const fillsDefaults = defaults.some((evaluate) => evaluate !== undefined);
       const run = (frame: Frame): Value => {
         if (fillsDefaults)
@@ -1035,6 +1033,29 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       });
     }
     this.rejectDelegationCycles(targets);
+  }
+
+  private compileSecondaryBody(
+    entry: ClassEntry,
+    scope: Scope,
+    context: FunctionContext,
+    statements: Statement[],
+    initializes: boolean
+  ): Eval {
+    const saved = this.uninitializedProperties;
+    const returns: Flow[] | undefined = initializes ? [] : undefined;
+    if (returns) {
+      context.constructorReturns = returns;
+      this.uninitializedProperties = { context, properties: new Set() };
+    }
+    try {
+      const body = this.compileStatementsValue(scope, context, statements, undefined, true, false).eval;
+      if (returns) this.checkValsInitialized(entry, Flow.merge([this.flow, ...returns]).assigned);
+      return body;
+    } finally {
+      this.uninitializedProperties = saved;
+      context.constructorReturns = undefined;
+    }
   }
 
   /** The constructor a `constructor(...)` delegates to: another of its class's with `this(...)`, or the superclass's. */
@@ -1329,13 +1350,13 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   >();
 
   /** Rejects a `val` property that neither an initializer nor an `init` block gives a value. */
-  private checkValsInitialized(entry: ClassEntry): void {
+  private checkValsInitialized(entry: ClassEntry, assigned = this.flow.assigned): void {
     for (const member of entry.decl.members) {
       // A property with accessors needs a value only when they use its backing field, which then has a slot.
       if (member.kind !== 'property' || member.initializer || member.delegate) continue;
       const property = this.findOwnProperty(entry.symbol, member.name);
       if (property.isAbstract || property.isLateinit || property.slot === undefined) continue;
-      if (!this.flow.assigned.has(property)) {
+      if (!assigned.has(property)) {
         this.error(member.row, `プロパティ ${member.name} には初期値を書くか、init で値を入れてください。`);
       }
     }

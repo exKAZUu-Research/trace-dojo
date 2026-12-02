@@ -174,6 +174,7 @@ export class FunctionContext {
   forbidsReturn = false;
   /** Whether a `return` written directly in the context, not in a lambda, leaves it. */
   hasDirectReturn = false;
+  constructorReturns?: Flow[];
   /** Gives the returns compiled before an inferred result type the representation that type settles on. */
   readonly inferredReturns: ((to: Repr) => void)[] = [];
   inlineLambda = false;

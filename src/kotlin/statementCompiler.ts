@@ -88,6 +88,11 @@ interface CatchBinding {
   slot: number;
 }
 
+interface PendingFinallyExit {
+  exits: Flow[];
+  pending: Flow[];
+}
+
 export abstract class StatementCompiler extends OperatorCompiler {
   /** Records the step of a statement after it runs, as `StepTracker.runStatement` says. */
   protected withStep(row: number, exec: Exec, onlyCalls: boolean): Exec {
@@ -1792,8 +1797,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
     expression: Extract<Expression, { kind: 'try' }>,
     compile: (scope: Scope, block: Block, inFinally: boolean) => T
   ): { body: T; catches: (CatchBinding & { value: T })[]; final: T | undefined } {
-    const loopExits = expression.finally ? context.loops.flatMap(({ breaks, continues }) => [breaks, continues]) : [];
-    const exitStarts = loopExits.map((exits) => exits.length);
+    const exits = expression.finally ? context.loops.flatMap(({ breaks, continues }) => [breaks, continues]) : [];
+    const returns = (context.isLambda ? context.returnTarget : context)?.constructorReturns;
+    const exitStarts = exits.map((flows) => flows.length);
+    const returnStart = returns?.length ?? 0;
     const before = this.flow.copy();
     const bodyThrows: Flow[] = [];
     const catchThrows: Flow[] = [];
@@ -1818,7 +1825,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
           block,
           before,
           [...bodyThrows, ...catchThrows],
-          loopExits.map((exits, index) => ({ exits, pending: exits.splice(exitStarts[index]) })),
+          {
+            loops: exits.map((flows, index) => ({ exits: flows, pending: flows.splice(exitStarts[index]) })),
+            returns: returns && { exits: returns, pending: returns.splice(returnStart) },
+          },
           () => compile(scope, block, true)
         )
       : undefined;
@@ -1856,18 +1866,24 @@ export abstract class StatementCompiler extends OperatorCompiler {
     block: Block,
     beforeTry: Flow,
     throws: Flow[],
-    loopExits: { exits: Flow[]; pending: Flow[] }[],
+    { loops, returns }: { loops: PendingFinallyExit[]; returns: PendingFinallyExit | undefined },
     compile: () => T
   ): T {
     const afterTry = this.flow;
-    this.flow = Flow.merge([afterTry, ...throws, ...loopExits.flatMap(({ pending }) => pending)]);
+    const pending = returns ? [...loops, returns] : loops;
+    this.flow = Flow.merge([afterTry, ...throws, ...pending.flatMap((exit) => exit.pending)]);
     keepAssignedBefore(this.flow, beforeTry);
     const atEntry = new Map(this.flow.narrowed);
-    const exitStarts = loopExits.map(({ exits }) => exits.length);
+    const exitStarts = loops.map(({ exits }) => exits.length);
+    const returnStart = returns?.exits.length ?? 0;
     const result = compile();
     const afterFinally = this.flow;
-    const finallyJumps = loopExits.flatMap(({ exits }, index) => exits.slice(exitStarts[index]));
+    const finallyJumps = loops.flatMap(({ exits }, index) => exits.slice(exitStarts[index]));
     applyFinallyJumpFields(finallyJumps, beforeTry, afterTry);
+    if (returns) {
+      const incomingReturns = Flow.merge([afterTry, ...returns.pending]);
+      applyFinallyJumpFields(returns.exits.slice(returnStart), beforeTry, incomingReturns);
+    }
     const assignedKeys = [...assignedNames(block.statements)].flatMap((name) => {
       const variable = this.findVariable(scope, name);
       return variable ? [keyOf(variable)] : [];
@@ -1876,8 +1892,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const transfer = (flow: Flow): Flow => throughFinally(flow, effect);
     this.flow = transfer(afterTry);
     if (afterFinally.isDead) return result;
-    for (const { exits, pending } of loopExits) {
-      for (const flow of pending) exits.push(transfer(flow));
+    for (const exit of pending) {
+      for (const flow of exit.pending) exit.exits.push(transfer(flow));
     }
     return result;
   }
