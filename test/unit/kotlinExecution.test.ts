@@ -106,6 +106,26 @@ fun main() { println(Turtle(0, 1) ${operator} rhs()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\nfalse\n' });
 });
 
+test('keeps a postfix result alive while its property setter runs', () => {
+  const source = `class Piece(val turtle: Turtle) {
+    operator fun inc() = Piece(Turtle(2, 1))
+}
+class Holder {
+    var piece = Piece(Turtle(0, 1))
+        set(value) {
+            field = value
+            val probe = Turtle(0, 0)
+            println(probe.canMoveForward())
+        }
+}
+fun main() {
+    val holder = Holder()
+    val old = holder.piece++
+    println(old.turtle.canMoveForward())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
+});
+
 test('keeps earlier arguments of suspend function values alive while evaluating later ones', () => {
   const source = `fun probe(): Int {
     val turtle = Turtle(0, 0)

@@ -224,9 +224,13 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
       repr: place.repr,
       update: (frame, bound) => {
         const old = bound.get();
-        const value = current.run(frame, old, () => next(frame));
-        bound.set(value);
-        return isPrefix ? value : old;
+        return current.run(frame, old, () => {
+          const value = next(frame);
+          return frame.runtime.withNativeRoots([value], () => {
+            bound.set(value);
+            return isPrefix ? value : old;
+          });
+        });
       },
     };
   }
