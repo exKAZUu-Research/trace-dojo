@@ -132,7 +132,7 @@ export function logicalLines(source: string): { lines: LogicalLine[]; limitError
       const keyword = scanner.peekWord();
       const { lastToken, ...tokens } = scanner.readLogicalLine();
       for (const column of previous.keys()) if (column > indent.column) previous.delete(column);
-      const misplacedClause = continuesHeader(keyword, previous.get(indent.column)) ? undefined : keyword;
+      const misplacedClause = misplacedClauseKeyword(keyword, previous.get(indent.column));
       const opensBlock = lastToken === ':' && BLOCK_KEYWORDS.has(keyword) && !misplacedClause;
       lines.push({ row, offset, start, indent, opensBlock, isDecorator: ch === '@', misplacedClause, ...tokens });
       previous.set(indent.column, keyword);
@@ -163,9 +163,9 @@ const CLAUSE_HEADERS: Record<string, readonly string[]> = {
   finally: ['try', 'except', 'else'],
 };
 
-function continuesHeader(keyword: string, previous: string | undefined): boolean {
+function misplacedClauseKeyword(keyword: string, previous: string | undefined): string | undefined {
   const headers = CLAUSE_HEADERS[keyword];
-  return headers === undefined || (previous !== undefined && headers.includes(previous));
+  return headers && !headers.includes(previous ?? '') ? keyword : undefined;
 }
 
 /** The keywords that begin the headers of compound statements and their clauses. */

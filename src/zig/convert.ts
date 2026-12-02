@@ -122,12 +122,7 @@ function checkDocComments(root: Node): void {
       fail(node, 'ドキュメントコメントは、コードと同じ行には書けません（行の先頭から書いてください）。');
     const parent = node.parent as Node;
     if (node.type === 'container_doc_comment') {
-      // A container's header (such as enum(u8)) precedes its body's opening brace.
-      let previous = node.previousSibling;
-      while (previous?.type === 'comment' || previous?.type === 'container_doc_comment')
-        previous = previous.previousSibling;
-      const atBodyStart = !previous || previous.type === '{';
-      if (!CONTAINER_TYPES.has(parent.type) || !atBodyStart)
+      if (!atContainerStart(node, parent))
         fail(node, '//! のドキュメントコメントは、ファイルや型の宣言の先頭にだけ書けます。');
       continue;
     }
@@ -144,6 +139,14 @@ function checkDocComments(root: Node): void {
     if (!documented)
       fail(node, '/// のドキュメントコメントは、宣言・フィールド・引数・エラーの名前の直前にだけ書けます。');
   }
+}
+
+function atContainerStart(comment: Node, parent: Node): boolean {
+  if (!CONTAINER_TYPES.has(parent.type)) return false;
+  let previous = comment.previousSibling;
+  while (previous?.type === 'comment' || previous?.type === 'container_doc_comment')
+    previous = previous.previousSibling;
+  return !previous || previous.type === '{';
 }
 
 function containerBody(children: readonly Node[], containerKind?: Container['containerKind']): ContainerBody {
