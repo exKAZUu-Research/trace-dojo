@@ -1120,6 +1120,18 @@ test('checks wildcard ambiguity across Kotlin classes and type aliases', () => {
   }
 });
 
+test('prioritizes explicit Kotlin enum entry imports and rejects same-level ambiguity', () => {
+  const declarations = `enum class A { X }
+enum class B { X }
+fun main() { println(X::class.simpleName) }`;
+  for (const imports of ['import A.X\nimport B.*', 'import B.*\nimport A.X\nimport A.X']) {
+    expect(executeProgram('kotlin', `${imports}\n${declarations}`)).toMatchObject({ kind: 'executed', stdout: 'A\n' });
+  }
+  for (const imports of ['import A.X\nimport B.X', 'import A.*\nimport B.*']) {
+    expect(executeProgram('kotlin', `${imports}\n${declarations}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('resolves Kotlin nested annotations through package scope and classifier imports', () => {
   const source = `package sample
 import sample.Markers as Alias

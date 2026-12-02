@@ -99,13 +99,18 @@ export interface FileContext {
    * The enum entries the file imports by name, by the name it uses, which an alias may give, as `RED` of
    * `import demo.Color.RED`: their enum class and their own name.
    */
-  importedEnumEntries: Map<string, { owner: ClassSymbol; entry: string }>;
+  importedEnumEntries: Map<string, { explicit: ImportedEnumEntry[]; wildcard: ImportedEnumEntry[] }>;
   importedFunctions: Map<string, FunctionSymbol[]>;
   importedProperties: Map<string, PropertySymbol[]>;
   /** The packages of the file's `import p.*`, which come before the default imports. */
   starPackages: string[];
   /** The opt-in markers that `@file:OptIn` opts the whole file in to. */
   optIns: ClassSymbol[];
+}
+
+interface ImportedEnumEntry {
+  owner: ClassSymbol;
+  entry: string;
 }
 
 type FileDeclaration = ClassSymbol | FunctionSymbol | PropertySymbol | TypeAliasSymbol;
@@ -729,6 +734,13 @@ export abstract class CompilerCore {
   protected importedAnnotationName(name: string): string | undefined {
     const symbol = this.file.importedClassifiers.get(name)?.symbol;
     return typeof symbol === 'string' ? symbol : undefined;
+  }
+
+  protected importedEnumEntry(name: string, row: number): ImportedEnumEntry | undefined {
+    const levels = this.file.importedEnumEntries.get(name);
+    const candidates = levels?.explicit.length ? levels.explicit : levels?.wildcard;
+    if (candidates && candidates.length > 1) this.error(row, `${name} が、どの enum エントリーか決められません。`);
+    return candidates?.[0];
   }
 
   private findClassInPackages(name: string, packages: string[]): ClassSymbol | undefined {

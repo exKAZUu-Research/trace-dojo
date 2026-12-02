@@ -561,7 +561,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       if (!candidates) context.starClassifiers.set(name, (candidates = new Set()));
       candidates.add(symbol);
     }
-    for (const entry of owner.enumEntries) context.importedEnumEntries.set(entry.name, { owner, entry: entry.name });
+    for (const entry of owner.enumEntries) this.importEnumEntry(context, entry.name, owner, entry.name, 'wildcard');
     if (owner.isObject) for (const [name, members] of owner.members) this.importObjectMembers(context, name, members);
   }
 
@@ -607,7 +607,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       return;
     }
     if (owner?.kind === 'enum' && owner.enumEntries.some((entry) => entry.name === original)) {
-      context.importedEnumEntries.set(name, { owner, entry: original });
+      this.importEnumEntry(context, name, owner, original, 'explicit');
       return;
     }
     // The program's own classes declare their members after the first pass of the imports, which the second resolves.
@@ -627,6 +627,19 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const previous = context.importedClassifiers.get(name);
     if (previous && previous.source !== source) this.error(source.row, `import 名 ${name} が重複しています。`);
     context.importedClassifiers.set(name, { symbol, source });
+  }
+
+  private importEnumEntry(
+    context: FileContext,
+    name: string,
+    owner: ClassSymbol,
+    entry: string,
+    level: 'explicit' | 'wildcard'
+  ): void {
+    let candidates = context.importedEnumEntries.get(name);
+    if (!candidates) context.importedEnumEntries.set(name, (candidates = { explicit: [], wildcard: [] }));
+    if (!candidates[level].some((each) => each.owner === owner && each.entry === entry))
+      candidates[level].push({ owner, entry });
   }
 
   /** Imports members of an object, such as `Delegates.observable`, as if they were top-level. */
