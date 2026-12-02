@@ -544,7 +544,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     usesConstantReachability = false
   ): SuspendCondition {
     if (expression.annotations?.length) {
-      return this.withOptIns(this.optInsOf(scope, expression.annotations), () =>
+      return this.withExpressionAnnotations(scope, expression.annotations, () =>
         this.compileSuspendCondition(
           scope,
           context,
@@ -611,7 +611,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     asValue = true
   ): SuspendValue {
     if (expression.annotations?.length) {
-      return this.withOptIns(this.optInsOf(scope, expression.annotations), () =>
+      return this.withExpressionAnnotations(scope, expression.annotations, () =>
         this.compileSuspendValue(scope, context, { ...expression, annotations: undefined }, expected, asValue)
       );
     }

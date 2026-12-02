@@ -136,7 +136,7 @@ export abstract class ExpressionConverter {
       }
       case 'annotated_expression': {
         const parts = named(node);
-        const annotations = namedOfType(node, 'annotation').map((part) => this.looseAnnotation(part, 'EXPRESSION'));
+        const annotations = namedOfType(node, 'annotation').map((part) => this.convertAnnotation(part));
         const expression = this.convertExpression(required(parts.findLast((part) => part.type !== 'annotation')));
         return { ...expression, annotations: [...annotations, ...(expression.annotations ?? [])] };
       }
@@ -426,9 +426,7 @@ export abstract class ExpressionConverter {
         case 'annotated_lambda': {
           const labelNode = firstOfType(part, 'label');
           const lambda = this.convertLambda(required(firstOfType(part, 'lambda_literal')));
-          const annotations = namedOfType(part, 'annotation').map((annotation) =>
-            this.looseAnnotation(annotation, 'EXPRESSION')
-          );
+          const annotations = namedOfType(part, 'annotation').map((annotation) => this.convertAnnotation(annotation));
           trailingLambda = {
             ...lambda,
             annotations: annotations.length > 0 ? annotations : undefined,

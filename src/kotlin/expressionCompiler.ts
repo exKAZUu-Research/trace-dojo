@@ -266,11 +266,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
     expected: KType | undefined,
     use: ExpressionUse
   ): Compiled {
-    const compile = (): Compiled =>
-      this.recordExpressionExit(this.compileExpressionKind(scope, context, expression, expected, use));
-    return expression.annotations?.length
-      ? this.withOptIns(this.optInsOf(scope, expression.annotations), compile)
-      : compile();
+    if (expression.annotations?.length) {
+      return this.withExpressionAnnotations(scope, expression.annotations, () =>
+        this.compileAny(scope, context, { ...expression, annotations: undefined }, expected, use)
+      );
+    }
+    return this.recordExpressionExit(this.compileExpressionKind(scope, context, expression, expected, use));
   }
 
   private recordExpressionExit(compiled: Compiled): Compiled {
@@ -2408,7 +2409,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     isSynthetic = false
   ): Compiled {
     if (lambda.annotations?.length) {
-      return this.withOptIns(this.optInsOf(scope, lambda.annotations), () =>
+      return this.withExpressionAnnotations(scope, lambda.annotations, () =>
         this.compileLambda(
           scope,
           context,

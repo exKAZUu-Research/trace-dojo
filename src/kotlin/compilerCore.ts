@@ -1,5 +1,5 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
-import type { AnnotationSite } from './annotationSites';
+import { type AnnotationSite, annotationSite } from './annotationSites';
 import type { Annotation, Expression, Modifiers, NamedTypeRef, Statement, TypeProjectionRef, TypeRef } from './ast';
 import {
   compileError,
@@ -171,6 +171,14 @@ export abstract class CompilerCore {
 
   /** The opt-in markers the code being compiled is opted in to. */
   protected currentOptIns: ReadonlySet<ClassSymbol> = new Set();
+
+  protected withExpressionAnnotations<T>(scope: Scope, annotations: Annotation[], run: () => T): T {
+    const optIns = this.optInsOf(scope, annotations);
+    return this.withOptIns(optIns, () => {
+      if (!this.file.isLibrary) this.checkAnnotations(scope, annotations, annotationSite(['EXPRESSION']));
+      return run();
+    });
+  }
 
   protected withOptIns<T>(added: Iterable<ClassSymbol>, run: () => T): T {
     const saved = this.currentOptIns;
@@ -597,10 +605,25 @@ export abstract class CompilerCore {
 
   protected findScopedClass(scope: Scope | undefined, path: string[]): ClassSymbol | undefined {
     const [first, ...nested] = path;
-    let current = this.findClass(scope, first);
-    if (!current) return path.length > 1 ? this.findQualifiedClass(path) : undefined;
-    for (const name of nested) {
-      current = current.nested.get(name);
+    if (nested.length === 0) return this.findClass(scope, first);
+    for (let current = scope; current; current = current.parent) {
+      const match = this.classUnder(this.findClass(current, first), nested);
+      if (match) return match;
+    }
+    const visible = this.classUnder(this.findClass(undefined, first), nested);
+    if (visible) return visible;
+    for (const packageName of this.visiblePackageLevels().flat()) {
+      const root = this.packages.get(packageName)?.classes.get(first);
+      const match = this.classUnder(root && this.canName(root) ? root : undefined, nested);
+      if (match) return match;
+    }
+    return this.findQualifiedClass(path);
+  }
+
+  private classUnder(root: ClassSymbol | undefined, path: string[]): ClassSymbol | undefined {
+    let current = root;
+    for (const name of path) {
+      current = current?.nested.get(name);
       if (!current || !this.canName(current)) return undefined;
     }
     return current;

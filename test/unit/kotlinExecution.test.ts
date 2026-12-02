@@ -560,6 +560,26 @@ fun main() { run @Missing { println("ran") } }`;
   }
 });
 
+test('resolves Kotlin expression and lambda annotations in the enclosing class', () => {
+  const source = `@Target(AnnotationTarget.CLASS) annotation class Mark
+class Owner {
+    @Target(AnnotationTarget.EXPRESSION)
+    @Retention(AnnotationRetention.SOURCE)
+    annotation class Mark(val n: Int)
+    @RequiresOptIn annotation class Experimental
+    @Experimental suspend fun later() = "bye"
+
+    fun plain() = @Mark(2) "ok"
+    fun trailing() = run @Mark(1) { "hi" }
+    suspend fun optedIn() = run @OptIn(Experimental::class) { later() }
+}
+suspend fun main() { val owner = Owner(); println(owner.plain() + owner.trailing() + owner.optedIn()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'okhibye\n' });
+  expect(executeProgram('kotlin', source.replace('@Mark(1)', '@Mark("wrong")'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('applies Kotlin opt-ins only inside the annotated expression or trailing lambda', () => {
   const source = `@RequiresOptIn annotation class Experimental
 @Experimental fun greet() = "hi"
@@ -950,6 +970,20 @@ class Markers { annotation class Mark }
 @Markers.Mark fun first() = 1
 @Alias.Mark fun second() = 2
 fun main() { println(first() + second()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test('looks up a complete Kotlin annotation qualifier before choosing its classifier', () => {
+  const source = `package sample
+class Markers { annotation class Mark }
+class Owner {
+    class sample
+    class Markers
+
+    @sample.Markers.Mark fun fullyQualified() = 1
+    @Markers.Mark fun relative() = 2
+}
+fun main() { val owner = Owner(); println(owner.fullyQualified() + owner.relative()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
 });
 
