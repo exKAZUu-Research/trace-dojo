@@ -239,16 +239,24 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     return Object.assign((frame: Frame) => run(frame, undefined), { enter: run });
   }
 
-  compileStatement(node: Syntax): Exec {
+  compileStatement(node: Syntax): LabeledExec {
     if (node.row >= 0) this.userRow = node.row;
     return this.budgeted(this.compileStatementBody(node));
   }
 
-  private budgeted(exec: Exec): Exec {
-    return (frame) => {
+  private budgeted(exec: LabeledExec): LabeledExec {
+    const run = (frame: Frame): Completion => {
       frame.runtime.spend();
       return exec(frame);
     };
+    const { enter } = exec;
+    if (!enter) return run;
+    return Object.assign(run, {
+      enter: (frame: Frame, label: string) => {
+        frame.runtime.spend();
+        return enter(frame, label);
+      },
+    });
   }
 
   // code-gauge-allow functionNcss -- One case per statement kind, each delegating to its own compiler.
