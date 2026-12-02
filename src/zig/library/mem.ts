@@ -506,7 +506,8 @@ function elementsUntil(
   isArray: boolean,
   stop: Value | undefined,
   frame: Frame,
-  guard?: Value
+  guard?: Value,
+  findsSentinel = false
 ): { target: { slots: Value[] }; start: number; length: number } {
   let target: { slots: Value[] };
   let start: number;
@@ -524,7 +525,12 @@ function elementsUntil(
     target = (value as Pointer).target;
     start = (value as Pointer).index;
   }
-  return { target, start, length: scanLength(target, start, stop, () => frame.runtime.spend(), limit, guard) };
+  if (!findsSentinel || limit === undefined)
+    return { target, start, length: scanLength(target, start, stop, () => frame.runtime.spend(), limit, guard) };
+  // Zig finds the declared sentinel past the length, then checks the slice it makes, sentinel included.
+  const length = scanLength(target, start, stop, () => frame.runtime.spend(), undefined, guard);
+  if (length > limit - start) indexOutOfBounds(length + 1, limit - start + 1);
+  return { target, start, length };
 }
 
 function pointerOperand(sema: SemaApi, operandType: Type, span: Span, name: string): PointerOperand {
@@ -585,7 +591,8 @@ function sentinelSpan(name: string, kind: SentinelSpanKind): () => Member {
     const sliceType = pointerOf('slice', child, { ...type, sentinel: resultSentinel(pointer, end) });
     const span = (value: Value, frame: Frame): Value => {
       if (value === NULL) return panic(PANIC.unreachable);
-      const { target, start, length } = elementsUntil(value, array !== undefined, stop, frame, guard);
+      const findsSentinel = end !== undefined && sentinel !== undefined && scalarValuesEqual(end, sentinel.value);
+      const { target, start, length } = elementsUntil(value, array !== undefined, stop, frame, guard, findsSentinel);
       return kind === 'len' ? BigInt(length) : new Slice(target, start, length);
     };
     return spanThroughOptionals(operand, kind === 'len' ? USIZE : sliceType, optionalDepth, span, call.span);
