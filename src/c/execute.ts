@@ -1,6 +1,4 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { Value } from './arith';
 import { type CompiledProgram, Compiler } from './compiler';
@@ -13,20 +11,10 @@ import { type Frame, Runtime, storeValue } from './runtime';
 import { alignOf, CHAR_POINTER, INT, pointerTo, sizeOf } from './types';
 
 export function executeCProgram(source: string, input?: ProgramInput): ProgramExecution {
-  let program: CompiledProgram;
-  try {
-    program = compileC(source);
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
-  try {
-    return { kind: 'executed', ...runProgram(new Runtime(input), program) };
-  } catch (error) {
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => compileC(source),
+    (program) => runProgram(new Runtime(input), program)
+  );
 }
 
 export function compileC(source: string, options: CompileOptions = {}): CompiledProgram {
@@ -42,7 +30,6 @@ const PROGRAM_NAME = './main';
  *
  * @param onEnd Receives `main`'s frame when it returns, while the frame still holds its variables.
  */
-// code-gauge-allow duplicateLines -- Each language's runner wraps its own runtime and collects the same output contract.
 export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (frame: Frame) => void): ProgramRun {
   let uncaughtException: string | undefined;
   try {
@@ -57,12 +44,7 @@ export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (
     uncaughtException = describeUncaught(error);
   }
   runtime.flushOutput();
-  return {
-    finalBoard: runtime.world.boardText(),
-    finalTurtles: runtime.world.turtleTraces(),
-    uncaughtException,
-    ...runtime.io.output(),
-  };
+  return programRunOf(runtime, uncaughtException);
 }
 
 function setUp(runtime: Runtime, program: CompiledProgram): void {

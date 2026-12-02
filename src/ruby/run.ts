@@ -1,6 +1,4 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { Program } from './ast';
 import { bootstrap } from './bootstrap';
@@ -28,21 +26,11 @@ import { isA } from './values';
 
 import './library';
 
-// code-gauge-allow duplicateLines -- The interpreter entry points mirror the other languages so callers use one contract.
 export function executeRubyProgram(source: string, input?: ProgramInput): ProgramExecution {
-  let program: Program;
-  try {
-    program = parseRuby(source);
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    throw error;
-  }
-  try {
-    return { kind: 'executed', ...runProgram(new Runtime(input), program) };
-  } catch (error) {
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => parseRuby(source),
+    (program) => runProgram(new Runtime(input), program)
+  );
 }
 
 /**
@@ -86,12 +74,7 @@ export function runProgram(runtime: Runtime, program: Program, onEnd?: (frame: F
       const uncaughtException = messages.length > 0 ? messages.join('\n') : undefined;
       onEnd?.(frame);
       runtime.collectGarbage();
-      return {
-        finalBoard: runtime.world.boardText(),
-        finalTurtles: runtime.world.turtleTraces(),
-        uncaughtException,
-        ...runtime.io.output(),
-      };
+      return programRunOf(runtime, uncaughtException);
     } finally {
       frame.extra.finished = true;
       runtime.popFrame();

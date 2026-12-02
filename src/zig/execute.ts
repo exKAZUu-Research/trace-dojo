@@ -1,6 +1,4 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import { type CompiledProgram, compileSource } from './compiler';
 import { ExitSignal, processInit } from './library/std';
@@ -19,20 +17,10 @@ import { UnavailableOperation } from './unavailable';
 import { ErrorValue } from './values';
 
 export function executeZigProgram(source: string, input?: ProgramInput): ProgramExecution {
-  let compiled: CompiledProgram;
-  try {
-    compiled = compileSource(source);
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
-  try {
-    return { kind: 'executed', ...runProgram(new Runtime(input), compiled) };
-  } catch (error) {
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => compileSource(source),
+    (compiled) => runProgram(new Runtime(input), compiled)
+  );
 }
 
 /**
@@ -78,12 +66,7 @@ function executeMain(runtime: Runtime, program: CompiledProgram, onEnd?: (frame:
     const finishError = describeUncaught(error);
     uncaughtException ??= finishError;
   }
-  return {
-    finalBoard: runtime.world.boardText(),
-    finalTurtles: runtime.world.turtleTraces(),
-    uncaughtException,
-    ...runtime.io.output(),
-  };
+  return programRunOf(runtime, uncaughtException);
 }
 
 function describeUncaught(error: unknown): string | undefined {

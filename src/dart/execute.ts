@@ -1,6 +1,4 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { CompiledProgram } from './compiler';
 import { initialGlobals, topLevelFunctionClosure } from './declarationRuntime';
@@ -14,14 +12,10 @@ import { coreTypes, interfaceType } from './types';
 import { type Callable, DartList, type Value } from './values';
 
 export function executeDartProgram(source: string, input?: ProgramInput): ProgramExecution {
-  try {
-    const compiled = compileProgram(parseDart(source));
-    return { kind: 'executed', ...runProgram(newRuntime(input), compiled) };
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => compileProgram(parseDart(source)),
+    (compiled) => runProgram(newRuntime(input), compiled)
+  );
 }
 
 export function newRuntime(input?: ProgramInput): Runtime {
@@ -68,7 +62,7 @@ export function runProgram(
     runtime.collectGarbage();
     finalTurtles = runtime.world.turtleTraces();
   }
-  return { finalBoard: runtime.world.boardText(), finalTurtles, uncaughtException, ...runtime.io.output() };
+  return programRunOf(runtime, uncaughtException, finalTurtles);
 }
 
 /**
