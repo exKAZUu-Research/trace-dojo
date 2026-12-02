@@ -11,6 +11,9 @@ int main() {
   double grid[n][3];
   grid[4][2] = 1.5;
   printf("%d %g %zu\n", sum(4), grid[4][2], sizeof(grid));
+  int zero = 0;
+  int none[zero];
+  printf("%zu\n", sizeof(none));
   int m = 3;
   int b[m];
   for (int& x : b) x = 7;

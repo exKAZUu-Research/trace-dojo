@@ -5229,7 +5229,7 @@ export class Compiler extends CoroutineCompiler {
     const run = convertArithmetic(expr, { kind: 'int', name: 'long' }).run;
     return (frame) => {
       const length = Number(run(frame));
-      if (length <= 0) throw new CppRuntimeError('custom', `可変長配列の大きさが ${length} になりました。`);
+      if (length < 0) throw new CppRuntimeError('custom', `可変長配列の大きさが ${length} になりました。`);
       return length;
     };
   }
