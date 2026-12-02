@@ -139,6 +139,31 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
 });
 
+test('keeps pending exceptions alive through a suspending finally block', () => {
+  const source = `class Stop(val turtle: Turtle) : RuntimeException()
+
+suspend fun pause() {}
+
+fun checkNeighbor() {
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+}
+
+suspend fun stop() {
+    try {
+        throw Stop(Turtle(0, 1))
+    } finally {
+        pause()
+        checkNeighbor()
+    }
+}
+
+suspend fun main() {
+    try { stop() } catch (error: Stop) { println(error.turtle.canMoveForward()) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
+});
+
 test('keeps Kotlin try completions reachable while finally runs', () => {
   const source = `class Stop(val turtle: Turtle) : RuntimeException()
 

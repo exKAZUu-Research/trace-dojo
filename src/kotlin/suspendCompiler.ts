@@ -789,22 +789,38 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const { body, catches, final } = this.compileTryPaths(scope, context, expression, (branch, block) =>
       this.compileSuspendBlock(branch, context, block)
     );
+    const execute: Gen = function* (frame) {
+      try {
+        return yield* body(frame);
+      } catch (error) {
+        if (!(error instanceof KotlinThrow)) throw error;
+        const clause = catches.find(({ test }) => test(frame, error.value));
+        if (!clause) throw error;
+        clause.write(frame, error.value);
+        try {
+          return yield* clause.value(frame);
+        } finally {
+          frame.locals[clause.slot] = UNASSIGNED;
+        }
+      }
+    };
+    if (!final) return { gen: execute, type: this.unitType, repr: 'ref' };
     return {
       *gen(frame) {
+        let pending: Value;
         try {
-          return yield* body(frame);
+          pending = yield* execute(frame);
+          return pending;
         } catch (error) {
-          if (!(error instanceof KotlinThrow)) throw error;
-          const clause = catches.find(({ test }) => test(frame, error.value));
-          if (!clause) throw error;
-          clause.write(frame, error.value);
-          try {
-            return yield* clause.value(frame);
-          } finally {
-            frame.locals[clause.slot] = UNASSIGNED;
-          }
+          if (error instanceof ReturnSignal || error instanceof KotlinThrow) pending = error.value;
+          throw error;
         } finally {
-          if (final) yield* final(frame);
+          frame.temporaries.push(pending);
+          try {
+            yield* final(frame);
+          } finally {
+            frame.temporaries.pop();
+          }
         }
       },
       type: this.unitType,
