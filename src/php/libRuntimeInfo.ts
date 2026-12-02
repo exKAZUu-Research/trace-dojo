@@ -8,7 +8,7 @@ import { setIniZone } from './dateSupport';
 import { knownZoneId } from './dateZone';
 import { throwError, warn } from './errors';
 import { defineAlias, defineConstant, defineFunction } from './native';
-import { looseEquals, toStr } from './operators';
+import { toStr } from './operators';
 import { rt, type Runtime, SCRIPT_PATH } from './runtime';
 import { UnsupportedFeatureError } from './unsupported';
 import { PhpArray, type Value } from './values';
@@ -246,11 +246,23 @@ defineFunction('spl_autoload_call(string $class): void', ({ args }) => {
 
 /** Whether two callables name the same function, as PHP compares autoloaders. */
 function sameCallable(left: Value, right: Value): boolean {
-  if (left instanceof PhpArray && right instanceof PhpArray)
-    return looseEquals(left, right) && left.get(0n) === right.get(0n);
-  if (typeof left === 'string' && typeof right === 'string')
-    return lower(left.replace(/^\\/, '')) === lower(right.replace(/^\\/, ''));
-  return left === right;
+  const a = callableParts(left);
+  const b = callableParts(right);
+  if (!a || !b) return left === right;
+  return sameCallableName(a[0], b[0]) && sameCallableName(a[1], b[1]);
+}
+
+function callableParts(value: Value): [Value | undefined, Value | undefined] | undefined {
+  if (value instanceof PhpArray) return [value.get(0n), value.get(1n)];
+  if (typeof value !== 'string') return undefined;
+  const separator = value.indexOf('::');
+  return separator === -1 ? ['', value] : [value.slice(0, separator), value.slice(separator + 2)];
+}
+
+function sameCallableName(x: Value | undefined, y: Value | undefined): boolean {
+  return typeof x === 'string' && typeof y === 'string'
+    ? lower(x.replace(/^\\/, '')) === lower(y.replace(/^\\/, ''))
+    : x === y;
 }
 
 defineFunction('class_alias(string $class, string $alias, bool $autoload = true): bool', ({ args }) => {
