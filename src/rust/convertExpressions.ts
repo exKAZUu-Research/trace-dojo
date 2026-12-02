@@ -872,8 +872,7 @@ export abstract class ExpressionConverter extends MacroConverter {
       if (attributes.length > 0 && !this.attributes.read(attributes)) continue;
       const matchPattern = this.field(arm, 'pattern');
       const condition = matchPattern.childForFieldName('condition');
-      const inner = matchPattern.namedChildren.find((child) => !isComment(child) && child.id !== condition?.id);
-      const pattern: Pattern = inner ? this.pattern(inner) : { kind: 'wild', span: this.span(matchPattern) };
+      const pattern = this.matchPattern(matchPattern);
       const guard = condition ? this.conditions(condition) : undefined;
       arms.push({ pattern, guard, body: this.expr(this.field(arm, 'value')), span: this.span(arm) });
     }

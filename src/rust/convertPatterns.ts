@@ -6,6 +6,13 @@ import { isComment, SyntaxConverter, syntaxError, unavailable } from './convertS
 export abstract class PatternConverter extends SyntaxConverter {
   protected abstract userMacroPattern(node: Node): Pattern;
 
+  protected matchPattern(node: Node): Pattern {
+    const condition = node.childForFieldName('condition');
+    const pattern = this.subpatterns(node).find((child) => child.id !== condition?.id);
+    if (!pattern) syntaxError(this.span(node), 'パターンを書いてください。');
+    return this.pattern(pattern);
+  }
+
   /**
    * `(a, b)` is a tuple of patterns, and `(x)` one grouped pattern: only a comma makes a tuple of one, except `(..)`,
    * which is the tuple of any elements. A grouped `x @ ..` is no pattern, `..` standing only among elements.

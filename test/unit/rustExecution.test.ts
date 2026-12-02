@@ -10545,6 +10545,14 @@ test('a guard can match an ignored capture without moving it, but the source mus
   });
 });
 
+test('macros expand to wildcard patterns in let bindings and match arms', () => {
+  const program = rustMain(
+    'let any!() = 3; match 7 { any!() => println!("matched") }',
+    'macro_rules! any { () => { _ }; }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'matched\n' });
+});
+
 test('union field patterns report the unsupported form before reading storage', () => {
   const item = 'union Bits { integer: u32, float: f32 } struct Inner { bits: Bits } struct Outer { inner: Inner }';
   const body = `let outer = Outer { inner: Inner { bits: Bits { float: 1.0 } } };

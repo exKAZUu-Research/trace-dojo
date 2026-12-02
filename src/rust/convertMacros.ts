@@ -163,9 +163,10 @@ export abstract class MacroConverter extends MacroScopeConverter {
       (code) => `fn macro_expansion() { match x { ${code} => {} } }`,
       (root) => {
         const arm = root.descendantsOfType('match_arm')[0];
-        const pattern = arm && this.field(arm, 'pattern').namedChildren.find((child) => !isComment(child));
-        if (!pattern) syntaxError(this.span(node), 'このマクロはパターンになりません。');
-        return this.pattern(pattern);
+        const pattern = arm && this.field(arm, 'pattern');
+        if (!pattern || pattern.childForFieldName('condition'))
+          syntaxError(this.span(node), 'このマクロはパターンになりません。');
+        return this.matchPattern(pattern);
       }
     );
   }
