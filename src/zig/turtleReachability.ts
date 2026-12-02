@@ -3,6 +3,7 @@ import type { FunctionInstance } from './functions';
 import type { Frame } from './runtime';
 import type { Type } from './types';
 import {
+  isAllocated,
   isUndefinedMemory,
   NativeHandle,
   Pointer,
@@ -172,7 +173,8 @@ export class TurtleReachability {
   private pointerChildren(value: Value, type: Extract<Type, { kind: 'pointer' }>, push: Push): void {
     if (value instanceof Slice || (value instanceof Pointer && type.size !== 'one'))
       return push(value.target.slots, type.child);
-    if (!(value instanceof Pointer)) return;
+    // An address outside its allocation (as a buffer's end) reaches nothing.
+    if (!(value instanceof Pointer) || !isAllocated(value.target, value.index)) return;
     const pointee = value.load();
     if (type.child.kind === 'array' && pointee instanceof ZArray) return push(pointee.slots, type.child.child);
     push(pointee, type.child);
