@@ -315,7 +315,7 @@ export abstract class CallCompiler extends CompilerCore {
     args: ArgumentSyntax[],
     hasTrailingLambda: boolean,
     row: number,
-    explicitReceiver?: Compiled
+    receiverSyntax?: Compiled | 'invoke'
   ): Compiled;
 
   // code-gauge-allow functionParameterCount -- the call and its local fallback diagnostic are supplied by the source form.
@@ -482,6 +482,12 @@ export abstract class CallCompiler extends CompilerCore {
           ? `${chosen.candidate.symbol.name} は Kotlin で非推奨になり、使用できません。`
           : `${chosen.candidate.symbol.name} は @Deprecated で使えなくされています。`
       );
+    const { candidate } = chosen;
+    if (candidate.symbol.isSuspend && !this.file.isLibrary) {
+      if (!allowsSuspendCalls(context))
+        this.error(row, `suspend 関数 ${candidate.symbol.name} は、suspend 関数かコルーチンの中でだけ呼べます。`);
+      this.checkRestrictedSuspension(context, row, [receiverOf(candidate)?.thisOf, candidate.dispatch]);
+    }
     return this.completeCall(scope, context, chosen, args, compiledArgs, expected, row);
   }
 
@@ -893,19 +899,14 @@ export abstract class CallCompiler extends CompilerCore {
   protected checkRestrictedSuspension(
     context: FunctionContext,
     row: number,
-    extensionReceiver: KType | undefined,
-    owner?: ClassSymbol
+    receivers: readonly (ReceiverSymbol | undefined)[],
+    receiverArgumentType?: KType
   ): void {
-    const scopeClass = suspendContextOf(context)?.restrictedScope;
-    if (!scopeClass) return;
-    const receiver = extensionReceiver && resolved(extensionReceiver);
-    const onScope =
-      owner?.isSubclassOf(scopeClass) === true || (receiver?.kind === 'class' && receiver.cls.isSubclassOf(scopeClass));
-    if (!onScope)
-      this.error(
-        row,
-        `sequence や iterator の中では、${scopeClass.name} のメンバーか拡張の suspend 関数だけを呼べます。`
-      );
+    const active = suspendContextOf(context)?.restrictedScope;
+    if (!active || receivers.includes(active.receiver)) return;
+    const argument = receiverArgumentType && resolved(receiverArgumentType);
+    if (argument?.kind === 'class' && argument.cls.isSubclassOf(active.cls)) return;
+    this.error(row, `sequence や iterator の中では、実行中の ${active.cls.name} に対する suspend 関数だけを呼べます。`);
   }
 
   /** The type a `vararg` parameter has inside its function: an array of its elements. */
@@ -1380,7 +1381,8 @@ export abstract class CallCompiler extends CompilerCore {
           `型引数 ${actual.param.name} は reified でないので、reified な型引数 ${reifiedParams[index].name} には渡せません。`
         );
     }
-    const suspendVersion = this.checkSuspendCall(context, symbol, compiledArgs, row);
+    const suspends = symbol.isInline && compiledArgs.some((compiled) => compiled?.suspending === true);
+    const suspendVersion = suspends ? this.suspendVersionOf(symbol, row) : undefined;
     // A virtual call dispatches on the instance's class; `super.f()` calls the function it resolved to itself.
     const callOf =
       (virtual: boolean) =>
@@ -1443,25 +1445,6 @@ export abstract class CallCompiler extends CompilerCore {
       receiverRepr: receiverRepr(symbol),
       typeArguments,
     };
-  }
-
-  /**
-   * Checks where a suspend function is called, and gives the suspend version that a call of an inline function runs
-   * when a lambda it is given suspends.
-   */
-  private checkSuspendCall(
-    context: FunctionContext,
-    symbol: FunctionSymbol,
-    compiledArgs: (Compiled | undefined)[],
-    row: number
-  ): FunctionSymbol | undefined {
-    if (symbol.isSuspend && !this.file.isLibrary) {
-      if (!allowsSuspendCalls(context))
-        this.error(row, `suspend 関数 ${symbol.name} は、suspend 関数かコルーチンの中でだけ呼べます。`);
-      this.checkRestrictedSuspension(context, row, symbol.extensionReceiver, symbol.owner);
-    }
-    const suspends = symbol.isInline && compiledArgs.some((compiled) => compiled?.suspending === true);
-    return suspends ? this.suspendVersionOf(symbol, row) : undefined;
   }
 
   protected abstract ensureClassInitialized(frame: Frame, cls: ClassSymbol): void;

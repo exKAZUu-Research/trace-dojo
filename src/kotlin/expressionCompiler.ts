@@ -1755,7 +1755,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     if (name === 'invoke' && resolved(receiver.type).kind === 'function') {
       this.requireNonNullReceiver(receiver, row, false);
-      return this.compileInvoke(scope, context, receiver, args, hasTrailingLambda, row);
+      return this.compileInvoke(scope, context, receiver, args, hasTrailingLambda, row, 'invoke');
     }
     if (
       isNullable(resolved(receiver.type)) &&
@@ -1968,8 +1968,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
     args: ArgumentSyntax[],
     hasTrailingLambda: boolean,
     row: number,
-    explicitReceiver?: Compiled
+    receiverSyntax?: Compiled | 'invoke'
   ): Compiled {
+    const explicitReceiver = receiverSyntax === 'invoke' ? undefined : receiverSyntax;
     const type = resolved(functionValue.type);
     if (type.kind === 'class' && !type.nullable && this.hasInvokeOperator(scope, type, row)) {
       if (explicitReceiver) return this.error(row, `${typeToString(type)} の値は呼び出せません。`);
@@ -1998,25 +1999,29 @@ export abstract class ExpressionCompiler extends CallCompiler {
       this.error(row, '関数型の値の呼び出しには、引数の名前を書けません。');
     // A function type with a receiver takes it before its arguments: written as `r.f(x)`, or implicit as `f(x)`.
     let receiverEval: Eval | undefined;
+    let receiverBinding: ReceiverSymbol | undefined;
     if (type.receiver) {
       const receiverType = type.receiver;
       const receiver =
         explicitReceiver ??
-        (args.length === type.params.length
+        (receiverSyntax !== 'invoke' && args.length === type.params.length
           ? this.receiversOf(scope)
               .map((candidate): Compiled => ({
                 type: this.flow.narrowed.get(keyOf(candidate)) ?? candidate.type,
                 repr: reprOf(this.core, candidate.type),
                 eval: this.receiverAccess(context, candidate),
+                thisOf: candidate,
               }))
               .find((candidate) => isSubtype(candidate.type, receiverType))
           : undefined);
-      if (receiver)
+      if (receiver) {
+        receiverBinding = receiver.thisOf;
         receiverEval = convertRepr(
           this.expectType(receiver, receiverType, row),
           reprOf(this.core, receiverType),
           'ref'
         );
+      }
     }
     const params = type.receiver && !receiverEval ? [type.receiver, ...type.params] : type.params;
     if (args.length !== params.length) this.error(row, `引数の数が違います。${params.length} 個必要です。`);
@@ -2046,7 +2051,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (type.isSuspend && !this.file.isLibrary) {
       if (!allowsSuspendCalls(context))
         this.error(row, 'suspend 関数型の値は、suspend 関数かコルーチンの中でだけ呼べます。');
-      this.checkRestrictedSuspension(context, row, type.receiver);
+      const receiverArgumentType = !receiverEval && receiverSyntax !== 'invoke' ? type.receiver : undefined;
+      this.checkRestrictedSuspension(context, row, [receiverBinding], receiverArgumentType);
     }
     return {
       type: type.returnType,

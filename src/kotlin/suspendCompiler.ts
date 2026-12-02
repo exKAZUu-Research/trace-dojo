@@ -117,7 +117,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
   /** A suspend function's body, which returns its value as the function's result representation. */
   private compileSuspendBody(scope: Scope, context: FunctionContext, decl: FunctionDecl, symbol: FunctionSymbol): Gen {
     const body = decl.body as NonNullable<FunctionDecl['body']>;
-    context.restrictedScope = this.restrictedScopeOf(symbol.extensionReceiver);
+    context.restrictedScope = this.restrictedScopeOf(scope.receiver);
     let gen: Gen;
     if (body.kind === 'expression') {
       if (symbol.returnType) {
@@ -165,7 +165,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const params = this.lambdaParameters(scope, lambda, expected.params);
     const receiverType = expected.receiver;
     if (receiverType) lambdaScope.receiver = new ReceiverSymbol(receiverType, lambdaContext, undefined, lambda.label);
-    lambdaContext.restrictedScope = inline ? suspendScopeOf(context) : this.restrictedScopeOf(receiverType);
+    lambdaContext.restrictedScope = inline ? suspendScopeOf(context) : this.restrictedScopeOf(lambdaScope.receiver);
     const outerFlow = this.flow;
     this.flow = outerFlow.copy();
     this.forgetAssignedIn(scope, lambda.statements);
@@ -262,10 +262,13 @@ export abstract class SuspendCompiler extends LocalCompiler {
   }
 
   /** The class of a sequence builder's scope that a suspend context's receiver is, which restricts its suspend calls. */
-  private restrictedScopeOf(receiverType: KType | undefined): ClassSymbol | undefined {
-    const type = receiverType && resolved(receiverType);
+  private restrictedScopeOf(receiver: ReceiverSymbol | undefined): FunctionContext['restrictedScope'] {
+    if (!receiver) return undefined;
+    const type = resolved(receiver.type);
     const scopeClass = this.findQualifiedClass(['kotlin', 'sequences', 'SequenceScope']);
-    return type?.kind === 'class' && scopeClass && type.cls.isSubclassOf(scopeClass) ? scopeClass : undefined;
+    return type.kind === 'class' && scopeClass && type.cls.isSubclassOf(scopeClass)
+      ? { cls: scopeClass, receiver }
+      : undefined;
   }
 
   // Statements.
@@ -722,9 +725,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     switch (expression.kind) {
       case 'call': {
         const { callee } = expression;
-        const receiver =
-          callee.kind === 'member' && this.hasCallReceiverValue(scope, callee) ? callee.receiver : undefined;
-        return withCallParts(expression, receiver, inOrder);
+        return withCallParts(expression, this.callOperand(scope, callee), inOrder);
       }
       case 'member': {
         return { ...expression, receiver: hoist(expression.receiver) };
@@ -797,14 +798,16 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return { ...reference, receiver: { kind: 'expression', expression: transform(expression) } };
   }
 
-  private hasCallReceiverValue(scope: Scope, callee: Extract<Expression, { kind: 'member' }>): boolean {
+  private callOperand(scope: Scope, callee: Expression): Expression | undefined {
+    if (callee.kind === 'name') return undefined;
+    if (callee.kind !== 'member') return callee;
     const qualifier = this.compileQualifier(scope, callee.receiver);
-    if (!qualifier) return true;
-    if (qualifier.kind === 'package') return false;
+    if (!qualifier) return callee.receiver;
+    if (qualifier.kind === 'package') return undefined;
     const { cls } = qualifier;
-    if (cls.nested.has(callee.name)) return false;
-    if (cls.kind === 'enum' && (callee.name === 'values' || callee.name === 'valueOf')) return false;
-    return cls.isObject || cls.companion !== undefined;
+    if (cls.nested.has(callee.name)) return undefined;
+    if (cls.kind === 'enum' && (callee.name === 'values' || callee.name === 'valueOf')) return undefined;
+    return cls.isObject || cls.companion ? callee.receiver : undefined;
   }
 
   /** Whether an expression is a call that suspends: of a suspend function, or of a suspend function value. */
@@ -964,7 +967,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
 
   private isSuspendCallee(scope: Scope, callee: Expression): boolean {
     const name = callee.kind === 'name' || callee.kind === 'member' ? callee.name : undefined;
-    if (name === undefined) return false;
+    if (name === undefined) return this.isSuspendFunctionValue(scope, callee);
+    if (callee.kind === 'member' && name === 'invoke' && callee.receiver.kind !== 'name')
+      return this.isSuspendFunctionValue(scope, callee.receiver) || this.suspendFunctionNames.has(name);
     // `x.f()` and `f.invoke(x)` call the value of `f` as `f(x)` does, when it is a variable in scope.
     const valueName =
       callee.kind === 'member' && name === 'invoke' && callee.receiver.kind === 'name' ? callee.receiver.name : name;
@@ -984,13 +989,20 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return this.suspendFunctionNames.has(name);
   }
 
+  private isSuspendFunctionValue(scope: Scope, expression: Expression): boolean {
+    if (!scope.context) return false;
+    const inferred = this.probeResultType(scope.context, (probe) => this.compileExpression(scope, probe, expression));
+    const type = inferred && resolved(inferred);
+    return type?.kind === 'function' && type.isSuspend === true;
+  }
+
   /** Whether a call's parts other than the call itself make suspend calls, which only its own call may make. */
   private hasNestedSuspension(scope: Scope, expression: Expression): boolean {
     if (expression.kind !== 'call') return this.mayYield(scope, expression);
     return (
       this.mayYield(scope, expression.args) ||
       this.mayYield(scope, expression.trailingLambda) ||
-      (expression.callee.kind === 'member' && this.mayYield(scope, expression.callee.receiver))
+      this.mayYield(scope, this.callOperand(scope, expression.callee))
     );
   }
 }
@@ -1000,19 +1012,19 @@ type Eval = (frame: Frame) => Value;
 /** A call with its receiver and arguments, which run in that order, replaced by what `inOrder` gives for them. */
 function withCallParts(
   call: Extract<Expression, { kind: 'call' }>,
-  receiver: Expression | undefined,
+  operand: Expression | undefined,
   inOrder: (parts: Expression[]) => Expression[]
 ): Expression {
   const { callee } = call;
   const lambda = call.trailingLambda ? [call.trailingLambda] : [];
-  const parts = inOrder([...(receiver ? [receiver] : []), ...call.args.map((argument) => argument.value), ...lambda]);
+  const parts = inOrder([...(operand ? [operand] : []), ...call.args.map((argument) => argument.value), ...lambda]);
   const args = call.args.map((argument, index) => ({
     ...argument,
-    value: parts[(receiver ? 1 : 0) + index] as Expression,
+    value: parts[(operand ? 1 : 0) + index] as Expression,
   }));
   return {
     ...call,
-    callee: receiver && callee.kind === 'member' ? { ...callee, receiver: parts[0] as Expression } : callee,
+    callee: operand ? (callee.kind === 'member' ? { ...callee, receiver: parts[0] } : parts[0]) : callee,
     args,
   };
 }
@@ -1065,7 +1077,7 @@ function readsState(part: Expression): boolean {
 }
 
 /** The scope class that restricts the suspend calls of the coroutine an inline lambda runs in. */
-function suspendScopeOf(context: FunctionContext): ClassSymbol | undefined {
+function suspendScopeOf(context: FunctionContext): FunctionContext['restrictedScope'] {
   for (let current: FunctionContext | undefined = context; current; current = current.parent) {
     if (current.isSuspend) return current.restrictedScope;
     if (!current.isLambda || !current.inlineLambda) return undefined;

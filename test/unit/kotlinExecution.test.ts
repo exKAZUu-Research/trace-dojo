@@ -7289,6 +7289,46 @@ suspend fun main() {
   });
 });
 
+test('settles suspend function values returned by expressions', () => {
+  const source = `fun makeCounter(): suspend () -> Int = { 42 }
+fun makeAdder(): suspend (Int) -> Int { print("factory "); return { it + 40 } }
+suspend fun argument(): Int { print("argument "); return 2 }
+suspend fun main() {
+    val callback = makeCounter()
+    println(makeCounter()())
+    println((callback)())
+    println(makeCounter().invoke())
+    println(makeAdder()(argument()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '42\n42\n42\nfactory argument 42\n',
+  });
+});
+
+test('validates the active restricted receiver and the syntax for invoking sequence callbacks', () => {
+  const declarations = `import kotlin.sequences.SequenceScope
+suspend fun SequenceScope<Int>.helper(n: Int) { yield(n) }
+fun main() {
+    val f: suspend SequenceScope<Int>.(Int) -> Unit = { yield(it) }
+`;
+  const valid = `${declarations}
+    println(sequence<Int> {
+        val alias = this
+        f(1)
+        this.f(2)
+        f(this, 3)
+        f(alias, 4)
+        with("nested") { this@sequence.helper(5) }
+    }.toList())
+}`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: '[1, 2, 3, 4, 5]\n' });
+  for (const call of ['alias.f(1)', 'f.invoke(this, 1)', 'f.invoke(alias, 1)', 'alias.yield(1)', 'alias.helper(1)']) {
+    const invalid = `${declarations} println(sequence<Int> { val alias = this; ${call} }.toList()) }`;
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('rejects a suspend function value without a sequence-scope receiver in a builder', () => {
   const source = `fun main() {
     val f: suspend (Int) -> Int = { it * 2 }
