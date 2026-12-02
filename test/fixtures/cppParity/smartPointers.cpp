@@ -158,4 +158,6 @@ int main() {
   std::shared_ptr<int> emptyShared;
   std::unique_ptr<int> emptyUnique;
   std::cout << emptyShared << " " << emptyUnique << "\n";
+  std::shared_ptr<void> erased(new int(3));
+  std::cout << (erased != nullptr) << erased.use_count() << "\n";
 }

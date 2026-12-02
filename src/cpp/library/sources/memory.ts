@@ -357,6 +357,8 @@ public:
   element_type* get() const noexcept { return __ptr; }
   add_lvalue_reference_t<element_type> operator*() const noexcept { return *__ptr; }
   element_type* operator->() const noexcept { return __ptr; }
+  template <class U = T>
+    requires(is_array_v<U>)
   element_type& operator[](long i) const { return __ptr[i]; }
   long use_count() const noexcept { return __count ? __count->__uses : 0; }
   explicit operator bool() const noexcept { return __ptr != nullptr; }
