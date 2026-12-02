@@ -383,7 +383,7 @@ export class BorrowChecker {
     if (expr.op !== '*') return this.expr(expr.operand, state, 'move');
     // Moving out of a Box moves the Box; out of a reference it is not allowed.
     const movesOut = mode === 'move' && !this.isCopy(expr.ty);
-    if (movesOut && isReference(expr.operand.ty)) this.cannotMoveOut(expr, '');
+    if (movesOut && isBorrowedDeref(expr.operand.ty)) this.cannotMoveOut(expr, '');
     return this.expr(expr.operand, state, movesOut ? 'move' : 'read');
   }
 
@@ -1002,7 +1002,7 @@ export class BorrowChecker {
         if (expr.op !== '*') return undefined;
         const base = this.placeOf(expr.operand);
         if (!base) return undefined;
-        return { root: base.root, path: base.path, indirect: isReference(expr.operand.ty) || base.indirect };
+        return { root: base.root, path: base.path, indirect: isBorrowedDeref(expr.operand.ty) || base.indirect };
       }
       default: {
         return undefined;
@@ -1021,7 +1021,7 @@ export class BorrowChecker {
       const throughReference =
         step.kind === 'field'
           ? derefs.some((kind) => kind === 'ref' || kind === 'mutRef' || kind === 'user')
-          : isReference(step.operand.ty);
+          : isBorrowedDeref(step.operand.ty);
       if (throughReference) this.cannotMoveOut(expr, '');
       const t = step.kind === 'field' ? typeAfter(step.operand.ty, derefs) : undefined;
       if (t?.kind === 'adt' && this.dropImpls.has(t.def)) cannotMoveOutOfDrop(step, t.def);
@@ -1188,10 +1188,10 @@ function isMutReference(type: Type | undefined): boolean {
  * Whether `*` of a value of the type reaches something the value does not own: through a reference, a raw pointer,
  * or a `Deref` impl, as a `Box` alone owns what it derefs to.
  */
-function isReference(type: Type | undefined): boolean {
+function isBorrowedDeref(type: Type | undefined): boolean {
   if (!type) return false;
   const t = normalize(shallow(type));
-  return t.kind === 'ref' || (t.kind === 'adt' && t.def.builtin !== 'Box');
+  return t.kind === 'ref' || t.kind === 'param' || (t.kind === 'adt' && t.def.builtin !== 'Box');
 }
 
 function diverges(ret: Type): boolean {

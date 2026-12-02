@@ -4635,6 +4635,20 @@ test('overloaded indexing evaluates inline constants in the selected implementat
   });
 });
 
+test('generic Deref cannot move non-Copy contents out of its borrowed target', () => {
+  const negative = rustMain('', 'fn take<T: std::ops::Deref<Target = String>>(owner: T) -> String { *owner }');
+  expect(executeProgram('rust', negative)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('参照の先の値はムーブできません') })],
+  });
+
+  const program = rustMain(
+    'let value = Box::new(String::from("held")); println!("{} {}", len(value), *Box::new(String::from("owned")));',
+    'fn len<T: std::ops::Deref<Target = String>>(owner: T) -> usize { (&*owner).len() }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 owned\n' });
+});
+
 test('inline constants allow closures to capture bindings declared inside the constant', () => {
   const program = rustMain(
     'let f: fn() -> i32 = const { || { let n = 3; let inner = || n; inner() } }; println!("{}", f());'
