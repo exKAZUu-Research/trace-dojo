@@ -310,6 +310,7 @@ defineFunction('feof(resource $stream): bool', ({ args }) => openStream(args[0],
 defineFunction('ftell(resource $stream): int|false', ({ args }) => BigInt(openStream(args[0], 'ftell').position));
 defineFunction('fseek(resource $stream, int $offset, int $whence = SEEK_SET): int', ({ args }) => {
   const stream = seekableStream(args[0], 'fseek');
+  if (!stream) return -1n;
   const offset = n(args[1]);
   const whence = args[2] === undefined ? 0 : n(args[2]);
   const base = [0, stream.position, stream.length][whence];
@@ -318,13 +319,19 @@ defineFunction('fseek(resource $stream, int $offset, int $whence = SEEK_SET): in
   return 0n;
 });
 defineFunction('rewind(resource $stream): bool', ({ args }) => {
-  seekableStream(args[0], 'rewind').seek(0);
+  const stream = seekableStream(args[0], 'rewind');
+  if (!stream) return false;
+  stream.seek(0);
   return true;
 });
 
-function seekableStream(value: Value, functionName: string): Stream {
+function seekableStream(value: Value, functionName: string): Stream | undefined {
   const stream = openStream(value, functionName);
-  if (!stream.isSeekable) throw new UnsupportedFeatureError('標準入出力のシーク');
+  if (!stream.isSeekable) {
+    if (!stream.sink) throw new UnsupportedFeatureError('標準入出力のシーク');
+    warn(`${functionName}(): Stream does not support seeking`);
+    return undefined;
+  }
   return stream;
 }
 
