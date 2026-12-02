@@ -1025,10 +1025,7 @@ export class Compiler extends CoroutineCompiler {
       const declared = this.applyDeclarator(base, declarator);
       const name = declared.name as string;
       const bitWidth = clause?.type === 'bitfield_clause' ? this.bitFieldWidth(declared.type, clause, name) : undefined;
-      if (!name && bitWidth !== undefined) {
-        cls.unnamedBitFields.push({ before: cls.ownFields.length, type: declared.type, width: bitWidth });
-        continue;
-      }
+      if (!name && bitWidth !== undefined) return this.unsupported(declarator.row, '名前のないビットフィールド');
       if (bitWidth === 0) this.error(declarator.row, `名前のあるビットフィールド ${name} の幅を 0 にはできません。`);
       if (this.memberEntity(cls, name)) this.error(declarator.row, `メンバ ${name} はすでに宣言されています。`);
       const initializer = this.defaultValueOf(node, declarator);
@@ -1094,6 +1091,7 @@ export class Compiler extends CoroutineCompiler {
    * (`union { int i; float f; };`).
    */
   private anonymousMember(cls: ClassInfo, member: ClassInfo, access: Access, row: number): void {
+    if (member.anonymousFields.length > 0) this.unsupported(row, '無名の構造体や共用体の中の、無名の構造体や共用体');
     const field: FieldInfo = {
       name: `\0anonymous#${cls.fields.length}`,
       type: classType(member),

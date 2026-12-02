@@ -581,6 +581,16 @@ test.each([
   });
 });
 
+test.each([
+  ['struct S { int a : 3; int : 5; int b : 4; };'],
+  ['struct S { struct { union { int i; float f; }; int j; }; int k; };'],
+])('rejects a narrowed member declaration: %s', (declarations) => {
+  expect(executeProgram('cpp', `${declarations}\nint main() { S s{}; return 0; }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

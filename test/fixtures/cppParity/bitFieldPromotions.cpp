@@ -1,8 +1,8 @@
 #include <cstdio>
 struct A { unsigned a : 3; int b : 2; };
 struct B { char c; unsigned short s : 12; unsigned short t : 8; };
-struct C { int x : 1; int : 0; char y; };
-struct D { char a; char : 0; char b; };
+struct C { int x : 1; char y; };
+struct D { char a; char b : 4; };
 struct E { long long a : 3; int b; };
 struct F { unsigned char a : 4, b : 4, c : 4; };
 enum Color { RED, GREEN, BLUE };

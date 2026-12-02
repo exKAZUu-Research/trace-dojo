@@ -426,8 +426,6 @@ export class ClassInfo {
 
   /** The members of its anonymous unions and structs, which the class names as its own. */
   anonymousFields: FieldInfo[] = [];
-  /** The bit-fields without names, which only take room, each before the own member at position `before`. */
-  unnamedBitFields: { before: number; type: Type; width: number }[] = [];
 
   constructor(
     public name: string,
@@ -944,15 +942,13 @@ function classLayout(cls: ClassInfo): ClassLayout {
   const placeBits = (type: Type, width: number): number => {
     const unit = sizeOf(type) * 8;
     let at = bits ?? offset * 8;
-    // A bit-field starts a new unit of its type when it would straddle one; a zero-width one ends the unit.
-    if (width === 0 || Math.floor(at / unit) !== Math.floor((at + width - 1) / unit)) at = Math.ceil(at / unit) * unit;
+    // A bit-field starts a new unit of its type when it would straddle one.
+    if (Math.floor(at / unit) !== Math.floor((at + width - 1) / unit)) at = Math.ceil(at / unit) * unit;
     bits = at + width;
     return at;
   };
   const ownFields = cls.ownFields;
-  for (const [position, field] of [...ownFields, undefined].entries()) {
-    for (const padding of cls.unnamedBitFields) if (padding.before === position) placeBits(padding.type, padding.width);
-    if (!field) break;
+  for (const field of ownFields) {
     // A reference member takes the room of a pointer, though `sizeof` of a reference type is that of its referent.
     const type = field.type.kind === 'reference' ? pointerTo(field.type.to) : field.type;
     const fieldAlign = Math.max(alignOf(type), field.alignment ?? 1);
