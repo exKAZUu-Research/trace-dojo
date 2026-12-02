@@ -390,15 +390,9 @@ const MUTATIONS: [string, Mutation][] = [
 function dateMethods(className: 'DateTime' | 'DateTimeImmutable'): NativeMethod[] {
   const immutable = className === 'DateTimeImmutable';
   const mutate = (thisObj: PhpObject, moment: Moment): PhpObject => {
-    if (!immutable) {
-      setMoment(thisObj, moment);
-      return thisObj;
-    }
-    const copy = cloneObject(thisObj, undefined, (object) => {
-      object.internal = new DateState();
-    });
-    setMoment(copy, moment);
-    return copy;
+    const target = immutable ? copyDate(thisObj) : thisObj;
+    setMoment(target, moment);
+    return target;
   };
   return [
     {
@@ -439,9 +433,14 @@ function dateMethods(className: 'DateTime' | 'DateTimeImmutable'): NativeMethod[
       signature: `modify(string $modifier): ${className}`,
       noDiscard: immutableResult(className, 'modify'),
       impl: ({ thisObj, args }) => {
-        const result = modifyDate(momentOf(thisObj), args[0] as string);
+        momentOf(thisObj);
+        const target = immutable ? copyDate(thisObj) : thisObj;
+        const moment = momentOf(thisObj);
+        if (immutable) setMoment(target, { ...moment });
+        const result = modifyDate(moment, args[0] as string);
         if (typeof result === 'string') throwError('DateMalformedStringException', `${className}::modify(): ${result}`);
-        return mutate(thisObj, result);
+        setMoment(target, result);
+        return target;
       },
     },
     ...MUTATIONS.map(([signature, change]): NativeMethod => ({
@@ -470,6 +469,12 @@ function dateMethods(className: 'DateTime' | 'DateTimeImmutable'): NativeMethod[
       impl: ({ thisObj, args }) => diffObjects(thisObj, args[0] as PhpObject, args[1] === true),
     },
   ];
+}
+
+function copyDate(thisObj: PhpObject): PhpObject {
+  return cloneObject(thisObj, undefined, (object) => {
+    object.internal = new DateState();
+  });
 }
 
 /** The `#[\NoDiscard]` message PHP gives DateTimeImmutable's methods that return a changed copy. */
