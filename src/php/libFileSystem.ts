@@ -9,7 +9,7 @@ import { throwError, warn } from './errors';
 import { openPath } from './libStream';
 import { defineConstant, defineFunction } from './native';
 import { toStr } from './operators';
-import { rt } from './runtime';
+import { PhpThrow, rt } from './runtime';
 import {
   changeDirectory,
   currentDirectory,
@@ -120,8 +120,10 @@ defineFunction(
   ({ args }) => {
     const flags = args[2] === undefined ? 0n : (args[2] as bigint);
     // PHP reads the data only once the destination has opened and been truncated, so a failed open leaves a source
-    // stream unread and a stream on the destination itself reads nothing.
+    // stream unread, a stream on the destination itself reads nothing, and an exception from the data leaves the
+    // destination truncated; only a write the virtual file system cannot represent leaves the file as it was.
     let data: string | undefined;
+    let dataError: PhpThrow | undefined;
     const locked = (flags & 2n) !== 0n;
     const append = (flags & 8n) !== 0n;
     if (locked && /^php:\/\//i.test(s(args[0]))) {
@@ -138,6 +140,7 @@ defineFunction(
             warn('file_put_contents(): Exclusive locks may only be set for regular files');
             return false;
           }
+          if (dataError) throw dataError;
           if (locked && !append) stream.truncate(0);
           data ??= contentsOf(args[1]);
           if (data !== '') stream.write(data);
@@ -147,7 +150,13 @@ defineFunction(
         }
       },
       () => {
-        data = contentsOf(args[1]);
+        try {
+          data = contentsOf(args[1]);
+        } catch (error) {
+          if (!(error instanceof PhpThrow)) throw error;
+          dataError = error;
+          return;
+        }
         fileText(data);
       }
     );
