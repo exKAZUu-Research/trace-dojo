@@ -2006,9 +2006,9 @@ export class Compiler extends CoroutineCompiler {
     const virtualBases = cls.virtualBases;
     let baseInitializer: Syntax | undefined;
     let delegate: Syntax | undefined;
-    for (const initializer of this.expandedInitializers(list)) {
+    for (const initializer of this.fieldInitializers(list)) {
       const { text: name } = initializer.children[0];
-      const names = (candidate: ClassInfo): boolean => this.initializerNamesClass(initializer, candidate);
+      const names = (candidate: ClassInfo): boolean => this.namesClass(initializer.children[0], candidate);
       if (name === cls.name) {
         delegate = initializer;
         continue;
@@ -2089,16 +2089,8 @@ export class Compiler extends CoroutineCompiler {
     return initializeInOrder(parts, base !== undefined, this.undoConstruction(cls));
   }
 
-  /** Whether a member initializer names a class. */
-  private initializerNamesClass(initializer: Syntax, cls: ClassInfo): boolean {
-    return this.namesClass(initializer.children[0], cls);
-  }
-
-  /**
-   * The member initializers of a constructor, with a pack expansion (`Ts(xs)...`) expanded into one initializer for each
-   * base its pack names.
-   */
-  private expandedInitializers(list: Syntax | undefined): Syntax[] {
+  /** The member initializers of a constructor, a pack expansion among them (`Ts(xs)...`) reported as unsupported. */
+  private fieldInitializers(list: Syntax | undefined): Syntax[] {
     return (list?.children ?? []).flatMap((initializer) => {
       if (initializer.type !== 'field_initializer') return [];
       if (hasToken(initializer, '...'))
