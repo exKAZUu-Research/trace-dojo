@@ -9,6 +9,7 @@ import { throwError, warn } from './errors';
 import { defineClass, defineFunction } from './native';
 import { toStr } from './operators';
 import { rt } from './runtime';
+import { isStream } from './streams';
 import { UnsupportedFeatureError } from './unsupported';
 import {
   enumCaseIdentifier,
@@ -84,8 +85,10 @@ class Serializer {
       this.append(`a:${value.size}:{`);
       this.writeEntries(value.map.entries(), root ? undefined : value);
       this.append('}');
-    } else if (value instanceof PhpObject) this.writeObject(value);
-    else this.append('i:0;');
+    } else if (value instanceof PhpObject) {
+      if (isStream(value)) this.append('i:0;');
+      else this.writeObject(value);
+    } else this.append('i:0;');
   }
 
   private writeString(value: string): void {
@@ -104,8 +107,8 @@ class Serializer {
   private number(slot: Value | Ref, value: Value): number | undefined {
     this.count++;
     let key: object;
-    if (slot instanceof Ref) key = value instanceof PhpObject ? value : slot;
-    else if (value instanceof PhpObject) key = value;
+    if (slot instanceof Ref) key = value instanceof PhpObject && !isStream(value) ? value : slot;
+    else if (value instanceof PhpObject && !isStream(value)) key = value;
     else return undefined;
     const number = this.numbers.get(key);
     if (number === undefined) {
@@ -132,7 +135,7 @@ class Serializer {
 
   private writeObject(object: PhpObject): void {
     const cls = object.cls;
-    if (isClosure(object) || cls.isAnonymous || cls.name === 'WeakReference')
+    if (isClosure(object) || cls.isAnonymous || cls.name === 'WeakReference' || cls.name === 'Generator')
       throwError('Exception', `Serialization of '${untilNul(cls.name)}' is not allowed`);
     if (cls.kind === 'enum') {
       const text = `${cls.name}:${enumCaseIdentifier(object) ?? ''}`;
