@@ -3,6 +3,7 @@ import type { Expr, Pattern } from './ast';
 import { patternBindingParts } from './astWalk';
 import type { Compiler } from './compiler';
 import { copyForType, derefAll, isPlaceExpr, isRefType, stripRefs } from './compilerCommon';
+import { compileUnionFields } from './compilerPlaces';
 import { holdTemporary } from './compilerTemporaries';
 import { normalize } from './infer';
 import { projectedBindings } from './loanCaptures';
@@ -11,6 +12,7 @@ import { compareValues, valuesEqual } from './ops';
 import { type Frame, MOVED } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { resolve, shallow, type Type } from './types';
+import { readUnionField } from './unionBytes';
 import {
   AccessorPlace,
   ArrayRestPlace,
@@ -364,6 +366,7 @@ function ctorMatcher(c: Compiler, pattern: PatternOf<'tupleStruct' | 'struct' | 
   const res = c.annotations.paths.get(pattern);
   if (!res) return () => true;
   if (res.kind !== 'ctor') return constMatcher(c, res, type);
+  if (res.def.isUnion && pattern.kind === 'struct') return unionMatcher(c, pattern, res);
   const variant = res.variant;
   const isEnum = res.def.kind === 'enum';
   const subs = fieldMatchers(c, pattern, res);
@@ -372,11 +375,27 @@ function ctorMatcher(c: Compiler, pattern: PatternOf<'tupleStruct' | 'struct' | 
     const target = derefAll(value);
     if (isEnum && (target as EnumValue).variant !== variant) return false;
     const fields = fieldsOf(target, names);
-    for (const [index, sub] of subs) {
-      const fieldPlace = place || isPlace(value) ? () => fieldPlaceOf(target, fields, names[index], index) : undefined;
-      if (!sub(frame, fields[index], fieldPlace, bindings)) return false;
-    }
-    return true;
+    const hasPlace = place !== undefined || isPlace(value);
+    return subs.every(([index, sub]) => {
+      const fieldPlace = hasPlace ? () => fieldPlaceOf(target, fields, names[index], index) : undefined;
+      return sub(frame, fields[index], fieldPlace, bindings);
+    });
+  };
+}
+
+function unionMatcher(
+  c: Compiler,
+  pattern: PatternOf<'struct'>,
+  res: Extract<PathRes, { kind: 'ctor' }>
+): PatternProbe {
+  const field = pattern.fields[0];
+  if (field.pattern.kind === 'wild') return () => true;
+  const [[index, sub]] = fieldMatchers(c, pattern, res);
+  const types = compileUnionFields(res.def, res.typeArgs);
+  return (frame, value, _place, bindings) => {
+    const owner = derefAll(value) as StructValue;
+    const selected = readUnionField(owner, types(frame), index, { runtime: frame.runtime, span: field.span });
+    return sub(frame, selected, undefined, bindings);
   };
 }
 

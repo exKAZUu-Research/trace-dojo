@@ -10440,6 +10440,19 @@ fn main() {
   }
 });
 
+test('union patterns read only the selected field and require unsafe for a binding', () => {
+  const item = 'union Bits { integer: u32, float: f32 }';
+  const body = `let bits = Bits { float: 1.0 };
+    let Bits { integer: _ } = bits;
+    let number = unsafe { match bits { Bits { integer: 0 } => 0, Bits { integer } => integer } };
+    println!("{}", number);`;
+  expect(executeProgram('rust', rustMain(body, item))).toMatchObject({ kind: 'executed', stdout: '1065353216\n' });
+  expect(executeProgram('rust', rustMain('let Bits { integer } = Bits { integer: 1 };', item))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0133') })],
+  });
+});
+
 test('unsafe code reaches raw pointers, mutable statics, unsafe functions, and unions', () => {
   const program = `static mut COUNTER: u32 = 0;
 unsafe fn twice(x: i32) -> i32 { x * 2 }

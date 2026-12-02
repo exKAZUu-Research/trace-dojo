@@ -188,6 +188,7 @@ function canProjectPattern(pattern: Pattern, annotations: Annotations): boolean 
     case 'struct': {
       const type = pattern.ty && normalize(shallow(pattern.ty));
       if (type?.kind !== 'adt' || type.def.kind !== 'struct') return false;
+      if (type.def.isUnion) return pattern.kind === 'struct' && pattern.fields[0]?.pattern.kind === 'wild';
       const fields = pattern.kind === 'struct' ? pattern.fields.map((field) => field.pattern) : pattern.elems;
       return fields.every((part) => canProjectPattern(part, annotations));
     }

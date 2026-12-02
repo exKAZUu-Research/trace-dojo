@@ -1,4 +1,4 @@
-import type { FieldRes, IndexRes } from './annotations';
+import type { IndexRes } from './annotations';
 import type { Expr, Span } from './ast';
 import { madeString, stringCapacity } from './capacity';
 import type { Compiler, Eval, PlaceEval } from './compiler';
@@ -9,7 +9,7 @@ import { fieldTypes } from './interpreter';
 import { derefOnce } from './methods';
 import { type Frame, RustPanic } from './runtime';
 import { runtimeType } from './runtimeTypes';
-import { type DerefKind, hasParams, resolve, shallow, type Type } from './types';
+import { type AdtDef, type DerefKind, hasParams, resolve, shallow, type Type } from './types';
 import { readUnionField, setUnionField } from './unionBytes';
 import { decodeUtf8 } from './utf8';
 import {
@@ -91,7 +91,7 @@ function fieldPlace(c: Compiler, expr: ExprOf<'field'>, mutable: boolean): Place
   const base = placeThrough(c, expr.operand, field.derefs, mutable);
   const { index } = field;
   if (field.range) return rangeFieldPlace(base, rangeEndpoint(expr.name));
-  const fields = unionFields(field);
+  const fields = field.union && compileUnionFields(field.union.def, field.union.args);
   if (fields) {
     return (frame) => {
       const union = fields(frame);
@@ -337,7 +337,7 @@ export function compileField(c: Compiler, expr: ExprOf<'field'>): Eval {
     const endpoint = rangeEndpoint(expr.name);
     return (frame) => (base(frame) as RangeValue)[endpoint];
   }
-  const fields = unionFields(field);
+  const fields = field.union && compileUnionFields(field.union.def, field.union.args);
   if (fields)
     return (frame) =>
       readUnionField(base(frame) as StructValue, fields(frame), index, { runtime: frame.runtime, span: expr.span });
@@ -348,9 +348,8 @@ export function compileField(c: Compiler, expr: ExprOf<'field'>): Eval {
   };
 }
 
-function unionFields({ union }: FieldRes): ((frame: Frame) => Type[]) | undefined {
-  if (!union) return undefined;
-  const types = fieldTypes(union.def, union.args, 0).map((type) => resolve(type, true));
+export function compileUnionFields(def: AdtDef, args: Type[]): (frame: Frame) => Type[] {
+  const types = fieldTypes(def, args, 0).map((type) => resolve(type, true));
   if (!types.some(hasParams)) return () => types;
   const concrete = types.map(runtimeType);
   return (frame) => concrete.map((type) => type(frame));
