@@ -9784,6 +9784,11 @@ test('repr accepts comments and a trailing comma but requires separators between
       diagnostics: [expect.objectContaining({ message: expect.stringContaining('カンマで区切ってください') })],
     });
   }
+  const conflicting = rustMain('', '#[repr(transparent)] #[repr(C)] struct Tag(u8);');
+  expect(executeProgram('rust', conflicting)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0692') })],
+  });
 });
 
 test('comments spelled like macro fragment markers keep their ordinary Rust meaning', () => {
