@@ -604,7 +604,7 @@ interface LineState {
 }
 
 function logicalLines(source: string): LogicalLine[] {
-  const physical = source.split('\n');
+  const physical = source.split(/\r?\n/);
   const lines: LogicalLine[] = [];
   let state: LineState = { inComment: false };
   for (let row = 0; row < physical.length;) {
