@@ -4,8 +4,15 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <memory>
 std::tuple<int, std::string, double> record() { return {1, "one", 1.5}; }
 int add3(int a, int b, int c) { return a + b + c; }
+struct Traced {
+  int id;
+  Traced(int i) : id(i) {}
+  Traced(const Traced& o) : id(o.id) { std::cout << "copy" << id << " "; }
+  Traced(Traced&& o) : id(o.id) { std::cout << "move" << id << " "; }
+};
 struct Pair {
   int a, b;
   bool operator<(const Pair& o) const { return std::tie(a, b) < std::tie(o.a, o.b); }
@@ -49,4 +56,12 @@ int main() {
   auto wrapped = std::make_tuple(std::ref(tiedA), std::cref(tiedB), 5);
   std::get<0>(wrapped) = 9;
   std::cout << tiedA << std::get<1>(wrapped) << std::get<2>(wrapped) << "\n";
+  std::tuple<Traced> one(Traced(1));
+  std::cout << "| ";
+  auto movedCat = std::tuple_cat(std::move(one), std::tuple<int>(2));
+  std::cout << "| ";
+  auto copiedCat = std::tuple_cat(std::tuple<int>(0), movedCat);
+  std::cout << "| ";
+  auto owned = std::tuple_cat(std::make_tuple(std::make_unique<int>(7)), std::tuple<>());
+  std::cout << *std::get<0>(owned) << std::get<1>(copiedCat).id << "\n";
 }

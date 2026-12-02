@@ -2398,7 +2398,7 @@ export class Compiler extends CoroutineCompiler {
     direct = false
   ): Eval<Value | Ptr> {
     const target = this.referenceMemberTarget(type, expr, row, direct);
-    if (!target.isLvalue || target.isXvalue || target.temporaryBinding || !isReferenceRelated(target.type, type.to))
+    if (!target.isLvalue || target.temporaryBinding || !isReferenceRelated(target.type, type.to))
       throw new TemporaryConstructorReferenceError([
         { row, message: 'コンストラクタで参照メンバを一時的な値に束縛できません。' },
       ]);

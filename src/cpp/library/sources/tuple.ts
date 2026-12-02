@@ -297,19 +297,46 @@ constexpr T make_from_tuple(Tuple&& t) {
   return __make_from<T>(std::forward<Tuple>(t), make_index_sequence<tuple_size_v<remove_reference_t<Tuple>>>());
 }
 
-template <class... T, class... U, unsigned long... I, unsigned long... J>
-constexpr tuple<T..., U...> __concatenate(const tuple<T...>& a, const tuple<U...>& b, integer_sequence<unsigned long, I...>,
-                                          integer_sequence<unsigned long, J...>) {
-  return tuple<T..., U...>(get<I>(a)..., get<J>(b)...);
-}
-constexpr tuple<> tuple_cat() { return tuple<>(); }
+template <class... Tuples>
+struct __concatenated;
+template <>
+struct __concatenated<> {
+  using type = tuple<>;
+};
 template <class... T>
-constexpr tuple<T...> tuple_cat(const tuple<T...>& t) {
-  return t;
-}
+struct __concatenated<tuple<T...>> {
+  using type = tuple<T...>;
+};
 template <class... T, class... U, class... Rest>
-constexpr auto tuple_cat(const tuple<T...>& a, const tuple<U...>& b, const Rest&... rest) {
-  return tuple_cat(__concatenate(a, b, index_sequence_for<T...>(), index_sequence_for<U...>()), rest...);
+struct __concatenated<tuple<T...>, tuple<U...>, Rest...> : __concatenated<tuple<T..., U...>, Rest...> {};
+
+template <class Tuple, unsigned long... I>
+constexpr auto __element_references(Tuple&& t, integer_sequence<unsigned long, I...>) {
+  return forward_as_tuple(get<I>(std::forward<Tuple>(t))...);
+}
+template <class... T, class... U, unsigned long... I, unsigned long... J>
+constexpr tuple<T..., U...> __concatenate_two(tuple<T...>&& a, tuple<U...>&& b, integer_sequence<unsigned long, I...>,
+                                              integer_sequence<unsigned long, J...>) {
+  return tuple<T..., U...>(get<I>(std::move(a))..., get<J>(std::move(b))...);
+}
+constexpr tuple<> __concatenate_references() { return tuple<>(); }
+template <class A>
+constexpr A __concatenate_references(A&& a) {
+  return std::move(a);
+}
+template <class A, class B, class... Rest>
+constexpr auto __concatenate_references(A&& a, B&& b, Rest&&... rest) {
+  return __concatenate_references(
+      __concatenate_two(std::move(a), std::move(b), make_index_sequence<tuple_size_v<A>>(),
+                        make_index_sequence<tuple_size_v<B>>()),
+      std::move(rest)...);
+}
+// The arguments' elements are gathered as references and moved or copied once, into the result, as their tuples'
+// value categories say.
+template <class... Tuples>
+constexpr typename __concatenated<remove_cvref_t<Tuples>...>::type tuple_cat(Tuples&&... tuples) {
+  return make_from_tuple<typename __concatenated<remove_cvref_t<Tuples>...>::type>(__concatenate_references(
+      __element_references(std::forward<Tuples>(tuples), make_index_sequence<tuple_size_v<remove_cvref_t<Tuples>>>())...));
 }
 
 template <unsigned long I, unsigned long N>
