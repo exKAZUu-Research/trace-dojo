@@ -803,10 +803,12 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       const lowered = operands.map((operand) => replacements.get(operand) ?? operand);
       const byValue = this.passesByValue(callee, lowered);
       for (const { index, at } of reads.toReversed()) {
-        const passing = byValue(index);
+        const isClassObject = this.isClassLvalue(lowered[index] as Syntax);
+        // A library member written natively shows no parameters; libc++ takes class arguments by reference there.
+        const passing = byValue(index) ?? (isClassObject && !this.hasKnownCandidates(callee) ? false : undefined);
         if (passing === undefined)
           return this.unsupported(args.row, 'co_await を引数に書いた、引数の渡し方が決まらない関数呼び出し');
-        if (passing && this.isClassLvalue(lowered[index] as Syntax))
+        if (passing && isClassObject)
           return this.unsupported(args.row, 'co_await の前の引数で、クラスのオブジェクトを値渡しすること');
         if (passing) replacements.set(operands[index] as Syntax, this.capturedValue(pieces, lowered[index], at));
       }
@@ -818,6 +820,11 @@ export abstract class CoroutineCompiler extends StatementCompiler {
    * Whether a call passes each argument by value rather than by reference, as every function it may call does, or
    * undefined when they differ or the call's functions are unknown.
    */
+  /** Whether the function a callee names has candidates whose parameters are known. */
+  private hasKnownCandidates(callee: Syntax): boolean {
+    return (this.compileExpression(callee).functions?.candidates.length ?? 0) > 0;
+  }
+
   private passesByValue(callee: Syntax, args: readonly Syntax[]): (index: number) => boolean | undefined {
     const calleeExpr = this.compileExpression(callee);
     const argExprs = args.map((arg) => this.compileExpression(arg));
