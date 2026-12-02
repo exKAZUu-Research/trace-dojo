@@ -154,8 +154,8 @@ class ConstantEvaluation {
     const path = annotations.paths.get(expr);
     if (path?.kind === 'const') this.validate(path.def, instantiations(path.typeArgs, subst));
     if (path?.kind === 'fn' && this.usedFunctionValue(expr)) this.enqueue(path, subst);
-    const method = annotations.methods.get(expr);
-    if (method) this.enqueue(method, subst);
+    const call = annotations.methods.get(expr) ?? annotations.operators.get(expr);
+    if (call) this.enqueue(call, subst);
     const coercion = annotations.coercions.get(expr);
     if (coercion?.kind === 'dyn') this.enqueueVtable(coercion, subst);
     forEachDirect(expr, (child) => this.walkExpression(child, subst));
