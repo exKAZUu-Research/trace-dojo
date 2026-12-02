@@ -384,7 +384,6 @@ class Scanner {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- One case per escape and quote rule of string literals.
-  // code-gauge-allow functionNcss -- One case per escape and quote rule of string literals.
   private readStringBody(isFormatted: boolean, isRaw: boolean): boolean {
     const quote = this.peek() as string;
     const isTriple = this.peek(1) === quote && this.peek(2) === quote;
@@ -397,16 +396,8 @@ class Scanner {
       }
       const ch = this.peek() as string;
       if (ch === '\n' && !isTriple) return false;
-      if (ch === '\\' && !isRaw) {
-        this.advance();
-        if (this.peek() === '\r' && this.peek(1) === '\n') this.advance();
-        if (!this.done) this.advance();
-        continue;
-      }
-      if (ch === '\\' && isRaw) {
-        this.advance();
-        if (this.peek() === '\r' && this.peek(1) === '\n') this.advance();
-        if (this.peek() === quote || this.peek() === '\\' || this.peek() === '\n') this.advance();
+      if (ch === '\\') {
+        this.skipStringEscape(quote, isRaw);
         continue;
       }
       if (isFormatted && ch === '{') {
@@ -423,6 +414,13 @@ class Scanner {
       this.advance();
     }
     return false;
+  }
+
+  private skipStringEscape(quote: string, isRaw: boolean): void {
+    this.advance();
+    if (this.peek() === '\r' && this.peek(1) === '\n') this.advance();
+    const next = this.peek();
+    if (next !== undefined && (!isRaw || next === quote || next === '\\' || next === '\n')) this.advance();
   }
 
   /** Skips the expression of an f-string's replacement field, up to its closing brace. */
