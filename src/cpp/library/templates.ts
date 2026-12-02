@@ -13,7 +13,7 @@ export function typeKey(type: Type): string {
       return `${typeKey(type.to)}*${type.isConst ? ' const' : ''}`;
     }
     case 'reference': {
-      return `${typeKey(type.to)}&`;
+      return `${typeKey(type.to)}${type.isRvalue ? '&&' : '&'}`;
     }
     case 'array': {
       return `${typeKey(type.of)}[${type.length ?? ''}]`;
