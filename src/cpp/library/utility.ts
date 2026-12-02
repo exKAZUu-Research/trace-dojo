@@ -89,6 +89,15 @@ export function functorClass(library: Library, name: string, type: Type | undefi
         return callOperator(compiler, operator, object, operands, row);
       }
       const operation = apply(type, type);
+      // A program's class compares with its own operator, as `std::greater<P>` calls `operator>`.
+      if (!operation && type.kind === 'class' && !type.cls.library)
+        return callOperator(
+          compiler,
+          operator,
+          object,
+          args.map((arg) => constLvalue(compiler, arg, type, row)),
+          row
+        );
       if (!operation) return compiler.error(row, `${cls.name} は ${typeName(type)} の値に使えません。`);
       if (isArithmetic(type) && isConstantCall(object, args)) {
         const operands = args.map((arg) => compiler.convert(arg, type, row));

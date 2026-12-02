@@ -516,20 +516,20 @@ export function comparatorLess(
   comparator: Type | undefined,
   row: number
 ): KeyLess {
-  const less = lessOperator(unqualified(keyType));
-  if (!less) return compiler.error(row, keyWithoutOrder(keyType));
-  if (!comparator) return less;
+  // Only the default `std::less<K>` uses the key's `<`; another comparator is all the container calls.
+  if (!comparator) return lessOperator(unqualified(keyType)) ?? compiler.error(row, keyWithoutOrder(keyType));
   if (comparator.kind === 'class' && comparator.cls.library?.kind === 'functor') {
     const name = comparator.cls.name.replace(/<.*$/, '');
     if (name === 'std::less' || name === 'std::greater') {
       const apply = comparator.cls.library.apply?.(unqualified(keyType), unqualified(keyType));
-      if (!apply) return compiler.error(row, `${typeName(comparator)} は ${typeName(keyType)} のキーに使えません。`);
-      return (a, b, frame) => Boolean(apply(a, b, frame));
+      if (apply) return (a, b, frame) => Boolean(apply(a, b, frame));
+      if (unqualified(keyType).kind !== 'class')
+        return compiler.error(row, `${typeName(comparator)} は ${typeName(keyType)} のキーに使えません。`);
     }
   }
-  if (comparator.kind === 'class' && !comparator.cls.library) {
-    // A comparator class the program wrote (a function object or a lambda's closure type), with the object the
-    // container keeps.
+  // A comparator class the program wrote (a function object or a lambda's closure type), with the object the container
+  // keeps, or a standard one that calls a program class's own operator.
+  if (comparator.kind === 'class' && (!comparator.cls.library || comparator.cls.library.kind === 'functor')) {
     const call = functionObjectCall(compiler, unqualified(keyType), comparator.cls, 2, row);
     return (a, b, frame, container) => Number(call([a, b], frame, container)) !== 0;
   }
@@ -576,8 +576,9 @@ export function orderedClass(
   library.instances.set(key, cls);
   cls.isComplete = true;
   const compiler = library.compiler;
-  // A container of keys without `<` stops only at a member that compares them, as libc++ instantiates members on use.
-  const hasOrder = lessThan(unqualified(keyType)) !== undefined;
+  // A container of keys without `<` and with the default comparator stops only at a member that compares them, as
+  // libc++ instantiates members on use.
+  const hasOrder = custom !== undefined || lessThan(unqualified(keyType)) !== undefined;
   const checkOrder = (compiler_: ExpressionCompiler, row: number): void => {
     if (!hasOrder) compiler_.error(row, keyWithoutOrder(keyType));
   };
