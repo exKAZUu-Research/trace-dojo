@@ -454,7 +454,7 @@ class Preprocessor {
     return unsupported(this.row, `複数行にまたがるマクロ ${name} の呼び出し`);
   }
 
-  /** The replacement of a function-like macro with its arguments: `#`, `##`, `__VA_ARGS__`, and `__VA_OPT__`. */
+  /** The replacement of a function-like macro with its arguments: `#`, `##`, and `__VA_ARGS__`. */
   private substitute(macro: Macro, written: Token[][], name: string): Token[] {
     const params = macro.params as string[];
     let args = written;
@@ -484,15 +484,7 @@ class Preprocessor {
         index++;
         continue;
       }
-      if (token.text === '__VA_OPT__' && body[index + 1]?.text === '(') {
-        const end = matchingParenthesis(body, index + 1);
-        if (end < 0) return this.fail('__VA_OPT__ の ( に対応する ) がありません。');
-        const content = body.slice(index + 2, end);
-        const hasArguments = (args.at(-1) ?? []).length > 0;
-        if (hasArguments) result.push(...this.substituteParts(content, argumentOf, false));
-        index = end;
-        continue;
-      }
+      if (token.text === '__VA_OPT__') return unsupported(this.row, 'マクロの __VA_OPT__');
       const arg = argumentOf(token);
       if (arg) {
         const isPasted = body[index - 1]?.text === '##' || body[index + 1]?.text === '##';
@@ -507,17 +499,6 @@ class Preprocessor {
       result.push(token);
     }
     return this.paste(result);
-  }
-
-  private substituteParts(
-    tokens: Token[],
-    argumentOf: (token: Token) => Token[] | undefined,
-    isPasted: boolean
-  ): Token[] {
-    return tokens.flatMap((token) => {
-      const arg = argumentOf(token);
-      return arg ? (isPasted ? arg : this.expand(arg)) : [token];
-    });
   }
 
   /** Joins the tokens around each `##` into one (C++20 [cpp.concat]). */
@@ -537,16 +518,6 @@ class Preprocessor {
     }
     return result;
   }
-}
-
-/** The index of the `)` that closes the `(` at `open`, or -1. */
-function matchingParenthesis(tokens: Token[], open: number): number {
-  let depth = 0;
-  for (let index = open; index < tokens.length; index++) {
-    if (tokens[index].text === '(') depth++;
-    if (tokens[index].text === ')' && --depth === 0) return index;
-  }
-  return -1;
 }
 
 function isDynamic(name: string): boolean {

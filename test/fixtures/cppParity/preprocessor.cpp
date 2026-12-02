@@ -5,7 +5,6 @@
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define STR(x) #x
 #define CAT(a, b) a##b
-#define LOG(fmt, ...) std::printf(fmt __VA_OPT__(,) __VA_ARGS__)
 #define DEBUG
 #define VERSION 3
 #define LONG_MACRO(a, b) \
@@ -42,8 +41,6 @@ int main() {
   int arr[N] = {};
   std::cout << SQUARE(N + 1) << " " << MAX(3, 7) << " " << STR(hello world) << " " << myVar << " " << sizeof(arr) / sizeof(int) << "\n";
   std::cout << mode << level << " " << LONG_MACRO(1, 2) << " " << __LINE__ << " " << __cplusplus << "\n";
-  LOG("%d\n", 42);
-  LOG("plain\n");
   /* comment with N inside
      still comment N */
   std::cout << N /* inline N */ << "\n";

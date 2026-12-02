@@ -524,6 +524,16 @@ test.each([
   });
 });
 
+test('rejects __VA_OPT__ in a macro', () => {
+  const program = `#include <cstdio>
+#define LOG(fmt, ...) std::printf(fmt __VA_OPT__(,) __VA_ARGS__)
+int main() { LOG("%d", 1); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
