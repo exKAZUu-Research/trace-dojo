@@ -6,12 +6,12 @@ import { bytesToString, dec, enc, lower } from './bytes';
 import { autoloadClass, findDeclaredClass } from './classes';
 import { setIniZone } from './dateSupport';
 import { knownZoneId } from './dateZone';
-import { throwError, warn } from './errors';
+import { deprecated, notice, throwError, warn } from './errors';
 import { defineAlias, defineConstant, defineFunction } from './native';
 import { toInt, toStr } from './operators';
 import { rt, type Runtime, SCRIPT_PATH } from './runtime';
 import { UnsupportedFeatureError } from './unsupported';
-import { PhpArray, type Value } from './values';
+import { PhpArray, PhpObject, type Value } from './values';
 
 // Settings -----------------------------------------------------------------------------------------------------------
 
@@ -209,7 +209,8 @@ defineFunction('unregister_tick_function(callable $callback): void', ({ args }) 
   if (index === -1) return null;
   if (runtime.tickFunctions[index]?.calling)
     throwError('Error', 'Registered tick function cannot be unregistered while it is being executed');
-  runtime.tickFunctions.splice(index, 1);
+  const [removed] = runtime.tickFunctions.splice(index, 1);
+  runtime.release([removed.callback, ...removed.args], true, true);
   return null;
 });
 
@@ -219,7 +220,16 @@ defineFunction(
   'spl_autoload_register(?callable $callback = null, bool $throw = true, bool $prepend = false): bool',
   ({ args }) => {
     const callback = args[0] ?? null;
+    if (args[1] === false)
+      notice(
+        'spl_autoload_register(): Argument #2 ($do_throw) has been ignored, spl_autoload_register() will always throw'
+      );
     if (callback === null) throw new UnsupportedFeatureError('ファイルを読み込む既定のオートローダー（spl_autoload）');
+    if (sameCallable(callback, 'spl_autoload_call'))
+      throwError(
+        'ValueError',
+        'spl_autoload_register(): Argument #1 ($callback) must not be the spl_autoload_call() function'
+      );
     const loaders = rt().autoloaders;
     if (loaders.some((loader) => sameCallable(loader, callback))) return true;
     if (args[2] === true) {
@@ -232,6 +242,15 @@ defineFunction(
 
 defineFunction('spl_autoload_unregister(callable $callback): bool', ({ args }) => {
   const runtime = rt();
+  if (sameCallable(args[0], 'spl_autoload_call')) {
+    deprecated(
+      'spl_autoload_unregister(): Using spl_autoload_call() as a callback for spl_autoload_unregister() is deprecated, to remove all registered autoloaders, call spl_autoload_unregister() for all values returned from spl_autoload_functions()'
+    );
+    const removed = runtime.autoloaders.splice(0);
+    for (const position of runtime.autoloadPositions) position.index = -1;
+    runtime.release(removed, true, true);
+    return true;
+  }
   const index = runtime.autoloaders.findIndex((loader) => sameCallable(loader, args[0]));
   if (index === -1) return false;
   const [removed] = runtime.autoloaders.splice(index, 1);
@@ -252,7 +271,21 @@ function sameCallable(left: Value, right: Value): boolean {
   const a = callableParts(left);
   const b = callableParts(right);
   if (!a || !b) return left === right;
-  return sameCallableName(a[0], b[0]) && sameCallableName(a[1], b[1]);
+  if (!sameCallableName(a[1], b[1])) return false;
+  const method = a[1];
+  if (typeof method !== 'string') return sameCallableName(a[0], b[0]);
+  const target = (value: Value | undefined): Value | object | undefined => {
+    const cls =
+      typeof value === 'string'
+        ? rt().classes.get(lower(value.replace(/^\\/, '')))
+        : value instanceof PhpObject
+          ? value.cls
+          : undefined;
+    return cls && (typeof value === 'string' || cls.findMethod(lower(method))?.isStatic) ? cls : value;
+  };
+  const x = target(a[0]);
+  const y = target(b[0]);
+  return typeof x === 'string' && typeof y === 'string' ? sameCallableName(x, y) : x === y;
 }
 
 function callableParts(value: Value): [Value | undefined, Value | undefined] | undefined {
