@@ -57,7 +57,10 @@ const SHARED_POINTER_NATIVES: Record<string, Native> = {
   // The slice a `Vec` holds, without its spare capacity, as `Rc<[T]>`'s.
   'Rc<[_]>::from': ([items], ctx) => {
     ctx.interp.dropper.activate();
-    return new SharedBox(exactCapacity([...(deref(items) as Value[])]));
+    const source = deref(items) as Value[];
+    // The shared slice is a new buffer, charged to the run's storage as the vector was.
+    ctx.runtime.allocate(source.length);
+    return new SharedBox(exactCapacity([...source]));
   },
   'Rc<_>::new': ([value], ctx) => {
     ctx.interp.dropper.activate();
