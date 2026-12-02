@@ -561,6 +561,8 @@ function clone(goal: Goal): Answer {
 }
 
 const NON_CLONE_ITERATORS = new Set([
+  'IoLinesShape',
+  'ReceiverShape',
   'ChunksMutShape',
   'ChunksExactMutShape',
   'RChunksMutShape',

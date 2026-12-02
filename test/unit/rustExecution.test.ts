@@ -11792,6 +11792,23 @@ test('write to a guarded String preserves earlier chunks when custom formatting 
   });
 });
 
+test('I/O and channel iterators work directly but cannot satisfy a Clone bound', () => {
+  const program = rustMain(
+    `let (send, recv) = std::sync::mpsc::channel::<i32>();
+     send.send(7).unwrap();
+     println!("{} {}", std::io::stdin().lines().next().unwrap().unwrap(), recv.try_iter().next().unwrap());`,
+    'fn require_clone<T: Clone>(_: T) {}'
+  );
+  expect(executeProgram('rust', program, { stdin: 'one\n' })).toMatchObject({ kind: 'executed', stdout: 'one 7\n' });
+  for (const iterator of ['std::io::stdin().lines()', 'recv.iter()', 'recv.try_iter().take(1)']) {
+    const uncloneable = program.replace('send.send(7).unwrap();', `send.send(7).unwrap(); require_clone(${iterator});`);
+    expect(executeProgram('rust', uncloneable)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('Clone') })],
+    });
+  }
+});
+
 test('standard stream locks enforce their Send and Sync bounds', () => {
   const items = 'fn send<T: Send>(_: T) {} fn sync<T: Sync>(_: &T) {}';
   for (const stream of ['stdin', 'stdout', 'stderr']) {
