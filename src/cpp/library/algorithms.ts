@@ -1450,12 +1450,16 @@ function backInserter(library: Library, container: Type, appendMethod: FunctionI
     size: 8,
     align: 8,
     outputContainer: container,
-    // `*it = value` appends the value, and `*it` and `++it` give the iterator itself (C++20 [back.insert.iter.ops]).
+    // `*it = value` appends the value unless the value is another iterator, which the copy assignment takes; `*it` and
+    // `++it` give an lvalue of the iterator itself, and `it++` a copy (C++20 [back.insert.iter.ops]).
     operator: (compiler, operator, operands, row) => {
       const [iterator, value] = operands;
       if (!iterator || iterator.type.kind !== 'class' || iterator.type.cls !== cls) return;
-      if ((operator === '*' || operator === '++' || operator === 'x++') && operands.length === 1) return iterator;
+      if ((operator === '*' || operator === '++') && operands.length === 1)
+        return { ...compiler.materialize(iterator), isXvalue: false };
+      if (operator === 'x++' && operands.length === 1) return compiler.rvalue(iterator);
       if (operator !== '=' || !value || !iterator.isLvalue) return;
+      if (value.type.kind === 'class' && value.type.cls === cls) return;
       const location = iterator.run;
       const target: Expr = {
         type: container,

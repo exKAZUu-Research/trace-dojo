@@ -84,4 +84,13 @@ int main() {
   std::copy(std::make_reverse_iterator(v.end()), std::make_reverse_iterator(v.begin()),
             std::ostream_iterator<int>(std::cout, " "));
   std::cout << "\n";
+  std::vector<int> appended;
+  auto appender = std::back_inserter(appended);
+  *appender++ = 1;
+  *++appender = 2;
+  *std::back_inserter(appended) = 3;
+  ++appender = std::back_inserter(appended);
+  *appender = 4;
+  for (int x : appended) std::cout << x;
+  std::cout << "\n";
 }
