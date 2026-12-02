@@ -9646,6 +9646,18 @@ fn main() { let a = 1; let g; { let w = 2; g = f(&a, &w); } println!("{}", g(&3)
   else expect(execution).toMatchObject({ kind: 'executed', stdout: `${stdout}\n` });
 });
 
+test('vector growth uses overlapping union fields and keeps their niches private', () => {
+  const program = rustMain(
+    `let mut values = Vec::new();
+     values.push(Byte { flag: true });
+     let mut optional = Vec::new();
+     optional.push(Some(Byte { raw: 0 }));
+     println!("{} {}", values.capacity(), optional.capacity());`,
+    '#[repr(C)] union Byte { flag: bool, raw: u8 }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '8 4\n' });
+});
+
 test('active Rust alignment and packing hints report unsupported layout at the declaration', () => {
   for (const attr of ['repr(align(/* cache line */ 64))', 'repr(C, packed)', 'cfg_attr(all(), repr(packed(2)))']) {
     expect(executeProgram('rust', rustMain('', `#[${attr}] struct S(u8);`))).toMatchObject({

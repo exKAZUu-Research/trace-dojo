@@ -261,6 +261,7 @@ function adtLayout(def: AdtDef, args: Type[], fieldLayout: (type: Type) => Layou
     );
   }
   const variants = def.variants.map((_, index) => fieldTypes(def, args, index).map(fieldLayout));
+  if (def.isUnion) return unionLayout(variants[0] ?? []);
   if (def.kind === 'struct' && def.isReprC) return reprCLayout(variants[0] ?? []).layout;
   if (def.kind === 'struct' || variants.length === 1) return structLayout(variants[0] ?? []);
   if (variants.length === 0) return { size: 0, align: 1 };
@@ -272,6 +273,16 @@ function adtLayout(def: AdtDef, args: Type[], fieldLayout: (type: Type) => Layou
   return nicheFilling.size < tagged.size || (nicheFilling.size === tagged.size && nicheIsLarger)
     ? nicheFilling
     : tagged;
+}
+
+function unionLayout(fields: Layout[]): Layout {
+  let size = 0;
+  let align = 1;
+  for (const field of fields) {
+    size = Math.max(size, field.size);
+    align = Math.max(align, field.align);
+  }
+  return { size: alignUp(size, align), align };
 }
 
 /** Fields in descending alignment: none pads but the end, and the struct's niche is its fields' largest. */
