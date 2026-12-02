@@ -586,8 +586,9 @@ export function compareSequences(a: ConversionSequence, b: ConversionSequence): 
   // binds the conversion's result.
   if (a.rank === Rank.UserDefined) {
     if (a.scalarSource !== b.scalarSource || a.user !== b.user) return 0;
-    if (a.trailingStandard && b.trailingStandard) return compareSequences(a.trailingStandard, b.trailingStandard);
-    return compareReferenceBindings(a, b);
+    const trailing =
+      a.trailingStandard && b.trailingStandard ? compareSequences(a.trailingStandard, b.trailingStandard) : 0;
+    return trailing || compareReferenceBindings(a, b);
   }
   if (Boolean(a.promotesToFixedType) !== Boolean(b.promotesToFixedType)) return a.promotesToFixedType ? 1 : -1;
   if (a.isBoolean !== b.isBoolean) return a.isBoolean ? -1 : 1;
