@@ -759,12 +759,13 @@ export abstract class ExpressionConverter {
       if (keyword === 'expect' || keyword === 'actual')
         throw syntaxError(child, `${keyword} 修飾子は、マルチプラットフォームのプロジェクトでだけ使えます。`);
       const targets = MODIFIER_TARGETS[keyword];
-      if (!this.isLibrary && target && targets && !targets.includes(target))
+      const isInlineClass = keyword === 'inline' && target === 'class' && allowsValueClass;
+      if (!this.isLibrary && target && targets && !targets.includes(target) && !isInlineClass)
         throw syntaxError(child, `${keyword} 修飾子は、${TARGET_NAMES[target]}には付けられません。`);
       if (keywords.has(keyword)) throw syntaxError(child, `${keyword} 修飾子が2回書かれています。`);
       keywords.add(keyword);
     }
-    const isValueClass = allowsValueClass && keywords.has('value') && !keywords.has('enum');
+    const isValueClass = allowsValueClass && (keywords.has('value') || keywords.has('inline')) && !keywords.has('enum');
     if (node && !this.isLibrary && !isValueClass && annotations.some(({ name }) => name === 'JvmInline'))
       throw syntaxError(node, '@JvmInline は value class にだけ付けられます。');
     const visibility = VISIBILITY_KEYWORDS.filter((keyword) => keywords.has(keyword));

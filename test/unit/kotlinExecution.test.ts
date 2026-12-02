@@ -7590,6 +7590,12 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
 });
 
+test('accepts Kotlin legacy inline classes as value classes', () => {
+  const source = `inline class Measure(val number: Int)
+fun main() { println(Measure(1)); println(Measure(1) == Measure(1)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'Measure(number=1)\ntrue\n' });
+});
+
 test('accepts open as a redundant modifier on abstract declarations', () => {
   const source = `abstract open class Base { abstract open fun result(): Int }
 class Derived : Base() { override fun result(): Int = 1 }

@@ -339,7 +339,10 @@ export class Converter extends ExpressionConverter {
           : modifiers.keywords.has('enum')
             ? 'enum'
             : 'class';
+    const isInlineClass = modifiers.keywords.has('inline');
+    if (isInlineClass && classKind !== 'class') throw syntaxError(node, 'inline は通常のクラスにだけ付けられます。');
     if (
+      !isInlineClass &&
       modifiers.keywords.has('value') &&
       !modifiers.annotations.some((annotation) => annotation.name === 'JvmInline')
     ) {
@@ -355,7 +358,7 @@ export class Converter extends ExpressionConverter {
       classKind,
       name: identifierName(required(node.childForFieldName('name'))),
       isFunInterface: hasToken(node, 'interface') && hasToken(node, 'fun'),
-      modifiers,
+      modifiers: isInlineClass ? { ...modifiers, keywords: new Set([...modifiers.keywords, 'value']) } : modifiers,
       typeParameters: this.convertTypeParameters(
         firstOfType(node, 'type_parameters'),
         firstOfType(node, 'type_constraints')
