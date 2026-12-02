@@ -1178,8 +1178,10 @@ fun <K, V> Iterable<Pair<K, V>>.toMap(): Map<K, V> {
     }
 }
 
-fun <T> Iterable<T>.joinToString(separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((T) -> CharSequence)? = null): String {
-    val buffer = StringBuilder()
+fun <T> Iterable<T>.joinToString(separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((T) -> CharSequence)? = null): String =
+    joinTo(StringBuilder(), separator, prefix, postfix, limit, truncated, transform).toString()
+
+fun <T, A : StringBuilder> Iterable<T>.joinTo(buffer: A, separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((T) -> CharSequence)? = null): A {
     buffer.append(prefix)
     var count = 0
     for (element in this) {
@@ -1196,7 +1198,7 @@ fun <T> Iterable<T>.joinToString(separator: CharSequence = ", ", prefix: CharSeq
     }
     if (limit >= 0 && count > limit) buffer.append(truncated)
     buffer.append(postfix)
-    return buffer.toString()
+    return buffer
 }
 
 operator fun <T> Collection<T>.plus(element: T): List<T> {
@@ -1497,12 +1499,6 @@ operator fun <K, V> MutableMap<K, V>.iterator(): MutableIterator<MutableMap.Muta
 
 operator fun <K, V> Map.Entry<K, V>.component1(): K = key
 operator fun <K, V> Map.Entry<K, V>.component2(): V = value
-
-/** Appends what \`joinToString\` gives to \`buffer\`, which is a \`StringBuilder\` here, the only \`Appendable\` the library has. */
-fun <T, A : StringBuilder> Iterable<T>.joinTo(buffer: A, separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((T) -> CharSequence)? = null): A {
-    buffer.append(joinToString(separator, prefix, postfix, limit, truncated, transform))
-    return buffer
-}
 
 fun <K, V> Map.Entry<K, V>.toPair(): Pair<K, V> = Pair(key, value)
 

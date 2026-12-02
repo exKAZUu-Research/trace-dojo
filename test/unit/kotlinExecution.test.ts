@@ -7497,6 +7497,22 @@ test('returns from the lambdas of repeat and forEach that suspend by their impli
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[0, 2]\n[1, 3]\n' });
 });
 
+test.each(['listOf', 'arrayOf', 'sequenceOf'])('appends to the joinTo destination between %s transforms', (factory) => {
+  const source = `fun main() {
+    val buffer = StringBuilder()
+    val result = ${factory}(1, 2).joinTo(buffer, prefix = "[", postfix = "]") { buffer.length.toString() }
+    println(result === buffer)
+    println(buffer)
+    val partial = StringBuilder()
+    try {
+        ${factory}(1, 2).joinTo(partial, prefix = "[") { if (it == 2) error("stop") else it.toString() }
+    } catch (e: IllegalStateException) {
+        println(partial)
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\n[1, 4]\n[1, \n' });
+});
+
 test('stops single and joinToString on infinite sequences where kotlinc does', () => {
   const source = `fun main() {
     val naturals = generateSequence(1) { it + 1 }
