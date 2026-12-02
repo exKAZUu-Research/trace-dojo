@@ -11622,6 +11622,21 @@ pub fn main() !void {
   });
 });
 
+test('a failing slice comparison includes pointer addresses with the element values', () => {
+  const program = `const std = @import("std");
+pub fn main() !void {
+    const expected = [_][]const u8{ "red", "blue" };
+    const actual = [_][]const u8{ "red", "green" };
+    try std.testing.expectEqualSlices([]const u8, &expected, &actual);
+}`;
+  const result = executeProgram('zig', program);
+  expect(result).toMatchObject({
+    kind: 'executed',
+    stderr: expect.stringContaining('[0]u8@0: { 114, 101, 100 }\n[1]u8@0: { 98, 108, 117, 101 }'),
+    uncaughtException: 'error: TestExpectedEqual',
+  });
+});
+
 describe('pointers coerce between sizes as Zig 0.17.1 allows', () => {
   const sources: [name: string, declarations: string, operand: string][] = [
     ['*u8', 'var x: u8 = 65;', '&x'],

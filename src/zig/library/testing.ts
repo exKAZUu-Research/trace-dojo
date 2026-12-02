@@ -412,7 +412,9 @@ function slicesReport(
     if (bytes) writeByteRows(window.map(Number), write);
     else
       for (const [offset, value] of window.entries()) {
-        write(`[${start + offset}]: `);
+        write(`[${start + offset}]`);
+        if (element.kind === 'pointer') format('*', value, element, out);
+        write(': ');
         format('any', value, element, out);
         out.push(10);
       }
