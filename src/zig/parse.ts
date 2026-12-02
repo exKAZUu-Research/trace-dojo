@@ -123,7 +123,7 @@ function previousCodeToken(node: Node): Node | undefined {
 function closesValueRequiringSemicolon(token: Node): boolean {
   if (token.type !== '}') return false;
   for (let part = token.parent; part; part = part.parent) {
-    if (part.type === 'block' || part.type === 'source_file') return false;
+    if (part.type === 'block' && part.endIndex !== token.endIndex) return false;
     if (['variable_declaration', 'assignment_expression', 'return_expression'].includes(part.type)) return true;
   }
   return false;
