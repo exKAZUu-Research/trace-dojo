@@ -216,7 +216,7 @@ defineFunction('filesize(string $filename): int|false', ({ args }) => {
   const path = s(args[0]);
   const kind = kindOf(path);
   if (kind === undefined) {
-    warn(`filesize(): stat failed for ${path}`);
+    if (path !== '') warn(`filesize(): stat failed for ${path}`);
     return false;
   }
   // Linux reports the size of a directory as the size of its first block.
@@ -226,8 +226,9 @@ defineFunction('filesize(string $filename): int|false', ({ args }) => {
 
 defineFunction('touch(string $filename, ?int $mtime = null, ?int $atime = null): bool', ({ args }) => {
   const path = s(args[0]);
+  if (path === '') return false;
   const failure = fileSystemFailure(() => {
-    rt().io.files.open(nonemptyPath(path), { create: 'always', truncate: false, append: true });
+    rt().io.files.open(hostPath(path), { create: 'always', truncate: false, append: true });
   });
   if (failure) warn(`touch(): Unable to create file ${path} because ${failure}`);
   return failure === undefined;
@@ -262,6 +263,10 @@ defineFunction(
   'mkdir(string $directory, int $permissions = 0777, bool $recursive = false, $context = null): bool',
   ({ args }) => {
     const input = s(args[0]);
+    if (input === '' && args[2] === true) {
+      warn('mkdir(): Invalid path');
+      return false;
+    }
     const files = rt().io.files;
     const failure = fileSystemFailure(() => {
       const path = nonemptyPath(input);
@@ -312,7 +317,9 @@ defineFunction(
 const ERRNO: Record<string, number> = { 'No such file or directory': 2, 'Not a directory': 20 };
 
 defineFunction('opendir(string $directory, $context = null)', ({ args }) => {
-  const names = directoryEntries('opendir', s(args[0]));
+  const path = s(args[0]);
+  if (path === '') return false;
+  const names = directoryEntries('opendir', path);
   if (!names) return false;
   const stream = directoryStream(names);
   const handle = newStreamResource(stream);
