@@ -11288,6 +11288,19 @@ test('a task context borrows its waker and the accessor can outlive the context'
   expect(executeProgram('rust', escaping)).toMatchObject({ kind: 'compileError' });
 });
 
+test('task contexts cannot satisfy Send or Sync bounds', () => {
+  for (const trait of ['Send', 'Sync']) {
+    const program = rustMain(
+      'require(&Context::from_waker(Waker::noop()));',
+      `use std::task::{Context, Waker}; fn require<T: ${trait}>(_: &T) {}`
+    );
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(trait) })],
+    });
+  }
+});
+
 test('an executor reborrowing a future pinned through a reference returns its output', () => {
   const program = `use std::future::Future;
 use std::pin::Pin;
