@@ -1043,6 +1043,8 @@ export class Compiler extends CoroutineCompiler {
       const directInitializer =
         initializer?.type === 'initializer_list' && node.all[node.all.indexOf(initializer) - 1]?.type !== '=';
       if (isStatic) {
+        if (bitWidth !== undefined)
+          this.error(declarator.row, `static のメンバ ${name} はビットフィールドにできません。`);
         const { type, initializer: deduced } = this.staticMemberType(declared.type, declarator, initializer, name);
         if (isConstexpr) this.requireConstantInitializer(type, deduced, declarator.row, directInitializer);
         this.staticMember(cls, name, type, access, declarator.row, deduced, {
@@ -1470,6 +1472,11 @@ export class Compiler extends CoroutineCompiler {
         if (scope.kind !== 'class' || !cls.isDerivedFrom(scope.cls))
           return this.error(node.row, `${element.text} は ${cls.name} の親クラスではありません。`);
         const functions = memberOperators(scope.cls, name);
+        if (functions.length === 0) {
+          // Each base the pack names must declare the name, which only member functions may be here.
+          this.lookupInClass(scope.cls, nameNode, node.row);
+          return this.unsupported(node.row, `using 宣言のパック展開での関数でないメンバ ${scope.cls.name}::${name}`);
+        }
         this.useBaseMembers(cls, scope.cls, name, { kind: 'functions', functions }, access, node.row);
       }
       return;
@@ -1646,15 +1653,19 @@ export class Compiler extends CoroutineCompiler {
     };
   }
 
-  protected declareParameterNames(list: Syntax, declare: (name: string, entity: Entity) => void): void {
-    const packs = new Map<string, Entity[]>();
-    // A parameter pack with no elements is still a pack.
-    for (const param of list.children) {
+  /** The names of the function parameter packs a parameter list declares (`Ts... xs`). */
+  private parameterPackNames(params: readonly Syntax[]): string[] {
+    return params.flatMap((param) => {
       const packDeclarator = param.type === 'variadic_parameter_declaration' ? fieldOf(param, 'declarator') : undefined;
       const inner = packDeclarator && withoutEllipsis(packDeclarator);
       const name = inner && this.applyDeclarator(INT, inner).name;
-      if (name) packs.set(name, []);
-    }
+      return name ? [name] : [];
+    });
+  }
+
+  protected declareParameterNames(list: Syntax, declare: (name: string, entity: Entity) => void): void {
+    // A parameter pack with no elements is still a pack.
+    const packs = new Map<string, Entity[]>(this.parameterPackNames(list.children).map((name) => [name, []]));
     for (const param of this.parameters(list)) {
       if (!param.name) continue;
       const local = { name: param.name, slot: -1, type: param.type, isParameter: true };
@@ -3723,13 +3734,8 @@ export class Compiler extends CoroutineCompiler {
       // A function parameter pack with no elements is still a pack.
       const declarator = fieldOf(node, 'declarator');
       const written = declarator && functionDeclarator(declarator);
-      for (const param of (written && fieldOf(written, 'parameters')?.children) ?? []) {
-        const packDeclarator =
-          param.type === 'variadic_parameter_declaration' ? fieldOf(param, 'declarator') : undefined;
-        const inner = packDeclarator && withoutEllipsis(packDeclarator);
-        const name = inner && this.applyDeclarator(INT, inner).name;
-        if (name && !scope.names.has(name)) scope.names.set(name, { kind: 'pack', items: [] });
-      }
+      for (const name of this.parameterPackNames((written && fieldOf(written, 'parameters')?.children) ?? []))
+        if (!scope.names.has(name)) scope.names.set(name, { kind: 'pack', items: [] });
       // A function-try-block (`A() try : x(f()) { } catch (...) { }`) catches what the member initializers and the
       // body throw; the grammar gives a constructor's no `body` field.
       const body = fieldOf(node, 'body') ?? node.children.find((child) => child.type === 'try_statement');
