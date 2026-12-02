@@ -88,7 +88,6 @@ export const UNAVAILABLE: ReadonlyMap<string, Unavailable> = new Map<string, Una
   ['syntax:export', { what: 'export' }],
 ]);
 
-/** The 「使えません」 diagnostic for an entry of `UNAVAILABLE`. */
 /** Ends the program at an operation that the grader does not run, with the 「使えません」 diagnostic. */
 export class UnavailableOperation extends Error {
   constructor(key: string) {
@@ -97,6 +96,7 @@ export class UnavailableOperation extends Error {
   }
 }
 
+/** The 「使えません」 diagnostic for an entry of `UNAVAILABLE`. */
 export function unavailableMessage(key: string): string {
   const entry = UNAVAILABLE.get(key);
   if (!entry) throw new Error(`${key} is not listed as unavailable`);
