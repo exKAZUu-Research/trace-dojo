@@ -7,7 +7,7 @@ import { type CallSupport, type ClosureCapture, type CompiledFn, Compiler } from
 import { derefAll, stripRefs } from './compilerCommon';
 import type { WriteChunk } from './debugText';
 import { dropInTurn, Dropper, releaseIterator } from './drops';
-import { Formatter, type Spec } from './fmt';
+import { Formatter, type Spec, UnsupportedFormat } from './fmt';
 import { normalize } from './infer';
 import { compileError, type Module, type Program } from './items';
 import { innerUserIterator } from './iterTypes';
@@ -827,6 +827,7 @@ function callWithCleanup(ctx: NativeContext, def: FnDef, args: Value[], call: ()
   } catch (error) {
     if (error instanceof UnmodeledAddress || error instanceof UnsupportedTypeLayout)
       throw new UnsupportedAtRun(error.message, ctx.span);
+    if (error instanceof UnsupportedFormat && !error.located) throw new UnsupportedFormat(error.what, ctx.span);
     if (isProgramPanic(error)) {
       ctx.runtime.noteLeaving(error);
       dropNativeArguments(ctx, def, args, receiver);

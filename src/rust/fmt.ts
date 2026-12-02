@@ -1,5 +1,5 @@
 // code-gauge-allow-file fileNcss -- Follows std::fmt's formatting rules case by case.
-import type { FormatPiece, FormatSpec } from './ast';
+import type { FormatPiece, FormatSpec, Span } from './ast';
 import { type DebugPart, emit, list, rangeText, structText, tupleText, type WriteChunk } from './debugText';
 import { debugEscapesUnicode } from './debugUnicode';
 import { floatNumber } from './floatBits';
@@ -9,7 +9,7 @@ import { iteratorDebug } from './iterDebug';
 import { ioErrorDebug, ioErrorDisplay, ioErrorKindDisplay, ioErrorPads, ioErrorPayload } from './natives/io';
 import { durationDebug } from './natives/threads';
 import { wrap } from './ops';
-import { FmtFailure } from './runtime';
+import { FmtFailure, UnsupportedAtRun } from './runtime';
 import { ERROR_TYPES } from './traits';
 import { type AdtDef, type IntName, shallow, type Type } from './types';
 import {
@@ -997,6 +997,25 @@ function ioHandleDebug(builtin: string, spec: Spec, write: WriteChunk | undefine
 }
 
 /** A value whose formatting this environment does not support, which the formatting macro reports where it is. */
-export class UnsupportedFormat {
-  constructor(readonly what: string) {}
+/**
+ * Formatting the interpreter does not model, which ends the run with the unavailable diagnostic wherever it escapes;
+ * the first caller that knows its source position attaches it with {@link withFormatSpan}.
+ */
+export class UnsupportedFormat extends UnsupportedAtRun {
+  constructor(
+    readonly what: string,
+    readonly located?: Span
+  ) {
+    super(`${what}は、この採点環境では使えません。`, located ?? { row: 0, col: 1 });
+  }
+}
+
+/** Runs a formatting at `span`, which an {@link UnsupportedFormat} from it reports unless an inner caller already did. */
+export function withFormatSpan<T>(span: Span, render: () => T): T {
+  try {
+    return render();
+  } catch (error) {
+    if (error instanceof UnsupportedFormat && !error.located) throw new UnsupportedFormat(error.what, span);
+    throw error;
+  }
 }

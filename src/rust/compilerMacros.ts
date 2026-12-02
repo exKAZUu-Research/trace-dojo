@@ -5,7 +5,7 @@ import { derefAll, dropEvaluated, evaluateValues, stringish, withEvaluatedValues
 import { compilePatternInput, takesWhole } from './compilerPatterns';
 import { borrowedOperand, dropsBorrowedTemporary } from './compilerTemporaries';
 import type { WriteChunk } from './debugText';
-import { type Spec, UnsupportedFormat } from './fmt';
+import { type Spec, withFormatSpan } from './fmt';
 import { normalize } from './infer';
 import type { Program } from './items';
 import { allocVecElements } from './natives/capacityNatives';
@@ -394,10 +394,13 @@ function assertEqMacro(c: Compiler, macro: Macro<'assertEq'>, span: Span): Eval 
         const text = writtenText(() => {
           const failed = `assertion \`left ${equal ? '==' : '!='} right\` failed`;
           const head = format ? withWritten(`${failed}: `, () => format(frame)) : failed;
+          const { formatter } = c.support;
           const l = withWritten(`${head}\n  left: `, () =>
-            c.support.formatter.debug(a, leftType(frame), spec, undefined)
+            withFormatSpan(span, () => formatter.debug(a, leftType(frame), spec, undefined))
           );
-          return withWritten(`${l}\n right: `, () => c.support.formatter.debug(b, rightType(frame), spec, undefined));
+          return withWritten(`${l}\n right: `, () =>
+            withFormatSpan(span, () => formatter.debug(b, rightType(frame), spec, undefined))
+          );
         });
         throw new RustPanic(text, frame.trackedCaller ?? span);
       }
@@ -458,7 +461,9 @@ function dbgMacro(c: Compiler, macro: Macro<'dbg'>, span: Span): Eval {
       const prefix = `${label} ${macro.texts[index]} = `;
       try {
         const shown = runtime.withRoots([item], () =>
-          runtime.withActiveBorrows([item], () => c.support.formatter.debug(item, type(frame), debugSpec(true), 0))
+          runtime.withActiveBorrows([item], () =>
+            withFormatSpan(span, () => c.support.formatter.debug(item, type(frame), debugSpec(true), 0))
+          )
         );
         runtime.write('stderr', `${prefix}${shown}\n`);
       } catch (error) {
@@ -525,19 +530,14 @@ function compileFormat(c: Compiler, format: FormatArgs, pieces = foldFormatPiece
   return (frame, write) =>
     withEvaluatedValues(frame, args, (values) => {
       frame.runtime.spend();
-      try {
-        return c.support.formatter.format(
+      return withFormatSpan(format.span, () =>
+        c.support.formatter.format(
           pieces,
           values,
           types.map((type) => type(frame)),
           write
-        );
-      } catch (error) {
-        if (error instanceof UnsupportedFormat) {
-          throw new UnsupportedAtRun(`${error.what}は、この採点環境では使えません。`, format.span);
-        }
-        throw error;
-      }
+        )
+      );
     });
 }
 
