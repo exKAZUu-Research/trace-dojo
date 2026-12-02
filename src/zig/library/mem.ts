@@ -54,6 +54,7 @@ import {
   storeInto,
   type Value,
   type ZArray,
+  zeroArrayElement,
   ZStruct,
 } from '../values';
 import { WeakValueMap } from '../weakValueMap';
@@ -525,7 +526,8 @@ function elementsUntil(
     target = (value as Pointer).target;
     start = (value as Pointer).index;
   }
-  if (!findsSentinel || limit === undefined)
+  // Zero-sized elements all equal the sentinel, which a bounded scan therefore always finds.
+  if (!findsSentinel || limit === undefined || zeroArrayElement(target as ZArray))
     return { target, start, length: scanLength(target, start, stop, () => frame.runtime.spend(), limit, guard) };
   // Zig finds the declared sentinel past the length, then checks the slice it makes, sentinel included.
   const length = scanLength(target, start, stop, () => frame.runtime.spend(), undefined, guard);
