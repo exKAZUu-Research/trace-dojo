@@ -13,6 +13,7 @@ import {
   isConstType,
   isInteger,
   isReferenceRelated,
+  pointerTo,
   sameType,
   selfAndBases,
   type Type,
@@ -177,23 +178,11 @@ function convertWithoutFunctions(
   if (expr.braced && to.kind === 'function')
     return sequence(Rank.Exact, (e) => ({ ...e, constantInitialization: true }), { isInitializerList: true });
   if (expr.braced) return host.bracedConversion(expr.braced, to);
+  if (expr.functions) return functionNameConversion(host, expr, to, allowUser);
+  if (to.kind === 'function') return undefined;
   const pointee = to.kind === 'pointer' && to.to.kind === 'function' ? to.to : undefined;
-  if (pointee && expr.functions) return functionPointer(host, expr, to as Extract<Type, { kind: 'pointer' }>, pointee);
-  // A function's name binds a reference to a pointer to it (a forwarding reference's deduction) as a temporary.
-  const pointerTarget = to.kind === 'reference' && (to.isRvalue || isConstType(to.to)) ? unqualified(to.to) : undefined;
-  if (expr.functions && pointerTarget?.kind === 'pointer' && pointerTarget.to.kind === 'function') {
-    const pointer = functionPointer(host, expr, pointerTarget, pointerTarget.to);
-    if (pointer) return { ...pointer, apply: (e) => host.materialize(pointer.apply(e)) };
-  }
   if (pointee && allowUser && expr.type.kind === 'class' && expr.type.cls.isLambda)
     return lambdaPointer(host, expr, to as Extract<Type, { kind: 'pointer' }>, pointee);
-  // A function's name converts only to a parameter that takes a callable, as the library's algorithms have, or to
-  // a class whose constructor takes the function (`std::function`).
-  if (expr.functions && to.kind === 'class' && !to.cls.library && allowUser)
-    return classConversion(host, expr, to.cls, allowUser);
-  if (to.kind === 'function' || expr.functions) {
-    return to.kind === 'function' && expr.functions ? sequence(Rank.Exact, (e) => e) : undefined;
-  }
   if (to.kind === 'reference')
     return to.isRvalue
       ? rvalueReferenceBinding(host, expr, to.to, allowUser)
@@ -211,6 +200,33 @@ function convertWithoutFunctions(
   return standardConversion(host, expr, to);
 }
 
+/**
+ * Converts a function's name, which converts only to a parameter that takes a callable, as the library's algorithms
+ * have, to a pointer to one of its functions, or to a class whose constructor takes the function (`std::function`).
+ */
+function functionNameConversion(
+  host: ConversionHost,
+  expr: Expr,
+  to: Type,
+  allowUser: boolean
+): ConversionSequence | undefined {
+  if (to.kind === 'function') return sequence(Rank.Exact, (e) => e);
+  if (to.kind === 'pointer' && to.to.kind === 'function') return functionPointer(host, expr, to, to.to);
+  // A const or rvalue reference binds the pointer or the object the name converts to as a temporary, as a forwarding
+  // reference's deduction gives.
+  const referenced = to.kind === 'reference' && (to.isRvalue || isConstType(to.to)) ? unqualified(to.to) : undefined;
+  if (referenced?.kind === 'pointer' && referenced.to.kind === 'function') {
+    const pointer = functionPointer(host, expr, referenced, referenced.to);
+    return pointer && { ...pointer, apply: (e) => host.materialize(pointer.apply(e)) };
+  }
+  if (!allowUser) return undefined;
+  if (to.kind === 'class' && !to.cls.library) return classConversion(host, expr, to.cls, allowUser);
+  if (to.kind !== 'reference' || referenced?.kind !== 'class' || referenced.cls.library) return undefined;
+  return to.isRvalue
+    ? rvalueReferenceBinding(host, expr, to.to, allowUser)
+    : referenceBinding(host, expr, to.to, allowUser);
+}
+
 /** The type of a function, which a pointer to it points to. */
 export function functionTypeOf(fn: FunctionInfo): Type {
   return {
@@ -219,6 +235,17 @@ export function functionTypeOf(fn: FunctionInfo): Type {
     params: fn.params.map((param) => unqualified(param.type)),
     ...(fn.isVariadic ? { isVariadic: true } : {}),
   };
+}
+
+/**
+ * A function's name converted to a pointer to its only function, as a forwarding reference's deduction or a comparison
+ * with no pointer operand takes it, or else the expression itself.
+ */
+export function decayedFunction(host: ConversionHost, expr: Expr): Expr {
+  const [only, ...others] = expr.functions?.candidates ?? [];
+  if (!only || others.length > 0 || (only.owner && !only.isStatic) || only.templatePattern) return expr;
+  const pointee = functionTypeOf(only);
+  return functionPointer(host, expr, pointerTo(pointee), pointee)?.apply(expr) ?? expr;
 }
 
 /** A function's name converted to a pointer to the overload whose type is the pointee's (C++20 [over.over]). */

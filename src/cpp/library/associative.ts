@@ -1,5 +1,5 @@
 import { CompileError } from '../../interpreter/diagnostics';
-import { implicitConversion } from '../conversions';
+import { decayedFunction, implicitConversion } from '../conversions';
 import { CppRuntimeError } from '../errors';
 import type { Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
@@ -153,7 +153,12 @@ export function pairClass(library: Library, first: Type, second: Type): ClassInf
       ...nativeConstructor(cls, [], () => {}),
       instantiate: (args) => {
         if (args.length !== 2) return;
-        const forwarded = pairForwarding(library.compiler, cls, args, ops);
+        const forwarded = pairForwarding(
+          library.compiler,
+          cls,
+          args.map((arg) => decayedFunction(library.compiler, arg)),
+          ops
+        );
         return nativeConstructor(cls, forwarded.params, forwarded.run, forwarded.options);
       },
       isTemplate: true,
@@ -247,13 +252,14 @@ export function pairClass(library: Library, first: Type, second: Type): ClassInf
 
 /** `std::make_pair(a, b)`, whose pair's member types are the arguments' decayed types. */
 export function makePair(library: Library): FunctionInfo {
-  return generic('make_pair', (args, specified) => {
-    if (args.length !== 2 || (specified && specified.length > 2)) return;
+  return generic('make_pair', (written, specified) => {
+    if (written.length !== 2 || (specified && specified.length > 2)) return;
+    const compiler = library.compiler;
+    const args = written.map((arg) => decayedFunction(compiler, arg));
     if (specified?.some((type, at) => type.kind !== 'reference' && args[at].isLvalue && !args[at].isXvalue)) return;
     const types = args.map((arg, at) => decayed(nonReference(specified?.[at] ?? arg.type)));
     if (types.some((type) => type.kind === 'void')) return;
     const cls = pairClass(library, types[0], types[1]);
-    const compiler = library.compiler;
     const ops = (): ElementOperations[] => types.map((type) => elementOperations(compiler, type, 0));
     const forwarded = pairForwarding(compiler, cls, args, ops, specified);
     return native('make_pair', forwarded.params, classType(cls), forwarded.run, forwarded.options);

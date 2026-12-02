@@ -12,6 +12,7 @@ import {
   conversionFunctions,
   type ConversionSequence,
   convertArithmetic,
+  decayedFunction,
   functionTypeOf,
   implicitConversion,
   Rank,
@@ -2145,9 +2146,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const type = unqualified(other.type);
       if (!other.functions && type.kind === 'pointer' && type.to.kind === 'function')
         return this.convert(operand, type, row);
-      const [only, ...others] = operand.functions.candidates;
-      const decays = others.length === 0 && (!only.owner || only.isStatic) && !only.templatePattern;
-      return decays ? this.convert(operand, pointerTo(functionTypeOf(only)), row) : operand;
+      return decayedFunction(this, operand);
     };
     return [toPointer(a, b), toPointer(b, a)];
   }

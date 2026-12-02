@@ -1,5 +1,5 @@
 import { CompileError } from '../../interpreter/diagnostics';
-import { implicitConversion } from '../conversions';
+import { decayedFunction, implicitConversion } from '../conversions';
 import { CppRuntimeError, NarrowingConversionError } from '../errors';
 import {
   type ConstantLocation,
@@ -1425,7 +1425,7 @@ export function forwardedElementConstruction(
   row: number
 ): <T>(frame: Frame, use: (make: ElementFactory) => T) => T {
   const bases = new WeakMap<Frame, number>();
-  const forwarded = args.map((arg) => compiler.materialize(arg));
+  const forwarded = args.map((arg) => compiler.materialize(decayedFunction(compiler, arg)));
   const runs = forwarded.map(({ run }) => run);
   const locations = forwarded.map((arg, index): Expr => ({
     type: arg.type,

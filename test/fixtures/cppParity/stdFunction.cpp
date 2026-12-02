@@ -9,6 +9,7 @@
 int twice(int x) { return 2 * x; }
 struct Adder { int n; int operator()(int x) const { return x + n; } };
 struct Point { int x = 3; int scaled(int k) const { return x * k; } };
+int applyRef(const std::function<int(int)>& fn, int v) { return fn(v); }
 int main() {
   std::function<int(int)> f = twice;
   std::function<int(int)> g = [](int x) { return x * x; };
@@ -67,4 +68,12 @@ int main() {
   // Recursion through a std::function costs the program one call level per call, as with clang++.
   std::function<int(int)> deepCount = [&](int n) { return n == 0 ? 0 : 1 + deepCount(n - 1); };
   std::cout << deepCount(400) << "\n";
+  // A function's name passed through a reference parameter or a forwarding member.
+  std::map<std::string, std::function<int(int)>> named{{"twice", twice}};
+  named.emplace("again", &twice);
+  std::pair<int, int (*)(int)> entry{1, twice};
+  std::vector<int (*)(int)> pointers;
+  pointers.emplace_back(twice);
+  std::cout << applyRef(twice, 4) << named["twice"](5) << named["again"](6) << entry.second(7)
+            << std::make_pair(0, twice).second(8) << pointers[0](9) << "\n";
 }

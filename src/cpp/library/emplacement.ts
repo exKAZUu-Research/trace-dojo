@@ -1,5 +1,5 @@
 import { CompileError } from '../../interpreter/diagnostics';
-import { implicitConversion } from '../conversions';
+import { decayedFunction, implicitConversion } from '../conversions';
 import { CppException } from '../errors';
 import type { Expr, Initializer } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
@@ -328,7 +328,9 @@ function compileEmplacing(
   const positions = new WeakMap<Frame, number>();
   // Each argument is evaluated once, into a location the construction then reads, as perfect forwarding passes it.
   const forwarded = args.map((arg, index) =>
-    explicitKey && index === 0 ? compiler.convert(arg, constRef(key), row) : compiler.materialize(arg)
+    explicitKey && index === 0
+      ? compiler.convert(arg, constRef(key), row)
+      : compiler.materialize(decayedFunction(compiler, arg))
   );
   const locations = forwarded.map((arg) => arg.run);
   const slots: Expr[] = forwarded.map((arg, index) => ({
