@@ -428,7 +428,12 @@ define({
   'Formatter::fill': ([self]) => (deref(self) as FormatterValue).spec.fill,
   'Formatter::sign_plus': ([self]) => (deref(self) as FormatterValue).spec.sign === '+',
   'bool::then': ([self, f], ctx) => ((self as boolean) ? some(ctx, call(ctx, f, [])) : none(ctx)),
-  'bool::then_some': ([self, value], ctx) => ((self as boolean) ? some(ctx, value) : none(ctx)),
+  'bool::then_some': ([self, value], ctx) => {
+    if (self as boolean) return some(ctx, value);
+    // `false` drops the value it was given.
+    ctx.discardedArgs = [1];
+    return none(ctx);
+  },
   'RangeInclusive<_>::start': ([self]) => (deref(self) as RangeValue).start,
   'RangeInclusive<_>::end': ([self]) => (deref(self) as RangeValue).end,
   'Range<_>::contains': ([self, item], ctx) => rangeContains(ctx, deref(self) as RangeValue, item),
