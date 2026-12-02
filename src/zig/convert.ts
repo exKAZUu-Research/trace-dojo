@@ -346,6 +346,7 @@ function containerField(node: Node, tupleElement = false): ContainerField {
 }
 
 function container(node: Node): Container {
+  if (hasToken(node, 'bitpack')) unavailable(node, 'syntax:bitpack');
   const containerKind =
     node.type === 'struct_declaration'
       ? 'struct'
