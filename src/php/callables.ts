@@ -2,7 +2,7 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
 import { placeOf } from './assignment';
 import type { Arg, Expr } from './ast';
-import { hasNullsafeReceiver, isReferenceArgumentTemporary } from './astAnalysis';
+import { hasNullsafeReceiver, isConstantFetch, isReferenceArgumentTemporary } from './astAnalysis';
 import {
   compiledBuiltinName,
   compiledBuiltinResult,
@@ -213,13 +213,19 @@ function argumentUnpackValue(expression: Expr, source: ReturnType<typeof placeOf
 
 function argumentReference(expression: Expr): Ref {
   let receiver = expression;
+  let propertyReceiver = false;
   const operands: Expr[] = [];
   while (receiver.k === 'idx' || receiver.k === 'prop') {
+    propertyReceiver = receiver.k === 'prop';
     const operand = receiver.k === 'idx' ? receiver.index : receiver.name;
     if (operand && typeof operand !== 'string') operands.push(operand);
     receiver = receiver.k === 'idx' ? receiver.base : receiver.obj;
   }
-  if (receiver !== expression && temporaryArgumentReceiver(receiver)) {
+  if (
+    receiver !== expression &&
+    temporaryArgumentReceiver(receiver) &&
+    !(propertyReceiver && isConstantFetch(receiver))
+  ) {
     ev(receiver);
     for (const operand of operands.toReversed()) prepareOperand(operand);
     rt().row = compiledOperandRow(operands.at(-1) ?? receiver);

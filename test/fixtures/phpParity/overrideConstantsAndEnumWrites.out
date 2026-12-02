@@ -1,3 +1,6 @@
 23
 caught
 caught
+1,2,3
+filled
+Cannot indirectly modify readonly property Item::$name

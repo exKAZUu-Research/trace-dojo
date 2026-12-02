@@ -10,6 +10,7 @@ import {
   hasNullsafeReceiver,
   hasReferenceItem,
   invalidRead,
+  isConstantFetch,
   isWritableFetchBase,
   onlyCalls,
 } from './astAnalysis';
@@ -980,7 +981,7 @@ export class Converter extends DeclarationConverter {
     }
     if (base.k === 'clone' || (base.k === 'call' && this.builtinWriteResult(base)))
       this.error(node, 'Cannot use result of built-in function in write context');
-    if (isWritableFetchBase(base) || (property && (base.k === 'cconst' || base.k === 'const'))) return;
+    if (isWritableFetchBase(base) || (property && isConstantFetch(base))) return;
     this.error(node, 'この式には代入できません（Cannot use temporary expression in write context）。');
   }
 

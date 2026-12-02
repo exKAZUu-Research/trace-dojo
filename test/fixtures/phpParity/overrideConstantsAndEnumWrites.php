@@ -20,3 +20,11 @@ foreach ([1, 2] as $mode) {
         echo "caught\n";
     }
 }
+const BOX = new stdClass;
+BOX->items = [3, 1, 2];
+sort(BOX->items);
+echo implode(',', BOX->items), "\n";
+function fill(&$value) { $value = 'filled'; }
+fill(BOX->slot);
+echo BOX->slot, "\n";
+try { fill(Item::First->name); } catch (Error $error) { echo $error->getMessage(), "\n"; }

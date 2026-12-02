@@ -379,7 +379,7 @@ function checkReferenceArgumentReceiver(expression: Expr): void {
   let current = expression;
   while (current.k === 'idx' || current.k === 'prop') {
     const base = current.k === 'idx' ? current.base : current.obj;
-    if (current.k === 'prop' && (base.k === 'cconst' || base.k === 'const')) return;
+    if (current.k === 'prop' && isConstantFetch(base)) return;
     current = base;
   }
   const root = writableFetchRoot(expression);
@@ -398,6 +398,10 @@ function writableFetchRoot(expression: Expr): Expr {
 
 export function isWritableFetchBase(expression: Expr): boolean {
   return ['var', 'varvar', 'sprop', 'call', 'mcall', 'scall', 'pipe', 'clone'].includes(expression.k);
+}
+
+export function isConstantFetch(expression: Expr): boolean {
+  return expression.k === 'cconst' || expression.k === 'const';
 }
 
 export function isReferenceArgumentTemporary(expression: Expr): boolean {
