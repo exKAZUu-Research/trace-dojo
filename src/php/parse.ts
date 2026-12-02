@@ -56,6 +56,7 @@ export function parsePhp(source: string, trace?: TraceOptions): ParsedProgram {
   const atomicRows = new Set(trace?.atomicAnnotations.keys());
   const ignoredPrefix = shebangEnd(source);
   let text = hideShebang(source, ignoredPrefix);
+  const discarded = new Map<number, number>();
   for (;;) {
     const rewrites: Rewrite[] = [];
     try {
@@ -63,8 +64,8 @@ export function parsePhp(source: string, trace?: TraceOptions): ParsedProgram {
         parser,
         text,
         MISSING_TOKEN_NAMES,
-        (root) => convertPhp(root, text, atomicRows, ignoredPrefix),
-        { locateErrors: (root, diagnostics) => locatePhpErrors(root, diagnostics, rewrites) }
+        (root) => convertPhp(root, text, atomicRows, ignoredPrefix, discarded),
+        { locateErrors: (root, diagnostics) => locatePhpErrors(root, diagnostics, rewrites, discarded) }
       );
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
@@ -79,9 +80,15 @@ export function parsePhp(source: string, trace?: TraceOptions): ParsedProgram {
   }
 }
 
-function convertPhp(root: Node, text: string, atomicRows: Set<number>, ignoredPrefix: number): ParsedProgram {
+function convertPhp(
+  root: Node,
+  text: string,
+  atomicRows: Set<number>,
+  ignoredPrefix: number,
+  discarded: ReadonlyMap<number, number>
+): ParsedProgram {
   const parseNotices = collectLexerNotices(root);
-  const converter = new Converter(text, atomicRows, ignoredPrefix);
+  const converter = new Converter(text, atomicRows, ignoredPrefix, false, undefined, discarded);
   let program: Program;
   try {
     program = converter.convertProgram(root);
@@ -119,12 +126,17 @@ function collectLexerNotices(root: Node): CompileNotice[] {
   return notices;
 }
 
-function locatePhpErrors(root: Node, diagnostics: SourceDiagnostic[], rewrites: Rewrite[]): SourceDiagnostic[] {
+function locatePhpErrors(
+  root: Node,
+  diagnostics: SourceDiagnostic[],
+  rewrites: Rewrite[],
+  discarded: Map<number, number>
+): SourceDiagnostic[] {
   const creationError = newKeywordError(root, diagnostics.length > 0);
   if (creationError) return [creationError];
-  if (diagnostics.length === 0) return diagnostics;
-  const voidCast = voidCastError(root, rewrites);
+  const voidCast = voidCastError(root, rewrites, discarded);
   if (voidCast) return [voidCast];
+  if (diagnostics.length === 0) return diagnostics;
   const errors = root.descendantsOfType('ERROR');
   for (const error of errors) {
     const diagnostic = recoveredEnumError(root, error, rewrites);
@@ -147,22 +159,23 @@ interface Rewrite {
   replacement: string;
 }
 
-/** Text before a `(void)` cast that ends a statement or begins one, where PHP allows the cast. */
-const STATEMENT_BOUNDARY = /(?:[;{}:)]|<\?php|<\?=|\?>|\belse|\bdo)$/i;
-
-/**
- * The error PHP reports for a `(void)` cast where an expression is expected. The grammar lacks the cast, which only
- * discards a statement's value, so the source is parsed again with a `(bool)` cast in its place: it evaluates the
- * operand alike and also marks the result as used.
- */
-function voidCastError(root: Node, rewrites: Rewrite[]): SourceDiagnostic | undefined {
+function voidCastError(root: Node, rewrites: Rewrite[], discarded: Map<number, number>): SourceDiagnostic | undefined {
+  if (discarded.size > 0) {
+    const starts = new Set(root.descendantsOfType('expression_statement').map((node) => node.startIndex));
+    for (const [start, row] of discarded) {
+      if (!starts.has(start)) return { row, message: 'syntax error, unexpected token "(void)"' };
+    }
+  }
   for (const node of root.descendantsOfType('parenthesized_expression')) {
     const [name, ...rest] = node.namedChildren.filter((child) => child.type !== 'comment');
     if (rest.length > 0 || name?.type !== 'name' || name.text.toLowerCase() !== 'void') continue;
-    const before = root.text.slice(0, node.startIndex - root.startIndex).trimEnd();
-    if (!STATEMENT_BOUNDARY.test(before))
-      return { row: node.startPosition.row, message: 'syntax error, unexpected token "(void)"' };
-    rewrites.push({ start: name.startIndex, end: name.endIndex, replacement: 'bool' });
+    const suffix = root.text.slice(node.endIndex - root.startIndex);
+    const trivia = PHP_TRIVIA.exec(suffix)?.[0] ?? '';
+    const start = node.endIndex + trivia.length;
+    if (suffix[trivia.length] === ';')
+      return { row: node.endPosition.row, message: 'syntax error, unexpected token ";"' };
+    discarded.set(start, node.startPosition.row);
+    rewrites.push({ start: node.startIndex, end: node.endIndex, replacement: node.text.replaceAll(/[^\r\n]/g, ' ') });
   }
   return rewrites.length > 0 ? { row: 0, message: 'syntax error' } : undefined;
 }

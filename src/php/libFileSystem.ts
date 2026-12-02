@@ -327,26 +327,37 @@ defineFunction('glob(string $pattern, int $flags = 0): array|false', ({ args }) 
 });
 
 /** The patterns that GLOB_BRACE makes of a pattern, in the order glibc tries them. */
-function expandBraces(pattern: string): string[] {
-  const open = pattern.indexOf('{');
-  if (open === -1) return [pattern];
-  let depth = 0;
-  const commas: number[] = [];
-  for (let index = open; index < pattern.length; index++) {
-    if (pattern[index] === '{') depth++;
-    else if (pattern[index] === '}' && --depth === 0) {
-      const options: string[] = [];
-      let start = open + 1;
-      for (const comma of commas) {
-        options.push(pattern.slice(start, comma));
-        start = comma + 1;
-      }
-      options.push(pattern.slice(start, index));
-      const rest = pattern.slice(index + 1);
-      return options.flatMap((option) => expandBraces(pattern.slice(0, open) + option + rest));
-    } else if (pattern[index] === ',' && depth === 1) commas.push(index);
+function* expandBraces(pattern: string): Generator<string> {
+  const pending = [pattern];
+  const runtime = rt();
+  while (pending.length > 0) {
+    const current = pending.pop() as string;
+    runtime.spend(1 + current.length);
+    const open = current.indexOf('{');
+    let depth = 0;
+    const boundaries: number[] = [open];
+    let close = -1;
+    for (let index = open; open !== -1 && index < current.length; index++) {
+      if (current[index] === '{') depth++;
+      else if (current[index] === '}' && --depth === 0) {
+        close = index;
+        break;
+      } else if (current[index] === ',' && depth === 1) boundaries.push(index);
+    }
+    if (close < 0) {
+      yield current;
+      continue;
+    }
+    const prefix = current.slice(0, open);
+    const suffix = current.slice(close + 1);
+    let end = close;
+    for (let i = boundaries.length - 1; i >= 0; i--) {
+      const start = boundaries[i];
+      runtime.spend(1 + prefix.length + end - start + suffix.length);
+      pending.push(prefix + current.slice(start + 1, end) + suffix);
+      end = start;
+    }
   }
-  return [pattern];
 }
 
 /** The paths that a pattern matches, walking the directories that its names match one at a time. */

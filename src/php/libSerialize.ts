@@ -55,6 +55,7 @@ class Serializer {
   /** The objects and references written so far, by their number. */
   private readonly numbers = new Map<object, number>();
   private readonly parts: string[] = [];
+  private length = 0;
 
   serialize(value: Value, root: boolean): string {
     this.write(value, root);
@@ -71,22 +72,26 @@ class Serializer {
     const value = slot instanceof Ref ? slot.v : slot;
     const number = this.number(slot, value);
     if (number !== undefined) {
-      this.parts.push(isReference ? `R:${number};` : `r:${number};`);
+      this.append(isReference ? `R:${number};` : `r:${number};`);
       return;
     }
-    if (value === null) this.parts.push('N;');
-    else if (typeof value === 'boolean') this.parts.push(value ? 'b:1;' : 'b:0;');
-    else if (typeof value === 'bigint') this.parts.push(`i:${value};`);
-    else if (typeof value === 'number')
-      this.parts.push(`d:${formatFloatRepr(value, 'E', false, { literalZero: true })};`);
-    else if (typeof value === 'string') this.parts.push(`s:${value.length}:"${value}";`);
+    if (value === null) this.append('N;');
+    else if (typeof value === 'boolean') this.append(value ? 'b:1;' : 'b:0;');
+    else if (typeof value === 'bigint') this.append(`i:${value};`);
+    else if (typeof value === 'number') this.append(`d:${formatFloatRepr(value, 'E', false, { literalZero: true })};`);
+    else if (typeof value === 'string') this.append(`s:${value.length}:"${value}";`);
     else if (value instanceof PhpArray) {
-      this.parts.push(`a:${value.size}:{`);
+      this.append(`a:${value.size}:{`);
       this.writeEntries(value.map.entries(), root ? undefined : value);
-      this.parts.push('}');
+      this.append('}');
     } else if (value instanceof PhpObject) this.writeObject(value);
-    else this.parts.push('i:0;');
-    runtime.ensureStringFits(this.parts.length);
+    else this.append('i:0;');
+  }
+
+  private append(part: string): void {
+    this.length += part.length;
+    rt().ensureStringFits(this.length);
+    this.parts.push(part);
   }
 
   /** The number of an object or reference written before, after counting this value as PHP's php_add_var_hash does. */
@@ -108,11 +113,11 @@ class Serializer {
   private writeEntries(entries: Iterable<[Key, Slot]>, self?: PhpArray): void {
     for (const [key, slot] of entries) {
       if (slot === UNINIT) continue;
-      this.parts.push(typeof key === 'bigint' ? `i:${key};` : `s:${key.length}:"${key}";`);
+      this.append(typeof key === 'bigint' ? `i:${key};` : `s:${key.length}:"${key}";`);
       const shared = slot instanceof Ref && slot.isRef && slot.rc > 1 ? slot : slot instanceof Ref ? slot.v : slot;
       if (self && shared === self) {
         this.count++;
-        this.parts.push('N;');
+        this.append('N;');
       } else this.write(shared);
     }
   }
@@ -123,7 +128,7 @@ class Serializer {
       throwError('Exception', `Serialization of '${untilNul(cls.name)}' is not allowed`);
     if (cls.kind === 'enum') {
       const text = `${cls.name}:${enumCaseIdentifier(object) ?? ''}`;
-      this.parts.push(`E:${text.length}:"${text}";`);
+      this.append(`E:${text.length}:"${text}";`);
       return;
     }
     checkSerializableClass(cls);
@@ -137,9 +142,9 @@ class Serializer {
       }
       entries.push([declForKey(cls, key)?.visibility === 'protected' ? `\0*\0${key}` : key, slot]);
     }
-    this.parts.push(`O:${name.length}:"${name}":${entries.length}:{`);
+    this.append(`O:${name.length}:"${name}":${entries.length}:{`);
     this.writeEntries(entries);
-    this.parts.push('}');
+    this.append('}');
   }
 }
 
@@ -425,7 +430,10 @@ class Unserializer {
     object.props.set(key, null);
     const value = this.value({
       slot: () => object.props.get(key) as Value | Ref,
-      store: (slot) => object.props.set(key, slot),
+      store: (slot) => {
+        if (decl?.type && slot instanceof Ref) slot.addTypeOwner(decl, object);
+        object.props.set(key, slot);
+      },
     });
     if (decl?.type) checkPropertyType(decl, value, object);
   }

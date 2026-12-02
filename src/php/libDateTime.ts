@@ -27,6 +27,7 @@ import {
 } from './dateSupport';
 import { type Zone, zoneInfo, zoneName } from './dateZone';
 import { throwError, warn } from './errors';
+import { cloneObject } from './interp';
 import { internalIterator } from './libIterators';
 import { defineClass, defineConstant, type NativeMethod } from './native';
 import { toFloat, toInt } from './operators';
@@ -393,7 +394,9 @@ function dateMethods(className: 'DateTime' | 'DateTimeImmutable'): NativeMethod[
       setMoment(thisObj, moment);
       return thisObj;
     }
-    return newDateObject(thisObj.cls, moment);
+    const copy = cloneObject(thisObj);
+    setMoment(copy, moment);
+    return copy;
   };
   return [
     {
@@ -768,6 +771,11 @@ defineClass({
   name: 'DatePeriod',
   interfaces: ['IteratorAggregate', 'Traversable'],
   consts: { EXCLUDE_START_DATE, INCLUDE_END_DATE },
+  props: [
+    { name: 'recurrences', visibility: 'public', type: 'int', isReadonly: true },
+    { name: 'include_start_date', visibility: 'public', type: 'bool', isReadonly: true },
+    { name: 'include_end_date', visibility: 'public', type: 'bool', isReadonly: true },
+  ],
   methods: [
     {
       signature: '__construct(mixed $start, mixed $interval = null, mixed $end = null, mixed $options = null)',
@@ -788,15 +796,20 @@ defineClass({
             'DatePeriod::__construct(): Recurrence count must be greater or equal to 1 and lower than 2147483640'
           );
         const includeStart = (flags & EXCLUDE_START_DATE) === 0n;
+        const includeEnd = (flags & INCLUDE_END_DATE) !== 0n;
+        const count = recurrences + Number(includeStart) + Number(includeEnd);
+        thisObj.props.set('recurrences', BigInt(count));
+        thisObj.props.set('include_start_date', includeStart);
+        thisObj.props.set('include_end_date', includeEnd);
         (thisObj.internal as PeriodHolder).period = {
           start: { ...momentOf(start) },
           startClass: start.cls,
           current: undefined,
           end: endMoment,
           interval: copyInterval(interval),
-          recurrences: endMoment ? 1 : recurrences + (includeStart ? 1 : 0),
+          recurrences: count,
           includeStart,
-          includeEnd: (flags & INCLUDE_END_DATE) !== 0n,
+          includeEnd,
         };
         return null;
       },
@@ -824,7 +837,7 @@ defineClass({
       signature: 'getRecurrences(): ?int',
       impl: ({ thisObj }) => {
         const period = periodOf(thisObj);
-        const count = period.recurrences - (period.includeStart ? 1 : 0);
+        const count = period.recurrences - Number(period.includeStart) - Number(period.includeEnd);
         return period.end || count === 0 ? null : BigInt(count);
       },
     },

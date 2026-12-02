@@ -86,7 +86,8 @@ export class Converter extends DeclarationConverter {
     atomicRows: ReadonlySet<number>,
     private readonly ignoredPrefix: number,
     protected override readonly preserveSyntax = false,
-    budget?: ExecutionBudget
+    budget?: ExecutionBudget,
+    private readonly discarded: ReadonlyMap<number, number> = new Map()
   ) {
     super(source, atomicRows, budget);
   }
@@ -236,7 +237,9 @@ export class Converter extends DeclarationConverter {
       case 'expression_statement': {
         const expression = node.namedChildren.find((child) => child.type !== 'comment');
         if (!expression) return [{ k: 'nop', row }];
-        const e = this.expr(expression);
+        const value = this.expr(expression);
+        const discardRow = this.discarded.get(node.startIndex);
+        const e: Expr = discardRow === undefined ? value : { k: 'cast', type: 'bool', e: value, row: discardRow };
         return [{ k: 'expr', e, onlyCalls: onlyCalls(e), row }];
       }
       case 'echo_statement': {
@@ -1679,7 +1682,7 @@ export class Converter extends DeclarationConverter {
 
   private renderAssertionExpression(node: Node): string {
     // Use separate converter state so skipped operands cannot add notices or declarations to the program.
-    const syntax = new Converter(this.source, new Set(), this.ignoredPrefix, true, this.compileBudget);
+    const syntax = new Converter(this.source, new Set(), this.ignoredPrefix, true, this.compileBudget, this.discarded);
     try {
       return exportExpr(syntax.expr(node));
     } catch (error) {

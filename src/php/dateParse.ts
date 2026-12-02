@@ -489,13 +489,23 @@ function parseZoneAt(token: Cursor): ZoneParse {
   return result;
 }
 
+// PHP's timezone_abbreviations_list distinguishes recognized, unsupported abbreviations from invalid user input.
+const ZONE_ABBREVIATIONS = new Set(
+  `acdt acst addt adt aedt aest ahdt ahst akdt akst amt apt ast awdt awst awt bdst bdt bmt bst cast cat cddt cdt
+cemt cest cet cmt cpt cst cwt chst dmt eat eddt edt eest eet emt ept est ewt ffmt fmt gdt gmt gst hdt hkst hkt
+hmt hpt hst hwt iddt idt imt ist jdt jmt jst kdt kmt kst lst mddt mdst mdt mest met mmt mpt msd msk mst mwt
+nddt ndt npt nst nwt nzdt nzmt nzst pddt pdt pkst pkt plmt pmt ppmt ppt pst pwt qmt rmt sast sdmt sjmt smt sst
+tbmt tmt uct utc wast wat wemt west wet wib wita wit wmt yddt ydt ypt yst ywt a b c d e f g h i k l m n o p q
+r s t u v w x y z`.split(/\s+/)
+);
+
 function zoneFromWord(word: string): ZoneParse {
   if (word.length < 6) {
     if (word === 'UTC') return { kind: 'zone', zone: { type: 3, id: 'UTC' }, outOfRange: false };
     const lower = word.toLowerCase();
     if (lower === 'utc' || lower === 'gmt' || lower === 'z')
       return { kind: 'zone', zone: { type: 2, abbr: word.toUpperCase(), offset: 0, dst: false }, outOfRange: false };
-    if (/^[A-Za-z]+$/.test(word)) return { kind: 'unknownAbbreviation' };
+    if (ZONE_ABBREVIATIONS.has(lower)) return { kind: 'unknownAbbreviation' };
   }
   return knownZoneId(word) ? { kind: 'zone', zone: { type: 3, id: word }, outOfRange: false } : { kind: 'notFound' };
 }

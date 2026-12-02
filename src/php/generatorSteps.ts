@@ -1,6 +1,8 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
 import { placeOf } from './assignment';
 import type { Arg, ArrayItem, ClassRef, Expr, ListItem } from './ast';
+import { lower } from './bytes';
+import { paramIsByRef } from './calls';
 import { toBool } from './conversions';
 import { notice, throwError } from './errors';
 import { GeneratorState } from './generators';
@@ -164,6 +166,22 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
     return { ...e, cls, name };
   },
   *call(e) {
+    if (!('k' in e.fn)) {
+      const functions = rt().functions;
+      const fn = functions.get(lower(e.fn.name)) ?? (e.fn.fallback && functions.get(lower(e.fn.fallback)));
+      if (fn && !e.args.some((arg) => arg.spread)) {
+        const last = e.args.findLastIndex((arg) => suspends(arg.e));
+        const args: Arg[] = [];
+        for (const [index, arg] of e.args.entries()) {
+          if (index < last && !paramIsByRef(fn, index, arg.name)) {
+            args.push({ ...arg, e: held(share(yield* evSteps(arg.e)), arg.e.row) });
+          } else {
+            args.push({ ...arg, e: yield* hoist(arg.e, VARIABLE_KINDS.has(arg.e.k)) });
+          }
+        }
+        return { ...e, args };
+      }
+    }
     const fnSlots: [Expr, boolean][] = typeof e.fn === 'object' && 'k' in e.fn ? [[e.fn, false]] : [];
     const hoisted = yield* hoistAll([...fnSlots, ...argSlots(e.args)]);
     const fn = fnSlots.length > 0 ? hoisted[0] : e.fn;
