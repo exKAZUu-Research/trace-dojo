@@ -688,8 +688,7 @@ export function expression(node: Node): Expression {
       return { kind: 'try', ...span, operand: onlyChild(node) };
     }
     case 'catch_expression': {
-      const [operand, handler] = catchParts(node);
-      return catchChain(expression(operand), node, handler, span);
+      return catchExpression(node, span);
     }
     case 'if_statement':
     case 'if_expression':
@@ -868,55 +867,30 @@ function intoPrefixType(object: Expression, build: (inner: Expression) => Expres
   }
 }
 
-const CATCH_LEVEL: ReadonlySet<string> = new Set(['orelse', '&', '^', '|']);
-
-function catchParts(node: Node): [operand: Node, handler: Node] {
+function catchExpression(node: Node, span: Span): Expression {
   const [operand, handler] = expressionChildren(node).filter((child) => child.type !== 'payload');
-  return [operand, handler];
-}
-
-/**
- * `operand catch handler`, grouped as Zig groups `catch` with `orelse`, `&`, `^`, and `|`: left to right at one
- * precedence. tree-sitter-zig parses `catch` right-associatively, so its handler swallows the operators that follow.
- */
-function catchChain(operand: Expression, catchNode: Node, handler: Node, span: Span): Expression {
-  if (handler.type === 'binary_expression' && CATCH_LEVEL.has((handler.childForFieldName('operator') as Node).type)) {
-    const left = catchChain(operand, catchNode, handler.childForFieldName('left') as Node, span);
-    return binaryWith(handler, span, left, expression(handler.childForFieldName('right') as Node));
-  }
-  if (handler.type === 'catch_expression') {
-    const [innerOperand, innerHandler] = catchParts(handler);
-    return catchChain(catchChain(operand, catchNode, innerOperand, span), handler, innerHandler, span);
-  }
-  checkOperatorSpacing(catchNode.children.find((child) => child.type === 'catch') as Node);
-  const capture = catchNode.namedChildren.find((child) => child.type === 'payload');
+  const value = expression(operand);
+  checkOperatorSpacing(node.children.find((child) => child.type === 'catch') as Node);
+  const capture = node.namedChildren.find((child) => child.type === 'payload');
   return {
     kind: 'catch',
     ...span,
-    operand,
+    operand: value,
     capture: capture ? single(payload(capture), capture) : undefined,
     handler: expression(handler),
   };
 }
 
 function binaryExpression(node: Node, span: Span): Expression {
-  return binaryWith(
-    node,
-    span,
-    expression(node.childForFieldName('left') as Node),
-    expression(node.childForFieldName('right') as Node)
-  );
-}
-
-/** A binary expression with the operator of `node` and the given operands, which may differ from its children. */
-function binaryWith(node: Node, span: Span, leftOperand: Expression, rightOperand: Expression): Expression {
+  const left = node.childForFieldName('left') as Node;
+  const right = node.childForFieldName('right') as Node;
+  const leftOperand = expression(left);
+  const rightOperand = expression(right);
   const operatorNode = node.childForFieldName('operator') as Node;
   const operator = operatorNode.type as BinaryOperator;
   // Zig 0.17 has no `**` operator; its tokenizer reads two `*`s, which its parser rejects.
   if (operator === '**') fail(operatorNode, '演算子 ** はありません（配列を繰り返すには @splat を使います）。');
   checkOperatorSpacing(operatorNode);
-  const left = node.childForFieldName('left') as Node;
-  const right = node.childForFieldName('right') as Node;
   // Zig's grammar does not chain comparisons, which tree-sitter's parses as nested binary expressions.
   if (COMPARISONS.has(operator)) {
     for (const operand of [left, right]) {
@@ -936,27 +910,10 @@ interface RangeParts {
   end: Expression | undefined;
 }
 
-/**
- * The two ends of a range such as `0..n - 1` in a for operand or a slice. Zig parses each end as a whole expression,
- * while tree-sitter's grammar binds `..` tighter than any operator (`(0..n) - 1`), so the operators around it are
- * moved back to the end they belong to. Returns undefined when `node` holds no range.
- */
 function rangeParts(node: Node): RangeParts | undefined {
-  if (node.type === 'range_expression') {
-    const end = node.childForFieldName('right');
-    return { start: expression(node.childForFieldName('left') as Node), end: end ? expression(end) : undefined };
-  }
-  if (node.type !== 'binary_expression') return undefined;
-  const left = node.childForFieldName('left') as Node;
-  const right = node.childForFieldName('right') as Node;
-  const leftParts = rangeParts(left);
-  if (leftParts) {
-    if (!leftParts.end) fail(node, '書き方に誤りがあります。');
-    return { start: leftParts.start, end: binaryWith(node, spanOf(node), leftParts.end, expression(right)) };
-  }
-  const rightParts = rangeParts(right);
-  if (!rightParts) return undefined;
-  return { start: binaryWith(node, spanOf(node), expression(left), rightParts.start), end: rightParts.end };
+  if (node.type !== 'range_expression') return undefined;
+  const end = node.childForFieldName('right');
+  return { start: expression(node.childForFieldName('left') as Node), end: end ? expression(end) : undefined };
 }
 
 function isSpace(char: string): boolean {
