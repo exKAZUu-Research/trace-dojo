@@ -360,7 +360,9 @@ define({
     // sleep lets none run, so threads that each sleep once before a step take it in spawn order, not nested in reverse;
     // its later sleeps (a polling loop) let them run.
     const threads = scheduler(ctx);
-    if (threads.holdsLock() || threads.firstSleep()) return UNIT_VALUE;
+    // A sleep counts toward the first one whether or not the thread holds a lock.
+    const first = threads.firstSleep();
+    if (threads.holdsLock() || first) return UNIT_VALUE;
     threads.waiting(
       () => true,
       () => threads.runAll(ctx)
