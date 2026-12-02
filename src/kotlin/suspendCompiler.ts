@@ -6,7 +6,6 @@ import {
   Flow,
   FunctionContext,
   Handoff,
-  type LoopContext,
   ReceiverSymbol,
   reprOf,
   Scope,
@@ -327,11 +326,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
       case 'assignment': {
         const variable = statement.target.kind === 'name' ? this.findVariable(scope, statement.target.name) : undefined;
         if (statement.operator !== '=' || !variable) return this.compileSuspendAssignment(scope, context, statement);
-        if (!variable.isVar && this.flow.maybeAssigned.has(variable))
-          this.error(statement.row, `val で宣言した ${variable.name} には、再び代入できません。`);
         const value = this.compileSuspendDestination(scope, context, statement.value, variable.type);
-        this.flow.assigned.add(variable);
-        this.flow.maybeAssigned.add(variable);
+        this.recordAssignment(context, variable, statement.row);
         const { write } = this.variableAccess(context, variable);
         const convert = this.reprConverter(value.repr, reprOf(this.core, variable.type));
         return function* (frame) {
@@ -375,14 +371,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     this.forgetAssignedIn(scope, [...statement.body.statements]);
     this.forgetAssignedIn(scope, statement.condition);
     const before = this.flow.copy();
-    const loop: LoopContext = {
-      identity: {},
-      label: statement.label,
-      breaks: [],
-      continues: [],
-      valWrites: new Map(),
-      outerVals: new Set(),
-    };
+    const loop = this.newLoop(scope, statement.label);
     const isDoWhile = statement.kind === 'doWhile';
     const bodyScope = new Scope(scope, context);
     const conditionYields = this.mayYield(scope, statement.condition);
@@ -394,7 +383,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.compileSuspendDestination(testScope, context, statement.condition, this.core.boolean.type).gen;
       const tested = this.compileCondition(testScope, context, statement.condition);
       tests.exit = this.withNarrowing(this.flow, tested.whenFalse);
+      tests.exit.isDead ||= tested.compiled.constant === true;
       this.applyNarrowing(tested.whenTrue);
+      this.flow.isDead ||= tested.compiled.constant === false;
       return synchronous(tested.compiled.eval);
     };
     let condition = isDoWhile ? undefined : compileTest(scope);
@@ -406,7 +397,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
     } finally {
       context.loops.pop();
     }
+    this.flow = Flow.merge([this.flow, ...loop.continues]);
     if (isDoWhile) condition = compileTest(bodyScope);
+    this.checkLoopBackEdge(loop, this.flow);
     // The loop ends where its condition is false, as far as the flow can tell, or where it breaks.
     const { exit } = tests;
     const ends = isDoWhile ? [exit ?? this.flow] : exit ? [exit] : [before, this.flow];

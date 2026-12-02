@@ -6611,6 +6611,19 @@ ${program}`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test('rejects reassigning an outer val on a suspending loop back edge', () => {
+  const source = `suspend fun readValue() = 42
+suspend fun main() {
+    val value: Int
+    for (i in 1..2) {
+        value = readValue()
+        if (i == 1) continue
+        println(value)
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
 test('rejects reads after a buffered reader is closed by use', () => {
   const source = `import java.io.File
 import java.io.IOException

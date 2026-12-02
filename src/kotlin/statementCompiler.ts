@@ -871,7 +871,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
 
   // Loops.
 
-  private newLoop(scope: Scope, label: string | undefined): LoopContext {
+  protected newLoop(scope: Scope, label: string | undefined): LoopContext {
     const outerVals = new Set<VariableSymbol>();
     for (let current: Scope | undefined = scope; current; current = current.parent) {
       for (const variable of current.variables.values()) if (!variable.isVar) outerVals.add(variable);
@@ -879,7 +879,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     return { identity: {}, label, outerVals, breaks: [], continues: [], valWrites: new Map() };
   }
 
-  private recordAssignment(context: FunctionContext, target: VariableSymbol | PropertySymbol, row: number): void {
+  protected recordAssignment(context: FunctionContext, target: VariableSymbol | PropertySymbol, row: number): void {
     if (!target.isVar) {
       if (this.flow.maybeAssigned.has(target))
         this.error(row, `val で宣言した ${target.name} には、再び代入できません。`);
@@ -896,7 +896,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     }
   }
 
-  private checkLoopBackEdge(loop: LoopContext, backEdge: Flow): void {
+  protected checkLoopBackEdge(loop: LoopContext, backEdge: Flow): void {
     if (backEdge.isDead) return;
     for (const [target, row] of loop.valWrites) {
       if (backEdge.maybeAssigned.has(target))
