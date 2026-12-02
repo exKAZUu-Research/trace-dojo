@@ -649,6 +649,8 @@ export interface ProgramTemplate {
   enclosing: Scope[];
   /** The `requires` clauses the declaration's arguments must satisfy. */
   readonly constraints?: readonly Syntax[];
+  /** The using-directives for `std` where the template is defined, which its instances see wherever they are made. */
+  readonly stdNames?: { usesStd: boolean; usesStdLiterals: boolean };
 }
 
 export interface ClassSpecialization {

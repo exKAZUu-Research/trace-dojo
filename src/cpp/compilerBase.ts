@@ -200,6 +200,11 @@ export abstract class CompilerBase {
     return this.usesStd || this.context.scopes.some((scope) => scope.usesStd);
   }
 
+  /** The using-directives for `std` and its literals in effect here, which a template defined here sees. */
+  get stdNamesInEffect(): { usesStd: boolean; usesStdLiterals: boolean } {
+    return { usesStd: this.hasUsingStd, usesStdLiterals: this.hasStdLiterals };
+  }
+
   /** Whether `"abc"s` and the other library literal suffixes may be used here, as their namespace is nominated. */
   protected get hasStdLiterals(): boolean {
     return this.hasUsingStd || this.usesStdLiterals || this.context.scopes.some((scope) => scope.usesStdLiterals);

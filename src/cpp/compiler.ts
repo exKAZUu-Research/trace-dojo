@@ -3018,11 +3018,12 @@ export class Compiler extends CoroutineCompiler {
     this.memberClass = template.owner;
     this.namespace = template.namespace;
     this.templateScopes = bindings ? [...template.enclosing, bindings.scope] : [...template.enclosing];
-    // The library's C++ source, at negative rows, never sees the program's `using namespace std;`.
+    // The library's C++ source, at negative rows, never sees the program's `using namespace std;`, and a program's
+    // template sees the directives where it is defined, even when the library's C++ instantiates it.
     if ((template.node?.row ?? 0) < 0) {
       this.usesStd = false;
       this.usesStdLiterals = false;
-    }
+    } else if (template.stdNames) Object.assign(this, template.stdNames);
     if (bindings && this.instantiationDepth >= MAX_INSTANTIATION_DEPTH)
       return this.error(
         template.node?.row ?? 0,
