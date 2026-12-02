@@ -27,7 +27,7 @@ function firstSliceLength(items: Value[], capacity: number): number {
   return capacity === 0 ? items.length : Math.min(items.length, capacity - dequeHead(items));
 }
 
-type Move = (head: number, capacity: number, len: number, args: Value[]) => number;
+type Move = (head: number, capacity: () => number, len: number, args: Value[]) => number;
 
 const wrapAdd = (index: number, n: number, capacity: number): number => (index + n) % capacity;
 const wrapSub = (index: number, n: number, capacity: number): number => (index - n + capacity) % capacity;
@@ -35,21 +35,21 @@ const indexArg = (args: Value[]): number => Number(args[1] as bigint);
 
 /** How each native moves the head, given it before, the capacity after any growth, and the length before. */
 const HEAD_MOVES: Record<string, Move> = {
-  push_front: (head, capacity) => wrapSub(head, 1, capacity),
-  pop_front: (head, capacity, len) => (len > 0 ? wrapAdd(head, 1, capacity) : head),
+  push_front: (head, capacity) => shiftHead(head, -1, capacity),
+  pop_front: (head, capacity, len) => shiftHead(head, len > 0 ? 1 : 0, capacity),
   // `insert` and `remove` shift the shorter side, moving the head when it is the front.
-  insert: (head, capacity, len, args) => (len - indexArg(args) < indexArg(args) ? head : wrapSub(head, 1, capacity)),
+  insert: (head, capacity, len, args) => shiftHead(head, len - indexArg(args) < indexArg(args) ? 0 : -1, capacity),
   remove: (head, capacity, len, args) => {
     const index = indexArg(args);
-    return index >= len || len - index - 1 < index ? head : wrapAdd(head, 1, capacity);
+    return shiftHead(head, index >= len || len - index - 1 < index ? 0 : 1, capacity);
   },
   rotate_left: (head, capacity, len, args) => {
     const n = indexArg(args);
-    return n <= len - n ? wrapAdd(head, n, capacity) : wrapSub(head, len - n, capacity);
+    return shiftHead(head, n <= len - n ? n : n - len, capacity);
   },
   rotate_right: (head, capacity, len, args) => {
     const n = indexArg(args);
-    return n <= len - n ? wrapSub(head, n, capacity) : wrapAdd(head, len - n, capacity);
+    return shiftHead(head, n <= len - n ? -n : len - n, capacity);
   },
   make_contiguous: contiguousHead,
 };
@@ -65,8 +65,17 @@ const CAPACITY_MOVES = new Set([
   'shrink_to_fit',
 ]);
 
+function shiftHead(head: number, distance: number, readCapacity: () => number): number {
+  if (distance === 0) return head;
+  const capacity = readCapacity();
+  if (capacity === 0) return head;
+  return distance > 0 ? wrapAdd(head, distance, capacity) : wrapSub(head, -distance, capacity);
+}
+
 /** `make_contiguous`: where it moves the elements to, by the room left beside each part. */
-function contiguousHead(head: number, capacity: number, len: number): number {
+function contiguousHead(head: number, readCapacity: () => number, len: number): number {
+  if (head === 0 || len === 0) return head;
+  const capacity = readCapacity();
   if (head + len <= capacity) return head;
   const free = capacity - len;
   const headLen = capacity - head;
@@ -112,13 +121,13 @@ export function withDequeHead<C>(
     tracked[name] = (args, ctx) => {
       const items = deref(args[0]) as Value[];
       const len = items.length;
-      if (len === 0 && !resizes) return native(args, ctx);
       const head = dequeHead(items);
-      const oldCapacity = capacity(items, ctx);
+      const oldCapacity = resizes && head !== 0 ? capacity(items, ctx) : undefined;
       const result = native(args, ctx);
-      const newCapacity = capacity(items, ctx);
-      let moved = resizedHead(head, oldCapacity, newCapacity, len);
-      if (move && newCapacity > 0) moved = move(moved, newCapacity, len, args);
+      let newCapacity: number | undefined;
+      const currentCapacity = (): number => (newCapacity ??= capacity(items, ctx));
+      const resized = oldCapacity === undefined ? head : resizedHead(head, oldCapacity, currentCapacity(), len);
+      const moved = move?.(resized, currentCapacity, len, args) ?? resized;
       if (moved !== head) heads.set(items, moved);
       return result;
     };

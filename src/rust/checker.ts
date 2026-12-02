@@ -537,7 +537,7 @@ export class Checker {
       checkConstOperations(ast.value, this.annotations);
       new BorrowChecker(this.annotations, this.solver, this.budget, true).checkConst(ast.value, this.body.fn);
       // rustc evaluates constants before running, so one whose value overflows or divides by zero is an error.
-      new ConstLint(this.annotations).checkExpr(ast.value);
+      new ConstLint(this.annotations, this.budget).checkExpr(ast.value);
     }
     return this.program.consts.length;
   }
@@ -679,7 +679,7 @@ export class Checker {
         def.ret
       )
     );
-    new ConstLint(this.annotations).check(body);
+    new ConstLint(this.annotations, this.budget).check(body);
   }
 
   /** Runs the borrow checker, reporting its first error or a move by a `&` pattern, whichever comes first. */

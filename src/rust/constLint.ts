@@ -6,6 +6,8 @@ import type { Block, Condition, Expr, MacroCall, MatchArm, Pattern, Stmt } from 
 import { forEachDirect, patternBindings, rangeProjectionOverlaps, walkBlock } from './astWalk';
 import { constInteger } from './constExpressions';
 import { type PropagationMode, propagationModes } from './constPropagation';
+import { isIrrefutable, lowerPattern } from './exhaustiveness';
+import { placeType } from './exhaustivePlaces';
 import { FLOAT_LIMITS } from './floatLimits';
 import { normalize } from './infer';
 import { compileError } from './items';
@@ -89,12 +91,13 @@ export class ConstLint {
 
   constructor(
     private readonly annotations: Annotations,
+    private readonly budget?: ExecutionBudget,
     private readonly evaluating = new Set<ConstDef>(),
     private readonly patternEvaluation = false
   ) {}
 
   static valueOf(expr: Expr, annotations: Annotations, locals: Iterable<[LocalVar, Known]>): Known | undefined {
-    const evaluator = new ConstLint(annotations, new Set(), true);
+    const evaluator = new ConstLint(annotations, undefined, new Set(), true);
     for (const [local, value] of locals) evaluator.known.set(local, value);
     return evaluator.expr(expr);
   }
@@ -104,7 +107,7 @@ export class ConstLint {
     value: Known | undefined,
     annotations: Annotations
   ): ReadonlyMap<LocalVar, Known> {
-    const evaluator = new ConstLint(annotations, new Set(), true);
+    const evaluator = new ConstLint(annotations, undefined, new Set(), true);
     evaluator.bind(pattern, value);
     return evaluator.known;
   }
@@ -129,7 +132,7 @@ export class ConstLint {
       forEachDirect(expr, (child) => this.closureBodies(child));
       return;
     }
-    const lint = new ConstLint(this.annotations);
+    const lint = new ConstLint(this.annotations, this.budget);
     lint.modes = this.modes;
     lint.checkExpr(expr.body);
   }
@@ -368,7 +371,9 @@ export class ConstLint {
       );
     }
     this.evaluating.add(def);
-    const result = new ConstLint(this.annotations, this.evaluating, this.patternEvaluation).expr(ast.value);
+    const result = new ConstLint(this.annotations, this.budget, this.evaluating, this.patternEvaluation).expr(
+      ast.value
+    );
     this.evaluating.delete(def);
     return result;
   }
@@ -615,9 +620,15 @@ export class ConstLint {
         return earlierMayFail ? false : 'diverges';
       }
       if (value === false) return false;
-      earlierMayFail ||= value !== true;
+      earlierMayFail ||= value !== true && !this.irrefutableGuard(cond);
     }
     return earlierMayFail ? undefined : true;
+  }
+
+  private irrefutableGuard(cond: Condition): boolean {
+    if (cond.kind !== 'let' || !cond.pattern.ty || !this.budget) return false;
+    const type = placeType(resolve(cond.pattern.ty, true), cond.value, this.annotations);
+    return isIrrefutable(lowerPattern(cond.pattern, this.annotations, this.budget), type, this.budget);
   }
 
   /**

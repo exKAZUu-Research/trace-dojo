@@ -3396,20 +3396,21 @@ test('macro matchers reject duplicate bindings anywhere in one rule', () => {
     '($x:ident, ($ x:ident))',
     '($($ x:ident),*; $x:ident)',
     '($x:ident, $ r#x:ident)',
+    '($é:ident, $e\u0301:ident)',
   ]) {
     expect(
       executeProgram('rust', rustMain('', `macro_rules! pick { ${matcher} => { stringify!($x) } }`))
     ).toMatchObject({
       kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message: expect.stringContaining('$x が2回束縛されています') })],
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('が2回束縛されています') })],
     });
   }
 
   const program = rustMain(
-    'println!("{} {}", pick!(left), pick!(3));',
-    'macro_rules! pick { ($ x:ident) => { stringify!($x) }; ($x:literal) => { stringify!($ x) } }'
+    'println!("{} {} {}", pick!(left), pick!(3), pick!(@right));',
+    'macro_rules! pick { ($ x:ident) => { stringify!($x) }; ($x:literal) => { stringify!($ x) }; (@$é:ident) => { stringify!($e\u0301) } }'
   );
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'left 3\n' });
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'left 3 right\n' });
 });
 
 test('format macros require Rust string literals without a C or byte prefix', () => {
@@ -6304,6 +6305,16 @@ test('a diverging match guard leaves the paths that skip it reachable to panic l
       `fn check() { match true { true if ${condition} => {}, _ => { ${outOfBounds} } } }`
     );
     expect(executeProgram('rust', unreachable).kind).toBe('executed');
+  }
+
+  for (const pattern of ['(_, _)', '(_x, _y)', '(..)']) {
+    const program = rustMain(
+      'check((1, 2));',
+      `fn check(pair: (i32, i32)) {
+        match true { true if let ${pattern} = pair && { return; } => {}, _ => { ${outOfBounds} } }
+      }`
+    );
+    expect(executeProgram('rust', program).kind).toBe('executed');
   }
 });
 
@@ -12091,6 +12102,19 @@ test('an empty deque can be observed without knowing its element layout', () => 
     'use std::collections::VecDeque;'
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 true 0 0 0\n' });
+});
+
+test('no-op deque mutations need no inline element layout', () => {
+  const program = rustMain(
+    `std::fs::write("report.txt", "data").unwrap();
+     let mut deque = VecDeque::from([std::fs::metadata("report.txt").unwrap()]);
+     println!("{}", deque.make_contiguous().len());
+     deque.rotate_left(0);
+     deque.rotate_right(1);
+     println!("{} {}", deque.remove(2).is_none(), deque.len());`,
+    'use std::collections::VecDeque;'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\ntrue 1\n' });
 });
 
 test('empty and singleton sorts need no inline layout for their elements', () => {
