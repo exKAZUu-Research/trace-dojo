@@ -348,8 +348,8 @@ export class ConstLint {
     const res = this.annotations.paths.get(expr);
     if (res?.kind === 'local') return this.known.get(res.local);
     if (res?.kind === 'const') return this.constant(res.def);
-    if (res?.kind === 'builtinConst') return integerConst(res.name) ?? floatLimit(res.name);
-    if (res?.kind === 'ctor' && (this.patternEvaluation || res.def.kind === 'enum')) return this.construct(res, []);
+    if (res?.kind === 'builtinConst') return scalarBuiltinConst(res.name);
+    if (res?.kind === 'ctor' && res.def.variants[res.variant].shape === 'unit') return this.construct(res, []);
     return undefined;
   }
 
@@ -426,15 +426,10 @@ export class ConstLint {
   private struct(expr: Extract<Expr, { kind: 'struct' }>): Known | undefined {
     const fields = expr.fields.map(({ name, value }) => [name, this.expr(value)] as const);
     const res = this.annotations.paths.get(expr);
-    if (!expr.base) {
-      if (this.patternEvaluation && res?.kind === 'ctor') return this.construct(res, fields);
-      return aggregate(fields, res?.kind === 'ctor' ? `v${res.variant}` : undefined);
-    }
-    const base = this.expr(expr.base);
-    if (this.patternEvaluation && res?.kind === 'ctor' && typeof base === 'object') {
-      return this.construct(res, [...base.fields, ...fields]);
-    }
-    return undefined;
+    const base = expr.base && this.expr(expr.base);
+    if (res?.kind !== 'ctor') return expr.base ? undefined : aggregate(fields);
+    const combined = typeof base === 'object' ? [...base.fields, ...fields] : fields;
+    return this.construct(res, combined);
   }
 
   /** An element of an array at an index, whose bound rustc checks from the array's type. */
@@ -956,9 +951,10 @@ function bits(name: IntName): number {
   return name === 'isize' || name === 'usize' ? 64 : Number(name.slice(1));
 }
 
-function floatLimit(name: string): number | undefined {
+export function scalarBuiltinConst(name: string): bigint | number | string | undefined {
+  if (name === 'char::MAX') return '\u{10FFFF}';
   const [ty, key] = name.split('::');
-  return ty === 'f32' || ty === 'f64' ? FLOAT_LIMITS[key]?.[ty] : undefined;
+  return ty === 'f32' || ty === 'f64' ? FLOAT_LIMITS[key]?.[ty] : integerConst(name);
 }
 
 function aggregate(fields: Iterable<readonly [string, Known | undefined]>, ctor?: string): Aggregate {
@@ -1064,7 +1060,7 @@ function rangeOrdinal(
   if (value !== undefined) return ordinal(value);
   const res = annotations.paths.get(bound);
   if (res?.kind === 'const') return ordinal(constant?.(res.def));
-  return res?.kind === 'builtinConst' ? (integerConst(res.name) ?? floatLimit(res.name)) : undefined;
+  return res?.kind === 'builtinConst' ? ordinal(scalarBuiltinConst(res.name)) : undefined;
 }
 
 function allKnownMatches(results: (boolean | undefined)[]): boolean | undefined {

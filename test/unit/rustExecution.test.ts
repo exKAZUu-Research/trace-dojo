@@ -6508,6 +6508,8 @@ test('panic lints compare character and float range bounds using their checked s
   for (const [input, pattern, items] of [
     ["'b'", "LOW..='z'", "const LOW: char = 'a';"],
     [String.raw`'\u{10000}'`, String.raw`'\u{e000}'..=HIGH`, String.raw`const HIGH: char = '\u{10000}';`],
+    ['char::MAX', "'z'..=char::MAX", ''],
+    ['TOP', "'z'..=char::MAX", 'const TOP: char = char::MAX;'],
     ['1.0f32', 'LOW..=2.0', 'const LOW: f32 = 0.0;'],
     ['0.1f32', '..=0.1', ''],
   ]) {
@@ -6541,6 +6543,11 @@ test('panic lints recognize named array and record patterns whose fields are all
       '#[derive(PartialEq, Eq)] struct Point { x: i32 } const VALUE: Point = Point { x: 1 };',
       '(Point { x: 1 })',
       '(Point { x: 2 })',
+    ],
+    [
+      '#[derive(PartialEq, Eq)] struct Point { x: i32, y: i32 } const VALUE: Point = Point { x: 1, y: 2 };',
+      '({ let base = Point { x: 0, y: 2 }; Point { x: 1, ..base } })',
+      '({ let base = Point { x: 0, y: 3 }; Point { x: 1, ..base } })',
     ],
   ]) {
     const arm = 'VALUE if { return; } => {}, _ => { let a = [0]; let _n = a[1]; }';
