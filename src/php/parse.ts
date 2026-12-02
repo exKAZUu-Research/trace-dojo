@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Keeps PHP parser recovery rules together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
@@ -161,7 +162,7 @@ interface Rewrite {
 
 function voidCastError(root: Node, rewrites: Rewrite[], discarded: Map<number, number>): SourceDiagnostic | undefined {
   if (discarded.size > 0) {
-    const starts = new Set(root.descendantsOfType('expression_statement').map((node) => node.startIndex));
+    const starts = voidDiscardStarts(root);
     for (const [start, row] of discarded) {
       if (!starts.has(start)) return { row, message: 'syntax error, unexpected token "(void)"' };
     }
@@ -178,6 +179,21 @@ function voidCastError(root: Node, rewrites: Rewrite[], discarded: Map<number, n
     rewrites.push({ start: node.startIndex, end: node.endIndex, replacement: node.text.replaceAll(/[^\r\n]/g, ' ') });
   }
   return rewrites.length > 0 ? { row: 0, message: 'syntax error' } : undefined;
+}
+
+// code-gauge-allow functionCognitiveComplexity -- Walks the expression lists of both for clauses.
+function voidDiscardStarts(root: Node): Set<number> {
+  const starts = new Set(root.descendantsOfType('expression_statement').map((node) => node.startIndex));
+  for (const loop of root.descendantsOfType('for_statement')) {
+    for (const field of ['initialize', 'update']) {
+      const part = loop.childForFieldName(field);
+      if (!part) continue;
+      starts.add(part.startIndex);
+      for (const sequence of part.descendantsOfType('sequence_expression'))
+        for (const child of sequence.namedChildren) if (child.type !== 'comment') starts.add(child.startIndex);
+    }
+  }
+  return starts;
 }
 
 const ENUM_MEMBERS = new Set(['enum_case', 'const_declaration', 'method_declaration', 'use_declaration', 'comment']);

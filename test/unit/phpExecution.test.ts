@@ -6517,3 +6517,12 @@ test('preserves a file when a byte edit cannot be represented as UTF-8', () => {
     var_dump(@file_put_contents('missing/t', chr(195)));`;
   expect(executeProgram('php', invalidPath)).toMatchObject({ kind: 'executed', stdout: 'caught;bool(false)\n' });
 });
+
+test('discards void expressions in for lists without reading bare variables', () => {
+  const program = String.raw`<?php
+    #[NoDiscard] function f() { echo 'f;'; return 1; }
+    set_error_handler(function () { throw new ErrorException('warning'); });
+    (void) ($unknown);
+    for ((void) f(), $i = 0; $i < 1; ++$i, (void) f()) echo 'body;';`;
+  expect(executeProgram('php', program)).toMatchObject({ kind: 'executed', stdout: 'f;body;f;' });
+});

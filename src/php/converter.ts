@@ -239,7 +239,7 @@ export class Converter extends DeclarationConverter {
         if (!expression) return [{ k: 'nop', row }];
         const value = this.expr(expression);
         const discardRow = this.discarded.get(node.startIndex);
-        const e: Expr = discardRow === undefined ? value : { k: 'cast', type: 'bool', e: value, row: discardRow };
+        const e = discardRow === undefined ? value : this.discard(value, discardRow);
         return [{ k: 'expr', e, onlyCalls: onlyCalls(e), row }];
       }
       case 'echo_statement': {
@@ -274,7 +274,7 @@ export class Converter extends DeclarationConverter {
       case 'for_statement': {
         const part = (field: string): Expr[] => {
           const child = node.childForFieldName(field);
-          return child ? this.sequence(child) : [];
+          return child ? this.sequence(child, false, field !== 'condition') : [];
         };
         const init = part('initialize');
         const cond = part('condition');
@@ -895,13 +895,20 @@ export class Converter extends DeclarationConverter {
     symbols.set(key, full);
   }
 
-  private sequence(node: Node, opcodeOperands = false): Expr[] {
+  private sequence(node: Node, opcodeOperands = false, allowDiscard = false): Expr[] {
     if (node.type === 'sequence_expression') {
       return node.namedChildren
         .filter((child) => child.type !== 'comment')
-        .flatMap((child) => this.sequence(child, opcodeOperands));
+        .flatMap((child) => this.sequence(child, opcodeOperands, allowDiscard));
     }
-    return [opcodeOperands ? this.opcodeOperand(node) : this.expr(node)];
+    const value = opcodeOperands ? this.opcodeOperand(node) : this.expr(node);
+    const row = allowDiscard ? this.discarded.get(node.startIndex) : undefined;
+    return [row === undefined ? value : this.discard(value, row)];
+  }
+
+  private discard(value: Expr, row: number): Expr {
+    if (value.k === 'var' && value.name !== 'this') return { k: 'lit', v: null, row };
+    return { k: 'cast', type: 'bool', e: value, row };
   }
 
   private opcodeOperand(node: Node): Expr {
