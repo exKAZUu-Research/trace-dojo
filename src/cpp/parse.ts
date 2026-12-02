@@ -44,7 +44,7 @@ export function parseCpp(written: string): Syntax {
  * with `template <>` before it, which the grammar parses as a template declaration of the same guide.
  */
 const NON_TEMPLATE_GUIDE =
-  /^([ \t]*)((?:explicit[ \t]+)?([A-Za-z_]\w*)[ \t]*\([^;{}]*\)[ \t]*->[ \t]*(?:\w+::)*\3[ \t]*<[^;{}]*>[ \t]*;)/gm;
+  /^([ \t]*)((?:explicit[ \t]+)?([A-Za-z_]\w*)[ \t]*\([^;{}]*\)\s*->\s*(?:\w+::)*\3[ \t]*<[^;{}]*>[ \t]*;)/gm;
 
 function withTemplateGuides(source: string): string {
   if (source.search(NON_TEMPLATE_GUIDE) === -1) return source;
