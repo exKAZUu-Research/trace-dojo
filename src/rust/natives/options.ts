@@ -63,6 +63,21 @@ function mapOr(args: Value[], ctx: NativeContext): Value {
   return callOwnedCallback(ctx, takeNativeArg(args, 2), callbackType, [taken(ctx, self)], output);
 }
 
+function mapOrElse(args: Value[], ctx: NativeContext): Value {
+  const [self] = args;
+  const [output, fallbackType, mapType] = ctx.typeArgs.slice(-3);
+  const success = successful(self);
+  ctx.discardedArgs = [success ? 1 : 2];
+  const payload = success ? [taken(ctx, self)] : opt(self).def.builtin === 'Result' ? [taken(ctx, self, 1)] : [];
+  return callOwnedCallback(
+    ctx,
+    takeNativeArg(args, success ? 2 : 1),
+    success ? mapType : fallbackType,
+    payload,
+    output
+  );
+}
+
 function choose(ctx: NativeContext, self: Value, other: Value, keepSelf: boolean): Value {
   return keepSelf ? discarding(ctx, [1], self) : discarding(ctx, [0], other);
 }
@@ -101,8 +116,7 @@ const optionNatives: Record<string, (args: Value[], ctx: NativeContext) => Value
   unwrap_or_default: ([self], ctx) => (isSome(self) ? opt(self).fields[0] : defaultValue(ctx, ctx.typeArgs[0])),
   map: ([self, f], ctx) => (isSome(self) ? some(ctx, call(ctx, f, [taken(ctx, self)])) : none(ctx)),
   map_or: mapOr,
-  map_or_else: ([self, fallback, f], ctx) =>
-    isSome(self) ? call(ctx, f, [taken(ctx, self)]) : call(ctx, fallback, []),
+  map_or_else: mapOrElse,
   inspect: inspectVariant(1),
   and_then: ([self, f], ctx) => (isSome(self) ? call(ctx, f, [taken(ctx, self)]) : none(ctx)),
   and: ([self, other], ctx) => (isSome(self) ? discarding(ctx, [0], other) : discarding(ctx, [1], none(ctx))),
@@ -237,8 +251,7 @@ const resultNatives: Record<string, (args: Value[], ctx: NativeContext) => Value
   },
   map: ([self, f], ctx) => (isOk(self) ? ok(ctx, call(ctx, f, [taken(ctx, self)])) : self),
   map_or: mapOr,
-  map_or_else: ([self, fallback, f], ctx) =>
-    isOk(self) ? call(ctx, f, [taken(ctx, self)]) : call(ctx, fallback, [taken(ctx, self, 1)]),
+  map_or_else: mapOrElse,
   map_err: ([self, f], ctx) => (isOk(self) ? self : err(ctx, call(ctx, f, [taken(ctx, self, 1)]))),
   inspect: inspectVariant(0),
   inspect_err: inspectVariant(1),

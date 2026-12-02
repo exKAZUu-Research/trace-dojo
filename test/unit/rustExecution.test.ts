@@ -6266,6 +6266,51 @@ test('map_or drops its pending result when discarding the alternative panics', (
   }
 });
 
+test('Option and Result map_or_else drop the selected callback before the unused callback', () => {
+  const program = rustMain(
+    `println!("{}", Some(1).map_or_else(fallback("none"), mapper("some")));
+     println!("{}", None.map_or_else(fallback("none"), mapper("some")));
+     println!("{}", Ok(2).map_or_else(mapper("err"), mapper("ok")));
+     println!("{}", Err(3).map_or_else(mapper("err"), mapper("ok")));`,
+    `struct Capture(&'static str);
+     impl Capture { fn name(&self) -> &'static str { self.0 } }
+     impl Drop for Capture { fn drop(&mut self) { println!("drop {}", self.0); } }
+     fn fallback(name: &'static str) -> Box<dyn FnOnce() -> i32> {
+         let capture = Capture(name);
+         Box::new(move || { println!("call {}", capture.name()); 0 })
+     }
+     fn mapper(name: &'static str) -> Box<dyn FnOnce(i32) -> i32> {
+         let capture = Capture(name);
+         Box::new(move |value| { println!("call {}", capture.name()); value })
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'call some\ndrop some\ndrop none\n1\ncall none\ndrop none\ndrop some\n0\n' +
+      'call ok\ndrop ok\ndrop err\n2\ncall err\ndrop err\ndrop ok\n3\n',
+  });
+});
+
+test('map_or_else drops its pending value when the unused callback capture panics', () => {
+  const program = rustMain(
+    `let fails = Probe(true);
+     let _value = Some(1).map_or_else(move || { drop(fails); Probe(false) }, |_| Probe(false));`,
+    `struct Probe(bool);
+     impl Drop for Probe {
+         fn drop(&mut self) {
+             if self.0 { panic!("unused callback"); }
+             println!("return value");
+         }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'return value\n',
+    uncaughtException: expect.stringContaining('unused callback'),
+  });
+});
+
 test('outcome predicates drop skipped boxed callbacks and rejected payloads', () => {
   const program = rustMain(
     `println!("{}", None::<i32>.is_some_and(predicate("none")));
