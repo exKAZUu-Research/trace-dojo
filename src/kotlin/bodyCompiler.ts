@@ -271,19 +271,6 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       const variables = symbol.params.map((param, index) =>
         this.newParameter(scope, context, param.name, this.parameterValueType(param), decl.params[index].row)
       );
-      for (const [index, param] of symbol.contextParameters.entries()) {
-        const declared = decl.modifiers.contextParameters?.[index];
-        const variable = this.newParameter(
-          scope,
-          context,
-          param.name === '_' ? undefined : param.name,
-          param.type,
-          declared?.row ?? decl.row
-        );
-        variable.isContextParameter = true;
-        this.flow.assigned.add(variable);
-        if (param.name === '_') scope.variables.set(`\0context${index}`, variable);
-      }
       if (dispatch) {
         dispatch.slot = context.allocate('\0dispatchReceiver', dispatch.type, false);
         symbol.dispatchReceiverIndex = dispatch.slot;

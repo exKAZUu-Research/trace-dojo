@@ -169,7 +169,6 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const outerFlow = this.flow;
     this.flow = outerFlow.copy();
     this.forgetAssignedIn(scope, lambda.statements);
-    this.contextVariables(lambdaScope, lambdaContext, expected.contextTypes ?? [], lambda.row);
     const paramReprs = params.map((param) => {
       const variable = this.newParameter(lambdaScope, lambdaContext, param.name, param.type, param.row);
       this.flow.assigned.add(variable);
@@ -227,7 +226,6 @@ export abstract class SuspendCompiler extends LocalCompiler {
       returnType: resultType,
       nullable: false,
       isSuspend: true,
-      contextTypes: expected.contextTypes,
     };
     const functionClass = this.core.function;
     return {
@@ -236,13 +234,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
       eval: (frame) => {
         const env = build(frame);
         return suspendLambdaValue(functionClass, env, (caller, args) => {
-          // Calls pass boxed values, which a receiver and parameters of primitive types hold unboxed, after the context
-          // arguments.
           const receiver = unboxReceiver?.(caller, args[0]);
-          const contexts = expected.contextTypes?.length ?? 0;
-          const values = (hasReceiver ? args.slice(1) : args).map((value, index) =>
-            index < contexts ? value : unboxers[index - contexts](caller, value)
-          );
+          const values = (hasReceiver ? args.slice(1) : args).map((value, index) => unboxers[index](caller, value));
           return caller.runtime.callSuspend(info, caller, env, receiver, values, undefined, body, frame);
         });
       },

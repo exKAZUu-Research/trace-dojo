@@ -11,7 +11,6 @@ import {
 import type { Expression, LambdaExpression } from './ast';
 import {
   type Compiled,
-  convertRepr,
   type Eval,
   FunctionContext,
   isBareCallExpression,
@@ -912,31 +911,6 @@ export abstract class CallCompiler extends CompilerCore {
     return true;
   }
 
-  /**
-   * The value a call passes a context parameter of a type: the nearest implicit receiver or context parameter around
-   * the call that is of the type.
-   */
-  protected contextArgument(scope: Scope, context: FunctionContext, type: KType, row: number): Compiled {
-    for (let current: Scope | undefined = scope; current; current = current.parent) {
-      const { receiver } = current;
-      if (receiver && isSubtype(this.receiverTypeOf(receiver), type))
-        return {
-          type: receiver.type,
-          repr: reprOf(this.core, receiver.type),
-          eval: this.receiverAccess(context, receiver),
-        };
-      for (const variable of current.variables.values()) {
-        if (variable.isContextParameter && isSubtype(variable.type, type))
-          return {
-            type: variable.type,
-            repr: reprOf(this.core, variable.type),
-            eval: this.variableAccess(context, variable).read,
-          };
-      }
-    }
-    return this.error(row, `${typeToString(resolved(type))} のコンテキストがありません。with などで用意してください。`);
-  }
-
   protected abstract receiverTypeOf(receiver: ReceiverSymbol): KType;
 
   /** Rejects a suspend call that a sequence builder's scope does not allow, as `@RestrictsSuspension` makes kotlinc. */
@@ -1403,11 +1377,6 @@ export abstract class CallCompiler extends CompilerCore {
     const evaluations = this.argumentEvaluations(attempt, args, compiledArgs as Compiled[]);
     const evaluateArgs = argumentEvaluator(symbol, evaluations, (type) => this.varargArrayFactory(type));
     const callRow = this.recordsSteps && !this.file.isLibrary ? row : undefined;
-    const contextEvals = symbol.contextParameters.map((param) => {
-      const type = substitute(param.type, substitution);
-      const argument = this.contextArgument(scope, context, type, row);
-      return convertRepr(argument.eval, argument.repr, reprOf(this.core, type));
-    });
     const { dispatch } = candidate;
     const dispatchEval =
       dispatch instanceof ReceiverSymbol
@@ -1442,22 +1411,8 @@ export abstract class CallCompiler extends CompilerCore {
         try {
           if (candidate.kind === 'constructor' && symbol.owner) this.ensureClassInitialized(frame, symbol.owner);
           const values = evaluateArgs(frame);
-          for (const evaluate of contextEvals) values.push(evaluate(frame));
-          if (dispatchEval) {
-            const dispatch = dispatchEval(frame);
-            values.push(dispatch);
-            if (symbol.passesTypeArguments)
-              values.push(reifiedTypes.map((type) => runtimeType(resolved(type), frame)) as unknown as Value);
-            for (const value of values) temporaries.push(value);
-            return callOrSuspend(
-              suspendVersion ?? symbol,
-              frame,
-              receiver,
-              values,
-              callRow,
-              virtual ? dispatch : undefined
-            );
-          }
+          const dispatchReceiver = dispatchEval ? dispatchEval(frame) : receiver;
+          if (dispatchEval) values.push(dispatchReceiver);
           if (symbol.passesTypeArguments)
             values.push(reifiedTypes.map((type) => runtimeType(resolved(type), frame)) as unknown as Value);
           for (const value of values) temporaries.push(value);
@@ -1467,7 +1422,7 @@ export abstract class CallCompiler extends CompilerCore {
             receiver,
             values,
             callRow,
-            virtual ? receiver : undefined
+            virtual ? dispatchReceiver : undefined
           );
         } finally {
           temporaries.length = mark;

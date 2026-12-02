@@ -254,8 +254,6 @@ export abstract class CompilerCore {
         returnType: this.resolveType(scope, ref.returnType),
         nullable: ref.nullable,
         isSuspend: ref.isSuspend || undefined,
-        contextTypes:
-          ref.contextTypes.length > 0 ? ref.contextTypes.map((each) => this.resolveType(scope, each)) : undefined,
       };
     }
     const [first, ...rest] = ref.parts;
@@ -428,7 +426,6 @@ export abstract class CompilerCore {
         receiver: type.receiver && expand(type.receiver),
         params: type.params.map(expand),
         returnType: expand(type.returnType),
-        contextTypes: type.contextTypes?.map(expand),
       };
     }
     if (type.kind !== 'param') return type;

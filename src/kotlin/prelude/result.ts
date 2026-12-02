@@ -32,8 +32,6 @@ class Result<out T> internal constructor(internal val value: Any?) {
     }
 }
 
-context(value: A) fun <A> contextOf(): A = value
-
 inline fun <R> runCatching(block: () -> R): Result<R> =
     try {
         Result.success(block())

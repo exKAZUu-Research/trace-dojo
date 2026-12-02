@@ -209,11 +209,9 @@ export class FunctionSymbol implements MemberBase {
   isOpen = false;
   isOverride = false;
   isInline = false;
-  /** The context parameters of `context(name: Type) fun f()`, which calls pass after the arguments. */
-  contextParameters: { name: string; type: KType }[] = [];
   /**
    * For a member extension, the index among the values a call passes of the instance of the class that declares it,
-   * which calls pass after the context arguments.
+   * which calls pass after the value arguments.
    */
   dispatchReceiverIndex: number | undefined;
   /** Whether calls pass the type arguments of the function's reified type parameters after its arguments. */
@@ -324,7 +322,6 @@ export class VariableSymbol {
   /** Whether the variable is a `lateinit var`, whose read before its first assignment throws. */
   isLateinit = false;
   /** Whether the variable is a context parameter, which calls needing a context of its type receive. */
-  isContextParameter = false;
   /**
    * Whether the variable is a function parameter of an inline function's suspend version, whose calls suspend when
    * the lambda passed suspends.

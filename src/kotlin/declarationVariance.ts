@@ -30,7 +30,7 @@ export function findVarianceConflict(
       return undefined;
     }
     case 'function': {
-      const inputs = [...type.params, ...(type.contextTypes ?? [])];
+      const inputs = [...type.params];
       if (type.receiver) inputs.push(type.receiver);
       for (const input of inputs) {
         const conflict = findVarianceConflict(input, compose(position, 'in'), parameters);

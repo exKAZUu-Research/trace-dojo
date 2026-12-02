@@ -662,7 +662,8 @@ export abstract class ExpressionConverter {
         const parts = named(node);
         const modifiersNode = parts.find((part) => part.type === 'type_modifiers');
         const contextNode = parts.find((part) => part.type === 'context_parameters');
-        const signature = parts.filter((part) => part !== modifiersNode && part !== contextNode);
+        if (contextNode) throw unavailable(contextNode, 'コンテキスト引数を持つ関数型');
+        const signature = parts.filter((part) => part !== modifiersNode);
         const parametersIndex = signature.findIndex((part) => part.type === 'function_type_parameters');
         const receiverNode = parametersIndex > 0 ? signature[0] : undefined;
         const params = named(signature[parametersIndex]).map((parameter) => {
@@ -684,7 +685,6 @@ export abstract class ExpressionConverter {
           isSuspend: [modifiersNode, receiverNode && firstOfType(receiverNode, 'type_modifiers')].some(
             (modifiers) => modifiers !== undefined && children(modifiers).some((child) => child.type === 'suspend')
           ),
-          contextTypes: contextNode ? named(contextNode).map((part) => this.convertType(part)) : [],
         };
       }
       default: {
@@ -745,28 +745,12 @@ export abstract class ExpressionConverter {
   convertModifiers(node: Node | undefined, target?: ModifierTarget, allowsValueClass = false): Modifiers {
     const keywords = new Set<string>();
     const annotations: Modifiers['annotations'] = [];
-    let contextParameters: Modifiers['contextParameters'];
     for (const child of node ? named(node) : []) {
       if (child.type === 'annotation') {
         annotations.push(this.convertAnnotation(child));
         continue;
       }
-      if (child.type === 'context_parameters') {
-        if (contextParameters) throw syntaxError(child, 'context(...) は1つだけ書けます。');
-        contextParameters = named(child).map((parameter) => {
-          if (parameter.type !== 'parameter')
-            throw syntaxError(parameter, 'context(...) には、名前: 型 の形で引数を書いてください。');
-          const [nameNode, typeNode] = named(parameter);
-          return {
-            row: rowOf(parameter),
-            name: identifierName(nameNode),
-            type: this.convertType(required(typeNode)),
-            defaultValue: undefined,
-            modifiers: { keywords: new Set<string>(), annotations: [] },
-          };
-        });
-        continue;
-      }
+      if (child.type === 'context_parameters') throw unavailable(child, 'コンテキスト引数の宣言');
       const keyword = child.text;
       if (!this.isLibrary && keyword === 'external') throw unavailable(child, '外部の関数の宣言（external）');
       if ((keyword === 'expect' || keyword === 'actual') && !this.sourceSet)
@@ -785,7 +769,7 @@ export abstract class ExpressionConverter {
       throw syntaxError(node, `公開範囲の修飾子 ${visibility.join(' と ')} は同時に書けません。`);
     for (const [a, b] of EXCLUSIVE_MODIFIERS)
       if (keywords.has(a) && keywords.has(b)) throw syntaxError(required(node), `${a} と ${b} は同時に書けません。`);
-    return { keywords, annotations, contextParameters };
+    return { keywords, annotations };
   }
 
   convertAnnotation(node: Node): Annotation {

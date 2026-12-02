@@ -1157,10 +1157,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     symbol.isAtomic = !file.isLibrary && this.claimAtomicRange(decl.row, decl.headerEndRow);
     if (decl.receiver) symbol.extensionReceiver = this.resolveType(scope, decl.receiver);
     symbol.params = decl.params.map((param) => this.declareParameter(scope, param));
-    symbol.contextParameters = (decl.modifiers.contextParameters ?? []).map((param) => {
-      if (!param.type) this.error(param.row, `コンテキスト引数 ${param.name} の型を書いてください。`);
-      return { name: param.name, type: this.resolveType(scope, param.type) };
-    });
     this.rejectDuplicateNames(decl.params);
     if (decl.returnType) symbol.returnType = this.resolveType(scope, decl.returnType);
     else if (decl.body?.kind !== 'expression') symbol.returnType = this.core.unit.type;
@@ -1178,7 +1174,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (symbol.visibility === 'private') return;
     this.checkVariance(symbol.owner, symbol.extensionReceiver, 'in', symbol.row);
     for (const { type } of symbol.params) this.checkVariance(symbol.owner, type, 'in', symbol.row);
-    for (const { type } of symbol.contextParameters) this.checkVariance(symbol.owner, type, 'in', symbol.row);
     for (const parameter of symbol.typeParameters) {
       for (const bound of parameter.bounds) this.checkVariance(symbol.owner, bound, 'in', symbol.row);
     }

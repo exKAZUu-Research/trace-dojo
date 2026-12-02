@@ -47,8 +47,6 @@ export function visibilityOfKeywords(keywords: ReadonlySet<string>): (typeof VIS
 export interface Modifiers {
   keywords: ReadonlySet<string>;
   annotations: Annotation[];
-  /** The context parameters of `context(name: Type) fun f()`, where a name may be `_`. */
-  contextParameters?: ParameterDecl[];
 }
 
 export type TypeRef = NamedTypeRef | FunctionTypeRef;
@@ -72,8 +70,6 @@ export interface FunctionTypeRef {
   returnType: TypeRef;
   nullable: boolean;
   isSuspend: boolean;
-  /** The types of `context(A) () -> Unit`, which a call passes from its context. */
-  contextTypes: TypeRef[];
 }
 
 /** A type argument: `*`, or a type with an optional use-site variance. */

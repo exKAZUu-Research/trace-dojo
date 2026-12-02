@@ -2,6 +2,19 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test.each([
+  'context(prefix: String)\nval title: String get() = prefix\nfun main() {}',
+  'context(a: String) fun greet() = a\nfun main() {}',
+  'fun title(block: context(String) () -> String) {}\nfun main() {}',
+  'fun main() { println(contextOf<String>()) }',
+])('reports Kotlin context syntax and context-only APIs as unavailable in %s', (source) => {
+  const result = executeProgram('kotlin', source);
+  expect(result).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+  });
+});
+
 test('reuses Kotlin property initializers containing local classes and delegates with captured state', () => {
   const source = `import kotlin.reflect.KProperty
 interface Readable { fun read(): Int }
