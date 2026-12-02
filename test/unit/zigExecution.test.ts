@@ -11637,6 +11637,30 @@ pub fn main() !void {
   });
 });
 
+test('bounded views of unbounded pointers validate the effective start against backing storage', () => {
+  for (const pointer of ['[*]u8', '[*c]u8']) {
+    const program = `const std = @import("std");
+fn show(ptr: ${pointer}, adjustment: usize, start: usize) void {
+    const view = (ptr - adjustment)[start..start + 1];
+    std.debug.print("{}", .{view[0]});
+}
+pub fn main() void {
+    var data = [_]u8{ 10, 20, 30 };
+    show(&data, 1, 0);
+}`;
+    expect(executeProgram('zig', program)).toMatchObject({
+      kind: 'executed',
+      stderr: '',
+      uncaughtException: 'Segmentation fault',
+    });
+    expect(executeProgram('zig', program.replace('show(&data, 1, 0)', 'show(&data, 1, 1)'))).toMatchObject({
+      kind: 'executed',
+      stderr: '10',
+      uncaughtException: undefined,
+    });
+  }
+});
+
 describe('pointers coerce between sizes as Zig 0.17.1 allows', () => {
   const sources: [name: string, declarations: string, operand: string][] = [
     ['*u8', 'var x: u8 = 65;', '&x'],

@@ -1372,8 +1372,9 @@ export abstract class ExpressionCompiler extends SemaBase {
         const pointer = manyPointer(value);
         target = pointer.target;
         offset = pointer.index;
-        length = BigInt(Math.max(target.slots.length - offset, 0));
-        if (BigInt(offset) + (last as bigint) + extra > BigInt(target.slots.length)) throw new MemoryFault();
+        length = BigInt(target.slots.length) - BigInt(offset);
+        const backingStart = BigInt(offset) + (first as bigint);
+        if (backingStart < 0n || (last as bigint) + extra > length) throw new MemoryFault();
       } else {
         const slice = value as Slice;
         target = slice.target;
@@ -1384,8 +1385,8 @@ export abstract class ExpressionCompiler extends SemaBase {
       const toValue = end ? (last as bigint) : length;
       if (toValue + extra > limitOf(length)) indexOutOfBounds(toValue + extra, limitOf(length));
       if (fromValue > toValue) panic(`start index ${fromValue} is larger than end index ${toValue}`);
-      const from = offset + Number(fromValue),
-        to = offset + Number(toValue);
+      const from = Number(BigInt(offset) + fromValue),
+        to = Number(BigInt(offset) + toValue);
       if (sentinelExpression && sentinel !== undefined) {
         const actual = sizeOf(child) === 0 ? undefinedValue(child) : target.slots[to];
         if (!scalarValuesEqual(actual, sentinel.value))
