@@ -362,7 +362,7 @@ class AstChecker {
         if (!isDiscardName(param)) this.declare(param.name, 'function parameter', param);
         if (param.isComptime && param.isNoalias) this.error(param, 'comptime と noalias は一緒に書けません。');
       }
-      for (const attribute of [fn.alignment, fn.addressSpace]) if (attribute) this.expression(attribute, 'value');
+      for (const attribute of [fn.alignment, fn.addressSpace]) if (attribute) this.typeExpression(attribute);
       this.typeExpression(fn.returnType);
       functionScope.inBody = true;
       this.blockStatements(fn.body.statements, true);
@@ -574,7 +574,7 @@ class AstChecker {
     if (statement.isComptime) this.comptimeKeyword(statement);
     if (statement.isComptime && statement.isConst)
       this.error(statement, 'comptime const は冗長です（初期化の式を comptime で囲んでください）。');
-    if (statement.alignment) this.expression(statement.alignment, 'value');
+    if (statement.alignment) this.typeExpression(statement.alignment);
     if (statement.type) this.typeExpression(statement.type);
     const { value } = statement;
     if (value) this.initializer(statement, value);
