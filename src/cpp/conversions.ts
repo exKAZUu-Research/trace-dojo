@@ -61,8 +61,11 @@ export interface ConversionSequence {
 export interface ConversionHost {
   /** The prvalue of an expression: its value, an array's first element's address, or a copy of nothing. */
   rvalue(expr: Expr): Expr;
-  /** A prvalue copy of an object of class type, which copying from a derived class slices. */
-  copyObject(expr: Expr, cls: ClassInfo): Expr;
+  /**
+   * A prvalue copy of an object of class type, which copying from a derived class slices; copy-initialization leaves
+   * out `explicit` constructors.
+   */
+  copyObject(expr: Expr, cls: ClassInfo, isCopyInitialization?: boolean): Expr;
   /** A prvalue object made by a constructor that takes one argument (and defaults for the rest). */
   constructFrom(cls: ClassInfo, constructor: FunctionInfo, argument: Expr, row: number): Expr;
   /** An lvalue designating a temporary that holds a prvalue, for binding a const reference to it. */
@@ -385,11 +388,12 @@ function classConversion(
 ): ConversionSequence | undefined {
   const from = expr.type;
   if (from.kind === 'class' && from.cls === cls) {
-    return sequence(Rank.Exact, (e) => (e.isLvalue ? host.copyObject(e, cls) : e));
+    return sequence(Rank.Exact, (e) => (e.isLvalue ? host.copyObject(e, cls, true) : e));
   }
   if (from.kind === 'class') {
     const distance = baseDistance(from, { kind: 'class', cls });
-    if (distance > 0) return sequence(Rank.Conversion, (e) => host.copyObject(e, cls), { baseDistance: distance });
+    if (distance > 0)
+      return sequence(Rank.Conversion, (e) => host.copyObject(e, cls, true), { baseDistance: distance });
   }
   if (!allowUser) return undefined;
   const viable: { constructor: FunctionInfo; first: ConversionSequence; isTemplate: boolean }[] = [];

@@ -519,7 +519,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     };
   }
 
-  copyObject(object: Expr, cls: ClassInfo): Expr {
+  copyObject(object: Expr, cls: ClassInfo, isCopyInitialization = false): Expr {
     if (object.type.kind === 'class') this.checkBaseConversion(object.type.cls, cls, object.row);
     const expr = this.baseSource(object, cls);
     const type = classType(cls);
@@ -527,7 +527,8 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const candidates = this.writtenCopyConstructors(cls);
     const isDefaulted = movesSource ? cls.hasDefaultedMoveConstructor : cls.hasDefaultedCopyConstructor;
     if (candidates.length > 0 && !isDefaulted) {
-      const selected = this.resolve(`コピーコンストラクタ ${cls.name}`, candidates, [expr], undefined, expr.row);
+      const viable = isCopyInitialization ? candidates.filter((candidate) => !candidate.isExplicit) : candidates;
+      const selected = this.resolve(`コピーコンストラクタ ${cls.name}`, viable, [expr], undefined, expr.row);
       return this.constructWith(cls, selected, [expr], expr.row);
     }
     this.probeConstruction(cls, undefined, 'copy', expr.row);

@@ -1,6 +1,5 @@
 import { isBaseAccessible } from './access';
 import type { Compiler } from './compiler';
-import { implicitConversion } from './conversions';
 import { UnsupportedFeatureError } from './errors';
 import type { Expr } from './expr';
 import { parseExpressionAt } from './parse';
@@ -40,20 +39,21 @@ const LIBRARY_CONCEPTS: Record<string, (compiler: Compiler, args: Type[], row: n
     ),
   default_initializable: (compiler, [a], row) =>
     compiles(compiler, () => compiler.valueInitialized(unqualified(a), row)),
-  // Copy construction from an lvalue, a const lvalue, and a const rvalue, besides the move from an rvalue; an lvalue
-  // reference type binds every one of them, as reference collapsing makes them all lvalues of it.
+  // Construction and implicit conversion from an lvalue, a const lvalue, and a const rvalue, besides the move from an
+  // rvalue; an lvalue reference type binds every one of them, as reference collapsing makes them all lvalues of it.
   copy_constructible: (compiler, [a], row) =>
     a.kind === 'reference'
       ? !a.isRvalue
       : [a, withConst(a)].every((from) =>
-          [from, referenceTo(from)].every((source) =>
-            compiles(compiler, () =>
-              compiler.directInitialization(
-                unqualified(a),
-                [{ ...value(source, row), isLvalue: source.kind === 'reference' }],
-                row
-              )
-            )
+          [from, referenceTo(from)].every(
+            (source) =>
+              compiles(compiler, () =>
+                compiler.directInitialization(
+                  unqualified(a),
+                  [{ ...value(source, row), isLvalue: source.kind === 'reference' }],
+                  row
+                )
+              ) && convertible(compiler, source, unqualified(a), row)
           )
         ),
 };
@@ -78,7 +78,9 @@ function value(type: Type, row: number): Expr {
 }
 
 function convertible(compiler: Compiler, from: Type, to: Type, row: number): boolean {
-  return implicitConversion(compiler, { ...value(from, row), isLvalue: from.kind === 'reference' }, to) !== undefined;
+  return compiles(compiler, () =>
+    compiler.convert({ ...value(from, row), isLvalue: from.kind === 'reference' }, to, row)
+  );
 }
 
 /** Whether compiling something succeeds, as an atomic constraint's substitution does (C++20 [temp.constr.atomic]). */
