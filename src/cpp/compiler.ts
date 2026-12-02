@@ -2149,7 +2149,6 @@ export class Compiler extends CoroutineCompiler {
     return initializeInOrder(parts, base !== undefined, this.undoConstruction(cls));
   }
 
-  /** Initializes an anonymous union or struct member whose own members a constructor's initializers name. */
   /** The union a member named in a mem-initializer belongs to, and the variant member of that union it lies in. */
   private unionVariantOf(cls: ClassInfo, name: string): { union: unknown; member: unknown } | undefined {
     const own = cls.ownFields.find((field) => field.name === name);
@@ -2160,6 +2159,7 @@ export class Compiler extends CoroutineCompiler {
     return index === -1 ? undefined : { union: path[index], member: path[index + 1] };
   }
 
+  /** Initializes an anonymous union or struct member whose own members a constructor's initializers name. */
   private anonymousMemberInitialization(field: FieldInfo, initializers: ReadonlyMap<string, Syntax>): Exec {
     const { cls } = field.type as Extract<Type, { kind: 'class' }>;
     const objectOf = (frame: Frame): CObject => (frame.self?.read() as CObject).values[field.index] as CObject;
