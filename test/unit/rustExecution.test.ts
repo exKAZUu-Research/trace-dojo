@@ -4741,6 +4741,25 @@ test('inline constants allow closures to capture bindings declared inside the co
   });
 });
 
+test('inline const inside a closure created by a constant receives an unsupported-feature diagnostic', () => {
+  for (const [call, items] of [
+    ['RUN()', 'const RUN: fn() -> i32 = || const { 7 };'],
+    ['Handler::RUN()', 'struct Handler; impl Handler { const RUN: fn() -> i32 = || const { 7 }; }'],
+    ['RUN()', 'const RUN: fn() -> i32 = || { let inner = || const { 7 }; inner() };'],
+  ]) {
+    expect(executeProgram('rust', rustMain(`println!("{}", ${call});`, items))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+    });
+  }
+
+  const program = rustMain(
+    'let local = || const { 3 }; println!("{} {} {}", RUN(), NUMBER, local());',
+    'const RUN: fn() -> i32 = || 7; const NUMBER: i32 = const { 5 };'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7 5 3\n' });
+});
+
 test('inline Rust constants have their own control-flow boundaries', () => {
   for (const body of [
     'let _ = const { return; };',
