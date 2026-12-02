@@ -95,12 +95,6 @@ export const TYPE_TRAITS: LibrarySource = {
     'rank_v',
     'extent',
     'extent_v',
-    'invoke_result',
-    'invoke_result_t',
-    'is_invocable',
-    'is_invocable_v',
-    'is_invocable_r',
-    'is_invocable_r_v',
     'is_constructible',
     'is_constructible_v',
     'is_default_constructible',
@@ -249,16 +243,6 @@ template <class T, unsigned long N> struct extent<T[N], 0> : integral_constant<u
 template <class T, unsigned long N, unsigned I> struct extent<T[N], I> : extent<T, I - 1> {};
 template <class T, unsigned I = 0> inline constexpr unsigned long extent_v = extent<T, I>::value;
 
-template <class F, class... Args> struct invoke_result { using type = decltype(declval<F>()(declval<Args>()...)); };
-template <class F, class... Args> using invoke_result_t = typename invoke_result<F, Args...>::type;
-template <class F, class... Args>
-concept __invocable = requires(F f, Args... args) { f(args...); };
-template <class F, class... Args> struct is_invocable : bool_constant<__invocable<F, Args...>> {};
-template <class F, class... Args> inline constexpr bool is_invocable_v = is_invocable<F, Args...>::value;
-template <class R, class F, class... Args>
-concept __invocable_r = requires(F f, Args... args) { { f(args...) } -> std::convertible_to<R>; };
-template <class R, class F, class... Args> struct is_invocable_r : bool_constant<__invocable_r<R, F, Args...>> {};
-template <class R, class F, class... Args> inline constexpr bool is_invocable_r_v = is_invocable_r<R, F, Args...>::value;
 ${TRAITS.map(
   (trait) => `template <class T> struct ${trait} : bool_constant<(__${trait}(T))> {};
 template <class T> inline constexpr bool ${trait}_v = __${trait}(T);`

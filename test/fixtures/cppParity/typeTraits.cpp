@@ -7,6 +7,7 @@ struct E {};
 union U { int i; };
 enum class C { X };
 struct NoDestroy { ~NoDestroy() = delete; };
+struct Getter { int get() const { return 1; } };
 class Hidden { ~Hidden() {} };
 template <class T>
 std::enable_if_t<std::is_integral_v<T>, const char*> kind(T) { return "integral"; }
@@ -55,4 +56,6 @@ int main() {
   std::integral_constant<int, 5> five;
   std::cout << five() << " " << decltype(five)::value << " " << std::true_type::value << "\n";
   static_assert(std::is_arithmetic_v<int>);
+  std::cout << std::is_invocable_v<decltype(&Getter::get), const Getter&> << std::is_invocable_r_v<void, void (*)()>
+            << std::is_same_v<std::invoke_result_t<decltype(&Getter::get), const Getter&>, int> << "\n";
 }

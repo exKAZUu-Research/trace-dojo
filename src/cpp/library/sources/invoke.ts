@@ -8,6 +8,12 @@ export const INVOKE: LibrarySource = {
   names: [
     'invoke',
     'invoke_r',
+    'invoke_result',
+    'invoke_result_t',
+    'is_invocable',
+    'is_invocable_v',
+    'is_invocable_r',
+    'is_invocable_r_v',
     'reference_wrapper',
     'ref',
     'cref',
@@ -117,6 +123,25 @@ constexpr R invoke_r(F&& f, Args&&... args) {
   if constexpr (is_void_v<R>) std::invoke(std::forward<F>(f), std::forward<Args>(args)...);
   else return std::invoke(std::forward<F>(f), std::forward<Args>(args)...);
 }
+
+template <class F, class... Args>
+struct invoke_result {
+  using type = decltype(std::invoke(declval<F>(), declval<Args>()...));
+};
+template <class F, class... Args>
+using invoke_result_t = typename invoke_result<F, Args...>::type;
+template <class F, class... Args>
+concept __invocable = requires { std::invoke(declval<F>(), declval<Args>()...); };
+template <class F, class... Args>
+struct is_invocable : bool_constant<__invocable<F, Args...>> {};
+template <class F, class... Args>
+inline constexpr bool is_invocable_v = is_invocable<F, Args...>::value;
+template <class R, class F, class... Args>
+concept __invocable_r = __invocable<F, Args...> && (is_void_v<R> || is_convertible_v<invoke_result_t<F, Args...>, R>);
+template <class R, class F, class... Args>
+struct is_invocable_r : bool_constant<__invocable_r<R, F, Args...>> {};
+template <class R, class F, class... Args>
+inline constexpr bool is_invocable_r_v = is_invocable_r<R, F, Args...>::value;
 
 template <class F>
 class __not_fn {
