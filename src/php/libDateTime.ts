@@ -1,4 +1,5 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
+import { nativeCallerIsStrict } from './calls';
 // code-gauge-allow-file fileNcss -- The date classes share their native state and property projections.
 import { createObject } from './classes';
 import { dayFromIsoWeek } from './dateCalendar';
@@ -33,6 +34,8 @@ import { internalIterator } from './libIterators';
 import { defineClass, defineConstant, type NativeMethod } from './native';
 import { toFloat, toInt } from './operators';
 import { rt } from './runtime';
+import type { NO_MATCH } from './types';
+import { coerce } from './types';
 import { UnsupportedFeatureError } from './unsupported';
 import { type Key, PhpArray, type PhpClass, PhpObject, Ref, type Value } from './values';
 
@@ -875,14 +878,29 @@ defineClass({
       impl: ({ thisObj, args }) => {
         const [start, interval, end, options] = args;
         if (typeof start === 'string') throw new UnsupportedFeatureError('ISO 8601 の文字列で作る DatePeriod');
-        if (!(start instanceof PhpObject) || !(interval instanceof PhpObject))
+        if (
+          !(start instanceof PhpObject) ||
+          !start.cls.isSubclassOf(classNamed('DateTimeInterface')) ||
+          !(interval instanceof PhpObject) ||
+          !interval.cls.isSubclassOf(classNamed('DateInterval')) ||
+          end === undefined
+        )
           throwError(
             'TypeError',
             'DatePeriod::__construct() accepts (DateTimeInterface, DateInterval, int [, int]), or (DateTimeInterface, DateInterval, DateTime [, int]), or (string [, int]) as arguments'
           );
-        const flags = typeof options === 'bigint' ? options : 0n;
-        const endMoment = end instanceof PhpObject ? { ...momentOf(end) } : undefined;
-        const recurrences = typeof end === 'bigint' ? Number(end) : 0;
+        const flags = options === undefined ? 0n : coercePeriodInt(options, 4, 'options');
+        const endMoment =
+          end instanceof PhpObject && end.cls.isSubclassOf(classNamed('DateTimeInterface'))
+            ? { ...momentOf(end) }
+            : undefined;
+        const countValue = endMoment ? 0n : coercePeriodInt(end ?? null, 3, 'end');
+        if (typeof flags !== 'bigint' || typeof countValue !== 'bigint')
+          throwError(
+            'TypeError',
+            'DatePeriod::__construct() accepts (DateTimeInterface, DateInterval, int [, int]), or (DateTimeInterface, DateInterval, DateTime [, int]), or (string [, int]) as arguments'
+          );
+        const recurrences = Number(countValue);
         if (!endMoment && (recurrences < 1 || recurrences >= 2_147_483_640))
           throwError(
             'DateMalformedPeriodStringException',
@@ -938,5 +956,18 @@ defineClass({
   ],
   createInternal: () => new PeriodHolder(),
 });
+
+function coercePeriodInt(value: Value, parameter: number, name: string): Value | typeof NO_MATCH {
+  return coerce(
+    value,
+    { k: 'named', name: 'int' },
+    {
+      strict: nativeCallerIsStrict(),
+      internal: true,
+      nullDeprecation: () =>
+        `DatePeriod::__construct(): Passing null to parameter #${parameter} ($${name}) of type int`,
+    }
+  );
+}
 
 export { applyInterval, formatInterval };
