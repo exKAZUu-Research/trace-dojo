@@ -28,7 +28,6 @@ export function enumSpecifierType(compiler: CompilerBase, node: Syntax): Type {
     defineEnumerators(compiler, info, body);
     return existing.type;
   }
-  if (name === undefined && !body) return compiler.error(node.row, '列挙の名前を書いてください。');
   let underlying: IntName = 'int';
   if (baseNode) {
     const base = compiler.resolveTypeSpecifier(baseNode);
