@@ -34,7 +34,7 @@ function charged(ctx: NativeContext, isLess: (a: Value, b: Value) => boolean): (
 }
 
 function sortElement(ctx: NativeContext, type: Type): SortElement {
-  return { size: sizeOf(type), isCopy: ctx.interp.checker.solver.isCopy(type) };
+  return { size: sizeOf(type, ctx), isCopy: ctx.interp.checker.solver.isCopy(type) };
 }
 
 function ordViolation(ctx: NativeContext): never {

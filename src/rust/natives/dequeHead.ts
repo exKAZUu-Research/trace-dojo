@@ -3,7 +3,7 @@ import { described, listPart, numberPart, tuplePart } from '../iterDebug';
 import type { Type } from '../types';
 import { DONE, ElementPlace, IterValue, type Next, SliceView, type Value } from '../values';
 import { ownedIter } from './iterators';
-import { sizeOf } from './layout';
+import { type LayoutContext, sizeOf } from './layout';
 
 /**
  * Where each `VecDeque`'s first element sits in its ring buffer (its `head`), which its iterators show as two slices
@@ -113,13 +113,18 @@ export function withDequeHead<C>(
   return tracked;
 }
 
-export function dequeIterator(items: Value[], type: Type, mode: 'value' | 'ref' | 'mut'): IterValue {
+export function dequeIterator(
+  ctx: LayoutContext,
+  items: Value[],
+  type: Type,
+  mode: 'value' | 'ref' | 'mut'
+): IterValue {
   if (mode === 'value') {
     return described(ownedIter(items, type), (show, item, target) =>
       tuplePart('IntoIter', [listPart(target.rest?.() ?? [], item, show)])
     );
   }
-  return dequeIter(items, vecCapacity(items, items.length, sizeOf(type)), mode === 'mut');
+  return dequeIter(items, vecCapacity(items, items.length, sizeOf(type, ctx)), mode === 'mut');
 }
 
 /**

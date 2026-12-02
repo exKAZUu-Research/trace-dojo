@@ -11497,6 +11497,35 @@ fn ready_status<T>(value: T) -> impl std::future::Future<Output = T> { std::futu
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 4 4 4\n' });
 });
 
+test('collection layout follows the implementation of a generic trait method', () => {
+  const body = 'run(&Maker);';
+  const items = `use std::future::{ready, Future};
+    trait Make { fn make(&self) -> impl Future<Output = i32>; }
+    struct Maker;
+    fn run<T: Make>(maker: &T) {
+        let list = vec![Some(maker.make())];
+        let mut queue = std::collections::VecDeque::new();
+        queue.push_back(maker.make());
+        println!("{} {}", list.capacity(), queue.capacity());
+    }`;
+  const ready = rustMain(
+    body,
+    `${items}
+    impl Make for Maker { fn make(&self) -> impl Future<Output = i32> { ready(9) } }`
+  );
+  expect(executeProgram('rust', ready)).toMatchObject({ kind: 'executed', stdout: '1 4\n' });
+
+  const pending = rustMain(
+    body,
+    `${items}
+    impl Make for Maker { fn make(&self) -> impl Future<Output = i32> { async { 9 } } }`
+  );
+  expect(executeProgram('rust', pending)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Future の大きさが必要な操作') })],
+  });
+});
+
 test('opaque I/O wrappers reject collection capacity that needs their inline layout', () => {
   for (const type of ['std::fs::OpenOptions', 'std::fs::Metadata', 'std::io::Error']) {
     const program = rustMain(`println!("{}", Vec::<${type}>::new().capacity());`);

@@ -403,7 +403,8 @@ function vecRepeatMacro(c: Compiler, macro: Macro<'vecRepeat'>, span: Span): Eva
         false,
         (items) => {
           try {
-            const length = allocVecElements({ runtime, span }, 0, n as bigint, sizeOf(type, span));
+            const size = sizeOf(type, { interp: c.support, runtime, span });
+            const length = allocVecElements({ runtime, span }, 0, n as bigint, size);
             runtime.spend(Math.ceil(length / 16));
             fillRepeatedVec(items, item, type, length);
           } catch (error) {

@@ -38,6 +38,7 @@ import {
   type FnDef,
   type ImplDef,
   mapChildren,
+  type OpaqueType,
   ref,
   resolve,
   shallow,
@@ -398,7 +399,7 @@ export class Interpreter implements CallSupport {
       if (normalize(shallow(type)).kind !== 'ref') iter.releases = [() => this.dropper.drop(value, receiver)];
       return iter;
     }
-    return toIterator(value, type, this.dropper);
+    return toIterator(value, type, { interp: this, runtime: this.runtime, span, dropper: this.dropper });
   }
 
   /** A trait object (`Box<dyn Iterator>`, `&mut dyn Iterator`) holding the program's own iterator, iterated as that iterator. */
@@ -513,17 +514,22 @@ export class Interpreter implements CallSupport {
     const frame = this.runtime.frames.at(-1);
     const current = normalize(shallow(frame ? concreteType(type, frame.typeArgs) : type));
     if (current.kind !== 'opaque') return mapChildren(current, (child) => this.revealType(child, revealing));
-    const { id, args, hidden, method } = current.opaque;
+    const { id } = current.opaque;
     if (revealing.has(id)) return current;
     const next = new Set([...revealing, id]);
-    const implementation = method && this.resolveFunctionInstance(method, args, next);
-    if (method && implementation && implementation.fn !== method) {
-      const { fn, typeArgs } = implementation;
-      const bindings = new Map(fn.params.map((param, index) => [param, typeArgs[index]]));
-      const result = opaqueProjection(method.ret, concreteType(fn.ret, bindings), id);
-      if (result) return this.revealType(result, next);
-    }
+    const projected = this.resolveOpaqueImplementation(current.opaque, next);
+    if (projected) return this.revealType(projected, next);
+    const { hidden } = current.opaque;
     return hidden ? this.revealType(resolve(hidden, true), next) : current;
+  }
+
+  resolveOpaqueImplementation(opaque: OpaqueType, revealing = new Set([opaque.id])): Type | undefined {
+    const { method, args, id } = opaque;
+    if (!method?.trait || method.trait.methods.get(method.name) !== method) return;
+    const { fn, typeArgs } = this.resolveFunctionInstance(method, args, revealing);
+    if (fn === method) return;
+    const bindings = new Map(fn.params.map((param, index) => [param, typeArgs[index]]));
+    return opaqueProjection(method.ret, concreteType(fn.ret, bindings), id);
   }
 
   resolveFunctionInstance(

@@ -124,22 +124,24 @@ const VEC_SHRINKING = new Set([
 
 const vecCapacityNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
   with_capacity: ([capacity], ctx) => {
-    checkVecCapacity(ctx, 0, capacity, sizeOf(elemType(ctx)));
+    checkVecCapacity(ctx, 0, capacity, sizeOf(elemType(ctx), ctx));
     const items: Value[] = [];
     setVecCapacity(items, Number(capacity as bigint));
     return items;
   },
   capacity: ([self], ctx) => {
-    const size = sizeOf(elemType(ctx));
+    const size = sizeOf(elemType(ctx), ctx);
     return size === 0 ? 2n ** 64n - 1n : BigInt(vecCapacity(vec(self), vec(self).length, size));
   },
   reserve: ([self, additional], ctx) => {
-    checkVecCapacity(ctx, vec(self).length, additional, sizeOf(elemType(ctx)));
-    reserveVec(vec(self), vec(self).length, Number(additional as bigint), sizeOf(elemType(ctx)));
+    const items = vec(self);
+    const size = sizeOf(elemType(ctx), ctx);
+    checkVecCapacity(ctx, items.length, additional, size);
+    reserveVec(items, items.length, Number(additional as bigint), size);
     return UNIT_VALUE;
   },
   reserve_exact: ([self, additional], ctx) => {
-    checkVecCapacity(ctx, vec(self).length, additional, sizeOf(elemType(ctx)));
+    checkVecCapacity(ctx, vec(self).length, additional, sizeOf(elemType(ctx), ctx));
     reserveVecExact(vec(self), vec(self).length, Number(additional as bigint));
     return UNIT_VALUE;
   },
@@ -165,7 +167,7 @@ export function withCapacity(
         const items = vec(args[0]);
         const length = items.length;
         const count = BigInt(additional(args));
-        const size = sizeOf(elemType(ctx));
+        const size = sizeOf(elemType(ctx), ctx);
         checkVecCapacity(ctx, length, count, size);
         reserveVec(items, length, Number(count), size);
         return native(args, ctx);
@@ -186,7 +188,7 @@ export function withCapacity(
  * lower bound plus one.
  */
 export function extendRoom(ctx: NativeContext, items: Value[], iterator: IterValue, shape: Type): () => void {
-  const size = sizeOf(elemType(ctx));
+  const size = sizeOf(elemType(ctx), ctx);
   const reserve = (additional: bigint): void => {
     checkVecCapacity(ctx, items.length, additional, size);
     reserveVec(items, items.length, Number(additional), size);

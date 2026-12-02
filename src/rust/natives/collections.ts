@@ -39,7 +39,7 @@ export function withTable<T extends MapValue | SetValue>(collection: T, size: nu
 
 /** The size of a `HashMap`'s key and value together, as its table stores them. */
 function entrySize(ctx: NativeContext): number {
-  return sizeOf({ kind: 'tuple', elems: [ctx.typeArgs[0], ctx.typeArgs[1]] });
+  return sizeOf({ kind: 'tuple', elems: [ctx.typeArgs[0], ctx.typeArgs[1]] }, ctx);
 }
 
 /** `with_capacity` of a `HashMap` or a `HashSet`, which panics as hashbrown does when the table would overflow. */
@@ -272,10 +272,11 @@ function edgeEntry(ctx: NativeContext, value: MapValue, first: boolean): Value {
 
 function setNatives(sorted: boolean): Record<string, (args: Value[], ctx: NativeContext) => Value> {
   return {
-    new: (_args, ctx) => withTable(new SetValue(sorted), sizeOf(ctx.typeArgs[0])),
-    with_capacity: ([capacity], ctx) => tableWithCapacity(ctx, new SetValue(sorted), sizeOf(ctx.typeArgs[0]), capacity),
+    new: (_args, ctx) => withTable(new SetValue(sorted), sizeOf(ctx.typeArgs[0], ctx)),
+    with_capacity: ([capacity], ctx) =>
+      tableWithCapacity(ctx, new SetValue(sorted), sizeOf(ctx.typeArgs[0], ctx), capacity),
     capacity: ([self]) => BigInt(set(self).entries.table!.capacity),
-    reserve: ([self, additional], ctx) => reserveTable(ctx, set(self), additional, sizeOf(ctx.typeArgs[0])),
+    reserve: ([self, additional], ctx) => reserveTable(ctx, set(self), additional, sizeOf(ctx.typeArgs[0], ctx)),
     shrink_to_fit: ([self]) => resize(set(self), (table) => table.shrinkTo(0)),
     shrink_to: ([self, min]) => resize(set(self), (table) => table.shrinkTo(Number(min as bigint))),
     ...setEntryNatives(),

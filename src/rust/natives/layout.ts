@@ -1,5 +1,6 @@
 import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import type { Span } from '../ast';
+import type { CallSupport } from '../compiler';
 import { normalize } from '../infer';
 import { fieldTypes } from '../interpreter';
 import type { Module } from '../items';
@@ -75,8 +76,14 @@ const OPAQUE_LAYOUTS: Partial<Record<string, Layout>> = {
   Waker: structLayout([scalar(8), POINTER]),
 };
 
-export function sizeOf(type: Type, span?: Span): number {
-  return layoutOf(type, undefined, span).size;
+export interface LayoutContext {
+  span: Span;
+  interp: Pick<CallSupport, 'resolveOpaqueImplementation'>;
+  runtime: Pick<NativeContext['runtime'], 'spend'>;
+}
+
+export function sizeOf(type: Type, ctx?: LayoutContext): number {
+  return layoutOf(type, undefined, ctx).size;
 }
 
 const NATIVE_WRAPPER_MODULES = new Set([
@@ -103,40 +110,44 @@ function hasPrivateNativeLayout(def: AdtDef): boolean {
 }
 
 export function checkedSizeOf(type: Type, ctx: NativeContext): number {
-  return layoutOf(type, (def) => {
-    ctx.runtime.spend();
-    if (def && hasPrivateNativeLayout(def)) unsupportedAtRun(ctx, `${def.name} を含む型の大きさ（size_of）`);
-    if (def?.isUnion) unsupportedAtRun(ctx, 'union を含む型の大きさ（size_of）');
-    if (def?.explicitEnumTag) unsupportedAtRun(ctx, '#[repr] で配置を変えた型の大きさ（size_of）');
-  }).size;
+  return layoutOf(
+    type,
+    (def) => {
+      if (def && hasPrivateNativeLayout(def)) unsupportedAtRun(ctx, `${def.name} を含む型の大きさ（size_of）`);
+      if (def?.isUnion) unsupportedAtRun(ctx, 'union を含む型の大きさ（size_of）');
+      if (def?.explicitEnumTag) unsupportedAtRun(ctx, '#[repr] で配置を変えた型の大きさ（size_of）');
+    },
+    ctx
+  ).size;
 }
 
 export function isZeroSized(type: Type, ctx: NativeContext): boolean {
   const layout = layoutOf(
     type,
     (def) => {
-      ctx.runtime.spend();
       // An explicit discriminant occupies storage even on a single fieldless variant. Its width cannot affect zero size.
       if (def?.explicitEnumTag || def?.builtin === 'AsyncFuture') return scalar(1);
     },
-    ctx.span
+    ctx
   );
   return layout.size === 0;
 }
 
-export function layoutOf(type: Type, check?: (def?: AdtDef) => Layout | void, span?: Span): Layout {
-  return readLayout(type, { check, span });
+export function layoutOf(type: Type, check?: (def?: AdtDef) => Layout | void, ctx?: LayoutContext): Layout {
+  return readLayout(type, { check, ctx });
 }
 
 interface LayoutInquiry {
   check?: (def?: AdtDef) => Layout | void;
-  span?: Span;
+  ctx?: LayoutContext;
   revealing?: Set<OpaqueType>;
 }
 
 // code-gauge-allow functionNcss -- Each inline type representation has one case.
-function readLayout(type: Type, inquiry: LayoutInquiry): Layout {
-  const fieldLayout = (field: Type): Layout => readLayout(field, inquiry);
+function readLayout(type: Type, inquiry: LayoutInquiry, depth = 0): Layout {
+  if (depth >= LIMITS.maxCallDepth) throw new ExecutionLimitError('operations');
+  inquiry.ctx?.runtime.spend();
+  const fieldLayout = (field: Type): Layout => readLayout(field, inquiry, depth + 1);
   const t = normalize(shallow(type));
   const known = inquiry.check?.(t.kind === 'adt' ? t.def : undefined);
   if (known) return known;
@@ -172,10 +183,10 @@ function readLayout(type: Type, inquiry: LayoutInquiry): Layout {
       return tupleLayout(t.elems.map(fieldLayout)).layout;
     }
     case 'adt': {
-      return inlineAdtLayout(t.def, t.args, fieldLayout, inquiry.span);
+      return inlineAdtLayout(t.def, t.args, fieldLayout, inquiry.ctx?.span);
     }
     case 'opaque': {
-      return opaqueLayout(t.opaque, inquiry);
+      return opaqueLayout(t.opaque, inquiry, fieldLayout);
     }
     default: {
       return { size: 0, align: 1 };
@@ -183,19 +194,20 @@ function readLayout(type: Type, inquiry: LayoutInquiry): Layout {
   }
 }
 
-function opaqueLayout(opaque: OpaqueType, inquiry: LayoutInquiry): Layout {
+function opaqueLayout(opaque: OpaqueType, inquiry: LayoutInquiry, fieldLayout: (type: Type) => Layout): Layout {
   const revealing = (inquiry.revealing ??= new Set());
-  if (revealing.size >= LIMITS.maxCallDepth) throw new ExecutionLimitError('operations');
-  const hidden = revealing.has(opaque) ? undefined : opaque.hidden;
+  const hidden = revealing.has(opaque)
+    ? undefined
+    : (inquiry.ctx?.interp.resolveOpaqueImplementation(opaque) ?? opaque.hidden);
   if (!hidden) {
     throw new UnsupportedTypeLayout(
       'impl Trait で隠された型の大きさが必要な操作は、この採点環境では使えません。',
-      inquiry.span ?? { row: 0, col: 1 }
+      inquiry.ctx?.span ?? { row: 0, col: 1 }
     );
   }
   revealing.add(opaque);
   try {
-    return readLayout(hidden, inquiry);
+    return fieldLayout(hidden);
   } finally {
     revealing.delete(opaque);
   }

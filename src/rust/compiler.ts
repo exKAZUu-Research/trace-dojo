@@ -44,6 +44,7 @@ import {
   type ConstDef,
   type FnDef,
   isUnit,
+  type OpaqueType,
   resolve,
   shallow,
   substitute,
@@ -109,6 +110,7 @@ export interface CallSupport {
   constValue(def: ConstDef, frame: Frame, typeArgs: Type[]): Value;
   builtinConst(name: string): Value;
   formatter: Formatter;
+  resolveOpaqueImplementation(opaque: OpaqueType): Type | undefined;
   convertError(value: Value, from: Type, to: Type, frame: Frame): Value;
   strSlice(text: string, range: RangeValue | undefined, span: Span): string;
   dropper: Dropper;

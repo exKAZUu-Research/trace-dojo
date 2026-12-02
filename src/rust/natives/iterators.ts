@@ -46,7 +46,7 @@ import { defaultValue } from './core';
 import { dequeIterator } from './dequeHead';
 import { extreme, extremeByKey } from './extremes';
 import { compareIterators, itemsSorted } from './iteratorComparisons';
-import { layoutOf, sizeOf } from './layout';
+import { type LayoutContext, layoutOf, sizeOf } from './layout';
 import { outcomeIter, ownedOutcomeIter } from './options';
 import { rangeIterator } from './rangeIterator';
 import { collectString } from './stringBuilder';
@@ -143,29 +143,31 @@ export function sliceIter(slice: Value, places: boolean): IterValue {
   return arrayIter(base, start, start + length, places ? (i) => new ElementPlace(base, i) : (i) => base[i]);
 }
 
+type IteratorContext = LayoutContext & { dropper: Dropper };
+
 // code-gauge-allow functionCognitiveComplexity -- One case per kind of iterable type.
-export function toIterator(value: Value, from: Type, dropper: Dropper): Value {
+export function toIterator(value: Value, from: Type, ctx: IteratorContext): Value {
   const t = normalize(shallow(from));
   const dynamic = deref(value);
   if (t.kind === 'ref' && t.mutable && dynamic instanceof IterValue) return borrowedView(dynamic);
   if (value instanceof IterValue) return value;
   if (dynamic instanceof DynValue) {
-    const iter = toIterator(deref(dynamic.value), dynamic.type, dropper);
+    const iter = toIterator(deref(dynamic.value), dynamic.type, ctx);
     return t.kind === 'ref' && iter instanceof IterValue ? borrowedView(iter) : iter;
   }
-  if (t.kind === 'opaque' && t.opaque.hidden) return toIterator(value, t.opaque.hidden, dropper);
+  if (t.kind === 'opaque' && t.opaque.hidden) return toIterator(value, t.opaque.hidden, ctx);
   if (t.kind === 'array') return ownedIter(sliceItems(value), t.elem);
   if (t.kind === 'ref') {
     const target = normalize(shallow(t.target));
     const v = t.mutable ? (deref(value) as Value) : value;
     if (target.kind === 'array' || target.kind === 'slice') return sliceIter(v, t.mutable);
     if (target.kind === 'adt') {
-      const iter = collectionIter(target, v, t.mutable ? 'mut' : 'ref', dropper);
+      const iter = collectionIter(target, v, t.mutable ? 'mut' : 'ref', ctx);
       if (iter) return iter;
     }
   }
   if (t.kind === 'adt') {
-    const iter = collectionIter(t, value, 'value', dropper);
+    const iter = collectionIter(t, value, 'value', ctx);
     if (iter) return iter;
   }
   throw new Error(`Cannot iterate ${t.kind}`);
@@ -175,18 +177,18 @@ function collectionIter(
   type: Type & { kind: 'adt' },
   value: Value,
   mode: 'value' | 'ref' | 'mut',
-  dropper: Dropper
+  ctx: IteratorContext
 ): Value | undefined {
   switch (type.def.builtin) {
     case 'Box': {
-      return boxedIterator(normalize(shallow(type.args[0])), value, mode, dropper);
+      return boxedIterator(normalize(shallow(type.args[0])), value, mode, ctx);
     }
     case 'Vec':
     case 'BinaryHeap': {
       return mode === 'value' ? ownedIter(value as Value[], type.args[0]) : sliceIter(value, mode === 'mut');
     }
     case 'VecDeque': {
-      return dequeIterator(value as Value[], type.args[0], mode);
+      return dequeIterator(ctx, value as Value[], type.args[0], mode);
     }
     case 'HashMap':
     case 'BTreeMap': {
@@ -205,7 +207,7 @@ function collectionIter(
     case 'Option':
     case 'Result': {
       return mode === 'value'
-        ? ownedOutcomeIter(value as EnumValue, type.args, dropper)
+        ? ownedOutcomeIter(value as EnumValue, type.args, ctx.dropper)
         : outcomeIter(value as EnumValue, mode);
     }
     case 'Iter': {
@@ -221,12 +223,12 @@ function boxedIterator(
   content: Type,
   value: Value,
   mode: 'value' | 'ref' | 'mut',
-  dropper: Dropper
+  ctx: IteratorContext
 ): Value | undefined {
   if (content.kind === 'slice' || (content.kind === 'array' && mode !== 'value')) {
     return mode === 'value' ? ownedIter(sliceItems(value), content.elem) : sliceIter(value, mode === 'mut');
   }
-  return content.kind === 'adt' ? collectionIter(content, value, mode, dropper) : undefined;
+  return content.kind === 'adt' ? collectionIter(content, value, mode, ctx) : undefined;
 }
 
 /** A map's entries as tuples, in key order for a `BTreeMap`; `mut` yields places for the values. */
@@ -1652,7 +1654,7 @@ function consumeOutcomes(
  */
 export function collectVec(ctx: NativeContext, iter: IterValue, shape: Type | undefined, elem: Type): Value[] {
   const source = shape && inPlaceSource(iter, shape);
-  const inPlace = source && inPlaceCapacity(source, layoutOf(elem));
+  const inPlace = source && inPlaceCapacity(source, layoutOf(elem, undefined, ctx));
   const trusted = iter.trustedSizeHint || (shape && isTrustedLen(shape));
   if (trusted || inPlace !== undefined) {
     const items = collectAll(ctx, iter, elem, !!trusted);
@@ -1660,7 +1662,7 @@ export function collectVec(ctx: NativeContext, iter: IterValue, shape: Type | un
     if (inPlace !== undefined) setVecCapacity(items, inPlace);
     return items;
   }
-  const size = sizeOf(elem);
+  const size = sizeOf(elem, ctx);
   return withCollected(ctx, elem, (items) => {
     let capacity = vecCapacity(items, 0, size);
     each(ctx, iter, (item) => {
@@ -1857,7 +1859,7 @@ function collectOutcome(
 
 function collectHashMap(ctx: NativeContext, iter: IterValue, type: Type & { kind: 'adt' }, shape?: Type): MapValue {
   const map = new MapValue(false);
-  sizeTable(map.entries.table, sizeOf({ kind: 'tuple', elems: type.args }));
+  sizeTable(map.entries.table, sizeOf({ kind: 'tuple', elems: type.args }, ctx));
   reserveHashInput(ctx, map.entries.table!, iter, shape);
   return collectHash(ctx, iter, map, type, (item) => {
     const [key, value] = item as Value[];
@@ -1869,7 +1871,7 @@ function collectHashMap(ctx: NativeContext, iter: IterValue, type: Type & { kind
 function collectHashSet(ctx: NativeContext, iter: IterValue, type: Type & { kind: 'adt' }, shape?: Type): SetValue {
   const set = new SetValue(false);
   const [itemType] = type.args;
-  sizeTable(set.entries.table, sizeOf(itemType));
+  sizeTable(set.entries.table, sizeOf(itemType, ctx));
   reserveHashInput(ctx, set.entries.table!, iter, shape);
   return collectHash(ctx, iter, set, type, (item) => {
     insertSetMember(ctx, set, item, itemType);

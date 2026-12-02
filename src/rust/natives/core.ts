@@ -206,13 +206,13 @@ function adtDefaultValue(ctx: NativeContext, t: Type & { kind: 'adt' }): Value {
     case 'HashMap':
     case 'BTreeMap': {
       const map = new MapValue(t.def.builtin === 'BTreeMap');
-      sizeTable(map.entries.table, sizeOf({ kind: 'tuple', elems: t.args }));
+      sizeTable(map.entries.table, sizeOf({ kind: 'tuple', elems: t.args }, ctx));
       return map;
     }
     case 'HashSet':
     case 'BTreeSet': {
       const set = new SetValue(t.def.builtin === 'BTreeSet');
-      sizeTable(set.entries.table, sizeOf(t.args[0]));
+      sizeTable(set.entries.table, sizeOf(t.args[0], ctx));
       return set;
     }
     case 'Option': {

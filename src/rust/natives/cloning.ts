@@ -125,7 +125,7 @@ function cloneVecInto(ctx: NativeContext, elem: Type, target: Value[], source: V
   truncateForClone(ctx, elem, target, source.length);
   for (const [index] of target.entries()) cloneInto(ctx, elem, new ElementPlace(target, index), source[index]);
   const extra = source.length - target.length;
-  const size = sizeOf(elem);
+  const size = sizeOf(elem, ctx);
   checkVecCapacity(ctx, target.length, BigInt(extra), size);
   reserveVec(target, target.length, extra, size);
   ctx.runtime.allocate(extra);
