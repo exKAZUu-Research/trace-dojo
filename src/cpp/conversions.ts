@@ -12,6 +12,7 @@ import {
   isInteger,
   isReferenceRelated,
   sameType,
+  selfAndBases,
   type Type,
   unqualified,
 } from './types';
@@ -153,7 +154,7 @@ function compareConversionFunctions(
 /** The conversion functions a class declares or inherits, the derived class's hiding the base's of the same name. */
 export function conversionFunctions(cls: ClassInfo): FunctionInfo[] {
   const found = new Map<string, FunctionInfo[]>();
-  for (let current: ClassInfo | undefined = cls; current; current = current.base) {
+  for (const current of selfAndBases(cls)) {
     for (const [name, methods] of current.methods) {
       if (!found.has(name) && methods.some((fn) => fn.isConversion)) found.set(name, methods);
     }

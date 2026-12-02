@@ -25,6 +25,16 @@ struct Right { int right = 2; };
 struct Both : Left, Right {};
 struct Extra { int extra = 4; };
 struct Outermost : Extra, Both {};
+struct Counter {
+  int n = 1;
+  Counter& operator+=(int k) { n += k; return *this; }
+  bool operator==(const Counter& o) const { return n == o.n; }
+  int operator()(int k) const { return n * k; }
+  operator int() const { return n; }
+};
+template <class T> struct Holder { T held{}; };
+struct Mixed : Extra, Counter, Holder<short> {};
+template <class T> int heldSize(const Holder<T>&) { return sizeof(T); }
 int main() {
   C x; printf("%d %d %d\n", x.sum(), x.b, x.getB()); B* p = &x; printf("%d\n", p->b);
   x.b = 7;
@@ -45,4 +55,8 @@ int main() {
   Outermost outermost;
   outermost.Both::right = 9;
   std::printf("%d%d%d%d\n", outermost.Both::right, outermost.right, outermost.left, outermost.extra);
+  Mixed m1, m2;
+  m1 += 2;
+  int converted = m1;
+  std::printf("%d %d %d %d\n", m1 == m2, m1(5), converted, heldSize(m1));
 }

@@ -50,7 +50,7 @@ import {
   utf8,
 } from './literals';
 import { constructArray, initializeAt, invoke, isMovable, ObjectCompiler, zeroOf } from './objectCompiler';
-import { hasUserType, memberOperators, overloadedOperator, withOverloads } from './operatorOverloads';
+import { hasUserType, overloadedOperator, withOverloads } from './operatorOverloads';
 import { expandPacks, PACK_ELEMENT, packElements, packsIn, withPackElement } from './packs';
 import { parseExpressionAt } from './parse';
 import { erasePointee, IncompatiblePointer, recoverPointee } from './pointerCasts';
@@ -821,6 +821,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const name = (fieldOf(node, 'name') as Syntax).text;
     const expr = this.member(object, name, node.row, scope.cls);
     return expr.functions ? { ...expr, functions: { ...expr.functions, isQualified: true } } : expr;
+  }
+
+  /** The member functions `name` that lookup in an object's class finds in it or any of its bases, as `member` does. */
+  memberFunctions(object: Expr, name: string, row: number): FunctionCandidates | undefined {
+    if (object.type.kind !== 'class' || !hasMemberNamed(object.type.cls, name)) return undefined;
+    return this.member(object, name, row).functions;
   }
 
   /**
@@ -3020,8 +3026,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       if (callee.type.kind === 'class' && !callee.type.cls.library) {
         const overloaded = overloadedOperator(this, '()', [callee, ...args], row);
         if (overloaded) return overloaded.expr;
-        const calls = memberOperators(callee.type.cls, 'operator()');
-        if (calls.length > 0) this.resolve(`${typeName(callee.type)} の operator()`, calls, args, callee, row);
+        const calls = this.memberFunctions(callee, 'operator()', row);
+        if (calls) this.resolve(`${typeName(callee.type)} の operator()`, calls.candidates, args, calls.object, row);
         return this.error(
           row,
           `${typeName(callee.type)} 型の値は関数として呼び出せません（operator() がありません）。`

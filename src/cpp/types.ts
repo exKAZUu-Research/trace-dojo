@@ -961,6 +961,23 @@ function isPodType(type: Type): boolean {
   return type.kind !== 'reference';
 }
 
+/**
+ * A class and every class it derives from, each once, in the order a lookup through the bases visits them: the class
+ * and its first bases, then the bases after the first, each with its own bases, and the virtual bases.
+ */
+export function selfAndBases(cls: ClassInfo): ClassInfo[] {
+  const found: ClassInfo[] = [];
+  const visit = (start: ClassInfo): void => {
+    const chain = firstBaseChain(start).filter((current) => !found.includes(current));
+    found.push(...chain);
+    for (const current of chain) {
+      for (const { cls: base } of [...current.secondaryBases, ...current.directVirtualBases]) visit(base);
+    }
+  };
+  visit(cls);
+  return found;
+}
+
 /** A class and its first bases, the class first. */
 function firstBaseChain(cls: ClassInfo): ClassInfo[] {
   const chain: ClassInfo[] = [];

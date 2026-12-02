@@ -16,6 +16,7 @@ import {
   nonReference,
   pointerTo,
   referenceTo,
+  selfAndBases,
   type Type,
   typeName,
   unqualified,
@@ -492,7 +493,7 @@ export class Deduction {
       return this.matchAlias(pattern, named as ClassTemplateInfo, type);
     if (type.kind !== 'class') return false;
     // A derived class's base that is an instance of the template matches too.
-    for (let cls: ClassInfo | undefined = type.cls; cls; cls = cls.base) {
+    for (const cls of selfAndBases(type.cls)) {
       const deduced =
         named === undefined && parameter !== undefined ? this.compiler.classTemplateArgument(cls) : undefined;
       const template = deduced ? templateIdentity(deduced) : named;

@@ -42,12 +42,10 @@ export function overloadedOperator(
   const [first, ...rest] = operands;
   const extra: Expr[] = isPostfix ? [constantExpr(INT, 0, row)] : [];
   const candidates: Candidate[] = [];
-  const memberClass = first.type.kind === 'class' && !first.type.cls.library ? first.type.cls : undefined;
-  if (memberClass) {
-    const members = memberOperators(memberClass, name);
-    for (const match of compiler.matchingOverloads(members, [...rest, ...extra], first)) {
-      candidates.push({ match, isMember: true, sequences: [match.objectConversion, ...match.conversions] });
-    }
+  const members =
+    first.type.kind === 'class' && !first.type.cls.library ? compiler.memberFunctions(first, name, row) : undefined;
+  for (const match of compiler.matchingOverloads(members?.candidates ?? [], [...rest, ...extra], members?.object)) {
+    candidates.push({ match, isMember: true, sequences: [match.objectConversion, ...match.conversions] });
   }
   if (!MEMBER_ONLY.has(symbol)) {
     const nonMembers = compiler.nonMemberOperators(name, operands);
@@ -66,15 +64,16 @@ export function overloadedOperator(
   const convertsByUser = operands.map((_, index) => (best.sequences[index]?.rank ?? Rank.Exact) >= Rank.UserDefined);
   if (fn.isDeleted) compiler.error(row, `削除された関数 ${fn.displayName} は呼び出せません。`);
   compiler.checkDefined(fn, row);
-  if (best.isMember) {
-    if (fn.owner && !fn.native)
-      compiler.checkAccess(fn.access, fn.owner, memberClass as ClassInfo, row, fn.name, memberClass);
-    return { expr: compiler.callExpr(best.match, [...rest, ...extra], first, row), convertsByUser };
+  if (best.isMember && members) {
+    const { namingClass, object } = members;
+    if (fn.owner && !fn.native && namingClass)
+      compiler.checkAccess(fn.access, fn.owner, namingClass, row, fn.name, namingClass);
+    return { expr: compiler.callExpr(best.match, [...rest, ...extra], object, row), convertsByUser };
   }
   return { expr: compiler.callExpr(best.match, [...operands, ...extra], undefined, row), convertsByUser };
 }
 
-/** The member operator functions named `name` that a class declares or inherits, as name lookup finds them. */
+/** The member functions named `name` that a class declares or inherits from its first bases. */
 export function memberOperators(cls: ClassInfo, name: string): FunctionInfo[] {
   for (let current: ClassInfo | undefined = cls; current; current = current.base) {
     const methods = current.methods.get(name);
