@@ -10,3 +10,5 @@ int str
 4 3 one 3
 2.53
 36
+
+Named(const char*) -> Named<std::string>;

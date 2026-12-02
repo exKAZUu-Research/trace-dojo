@@ -47,7 +47,27 @@ const NON_TEMPLATE_GUIDE =
   /^([ \t]*)((?:explicit[ \t]+)?([A-Za-z_]\w*)[ \t]*\([^;{}]*\)[ \t]*->[ \t]*(?:\w+::)*\3[ \t]*<[^;{}]*>[ \t]*;)/gm;
 
 function withTemplateGuides(source: string): string {
-  return source.replaceAll(NON_TEMPLATE_GUIDE, '$1template <> $2');
+  if (source.search(NON_TEMPLATE_GUIDE) === -1) return source;
+  const literalRows = rowsInsideTokens(source);
+  return source.replaceAll(NON_TEMPLATE_GUIDE, (line: string, indent: string, guide: string, _name, at: number) =>
+    literalRows.has(source.slice(0, at).split('\n').length - 1) ? line : `${indent}template <> ${guide}`
+  );
+}
+
+/** The rows that start inside a comment or a string literal, whose text no rewrite may change. */
+function rowsInsideTokens(source: string): Set<number> {
+  const tree = parser.parse(source);
+  const rows = new Set<number>();
+  if (!tree) return rows;
+  try {
+    for (const node of tree.rootNode.descendantsOfType(['comment', 'raw_string_literal', 'string_literal'])) {
+      if (!node) continue;
+      for (let row = node.startPosition.row + 1; row <= node.endPosition.row; row++) rows.add(row);
+    }
+    return rows;
+  } finally {
+    tree.delete();
+  }
 }
 
 /**

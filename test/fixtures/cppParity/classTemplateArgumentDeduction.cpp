@@ -83,4 +83,7 @@ int main() {
   std::cout << counted.value << counted.limit << "\n";
   std::sort(fromRange.begin(), fromRange.end(), std::greater{});
   std::cout << fromRange[0] << std::accumulate(fromRange.begin(), fromRange.end(), 1, std::multiplies{}) << "\n";
+  std::cout << R"(
+Named(const char*) -> Named<std::string>;
+)";
 }
