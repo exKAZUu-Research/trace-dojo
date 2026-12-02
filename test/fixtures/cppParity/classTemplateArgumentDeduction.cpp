@@ -6,6 +6,9 @@
 #include <set>
 #include <string>
 #include <variant>
+#include <algorithm>
+#include <functional>
+#include <numeric>
 template <class T> struct Box { T v; Box(T x) : v(x) {} };
 template <class T, class U> struct Two { T a; U b; Two(T x, U y) : a(x), b(y) {} };
 template <class T> struct Agg { T x; T y; };
@@ -78,4 +81,6 @@ int main() {
   std::cout << fromRange[0] + fromRange[2] << " " << setFromRange.size() << " " << mapFromRange[1] << " " << iterators[1] - iterators[0] << "\n";
   Counted counted{2.5};
   std::cout << counted.value << counted.limit << "\n";
+  std::sort(fromRange.begin(), fromRange.end(), std::greater{});
+  std::cout << fromRange[0] << std::accumulate(fromRange.begin(), fromRange.end(), 1, std::multiplies{}) << "\n";
 }

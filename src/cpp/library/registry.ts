@@ -73,6 +73,7 @@ import { stringClass, stringFunctions } from './string';
 import { asNumber, CONST_CHAR_PTR, generic, native, readCString } from './support';
 import { turtleClass } from './turtle';
 import { hashFunctions } from './unordered';
+import { FUNCTOR_NAMES } from './utility';
 import { headerOf, isCtypeFunction, isVisible } from './visibility';
 
 /** A class template of the library, such as `std::vector`, which template arguments instantiate. */
@@ -264,7 +265,8 @@ export class Library {
     if (args.some((arg) => arg.braced)) return undefined;
     const types = args.map((arg) => decay(unqualified(nonReference(arg.type))));
     const [first, second] = types;
-    if (!first) return undefined;
+    // A function object of `<functional>` defaults its only parameter to `void`, as `std::greater{}` deduces.
+    if (!first) return FUNCTOR_NAMES.includes(name) ? [] : undefined;
     // An instance of the template deduces itself.
     const library = first.kind === 'class' ? first.cls.library : undefined;
     if (types.length === 1 && library?.kind === name) {
