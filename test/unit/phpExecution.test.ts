@@ -6437,6 +6437,17 @@ bool(true)
   });
 });
 
+test('explicit SPL line reads advance past a cached current line', () => {
+  const program = `<?php
+    foreach (['fgets', 'getCurrentLine'] as $method) {
+      $f = new SplTempFileObject(-1);
+      $f->fwrite("a\\nb\\nc\\n");
+      $f->rewind();
+      echo trim($f->current()), ':', trim($f->$method()), ':', trim($f->current()), ':', $f->ftell(), ';';
+    }`;
+  expect(run(program)).toMatchObject({ kind: 'executed', stdout: 'a:b:b:4;a:b:b:4;' });
+});
+
 test('iterates files with SplFileObject as its flags make PHP read lines', () => {
   const program = String.raw`<?php
     $f = new SplFileObject('data.csv');

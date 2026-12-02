@@ -403,11 +403,9 @@ const fileMethods: NativeMethod[] = [
     signature,
     impl: ({ thisObj }) => {
       const file = fileOf(thisObj);
-      if (file.line === undefined) readLineInto(stateOf(thisObj), file, false, 0, false);
-      const line = file.line ?? '';
-      freeLine(file);
-      file.lineNumber++;
-      return line;
+      readLineInto(stateOf(thisObj), file, false, 1, false);
+      file.line ??= '';
+      return file.line;
     },
   })),
   {
