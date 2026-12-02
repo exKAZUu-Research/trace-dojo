@@ -106,6 +106,19 @@ fun main() { println(Turtle(0, 1) ${operator} rhs()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\nfalse\n' });
 });
 
+test('keeps earlier arguments of suspend function values alive while evaluating later ones', () => {
+  const source = `fun probe(): Int {
+    val turtle = Turtle(0, 0)
+    println(turtle.canMoveForward())
+    return 0
+}
+suspend fun main() {
+    val visit: suspend (Turtle, Int) -> Unit = { turtle, _ -> println(turtle.canMoveForward()) }
+    visit(Turtle(0, 1), probe())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
+});
+
 test('keeps Kotlin try completions reachable while finally runs', () => {
   const source = `class Stop(val turtle: Turtle) : RuntimeException()
 

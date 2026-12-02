@@ -2046,16 +2046,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
       repr: 'ref',
       eval: (frame) => {
         const fn = target(frame) as KObject;
-        if (suspends) {
-          const values = evals.map((evaluate) => evaluate(frame));
-          return new SuspendCall((caller) => {
-            const run = fn.suspendFunction;
-            if (run) return run(caller as never, values);
-            // An inline function's suspend version also receives lambdas that do not suspend.
-            if (!type.isSuspend) return invokedAsStep(caller, fn, values);
-            throw new Error('A suspend function value without its function');
-          }) as unknown as Value;
-        }
         const { temporaries } = frame;
         const mark = temporaries.length;
         temporaries.push(fn);
@@ -2065,6 +2055,15 @@ export abstract class ExpressionCompiler extends CallCompiler {
             temporaries.push(value);
             return value;
           });
+          if (suspends) {
+            return new SuspendCall((caller) => {
+              const run = fn.suspendFunction;
+              if (run) return run(caller as never, values);
+              // An inline function's suspend version also receives lambdas that do not suspend.
+              if (!type.isSuspend) return invokedAsStep(caller, fn, values);
+              throw new Error('A suspend function value without its function');
+            }) as unknown as Value;
+          }
           return invokeFunctionValue(frame, fn, values);
         } finally {
           temporaries.length = mark;
