@@ -7,6 +7,7 @@ import { propNameOf, propRef, readProp, visiblePropertyKeys } from './classes';
 import { valueName } from './conversions';
 import { warn, withPendingException } from './errors';
 import { GeneratorState } from './generators';
+import { incompleteObject } from './incompleteClass';
 import { acquireIterator, InnerIterator } from './iteratorAcquisition';
 import { compiledOperandRow } from './opcodeRows';
 import { ElementPlace, RefPlace, share, VarPlace, writableContainer } from './places';
@@ -118,7 +119,11 @@ class PropertyLoop implements LoopDriver {
     const next = this.keys.next();
     if (next.done) return false;
     const name = propNameOf(next.value);
-    bindForeachValue(this.statement, name, readProp(this.object, name, this.scope, 'quiet'));
+    // PHP iterates an incomplete object's property table, bypassing the warning its property reads give.
+    const value = incompleteObject(this.object)
+      ? deref(this.object.props.get(next.value) as Value | Ref)
+      : readProp(this.object, name, this.scope, 'quiet');
+    bindForeachValue(this.statement, name, value);
     return true;
   }
 
