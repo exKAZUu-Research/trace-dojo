@@ -790,7 +790,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           ? 'protected'
           : visibilityOf(primary?.modifiers ?? { keywords: new Set(), annotations: [] });
     const ctorScope = new Scope(scope, undefined);
-    constructorSymbol.params = (primary?.params ?? []).map((param) => this.declareParameter(ctorScope, param));
+    constructorSymbol.params = (primary?.params ?? []).map((param) => {
+      const parameter = this.declareParameter(ctorScope, param);
+      if (symbol.isAnnotation && !entry.file.isLibrary) this.checkAnnotationParameter(parameter.type, param.row);
+      return parameter;
+    });
     // An external class of the library has only the constructors it declares: the natives make the others' instances,
     // as `EmptyList`'s, which a program cannot create.
     const isExternal = entry.file.isLibrary && decl.modifiers.keywords.has('external');
@@ -799,6 +803,36 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     entry.constructorSymbol = constructorSymbol;
     return constructorSymbol;
+  }
+
+  private checkAnnotationParameter(type: KType, row: number): void {
+    const actual = resolved(type);
+    if (isNullable(actual)) this.error(row, 'アノテーションの引数の型は null を許容できません。');
+    if (actual.kind === 'class') {
+      const { cls } = actual;
+      if (this.core.primitives.has(cls) || cls === this.core.boolean || this.isAnnotationReferenceType(actual)) return;
+      const element = actual.args[0];
+      if (cls === this.core.array && element?.variance === 'inv' && this.isAnnotationReferenceType(element.type))
+        return;
+      if (
+        cls.isLibrary &&
+        /^kotlin\.(?:U?Byte|U?Short|U?Int|U?Long|Float|Double|Boolean|Char)Array$/.test(cls.kotlinName)
+      )
+        return;
+    }
+    this.error(row, 'アノテーションの引数には、この型を使えません。');
+  }
+
+  private isAnnotationReferenceType(type: KType): boolean {
+    const actual = resolved(type);
+    if (actual.kind !== 'class' || actual.nullable) return false;
+    const { cls } = actual;
+    return (
+      cls === this.core.string ||
+      cls.isAnnotation ||
+      cls.kind === 'enum' ||
+      (cls.isLibrary && cls.kotlinName === 'kotlin.reflect.KClass')
+    );
   }
 
   /** The property that a primary constructor's parameter declares with `val` or `var`. */

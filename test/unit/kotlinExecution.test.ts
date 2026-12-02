@@ -7590,6 +7590,18 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
 });
 
+test('restricts annotation member types at declaration', () => {
+  for (const type of ['List<Int>', 'Int?', 'Any', 'Number', 'Array<Int>', 'Array<String?>', 'Array<out String>']) {
+    const source = `annotation class Example(val member: ${type})\nfun main() { println(1) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+  const valid = `import kotlin.reflect.KClass
+enum class Color { RED }
+annotation class Valid(val names: Array<String>, val n: IntArray, val keys: Array<KClass<*>>, val color: Color)
+fun main() { println(1) }`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
 test('reports member extension properties as unavailable at their declaration', () => {
   const source = `class Node(val label: String)
 class Impl(val prefix: String) {
