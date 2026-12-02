@@ -104,6 +104,9 @@ export class Converter extends ExpressionConverter {
         return this.structItem(node, attrs ?? { derives: [] });
       }
       case 'union_item': {
+        if (attrs?.reprHints?.includes('transparent')) {
+          syntaxError(span, '#[repr(transparent)] は、安定版の Rust では共用体に付けられません（E0658）。');
+        }
         return { ...this.structItem(node, attrs ?? { derives: [] }), isUnion: true };
       }
       case 'enum_item': {
