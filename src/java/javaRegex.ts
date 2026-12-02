@@ -2,7 +2,6 @@
 export interface TranslatedRegex {
   source: string;
   flags: string;
-  hasLookbehind: boolean;
 }
 
 /** A pattern that Java rejects, or that uses what JavaScript cannot express, with where `Pattern` reports it. */
@@ -98,13 +97,8 @@ const LINEBREAK = String.raw`(?:\r\n|[\n\x0B\f\r\x85\u2028\u2029])`;
  */
 export function translateJavaRegex(pattern: string, isWhole: boolean): TranslatedRegex {
   const translator = new Translator(pattern);
-  const translated = translator.translate();
-  const { source, flags } = translated;
-  return {
-    ...translated,
-    source: isWhole ? String.raw`(?<![\s\S])(?:${source})(?![\s\S])` : source,
-    flags: `${flags}v`,
-  };
+  const { source, flags } = translator.translate();
+  return { source: isWhole ? String.raw`^(?:${source})(?![\s\S])` : source, flags: `${flags}v` };
 }
 
 /** The group state each embedded flag sets, as `(?s)` sets DOTALL. */
@@ -154,7 +148,6 @@ class Translator {
   private canRepeat = false;
   /** The capturing groups opened so far, which back references may refer to. */
   private capturingGroups = 0;
-  private hasLookbehind = false;
   private readonly groupNames = new Set<string>();
 
   constructor(private readonly pattern: string) {}
@@ -166,7 +159,6 @@ class Translator {
     return {
       source: this.parts.join('') + ')'.repeat(this.current().extraCloses),
       flags,
-      hasLookbehind: this.hasLookbehind,
     };
   }
 
@@ -253,7 +245,7 @@ class Translator {
   /** Where `^` or `$` matches, at the input's bounds or, with MULTILINE, at its lines'. */
   private lineAnchor(char: '^' | '$'): string {
     // A group lets a quantifier follow, as Java allows and JavaScript does not for a bare assertion.
-    if (!this.current().isMultiline) return `(?:${char === '^' ? String.raw`(?<![\s\S])` : this.inputEnd()})`;
+    if (!this.current().isMultiline) return `(?:${char === '^' ? '^' : this.inputEnd()})`;
     return `(?:${char === '^' ? this.lineStart() : this.lineEnd()})`;
   }
 
@@ -281,7 +273,7 @@ class Translator {
   private lineStart(): string {
     const after = this.current().isUnixLines ? String.raw`\n` : String.raw`[\n\x85\u2028\u2029]|\r(?!\n)`;
     // An empty input has no line to start, which MULTILINE's `^` matches only before a character.
-    return String.raw`(?:(?<![\s\S])|(?<=${after}))(?=[\s\S])`;
+    return String.raw`(?:^|(?<=${after}))(?=[\s\S])`;
   }
 
   /** A character outside a class, which ASCII-only case insensitivity matches in either case. */
@@ -336,7 +328,6 @@ class Translator {
       this.fail('capturing group name does not start with a Latin letter', this.index + 2);
     const plain = /^\?(?::|=|!|<=|<!|<([a-zA-Z][a-zA-Z0-9]*)>)/.exec(rest);
     if (plain) {
-      this.hasLookbehind ||= plain[0] === '?<=' || plain[0] === '?<!';
       if (plain[1] !== undefined) {
         this.capturingGroups++;
         this.groupNames.add(plain[1]);
@@ -409,7 +400,7 @@ class Translator {
       }
       case 'A': {
         this.index++;
-        return String.raw`(?<![\s\S])`;
+        return '^';
       }
       case 'z': {
         this.index++;

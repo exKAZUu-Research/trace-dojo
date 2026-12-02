@@ -6879,9 +6879,26 @@ test('advances zero-width regex matches by UTF-16 offsets', () => {
     println(Regex("").findAll("🙂").take(5).map { it.range.first }.toList())
     println(Regex("^|$").split("🙂"))
     println(Regex(".").find("🙂", 1)?.range)
+    println(Regex("(?<!.)").findAll("🙂").map { it.range.first }.toList())
+    println(Regex("(?<=.)").find("🙂", 1)?.range)
 }`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[0, 1, 2]\n[, 🙂, ]\n1..1\n' });
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[0, 1, 2]\n[, 🙂, ]\n1..1\n[0, 1]\n2..1\n',
+  });
 });
+
+test.each(['regex.containsMatchIn(input)', 'regex.replace(input, "x")'])(
+  'charges backtracking to the execution budget for %s',
+  (expression) => {
+    const source = `fun main() {
+    val regex = Regex("(a+)+b")
+    val input = "a".repeat(30)
+    println(${expression})
+}`;
+    expect(executeProgram('kotlin', source).kind).toBe('limitExceeded');
+  }
+);
 
 test("gives regexes Kotlin/JVM's options, escapes, and errors", () => {
   const source = `fun main() {

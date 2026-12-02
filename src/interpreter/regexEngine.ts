@@ -1,9 +1,8 @@
 import { type AST, RegExpParser } from '@eslint-community/regexpp';
 
 /**
- * A backtracking matcher of ECMAScript regular expressions, which the C# library's .NET patterns are rewritten to,
- * charging every step to the run's budget: the host's RegExp cannot be interrupted, so a pattern that backtracks
- * exponentially would hold the server's process past every limit.
+ * Matches translated ECMAScript patterns with a budget shared by all backtracking steps. A host RegExp runs
+ * synchronously and cannot be interrupted when the budget expires.
  *
  * The pattern compiles to instructions whose choice points live on an explicit stack, so long inputs need no host
  * recursion; registers (captures and loop counters) change through an undo trail that backtracking unwinds. Each
@@ -14,6 +13,7 @@ export interface RegExpFlags {
   multiLine: boolean;
   ignoreCase: boolean;
   unicode: boolean;
+  unicodeSets?: boolean;
   dotAll: boolean;
   /**
    * Whether the matcher reads the input by UTF-16 code units, as .NET does, while the pattern reads as in Unicode
@@ -39,7 +39,8 @@ export interface RegExpMatchResult {
 /** Parses a pattern the host has already accepted. */
 export function compileRegExp(source: string, flags: RegExpFlags): CompiledRegExp {
   const pattern = new RegExpParser({ ecmaVersion: 2025 }).parsePattern(source, 0, source.length, {
-    unicode: flags.unicode,
+    unicode: flags.unicode && !flags.unicodeSets,
+    unicodeSets: flags.unicodeSets,
   });
   const groups: AST.CapturingGroup[] = [];
   collectGroups(pattern, groups);
@@ -275,7 +276,7 @@ class Compiler {
     element: AST.Character | AST.CharacterClass | AST.CharacterSet | AST.ExpressionCharacterClass,
     context: Context
   ): CharTest {
-    if (element.type === 'Character' && !context.ignoreCase) {
+    if (element.type === 'Character' && !context.ignoreCase && !isTrailingSurrogateLiteral(element.value, context)) {
       return literalTest(element.value, this.unicode && !this.codeUnits, context.backward);
     }
     // A character stands alone by its code point, since its escape may read differently out of its context.
@@ -336,8 +337,13 @@ function childrenOf(node: AST.Node): readonly AST.Node[] {
   }
 }
 
+function isTrailingSurrogateLiteral(codePoint: number, flags: RegExpFlags): boolean {
+  return flags.unicodeSets === true && codePoint >= 0xdc_00 && codePoint <= 0xdf_ff;
+}
+
 function flagsOf(context: RegExpFlags): string {
-  return `${context.ignoreCase ? 'i' : ''}${context.multiLine ? 'm' : ''}${context.unicode ? 'u' : ''}${context.dotAll ? 's' : ''}`;
+  const unicode = context.unicodeSets ? 'v' : context.unicode ? 'u' : '';
+  return `${context.ignoreCase ? 'i' : ''}${context.multiLine ? 'm' : ''}${unicode}${context.dotAll ? 's' : ''}`;
 }
 
 /** A test of one atom by a sticky host RegExp of that atom alone, which matches at most one character. */
@@ -345,6 +351,11 @@ function hostTest(source: string, flags: RegExpFlags, backward: boolean, codeUni
   if (codeUnits) return codeUnitTest(source, flags, backward);
   const regex = new RegExp(source, `${flagsOf(flags)}y`);
   const forward = (input: string, position: number): number => {
+    // Java starts at the requested UTF-16 offset. A Unicode sticky RegExp otherwise rewinds inside a pair.
+    if (flags.unicodeSets && isSurrogatePairAt(input, position - 1)) {
+      regex.lastIndex = 0;
+      return regex.test(input.charAt(position)) ? position + 1 : -1;
+    }
     regex.lastIndex = position;
     return regex.test(input) ? regex.lastIndex : -1;
   };
