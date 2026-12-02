@@ -530,7 +530,8 @@ export function resolveStructPath(c: Checker, path: PathAst, span: Span): Struct
     return { def: self.def, variant: 0, typeArgs: self.args };
   }
   if (names.length > 1) {
-    const variant = enumVariantPath(c, path, span);
+    const prefix = path.segments.slice(0, -1).map((segment, index) => ({ ...segment, name: names[index] }));
+    const variant = enumVariantPath(c, prefix, last.name, span);
     if (variant) return variant;
   }
   const binding =
@@ -557,21 +558,12 @@ export function resolveStructPath(c: Checker, path: PathAst, span: Span): Struct
   return compileError(span, `構造体 ${names.join('::')} が見つかりません。`);
 }
 
-/** The variant of an enum a path names, or undefined when its prefix names no enum or fails to resolve. */
-function enumVariantPath(c: Checker, path: PathAst, span: Span): StructPathRes | undefined {
-  const last = path.segments.at(-1)!;
-  try {
-    const owner = resolvePrefix(c, path.segments.slice(0, -1), span);
-    if (owner.kind === 'type') {
-      const t = normalize(shallow(owner.type));
-      if (t.kind === 'adt' && t.def.kind === 'enum') {
-        const variant = variantOf(t.def, last.name, span);
-        if (!variant) compileError(span, `${t.def.name} に列挙子 ${last.name} がありません。`);
-        return { def: t.def, variant: variant.index, typeArgs: t.args };
-      }
-    }
-  } catch (error) {
-    if (!(error instanceof Error) || !('diagnostics' in error)) throw error;
-  }
-  return undefined;
+function enumVariantPath(c: Checker, prefix: PathAst['segments'], name: string, span: Span): StructPathRes | undefined {
+  const owner = resolvePrefix(c, prefix, span);
+  if (owner.kind !== 'type') return undefined;
+  const type = normalize(shallow(owner.type));
+  if (type.kind !== 'adt' || type.def.kind !== 'enum') return undefined;
+  const variant = variantOf(type.def, name, span);
+  if (!variant) compileError(span, `${type.def.name} に列挙子 ${name} がありません。`);
+  return { def: type.def, variant: variant.index, typeArgs: type.args };
 }

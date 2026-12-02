@@ -11294,12 +11294,14 @@ type G = fn(Callback<&'static i32>) -> Box<dyn Label>;`
 
 test('alias lifetime arity is checked on struct expressions and associated calls', () => {
   const program = rustMain(
-    '    println!("{}", Alias::make().n + Alias { n: 2 }.n);',
+    '    println!("{}", Alias::make().n + Alias { n: 2 }.n);\n    let _ = EventAlias::Done { n: 1 };\n    let _ = events::Record { n: 4 };',
     `struct Record { n: i32 }
-impl Record { fn make() -> Self { Record { n: 1 } } } type Alias = Record;`
+impl Record { fn make() -> Self { Record { n: 1 } } } type Alias = Record;
+enum Event { Done { n: i32 } } type EventAlias = Event;
+mod events { pub struct Record { pub n: i32 } }`
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3\n' });
-  for (const use of ['Alias::make', 'Alias {']) {
+  for (const use of ['Alias::make', 'Alias {', 'EventAlias::Done']) {
     expect(executeProgram('rust', program.replace(use, use.replace('Alias', "Alias::<'static>")))).toMatchObject({
       kind: 'compileError',
       diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0107') })],
