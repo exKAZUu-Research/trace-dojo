@@ -194,6 +194,7 @@ export interface Accessor {
   modifiers: Modifiers;
   /** The name of a setter's parameter. */
   parameterName: string | undefined;
+  parameterAnnotations: Annotation[];
   type: TypeRef | undefined;
   body: FunctionBody | undefined;
 }

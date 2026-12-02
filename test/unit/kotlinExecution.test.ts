@@ -6293,6 +6293,27 @@ fun main() {}`,
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test.each([
+  'fun <@Missing T> same(value: T) = value',
+  'class Holder<@Missing T>(val value: T)',
+  'typealias Holder<@Missing T> = List<T>',
+  'var value = 0\n    set(@Missing next) { field = next }',
+])('checks annotations on the parameters of %s', (declaration) => {
+  const source = `${declaration}
+fun main() { println("ran") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test('validates enum-entry annotations against constructors declared later', () => {
+  const source = `enum class Color {
+    @Label("red") RED,
+    @Label("blue") BLUE
+}
+annotation class Label(val name: String)
+fun main() { println(Color.RED) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'RED\n' });
+});
+
 test('only object arrays support mapNotNull', () => {
   const objectArray = 'fun main() { println(arrayOf(1, null, 2).mapNotNull { it }) }';
   expect(executeProgram('kotlin', objectArray)).toMatchObject({ kind: 'executed', stdout: '[1, 2]\n' });

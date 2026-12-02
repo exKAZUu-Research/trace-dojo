@@ -310,6 +310,7 @@ export class Converter extends ExpressionConverter {
   private convertAccessor(node: Node): Accessor {
     const parts = named(node);
     const modifiersNode = firstOfType(node, 'modifiers');
+    const parameterModifiers = firstOfType(node, 'parameter_modifiers');
     const parameterNode = parts.find((part) => part.type === 'identifier');
     const typeNode = parts.find((part) => isTypeNode(part));
     const bodyNode = firstOfType(node, 'function_body');
@@ -317,6 +318,9 @@ export class Converter extends ExpressionConverter {
       row: rowOf(node),
       modifiers: this.convertModifiers(modifiersNode, 'accessor'),
       parameterName: parameterNode ? identifierName(parameterNode) : undefined,
+      parameterAnnotations: parameterModifiers
+        ? namedOfType(parameterModifiers, 'annotation').map((annotation) => this.convertAnnotation(annotation))
+        : [],
       type: typeNode ? this.convertType(typeNode) : undefined,
       body: bodyNode ? this.withLocal(true, () => this.convertFunctionBody(bodyNode)) : undefined,
     };

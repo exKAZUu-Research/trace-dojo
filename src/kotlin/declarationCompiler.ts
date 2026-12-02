@@ -1,8 +1,9 @@
 // code-gauge-allow-file fileNcss -- The declaration compiler shares symbol and class-linking logic.
 import { misplacedAtomicMessage } from '../interpreter/traceAnnotations';
-import { annotationSite } from './annotationSites';
+import { type AnnotationSite, annotationSite } from './annotationSites';
 import { visibilityOfKeywords } from './ast';
 import type {
+  Annotation,
   ClassDecl,
   ClassParameterDecl,
   Declaration,
@@ -261,6 +262,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   /** Whether the classes' members are declared, which imports of the program's own classes' members need. */
   protected membersDeclared = false;
+  private readonly pendingAnnotationChecks: (() => void)[] = [];
 
   /** The names of the suspend functions the program and a sequence builder's scope declare, whose calls may suspend. */
   protected readonly suspendFunctionNames = new Set(['yield', 'yieldAll']);
@@ -467,6 +469,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       return param;
     });
     assign?.(params);
+    for (const decl of decls)
+      this.checkAnnotationAfterHeaders(scope, decl.annotations, annotationSite(['TYPE_PARAMETER']));
     // A bound may mention its own parameter, as `T : Enum<T>`, whose bounds the check needs, so it checks after all.
     this.checkTypeBoundsAfter(() => {
       for (const [index, decl] of decls.entries()) {
@@ -496,7 +500,26 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       for (const declaration of file.declarations) this.declareTopLevel(declaration, fileScope, context, packageScope);
     }
     this.membersDeclared = true;
+    for (const check of this.pendingAnnotationChecks.splice(0)) check();
     return classOrder;
+  }
+
+  private checkAnnotationAfterHeaders(scope: Scope, annotations: Annotation[], site: AnnotationSite): void {
+    if (this.file.isLibrary || annotations.length === 0) return;
+    if (this.membersDeclared) {
+      this.checkAnnotations(scope, annotations, site);
+      return;
+    }
+    const { file, currentOptIns } = this;
+    this.pendingAnnotationChecks.push(() => {
+      const saved = this.file;
+      this.file = file;
+      try {
+        this.withOptIns(currentOptIns, () => this.checkAnnotations(scope, annotations, site));
+      } finally {
+        this.file = saved;
+      }
+    });
   }
 
   private resolveClassHierarchy(): ClassEntry[] {
@@ -596,7 +619,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     if (symbol.isAnnotation) this.declareAnnotationSupertype(entry);
     for (const enumEntry of entry.decl.enumEntries)
-      this.validateAnnotations(entry.scope, enumEntry.modifiers, annotationSite(['FIELD', 'PROPERTY', 'CLASS']));
+      this.checkAnnotationAfterHeaders(
+        entry.scope,
+        enumEntry.modifiers.annotations,
+        annotationSite(['FIELD', 'PROPERTY', 'CLASS'])
+      );
     if (symbol.kind === 'enum') {
       symbol.superclass = {
         kind: 'class',
@@ -1177,7 +1204,14 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       )
     );
     if (decl.getter) this.validateAnnotations(ownerScope, decl.getter.modifiers, annotationSite(['PROPERTY_GETTER']));
-    if (decl.setter) this.validateAnnotations(ownerScope, decl.setter.modifiers, annotationSite(['PROPERTY_SETTER']));
+    if (decl.setter) {
+      this.validateAnnotations(ownerScope, decl.setter.modifiers, annotationSite(['PROPERTY_SETTER']));
+      this.checkAnnotationAfterHeaders(
+        ownerScope,
+        decl.setter.parameterAnnotations,
+        annotationSite(['VALUE_PARAMETER'])
+      );
+    }
     const symbol = new PropertySymbol(decl.name);
     symbol.owner = cls?.symbol;
     symbol.row = decl.row;
