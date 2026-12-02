@@ -90,6 +90,8 @@ export interface FileContext {
   optIns: ClassSymbol[];
 }
 
+type FileDeclaration = ClassSymbol | FunctionSymbol | PropertySymbol | TypeAliasSymbol;
+
 /** A member found on a receiver's type, with the type arguments that the receiver gives its class. */
 export interface MemberRef<T extends MemberSymbol = MemberSymbol> {
   symbol: T;
@@ -141,9 +143,7 @@ export abstract class CompilerCore {
   protected abstract checkAnnotations(scope: Scope, annotations: Annotation[], site: AnnotationSite): void;
 
   protected resolvedAnnotationClass(scope: Scope, annotation: Annotation): ClassSymbol | undefined {
-    return annotation.path.length > 1
-      ? this.findQualifiedClass(annotation.path)
-      : this.findClass(scope, annotation.name);
+    return this.findScopedClass(scope, annotation.path);
   }
 
   protected builtinAnnotation(scope: Scope, annotations: Annotation[], qualifiedName: string): Annotation | undefined {
@@ -191,8 +191,36 @@ export abstract class CompilerCore {
   /** The level of a declaration's `@Deprecated`, whose `ERROR` and `HIDDEN` reject uses of the declaration. */
   protected abstract deprecationLevel(scope: Scope, modifiers: Modifiers): DeprecationLevel | undefined;
 
+  private readonly declarationOrigins = new WeakMap<
+    FileDeclaration,
+    { file: FileContext; owner: ClassSymbol | undefined }
+  >();
+
+  protected recordDeclarationOrigin(symbol: FileDeclaration, file: FileContext, aliasOwner?: ClassSymbol): void {
+    if (file.isLibrary) return;
+    const owner = 'owner' in symbol ? symbol.owner : 'outer' in symbol ? symbol.outer : aliasOwner;
+    this.declarationOrigins.set(symbol, { file, owner });
+  }
+
+  protected isDeclarationInFileScope(symbol: FileDeclaration, file = this.file): boolean {
+    if (file.isLibrary) return true;
+    const origin = this.declarationOrigins.get(symbol);
+    return !origin || file === origin.file || symbol.visibility !== 'private' || origin.owner !== undefined;
+  }
+
+  protected declarationsShareFile(first: FileDeclaration, second: FileDeclaration): boolean {
+    return this.declarationOrigins.get(first)?.file === this.declarationOrigins.get(second)?.file;
+  }
+
+  protected canNameTypeAlias(scope: Scope | undefined, alias: TypeAliasSymbol): boolean {
+    if (!this.isDeclarationInFileScope(alias)) return false;
+    const owner = this.declarationOrigins.get(alias)?.owner;
+    if (!owner || (alias.visibility !== 'private' && alias.visibility !== 'protected')) return true;
+    return this.canSeeNestedClass(scope, owner, alias.visibility);
+  }
+
   protected isHidden(symbol: ClassSymbol | FunctionSymbol | PropertySymbol): boolean {
-    return !this.file.isLibrary && symbol.deprecation === 'HIDDEN';
+    return !this.isDeclarationInFileScope(symbol) || (!this.file.isLibrary && symbol.deprecation === 'HIDDEN');
   }
 
   protected checkDeprecated(symbol: ClassSymbol | FunctionSymbol | PropertySymbol, row: number): void {
@@ -436,6 +464,7 @@ export abstract class CompilerCore {
     isNullable: boolean,
     row: number
   ): KType {
+    if (!this.canNameTypeAlias(scope, alias)) this.error(row, `型の別名 ${alias.name} はここから使えません。`);
     const expansion = this.typeAliasExpansion(alias, row);
     if (refs.length !== alias.typeParameters.length) this.error(row, `型の別名 ${alias.name} の型引数の数が違います。`);
     const argumentsByParameter = new Map<TypeParameterSymbol, KType>();
@@ -471,18 +500,18 @@ export abstract class CompilerCore {
     for (let current = scope; current; current = current.parent) {
       for (let cls = current.staticClass; cls; cls = cls.outer) {
         const nested = cls.typeAliases.get(name);
-        if (nested) return nested;
+        if (nested && this.canNameTypeAlias(scope, nested)) return nested;
       }
     }
     const imported = this.file.importedTypeAliases.get(name);
-    if (imported) return imported;
+    if (imported && this.canNameTypeAlias(scope, imported)) return imported;
     if (this.file.importedClasses.has(name)) return undefined;
     const own = this.packages.get(this.file.packageName)?.typeAliases.get(name);
-    if (own) return own;
+    if (own && this.canNameTypeAlias(scope, own)) return own;
     if (this.packages.get(this.file.packageName)?.classes.has(name)) return undefined;
     for (const packageName of this.file.starPackages) {
       const found = this.packages.get(packageName)?.typeAliases.get(name);
-      if (found) return found;
+      if (found && this.canNameTypeAlias(scope, found)) return found;
       if (this.packages.get(packageName)?.classes.has(name)) return undefined;
     }
     return undefined;
@@ -529,16 +558,27 @@ export abstract class CompilerCore {
     return this.file.isLibrary || (!this.isHidden(cls) && (!cls.isLibrary || cls.visibility === 'public'));
   }
 
+  protected findScopedClass(scope: Scope | undefined, path: string[]): ClassSymbol | undefined {
+    const [first, ...nested] = path;
+    let current = this.findClass(scope, first);
+    if (!current) return path.length > 1 ? this.findQualifiedClass(path) : undefined;
+    for (const name of nested) {
+      current = current.nested.get(name);
+      if (!current || !this.canName(current)) return undefined;
+    }
+    return current;
+  }
+
   /** The class a fully qualified name such as `kotlin.collections.List` stands for. */
   protected findQualifiedClass(path: string[]): ClassSymbol | undefined {
     // A split of 0 looks the path up in the default package, as `Config.Companion` names a class there.
     for (let split = path.length - 1; split >= 0; split--) {
       const scope = this.packages.get(path.slice(0, split).join('.'));
       let cls = scope?.classes.get(path[split]);
-      if (!cls) continue;
+      if (!cls || !this.isDeclarationInFileScope(cls)) continue;
       for (const name of path.slice(split + 1)) {
         cls = cls.nested.get(name);
-        if (!cls) return undefined;
+        if (!cls || !this.isDeclarationInFileScope(cls)) return undefined;
       }
       return cls;
     }
@@ -873,8 +913,10 @@ export abstract class CompilerCore {
   }
 
   protected checkNestedAccessible(scope: Scope | undefined, nested: ClassSymbol, row: number): void {
-    for (let current: ClassSymbol | undefined = nested; current; current = current.outer)
+    for (let current: ClassSymbol | undefined = nested; current; current = current.outer) {
+      if (!this.isDeclarationInFileScope(current)) this.error(row, `${current.name} はこのファイルから使えません。`);
       this.checkDeprecated(current, row);
+    }
     this.checkInlineVisibility(scope?.context, nested, row);
     for (let current = nested; current.outer; current = current.outer) {
       const { outer, visibility } = current;

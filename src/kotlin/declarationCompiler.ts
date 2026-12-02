@@ -238,6 +238,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     symbol.visibility = visibilityOf(decl.modifiers);
     symbol.row = decl.row;
     symbol.isLibrary = file.isLibrary;
+    this.recordDeclaration(symbol, decl.modifiers, file);
     symbol.enumEntries = decl.enumEntries.map((entry, ordinal) => ({ name: entry.name, ordinal }));
     this.checkClassHeader(decl, symbol);
     const scope = new Scope(parentScope ?? outer?.scope, undefined);
@@ -291,8 +292,15 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   protected readonly typeAliasSymbols: TypeAliasSymbol[] = [];
   private readonly actualDeclarations = new Set<ActualDeclaration>();
 
-  private recordActual(symbol: ActualDeclaration, modifiers: Modifiers): void {
-    if (modifiers.keywords.has('actual')) this.actualDeclarations.add(symbol);
+  private recordDeclaration(
+    symbol: ActualDeclaration,
+    modifiers: Modifiers,
+    file = this.file,
+    aliasOwner?: ClassSymbol
+  ): void {
+    const isActual = modifiers.keywords.has('actual');
+    this.recordDeclarationOrigin(symbol, file, aliasOwner);
+    if (isActual) this.actualDeclarations.add(symbol);
   }
 
   protected validateMultiplatformDeclarations(files: { context: FileContext; expected: Declaration[] }[]): void {
@@ -330,7 +338,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       }
     });
     symbol.visibility = visibilityOf(decl.modifiers);
-    this.recordActual(symbol, decl.modifiers);
+    this.recordDeclaration(symbol, decl.modifiers, file, outer?.symbol);
     if (!file.isLibrary) this.typeAliasSymbols.push(symbol);
     return symbol;
   }
@@ -432,10 +440,14 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const original = path.at(-1) as string;
     const declared = packageScope.classes.get(original);
     const cls = declared && this.canName(declared) ? declared : undefined;
-    const alias = packageScope.typeAliases.get(original);
-    const functions = packageScope.functions.get(original);
-    const properties = packageScope.properties.get(original);
-    if (!cls && !alias && !functions && !properties) this.rejectImport(row, path.join('.'));
+    const candidateAlias = packageScope.typeAliases.get(original);
+    const alias = candidateAlias && this.canNameTypeAlias(undefined, candidateAlias) ? candidateAlias : undefined;
+    const functions = packageScope.functions.get(original)?.filter((symbol) => this.isDeclarationInFileScope(symbol));
+    const properties = packageScope.properties.get(original)?.filter((symbol) => this.isDeclarationInFileScope(symbol));
+    if (!cls && !alias && !functions?.length && !properties?.length) {
+      if (this.membersDeclared) this.rejectImport(row, path.join('.'));
+      return;
+    }
     if (cls) context.importedClasses.set(name, cls);
     if (alias) context.importedTypeAliases.set(name, alias);
     if (functions)
@@ -456,7 +468,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       return;
     }
     const nestedAlias = owner?.typeAliases.get(original);
-    if (nestedAlias) {
+    if (nestedAlias && this.canNameTypeAlias(undefined, nestedAlias)) {
       context.importedTypeAliases.set(name, nestedAlias);
       return;
     }
@@ -624,18 +636,34 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const checks = !context.isLibrary;
     if (declaration.kind === 'function') {
       const { symbol } = this.declareFunction(declaration, fileScope, undefined, context);
-      if (checks) this.checkDuplicateFunction(packageScope.functions.get(symbol.name) ?? [], symbol, declaration.row);
+      if (checks) {
+        const existing = (packageScope.functions.get(symbol.name) ?? []).filter((other) =>
+          this.conflictsAcrossFiles(symbol, other)
+        );
+        this.checkDuplicateFunction(existing, symbol, declaration.row);
+      }
       packageScope.addFunction(symbol);
     } else if (declaration.kind === 'property') {
       const { symbol } = this.declareProperty(declaration, fileScope, undefined, context);
       const isDuplicate =
         !symbol.extensionReceiver &&
-        packageScope.properties.get(symbol.name)?.some((other) => !other.extensionReceiver) === true;
+        packageScope.properties
+          .get(symbol.name)
+          ?.some((other) => !other.extensionReceiver && this.conflictsAcrossFiles(symbol, other)) === true;
       if (checks && isDuplicate) this.error(declaration.row, `プロパティ ${declaration.name} が2回宣言されています。`);
       packageScope.addProperty(symbol);
     } else if (declaration.kind === 'destructuring') {
       this.error(declaration.row, '分解宣言は、関数の中の変数にだけ使えます。');
     }
+  }
+
+  private conflictsAcrossFiles(
+    first: FunctionSymbol | PropertySymbol,
+    second: FunctionSymbol | PropertySymbol
+  ): boolean {
+    return (
+      first.visibility !== 'private' || second.visibility !== 'private' || this.declarationsShareFile(first, second)
+    );
   }
 
   /**
@@ -1467,7 +1495,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     modifiers: Modifiers
   ): void {
     symbol.deprecation = this.deprecationLevel(scope, modifiers);
-    this.recordActual(symbol, modifiers);
+    this.recordDeclaration(symbol, modifiers);
     symbol.isPublishedApi =
       symbol.visibility === 'internal' &&
       this.builtinAnnotation(scope, modifiers.annotations, 'kotlin.PublishedApi') !== undefined;

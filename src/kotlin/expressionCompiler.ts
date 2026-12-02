@@ -1931,7 +1931,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const properties = qualified.scope?.properties.get(name) ?? [];
     const levels = this.packageCallLevels(scope, functions, properties, row);
     const alias = qualified.scope?.typeAliases.get(name);
-    const expanded = alias && resolved(this.typeAliasExpansion(alias, row));
+    const expanded =
+      alias && this.canNameTypeAlias(scope, alias) ? resolved(this.typeAliasExpansion(alias, row)) : undefined;
     const declared = expanded?.kind === 'class' ? expanded.cls : qualified.scope?.classes.get(name);
     const cls = declared && this.canName(declared) ? declared : undefined;
     const sam =

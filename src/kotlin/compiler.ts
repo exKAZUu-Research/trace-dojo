@@ -305,7 +305,11 @@ export class Compiler extends SuspendCompiler {
   findMain(context: FileContext): FunctionSymbol | undefined {
     const candidates = this.packages.get(context.packageName)?.functions.get('main') ?? [];
     const entryPoints = candidates.filter(
-      (symbol) => !symbol.isLibrary && !symbol.extensionReceiver && isNonNullClass(symbol.returnType, this.core.unit)
+      (symbol) =>
+        !symbol.isLibrary &&
+        this.isDeclarationInFileScope(symbol, context) &&
+        !symbol.extensionReceiver &&
+        isNonNullClass(symbol.returnType, this.core.unit)
     );
     return (
       entryPoints.find((symbol) => symbol.visibility !== 'private' && this.isArgsParameter(symbol)) ??

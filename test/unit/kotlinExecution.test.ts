@@ -748,6 +748,48 @@ actual typealias Token = JvmToken`;
 });
 
 test.each([
+  ['package sample', 'hidden()'],
+  ['package sample', 'secret'],
+  ['package sample', 'Hidden()'],
+  ['', 'sample.hidden()'],
+  ['import sample.hidden as other', 'other()'],
+])('keeps Kotlin file-private declarations in their declaring file: %s %s', (header, expression) => {
+  const jvm = 'package sample\nprivate fun hidden() = 1\nprivate val secret = 2\nprivate class Hidden';
+  const input = { kotlinSources: { common: [], jvm: [jvm] } };
+  expect(executeProgram('kotlin', `${header}\nfun main() { println(${expression}) }`, input)).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('lets different Kotlin files declare and use their own private functions', () => {
+  const source = 'package sample\nprivate fun hidden() = 1\nfun main() { println(hidden() + value()) }';
+  const jvm = 'package sample\nprivate fun hidden() = 2\nfun value() = hidden()';
+  const input = { kotlinSources: { common: [], jvm: [jvm] } };
+  expect(executeProgram('kotlin', source, input)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test('resolves Kotlin nested annotations through package scope and classifier imports', () => {
+  const source = `package sample
+import sample.Markers as Alias
+class Markers { annotation class Mark }
+@Markers.Mark fun first() = 1
+@Alias.Mark fun second() = 2
+fun main() { println(first() + second()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test('keeps a private Kotlin nested type alias inside its declaring class', () => {
+  const declaration = `class Owner {
+    private typealias Hidden = String
+    fun value(): Hidden = "text"
+}`;
+  const allowed = `${declaration}\nfun main() { println(Owner().value()) }`;
+  const denied = `${declaration}\nfun main() { val value: Owner.Hidden = "text"; println(value) }`;
+  expect(executeProgram('kotlin', allowed)).toMatchObject({ kind: 'executed', stdout: 'text\n' });
+  expect(executeProgram('kotlin', denied)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
   'package other\nactual fun platform(): Int = 2',
   'package sample\nactual fun platform(): String = "wrong"',
   'package sample\nfun platform(): Int = 2',

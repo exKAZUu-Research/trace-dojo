@@ -1286,6 +1286,7 @@ export abstract class CallCompiler extends CompilerCore {
     row: number,
     receiverType: KType | undefined
   ): void {
+    if (!this.isDeclarationInFileScope(member)) this.error(row, `${member.name} はこのファイルから使えません。`);
     this.requireMemberOptIn(member, row);
     this.checkDeprecated(member, row);
     this.checkInlineVisibility(scope.context, member, row);
@@ -1329,6 +1330,7 @@ export abstract class CallCompiler extends CompilerCore {
    * any depth, or its companion's class, and a protected one inside a subclass, through a receiver of that subclass.
    */
   protected isVisible(scope: Scope, member: FunctionSymbol | PropertySymbol, receiverType: KType | undefined): boolean {
+    if (!this.isDeclarationInFileScope(member)) return false;
     const { owner, visibility } = member;
     if (!owner || visibility === 'public' || visibility === 'internal') return true;
     const classes = this.enclosingClasses(scope);
