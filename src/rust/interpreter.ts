@@ -516,7 +516,7 @@ export class Interpreter implements CallSupport {
     }
   }
 
-  private revealType(type: Type, revealing?: TypeReveal): Type {
+  revealType(type: Type, revealing?: TypeReveal): Type {
     revealing ??= { active: new Set(), depth: 0 };
     if (revealing.depth >= LIMITS.maxCallDepth) throw new ExecutionLimitError('operations');
     this.runtime.spend();

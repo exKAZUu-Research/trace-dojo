@@ -155,14 +155,15 @@ function sortCachedPairs(ctx: NativeContext, pairs: [Value, number][], keyType: 
   let index = 0;
   while (
     index < 3 &&
-    !(sizeOf(pairType(names[index])) < sizeOf(pairType(names[index + 1])) && pairs.length < 2 ** (8 << index))
+    !(pairs.length < 2 ** (8 << index) && sizeOf(pairType(names[index]), ctx) < sizeOf(pairType(names[index + 1]), ctx))
   ) {
     index++;
   }
+  const comparisonType = ctx.interp.revealType(keyType);
   const isLess = (a: Value, b: Value): boolean => {
     const [keyA, indexA] = a as [Value, number];
     const [keyB, indexB] = b as [Value, number];
-    const order = comparePartialValues(keyType, keyA, keyB);
+    const order = comparePartialValues(comparisonType, keyA, keyB);
     return order === 0 ? indexA < indexB : (order ?? 0) < 0;
   };
   unstableSort(pairs, charged(ctx, isLess), sortElement(ctx, pairType(names[index])), () => ordViolation(ctx));

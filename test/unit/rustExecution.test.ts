@@ -1206,6 +1206,23 @@ fn main() {
   });
 });
 
+test('cached-key sorting uses the layout and order of an opaque trait key', () => {
+  const program = rustMain(
+    'run(&Source);',
+    `trait Key { fn key(&self, value: i32) -> impl Ord; }
+    struct Source;
+    impl Key for Source { fn key(&self, value: i32) -> impl Ord { -value } }
+    fn run<T: Key>(source: &T) {
+        let mut values = vec![2, 1, 3];
+        let mut tuples = values.clone();
+        values.sort_by_cached_key(|value| source.key(*value));
+        tuples.sort_by_cached_key(|value| (source.key(*value), 0u8));
+        println!("{:?} {:?}", values, tuples);
+    }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '[3, 2, 1] [3, 2, 1]\n' });
+});
+
 test('evaluates computed tuple and enum constants for pattern coverage', () => {
   const program = `#[derive(PartialEq, Eq)]
 enum Flag { Set(bool), Clear }
