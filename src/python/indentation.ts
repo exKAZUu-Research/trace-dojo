@@ -103,8 +103,7 @@ export interface LogicalLine {
   opensBlock: boolean;
   /** Whether the line has a colon outside brackets and strings. */
   hasColon: boolean;
-  /** A clause keyword such as `else` that follows no header it may continue. */
-  misplacedClause?: string;
+  misplacedClause?: SourceDiagnostic;
   /** Whether the line is a decorator, which the next line must follow at the same indentation. */
   isDecorator: boolean;
 }
@@ -116,7 +115,6 @@ export interface LogicalLine {
 export function logicalLines(source: string): { lines: LogicalLine[]; limitError?: SourceDiagnostic } {
   const lines: LogicalLine[] = [];
   const scanner = new Scanner(source);
-  /** The first word of the last line at each indentation column that is still open. */
   const previous = new Map<number, string>();
   while (!scanner.done) {
     const offset = scanner.offset;
@@ -131,11 +129,9 @@ export function logicalLines(source: string): { lines: LogicalLine[]; limitError
     try {
       const keyword = scanner.peekWord();
       const { lastToken, ...tokens } = scanner.readLogicalLine();
-      for (const column of previous.keys()) if (column > indent.column) previous.delete(column);
-      const misplacedClause = misplacedClauseKeyword(keyword, previous.get(indent.column));
+      const misplacedClause = recordClauseHeader(previous, indent.column, keyword, row);
       const opensBlock = lastToken === ':' && BLOCK_KEYWORDS.has(keyword) && !misplacedClause;
       lines.push({ row, offset, start, indent, opensBlock, isDecorator: ch === '@', misplacedClause, ...tokens });
-      previous.set(indent.column, keyword);
     } catch (error) {
       if (!(error instanceof NestingLimitError)) throw error;
       lines.push({
@@ -156,16 +152,32 @@ export function logicalLines(source: string): { lines: LogicalLine[]; limitError
 }
 
 /** The headers a clause such as `else` continues, which must come before it at its indentation. */
-const CLAUSE_HEADERS: Record<string, readonly string[]> = {
-  elif: ['if', 'elif'],
-  else: ['if', 'elif', 'for', 'while', 'try', 'except', 'async'],
-  except: ['try', 'except'],
-  finally: ['try', 'except', 'else'],
-};
+const CLAUSE_HEADERS = new Map<string, readonly string[]>([
+  ['elif', ['if', 'elif']],
+  ['else', ['if', 'elif', 'for', 'while', 'try', 'except', 'async']],
+  ['except', ['try', 'except']],
+  ['finally', ['try', 'except', 'try-else']],
+]);
 
-function misplacedClauseKeyword(keyword: string, previous: string | undefined): string | undefined {
-  const headers = CLAUSE_HEADERS[keyword];
-  return headers && !headers.includes(previous ?? '') ? keyword : undefined;
+function recordClauseHeader(
+  previous: Map<number, string>,
+  column: number,
+  keyword: string,
+  row: number
+): SourceDiagnostic | undefined {
+  const header = previous.get(column);
+  const eligible = CLAUSE_HEADERS.get(keyword);
+  let misplaced: SourceDiagnostic | undefined;
+  if (eligible && !eligible.includes(header ?? '')) {
+    const hasHeader = [...previous.values()].some((candidate) => eligible.includes(candidate));
+    misplaced = {
+      row,
+      message: hasHeader ? clauseIndentationMessage(keyword) : `${keyword} に対応する文がありません。`,
+    };
+  }
+  for (const depth of previous.keys()) if (depth > column) previous.delete(depth);
+  previous.set(column, keyword === 'else' && header === 'except' ? 'try-else' : keyword);
+  return misplaced;
 }
 
 /** The keywords that begin the headers of compound statements and their clauses. */
