@@ -499,8 +499,15 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       for (const declaration of file.declarations) this.declareTopLevel(declaration, fileScope, context, packageScope);
     }
     this.membersDeclared = true;
-    for (const check of this.pendingAnnotationChecks.splice(0)) check();
     return classOrder;
+  }
+
+  protected validatePendingAnnotations(): void {
+    for (const check of this.pendingAnnotationChecks.splice(0)) check();
+  }
+
+  protected validateAnnotations(scope: Scope, modifiers: Modifiers, site: AnnotationSite): void {
+    this.checkAnnotationAfterHeaders(scope, modifiers.annotations, site);
   }
 
   private checkAnnotationAfterHeaders(scope: Scope, annotations: Annotation[], site: AnnotationSite): void {

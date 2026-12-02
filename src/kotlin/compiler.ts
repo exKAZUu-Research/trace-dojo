@@ -161,16 +161,17 @@ export class Compiler extends SuspendCompiler {
     const classOrder = this.declareHeaders(prepared);
     this.checkAtomicRows();
     for (const { file, context } of prepared) {
+      this.file = context;
+      this.resolveImports(file, context);
+    }
+    this.validatePendingAnnotations();
+    for (const { file, context } of prepared) {
       if (context.isLibrary) continue;
       this.file = context;
       const fileScope = new Scope(undefined, undefined);
       this.checkAnnotations(fileScope, file.annotations, annotationSite(['FILE'], ['file']));
       for (const { annotation, target } of file.looseAnnotations)
         this.checkAnnotations(fileScope, [annotation], annotationSite([target]));
-    }
-    for (const { file, context } of prepared) {
-      this.file = context;
-      this.resolveImports(file, context);
     }
     this.linkClasses(classOrder);
     afterHeaders();

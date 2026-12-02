@@ -131,12 +131,6 @@ export abstract class CompilerCore {
     if (unavailableName) this.unavailable(row, unavailableName);
   }
 
-  /** Checks the annotations of a declaration written at `site`, as kotlinc does. */
-  protected validateAnnotations(scope: Scope, modifiers: Modifiers, site: AnnotationSite): void {
-    if (this.file.isLibrary) return;
-    this.checkAnnotations(scope, modifiers.annotations, site);
-  }
-
   protected abstract checkAnnotations(scope: Scope, annotations: Annotation[], site: AnnotationSite): void;
 
   /** The opt-in markers among annotations: annotation classes that `@RequiresOptIn` marks with an error level. */

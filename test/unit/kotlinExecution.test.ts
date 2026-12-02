@@ -6366,6 +6366,18 @@ fun main() { println("ran") }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test('validates annotations once referenced signatures and constants are available', () => {
+  const source = `@Mark(TITLE)
+class Example @Mark("constructor") constructor(@Mark(TITLE) val value: Int) {
+    @Mark(TITLE)
+    fun read() = value
+}
+annotation class Mark(val text: String)
+const val TITLE = "label"
+fun main() { println(Example(42).read()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+});
+
 test('validates enum-entry annotations against constructors declared later', () => {
   const source = `enum class Color {
     @Label("red") RED,
