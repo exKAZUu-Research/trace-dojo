@@ -33,10 +33,10 @@ const LIBRARY_CONCEPTS: Record<string, (compiler: Compiler, args: Type[], row: n
   unsigned_integral: (_, [a]) => a.kind === 'int' && !a.enumeration && (!isSigned(a) || a.name === 'bool'),
   floating_point: (_, [a]) => a.kind === 'float',
   equality_comparable: (compiler, [a], row) =>
-    compiles(compiler, () => compiler.binary('==', value(a, row), value(a, row), row)),
+    compiles(compiler, () => compiler.binary('==', constValue(a, row), constValue(a, row), row)),
   totally_ordered: (compiler, [a], row) =>
     ['<', '>', '<=', '>=', '=='].every((operator) =>
-      compiles(compiler, () => compiler.binary(operator, value(a, row), value(a, row), row))
+      compiles(compiler, () => compiler.binary(operator, constValue(a, row), constValue(a, row), row))
     ),
   default_initializable: (compiler, [a], row) =>
     compiles(compiler, () => compiler.valueInitialized(unqualified(a), row)),
@@ -67,6 +67,10 @@ function isPubliclyDerived(a: Type, b: Type): boolean {
     from.cls.isDerivedFrom(to.cls) &&
     isBaseAccessible(from.cls, to.cls, undefined)
   );
+}
+
+function constValue(type: Type, row: number): Expr {
+  return value(withConst(nonReference(type)), row);
 }
 
 function value(type: Type, row: number): Expr {
