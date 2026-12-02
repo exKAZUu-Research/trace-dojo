@@ -11750,6 +11750,26 @@ test('write macros check mutability through nested writer references', () => {
   }
 });
 
+test('write macros accept a Formatter through nested mutable references', () => {
+  const program = rustMain(
+    'println!("{}", Example);',
+    `use std::fmt;
+     struct Example;
+     impl fmt::Display for Example {
+         fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+             let mut inner = out;
+             let destination = &mut inner;
+             write!(destination, "ok")
+         }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+  expect(executeProgram('rust', program.replace('= &mut inner', '= &inner'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('&mut') })],
+  });
+});
+
 test('write to a byte vector keeps the written prefix when formatting panics', () => {
   const program = rustMain(
     'let mut report = Report(Vec::new()); let _ = write!(report.0, "prefix {}", Fail);',
@@ -11907,6 +11927,27 @@ test('a panicking unjoined thread result stops the program before unwinding its 
     kind: 'executed',
     stdout: 'caller drop\n',
     uncaughtException: expect.stringContaining('result destructor'),
+  });
+});
+
+test('completed thread results unwind their own fields before aborting an unwinding caller', () => {
+  const program = rustMain(
+    `std::thread::scope(|scope| {
+         let _handle = scope.spawn(|| Bomb(Field));
+         std::thread::yield_now();
+         panic!("parent panic");
+     });`,
+    `struct Field;
+     impl Drop for Field { fn drop(&mut self) { println!("field"); } }
+     struct Bomb(Field);
+     impl Drop for Bomb { fn drop(&mut self) { panic!("result destructor"); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'field\n',
+    uncaughtException: expect.stringMatching(
+      /parent panic[\s\S]*result destructor[\s\S]*thread result panicked on drop/
+    ),
   });
 });
 

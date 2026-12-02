@@ -348,14 +348,18 @@ export class Dropper {
   }
 
   private dropThreadResult(result: Value, type: Type): void {
+    const runtime = this.runtime();
+    const parent = runtime.unwinding;
+    runtime.unwinding = undefined;
     try {
       this.drop(result, type);
     } catch (error) {
       if (!isProgramPanic(error)) throw error;
-      const runtime = this.runtime();
-      const abort = new ThreadResultAbort(error, runtime.scheduler?.running.at(-1) ?? 1);
+      const abort = new ThreadResultAbort(error, runtime.scheduler?.running.at(-1) ?? 1, parent);
       runtime.noteLeaving(abort);
       throw abort;
+    } finally {
+      runtime.unwinding = parent;
     }
   }
 

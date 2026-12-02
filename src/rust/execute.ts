@@ -112,7 +112,9 @@ panic in a destructor during cleanup
 thread caused non-unwinding panic. aborting.`;
   }
   if (error instanceof ThreadResultAbort) {
-    return `${describePanic(error.panic, notesBacktrace, error.thread)}\nfatal runtime error: thread result panicked on drop, aborting`;
+    const parent = error.parent ? `${describePanic(error.parent, notesBacktrace, error.thread)}\n\n` : '';
+    const panic = describePanic(error.panic, notesBacktrace && !error.parent, error.thread);
+    return `${parent}${panic}\nfatal runtime error: thread result panicked on drop, aborting`;
   }
   if (error instanceof ProcessExit) return undefined;
   if (error instanceof UnsupportedAtRun) compileError(error.span, error.message);

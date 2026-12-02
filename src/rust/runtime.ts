@@ -226,7 +226,8 @@ export class DoublePanic extends ProcessExit {
 export class ThreadResultAbort extends ProcessExit {
   constructor(
     readonly panic: RustPanic,
-    readonly thread: number
+    readonly thread: number,
+    readonly parent?: RustPanic
   ) {
     super(134);
   }
