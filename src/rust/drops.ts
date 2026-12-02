@@ -289,6 +289,12 @@ export class Dropper {
     if (this.needsDrop(type)) this.dropParts(elements, () => type);
   }
 
+  truncateElements(elements: Value[], length: number, type: Type): void {
+    if (length >= elements.length) return;
+    if (this.needsDrop(type)) this.dropParts(elements.splice(length), () => type);
+    else elements.length = length;
+  }
+
   private dropParts(parts: Value[], typeAt: (index: number) => Type): void {
     this.runtime().withRoots(parts, () => {
       dropEach(parts.entries(), ([index, part]) => {

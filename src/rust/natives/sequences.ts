@@ -499,6 +499,10 @@ function dropRemoved(ctx: NativeContext, removed: Value[]): void {
   ctx.interp.dropper.dropElements(removed, elemType(ctx));
 }
 
+function truncateElements(ctx: NativeContext, items: Value[], length: number): void {
+  ctx.interp.dropper.truncateElements(items, length, elemType(ctx));
+}
+
 const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
   new: () => [],
   from_iter: ([iter], ctx) => collectVec(ctx, deref(iter) as IterValue, ctx.typeArgs[1], elemType(ctx)),
@@ -541,13 +545,11 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
     return items.pop();
   },
   truncate: ([self, len], ctx) => {
-    const items = vec(self);
-    const length = Number(len as bigint);
-    if (length < items.length) dropRemoved(ctx, items.splice(length));
+    truncateElements(ctx, vec(self), Number(len as bigint));
     return UNIT_VALUE;
   },
   clear: ([self], ctx) => {
-    dropRemoved(ctx, vec(self).splice(0));
+    truncateElements(ctx, vec(self), 0);
     return UNIT_VALUE;
   },
   extend: ([self, iter], ctx) => {
@@ -641,7 +643,7 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
 
 function resizeVec(ctx: NativeContext, items: Value[], newLen: bigint, create: (last: boolean) => Value): Value {
   const additional = newLen - BigInt(items.length);
-  if (additional < 0n) dropRemoved(ctx, items.splice(Number(newLen)));
+  if (additional < 0n) truncateElements(ctx, items, Number(newLen));
   else if (additional > 0n) {
     const length = items.length + allocVecElements(ctx, items.length, additional, sizeOf(elemType(ctx), ctx));
     while (items.length < length) {
@@ -753,7 +755,7 @@ function retainDeque(ctx: NativeContext, items: Value[], keep: (item: ElementPla
   for (let read = 0; read < items.length; read++) {
     if (keep(new ElementPlace(items, read))) swapOwnedElements(items, retained++, read);
   }
-  dropRemoved(ctx, items.splice(retained));
+  truncateElements(ctx, items, retained);
   return UNIT_VALUE;
 }
 
