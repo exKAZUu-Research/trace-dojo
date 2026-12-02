@@ -33,10 +33,7 @@ fun File.readLines(): List<String> {
     return lines
 }
 
-// Not inline, as the stdlib's is not, so that its lambda cannot return from the caller.
-fun File.forEachLine(action: (line: String) -> Unit) {
-    for (line in readLines()) action(line)
-}
+fun File.forEachLine(action: (line: String) -> Unit) = bufferedReader().forEachLine(action)
 
 inline fun <T> File.useLines(block: (Sequence<String>) -> T): T = bufferedReader().useLines(block)
 

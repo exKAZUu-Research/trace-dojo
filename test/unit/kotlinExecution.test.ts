@@ -6845,15 +6845,20 @@ fun main() {
   });
 });
 
-test('consumes only requested lines when opening a virtual file with useLines', () => {
+test('consumes only requested lines from a virtual file', () => {
   const source = String.raw`import java.io.File
 
 fun main() {
     val file = File("input.txt")
     file.writeText("first\n" + "line\n".repeat(150000))
     println(file.useLines { it.first() })
+    try {
+        file.forEachLine { error(it) }
+    } catch (error: IllegalStateException) {
+        println(error.message)
+    }
 }`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'first\n' });
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'first\nfirst\n' });
 });
 
 test('rejects reads after a buffered reader is closed by use', () => {
