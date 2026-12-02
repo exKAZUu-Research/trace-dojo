@@ -12091,6 +12091,23 @@ type G = fn(Callback<&'static i32>) -> Box<dyn Label>;`
   }
 });
 
+test('return lifetime elision treats repeated borrows in one parameter as one named lifetime', () => {
+  const statements = 'let a = 3; let b = 5; println!("{} {}", first(("hello", "world")), choose((&a, &b), true));';
+  const items = `fn first<'a>(p: (&'a str, &'a str)) -> &str { p.0 }
+fn choose<'a>(p: (&'a i32, &'a i32), second: bool) -> &i32 { if second { p.1 } else { p.0 } }`;
+  expect(executeProgram('rust', rustMain(statements, items))).toMatchObject({ kind: 'executed', stdout: 'hello 5\n' });
+  for (const signature of [
+    "fn distinct<'a, 'b>(p: (&'a i32, &'b i32)) -> &i32 { p.0 }",
+    'fn anonymous(p: (&i32, &i32)) -> &i32 { p.0 }',
+    "fn separate<'a>(a: &'a i32, b: &'a i32) -> &i32 { a }",
+  ]) {
+    expect(executeProgram('rust', rustMain('', signature))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+    });
+  }
+});
+
 test('alias lifetime arity is checked on struct expressions and associated calls', () => {
   const program = rustMain(
     '    println!("{}", Alias::make().n + Alias { n: 2 }.n);\n    let _ = EventAlias::Done { n: 1 };\n    let _ = events::Record { n: 4 };',

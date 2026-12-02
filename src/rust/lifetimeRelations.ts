@@ -146,9 +146,10 @@ function inputRegions(inputs: SignatureRegions['inputs'], anonymous: () => strin
     names.set(type, ofType);
     return ofType[index];
   };
-  return inputs.flatMap(({ layout, type, name, span }) =>
-    namedRegions(layout, type, written).map((named) => ({ ...named, param: { name, span } }))
-  );
+  return inputs.flatMap(({ layout, type, name, span }) => {
+    const param = { name, span };
+    return namedRegions(layout, type, written).map((named) => ({ ...named, param }));
+  });
 }
 
 /**
@@ -237,8 +238,9 @@ function hiddenItemRegions({ layout, bounds }: HiddenPart, elided: () => string)
 
 /** The lifetime a return type leaves out: that of `&self`, or else of the only lifetime in the parameters. */
 function returnElision(signature: SignatureRegions, inputs: NamedRegion[]): string | undefined {
-  if (signature.refSelf) return inputs[0]?.name;
-  return inputs.length === 1 ? inputs[0].name : undefined;
+  const first = inputs[0];
+  if (!first || signature.refSelf) return first?.name;
+  return inputs.every(({ name, param }) => name === first.name && param === first.param) ? first.name : undefined;
 }
 
 /** `anonymous` names the left-out lifetime of a reference type, or the one at an index of an ADT type's lifetimes. */
