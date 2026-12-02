@@ -65,6 +65,42 @@ fun main() {
   }
 });
 
+test('runs Kotlin sequence predicates and extrema selectors while pulling elements', () => {
+  const source = `fun main() {
+    val source = sequenceOf(1, 2).onEach { print("s$it ") }
+    val key: (Int) -> Int = { print("k$it "); it }
+    println(source.partition { print("p$it "); it % 2 == 0 })
+    println(source.maxBy(key))
+    println(source.minBy(key))
+    println(source.maxByOrNull(key))
+    println(source.minByOrNull(key))
+    println(sequenceOf(3).maxBy(key))
+    println(emptySequence<Int>().minByOrNull(key))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 's1 p1 s2 p2 ([2], [1])\ns1 k1 s2 k2 2\ns1 k1 s2 k2 1\ns1 k1 s2 k2 2\ns1 k1 s2 k2 1\n3\nnull\n',
+  });
+});
+
+test('defers both Kotlin sequence zip overloads until next', () => {
+  const source = `fun main() {
+    val first = sequenceOf(1).onEach { print("a$it ") }
+    val second = sequenceOf(2).onEach { print("b$it ") }
+    val combined = first.zip(second) { a, b -> print("transform "); a + b }.iterator()
+    println(combined.hasNext())
+    println(combined.next())
+    println(combined.hasNext())
+    val pairs = first.zip(second).iterator()
+    println(pairs.hasNext())
+    println(pairs.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\na1 b2 transform 3\nfalse\ntrue\na1 b2 (1, 2)\n',
+  });
+});
+
 test('keeps a filtered sequence turtle until the iterator hands it out', () => {
   const source = `fun main() {
     val it = sequence { yield(Turtle(0, 1)) }.filter { true }.iterator()

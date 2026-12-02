@@ -272,7 +272,10 @@ infix fun <T, R> Sequence<T>.zip(other: Sequence<R>): Sequence<Pair<T, R>> = zip
 fun <T, R, V> Sequence<T>.zip(other: Sequence<R>, transform: (a: T, b: R) -> V): Sequence<V> = Sequence {
     val first = iterator()
     val second = other.iterator()
-    StepIterator<V> { step -> if (first.hasNext() && second.hasNext()) step.emit(transform(first.next(), second.next())) else step.finish() }
+    object : Iterator<V> {
+        override fun hasNext(): Boolean = first.hasNext() && second.hasNext()
+        override fun next(): V = transform(first.next(), second.next())
+    }
 }
 
 fun <T> Sequence<T>.zipWithNext(): Sequence<Pair<T, T>> = zipWithNext { a, b -> a to b }
@@ -614,15 +617,15 @@ fun <T : Comparable<T>> Sequence<T>.maxOrNull(): T? = toList().maxOrNull()
 
 fun <T : Comparable<T>> Sequence<T>.minOrNull(): T? = toList().minOrNull()
 
-inline fun <T, R : Comparable<R>> Sequence<T>.maxBy(selector: (T) -> R): T = toList().maxBy(selector)
+inline fun <T, R : Comparable<R>> Sequence<T>.maxBy(selector: (T) -> R): T = asIterable().maxBy(selector)
 
-inline fun <T, R : Comparable<R>> Sequence<T>.minBy(selector: (T) -> R): T = toList().minBy(selector)
+inline fun <T, R : Comparable<R>> Sequence<T>.minBy(selector: (T) -> R): T = asIterable().minBy(selector)
 
-inline fun <T, R : Comparable<R>> Sequence<T>.maxByOrNull(selector: (T) -> R): T? = toList().maxByOrNull(selector)
+inline fun <T, R : Comparable<R>> Sequence<T>.maxByOrNull(selector: (T) -> R): T? = asIterable().maxByOrNull(selector)
 
-inline fun <T, R : Comparable<R>> Sequence<T>.minByOrNull(selector: (T) -> R): T? = toList().minByOrNull(selector)
+inline fun <T, R : Comparable<R>> Sequence<T>.minByOrNull(selector: (T) -> R): T? = asIterable().minByOrNull(selector)
 
-inline fun <T> Sequence<T>.partition(predicate: (T) -> Boolean): Pair<List<T>, List<T>> = toList().partition(predicate)
+inline fun <T> Sequence<T>.partition(predicate: (T) -> Boolean): Pair<List<T>, List<T>> = asIterable().partition(predicate)
 
 fun <T> Sequence<T>.joinToString(separator: CharSequence = ", ", prefix: CharSequence = "", postfix: CharSequence = "", limit: Int = -1, truncated: CharSequence = "...", transform: ((T) -> CharSequence)? = null): String =
     asIterable().joinToString(separator, prefix, postfix, limit, truncated, transform)
