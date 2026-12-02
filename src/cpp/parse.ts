@@ -21,7 +21,7 @@ const MISSING_TOKEN_NAMES: Record<string, string> = {
 
 /** Parses a translation unit, throwing a `CompileError` for invalid syntax or syntax the interpreter leaves out. */
 export function parseCpp(written: string): Syntax {
-  const source = withTemplateGuides(preprocessCpp(written));
+  const source = withTypenameConversions(withTemplateGuides(preprocessCpp(written)));
   return parseSource(
     parser,
     source,
@@ -52,6 +52,44 @@ function withTemplateGuides(source: string): string {
   return source.replaceAll(NON_TEMPLATE_GUIDE, (line: string, indent: string, guide: string, _name, at: number) =>
     literalRows.has(source.slice(0, at).split('\n').length - 1) ? line : `${indent}template <> ${guide}`
   );
+}
+
+/**
+ * A conversion to a type a typename-specifier names (`typename T::value_type(5)`, `typename T::value_type{}`), which
+ * the grammar cannot parse, with the keyword blanked out: the compiler reads `T::value_type(...)` as the same type.
+ */
+function withTypenameConversions(source: string): string {
+  if (!/\btypename\b/.test(source)) return source;
+  const tree = parser.parse(source);
+  if (!tree?.rootNode.hasError) return source;
+  const tokens = tree.rootNode.descendantsOfType(['comment', 'raw_string_literal', 'string_literal', 'char_literal']);
+  const insideToken = (at: number): boolean =>
+    tokens.some((node) => node && at >= node.startIndex && at < node.endIndex);
+  return source.replaceAll(/\btypename\b/g, (keyword: string, at: number) =>
+    !insideToken(at) && isFollowedByConversion(source, at + keyword.length) ? ' '.repeat(keyword.length) : keyword
+  );
+}
+
+/** Whether a qualified name (`T::value_type`, `std::iterator_traits<It>::iterator_category`) and `(` or `{` follow. */
+function isFollowedByConversion(source: string, start: number): boolean {
+  const name = /^\s*(?:::)?\s*[A-Za-z_]\w*/.exec(source.slice(start));
+  if (!name) return false;
+  let at = start + name[0].length;
+  for (;;) {
+    if (source[at] === '<') {
+      let depth = 0;
+      for (; at < source.length; at++) {
+        if (source[at] === '<') depth++;
+        else if (source[at] === '>' && --depth === 0) break;
+        else if (';{}'.includes(source[at] as string)) return false;
+      }
+      at++;
+    }
+    const next = /^\s*::\s*(?:template\s+)?[A-Za-z_]\w*/.exec(source.slice(at));
+    if (!next) break;
+    at += next[0].length;
+  }
+  return /^\s*[({]/.test(source.slice(at));
 }
 
 /** The rows that start inside a comment or a string literal, whose text no rewrite may change. */
