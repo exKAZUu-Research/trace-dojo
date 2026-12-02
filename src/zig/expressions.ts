@@ -744,7 +744,16 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   protected fieldAddressType(base: TExpr, child: Type, alignment?: number, offset?: number): PointerType {
     const source = this.placePointerType(base);
-    if (offset === undefined) return projectedPointerType(source, 'one', child, 0n, { alignment, allowZero: false });
+    if (offset === undefined) {
+      // A field is aligned no better than the pointer it is reached through.
+      const capped =
+        source.alignment === undefined ? alignment : Math.min(source.alignment, alignment ?? alignOf(child));
+      const natural = alignment === undefined && capped !== undefined && capped >= alignOf(child);
+      return projectedPointerType(source, 'one', child, 0n, {
+        alignment: natural ? undefined : capped,
+        allowZero: false,
+      });
+    }
     const aligned =
       source.alignment === undefined ? withPointerAttributes(source, { alignment: alignOf(base.type) }) : source;
     const projected = projectedPointerType(aligned, 'one', child, BigInt(offset));
