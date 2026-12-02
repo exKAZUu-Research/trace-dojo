@@ -10440,6 +10440,18 @@ test('configuration attributes require parentheses and cfg macro calls accept ot
   }
 });
 
+test('location macros accept ordinary comments and reject argument tokens', () => {
+  const program = rustMain(`println!("{} {} {} {}", line!(/* line */) > 0, column![/* column */] > 0,
+    file! { /* file */ }, module_path!(/* module */));`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true true src/main.rs main\n' });
+  for (const call of ['line!(1)', 'column!(,)', 'file!(other)', 'module_path!(extra)', 'line!(/** docs */)']) {
+    expect(executeProgram('rust', rustMain(`let _ = ${call};`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('には引数を指定できません') })],
+    });
+  }
+});
+
 test.each(['cfg[all()]', 'cfg_attr{all(), inline}'])('locates the written %s inside a macro expansion', (attribute) => {
   const source = `macro_rules! make { () => {
     #[cfg_attr(all(),
@@ -11612,6 +11624,31 @@ impl Drop for Reset<'_> {
     kind: 'executed',
     stdout: 'drop 1\ncell 2\ndrop 1\ncell 1\n',
   });
+});
+
+test('option callbacks finish dropping their captures before insertion or removal', () => {
+  const program = rustMain(
+    `for initial in [None, Some(7)] {
+        let slot = Arc::new(Mutex::new(initial));
+        let shared = slot.clone();
+        let worker = std::thread::spawn(move || {
+            let mut value = shared.lock().unwrap();
+            let probe = Probe;
+            if value.is_some() {
+                value.take_if(move |_| { let _keep = &probe; true });
+            } else {
+                value.get_or_insert_with(move || { let _keep = &probe; 7 });
+            }
+        });
+        println!("{}", worker.join().is_err());
+        slot.clear_poison();
+        println!("{:?}", *slot.lock().unwrap());
+    }`,
+    `use std::sync::{Arc, Mutex};
+struct Probe;
+impl Drop for Probe { fn drop(&mut self) { panic!("capture"); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\nNone\ntrue\nSome(7)\n' });
 });
 
 test('a folding iterator drops its accumulator once when fetching or folding panics', () => {

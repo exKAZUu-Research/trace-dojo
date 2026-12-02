@@ -2,6 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError } from '../interpreter/diagnostics';
 import type { Block, Condition, Expr, FormatArgs, Item, MacroCall, MatchArm, Pattern, Span, TypeAst } from './ast';
+import { isDocComment } from './convertAttributes';
 import { MacroScopeConverter } from './convertMacroScope';
 import { isComment, syntaxError, unavailable } from './convertSyntax';
 import { parseFormatString } from './formatString';
@@ -191,18 +192,11 @@ export abstract class MacroConverter extends MacroScopeConverter {
         if (!tree) syntaxError(span, 'matches! の引数が足りません。');
         return this.matchesExpr(tree, span);
       }
-      case 'line': {
-        return { kind: 'int', value: BigInt(span.row + 1), suffix: 'u32', span };
-      }
-      case 'column': {
-        // In a macro's expansion, rustc gives the column of the outermost invocation, as `line!` its row.
-        return { kind: 'int', value: BigInt(this.expansionSite?.col ?? span.col), suffix: 'u32', span };
-      }
-      case 'file': {
-        return { kind: 'str', value: 'src/main.rs', span };
-      }
+      case 'line':
+      case 'column':
+      case 'file':
       case 'module_path': {
-        return { kind: 'str', value: ['main', ...this.modulePath].join('::'), span };
+        return this.locationMacro(name, tree, span);
       }
       case 'stringify': {
         return {
@@ -246,6 +240,16 @@ export abstract class MacroConverter extends MacroScopeConverter {
         return undefined;
       }
     }
+  }
+
+  private locationMacro(name: 'line' | 'column' | 'file' | 'module_path', tree: Node | undefined, span: Span): Expr {
+    if (tree?.children.slice(1, -1).some((arg) => !isComment(arg) || isDocComment(arg))) {
+      syntaxError(span, `${name}! には引数を指定できません。`);
+    }
+    if (name === 'file') return { kind: 'str', value: 'src/main.rs', span };
+    if (name === 'module_path') return { kind: 'str', value: ['main', ...this.modulePath].join('::'), span };
+    const location = name === 'line' ? span.row + 1 : (this.expansionSite?.col ?? span.col);
+    return { kind: 'int', value: BigInt(location), suffix: 'u32', span };
   }
 
   /** The message `compile_error!` reports: a string, a raw string, or what `concat!(..)` makes of its arguments. */

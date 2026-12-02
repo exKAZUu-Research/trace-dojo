@@ -3,11 +3,24 @@ import { DEFAULT_SPEC } from '../fmt';
 import { described, fieldsPart, optionPart } from '../iterDebug';
 import { cloneValue, copyRepresentation } from '../ops';
 import { MOVED, writtenText } from '../runtime';
-import type { Type } from '../types';
+import { BOOL, type Type } from '../types';
 import { ElementPlace, type EnumValue, type IterValue, textOf, type Value } from '../values';
 import { defaultValue } from './core';
 import { arrayIter, ownedIter } from './iterators';
-import { call, define, deref, err, type NativeContext, none, ok, panic, placeOf, some } from './support';
+import {
+  call,
+  callOwnedCallback,
+  define,
+  deref,
+  err,
+  type NativeContext,
+  none,
+  ok,
+  panic,
+  placeOf,
+  some,
+  takeNativeArg,
+} from './support';
 
 function opt(value: Value): EnumValue {
   return deref(value) as EnumValue;
@@ -105,10 +118,13 @@ const optionNatives: Record<string, (args: Value[], ctx: NativeContext) => Value
     place.set(none(ctx));
     return value;
   },
-  take_if: ([self, predicate], ctx) => {
-    const current = opt(self);
-    if (current.variant !== 1 || !deref(call(ctx, predicate, [new ElementPlace(current.fields, 0)]))) return none(ctx);
-    return optionNatives.take([self], ctx);
+  take_if: (args, ctx) => {
+    const current = opt(args[0]);
+    if (current.variant !== 1) return discarding(ctx, [1], none(ctx));
+    const predicate = takeNativeArg(args, 1);
+    const field = new ElementPlace(current.fields, 0);
+    const take = callOwnedCallback(ctx, predicate, ctx.typeArgs[1], [field], BOOL);
+    return deref(take) ? optionNatives.take(args, ctx) : none(ctx);
   },
   replace: ([self, value], ctx) => {
     const place = placeOf(self);
@@ -130,9 +146,14 @@ const optionNatives: Record<string, (args: Value[], ctx: NativeContext) => Value
     else ctx.discardedArgs = [1];
     return new ElementPlace((place.get() as EnumValue).fields, 0);
   },
-  get_or_insert_with: ([self, f], ctx) => {
-    const place = placeOf(self);
-    if (!isSome(place.get())) place.set(some(ctx, call(ctx, f, [])));
+  get_or_insert_with: (args, ctx) => {
+    const place = placeOf(args[0]);
+    if (isSome(place.get())) ctx.discardedArgs = [1];
+    else {
+      const [type, callbackType] = ctx.typeArgs;
+      const value = callOwnedCallback(ctx, takeNativeArg(args, 1), callbackType, [], type);
+      place.set(some(ctx, value));
+    }
     return new ElementPlace((place.get() as EnumValue).fields, 0);
   },
   as_ref: ([self], ctx) => (isSome(self) ? some(ctx, opt(self).fields[0]) : none(ctx)),
