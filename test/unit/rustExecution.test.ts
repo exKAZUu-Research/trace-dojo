@@ -9854,6 +9854,26 @@ test('while conditions require labels for jumps that leave the condition', () =>
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '6 2\n' });
 });
 
+test('continuing from a while condition releases its temporary borrow before the next attempt', () => {
+  for (const pattern of ['', 'let Some(_) = Some(()) && ']) {
+    const program = rustMain(
+      `let cell = RefCell::new(0);
+      let mut attempts = 0;
+      'retry: while ${pattern}*cell.borrow() == {
+          attempts += 1;
+          if attempts == 1 { continue 'retry; }
+          0
+      } {
+          *cell.borrow_mut() = 1;
+          break;
+      }
+      println!("{} {attempts}", cell.into_inner());`,
+      'use std::cell::RefCell;'
+    );
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 2\n' });
+  }
+});
+
 test('comments spelled like macro fragment markers keep their ordinary Rust meaning', () => {
   const program = rustMain(
     'let n = (/*ty*/ 1); let p = /*path*/ Point { x: n }; println!("{} {}", p.x, stringify!((/*expr*/ 2)));',

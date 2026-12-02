@@ -207,37 +207,38 @@ function compileCondition(c: Compiler, cond: Condition): ConditionalEval {
   if (cond.kind === 'expr') {
     const value = c.value(cond.expr);
     return (frame, onMatch) => {
-      const mark = frame.runtime.liveGuards.length;
-      const result = value(frame);
-      // A condition's temporaries (a `RefCell`'s guard) go before its branch runs.
-      frame.runtime.releaseGuards(frame, mark);
+      const result = inConditionScope(frame, () => value(frame));
       return result ? onMatch() : NO_MATCH;
     };
   }
   const input = compilePatternInput(c, cond.value, [cond.pattern]);
   const matcher = c.compileMatcher(cond.pattern);
   const takeAll = takesWhole(c, cond.value, cond.pattern);
-  return (frame, onMatch) => {
-    const mark = frame.runtime.liveGuards.length;
-    let kept: Value;
-    // Edition 2024 drops the scrutinee's temporaries when the matched branch ends, or before `else` runs.
-    try {
+  return (frame, onMatch) =>
+    inConditionScope(frame, () => {
       const { value, place } = input(frame);
-      const result = frame.runtime.withRoots([place], () => {
+      return frame.runtime.withRoots([place], () => {
         if (!matcher(frame, value, () => place)) return NO_MATCH;
         takeAll?.(frame);
         return onMatch();
       });
-      if (result !== NO_MATCH) kept = result;
-      return result;
-    } catch (error) {
-      frame.runtime.noteLeaving(error);
-      if (error instanceof ControlSignal) kept = error.value;
-      throw error;
-    } finally {
-      frame.runtime.withOutgoingRoot(kept, () => frame.runtime.releaseGuards(frame, mark, kept));
-    }
-  };
+    });
+}
+
+function inConditionScope(frame: Frame, evaluate: () => MatchResult): MatchResult {
+  const mark = frame.runtime.liveGuards.length;
+  let kept: Value;
+  try {
+    const result = evaluate();
+    if (result !== NO_MATCH) kept = result;
+    return result;
+  } catch (error) {
+    frame.runtime.noteLeaving(error);
+    if (error instanceof ControlSignal) kept = error.value;
+    throw error;
+  } finally {
+    frame.runtime.withOutgoingRoot(kept, () => frame.runtime.releaseGuards(frame, mark, kept));
+  }
 }
 
 function stepBinding(frame: Frame, row: number | undefined, answered: boolean): void {
