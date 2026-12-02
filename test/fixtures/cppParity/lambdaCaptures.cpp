@@ -27,6 +27,17 @@ struct Nested {
     return outer();
   }
 };
+class Summer : public Counter {
+  int bonus = 1;
+  friend int bonusOf(Summer& s);
+
+ public:
+  int addAll(const std::vector<int>& values) {
+    std::for_each(values.begin(), values.end(), [this](int x) { count += x + bonus; });
+    return [=] { return run() + base; }();
+  }
+};
+int bonusOf(Summer& s) { return [&] { return s.bonus; }(); }
 int main() {
   int a = 3, b = 4;
   auto add = [](int x, int y) { return x + y; };
@@ -81,4 +92,6 @@ int main() {
   bump();
   bump(4);
   std::cout << doubled() << doubled(5) << counted << "\n";
+  Summer summer;
+  std::cout << summer.addAll({1, 2, 3}) << " " << bonusOf(summer) << "\n";
 }

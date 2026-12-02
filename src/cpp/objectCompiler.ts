@@ -400,7 +400,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   }
 
   private get accessClass(): ClassInfo | undefined {
-    return this.usingLibraryAccess ? undefined : this.enclosingClass;
+    return this.usingLibraryAccess ? undefined : this.accessingClass;
   }
   // Values and conversions ------------------------------------------------------------------------------------------
 
@@ -627,7 +627,8 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     name: string,
     objectClass?: ClassInfo
   ): void {
-    if (isMemberAccessible(access, owner, naming, this.accessClass, objectClass, name)) return;
+    // A closure's members are its captures and call operator, which a program does not name by member lookup.
+    if (owner.isLambda || isMemberAccessible(access, owner, naming, this.accessClass, objectClass, name)) return;
     const asMember = accessAsMemberOf(access, owner, naming, name);
     if (this.isFriendOf(owner) || (asMember !== undefined && this.isFriendOf(naming))) return;
     const word = asMember === 'protected' ? 'protected' : 'private';
@@ -636,10 +637,10 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
 
   private isFriendOf(cls: ClassInfo): boolean {
     if (this.usingLibraryAccess) return false;
-    const fn = this.context.fn;
+    const fn = this.context.captures ? this.context.captures.enclosingFunction : this.context.fn;
     if (fn !== undefined && cls.friendFunctions.has(fn)) return true;
     if (fn?.templateScopes && !fn.owner && cls.friendTemplateNames.has(fn.name)) return true;
-    const here = this.enclosingClass;
+    const here = this.accessingClass;
     if (!here) return false;
     const befriends = (friend: ClassInfo): boolean =>
       cls.friendClasses.has(friend) ||

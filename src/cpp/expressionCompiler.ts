@@ -637,7 +637,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   /** The class a qualified name names its member in: the innermost class of its nested-name-specifier. */
   private namingClass(node: Syntax, owner: ClassInfo): ClassInfo {
     const scope = node.type === 'qualified_identifier' ? fieldOf(node, 'scope') : undefined;
-    if (!scope) return this.enclosingClass ?? owner;
+    if (!scope) return this.accessingClass ?? owner;
     const resolved = this.resolveScope(scope);
     let naming = resolved.kind === 'class' ? resolved.cls : undefined;
     // `Outer::Inner::member` names the member in `Inner`, a member type of `Outer`.

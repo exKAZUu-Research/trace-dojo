@@ -103,6 +103,8 @@ export interface CaptureLookup {
   readonly callOperatorIsConst: boolean;
   /** The class of the object `this` denotes in the lambda, which enclosing lambdas pass on from a member function. */
   readonly enclosingClass: ClassInfo | undefined;
+  /** The function the lambda is written in, whose friendships its body has. */
+  readonly enclosingFunction: FunctionInfo | undefined;
 }
 
 export class FunctionContext {

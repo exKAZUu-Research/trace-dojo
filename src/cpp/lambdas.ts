@@ -55,6 +55,10 @@ class LambdaCaptures implements CaptureLookup {
     readonly callOperatorIsConst: boolean
   ) {}
 
+  get enclosingFunction(): FunctionInfo | undefined {
+    return this.enclosing.captures ? this.enclosing.captures.enclosingFunction : this.enclosing.fn;
+  }
+
   /** Adds a capture the lambda names: `x`, `&x`, `x = e`, or `&x = e`. */
   addExplicit(name: string, type: Type, byReference: boolean, source: Syntax, row: number): void {
     if (this.explicit.has(name) || this.packs.has(name)) this.compiler.error(row, `${name} はすでに取り込んでいます。`);

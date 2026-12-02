@@ -114,6 +114,12 @@ export abstract class CompilerBase {
     return this.context.cls ?? this.memberClass;
   }
 
+  /** The class whose access the code compiled now has: a lambda's body has the access of the code around it. */
+  get accessingClass(): ClassInfo | undefined {
+    const cls = this.enclosingClass;
+    return cls?.isLambda ? cls.outer : cls;
+  }
+
   findName(name: string, typeOnly = false): Entity | undefined {
     const local = this.context.lookupLocal(name, typeOnly ? isTypeName : undefined);
     if (local) return local;
