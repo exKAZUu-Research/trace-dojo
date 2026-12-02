@@ -11870,6 +11870,21 @@ fn main() {
   });
 });
 
+test('ordinary and scoped join handles can be shared when their thread returns a Cell', () => {
+  const program = rustMain(
+    `let h = std::thread::spawn(|| Cell::new(7));
+     require_sync(&h);
+     println!("{}", h.join().unwrap().get());
+     std::thread::scope(|scope| {
+         let h = scope.spawn(|| Cell::new(8));
+         require_sync(&h);
+         println!("{}", h.join().unwrap().get());
+     });`,
+    'use std::cell::Cell; fn require_sync<T: Sync>(_: &T) {}'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7\n8\n' });
+});
+
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
 test('closures kept in collections, fields a move closure owns, and loop-body temporaries go where rustc drops them', () => {
   const program = `use std::cell::RefCell;

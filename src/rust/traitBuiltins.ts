@@ -469,6 +469,8 @@ function adtAutoTrait(solver: TraitSolver, t: AdtType, name: string, all: Goal['
 
 function builtinAutoTrait(solver: TraitSolver, t: AdtType, name: string, all: Goal['all']): Answer {
   const builtin = t.def.builtin ?? '';
+  if (builtin === 'JoinHandle') return 'yes';
+  if (builtin === 'ScopedJoinHandle') return implementsAll(solver, t.args[0], ['Send']);
   // `Arc<T>` and its `Weak<T>` share `T` between threads, which needs it both `Send` and `Sync`.
   const syncWeak = builtin === 'Weak' && (t.def.module as Module | undefined)?.path === 'std::sync';
   if (builtin === 'Arc' || syncWeak) return implementsAll(solver, t.args[0], ['Send', 'Sync']);
