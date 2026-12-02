@@ -159,10 +159,15 @@ function placeRoot(c: Checker, place: Expr): PlaceRoot {
 /** The root of `*operand`: what a raw pointer points to, or what the reference or owner derefs to. */
 function derefRoot(c: Checker, operand: Expr): PlaceRoot {
   const type = normalize(shallow(operand.ty ?? UNIT));
-  if (type.kind === 'adt' && type.def.builtin === 'MutPtr') return { kind: 'mutRef' };
-  if (type.kind === 'adt' && type.def.builtin === 'ConstPtr') return { kind: 'sharedRef' };
+  const pointer = rawPointerType(type);
+  if (pointer) return { kind: pointer === 'MutPtr' ? 'mutRef' : 'sharedRef' };
   const deref = type.kind === 'ref' ? (type.mutable ? 'mutRef' : 'ref') : (derefOnce(c.program, type)?.kind ?? 'own');
   return throughDerefs(c, operand, [deref]);
+}
+
+function rawPointerType(type: Type): 'MutPtr' | 'ConstPtr' | undefined {
+  const builtin = type.kind === 'adt' && type.def.builtin;
+  return builtin === 'MutPtr' || builtin === 'ConstPtr' ? builtin : undefined;
 }
 
 function throughDerefs(c: Checker, operand: Expr, derefs: readonly DerefKind[]): PlaceRoot {
@@ -196,7 +201,8 @@ export function isPlaceExpr(c: Checker, expr: Expr): boolean {
 
 export function readsThroughUserImpl(c: Pick<Checker, 'program' | 'annotations'>, expr: Expr): boolean {
   for (let part = expr; part.kind === 'index' || part.kind === 'field' || part.kind === 'unary'; part = part.operand) {
-    if (part.kind === 'unary' && part.op !== '*') return false;
+    if (part.kind === 'unary' && (part.op !== '*' || rawPointerType(normalize(shallow(part.operand.ty!)))))
+      return false;
     if (stepsThroughUserImpl(c, part)) return true;
   }
   return false;

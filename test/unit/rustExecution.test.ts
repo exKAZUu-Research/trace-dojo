@@ -3397,6 +3397,7 @@ test('macro matchers reject duplicate bindings anywhere in one rule', () => {
     '($($ x:ident),*; $x:ident)',
     '($x:ident, $ r#x:ident)',
     '($é:ident, $e\u0301:ident)',
+    '($x:ident, ($ /* nested /* comment */ */ r#x:ident))',
     ...['\u0085', '\u200E', '\u200F'].map((space) => `($x:ident, $${space}r#x:ident)`),
   ]) {
     expect(
@@ -3409,7 +3410,7 @@ test('macro matchers reject duplicate bindings anywhere in one rule', () => {
 
   const program = rustMain(
     'println!("{} {} {}", pick!(left), pick!(3), pick!(@right));',
-    'macro_rules! pick { ($ x:ident) => { stringify!($x) }; ($x:literal) => { stringify!($ x) }; (@$é:ident) => { stringify!($e\u0301) } }'
+    'macro_rules! pick { ($ /* binding */ x:ident) => { stringify!($x) }; ($x:literal) => { stringify!($ /* use */ x) }; (@$é:ident) => { stringify!($e\u0301) } }'
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'left 3 right\n' });
 });
@@ -6381,6 +6382,24 @@ test('a diverging match guard leaves the paths that skip it reachable to panic l
     expect(executeProgram('rust', program).kind).toBe('executed');
     const irrefutableArm = program.replace('match true { true if let', `match pair { ${pattern} if let`);
     expect(executeProgram('rust', irrefutableArm).kind).toBe('executed');
+  }
+});
+
+test('panic lints know named constants used as irrefutable arm and guard patterns', () => {
+  const items = '#[derive(PartialEq, Eq)] enum Token { End } const STOP: Token = Token::End;';
+  for (const pattern of ['STOP if { return; }', '_ if let STOP = value && { return; }']) {
+    const program = rustMain(
+      'check(Token::End);',
+      `${items}
+       fn check(value: Token) {
+           match value { ${pattern} => {}, _ => { let a = [0]; let _n = a[1]; } }
+       }`
+    );
+    expect(executeProgram('rust', program).kind).toBe('executed');
+    expect(executeProgram('rust', program.replace('enum Token { End }', 'enum Token { End, Next }'))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+    });
   }
 });
 
@@ -11192,6 +11211,27 @@ test('matches selects mutable indexing for an explicit reborrow through a refere
       diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0596') })],
     });
   }
+});
+
+test('patterns can borrow through a raw pointer copied by shared indexing', () => {
+  const program = rustMain(
+    `let mut item = Some(3);
+     let mut slot = &mut item;
+     let holder = Holder(&raw mut slot);
+     println!("{}", unsafe { matches!(*holder[0], Some(_item)) });
+     unsafe { if let Some(n) = *holder[0] { *n += 1; } }
+     println!("{:?}", item);`,
+    `use std::ops::Index;
+     struct Holder<'a>(*mut &'a mut Option<i32>);
+     impl<'a> Index<usize> for Holder<'a> {
+         type Output = *mut &'a mut Option<i32>;
+         fn index(&self, _: usize) -> &Self::Output { println!("shared"); &self.0 }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'shared\ntrue\nshared\nSome(4)\n',
+  });
 });
 
 test('ordinary comments between function qualifiers preserve their parsed meaning', () => {

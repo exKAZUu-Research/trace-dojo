@@ -96,6 +96,7 @@ function typeCheck(
   const checker = new Checker(program, atomicRows, budget, macroNames);
   checker.checkProgram();
   evaluateConstants(checker, budget);
+  checker.checkPanicLints();
   budget.spend(0);
   return { program, checker, macroNames };
 }

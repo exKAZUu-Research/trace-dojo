@@ -36,7 +36,15 @@ export interface TokenOrigin extends Span {
  * `at` is where a token written in the program stands.
  */
 export type Token =
-  | { kind: 'leaf'; text: string; type: string; spaced?: boolean; fromRule?: true; at?: TokenOrigin }
+  | {
+      kind: 'leaf';
+      text: string;
+      type: string;
+      spaced?: boolean;
+      fromRule?: true;
+      at?: TokenOrigin;
+      variableName?: string;
+    }
   | {
       kind: 'group';
       at?: TokenOrigin;
@@ -55,6 +63,8 @@ export type Token =
       /** A `ty` or `path` variable's plain path, which stays grouped only before `::`. */
       path?: true | 'type';
     };
+
+type LeafToken = Extract<Token, { kind: 'leaf' }>;
 
 export type Part =
   | { kind: 'token'; token: Token & { kind: 'leaf' } }
@@ -92,9 +102,11 @@ export function tokensOf(tree: Node, spanOf?: (node: Node) => TokenOrigin | unde
   rejectAttributeDocComments(tree);
   const leaves: (Token & { kind: 'leaf' })[] = [];
   let lastEnd: number | undefined;
-  const push = (text: string, type: string, start: number, end: number, at?: TokenOrigin): void => {
-    leaves.push({ kind: 'leaf', text, type, spaced: lastEnd !== undefined && start > lastEnd, at });
+  const push = (text: string, type: string, start: number, end: number, at?: TokenOrigin): LeafToken => {
+    const leaf: LeafToken = { kind: 'leaf', text, type, spaced: lastEnd !== undefined && start > lastEnd, at };
+    leaves.push(leaf);
     lastEnd = end;
+    return leaf;
   };
   const visit = (node: Node): void => {
     if (node.type === 'line_comment' || node.type === 'block_comment') {
@@ -103,21 +115,12 @@ export function tokensOf(tree: Node, spanOf?: (node: Node) => TokenOrigin | unde
     }
     if (node.childCount === 0 || LEAF_TYPES.has(node.type) || node.type.endsWith('_literal')) {
       if (mergedLifetime(leaves, node, lastEnd)) lastEnd = node.endIndex;
-      else push(node.text, node.type, node.startIndex, node.endIndex, spanOf?.(node));
+      else recoverVariableName(push(node.text, node.type, node.startIndex, node.endIndex, spanOf?.(node)), node);
       return;
     }
     let end = node.startIndex;
     for (const child of node.children) {
-      // tree-sitter leaves a repetition's separator (`$(...),*`) out of its tree, so it comes from the text.
-      if (node.type.startsWith('token_repetition')) {
-        const separator = trimRustWhitespace(
-          node.text.slice(end - node.startIndex, child.startIndex - node.startIndex)
-        );
-        if (separator) {
-          const start = node.startIndex + node.text.indexOf(separator, end - node.startIndex);
-          push(separator, separator, start, start + separator.length);
-        }
-      }
+      if (node.type.startsWith('token_repetition')) pushSeparator(node, end, child.startIndex, push);
       visit(child);
       end = child.endIndex;
     }
@@ -126,6 +129,24 @@ export function tokensOf(tree: Node, spanOf?: (node: Node) => TokenOrigin | unde
   const [grouped] = group(leaves, 0);
   const outer = grouped[0];
   return outer?.kind === 'group' ? outer.tokens : grouped;
+}
+
+function recoverVariableName(leaf: LeafToken, node: Node): void {
+  const last = node.type === 'metavariable' && node.lastChild;
+  if (last) leaf.variableName = trimRustWhitespace(node.text.slice(last.endIndex - node.startIndex));
+}
+
+// Tree-sitter omits the separator from a repetition's children.
+function pushSeparator(
+  node: Node,
+  end: number,
+  next: number,
+  push: (text: string, type: string, start: number, end: number) => void
+): void {
+  const separator = trimRustWhitespace(node.text.slice(end - node.startIndex, next - node.startIndex));
+  if (!separator) return;
+  const start = node.startIndex + node.text.indexOf(separator, end - node.startIndex);
+  push(separator, separator, start, start + separator.length);
 }
 
 function trimRustWhitespace(text: string): string {
@@ -218,7 +239,8 @@ function readParts(tokens: Token[], bindings: Set<string> | undefined): Part[] {
 
 /** `$x:expr` in a matcher, or `$x` in a transcriber, and the index of its last token. */
 function parseVar(tokens: Token[], index: number, bindings: Set<string> | undefined): [Part, number] {
-  const spelling = trimRustWhitespace((tokens[index] as Token & { kind: 'leaf' }).text.slice(1));
+  const token = tokens[index] as LeafToken;
+  const spelling = token.variableName ?? trimRustWhitespace(token.text.slice(1));
   const name = (spelling.startsWith('r#') ? spelling.slice(2) : spelling).normalize('NFC');
   if (!bindings || name === 'crate') return [{ kind: 'var', name, fragment: undefined }, index];
   const colon = tokens[index + 1];
