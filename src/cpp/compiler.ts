@@ -1991,10 +1991,7 @@ export class Compiler extends CoroutineCompiler {
     for (const initializer of this.expandedInitializers(list)) {
       const pattern = initializer.type === PACK_ELEMENT ? initializer.children[0] : initializer;
       const { text: name } = pattern.children[0];
-      const names = (candidate: ClassInfo): boolean =>
-        initializer.type === PACK_ELEMENT
-          ? withPackElement(this, initializer, (element) => this.namesClass(element.children[0], candidate))
-          : this.namesClass(pattern.children[0], candidate);
+      const names = (candidate: ClassInfo): boolean => this.initializerNamesClass(initializer, candidate);
       if (name === cls.name) {
         delegate = initializer;
         continue;
@@ -2073,6 +2070,13 @@ export class Compiler extends CoroutineCompiler {
       });
     }
     return initializeInOrder(parts, base !== undefined, this.undoConstruction(cls));
+  }
+
+  /** Whether a member initializer, or an element of a pack expansion of one, names a class. */
+  private initializerNamesClass(initializer: Syntax, cls: ClassInfo): boolean {
+    if (initializer.type === PACK_ELEMENT)
+      return withPackElement(this, initializer, (pattern) => this.namesClass(pattern.children[0], cls));
+    return this.namesClass(initializer.children[0], cls);
   }
 
   /**
@@ -3233,26 +3237,43 @@ export class Compiler extends CoroutineCompiler {
       const { template, bindings, list } = matched;
       const constrained = spec.constraints.length > 0 || spec.parameters.some((parameter) => parameter.constraint);
       if (constrained && !this.satisfies(template, bindings)) continue;
-      const score = specificity(list);
-      const pattern = positionalText(list.text, spec.parameters);
-      const order = best && this.compareSpecializations(info, spec, best.spec);
-      if (order === 0 || (order === undefined && best?.score === score)) {
-        const tied = best as NonNullable<typeof best>;
-        // A constrained specialization of the same arguments is the more specialized one (C++20 [temp.func.order]).
-        if (tied.pattern === pattern && tied.constrained !== constrained) {
-          if (constrained) best = { spec, bindings, score, pattern, constrained };
-          continue;
-        }
-        if (tied.constrained || constrained)
-          return this.unsupported(row, `制約の包含関係による ${info.name} の部分特殊化の選択`);
-        return this.error(
-          row,
-          `${info.name}${argumentsText(args)} に合う部分特殊化が複数あり、どれを使うのか決まりません。`
-        );
+      const candidate = {
+        spec,
+        bindings,
+        score: specificity(list),
+        pattern: positionalText(list.text, spec.parameters),
+        constrained,
+      };
+      if (!best) {
+        best = candidate;
+        continue;
       }
-      if (!best || (order ?? score - best.score) > 0) best = { spec, bindings, score, pattern, constrained };
+      const order = this.compareSpecializations(info, spec, best.spec) ?? candidate.score - best.score;
+      if (order === 0) best = this.constrainedOfTied(info, args, row, best, candidate);
+      else if (order > 0) best = candidate;
     }
     return best;
+  }
+
+  /**
+   * The constrained one of two equally specialized partial specializations of the same arguments, which is the more
+   * specialized one (C++20 [temp.func.order]).
+   */
+  private constrainedOfTied<T extends { pattern: string; constrained: boolean }>(
+    info: ClassTemplateInfo,
+    args: readonly Type[],
+    row: number,
+    first: T,
+    second: T
+  ): T {
+    if (first.pattern === second.pattern && first.constrained !== second.constrained)
+      return first.constrained ? first : second;
+    if (first.constrained || second.constrained)
+      return this.unsupported(row, `制約の包含関係による ${info.name} の部分特殊化の選択`);
+    return this.error(
+      row,
+      `${info.name}${argumentsText(args)} に合う部分特殊化が複数あり、どれを使うのか決まりません。`
+    );
   }
 
   /**

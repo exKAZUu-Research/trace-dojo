@@ -295,26 +295,31 @@ function requirementHolds(compiler: Compiler, requirement: Syntax): boolean {
       return compiles(compiler, () => compiler.resolveTypeSpecifier(type, false, true));
     }
     case 'compound_requirement': {
-      const expression = requirement.children.find((child) => child.type !== 'trailing_return_type') as Syntax;
-      const requiresNoexcept = hasToken(requirement, 'noexcept');
-      let expr: Expr | undefined;
-      let mayThrow = false;
-      const compileRequirement = (): void => {
-        if (requiresNoexcept) ({ expr, mayThrow } = compiler.compileProbingExceptions(expression));
-        else expr = compiler.compileExpression(expression);
-      };
-      if (!compiles(compiler, compileRequirement) || mayThrow) return false;
-      const trailing = requirement.children.find((child) => child.type === 'trailing_return_type');
-      if (!trailing || !expr) return true;
-      const constraint = fieldOf(trailing.children[0], 'type') as Syntax;
-      // `{ e } -> C<Args>` checks `C<decltype((e)), Args>`.
-      const type = expr.isLvalue && !expr.isXvalue ? ({ kind: 'reference', to: expr.type } as Type) : expr.type;
-      return satisfiesTypeConstraint(compiler, constraint, type);
+      return compoundRequirementHolds(compiler, requirement);
     }
     default: {
       return compiler.unsupported(requirement.row, `requires 式の要件 ${requirement.text}`);
     }
   }
+}
+
+/** Whether `{ e } noexcept -> C;` holds: `e` compiles, throws nothing if asked, and satisfies `C` if given. */
+function compoundRequirementHolds(compiler: Compiler, requirement: Syntax): boolean {
+  const expression = requirement.children.find((child) => child.type !== 'trailing_return_type') as Syntax;
+  const requiresNoexcept = hasToken(requirement, 'noexcept');
+  let expr: Expr | undefined;
+  let mayThrow = false;
+  const compileRequirement = (): void => {
+    if (requiresNoexcept) ({ expr, mayThrow } = compiler.compileProbingExceptions(expression));
+    else expr = compiler.compileExpression(expression);
+  };
+  if (!compiles(compiler, compileRequirement) || mayThrow) return false;
+  const trailing = requirement.children.find((child) => child.type === 'trailing_return_type');
+  if (!trailing || !expr) return true;
+  const constraint = fieldOf(trailing.children[0], 'type') as Syntax;
+  // `{ e } -> C<Args>` checks `C<decltype((e)), Args>`.
+  const type = expr.isLvalue && !expr.isXvalue ? ({ kind: 'reference', to: expr.type } as Type) : expr.type;
+  return satisfiesTypeConstraint(compiler, constraint, type);
 }
 
 /** The type parameters of a template that its parameter list constrains with a concept (`template <std::integral T>`). */
