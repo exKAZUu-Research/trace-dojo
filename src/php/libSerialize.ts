@@ -79,13 +79,19 @@ class Serializer {
     else if (typeof value === 'boolean') this.append(value ? 'b:1;' : 'b:0;');
     else if (typeof value === 'bigint') this.append(`i:${value};`);
     else if (typeof value === 'number') this.append(`d:${formatFloatRepr(value, 'E', false, { literalZero: true })};`);
-    else if (typeof value === 'string') this.append(`s:${value.length}:"${value}";`);
+    else if (typeof value === 'string') this.writeString(value);
     else if (value instanceof PhpArray) {
       this.append(`a:${value.size}:{`);
       this.writeEntries(value.map.entries(), root ? undefined : value);
       this.append('}');
     } else if (value instanceof PhpObject) this.writeObject(value);
     else this.append('i:0;');
+  }
+
+  private writeString(value: string): void {
+    this.append(`s:${value.length}:"`);
+    this.append(value);
+    this.append('";');
   }
 
   private append(part: string): void {
@@ -110,10 +116,12 @@ class Serializer {
     return number;
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Serializes keys and shared values in entry order.
   private writeEntries(entries: Iterable<[Key, Slot]>, self?: PhpArray): void {
     for (const [key, slot] of entries) {
       if (slot === UNINIT) continue;
-      this.append(typeof key === 'bigint' ? `i:${key};` : `s:${key.length}:"${key}";`);
+      if (typeof key === 'bigint') this.append(`i:${key};`);
+      else this.writeString(key);
       const shared = slot instanceof Ref && slot.isRef && slot.rc > 1 ? slot : slot instanceof Ref ? slot.v : slot;
       if (self && shared === self) {
         this.count++;
