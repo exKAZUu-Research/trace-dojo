@@ -178,7 +178,7 @@ function indexPlace(c: Compiler, expr: ExprOf<'index'>, mutable: boolean): Place
     return (frame) => asPlace(read(frame));
   }
   const base = placeThrough(c, expr.operand, res.derefs, mutable);
-  if (res.container === 'user') return userIndexCall(c, expr, res, 'IndexMut', 'index_mut', base) as PlaceEval;
+  if (res.container === 'user') return userIndexCall(c, expr, res, base) as PlaceEval;
   const index = c.value(expr.index);
   const span = res.overloaded || res.range ? expr.bracketSpan : expr.span;
   if (res.container === 'map') {
@@ -359,7 +359,7 @@ export function compileIndex(c: Compiler, expr: ExprOf<'index'>): Eval {
   const res = c.annotations.indexes.get(expr);
   if (!res) throw new Error('Unresolved index');
   const base = valueThrough(c, expr.operand, res.derefs, true);
-  if (res.container === 'user') return userIndexCall(c, expr, res, 'Index', 'index', base);
+  if (res.container === 'user') return userIndexCall(c, expr, res, base);
   const index = c.value(expr.index);
   // A range goes through the `Index` impls, which report their panics at the `[`, as `Vec`'s indexes do.
   const span = res.overloaded || res.range ? expr.bracketSpan : expr.span;
@@ -389,17 +389,9 @@ export function compileIndex(c: Compiler, expr: ExprOf<'index'>): Eval {
  * `x[i]` by the program's `Index` impl, `*x.index(i)`, or, where it is written to, `*x.index_mut(i)`, whose `&mut`
  * result is the place.
  */
-function userIndexCall(
-  c: Compiler,
-  expr: ExprOf<'index'>,
-  res: IndexRes,
-  traitName: 'Index' | 'IndexMut',
-  method: string,
-  base: Eval
-): Eval {
-  const fn = c.program.traitDef(traitName).methods.get(method)!;
-  const [self, indexType] = res.implTypes!;
-  const typeArgs = [runtimeType(self), runtimeType(indexType)];
+function userIndexCall(c: Compiler, expr: ExprOf<'index'>, res: IndexRes, base: Eval): Eval {
+  const { fn, typeArgs: checked } = res.call!;
+  const typeArgs = checked.map(runtimeType);
   const index = c.value(expr.index);
   const callRow = expr.span.row;
   return (frame) => {

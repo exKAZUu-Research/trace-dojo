@@ -108,8 +108,7 @@ export type Coercion =
 export interface IndexRes {
   /** `user`: a type with an impl of `Index` (and `IndexMut`) that the program writes. */
   container: 'slice' | 'str' | 'map' | 'vecDeque' | 'user';
-  /** For a `user` container, the type that implements `Index`, and the index's type. */
-  implTypes?: [Type, Type];
+  call?: { fn: FnDef; typeArgs: [Type, Type] };
   range: boolean;
   /** Whether a library type's `Index` impl indexes it (a `Vec`), whose panics report the `[`'s position. */
   overloaded: boolean;

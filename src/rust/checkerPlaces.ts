@@ -112,6 +112,7 @@ type PlaceRoot =
   | { kind: 'temporary' };
 
 // code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.
+// code-gauge-allow functionNcss -- Each place kind records its own mutability requirements.
 function placeRoot(c: Checker, place: Expr): PlaceRoot {
   switch (place.kind) {
     case 'path': {
@@ -133,9 +134,11 @@ function placeRoot(c: Checker, place: Expr): PlaceRoot {
     case 'index': {
       const index = c.annotations.indexes.get(place);
       if (index?.container === 'map') return { kind: 'sharedRef' };
-      if (index?.implTypes) {
-        const [self, indexType] = index.implTypes;
-        c.require(self, { trait: c.program.traitDef('IndexMut'), args: [indexType] }, place.span);
+      if (index?.call) {
+        const trait = c.program.traitDef('IndexMut');
+        const [self, indexType] = index.call.typeArgs;
+        c.require(self, { trait, args: [indexType] }, place.span);
+        index.call.fn = trait.methods.get('index_mut')!;
       }
       return throughDerefs(c, place.operand, index?.derefs ?? []);
     }
@@ -319,7 +322,7 @@ function recordIndexImpl(
     range: false,
     derefs: step.derefs,
     overloaded: true,
-    implTypes,
+    call: { fn: c.program.traitDef('Index').methods.get('index')!, typeArgs: implTypes },
   });
 }
 

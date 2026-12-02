@@ -4567,6 +4567,37 @@ test('array constants cover the same cases as written slice patterns in Rust mat
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 4\n' });
 });
 
+test('overloaded indexing evaluates inline constants in the selected implementation', () => {
+  const panic = 'let _: () = const { panic!("index constant") };';
+  const items = (read: boolean, write: boolean): string => `use std::ops::{Index, IndexMut};
+    struct Item(i32);
+    impl Index<usize> for Item {
+        type Output = i32;
+        fn index(&self, _: usize) -> &i32 { ${read ? panic : ''} &self.0 }
+    }
+    impl IndexMut<usize> for Item {
+        fn index_mut(&mut self, _: usize) -> &mut i32 { ${write ? panic : ''} &mut self.0 }
+    }
+    fn show<T: Index<usize, Output = i32>>(item: &T) { println!("{}", item[0usize]); }
+    fn set<T: IndexMut<usize, Output = i32>>(item: &mut T) { item[0usize] = 42; }`;
+  const read = 'show(&Item(7));';
+  const write = 'let mut item = Item(7); set(&mut item); println!("{}", item.0);';
+  for (const [body, definitions] of [
+    [read, items(true, false)],
+    [write, items(false, true)],
+  ]) {
+    expect(executeProgram('rust', rustMain(body, definitions))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('index constant') })],
+    });
+  }
+  expect(executeProgram('rust', rustMain(read, items(false, true)))).toMatchObject({ kind: 'executed', stdout: '7\n' });
+  expect(executeProgram('rust', rustMain(write, items(true, false)))).toMatchObject({
+    kind: 'executed',
+    stdout: '42\n',
+  });
+});
+
 test('inline constants allow closures to capture bindings declared inside the constant', () => {
   const program = rustMain(
     'let f: fn() -> i32 = const { || { let n = 3; let inner = || n; inner() } }; println!("{}", f());'
