@@ -459,14 +459,22 @@ class Scanner {
     const row = this.row;
     const outerQuote = depth === 0 && !this.stringError && this.source.startsWith(delimiter, this.index);
     if (!this.skipStringLiteral()) return false;
-    if (outerQuote && this.stringError) this.stringError = { row, message: 'f 文字列の式を閉じる「}」が足りません。' };
+    if (outerQuote && this.stringError) this.stringError = this.missingFieldBrace(row);
     return true;
   }
 
   private readFormatSpec(delimiter: string): void {
     while (!this.done) {
-      if (this.peek() === '{') this.readReplacementField(delimiter);
+      if (this.source.startsWith(delimiter, this.index)) {
+        this.stringError ??= this.missingFieldBrace(this.row);
+        return;
+      }
+      if (this.peek() === '\\') this.skipStringEscape(delimiter[0], true);
+      else if (this.peek() === '{') this.readReplacementField(delimiter);
       else if (this.advance() === '}') return;
     }
+  }
+  private missingFieldBrace(row: number): SourceDiagnostic {
+    return { row, message: 'f 文字列の式を閉じる「}」が足りません。' };
   }
 }
