@@ -187,6 +187,9 @@ export class AttributeReader {
         syntaxError(this.span(node), '#[default] は、列挙型の選択肢にだけ付けられます。');
       }
     }
+    if (attrs.reprHints?.includes('transparent') && attrs.reprHints.some((hint) => hint !== 'transparent')) {
+      syntaxError(this.span(active[0]), '#[repr(transparent)] に別の表現を組み合わせることはできません（E0692）。');
+    }
     return attrs;
   }
 
