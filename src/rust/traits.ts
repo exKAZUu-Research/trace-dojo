@@ -534,7 +534,7 @@ function projectionOfBound(bound: TraitRef, name: string, self: Type): Type | un
  */
 function asRefStandsFor(t: Type & { kind: 'param' }, pseudo: string | undefined): boolean {
   if (pseudo !== 'AsPath' && pseudo !== 'AsBytes') return false;
-  return t.param.bounds.some(({ trait, args }) => {
+  return allSupertraits(t.param.bounds, t).some(({ trait, args }) => {
     if (trait.builtin !== 'AsRef' || !args[0]) return false;
     const target = normalize(shallow(args[0]));
     if (target.kind === 'str') return true;
