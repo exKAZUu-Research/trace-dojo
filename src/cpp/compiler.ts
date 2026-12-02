@@ -617,6 +617,7 @@ export class Compiler extends CoroutineCompiler {
       (body
         ? undefined
         : (this.context.lookupLocal(name, (entity) => classOfEntity(entity) !== undefined) ??
+          this.enclosingClassNamed(name) ??
           this.globalScope.names.get(name)));
     const existingClass = existing && classOfEntity(existing);
     if (existingClass) {
@@ -641,6 +642,19 @@ export class Compiler extends CoroutineCompiler {
     }
     if (body) this.defineClass(cls, node, body);
     return classType(cls);
+  }
+
+  /**
+   * The class an elaborated name (`struct Node*`) finds in the classes being defined around it: one of them, or a
+   * class nested in one of them ([basic.lookup.elab]).
+   */
+  private enclosingClassNamed(name: string): Entity | undefined {
+    for (let outer = this.enclosingClass; outer; outer = outer.outer) {
+      if (outer.name === name) return { kind: 'class', cls: outer };
+      const member = outer.memberTypes.get(name);
+      if (member?.kind === 'class') return { kind: 'class', cls: member.cls };
+    }
+    return undefined;
   }
 
   /** Records where a new class is declared: in a class (a nested class) or in a function (a local class). */

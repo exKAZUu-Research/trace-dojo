@@ -32,7 +32,22 @@ struct Outer {
   struct Inner { Mode m = Mode::B; int twice(int x) const { return x * 2; } };
   Inner in;
 };
+struct Chain {
+  struct Link {
+    int v;
+    struct Link* next;
+  };
+  struct Holder {
+    struct Link* first;
+  };
+  Link* head = nullptr;
+  void push(int v) { head = new Link{v, head}; }
+};
 int main() {
+  Chain chain;
+  chain.push(4);
+  Chain::Holder holder{chain.head};
+  std::cout << holder.first->v << "\n";
   List l;
   l.push(1); l.push(2); l.push(3);
   for (List::Iterator it = l.begin(); !it.done(); it.next()) std::cout << *it;
