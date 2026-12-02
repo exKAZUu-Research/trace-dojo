@@ -1275,7 +1275,8 @@ export abstract class ExpressionCompiler extends SemaBase {
       return (value, index) => {
         const pointer = manyPointer(value);
         const position = pointer.index + Number(index);
-        if (position < 0 || position >= pointer.target.slots.length) throw new MemoryFault();
+        const physical = !zeroArrayElement(pointer.target as ZArray);
+        if (position < 0 || (physical && position >= pointer.target.slots.length)) throw new MemoryFault();
         return { slots: pointer.target, position };
       };
     }
