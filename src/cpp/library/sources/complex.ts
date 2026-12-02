@@ -140,6 +140,34 @@ constexpr complex<T> operator*(const complex<T>& z, const complex<T>& w) {
   T bc = b * c;
   T x = ac - bd;
   T y = ad + bc;
+  if (std::isnan(x) && std::isnan(y)) {
+    bool recalc = false;
+    if (std::isinf(a) || std::isinf(b)) {
+      a = std::copysign(std::isinf(a) ? T(1) : T(0), a);
+      b = std::copysign(std::isinf(b) ? T(1) : T(0), b);
+      if (std::isnan(c)) c = std::copysign(T(0), c);
+      if (std::isnan(d)) d = std::copysign(T(0), d);
+      recalc = true;
+    }
+    if (std::isinf(c) || std::isinf(d)) {
+      c = std::copysign(std::isinf(c) ? T(1) : T(0), c);
+      d = std::copysign(std::isinf(d) ? T(1) : T(0), d);
+      if (std::isnan(a)) a = std::copysign(T(0), a);
+      if (std::isnan(b)) b = std::copysign(T(0), b);
+      recalc = true;
+    }
+    if (!recalc && (std::isinf(ac) || std::isinf(bd) || std::isinf(ad) || std::isinf(bc))) {
+      if (std::isnan(a)) a = std::copysign(T(0), a);
+      if (std::isnan(b)) b = std::copysign(T(0), b);
+      if (std::isnan(c)) c = std::copysign(T(0), c);
+      if (std::isnan(d)) d = std::copysign(T(0), d);
+      recalc = true;
+    }
+    if (recalc) {
+      x = T(INFINITY) * (a * c - b * d);
+      y = T(INFINITY) * (a * d + b * c);
+    }
+  }
   return complex<T>(x, y);
 }
 template <class T>
@@ -166,6 +194,22 @@ constexpr complex<T> operator/(const complex<T>& z, const complex<T>& w) {
   T denom = c * c + d * d;
   T x = std::scalbn((a * c + b * d) / denom, -ilogbw);
   T y = std::scalbn((b * c - a * d) / denom, -ilogbw);
+  if (std::isnan(x) && std::isnan(y)) {
+    if (denom == T(0) && (!std::isnan(a) || !std::isnan(b))) {
+      x = std::copysign(T(INFINITY), c) * a;
+      y = std::copysign(T(INFINITY), c) * b;
+    } else if ((std::isinf(a) || std::isinf(b)) && std::isfinite(c) && std::isfinite(d)) {
+      a = std::copysign(std::isinf(a) ? T(1) : T(0), a);
+      b = std::copysign(std::isinf(b) ? T(1) : T(0), b);
+      x = T(INFINITY) * (a * c + b * d);
+      y = T(INFINITY) * (b * c - a * d);
+    } else if (std::isinf(logbw) && logbw > T(0) && std::isfinite(a) && std::isfinite(b)) {
+      c = std::copysign(std::isinf(c) ? T(1) : T(0), c);
+      d = std::copysign(std::isinf(d) ? T(1) : T(0), d);
+      x = T(0) * (a * c + b * d);
+      y = T(0) * (b * c - a * d);
+    }
+  }
   return complex<T>(x, y);
 }
 template <class T>
@@ -268,6 +312,13 @@ template <class T>
 complex<T> exp(const complex<T>& x) {
   T i = x.imag();
   if (i == 0) return complex<T>(std::exp(x.real()), std::copysign(T(0), x.imag()));
+  if (std::isinf(x.real())) {
+    if (x.real() < T(0)) {
+      if (!std::isfinite(i)) i = T(1);
+    } else if (!std::isfinite(i)) {
+      return complex<T>(x.real(), std::isinf(i) ? T(NAN) : i);
+    }
+  }
   T e = std::exp(x.real());
   return complex<T>(e * std::cos(i), e * std::sin(i));
 }

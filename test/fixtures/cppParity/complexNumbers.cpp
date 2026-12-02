@@ -25,4 +25,6 @@ int main() {
   std::cout << gi * gi << "\n";
   std::complex<double> w(0.5, -0.2);
   std::cout << std::asin(w) << std::acos(w) << std::atan(w) << std::asinh(w) << std::acosh(w) << std::atanh(w) << "\n";
+  std::complex<double> zero, unit(1, 0), inf(INFINITY, 0);
+  std::cout << a / zero << unit / zero << inf * b << std::pow(zero, 2.0) << "\n";
 }
