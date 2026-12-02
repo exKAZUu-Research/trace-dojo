@@ -11483,18 +11483,56 @@ test('async storage overlays disjoint suspension locals and keeps simultaneous l
         std::future::ready(()).await;
         println!("{} {}", a[0], b[0]);
     });
-    println!("{} {}", separate.capacity(), together.capacity());`);
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 1\n' });
+    let mut overlapping = Vec::new();
+    overlapping.push(async {
+        let b;
+        {
+            let a = [0u8; 600];
+            std::future::ready(()).await;
+            b = [0u8; 601];
+            println!("{} {}", a[0], b[0]);
+        }
+        std::future::ready(()).await;
+        println!("{}", b[0]);
+    });
+    println!("{} {} {}", separate.capacity(), together.capacity(), overlapping.capacity());`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 1 1\n' });
 });
 
 test('an enum storing an async block needs a tag even when the block captures a reference', () => {
-  const program = rustMain(`let n = 7;
-    let reference = &n;
-    let data = [0u8; 1008];
-    let mut pending = Vec::new();
-    pending.push(Some(async move { (reference, data) }));
-    println!("{}", pending.capacity());`);
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+  for (const [length, capacity] of [
+    [1001, 4],
+    [1008, 1],
+  ]) {
+    const program = rustMain(`let n = 7;
+      let reference = &n;
+      let data = [0u8; ${length}];
+      let mut pending = Vec::new();
+      pending.push(Some(async move { (reference, data) }));
+      println!("{}", pending.capacity());`);
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: `${capacity}\n` });
+  }
+});
+
+test('scratch storage with no live borrow or use after await stays out of the future', () => {
+  const program = rustMain(`let mut unused = Vec::new();
+    unused.push(async { let _scratch = [18u8; 1100]; std::future::ready(()).await; });
+    let mut copied = Vec::new();
+    copied.push(async {
+        let scratch = [18u8; 1100];
+        let value = scratch[0];
+        std::future::ready(()).await;
+        println!("{}", value);
+    });
+    let mut borrowed = Vec::new();
+    borrowed.push(async {
+        let scratch = [18u8; 1100];
+        let value = &scratch;
+        std::future::ready(()).await;
+        println!("{}", value[0]);
+    });
+    println!("{} {} {}", unused.capacity(), copied.capacity(), borrowed.capacity());`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 4 1\n' });
 });
 
 test('an existing task context keeps its waker lifetime when moved or borrowed', () => {

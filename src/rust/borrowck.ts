@@ -16,6 +16,7 @@ import {
   sameKnown,
   writeKnownField,
 } from './constLint';
+import { coroutineStorage } from './coroutineLocals';
 import { dropImplTypes } from './dropGlue';
 import { normalize } from './infer';
 import { compileError } from './items';
@@ -24,7 +25,6 @@ import { captureStoragePlaces } from './loanCaptures';
 import type { LoanError } from './loanGraph';
 import { receiverReborrow } from './receiverReborrow';
 import { typeAfter } from './regions';
-import { suspendedOperands } from './temporaryScopes';
 import type { TraitSolver } from './traits';
 import { type AdtDef, resolve, shallow, substitute as substituteType, type Type } from './types';
 
@@ -81,7 +81,7 @@ export class BorrowChecker {
     expr: Extract<Expr, { kind: 'closure' }>,
     context: FnContext,
     sites: Map<Block, LocalVar[]>
-  ): Type[][] {
+  ): { common: Type[]; variants: Type[][] } {
     const reached = new Map<Block, Set<LocalVar>>();
     const liveAt = (block: Block): Set<LocalVar> => {
       const locals = reached.get(block) ?? new Set<LocalVar>();
@@ -108,9 +108,7 @@ export class BorrowChecker {
         for (const local of locals) live.add(local);
       }
     }
-    const states = new Map([...reached].map(([block, locals]) => [block, [...locals].map(({ type }) => type)]));
-    suspendedOperands(expr.body, states, this.annotations, this.budget);
-    return [...states.values()];
+    return coroutineStorage(expr.body, reached, sites, this.annotations, this.budget);
   }
 
   checkConst(expr: Expr, context: FnContext): void {

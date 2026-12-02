@@ -198,9 +198,13 @@ function coroutineLayout(state: Type, fieldLayout: (type: Type) => Layout): Layo
   const t = normalize(shallow(state));
   const tag = scalar(1);
   const [captures, ...suspensions] = t.kind === 'tuple' ? t.elems : [state];
-  const prefix = captures ? [fieldLayout(captures), tag] : [tag];
+  const fields = (type: Type): Layout[] => {
+    const group = normalize(shallow(type));
+    return group.kind === 'tuple' ? group.elems.map(fieldLayout) : [fieldLayout(type)];
+  };
+  const prefix = captures ? [...fields(captures), tag] : [tag];
   const initial = structLayout(prefix);
-  return unionLayout([initial, ...suspensions.map((locals) => structLayout([...prefix, fieldLayout(locals)]))]);
+  return unionLayout([initial, ...suspensions.map((locals) => structLayout([...prefix, ...fields(locals)]))]);
 }
 
 function bufferedLayout(builtin: 'BufReader' | 'BufWriter', inner: Layout): Layout {

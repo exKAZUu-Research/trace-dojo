@@ -128,7 +128,9 @@ function updateFutureState(
   state[0] = { kind: 'tuple', elems: captures };
   if (!fn.awaitLocals) return;
   const moves = new BorrowChecker(c.annotations, c.solver, c.budget);
-  for (const elems of moves.suspendedStates(expr, fn, fn.awaitLocals)) state.push({ kind: 'tuple', elems });
+  const { common, variants } = moves.suspendedStates(expr, fn, fn.awaitLocals);
+  for (const type of common) captures.push(type);
+  for (const elems of variants) state.push({ kind: 'tuple', elems });
 }
 
 /** Repeats the capture analysis of closures that waited for a type, and returns whether one became final. */
