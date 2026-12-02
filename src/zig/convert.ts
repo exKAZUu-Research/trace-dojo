@@ -38,6 +38,7 @@ export function convertFile(root: Node, text: string, budget = new ExecutionBudg
   // The root node starts at the first token, while every node's offsets count from the start of the text.
   source = text;
   validateCommentText(root, source, budget);
+  checkDocComments(root);
   literals = new LiteralDecoder(budget);
   functions = [];
   const { members, fields, tests, comptimeBlocks } = containerBody(root.namedChildren);
@@ -101,11 +102,53 @@ interface ContainerBody {
   comptimeBlocks: Block[];
 }
 
+const CONTAINER_TYPES: ReadonlySet<string> = new Set([
+  'source_file',
+  'struct_declaration',
+  'enum_declaration',
+  'union_declaration',
+  'opaque_declaration',
+]);
+const DOCUMENTED_TYPES: ReadonlySet<string> = new Set([
+  'function_declaration',
+  'variable_declaration',
+  'container_field',
+]);
+
+/** Rejects the documentation comments that Zig's parser does not attach to a declaration. */
+function checkDocComments(root: Node): void {
+  for (const node of root.descendantsOfType(['doc_comment', 'container_doc_comment'])) {
+    conversionBudget.spend();
+    const parent = node.parent as Node;
+    if (node.type === 'container_doc_comment') {
+      let previous = node.previousNamedSibling;
+      while (previous?.type === 'comment' || previous?.type === 'container_doc_comment')
+        previous = previous.previousNamedSibling;
+      if (!CONTAINER_TYPES.has(parent.type) || previous)
+        fail(node, '//! のドキュメントコメントは、ファイルや型の宣言の先頭にだけ書けます。');
+      continue;
+    }
+    let next = node.nextNamedSibling;
+    while (next && isComment(next)) next = next.nextNamedSibling;
+    if (CONTAINER_TYPES.has(parent.type) && next?.type === 'test_declaration')
+      fail(node, '/// のドキュメントコメントは、test には付けられません。');
+    if (CONTAINER_TYPES.has(parent.type) && next?.type === 'comptime_declaration')
+      fail(node, '/// のドキュメントコメントは、comptime ブロックには付けられません。');
+    if (!CONTAINER_TYPES.has(parent.type) || !next || !DOCUMENTED_TYPES.has(next.type))
+      fail(node, '/// のドキュメントコメントは、関数・変数・フィールドの宣言の直前にだけ書けます。');
+  }
+}
+
 function containerBody(children: readonly Node[], containerKind?: Container['containerKind']): ContainerBody {
   const body: ContainerBody = { members: [], fields: [], tests: [], comptimeBlocks: [] };
   conversionBudget.spend(children.length);
+  // Zig's parser rejects a declaration between two fields.
+  let declarationAfterField: Node | undefined;
   for (const child of children) {
     if (!child.isNamed || isComment(child)) continue;
+    if (child.type === 'container_field') {
+      if (declarationAfterField) fail(declarationAfterField, 'フィールドの間には、宣言を書けません。');
+    } else if (body.fields.length > 0) declarationAfterField ??= child;
     switch (child.type) {
       case 'function_declaration': {
         body.members.push(functionDeclaration(child));
