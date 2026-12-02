@@ -785,7 +785,7 @@ defineFunction(
 );
 
 function htmlEncoding(value: Value): boolean {
-  const name = value === undefined || value === null ? '' : s(value);
+  const name = (value === undefined || value === null ? '' : s(value)) || rt().iniSettings.get('default_charset') || '';
   const charset = htmlCharset(name, callStack.at(-1)?.name ?? 'htmlentities');
   if (charset !== 'utf8' && charset !== 'latin1') throw new UnsupportedFeatureError(`HTML の文字コード（${name}）`);
   return charset === 'latin1';
