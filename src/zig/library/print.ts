@@ -98,7 +98,7 @@ export function compilePrint(
     if (error instanceof FormatError) return sema.error(span, `書式の文字列に誤りがあります: ${error.message}`);
     throw error;
   }
-  const info = typeInfo(sema, span);
+  const info = { ...typeInfo(sema, span), runtime: !comptimeArgs && !sema.runsAtCompileTime(span) };
   const formatMethods = new Map<number, FormatMethod>();
   for (const segment of segments) {
     if (segment.kind !== 'placeholder') continue;

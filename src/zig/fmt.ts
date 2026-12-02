@@ -17,7 +17,7 @@ import {
 } from './floats';
 import { spendMemory } from './memoryAccounting';
 import { POINTER_OPERATIONS, pointerShapeOf } from './semaBase';
-import { type EnumType, type StructField, type Type, typeName, type UnionType, USIZE } from './types';
+import { type EnumType, isComptimeOnly, type StructField, type Type, typeName, type UnionType, USIZE } from './types';
 import { decodeIdentifierBytes, decodeUtf8, encodeIdentifierText } from './utf8';
 import {
   type EnumLiteral,
@@ -272,6 +272,8 @@ export interface TypeInfo {
   structFields(type: Extract<Type, { kind: 'struct' }>): StructField[];
   enumFields(type: EnumType): ReadonlyMap<bigint, { name: string; value: bigint }>;
   unionFields(type: UnionType): { name: string; type: Type }[];
+  /** Whether the print runs when the program runs, where Zig indexes arrays and slices with a runtime index. */
+  runtime?: boolean;
 }
 
 /** Reports the compile errors `printValue` gives for a specifier and a type, as Zig does before running. */
@@ -339,11 +341,13 @@ export function checkFormat(spec: string, type: Type, info: TypeInfo, depth = MA
         return;
       }
       if (!isAny) throw new FormatError('cannot format slice without a specifier (i.e. {s}, {x}, {b64}, or {any})');
+      checkRuntimeElements(type.child, info);
       if (depth > 0) checkFormat(spec, type.child, info, depth - 1);
       return;
     }
     case 'array': {
       if (!isAny) throw new FormatError('cannot format array without a specifier (i.e. {s} or {any})');
+      checkRuntimeElements(type.child, info);
       if (depth > 0) checkFormat(spec, type.child, info, depth - 1);
       return;
     }
@@ -356,6 +360,14 @@ export function checkFormat(spec: string, type: Type, info: TypeInfo, depth = MA
       throw new FormatError(`unable to format type '${typeName(type)}'`);
     }
   }
+}
+
+/** Rejects elements that exist only at compile time where printValue's loop indexes them at run time. */
+function checkRuntimeElements(element: Type, info: TypeInfo): void {
+  if (info.runtime && isComptimeOnly(element))
+    throw new FormatError(
+      `values of type '${typeName(element)}' must be comptime-known, but index value is runtime-known`
+    );
 }
 
 function sliceLike(child: Type): Type {
