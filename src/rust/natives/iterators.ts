@@ -1924,7 +1924,7 @@ function collectBulk(ctx: NativeContext, iter: IterValue, target: Type & { kind:
         const elem = target.args[0];
         return onPanic(
           ctx,
-          () => heapify(items, elem),
+          () => heapify(ctx, items, elem),
           () => dropCollected(ctx, items, elem)
         );
       }

@@ -783,7 +783,7 @@ const heapNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> 
   with_capacity: () => [],
   push: ([self, item], ctx) => {
     ctx.runtime.allocate(1);
-    heapPush(vec(self), item, elemType(ctx));
+    heapPush(ctx, vec(self), item, elemType(ctx));
     return UNIT_VALUE;
   },
   pop: ([self], ctx) => {
@@ -799,7 +799,7 @@ const heapNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> 
   into_vec: ([self]) => vec(self),
   into_sorted_vec: ([self], ctx) => {
     ctx.discardedArgs = [0];
-    const items = heapIntoSortedVec(vec(self), elemType(ctx));
+    const items = heapIntoSortedVec(ctx, vec(self), elemType(ctx));
     ctx.discardedArgs = undefined;
     return items;
   },
@@ -810,10 +810,10 @@ const heapNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> 
     try {
       vecNatives.extend([self, iter], ctx);
     } catch (error) {
-      if (isProgramPanic(error)) rebuildHeapTail(items, start, type);
+      if (isProgramPanic(error)) rebuildHeapTail(ctx, items, start, type);
       throw error;
     }
-    rebuildHeapTail(items, start, type);
+    rebuildHeapTail(ctx, items, start, type);
     return UNIT_VALUE;
   },
   into_iter: ([self], ctx) => ownedIter(vec(self), elemType(ctx)),
@@ -837,7 +837,7 @@ function appendHeap(ctx: NativeContext, destination: Value, source: Value): Valu
   keepVecCapacity(from, from.length);
   for (const item of from) into.push(item);
   from.length = 0;
-  rebuildHeapTail(into, start, elem);
+  rebuildHeapTail(ctx, into, start, elem);
   return UNIT_VALUE;
 }
 
