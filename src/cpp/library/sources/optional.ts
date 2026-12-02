@@ -27,6 +27,16 @@ union __optional_storage {
 };
 
 template <class T>
+class optional;
+
+template <class T, class U>
+inline constexpr bool __converts_from_optional =
+    is_constructible_v<T, optional<U>&> || is_constructible_v<T, const optional<U>&> ||
+    is_constructible_v<T, optional<U>&&> || is_constructible_v<T, const optional<U>&&> ||
+    is_convertible_v<optional<U>&, T> || is_convertible_v<const optional<U>&, T> ||
+    is_convertible_v<optional<U>&&, T> || is_convertible_v<const optional<U>&&, T>;
+
+template <class T>
 class optional {
   __optional_storage<T> __storage;
   bool __engaged = false;
@@ -43,9 +53,22 @@ public:
     if (other.__engaged) __construct(std::move(other.__storage.__value));
   }
   template <class U = T>
-    requires(!is_same_v<remove_cvref_t<U>, optional> && !is_same_v<remove_cvref_t<U>, nullopt_t>)
-  optional(U&& value) {
+    requires(!is_same_v<remove_cvref_t<U>, optional> && !is_same_v<remove_cvref_t<U>, nullopt_t> &&
+             is_constructible_v<T, U &&>)
+  explicit(!is_convertible_v<U&&, T>) optional(U&& value) {
     __construct(std::forward<U>(value));
+  }
+  template <class U>
+    requires(!is_same_v<T, U> && is_constructible_v<T, const U&> &&
+             (is_same_v<remove_cv_t<T>, bool> || !__converts_from_optional<T, U>))
+  explicit(!is_convertible_v<const U&, T>) optional(const optional<U>& other) {
+    if (other.has_value()) __construct(*other);
+  }
+  template <class U>
+    requires(!is_same_v<T, U> && is_constructible_v<T, U &&> &&
+             (is_same_v<remove_cv_t<T>, bool> || !__converts_from_optional<T, U>))
+  explicit(!is_convertible_v<U&&, T>) optional(optional<U>&& other) {
+    if (other.has_value()) __construct(std::move(*other));
   }
   ~optional() { reset(); }
 
@@ -67,10 +90,31 @@ public:
     return *this;
   }
   template <class U = T>
-    requires(!is_same_v<remove_cvref_t<U>, optional> && !is_same_v<remove_cvref_t<U>, nullopt_t>)
+    requires(!is_same_v<remove_cvref_t<U>, optional> && is_constructible_v<T, U &&> && is_assignable_v<T&, U &&> &&
+             (!is_scalar_v<T> || !is_same_v<decay_t<U>, T>))
   optional& operator=(U&& value) {
     if (__engaged) __storage.__value = std::forward<U>(value);
     else __construct(std::forward<U>(value));
+    return *this;
+  }
+  template <class U>
+    requires(!is_same_v<T, U> && is_constructible_v<T, const U&> && is_assignable_v<T&, const U&> &&
+             !__converts_from_optional<T, U> && !is_assignable_v<T&, optional<U>&> &&
+             !is_assignable_v<T&, const optional<U>&>)
+  optional& operator=(const optional<U>& other) {
+    if (!other.has_value()) reset();
+    else if (__engaged) __storage.__value = *other;
+    else __construct(*other);
+    return *this;
+  }
+  template <class U>
+    requires(!is_same_v<T, U> && is_constructible_v<T, U &&> && is_assignable_v<T&, U &&> &&
+             !__converts_from_optional<T, U> && !is_assignable_v<T&, optional<U>&&> &&
+             !is_assignable_v<T&, const optional<U>&&>)
+  optional& operator=(optional<U>&& other) {
+    if (!other.has_value()) reset();
+    else if (__engaged) __storage.__value = std::move(*other);
+    else __construct(std::move(*other));
     return *this;
   }
 

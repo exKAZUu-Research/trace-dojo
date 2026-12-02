@@ -125,7 +125,8 @@ function conversionFunction(
       run: () => {},
     };
     const second = convertWithoutFunctions(host, result, to, false);
-    if (second) viable.push({ fn, second });
+    // An explicit one must give the type itself, up to qualification ([over.match.conv]/1).
+    if (second && (!fn.isExplicit || second.rank === Rank.Exact)) viable.push({ fn, second });
   }
   const best = bestOf(viable, (a, b) => compareConversionFunctions(source, a, b));
   if (!best) return undefined;

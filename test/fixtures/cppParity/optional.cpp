@@ -40,4 +40,11 @@ int main() {
   std::cout << ov->size() << "\n";
   std::optional<int> moved = std::move(c);
   std::cout << *moved << "\n";
+  std::optional<double> real = 2.5;
+  std::optional<int> whole = real;
+  std::optional<std::string> text;
+  text = std::optional<const char*>("hi");
+  std::optional<int> reset = 5;
+  reset = {};
+  std::cout << *whole << *text << reset.has_value() << "\n";
 }
