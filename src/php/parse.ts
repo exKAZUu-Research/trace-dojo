@@ -168,7 +168,7 @@ function voidCastError(root: Node, rewrites: Rewrite[], discarded: Map<number, n
   }
   for (const node of root.descendantsOfType('parenthesized_expression')) {
     const [name, ...rest] = node.namedChildren.filter((child) => child.type !== 'comment');
-    if (rest.length > 0 || name?.type !== 'name' || name.text.toLowerCase() !== 'void') continue;
+    if (rest.length > 0 || name?.type !== 'name' || !/^\([ \t]*void[ \t]*\)$/i.test(node.text)) continue;
     const suffix = root.text.slice(node.endIndex - root.startIndex);
     const trivia = PHP_TRIVIA.exec(suffix)?.[0] ?? '';
     const start = node.endIndex + trivia.length;
