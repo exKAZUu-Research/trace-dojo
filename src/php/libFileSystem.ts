@@ -338,11 +338,14 @@ defineFunction('glob(string $pattern, int $flags = 0): array|false', ({ args }) 
   const pattern = s(args[0]);
   const patterns = (flags & 1024n) === 0n ? [pattern] : expandBraces(pattern);
   let paths: string[] = [];
-  for (const each of patterns) for (const match of globMatches(each, (flags & 64n) === 0n)) paths.push(match);
+  for (const each of patterns) {
+    const matches = globMatches(each, (flags & 64n) === 0n);
+    if (matches.length === 0 && (flags & 16n) !== 0n) matches.push(each);
+    paths.push(...matches);
+  }
   if ((flags & 8192n) !== 0n) paths = paths.filter((path) => kindOf(path) === 'directory');
   if ((flags & 2n) !== 0n) paths = paths.map((path) => (kindOf(path) === 'directory' ? `${path}/` : path));
   if ((flags & 4n) === 0n && (flags & 1024n) === 0n) paths.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  if (paths.length === 0 && (flags & 16n) !== 0n) paths = [pattern];
   return PhpArray.list(paths);
 });
 
