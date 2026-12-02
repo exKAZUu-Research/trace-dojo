@@ -1963,11 +1963,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const cls = (target.type as Extract<Type, { kind: 'class' }>).cls;
     const bound = this.convert(source, { kind: 'reference', to: classType(cls, true) }, row);
     const moves = bound.isXvalue && !isConstType(bound.type);
-    if (
-      moves
-        ? !cls.movesByAssignment
-        : (cls.isAssignmentDeleted && !cls.hasDefaultedCopyAssignment) || cls.isCopyAssignmentDeletedByMove
-    )
+    if (moves ? !cls.movesByAssignment : cls.isAssignmentDeleted || cls.isCopyAssignmentDeletedByMove)
       return this.error(row, `${cls.name} のオブジェクトには代入できません（代入演算子が削除されています）。`);
     this.requireObjectUse(target.type, moves ? 'move-assign' : 'assign', row);
     const location = target.run;

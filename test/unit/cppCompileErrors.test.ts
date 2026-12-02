@@ -555,6 +555,52 @@ test.each([
   });
 });
 
+test('rejects a local class naming an automatic variable of the enclosing function', () => {
+  const program = `int x = 9;
+int main() {
+  int arr[3] = {1, 2, 3};
+  struct L { int f() { return sizeof(arr); } };
+  return L{}.f();
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([
+  ['struct S { int a : 3; int : 5; int b : 4; };'],
+  ['struct S { struct { union { int i; float f; }; int j; }; int k; };'],
+])('rejects a narrowed member declaration: %s', (declarations) => {
+  expect(executeProgram('cpp', `${declarations}\nint main() { S s{}; return 0; }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([['struct S { S() {} S(S&) {} S(const S&) {} };'], ['struct S { S() {} S(S&) {} S(const S&) = default; };']])(
+  'rejects a class declaring more than one copy constructor: %s',
+  (declarations) => {
+    expect(executeProgram('cpp', `${declarations}\nint main() { S s; return 0; }`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません') }],
+    });
+  }
+);
+
+test.each([
+  ['#include <memory>\nstruct A { std::unique_ptr<int> p; A& operator=(const A&) = default; };', 'A a; A b; a = b;'],
+  [
+    'struct A { const int x; A(int v) : x(v) {} A& operator=(A&&) = default; };',
+    'A a(1), b(2); a = static_cast<A&&>(b);',
+  ],
+])('rejects a defaulted assignment its members make deleted: %s', (declarations, body) => {
+  expect(executeProgram('cpp', `${declarations}\nint main() { ${body} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'A のオブジェクトには代入できません（代入演算子が削除されています）。' }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

@@ -2455,17 +2455,18 @@ export class Compiler extends CoroutineCompiler {
 
   /** Whether the class's objects can be move-assigned, which containers and enclosing classes' moves rely on. */
   private movesByAssignment(cls: ClassInfo): boolean {
-    if (cls.hasDefaultedMoveAssignment) return true;
+    const memberwise = (): boolean =>
+      (!cls.base || cls.base.movesByAssignment) &&
+      cls.ownFields.every((field) => allowsMemberMoveAssignment(field.type));
+    // A defaulted move assignment is deleted when a member cannot be move-assigned (C++20 [class.copy.assign]p7).
+    if (cls.hasDefaultedMoveAssignment) return memberwise();
     const written = this.assignmentOperators(cls);
     const move = written.find(takesRvalue);
     if (move) return !move.isDeleted;
     const copy = written.find((fn) => !takesRvalue(fn));
     if (copy) return !copy.isDeleted;
     if (cls.isCopyAssignmentDeletedByMove) return false;
-    return (
-      (!cls.base || cls.base.movesByAssignment) &&
-      cls.ownFields.every((field) => allowsMemberMoveAssignment(field.type))
-    );
+    return memberwise();
   }
 
   /** How objects of a class are copied, assigned, and destroyed. */
