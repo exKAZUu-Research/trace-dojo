@@ -11258,6 +11258,19 @@ function runTraitObjectFactory(signature: string): ReturnType<typeof executeProg
   return executeProgram('rust', rustMain('', `trait Label<'a> {} type Factory = ${signature};`));
 }
 
+test('one omitted alias lifetime can supply a callable result even if its definition repeats it', () => {
+  const program = rustMain(
+    '',
+    `trait Pair<'a, 'b> {} trait Label<'a> {}
+type Both<'a> = Box<dyn Pair<'a, 'a>>;
+type Factory = fn(Both) -> Box<dyn Label>;`
+  );
+  for (const input of ['Both', "Both<'_>", "Both<'static>"]) {
+    expect(executeProgram('rust', program.replace('fn(Both)', `fn(${input})`)).kind).toBe('executed');
+  }
+  expect(executeProgram('rust', program.replace('fn(Both)', 'fn(Both, Both)')).kind).toBe('compileError');
+});
+
 test('callable outputs infer trait lifetime arguments from a single input', () => {
   for (const signature of [
     'fn(&i32) -> Box<dyn Label>',

@@ -1,6 +1,23 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import { childTypes, shallow, type TraitRef, type Type } from './types';
 
+interface AliasArguments {
+  lifetimes: (string | undefined)[];
+  types: Type[];
+}
+
+const aliasArguments = new WeakMap<Type, AliasArguments>();
+
+export function withAliasArguments(type: Type, lifetimes: (string | undefined)[], types: Type[]): Type {
+  const use = { ...type };
+  aliasArguments.set(use, { lifetimes, types });
+  return use;
+}
+
+export function writtenAliasArguments(type: Type): AliasArguments | undefined {
+  return aliasArguments.get(type);
+}
+
 /**
  * The lifetimes a bound of an `impl Trait` names in its arguments and associated types, and those its `Fn` sugar's
  * parameters and result name (its own elided ones being the sugar's).

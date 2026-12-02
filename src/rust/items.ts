@@ -30,6 +30,7 @@ import type {
   UseItem,
   Visibility,
 } from './ast';
+import { withAliasArguments } from './boundLifetimes';
 import { checkImplLifetimeBounds } from './boundOutlives';
 import { derivedTraits } from './derives';
 import { checkVariantNames, defaultVariant, discriminants, importedVariant } from './enumItems';
@@ -1556,7 +1557,7 @@ function lowerAliasPath(
     );
     if (inherited.length > 0) return { ...type, lifetimes: [...new Set(inherited)] };
   }
-  return type;
+  return binding.lifetimes.length > 0 ? withAliasArguments(type, [...lifetimes.values()], written) : type;
 }
 
 function lowerAdtPath(path: PathAst, def: AdtDef, written: Type[], scope: TypeScope): Type {

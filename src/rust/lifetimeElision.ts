@@ -1,5 +1,11 @@
 import type { FnItem, Span } from './ast';
-import { callableBinders, directLifetimes, traitArgumentTypes, traitBoundTypes } from './boundLifetimes';
+import {
+  callableBinders,
+  directLifetimes,
+  traitArgumentTypes,
+  traitBoundTypes,
+  writtenAliasArguments,
+} from './boundLifetimes';
 import { compileError, type Module } from './items';
 import { borrowsSelf, childTypes, type FnDef, shallow, type TraitRef, type Type } from './types';
 
@@ -47,6 +53,11 @@ function lifetimePlaces(type: Type, onlyElided: boolean): number {
 }
 
 function countTypeLifetimes(type: Type, count: CountLifetime, bound: readonly string[]): number {
+  const alias = writtenAliasArguments(type);
+  if (alias) {
+    const own = alias.lifetimes.reduce((total, name) => total + count(name, bound), 0);
+    return alias.types.reduce((total, arg) => total + countTypeLifetimes(arg, count, bound), own);
+  }
   const t = shallow(type);
   if (t.kind === 'fn') return 0;
   if (t.kind === 'dyn' || t.kind === 'opaque') return objectLifetimePlaces(t, count, bound);
