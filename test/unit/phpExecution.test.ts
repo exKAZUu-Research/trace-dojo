@@ -6475,3 +6475,12 @@ test('redacts named sensitive variadic arguments in stack traces', () => {
     inspect(...['other' => 'private'], token: 'secret');`;
   expect(executeProgram('php', program)).toMatchObject({ kind: 'executed', stdout: 'bool(true)\nbool(true)\n' });
 });
+
+test('preserves a file when a byte edit cannot be represented as UTF-8', () => {
+  const program = `<?php file_put_contents('t', 'éclair'); $f = fopen('t', 'r+'); ftruncate($f, 1);`;
+  expect(executeProgram('php', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.any(String),
+    finalFiles: { t: 'éclair' },
+  });
+});

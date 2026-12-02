@@ -334,8 +334,7 @@ class FileStore implements ByteStore {
   }
 
   private replace(bytes: string): void {
-    this.handle.truncate(0);
-    this.handle.writeAt(0, fileText(bytes));
+    this.handle.replace(fileText(bytes));
     this.remember(bytes);
   }
 

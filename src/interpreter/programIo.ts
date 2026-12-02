@@ -327,6 +327,10 @@ export class FileHandle {
     this.files.writeAt(this.node, position, text);
   }
 
+  replace(text: string): void {
+    this.files.replace(this.node, text);
+  }
+
   /** Cuts the file to a length, or lengthens it with NUL characters, as POSIX `ftruncate` does. */
   truncate(length: number): void {
     this.files.truncate(this.node, length);
@@ -516,6 +520,16 @@ export class VirtualFileSystem {
     this.storedLength += node.isLinked ? updated.length - node.content.length : text.length + gap;
     if (this.storedLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
     node.content = updated;
+  }
+
+  replace(node: FileNode, text: string): void {
+    node.rejectPendingByteWrite?.();
+    this.budget.spend(Math.ceil((text.length + 1) / 64));
+    const length = this.storedLength + (node.isLinked ? text.length - node.content.length : text.length);
+    if (length > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+    resetByteBuffer(node);
+    this.storedLength = length;
+    node.content = text;
   }
 
   truncate(node: FileNode, length: number): void {
