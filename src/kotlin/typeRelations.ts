@@ -11,6 +11,7 @@ import {
   nonNull,
   NOTHING,
   nullable,
+  physicalType,
   resolved,
   substitute,
   type Substitution,
@@ -113,13 +114,26 @@ export function upperBoundOf(param: TypeParameterSymbol): KType {
 
 /** The supertype of `type` whose class is `target`, with the type arguments the hierarchy gives it. */
 export function asSuper(type: ClassType, target: ClassSymbol): ClassType | undefined {
-  if (type.cls === target) return type;
+  return findSupertype(type, (candidate) => candidate.cls === target);
+}
+
+function findSupertype(type: ClassType, matches: (type: ClassType) => boolean): ClassType | undefined {
+  if (matches(type)) return type;
   const substitution = memberSubstitutionOf(type);
-  for (const supertype of type.cls.supertypes) {
-    const found = asSuper(substitute(supertype, substitution) as ClassType, target);
+  for (const supertype of declaredSupertypes(type)) {
+    const found = findSupertype(substitute(supertype, substitution) as ClassType, matches);
     if (found) return withNullability(found, type.nullable);
   }
   return undefined;
+}
+
+export function declaredSupertypes(type: ClassType): ClassType[] {
+  if (type.isJvmView) return type.cls.supertypes.map((supertype) => physicalType(supertype) as ClassType);
+  return type.commonContract?.supertypes ?? type.cls.supertypes;
+}
+
+function sameClassifier(first: ClassType, second: ClassType): boolean {
+  return first.cls === second.cls && first.commonContract === second.commonContract;
 }
 
 /** The class types a type is a subtype of through its bounds, for a type parameter or a fixed variable. */
@@ -148,7 +162,7 @@ export function isSubtype(subType: KType, superType: KType): boolean {
   if (isNullable(sub) && !isNullable(sup)) return false;
   if (sub.kind === 'nothing') return true;
   if (sup.kind === 'nothing') return false;
-  if (sup.kind === 'class' && sup.cls === coreClasses().any) return true;
+  if (sup.kind === 'class' && sup.cls === coreClasses().any && !sup.commonContract) return true;
   if (sub.kind === 'param') {
     if (sup.kind === 'param' && sup.param === sub.param) return true;
     return classBoundsOf(withNullability(sub, false)).some((bound) => isSubtype(bound, withNullability(sup, true)));
@@ -164,7 +178,7 @@ export function isSubtype(subType: KType, superType: KType): boolean {
     const asInterface = functionInterfaceOf(sup);
     return asInterface !== undefined && isSubtype(sub, asInterface);
   }
-  const supertype = asSuper(withNullability(sub, false), sup.cls);
+  const supertype = findSupertype(withNullability(sub, false), (candidate) => sameClassifier(candidate, sup));
   if (!supertype) return false;
   if (sup.outer && (!supertype.outer || !isSubtype(supertype.outer, sup.outer))) return false;
   return sup.args.every((argument, index) => isArgumentSubtype(supertype, argument, index));
@@ -388,7 +402,7 @@ function mergeArguments(candidate: ClassType, types: KType[]): ClassType | undef
     }
     return { variance: 'star' };
   });
-  return { kind: 'class', cls: candidate.cls, args, nullable: false, outer };
+  return { ...candidate, args, nullable: false, outer };
 }
 
 /** The supertypes of a type, nearest first, as breadth-first search finds them. */
@@ -402,11 +416,11 @@ function supertypesInOrder(type: KType): KType[] {
   while (queue.length > 0) {
     const current = queue.shift() as ClassType;
     const substitution = substitutionOf(current);
-    for (const supertype of current.cls.supertypes) {
+    for (const supertype of declaredSupertypes(current)) {
       const next = substitute(supertype, substitution) as ClassType;
       // Any comes last, after the interfaces that a class without a superclass implements.
       if (next.cls === coreClasses().any) continue;
-      if (!result.some((existing) => existing.kind === 'class' && existing.cls === next.cls)) {
+      if (!result.some((existing) => existing.kind === 'class' && sameClassifier(existing, next))) {
         result.push(next);
         queue.push(next);
       }

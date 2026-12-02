@@ -361,7 +361,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         const binding: CallableReference['binding'] = captured ? { receiver: captured(frame) } : undefined;
         const value = create(frame);
         if (value instanceof KObject && declaration)
-          value.callableReference = { declaration, owner, binding, adaptation };
+          value.callableReference = {
+            declaration: this.implementationMemberOf(declaration),
+            owner,
+            binding,
+            adaptation,
+          };
         return value;
       },
     };
@@ -437,7 +442,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       if (symbol.typeParameters.length > 0 && !candidate.symbol.isConstructor)
         this.error(row, `型引数を持つ関数 ${name} の参照には、型を書いてください。`);
       const returnType = symbol.isConstructor
-        ? this.constructedType(symbol, row)
+        ? this.constructedType(candidate, row)
         : substitute(this.ensureReturnType(symbol, row), substitution);
       return {
         kind: 'function',
@@ -470,11 +475,11 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   }
 
   /** The type a constructor creates, which a reference to a generic class's constructor cannot infer. */
-  private constructedType(symbol: FunctionSymbol, row: number): KType {
+  private constructedType({ symbol, commonContract }: Candidate, row: number): KType {
     const cls = symbol.owner as ClassSymbol;
     if (cls.typeParameters.length > 0)
       this.error(row, `型引数を持つクラス ${cls.name} のコンストラクタの参照には、型を書いてください。`);
-    return cls.type;
+    return this.typeInSource({ ...cls.type, commonContract });
   }
 
   private receiverFunctions(scope: Scope, receiverType: KType, name: string): Candidate[] {
@@ -505,7 +510,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         .map((symbol) => ({ symbol, kind: 'function', substitution: new Map(), receiverType: undefined }));
     }
     const cls = this.findClass(scope, name);
-    return cls ? this.constructorCandidates(cls, row) : [];
+    return cls
+      ? this.constructorCandidates(cls, row, this.commonContractOf(this.findTypeAlias(scope, name) ?? cls))
+      : [];
   }
 
   private freeProperty(scope: Scope, name: string): { symbol: PropertySymbol; substitution: Substitution } | undefined {

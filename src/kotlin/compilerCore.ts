@@ -4,6 +4,7 @@ import type {
   Annotation,
   Expression,
   Import,
+  KotlinSourceSet,
   Modifiers,
   NamedTypeRef,
   Statement,
@@ -43,6 +44,7 @@ import {
   anyType,
   approximatedReadType,
   asSuper,
+  declaredSupertypes,
   isSubtype,
   memberSubstitutionOf,
   substitutionOf,
@@ -50,9 +52,11 @@ import {
 import {
   childTypes,
   type ClassType,
+  type CommonClassContract,
   type KType,
   NOTHING,
   nullable,
+  physicalType,
   resolved,
   substitute,
   type Substitution,
@@ -87,6 +91,7 @@ export interface FileContext {
   packageName: string;
   isLibrary: boolean;
   isPrimarySource: boolean;
+  sourceSet: KotlinSourceSet | undefined;
   importedClassifiers: Map<string, { symbol: Classifier | string; source: Import }>;
   starClassifiers: Map<string, Set<Classifier>>;
   /**
@@ -222,13 +227,29 @@ export abstract class CompilerCore {
 
   private readonly declarationOrigins = new WeakMap<
     FileDeclaration,
-    { file: FileContext; owner: ClassSymbol | undefined }
+    { file: FileContext; owner: ClassSymbol | undefined; isActual: boolean }
   >();
+  protected commonActuals: ReadonlySet<FileDeclaration> | undefined;
+  protected readonly commonClassContracts = new Map<string, CommonClassContract>();
+  private readonly contractsByClassifier = new WeakMap<Classifier, CommonClassContract>();
+  private readonly commonMemberViews = new WeakMap<MemberSymbol, MemberSymbol>();
+  private readonly jvmMemberViews = new WeakMap<MemberSymbol, MemberSymbol>();
+  private readonly implementationMembers = new WeakMap<MemberSymbol, MemberSymbol>();
 
-  protected recordDeclarationOrigin(symbol: FileDeclaration, file: FileContext, aliasOwner?: ClassSymbol): void {
+  protected recordDeclarationOrigin(
+    symbol: FileDeclaration,
+    file: FileContext,
+    isActual: boolean,
+    aliasOwner?: ClassSymbol
+  ): void {
     if (file.isLibrary) return;
     const owner = 'owner' in symbol ? symbol.owner : 'outer' in symbol ? symbol.outer : aliasOwner;
-    this.declarationOrigins.set(symbol, { file, owner });
+    this.declarationOrigins.set(symbol, { file, owner, isActual });
+    if ('outer' in symbol) symbol.isCommonSource = file.sourceSet === 'common';
+    if (!owner && isActual && (symbol instanceof TypeAliasSymbol || 'outer' in symbol)) {
+      const contract = this.commonClassContracts.get(`${file.packageName}\0${symbol.name}`);
+      if (contract) this.contractsByClassifier.set(symbol, contract);
+    }
   }
 
   protected isDeclarationInFileScope(
@@ -245,15 +266,96 @@ export abstract class CompilerCore {
     return this.declarationOrigins.get(first)?.file === this.declarationOrigins.get(second)?.file;
   }
 
+  protected isDeclarationInSourceSet(symbol: FileDeclaration): boolean {
+    if (this.file.sourceSet !== 'common') return true;
+    const actual = 'root' in symbol ? this.implementationMemberOf(symbol) : symbol;
+    const origin = this.declarationOrigins.get(actual);
+    if (origin?.file.sourceSet !== 'jvm' || origin.owner) return true;
+    return this.commonActuals?.has(actual) ?? origin.isActual;
+  }
+
+  protected commonContractOf(symbol: Classifier): CommonClassContract | undefined {
+    return this.file.sourceSet === 'common' ? this.contractsByClassifier.get(symbol) : undefined;
+  }
+
+  protected bindNestedContract(symbol: Classifier, contract: CommonClassContract): void {
+    this.contractsByClassifier.set(symbol, contract);
+  }
+
+  protected withCommonContract(type: ClassType, symbol: Classifier): ClassType {
+    const commonContract = this.commonContractOf(symbol);
+    return commonContract ? { ...type, commonContract } : type;
+  }
+
+  protected typeInSource<T extends KType>(type: T): T {
+    return this.file.sourceSet === 'jvm' ? (physicalType(type) as T) : type;
+  }
+
+  protected implementationMemberOf<T extends MemberSymbol>(symbol: T): T {
+    return (this.implementationMembers.get(symbol) as T | undefined) ?? symbol;
+  }
+
+  protected bindCommonMember<T extends MemberSymbol>(
+    symbol: T,
+    signature: Partial<T>,
+    contract: CommonClassContract | undefined
+  ): void {
+    const view = new Proxy(symbol, {
+      get(target, key, receiver) {
+        return Object.hasOwn(signature, key) ? Reflect.get(signature, key) : Reflect.get(target, key, receiver);
+      },
+    });
+    this.registerMemberView(view, symbol);
+    if (!contract) this.commonMemberViews.set(symbol, view);
+    else if (view.kind === 'function' && view.isConstructor) contract.constructors.push(view);
+    else {
+      const members = contract.members.get(symbol.name) ?? [];
+      members.push(view);
+      contract.members.set(symbol.name, members);
+    }
+  }
+
+  protected memberInSource<T extends MemberSymbol>(symbol: T): T {
+    if (this.file.sourceSet === 'common') return (this.commonMemberViews.get(symbol) as T | undefined) ?? symbol;
+    if (this.file.sourceSet !== 'jvm' || this.declarationOrigins.get(symbol)?.file.sourceSet !== 'common')
+      return symbol;
+    const existing = this.jvmMemberViews.get(symbol) as T | undefined;
+    if (existing) return existing;
+    const view = new Proxy(symbol, {
+      get(target, key, receiver) {
+        if (key === 'extensionReceiver') return target.extensionReceiver && physicalType(target.extensionReceiver);
+        if (target.kind === 'property' && key === 'type') return target.type && physicalType(target.type);
+        if (target.kind === 'function') {
+          if (key === 'returnType') return target.returnType && physicalType(target.returnType);
+          if (key === 'params') return target.params.map((param) => ({ ...param, type: physicalType(param.type) }));
+        }
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    this.registerMemberView(view, symbol);
+    this.jvmMemberViews.set(symbol, view);
+    return view;
+  }
+
+  private registerMemberView(view: MemberSymbol, symbol: MemberSymbol): void {
+    this.implementationMembers.set(view, symbol);
+    const origin = this.declarationOrigins.get(symbol);
+    if (origin) this.declarationOrigins.set(view, origin);
+  }
+
   protected canNameTypeAlias(scope: Scope | undefined, alias: TypeAliasSymbol): boolean {
-    if (!this.isDeclarationInFileScope(alias)) return false;
+    if (!this.isDeclarationInFileScope(alias) || !this.isDeclarationInSourceSet(alias)) return false;
     const owner = this.declarationOrigins.get(alias)?.owner;
     if (!owner || (alias.visibility !== 'private' && alias.visibility !== 'protected')) return true;
     return this.canSeeNestedClass(scope, owner, alias.visibility);
   }
 
   protected isHidden(symbol: ClassSymbol | FunctionSymbol | PropertySymbol): boolean {
-    return !this.isDeclarationInFileScope(symbol) || (!this.file.isLibrary && symbol.deprecation === 'HIDDEN');
+    return (
+      !this.isDeclarationInFileScope(symbol) ||
+      !this.isDeclarationInSourceSet(symbol) ||
+      (!this.file.isLibrary && symbol.deprecation === 'HIDDEN')
+    );
   }
 
   protected checkDeprecated(symbol: ClassSymbol | FunctionSymbol | PropertySymbol, row: number): void {
@@ -344,7 +446,8 @@ export abstract class CompilerCore {
       this.error(ref.row, `型 ${path} が見つかりません。`);
     }
     const consumed = qualified ? ref.parts.length - qualified.depth : 1;
-    return this.resolveClassType(scope, ref, cls, consumed, allowsBareClass);
+    const classifier = local ? (this.findTypeAlias(scope, first.name) ?? cls) : cls;
+    return this.resolveClassType(scope, ref, cls, consumed, allowsBareClass, this.commonContractOf(classifier));
   }
 
   private resolveSimpleType(scope: Scope, ref: NamedTypeRef, first: NamedTypeRef['parts'][number]): KType | undefined {
@@ -373,7 +476,8 @@ export abstract class CompilerCore {
     ref: NamedTypeRef,
     cls: ClassSymbol,
     consumed: number,
-    allowsBareClass: boolean
+    allowsBareClass: boolean,
+    commonContract: CommonClassContract | undefined
   ): KType {
     const argumentsPart = ref.parts[consumed - 1];
     // A qualifier such as `Map` in `Map.Entry<K, V>` can leave out its own type arguments.
@@ -381,6 +485,8 @@ export abstract class CompilerCore {
     let outer = cls.isInner ? cls.outer?.selfType : undefined;
     let args = this.resolveClassPartArguments(scope, cls, argumentsPart, outer, ref.row, isQualifier, allowsBareClass);
     for (const [index, part] of ref.parts.slice(consumed).entries()) {
+      const nestedContract = commonContract?.nested.get(part.name);
+      if (commonContract && !nestedContract) this.error(ref.row, `型 ${cls.name}.${part.name} が見つかりません。`);
       const nestedAlias = cls.typeAliases.get(part.name);
       if (nestedAlias && index === ref.parts.length - consumed - 1)
         return this.expandTypeAlias(scope, nestedAlias, part.args, ref.nullable, ref.row);
@@ -388,8 +494,9 @@ export abstract class CompilerCore {
       if (!nested) this.error(ref.row, `型 ${cls.name}.${part.name} が見つかりません。`);
       if (nested.isInner && args.length !== cls.typeParameters.length)
         this.error(ref.row, `内部クラス ${nested.name} の前に、型 ${cls.name} の型引数を書いてください。`);
-      outer = nested.isInner ? { kind: 'class', cls, args, outer, nullable: false } : undefined;
+      outer = nested.isInner ? { kind: 'class', cls, args, outer, nullable: false, commonContract } : undefined;
       cls = nested;
+      commonContract = nestedContract;
       const qualifiesNested = index < ref.parts.length - consumed - 1;
       args = this.resolveClassPartArguments(scope, cls, part, outer, ref.row, qualifiesNested, allowsBareClass);
     }
@@ -406,7 +513,7 @@ export abstract class CompilerCore {
         returnType: types.at(-1) as KType,
         nullable: ref.nullable,
       };
-    return { kind: 'class', cls, args, nullable: ref.nullable, outer };
+    return this.typeInSource({ kind: 'class', cls, args, nullable: ref.nullable, outer, commonContract });
   }
 
   // code-gauge-allow functionParameterCount -- the qualifiers and the optional inference context determine omitted type arguments.
@@ -522,7 +629,8 @@ export abstract class CompilerCore {
     }
     const type = substitute(expansion, argumentsByParameter);
     if (!this.file.isLibrary) this.queueTypeBounds(type, row, true);
-    return isNullable ? nullable(type) : type;
+    const visible = this.typeInSource(type.kind === 'class' ? this.withCommonContract(type, alias) : type);
+    return isNullable ? nullable(visible) : visible;
   }
 
   protected resolveTypeAliasExpansion(scope: Scope, ref: TypeRef, parameters: TypeParameterSymbol[]): KType {
@@ -679,7 +787,7 @@ export abstract class CompilerCore {
     for (let split = path.length - 1; split >= 0; split--) {
       const scope = this.packages.get(path.slice(0, split).join('.'));
       let cls = scope?.classes.get(path[split]);
-      if (!cls || !this.isDeclarationInFileScope(cls)) continue;
+      if (!cls || !this.isDeclarationInFileScope(cls) || !this.isDeclarationInSourceSet(cls)) continue;
       for (const name of path.slice(split + 1)) {
         cls = cls.nested.get(name);
         if (!cls || !this.isDeclarationInFileScope(cls)) return undefined;
@@ -700,7 +808,9 @@ export abstract class CompilerCore {
     for (const level of this.visiblePackageLevels().slice(1)) {
       levels.push(level.flatMap((packageName) => this.packages.get(packageName)?.functions.get(name) ?? []));
     }
-    const visible = levels.map((level) => level.filter((symbol) => !this.isHidden(symbol)));
+    const visible = levels.map((level) =>
+      level.filter((symbol) => !this.isHidden(symbol)).map((symbol) => this.memberInSource(symbol))
+    );
     return includeEmpty ? visible : visible.filter((level) => level.length > 0);
   }
 
@@ -711,7 +821,9 @@ export abstract class CompilerCore {
     for (const level of this.visiblePackageLevels().slice(1)) {
       levels.push(level.flatMap((packageName) => this.packages.get(packageName)?.properties.get(name) ?? []));
     }
-    const visible = levels.map((level) => level.filter((symbol) => !this.isHidden(symbol)));
+    const visible = levels.map((level) =>
+      level.filter((symbol) => !this.isHidden(symbol)).map((symbol) => this.memberInSource(symbol))
+    );
     return includeEmpty ? visible : visible.filter((level) => level.length > 0);
   }
 
@@ -744,22 +856,26 @@ export abstract class CompilerCore {
     if (actual.kind === 'nothing') return [];
     if (actual.kind !== 'class') return [];
     const found: MemberRef<T>[] = [];
-    const visited = new Set<ClassSymbol>();
+    const visited = new Set<ClassSymbol | CommonClassContract>();
     const queue: ClassType[] = [actual];
     while (queue.length > 0) {
       const current = queue.shift() as ClassType;
-      if (visited.has(current.cls)) continue;
-      visited.add(current.cls);
+      const classifier = current.commonContract ?? current.cls;
+      if (visited.has(classifier)) continue;
+      visited.add(classifier);
       const substitution = memberSubstitutionOf(current);
-      for (const member of current.cls.members.get(name) ?? []) {
+      const declared = (current.commonContract?.members ?? current.cls.members).get(name) ?? [];
+      for (const raw of declared) {
+        const member = this.memberInSource(raw);
         if (member.kind !== kind) continue;
         const types = allowsProjectedSearch(member)
           ? new Map([...substitution].map(([param, type]) => [param, approximatedReadType(type)]))
           : substitution;
         this.addMemberReference(found, { symbol: member as T, substitution: types }, actual.cls);
       }
-      for (const supertype of current.cls.supertypes) queue.push(substitute(supertype, substitution) as ClassType);
-      if (current.cls.supertypes.length === 0 && current.cls !== this.core.any) {
+      const supertypes = declaredSupertypes(current);
+      for (const supertype of supertypes) queue.push(substitute(supertype, substitution) as ClassType);
+      if (supertypes.length === 0 && current.cls !== this.core.any) {
         queue.push(anyType());
       }
     }

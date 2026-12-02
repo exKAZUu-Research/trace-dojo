@@ -53,6 +53,7 @@ import {
 } from './typeRelations';
 import {
   type ClassType,
+  type CommonClassContract,
   type FunctionType,
   hasOpenVariables,
   type InferenceVariable,
@@ -92,6 +93,7 @@ export interface Candidate {
   /** The type arguments supplied by a receiver or an explicitly declared superclass. */
   substitution: Substitution;
   typeAlias?: { parameters: TypeParameterSymbol[]; expansion: ClassType };
+  commonContract?: CommonClassContract;
   /** The receiver's static type, for a member or an extension. */
   receiverType: KType | undefined;
   innerReceiver?: Compiled;
@@ -1424,7 +1426,7 @@ export abstract class CallCompiler extends CompilerCore {
   private declaredReturnOf(candidate: Candidate, row: number): KType {
     const { symbol } = candidate;
     return candidate.kind === 'constructor' && symbol.owner
-      ? symbol.owner.selfType
+      ? this.typeInSource({ ...symbol.owner.selfType, commonContract: candidate.commonContract })
       : this.ensureReturnType(symbol, row);
   }
 
@@ -1731,11 +1733,8 @@ export abstract class CallCompiler extends CompilerCore {
 
   /** The type of a call's result, which for a constructor is its class with the inferred type arguments. */
   private callResultType({ candidate, substitution }: Attempt, row: number): KType {
-    const { symbol } = candidate;
-    if (candidate.kind !== 'constructor' || !symbol.owner) {
-      return approximatedReadType(substitute(this.declaredReturnOf(candidate, row), substitution));
-    }
-    return resolved(substitute(symbol.owner.selfType, substitution));
+    const type = substitute(this.declaredReturnOf(candidate, row), substitution);
+    return candidate.kind === 'constructor' ? resolved(type) : approximatedReadType(type);
   }
 
   /** Makes sure a function without a declared result type has its result inferred from its body. */

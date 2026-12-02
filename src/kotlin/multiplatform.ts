@@ -20,15 +20,29 @@ import type {
   Visibility,
 } from './symbols';
 import { asSuper, isSameType, substitutionOf } from './typeRelations';
-import { type ClassType, type KType, resolved, substitute, type Substitution } from './types';
+import { type ClassType, type KType, physicalType, resolved, substitute, type Substitution } from './types';
 
 export type ActualDeclaration = ClassSymbol | FunctionSymbol | PropertySymbol | TypeAliasSymbol;
+
+export interface ExpectedDeclarationBindings {
+  classifier: (declaration: ClassDecl, symbol: ClassSymbol | TypeAliasSymbol, type: ClassType, scope: Scope) => void;
+  supertype: (type: ClassType, scope: Scope) => void;
+  function: (declaration: FunctionDecl, symbol: FunctionSymbol, scope: Scope) => void;
+  property: (declaration: PropertyDecl, symbol: PropertySymbol, scope: Scope) => void;
+  constructor: (
+    declaration: { params: ParameterDecl[]; modifiers: Modifiers },
+    symbol: FunctionSymbol,
+    scope: Scope
+  ) => void;
+}
 
 interface ContractResolver {
   isActual: (declaration: ActualDeclaration) => boolean;
   resolveType: (scope: Scope, type: TypeRef) => KType;
   expandAlias: (alias: TypeAliasSymbol, row: number) => KType;
   unit: KType;
+  allowsInferredResults: boolean;
+  bind?: ExpectedDeclarationBindings;
 }
 
 export function matchExpectedDeclarations(
@@ -97,6 +111,7 @@ function matchClass(
     noActual(declaration);
   scope.staticClass = type.cls;
   if (!implicitlyActual) markMatched(declaration, actual, matched);
+  resolver.bind?.classifier(declaration, actual, type, scope);
   matchClassContract(declaration, type, scope, matched, resolver, !expansion && !implicitlyActual);
 }
 
@@ -116,7 +131,9 @@ function matchClassContract(
     if (expectedSupertype.kind !== 'class')
       throw compileError(spec.row, unavailableMessage('expect クラスでの関数型の継承'));
     const inherited = asSuper(type, expectedSupertype.cls);
-    if (!inherited || !isSameType(inherited, expectedSupertype)) noActual(declaration);
+    if (!inherited || type.cls === expectedSupertype.cls || !samePhysicalType(inherited, expectedSupertype))
+      noActual(declaration);
+    resolver.bind?.supertype(expectedSupertype, scope);
   }
   if (declaration.primaryConstructor) {
     if (declaration.primaryConstructor.params.some((parameter) => parameter.binding))
@@ -182,22 +199,27 @@ function matchFunction(
 ): void {
   if (declaration.body) throw compileError(declaration.row, 'expect 関数には本体を書けません。');
   rejectExpectedDefaults(declaration.params);
-  const match = functions.find((symbol) => {
+  for (const symbol of functions) {
     if ((markerRequired && !resolver.isActual(symbol)) || !matchesMemberModifiers(declaration.modifiers, symbol))
-      return false;
+      continue;
     const scope = new Scope(parent, undefined);
-    return (
+    if (
       matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
       symbol.isSuspend === declaration.modifiers.keywords.has('suspend') &&
       matchesType(declaration.receiver, symbol.extensionReceiver, scope, substitution, resolver) &&
       matchParameters(declaration.params, symbol, scope, substitution, resolver) &&
-      (declaration.returnType
-        ? matchesType(declaration.returnType, symbol.returnType, scope, substitution, resolver)
-        : symbol.returnType !== undefined && isSameType(resolver.unit, substitute(symbol.returnType, substitution)))
-    );
-  });
-  if (!match) noActual(declaration);
-  if (markerRequired) markMatched(declaration, match, matched);
+      ((!symbol.returnType && resolver.allowsInferredResults) ||
+        (declaration.returnType
+          ? matchesType(declaration.returnType, symbol.returnType, scope, substitution, resolver)
+          : symbol.returnType !== undefined &&
+            samePhysicalType(resolver.unit, substitute(symbol.returnType, substitution))))
+    ) {
+      if (markerRequired) markMatched(declaration, symbol, matched);
+      resolver.bind?.function(declaration, symbol, scope);
+      return;
+    }
+  }
+  noActual(declaration);
 }
 
 function matchProperty(
@@ -220,20 +242,24 @@ function matchProperty(
       declaration.row,
       'expect プロパティには型を書き、初期値・委譲・アクセサの本体は書かないでください。'
     );
-  const match = properties.find((symbol) => {
+  for (const symbol of properties) {
     if ((markerRequired && !resolver.isActual(symbol)) || !matchesMemberModifiers(declaration.modifiers, symbol))
-      return false;
+      continue;
     const scope = new Scope(parent, undefined);
-    return (
+    if (
       declaration.isVar === symbol.isVar &&
       (!declaration.isVar || matchesSetterVisibility(declaration, symbol)) &&
       matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
       matchesType(declaration.receiver, symbol.extensionReceiver, scope, substitution, resolver) &&
-      matchesType(declaration.type, symbol.type, scope, substitution, resolver)
-    );
-  });
-  if (!match) noActual(declaration);
-  if (markerRequired) markMatched(declaration, match, matched);
+      ((!symbol.type && resolver.allowsInferredResults) ||
+        matchesType(declaration.type, symbol.type, scope, substitution, resolver))
+    ) {
+      if (markerRequired) markMatched(declaration, symbol, matched);
+      resolver.bind?.property(declaration, symbol, scope);
+      return;
+    }
+  }
+  noActual(declaration);
 }
 
 function matchConstructor(
@@ -255,6 +281,7 @@ function matchConstructor(
   const named = { name: type.cls.name, row: declaration.row };
   if (!match) noActual(named);
   if (markerRequired) markMatched(named, match, matched);
+  resolver.bind?.constructor(declaration, match, scope);
 }
 
 function matchesMemberModifiers(modifiers: Modifiers, symbol: FunctionSymbol | PropertySymbol): boolean {
@@ -346,7 +373,11 @@ function matchesType(
   resolver: ContractResolver
 ): boolean {
   if (!expected || !actual) return expected === undefined && actual === undefined;
-  return isSameType(resolver.resolveType(scope, expected), substitute(actual, substitution));
+  return samePhysicalType(resolver.resolveType(scope, expected), substitute(actual, substitution));
+}
+
+function samePhysicalType(left: KType, right: KType): boolean {
+  return isSameType(physicalType(left), physicalType(right));
 }
 
 function rejectExpectedDefaults(params: ParameterDecl[]): void {

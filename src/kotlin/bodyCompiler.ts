@@ -174,9 +174,10 @@ export abstract class BodyCompiler extends DeclarationCompiler {
 
   protected ensureReturnType(func: FunctionSymbol, row: number): KType {
     if (func.returnType) return func.returnType;
-    const entry = this.entryOfFunction.get(func);
+    const declaration = this.implementationMemberOf(func);
+    const entry = this.entryOfFunction.get(declaration);
     // A local function infers its result type from its body, which then cannot call it.
-    if (this.inferringLocalFunctions.has(func))
+    if (this.inferringLocalFunctions.has(declaration))
       this.error(row, `関数 ${func.name} は自分を呼んでいるので、戻り値の型を書いてください。`);
     if (!entry) return this.core.unit.type;
     if (entry.state === 'compiling')
@@ -187,7 +188,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
 
   protected ensurePropertyType(property: PropertySymbol, row: number): KType {
     if (property.type) return property.type;
-    const entry = this.entryOfProperty.get(property);
+    const entry = this.entryOfProperty.get(this.implementationMemberOf(property));
     if (!entry) return anyType(true);
     if (entry.state === 'compiling')
       this.error(row, `プロパティ ${property.name} は自分を使っているので、型を書いてください。`);
@@ -1105,12 +1106,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       if (args.length > 0) this.error(row, 'Any のコンストラクタには引数を渡せません。');
       return undefined;
     }
-    const candidates: Candidate[] = superclass.cls.constructors.map((other) => ({
-      symbol: other,
-      kind: 'constructor',
-      substitution: substitutionOf(superclass),
-      receiverType: undefined,
-    }));
+    const candidates = this.superclassConstructors(superclass);
     if (candidates.length === 0) this.error(row, `${superclass.cls.name} のコンストラクタを呼べません。`);
     const call = this.resolveCall(
       scope,
@@ -1125,6 +1121,19 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       superclass.cls.name
     );
     return this.superInitializer(call, callRow);
+  }
+
+  private superclassConstructors(superclass: ClassType): Candidate[] {
+    const { cls, commonContract } = superclass;
+    const constructors = commonContract?.constructors ?? cls.constructors;
+    const substitution = substitutionOf(superclass);
+    return constructors.map((symbol) => ({
+      symbol,
+      kind: 'constructor',
+      substitution,
+      receiverType: undefined,
+      commonContract,
+    }));
   }
 
   /** Kotlin's Enum constructor run with the name and ordinal createEnumEntries gave the constant. */
@@ -1402,12 +1411,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         (this.resolveType(entry.scope, candidate.type) as ClassType).cls === superclass.cls
     );
     const args = spec?.kind === 'constructorCall' ? spec.args : [];
-    const candidates: Candidate[] = superclass.cls.constructors.map((ctor) => ({
-      symbol: ctor,
-      kind: 'constructor',
-      substitution: substitutionOf(superclass),
-      receiverType: undefined,
-    }));
+    const candidates = this.superclassConstructors(superclass);
     if (candidates.length === 0) this.error(decl.row, `${superclass.cls.name} のコンストラクタを呼べません。`);
     const call = this.resolveCall(
       scope,

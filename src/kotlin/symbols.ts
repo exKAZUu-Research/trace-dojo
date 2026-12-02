@@ -101,6 +101,7 @@ export class ClassSymbol {
   initializeEnumEntries: ((frame: Frame) => void) | undefined;
   row = 0;
   isLibrary = false;
+  isCommonSource = false;
   /** The name Kotlin's runtime messages use, such as `kotlin.String`; set with the package. */
   kotlinName: string;
   readonly type: ClassType;

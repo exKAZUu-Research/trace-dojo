@@ -23,7 +23,7 @@ import { Frame, type FunctionInfo, MISSING } from './runtime';
 import { SuspendCompiler } from './suspendCompiler';
 import { ClassSymbol, FunctionSymbol, type MemberSymbol, type TypeParameterSymbol, VariableSymbol } from './symbols';
 import { isSubtype } from './typeRelations';
-import { type ClassType, isNonNullClass, type KType, resolved } from './types';
+import { type ClassType, type CommonClassContract, isNonNullClass, type KType, resolved } from './types';
 import { KObject, NULL, type Value } from './values';
 
 /** Adds a symbol to the imports of a name, once, since a file's imports are resolved before and after its headers. */
@@ -148,6 +148,7 @@ export class Compiler extends SuspendCompiler {
     this.claimedAtomicRows.clear();
     this.recordsProgramSteps = options.recordsSteps ?? false;
     const prepared = files.map((source) => this.prepareFile(source));
+    this.prepareCommonClassContracts(prepared);
     for (const { file, context } of prepared) {
       this.file = context;
       this.declareClasses(file, context);
@@ -175,6 +176,7 @@ export class Compiler extends SuspendCompiler {
       const fileScope = new Scope(undefined, undefined);
       this.checkAnnotations(fileScope, file.annotations, annotationSite(['FILE'], ['file']));
     }
+    this.validateMultiplatformDeclarations(prepared, true);
     this.linkClasses(classOrder);
     afterHeaders();
     this.compileBodies();
@@ -245,7 +247,7 @@ export class Compiler extends SuspendCompiler {
     context: FileContext;
     expected: Declaration[];
   } {
-    const context = this.newFileContext(file.packageName ?? '', isLibrary, isPrimarySource);
+    const context = this.newFileContext(file.packageName ?? '', isLibrary, isPrimarySource, file.sourceSet);
     const expected = file.declarations.filter(
       (declaration) => declaration.kind !== 'destructuring' && declaration.modifiers.keywords.has('expect')
     );
@@ -409,19 +411,25 @@ export class Compiler extends SuspendCompiler {
     };
   }
 
-  protected constructorCandidates(cls: ClassSymbol, row: number): Candidate[] {
-    if (this.isHidden(cls)) return [];
+  protected constructorCandidates(
+    cls: ClassSymbol,
+    row: number,
+    contract: CommonClassContract | undefined = this.commonContractOf(cls)
+  ): Candidate[] {
+    if (!contract && this.isHidden(cls)) return [];
     if (cls.isInterface) this.error(row, `インターフェース ${cls.name} のインスタンスは作れません。`);
     if (cls.isObject) return [];
     if (cls.kind === 'enum') this.error(row, `列挙型 ${cls.name} のインスタンスは作れません。`);
     if (cls.isAbstract) this.error(row, `abstract なクラス ${cls.name} のインスタンスは作れません。`);
-    return cls.constructors
+    const constructors = contract?.constructors ?? cls.constructors;
+    return constructors
       .filter((symbol) => !this.isHidden(symbol))
       .map((symbol) => ({
         symbol,
         kind: 'constructor',
         substitution: new Map(),
         receiverType: undefined,
+        commonContract: contract,
       }));
   }
 

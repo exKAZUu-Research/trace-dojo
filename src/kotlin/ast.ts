@@ -1,12 +1,15 @@
 /** The syntax tree of a Kotlin file, as the converter builds it from tree-sitter's tree. Rows are 0-based. */
 
 export interface KotlinFile {
+  sourceSet?: KotlinSourceSet;
   packageName: string | undefined;
   /** The annotations of the file itself, written as `@file:Name`. */
   annotations: Annotation[];
   imports: Import[];
   declarations: Declaration[];
 }
+
+export type KotlinSourceSet = 'common' | 'jvm';
 
 export interface Import {
   row: number;

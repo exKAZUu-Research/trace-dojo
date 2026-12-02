@@ -1,4 +1,4 @@
-import type { ClassSymbol, TypeParameterSymbol } from './symbols';
+import type { ClassSymbol, FunctionSymbol, MemberSymbol, TypeParameterSymbol } from './symbols';
 
 /** A Kotlin type as the compiler checks it. Generic arguments are erased when the program runs, as on the JVM. */
 export type KType = ClassType | ParameterType | FunctionType | NothingType | VariableType;
@@ -9,6 +9,18 @@ export interface ClassType {
   args: TypeArgument[];
   nullable: boolean;
   outer?: ClassType;
+  commonContract?: CommonClassContract;
+  isJvmView?: true;
+}
+
+export interface CommonClassContract {
+  name: string;
+  supertypes: ClassType[] | undefined;
+  members: Map<string, MemberSymbol[]>;
+  constructors: FunctionSymbol[];
+  nested: Map<string, CommonClassContract>;
+  enumEntries: ReadonlySet<string>;
+  isInheritable: boolean;
 }
 
 export interface ParameterType {
@@ -176,6 +188,22 @@ function mapClassArguments(type: ClassType, map: (argument: KType) => KType): Cl
   return sameArgs && outer === type.outer ? type : { ...type, outer, args: sameArgs ? type.args : args };
 }
 
+export function physicalType(type: KType): KType {
+  if (type.kind === 'class') {
+    const actual = mapClassArguments(type, physicalType);
+    if (actual.cls.isCommonSource && !actual.isJvmView)
+      return { ...actual, commonContract: undefined, isJvmView: true };
+    return actual.commonContract ? { ...actual, commonContract: undefined } : actual;
+  }
+  if (type.kind !== 'function') return type;
+  return {
+    ...type,
+    receiver: type.receiver && physicalType(type.receiver),
+    params: type.params.map(physicalType),
+    returnType: physicalType(type.returnType),
+  };
+}
+
 /** Whether a type mentions an inference variable that is not fixed yet. */
 export function hasOpenVariables(type: KType): boolean {
   return mentionsVariable(type, (variable) => variable.fixed === undefined);
@@ -235,7 +263,7 @@ export function typeToString(type: KType): string {
               })
               .join(', ')}>`;
       const outer = type.outer ? `${typeToString(type.outer)}.` : '';
-      return `${outer}${type.cls.name}${args}${suffix}`;
+      return `${outer}${type.commonContract?.name ?? type.cls.name}${args}${suffix}`;
     }
     case 'param': {
       return type.definitelyNonNull ? `${type.param.name} & Any` : `${type.param.name}${suffix}`;

@@ -1204,6 +1204,107 @@ test('allows a matching Kotlin actual declaration to be public and open', () => 
   });
 });
 
+test('binds common Kotlin calls to the matching expected declaration', () => {
+  const contract = `package sample
+expect fun platform(value: String): String
+expect val prefix: String`;
+  const jvm = `package sample
+actual fun platform(value: String) = value.uppercase()
+actual val prefix = "common"
+fun platform(value: Int) = value.toString()
+fun jvmOnly() = "jvm"`;
+  const main = 'import sample.readCommon\nfun main() { println(readCommon()) }';
+  const run = (body: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', main, {
+      kotlinSources: { common: [`${contract}\nfun readCommon() = ${body}`], jvm: [jvm] },
+    });
+  expect(run('sample.platform(prefix)')).toMatchObject({ kind: 'executed', stdout: 'COMMON\n' });
+  for (const body of ['prefix + jvmOnly()', 'sample.jvmOnly()', 'sample.platform(1)']) {
+    expect(run(body)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('keeps the common Kotlin APIs of actual aliases distinct', () => {
+  const common = `package example
+interface Shared
+expect class A() { fun a(): Int }
+expect class B() { fun b(): Int }
+expect class NoCtor
+fun value() = A().a() + B().b()
+fun pass(value: A): A = value`;
+  const jvm = `package example
+class Token : Shared {
+    fun a() = 1
+    fun b() = 2
+}
+class ActualNoCtor
+actual typealias A = Token
+actual typealias B = Token
+actual typealias NoCtor = ActualNoCtor`;
+  const main = 'package example\nfun main() { println(value()); println(pass(Token()).b()) }';
+  const run = (extra: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', main, { kotlinSources: { common: [`${common}\n${extra}`], jvm: [jvm] } });
+  expect(run('')).toMatchObject({ kind: 'executed', stdout: '3\n2\n' });
+  for (const declaration of [
+    'fun extra() = A().b()',
+    'fun extra(): Shared = A()',
+    'fun extra() = NoCtor()',
+    'fun extra() = Token()',
+    'fun extra(): B = A()',
+  ]) {
+    expect(run(declaration)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('preserves the common Kotlin types of contracts implemented by library aliases', () => {
+  const common = `package example
+expect class Word { val length: Int }
+expect fun sample(): Word
+fun passthrough(word: Word): Word = word
+fun output(): Int = sample().length`;
+  const jvm = 'package example\nactual typealias Word = String\nactual fun sample() = "word"';
+  const main = 'package example\nfun main() { println(output()); println(passthrough("hi").first()) }';
+  const run = (extra: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', main, { kotlinSources: { common: [`${common}\n${extra}`], jvm: [jvm] } });
+  expect(run('')).toMatchObject({ kind: 'executed', stdout: '4\nh\n' });
+  for (const declaration of [
+    'fun extra(): String = sample()',
+    'fun extra(): Word = "word"',
+    'fun extra() = sample().first()',
+  ]) {
+    expect(run(declaration)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('binds generic Kotlin expect constructors and members through an actual alias', () => {
+  const common = `expect class Box<T>(value: T) { fun value(): T }
+fun runBox(): Int = Box(12).value()`;
+  const jvm = `class Token<T>(private val value: T) { fun value(): T = value }
+actual typealias Box<T> = Token<T>`;
+  expect(
+    executeProgram('kotlin', 'fun main() { println(runBox()) }', { kotlinSources: { common: [common], jvm: [jvm] } })
+  ).toMatchObject({ kind: 'executed', stdout: '12\n' });
+});
+
+test('preserves Kotlin expected superclass overrides and their JVM call sites', () => {
+  const common = `expect open class Base() { open fun matched(): Int }
+class Derived : Base() { override fun matched() = 7 }
+fun show(): Int = Derived().matched()`;
+  const jvm = `actual open class Base actual constructor() {
+    actual open fun matched() = 2
+    open fun jvmOnly() = 8
+}`;
+  const main = `fun main() {
+    println(show())
+    val base: Base = Derived()
+    println(base.jvmOnly() + base.matched())
+}`;
+  const run = (extra: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', main, { kotlinSources: { common: [`${common}\n${extra}`], jvm: [jvm] } });
+  expect(run('')).toMatchObject({ kind: 'executed', stdout: '7\n15\n' });
+  expect(run('class Leaking : Base() { override fun jvmOnly() = 3 }')).toMatchObject({ kind: 'compileError' });
+});
+
 test('resolves qualified Kotlin aliases and infers constructor arguments through their expansion', () => {
   const source = `package sample
 typealias Items<T> = MutableList<T>

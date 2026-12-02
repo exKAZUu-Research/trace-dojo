@@ -70,6 +70,7 @@ import {
 import {
   type ClassType,
   classType,
+  type CommonClassContract,
   type FunctionType,
   hasOpenVariables,
   isNonNullClass,
@@ -673,19 +674,20 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   /** An object, a companion object through its class's name, or an enum entry used as a value. */
-  protected classAsValue(cls: ClassSymbol, row: number): Compiled | undefined {
-    if (!this.canName(cls)) return undefined;
+  protected classAsValue(cls: ClassSymbol, row: number, contract = this.commonContractOf(cls)): Compiled | undefined {
+    if (!contract && !this.canName(cls)) return undefined;
     this.checkDeprecated(cls, row);
     if (cls.isObject)
       return {
-        type: cls.type,
+        type: this.typeInSource({ ...cls.type, commonContract: contract }),
         repr: 'ref',
         eval: this.objectInstance(cls),
         stableKey: keyOf(cls),
       };
-    if (cls.companion) {
+    const companionContract = cls.companion && contract?.nested.get(cls.companion.name);
+    if (cls.companion && (!contract || companionContract)) {
       return {
-        type: cls.companion.type,
+        type: this.typeInSource({ ...cls.companion.type, commonContract: companionContract }),
         repr: 'ref',
         eval: this.objectInstance(cls.companion),
         stableKey: keyOf(cls.companion),
@@ -694,11 +696,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return undefined;
   }
 
-  protected readEnumEntry(cls: ClassSymbol, name: string): Compiled {
+  protected readEnumEntry(cls: ClassSymbol, name: string, contract = this.commonContractOf(cls)): Compiled {
     const companionLike = this.objectInstance(cls);
     const ordinal = cls.enumEntries.findIndex((entry) => entry.name === name);
     return {
-      type: cls.type,
+      type: this.typeInSource({ ...cls.type, commonContract: contract }),
       repr: 'ref',
       isEnumEntry: true,
       eval: (frame) => {
@@ -854,7 +856,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return consume(this.compileIsInitialized(scope, context, expression.receiver));
     const qualified = this.compileQualifier(scope, expression.receiver);
     if (qualified?.kind === 'class')
-      return safeResultIf(isSafe, consume(this.compileClassMember(scope, context, qualified.cls, name, row)));
+      return safeResultIf(isSafe, consume(this.compileClassMember(scope, context, qualified, name, row)));
     if (qualified) return consume(this.compilePackageMember(context, qualified, name, row));
     if (expression.receiver.kind === 'super') {
       if (expression.isSafe) this.error(row, 'super には ?. を使えません。');
@@ -889,26 +891,33 @@ export abstract class ExpressionCompiler extends CallCompiler {
   private compileClassMember(
     scope: Scope,
     context: FunctionContext,
-    cls: ClassSymbol,
+    { cls, contract }: ClassQualifier,
     name: string,
     row: number
   ): Compiled {
-    if (cls.kind === 'enum' && cls.enumEntries.some((entry) => entry.name === name))
-      return this.readEnumEntry(cls, name);
-    const nested = cls.nested.get(name);
+    if (
+      cls.kind === 'enum' &&
+      (!contract || contract.enumEntries.has(name)) &&
+      cls.enumEntries.some((entry) => entry.name === name)
+    )
+      return this.readEnumEntry(cls, name, contract);
+    const nestedContract = contract?.nested.get(name);
+    const nested = !contract || nestedContract ? cls.nested.get(name) : undefined;
     if (nested) this.checkNestedAccessible(scope, nested, row);
-    const nestedValue = nested && this.classAsValue(nested, row);
+    const nestedValue = nested && this.classAsValue(nested, row, nestedContract);
     if (nestedValue) return nestedValue;
     const holder = cls.isObject ? cls : cls.companion;
-    const property = holder && this.findProperty(holder.type, name, row);
-    if (holder && property) {
+    const holderContract = holder === cls ? contract : holder && contract?.nested.get(holder.name);
+    const holderType = holder && (!contract || holderContract) && { ...holder.type, commonContract: holderContract };
+    const property = holderType && this.findProperty(holderType, name, row);
+    if (holder && holderType && property) {
       // Inside the object's own initializer, `O.y` reads a later property as soon as `y` would.
       this.checkInitialized(context, property.symbol, name, row);
       return this.readProperty(
         scope,
         property,
         {
-          type: holder.type,
+          type: holderType,
           repr: 'ref',
           eval: this.objectInstance(holder),
           stableKey: keyOf(holder),
@@ -930,7 +939,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const property = scope?.properties
       .get(name)
       ?.find((candidate) => !candidate.extensionReceiver && !this.isHidden(candidate));
-    if (property) return this.readTopLevelProperty(context, property, row);
+    if (property) return this.readTopLevelProperty(context, this.memberInSource(property), row);
     const cls = scope?.classes.get(name);
     const value = cls && this.classAsValue(cls, row);
     if (value) return value;
@@ -999,18 +1008,24 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const outer = this.compileQualifier(scope, expression.receiver);
     if (!outer) return undefined;
     if (outer.kind === 'class') {
-      const nested = outer.cls.nested.get(expression.name);
+      const contract = outer.contract?.nested.get(expression.name);
+      const nested = (!outer.contract || contract) && outer.cls.nested.get(expression.name);
       if (nested) this.checkNestedAccessible(scope, nested, expression.row);
-      return nested ? { kind: 'class', cls: nested } : undefined;
+      return nested ? { kind: 'class', cls: nested, contract } : undefined;
     }
     const path = `${outer.path}.${expression.name}`;
     const packageScope = this.packages.get(path);
     // A library package that the prelude lacks qualifies names too, which then report as unavailable.
     if (packageScope || isKnownLibraryPackage(path)) return { kind: 'package', path, scope: packageScope };
-    const cls = outer.scope?.classes.get(expression.name);
-    if (cls && this.canName(cls)) {
+    const alias = outer.scope?.typeAliases.get(expression.name);
+    const expansion =
+      alias && this.canNameTypeAlias(scope, alias)
+        ? resolved(this.typeAliasExpansion(alias, expression.row))
+        : undefined;
+    const cls = expansion?.kind === 'class' ? expansion.cls : outer.scope?.classes.get(expression.name);
+    if (cls && (expansion || this.canName(cls))) {
       this.checkNestedAccessible(scope, cls, expression.row);
-      return { kind: 'class', cls };
+      return { kind: 'class', cls, contract: this.commonContractOf(alias ?? cls) };
     }
     this.rejectUnavailableLibraryReference(path, expression.row);
     return undefined;
@@ -1026,7 +1041,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (this.topLevelProperties(name).length > 0) return undefined;
     const cls = this.findClass(scope, name);
     if (cls) this.checkNestedAccessible(scope, cls, row);
-    if (cls) return { kind: 'class', cls };
+    if (cls) return { kind: 'class', cls, contract: this.commonContractOf(this.findTypeAlias(scope, name) ?? cls) };
     const packageScope = this.packages.get(name);
     if (packageScope || name === 'java' || name === 'javax')
       return { kind: 'package', path: name, scope: packageScope };
@@ -1385,7 +1400,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
    * else answers the name, which then reports it; with a companion `invoke` operator, only those visible here, as a
    * factory of a class with a private constructor is.
    */
-  private callableConstructors(scope: Scope, cls: ClassSymbol, hasNoOtherLevel: boolean, row: number): Candidate[] {
+  private callableConstructors(
+    scope: Scope,
+    cls: ClassSymbol,
+    hasNoOtherLevel: boolean,
+    row: number,
+    contract = this.commonContractOf(cls)
+  ): Candidate[] {
     const sam = this.samOf(cls.selfType);
     if (sam) {
       const symbol = new FunctionSymbol(cls.name);
@@ -1393,13 +1414,20 @@ export abstract class ExpressionCompiler extends CallCompiler {
       symbol.isLibrary = cls.isLibrary;
       symbol.params = [{ name: 'function', type: sam.functionType, hasDefault: false, isVararg: false }];
       return [
-        { symbol, kind: 'constructor', isSamConstructor: true, receiverType: undefined, substitution: new Map() },
+        {
+          symbol,
+          kind: 'constructor',
+          isSamConstructor: true,
+          receiverType: undefined,
+          substitution: new Map(),
+          commonContract: contract,
+        },
       ];
     }
     const instantiable = !cls.isInterface && !cls.isAbstract && cls.kind !== 'enum';
     const hasInvoke = this.singletonInvokeLevels(scope, cls, row).length > 0;
-    if (!instantiable) return hasNoOtherLevel && !hasInvoke ? this.constructorCandidates(cls, row) : [];
-    const candidates = this.constructorCandidates(cls, row);
+    if (!instantiable) return hasNoOtherLevel && !hasInvoke ? this.constructorCandidates(cls, row, contract) : [];
+    const candidates = this.constructorCandidates(cls, row, contract);
     if (!hasInvoke) return candidates;
     return candidates.filter((candidate) => this.isVisible(scope, candidate.symbol, undefined));
   }
@@ -1420,7 +1448,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       ? this.innerConstructors(cls, outer, row).map((candidate) => ({ ...candidate, innerReceiver: outer }))
       : cls.isInner
         ? []
-        : this.callableConstructors(scope, cls, hasNoOtherLevel, row);
+        : this.callableConstructors(scope, cls, hasNoOtherLevel, row, this.commonContractOf(alias ?? cls));
     const candidates = this.aliasConstructors(alias, constructors, row);
     if (candidates.length === 0) return undefined;
     return this.topLevelCallLevels(scope, name, row, {
@@ -1562,7 +1590,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): CallLevel[] {
     const candidates = this.plainFunctionCandidates(functions);
     const levels: CallLevel[] = candidates.length > 0 ? [{ candidates, receiver: undefined }] : [];
-    const property = properties.find((symbol) => !symbol.extensionReceiver && !this.isHidden(symbol));
+    const rawProperty = properties.find((symbol) => !symbol.extensionReceiver && !this.isHidden(symbol));
+    const property = rawProperty && this.memberInSource(rawProperty);
     // A property holding a function, or a value that an invoke operator calls, such as the KFunction1 of `val h = ::f`.
     const type = property?.type && resolved(property.type);
     if (property && (!type || type.kind === 'function' || this.hasInvokeOperator(scope, type, row))) {
@@ -1580,7 +1609,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
   private plainFunctionCandidates(functions: FunctionSymbol[]): Candidate[] {
     return functions
       .filter((symbol) => !symbol.extensionReceiver && !this.isHidden(symbol))
-      .map((symbol) => ({ symbol, kind: 'function', substitution: new Map(), receiverType: undefined }));
+      .map((symbol) => ({
+        symbol: this.memberInSource(symbol),
+        kind: 'function',
+        substitution: new Map(),
+        receiverType: undefined,
+      }));
   }
 
   /** Enum helpers and diagnostics for a name with no callable declaration. */
@@ -1640,7 +1674,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     });
   }
 
-  protected abstract constructorCandidates(cls: ClassSymbol, row: number): Candidate[];
+  protected abstract constructorCandidates(cls: ClassSymbol, row: number, contract?: CommonClassContract): Candidate[];
 
   /** Calls a resolved function on its receiver, checking that a receiver that may be `null` is accepted. */
   protected finishCall(call: ResolvedCall, receiver: Compiled | undefined, row: number): Compiled {
@@ -1928,14 +1962,16 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     if (qualified.kind === 'package')
       return this.compilePackageCall(scope, context, qualified, name, args, hasTrailingLambda, typeArgs, expected, row);
-    const { cls } = qualified;
-    const nested = cls.nested.get(name);
+    const { cls, contract } = qualified;
+    const nestedContract = contract?.nested.get(name);
+    const nested = !contract || nestedContract ? cls.nested.get(name) : undefined;
     if (nested) this.checkNestedAccessible(scope, nested, row);
     const levels: CallLevel[] = [];
     const holder = cls.isObject ? cls : cls.companion;
-    if (holder) {
+    const holderContract = holder === cls ? contract : holder && contract?.nested.get(holder.name);
+    if (holder && (!contract || holderContract)) {
       const receiver: Compiled = {
-        type: holder.type,
+        type: { ...holder.type, commonContract: holderContract },
         repr: 'ref',
         eval: this.objectInstance(holder),
         stableKey: keyOf(holder),
@@ -1946,7 +1982,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (nested?.isInner && levels.length === 0)
       this.error(row, `内部クラス ${nested.name} は、${cls.name} のインスタンスから作ってください。`);
     if (nested && !nested.isInner) {
-      const candidates = this.callableConstructors(scope, nested, levels.length === 0, row);
+      const candidates = this.callableConstructors(scope, nested, levels.length === 0, row, nestedContract);
       if (candidates.length > 0) levels.push({ candidates, receiver: undefined });
       levels.push(...this.singletonInvokeLevels(scope, nested, row));
     }
@@ -1976,17 +2012,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const expanded =
       alias && this.canNameTypeAlias(scope, alias) ? resolved(this.typeAliasExpansion(alias, row)) : undefined;
     const declared = expanded?.kind === 'class' ? expanded.cls : qualified.scope?.classes.get(name);
-    const cls = declared && this.canName(declared) ? declared : undefined;
+    const cls = declared && (expanded?.kind === 'class' || this.canName(declared)) ? declared : undefined;
+    const contract = cls && this.commonContractOf(alias ?? cls);
     // A class a program cannot construct, as java.io.BufferedReader, which only the library makes, adds no level, so
     // that its name reports as the library's that is unavailable.
     const constructors =
       cls && !cls.isFunInterface && !(cls.isAbstract && functions.some((symbol) => !symbol.extensionReceiver))
-        ? this.constructorCandidates(cls, row)
+        ? this.constructorCandidates(cls, row, contract)
         : [];
     const invokes = this.singletonInvokeLevels(scope, cls, row);
     const callable =
       cls && (cls.isFunInterface || invokes.length > 0)
-        ? this.callableConstructors(scope, cls, packageLevels.length === 0, row)
+        ? this.callableConstructors(scope, cls, packageLevels.length === 0, row, contract)
         : constructors;
     const candidates = this.aliasConstructors(alias, callable, row);
     const combinesWithFunctions = cls?.isFunInterface || expanded?.kind === 'class';
@@ -2788,7 +2825,12 @@ interface PackageQualifier {
   scope: PackageScope | undefined;
 }
 
-type Qualifier = { kind: 'class'; cls: ClassSymbol } | PackageQualifier;
+interface ClassQualifier {
+  kind: 'class';
+  cls: ClassSymbol;
+  contract?: CommonClassContract;
+}
+type Qualifier = ClassQualifier | PackageQualifier;
 
 /**
  * The objects whose members the names in a class's body and in the declarations nested in it reach without a

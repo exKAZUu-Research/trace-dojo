@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- The declaration compiler shares symbol and class-linking logic.
 import { misplacedAtomicMessage } from '../interpreter/traceAnnotations';
 import { type AnnotationSite, annotationSite } from './annotationSites';
-import { visibilityOfKeywords } from './ast';
+import { visibilityOfKeywords, writtenVisibility } from './ast';
 import type {
   Annotation,
   ClassDecl,
@@ -12,6 +12,7 @@ import type {
   FunctionDecl,
   Import,
   KotlinFile,
+  KotlinSourceSet,
   MemberDecl,
   Modifiers,
   ParameterDecl,
@@ -20,6 +21,7 @@ import type {
   SuperSpec,
   TypeAliasDecl,
   TypeParameterDecl,
+  TypeRef,
 } from './ast';
 import {
   type Compiled,
@@ -56,7 +58,7 @@ import {
 } from './inheritedMembers';
 import { jvmSignatures, overriddenMembers } from './jvmSignatures';
 import { isKnownLibraryAnnotation, isKnownLibraryPackage } from './libraryApi';
-import { type ActualDeclaration, matchExpectedDeclarations } from './multiplatform';
+import { type ActualDeclaration, type ExpectedDeclarationBindings, matchExpectedDeclarations } from './multiplatform';
 import { arrayContentHash } from './natives/arrays';
 import { suspendNatives } from './natives/registry';
 import { type NativeFunction, type NativeProperty, typeRefText } from './nativeTypes';
@@ -79,6 +81,7 @@ import {
 import { anyType, functionInterfaceOf, isSameType, isSubtype, substitutionOf } from './typeRelations';
 import {
   type ClassType,
+  type CommonClassContract,
   type FunctionType,
   isNullable,
   type KType,
@@ -292,6 +295,39 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   protected readonly typeAliasSymbols: TypeAliasSymbol[] = [];
   private readonly actualDeclarations = new Set<ActualDeclaration>();
 
+  protected prepareCommonClassContracts(files: { context: FileContext; expected: Declaration[] }[]): void {
+    for (const { context, expected } of files) {
+      for (const declaration of expected) {
+        if (declaration.kind === 'class')
+          this.commonClassContracts.set(
+            `${context.packageName}\0${declaration.name}`,
+            this.newCommonContract(declaration)
+          );
+      }
+    }
+  }
+
+  private newCommonContract(declaration: ClassDecl): CommonClassContract {
+    const nested = new Map<string, CommonClassContract>();
+    for (const member of declaration.members) {
+      if (member.kind === 'class') nested.set(member.name, this.newCommonContract(member));
+    }
+    const { keywords } = declaration.modifiers;
+    return {
+      name: declaration.name,
+      supertypes: undefined,
+      nested,
+      members: new Map(),
+      constructors: [],
+      enumEntries: new Set(declaration.enumEntries.map(({ name }) => name)),
+      isInheritable:
+        declaration.classKind === 'interface' ||
+        keywords.has('open') ||
+        keywords.has('abstract') ||
+        keywords.has('sealed'),
+    };
+  }
+
   private recordDeclaration(
     symbol: ActualDeclaration,
     modifiers: Modifiers,
@@ -299,12 +335,17 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     aliasOwner?: ClassSymbol
   ): void {
     const isActual = modifiers.keywords.has('actual');
-    this.recordDeclarationOrigin(symbol, file, aliasOwner);
+    this.recordDeclarationOrigin(symbol, file, isActual, aliasOwner);
     if (isActual) this.actualDeclarations.add(symbol);
   }
 
-  protected validateMultiplatformDeclarations(files: { context: FileContext; expected: Declaration[] }[]): void {
+  protected validateMultiplatformDeclarations(
+    files: { context: FileContext; expected: Declaration[] }[],
+    allowsInferredResults = false
+  ): void {
+    if (this.actualDeclarations.size === 0 && files.every(({ expected }) => expected.length === 0)) return;
     const matched = new Set<ActualDeclaration>();
+    const bind = allowsInferredResults ? this.commonDeclarationBindings() : undefined;
     for (const { context, expected } of files) {
       if (expected.length === 0) continue;
       this.file = context;
@@ -313,11 +354,99 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         resolveType: (scope, type) => this.resolveType(scope, type),
         expandAlias: (alias, row) => this.typeAliasExpansion(alias, row),
         unit: this.core.unit.type,
+        allowsInferredResults,
+        bind,
       });
     }
     for (const actual of this.actualDeclarations) {
       if (!matched.has(actual)) this.error(actual.row, `actual ${actual.name} に対応する expect 宣言がありません。`);
     }
+    this.commonActuals = matched;
+  }
+
+  private commonDeclarationBindings(): ExpectedDeclarationBindings {
+    const scopes = new WeakMap<Scope, { contract: CommonClassContract; aliasParameters: Substitution }>();
+    const enclosing = (scope: Scope): CommonClassContract | undefined =>
+      scope.parent && scopes.get(scope.parent)?.contract;
+    const scopeType = (scope: Scope, type: KType): KType => {
+      const binding = scopes.get(scope) ?? (scope.parent && scopes.get(scope.parent));
+      return binding ? substitute(type, binding.aliasParameters) : type;
+    };
+    const receiverType = (scope: Scope, type: TypeRef | undefined): KType | undefined =>
+      type && scopeType(scope, this.resolveType(scope, type));
+    const parameters = (scope: Scope, declared: ParameterDecl[], symbol: FunctionSymbol): ParameterSymbol[] =>
+      symbol.params.map((param, index) => {
+        const type = declared[index].type;
+        return { ...param, type: receiverType(scope, type) ?? param.type, hasDefault: false };
+      });
+    return {
+      classifier: (declaration, classifier, type, scope) => {
+        const parent = enclosing(scope);
+        const contract = parent ? parent.nested.get(declaration.name) : this.commonContractOf(classifier);
+        if (!contract) return;
+        contract.supertypes = [];
+        const aliasParameters = new Map<TypeParameterSymbol, KType>();
+        if (classifier instanceof TypeAliasSymbol) {
+          for (const [index, argument] of type.args.entries()) {
+            if (argument.variance === 'inv' && argument.type.kind === 'param')
+              aliasParameters.set(argument.type.param, {
+                kind: 'param',
+                param: type.cls.typeParameters[index],
+                nullable: false,
+              });
+          }
+        }
+        scopes.set(scope, { contract, aliasParameters });
+        if (parent) this.bindNestedContract(classifier, contract);
+      },
+      supertype: (type, scope) => {
+        const visible = scopeType(scope, type);
+        if (visible.kind === 'class') scopes.get(scope)?.contract.supertypes?.push(visible);
+      },
+      function: (declaration, symbol, scope) => {
+        const { keywords } = declaration.modifiers;
+        this.bindCommonMember(
+          symbol,
+          {
+            params: parameters(scope, declaration.params, symbol),
+            returnType: receiverType(scope, declaration.returnType) ?? this.unitType,
+            extensionReceiver: receiverType(scope, declaration.receiver),
+            visibility: visibilityOfKeywords(keywords),
+            isOpen: keywords.has('open') || keywords.has('abstract') || symbol.owner?.isInterface === true,
+          },
+          enclosing(scope)
+        );
+      },
+      property: (declaration, symbol, scope) => {
+        const { keywords } = declaration.modifiers;
+        const visibility = visibilityOfKeywords(keywords);
+        this.bindCommonMember(
+          symbol,
+          {
+            type: receiverType(scope, declaration.type),
+            extensionReceiver: receiverType(scope, declaration.receiver),
+            visibility,
+            setterVisibility:
+              (declaration.setter && writtenVisibility(declaration.setter.modifiers.keywords)) ?? visibility,
+            isOpen: keywords.has('open') || keywords.has('abstract') || symbol.owner?.isInterface === true,
+          },
+          enclosing(scope)
+        );
+      },
+      constructor: (declaration, symbol, scope) => {
+        const contract = scopes.get(scope)?.contract;
+        if (contract) {
+          this.bindCommonMember(
+            symbol,
+            {
+              params: parameters(scope, declaration.params, symbol),
+              visibility: visibilityOfKeywords(declaration.modifiers.keywords),
+            },
+            contract
+          );
+        }
+      },
+    };
   }
 
   private declareTypeAlias(decl: TypeAliasDecl, file: FileContext, outer: ClassEntry | undefined): TypeAliasSymbol {
@@ -443,8 +572,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const cls = declared && this.canName(declared) ? declared : undefined;
     const candidateAlias = packageScope.typeAliases.get(original);
     const alias = candidateAlias && this.canNameTypeAlias(undefined, candidateAlias) ? candidateAlias : undefined;
-    const functions = packageScope.functions.get(original)?.filter((symbol) => this.isDeclarationInFileScope(symbol));
-    const properties = packageScope.properties.get(original)?.filter((symbol) => this.isDeclarationInFileScope(symbol));
+    const isVisible = (symbol: FunctionSymbol | PropertySymbol): boolean =>
+      this.isDeclarationInFileScope(symbol) && this.isDeclarationInSourceSet(symbol);
+    const functions = packageScope.functions.get(original)?.filter(isVisible);
+    const properties = packageScope.properties.get(original)?.filter(isVisible);
     if (!cls && !alias && !functions?.length && !properties?.length) {
       if (this.membersDeclared) this.rejectImport(row, path.join('.'));
       return;
@@ -781,7 +912,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (spec.kind === 'delegated') this.error(spec.row, '委譲（by）できるのはインターフェースだけです。');
     if (symbol.superclass) this.error(spec.row, '親のクラスは1つだけ書けます。');
     if (symbol.isInterface) this.error(spec.row, 'インターフェースの親にはインターフェースだけを書けます。');
-    if (symbol.kind !== 'enumEntry') this.checkInheritable(parent, spec.row);
+    if (symbol.kind !== 'enumEntry') this.checkInheritable(type, spec.row);
     if (parent.isInner) this.unavailable(spec.row, 'inner クラスの継承');
     if (
       symbol.kind !== 'enumEntry' &&
@@ -803,10 +934,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     symbol.superclass = type;
   }
 
-  private checkInheritable(parent: ClassSymbol, row: number): void {
-    if (!parent.isInheritable && !parent.isLibrary)
-      this.error(row, `クラス ${parent.name} は open ではないので、継承できません。`);
-    if (!parent.isInheritable && parent.isLibrary && parent !== this.core.any)
+  private checkInheritable({ cls: parent, commonContract }: ClassType, row: number): void {
+    const inherits = commonContract?.isInheritable ?? parent.isInheritable;
+    if (!inherits && !parent.isLibrary) this.error(row, `クラス ${parent.name} は open ではないので、継承できません。`);
+    if (!inherits && parent.isLibrary && parent !== this.core.any)
       this.error(row, `クラス ${parent.name} は継承できません。`);
     if (parent.isObject || parent.kind === 'enum') this.error(row, `${parent.name} は継承できません。`);
   }
@@ -1992,8 +2123,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   protected validateOverrideTypes(): void {
-    for (const { symbol } of this.classEntries) {
+    for (const { symbol, file } of this.classEntries) {
       if (symbol.isLibrary) continue;
+      this.file = file;
       for (const members of symbol.members.values()) {
         for (const member of members) {
           if (member.overridden.length > 0) this.findOverridden(symbol, member);
@@ -2197,11 +2329,17 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     return propertyRepr(symbol);
   }
 
-  protected newFileContext(packageName: string, isLibrary: boolean, isPrimarySource: boolean): FileContext {
+  protected newFileContext(
+    packageName: string,
+    isLibrary: boolean,
+    isPrimarySource: boolean,
+    sourceSet: KotlinSourceSet | undefined
+  ): FileContext {
     return {
       packageName,
       isLibrary,
       isPrimarySource,
+      sourceSet,
       importedClassifiers: new Map(),
       starClassifiers: new Map(),
       importedEnumEntries: new Map(),
