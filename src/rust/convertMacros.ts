@@ -541,7 +541,7 @@ export abstract class MacroConverter extends MacroScopeConverter {
       const made = this.expr(formatNode);
       if (made.kind === 'str') return made.value;
     }
-    if (formatNode.type !== 'string_literal' || formatNode.text.startsWith('b')) {
+    if (formatNode.type !== 'string_literal' || !literal.startsWith('"')) {
       if (macroName === 'panic' && argCount === 1) {
         syntaxError(span, 'panic! の引数は、書式の文字列にしてください。');
       }
