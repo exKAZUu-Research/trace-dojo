@@ -397,6 +397,7 @@ function expressionStatementBody(node: Node): Expression {
 }
 
 const BLOCK_ENDINGS: ReadonlySet<string> = new Set(['block', 'block_expression', 'labeled_type_expression']);
+const SWITCH_STATEMENT_PARENTS: ReadonlySet<string> = new Set(['block', 'else_clause']);
 
 /**
  * Rejects `;` after a statement that ends with a block, as in `if (c) {};`, which Zig's parser reports as a statement
@@ -407,9 +408,13 @@ function rejectSemicolonAfterBlock(node: Node): void {
   const semicolon = children.findIndex((child) => child.type === ';');
   if (semicolon <= 0) return;
   const last = children[semicolon - 1].type;
-  // A `switch` ends only a statement of its own; as the body of `if`, `while`, or `for`, `;` must follow it.
+  // A `switch` ends only a statement of its own, in a block or after `else`; as the body of `if`, `while`, `for`,
+  // `defer`, `errdefer`, or `comptime`, `;` must follow it.
   const endsWithBlock =
-    BLOCK_ENDINGS.has(last) || (last === 'switch_expression' && node.type === 'expression_statement');
+    BLOCK_ENDINGS.has(last) ||
+    (last === 'switch_expression' &&
+      node.type === 'expression_statement' &&
+      SWITCH_STATEMENT_PARENTS.has(node.parent?.type ?? ''));
   if (endsWithBlock) fail(children[semicolon], 'ブロックで終わる文の後には、; を書けません。');
 }
 
