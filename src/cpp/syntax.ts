@@ -61,3 +61,8 @@ export function hasToken(node: Syntax, token: string): boolean {
 export function tokenOf(node: Syntax, tokens: readonly string[]): string | undefined {
   return node.all.find((child) => !child.isNamed && tokens.includes(child.type))?.type;
 }
+
+/** The namespace names a nested namespace specifier (`a::b::c`) holds, which the grammar nests by twos. */
+export function namespaceParts(node: Syntax): Syntax[] {
+  return node.children.flatMap((part) => (part.type === 'nested_namespace_specifier' ? namespaceParts(part) : [part]));
+}

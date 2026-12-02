@@ -32,6 +32,9 @@ class Square final : public Rect {
   Square(double s) : Rect(s, s) { name = "square"; }
   double area() const override { return Rect::area(); }
 };
+namespace deep::er::est {
+int level = 3;
+}
 int main() {
   cout << counter() << counter() << counter() << endl;
   int a = 0x1F, b = 0b101, c = 017, d = 1'000'000; unsigned long e = 10ul; long long f = 5LL;
@@ -61,4 +64,5 @@ int main() {
   std::string names[] = {"b", "a"};
   std::sort(names, names + 2);
   cout << names[0] << names[1] << endl;
+  cout << deep::er::est::level << endl;
 }

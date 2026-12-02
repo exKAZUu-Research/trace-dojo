@@ -80,7 +80,7 @@ import {
   type ReferenceBinding,
 } from './statementCompiler';
 import { isObjectCreation } from './stepRules';
-import { fieldOf, fieldsOf, hasToken, type Syntax } from './syntax';
+import { fieldOf, fieldsOf, hasToken, namespaceParts, type Syntax } from './syntax';
 import {
   completeBindings,
   declareAbbreviatedTemplate,
@@ -513,7 +513,9 @@ export class Compiler extends CoroutineCompiler {
   private namespaceDefinition(node: Syntax): void {
     const nameNode = fieldOf(node, 'name');
     const names =
-      nameNode?.type === 'nested_namespace_specifier' ? nameNode.children.map((part) => part.text) : [nameNode?.text];
+      nameNode?.type === 'nested_namespace_specifier'
+        ? namespaceParts(nameNode).map((part) => part.text)
+        : [nameNode?.text];
     const saved = this.namespace;
     try {
       for (const name of names) this.namespace = this.openNamespace(name, hasToken(node, 'inline'), node.row);

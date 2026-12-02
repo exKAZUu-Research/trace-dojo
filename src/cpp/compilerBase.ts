@@ -7,7 +7,7 @@ import { expandPacks, PACK_ELEMENT, withPackElement } from './packs';
 import { argumentTemplate, templateArgument, templateValue } from './programTemplates';
 import type { Eval } from './runtime';
 import { type Entity, FunctionContext, type NamespaceInfo, Scope } from './scopes';
-import { fieldOf, fieldsOf, hasToken, type Syntax } from './syntax';
+import { fieldOf, fieldsOf, hasToken, namespaceParts, type Syntax } from './syntax';
 import {
   CHARACTER_TYPES,
   type CharacterTypeName,
@@ -530,7 +530,8 @@ export abstract class CompilerBase {
   /** The namespace `a::b` names in a nested namespace specifier. */
   nestedNamespace(node: Syntax): Entity {
     let entity: Entity | undefined;
-    for (const part of node.children) {
+    const parts = namespaceParts(node);
+    for (const part of parts) {
       let found: Entity | undefined;
       if (entity?.kind === 'namespace')
         // `std::filesystem` names a namespace of the library's C++ source.
@@ -540,7 +541,7 @@ export abstract class CompilerBase {
           part.text === 'std' && !this.findInNamespaces('std')
             ? { kind: 'namespace', name: 'std' }
             : this.findName(part.text, true);
-      const isLast = part === node.children.at(-1);
+      const isLast = part === parts.at(-1);
       if (found?.kind !== 'namespace' || (!found.ns && (isLast || entity)))
         return this.error(part.row, `${part.text} は名前空間ではありません。`);
       entity = found;
