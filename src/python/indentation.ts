@@ -362,7 +362,9 @@ class Scanner {
 
   /** Skips a string literal with its prefix if one starts next, telling whether it did. */
   private skipStringLiteral(): boolean {
-    const prefix = /^[rRbBuUfFtT]{0,2}(?=['"])/.exec(this.source.slice(this.index, this.index + 3));
+    const stringStart = /(?:(?<![\p{ID_Continue}!])[rRbBuUfFtT]{1,2})?(?=['"])/uy;
+    stringStart.lastIndex = this.index;
+    const prefix = stringStart.exec(this.source);
     if (!prefix) return false;
     this.index += prefix[0].length;
     this.readString(/[ft]/i.test(prefix[0]), /r/i.test(prefix[0]));
