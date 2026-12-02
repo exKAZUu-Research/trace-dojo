@@ -724,8 +724,9 @@ export class VirtualFileSystem {
     const oldLength = node.rawByteLength;
     const newLength = Math.max(oldLength, position + bytes.length);
     const written = bytes.length + Math.max(0, position - oldLength);
-    // Each UTF-16 unit accounts for at most three UTF-8 bytes, even in the decoder's replacement mode.
-    if (newLength > 3 * LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+    // Each UTF-16 unit accounts for at most three UTF-8 bytes, even in the decoder's replacement mode; a deleted file
+    // is charged only for what is written to it.
+    if (node.isLinked && newLength > 3 * LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
     const overwrite = position < oldLength;
     this.budget.spend(Math.ceil(((overwrite ? newLength : written) + 1) / 64));
     const overwritten =
