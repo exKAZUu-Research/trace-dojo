@@ -832,7 +832,9 @@ export function scanLength(
   if (start < 0) throw new MemoryFault();
   const end = limit ?? target.slots.length;
   let position = start;
+  const backed = zeroArrayValues.has(target.slots) ? Infinity : target.slots.length;
   while (position < end) {
+    if (position >= backed) throw new MemoryFault();
     const element = target.slots[position];
     if (
       (stop !== undefined && scalarValuesEqual(element, stop)) ||
