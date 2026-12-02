@@ -56,6 +56,8 @@ export function functorClass(library: Library, name: string, type: Type | undefi
     }
     const operand = unqualified(argument ?? left);
     if (!sameType(operand, right, false)) return undefined;
+    // A program's class compares and adds with its own operators, which `call` resolves (`std::greater<P>` calls `>`).
+    if (operand.kind === 'class' && !operand.cls.library) return undefined;
     if (isComparison) {
       if (operator === '==' || operator === '!=') {
         const equal = equalTo(operand);
@@ -89,7 +91,6 @@ export function functorClass(library: Library, name: string, type: Type | undefi
         return callOperator(compiler, operator, object, operands, row);
       }
       const operation = apply(type, type);
-      // A program's class compares with its own operator, as `std::greater<P>` calls `operator>`.
       if (!operation && type.kind === 'class' && !type.cls.library)
         return callOperator(
           compiler,
