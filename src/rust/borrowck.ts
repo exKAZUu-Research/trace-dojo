@@ -2,8 +2,19 @@
 import { CompileError } from '../interpreter/diagnostics';
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations, FnContext, LocalVar, MethodRes } from './annotations';
-import type { Block, Condition, Expr, FnItem, FormatArgs, Pattern, Span, Stmt } from './ast';
-import { forEachDirect, patternBindingParts, patternBindings } from './astWalk';
+import type { Block, Condition, Expr, FnItem, FormatArgs, Generics, MatchArm, Pattern, Span, Stmt } from './ast';
+import {
+  emptyArrayProjection,
+  forEachDirect,
+  patternArrayLength,
+  patternBindingParts,
+  patternBindings,
+  rangeProjectionOverlaps,
+  sliceElementProjection,
+} from './astWalk';
+import { boundOutlivesError } from './boundOutlives';
+import { rejectGuardMove, withGuardLocals } from './checkerPlaces';
+import { isPlaceExpr } from './compilerCommon';
 import {
   checkConstDrop,
   ConstLint,
@@ -13,6 +24,7 @@ import {
   sameKnown,
   writeKnownField,
 } from './constLint';
+import { dropImplTypes } from './dropGlue';
 import { normalize } from './infer';
 import { compileError } from './items';
 import { LoanBuilder } from './loanBuilder';
@@ -20,13 +32,13 @@ import { captureStoragePlaces } from './loanCaptures';
 import type { LoanError } from './loanGraph';
 import { receiverReborrow } from './receiverReborrow';
 import { typeAfter } from './regions';
+import { suspendedOperands } from './temporaryScopes';
 import type { TraitSolver } from './traits';
-import { resolve, shallow, substitute as substituteType, type Type } from './types';
+import { type AdtDef, resolve, shallow, substitute as substituteType, type Type } from './types';
 
 /** Whether a variable holds a value at a point: certainly, certainly not (never assigned or moved), or maybe. */
 interface VarState {
   init: 'yes' | 'no' | 'maybe';
-  /** Where the value moved out, for messages, when it did. */
   movedAt: Span | undefined;
   known?: Known;
   /** Moved-out parts (`x.f`), whose variable can no longer be used as a whole. */
@@ -50,18 +62,62 @@ const BOTTOM: State = new Map();
  * places, and assignments to immutable variables here, and the conflicts of borrows with a {@link LoanBuilder}.
  */
 export class BorrowChecker {
-  private loopStack: { label: string | undefined; breaks: State[]; continues: State[] }[] = [];
+  private atAwait?: (block: Block, state: State) => void;
+  private readonly constScopes: Block[] = [];
+  private loopStack: {
+    scopeDepth: number;
+    label: string | undefined;
+    isBlock: boolean;
+    breaks: State[];
+    continues: State[];
+  }[] = [];
   /** The captures that the closure being checked moves out, which it owns. */
   private ownedCaptures: readonly LocalVar[] = [];
+  /** The program's types with a `Drop` impl, whose values a constant's initializer cannot drop. */
+  private readonly dropImpls: ReadonlySet<AdtDef>;
 
   constructor(
     private readonly annotations: Annotations,
     private readonly solver: TraitSolver,
     private readonly budget: ExecutionBudget,
     private readonly constContext = false
-  ) {}
+  ) {
+    this.dropImpls = dropImplTypes(solver.program.impls);
+  }
+
+  suspendedTypes(
+    expr: Extract<Expr, { kind: 'closure' }>,
+    context: FnContext,
+    sites: Map<Block, LocalVar[]>
+  ): Set<Type> {
+    const types = new Set<Type>();
+    const reached = new Set<Block>();
+    this.atAwait = (block, state) => {
+      reached.add(block);
+      const locals = sites.get(block) ?? [];
+      this.budget.spend(1 + locals.length);
+      for (const local of locals) {
+        const value = state.get(local);
+        if (value && value.init !== 'no') types.add(local.type);
+      }
+    };
+    try {
+      this.checkClosureBody(expr, context);
+    } catch (error) {
+      if (!(error instanceof CompileError)) throw error;
+      // Type inference may still be settling. The regular move pass reports its diagnostics after inference.
+      for (const [block, locals] of sites) {
+        this.budget.spend(1 + locals.length);
+        reached.add(block);
+        for (const local of locals) types.add(local.type);
+      }
+    }
+    suspendedOperands(expr.body, reached, this.annotations, this.budget, types);
+    return types;
+  }
 
   checkConst(expr: Expr, context: FnContext): void {
+    this.budget.spend(1 + context.locals.length);
     this.expr(
       expr,
       new Map(context.locals.map((local) => [local, { init: 'no', movedAt: undefined, partial: new Set() }])),
@@ -69,8 +125,16 @@ export class BorrowChecker {
     );
   }
 
-  checkFn(item: FnItem, context: FnContext, ret: Type): void {
+  checkFn(
+    item: FnItem,
+    context: FnContext,
+    ret: Type,
+    implBounds: Generics['lifetimeBounds'] = [],
+    declaredRet?: Type
+  ): void {
     if (!item.body) return;
+    const outlivesError = boundOutlivesError(item);
+    if (outlivesError) compileError(outlivesError.span, outlivesError.message);
     const moveError = this.checkMoves(item, item.body, context);
     const loanErrors: LoanError[] = [];
     const fn = {
@@ -78,6 +142,15 @@ export class BorrowChecker {
       body: item.body,
       ret,
       end: { row: item.endRow, col: 0 },
+      signature: {
+        params: item.params.map((param) => ({
+          name: param.pattern.kind === 'binding' ? param.pattern.name : '_',
+          span: param.span,
+        })),
+        bounds: [...(item.generics.lifetimeBounds ?? []), ...implBounds],
+        declaredRet,
+        span: item.span,
+      },
     };
     LoanBuilder.checkFn(this.annotations, this.solver, context, fn, { errors: loanErrors, budget: this.budget });
     // rustc reports the errors in the order of their positions.
@@ -86,7 +159,6 @@ export class BorrowChecker {
     if (moveError) throw moveError;
   }
 
-  /** Checks the moves and initialization of variables, returning the first error. */
   private checkMoves(item: FnItem, body: Block, context: FnContext): CompileError | undefined {
     const state: State = new Map();
     for (const local of context.locals) {
@@ -94,9 +166,22 @@ export class BorrowChecker {
       state.set(local, { init: 'no', movedAt: undefined, partial: new Set() });
     }
     for (const local of context.locals) if (local.isSelf) state.set(local, initState());
-    for (const param of item.params) for (const local of this.bindingsOf(param.pattern)) state.set(local, initState());
     try {
-      this.block(body, state);
+      let current = state;
+      for (const { pattern } of item.params) {
+        current = this.bindValue(pattern, current);
+        if (this.constContext)
+          checkConstDrop(
+            pattern.ty,
+            undefined,
+            new Set(this.movedParts(pattern)),
+            pattern.span,
+            this.budget,
+            this.dropImpls
+          );
+      }
+      const end = this.block(body, current);
+      if (this.constContext && end !== BOTTOM) this.checkRemainingDrops(end);
       return undefined;
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
@@ -104,14 +189,16 @@ export class BorrowChecker {
     }
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Statements
-
   private block(block: Block, state: State): State {
+    if (this.constContext) this.constScopes.push(block);
     let current = state;
     for (const stmt of block.stmts) current = this.stmt(stmt, current);
+    if (block.isAwait) this.atAwait?.(block, current);
     if (block.tail) current = this.expr(block.tail, current, 'move');
-    if (this.constContext && current !== BOTTOM) this.checkScopeDrops(block, current);
+    if (this.constContext) {
+      this.constScopes.pop();
+      if (current !== BOTTOM) this.checkScopeDrops(block, current);
+    }
     return current;
   }
 
@@ -119,10 +206,20 @@ export class BorrowChecker {
     for (const stmt of block.stmts) {
       if (stmt.kind !== 'let') continue;
       for (const local of this.bindingsOf(stmt.pattern)) {
-        const current = state.get(local);
-        if (!current || current.init === 'no') continue;
-        checkConstDrop(local.type, current.known, current.partial, local.span, this.budget);
+        this.checkLocalDrop(local, state);
       }
+    }
+  }
+
+  private checkRemainingDrops(state: State): void {
+    this.budget.spend(1 + state.size);
+    for (const local of state.keys()) this.checkLocalDrop(local, state);
+  }
+
+  private checkLocalDrop(local: LocalVar, state: State): void {
+    const current = state.get(local);
+    if (current && current.init !== 'no' && local.mode === 'move') {
+      checkConstDrop(local.type, current.known, current.partial, local.span, this.budget, this.dropImpls);
     }
   }
 
@@ -141,7 +238,7 @@ export class BorrowChecker {
       case 'let': {
         if (!stmt.init) return this.declareEmpty(stmt.pattern, state);
         const { pattern, init } = stmt;
-        if (pattern.kind === 'binding' && !pattern.sub) {
+        if (pattern.kind === 'binding' && !pattern.sub && !pattern.byRef) {
           const known = this.constantValue(init, state);
           let current = this.expr(init, state, 'move');
           for (const local of this.bindingsOf(pattern)) current = setVar(current, local, initState(known));
@@ -162,9 +259,6 @@ export class BorrowChecker {
     }
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Expressions
-
   /**
    * Checks an expression. `mode` tells what happens to its value when it is a place: moved (or copied), read without
    * moving (borrowed as `&`), or borrowed mutably.
@@ -173,7 +267,7 @@ export class BorrowChecker {
     this.budget.spend();
     if (state === BOTTOM) return BOTTOM;
     if (mode === 'move' && this.annotations.reborrows.has(expr) && isMutReference(expr.ty)) mode = 'read';
-    if (this.constContext && mode !== 'move' && !this.placeOf(expr)) this.checkTemporaryDrop(expr, state);
+    if (mode !== 'move') this.checkDiscardedTemporary(expr, state);
     return this.exprInner(expr, state, mode);
   }
 
@@ -200,7 +294,11 @@ export class BorrowChecker {
       case 'compoundAssign': {
         return this.assignment(expr, state);
       }
-      case 'cast':
+      case 'cast': {
+        // A reference cast to another reference or a raw pointer (`r as *const i32`) is reborrowed, not moved.
+        const operand = expr.operand.ty && shallow(expr.operand.ty);
+        return this.expr(expr.operand, state, operand?.kind === 'ref' ? 'read' : 'move');
+      }
       case 'try': {
         return this.expr(expr.operand, state, 'move');
       }
@@ -262,7 +360,7 @@ export class BorrowChecker {
   }
 
   private checkTemporaryDrop(expr: Expr, state: State): void {
-    checkConstDrop(expr.ty, this.constantValue(expr, state), new Set(), expr.span, this.budget);
+    checkConstDrop(expr.ty, this.constantValue(expr, state), new Set(), expr.span, this.budget, this.dropImpls);
   }
 
   private arrayRepeat(expr: Extract<Expr, { kind: 'arrayRepeat' }>, state: State): State {
@@ -285,23 +383,62 @@ export class BorrowChecker {
     if (expr.op !== '*') return this.expr(expr.operand, state, 'move');
     // Moving out of a Box moves the Box; out of a reference it is not allowed.
     const movesOut = mode === 'move' && !this.isCopy(expr.ty);
-    if (movesOut && isReference(expr.operand.ty)) this.cannotMoveOut(expr, '');
+    if (movesOut && isBorrowedDeref(expr.operand.ty)) this.cannotMoveOut(expr, '');
     return this.expr(expr.operand, state, movesOut ? 'move' : 'read');
   }
 
   private match(expr: Extract<Expr, { kind: 'match' }>, state: State): State {
     const afterScrutinee = this.patternSource(expr.scrutinee, state);
     let result: State = BOTTOM;
+    // A false guard passes the value on to the later arms, which see what the guard did but no move by the pattern.
+    let next = afterScrutinee;
     for (const arm of expr.arms) {
-      const armState = this.bindPattern(arm.pattern, expr.scrutinee, afterScrutinee);
-      result = join(result, this.expr(arm.body, armState, 'move'));
+      const { armState, failed, moves } = this.checkArmGuard(arm, expr.scrutinee, next);
+      const taken = this.applyPatternMoves(armState, moves, expr.scrutinee.span);
+      result = join(result, this.expr(arm.body, taken, 'move'));
+      if (arm.guard) next = join(next, failed);
     }
     return expr.arms.length === 0 ? afterScrutinee : result;
   }
 
+  private checkArmGuard(
+    arm: MatchArm,
+    source: Expr,
+    entry: State
+  ): { armState: State; failed: State; moves: PlacePath[] } {
+    const { bound, moves } = this.preparePattern(arm.pattern, source, entry);
+    const first = this.guard(arm, bound);
+    if (!arm.guard || first.failed === BOTTOM || !hasAlternative(arm.pattern, this.budget)) return { ...first, moves };
+    this.budget.spend(first.failed.size + entry.size);
+    const retry = join(entry, first.failed);
+    for (const pattern of [arm.pattern, ...arm.guard.flatMap((cond) => (cond.kind === 'let' ? [cond.pattern] : []))]) {
+      for (const local of this.bindingsOf(pattern)) retry.set(local, entry.get(local) ?? initState());
+    }
+    if (sameState(entry, retry)) return { ...first, moves };
+    const again = this.guard(arm, this.preparePattern(arm.pattern, source, retry).bound);
+    return { armState: join(first.armState, again.armState), failed: join(first.failed, again.failed), moves };
+  }
+
+  private guard(arm: MatchArm, bound: State): { armState: State; failed: State } {
+    let armState = bound;
+    let failed = BOTTOM;
+    const guard = arm.guard;
+    if (!guard) return { armState, failed };
+    withGuardLocals(this.bindingsOf(arm.pattern), () => {
+      for (const cond of guard) {
+        const { matched, otherwise } = this.condition(cond, armState);
+        failed = join(failed, otherwise);
+        armState = matched;
+      }
+    });
+    return { armState, failed };
+  }
+
   private loopExpr(expr: Extract<Expr, { kind: 'loop' | 'while' | 'for' }>, state: State): State {
     if (expr.kind === 'for') return this.forLoop(expr, state);
-    if (expr.kind === 'loop') return this.loop(expr.label, state, (s) => this.block(expr.body, s), false);
+    if (expr.kind === 'loop') {
+      return this.loop(expr.label, state, (s) => this.block(expr.body, s), false, expr.isBlock);
+    }
     const body = (s: State): State => {
       const { matched, otherwise } = this.condition(expr.cond, s);
       this.loopStack.at(-1)?.breaks.push(otherwise);
@@ -317,6 +454,7 @@ export class BorrowChecker {
   ): State {
     const place = this.placeOf(expr);
     if (!place) {
+      if (mode === 'move' && !this.isCopy(expr.ty)) this.checkDropMove(expr);
       const inner = this.expr(expr.operand, state, 'read');
       return expr.kind === 'index' ? this.expr(expr.index, inner, 'move') : inner;
     }
@@ -335,8 +473,14 @@ export class BorrowChecker {
   }
 
   private assignment(expr: Extract<Expr, { kind: 'assign' | 'compoundAssign' }>, state: State): State {
-    const value = this.expr(expr.value, state, 'move');
-    if (expr.kind === 'assign')
+    // `_ = place` binds nothing, so it reads the place as `let _ = place` does, moving nothing out of it.
+    if (expr.kind === 'assign' && this.annotations.paths.get(expr.target)?.kind === 'discard') {
+      const after = this.patternSource(expr.value, state);
+      this.checkDiscardedTemporary(expr.value, after);
+      return after;
+    }
+    if (expr.kind === 'assign') {
+      const value = this.expr(expr.value, state, 'move');
       return this.assign(
         expr.target,
         this.placeIndexes(expr.target, value),
@@ -344,9 +488,11 @@ export class BorrowChecker {
         expr.value,
         this.constantValue(expr.value, state)
       );
-    const read = this.expr(expr.target, value, 'read');
-    // A target that is no variable's place (`*map.entry(k).or_insert(0)`) is evaluated once, by the read.
-    return this.placeOf(expr.target) ? this.assign(expr.target, read, expr.span, undefined) : read;
+    }
+    const evaluated = this.annotations.compoundReceiverFirst(expr)
+      ? this.expr(expr.value, this.expr(expr.target, state, 'read'), 'move')
+      : this.expr(expr.target, this.expr(expr.value, state, 'move'), 'read');
+    return this.placeOf(expr.target) ? this.assign(expr.target, evaluated, expr.span, undefined) : evaluated;
   }
 
   private call(expr: Extract<Expr, { kind: 'call' }>, state: State): State {
@@ -359,14 +505,18 @@ export class BorrowChecker {
     return fn && diverges(fn.ret) ? BOTTOM : current;
   }
 
-  /** `break` and `continue` go on at their loop with the state they leave; `return` leaves the function. */
   private jump(expr: Extract<Expr, { kind: 'break' | 'continue' | 'return' }>, state: State): void {
-    if (expr.kind === 'continue') {
-      this.findLoop(expr.label)?.continues.push(state);
+    const current = expr.kind !== 'continue' && expr.value ? this.expr(expr.value, state, 'move') : state;
+    if (expr.kind === 'return') {
+      if (this.constContext) this.checkRemainingDrops(current);
       return;
     }
-    const current = expr.value ? this.expr(expr.value, state, 'move') : state;
-    if (expr.kind === 'break') this.findLoop(expr.label)?.breaks.push(current);
+    const target = this.findLoop(expr.label);
+    if (!target) return;
+    if (this.constContext) {
+      for (const block of this.constScopes.slice(target.scopeDepth)) this.checkScopeDrops(block, current);
+    }
+    (expr.kind === 'break' ? target.breaks : target.continues).push(current);
   }
 
   /** A struct expression with `..base` moves the base's fields it does not give, which are not `Copy`. */
@@ -376,21 +526,29 @@ export class BorrowChecker {
     if (!expr.base) return current;
     const place = this.placeOf(expr.base);
     const res = this.annotations.paths.get(expr);
-    if (!place || res?.kind !== 'ctor') return this.expr(expr.base, current, 'move');
-    current = this.patternSource(expr.base, current);
+    if (res?.kind !== 'ctor') return this.expr(expr.base, current, 'move');
+    current = place ? this.patternSource(expr.base, current) : this.expr(expr.base, current, 'move');
     const given = new Set(expr.fields.map((field) => field.name));
     const subst = new Map(res.def.params.map((param, index) => [param, res.typeArgs[index]]));
     for (const field of res.def.variants[res.variant].fields) {
       if (given.has(field.name)) continue;
-      const path = `${place.path}.${field.name}`;
-      const varState = current.get(place.root);
-      if (varState) this.checkUsable(place.root, varState, expr.base.span, 'read', path);
-      const type = substituteType(field.type, subst);
-      if (this.isCopy(type)) continue;
-      if (place.indirect) this.cannotMoveOut(expr.base, '');
-      current = this.markMoved(current, { ...place, path }, expr.base.span, true);
+      const fieldPlace = place && { ...place, path: `${place.path}.${field.name}` };
+      current = this.takeUpdateField(expr.base, res.def, fieldPlace, substituteType(field.type, subst), current);
     }
     return current;
+  }
+
+  private takeUpdateField(base: Expr, def: AdtDef, place: PlacePath | undefined, type: Type, state: State): State {
+    if (place) {
+      const variable = state.get(place.root);
+      if (variable) this.checkUsable(place.root, variable, base.span, 'read', place.path);
+    }
+    if (this.isCopy(type)) return state;
+    if (place?.indirect) this.cannotMoveOut(base, '');
+    if (this.dropImpls.has(def)) cannotMoveOutOfDrop(base, def);
+    if (!place) return state;
+    this.checkDropMove(base);
+    return this.markMoved(state, place, base.span, true);
   }
 
   /** The states where a condition holds, after its pattern binds, and where it does not, which moves nothing. */
@@ -403,27 +561,41 @@ export class BorrowChecker {
     return { matched: this.bindPattern(cond.pattern, cond.value, afterValue), otherwise: afterValue };
   }
 
+  private checkDiscardedTemporary(expr: Expr, state: State): void {
+    if (this.constContext && !isPlaceExpr(expr, this.annotations)) this.checkTemporaryDrop(expr, state);
+  }
+
   private patternSource(scrutinee: Expr, state: State): State {
     const place = this.placeOf(scrutinee);
-    if (!place) return this.expr(scrutinee, state, this.constContext ? 'move' : 'read');
+    if (!place)
+      return this.expr(
+        scrutinee,
+        state,
+        this.constContext && !isPlaceExpr(scrutinee, this.annotations) ? 'move' : 'read'
+      );
     if (place.indirect) return this.expr(scrutinee, state, 'read');
     return this.placeIndexes(scrutinee, state);
   }
 
   /** Binds a pattern's variables, moving the parts of a place they bind by value. */
-  // code-gauge-allow functionCognitiveComplexity -- Pattern matching coordinates reads, partial moves and new bindings.
   private bindPattern(pattern: Pattern, scrutinee: Expr, state: State): State {
-    const place = this.placeOf(scrutinee);
+    const { bound, moves } = this.preparePattern(pattern, scrutinee, state);
+    return this.applyPatternMoves(bound, moves, scrutinee.span);
+  }
+
+  private preparePattern(pattern: Pattern, scrutinee: Expr, state: State): { bound: State; moves: PlacePath[] } {
     if (pattern.kind === 'wild') {
-      if (this.constContext && !place) this.checkTemporaryDrop(scrutinee, state);
-      return state;
+      this.checkDiscardedTemporary(scrutinee, state);
+      return { bound: state, moves: [] };
     }
-    let current = state;
+    const place = this.placeOf(scrutinee);
     const moved = this.movedParts(pattern);
     const known = this.constantValue(scrutinee, state);
     const bindings = this.constContext ? ConstLint.bindingsOf(pattern, known, this.annotations) : undefined;
-    if (this.constContext && !place) checkConstDrop(scrutinee.ty, known, new Set(moved), scrutinee.span, this.budget);
+    if (this.constContext && !place)
+      checkConstDrop(scrutinee.ty, known, new Set(moved), scrutinee.span, this.budget, this.dropImpls);
     if (place?.indirect && moved.length > 0 && !this.ownsCapture(scrutinee)) this.cannotMoveOut(scrutinee, '');
+    if (moved.length > 0) this.checkDropMove(scrutinee);
     if (place && !place.indirect) {
       const varState = state.get(place.root);
       if (varState) {
@@ -433,19 +605,37 @@ export class BorrowChecker {
         );
       }
     }
-    if (place && place.root.mode === 'move') {
-      for (const path of moved) {
-        current = this.markMoved(current, { ...place, path: `${place.path}${path}` }, scrutinee.span, false);
-      }
-    }
-    for (const local of this.bindingsOf(pattern)) current = setVar(current, local, initState(bindings?.get(local)));
+    const moves = place?.root.mode === 'move' ? moved.map((path) => ({ ...place, path: place.path + path })) : [];
+    return { bound: this.bindValue(pattern, state, bindings), moves };
+  }
+
+  private applyPatternMoves(state: State, moves: PlacePath[], span: Span): State {
+    for (const place of moves) state = this.markMoved(state, place, span, false);
+    return state;
+  }
+
+  private bindValue(pattern: Pattern, state: State, known?: ReadonlyMap<LocalVar, Known>): State {
+    this.checkDropDestructure(pattern);
+    let current = state;
+    for (const local of this.bindingsOf(pattern)) current = setVar(current, local, initState(known?.get(local)));
     return current;
+  }
+
+  /** A pattern may not move a part out of a value whose type has a `Drop` impl (E0509). */
+  private checkDropDestructure(pattern: Pattern): void {
+    const t = pattern.ty && normalize(shallow(pattern.ty));
+    if (pattern.kind === 'ref' || t?.kind === 'ref') return;
+    const destructures = pattern.kind === 'tupleStruct' || pattern.kind === 'struct';
+    if (destructures && t?.kind === 'adt' && this.dropImpls.has(t.def) && this.movedParts(pattern).length > 0) {
+      cannotMoveOutOfDrop(pattern, t.def);
+    }
+    for (const child of subpatterns(pattern)) this.checkDropDestructure(child);
   }
 
   /** The parts of the matched value that a pattern's bindings take by value and that are not `Copy`. */
   private movedParts(pattern: Pattern): string[] {
     return patternBindingParts(pattern, this.annotations)
-      .filter((part) => !part.throughRef && !this.isCopy(part.local.type))
+      .filter((part) => !part.throughRef && !emptyArrayProjection(part.path) && !this.isCopy(part.local.type))
       .map((part) => part.path);
   }
 
@@ -463,15 +653,22 @@ export class BorrowChecker {
     const { selfMode } = method.fn;
     if (autoref === 'mut' || (selfMode === 'mutRef' && isMutReference(receiver.ty))) return 'mut';
     if (receiverReborrow(method, receiver.ty)) return 'mut';
-    const throughRef = derefs.some((step) => step === 'ref' || step === 'mutRef');
+    // A `Deref` impl lends its target, which a by-value `self` copies, so the receiver stays.
+    const throughRef = derefs.some((step) => step === 'ref' || step === 'mutRef' || step === 'user');
     const moves =
       autoref === 'none' && selfMode === 'value' && !throughRef && !this.isCopy(typeAfter(receiver.ty, derefs));
     return moves ? 'move' : 'read';
   }
 
-  private loop(label: string | undefined, state: State, body: (state: State) => State, exits: boolean): State {
+  private loop(
+    label: string | undefined,
+    state: State,
+    body: (state: State) => State,
+    exits: boolean,
+    isBlock = false
+  ): State {
     // The body runs again after itself: check it once from the entry, then from the join with its end.
-    this.loopStack.push({ label, breaks: [], continues: [] });
+    this.loopStack.push({ scopeDepth: this.constScopes.length, label, isBlock, breaks: [], continues: [] });
     let head = state;
     for (let pass = 0; pass < 2; pass++) {
       const frame = this.loopStack.at(-1)!;
@@ -487,22 +684,13 @@ export class BorrowChecker {
 
   private forLoop(expr: Extract<Expr, { kind: 'for' }>, state: State): State {
     const afterIterable = this.expr(expr.iterable, state, 'move');
-    return this.loop(
-      expr.label,
-      afterIterable,
-      (s) => {
-        let current = s;
-        for (const local of this.bindingsOf(expr.pattern)) current = setVar(current, local, initState());
-        return this.block(expr.body, current);
-      },
-      true
-    );
+    return this.loop(expr.label, afterIterable, (s) => this.block(expr.body, this.bindValue(expr.pattern, s)), true);
   }
 
-  private findLoop(label: string | undefined): { breaks: State[]; continues: State[] } | undefined {
+  private findLoop(label: string | undefined): { scopeDepth: number; breaks: State[]; continues: State[] } | undefined {
     for (let index = this.loopStack.length - 1; index >= 0; index--) {
       const loop = this.loopStack[index];
-      if (label === undefined || loop.label === label) return loop;
+      if (label === undefined ? !loop.isBlock : loop.label === label) return loop;
     }
     return undefined;
   }
@@ -510,11 +698,13 @@ export class BorrowChecker {
   private closure(expr: Extract<Expr, { kind: 'closure' }>, state: State): State {
     const info = this.annotations.closures.get(expr);
     if (!info) return state;
-    this.checkClosureBody(expr, info.context);
+    if (!this.atAwait)
+      new BorrowChecker(this.annotations, this.solver, this.budget).checkClosureBody(expr, info.context);
     let current = state;
     for (const local of info.context.captures) {
       const varState = current.get(local);
       if (!varState) continue;
+      this.checkIgnoredCapture(local, varState, expr.span, info.context.ignoredCapturePaths?.get(local) ?? []);
       const captures = captureStoragePlaces(info.context.projectedCaptures?.get(local) ?? [], local.type);
       for (const { proj, type, mode } of captures) {
         const path = proj.length === 0 ? '' : `.${proj.join('.')}`;
@@ -527,6 +717,10 @@ export class BorrowChecker {
     return current;
   }
 
+  private checkIgnoredCapture(local: LocalVar, state: VarState, span: Span, paths: string[]): void {
+    for (const path of paths) this.checkUsable(local, state, span, 'read', path);
+  }
+
   private formatArgs(format: FormatArgs | undefined, state: State): State {
     let current = state;
     for (const arg of format?.args ?? []) current = this.expr(arg, current, 'read');
@@ -535,8 +729,7 @@ export class BorrowChecker {
 
   /** Checks a closure's body on its own, where its parameters and captured variables hold values. */
   private checkClosureBody(expr: Extract<Expr, { kind: 'closure' }>, context: FnContext): void {
-    const checker = new BorrowChecker(this.annotations, this.solver, this.budget);
-    checker.ownedCaptures = context.movedCaptures ?? [];
+    this.ownedCaptures = context.movedCaptures ?? [];
     const body: Block =
       expr.body.kind === 'block'
         ? expr.body
@@ -544,9 +737,8 @@ export class BorrowChecker {
     let state: State = new Map();
     for (const local of context.locals) state.set(local, { init: 'no', movedAt: undefined, partial: new Set() });
     for (const local of context.captures) state.set(local, initState());
-    for (const param of expr.params)
-      for (const local of checker.bindingsOf(param.pattern)) state = setVar(state, local, initState());
-    checker.block(body, state);
+    for (const param of expr.params) state = this.bindValue(param.pattern, state);
+    this.block(body, state);
   }
 
   /** Checks the message of an assertion, which is formatted only where the assertion fails and panics. */
@@ -598,9 +790,6 @@ export class BorrowChecker {
     }
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Places
-
   private usePlace(expr: Extract<Expr, { kind: 'path' }>, state: State, mode: 'move' | 'read' | 'mut'): State {
     const place = this.placeOf(expr);
     if (!place) return state;
@@ -616,11 +805,11 @@ export class BorrowChecker {
     if (place.indirect && !this.ownsCapture(expr)) {
       this.cannotMoveOut(expr, '');
     }
+    this.checkDropMove(expr);
     if (place.root.mode !== 'move') return state;
     return this.markMoved(state, place, expr.span, false);
   }
 
-  /** Whether an expression is a capture, or a field of one, that the closure being checked owns. */
   private ownsCapture(expr: Expr): boolean {
     let current = expr;
     while (current.kind === 'field') current = current.operand;
@@ -631,6 +820,7 @@ export class BorrowChecker {
   private markMoved(state: State, place: PlacePath, span: Span, partialOnly: boolean): State {
     const varState = state.get(place.root);
     if (!varState) return state;
+    rejectGuardMove(place.root, span);
     if (place.path === '' && !partialOnly) {
       return setVar(state, place.root, { init: 'no', movedAt: span, partial: new Set() });
     }
@@ -638,7 +828,6 @@ export class BorrowChecker {
     return setVar(state, place.root, { ...varState, partial, movedAt: span });
   }
 
-  /** Requires a variable to hold a value where the program uses it. */
   // code-gauge-allow functionCognitiveComplexity -- Initialization, full moves and partial moves require distinct diagnostics.
   private checkUsable(
     local: LocalVar,
@@ -664,7 +853,13 @@ export class BorrowChecker {
       );
     }
     for (const moved of varState.partial) {
-      if (path === moved || path.startsWith(`${moved}.`) || (descendants && moved.startsWith(`${path}.`))) {
+      this.budget.spend();
+      if (
+        path === moved ||
+        path.startsWith(`${moved}.`) ||
+        rangeProjectionOverlaps(moved, path) ||
+        (descendants && (moved.startsWith(`${path}.`) || rangeProjectionOverlaps(path, moved)))
+      ) {
         compileError(
           span,
           `変数 ${local.name} の一部（${local.name}${moved}）は ${varState.movedAt ? `${varState.movedAt.row + 1} 行目で` : ''}ムーブされたので、${local.name} を使えません。`
@@ -683,16 +878,11 @@ export class BorrowChecker {
 
   /** Assigns a place; `value` is the assigned expression of a plain assignment (`=`), or undefined for `+=` and kin. */
   // code-gauge-allow functionCognitiveComplexity -- Follows the borrow checking rules case by case.
-  // code-gauge-allow functionNcss -- Assignments update ownership, initialization and immutable-binding state together.
   private assign(target: Expr, state: State, span: Span, value: Expr | undefined, known?: Known): State {
     const whole = value !== undefined;
     const place = this.placeOf(target);
-    if (this.constContext && value) this.checkConstAssignment(target, value, place, state, known);
-    if (!place) {
-      const res = target.kind === 'path' ? this.annotations.paths.get(target) : undefined;
-      if (res?.kind === 'discard') return state;
-      return this.expr(target, state, 'read');
-    }
+    if (this.constContext && value) this.checkConstAssignment(target, place, state);
+    if (!place) return this.expr(target, state, 'read');
     const varState = state.get(place.root);
     if (place.path === '' && !place.indirect && whole) {
       const local = place.root;
@@ -748,19 +938,9 @@ export class BorrowChecker {
     return setVar(state, root, { ...previous, known: updated });
   }
 
-  private checkConstAssignment(
-    target: Expr,
-    value: Expr,
-    place: PlacePath | undefined,
-    state: State,
-    known: Known | undefined
-  ): void {
-    if (this.annotations.paths.get(target)?.kind === 'discard') {
-      checkConstDrop(value.ty, known, new Set(), target.span, this.budget);
-      return;
-    }
+  private checkConstAssignment(target: Expr, place: PlacePath | undefined, state: State): void {
     if (!place || place.indirect) {
-      checkConstDrop(target.ty, undefined, new Set(), target.span, this.budget);
+      checkConstDrop(target.ty, undefined, new Set(), target.span, this.budget, this.dropImpls);
       return;
     }
     const previous = state.get(place.root);
@@ -789,7 +969,7 @@ export class BorrowChecker {
     const moved = new Set(
       moves.filter((move) => !path || move.startsWith(`${path}.`)).map((move) => move.slice(path.length))
     );
-    checkConstDrop(target.ty, value, moved, target.span, this.budget);
+    checkConstDrop(target.ty, value, moved, target.span, this.budget, this.dropImpls);
   }
 
   /** The place an expression denotes, rooted in a variable of the function, or undefined for other expressions. */
@@ -804,7 +984,9 @@ export class BorrowChecker {
         const base = this.placeOf(expr.operand);
         if (!base) return undefined;
         const field = this.annotations.fields.get(expr);
-        const throughRef = field?.derefs.some((step) => step === 'ref' || step === 'mutRef') ?? false;
+        // A `Deref` impl (`Rc`, a guard, a user's) hands out a reference too; only a `Box` owns what it points to.
+        const throughRef =
+          field?.derefs.some((step) => step === 'ref' || step === 'mutRef' || step === 'user') ?? false;
         return {
           root: base.root,
           path: `${base.path}.${expr.name}`,
@@ -820,11 +1002,29 @@ export class BorrowChecker {
         if (expr.op !== '*') return undefined;
         const base = this.placeOf(expr.operand);
         if (!base) return undefined;
-        return { root: base.root, path: base.path, indirect: isReference(expr.operand.ty) || base.indirect };
+        return { root: base.root, path: base.path, indirect: isBorrowedDeref(expr.operand.ty) || base.indirect };
       }
       default: {
         return undefined;
       }
+    }
+  }
+
+  /**
+   * Rejects a move out of a place inside a value whose type implements Drop (E0509), whose `drop` would see it partly
+   * moved. rustc reads the place's
+   * projections from its base, so a reference on the way reports moving out of a reference (E0507) instead.
+   */
+  private checkDropMove(expr: Expr): void {
+    for (const step of projectionsFromBase(expr)) {
+      const derefs = step.kind === 'field' ? (this.annotations.fields.get(step)?.derefs ?? []) : [];
+      const throughReference =
+        step.kind === 'field'
+          ? derefs.some((kind) => kind === 'ref' || kind === 'mutRef' || kind === 'user')
+          : isBorrowedDeref(step.operand.ty);
+      if (throughReference) this.cannotMoveOut(expr, '');
+      const t = step.kind === 'field' ? typeAfter(step.operand.ty, derefs) : undefined;
+      if (t?.kind === 'adt' && this.dropImpls.has(t.def)) cannotMoveOutOfDrop(step, t.def);
     }
   }
 
@@ -833,9 +1033,6 @@ export class BorrowChecker {
     compileError(expr.span, `${kind}はムーブできません（.clone() で複製するか、& を付けて参照にしてください）。`);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Helpers
-
   private bindingsOf(pattern: Pattern): LocalVar[] {
     return patternBindings(pattern, this.annotations);
   }
@@ -843,6 +1040,42 @@ export class BorrowChecker {
   private isCopy(type: Type | undefined): boolean {
     if (!type) return true;
     return this.solver.isCopy(resolve(type, true));
+  }
+}
+
+function cannotMoveOutOfDrop(node: { span: Span }, def: AdtDef): never {
+  compileError(
+    node.span,
+    `Drop を実装する型 ${def.name} の値からは、一部をムーブできません（E0509）。.clone() で複製するか、& を付けて参照にしてください。`
+  );
+}
+
+function hasAlternative(pattern: Pattern, budget: ExecutionBudget): boolean {
+  budget.spend();
+  if (pattern.kind === 'or') return true;
+  if (pattern.kind === 'ref') return hasAlternative(pattern.pattern, budget);
+  return subpatterns(pattern).some((child) => hasAlternative(child, budget));
+}
+
+function subpatterns(pattern: Pattern): readonly Pattern[] {
+  switch (pattern.kind) {
+    case 'binding': {
+      return pattern.sub ? [pattern.sub] : [];
+    }
+    case 'tuple':
+    case 'tupleStruct':
+    case 'slice': {
+      return pattern.elems;
+    }
+    case 'struct': {
+      return pattern.fields.map((field) => field.pattern);
+    }
+    case 'or': {
+      return pattern.alternatives;
+    }
+    default: {
+      return [];
+    }
   }
 }
 
@@ -886,6 +1119,10 @@ function patternReads(pattern: Pattern, path: string, read: (path: string, desce
       for (const [index, child] of pattern.elems.entries()) patternReads(child, `${path}.${index}`, read);
       return;
     }
+    case 'slice': {
+      readArrayPattern(pattern, path, read);
+      return;
+    }
     case 'struct': {
       read(path, false);
       for (const { name, pattern: child } of pattern.fields) patternReads(child, `${path}.${name}`, read);
@@ -898,6 +1135,23 @@ function patternReads(pattern: Pattern, path: string, read: (path: string, desce
     default: {
       read(path, true);
     }
+  }
+}
+
+function readArrayPattern(
+  pattern: Extract<Pattern, { kind: 'slice' }>,
+  path: string,
+  read: (path: string, descendants: boolean) => void
+): void {
+  const length = patternArrayLength(pattern);
+  if (length === undefined) {
+    read(path, true);
+    return;
+  }
+  read(path, false);
+  for (const [index, child] of pattern.elems.entries()) {
+    const part = `${path}.${sliceElementProjection(pattern, index, length)}`;
+    if (child.kind !== 'rest' && !emptyArrayProjection(part)) patternReads(child, part, read);
   }
 }
 
@@ -930,11 +1184,25 @@ function isMutReference(type: Type | undefined): boolean {
   return t.kind === 'ref' && t.mutable;
 }
 
-function isReference(type: Type | undefined): boolean {
+/**
+ * Whether `*` of a value of the type reaches something the value does not own: through a reference, a raw pointer,
+ * or a `Deref` impl, as a `Box` alone owns what it derefs to.
+ */
+function isBorrowedDeref(type: Type | undefined): boolean {
   if (!type) return false;
-  return normalize(shallow(type)).kind === 'ref';
+  const t = normalize(shallow(type));
+  return t.kind === 'ref' || t.kind === 'param' || (t.kind === 'adt' && t.def.builtin !== 'Box');
 }
 
 function diverges(ret: Type): boolean {
   return normalize(shallow(ret)).kind === 'never';
+}
+
+function projectionsFromBase(expr: Expr): Extract<Expr, { kind: 'field' | 'unary' }>[] {
+  const steps: Extract<Expr, { kind: 'field' | 'unary' }>[] = [];
+  for (let current = expr; current.kind === 'field' || (current.kind === 'unary' && current.op === '*');) {
+    steps.unshift(current);
+    current = current.operand;
+  }
+  return steps;
 }

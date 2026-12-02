@@ -2,7 +2,7 @@ import { Language, type Node, Parser, type Tree } from '@willbooster/web-tree-si
 
 import { readWasm } from '#interpreterWasm';
 
-import { CompileError, type SourceDiagnostic } from './diagnostics';
+import { CompileError, type SourceDiagnostic, sourceDiagnostic } from './diagnostics';
 
 const runtimeWasm = await readWasm('@willbooster/web-tree-sitter/web-tree-sitter.wasm');
 await Parser.init({ wasmBinary: runtimeWasm.buffer });
@@ -217,9 +217,15 @@ export function isExplainedError(node: Node, isBenignError: (node: Node) => bool
 /** The error a node is itself: a token the parser inserted, or text it could not parse. */
 function ownError(node: Node, missingTokenNames: Record<string, string>): SourceDiagnostic | undefined {
   if (node.isMissing) {
-    return { row: rowBeforeMissing(node), message: `「${missingTokenNames[node.type] ?? node.type}」が足りません。` };
+    return sourceDiagnostic(
+      rowBeforeMissing(node),
+      node.startIndex,
+      `「${missingTokenNames[node.type] ?? node.type}」が足りません。`
+    );
   }
-  return node.isError ? { row: node.startPosition.row, message: '書き方に誤りがあります。' } : undefined;
+  return node.isError
+    ? sourceDiagnostic(node.startPosition.row, node.startIndex, '書き方に誤りがあります。')
+    : undefined;
 }
 
 /**

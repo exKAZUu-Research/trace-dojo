@@ -1,6 +1,6 @@
 import { BTree, type TreeKey } from './btree';
 import { TableMap } from './capacity';
-import { allocateCollectionSnapshot, hashKey, valuesEqual } from './ops';
+import { allocateCollectionSnapshot, hashKey, spendCollectionWork, valuesEqual } from './ops';
 import type { Type } from './types';
 import type { RangeEndpoint, Value } from './values';
 
@@ -37,6 +37,7 @@ export class CollectionEntries<V> {
     const candidates = this.hashBuckets.get(hash);
     if (candidates) {
       for (const candidate of candidates) {
+        spendCollectionWork(1);
         const entry = this.table.get(candidate) as V;
         if (valuesEqual(type, value, this.keyOf(entry))) return candidate;
       }
@@ -100,10 +101,14 @@ export class CollectionEntries<V> {
     return this.tree!.entryAt(rank);
   }
 
-  retain(keep: (value: V) => boolean): void {
+  retain(keep: (value: V) => boolean, discard: (value: V) => void): void {
     if (this.table) {
-      for (const [key, value] of this.table) if (!keep(value)) this.delete(key);
-    } else this.tree!.retain(keep);
+      for (const [key, value] of this.table) {
+        if (keep(value)) continue;
+        this.delete(key);
+        discard(value);
+      }
+    } else this.tree!.retain(keep, discard);
   }
 
   getEdge(first: boolean): V | undefined {
