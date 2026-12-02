@@ -290,7 +290,9 @@ function pairForwarding(
     cls.fields.map(({ type }, index) => {
       const arg = args[index];
       const explicit = specified?.[index];
-      const incoming = explicit ? nonReference(explicit) : arg.braced ? nonReference(type) : arg.type;
+      // A braced list or an overloaded function's name deduces no type, so it initializes the member as
+      // `pair(const T1&, const T2&)` takes it.
+      const incoming = explicit ? nonReference(explicit) : arg.braced || arg.functions ? nonReference(type) : arg.type;
       if (type.kind === 'reference') {
         params.push(type);
         return { make: (_frame: Frame, loc: Ptr) => loc, isImplicit: true, isConstant: true };

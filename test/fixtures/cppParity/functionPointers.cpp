@@ -1,10 +1,15 @@
 #include <iostream>
 #include <vector>
 #include <algorithm>
+#include <map>
 #include <set>
+#include <string>
+#include <utility>
 int twice(int x) { return x * 2; }
 int square(int x) { return x * x; }
 int add(int a, int b) { return a + b; }
+int sub(int a, int b) { return a - b; }
+double sub(double a, double b) { return a - b; }
 bool desc(int a, int b) { return a > b; }
 int apply(int (*f)(int), int v) { return f(v); }
 int applyDeclared(int f(int), int v) { return f(v); }
@@ -54,4 +59,8 @@ int main() {
   int (*explicitSquare)(int) = squared<int>;
   double (*deducedSquare)(double) = squared;
   std::cout << explicitSquare(3) << " " << deducedSquare(1.5) << "\n";
+  std::pair<int, BinOp> entry{1, sub};
+  std::map<std::string, BinOp> operators{{"+", add}, {"-", sub}};
+  operators.insert({"*", sub});
+  std::cout << entry.second(9, 4) << operators["-"](9, 4) << operators["*"](1, 2) << "\n";
 }
