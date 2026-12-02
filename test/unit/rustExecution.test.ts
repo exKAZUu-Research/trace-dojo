@@ -3390,6 +3390,23 @@ test('unused inherent associated type declarations report the unstable feature',
   }
 });
 
+test('macro matchers reject duplicate bindings anywhere in one rule', () => {
+  for (const matcher of ['($x:ident, $x:ident)', '($x:ident, ($x:ident))', '($($x:ident),*; $x:ident)']) {
+    expect(
+      executeProgram('rust', rustMain('', `macro_rules! pick { ${matcher} => { stringify!($x) } }`))
+    ).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('$x が2回束縛されています') })],
+    });
+  }
+
+  const program = rustMain(
+    'println!("{} {}", pick!(left), pick!(3));',
+    'macro_rules! pick { ($x:ident) => { stringify!($x) }; ($x:literal) => { stringify!($x) } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'left 3\n' });
+});
+
 test('format macros require Rust string literals without a C or byte prefix', () => {
   const forward = 'macro_rules! render { ($text:literal) => { println!($text) } }';
   for (const body of ['println!(c"hello");', 'let _ = format!(c"hello");', 'panic!(c"hello");', 'render!(c"hello");']) {

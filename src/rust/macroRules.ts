@@ -183,6 +183,10 @@ function group(leaves: (Token & { kind: 'leaf' })[], start: number, close?: stri
 }
 
 export function parseParts(tokens: Token[], matcher: boolean): Part[] {
+  return readParts(tokens, matcher ? new Set() : undefined);
+}
+
+function readParts(tokens: Token[], bindings: Set<string> | undefined): Part[] {
   const parts: Part[] = [];
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
@@ -190,11 +194,11 @@ export function parseParts(tokens: Token[], matcher: boolean): Part[] {
     let read: [Part, number];
     if (token.kind === 'group') {
       const { open, close, spaced, closeSpaced } = token;
-      read = [{ kind: 'group', open, close, parts: parseParts(token.tokens, matcher), spaced, closeSpaced }, index];
+      read = [{ kind: 'group', open, close, parts: readParts(token.tokens, bindings), spaced, closeSpaced }, index];
     } else if (token.type === 'metavariable') {
-      read = parseVar(tokens, index, matcher);
+      read = parseVar(tokens, index, bindings);
     } else if (token.text === '$' && next?.kind === 'group' && next.open === '(') {
-      read = parseRepetition(tokens, index, matcher);
+      read = parseRepetition(tokens, index, bindings);
     } else {
       read = [{ kind: 'token', token }, index];
     }
@@ -205,22 +209,26 @@ export function parseParts(tokens: Token[], matcher: boolean): Part[] {
 }
 
 /** `$x:expr` in a matcher, or `$x` in a transcriber, and the index of its last token. */
-function parseVar(tokens: Token[], index: number, matcher: boolean): [Part, number] {
-  const name = (tokens[index] as Token & { kind: 'leaf' }).text.slice(1);
-  if (!matcher || name === 'crate') return [{ kind: 'var', name, fragment: undefined }, index];
+function parseVar(tokens: Token[], index: number, bindings: Set<string> | undefined): [Part, number] {
+  const spelling = (tokens[index] as Token & { kind: 'leaf' }).text.slice(1);
+  const name = spelling.startsWith('r#') ? spelling.slice(2) : spelling;
+  if (!bindings || name === 'crate') return [{ kind: 'var', name, fragment: undefined }, index];
   const colon = tokens[index + 1];
   const fragment = tokens[index + 2];
   if (colon?.kind !== 'leaf' || colon.text !== ':' || fragment?.kind !== 'leaf') {
     throw new MacroError(`マクロの規則の $${name} には、:expr のように種類を書いてください。`);
   }
   if (!FRAGMENTS.has(fragment.text)) throw new MacroError(`マクロの変数の種類 ${fragment.text} はありません。`);
+  if (bindings.has(name)) throw new MacroError(`マクロのパターンで $${name} が2回束縛されています。`);
+  bindings.add(name);
   return [{ kind: 'var', name, fragment: fragment.text }, index + 2];
 }
 
 /** A repetition with its separator and operator, and the index of its last token. */
-function parseRepetition(tokens: Token[], index: number, matcher: boolean): [Part, number] {
-  const inner = parseParts((tokens[index + 1] as Token & { kind: 'group' }).tokens, matcher);
-  if (matcher && inner.length === 0) throw new MacroError('マクロの繰り返し $( ... ) の中が空で、何にも一致しません。');
+function parseRepetition(tokens: Token[], index: number, bindings: Set<string> | undefined): [Part, number] {
+  const inner = readParts((tokens[index + 1] as Token & { kind: 'group' }).tokens, bindings);
+  if (bindings && inner.length === 0)
+    throw new MacroError('マクロの繰り返し $( ... ) の中が空で、何にも一致しません。');
   let cursor = index + 2;
   let separator: string | undefined;
   const after = tokens[cursor];
