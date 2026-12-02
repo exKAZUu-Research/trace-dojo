@@ -4,6 +4,7 @@ import { hashOf, identityHash, stringOf, valueEquals } from '../format';
 import { toInt32 } from '../operators';
 import type { Frame } from '../runtime';
 import {
+  Boxed,
   type HashEntry,
   indexedItem,
   indexedItems,
@@ -937,6 +938,11 @@ function defineMapConstructors(): void {
 }
 
 function defineMaps(): void {
+  defineNative('kotlin.collections.hashMapModCount(Map<*, *>)', (_frame, _receiver, [map]) => {
+    if (!(map instanceof KObject) || !map.store || map.store instanceof BuilderStore || map.modCount === undefined)
+      return;
+    return new Boxed('Int', map.modCount);
+  });
   defineNativeProperty(`${MAP}.size`, (_frame, map) => storeOf(map).entries.length);
   const natives: Record<string, (frame: Frame, map: Value, args: Value[]) => Value> = {
     'isEmpty()': (_frame, map) => storeOf(map).entries.length === 0,

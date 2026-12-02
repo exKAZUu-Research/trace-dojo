@@ -2348,7 +2348,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
       if (result.returnsUnit && !isNonNullClass(value.type, this.core.unit))
         this.error(expression.value.row, typeMismatchMessage(this.unitType, value.type));
       const checked = result.expected
-        ? { ...value, eval: this.expectType(value, result.expected, expression.row) }
+        ? {
+            ...value,
+            repr: reprOf(this.core, result.expected),
+            eval: this.expectType(value, result.expected, expression.row),
+          }
         : value;
       if (!result.returnsUnit && (!context.isProbe || target.isProbe)) result.returned.push(value);
       evaluate = result.returnsUnit ? (frame) => (checked.eval(frame), UNIT) : coerce(checked, 'ref');

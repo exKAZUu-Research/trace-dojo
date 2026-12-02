@@ -1586,20 +1586,20 @@ fun <K, V> MutableMap<K, V>.remove(key: K, value: V): Boolean {
     return true
 }
 
-inline fun <K, V> MutableMap<K, V>.merge(
+fun <K, V> MutableMap<K, V>.merge(
     key: K,
     value: V & Any,
     remappingFunction: (V & Any, V & Any) -> V?
 ): V? {
     val old = get(key)
-    val new = if (old == null) value else remappingFunction(old, value)
+    val new = if (old == null) value else checkRemapping { remappingFunction(old, value) }
     if (new == null) remove(key) else put(key, new)
     return new
 }
 
-inline fun <K, V> MutableMap<K, V>.compute(key: K, remappingFunction: (K, V?) -> V?): V? {
+fun <K, V> MutableMap<K, V>.compute(key: K, remappingFunction: (K, V?) -> V?): V? {
     val old = get(key)
-    val new = remappingFunction(key, old)
+    val new = checkRemapping { remappingFunction(key, old) }
     if (new == null) {
         if (old != null || containsKey(key)) remove(key)
         return null
@@ -1608,27 +1608,39 @@ inline fun <K, V> MutableMap<K, V>.compute(key: K, remappingFunction: (K, V?) ->
     return new
 }
 
-inline fun <K, V> MutableMap<K, V>.computeIfAbsent(key: K, mappingFunction: (K) -> V): V {
+fun <K, V> MutableMap<K, V>.computeIfAbsent(key: K, mappingFunction: (K) -> V): V {
     val current = get(key)
     if (current != null) return current
-    val new = mappingFunction(key)
+    val new = checkRemapping { mappingFunction(key) }
     if (new != null) put(key, new)
     return new
 }
 
-inline fun <K, V> MutableMap<K, V>.computeIfPresent(key: K, remappingFunction: (K, V) -> V?): V? {
+fun <K, V> MutableMap<K, V>.computeIfPresent(key: K, remappingFunction: (K, V) -> V?): V? {
     val old = get(key) ?: return null
-    val new = remappingFunction(key, old)
+    val new = checkRemapping { remappingFunction(key, old) }
     if (new == null) remove(key) else put(key, new)
     return new
 }
 
-inline fun <K, V> MutableMap<K, V>.replaceAll(function: (K, V) -> V) {
+private inline fun <R> MutableMap<*, *>.checkRemapping(remap: () -> R): R {
+    val before = remappingVersion()
+    val result = remap()
+    if (before != remappingVersion()) throw ConcurrentModificationException()
+    return result
+}
+
+private fun MutableMap<*, *>.remappingVersion(): Int? =
+    if (this is java.util.TreeMap<*, *>) modCount else hashMapModCount(this)
+
+internal external fun hashMapModCount(map: Map<*, *>): Int?
+
+fun <K, V> MutableMap<K, V>.replaceAll(function: (K, V) -> V) {
     for (entry in entries) entry.setValue(function(entry.key, entry.value))
 }
 
 /** Java's List.replaceAll, which Kotlin's MutableList has on the JVM. */
-inline fun <E> MutableList<E>.replaceAll(operator: (E) -> E) {
+fun <E> MutableList<E>.replaceAll(operator: (E) -> E) {
     val iterator = listIterator()
     while (iterator.hasNext()) iterator.set(operator(iterator.next()))
 }

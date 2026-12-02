@@ -7743,6 +7743,46 @@ test("runs Java's default map methods with its null rules, and a map's default f
   });
 });
 
+test('checks structural Kotlin map changes before applying compute and merge results', () => {
+  const source = `class Custom(private val contents: MutableMap<String, Int>) : MutableMap<String, Int> by contents
+fun main() {
+    val maps = listOf<MutableMap<String, Int>>(mutableMapOf(), sortedMapOf())
+    for (map in maps) {
+        map["a"] = 1
+        try { map.compute("a") { _, _ -> map["b"] = 2; 3 } }
+        catch (error: ConcurrentModificationException) { println(listOf(map["a"], map["b"])) }
+        try { map.merge("a", 2) { _, _ -> map.remove("b"); 4 } }
+        catch (error: ConcurrentModificationException) { println(listOf(map["a"], map["b"])) }
+        try { map.computeIfAbsent("c") { map["d"] = 4; 5 } }
+        catch (error: ConcurrentModificationException) { println(listOf(map["c"], map["d"])) }
+        try { map.computeIfPresent("a") { _, _ -> map.remove("d"); null } }
+        catch (error: ConcurrentModificationException) { println(listOf(map["a"], map["d"])) }
+        println(map.compute("a") { _, old -> map["a"] = 9; return@compute old!! + 5 })
+    }
+    val custom = Custom(mutableMapOf("a" to 1))
+    custom.compute("a") { _, _ -> custom["b"] = 2; 3 }
+    println(listOf(custom["a"], custom["b"]))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, 2]\n[1, null]\n[null, 4]\n[1, null]\n6\n[1, 2]\n[1, null]\n[null, 4]\n[1, null]\n6\n[3, 2]\n',
+  });
+});
+
+test.each([
+  'map.computeIfAbsent("b") { return }',
+  'map.merge("a", 2) { _, _ -> return }',
+  'map.replaceAll { _, _ -> return }',
+  'list.replaceAll { return }',
+])('disallows non-local returns from the Java callback in %s', (call) => {
+  const source = `fun main() {
+    val map = mutableMapOf("a" to 1)
+    val list = mutableListOf(1)
+    ${call}
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
 test.each(['/dev/stdin', '/dev/fd/0'])('reads the remaining Kotlin standard input through %s', (path) => {
   const source = `import java.io.File
 fun main() {
