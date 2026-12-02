@@ -1416,9 +1416,8 @@ export abstract class CallCompiler extends CompilerCore {
             if (symbol.passesTypeArguments)
               values.push(reifiedTypes.map((type) => runtimeType(resolved(type), frame)) as unknown as Value);
             for (const value of values) temporaries.push(value);
-            const target = virtual && isVirtual(symbol) ? runtimeClassOf(dispatch).dispatch(symbol) : symbol;
             return callOrSuspend(
-              suspendVersion ?? target,
+              suspendVersion ?? symbol,
               frame,
               receiver,
               values,

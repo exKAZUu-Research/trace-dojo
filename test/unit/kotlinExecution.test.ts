@@ -7402,6 +7402,26 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'A1\n[C2, C3]\n' });
 });
 
+test('dispatches member extensions on the owning instance when both receivers inherit the declaration', () => {
+  const source = `open class Node : Ops()
+open class Ops {
+    open fun Node.tag(n: Int = 2): String = "base$n"
+    open suspend fun Node.suspendTag(): String = "base"
+}
+class Derived : Ops() {
+    override fun Node.tag(n: Int): String = "derived$n"
+    override suspend fun Node.suspendTag(): String = "derived"
+}
+suspend fun main() {
+    val ops: Ops = Derived()
+    with(ops) {
+        println(Node().tag())
+        println(Node().suspendTag())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
+});
+
 test('suspends a sequence builder inside the inline lambdas and branches its block runs', () => {
   const source = `fun main() {
     val filtered = sequence { listOf(1, 2, 3).filter { yield(it); it > 1 }.forEach { yield(it * 10) } }

@@ -141,7 +141,7 @@ export function callFunction(
   // A lambda is an instance of every function interface of its arity, whose `invoke` calls the lambda.
   if (receiver instanceof KObject && receiver.function && symbol.name === 'invoke' && isFunctionInterface(symbol.owner))
     return receiver.function.call(frame, args);
-  const target = isVirtual(symbol) ? runtimeClassOf(receiver).dispatch(symbol) : symbol;
+  const target = isVirtual(symbol) ? runtimeClassOf(instanceOf(symbol, receiver, args)).dispatch(symbol) : symbol;
   if (!needsDefaults(symbol, target, args)) return invokeTarget(symbol, target, frame, receiver, args, callRow);
   const { temporaries } = frame;
   const mark = temporaries.length;
