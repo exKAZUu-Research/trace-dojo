@@ -1248,6 +1248,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       value: argument.value,
       isSpread: argument.isSpread,
     }));
+    if (expression.isReferenceCall) this.referenceCalls.add(args);
     if (expression.trailingLambda)
       args.push({
         row: expression.trailingLambda.row,
@@ -1748,6 +1749,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       floatRangeBounds: floatRangeBounds(call, receiverEval),
       isCall: true,
       calledFunction: symbol,
+      referenceArguments: call.referenceArguments,
       callArgumentTypes: call.argumentTypes,
       isCreation:
         call.candidate.kind === 'constructor' ||
@@ -2601,7 +2603,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
       resultEval,
       functionClass: this.core.function,
     });
-    return { type, repr: 'ref', eval: evaluate, calledFunction: isSynthetic ? body.calledFunction : undefined };
+    return {
+      type,
+      repr: 'ref',
+      eval: evaluate,
+      calledFunction: isSynthetic ? body.calledFunction : undefined,
+      referenceArguments: isSynthetic ? body.referenceArguments : undefined,
+    };
   }
 
   /** The parameters of a lambda, declared or `it`, with the types that they declare or the expected type gives them. */

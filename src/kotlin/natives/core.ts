@@ -341,7 +341,10 @@ function anyHash(value: Value): number {
   const reference = value instanceof KObject ? value.callableReference : undefined;
   if (!reference) return identityHash(value);
   const { declaration, owner, adaptation } = reference;
-  return toInt32(stringHash(`${owner?.kotlinName ?? declaration.packageName}.${declaration.name}`) + (adaptation ?? 0));
+  return toInt32(
+    stringHash(`${owner?.kotlinName ?? declaration.packageName}.${declaration.name}`) +
+      (adaptation ? stringHash(adaptation) : 0)
+  );
 }
 
 /** `String.compareTo`, which compares UTF-16 code units, as Java's does. */

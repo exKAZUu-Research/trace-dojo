@@ -17,6 +17,7 @@ import {
   isBareCallExpression,
   nullableReceiverMessage,
   ReceiverSymbol,
+  type ReferenceArgumentBinding,
   reprOf,
   type Scope,
   typeMismatchMessage,
@@ -144,6 +145,7 @@ export interface ResolvedCall {
   /** The compiled arguments in the order they are written. */
   compiledArgs: (Compiled | undefined)[];
   argumentTypes: KType[];
+  referenceArguments?: ReferenceArgumentBinding;
   /** The argument of the first parameter, whose smart casts the library's contracts, as `require`'s, carry on. */
   firstParameterArg: Compiled | undefined;
 }
@@ -154,6 +156,7 @@ interface Attempt {
   substitution: Map<TypeParameterSymbol, KType>;
   /** The arguments of each parameter, by their indexes among the call's arguments. */
   mapping: number[][];
+  referenceArguments?: ArgumentSyntax[];
   /** Whether a lambda argument declares a parameter type that the candidate's function type cannot pass. */
   hasMismatchedLambda?: boolean;
 }
@@ -504,8 +507,10 @@ export abstract class CallCompiler extends CompilerCore {
       this.checkRestrictedSuspension(context, row, [receiverOf(candidate)?.thisOf, dispatch]);
     }
     if (candidate.symbol.isSuspend) this.noteSuspendCall(context);
-    return this.completeCall(scope, context, chosen, args, compiledArgs, expected, row);
+    return this.completeCall(scope, context, chosen, chosen.referenceArguments ?? args, compiledArgs, expected, row);
   }
+
+  protected readonly referenceCalls = new WeakSet<ArgumentSyntax[]>();
 
   private selectCall(
     scope: Scope,
@@ -522,6 +527,11 @@ export abstract class CallCompiler extends CompilerCore {
     const all = levels.flat();
     const { args, hasTrailingLambda, explicitTypeArgs, row, name } = call;
     if (all.length === 0) this.error(row, `${name} が見つかりません。`);
+    if (this.referenceCalls.has(args)) {
+      const compiledArgs = this.compileArguments(scope, context, args, [], false);
+      const chosen = this.chooseReferenceAttempt(scope, context, levels, call, compiledArgs, receiverOf, expected);
+      return { all, compiledArgs, chosen };
+    }
     // A lone candidate gives its parameter types to the arguments, which literals and nested generic calls need.
     const lone = all.length === 1 ? all[0] : undefined;
     const loneAttempt = lone ? this.startLoneAttempt(lone, call, receiverOf(lone), expected) : undefined;
@@ -534,6 +544,58 @@ export abstract class CallCompiler extends CompilerCore {
     const compiledArgs = this.compileArguments(scope, context, args, attempts, !lone);
     const chosen = this.chooseAttempt(scope, context, levels, call, compiledArgs, loneAttempt, receiverOf);
     return { all, compiledArgs, chosen };
+  }
+
+  private chooseReferenceAttempt(
+    scope: Scope,
+    context: FunctionContext,
+    levels: Candidate[][],
+    call: CallSyntax,
+    compiled: (Compiled | undefined)[],
+    receiverOf: (candidate: Candidate) => Compiled | undefined,
+    expected: KType | undefined
+  ): Attempt | undefined {
+    for (const level of levels) {
+      const applicable = level.flatMap((candidate) => {
+        const attempt = this.referenceAttempt(candidate, call, compiled, receiverOf(candidate), expected);
+        return attempt ? [attempt] : [];
+      });
+      if (applicable.length === 0) continue;
+      return call.checkingApplicability || applicable.length === 1
+        ? applicable[0]
+        : this.mostSpecific(applicable, compiled, call.args, scope, context, call.row, call.name);
+    }
+    return undefined;
+  }
+
+  private referenceAttempt(
+    candidate: Candidate,
+    { args, explicitTypeArgs, row }: CallSyntax,
+    compiled: (Compiled | undefined)[],
+    receiver: Compiled | undefined,
+    expected: KType | undefined
+  ): Attempt | undefined {
+    const { params } = candidate.symbol;
+    const vararg = params.findIndex((param) => param.isVararg);
+    const array = compiled[vararg]?.type;
+    const forwarded =
+      array && this.arrayElementType(resolved(array)) && args.length <= params.length
+        ? args.map((argument, index) => ({
+            ...argument,
+            name: index > vararg ? params[index].name : argument.name,
+            isSpread: index === vararg,
+          }))
+        : undefined;
+    for (const binding of forwarded ? [forwarded, args] : [args]) {
+      const attempt = this.startAttempt(candidate, binding, false, explicitTypeArgs);
+      if (!attempt) continue;
+      this.constrainByKnownExpected(attempt, expected, row);
+      if (this.isApplicable(attempt, binding, compiled, receiver)) {
+        attempt.referenceArguments = binding;
+        return attempt;
+      }
+    }
+    return undefined;
   }
 
   private constrainInitialHints(
@@ -1572,6 +1634,7 @@ export abstract class CallCompiler extends CompilerCore {
       ),
       compiledArgs,
       argumentTypes: evaluations.map((argument) => argument.expectedType),
+      referenceArguments: attempt.referenceArguments && referenceBindingOf(attempt, args),
       firstParameterArg: compiledArgs[attempt.mapping[0]?.[0] ?? -1],
       receiverRepr: receiverRepr(symbol),
       typeArguments,
@@ -1752,6 +1815,8 @@ export abstract class CallCompiler extends CompilerCore {
 
   /** Creates the array a `vararg` parameter receives from the arguments it collects. */
   protected abstract varargArrayFactory(elementType: KType): (frame: Frame, values: Value[]) => KObject;
+
+  protected abstract arrayElementType(type: KType): KType | undefined;
 
   /** The function type a lambda argument is checked against, fixing the variables its parameters need. */
   private lambdaTypeFor(type: KType, { variables, substitution }: Attempt): FunctionType | undefined {
@@ -1969,6 +2034,18 @@ interface CallSyntax {
 function parameterTypeOf(attempt: Attempt, argIndex: number): KType | undefined {
   const paramIndex = attempt.mapping.findIndex((indexes) => indexes.includes(argIndex));
   return attempt.candidate.symbol.params[paramIndex]?.type;
+}
+
+function referenceBindingOf({ candidate, mapping }: Attempt, args: ArgumentSyntax[]): ReferenceArgumentBinding {
+  return {
+    direct: mapping.every(
+      (indexes, paramIndex) =>
+        indexes.length === 1 && (!candidate.symbol.params[paramIndex].isVararg || args[indexes[0]].isSpread)
+    ),
+    key: mapping
+      .map((indexes) => indexes.map((index) => `${args[index].isSpread ? '*' : ''}${index}`).join(','))
+      .join('/'),
+  };
 }
 
 /** The default and vararg parameters an attempt leaves unused, which make a candidate less specific. */

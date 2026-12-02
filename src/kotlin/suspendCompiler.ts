@@ -201,6 +201,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     let body: Gen;
     let resultType: KType = this.unitType;
     let calledFunction: FunctionSymbol | undefined;
+    let referenceArguments: Compiled['referenceArguments'];
     try {
       const statements = lambda.statements;
       const last = statements.at(-1);
@@ -213,7 +214,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
           last.expression,
           returnsUnit ? undefined : resolved(expected.returnType)
         );
-        if (isSynthetic) calledFunction = value.calledFunction;
+        if (isSynthetic) {
+          calledFunction = value.calledFunction;
+          referenceArguments = value.referenceArguments;
+        }
         const { returned } = lambdaContext.lambdaResult;
         if (!returnsUnit)
           resultType =
@@ -254,6 +258,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       type,
       repr: 'ref',
       calledFunction,
+      referenceArguments,
       eval: (frame) => {
         const env = build(frame);
         return suspendLambdaValue(functionClass, env, params.length + (hasReceiver ? 1 : 0), (caller, args) => {
@@ -874,6 +879,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       isCall: compiled.isCall,
       isCreation: compiled.isCreation,
       calledFunction: compiled.calledFunction,
+      referenceArguments: compiled.referenceArguments,
       stableKey: compiled.stableKey,
       unnarrowedType: compiled.unnarrowedType,
     };
@@ -1319,7 +1325,10 @@ function withTemplateParts(
 }
 
 /** What a step gives: the value of an expression that may suspend, with its type and representation. */
-interface SuspendValue extends Pick<Compiled, 'calledFunction' | 'stableKey' | 'unnarrowedType'> {
+interface SuspendValue extends Pick<
+  Compiled,
+  'calledFunction' | 'referenceArguments' | 'stableKey' | 'unnarrowedType'
+> {
   gen: Gen;
   type: KType;
   repr: Compiled['repr'];

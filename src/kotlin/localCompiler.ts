@@ -164,19 +164,18 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     reflective: boolean
   ): Compiled {
     const fitted = this.fitReferenceParameters(target, expected);
-    const spreadLambda = this.spreadReferenceLambda(scope, context, target, { name, row }, fitted);
-    const lambda = spreadLambda ?? referenceLambda(target, name, fitted.params.length, row, false);
+    const lambda = referenceLambda(target, name, fitted.params.length, row, false, undefined, true);
     const getter = this.compileLambda(scope, context, lambda, fitted, false, false, true);
-    const { calledFunction: declaration, ...callable } = getter;
+    const { calledFunction: declaration, referenceArguments, ...callable } = getter;
     if (!declaration) return this.withReferenceIdentity(scope, context, target, callable);
-    const arity = fitted.params.length - Number(target.kind === 'unbound');
     const coercesToUnit =
       isNonNullClass(fitted.returnType, this.core.unit) &&
       (declaration.isConstructor || !isNonNullClass(declaration.returnType, this.core.unit));
     const adaptsToSuspend = fitted.isSuspend && !declaration.isSuspend;
-    const adaptsVararg = !spreadLambda && declaration.params.some((param) => param.isVararg);
-    const adapted = coercesToUnit || adaptsToSuspend || arity !== declaration.params.length || adaptsVararg;
-    const adaptation = adapted ? arity * 4 + Number(coercesToUnit) + Number(Boolean(adaptsToSuspend)) * 2 : undefined;
+    const adapted = coercesToUnit || adaptsToSuspend || referenceArguments?.direct === false;
+    const adaptation = adapted
+      ? `${coercesToUnit ? 'unit' : ''}:${adaptsToSuspend ? 'suspend' : ''}:${referenceArguments?.key ?? ''}`
+      : undefined;
     const type = callable.type as FunctionType;
     const reference =
       !adapted && !type.isSuspend && type.params.length < this.core.functionInterfaces.length
@@ -184,28 +183,6 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         : undefined;
     const result = reference && (reflective ? reference : { ...reference, type });
     return this.withReferenceIdentity(scope, context, target, result ?? callable, declaration, adaptation);
-  }
-
-  private spreadReferenceLambda(
-    scope: Scope,
-    context: FunctionContext,
-    target: ReferenceTarget,
-    { name, row }: { name: string; row: number },
-    expected: FunctionType
-  ): LambdaExpression | undefined {
-    const receiverCount = Number(target.kind === 'unbound');
-    for (const { symbol } of this.referenceFunctions(scope, target, name, row)) {
-      const spread = referenceSpread(symbol);
-      if (!spread) continue;
-      const type = expected.params[receiverCount + spread.index];
-      if (!type || !this.arrayElementType(resolved(type))) continue;
-      const lambda = referenceLambda(target, name, expected.params.length, row, false, spread);
-      const error = this.probeApplicability(context, (probe) =>
-        this.compileLambda(scope, probe, lambda, expected, false, false, true)
-      );
-      if (!error) return lambda;
-    }
-    return undefined;
   }
 
   private isReflectiveSignature(type: KType | undefined): boolean {
@@ -333,7 +310,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     target: ReferenceTarget,
     reference: Compiled,
     declaration?: CallableReference['declaration'],
-    adaptation?: number
+    adaptation?: string
   ): Compiled {
     const memberOwner = declaration?.owner;
     const constructor = declaration?.kind === 'function' && declaration.isConstructor;
@@ -1141,7 +1118,8 @@ function referenceLambda(
   arity: number,
   row: number,
   isProperty: boolean,
-  spread?: ReferenceSpread
+  spread?: ReferenceSpread,
+  isReferenceCall?: true
 ): LambdaExpression {
   const names = Array.from({ length: arity }, (_, index) => parameterName(index));
   const argument = (parameter: string): Expression => ({ kind: 'name', row, name: parameter });
@@ -1156,6 +1134,7 @@ function referenceLambda(
         kind: 'call',
         row,
         callee,
+        isReferenceCall,
         typeArgs: [],
         args: values.map((value, index) => ({
           row,

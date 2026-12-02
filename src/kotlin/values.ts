@@ -15,7 +15,7 @@ export interface CallableReference {
   declaration: FunctionSymbol | PropertySymbol;
   owner: ClassSymbol | undefined;
   binding: { receiver: Value } | undefined;
-  adaptation: number | undefined;
+  adaptation: string | undefined;
 }
 
 /** Kotlin's `Unit`, an object that prints as `kotlin.Unit`. */

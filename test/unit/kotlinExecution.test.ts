@@ -9871,6 +9871,43 @@ fun main() {
   }
 });
 
+test('ranks Kotlin array and vararg declarations together in typed callable references', () => {
+  const source = `fun fixed(vararg values: Any) = "vararg " + values.size
+fun fixed(values: Array<String>) = "array " + values.size
+fun generic(vararg values: Any) = "vararg " + values.size
+fun <T : CharSequence> generic(values: Array<T>) = "generic " + values.size
+fun main() {
+    val fixedReference: (Array<String>) -> String = ::fixed
+    val genericReference: (Array<String>) -> String = ::generic
+    println(fixedReference(arrayOf("a", "b")))
+    println(genericReference(arrayOf("a", "b")))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'array 2\ngeneric 2\n' });
+});
+
+test('preserves Kotlin reference argument bindings alongside default and suspend adaptations', () => {
+  const source = `fun count(vararg values: Any, extra: Int = 0): Int = values.size + extra
+fun writes(vararg values: Any): Int { println(values.size); return 1 }
+suspend fun main() {
+    val values = arrayOf("a", "b")
+    val array: (Array<out Any>) -> Int = ::count
+    val single: (Any) -> Int = ::count
+    println(listOf(array(values), single(values), array == single, setOf(array, single).size))
+    val arraySuspend: suspend (Array<out Any>) -> Int = ::count
+    val singleSuspend: suspend (Any) -> Int = ::count
+    println(listOf(arraySuspend(values), singleSuspend(values), arraySuspend == singleSuspend))
+    val arrayUnit: (Array<out Any>) -> Unit = ::writes
+    val singleUnit: (Any) -> Unit = ::writes
+    arrayUnit(values)
+    singleUnit(values)
+    println(arrayUnit == singleUnit)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[2, 1, false, 2]\n[2, 1, false]\n2\n1\nfalse\n',
+  });
+});
+
 test('rejects a suspend function value without a sequence-scope receiver in a builder', () => {
   const source = `fun main() {
     val f: suspend (Int) -> Int = { it * 2 }

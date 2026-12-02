@@ -34,6 +34,11 @@ export type EnumFunctionName = 'values' | 'valueOf' | 'enumValues' | 'enumValueO
 export type ExpressionUse = boolean | 'inferUnit';
 export type InlineParameterUse = 'invoke' | 'argument';
 
+export interface ReferenceArgumentBinding {
+  key: string;
+  direct: boolean;
+}
+
 export interface Compiled {
   /** The static type, which a smart cast may have narrowed. */
   type: KType;
@@ -43,6 +48,7 @@ export interface Compiled {
   /** Whether the expression only calls a function or creates an object, which the step rules read. */
   isCall?: boolean;
   calledFunction?: FunctionSymbol;
+  referenceArguments?: ReferenceArgumentBinding;
   inlineArgument?: VariableSymbol;
   callArgumentTypes?: readonly KType[];
   functionInvocation?: {
