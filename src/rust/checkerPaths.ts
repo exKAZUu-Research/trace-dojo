@@ -13,6 +13,7 @@ import {
   lookupQualifiedValue,
   lookupType,
   lookupValue,
+  lowerAliasPath,
   type Module,
   reportUnavailableGlobs,
   resolveTraitPath,
@@ -141,14 +142,13 @@ export function typeArgsFor(
 function aliasType(
   c: Checker,
   binding: TypeBinding & { kind: 'alias' },
-  written: TypeAst[] | undefined,
-  span: Span,
-  what: string
+  segment: PathAst['segments'][number],
+  span: Span
 ): Type {
-  // Resolving the alias lowers its parameters' defaults, which `typeArgsFor` reads.
-  const template = binding.resolve();
-  const args = typeArgsFor(c, binding.params, written, span, what);
-  return substitute(template, new Map(binding.params.map((param, index) => [param, args[index]])));
+  const args =
+    segment.args?.map((arg, index) => c.lowerType(argumentFor(arg, binding.params[index], c.typeScope()))) ??
+    binding.params.map(() => freshVar());
+  return lowerAliasPath(segment, span, binding, args, c.budget);
 }
 
 export function applyWrittenFnArgs(
@@ -427,7 +427,7 @@ function resolvePrefix(
       return { kind: 'type', type: binding.type };
     }
     case 'alias': {
-      return { kind: 'type', type: aliasType(c, binding, last.args, span, last.name) };
+      return { kind: 'type', type: aliasType(c, binding, last, span) };
     }
     case 'trait': {
       const typeArgs = typeArgsFor(c, binding.def.params, last.args, span, binding.def.name);
@@ -543,7 +543,7 @@ export function resolveStructPath(c: Checker, path: PathAst, span: Span): Struct
     };
   }
   if (binding?.kind === 'alias') {
-    const type = normalize(shallow(aliasType(c, binding, last.args, span, last.name)));
+    const type = normalize(shallow(aliasType(c, binding, last, span)));
     if (type.kind === 'adt') return { def: type.def, variant: 0, typeArgs: type.args };
   }
   const value = names.length === 1 ? lookupValue(c.body.module, names[0], span) : undefined;

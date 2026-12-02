@@ -1505,7 +1505,7 @@ function lowerPathType(path: PathAst, scope: TypeScope): Type {
       return lowerAdtPath(path, binding.def, args, scope);
     }
     case 'alias': {
-      return lowerAliasPath(path, binding, args, scope.module.program.budget);
+      return lowerAliasPath(last, path.span, binding, args, scope.module.program.budget);
     }
     case 'trait': {
       return compileError(
@@ -1534,23 +1534,24 @@ function lowerLocalTypeName(path: PathAst, scope: TypeScope): Type | undefined {
   return undefined;
 }
 
-function lowerAliasPath(
-  path: PathAst,
+export function lowerAliasPath(
+  last: PathAst['segments'][number],
+  span: Span,
   binding: TypeBinding & { kind: 'alias' },
   written: Type[],
   budget: ExecutionBudget
 ): Type {
   // Resolving the alias lowers its parameters' defaults, which fill the arguments left out.
   const body = binding.resolve();
-  const named = path.segments.at(-1)?.lifetimes ?? [];
+  const named = last.lifetimes ?? [];
   if (named.length > 0 && named.length !== binding.lifetimes.length)
-    compileError(path.span, `型の別名のライフタイム引数は ${binding.lifetimes.length} 個必要です（E0107）。`);
+    compileError(span, `型の別名のライフタイム引数は ${binding.lifetimes.length} 個必要です（E0107）。`);
   const lifetimes = new Map(binding.lifetimes.map((name, index) => [name, named[index]]));
   const instantiate = (type: Type, subst: Map<TypeParam, Type>): Type =>
-    instantiateBoundType(type, lifetimes, subst, path.span, budget);
+    instantiateBoundType(type, lifetimes, subst, span, budget);
   const args = withDefaults(binding.params, written, instantiate);
   if (args.length !== binding.params.length) {
-    compileError(path.span, `${path.segments.at(-1)!.name} には型引数を ${binding.params.length} 個書いてください。`);
+    compileError(span, `${last.name} には型引数を ${binding.params.length} 個書いてください。`);
   }
   let type = instantiate(body, new Map(binding.params.map((param, index) => [param, args[index]])));
   if (type.kind === 'adt' && type.def.builtin === 'Iter' && !type.lifetimes?.length) {

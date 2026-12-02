@@ -11292,6 +11292,21 @@ type G = fn(Callback<&'static i32>) -> Box<dyn Label>;`
   }
 });
 
+test('alias lifetime arity is checked on struct expressions and associated calls', () => {
+  const program = rustMain(
+    '    println!("{}", Alias::make().n + Alias { n: 2 }.n);',
+    `struct Record { n: i32 }
+impl Record { fn make() -> Self { Record { n: 1 } } } type Alias = Record;`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  for (const use of ['Alias::make', 'Alias {']) {
+    expect(executeProgram('rust', program.replace(use, use.replace('Alias', "Alias::<'static>")))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0107') })],
+    });
+  }
+});
+
 test('alias arguments written outside a callable must declare their lifetimes', () => {
   const program = rustMain(
     '',
