@@ -11469,6 +11469,36 @@ impl Drop for Probe { fn drop(&mut self) { panic!("capture"); } }`
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\nfalse\n' });
 });
 
+test('a cell stores its update only after the callback capture has been dropped', () => {
+  const program = rustMain(
+    `for fail in [false, true] {
+        let _ = std::thread::spawn(move || {
+            let cell = Cell::new(1);
+            let _observe = Observe(&cell);
+            let reset = Reset(&cell, fail);
+            cell.update(move |n| { let _keep = &reset; n + 1 });
+        }).join();
+    }`,
+    `use std::cell::Cell;
+struct Observe<'a>(&'a Cell<i32>);
+impl Drop for Observe<'_> {
+    fn drop(&mut self) { println!("cell {}", self.0.get()); }
+}
+struct Reset<'a>(&'a Cell<i32>, bool);
+impl Drop for Reset<'_> {
+    fn drop(&mut self) {
+        println!("drop {}", self.0.get());
+        if self.1 { panic!("reset"); }
+        self.0.set(9);
+    }
+}`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 1\ncell 2\ndrop 1\ncell 1\n',
+  });
+});
+
 test('a folding iterator drops its accumulator once when fetching or folding panics', () => {
   const program = rustMain(
     `    let _ = std::thread::spawn(|| {

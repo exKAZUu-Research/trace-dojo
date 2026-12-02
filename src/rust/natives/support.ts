@@ -1,6 +1,6 @@
 import type { Span } from '../ast';
 import type { Interpreter } from '../interpreter';
-import { type Frame, isProgramPanic, type Runtime, RustPanic, UnsupportedAtRun } from '../runtime';
+import { type Frame, isProgramPanic, MOVED, type Runtime, RustPanic, UnsupportedAtRun } from '../runtime';
 import type { IntName, Type } from '../types';
 import { EnumValue, isPlace, type Place, type Value } from '../values';
 
@@ -118,6 +118,37 @@ export function callForEach<T>(
       () => cleanup(results)
     )
   );
+}
+
+export function takeNativeArg(args: Value[], index: number): Value {
+  const value = args[index];
+  args[index] = MOVED;
+  return value;
+}
+
+/** Calls an owned callback after it has been moved out of the native arguments, dropping it before the result flows out. */
+export function callOwnedCallback(
+  ctx: NativeContext,
+  callback: Value,
+  callbackType: Type,
+  inputs: Value[],
+  resultType: Type
+): Value {
+  const { dropper } = ctx.interp;
+  const dropCallback = (): void => dropper.drop(callback, callbackType);
+  return ctx.runtime.withRoots([callback], () => {
+    const result = onPanic(ctx, () => call(ctx, callback, inputs), dropCallback);
+    return ctx.runtime.withRoots([result], () =>
+      onPanic(
+        ctx,
+        () => {
+          dropCallback();
+          return result;
+        },
+        () => dropper.drop(result, resultType)
+      )
+    );
+  });
 }
 
 export function call(ctx: NativeContext, fn: Value, args: Value[]): Value {

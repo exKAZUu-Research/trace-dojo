@@ -15,15 +15,16 @@ import { boundsOf } from './ranges';
 import { btreeSetOp, hashSetIter, type SetOp } from './setOps';
 import {
   call,
+  callOwnedCallback,
   define,
   deref,
   libraryPanic,
   type Native,
   type NativeContext,
   none,
-  onPanic,
   option,
   some,
+  takeNativeArg,
 } from './support';
 
 /** A new `HashMap` or `HashSet` with its entries' size, and with room for `capacity` elements. */
@@ -456,32 +457,9 @@ function entryWithDefault(ctx: NativeContext, args: Value[], withKey: boolean): 
   return orInsertWith(
     ctx,
     entry,
-    () => callEntryDefault(ctx, takeEntryDefault(args), withKey ? [entry.key] : []),
-    () => discard(ctx, takeEntryDefault(args), ctx.typeArgs[2])
+    () => callOwnedCallback(ctx, takeNativeArg(args, 1), ctx.typeArgs[2], withKey ? [entry.key] : [], ctx.typeArgs[1]),
+    () => discard(ctx, takeNativeArg(args, 1), ctx.typeArgs[2])
   );
-}
-
-function takeEntryDefault(args: Value[]): Value {
-  const callback = args[1];
-  args[1] = UNIT_VALUE;
-  return callback;
-}
-
-function callEntryDefault(ctx: NativeContext, callback: Value, callbackArgs: Value[]): Value {
-  const dropCallback = (): void => discard(ctx, callback, ctx.typeArgs[2]);
-  return ctx.runtime.withRoots([callback], () => {
-    const result = onPanic(ctx, () => call(ctx, callback, callbackArgs), dropCallback);
-    return ctx.runtime.withRoots([result], () =>
-      onPanic(
-        ctx,
-        () => {
-          dropCallback();
-          return result;
-        },
-        () => discard(ctx, result, ctx.typeArgs[1])
-      )
-    );
-  });
 }
 
 const entryNatives: Record<string, Native> = {

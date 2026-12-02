@@ -6,7 +6,20 @@ import { isProgramPanic, RustPanic } from '../runtime';
 import { shallow, type Type } from '../types';
 import { BorrowGuard, CellBox, type Place, SharedBox, textOf, UNIT_VALUE, type Value, WeakRef } from '../values';
 import { defaultValue } from './core';
-import { call, define, deref, err, type Native, type NativeContext, none, ok, panic, placeOf, some } from './support';
+import {
+  callOwnedCallback,
+  define,
+  deref,
+  err,
+  type Native,
+  type NativeContext,
+  none,
+  ok,
+  panic,
+  placeOf,
+  some,
+  takeNativeArg,
+} from './support';
 
 function shared(value: Value): SharedBox {
   return deref(value) as SharedBox;
@@ -174,9 +187,11 @@ define({
     [a.value, b.value] = [b.value, a.value];
     return UNIT_VALUE;
   },
-  'Cell<_>::update': ([self, f], ctx) => {
-    const target = cell(self);
-    target.value = call(ctx, f, [copyRepresentation(target.value, ctx.typeArgs[0])]);
+  'Cell<_>::update': (args, ctx) => {
+    const target = cell(args[0]);
+    const [type, callbackType] = ctx.typeArgs;
+    const old = copyRepresentation(target.value, type);
+    target.value = callOwnedCallback(ctx, takeNativeArg(args, 1), callbackType, [old], type);
     return UNIT_VALUE;
   },
   // `*` and autoderef of `Rc` and of `RefCell`'s guards, which reach what they point to.
