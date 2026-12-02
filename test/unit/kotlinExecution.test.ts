@@ -813,6 +813,31 @@ fun main() { val holder = Holder(2); println(holder.count + holder.physical + ho
 });
 
 test.each([
+  ['DslMarker', '@DslMarker annotation class Domain'],
+  ['JvmName', 'import kotlin.jvm.JvmName as Renamed\n@Renamed("renamed") fun learner() = 1'],
+  ['JvmField', '@field:kotlin.jvm.JvmField val learner: Int get() = 1'],
+  [
+    'SubclassOptInRequired',
+    '@RequiresOptIn annotation class Experimental\n@SubclassOptInRequired(Experimental::class) open class Learner',
+  ],
+])('reports a resolved Kotlin @%s annotation as unavailable', (name, declarations) => {
+  const source = `${declarations}\nfun main() {}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      expect.objectContaining({ message: expect.stringContaining(`@${name} は、この採点環境では使えません。`) }),
+    ],
+  });
+});
+
+test('resolves user annotations with the same name as unavailable Kotlin annotations', () => {
+  const source = `annotation class JvmName(val value: String)
+@JvmName("learner") fun answer() = 1
+fun main() { println(answer()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test.each([
   ['package sample', 'hidden()'],
   ['package sample', 'secret'],
   ['package sample', 'Hidden()'],

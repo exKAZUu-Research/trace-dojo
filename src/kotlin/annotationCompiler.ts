@@ -33,6 +33,13 @@ const USE_SITE_TARGETS: Record<string, string> = {
   delegate: 'FIELD',
 };
 
+const UNAVAILABLE_BUILTIN_ANNOTATIONS = new Set([
+  'kotlin.DslMarker',
+  'kotlin.SubclassOptInRequired',
+  'kotlin.jvm.JvmField',
+  'kotlin.jvm.JvmName',
+]);
+
 /**
  * Checks annotations as kotlinc does: each names an annotation class, which accepts the arguments and the element it
  * is written on, and appears once unless it is `@Repeatable`.
@@ -61,6 +68,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
 
   private checkKotlinAnnotationSupport(cls: ClassSymbol, annotation: Annotation, site: AnnotationSite): void {
     if (this.file.isLibrary || !cls.isLibrary) return;
+    if (UNAVAILABLE_BUILTIN_ANNOTATIONS.has(cls.qualifiedName)) this.unavailable(annotation.row, `@${cls.name} `);
     if (cls.qualifiedName === 'kotlin.Deprecated') {
       const accessor =
         annotation.useSiteTarget === 'get' ||
