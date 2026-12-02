@@ -730,6 +730,16 @@ int main() { run(); }`;
   });
 });
 
+test('rejects a plain element in a designated list of an aggregate with a base', () => {
+  const program = `struct B { int b = 5; };
+struct D : B { int x; int y; };
+int main() { D d{B{7}, .x = 1}; return d.x; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

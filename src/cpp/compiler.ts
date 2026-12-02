@@ -4896,6 +4896,9 @@ export class Compiler extends CoroutineCompiler {
     let position = 0;
     for (const node of clauses.nodes.slice(clauses.next)) {
       const designators = node.type === 'initializer_pair' ? fieldsOf(node, 'designator') : [];
+      // Mixing plain elements into a designated list is clang++'s extension, whose numbering past a base is left out.
+      if (designators.length === 0 && cls.base)
+        return this.unsupported(node.row, '基底クラスのある集成体の、指示付きの {...} の中の位置で決まる値');
       let index = position;
       if (designators.length > 0) {
         const designator = designators[0];
