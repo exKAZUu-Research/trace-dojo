@@ -3265,9 +3265,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       if (error instanceof CompileError) return undefined;
       throw error;
     }
-    let rank: Rank = type.kind === 'class' ? Rank.UserDefined : Rank.Exact;
-    if (type.kind !== 'class' && arg) rank = implicitConversion(this, arg, type)?.rank ?? Rank.Conversion;
-    return sequence(rank, () => (to.kind === 'reference' ? this.materialize(value) : value));
+    const apply = (): Expr => (to.kind === 'reference' ? this.materialize(value) : value);
+    if (type.kind === 'class')
+      return sequence(Rank.UserDefined, apply, this.isInitializerList(type.cls) ? { isInitializerList: true } : {});
+    return sequence(arg ? (implicitConversion(this, arg, type)?.rank ?? Rank.Conversion) : Rank.Exact, apply);
   }
 
   protected listReferenceValue(
