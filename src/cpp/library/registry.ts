@@ -282,7 +282,12 @@ export class Library {
    * or undefined when they deduce none. A class template that takes an array bound gives its element type, then its
    * bound. `isList` tells a braced initializer, whose elements are the container's elements even when they are iterators.
    */
-  deduceTemplateArguments(name: string, args: readonly Expr[], isList: boolean): Type[] | undefined {
+  deduceTemplateArguments(
+    name: string,
+    args: readonly Expr[],
+    isList: boolean,
+    isListArgument = false
+  ): Type[] | undefined {
     // `std::vector v({1, 2})` passes a braced list to the `std::initializer_list<T>` constructor, whose elements
     // deduce T as a list initializer's do ([temp.deduct.call]p1).
     const [only] = args;
@@ -292,6 +297,7 @@ export class Library {
       return this.deduceTemplateArguments(
         name,
         elements.map((node) => this.compiler.compileExpression(node)),
+        true,
         true
       );
     }
@@ -302,7 +308,7 @@ export class Library {
     if (!first) return FUNCTOR_NAMES.includes(name) ? [] : undefined;
     // An instance of the template deduces itself.
     const library = first.kind === 'class' ? first.cls.library : undefined;
-    if (types.length === 1 && library?.kind === name) {
+    if (types.length === 1 && library?.kind === name && !isListArgument) {
       const bound = library.aggregateArray?.type.length;
       return bound === undefined ? [...library.args] : [library.args[0], arrayBound(bound)];
     }
@@ -315,7 +321,7 @@ export class Library {
     if (iterated) return isMap ? pairArguments(unqualified(iterated)) : [unqualified(iterated)];
     if (allSame && !isMap) return [first];
     // `std::vector v(3, 2.5)` takes a count, then the value of each element.
-    if (types.length === 2 && first.kind === 'int' && second && !isMap) return [second];
+    if (types.length === 2 && first.kind === 'int' && second && !isMap && !isListArgument) return [second];
     return isMap && allSame ? pairArguments(first) : undefined;
   }
 

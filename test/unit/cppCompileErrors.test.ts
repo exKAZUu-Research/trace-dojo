@@ -885,6 +885,15 @@ test('rejects converting a generic lambda whose const auto& parameter differs fr
   });
 });
 
+test('rejects deducing a container from a braced list of different element types', () => {
+  const program = `#include <vector>
+int main() { std::vector v({1, 2.5}); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('テンプレート引数を、初期値から推論できません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
