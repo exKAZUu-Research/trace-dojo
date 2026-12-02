@@ -834,6 +834,12 @@ export function unorderedClass(
             for (let index = 0; same && index < nodes.length;) {
               const key = keyOf(nodes[index].value);
               const run = nodesBetween(...first.range(frame, key));
+              if (run.length === 0) {
+                // A key not equal to itself (NaN) is found in neither container: libc++'s unique `find` then fails,
+                // while the multi `equal_range` returns an empty run ending at `end()`, which ends the walk as equal.
+                same = isMulti;
+                break;
+              }
               same = isPermutation(frame, run, nodesBetween(...second.range(frame, key)), mappedEqual);
               index += run.length;
             }
