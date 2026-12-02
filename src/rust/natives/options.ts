@@ -47,10 +47,12 @@ function successful(self: Value): boolean {
   return opt(self).def.builtin === 'Option' ? isSome(self) : isOk(self);
 }
 
-function mapOr([self, fallback, f]: Value[], ctx: NativeContext): Value {
-  if (!successful(self)) return discarding(ctx, [0], fallback);
+function mapOr(args: Value[], ctx: NativeContext): Value {
+  const [self, fallback] = args;
+  if (!successful(self)) return discarding(ctx, [2, 0], fallback);
+  const [output, callbackType] = ctx.typeArgs.slice(-2);
   ctx.discardedArgs = [1];
-  return call(ctx, f, [taken(ctx, self)]);
+  return callOwnedCallback(ctx, takeNativeArg(args, 2), callbackType, [taken(ctx, self)], output);
 }
 
 function choose(ctx: NativeContext, self: Value, other: Value, keepSelf: boolean): Value {

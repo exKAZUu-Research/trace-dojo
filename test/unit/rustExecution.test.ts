@@ -6011,6 +6011,25 @@ fn main() {
   });
 });
 
+test('Option and Result map_or release owned boxed callbacks', () => {
+  const program = rustMain(
+    `println!("{}", None::<i32>.map_or(7, callback("none")));
+    println!("{}", Err::<i32, Probe>(Probe("error")).map_or(8, callback("err")));
+    println!("{}", Some(9).map_or(0, callback("some")));
+    println!("{}", Ok::<i32, Probe>(10).map_or(0, callback("ok")));`,
+    `struct Probe(&'static str);
+    impl Drop for Probe { fn drop(&mut self) { println!("drop {}", self.0); } }
+    fn callback(label: &'static str) -> Box<dyn FnOnce(i32) -> i32> {
+        let probe = Probe(label);
+        Box::new(move |value| { drop(probe); value + 1 })
+    }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop none\n7\ndrop err\ndrop error\n8\ndrop some\n10\ndrop ok\n11\n',
+  });
+});
+
 test('comparison selectors drop discarded inputs, keys, and callback captures in Rust order', () => {
   const program = rustMain(
     `let capture = Capture;
