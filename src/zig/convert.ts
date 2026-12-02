@@ -39,7 +39,7 @@ export function convertFile(root: Node, text: string, budget = new ExecutionBudg
   source = text;
   validateCommentText(root, source, budget);
   checkDocComments(root);
-  literals = new LiteralDecoder(budget);
+  literals = new LiteralDecoder(budget, source);
   functions = [];
   const { members, fields, tests, comptimeBlocks } = containerBody(root.namedChildren);
   return { members, fields, functions, tests, comptimeBlocks };

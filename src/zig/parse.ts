@@ -3,7 +3,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { ExecutionBudget } from '../interpreter/limits';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
-import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
+import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { SourceFile } from './ast';
 import { convertFile } from './convert';
 
@@ -18,12 +18,38 @@ const MISSING_TOKEN_NAMES: Record<string, string> = {
 /** Parses a source file, throwing a `CompileError` for invalid or unsupported syntax. */
 export function parseZig(source: string, budget = new ExecutionBudget()): SourceFile {
   budget.spend(1 + Math.floor(source.length / 64));
-  const file = parseSource(parser, source, MISSING_TOKEN_NAMES, (root) => convertFile(root, source, budget), {
-    locateErrors: (root, errors) => zigSyntaxErrors(root, source, errors),
-    progress: (cost) => budget.spend(cost),
-  });
+  const file = parseSource(
+    parser,
+    maskBitpackNames(source, budget),
+    MISSING_TOKEN_NAMES,
+    (root) => convertFile(root, source, budget),
+    {
+      locateErrors: (root, errors) => zigSyntaxErrors(root, source, errors),
+      progress: (cost) => budget.spend(cost),
+    }
+  );
   budget.spend();
   return file;
+}
+
+/** Zig 0.17 permits bitpack as a name. Keep token offsets so the converter can read its original spelling. */
+function maskBitpackNames(source: string, budget: ExecutionBudget): string {
+  if (!source.includes('bitpack')) return source;
+  const tree = parseTree(parser, source, () => budget.spend());
+  try {
+    let start = 0;
+    const parts: string[] = [];
+    for (const token of tree.rootNode.descendantsOfType('bitpack')) {
+      budget.spend();
+      const parent = token.parent;
+      if (parent?.type === 'struct_declaration' || parent?.type === 'union_declaration') continue;
+      parts.push(source.slice(start, token.startIndex), 'bitpacK');
+      start = token.endIndex;
+    }
+    return start === 0 ? source : parts.join('') + source.slice(start);
+  } finally {
+    tree.delete();
+  }
 }
 
 /**

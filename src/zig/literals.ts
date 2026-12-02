@@ -30,10 +30,13 @@ export function validateCommentText(root: Node, source: string, budget: Executio
 export class LiteralDecoder {
   private allocated = 0;
 
-  constructor(private readonly budget: ExecutionBudget) {}
+  constructor(
+    private readonly budget: ExecutionBudget,
+    private readonly source: string
+  ) {}
 
   decodeIdentifier(node: Node): string {
-    if (!node.text.startsWith('@')) return node.text;
+    if (this.source[node.startIndex] !== '@') return this.source.slice(node.startIndex, node.endIndex);
     const bytes = this.decodeQuoted(node);
     if (bytes.length === 0) fail(node, '名前を空にはできません。');
     this.budget.spend(bytes.length);
