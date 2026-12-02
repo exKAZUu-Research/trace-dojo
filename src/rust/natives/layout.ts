@@ -26,16 +26,19 @@ interface Niche {
 }
 
 const POINTER: Layout = { size: 8, align: 8, niche: { size: 8, available: 1n } };
+const BOOL_LAYOUT: Layout = { size: 1, align: 1, niche: { size: 1, available: 254n } };
 const FAT_POINTER: Layout = { size: 16, align: 8, niche: { size: 8, available: 1n } };
 /** `RawVec`'s capacity is at most `isize::MAX`, which leaves the values above it as a niche of `Vec` and `String`. */
 const CAPACITY_NICHE: Niche = { size: 8, available: 2n ** 63n };
 
 const POINTER_BUILTINS = new Set(['Box', 'Rc', 'Arc', 'Weak', 'ConstPtr', 'MutPtr']);
 
+const VEC_LAYOUT: Layout = { size: 24, align: 8, niche: CAPACITY_NICHE };
+
 const COLLECTION_LAYOUTS: Partial<Record<string, Layout>> = {
-  String: { size: 24, align: 8, niche: CAPACITY_NICHE },
-  Vec: { size: 24, align: 8, niche: CAPACITY_NICHE },
-  BinaryHeap: { size: 24, align: 8, niche: CAPACITY_NICHE },
+  String: VEC_LAYOUT,
+  Vec: VEC_LAYOUT,
+  BinaryHeap: VEC_LAYOUT,
   VecDeque: { size: 32, align: 8, niche: CAPACITY_NICHE },
   HashMap: { size: 48, align: 8, niche: { size: 8, available: 1n } },
   HashSet: { size: 48, align: 8, niche: { size: 8, available: 1n } },
@@ -50,7 +53,13 @@ const COLLECTION_LAYOUTS: Partial<Record<string, Layout>> = {
 const OPAQUE_LAYOUTS: Partial<Record<string, Layout>> = {
   // `secs: u64` and `nanos: u32`, whose values past 999_999_999 are a niche.
   Duration: { size: 16, align: 8, niche: { size: 4, available: 2n ** 32n - 1_000_000_000n } },
-  PathBuf: { size: 24, align: 8, niche: CAPACITY_NICHE },
+  PathBuf: VEC_LAYOUT,
+  Stdin: POINTER,
+  Stdout: POINTER,
+  Stderr: POINTER,
+  StdoutLock: POINTER,
+  StderrLock: POINTER,
+  StdinLock: structLayout([POINTER, BOOL_LAYOUT]),
   File: { size: 4, align: 4, niche: { size: 4, available: 1n } },
   JoinHandle: { size: 24, align: 8, niche: { size: 8, available: 1n } },
   // The channel's flavor (array, list, zero) is a tag, whose other values are a niche.
@@ -119,7 +128,7 @@ export function layoutOf(type: Type, check?: (def?: AdtDef) => Layout | void): L
       return scalar(t.name === 'f32' ? 4 : 8);
     }
     case 'bool': {
-      return { size: 1, align: 1, niche: { size: 1, available: 254n } };
+      return BOOL_LAYOUT;
     }
     case 'char': {
       return { size: 4, align: 4, niche: { size: 4, available: 2n ** 32n - 0x11_00_00n } };
@@ -159,6 +168,7 @@ export function builtinLayout(
   const collection = COLLECTION_LAYOUTS[builtin as string];
   if (collection) return collection;
   if (builtin === 'Pin') return fieldLayout(args[0]);
+  if (builtin === 'BufReader' || builtin === 'BufWriter') return bufferedLayout(builtin, fieldLayout(args[0]));
   if (POINTER_BUILTINS.has(builtin as string))
     return pointerTo(args[0], builtin === 'ConstPtr' || builtin === 'MutPtr');
   const guard = guardLayout(builtin, args[0], fieldLayout);
@@ -182,6 +192,12 @@ export function builtinLayout(
     return structLayout([bound, bound, fieldLayout({ kind: 'bool' })]);
   }
   return undefined;
+}
+
+function bufferedLayout(builtin: 'BufReader' | 'BufWriter', inner: Layout): Layout {
+  if (builtin === 'BufWriter') return structLayout([VEC_LAYOUT, BOOL_LAYOUT, inner]);
+  const buffer = structLayout([FAT_POINTER, scalar(8), scalar(8), BOOL_LAYOUT]);
+  return structLayout([buffer, inner]);
 }
 
 function guardLayout(
