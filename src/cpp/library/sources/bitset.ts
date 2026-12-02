@@ -59,7 +59,8 @@ public:
     unsigned long length = s.size() - pos < n ? s.size() - pos : n;
     __assign(s.substr(pos, length), length, zero, one);
   }
-  explicit bitset(const char* s, unsigned long n = -1, char zero = '0', char one = '1') {
+  template <class CharT>
+  explicit bitset(const CharT* s, unsigned long n = -1, CharT zero = CharT('0'), CharT one = CharT('1')) {
     unsigned long length = 0;
     while (length < n && s[length] != '\0') ++length;
     __assign(s, length, zero, one);

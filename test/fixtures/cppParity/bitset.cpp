@@ -4,8 +4,8 @@
 #include <stdexcept>
 using namespace std;
 int main() {
-  std::bitset<8> a(5), b("1100");
-  std::cout << a << " " << b << " " << (a | b) << " " << (a & b) << " " << (a ^ b) << " " << ~a << "\n";
+  std::bitset<8> a(5), b("1100"), none(0);
+  std::cout << a << " " << b << " " << (a | b) << " " << (a & b) << " " << (a ^ b) << " " << ~a << " " << none << "\n";
   std::cout << a.count() << " " << a.size() << " " << a.test(0) << a[1] << " " << (a << 2) << " " << (b >> 1) << "\n";
   a.set(7);
   a[1] = true;
