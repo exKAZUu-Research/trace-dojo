@@ -6646,6 +6646,23 @@ test('applies sequence selectors in iteration order', () => {
   });
 });
 
+test('queries virtual file paths with the same rules as Java', () => {
+  const source = `import java.io.File
+
+fun main() {
+    val directory = File("d")
+    directory.mkdir()
+    File(directory, "a").writeText("é")
+    val absent = File("")
+    println(listOf(absent.exists(), absent.isDirectory, absent.list() == null, absent.length()))
+    println(listOf(directory.length(), File(directory, "a").length()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[false, false, true, 0]\n[4096, 2]\n',
+  });
+});
+
 test('consumes only requested lines when opening a virtual file with useLines', () => {
   const source = String.raw`import java.io.File
 

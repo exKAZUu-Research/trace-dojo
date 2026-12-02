@@ -1,5 +1,5 @@
 import { encodeJvmText, type FileHandle, FileSystemError, type TextReader } from '../../interpreter/programIo';
-import { normalizeSlashes, parentPathOf } from '../../java/builtinIoSupport';
+import { javaFileKind, javaFileLength, normalizeSlashes, parentPathOf } from '../../java/builtinIoSupport';
 import { stringHash, stringOf } from '../format';
 import { type Frame, ProgramExit } from '../runtime';
 import { KObject, NULL, type Value } from '../values';
@@ -78,10 +78,6 @@ function attempt(run: () => void): boolean {
   }
 }
 
-function utf8Length(text: string): number {
-  return new TextEncoder().encode(text).length;
-}
-
 defineNative('java.io.File.<init>(String)', (_frame, receiver, [path]) => {
   (receiver as KObject).native = { path: normalizeSlashes(path as string) };
 });
@@ -104,20 +100,17 @@ defineNativeProperty('java.io.File.parentFile', (_frame, receiver) => {
 });
 defineNativeProperty(
   'java.io.File.isFile',
-  (frame, receiver) => frame.runtime.io.files.kindOf(pathOf(receiver)) === 'file'
+  (frame, receiver) => javaFileKind(frame.runtime.io.files, pathOf(receiver)) === 'file'
 );
 defineNativeProperty(
   'java.io.File.isDirectory',
-  (frame, receiver) => frame.runtime.io.files.kindOf(pathOf(receiver)) === 'directory'
+  (frame, receiver) => javaFileKind(frame.runtime.io.files, pathOf(receiver)) === 'directory'
 );
 defineNative(
   'java.io.File.exists()',
-  (frame, receiver) => frame.runtime.io.files.kindOf(pathOf(receiver)) !== undefined
+  (frame, receiver) => javaFileKind(frame.runtime.io.files, pathOf(receiver)) !== undefined
 );
-defineNative('java.io.File.length()', (frame, receiver) => {
-  const path = pathOf(receiver);
-  return BigInt(frame.runtime.io.files.kindOf(path) === 'file' ? utf8Length(frame.runtime.io.files.readFile(path)) : 0);
-});
+defineNative('java.io.File.length()', (frame, receiver) => javaFileLength(frame.runtime.io.files, pathOf(receiver)));
 defineNative('java.io.File.delete()', (frame, receiver) =>
   attempt(() => frame.runtime.io.files.remove(pathOf(receiver)))
 );
@@ -149,12 +142,12 @@ defineNative('java.io.File.renameTo(File)', (frame, receiver, [dest]) =>
 );
 defineNative('java.io.File.list()', (frame, receiver) => {
   const path = pathOf(receiver);
-  if (frame.runtime.io.files.kindOf(path) !== 'directory') return NULL;
+  if (javaFileKind(frame.runtime.io.files, path) !== 'directory') return NULL;
   return newItems(frame, 'kotlin.Array', frame.runtime.io.files.list(path));
 });
 defineNative('java.io.File.listFiles()', (frame, receiver) => {
   const path = pathOf(receiver);
-  if (frame.runtime.io.files.kindOf(path) !== 'directory') return NULL;
+  if (javaFileKind(frame.runtime.io.files, path) !== 'directory') return NULL;
   return newItems(
     frame,
     'kotlin.Array',

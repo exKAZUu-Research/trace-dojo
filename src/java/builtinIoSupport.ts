@@ -4,6 +4,7 @@ import {
   type FileSystemErrorCode,
   type OpenMode,
   type TextReader,
+  type VirtualFileSystem,
 } from '../interpreter/programIo';
 import type { Collections } from './builtinCollections';
 import { standardChannelOf } from './builtins';
@@ -424,6 +425,17 @@ export function openModeOf(frame: Frame, options: readonly string[]): OpenMode {
   }
   const create = has('CREATE_NEW') ? 'exclusive' : has('CREATE') ? 'always' : 'never';
   return { create, truncate: has('TRUNCATE_EXISTING'), append };
+}
+
+/** The empty path names nothing for java.io.File and the working directory for java.nio.file.Path. */
+export function javaFileKind(files: VirtualFileSystem, path: string): 'file' | 'directory' | undefined {
+  return path === '' ? undefined : files.kindOf(path);
+}
+
+export function javaFileLength(files: VirtualFileSystem, path: string): bigint {
+  const kind = javaFileKind(files, path);
+  if (kind === 'directory') return 4096n;
+  return kind === 'file' ? BigInt(utf8Length(files.readFile(path))) : 0n;
 }
 
 /** The number of bytes that a text takes in UTF-8, in which files hold it. */
