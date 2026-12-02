@@ -884,6 +884,13 @@ defineClass({
   ],
   methods: [
     {
+      signature: 'createFromISO8601String(string $specification, int $options = 0): static',
+      isStatic: true,
+      impl: () => {
+        throw new UnsupportedFeatureError('ISO 8601 の文字列で作る DatePeriod');
+      },
+    },
+    {
       signature: '__construct(mixed $start, mixed $interval = null, mixed $end = null, mixed $options = null)',
       impl: ({ thisObj, args }) => {
         const [start, interval, end, options] = args;
