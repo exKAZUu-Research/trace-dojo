@@ -7,6 +7,9 @@ struct W {
 };
 struct Money { double amount; operator double() const { return amount; } };
 struct Ref { int v; operator int&() { return v; } };
+struct Both { int v; operator int&() { return v; } operator int() const { return v + 1; } };
+void pick(int&&) { std::cout << "int&& "; }
+void pick(double) { std::cout << "double "; }
 void show(int) { std::cout << "int "; }
 void show(double) { std::cout << "double "; }
 void take(double&&) { std::cout << "double&& "; }
@@ -22,7 +25,7 @@ struct Val {
 };
 int main() {
   int x = 4; W<int> w{&x}; int& r = w; r = 5; std::cout << x << "\n";
-  Money m{2.5}; show(m); take(m); Ref f{1}; show(f); bind(f);
+  Money m{2.5}; show(m); take(m); Ref f{1}; show(f); pick(f); Both both{1}; pick(both); double d = both; std::cout << d << " "; bind(f);
   Val v{4};
   int i(v);
   Other o = static_cast<Other>(v);

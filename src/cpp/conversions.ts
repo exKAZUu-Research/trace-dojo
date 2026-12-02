@@ -10,6 +10,7 @@ import {
   isArithmetic,
   isConstType,
   isInteger,
+  isReferenceRelated,
   sameType,
   type Type,
   unqualified,
@@ -126,12 +127,26 @@ function conversionFunction(
     const second = convertWithoutFunctions(host, result, to, false);
     if (second) viable.push({ fn, second });
   }
-  const best = bestOf(viable, (a, b) => compareSequences(a.second, b.second));
+  const best = bestOf(viable, (a, b) => compareConversionFunctions(source, a, b));
   if (!best) return undefined;
   return sequence(Rank.UserDefined, (e) => best.second.apply(host.callConversion(e, best.fn)), {
     user: best.fn,
     trailingStandard: best.second,
   });
+}
+
+/**
+ * Compares two viable conversion functions of an object's class: by how the object binds their implicit object
+ * parameter (a non-const object binds a non-const member better), then by their second standard conversions (C++20
+ * [over.match.best]).
+ */
+function compareConversionFunctions(
+  source: Type,
+  a: { fn: FunctionInfo; second: ConversionSequence },
+  b: { fn: FunctionInfo; second: ConversionSequence }
+): number {
+  if (!isConstType(source) && a.fn.isConst !== b.fn.isConst) return a.fn.isConst ? -1 : 1;
+  return compareSequences(a.second, b.second);
 }
 
 /** The conversion functions a class declares or inherits, the derived class's hiding the base's of the same name. */
@@ -310,7 +325,7 @@ function lvalueConversionFunction(host: ConversionHost, expr: Expr, target: Type
     const second = referenceBinding(host, result, target, false);
     if (second) viable.push({ fn, second });
   }
-  const best = bestOf(viable, (a, b) => compareSequences(a.second, b.second));
+  const best = bestOf(viable, (a, b) => compareConversionFunctions(source, a, b));
   if (!best) return undefined;
   return sequence(Rank.UserDefined, (e) => best.second.apply(host.callConversion(e, best.fn)), {
     user: best.fn,
@@ -342,6 +357,9 @@ function rvalueReferenceBinding(
   }
   const converted = implicitConversion(host, { ...expr, isXvalue: false }, unqualified(target), allowUser);
   if (!converted) return undefined;
+  // A conversion function's reference result binds only directly: an rvalue of a type related to the target.
+  const ret = converted.user?.ret;
+  if (ret?.kind === 'reference' && !(ret.isRvalue && isReferenceRelated(ret.to, target))) return undefined;
   return { ...converted, reference, apply: (e) => markXvalue(host.materialize(converted.apply(e))) };
 }
 
