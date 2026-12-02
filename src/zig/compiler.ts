@@ -17,6 +17,7 @@ import { BranchQuotaExceeded, CompileTimeCallDepthExceeded, Frame, Runtime, ZigP
 import { addDecls, FnRef, type TExpr } from './semaBase';
 import { StatementCompiler } from './statements';
 import { type Decl, type Namespace, type StructType, TYPE, type Type, typeName, VOID } from './types';
+import { UnavailableOperation } from './unavailable';
 import { type Slots, UNASSIGNED, type Value } from './values';
 
 /** A container-level variable, which the trace shows as Java shows a static field. */
@@ -223,6 +224,7 @@ class Compiler extends StatementCompiler {
       return duringComptime(run);
     } catch (error) {
       if (error instanceof MemoryFault) return this.error(span, 'undefined のポインタは参照できません。');
+      if (error instanceof UnavailableOperation) return this.error(span, error.message);
       if (error instanceof BranchQuotaExceeded || error instanceof CompileTimeCallDepthExceeded)
         return this.error({ ...span, row: error.row ?? span.row }, error.message);
       if (error instanceof ZigPanic) {
