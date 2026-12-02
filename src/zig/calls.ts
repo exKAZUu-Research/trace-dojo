@@ -13,6 +13,7 @@ import { BranchQuotaExceeded, CompileTimeCallDepthExceeded, type Frame, Jump } f
 import {
   addDecls,
   copyForFrame,
+  errorSetIncludes,
   evaluateHeld,
   FnRef,
   isType,
@@ -651,27 +652,34 @@ export abstract class CallCompiler extends ReflectionCompiler {
 
   /** The inferred error sets of analyses for one call's known arguments. */
   private readonly specializedErrorSets = new WeakSet<ErrorSetType>();
-  /** The inferred error sets that take each unresolved specialized set's errors when it resolves. */
-  private readonly absorbingErrorSets = new WeakMap<ErrorSetType, ErrorSetType[]>();
+  /** What happens to the sets that consumed each unresolved specialized set, when it resolves. */
+  private readonly pendingErrorConsumers = new WeakMap<ErrorSetType, ((set: ErrorSetType) => void)[]>();
 
-  protected absorbPendingErrors(into: ErrorSetType, from: ErrorSetType): boolean {
+  protected absorbPendingErrors(into: ErrorSetType, from: ErrorSetType, mismatch?: () => never): boolean {
     if (from.resolved !== false || !this.specializedErrorSets.has(from)) return false;
-    const absorbing = this.absorbingErrorSets.get(from);
-    if (absorbing) absorbing.push(into);
-    else this.absorbingErrorSets.set(from, [into]);
+    const grows = this.growsErrorSet(into);
+    if (!grows && (into.resolved === false || !mismatch)) return false;
+    const settle = grows
+      ? (set: ErrorSetType): void => {
+          if (!into.names) return;
+          if (set.names) for (const name of set.names) into.names.add(name);
+          else into.names = undefined;
+          if (into.resolved !== false) this.settleAbsorbedErrors(into);
+        }
+      : (set: ErrorSetType): void => {
+          if (!errorSetIncludes(into, set)) mismatch?.();
+        };
+    const consumers = this.pendingErrorConsumers.get(from);
+    if (consumers) consumers.push(settle);
+    else this.pendingErrorConsumers.set(from, [settle]);
     return true;
   }
 
   protected settleAbsorbedErrors(set: ErrorSetType): void {
-    const absorbing = this.absorbingErrorSets.get(set);
-    if (!absorbing) return;
-    this.absorbingErrorSets.delete(set);
-    for (const into of absorbing) {
-      if (!into.names) continue;
-      if (set.names) for (const name of set.names) into.names.add(name);
-      else into.names = undefined;
-      if (into.resolved !== false) this.settleAbsorbedErrors(into);
-    }
+    const consumers = this.pendingErrorConsumers.get(set);
+    if (!consumers) return;
+    this.pendingErrorConsumers.delete(set);
+    for (const settle of consumers) settle(set);
   }
 
   /** The declaration of each specialized analysis's own inferred error set. */

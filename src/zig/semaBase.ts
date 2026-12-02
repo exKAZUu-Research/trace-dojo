@@ -388,10 +388,11 @@ export abstract class SemaBase implements SemaApi {
   protected abstract resolveInferredErrorSet(type: ErrorSetType, span: Span): void;
 
   /**
-   * Makes an inferred error set take the errors of an unresolved set when that set resolves, telling whether it did;
-   * the set of a compile-time call whose body is analyzed when the call is evaluated resolves only then.
+   * Defers consuming an unresolved set of a compile-time call, whose body is analyzed only when the call is evaluated,
+   * until it resolves, telling whether it did: an inferred set then takes its errors, and another set checks that it
+   * holds them, calling `mismatch` if not (without `mismatch`, only an inferred set defers).
    */
-  protected abstract absorbPendingErrors(into: ErrorSetType, from: ErrorSetType): boolean;
+  protected abstract absorbPendingErrors(into: ErrorSetType, from: ErrorSetType, mismatch?: () => never): boolean;
 
   requiresComptime(type: Type, span: Span): boolean {
     this.resolveStorage(type, span);
@@ -1476,9 +1477,10 @@ export abstract class SemaBase implements SemaApi {
     const from = expression.type;
     if (from.kind === 'error_union') {
       if (
-        this.growsErrorSet(to.errorSet) &&
-        this.absorbPendingErrors(to.errorSet, from.errorSet) &&
-        inMemoryCoercible(from.payload, to.payload)
+        inMemoryCoercible(from.payload, to.payload) &&
+        this.absorbPendingErrors(to.errorSet, from.errorSet, () =>
+          this.error(span, `型が合いません（${typeName(to)} 型が必要ですが、${typeName(from)} 型です）。`)
+        )
       )
         return { ...expression, type: to };
       if (from.errorSet !== to.errorSet && to.errorSet.names) {

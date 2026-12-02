@@ -4580,8 +4580,12 @@ export abstract class StatementCompiler extends CallCompiler {
     const absorbed =
       !operand.known &&
       returnType.kind === 'error_union' &&
-      fn.inferredErrors === returnType.errorSet &&
-      this.absorbPendingErrors(returnType.errorSet, errorSet);
+      this.absorbPendingErrors(returnType.errorSet, errorSet, () =>
+        this.error(
+          expression,
+          `try で返すエラー ${typeName(errorSet)} は、戻り値の型 ${typeName(returnType)} に含まれません。`
+        )
+      );
     if (!absorbed) this.resolveConsumedErrors(errorSet, expression.operand);
     const neverFails = errorUnionCannotFail(operand);
     if (returnType.kind !== 'error_union' && !neverFails) {
@@ -4590,6 +4594,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (!neverFails && !absorbed) this.recordErrors(type, operand);
     if (
       !neverFails &&
+      !absorbed &&
       returnType.kind === 'error_union' &&
       fn.inferredErrors !== returnType.errorSet &&
       !errorSetIncludes(returnType.errorSet, errorSet)
