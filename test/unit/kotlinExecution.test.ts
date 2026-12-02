@@ -10152,6 +10152,21 @@ fun main() {
   });
 });
 
+test('uses the same JVM class for read-only and mutable collection class literals', () => {
+  const source = `fun main() {
+    val list = MutableList::class
+    val entry = MutableMap.MutableEntry::class
+    println(list == List::class && list.hashCode() == List::class.hashCode())
+    println(entry == Map.Entry::class)
+    println(list.simpleName)
+    println(entry.qualifiedName)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\nList\nkotlin.collections.Map.Entry\n',
+  });
+});
+
 test('rejects an ordinary callable instance used as a suspend function', () => {
   const source = `class Doubler : (Int) -> Int { override fun invoke(x: Int): Int = x * 2 }
 suspend fun main() {

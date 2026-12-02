@@ -32,26 +32,32 @@ const MAPPED_CLASSES = new Set([
   'kotlin.CharArray',
   'kotlin.BooleanArray',
   'kotlin.collections.Iterable',
-  'kotlin.collections.MutableIterable',
   'kotlin.collections.Collection',
-  'kotlin.collections.MutableCollection',
   'kotlin.collections.List',
-  'kotlin.collections.MutableList',
   'kotlin.collections.Set',
-  'kotlin.collections.MutableSet',
   'kotlin.collections.Map',
-  'kotlin.collections.MutableMap',
+  'kotlin.collections.Map.Entry',
   'kotlin.collections.Iterator',
-  'kotlin.collections.MutableIterator',
   'kotlin.collections.ListIterator',
-  'kotlin.collections.MutableListIterator',
 ]);
+
+const COLLECTION_CLASS_ALIASES: Readonly<Record<string, string>> = {
+  'kotlin.collections.MutableIterable': 'kotlin.collections.Iterable',
+  'kotlin.collections.MutableCollection': 'kotlin.collections.Collection',
+  'kotlin.collections.MutableList': 'kotlin.collections.List',
+  'kotlin.collections.MutableSet': 'kotlin.collections.Set',
+  'kotlin.collections.MutableMap': 'kotlin.collections.Map',
+  'kotlin.collections.MutableMap.MutableEntry': 'kotlin.collections.Map.Entry',
+  'kotlin.collections.MutableIterator': 'kotlin.collections.Iterator',
+  'kotlin.collections.MutableListIterator': 'kotlin.collections.ListIterator',
+};
 
 type ClassReference = ClassSymbol | 'java.lang.Void' | 'kotlin.jvm.functions.FunctionN';
 
 export function classReference(reference: ClassReference): KObject {
   const value = new KObject(libraryClass('kotlin.reflect.KClass'), 0);
-  value.native = { reference };
+  const alias = typeof reference !== 'string' && reference.isLibrary && COLLECTION_CLASS_ALIASES[reference.kotlinName];
+  value.native = { reference: alias ? libraryClass(alias) : reference };
   return value;
 }
 
