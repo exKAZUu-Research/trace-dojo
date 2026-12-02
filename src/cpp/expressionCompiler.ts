@@ -1652,9 +1652,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   /**
-   * Whether a class is an input iterator `std::iterator_traits` can read without `iterator_category`, the only kind a
-   * program can define here since the iterator tags are unavailable: one with `value_type` and `difference_type` and
-   * `==`, `!=`, `*` and both `++` (C++20 [iterator.traits]p2, cpp17-input-iterator).
+   * Whether a class is an input iterator: one with `value_type` and `difference_type` and `==`, `!=`, `*` and both `++`
+   * (C++20 [iterator.traits]p2, cpp17-input-iterator). The native range functions walk one the library's C++ source
+   * defines and report a program's as unsupported.
    */
   isInputIteratorClass(type: Type, row: number): boolean {
     if (type.kind !== 'class' || !this.hasIteratorTraits(type.cls)) return false;
