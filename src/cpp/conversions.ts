@@ -4,7 +4,7 @@ import { convertNumeric, type NumericValue } from './arithmetic';
 import { unsupported } from './errors';
 import { type Expr, mapMemberConstants } from './expr';
 import { erasePointee } from './pointerCasts';
-import type { Syntax } from './syntax';
+import { fieldOf, type Syntax } from './syntax';
 import {
   type ClassInfo,
   firstBaseChain,
@@ -310,9 +310,14 @@ function lambdaPointer(
   const { cls } = expr.type as Extract<Type, { kind: 'class' }>;
   if (cls.hasLambdaCapture) return undefined;
   const [pattern] = cls.methods.get('operator()') ?? [];
+  // A parameter's top-level const is no part of a function's type ([dcl.fct]p5).
+  const adjusted: Type =
+    pointee.kind === 'function'
+      ? { ...pointee, params: pointee.params.map((param) => (param.kind === 'reference' ? param : unqualified(param))) }
+      : pointee;
   // A generic lambda's call operator converts through the instance the pointee's parameters deduce.
-  const call = pattern?.instantiate ? genericCallInstance(host, pattern, pointee, expr.row) : pattern;
-  if (!call || cls.fields.length > 0 || !sameType(functionTypeOf(call), pointee, false)) return undefined;
+  const call = pattern?.instantiate ? genericCallInstance(host, pattern, adjusted, expr.row) : pattern;
+  if (!call || cls.fields.length > 0 || !sameType(functionTypeOf(call), adjusted, false)) return undefined;
   const value = new FunctionRef([call]);
   return sequence(Rank.UserDefined, (e) => {
     const { run } = e;
@@ -328,7 +333,12 @@ function lambdaPointer(
   });
 }
 
-/** The instance of a generic lambda's call operator the pointee's parameters deduce, its `auto` return type deduced. */
+/**
+ * The instance of a generic lambda's call operator whose function type is the pointee's, its `auto` return type
+ * deduced. The arguments carry the pointee's value categories, so `auto&` and `const auto&` deduce as from a function
+ * type ([temp.deduct.funcaddr]); a forwarding `auto&&` against an lvalue reference, which only a call deduces, matches
+ * nothing, and a by-value `auto` against a reference, which a call cannot deduce, is reported as unsupported.
+ */
 function genericCallInstance(
   host: ConversionHost,
   pattern: FunctionInfo,
@@ -336,13 +346,41 @@ function genericCallInstance(
   row: number
 ): FunctionInfo | undefined {
   if (pointee.kind !== 'function') return undefined;
-  // Deducing from a function type ([temp.deduct.funcaddr]) differs from a call's deduction for these parameters.
-  if (pointee.params.some((param) => param.kind === 'reference' || isConstType(param)))
-    return unsupported(row, '参照や const の引数を持つ関数ポインタへの、ジェネリックラムダの変換');
-  const args = pointee.params.map((param): Expr => ({ type: param, isLvalue: false, row, run: () => {} }));
+  const args = pointee.params.map((param): Expr => ({
+    type: param.kind === 'reference' ? param.to : param,
+    isLvalue: param.kind === 'reference' && !param.isRvalue,
+    row,
+    run: () => {},
+  }));
+  const forwarding = forwardingParameters(pattern);
+  if (pointee.params.some((param, index) => param.kind === 'reference' && !param.isRvalue && forwarding[index]))
+    return undefined;
   const instance = pattern.instantiate?.(args, undefined);
-  if (instance) host.useFunction(instance, row);
+  if (!instance) return undefined;
+  host.useFunction(instance, row);
+  if (!sameType(functionTypeOf(instance), pointee, false) && pointee.params.some((param) => param.kind === 'reference'))
+    return unsupported(row, '参照の引数を、値で受け取るジェネリックラムダの関数ポインタへの変換');
   return instance;
+}
+
+/**
+ * Which parameters of a generic lambda's call operator are written `&&`: forwarding references (`auto&&`), since an
+ * rvalue reference of a written type never binds the lvalue an lvalue reference pointee gives anyway.
+ */
+function forwardingParameters(pattern: FunctionInfo): boolean[] {
+  const list = findNode(pattern.templatePattern?.node ?? pattern.definition, 'parameter_list');
+  return (list?.children ?? [])
+    .filter((child) => child.isNamed)
+    .map((declaration) => fieldOf(declaration, 'declarator')?.text.startsWith('&&') ?? false);
+}
+
+function findNode(node: Syntax | undefined, type: string): Syntax | undefined {
+  if (!node || node.type === type) return node;
+  for (const child of node.children) {
+    const found = findNode(child, type);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 export function scalarValue(host: ConversionHost, expr: Expr): Expr {

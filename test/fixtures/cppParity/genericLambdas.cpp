@@ -13,6 +13,11 @@ int applyToSeven(int (*f)(int)) { return f(7); }
 int main() {
   int (*inc)(int) = [](auto x) { return x + 1; };
   std::cout << inc(4) << " " << applyToSeven([](auto x) { return x * 2; }) << "\n";
+  void (*bump)(int&) = [](auto& x) { x++; };
+  bool (*less)(const int&, const int&) = [](const auto& a, const auto& b) { return a < b; };
+  int bumped = 1;
+  bump(bumped);
+  std::cout << bumped << less(1, 2) << less(3, 2) << "\n";
   auto add = [](auto a, auto b) { return a + b; };
   std::cout << add(1, 2) << " " << add(1.5, 2) << " " << add(std::string("a"), "b") << "\n";
   std::vector<int> v = {3, 1, 2};
