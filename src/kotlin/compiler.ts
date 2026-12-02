@@ -147,7 +147,7 @@ export class Compiler extends SuspendCompiler {
     this.atomicRows = options.atomicRows ?? new Set();
     this.claimedAtomicRows.clear();
     this.recordsProgramSteps = options.recordsSteps ?? false;
-    const prepared = files.map((source, index) => this.prepareFile(source, index));
+    const prepared = files.map((source, index) => this.prepareFile(source, index, files.length > 1));
     this.prepareCommonClassContracts(prepared);
     for (const { file, context } of prepared) {
       this.file = context;
@@ -189,10 +189,10 @@ export class Compiler extends SuspendCompiler {
 
   private compileTopLevelInitializers(): CompiledProgram['initializers'] {
     const initializers: CompiledProgram['initializers'] = [];
-    const additionalConstants: CompiledProgram['initializers'] = [];
+    const deferredFileConstants: CompiledProgram['initializers'] = [];
     const add = (file: FileContext, initializer: CompiledProgram['initializers'][number], isConst = false): void => {
       if (!file.deferredInitialization) initializers.push(initializer);
-      else if (isConst) additionalConstants.push(initializer);
+      else if (isConst) deferredFileConstants.push(initializer);
       else file.deferredInitialization.initializers.push(initializer.run);
     };
     for (const entry of this.propertyEntries) {
@@ -245,7 +245,7 @@ export class Compiler extends SuspendCompiler {
         entry.symbol.isConst
       );
     }
-    return [...additionalConstants, ...initializers];
+    return [...deferredFileConstants, ...initializers];
   }
 
   /**
@@ -254,14 +254,15 @@ export class Compiler extends SuspendCompiler {
    */
   private prepareFile(
     { file, isLibrary, isPrimarySource = false }: CompilationFile,
-    index: number
+    index: number,
+    isMultiFile: boolean
   ): {
     file: KotlinFile;
     context: FileContext;
     expected: Declaration[];
   } {
     const context = this.newFileContext(file.packageName ?? '', isLibrary, isPrimarySource, file.sourceSet);
-    if (!isLibrary && !isPrimarySource) {
+    if (!isLibrary && isMultiFile) {
       const name = `Source${index}Kt`;
       const qualifiedName = context.packageName ? `${context.packageName}.${name}` : name;
       context.deferredInitialization = {

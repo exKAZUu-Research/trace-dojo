@@ -1386,6 +1386,20 @@ fun main() {
   });
 });
 
+test('initializes the primary Kotlin file on first use from an additional main', () => {
+  const source = 'val value = run { println("init"); 42 }';
+  const main = 'fun main() { println("main") }';
+  const read = 'fun main() { println("before"); println(value) }';
+  expect(executeProgram('kotlin', source, { kotlinSources: { common: [], jvm: [main] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'main\n',
+  });
+  expect(executeProgram('kotlin', source, { kotlinSources: { common: [], jvm: [read] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'before\ninit\n42\n',
+  });
+});
+
 test('remembers a failed initialization of an additional Kotlin source file', () => {
   const jvm = `package failing
 val failure: Int = error("init")
