@@ -127,15 +127,17 @@ internal fun <T : Any> generatedSequence(seedFunction: () -> T?, nextFunction: (
     }
 }
 
-fun <T, R> Sequence<T>.map(transform: (T) -> R): Sequence<R> = Sequence {
-    val source = iterator()
-    StepIterator<R> { step -> if (source.hasNext()) step.emit(transform(source.next())) else step.finish() }
+private class TransformingIterator<T, R>(val source: Iterator<T>, val transform: (T) -> R) : Iterator<R> {
+    override fun hasNext(): Boolean = source.hasNext()
+    override fun next(): R = transform(source.next())
 }
 
+fun <T, R> Sequence<T>.map(transform: (T) -> R): Sequence<R> =
+    Sequence { TransformingIterator(iterator(), transform) }
+
 fun <T, R> Sequence<T>.mapIndexed(transform: (index: Int, T) -> R): Sequence<R> = Sequence {
-    val source = iterator()
     var index = 0
-    StepIterator<R> { step -> if (source.hasNext()) step.emit(transform(index++, source.next())) else step.finish() }
+    TransformingIterator(iterator()) { element -> transform(index++, element) }
 }
 
 fun <T, R : Any> Sequence<T>.mapNotNull(transform: (T) -> R?): Sequence<R> = map(transform).filterNotNull()
@@ -171,10 +173,18 @@ inline fun <reified R> Sequence<*>.filterIsInstance(): Sequence<R> = filter { it
 
 fun <T> Sequence<T>.take(n: Int): Sequence<T> {
     require(n >= 0) { "Requested element count $n is less than zero." }
+    if (n == 0) return emptySequence()
     return Sequence {
         val source = iterator()
         var left = n
-        StepIterator<T> { step -> if (left > 0 && source.hasNext()) { left--; step.emit(source.next()) } else step.finish() }
+        object : Iterator<T> {
+            override fun hasNext(): Boolean = left > 0 && source.hasNext()
+            override fun next(): T {
+                if (left == 0) throw NoSuchElementException()
+                left--
+                return source.next()
+            }
+        }
     }
 }
 

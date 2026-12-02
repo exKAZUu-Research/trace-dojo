@@ -6684,6 +6684,22 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test('checks a mapped prefix for availability without consuming elements', () => {
+  const source = `fun main() {
+    val source = listOf(7).iterator().asSequence()
+    val mapped = source.map { println("mapping"); it * 2 }
+    println(mapped.take(0).toList())
+    val items = mapped.take(1).iterator()
+    println(items.hasNext())
+    println(items.next())
+    println(items.hasNext())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[]\ntrue\nmapping\n14\nfalse\n',
+  });
+});
+
 test('applies sequence selectors in iteration order', () => {
   const source = `fun main() {
     val values = sequenceOf(1, 2, 3).onEach { print("s$it ") }
