@@ -9771,6 +9771,21 @@ test('active Rust alignment and packing hints report unsupported layout at the d
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7 255 2\n' });
 });
 
+test('repr accepts comments and a trailing comma but requires separators between hints', () => {
+  const item = 'enum Tag { Value(u8) }';
+  const body = 'let Tag::Value(n) = Tag::Value(7); println!("{n}");';
+  expect(executeProgram('rust', rustMain(body, `#[repr(C, /* tag */ u8,)] ${item}`))).toMatchObject({
+    kind: 'executed',
+    stdout: '7\n',
+  });
+  for (const hints of ['C u8', 'C,, u8', ', C']) {
+    expect(executeProgram('rust', rustMain(body, `#[repr(${hints})] ${item}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('カンマで区切ってください') })],
+    });
+  }
+});
+
 test('comments spelled like macro fragment markers keep their ordinary Rust meaning', () => {
   const program = rustMain(
     'let n = (/*ty*/ 1); let p = /*path*/ Point { x: n }; println!("{} {}", p.x, stringify!((/*expr*/ 2)));',
@@ -10029,8 +10044,12 @@ test('concat preserves numeric literals and rejects bytes after macro expansion'
       kind: 'compileError',
     });
   }
-  const numeric = rustMain('println!("{}", concat!(1u8, -1u8, 1.5f32, -0.25f64));');
-  expect(executeProgram('rust', numeric)).toMatchObject({ kind: 'executed', stdout: '1-11.5-0.25\n' });
+  const numeric = rustMain(
+    `println!("{}", concat!(1u8, -1u8, 1.5f32, - /* offset */ 0.25f64, - // scale
+      4f64, -decimal!(), decimal!()));`,
+    'macro_rules! decimal { () => { 1.250f32 }; }'
+  );
+  expect(executeProgram('rust', numeric)).toMatchObject({ kind: 'executed', stdout: '1-11.5-0.25-4-1.2501.250\n' });
 });
 
 test('an item fragment includes the semicolon after a braced initializer macro', () => {

@@ -7,7 +7,7 @@ export function parseIntegerLiteral(
   text: string
 ):
   | { kind: 'int'; value: bigint; suffix: string | undefined }
-  | { kind: 'float'; value: number; f32: number; suffix: string }
+  | { kind: 'float'; value: number; f32: number; suffix: string; spelling: string }
   | undefined {
   let body = text;
   let suffix: string | undefined;
@@ -24,7 +24,7 @@ export function parseIntegerLiteral(
   if (suffix?.startsWith('f')) {
     if (!/^\d+$/.test(body)) return undefined;
     const f32 = decimalToF32(body);
-    return { kind: 'float', value: suffix === 'f32' ? f32 : Number(body), f32, suffix };
+    return { kind: 'float', value: suffix === 'f32' ? f32 : Number(body), f32, suffix, spelling: body };
   }
   if (radix) {
     const digits = body.slice(2);
@@ -39,7 +39,7 @@ export function parseIntegerLiteral(
 /** A float literal's value as an `f64`, and as an `f32` rounded from its digits. */
 export function parseFloatLiteral(
   text: string
-): { value: number; f32: number; suffix: string | undefined } | undefined {
+): { value: number; f32: number; suffix: string | undefined; spelling: string } | undefined {
   let body = text;
   let suffix: string | undefined;
   for (const candidate of ['f32', 'f64']) {
@@ -53,7 +53,7 @@ export function parseFloatLiteral(
   if (!/^\d+(\.\d*)?([eE][+-]?\d+)?$/.test(body)) return undefined;
   const digits = body.endsWith('.') ? body.slice(0, -1) : body;
   const f32 = decimalToF32(digits);
-  return { value: suffix === 'f32' ? f32 : Number(digits), f32, suffix };
+  return { value: suffix === 'f32' ? f32 : Number(digits), f32, suffix, spelling: body };
 }
 
 type LiteralKind = 'byte' | 'char' | 'string' | 'byteString' | 'cString';

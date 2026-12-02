@@ -93,11 +93,16 @@ const REPR_NAMES = new Set(['C', 'Rust', 'transparent', ...INT_NAMES]);
 
 /** Records the supported representations and checks that at most one specifies an integer tag. */
 function readRepr(args: Node | null, attrs: Attributes, span: Span): void {
-  if (!args) syntaxError(span, '#[repr] には、表現（C や u8 など）を書いてください（E0539）。');
+  if (args?.firstChild?.type !== '(')
+    syntaxError(span, '#[repr] には、表現（C や u8 など）を丸括弧の中に書いてください（E0539）。');
+  const invalid = (): never => syntaxError(span, '#[repr] の表現は、カンマで区切ってください（E0539）。');
   attrs.reprHints ??= [];
-  for (const child of argumentNodes(args.namedChildren)) {
-    if (child.text === 'align' || child.text === 'packed') unavailable(span, `#[repr] の ${child.text}`);
-    if (!['identifier', 'primitive_type'].includes(child.type) || !REPR_NAMES.has(child.text)) {
+  for (const part of splitTopLevel(argumentTokens(args), invalid)) {
+    const [child, parameters] = part;
+    const layout = child.text === 'align' || child.text === 'packed';
+    if (part.length > 1 && !(layout && part.length === 2 && parameters.firstChild?.type === '(')) invalid();
+    if (layout) unavailable(span, `#[repr] の ${child.text}`);
+    if (!REPR_NAMES.has(child.text)) {
       syntaxError(span, `#[repr] の ${child.text} は、表現の名前ではありません（E0539）。`);
     }
     attrs.reprHints.push(child.text);
@@ -332,7 +337,7 @@ export class AttributeReader {
     const tokens = argumentTokens(args);
     const comma = topLevelComma(tokens);
     if (comma === -1) syntaxError(span, '#[cfg_attr] には、条件と属性を書いてください。');
-    const parts = splitTopLevel(tokens.slice(comma + 1), span);
+    const parts = splitTopLevel(tokens.slice(comma + 1), () => invalidCfg(span));
     if (!cfgCondition(tokens.slice(0, comma), span)) return [];
     // Each attribute after the condition applies, as its own `#[...]` (`#[cfg_attr(test, derive(Debug), allow(x))]`).
     return parts.flatMap((part) => {
@@ -354,7 +359,7 @@ export class AttributeReader {
 function cfgParts(tree: Node, span: Span): Node[][] {
   const nodes = tree.children.slice(1, -1);
   if (nodes.some(isDocComment)) invalidCfg(span);
-  return splitTopLevel(argumentNodes(nodes), span);
+  return splitTopLevel(argumentNodes(nodes), () => invalidCfg(span));
 }
 
 function cfgCondition(tokens: Node[], span: Span): boolean {
@@ -404,12 +409,12 @@ function topLevelComma(tokens: Node[]): number {
   return tokens.findIndex((token) => token.type === ',');
 }
 
-function splitTopLevel(tokens: Node[], span: Span): Node[][] {
+function splitTopLevel(tokens: Node[], invalid: () => never): Node[][] {
   const parts: Node[][] = [[]];
   for (const token of tokens) {
     const part = parts.at(-1)!;
     if (token.type === ',') {
-      if (part.length === 0) invalidCfg(span);
+      if (part.length === 0) invalid();
       parts.push([]);
     } else part.push(token);
   }

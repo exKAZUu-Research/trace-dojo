@@ -87,7 +87,7 @@ function fragmentInner(node: Node, rows?: ExpansionRows): Node | undefined {
 }
 
 /** The text `concat!` makes of one literal argument (`-1.5f64` is `-1.5`), or undefined for anything else. */
-export function concatPiece(expr: Expr, written: string): string | undefined {
+export function concatPiece(expr: Expr): string | undefined {
   switch (expr.kind) {
     case 'str':
     case 'char': {
@@ -100,18 +100,14 @@ export function concatPiece(expr: Expr, written: string): string | undefined {
       return expr.value.toString();
     }
     case 'float': {
-      return written.replaceAll('_', '').replace(/f(?:32|64)$/, '');
+      return expr.spelling;
     }
     case 'unary': {
       if (expr.op !== '-') return undefined;
       if (expr.operand.kind === 'int')
         return expr.operand.byteLiteral ? undefined : `-${expr.operand.value.toString()}`;
       if (expr.operand.kind !== 'float') return undefined;
-      return `-${written
-        .slice(1)
-        .trim()
-        .replaceAll('_', '')
-        .replace(/(?:[iu]\d+|[iu]size|f32|f64)$/, '')}`;
+      return `-${expr.operand.spelling}`;
     }
     default: {
       return undefined;

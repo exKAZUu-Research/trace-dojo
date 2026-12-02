@@ -316,7 +316,7 @@ export type ArithOp = '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '<<' | '>>
 export type Expr = ExprBase &
   (
     | { kind: 'int'; value: bigint; suffix: string | undefined; byteLiteral?: true }
-    | { kind: 'float'; value: number; f32: number; suffix: string | undefined }
+    | { kind: 'float'; value: number; f32: number; suffix: string | undefined; spelling: string }
     | { kind: 'bool'; value: boolean }
     | { kind: 'char'; value: string }
     | { kind: 'str'; value: string }

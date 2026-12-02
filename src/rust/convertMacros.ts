@@ -264,7 +264,7 @@ export abstract class MacroConverter extends MacroScopeConverter {
   private concatMacro(tree: Node | undefined): string {
     let text = '';
     for (const arg of tree ? this.macroArgs(tree) : []) {
-      const piece = concatPiece(this.expr(arg), arg.text);
+      const piece = concatPiece(this.expr(arg));
       if (piece === undefined) syntaxError(this.span(arg), 'concat! には、リテラルだけを書いてください。');
       text += piece;
     }

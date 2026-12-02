@@ -352,10 +352,7 @@ export abstract class ExpressionConverter extends MacroConverter {
   private integerLiteral(node: Node, span: Span): Expr {
     const literal = parseIntegerLiteral(node.text);
     if (!literal) syntaxError(span, `整数の書き方（${node.text}）に誤りがあります。`);
-    if (literal.kind === 'float') {
-      return { kind: 'float', value: literal.value, f32: literal.f32, suffix: literal.suffix, span };
-    }
-    return { kind: 'int', value: literal.value, suffix: literal.suffix, span };
+    return { ...literal, span };
   }
 
   private charLiteral(node: Node, span: Span): Expr {
@@ -984,7 +981,7 @@ const UNSTABLE_EXPRESSIONS: Record<string, string> = {
 function floatLiteral(text: string, span: Span): Expr {
   const literal = parseFloatLiteral(text);
   if (!literal) syntaxError(span, `小数の書き方（${text}）に誤りがあります。`);
-  return { kind: 'float', value: literal.value, f32: literal.f32, suffix: literal.suffix, span };
+  return { kind: 'float', ...literal, span };
 }
 
 function asyncBlock(body: Block, isMove: boolean, span: Span): Expr {
