@@ -308,7 +308,9 @@ function lambdaPointer(
   pointee: Type
 ): ConversionSequence | undefined {
   const { cls } = expr.type as Extract<Type, { kind: 'class' }>;
-  const [call] = cls.methods.get('operator()') ?? [];
+  const [pattern] = cls.methods.get('operator()') ?? [];
+  // A generic lambda's call operator converts through the instance the pointee's parameters deduce.
+  const call = pattern?.instantiate ? genericCallInstance(host, pattern, pointee, expr.row) : pattern;
   if (!call || cls.fields.length > 0 || !sameType(functionTypeOf(call), pointee, false)) return undefined;
   const value = new FunctionRef([call]);
   return sequence(Rank.UserDefined, (e) => {
@@ -323,6 +325,23 @@ function lambdaPointer(
       },
     };
   });
+}
+
+/** The instance of a generic lambda's call operator the pointee's parameters deduce, its `auto` return type deduced. */
+function genericCallInstance(
+  host: ConversionHost,
+  pattern: FunctionInfo,
+  pointee: Type,
+  row: number
+): FunctionInfo | undefined {
+  if (pointee.kind !== 'function') return undefined;
+  const args = pointee.params.map((param): Expr => {
+    const isLvalue = param.kind === 'reference' && !param.isRvalue;
+    return { type: nonReference(param), isLvalue, row, run: () => {} };
+  });
+  const instance = pattern.instantiate?.(args, undefined);
+  if (instance) host.useFunction(instance, row);
+  return instance;
 }
 
 export function scalarValue(host: ConversionHost, expr: Expr): Expr {

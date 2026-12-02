@@ -9,7 +9,10 @@ struct Noisy { int v = 7; Noisy() {} Noisy(const Noisy& o) : v(o.v) { std::cout 
 struct Limits { static constexpr int v = 7; };
 template <class F, class T> concept CallableWith = requires(F f, T t) { f(t); };
 struct Printer { void print(auto x) const { std::cout << "<" << x << ">"; } };
+int applyToSeven(int (*f)(int)) { return f(7); }
 int main() {
+  int (*inc)(int) = [](auto x) { return x + 1; };
+  std::cout << inc(4) << " " << applyToSeven([](auto x) { return x * 2; }) << "\n";
   auto add = [](auto a, auto b) { return a + b; };
   std::cout << add(1, 2) << " " << add(1.5, 2) << " " << add(std::string("a"), "b") << "\n";
   std::vector<int> v = {3, 1, 2};
