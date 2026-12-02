@@ -11,7 +11,7 @@ import { constantText } from './constantText';
 import { enumLookup } from './enumLookup';
 import { unwrapResult } from './expressions';
 import { FunctionInstance } from './functions';
-import { hasValueDependentWrites, sizeOf } from './layout';
+import { alignOf, hasValueDependentWrites, sizeOf } from './layout';
 import { memorySpace } from './memoryAccounting';
 import { type ComptimeTraceSink, type Frame, Jump, TRACE_REFERENCE_DEPTH, withHeldValues } from './runtime';
 import {
@@ -4338,9 +4338,11 @@ export abstract class StatementCompiler extends CallCompiler {
       return types[0] ?? VOID;
     };
     // A pointer capture carries the alignment that `align(n)` gives the fields it captures, when they share one.
+    // A capture shared by several fields is aligned no better than the weakest of them.
     const alignmentFor = (keys: unknown[]): number | undefined => {
-      const alignments = new Set(keys.map((key) => fieldForTag(key)?.alignment));
-      return alignments.size === 1 ? alignments.values().next().value : undefined;
+      const fields = keys.map((key) => fieldForTag(key));
+      if (fields.every((field) => field?.alignment === undefined)) return undefined;
+      return Math.min(...fields.map((field) => field?.alignment ?? (field ? alignOf(field.type) : Infinity)));
     };
     const compileBody = (
       captureType: Type,
