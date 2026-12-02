@@ -1037,6 +1037,28 @@ pub fn main() void {
   });
 });
 
+test('slice pointer fields can move or rebind a window without changing its length', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    var data = [_]u8{ 10, 20, 30 };
+    var other = [_]u8{ 40, 50, 60 };
+    var window: []const u8 = data[0..2];
+    const first = &window.ptr;
+    const second = &window.ptr;
+    first.* += 1;
+    std.debug.print("{} {} {any}|", .{ first == second, window.len, window });
+    const replacement: []const u8 = other[1..2];
+    window.ptr = replacement.ptr;
+    std.debug.print("{} {any}", .{ window.len, window });
+}`;
+  expect(executeProgram('zig', program)).toMatchObject({
+    kind: 'executed',
+    stderr: 'true 2 { 20, 30 }|2 { 50, 60 }',
+    uncaughtException: undefined,
+  });
+  expect(executeProgram('zig', program.replace('var window', 'const window'))).toMatchObject({ kind: 'compileError' });
+});
+
 test.each([
   ['std.mem.reverse(P, &values)', 2],
   ['std.mem.rotate(P, &values, 1)', 1],

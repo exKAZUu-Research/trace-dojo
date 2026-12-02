@@ -36,7 +36,7 @@ import { memorySpace, spendMemory } from './memoryAccounting';
 import { MemoryFault } from './memoryFault';
 import { callableNative } from './nativeAdapter';
 import { asFloat, comparisonTest, isArithmeticType, isIntegerType, isZero, sign } from './operands';
-import { sliceLengthPointer } from './pointerViews';
+import { sliceHeaderPointer } from './pointerViews';
 import { type Frame, Jump, UnavailableOperation, withHeldValues } from './runtime';
 import {
   addDecls,
@@ -535,7 +535,7 @@ export abstract class ExpressionCompiler extends SemaBase {
             const place = base.place;
             const lengthPlace: Place | undefined = place && {
               isConst: place.isConst,
-              locate: (frame) => sliceLengthPointer(place.locate(frame)),
+              locate: (frame) => sliceHeaderPointer(place.locate(frame), 'length', USIZE),
             };
             return runtime(USIZE, (frame) => (evaluate(frame) as Slice).lengthValue, expression, lengthPlace);
           }
@@ -547,7 +547,15 @@ export abstract class ExpressionCompiler extends SemaBase {
               many,
               (value) => new Pointer((value as Slice).target, (value as Slice).start)
             );
-            return this.comptimeVarReference(pointer, this.comptimeReferencedVarOf(base));
+            const addressType = this.fieldAddressType(base, many, undefined, 0);
+            const place = this.projectedPlace(base, addressType, (parent) =>
+              sliceHeaderPointer(parent, 'pointer', many)
+            );
+            return {
+              ...this.comptimeVarReference(pointer, this.comptimeReferencedVarOf(base)),
+              place,
+              span: expression,
+            };
           }
         }
         break;

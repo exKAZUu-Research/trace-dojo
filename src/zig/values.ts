@@ -297,13 +297,13 @@ export class Pointer {
     return this.target.slots[this.index];
   }
 
-  project(kind: 'length' | 'optional'): Pointer {
+  project(kind: 'length' | 'pointer' | 'optional'): Pointer {
     const location = kind === 'optional' ? storageLocation(this.target.slots, this.index) : this.storageLocation();
     const projections = Pointer.projectionMap(location.storage);
     const key = `${location.index} ${kind}`;
     let storage = projections.get(key);
     if (!storage) {
-      storage = kind === 'length' ? new SliceLength(this) : new OptionalSlots(this);
+      storage = kind === 'optional' ? new OptionalSlots(this) : new SliceHeaderField(this, kind);
       projections.set(key, storage);
     }
     return new Pointer(storage, 0);
@@ -351,7 +351,7 @@ export class Pointer {
     const value = (storageAliases.get(slots) ?? slots)[this.index];
     if (value instanceof ZArray) return storageLocation(value.slots, value.offset);
     return storageLocation(
-      this.target instanceof OptionalSlots || this.target instanceof SliceLength ? this.target : this.target.slots,
+      this.target instanceof OptionalSlots || this.target instanceof SliceHeaderField ? this.target : this.target.slots,
       this.index
     );
   }
@@ -665,16 +665,23 @@ function valueWithRetainedPayload(target: Slots, index: number, value: Value): V
   return optional.presentValue();
 }
 
-class SliceLength implements Slots {
-  constructor(private readonly pointer: Pointer) {}
+class SliceHeaderField implements Slots {
+  readonly slots: Value[] = [];
 
-  get slots(): Value[] {
-    const slice = this.pointer.load() as Slice;
-    return new Proxy([slice.lengthValue], {
-      set: (_, key, value) => {
-        if (key === '0')
-          this.pointer.target.slots[this.pointer.index] = new Slice(slice.target, slice.start, value as bigint);
-        return true;
+  constructor(pointer: Pointer, field: 'length' | 'pointer') {
+    Object.defineProperty(this.slots, 0, {
+      enumerable: true,
+      get: () => {
+        const slice = pointer.load() as Slice;
+        return field === 'length' ? slice.lengthValue : new Pointer(slice.target, slice.start);
+      },
+      set: (value: Value) => {
+        const slice = pointer.load() as Slice;
+        const next =
+          field === 'length'
+            ? new Slice(slice.target, slice.start, value as bigint)
+            : new Slice((value as Pointer).target, (value as Pointer).index, slice.lengthValue);
+        pointer.target.slots[pointer.index] = next;
       },
     });
   }
