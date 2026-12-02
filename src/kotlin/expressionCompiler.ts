@@ -590,8 +590,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     const cls = this.findClass(scope, name);
     if (cls) this.checkNestedAccessible(scope, cls, row);
-    const value = cls && this.classAsValue(cls, row);
-    if (value) return value;
+    const alias = cls && this.findTypeAlias(scope, name);
+    const value = cls && this.classAsValue(cls, row, this.commonContractOf(alias ?? cls));
+    if (value) {
+      if (alias) this.checkTypeAliasUse(alias, row);
+      return value;
+    }
     this.rejectHeaderMember(name, row);
     if (cls) this.error(row, `${name} はクラスなので、値としては使えません。`);
     this.rejectUnavailableLibraryReference(name, row);
@@ -1021,7 +1025,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const alias = outer.scope?.typeAliases.get(expression.name);
     const expansion =
       alias && this.canNameTypeAlias(scope, alias)
-        ? resolved(this.typeAliasExpansion(alias, expression.row))
+        ? resolved(this.checkTypeAliasUse(alias, expression.row))
         : undefined;
     const cls = expansion?.kind === 'class' ? expansion.cls : outer.scope?.classes.get(expression.name);
     if (cls && (expansion || this.canName(cls))) {
@@ -1041,8 +1045,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (this.findStaticMember(scope, name, row)) return undefined;
     if (this.topLevelProperties(name).length > 0) return undefined;
     const cls = this.findClass(scope, name);
-    if (cls) this.checkNestedAccessible(scope, cls, row);
-    if (cls) return { kind: 'class', cls, contract: this.commonContractOf(this.findTypeAlias(scope, name) ?? cls) };
+    if (cls) {
+      this.checkNestedAccessible(scope, cls, row);
+      const alias = this.findTypeAlias(scope, name);
+      if (alias) this.checkTypeAliasUse(alias, row);
+      return { kind: 'class', cls, contract: this.commonContractOf(alias ?? cls) };
+    }
     const packageScope = this.packages.get(name);
     if (packageScope || name === 'java' || name === 'javax')
       return { kind: 'package', path: name, scope: packageScope };
@@ -1343,7 +1351,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name, local);
   }
 
-  private aliasConstructors(alias: TypeAliasSymbol | undefined, candidates: Candidate[], row: number): Candidate[] {
+  protected aliasConstructors(alias: TypeAliasSymbol | undefined, candidates: Candidate[], row: number): Candidate[] {
     if (!alias || candidates.length === 0) return candidates;
     const expansion = resolved(this.typeAliasExpansion(alias, row));
     if (expansion.kind !== 'class') return candidates;
@@ -1355,7 +1363,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return candidates.map((candidate) => ({
       ...candidate,
       substitution: new Map([...candidate.substitution, ...substitution]),
-      typeAlias: { parameters: alias.typeParameters, expansion },
+      typeAlias: { declaration: alias, parameters: alias.typeParameters, expansion },
     }));
   }
 

@@ -350,7 +350,12 @@ export abstract class CompilerCore {
   }
 
   protected canNameTypeAlias(scope: Scope | undefined, alias: TypeAliasSymbol): boolean {
-    if (!this.isDeclarationInFileScope(alias) || !this.isDeclarationInSourceSet(alias)) return false;
+    if (
+      !this.isDeclarationInFileScope(alias) ||
+      !this.isDeclarationInSourceSet(alias) ||
+      (!this.file.isLibrary && alias.deprecation === 'HIDDEN')
+    )
+      return false;
     const owner = this.declarationOrigins.get(alias)?.owner;
     if (!owner || (alias.visibility !== 'private' && alias.visibility !== 'protected')) return true;
     return this.canSeeNestedClass(scope, owner, alias.visibility);
@@ -364,7 +369,7 @@ export abstract class CompilerCore {
     );
   }
 
-  protected checkDeprecated(symbol: ClassSymbol | FunctionSymbol | PropertySymbol, row: number): void {
+  protected checkDeprecated(symbol: FileDeclaration, row: number): void {
     if (this.file.isLibrary) return;
     const level = symbol.deprecation;
     if (level === 'HIDDEN') this.error(row, `${symbol.name} が見つかりません。`);
@@ -626,7 +631,7 @@ export abstract class CompilerCore {
     row: number
   ): KType {
     if (!this.canNameTypeAlias(scope, alias)) this.error(row, `型の別名 ${alias.name} はここから使えません。`);
-    const expansion = this.typeAliasExpansion(alias, row);
+    const expansion = this.checkTypeAliasUse(alias, row);
     if (refs.length !== alias.typeParameters.length) this.error(row, `型の別名 ${alias.name} の型引数の数が違います。`);
     const argumentsByParameter = new Map<TypeParameterSymbol, KType>();
     for (const [index, projection] of refs.entries()) {
@@ -637,6 +642,13 @@ export abstract class CompilerCore {
     if (!this.file.isLibrary) this.queueTypeBounds(type, row, true);
     const visible = this.typeInSource(type.kind === 'class' ? this.withCommonContract(type, alias) : type);
     return isNullable ? nullable(visible) : visible;
+  }
+
+  protected checkTypeAliasUse(alias: TypeAliasSymbol, row: number): KType {
+    const expansion = this.typeAliasExpansion(alias, row);
+    this.checkDeprecated(alias, row);
+    this.requireOptIn(alias.optInMarkers, alias.name, row);
+    return expansion;
   }
 
   protected resolveTypeAliasExpansion(scope: Scope, ref: TypeRef, parameters: TypeParameterSymbol[]): KType {

@@ -462,12 +462,18 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           if (param.variance) this.error(param.row, '型の別名の型引数には、in・out を書けません。');
         }
         this.validateAnnotations(scope, decl.modifiers, annotationSite(['TYPEALIAS']));
-        return { typeParameters, expansion: this.resolveTypeAliasExpansion(scope, decl.type, typeParameters) };
+        symbol.deprecation = this.deprecationLevel(scope, decl.modifiers);
+        symbol.optInMarkers = this.optInMarkersOf(scope, decl.modifiers.annotations);
+        const expansion = this.withOptIns(this.optInsOf(scope, decl.modifiers.annotations), () =>
+          this.resolveTypeAliasExpansion(scope, decl.type, typeParameters)
+        );
+        return { typeParameters, expansion };
       } finally {
         this.file = saved;
       }
     });
     symbol.visibility = visibilityOf(decl.modifiers);
+    symbol.isLibrary = file.isLibrary;
     this.recordDeclaration(symbol, decl.modifiers, file, outer?.symbol);
     if (!file.isLibrary) this.typeAliasSymbols.push(symbol);
     return symbol;

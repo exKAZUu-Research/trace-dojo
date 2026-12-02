@@ -1279,6 +1279,25 @@ test('keeps a private Kotlin nested type alias inside its declaring class', () =
   expect(executeProgram('kotlin', denied)).toMatchObject({ kind: 'compileError' });
 });
 
+test('enforces Kotlin type alias deprecation and opt-in at use sites', () => {
+  const deprecated = `class Box
+@Deprecated("old", level = DeprecationLevel.ERROR) typealias Legacy = Box`;
+  for (const use of ['val x: Legacy? = null', 'Legacy()', 'println(Legacy::class.simpleName)']) {
+    expect(executeProgram('kotlin', `${deprecated}\nfun main() { ${use} }`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('@Deprecated') })],
+    });
+  }
+  const definitions = `@Target(AnnotationTarget.TYPEALIAS) @RequiresOptIn annotation class Experimental
+@Experimental typealias Word = String`;
+  const main = 'fun main() { val word: Word = "hi"; println(word) }';
+  expect(executeProgram('kotlin', `${definitions}\n${main}`)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', `${definitions}\n@OptIn(Experimental::class) ${main}`)).toMatchObject({
+    kind: 'executed',
+    stdout: 'hi\n',
+  });
+});
+
 test.each([
   'package other\nactual fun platform(): Int = 2',
   'package sample\nactual fun platform(): String = "wrong"',

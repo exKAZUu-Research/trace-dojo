@@ -26,7 +26,10 @@ export class TypeAliasSymbol {
   /** The type the alias stands for, resolved when first used. */
   expansion: KType | undefined;
   isResolving = false;
+  isLibrary = false;
   visibility: Visibility = 'public';
+  deprecation: DeprecationLevel | undefined;
+  optInMarkers: ClassSymbol[] = [];
 
   constructor(
     readonly name: string,

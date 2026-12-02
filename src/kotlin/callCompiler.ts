@@ -35,7 +35,14 @@ import { literalFits } from './literals';
 import { runtimeType } from './reified';
 import { siblingResultType } from './resultInference';
 import { type Frame, SuspendCall } from './runtime';
-import type { ClassSymbol, FunctionSymbol, ParameterSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
+import type {
+  ClassSymbol,
+  FunctionSymbol,
+  ParameterSymbol,
+  PropertySymbol,
+  TypeAliasSymbol,
+  TypeParameterSymbol,
+} from './symbols';
 import {
   approximatedReadType,
   asSuper,
@@ -92,7 +99,7 @@ export interface Candidate {
   isSamConstructor?: boolean;
   /** The type arguments supplied by a receiver or an explicitly declared superclass. */
   substitution: Substitution;
-  typeAlias?: { parameters: TypeParameterSymbol[]; expansion: ClassType };
+  typeAlias?: { declaration: TypeAliasSymbol; parameters: TypeParameterSymbol[]; expansion: ClassType };
   commonContract?: CommonClassContract;
   /** The receiver's static type, for a member or an extension. */
   receiverType: KType | undefined;
@@ -488,6 +495,7 @@ export abstract class CallCompiler extends CompilerCore {
     }
     this.checkAccessible(scope, chosen.candidate.symbol, row, chosen.candidate.receiverType);
     const { candidate } = chosen;
+    if (candidate.typeAlias) this.checkTypeAliasUse(candidate.typeAlias.declaration, row);
     this.recordInlineCall(context, candidate.symbol, row);
     if (candidate.symbol.isSuspend && !this.file.isLibrary) {
       if (!allowsSuspendCalls(context))

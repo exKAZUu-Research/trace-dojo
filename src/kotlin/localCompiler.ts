@@ -510,9 +510,13 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         .map((symbol) => ({ symbol, kind: 'function', substitution: new Map(), receiverType: undefined }));
     }
     const cls = this.findClass(scope, name);
-    return cls
-      ? this.constructorCandidates(cls, row, this.commonContractOf(this.findTypeAlias(scope, name) ?? cls))
-      : [];
+    if (!cls) return [];
+    const alias = this.findTypeAlias(scope, name);
+    return this.aliasConstructors(
+      alias,
+      this.constructorCandidates(cls, row, this.commonContractOf(alias ?? cls)),
+      row
+    );
   }
 
   private freeProperty(scope: Scope, name: string): { symbol: PropertySymbol; substitution: Substitution } | undefined {
