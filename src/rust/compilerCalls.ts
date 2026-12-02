@@ -12,7 +12,7 @@ import { copyRepresentation, needsCopy } from './ops';
 import { type Frame, MOVED } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { type FnDef, shallow, type Type } from './types';
-import { CellPlace, DynValue, FnValue, isPlace, IterValue, type Place, type Value } from './values';
+import { CellPlace, FnValue, isPlace, IterValue, type Place, unboxed, type Value } from './values';
 
 type ExprOf<K extends Expr['kind']> = Extract<Expr, { kind: K }>;
 
@@ -40,7 +40,7 @@ export function compileCall(c: Compiler, expr: ExprOf<'call'>): Eval {
     // A closure reached through a reference (`F` of `&f`) stays its owner's.
     const owned = calleeType !== undefined && !isPlace(value) && shallow(calleeType(frame)).kind !== 'ref';
     const fn = derefAll(value);
-    const closure = fn instanceof DynValue ? fn.value : fn;
+    const closure = unboxed(fn);
     const invoke = (): Value => c.support.callValue(closure, values, callRow);
     if (!owned || !(closure instanceof FnValue) || !closure.dropCaptures) return invoke();
     return frame.runtime.withCleanup(invoke, () => {

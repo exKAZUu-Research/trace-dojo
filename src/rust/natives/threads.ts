@@ -6,7 +6,6 @@ import {
   ChannelEnd,
   DONE,
   DurationValue,
-  DynValue,
   EnumValue,
   FnValue,
   IterValue,
@@ -15,6 +14,7 @@ import {
   StructValue,
   textOf,
   type ThreadHandle,
+  unboxed,
   UNIT_VALUE,
   type Value,
 } from '../values';
@@ -49,8 +49,7 @@ function spawn(ctx: NativeContext, f: Value): ThreadHandle {
         owned.push(result);
         return result;
       } finally {
-        const callee = deref(f);
-        const closure = callee instanceof DynValue ? callee.value : callee;
+        const closure = unboxed(deref(f));
         if (!ctx.runtime.exiting && closure instanceof FnValue) closure.dropCaptures?.();
       }
     });

@@ -68,6 +68,7 @@ import {
   StructValue,
   textOf,
   TurtleValue,
+  unboxed,
   UNIT_VALUE,
   UnmodeledAddress,
   type Value,
@@ -898,7 +899,7 @@ const KEEPS_CLOSURE = new Set([
 ]);
 
 function releaseOf(value: Value): (() => void) | undefined {
-  const callable = value instanceof DynValue ? value.value : value;
+  const callable = unboxed(value);
   if (callable instanceof FnValue && callable.dropCaptures) return callable.dropCaptures;
   if (value instanceof IterValue && value.releases) return () => releaseIterator(value);
   return undefined;

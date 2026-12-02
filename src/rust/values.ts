@@ -385,6 +385,13 @@ export class DynValue {
   ) {}
 }
 
+/** What a trait object holds under every box around it: a `Box<dyn Fn()>` boxed again calls the same closure. */
+export function unboxed(value: Value): Value {
+  let inner = value;
+  while (inner instanceof DynValue) inner = inner.value;
+  return inner;
+}
+
 export class TurtleValue {
   constructor(readonly state: TurtleState) {}
 }
