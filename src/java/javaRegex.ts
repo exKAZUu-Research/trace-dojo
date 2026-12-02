@@ -5,6 +5,7 @@ export interface TranslatedRegex {
   patternFlags: string;
   searchCodePoints: boolean;
   asciiBackreferences: ReadonlySet<number>;
+  lookbehindCodePoints: ReadonlyMap<number, boolean>;
 }
 
 /** A pattern translation error with the position reported by Java's `Pattern`. */
@@ -111,6 +112,11 @@ export function translateJavaRegex(pattern: string, isWhole: boolean): Translate
     asciiBackreferences: isWhole
       ? new Set([...translated.asciiBackreferences].map((offset) => offset + prefix.length))
       : translated.asciiBackreferences,
+    lookbehindCodePoints: isWhole
+      ? new Map(
+          [...translated.lookbehindCodePoints].map(([offset, byCodePoint]) => [offset + prefix.length, byCodePoint])
+        )
+      : translated.lookbehindCodePoints,
   };
 }
 
@@ -159,6 +165,8 @@ class Translator {
   private readonly parts: string[] = [];
   private translatedLength = 0;
   private readonly asciiBackreferences = new Set<number>();
+  private readonly lookbehindCodePoints = new Map<number, boolean>();
+  private readonly lastSurrogate: number;
   /** Whether the last token is one a quantifier may follow, which the start of the pattern is not. */
   private canRepeat = false;
   /** The capturing groups opened so far, which back references may refer to. */
@@ -171,7 +179,8 @@ class Translator {
 
   constructor(private readonly pattern: string) {
     // Pattern chooses its StartS search node for raw surrogates or a supplementary character predicate. Dot is special.
-    this.searchCodePoints = /[\uD800-\uDFFF]/.test(pattern);
+    this.lastSurrogate = lastSurrogateOffset(pattern);
+    this.searchCodePoints = this.lastSurrogate >= 0;
   }
 
   translate(): TranslatedRegex {
@@ -192,6 +201,7 @@ class Translator {
         .join(''),
       searchCodePoints: this.searchCodePoints,
       asciiBackreferences: this.asciiBackreferences,
+      lookbehindCodePoints: this.lookbehindCodePoints,
     };
   }
 
@@ -386,6 +396,10 @@ class Translator {
         this.groupNames.add(plain[1]);
       }
       this.index += plain[0].length;
+      if (plain[0] === '?<=' || plain[0] === '?<!') {
+        // Pattern selects BehindS if the source suffix after the prefix contains a raw surrogate.
+        this.lookbehindCodePoints.set(this.translatedLength, this.index <= this.lastSurrogate);
+      }
       this.groups.push(group);
       return `(${plain[0]}`;
     }
@@ -707,4 +721,12 @@ function literal(point: number): string {
   return /^[a-zA-Z0-9 ]$/u.test(String.fromCodePoint(point))
     ? String.fromCodePoint(point)
     : `\\u{${point.toString(16)}}`;
+}
+
+function lastSurrogateOffset(pattern: string): number {
+  for (let offset = pattern.length - 1; offset >= 0; offset--) {
+    const unit = pattern[offset];
+    if (unit >= '\uD800' && unit <= '\uDFFF') return offset;
+  }
+  return -1;
 }

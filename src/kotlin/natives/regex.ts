@@ -80,12 +80,19 @@ function compile(frame: Frame, pattern: string, options: Value): CompiledRegex {
   }
 }
 
-function compileTranslated({ source, flags, searchCodePoints, asciiBackreferences }: TranslatedRegex): CompiledRegExp {
+function compileTranslated({
+  source,
+  flags,
+  searchCodePoints,
+  asciiBackreferences,
+  lookbehindCodePoints,
+}: TranslatedRegex): CompiledRegExp {
   return compileRegExp(source, {
     unicode: true,
     unicodeSets: true,
     javaPattern: true,
     asciiBackreferences,
+    lookbehindCodePoints,
     searchCodePoints,
     ignoreCase: flags.includes('i'),
     multiLine: false,

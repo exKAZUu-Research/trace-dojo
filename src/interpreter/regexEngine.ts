@@ -16,6 +16,7 @@ export interface RegExpFlags {
   unicodeSets?: boolean;
   javaPattern?: boolean;
   asciiBackreferences?: ReadonlySet<number>;
+  lookbehindCodePoints?: ReadonlyMap<number, boolean>;
   /** Whether failed search attempts advance by code point independent of how atoms read the input. */
   searchCodePoints?: boolean;
   dotAll: boolean;
@@ -101,7 +102,7 @@ type Instruction =
   | { op: 'assert'; test: (input: string, position: number) => boolean }
   | { op: 'backref'; groups: readonly number[]; backward: boolean; equal: (a: number, b: number) => boolean }
   /** A lookaround whose body follows it and ends with `succeed`; matching continues at `next`. */
-  | { op: 'look'; negative: boolean; next: number; forwardWidth?: MatchWidth }
+  | { op: 'look'; negative: boolean; next: number; forward?: LookbehindSearch }
   | { op: 'loopInit'; count: number }
   | { op: 'loop'; count: number; min: number; max: number; greedy: boolean; enter: number; exit: number }
   | { op: 'loopEnter'; start: number; firstRegister: number; endRegister: number }
@@ -115,6 +116,10 @@ interface Context extends RegExpFlags {
 interface MatchWidth {
   min: number;
   max: number;
+}
+
+interface LookbehindSearch extends MatchWidth {
+  byCodePoint: boolean;
 }
 
 class Compiler {
@@ -306,11 +311,11 @@ class Compiler {
       case 'lookahead':
       case 'lookbehind': {
         const behind = element.kind === 'lookbehind';
-        const width = behind && context.javaPattern ? alternativesWidth(element.alternatives) : undefined;
+        const byCodePoint = behind ? context.lookbehindCodePoints?.get(element.start) : undefined;
         const look: Extract<Instruction, { op: 'look' }> = { op: 'look', negative: element.negate, next: 0 };
-        if (width && width.min !== width.max) look.forwardWidth = width;
+        if (byCodePoint !== undefined) look.forward = { ...alternativesWidth(element.alternatives), byCodePoint };
         this.emit(look);
-        this.alternatives(element.alternatives, { ...context, backward: behind && !look.forwardWidth });
+        this.alternatives(element.alternatives, { ...context, backward: behind && !look.forward });
         this.emit({ op: 'succeed' });
         look.next = this.program.length;
         return;
@@ -628,8 +633,8 @@ class Machine {
       }
       case 'look': {
         const mark = this.trail.length;
-        const width = instruction.forwardWidth;
-        const matched = width ? this.lookBehind(pc + 1, position, width) : this.run(pc + 1, position) >= 0;
+        const { forward } = instruction;
+        const matched = forward ? this.lookBehind(pc + 1, position, forward) : this.run(pc + 1, position) >= 0;
         this.position = position;
         if (matched !== instruction.negative) return instruction.next;
         this.undo(mark);
@@ -658,12 +663,13 @@ class Machine {
     }
   }
 
-  private lookBehind(pc: number, end: number, { min, max }: MatchWidth): boolean {
-    let start = end;
-    for (let distance = 0; start >= 0 && distance <= max; distance++) {
+  private lookBehind(pc: number, end: number, { min, max, byCodePoint }: LookbehindSearch): boolean {
+    const first = byCodePoint ? 0 : min;
+    let start = end - first;
+    for (let distance = first; start >= 0 && distance <= max; distance++) {
       this.charge();
       if (distance >= min && this.run(pc, start, end) >= 0) return true;
-      start -= isSurrogatePairAt(this.input, start - 2) ? 2 : 1;
+      start -= byCodePoint && isSurrogatePairAt(this.input, start - 2) ? 2 : 1;
     }
     return false;
   }

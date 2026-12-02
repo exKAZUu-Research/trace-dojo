@@ -8913,6 +8913,23 @@ test('checks Kotlin regex lookbehind candidates from the nearest possible start'
   });
 });
 
+test('uses the raw Kotlin regex pattern to select UTF-16 lookbehind candidates', () => {
+  const source = String.raw`fun main() {
+    val text = "🙂b🙂"
+    for (pattern in listOf("(?<=(.{1,2}))b", "(?<=(.))b", "(?<=(.{1,2}))b🙂", "(?<=(.{1,2}))b\\x{1F642}")) {
+        val capture = Regex(pattern).find(text)!!.groups[1]!!
+        println(capture.range)
+        println(capture.value.map { it.code.toString(16) })
+    }
+    val captures = Regex("(?<=(.))b🙂(?<=(.))").find(text)!!.groups
+    println(listOf(captures[1]!!.range, captures[2]!!.range))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '1..1\n[de42]\n1..1\n[de42]\n0..1\n[d83d, de42]\n1..1\n[de42]\n[0..1, 4..4]\n',
+  });
+});
+
 test('applies Kotlin regex case flags to numeric and named backreferences', () => {
   const source = String.raw`fun main() {
     println(Regex("(?i)(abc)\\1").matches("abcABC"))
