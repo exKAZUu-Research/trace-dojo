@@ -33,6 +33,7 @@ import {
   UNIT_VALUE,
   type Value,
   valueBeforeWrite,
+  WeakRef,
 } from '../values';
 import { intoStringBytes } from './capacityNatives';
 import { cloneFromDefault } from './cloning';
@@ -237,6 +238,9 @@ function adtDefaultValue(ctx: NativeContext, t: Type & { kind: 'adt' }): Value {
       return new SharedBox(inner);
     }
     case 'Cell':
+    case 'Weak': {
+      return new WeakRef(undefined);
+    }
     case 'RefCell':
     case 'Mutex':
     case 'RwLock': {
