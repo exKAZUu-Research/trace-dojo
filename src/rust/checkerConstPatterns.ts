@@ -9,7 +9,14 @@ import { adt, freshVar, integerConst, shallow, substitute, type Type } from './t
 
 /** A single name in a pattern that names a unit variant, a unit struct, or a constant, rather than a new binding. */
 export function patternBindingRes(c: Checker, pattern: Extract<Pattern, { kind: 'binding' }>): PathRes | undefined {
-  const binding = lookupValue(c.body.module, c.macroNames.written(pattern.name), pattern.span);
+  const name = c.macroNames.written(pattern.name);
+  if (c.body.typeParams.get(name)?.constType) {
+    if (pattern.sub || pattern.mutable || pattern.byRef) {
+      compileError(pattern.span, `束縛名 ${name} は、定数パラメーターと同じ名前にできません（E0530）。`);
+    }
+    compileError(pattern.span, `定数パラメーター ${name} はパターンに書けません（E0158）。`);
+  }
+  const binding = lookupValue(c.body.module, name, pattern.span);
   if (binding?.kind === 'const' && binding.def.ast.isStatic) {
     compileError(pattern.span, `${pattern.name} は static なので、パターンの名前に使えません。`);
   }
