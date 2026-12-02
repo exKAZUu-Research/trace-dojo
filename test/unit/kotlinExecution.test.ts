@@ -354,6 +354,24 @@ fun main() {
   });
 });
 
+test('binds Kotlin annotation arguments in declaration order and checks spreads', () => {
+  const source = `annotation class Mark(val n: Int, val text: String, vararg val rest: String)
+@Mark(n = 1, "ok", *arrayOf("a", "b"))
+fun main() { println("ok") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+  expect(executeProgram('kotlin', source.replace('n = 1, "ok"', 'text = "ok", 1'))).toMatchObject({
+    kind: 'compileError',
+  });
+  for (const [type, value] of [
+    ['String', '"x"'],
+    ['Array<String>', 'arrayOf("x")'],
+  ]) {
+    const ordinary = `annotation class Mark(val text: ${type})\n@Mark(${value}) fun main() {}`;
+    expect(executeProgram('kotlin', ordinary)).toMatchObject({ kind: 'executed' });
+    expect(executeProgram('kotlin', ordinary.replace('@Mark(', '@Mark(*'))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('treats explicit and implicit enum field annotations as the same Kotlin use site', () => {
   const source = `@Target(AnnotationTarget.FIELD) annotation class Rank(val n: Int)
 enum class Color { @field:Rank(1) @Rank(2) RED }

@@ -167,19 +167,23 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     let position = 0;
     for (const argument of args) {
       const { name, row } = argument;
-      const param =
-        name === undefined ? (params[position] ?? params.at(-1)) : params.find((each) => each.name === name);
-      if (!param || (name === undefined && position >= params.length && !param.isVararg))
+      const target = name === undefined ? position : params.findIndex((param) => param.name === name);
+      const param = params[target];
+      if (!param)
         this.error(
           row,
-          name === undefined ? `@${cls.name} の引数が多すぎます。` : `@${cls.name} に引数 ${name} はありません。`
+          name === undefined
+            ? `@${cls.name} の引数が多すぎるか、順番が違います。`
+            : `@${cls.name} に引数 ${name} はありません。`
         );
+      if (argument.isSpread && !param.isVararg)
+        this.error(row, `@${cls.name} の引数 ${param.name} に * は使えません。`);
       const previous = given.get(param) ?? [];
       if (previous.length > 0 && (!param.isVararg || name !== undefined || previous[0].name !== undefined))
         this.error(row, `@${cls.name} の引数 ${param.name} は、2回以上指定できません。`);
       given.set(param, [...previous, argument]);
-      if (name !== undefined) position = params.length;
-      else if (!param.isVararg) position++;
+      if (target !== position) position = -1;
+      else if (name !== undefined || !param.isVararg) position++;
     }
     return given;
   }
