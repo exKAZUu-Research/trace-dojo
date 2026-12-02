@@ -430,7 +430,10 @@ function openFile(ctx: NativeContext, name: Value, options: OpenOptionsValue): V
     if (!writes) return new IoStream(openInput(ctx, path), undefined, fileInfo(ctx, path));
     const create = options.createNew ? 'exclusive' : options.create ? 'always' : 'never';
     const handle = ctx.runtime.io.files.open(path, { create, truncate: options.truncate, append: options.append });
-    return new IoStream(options.read ? handle.readBytes.bind(handle) : undefined, handle, fileInfo(ctx, path));
+    const reader: InputReader | undefined = options.read
+      ? (count, delimiter) => handle.readBytes(count, undefined, delimiter)
+      : undefined;
+    return new IoStream(reader, handle, fileInfo(ctx, path));
   });
 }
 
