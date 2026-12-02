@@ -2913,22 +2913,25 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.callWith(callee, args, node.row, isUnqualified);
   }
 
-  /**
-   * `noexcept(e)`, which tells whether an unevaluated expression may throw: whether it calls a function that may, or
-   * makes an object with `new` or `throw` (C++20 [expr.unary.noexcept]).
-   */
   private noexceptOperator(operand: Syntax, row: number): Expr {
+    return constantExpr(BOOL, this.compileProbingExceptions(operand).mayThrow ? 0 : 1, row);
+  }
+
+  /**
+   * Compiles an unevaluated expression, telling whether it may throw: whether it calls a function that may, or makes
+   * an object with `new` or `throw` (C++20 [expr.unary.noexcept]).
+   */
+  compileProbingExceptions(operand: Syntax): { expr: Expr; mayThrow: boolean } {
     const previous = { probe: this.noexceptProbe, unevaluated: this.isUnevaluated };
     const probe = { mayThrow: false };
     this.noexceptProbe = probe;
     this.isUnevaluated = true;
     try {
-      this.compileExpression(operand);
+      return { expr: this.compileExpression(operand), mayThrow: probe.mayThrow };
     } finally {
       this.noexceptProbe = previous.probe;
       this.isUnevaluated = previous.unevaluated;
     }
-    return constantExpr(BOOL, probe.mayThrow ? 0 : 1, row);
   }
 
   /**

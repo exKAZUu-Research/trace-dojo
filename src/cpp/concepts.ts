@@ -10,7 +10,7 @@ import {
   TemplateBindings,
   type TemplateParameter,
 } from './programTemplates';
-import { fieldOf, type Syntax } from './syntax';
+import { fieldOf, hasToken, type Syntax } from './syntax';
 import { isSigned, nonReference, referenceTo, sameType, type Type, unqualified, withConst } from './types';
 
 /** A concept the program defines (`template <class T> concept C = ...;`). */
@@ -295,11 +295,15 @@ function requirementHolds(compiler: Compiler, requirement: Syntax): boolean {
       return compiles(compiler, () => compiler.resolveTypeSpecifier(type, false, true));
     }
     case 'compound_requirement': {
-      const expression = requirement.children.find(
-        (child) => child.type !== 'trailing_return_type' && child.type !== 'noexcept'
-      ) as Syntax;
+      const expression = requirement.children.find((child) => child.type !== 'trailing_return_type') as Syntax;
+      const requiresNoexcept = hasToken(requirement, 'noexcept');
       let expr: Expr | undefined;
-      if (!compiles(compiler, () => (expr = compiler.compileExpression(expression)))) return false;
+      let mayThrow = false;
+      const compileRequirement = (): void => {
+        if (requiresNoexcept) ({ expr, mayThrow } = compiler.compileProbingExceptions(expression));
+        else expr = compiler.compileExpression(expression);
+      };
+      if (!compiles(compiler, compileRequirement) || mayThrow) return false;
       const trailing = requirement.children.find((child) => child.type === 'trailing_return_type');
       if (!trailing || !expr) return true;
       const constraint = fieldOf(trailing.children[0], 'type') as Syntax;
