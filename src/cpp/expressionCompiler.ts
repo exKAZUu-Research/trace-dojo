@@ -2161,14 +2161,16 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   /**
-   * The operands with a function's name converted to the other operand's pointer-to-function type, or else to a
-   * pointer to the only function of that name, as a comparison and `?:` convert it (C++20 [expr.eq], [expr.cond]).
+   * The operands with the name of a single function converted to the other operand's pointer-to-function type, or
+   * else to a pointer to it, as a comparison and `?:` convert it (C++20 [expr.eq], [expr.cond]); neither is a context
+   * that chooses among overloaded functions (C++20 [over.over]p1).
    */
   private withFunctionPointers(a: Expr, b: Expr, row: number): [Expr, Expr] {
     const toPointer = (operand: Expr, other: Expr): Expr => {
       if (!operand.functions) return operand;
       const type = unqualified(other.type);
-      if (!other.functions && type.kind === 'pointer' && type.to.kind === 'function')
+      const isSingle = operand.functions.candidates.length === 1;
+      if (isSingle && !other.functions && type.kind === 'pointer' && type.to.kind === 'function')
         return this.convert(operand, type, row);
       return decayedFunction(this, operand);
     };
