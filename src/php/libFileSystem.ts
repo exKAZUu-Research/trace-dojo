@@ -119,7 +119,13 @@ defineFunction(
 function contentsOf(data: Value): string {
   if (data instanceof PhpArray) {
     let result = '';
-    for (const value of data.iterValues()) result += toStr(value);
+    const runtime = rt();
+    for (const value of data.iterValues()) {
+      const part = toStr(value);
+      runtime.ensureStringFits(result.length + part.length);
+      runtime.spend(Math.ceil((part.length + 1) / 64));
+      result += part;
+    }
     return result;
   }
   if (isStream(data)) return openStream(data, 'file_put_contents', '$data').readRest();

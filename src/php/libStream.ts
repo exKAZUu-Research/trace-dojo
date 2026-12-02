@@ -1,4 +1,5 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
+import { spendScan } from './byteSearch';
 import { resourceType } from './conversions';
 import { throwError, warn } from './errors';
 import { csvOptions, parseCsv, scanArguments } from './libScan';
@@ -246,8 +247,19 @@ export function csvLine(
   escape: string | undefined,
   eol: string
 ): string {
-  const texts = [...fields.iterValues()].map((field) => csvField(toStr(field), separator, enclosure, escape));
-  return texts.join(separator) + eol;
+  let result = '';
+  let first = true;
+  const snapshot = [...fields.iterValues()];
+  for (const field of snapshot) {
+    const text = csvField(toStr(field), separator, enclosure, escape);
+    const prefix = first ? '' : separator;
+    rt().ensureStringFits(result.length + prefix.length + text.length);
+    rt().spend(Math.ceil((prefix.length + text.length + 1) / 64));
+    result += prefix + text;
+    first = false;
+  }
+  rt().ensureStringFits(result.length + eol.length);
+  return result + eol;
 }
 
 /** A field as php_fputcsv writes it, enclosed when it holds a character that CSV readers would split at. */
@@ -256,12 +268,18 @@ function csvField(field: string, separator: string, enclosure: string, escape: s
   if (!special.some((char) => field.includes(char))) return field;
   let result = enclosure;
   let escaped = false;
-  for (const char of field) {
+  for (let index = 0; index < field.length; index++) {
+    spendScan(index);
+    const char = field[index];
     if (char === escape) escaped = true;
-    else if (!escaped && char === enclosure) result += enclosure;
-    else escaped = false;
+    else if (!escaped && char === enclosure) {
+      rt().ensureStringFits(result.length + enclosure.length);
+      result += enclosure;
+    } else escaped = false;
+    rt().ensureStringFits(result.length + char.length);
     result += char;
   }
+  rt().ensureStringFits(result.length + enclosure.length);
   return result + enclosure;
 }
 
