@@ -119,15 +119,18 @@ export function nativeDebugSnapshot(object: PhpObject): PhpArray {
   const storage = object.internal as NativeDebugStorage | undefined;
   const snapshot = new PhpArray();
   const indexed = storage?.indexedProperties?.();
+  const nativeEntries = storage?.debugEntries?.() ?? [];
+  const nativeKeys = new Set(nativeEntries.map(([key]) => key));
   for (const [key, value] of indexed ?? []) snapshot.setSlot(key, copyValueSlot(value));
   for (const [key, slot] of object.props) {
     rt().spend();
     if (slot === UNINIT || slot === UNDEFINED_RESULT) continue;
     const decl = declForKey(object.cls, key);
     const name = decl?.visibility === 'protected' ? `\0*\0${decl.name}` : key;
+    if (nativeKeys.has(name)) continue;
     snapshot.setSlot(name, copyValueSlot(slot, indexed !== undefined));
   }
-  for (const [key, value] of storage?.debugEntries?.() ?? []) snapshot.setSlot(key, copyValueSlot(value));
+  for (const [key, value] of nativeEntries) snapshot.setSlot(key, copyValueSlot(value));
   return snapshot;
 }
 
