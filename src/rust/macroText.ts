@@ -93,8 +93,10 @@ export function concatPiece(expr: Expr, written: string): string | undefined {
     case 'char': {
       return expr.value;
     }
-    case 'bool':
     case 'int': {
+      return expr.byteLiteral ? undefined : expr.value.toString();
+    }
+    case 'bool': {
       return expr.value.toString();
     }
     case 'float': {
@@ -102,7 +104,8 @@ export function concatPiece(expr: Expr, written: string): string | undefined {
     }
     case 'unary': {
       if (expr.op !== '-') return undefined;
-      if (expr.operand.kind === 'int') return `-${expr.operand.value.toString()}`;
+      if (expr.operand.kind === 'int')
+        return expr.operand.byteLiteral ? undefined : `-${expr.operand.value.toString()}`;
       if (expr.operand.kind !== 'float') return undefined;
       return `-${written
         .slice(1)

@@ -9879,6 +9879,17 @@ fn main() { let m = take!(&mut <HashMap<String, i32>>::new()); m.insert("a".into
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
 });
 
+test('concat preserves numeric literals and rejects bytes after macro expansion', () => {
+  const macro = "macro_rules! byte { () => { b'A' }; }";
+  for (const literal of ["b'A'", "-b'A'", 'byte!()', '-byte!()', 'b"A"']) {
+    expect(executeProgram('rust', rustMain(`let _ = concat!(${literal});`, macro))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+  const numeric = rustMain('println!("{}", concat!(1u8, -1u8, 1.5f32, -0.25f64));');
+  expect(executeProgram('rust', numeric)).toMatchObject({ kind: 'executed', stdout: '1-11.5-0.25\n' });
+});
+
 test('an item fragment includes the semicolon after a braced initializer macro', () => {
   const program = rustMain(
     'println!("{}", MESSAGE);',

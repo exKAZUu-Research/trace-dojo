@@ -362,7 +362,7 @@ export abstract class ExpressionConverter extends MacroConverter {
     if (node.text.startsWith('b')) {
       const value = parseByteLiteral(node.text);
       if (value === undefined) syntaxError(span, `バイトのリテラル（${node.text}）に誤りがあります。`);
-      return { kind: 'int', value, suffix: 'u8', span };
+      return { kind: 'int', value, suffix: 'u8', byteLiteral: true, span };
     }
     const value = parseCharLiteral(node.text);
     if (value === undefined) syntaxError(span, `文字の書き方（${node.text}）に誤りがあります。`);
