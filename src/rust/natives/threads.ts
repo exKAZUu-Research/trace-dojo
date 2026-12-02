@@ -14,7 +14,6 @@ import {
   type Value,
 } from '../values';
 import {
-  call,
   callOwnedCallback,
   define,
   deref,
@@ -23,7 +22,6 @@ import {
   type NativeContext,
   none,
   ok,
-  onPanic,
   panic,
   placeOf,
   some,
@@ -83,7 +81,7 @@ function threadScope(ctx: NativeContext, f: Value): Value {
   };
   let result: Value;
   try {
-    result = callScopeBody(ctx, f, scoped);
+    result = callOwnedCallback(ctx, f, ctx.typeArgs[0], [scoped], ctx.typeArgs[1]);
   } catch (error) {
     if (isProgramPanic(error)) settle();
     throw error;
@@ -103,13 +101,6 @@ function threadScope(ctx: NativeContext, f: Value): Value {
       throw error;
     }
   });
-}
-
-function callScopeBody(ctx: NativeContext, f: Value, scoped: ThreadHandle[]): Value {
-  const release = (): void => ctx.interp.dropper.drop(f, ctx.typeArgs[0]);
-  const result = onPanic(ctx, () => call(ctx, f, [scoped]), release);
-  ctx.runtime.withRoots([result], () => onPanic(ctx, release, () => ctx.interp.dropper.drop(result, ctx.typeArgs[1])));
-  return result;
 }
 
 function lock(ctx: NativeContext, target: CellBox, mutable: boolean): Value {
