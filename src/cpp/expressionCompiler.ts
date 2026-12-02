@@ -1738,8 +1738,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         holdAll(frame, [location, member], ([place, pointer]) => {
           const field = (pointer as MemberPointer).field;
           if (!field) throw new CppRuntimeError('nullAccess');
-          const target = (place as Ptr).forClass(memberType.cls);
-          return new Ptr(target.read() as CObject, field.index, { location: target, cls: memberType.cls });
+          const target = (place as Ptr).forClass(field.owner);
+          return new Ptr(target.read() as CObject, field.index, { location: target, cls: field.owner });
         }),
     };
   }

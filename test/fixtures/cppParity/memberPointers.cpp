@@ -6,6 +6,8 @@ struct P {
   virtual int id() const { return 0; }
 };
 struct Q : P { int id() const override { return 1; } };
+struct Tag { int tag = 7; };
+struct Tagged : P, Tag {};
 int apply(const P& p, int (P::*f)() const) { return (p.*f)(); }
 int main() {
   P p;
@@ -23,4 +25,7 @@ int main() {
   int P::*none = nullptr;
   printf("%d %zu %zu\n", none == nullptr, sizeof(m), sizeof(f));
   if (f && !none) printf("%d %d\n", none ? 1 : 2, (p.*f)());
+  int Tagged::*tagged = &Tag::tag;
+  Tagged t;
+  printf("%d\n", t.*tagged);
 }
