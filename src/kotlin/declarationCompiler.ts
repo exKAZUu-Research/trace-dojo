@@ -381,6 +381,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.rejectDuplicateNames(decl.enumEntries);
     const params = decl.primaryConstructor?.params ?? [];
     this.rejectDuplicateNames(params);
+    this.rejectMultipleVarargs(params, decl.primaryConstructor?.row ?? decl.row);
     if (symbol.isData && symbol.kind === 'class') {
       if (params.length === 0)
         this.error(decl.row, 'data class には、プロパティを1つ以上持つコンストラクタが要ります。');
@@ -1012,8 +1013,13 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           : visibilityOf(member.modifiers);
     const scope = new Scope(entry.scope, undefined);
     this.recordDeclarationAnnotations(ctor, scope, member.modifiers);
-    ctor.params = member.params.map((param) => this.declareParameter(scope, param));
     this.rejectDuplicateNames(member.params);
+    this.rejectMultipleVarargs(member.params, member.row);
+    ctor.params = member.params.map((param) => {
+      const parameter = this.declareParameter(scope, param);
+      this.checkFunctionParameterModifiers(param, parameter, false);
+      return parameter;
+    });
     this.checkDuplicateFunction(cls.constructors, ctor, member.row);
     if (!member.delegation && entry.decl.primaryConstructor)
       this.error(member.row, '主コンストラクタがあるクラスでは、: this(...) で主コンストラクタに委譲してください。');
@@ -1270,8 +1276,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     if (decl.typeParameters.some((param) => param.isReified) && !symbol.isInline)
       this.error(decl.row, 'reified な型引数は、インライン関数にだけ書けます。');
-    if (decl.params.filter((param) => param.modifiers.keywords.has('vararg')).length > 1)
-      this.error(decl.row, 'vararg の引数は1つだけ書けます。');
+    this.rejectMultipleVarargs(decl.params, decl.row);
     for (const [index, param] of decl.params.entries())
       this.checkFunctionParameterModifiers(param, symbol.params[index], symbol.isInline);
     // An open member of a final class or object has no overrides, as kotlinc counts it.
@@ -1280,6 +1285,11 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (symbol.isInline) this.checkInlineMember(symbol);
     const misplaced = [...decl.modifiers.keywords].find((keyword) => PROPERTY_ONLY_MODIFIERS.has(keyword));
     if (misplaced) this.error(decl.row, `関数には ${misplaced} 修飾子を付けられません。`);
+  }
+
+  private rejectMultipleVarargs(params: ParameterDecl[], row: number): void {
+    if (params.filter((param) => param.modifiers.keywords.has('vararg')).length > 1)
+      this.error(row, 'vararg の引数は1つだけ書けます。');
   }
 
   private checkFunctionParameterModifiers(param: ParameterDecl, symbol: ParameterSymbol, isInline: boolean): void {

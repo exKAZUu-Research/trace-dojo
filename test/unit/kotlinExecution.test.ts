@@ -8926,6 +8926,20 @@ fun main() { println(listOf(Names("z", "y").names.size, Total(1, 2).total)) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[2, 3]\n' });
 });
 
+test.each([
+  'class C(vararg a: Int, vararg b: Int)',
+  'class C { constructor(vararg a: Int, vararg b: Int) }',
+  'annotation class C(vararg val a: Int, vararg val b: Int)',
+])('rejects multiple constructor varargs in %s', (decl) => {
+  expect(executeProgram('kotlin', `${decl}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each(['noinline', 'crossinline'])('rejects %s on a secondary constructor parameter', (modifier) => {
+  const source = `class C { constructor(${modifier} action: () -> Unit) { action() } }
+fun main() { C { println("ran") } }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
 test('binds references to members of objects and companion objects', () => {
   const source = `object Util { fun sq(x: Int) = x * x }
 class A {
