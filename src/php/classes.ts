@@ -184,6 +184,16 @@ export function declareClass(decl: ClassDecl, row: number): PhpClass {
     cls.parent = parent;
     inherit(cls, parent);
   }
+  // PHP binds a class's traits before its interfaces, so an autoloader sees the trait names first.
+  for (const use of decl.traits) {
+    for (const name of use.names) {
+      const trait = findClass(name) ?? autoloadClass(name);
+      if (!trait) throwError('Error', `Trait "${name}" not found`);
+      if (trait.kind !== 'trait') throwError('Error', `${decl.name} cannot use ${trait.name} - it is not a trait`);
+      reportTraitDeprecation(trait, cls);
+      cls.traits.push(trait);
+    }
+  }
   const declared = [...decl.interfaces];
   if (decl.kind === 'enum') prepareEnum(cls, decl, declared);
   // A class that declares __toString implements Stringable, as if it had named it last.
@@ -195,7 +205,7 @@ export function declareClass(decl: ClassDecl, row: number): PhpClass {
     declared.push('Stringable');
   }
   for (const name of declared) {
-    const iface = findClass(name);
+    const iface = findClass(name) ?? autoloadClass(name);
     if (!iface) throwError('Error', `Interface "${name}" not found`);
     if (iface.kind !== 'interface') {
       throw new FatalError(`${decl.name} cannot implement ${iface.name} - it is not an interface`, row);
@@ -208,15 +218,6 @@ export function declareClass(decl: ClassDecl, row: number): PhpClass {
   }
   cls.interfaces = linkInterfaces(cls.parent, cls.ownInterfaces);
   checkBuiltinInterfaces(cls, row);
-  for (const use of decl.traits) {
-    for (const name of use.names) {
-      const trait = findClass(name);
-      if (!trait) throwError('Error', `Trait "${name}" not found`);
-      if (trait.kind !== 'trait') throwError('Error', `${decl.name} cannot use ${trait.name} - it is not a trait`);
-      reportTraitDeprecation(trait, cls);
-      cls.traits.push(trait);
-    }
-  }
   addConstants(cls, decl);
   addDeclaredProperties(cls, decl.props);
   for (const method of decl.methods) addMethod(cls, method);
