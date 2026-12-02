@@ -2,9 +2,10 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
-import { commentTokens, findSyntaxErrors, loadParser, parseSource } from '../interpreter/treeSitter';
+import { collectSyntaxErrors, commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { Module } from './ast';
 import { findBlockNestingError } from './blockNesting';
+import { ArgumentOrder, namedChildren } from './convertNodes';
 import { findFirstSyntaxError } from './headerColons';
 import { deepNestingError, isHostStackOverflow } from './hostStack';
 import { findIndentationError, logicalLines } from './indentation';
@@ -213,7 +214,19 @@ function normalizeIdentifiers(source: string): string {
 }
 
 function syntaxErrorsOf(text: string): SourceDiagnostic[] {
-  return findSyntaxErrors(parser, text, MISSING_TOKEN_NAMES);
+  return withPythonTree(text, (root) => {
+    const errors = collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true);
+    let first: SourceDiagnostic | undefined;
+    for (const args of root.descendantsOfType('argument_list')) {
+      const order = new ArgumentOrder();
+      for (const argument of namedChildren(args)) {
+        const message = order.accept(argument);
+        if (message && (!first || argument.startPosition.row < first.row))
+          first = { row: argument.startPosition.row, message };
+      }
+    }
+    return first && (errors.length === 0 || first.row < errors[0].row) ? [first] : errors;
+  });
 }
 
 /** Matches the annotation a line comment ends with, which may follow an ordinary remark. */

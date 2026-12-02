@@ -13,6 +13,33 @@ export function namedChildren(node: Node): Node[] {
   return node.namedChildren.filter((child) => !child.isExtra);
 }
 
+export class ArgumentOrder {
+  private keyword = false;
+  private doubleStar = false;
+
+  accept(argument: Node): string | undefined {
+    switch (argument.type) {
+      case 'keyword_argument': {
+        this.keyword = true;
+        break;
+      }
+      case 'dictionary_splat': {
+        this.doubleStar = true;
+        break;
+      }
+      case 'list_splat': {
+        if (this.doubleStar) return '* を付けた引数は、** を付けた引数より前に書いてください。';
+        break;
+      }
+      default: {
+        if (this.doubleStar) return '位置引数は、** を付けた引数より前に書いてください。';
+        if (this.keyword) return '位置引数は、キーワード引数より前に書いてください。';
+      }
+    }
+    return undefined;
+  }
+}
+
 export function children(node: Node): Node[] {
   return node.children.filter((child) => !child.isExtra);
 }

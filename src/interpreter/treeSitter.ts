@@ -159,7 +159,7 @@ function findTooDeepNode(root: Node, maxDepth: number, progress?: () => void): N
  * The syntax errors a tree shows, and with `includeHidden` also where only a node's error flag shows one: a token the
  * parser inserted to recover is invisible when its grammar rule is hidden, like Python's newline and dedent.
  */
-function collectSyntaxErrors(
+export function collectSyntaxErrors(
   root: Node,
   missingTokenNames: Record<string, string>,
   includeHidden: boolean,

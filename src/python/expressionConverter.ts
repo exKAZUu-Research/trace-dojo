@@ -19,6 +19,7 @@ import type {
 } from './ast';
 import { comprehensionsByScope } from './codeNames';
 import {
+  ArgumentOrder,
   children,
   decodeBytesEscapes,
   decodeEscapes,
@@ -353,35 +354,29 @@ export abstract class ExpressionConverter {
     return { kind: 'call', callee, args: this.argumentList(argumentsNode), row: rowOf(node) };
   }
 
-  // code-gauge-allow functionNcss -- Checks the order rules CPython applies to call arguments.
-  // code-gauge-allow functionCognitiveComplexity -- Checks the order rules CPython applies to call arguments.
   protected argumentList(node: Node): Argument[] {
     const nodes = namedChildren(node);
     const positionals: Argument[] = [];
     const named: Argument[] = [];
     const keywords = new Set<string>();
-    let seenKeyword = false;
-    let seenDoubleStar = false;
+    const order = new ArgumentOrder();
     for (const argument of nodes) {
       const row = rowOf(argument);
       if (argument.type === 'generator_expression' && nodes.length > 1 && argument.child(0)?.type !== '(') {
         fail(row, 'ジェネレータ式を引数にするときは、それだけを書くか、( ) で囲んでください。');
       }
+      const orderError = order.accept(argument);
+      if (orderError) fail(row, orderError);
       if (argument.type === 'keyword_argument') {
         const name = field(argument, 'name').text;
         if (keywords.has(name)) fail(row, `キーワード引数 ${name} を2回書いています。`);
         keywords.add(name);
-        seenKeyword = true;
         named.push({ kind: 'keyword', name, value: this.expression(field(argument, 'value')) });
       } else if (argument.type === 'dictionary_splat') {
-        seenDoubleStar = true;
         named.push({ kind: 'doubleStar', value: this.expression(namedChildren(argument)[0]) });
       } else if (argument.type === 'list_splat') {
-        if (seenDoubleStar) fail(row, '* を付けた引数は、** を付けた引数より前に書いてください。');
         positionals.push({ kind: 'star', value: this.expression(namedChildren(argument)[0]) });
       } else {
-        if (seenDoubleStar) fail(row, '位置引数は、** を付けた引数より前に書いてください。');
-        if (seenKeyword) fail(row, '位置引数は、キーワード引数より前に書いてください。');
         positionals.push({ kind: 'positional', value: this.expression(argument) });
       }
     }
