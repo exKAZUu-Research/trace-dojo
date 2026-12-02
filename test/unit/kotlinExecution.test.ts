@@ -773,6 +773,17 @@ fun main() { println("ran") }`;
 });
 
 test.each([
+  'elements = arrayOf(A::class), elements = arrayOf(B::class)',
+  'A::class, elements = arrayOf(B::class)',
+  'elements = arrayOf(A::class), B::class',
+])('rejects multiple Kotlin annotation array bindings with %s', (args) => {
+  const source = `@RequiresOptIn annotation class A
+@RequiresOptIn annotation class B
+@OptIn(markerClass = arrayOf(${args})) fun main() { println("ran") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
   '@Target(AnnotationTarget.FUNCTION) annotation class Note(val x: Int)\n@Note(ExperimentalExtendedContracts::class)',
   '@OptIn(*arrayOf<Int>(ExperimentalExtendedContracts::class))',
 ])('checks the parameter type of an undeclared Kotlin library marker in %s', (annotation) => {

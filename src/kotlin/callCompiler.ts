@@ -151,7 +151,7 @@ interface Attempt {
 
 /** The indexes of the arguments assigned to each parameter. */
 // code-gauge-allow functionCognitiveComplexity -- mapping keeps the positional cursor, named assignments, and trailing lambda in source order.
-function mapArguments(
+export function mapArguments(
   params: ParameterSymbol[],
   args: ArgumentSyntax[],
   hasTrailingLambda: boolean

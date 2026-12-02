@@ -1,6 +1,7 @@
 import type { AnnotationSite } from './annotationSites';
 import type { Annotation, Argument, Expression, Modifiers } from './ast';
 import { BodyCompiler } from './bodyCompiler';
+import { mapArguments } from './callCompiler';
 import { type Compiled, Flow, FunctionContext, Scope, typeMismatchMessage } from './compilerBase';
 import { isKnownLibraryAnnotation, knownLibraryDeclaration } from './libraryApi';
 import type { ClassSymbol, DeprecationLevel, ParameterSymbol, PropertySymbol } from './symbols';
@@ -306,7 +307,6 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     }
     const spreadType = value.kind === 'call' ? this.varargType(element) : type;
     for (const { value: argument, isSpread, name, row } of args) {
-      if (name !== undefined && name !== 'elements') this.error(row, `引数 ${name} はありません。`);
       this.checkAnnotationValue(
         scope,
         argument,
@@ -338,6 +338,8 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       )
     )
       return undefined;
+    if (!mapArguments(functions[0].params, value.args, false))
+      this.error(value.row, 'arrayOf の引数の渡し方が正しくありません。');
     return value.args;
   }
 
