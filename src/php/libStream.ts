@@ -185,9 +185,8 @@ defineFunction('fpassthru(resource $stream): int', ({ args }) => {
   return BigInt(rest.length);
 });
 
-defineFunction('readline(?string $prompt = null): string|false', ({ args }) => {
+defineFunction('readline(?string $prompt = null): string|false', () => {
   const runtime = rt();
-  if (typeof args[0] === 'string') runtime.echo(args[0]);
   const raw = rawInput();
   if (raw.offset >= raw.bytes.length) return false;
   const match = /[\n\r]/.exec(raw.bytes.slice(raw.offset));
@@ -198,8 +197,6 @@ defineFunction('readline(?string $prompt = null): string|false', ({ args }) => {
   // oxlint-disable-next-line no-control-regex -- These are the control characters that readline treats as commands.
   if (/[\u0000-\u001F\u007F]/.test(line)) throw new UnsupportedFeatureError('readline() への制御文字の入力');
   raw.offset = match ? end + 1 : end;
-  // GNU readline echoes the line it reads when its input is not a terminal.
-  runtime.echo(`${line}\n`);
   return line;
 });
 

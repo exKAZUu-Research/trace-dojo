@@ -6384,13 +6384,13 @@ test('reads standard input through streams and readline as PHP buffers them', ()
     var_dump(feof(STDIN), readline('> '));`;
   expect(executeProgram('php', program, { stdin: '3\n1 2 3\n20 bob\nx\ny' })).toMatchObject({
     kind: 'executed',
-    stdout: '3;6;20;bob;1;/main.php\n[x][y]> bool(true)\nbool(false)\n',
+    stdout: '3;6;20;bob;1;/main.php\n[x][y]bool(true)\nbool(false)\n',
   });
   expect(
     executeProgram('php', '<?php $a = readline("Name: "); echo strtoupper($a), "|", fgets(STDIN);', {
       stdin: 'ann\nrest\n',
     })
-  ).toMatchObject({ kind: 'executed', stdout: 'Name: ann\nANN|rest\n' });
+  ).toMatchObject({ kind: 'executed', stdout: 'ANN|rest\n' });
 });
 
 test('reads and writes files of the run by bytes and reports failures as PHP does', () => {
