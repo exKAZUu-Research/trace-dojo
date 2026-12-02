@@ -10841,6 +10841,38 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'default\ndrop 2\ndrop 1\n' });
 });
 
+test('RefCell holds its shared borrow while a custom Debug implementation runs', () => {
+  const program = `use std::cell::RefCell;
+use std::fmt;
+use std::rc::{Rc, Weak};
+struct Probe(Weak<RefCell<Option<Probe>>>);
+impl fmt::Debug for Probe {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let owner = self.0.upgrade().unwrap();
+        let _read = owner.borrow();
+        write!(f, "inside")
+    }
+}
+fn main() {
+    let owner = Rc::new(RefCell::new(None));
+    *owner.borrow_mut() = Some(Probe(Rc::downgrade(&owner)));
+    println!("{:?}", owner);
+    let lock = owner.borrow_mut();
+    println!("{:?}", owner);
+    drop(lock);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'RefCell { value: Some(inside) }\nRefCell { value: <borrowed> }\n',
+  });
+  expect(
+    executeProgram('rust', program.replace('let _read = owner.borrow();', 'let _write = owner.borrow_mut();'))
+  ).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringContaining('RefCell already borrowed'),
+  });
+});
+
 test('holds a Rust mutex through formatting its protected value', () => {
   const program = `use std::fmt;
 use std::rc::{Rc, Weak};

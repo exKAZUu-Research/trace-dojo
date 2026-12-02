@@ -495,18 +495,32 @@ export class Formatter {
       }
       case 'RefCell':
       case 'Cell': {
-        const cell = v as CellBox;
-        // A `RefCell` borrowed mutably shows no value, as reading it would conflict.
-        const value: DebugPart =
-          def.builtin === 'RefCell' && cell.borrows < 0
-            ? (_inner, sink) => emit('<borrowed>', sink)
-            : (inner, sink) => this.debug(cell.value, t.args[0], spec, inner, sink);
-        return structText(def.builtin, [['value', value]], indent, false, write);
+        return this.debugCell(def.builtin, v as CellBox, t.args[0], spec, indent, write);
       }
       default: {
         if (IO_HANDLES.has(t.def.builtin as string)) return ioHandleDebug(t.def.builtin as string, spec, write);
         return undefined;
       }
+    }
+  }
+
+  private debugCell(
+    name: 'RefCell' | 'Cell',
+    cell: CellBox,
+    type: Type,
+    spec: Spec,
+    indent: number | undefined,
+    write?: WriteChunk
+  ): string {
+    const render = (part: DebugPart): string => structText(name, [['value', part]], indent, false, write);
+    const value: DebugPart = (inner, sink) => this.debug(cell.value, type, spec, inner, sink);
+    if (name === 'Cell') return render(value);
+    if (cell.borrows < 0) return render(textPart('<borrowed>'));
+    cell.borrows++;
+    try {
+      return render(value);
+    } finally {
+      cell.borrows--;
     }
   }
 
