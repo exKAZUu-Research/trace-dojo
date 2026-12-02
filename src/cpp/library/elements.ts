@@ -606,7 +606,7 @@ export function lessThan(type: Type): ValueComparison<number> | undefined {
     };
   }
   if (type.kind === 'pointer') {
-    return (a, b) => (a as Ptr).compareAddress(b as Ptr);
+    return (a, b) => (a as Ptr | FunctionRef).compareAddress(b as Ptr | FunctionRef);
   }
   if (type.kind !== 'class') return undefined;
   const library = type.cls.library;

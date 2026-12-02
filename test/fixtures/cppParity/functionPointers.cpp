@@ -1,6 +1,7 @@
 #include <iostream>
 #include <vector>
 #include <algorithm>
+#include <set>
 int twice(int x) { return x * 2; }
 int square(int x) { return x * x; }
 int add(int a, int b) { return a + b; }
@@ -42,4 +43,6 @@ int main() {
   auto chosen = v.size() > 2 ? twice : square;
   UnOp orNull = v.empty() ? square : nullptr;
   std::cout << chosen(4) << (orNull == nullptr) << (twice == square) << applyDeclared(square, 6) << "\n";
+  std::set<UnOp> ops{square, twice, square};
+  std::cout << ops.size() << (fp < op) << (op <= op) << (op > fp) << "\n";
 }

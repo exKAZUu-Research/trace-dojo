@@ -1159,7 +1159,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         row
       );
     }
-    if (a.type.kind === 'pointer' && b.type.kind === 'pointer') {
+    // Function pointers have no three-way comparison (C++20 [expr.spaceship]).
+    if (a.type.kind === 'pointer' && b.type.kind === 'pointer' && a.type.to.kind !== 'function') {
       const x = a.run;
       const y = b.run;
       return orderingOf(
@@ -3784,9 +3785,9 @@ function combinedPointee(left: Type, right: Type): Type | undefined {
 
 const isPointerLike = (type: Type): boolean => type.kind === 'pointer' || type.kind === 'nullptr';
 
-/** A pointer's value; a pointer to a function, which only `==` and `!=` compare, keeps its function. */
-const asPointer = (value: unknown): Ptr =>
-  value instanceof Ptr || value instanceof FunctionRef ? (value as Ptr) : NULL_PTR;
+/** A pointer's value; a pointer to a function keeps its function. */
+const asPointer = (value: unknown): Ptr | FunctionRef =>
+  value instanceof Ptr || value instanceof FunctionRef ? value : NULL_PTR;
 
 const ALTERNATIVE_TOKENS: Record<string, string> = {
   and: '&&',
@@ -3824,7 +3825,7 @@ export function thisLocation(frame: Frame): Ptr {
   return frame.self as Ptr;
 }
 
-function comparePointers(operator: string, a: Ptr, b: Ptr): number {
+function comparePointers(operator: string, a: Ptr | FunctionRef, b: Ptr | FunctionRef): number {
   if (operator === '==') return a.equals(b) ? 1 : 0;
   if (operator === '!=') return a.equals(b) ? 0 : 1;
   const order = a.compareAddress(b);

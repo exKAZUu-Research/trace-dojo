@@ -649,7 +649,8 @@ export class Ptr {
     return a.store === b.store && a.index === b.index;
   }
 
-  compareAddress(other: Ptr): number {
+  compareAddress(other: Ptr | FunctionRef): number {
+    if (other instanceof FunctionRef) return -1;
     const a = this.address;
     const b = other.address;
     return a.store === b.store ? a.index - b.index : (a.store?.id ?? -1) - (b.store?.id ?? -1);
@@ -748,6 +749,27 @@ export class FunctionRef {
   equals(other: Ptr | FunctionRef): boolean {
     return other instanceof FunctionRef && other.candidates[0] === this.candidates[0];
   }
+
+  /** Orders functions as clang++ usually lays them out, in the order of their definitions. */
+  compareAddress(other: Ptr | FunctionRef): number {
+    if (!(other instanceof FunctionRef)) return 1;
+    const [a] = this.candidates;
+    const [b] = other.candidates;
+    return a.row - b.row || functionSerial(a) - functionSerial(b);
+  }
+}
+
+const functionSerials = new WeakMap<FunctionInfo, number>();
+let nextFunctionSerial = 0;
+
+/** A number telling apart functions defined on one row. */
+function functionSerial(fn: FunctionInfo): number {
+  let serial = functionSerials.get(fn);
+  if (serial === undefined) {
+    serial = nextFunctionSerial++;
+    functionSerials.set(fn, serial);
+  }
+  return serial;
 }
 
 /** The value a bit-field holds after storing a value of its type: the value's low bits, signed for a signed type. */
