@@ -4,7 +4,7 @@ import { normalize } from '../infer';
 import { fieldTypes } from '../interpreter';
 import type { Module } from '../items';
 import { UnsupportedAtRun, UnsupportedTypeLayout } from '../runtime';
-import { type AdtDef, type IntName, shallow, type Type } from '../types';
+import { type AdtDef, type IntName, type OpaqueType, shallow, type Type } from '../types';
 import { type NativeContext, unsupportedAtRun } from './support';
 
 /**
@@ -131,7 +131,7 @@ export function layoutOf(type: Type, check?: (def?: AdtDef) => Layout | void, sp
 interface LayoutInquiry {
   check?: (def?: AdtDef) => Layout | void;
   span?: Span;
-  revealing?: Set<number>;
+  revealing?: Set<OpaqueType>;
 }
 
 // code-gauge-allow functionNcss -- Each inline type representation has one case.
@@ -183,21 +183,21 @@ function readLayout(type: Type, inquiry: LayoutInquiry): Layout {
   }
 }
 
-function opaqueLayout(opaque: Extract<Type, { kind: 'opaque' }>['opaque'], inquiry: LayoutInquiry): Layout {
+function opaqueLayout(opaque: OpaqueType, inquiry: LayoutInquiry): Layout {
   const revealing = (inquiry.revealing ??= new Set());
   if (revealing.size >= LIMITS.maxCallDepth) throw new ExecutionLimitError('operations');
-  const hidden = revealing.has(opaque.id) ? undefined : opaque.hidden;
+  const hidden = revealing.has(opaque) ? undefined : opaque.hidden;
   if (!hidden) {
     throw new UnsupportedTypeLayout(
       'impl Trait で隠された型の大きさが必要な操作は、この採点環境では使えません。',
       inquiry.span ?? { row: 0, col: 1 }
     );
   }
-  revealing.add(opaque.id);
+  revealing.add(opaque);
   try {
     return readLayout(hidden, inquiry);
   } finally {
-    revealing.delete(opaque.id);
+    revealing.delete(opaque);
   }
 }
 

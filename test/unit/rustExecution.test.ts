@@ -11489,10 +11489,10 @@ test('future values can be stored without an inline layout query', () => {
     let mut boxed = Vec::new();
     boxed.push(Box::pin(status()));
     let mut ready = Vec::new();
-    ready.push(ready_status());
+    ready.push(ready_status(ready_status(9i32)));
     println!("{} {} {} {}", tasks.len(), references.capacity(), boxed.capacity(), ready.capacity());`,
     `async fn status() -> i32 { 7 }
-fn ready_status() -> impl std::future::Future<Output = i32> { std::future::ready(9) }`
+fn ready_status<T>(value: T) -> impl std::future::Future<Output = T> { std::future::ready(value) }`
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 4 4 4\n' });
 });
