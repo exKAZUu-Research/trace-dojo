@@ -3,7 +3,7 @@ import { Coroutine, type Resumable, type Resumption, type Suspension } from './c
 import { CppException } from './errors';
 import type { Expr } from './expr';
 import { hasMemberNamed } from './expressionCompiler';
-import { destroyTemporaries, initializeAt } from './objectCompiler';
+import { destroyTemporaries, initializeAt, type Resolved } from './objectCompiler';
 import { overloadedOperator } from './operatorOverloads';
 import { parseStatementAt } from './parse';
 import { BREAK, type CompiledFunction, type Eval, type Exec, type Frame, RETURN } from './runtime';
@@ -41,6 +41,7 @@ const OPERAND_EXPRESSIONS = new Set([
   'argument_list',
   'initializer_list',
   'compound_literal_expression',
+  'new_expression',
 ]);
 
 const SHORT_CIRCUIT_OPERATORS = new Set(['&&', '||', 'and', 'or']);
@@ -97,6 +98,10 @@ export abstract class CoroutineCompiler extends StatementCompiler {
   /** The last `await_resume()` call whose prvalue result a hidden variable holds, which `resultInPlace` may undo. */
   private prvalueResult: { piece: Resumable; text: string; call: Syntax } | undefined;
   private promiseClass: ClassInfo | undefined;
+  /** The objects of class type that operands evaluated before an operand that awaits designate after it resumes. */
+  private readonly objectsReadAfterResuming = new WeakSet<Expr>();
+  /** The hidden variables that hold scalar operands evaluated before an operand that awaits, to the operands. */
+  private readonly capturedOperands = new WeakMap<Expr, Expr>();
 
   private readonly resumableMode: StatementMode<Resumable> = {
     statement: (node) => this.resumableStatement(node),
@@ -727,7 +732,7 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       // The right operand of an assignment is evaluated before the left one (C++20 [expr.ass]p1).
       const loweredRight = this.lowerExpression(pieces, right);
       if (!isCoroutineCode(left)) return replaceChild(node, right, loweredRight);
-      const first = this.evaluatedFirst(pieces, loweredRight, node);
+      const first = this.readFirst(pieces, loweredRight);
       return replaceChildren(
         node,
         new Map([
@@ -747,8 +752,11 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     if (node.type === 'call_expression') {
       const callee = fieldOf(node, 'function') as Syntax;
       const args = fieldOf(node, 'arguments') as Syntax;
+      // `T(...)` constructs an object, whose constructor's arguments are operands like those of an operator.
+      if (this.namedClassTemplate(callee) || this.callTypeTarget(callee))
+        return replaceChild(node, args, this.lowerExpression(pieces, args));
       if (isCoroutineCode(args)) {
-        const first = this.evaluatedFirst(pieces, this.lowerExpression(pieces, callee), node);
+        const first = this.calledFirst(pieces, this.lowerExpression(pieces, callee));
         return replaceChildren(
           node,
           new Map([
@@ -758,14 +766,14 @@ export abstract class CoroutineCompiler extends StatementCompiler {
         );
       }
     }
-    // The type of a cast is no operand.
-    const operands = node.children.filter((child) => child.type !== 'type_descriptor');
+    // The type of a cast or a compound literal is no operand.
+    const operands = node.children.filter((child) => child.field !== 'type');
     const last = operands.findLastIndex((child) => isCoroutineCode(child));
     const replacements = new Map<Syntax, Syntax>();
     for (const [index, operand] of operands.entries()) {
       if (index > last) break;
       const lowered = this.lowerExpression(pieces, operand);
-      replacements.set(operand, index < last ? this.evaluatedFirst(pieces, lowered, node) : lowered);
+      replacements.set(operand, index < last ? this.readFirst(pieces, lowered) : lowered);
     }
     return replaceChildren(node, replacements);
   }
@@ -783,7 +791,7 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     for (const [index, operand] of operands.entries()) {
       if (index > last) break;
       const lowered = this.lowerExpression(pieces, operand);
-      const first = index < last ? this.evaluatedFirst(pieces, lowered, args) : lowered;
+      const first = index < last ? this.evaluatedFirst(pieces, lowered) : lowered;
       replacements.set(operand, first);
       if (index < last && (this.readsScalar(first) || this.isClassLvalue(first))) {
         // An lvalue argument passed by reference keeps designating its object; any other value is read now.
@@ -842,31 +850,65 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     };
   }
 
+  /** The function a call that awaits in an argument calls: an object whose member it calls is evaluated first. */
+  private calledFirst(pieces: Resumable[], callee: Syntax): Syntax {
+    if (isPure(callee) || this.compileExpression(callee).functions) return callee;
+    if (callee.type === 'field_expression') {
+      const object = fieldOf(callee, 'argument') as Syntax;
+      return replaceChild(callee, object, this.evaluatedFirst(pieces, object));
+    }
+    return this.unsupported(callee.row, 'co_await を引数に書いた、この形の関数呼び出し');
+  }
+
   /**
-   * An operand that is evaluated before an operand that awaits: evaluated into a hidden variable unless pure, and
-   * then read into one when the expression reads its value, since resuming the coroutine may change it.
+   * An operand evaluated before an operand that awaits, whose value is read then: a scalar is read into a hidden
+   * variable unless a parameter of reference type binds it, and an object of class type keeps designating itself,
+   * which `copyObject` and `callConversion` reject when they read it.
    */
-  private evaluatedFirst(pieces: Resumable[], operand: Syntax, parent: Syntax): Syntax {
-    if (parent.type === 'call_expression') {
-      if (isPure(operand) || this.compileExpression(operand).functions) return operand;
-      // The function a call calls: an object whose member it calls is evaluated first.
-      if (operand.type === 'field_expression') {
-        const object = fieldOf(operand, 'argument') as Syntax;
-        return replaceChild(operand, object, this.evaluatedFirst(pieces, object, operand));
-      }
-      return this.unsupported(operand.row, 'co_await を引数に書いた、この形の関数呼び出し');
+  private readFirst(pieces: Resumable[], operand: Syntax): Syntax {
+    const first = this.evaluatedFirst(pieces, operand);
+    if (this.isClassLvalue(first)) {
+      const object = this.compileExpression(first);
+      this.objectsReadAfterResuming.add(object);
+      return this.compiledSyntax(object);
     }
-    let first = operand;
-    // A pure operator expression on an object calls its operator function, whose result is evaluated first too.
-    if (!isPure(operand) || this.isClassPrvalue(operand)) {
-      if (operand.type === 'initializer_list') return this.unsupported(operand.row, 'co_await の前の {...}');
-      const name = this.hiddenName('operand');
-      pieces.push(this.retainingPiece(`auto&& ${name} = ${HIDDEN_PREFIX}value;`, { value: operand }));
-      first = this.forwarded(name, operand.row);
-    }
-    // The object of a member access and the arguments of a call keep designating the object.
-    if (parent.type === 'field_expression' || parent.type === 'argument_list' || !this.readsScalar(first)) return first;
-    return this.capturedValue(pieces, first, pieces.length);
+    if (!this.readsScalar(first)) return first;
+    const value = this.compileExpression(this.capturedValue(pieces, first, pieces.length));
+    this.capturedOperands.set(value, this.compileExpression(first));
+    return this.compiledSyntax(value);
+  }
+
+  /**
+   * An operand evaluated before an operand that awaits, into a hidden variable unless pure; a pure operator expression
+   * on an object calls its operator function, whose result is evaluated first too.
+   */
+  private evaluatedFirst(pieces: Resumable[], operand: Syntax): Syntax {
+    if (isPure(operand) && !this.isClassPrvalue(operand)) return operand;
+    if (operand.type === 'initializer_list') return this.unsupported(operand.row, 'co_await の前の {...}');
+    const name = this.hiddenName('operand');
+    pieces.push(this.retainingPiece(`auto&& ${name} = ${HIDDEN_PREFIX}value;`, { value: operand }));
+    return this.forwarded(name, operand.row);
+  }
+
+  protected override convertArguments(resolved: Resolved, args: Expr[]): Expr[] {
+    const bound = args.map((arg, index) => {
+      const original = this.capturedOperands.get(arg);
+      const bindsReference = resolved.fn.params[index]?.type.kind === 'reference';
+      return original && bindsReference && !original.isBitField ? original : arg;
+    });
+    return super.convertArguments(resolved, bound);
+  }
+
+  override copyObject(object: Expr, cls: ClassInfo, isCopyInitialization = false): Expr {
+    if (this.objectsReadAfterResuming.has(object))
+      return this.unsupported(object.row, 'co_await の前のオペランドで、クラスのオブジェクトをコピーすること');
+    return super.copyObject(object, cls, isCopyInitialization);
+  }
+
+  override callConversion(expr: Expr, fn: FunctionInfo): Expr {
+    if (this.objectsReadAfterResuming.has(expr))
+      return this.unsupported(expr.row, 'co_await の前のオペランドで、クラスのオブジェクトを変換関数で変換すること');
+    return super.callConversion(expr, fn);
   }
 
   /** Whether an expression gives a scalar value that is no constant, which resuming the coroutine may change. */

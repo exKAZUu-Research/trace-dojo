@@ -39,6 +39,15 @@ struct Point {
 };
 Point pt{1};
 int byPointRef(const Point& p, int b) { return p.x * 10 + b; }
+int operator+(const Point& p, int b) { return p.x * 10 + b; }
+struct Pair {
+  int a, b;
+  Pair(int a, int b) : a(a), b(b) {}
+};
+struct RefPair {
+  int a, b;
+  RefPair(const int& a, int b) : a(a), b(b) {}
+};
 
 // An operand evaluated before a co_await is read before the coroutine suspends, unless a reference binds to it.
 Task co() {
@@ -58,11 +67,18 @@ Task co() {
   std::cout << static_cast<double>(co_await Aw{5}) / 2 << " " << (double)(co_await Aw{3}) / 4 << "\n";
   std::cout << -g + co_await Aw{1} << " " << !g + co_await Aw{2} << " " << byValue(-g, co_await Aw{3}) << "\n";
   std::cout << byPointRef(pt, co_await Aw{5}) << "\n";
+  std::cout << pt + co_await Aw{6} << "\n";
+  Pair p(g, co_await Aw{7});
+  RefPair r(g, co_await Aw{8});
+  Pair q = Pair(g, co_await Aw{9});
+  Pair* n = new Pair(g, co_await Aw{1});
+  std::cout << p.a << " " << r.a << " " << q.a << " " << n->a << "\n";
+  delete n;
 }
 
 int main() {
   Task t = co();
-  for (int i = 0; i < 15; i++) {
+  for (int i = 0; i < 20; i++) {
     g += 100;
     pt.x += 100;
     idx = (idx + 1) % 3;

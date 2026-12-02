@@ -3042,7 +3042,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   /** The type a call's function names, when the call is a functional cast `T(...)` rather than a function call. */
-  private callTypeTarget(node: Syntax): Type | undefined {
+  protected callTypeTarget(node: Syntax): Type | undefined {
     if (node.type === 'primitive_type' || node.type === 'sized_type_specifier' || node.type === 'template_type') {
       return this.resolveTypeSpecifier(node);
     }
