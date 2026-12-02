@@ -332,8 +332,6 @@ export class ClassInfo {
   hasDefaultedCopyAssignment = false;
   /** Whether the class declares its move constructor `= default`, which moves the bases and members one by one. */
   hasDefaultedMoveConstructor = false;
-  /** The copy and move constructors the class declares `= default`, which `constructors` leaves out. */
-  readonly defaultedCopyConstructors: FunctionInfo[] = [];
   /** Whether the class declares its move assignment `= default`, which moves the bases and members one by one. */
   hasDefaultedMoveAssignment = false;
   /** Whether the implicit copy assignment is deleted, as for a class with a const or reference member. */

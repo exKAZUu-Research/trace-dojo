@@ -3432,7 +3432,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
    */
   copiesImplicitly(cls: ClassInfo, source: Expr): boolean {
     if (cls.constructors.every((ctor) => ctor.native !== undefined || !isCopyConstructor(ctor, cls))) return true;
-    return this.selectsDefaultedCopy(cls, source);
+    return isMovable(source) ? cls.hasDefaultedMoveConstructor : cls.hasDefaultedCopyConstructor;
   }
 
   private newExpression(node: Syntax): Expr {

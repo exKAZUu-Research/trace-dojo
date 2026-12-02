@@ -753,6 +753,7 @@ export class Compiler extends CoroutineCompiler {
       this.completeVirtualBases(cls);
       const repeated = repeatedBase(cls);
       if (repeated) this.unsupported(node.row, `基底クラス ${repeated.name} を複数の経路で継承するクラス`);
+      this.rejectSpecialMemberVariants(cls, node.row);
       this.completeClass(cls, isFinalClass);
       this.defineDefaultedComparisons(cls);
       for (const fn of cls.constructors) this.bindDefaultArguments(fn);
@@ -909,6 +910,28 @@ export class Compiler extends CoroutineCompiler {
     cls.baseAccess = first.access;
     cls.fields = [...base.fields, ...cls.fields];
     for (const [index, field] of cls.fields.entries()) if (field.owner === cls) field.index = index;
+  }
+
+  /**
+   * Reports a class declaring more than one copy constructor, move constructor, copy assignment or move assignment
+   * (`T(T&)` beside `T(const T&)`, or a written one beside one declared `= default`), whose choice is left out.
+   */
+  private rejectSpecialMemberVariants(cls: ClassInfo, row: number): void {
+    const constructors = cls.constructors.filter((fn) => !fn.native && isCopyConstructor(fn, cls));
+    const assignments = (cls.methods.get('operator=') ?? []).filter(
+      (fn) => !fn.isDefaulted && fn.params.length === 1 && isCopyConstructor(fn, cls)
+    );
+    const counts: [string, number][] = [
+      [
+        'コピーコンストラクタ',
+        constructors.filter((fn) => !isMove(fn)).length + Number(cls.hasDefaultedCopyConstructor),
+      ],
+      ['ムーブコンストラクタ', constructors.filter(isMove).length + Number(cls.hasDefaultedMoveConstructor)],
+      ['コピー代入演算子', assignments.filter((fn) => !isMove(fn)).length + Number(cls.hasDefaultedCopyAssignment)],
+      ['ムーブ代入演算子', assignments.filter(isMove).length + Number(cls.hasDefaultedMoveAssignment)],
+    ];
+    for (const [member, count] of counts)
+      if (count > 1) this.unsupported(row, `複数の${member}（= default のものを含む）を宣言するクラス`);
   }
 
   /**
@@ -1255,7 +1278,6 @@ export class Compiler extends CoroutineCompiler {
       // A defaulted copy or move operation behaves as the implicit one, which the class keeps.
       if ((isConstructor && fn.params.length > 0) || rawName === 'operator=') {
         const [param] = fn.params;
-        if (isConstructor) cls.defaultedCopyConstructors.push(fn);
         if (param?.type.kind === 'reference' && param.type.isRvalue) {
           if (isConstructor) cls.hasDefaultedMoveConstructor = true;
           else cls.hasDefaultedMoveAssignment = true;
@@ -5651,4 +5673,10 @@ function definesMemberOf(
 /** Whether a pack expansion's pattern is a pack's bare name (`Ts`), the only pattern a base clause or using takes. */
 function isBarePackName(pattern: Syntax): boolean {
   return ['type_identifier', 'namespace_identifier', 'identifier'].includes(pattern.type);
+}
+
+/** Whether a copy or move operation takes its source by rvalue reference, which makes it the move one. */
+function isMove(fn: FunctionInfo): boolean {
+  const type = fn.params[0]?.type;
+  return type?.kind === 'reference' && type.isRvalue === true;
 }

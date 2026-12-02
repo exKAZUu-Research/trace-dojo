@@ -591,6 +591,16 @@ test.each([
   });
 });
 
+test.each([['struct S { S() {} S(S&) {} S(const S&) {} };'], ['struct S { S() {} S(S&) {} S(const S&) = default; };']])(
+  'rejects a class declaring more than one copy constructor: %s',
+  (declarations) => {
+    expect(executeProgram('cpp', `${declarations}\nint main() { S s; return 0; }`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません') }],
+    });
+  }
+);
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

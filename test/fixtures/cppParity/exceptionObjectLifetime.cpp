@@ -17,7 +17,6 @@ void fail() { throw E(1); }
 
 struct Choice {
   Choice() {}
-  Choice(Choice&) { std::cout << "L"; }
   Choice(const Choice&) { std::cout << "C"; }
 };
 struct MutableOnly {
