@@ -154,6 +154,38 @@ test('runs Kotlin sequence predicates and extrema selectors while pulling elemen
   });
 });
 
+test('compares Kotlin sequence extrema before pulling the next element', () => {
+  const source = `class Rank(val n: Int) : Comparable<Rank> {
+    override fun compareTo(other: Rank): Int { println("compare"); return n.compareTo(other.n) }
+}
+fun main() {
+    println(sequenceOf(1, 2, 3).onEach { println(it) }.map { Rank(it) }.max().n)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n2\ncompare\n3\ncompare\n3\n',
+  });
+});
+
+test('uses Kotlin numeric sequence aggregation overloads and floating-point extrema', () => {
+  const source = `fun main() {
+    val shorts: Int = sequenceOf(1.toShort(), 2.toShort()).sum()
+    val bytes: Int = sequenceOf(1.toByte(), 2.toByte()).sum()
+    println(sequenceOf(1L, 2L).average())
+    println(sequenceOf(1f, 2f).average())
+    println(sequenceOf(1f, 2f).sum())
+    println(shorts + bytes)
+    println(sequenceOf(1.0, Double.NaN, 0.0).min())
+    println(sequenceOf(1f, Float.NaN, 0f).minOrNull())
+    println(1.0 / sequenceOf(0.0, -0.0).min())
+    println(emptySequence<Double>().maxOrNull())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '1.5\n1.5\n3.0\n6\nNaN\nNaN\n-Infinity\nnull\n',
+  });
+});
+
 test('keeps Kotlin sequence availability checks from pulling retained elements', () => {
   const source = `fun main() {
     val base = sequenceOf(1, 2, 3).onEach { print("read $it ") }

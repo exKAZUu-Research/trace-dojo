@@ -602,32 +602,7 @@ inline fun <S, T : S> Sequence<T>.reduce(operation: (acc: S, T) -> S): S {
     return accumulator
 }
 
-@JvmName("sumOfInt")
-fun Sequence<Int>.sum(): Int {
-    var sum = 0
-    for (element in this) sum += element
-    return sum
-}
-
-@JvmName("sumOfLong")
-fun Sequence<Long>.sum(): Long {
-    var sum = 0L
-    for (element in this) sum += element
-    return sum
-}
-
-@JvmName("sumOfDouble")
-fun Sequence<Double>.sum(): Double {
-    var sum = 0.0
-    for (element in this) sum += element
-    return sum
-}
-
-@JvmName("averageOfInt")
-fun Sequence<Int>.average(): Double = toList().average()
-
-@JvmName("averageOfDouble")
-fun Sequence<Double>.average(): Double = toList().average()
+${sequenceNumericAggregates()}
 
 @JvmName("sumOfInt")
 @OverloadResolutionByLambdaReturnType inline fun <T> Sequence<T>.sumOf(selector: (T) -> Int): Int {
@@ -650,13 +625,15 @@ fun Sequence<Double>.average(): Double = toList().average()
     return sum
 }
 
-fun <T : Comparable<T>> Sequence<T>.max(): T = toList().max()
+fun <T : Comparable<T>> Sequence<T>.max(): T = asIterable().max()
 
-fun <T : Comparable<T>> Sequence<T>.min(): T = toList().min()
+fun <T : Comparable<T>> Sequence<T>.min(): T = asIterable().min()
 
-fun <T : Comparable<T>> Sequence<T>.maxOrNull(): T? = toList().maxOrNull()
+fun <T : Comparable<T>> Sequence<T>.maxOrNull(): T? = asIterable().maxOrNull()
 
-fun <T : Comparable<T>> Sequence<T>.minOrNull(): T? = toList().minOrNull()
+fun <T : Comparable<T>> Sequence<T>.minOrNull(): T? = asIterable().minOrNull()
+
+${floatingSequenceExtrema()}
 
 inline fun <T, R : Comparable<R>> Sequence<T>.maxBy(selector: (T) -> R): T = asIterable().maxBy(selector)
 
@@ -716,3 +693,59 @@ private fun CharSequence.splitRanges(limit: Int, findDelimiter: (Int) -> Pair<In
     return ranges.map { substring(it) }
 }
 `;
+
+function sequenceNumericAggregates(): string {
+  const sums = [
+    { input: 'Byte', result: 'Int', zero: '0' },
+    { input: 'Short', result: 'Int', zero: '0' },
+    { input: 'Int', result: 'Int', zero: '0' },
+    { input: 'Long', result: 'Long', zero: '0L' },
+    { input: 'Float', result: 'Float', zero: '0.0f' },
+    { input: 'Double', result: 'Double', zero: '0.0' },
+  ];
+  return sums
+    .map(
+      ({ input, result, zero }) => kotlin`
+@JvmName("sumOf${input}")
+fun Sequence<${input}>.sum(): ${result} {
+    var sum = ${zero}
+    for (element in this) sum += element
+    return sum
+}
+
+@JvmName("averageOf${input}")
+fun Sequence<${input}>.average(): Double {
+    var sum = 0.0
+    var count = 0
+    for (element in this) {
+        sum += element.toDouble()
+        count++
+    }
+    return sum / count
+}
+`
+    )
+    .join('\n');
+}
+
+function floatingSequenceExtrema(): string {
+  return ['Float', 'Double']
+    .flatMap((type) =>
+      ['min', 'max'].map(
+        (name) => kotlin`
+@JvmName("${name}Of${type}")
+fun Sequence<${type}>.${name}(): ${type} = ${name}OrNull() ?: throw NoSuchElementException()
+
+@JvmName("${name}Of${type}OrNull")
+fun Sequence<${type}>.${name}OrNull(): ${type}? {
+    val source = iterator()
+    if (!source.hasNext()) return null
+    var best = source.next()
+    while (source.hasNext()) best = kotlin.math.${name}(best, source.next())
+    return best
+}
+`
+      )
+    )
+    .join('\n');
+}
