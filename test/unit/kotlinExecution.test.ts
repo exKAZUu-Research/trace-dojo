@@ -8103,6 +8103,39 @@ fun main() { println(P.X.d()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'init 1\nx1\n' });
 });
 
+test.each([
+  ['fun read() = 1', 'read()'],
+  ['class Local { fun read() = 1 }', 'Local().read()'],
+])('releases turtles unrelated to a captured Kotlin local declaration %s', (declaration, call) => {
+  const source = `fun make(): () -> Int {
+    val forgotten = Turtle(0, 1)
+    ${declaration}
+    return { ${call} }
+}
+fun main() {
+    val read = make()
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    println(read())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\n1\n' });
+});
+
+test('retains turtles actually captured by a Kotlin local declaration', () => {
+  const source = `fun make(): () -> Turtle {
+    val saved = Turtle(0, 1)
+    fun read() = saved
+    return { read() }
+}
+fun main() {
+    val read = make()
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    println(read() === read())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
+});
+
 test('keeps what local functions and classes captured in lambdas that outlive the block declaring them', () => {
   const source = `fun main() {
     val xs = mutableListOf<() -> Int>()

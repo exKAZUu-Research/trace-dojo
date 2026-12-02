@@ -44,9 +44,10 @@ export interface FunctionInfo {
 }
 
 /** What running the declaration of a local function or class makes: what its code captures, and the frame running it. */
-export interface LocalEnv {
-  captured: unknown[];
-  declaring: Frame;
+export class LocalEnv {
+  captured: unknown[] = [];
+
+  constructor(readonly declaring: Frame) {}
 }
 
 /**
@@ -336,6 +337,8 @@ export class Runtime implements TracedRuntime<Frame> {
         enqueueObjectReferences(stack, item);
       } else if (item instanceof Cell) {
         stack.push(item.value);
+      } else if (item instanceof LocalEnv) {
+        enqueueObjects(stack, item.captured);
       } else if (Array.isArray(item)) {
         enqueueObjects(stack, item);
       } else if (!(item instanceof Boxed)) {

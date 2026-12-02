@@ -20,7 +20,7 @@ import { returnRepr, runtimeClassOf } from './dispatch';
 import { lambdaValue } from './lambdaValue';
 import { classReference } from './natives/reflection';
 import { mentionsReified, runtimeType } from './reified';
-import { type Frame, type LocalEnv, localEnvOf, MISSING, type Suspension } from './runtime';
+import { type Frame, LocalEnv, localEnvOf, MISSING, type Suspension } from './runtime';
 import type { Exec } from './statementCompiler';
 import {
   type ClassSymbol,
@@ -1040,7 +1040,7 @@ const LOCAL_FORBIDDEN_MODIFIERS = new Set([
  */
 function storeLocalEnv(slot: number, build: (frame: Frame) => unknown[]): Exec {
   return (frame) => {
-    const env: LocalEnv = { captured: [], declaring: frame };
+    const env = new LocalEnv(frame);
     frame.locals[slot] = env as unknown as Value;
     env.captured = build(frame);
   };
