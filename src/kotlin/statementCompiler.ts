@@ -1116,21 +1116,9 @@ export abstract class StatementCompiler extends OperatorCompiler {
       row,
       'for の in'
     );
-    const holderScope = new Scope(loopScope, context);
-    const iteratorVariable = new VariableSymbol('\0iterator', iteratorCall.type, false, 0, -1, row);
-    iteratorVariable.owner = context;
-    iteratorVariable.delegateRead = () => stateHandoff.get().iterator;
-    holderScope.variables.set(iteratorVariable.name, iteratorVariable);
-    this.flow.assigned.add(iteratorVariable);
+    const iterator = { ...iteratorCall, eval: () => stateHandoff.get().iterator };
     const callOnIterator = (name: string): Compiled =>
-      this.compileExpression(holderScope, context, {
-        kind: 'call',
-        row,
-        callee: { kind: 'member', row, receiver: { kind: 'name', row, name: '\0iterator' }, name, isSafe: false },
-        typeArgs: [],
-        args: [],
-        trailingLambda: undefined,
-      });
+      this.compileOperatorCall(loopScope, context, iterator, name, [], row, `for の ${name}`);
     const hasNext = callOnIterator('hasNext');
     const nextCall = callOnIterator('next');
     const iteratorEval = iteratorCall.eval;

@@ -44,6 +44,7 @@ export function forAsWhile(statement: Extract<Statement, { kind: 'for' }>): Stat
     kind: 'call',
     row,
     callee: { kind: 'member', row, receiver, name, isSafe: false },
+    isLoopOperator: true,
     typeArgs: [],
     args: [],
     trailingLambda: undefined,

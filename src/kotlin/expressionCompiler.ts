@@ -1139,6 +1139,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
     delegate?: DelegateContext
   ): Compiled {
     const { callee, row } = expression;
+    if (expression.isLoopOperator && callee.kind === 'member') {
+      const receiver = this.compileExpression(scope, context, callee.receiver);
+      const shown = callee.name === 'iterator' ? 'for の in' : `for の ${callee.name}`;
+      return this.compileOperatorCall(scope, context, receiver, callee.name, [], row, shown);
+    }
     const args: ArgumentSyntax[] = expression.args.map((argument) => ({
       row: argument.row,
       name: argument.name,

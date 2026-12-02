@@ -7494,6 +7494,23 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
 });
 
+test.each(['iterator', 'hasNext', 'next'])('requires operator %s in ordinary and suspending for loops', (missing) => {
+  const types = `class Items { operator fun iterator(): Cursor = Cursor() }
+class Cursor {
+    private var remaining = 1
+    operator fun hasNext(): Boolean = remaining > 0
+    operator fun next(): Int = remaining--
+}`;
+  for (const main of [
+    'fun main() { for (x in Items()) println(x) }',
+    'suspend fun work() {}\nsuspend fun main() { for (x in Items()) { work(); println(x) } }',
+  ]) {
+    expect(executeProgram('kotlin', `${types}\n${main}`)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+    const missingOperator = types.replace(`operator fun ${missing}(`, `fun ${missing}(`);
+    expect(executeProgram('kotlin', `${missingOperator}\n${main}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('captures a bound callable reference before a later argument suspends', () => {
   const source = `class Holder(val n: String) {
     fun get(): String = n
