@@ -6650,6 +6650,27 @@ suspend fun main() { ${body} }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test('reads compound assignment targets before evaluating suspending operands', () => {
+  const source = `class Counter(var value: Int)
+val counter = Counter(1)
+val values = intArrayOf(2)
+
+suspend fun change(): Int {
+    counter.value = 100
+    values[0] = 200
+    return 3
+}
+
+suspend fun main() {
+    counter.value += change()
+    println(counter.value)
+    values[0] = 2
+    values[0] += change()
+    println(values[0])
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n5\n' });
+});
+
 test('rejects reassigning an outer val on a suspending loop back edge', () => {
   const source = `suspend fun readValue() = 42
 suspend fun main() {

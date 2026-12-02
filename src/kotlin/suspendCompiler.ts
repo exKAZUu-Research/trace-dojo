@@ -615,23 +615,22 @@ export abstract class SuspendCompiler extends LocalCompiler {
     } else if (target.kind === 'index') {
       target = { ...target, receiver: held(target.receiver), indices: target.indices.map(held) };
     }
-    const variable = target.kind === 'name' ? this.findVariable(scope, target.name) : undefined;
-    // A `val` keeps its value, so only a `var` can change before the value runs; a `val`'s error then names it.
-    if (variable?.isVar && statement.operator !== '=') {
-      // `x += f()` reads `x` before `f()` runs, as kotlinc's `x = x + f()` and `x.plusAssign(f())` do: the value read
-      // takes the operation, and the variable then gets its result.
-      const read = hiddenName('target');
-      before.push({ ...propertyStatement(row, read, target), isVar: true } as Statement);
-      const operand = held(statement.value);
-      const readName: Expression = { kind: 'name', row, name: read };
-      return this.compileSuspendStatements(scope, context, [
-        ...before,
-        { ...statement, target: readName, value: operand },
-        { kind: 'assignment', row, operator: '=', target, value: readName },
-      ]);
-    }
+    const savedTarget = statement.operator === '=' ? undefined : held(target);
     const value = held(statement.value);
-    return this.compileSuspendStatements(scope, context, [...before, { ...statement, target, value }]);
+    const assignment = { ...statement, target, value };
+    if (!savedTarget) return this.compileSuspendStatements(scope, context, [...before, assignment]);
+    const assignmentScope = new Scope(scope, context);
+    const prepare = this.compileSuspendStatements(assignmentScope, context, before, true);
+    const assign = this.withStep(
+      row,
+      this.compileCompoundAssignment(assignmentScope, context, assignment, savedTarget),
+      false
+    );
+    return function* (frame) {
+      yield* prepare(frame);
+      assign(frame);
+      return UNIT;
+    };
   }
 
   /** Whether a call is `a?.f(x)` whose arguments suspend, which run only when `a` is not null. */

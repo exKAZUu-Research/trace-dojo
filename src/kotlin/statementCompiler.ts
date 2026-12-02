@@ -444,14 +444,24 @@ export abstract class StatementCompiler extends OperatorCompiler {
     return this.withStep(row, this.compileCompoundAssignment(scope, context, statement), false);
   }
 
-  private compileCompoundAssignment(scope: Scope, context: FunctionContext, statement: AssignmentStatement): Exec {
+  protected compileCompoundAssignment(
+    scope: Scope,
+    context: FunctionContext,
+    statement: AssignmentStatement,
+    savedTarget?: Expression
+  ): Exec {
     const { operator, row } = statement;
     const operation = operator.slice(0, -1) as keyof typeof ASSIGN_OPERATORS;
     const assignName = ASSIGN_OPERATORS[operation];
     const mutating = (owner: FunctionContext): Exec =>
-      this.compileMutatingCompoundAssignment(scope, owner, statement, assignName);
+      this.compileMutatingCompoundAssignment(
+        scope,
+        owner,
+        savedTarget ? { ...statement, target: savedTarget } : statement,
+        assignName
+      );
     const storing = (owner: FunctionContext): Exec =>
-      this.compileStoredCompoundAssignment(scope, owner, statement, operation);
+      this.compileStoredCompoundAssignment(scope, owner, statement, operation, savedTarget);
     if (!this.isApplicableAssignment(context, mutating)) return storing(context);
     if (this.isApplicableAssignment(context, storing)) {
       this.error(
@@ -493,17 +503,20 @@ export abstract class StatementCompiler extends OperatorCompiler {
     scope: Scope,
     context: FunctionContext,
     statement: AssignmentStatement,
-    operation: keyof typeof ASSIGN_OPERATORS
+    operation: keyof typeof ASSIGN_OPERATORS,
+    savedTarget: Expression | undefined
   ): Exec {
     const { row, target } = statement;
     const place = this.compilePlace(scope, context, target, row, true);
     const skipped = place.canSkip ? this.flow.copy() : undefined;
     const current = new Handoff<BoundPlace>();
-    const currentHolder: Compiled = {
-      type: place.readType ?? place.type,
-      repr: place.repr,
-      eval: () => current.get().get(),
-    };
+    const currentHolder: Compiled = savedTarget
+      ? this.compileExpression(scope, context, savedTarget)
+      : {
+          type: place.readType ?? place.type,
+          repr: place.repr,
+          eval: () => current.get().get(),
+        };
     const combined = this.compileArithmeticWith(scope, context, operation, currentHolder, statement.value, row);
     const converted = this.expectType(combined, place.type, row);
     const toPlace = convertRepr(converted, reprOf(this.core, place.type), place.repr);
