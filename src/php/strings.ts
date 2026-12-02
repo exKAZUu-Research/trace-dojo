@@ -1,5 +1,5 @@
 // oxlint-disable unicorn/prefer-code-point -- PHP strings hold bytes as code units 0–255, which charCodeAt and fromCharCode read and write as they are.
-import { exactParts } from '../interpreter/floatFormat';
+import { exactDecimal } from '../interpreter/floatFormat';
 
 /** The next string in PHP's alphanumeric increment (`"a"` → `"b"`, `"Az"` → `"Ba"`, `"zz"` → `"aaa"`). */
 // code-gauge-allow functionCognitiveComplexity -- Propagates carry over ASCII character classes and handles a longer result.
@@ -22,19 +22,6 @@ export function incrementString(text: string): string {
     }
     index--;
   }
-}
-
-/** The exact decimal digits of a finite double's magnitude, and the position of the decimal point among them. */
-export function exactDecimal(value: number): { digits: string; point: number } {
-  const { mantissa, exponent } = exactParts(value);
-  if (mantissa === 0n) return { digits: '0', point: 1 };
-  if (exponent >= 0) {
-    const digits = (mantissa << BigInt(exponent)).toString();
-    return { digits, point: digits.length };
-  }
-  const scale = -exponent;
-  const digits = (mantissa * 5n ** BigInt(scale)).toString();
-  return { digits, point: digits.length - scale };
 }
 
 /**
