@@ -17,7 +17,7 @@ import type {
   Statement,
   TestDeclaration,
 } from './ast';
-import { BUILTIN_PARAM_COUNTS } from './builtinParams';
+import { BUILTIN_PARAM_COUNTS, VARIADIC_BUILTIN_MINIMUMS } from './builtinParams';
 import { primitiveType } from './types';
 import { UNAVAILABLE } from './unavailable';
 
@@ -885,6 +885,12 @@ class AstChecker {
     const count = BUILTIN_PARAM_COUNTS.get(name);
     if (count !== undefined && args.length !== count)
       this.error(expression, `${name} の引数の数が合いません（${count} 個が必要ですが、${args.length} 個です）。`);
+    const minimum = VARIADIC_BUILTIN_MINIMUMS.get(name) ?? 0;
+    if (args.length < minimum)
+      this.error(
+        expression,
+        `${name} の引数の数が足りません（${minimum} 個以上が必要ですが、${args.length} 個です）。`
+      );
   }
 
   private checkReachableOperand(operand: Expression, span: Span): void {

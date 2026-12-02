@@ -132,3 +132,10 @@ export const BUILTIN_PARAM_COUNTS: ReadonlyMap<string, number | undefined> = new
   ['@workGroupSize', 1],
   ['@workGroupId', 1],
 ]);
+
+/** The fewest arguments of the builtins that take any number, as the reference compiler's AstGen checks them. */
+export const VARIADIC_BUILTIN_MINIMUMS: ReadonlyMap<string, number> = new Map([
+  ['@min', 2],
+  ['@max', 2],
+  ['@TypeOf', 1],
+]);
