@@ -7188,6 +7188,32 @@ test("runs sequences' indexed filters and overloads chosen by their lambdas' res
   });
 });
 
+test('checks lateinit initialization only where the backing field is accessible', () => {
+  const source = `lateinit var global: String
+open class Config {
+    lateinit var name: String
+    fun ready(): Boolean = ::name.isInitialized
+    class Nested { fun ready(config: Config): Boolean = config::name.isInitialized }
+}
+fun main() {
+    val config = Config()
+    println(listOf(config.ready(), ::global.isInitialized))
+    config.name = "set"
+    println(Config.Nested().ready(config))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[false, false]\ntrue\n' });
+  for (const client of [
+    'fun main() { println(Config()::name.isInitialized) }',
+    'class Other : Config() { fun check() = this::name.isInitialized }\nfun main() {}',
+    'fun main() { with(Config()) { println(::name.isInitialized) } }',
+  ]) {
+    expect(executeProgram('kotlin', source.slice(0, source.indexOf('fun main()')) + client)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: 'ここからは name のバッキングフィールドを参照できません。' }],
+    });
+  }
+});
+
 test("runs initializers with their own locals and objects before a secondary constructor's body", () => {
   const source = `interface R { fun run2(): Int }
 class K {

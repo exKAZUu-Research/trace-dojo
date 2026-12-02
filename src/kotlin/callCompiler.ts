@@ -1294,7 +1294,7 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   /** The classes whose declarations hold the code of a scope, nested classes' outer classes included. */
-  private enclosingClasses(scope: Scope): ClassSymbol[] {
+  protected enclosingClasses(scope: Scope): ClassSymbol[] {
     const classes: ClassSymbol[] = [];
     for (let current: Scope | undefined = scope; current; current = current.parent) {
       for (let cls = current.receiver?.cls ?? current.staticClass; cls; cls = cls.outer) {

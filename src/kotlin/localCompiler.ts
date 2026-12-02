@@ -410,10 +410,15 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     } else if (receiver.kind === 'expression') {
       const compiled = this.compileExpression(scope, context, receiver.expression);
       property = this.findProperty(compiled.type, name, row)?.symbol;
+      if (property) this.requirePropertyReceiver(compiled, property, row);
       receiverEval = coerce(compiled, 'ref');
     }
     if (!property) return this.error(row, `${name} が見つかりません。`);
     if (!property.isLateinit) this.error(row, 'isInitialized は、lateinit のプロパティにだけ使えます。');
+    const accessible = property.owner
+      ? this.enclosingClasses(scope).includes(property.owner)
+      : this.entryOfProperty.get(property)?.file === this.file;
+    if (!accessible) this.error(row, `ここからは ${name} のバッキングフィールドを参照できません。`);
     const symbol = property;
     const readReceiver = receiverEval;
     return {
