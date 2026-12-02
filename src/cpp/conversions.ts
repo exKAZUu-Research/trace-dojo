@@ -336,9 +336,9 @@ function lambdaPointer(
 /**
  * The instance of a generic lambda's call operator whose function type is the pointee's, its `auto` return type
  * deduced, or undefined when none is. The arguments carry the pointee's value categories, so `auto&` and `const auto&`
- * deduce as from a function type ([temp.deduct.funcaddr]); a by-value `auto` against a reference, which a call cannot
- * deduce, takes the pointee's parameter types as its template arguments; a forwarding `auto&&` against an lvalue
- * reference, which only a call deduces, matches nothing.
+ * deduce as from a function type ([temp.deduct.funcaddr]); a forwarding `auto&&` against an lvalue reference, which
+ * only a call deduces, matches nothing; and when every `auto` parameter is a plain by-value `auto`, which a call cannot
+ * deduce as a reference, the pointee's types at those parameters are taken as the template arguments.
  */
 function genericCallInstance(
   host: ConversionHost,
@@ -353,30 +353,38 @@ function genericCallInstance(
     row,
     run: () => {},
   }));
-  const forwarding = forwardingParameters(pattern);
-  if (pointee.params.some((param, index) => param.kind === 'reference' && !param.isRvalue && forwarding[index]))
-    return undefined;
+  const shapes = parameterShapes(pattern);
+  const isForwarded = (param: Type, index: number): boolean =>
+    param.kind === 'reference' && !param.isRvalue && shapes[index] === 'rvalueReference';
+  if (pointee.params.some(isForwarded)) return undefined;
   const matching = (explicit: Type[] | undefined): FunctionInfo | undefined => {
     const instance = pattern.instantiate?.(args, explicit);
     if (!instance) return undefined;
     host.useFunction(instance, row);
     return sameType(functionTypeOf(instance), pointee, false) ? instance : undefined;
   };
-  return (
-    matching(undefined) ??
-    (pointee.params.some((param) => param.kind === 'reference') ? matching([...pointee.params]) : undefined)
-  );
+  const byValue = shapes.every((shape) => shape !== 'otherAuto' && shape !== 'rvalueReference');
+  const explicit = pointee.params.filter((_, index) => shapes[index] === 'plainAuto');
+  return matching(undefined) ?? (byValue && explicit.length > 0 ? matching(explicit) : undefined);
 }
 
 /**
- * Which parameters of a generic lambda's call operator are written `&&`: forwarding references (`auto&&`), since an
- * rvalue reference of a written type never binds the lvalue an lvalue reference pointee gives anyway.
+ * The shape of each parameter of a generic lambda's call operator: a plain by-value `auto`, another form of `auto`,
+ * any parameter written `&&` (a forwarding `auto&&`; an rvalue reference of a written type never binds the lvalue an
+ * lvalue reference pointee gives anyway), or a parameter of a written type.
  */
-function forwardingParameters(pattern: FunctionInfo): boolean[] {
+function parameterShapes(pattern: FunctionInfo): ('plainAuto' | 'otherAuto' | 'rvalueReference' | 'written')[] {
   const list = findNode(pattern.templatePattern?.node ?? pattern.definition, 'parameter_list');
   return (list?.children ?? [])
     .filter((child) => child.isNamed)
-    .map((declaration) => fieldOf(declaration, 'declarator')?.text.startsWith('&&') ?? false);
+    .map((declaration) => {
+      const declarator = fieldOf(declaration, 'declarator');
+      if (declarator?.text.startsWith('&&')) return 'rvalueReference';
+      // A placeholder parameter's type is its invented template parameter (`\0auto0`).
+      if (!fieldOf(declaration, 'type')?.text.startsWith('\0auto')) return 'written';
+      const isPlain = declaration.children.length <= 2 && (!declarator || declarator.type === 'identifier');
+      return isPlain ? 'plainAuto' : 'otherAuto';
+    });
 }
 
 function findNode(node: Syntax | undefined, type: string): Syntax | undefined {

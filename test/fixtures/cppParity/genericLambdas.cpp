@@ -19,6 +19,8 @@ int main() {
   bump(bumped);
   void (*byValue)(int&) = [](auto x) { x++; };
   byValue(bumped);
+  int (*mixed)(int&, const int&) = [](int& a, auto b) { return a + b; };
+  std::cout << mixed(bumped, 2) << " ";
   std::cout << bumped << less(1, 2) << less(3, 2) << "\n";
   auto add = [](auto a, auto b) { return a + b; };
   std::cout << add(1, 2) << " " << add(1.5, 2) << " " << add(std::string("a"), "b") << "\n";
