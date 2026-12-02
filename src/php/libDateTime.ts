@@ -273,7 +273,8 @@ function applyInterval(moment: Moment, interval: PhpObject, sign: 1 | -1): Momen
   return addWall(moment, intervalFields(interval), sign);
 }
 
-const pad2 = (value: number): string => `${value < 0 ? '-' : ''}${String(Math.abs(value)).padStart(2, '0')}`;
+const padSigned = (value: number, width: number): string =>
+  `${value < 0 ? '-' : ''}${String(Math.abs(value)).padStart(width - Number(value < 0), '0')}`;
 
 function formatInterval(object: PhpObject, format: string): string {
   if (intervalState(object).relative)
@@ -281,19 +282,19 @@ function formatInterval(object: PhpObject, format: string): string {
   const fields = intervalFields(object);
   const days = prop(object, 'days');
   const specifiers: Record<string, () => string> = {
-    Y: () => pad2(fields.y),
+    Y: () => padSigned(fields.y, 2),
     y: () => String(fields.y),
-    M: () => pad2(fields.m),
+    M: () => padSigned(fields.m, 2),
     m: () => String(fields.m),
-    D: () => pad2(fields.d),
+    D: () => padSigned(fields.d, 2),
     d: () => String(fields.d),
-    H: () => pad2(fields.h),
+    H: () => padSigned(fields.h, 2),
     h: () => String(fields.h),
-    I: () => pad2(fields.i),
+    I: () => padSigned(fields.i, 2),
     i: () => String(fields.i),
-    S: () => pad2(fields.s),
+    S: () => padSigned(fields.s, 2),
     s: () => String(fields.s),
-    F: () => String(fields.us).padStart(6, '0'),
+    F: () => padSigned(fields.us, 6),
     f: () => String(fields.us),
     a: () => (typeof days === 'bigint' ? String(days) : '(unknown)'),
     R: () => (fields.invert ? '-' : '+'),
