@@ -114,10 +114,10 @@ export class Frame {
   /** The local a `return $var;` moved out, which PHP buffers as a possible root before freeing the other locals. */
   returnedLocal?: Ref;
 
-  // code-gauge-allow functionParameterCount -- A frame takes the parts of a call that stay fixed while it runs.
+  // code-gauge-allow functionParameterCount -- A frame takes the parts of a call.
   constructor(
     readonly fn: Callable | undefined,
-    readonly callRow: number | undefined,
+    public callRow: number | undefined,
     readonly isAtomic: boolean,
     readonly thisObj?: PhpObject,
     /** The class whose code runs, which decides visibility and `self`. */

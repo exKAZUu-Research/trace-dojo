@@ -154,6 +154,7 @@ export class GeneratorState {
     this.status = 'running';
     nativeOwnershipChanged(this.object);
     this.record.row = implicitCallRow();
+    this.frame.callRow = this.record.row;
     let result: ReturnType<typeof runBlocks>;
     try {
       result = runInFrame(this.frame, this.record, () => runBlocks(this.exec, resumption));
