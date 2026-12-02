@@ -2048,3 +2048,18 @@ int main() { S s; double&& d = ${source}; }`;
     diagnostics: [{ row: 1, message: expect.stringContaining('S を double && には変換できません') }],
   });
 });
+
+test.each([
+  'template <> void f<int>(int x, int y, int z) {}',
+  'template <> void f<int>(double x) {}',
+  'template <> void f(int* x, int y) {}',
+])('rejects an explicit specialization that matches no overload: %s', (specialization) => {
+  const program = `template <class T> void f(T x) {}
+template <class T> void f(T x, T y) {}
+${specialization}
+int main() { f(1); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('明示的特殊化に合う関数テンプレート f がありません') }],
+  });
+});

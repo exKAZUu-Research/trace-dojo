@@ -759,10 +759,6 @@ function specializeNamespaceTemplate(
   specializeFunctionTemplate(compiler, patterns, `${ns.qualifiedName}::${name}`, name, node, nameNode);
 }
 
-/**
- * Adds an explicit specialization to the overload whose parameters it specializes, or to the first overload when
- * none of them deduces its arguments.
- */
 function specializeFunctionTemplate(
   compiler: Compiler,
   patterns: readonly FunctionTemplateInfo[],
@@ -778,8 +774,8 @@ function specializeFunctionTemplate(
   const isEmptyList = explicit !== undefined && !explicit.children.some((child) => child.isNamed);
   if (!isEmptyList && patterns.every(takesTypePack))
     return compiler.unsupported(node.row, `可変長の関数テンプレート ${name} の明示的特殊化`);
-  const pattern =
-    patterns.find((candidate) => specializationKey(compiler, candidate, node) !== undefined) ?? patterns[0];
+  const pattern = patterns.find((candidate) => specializationKey(compiler, candidate, node) !== undefined);
+  if (!pattern) return compiler.error(node.row, `明示的特殊化に合う関数テンプレート ${qualifiedName} がありません。`);
   pattern.specializations.push(node);
 }
 
