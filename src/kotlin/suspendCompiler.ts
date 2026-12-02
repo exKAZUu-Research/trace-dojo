@@ -19,6 +19,7 @@ import {
   KotlinThrow,
   LoopSignal,
   MISSING,
+  ProgramExit,
   ReturnSignal,
   SuspendCall,
   type Suspension,
@@ -1119,18 +1120,22 @@ export abstract class SuspendCompiler extends LocalCompiler {
     return {
       *gen(frame) {
         let pending: Value;
+        let exits = false;
         try {
           pending = yield* execute(frame);
           return pending;
         } catch (error) {
+          exits = error instanceof ProgramExit;
           if (error instanceof ReturnSignal || error instanceof KotlinThrow) pending = error.value;
           throw error;
         } finally {
-          frame.temporaries.push(pending);
-          try {
-            yield* final(frame);
-          } finally {
-            frame.temporaries.pop();
+          if (!exits) {
+            frame.temporaries.push(pending);
+            try {
+              yield* final(frame);
+            } finally {
+              frame.temporaries.pop();
+            }
           }
         }
       },

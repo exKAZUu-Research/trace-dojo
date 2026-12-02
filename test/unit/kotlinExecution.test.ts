@@ -8495,6 +8495,28 @@ fun main() {
   });
 });
 
+test.each(['', 'suspend '])('ends a Kotlin run immediately from a %smain function', (modifier) => {
+  const source = `import java.io.File
+import kotlin.system.exitProcess
+${modifier}fun beforeExit() { println("before") }
+${modifier}fun main() {
+    try {
+        beforeExit()
+        File("scratch-file").bufferedWriter().use {
+            it.write("abc")
+            exitProcess(0)
+        }
+    } finally {
+        println("finally")
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'before\n',
+    finalFiles: { 'scratch-file': '' },
+  });
+});
+
 test('prints nullable Kotlin character arrays through the PrintWriter array overloads', () => {
   const source = `import java.io.File
 fun sample(): CharArray? = charArrayOf('x', 'y')

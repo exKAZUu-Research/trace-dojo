@@ -1,5 +1,5 @@
 import type { Eval } from './compilerBase';
-import { type Frame, KotlinThrow, ReturnSignal, UNASSIGNED } from './runtime';
+import { type Frame, KotlinThrow, ProgramExit, ReturnSignal, UNASSIGNED } from './runtime';
 import { type KObject, UNIT, type Value } from './values';
 
 interface CatchClause {
@@ -23,14 +23,16 @@ export function tryEval(body: Eval, catches: CatchClause[], finallyEval: Eval | 
   if (!finallyEval) return execute;
   return (frame) => {
     let pending: Value;
+    let exits = false;
     try {
       pending = execute(frame);
       return pending;
     } catch (error) {
+      exits = error instanceof ProgramExit;
       if (error instanceof ReturnSignal || error instanceof KotlinThrow) pending = error.value;
       throw error;
     } finally {
-      frame.runtime.withNativeRoots([pending], () => finallyEval(frame));
+      if (!exits) frame.runtime.withNativeRoots([pending], () => finallyEval(frame));
     }
   };
 }
