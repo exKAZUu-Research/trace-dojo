@@ -83,12 +83,31 @@ test('compares Kotlin generic overload signatures independently of type paramete
   const result = executeProgram('kotlin', source);
   expect(result, JSON.stringify(result)).toMatchObject({ kind: 'executed', stdout: 'number\ntext\n' });
   for (const declarations of [
-    'fun <T> choose(value: T) = 1; fun <R> choose(value: R) = 2',
-    'fun <T> T?.choose() = 1; fun <R> R?.choose() = 2',
-    'fun <T : Number> choose(value: List<T>) = 1; fun <R : Number> choose(value: List<R>) = 2',
+    'fun <T> choose(value: T) = 1\nfun <R> choose(value: R) = 2',
+    'fun <T> T?.choose() = 1\nfun <R> R?.choose() = 2',
+    'fun <T : Number> choose(value: List<T>) = 1\nfun <R : Number> choose(value: List<R>) = 2',
   ]) {
-    expect(executeProgram('kotlin', `fun main() { ${declarations} }`)).toMatchObject({ kind: 'compileError' });
+    expect(executeProgram('kotlin', `fun main() {\n${declarations}\n}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: '同じ引数の型の関数 choose が2回宣言されています。' }],
+    });
   }
+});
+
+test('keeps declared generic bounds when comparing applicable Kotlin overloads', () => {
+  const source = `fun <T : Number> select(x: T) = "number"
+fun select(x: Any?) = "any"
+fun <T : Comparable<T>> describe(x: T) = "comparable"
+fun <T> describe(x: T) = "generic"
+fun main() {
+    val number = 1
+    println(listOf(select(number), select("x"), select(null)))
+    println(listOf(describe(number), describe("x"), describe(Any())))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[number, any, any]\n[comparable, comparable, generic]\n',
+  });
 });
 
 test('retains the type arguments of Kotlin inner classes and their outer instances', () => {

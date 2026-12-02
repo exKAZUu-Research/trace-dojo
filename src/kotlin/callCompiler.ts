@@ -931,13 +931,13 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   private inferenceCanApply({ candidate, variables, substitution }: Attempt): boolean {
-    const aliasSubstitution = candidate.typeAlias && new Map(substitution);
     if (variables.length === 0)
       return (
         this.inferredTypeParameters(candidate).every((param) =>
           this.fitsClosedBounds(param, substitution.get(param) as KType, substitution)
         ) && !this.unsatisfiedAliasBound(candidate, substitution)
       );
+    const inferred = new Map(substitution);
     for (const variable of variables) {
       const copy: InferenceVariable = {
         ...variable,
@@ -947,10 +947,12 @@ export abstract class CallCompiler extends CompilerCore {
       };
       fixVariable(copy);
       if (!fitsInferenceBounds(copy)) return false;
-      if (copy.fixed && !this.fitsClosedBounds(copy.param, copy.fixed, substitution)) return false;
-      if (copy.fixed) aliasSubstitution?.set(copy.param, copy.fixed);
+      if (copy.fixed) inferred.set(copy.param, copy.fixed);
     }
-    return !aliasSubstitution || !this.unsatisfiedAliasBound(candidate, aliasSubstitution);
+    return (
+      variables.every(({ param }) => this.fitsClosedBounds(param, inferred.get(param) as KType, inferred)) &&
+      !this.unsatisfiedAliasBound(candidate, inferred)
+    );
   }
 
   private unsatisfiedAliasBound(
@@ -968,6 +970,7 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   private fitsClosedBounds(param: TypeParameterSymbol, type: KType, substitution: Substitution): boolean {
+    if (hasOpenVariables(type)) return true;
     return param.bounds.every((declared) => {
       const bound = substitute(declared, substitution);
       return hasOpenVariables(bound) || isSubtype(type, bound);
@@ -1183,7 +1186,7 @@ export abstract class CallCompiler extends CompilerCore {
     args: ArgumentSyntax[]
   ): boolean {
     const aSubstitution = a.candidate.substitution;
-    const bSubstitution = this.freshSubstitution(b);
+    const { substitution: bSubstitution, variables } = this.freshSubstitution(b);
     for (const [index, compiled] of compiledArgs.entries()) {
       const aType = parameterTypeOf(a, index);
       const bType = parameterTypeOf(b, index);
@@ -1209,13 +1212,18 @@ export abstract class CallCompiler extends CompilerCore {
     }
     const aReceiver = a.candidate.symbol.extensionReceiver;
     const bReceiver = b.candidate.symbol.extensionReceiver;
-    return (
-      !aReceiver || !bReceiver || isSubtype(substitute(aReceiver, aSubstitution), substitute(bReceiver, bSubstitution))
-    );
+    if (
+      aReceiver &&
+      bReceiver &&
+      !isSubtype(substitute(aReceiver, aSubstitution), substitute(bReceiver, bSubstitution))
+    )
+      return false;
+    return this.specificityBoundsHold(variables);
   }
 
-  private freshSubstitution(attempt: Attempt): Substitution {
+  private freshSubstitution(attempt: Attempt): { substitution: Substitution; variables: InferenceVariable[] } {
     const substitution = new Map(attempt.candidate.substitution);
+    const variables: InferenceVariable[] = [];
     for (const param of this.inferredTypeParameters(attempt.candidate)) {
       const variable: InferenceVariable = {
         param,
@@ -1223,10 +1231,25 @@ export abstract class CallCompiler extends CompilerCore {
         upper: [],
         fixed: undefined,
       };
+      variables.push(variable);
       substitution.set(param, { kind: 'variable', variable, nullable: false });
     }
     this.applyAliasParameters(attempt.candidate, substitution);
-    return substitution;
+    for (const variable of variables)
+      variable.upper.push(...variable.param.bounds.map((bound) => substitute(bound, substitution)));
+    return { substitution, variables };
+  }
+
+  private specificityBoundsHold(variables: InferenceVariable[]): boolean {
+    const pending = new Set(variables);
+    while (pending.size > 0) {
+      const next = [...pending].find(({ lower }) => lower.some((bound) => !hasOpenVariables(bound)));
+      if (!next) break;
+      pending.delete(next);
+      fixVariable(next);
+      if (!checkVariableBounds(next)) return false;
+    }
+    return variables.every(checkVariableBounds);
   }
 
   /** Overloads that differ only in a lambda's result, such as `sumOf`, are chosen by the type the lambda returns. */
