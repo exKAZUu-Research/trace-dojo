@@ -37,6 +37,7 @@ export type InlineParameterUse = 'invoke' | 'argument';
 export interface ReferenceArgumentBinding {
   key: string;
   direct: boolean;
+  types: KType[];
 }
 
 export interface Compiled {

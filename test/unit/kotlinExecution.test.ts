@@ -9885,6 +9885,26 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'array 2\ngeneric 2\n' });
 });
 
+test('resolves Kotlin reflective references with projected or inferred input types', () => {
+  const source = `import kotlin.reflect.KFunction1
+fun overloaded(n: Int) = n + 1
+fun overloaded(n: Int, m: Int) = n + m
+fun byResult(n: Int) = n + 1
+fun byResult(n: String) = n + "!"
+fun <T, R> runWith(f: KFunction1<T, R>, x: T): R = f(x)
+fun main() {
+    val star: KFunction1<*, Int> = ::overloaded
+    val intReference: KFunction1<Int, Int> = ::overloaded
+    val returned: KFunction1<*, Int> = ::byResult
+    val expected: KFunction1<Int, Int> = ::byResult
+    println(star == intReference)
+    println(returned == expected)
+    println(runWith(::byResult, 3))
+    println(runWith(::byResult, "str"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n4\nstr!\n' });
+});
+
 test('preserves Kotlin reference argument bindings alongside default and suspend adaptations', () => {
   const source = `fun count(vararg values: Any, extra: Int = 0): Int = values.size + extra
 fun writes(vararg values: Any): Int { println(values.size); return 1 }

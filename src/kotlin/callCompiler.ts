@@ -590,7 +590,15 @@ export abstract class CallCompiler extends CompilerCore {
       const attempt = this.startAttempt(candidate, binding, false, explicitTypeArgs);
       if (!attempt) continue;
       this.constrainByKnownExpected(attempt, expected, row);
-      if (this.isApplicable(attempt, binding, compiled, receiver)) {
+      if (!this.isApplicable(attempt, binding, compiled, receiver)) continue;
+      if (
+        expected &&
+        !hasOpenVariables(expected) &&
+        !isNonNullClass(expected, this.core.unit) &&
+        !isSubtype(this.callResultType(attempt, row), expected)
+      )
+        continue;
+      if (this.inferenceCanApply(attempt)) {
         attempt.referenceArguments = binding;
         return attempt;
       }
@@ -1173,11 +1181,26 @@ export abstract class CallCompiler extends CompilerCore {
     elementType: KType,
     attempt: Attempt
   ): { reference: Compiled; sam: ReturnType<CallCompiler['samOf']>; fits: boolean } {
+    const reflective = this.reflectiveFunctionSignature(elementType);
+    if (reflective) {
+      const inputs = reflective.args
+        .slice(0, -1)
+        .flatMap((projection) => (projection.variance === 'star' ? [] : [projection.type]));
+      const result = reflective.args.at(-1);
+      this.fixCallableInputs(inputs, result?.variance === 'star' ? undefined : result?.type, attempt);
+    }
     const sam = this.samOf(elementType);
     const lambdaType = this.lambdaTypeFor(sam ? sam.functionType : elementType, attempt);
     const reference = this.compileExpression(scope, context, value, lambdaType ?? elementType);
     const fits = this.acceptsArgument(reference, sam ? (lambdaType ?? sam.functionType) : elementType);
     return { reference, sam, fits };
+  }
+
+  protected reflectiveFunctionSignature(type: KType | undefined): ClassType | undefined {
+    const actual = type && resolved(type);
+    if (actual?.kind !== 'class' || !actual.cls.isLibrary) return undefined;
+    const arity = actual.cls.typeParameters.length - 1;
+    return this.findQualifiedClass(['kotlin', 'reflect', `KFunction${arity}`]) === actual.cls ? actual : undefined;
   }
 
   /** Whether a callable reference may stand for a value of the type, which its expected function type then selects. */
@@ -1619,6 +1642,7 @@ export abstract class CallCompiler extends CompilerCore {
     const typeArguments = new Map<TypeParameterSymbol, KType>();
     for (const param of this.inferredTypeParameters(candidate))
       typeArguments.set(param, resolved(substitution.get(param) as KType));
+    const argumentTypes = evaluations.map((argument) => argument.expectedType);
     return {
       symbol,
       candidate,
@@ -1633,8 +1657,8 @@ export abstract class CallCompiler extends CompilerCore {
         (param, index) => param.hasDefault && attempt.mapping[index].length === 0
       ),
       compiledArgs,
-      argumentTypes: evaluations.map((argument) => argument.expectedType),
-      referenceArguments: attempt.referenceArguments && referenceBindingOf(attempt, args),
+      argumentTypes,
+      referenceArguments: attempt.referenceArguments && referenceBindingOf(attempt, args, argumentTypes),
       firstParameterArg: compiledArgs[attempt.mapping[0]?.[0] ?? -1],
       receiverRepr: receiverRepr(symbol),
       typeArguments,
@@ -1819,19 +1843,23 @@ export abstract class CallCompiler extends CompilerCore {
   protected abstract arrayElementType(type: KType): KType | undefined;
 
   /** The function type a lambda argument is checked against, fixing the variables its parameters need. */
-  private lambdaTypeFor(type: KType, { variables, substitution }: Attempt): FunctionType | undefined {
+  private lambdaTypeFor(type: KType, attempt: Attempt): FunctionType | undefined {
     const actual = determinedType(resolved(type));
     if (actual?.kind !== 'function') return undefined;
     const inputs = actual.receiver ? [actual.receiver, ...actual.params] : actual.params;
+    this.fixCallableInputs(inputs, actual.returnType, attempt);
+    return resolved(actual) as FunctionType;
+  }
+
+  private fixCallableInputs(inputs: KType[], result: KType | undefined, { variables, substitution }: Attempt): void {
     for (const variable of variables) {
       if (variable.fixed) continue;
       const refersTo = (candidate: InferenceVariable): boolean => candidate === variable;
       const isInput = inputs.some((input) => mentionsVariable(input, refersTo));
-      if (isInput || mentionsVariable(actual.returnType, refersTo))
+      if (isInput || (result && mentionsVariable(result, refersTo)))
         constrainThroughBounds(variable, variables, substitution);
       if (isInput) fixVariable(variable);
     }
-    return resolved(actual) as FunctionType;
   }
 
   private reportUnmappable(
@@ -2036,7 +2064,11 @@ function parameterTypeOf(attempt: Attempt, argIndex: number): KType | undefined 
   return attempt.candidate.symbol.params[paramIndex]?.type;
 }
 
-function referenceBindingOf({ candidate, mapping }: Attempt, args: ArgumentSyntax[]): ReferenceArgumentBinding {
+function referenceBindingOf(
+  { candidate, mapping }: Attempt,
+  args: ArgumentSyntax[],
+  types: KType[]
+): ReferenceArgumentBinding {
   return {
     direct: mapping.every(
       (indexes, paramIndex) =>
@@ -2045,6 +2077,7 @@ function referenceBindingOf({ candidate, mapping }: Attempt, args: ArgumentSynta
     key: mapping
       .map((indexes) => indexes.map((index) => `${args[index].isSpread ? '*' : ''}${index}`).join(','))
       .join('/'),
+    types,
   };
 }
 

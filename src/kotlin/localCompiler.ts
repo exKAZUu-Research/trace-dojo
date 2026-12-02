@@ -77,8 +77,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (name === 'class') return this.compileClassReference(scope, context, expression);
     const referenceScope = new Scope(scope, context);
     const target = this.referenceTarget(referenceScope, context, expression);
-    const reflective = this.isReflectiveSignature(expected);
-    const expectedFunction = this.expectedFunctionType(expected, reflective);
+    const reflective = this.reflectiveFunctionSignature(expected);
+    const expectedFunction = this.expectedFunctionType(expected, reflective !== undefined);
     if (expectedFunction && this.referenceFunctions(referenceScope, target, name, row).length > 0)
       return this.compileTypedFunctionReference(
         referenceScope,
@@ -161,11 +161,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     target: ReferenceTarget,
     { name, row }: Extract<Expression, { kind: 'reference' }>,
     expected: FunctionType,
-    reflective: boolean
+    reflective: ClassType | undefined
   ): Compiled {
     const fitted = this.fitReferenceParameters(target, expected);
     const lambda = referenceLambda(target, name, fitted.params.length, row, false, undefined, true);
-    const getter = this.compileLambda(scope, context, lambda, fitted, false, false, true);
+    const inferred = this.fitProjectedReference(scope, context, lambda, fitted, target, reflective);
+    const getter = this.compileLambda(scope, context, lambda, inferred, false, false, true);
     const { calledFunction: declaration, referenceArguments, ...callable } = getter;
     if (!declaration) return this.withReferenceIdentity(scope, context, target, callable);
     const coercesToUnit =
@@ -185,11 +186,30 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return this.withReferenceIdentity(scope, context, target, result ?? callable, declaration, adaptation);
   }
 
-  private isReflectiveSignature(type: KType | undefined): boolean {
-    const actual = type && resolved(type);
-    if (actual?.kind !== 'class' || !actual.cls.isLibrary) return false;
-    const arity = actual.cls.typeParameters.length - 1;
-    return this.findQualifiedClass(['kotlin', 'reflect', `KFunction${arity}`]) === actual.cls;
+  private fitProjectedReference(
+    scope: Scope,
+    context: FunctionContext,
+    lambda: LambdaExpression,
+    fitted: FunctionType,
+    target: ReferenceTarget,
+    reflective: ClassType | undefined
+  ): FunctionType {
+    const projections = reflective?.args.slice(0, -1) ?? [];
+    const receivers = Number(target.kind === 'unbound');
+    const unresolved = projections.slice(receivers).some((projection) => projection.variance === 'star');
+    if (!unresolved) return fitted;
+    let argumentTypes: KType[] | undefined;
+    const error = this.probeApplicability(context, (probe) => {
+      const getter = this.compileLambda(scope, probe, lambda, fitted, false, false, true);
+      argumentTypes = getter.referenceArguments?.types;
+    });
+    if (error) throw error;
+    const params = fitted.params.map((type, index) =>
+      index >= receivers && projections[index]?.variance === 'star'
+        ? (argumentTypes?.[index - receivers] ?? type)
+        : type
+    );
+    return { ...fitted, params };
   }
 
   private expectedFunctionType(expected: KType | undefined, reflective = false): FunctionType | undefined {
@@ -197,7 +217,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (actual?.kind === 'function') return actual;
     if (actual?.kind !== 'class') return undefined;
     if (!reflective && !this.core.functionInterfaces.includes(actual.cls)) return undefined;
-    const types = actual.args.map((argument) => (argument.variance === 'star' ? this.anyNullableType : argument.type));
+    const types = actual.args.map((argument, index) => {
+      if (argument.variance !== 'star') return argument.type;
+      return reflective && index < actual.args.length - 1 ? NOTHING : this.anyNullableType;
+    });
     return {
       kind: 'function',
       receiver: undefined,
@@ -219,7 +242,11 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const params = expected.receiver ? [expected.receiver, ...expected.params] : expected.params;
     if (target.kind !== 'unbound' || params.length === 0) return { ...expected, receiver: undefined, params };
     const [first, ...rest] = params;
-    return { ...expected, receiver: undefined, params: [hasOpenVariables(first) ? target.type : first, ...rest] };
+    return {
+      ...expected,
+      receiver: undefined,
+      params: [hasOpenVariables(first) || first === NOTHING ? target.type : first, ...rest],
+    };
   }
 
   private referenceTarget(
