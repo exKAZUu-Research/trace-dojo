@@ -20,13 +20,22 @@ import {
   substituteTraitRef,
   type Type,
 } from './types';
-import { EnumValue, isPlace, NaNValue, RangeValue, sliceItems, SliceView, StructValue, type Value } from './values';
+import {
+  CellBox,
+  DynValue,
+  EnumValue,
+  FnValue,
+  type FunctionInstance,
+  isPlace,
+  NaNValue,
+  RangeValue,
+  sliceItems,
+  SliceView,
+  StructValue,
+  type Value,
+} from './values';
 
 type ConstPath = Extract<PathRes, { kind: 'const' }>;
-interface FunctionInstance {
-  fn: FnDef;
-  typeArgs: Type[];
-}
 
 export function evaluateConstants(checker: Checker, budget: ExecutionBudget): void {
   const { program } = checker;
@@ -192,8 +201,11 @@ class ConstantEvaluation {
   }
 
   private validate(def: ConstDef, types: Type[]): void {
-    if (!def.ast.value || !types.every(concrete) || !this.firstInstance(def, types)) return;
-    this.interpreter.evaluateCheckedConstant(def, types);
+    if ((!def.ast.value && !def.trait) || !types.every(concrete) || !this.firstInstance(def, types)) return;
+    const value = this.interpreter.evaluateCheckedConstant(def, types);
+    if (this.checker.annotations.inlineConstants.size > 0 && typeof value === 'object') {
+      for (const functionInstance of constantFunctions(value, this.budget)) this.pending.push(functionInstance);
+    }
   }
 
   private firstInstance(def: ConstDef | FnDef, types: Type[]): boolean {
@@ -207,6 +219,42 @@ class ConstantEvaluation {
     instances.add(key);
     return true;
   }
+}
+
+function* constantFunctions(root: Value, budget: ExecutionBudget): IterableIterator<FunctionInstance> {
+  const visited = new Set<object>();
+  const pending: Iterator<Value>[] = [[root].values()];
+  while (pending.length > 0) {
+    const next = pending.at(-1)!.next();
+    if (next.done) {
+      pending.pop();
+      continue;
+    }
+    budget.spend();
+    const value = next.value;
+    if (typeof value !== 'object' || visited.has(value)) continue;
+    visited.add(value);
+    if (value instanceof FnValue && value.instance) {
+      yield value.instance;
+    } else {
+      const parts = constantParts(value);
+      if (parts) pending.push(parts);
+    }
+  }
+}
+
+function constantParts(value: Value): Iterator<Value> | undefined {
+  if (Array.isArray(value)) return value.values();
+  if (value instanceof StructValue || value instanceof EnumValue) return value.fields.values();
+  if (value instanceof SliceView) return constantSlice(value);
+  if (isPlace(value)) return [value.get()].values();
+  if (value instanceof DynValue || value instanceof CellBox) return [value.value].values();
+  if (value instanceof RangeValue) return [value.start, value.end].values();
+  return undefined;
+}
+
+function* constantSlice(slice: SliceView): IterableIterator<Value> {
+  for (let index = slice.start; index < slice.end; index++) yield slice.base[index];
 }
 
 function instantiations(types: Type[], subst?: Subst): Type[] {

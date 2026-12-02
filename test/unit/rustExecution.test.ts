@@ -4769,6 +4769,27 @@ test('inline const inside a closure created by a constant receives an unsupporte
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7 5 3\n' });
 });
 
+test('named function pointers in constant values are checked before execution', () => {
+  const check = 'fn check() { let _: i32 = const { panic!("inline constant failure") }; }';
+  for (const [call, item] of [
+    ['RUN()', 'const RUN: fn() = check;'],
+    ['Handler::RUN()', 'struct Handler; impl Handler { const RUN: fn() = check; }'],
+    ['RUN[0]()', 'static RUN: [fn(); 1] = [check];'],
+  ]) {
+    const program = rustMain(`println!("started"); ${call};`, `${check} ${item}`);
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('inline constant failure') })],
+    });
+  }
+
+  const program = rustMain(
+    'println!("{}", RUN[0]());',
+    'fn answer() -> i32 { const { 7 } } const RUN: [fn() -> i32; 1] = [answer];'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7\n' });
+});
+
 test('inline Rust constants have their own control-flow boundaries', () => {
   for (const body of [
     'let _ = const { return; };',

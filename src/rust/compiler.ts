@@ -702,7 +702,12 @@ export class Compiler {
         const span = expr.span;
         return (frame) => {
           const args = typeArgs.map((arg) => arg(frame));
-          return new FnValue((values, callRow) => this.support.callFn(fn, args, values, callRow, span, frame), fn.name);
+          return new FnValue(
+            (values, callRow) => this.support.callFn(fn, args, values, callRow, span, frame),
+            fn.name,
+            [],
+            { fn, typeArgs: args }
+          );
         };
       }
       case 'ctor': {
