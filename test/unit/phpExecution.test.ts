@@ -6465,3 +6465,13 @@ test('tracks the current value of a delegated generator', () => {
     stdout: '~1;advanced;outer;closed;~2;end;',
   });
 });
+
+test('redacts named sensitive variadic arguments in stack traces', () => {
+  const program = String.raw`<?php
+    function inspect(#[SensitiveParameter] ...$args) {
+      $trace = debug_backtrace()[0]['args'];
+      var_dump($trace['token'] instanceof SensitiveParameterValue, $trace['other'] instanceof SensitiveParameterValue);
+    }
+    inspect(...['other' => 'private'], token: 'secret');`;
+  expect(executeProgram('php', program)).toMatchObject({ kind: 'executed', stdout: 'bool(true)\nbool(true)\n' });
+});

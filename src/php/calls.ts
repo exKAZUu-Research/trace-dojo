@@ -2,7 +2,7 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
 import { LIMITS } from '../interpreter/limits';
 import type { FunctionDecl, Stmt } from './ast';
-import { hideSensitiveArguments, reportCallAttributes } from './attributeEffects';
+import { hideSensitiveArguments, reportCallAttributes, sensitiveValue } from './attributeEffects';
 import { lower, untilNul } from './bytes';
 import { valueName } from './conversions';
 import {
@@ -210,9 +210,11 @@ export function frameArguments(frame: Frame): Value[] {
 }
 
 export function callNamedArguments(record: CallRecord): [string, Value][] {
+  const variadic = record.sensitiveParams?.at(-1);
   return (record.named ?? []).map(([name, value]) => {
     const ref = record.boundFrame?.namedArgumentRefs.get(name);
-    return [name, ref ? ref.v : value];
+    const argument = ref ? ref.v : value;
+    return [name, variadic?.variadic && variadic.sensitive ? sensitiveValue(argument) : argument];
   });
 }
 
