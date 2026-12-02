@@ -361,13 +361,16 @@ fun <T, R> Sequence<T>.windowed(size: Int, step: Int = 1, partialWindows: Boolea
     windowed(size, step, partialWindows).map(transform)
 
 fun <T, R> Sequence<T>.runningFold(initial: R, operation: (acc: R, T) -> R): Sequence<R> = Sequence {
-    val source = iterator()
+    var source: Iterator<T>? = null
     var accumulator = initial
     var started = false
     StepIterator<R> { step ->
         if (!started) { started = true; step.emit(accumulator) }
-        else if (source.hasNext()) { accumulator = operation(accumulator, source.next()); step.emit(accumulator) }
-        else step.finish()
+        else {
+            val input = source ?: iterator().also { source = it }
+            if (input.hasNext()) { accumulator = operation(accumulator, input.next()); step.emit(accumulator) }
+            else step.finish()
+        }
     }
 }
 

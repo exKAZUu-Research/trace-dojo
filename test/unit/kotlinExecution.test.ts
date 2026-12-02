@@ -9313,6 +9313,20 @@ fun main() {
   });
 });
 
+test('reads the initial Kotlin runningFold value before opening its source', () => {
+  const source = `fun main() {
+    val values = listOf(2, 3).iterator().asSequence()
+    println(values.runningFold(0) { sum, item -> sum + item }.first())
+    println(values.toList())
+    val scan = listOf(2, 3).iterator().asSequence().scan(10) { sum, item -> sum + item }
+    println(scan.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '0\n[2, 3]\n[10, 12, 15]\n',
+  });
+});
+
 test('defers Kotlin Sequence.ifEmpty source probing and fallback until consumption', () => {
   const source = `fun main() {
     val empty = emptySequence<Int>().ifEmpty { print("fallback "); sequenceOf(1) }
