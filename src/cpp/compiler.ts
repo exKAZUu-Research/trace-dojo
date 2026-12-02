@@ -4903,10 +4903,9 @@ export class Compiler extends CoroutineCompiler {
 
   /**
    * The members a designated initializer list (`{.x = 1, .y = 2}`) initializes, by name, with the next member after
-   * each designated one; the ones it leaves out take their default member initializers.
+   * each designated one; the ones it leaves out take their default member initializers, and a base its empty braces.
    */
   private designatedMembers(cls: ClassInfo, clauses: Clauses, row: number): () => Initializer {
-    if (cls.base) return this.error(row, '親クラスのある集成体には、指示付きの初期化子を書けません。');
     const fields = cls.ownFields;
     const grouped: Syntax[][] = fields.map(() => []);
     const direct = new Map<number, Syntax>();
@@ -4945,6 +4944,7 @@ export class Compiler extends CoroutineCompiler {
       const node = value ?? { ...nested[0], type: 'initializer_list', all: nested, children: nested };
       return this.takeClauses(field.type, { nodes: [node], next: 0, compiled: clauses.compiled }, row);
     });
+    if (cls.base) taken.unshift(undefined);
     return () =>
       this.initializeAggregate(
         cls,
