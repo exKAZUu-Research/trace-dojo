@@ -5158,6 +5158,21 @@ test('uses Rust key equality for hash candidates and retains it after deletion o
   });
 });
 
+test('standard sequence indexing uses built-in indices and rejects custom sequence impls', () => {
+  const preamble = 'use std::collections::VecDeque; use std::ops::Index; struct At(usize); type Queue = VecDeque<i32>;';
+  const main = 'let values = Queue::from([10, 20]); println!("{}", values[1]);';
+  expect(executeProgram('rust', rustMain(main, preamble))).toMatchObject({ kind: 'executed', stdout: '20\n' });
+  const custom = `${preamble}
+impl Index<At> for Queue {
+    type Output = i32;
+    fn index(&self, at: At) -> &i32 { &self[at.0] }
+}`;
+  expect(executeProgram('rust', rustMain(main, custom))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('シーケンス型への Index') })],
+  });
+});
+
 test('keeps Rust IndexMut borrows active through index and receiver argument evaluation', () => {
   const invalid = [
     'let mut v = vec![0, 1]; v[v.len() - 1] = 2;',

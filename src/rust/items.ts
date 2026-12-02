@@ -635,8 +635,12 @@ export class ItemCollector {
   /** Rejects impls of the standard library's traits that learning programs do not implement here. */
   private checkStdTraitImpl(item: ImplItem, impl: ImplDef, trait: TraitDef): void {
     const traitModule = trait.module as Module;
-    if (traitModule.isStd && !(impl.module as Module).isStd && !STD_TRAITS_LEARNERS_IMPLEMENT.has(trait.name)) {
+    if (!traitModule.isStd || (impl.module as Module).isStd) return;
+    if (!STD_TRAITS_LEARNERS_IMPLEMENT.has(trait.name)) {
       compileError(item.span, `標準ライブラリのトレイト ${trait.name} の実装は、この採点環境では使えません。`);
+    }
+    if ((trait.name === 'Index' || trait.name === 'IndexMut') && isBuiltinSequence(impl.selfType)) {
+      compileError(item.span, `標準のシーケンス型への ${trait.name} の実装は、この採点環境では使えません。`);
     }
   }
 
@@ -826,6 +830,11 @@ function checkDuplicateFields(fields: { name: string; span: Span }[]): void {
     if (names.has(field.name)) compileError(field.span, `フィールド ${field.name} が2回宣言されています。`);
     names.add(field.name);
   }
+}
+
+function isBuiltinSequence(type: Type): boolean {
+  if (type.kind === 'array' || type.kind === 'slice') return true;
+  return type.kind === 'adt' && (type.def.builtin === 'Vec' || type.def.builtin === 'VecDeque');
 }
 
 function describeImplType(type: Type): string {
