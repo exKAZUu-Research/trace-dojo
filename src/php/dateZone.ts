@@ -88,16 +88,16 @@ export function zoneInfo(zone: Zone, seconds: number): ZoneInfo {
 
 /**
  * The instant of a wall-clock time (seconds since the epoch read as UTC) in a zone. A time a DST gap skips moves
- * forward by the gap, and a time a fall-back repeats takes its first occurrence, as timelib's do_adjust_timezone does.
+ * forward by the gap. For repeated times timelib probes the offset at the wall time interpreted as UTC.
  */
 export function localToInstant(zone: Zone, local: number): number {
   if (zone.type !== 3) return local - zoneInfo(zone, local).offset;
+  const candidate = local - idOffset(zone.id, local);
+  if (candidate + idOffset(zone.id, candidate) === local) return candidate;
   const before = idOffset(zone.id, local - SECONDS_PER_DAY);
   const after = idOffset(zone.id, local + SECONDS_PER_DAY);
-  const candidates = [local - before, local - after].filter(
-    (instant) => local - idOffset(zone.id, instant) === instant
-  );
-  return candidates.length > 0 ? Math.min(...candidates) : local - before;
+  const laterCandidate = local - after;
+  return laterCandidate + idOffset(zone.id, laterCandidate) === local ? laterCandidate : local - before;
 }
 
 export function formatOffset(offset: number, colon: boolean): string {
