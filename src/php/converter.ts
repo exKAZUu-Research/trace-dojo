@@ -2579,10 +2579,15 @@ function endsWithTick(statement: Stmt, topLevel: boolean): boolean | undefined {
     case 'if': {
       return listEndsWithTick(statement.alternate ?? statement.consequent, false) ?? false;
     }
-    // PHP frees a temporary subject after the cases.
+    // PHP compiles the case bodies one after another, after the jumps to them, and frees a temporary subject last.
     case 'switch': {
       if (statement.subject.k !== 'var' && statement.subject.k !== 'lit') return false;
-      return listEndsWithTick(statement.cases.at(-1)?.body ?? [], false) ?? false;
+      return (
+        listEndsWithTick(
+          statement.cases.flatMap((switchCase) => switchCase.body),
+          false
+        ) ?? false
+      );
     }
     // A finally ends with its return opcode, and an empty catch with the catch opcode.
     case 'try': {
