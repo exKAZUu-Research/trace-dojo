@@ -13,11 +13,24 @@ export function namedChildren(node: Node): Node[] {
   return node.namedChildren.filter((child) => !child.isExtra);
 }
 
+const GENERATOR_ARGUMENT_ERROR = 'ジェネレータ式を引数にするときは、それだけを書くか、( ) で囲んでください。';
+
+export function argumentContainerError(node: Node): string | undefined {
+  if (node.type === 'generator_expression') {
+    // The parser folds a trailing comma into the generator's last clause.
+    const last = namedChildren(node).at(-1);
+    return last && hasToken(last, ',') ? GENERATOR_ARGUMENT_ERROR : undefined;
+  }
+  return children(node)[1]?.type === ',' ? '引数の前に「,」は書けません。' : undefined;
+}
+
 export class ArgumentOrder {
   private keyword = false;
   private doubleStar = false;
 
-  accept(argument: Node): string | undefined {
+  accept(argument: Node, count: number): string | undefined {
+    if (argument.type === 'generator_expression' && count > 1 && argument.child(0)?.type !== '(')
+      return GENERATOR_ARGUMENT_ERROR;
     switch (argument.type) {
       case 'keyword_argument': {
         this.keyword = true;

@@ -19,6 +19,7 @@ import type {
 } from './ast';
 import { comprehensionsByScope } from './codeNames';
 import {
+  argumentContainerError,
   ArgumentOrder,
   children,
   decodeBytesEscapes,
@@ -337,12 +338,9 @@ export abstract class ExpressionConverter {
   private call(node: Node): Expression {
     const callee = this.expression(field(node, 'function'));
     const argumentsNode = field(node, 'arguments');
+    const message = argumentContainerError(argumentsNode);
+    if (message) fail(rowOf(argumentsNode), message);
     if (argumentsNode.type === 'generator_expression') {
-      // The parser folds a trailing comma into the generator's last clause, which only ( ) around it would allow.
-      const lastClause = namedChildren(argumentsNode).at(-1);
-      if (lastClause && hasToken(lastClause, ',')) {
-        fail(rowOf(argumentsNode), 'ジェネレータ式を引数にするときは、それだけを書くか、( ) で囲んでください。');
-      }
       return {
         kind: 'call',
         callee,
@@ -350,7 +348,6 @@ export abstract class ExpressionConverter {
         row: rowOf(node),
       };
     }
-    if (children(argumentsNode)[1]?.type === ',') fail(rowOf(argumentsNode), '引数の前に「,」は書けません。');
     return { kind: 'call', callee, args: this.argumentList(argumentsNode), row: rowOf(node) };
   }
 
@@ -362,10 +359,7 @@ export abstract class ExpressionConverter {
     const order = new ArgumentOrder();
     for (const argument of nodes) {
       const row = rowOf(argument);
-      if (argument.type === 'generator_expression' && nodes.length > 1 && argument.child(0)?.type !== '(') {
-        fail(row, 'ジェネレータ式を引数にするときは、それだけを書くか、( ) で囲んでください。');
-      }
-      const orderError = order.accept(argument);
+      const orderError = order.accept(argument, nodes.length);
       if (orderError) fail(row, orderError);
       if (argument.type === 'keyword_argument') {
         const name = field(argument, 'name').text;

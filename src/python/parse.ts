@@ -5,7 +5,7 @@ import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../
 import { collectSyntaxErrors, commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { Module } from './ast';
 import { findBlockNestingError } from './blockNesting';
-import { ArgumentOrder, namedChildren } from './convertNodes';
+import { argumentContainerError, ArgumentOrder, namedChildren } from './convertNodes';
 import { findFirstSyntaxError } from './headerColons';
 import { deepNestingError, isHostStackOverflow } from './hostStack';
 import { findIndentationError, logicalLines } from './indentation';
@@ -216,17 +216,29 @@ function normalizeIdentifiers(source: string): string {
 function syntaxErrorsOf(text: string): SourceDiagnostic[] {
   return withPythonTree(text, (root) => {
     const errors = collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true);
-    let first: SourceDiagnostic | undefined;
-    for (const args of root.descendantsOfType('argument_list')) {
-      const order = new ArgumentOrder();
-      for (const argument of namedChildren(args)) {
-        const message = order.accept(argument);
-        if (message && (!first || argument.startPosition.row < first.row))
-          first = { row: argument.startPosition.row, message };
-      }
+    let first: { node: Node; message: string } | undefined;
+    for (const args of root.descendantsOfType(['argument_list', 'generator_expression'])) {
+      if (args.type === 'generator_expression' && args.parent?.childForFieldName('arguments')?.id !== args.id) continue;
+      const problem = argumentSyntaxError(args);
+      if (problem && (!first || problem.node.startIndex < first.node.startIndex)) first = problem;
     }
-    return first && (errors.length === 0 || first.row < errors[0].row) ? [first] : errors;
+    if (first && (errors.length === 0 || first.node.startPosition.row < errors[0].row))
+      return [{ row: first.node.startPosition.row, message: first.message }];
+    return errors;
   });
+}
+
+function argumentSyntaxError(args: Node): { node: Node; message: string } | undefined {
+  const message = argumentContainerError(args);
+  if (message) return { node: args, message };
+  if (args.type !== 'argument_list') return undefined;
+  const nodes = namedChildren(args);
+  const order = new ArgumentOrder();
+  for (const node of nodes) {
+    const problem = order.accept(node, nodes.length);
+    if (problem) return { node, message: problem };
+  }
+  return undefined;
 }
 
 /** Matches the annotation a line comment ends with, which may follow an ordinary remark. */
