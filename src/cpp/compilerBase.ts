@@ -349,10 +349,7 @@ export abstract class CompilerBase {
     if (constant) return { kind: 'value', make: constant };
   }
 
-  /**
-   * Whether a class has the member types `std::iterator_traits` needs of an iterator without `iterator_category`
-   * (C++20 [iterator.traits]), the only kind a program can define here since the iterator tags are unavailable.
-   */
+  /** Whether a class has the member types `std::iterator_traits` needs of an iterator without `iterator_category`. */
   hasIteratorTraits(cls: ClassInfo): boolean {
     return ['value_type', 'difference_type'].every((name) => this.inheritedMember(cls, name, true) !== undefined);
   }

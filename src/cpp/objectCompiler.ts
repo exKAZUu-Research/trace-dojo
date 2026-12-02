@@ -386,6 +386,8 @@ interface ObjectUseContext {
 
 /** Making, copying, and destroying objects, converting values, and calling functions. */
 export abstract class ObjectCompiler extends CompilerBase implements ConversionHost {
+  abstract isInputIteratorClass(type: Type, row: number): boolean;
+
   protected usingLibraryAccess = false;
 
   withLibraryAccess<T>(compile: () => T): T {
@@ -734,13 +736,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const best = this.chooseOverload(description, viable, row);
     if (best) return best;
     const iterator = candidates.every((candidate) => candidate.native)
-      ? args.find(
-          ({ type }) =>
-            type.kind === 'class' &&
-            !type.cls.library &&
-            type.cls.methods.has('operator++') &&
-            this.hasIteratorTraits(type.cls)
-        )
+      ? args.find(({ type }) => type.kind === 'class' && !type.cls.library && this.isInputIteratorClass(type, row))
       : undefined;
     if (iterator)
       return unsupported(

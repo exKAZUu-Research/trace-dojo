@@ -1597,6 +1597,27 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.increment(target, operator, isPrefix, node.row);
   }
 
+  /**
+   * Whether a class is an input iterator `std::iterator_traits` can read without `iterator_category`, the only kind a
+   * program can define here since the iterator tags are unavailable: one with `value_type` and `difference_type` and
+   * `==`, `!=`, `*` and both `++` (C++20 [iterator.traits]p2, cpp17-input-iterator).
+   */
+  isInputIteratorClass(type: Type, row: number): boolean {
+    if (type.kind !== 'class' || !this.hasIteratorTraits(type.cls)) return false;
+    const iterator: Expr = { type, isLvalue: true, row, run: () => {} };
+    try {
+      this.binary('==', iterator, iterator, row);
+      this.binary('!=', iterator, iterator, row);
+      this.unary('*', iterator, row);
+      this.increment(iterator, '++', true, row);
+      this.increment(iterator, '++', false, row);
+      return true;
+    } catch (error) {
+      if (error instanceof CompileError) return false;
+      throw error;
+    }
+  }
+
   increment(target: Expr, operator: '++' | '--', isPrefix: boolean, row: number): Expr {
     if (hasUserType(target.type))
       return withOverloads(

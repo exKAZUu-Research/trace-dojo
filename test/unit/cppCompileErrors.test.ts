@@ -1629,6 +1629,20 @@ test('rejects an undefined macro written as a declaration specifier', () => {
 });
 
 test.each(['std::string', 'std::vector<char>'])(
+  'rejects a range constructor of %s with an iterator class lacking == and postfix ++',
+  (container) => {
+    const program = `#include <string>
+#include <vector>
+struct CharIt { using value_type = char; using difference_type = long; const char* p; char operator*() const { return *p; } CharIt& operator++() { ++p; return *this; } bool operator!=(const CharIt& o) const { return p != o.p; } };
+int main() { const char* text = "hello"; ${container} a(CharIt{text}, CharIt{text + 2}); }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 3, message: expect.stringContaining('に合うものがありません') }],
+    });
+  }
+);
+
+test.each(['std::string', 'std::vector<char>'])(
   'rejects a range constructor of %s with an iterator class std::iterator_traits cannot read',
   (container) => {
     const program = `#include <string>
