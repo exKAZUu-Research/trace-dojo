@@ -3397,6 +3397,7 @@ test('macro matchers reject duplicate bindings anywhere in one rule', () => {
     '($($ x:ident),*; $x:ident)',
     '($x:ident, $ r#x:ident)',
     '($é:ident, $e\u0301:ident)',
+    ...['\u0085', '\u200E', '\u200F'].map((space) => `($x:ident, $${space}r#x:ident)`),
   ]) {
     expect(
       executeProgram('rust', rustMain('', `macro_rules! pick { ${matcher} => { stringify!($x) } }`))
@@ -3426,6 +3427,12 @@ test('optional macro repetitions reject a separator on either side of a rule', (
     'macro_rules! optional { ($($value:literal)?) => { 0 $(+ $value)? } }'
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 4\n' });
+  for (const space of ['\u0085', '\u200E', '\u200F']) {
+    expect(executeProgram('rust', program.replaceAll(')?', `)${space}?`))).toMatchObject({
+      kind: 'executed',
+      stdout: '0 4\n',
+    });
+  }
 });
 
 test('format macros require Rust string literals without a C or byte prefix', () => {
@@ -6351,6 +6358,8 @@ test('a diverging match guard leaves the paths that skip it reachable to panic l
       }`
     );
     expect(executeProgram('rust', program).kind).toBe('executed');
+    const irrefutableArm = program.replace('match true { true if let', `match pair { ${pattern} if let`);
+    expect(executeProgram('rust', irrefutableArm).kind).toBe('executed');
   }
 });
 
@@ -11131,32 +11140,37 @@ test('matches with a ref mut pattern selects IndexMut', () => {
 });
 
 test('matches selects mutable indexing for an explicit reborrow through a reference pattern', () => {
-  const items = `use std::ops::{Index, IndexMut};
-     struct Holder<'a>(&'a mut Option<i32>);
-     impl<'a> Index<usize> for Holder<'a> {
-         type Output = &'a mut Option<i32>;
-         fn index(&self, _: usize) -> &&'a mut Option<i32> { println!("shared"); &self.0 }
-     }
-     impl<'a> IndexMut<usize> for Holder<'a> {
-         fn index_mut(&mut self, _: usize) -> &mut &'a mut Option<i32> { println!("mutable"); &mut self.0 }
-     }`;
-  const setup = 'let mut item = Some(3); let mut holder = Holder(&mut item);';
-  const program = rustMain(
-    `${setup}
-     println!("{}", matches!(holder[0], &mut Some(ref mut _item)));
-     println!("{}", matches!(holder[0], &mut Some(ref _item)));
-     println!("{}", matches!(holder[0], &mut Some(_copied)));`,
-    items
-  );
-  expect(executeProgram('rust', program)).toMatchObject({
-    kind: 'executed',
-    stdout: 'mutable\ntrue\nshared\ntrue\nshared\ntrue\n',
-  });
-  const inferred = rustMain(`${setup} let _ = matches!(holder[0], Some(_item));`, items);
-  expect(executeProgram('rust', inferred)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0596') })],
-  });
+  for (const [source, output, value] of [
+    ['holder[0]', "&'a mut Option<i32>", '&mut item'],
+    ['holder[0].0', "(&'a mut Option<i32>,)", '(&mut item,)'],
+  ]) {
+    const items = `use std::ops::{Index, IndexMut};
+       struct Holder<'a>(${output});
+       impl<'a> Index<usize> for Holder<'a> {
+           type Output = ${output};
+           fn index(&self, _: usize) -> &Self::Output { println!("shared"); &self.0 }
+       }
+       impl<'a> IndexMut<usize> for Holder<'a> {
+           fn index_mut(&mut self, _: usize) -> &mut Self::Output { println!("mutable"); &mut self.0 }
+       }`;
+    const setup = `let mut item = Some(3); let mut holder = Holder(${value});`;
+    const program = rustMain(
+      `${setup}
+       println!("{}", matches!(${source}, &mut Some(ref mut _item)));
+       println!("{}", matches!(${source}, &mut Some(ref _item)));
+       println!("{}", matches!(${source}, &mut Some(_copied)));`,
+      items
+    );
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'executed',
+      stdout: 'mutable\ntrue\nshared\ntrue\nshared\ntrue\n',
+    });
+    const inferred = rustMain(`${setup} let _ = matches!(${source}, Some(_item));`, items);
+    expect(executeProgram('rust', inferred)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0596') })],
+    });
+  }
 });
 
 test('ordinary comments between function qualifiers preserve their parsed meaning', () => {

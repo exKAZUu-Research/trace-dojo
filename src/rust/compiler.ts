@@ -3,6 +3,7 @@ import type { Annotations, Coercion, FnContext, LocalVar, PathRes } from './anno
 import type { Block, Expr, Pattern, Span, Stmt } from './ast';
 import { patternBindingParts, patternBindings } from './astWalk';
 import type { Checker } from './checker';
+import { readsThroughUserImpl } from './checkerPlaces';
 import { compileCall, compileMethodCall } from './compilerCalls';
 import {
   construct,
@@ -17,14 +18,7 @@ import {
 import { compileFor, compileIf, compileLoop, compileMatch, compileWhile } from './compilerControl';
 import { compileMacro } from './compilerMacros';
 import { compileBinary, compileCompoundAssign, compileUnary } from './compilerOperators';
-import {
-  compileConstant,
-  compileMatcher,
-  compilePatternInput,
-  type Matcher,
-  readsThroughUserImpl,
-  takesWhole,
-} from './compilerPatterns';
+import { compileConstant, compileMatcher, compilePatternInput, type Matcher, takesWhole } from './compilerPatterns';
 import { compileField, compileIndex, compilePlace, readPlace, userDerefCall } from './compilerPlaces';
 import { dropsBorrowedTemporary, holdTemporary } from './compilerTemporaries';
 import { dropInTurn, type Dropper } from './drops';

@@ -110,9 +110,13 @@ export function tokensOf(tree: Node, spanOf?: (node: Node) => TokenOrigin | unde
     for (const child of node.children) {
       // tree-sitter leaves a repetition's separator (`$(...),*`) out of its tree, so it comes from the text.
       if (node.type.startsWith('token_repetition')) {
-        const raw = node.text.slice(end - node.startIndex, child.startIndex - node.startIndex);
-        const start = end + raw.indexOf(raw.trim());
-        if (raw.trim()) push(raw.trim(), raw.trim(), start, start + raw.trim().length);
+        const separator = trimRustWhitespace(
+          node.text.slice(end - node.startIndex, child.startIndex - node.startIndex)
+        );
+        if (separator) {
+          const start = node.startIndex + node.text.indexOf(separator, end - node.startIndex);
+          push(separator, separator, start, start + separator.length);
+        }
       }
       visit(child);
       end = child.endIndex;
@@ -122,6 +126,10 @@ export function tokensOf(tree: Node, spanOf?: (node: Node) => TokenOrigin | unde
   const [grouped] = group(leaves, 0);
   const outer = grouped[0];
   return outer?.kind === 'group' ? outer.tokens : grouped;
+}
+
+function trimRustWhitespace(text: string): string {
+  return text.replaceAll(/^\p{Pattern_White_Space}+|\p{Pattern_White_Space}+$/gu, '');
 }
 
 function collectComment(
@@ -210,7 +218,7 @@ function readParts(tokens: Token[], bindings: Set<string> | undefined): Part[] {
 
 /** `$x:expr` in a matcher, or `$x` in a transcriber, and the index of its last token. */
 function parseVar(tokens: Token[], index: number, bindings: Set<string> | undefined): [Part, number] {
-  const spelling = (tokens[index] as Token & { kind: 'leaf' }).text.slice(1).trimStart();
+  const spelling = trimRustWhitespace((tokens[index] as Token & { kind: 'leaf' }).text.slice(1));
   const name = (spelling.startsWith('r#') ? spelling.slice(2) : spelling).normalize('NFC');
   if (!bindings || name === 'crate') return [{ kind: 'var', name, fragment: undefined }, index];
   const colon = tokens[index + 1];

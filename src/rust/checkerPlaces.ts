@@ -194,6 +194,26 @@ export function isPlaceExpr(c: Checker, expr: Expr): boolean {
   return expr.kind === 'unary' && expr.op === '*';
 }
 
+export function readsThroughUserImpl(c: Pick<Checker, 'program' | 'annotations'>, expr: Expr): boolean {
+  for (let part = expr; part.kind === 'index' || part.kind === 'field' || part.kind === 'unary'; part = part.operand) {
+    if (part.kind === 'unary' && part.op !== '*') return false;
+    if (stepsThroughUserImpl(c, part)) return true;
+  }
+  return false;
+}
+
+function stepsThroughUserImpl(
+  c: Pick<Checker, 'program' | 'annotations'>,
+  part: Extract<Expr, { kind: 'index' | 'field' | 'unary' }>
+): boolean {
+  if (part.kind === 'index') {
+    const index = c.annotations.indexes.get(part);
+    return index?.container === 'user' || index?.derefs.includes('user') === true;
+  }
+  if (part.kind === 'field') return c.annotations.fields.get(part)?.derefs.includes('user') === true;
+  return derefOnce(c.program, normalize(shallow(part.operand.ty!)))?.kind === 'user';
+}
+
 /** Whether this field is the one an assignment writes, which only it is: the place the field is in is read. */
 function takeUnionWrite(c: Checker): boolean {
   const writing = c.body.writingUnionField === true;

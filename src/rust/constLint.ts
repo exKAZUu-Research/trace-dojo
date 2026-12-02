@@ -282,7 +282,7 @@ export class ConstLint {
       case 'match': {
         const scrutinee = this.expr(expr.scrutinee);
         if (this.patternEvaluation) return this.constantMatch(scrutinee, expr.arms);
-        this.match(scrutinee, expr.arms, this.isPlace(expr.scrutinee));
+        this.match(scrutinee, expr.arms, expr.scrutinee);
         return undefined;
       }
       case 'struct': {
@@ -575,10 +575,11 @@ export class ConstLint {
    * Checks the arms a known scrutinee may reach: those before and at the first arm whose pattern surely matches, leaving
    * out an arm whose guard is false with what is known.
    */
-  private match(scrutinee: Known | undefined, arms: MatchArm[], scrutineeIsPlace: boolean): void {
+  private match(scrutinee: Known | undefined, arms: MatchArm[], source: Expr): void {
     // A scrutinee that never finishes reaches no arm.
     if (this.diverged) return;
     this.endBlock();
+    const scrutineeIsPlace = this.isPlace(source);
     let allDiverge = true;
     let afterGuard = false;
     for (const arm of arms) {
@@ -591,7 +592,7 @@ export class ConstLint {
         allDiverge = this.matchArm(arm, value, afterGuard, scrutineeIsPlace) && allDiverge;
         afterGuard ||= arm.guard !== undefined;
       }
-      if (matches === true && guard !== undefined) break;
+      if (guard !== undefined && (matches ?? this.irrefutable(arm.pattern, source))) break;
     }
     this.diverged = allDiverge && arms.length > 0;
   }
@@ -620,15 +621,15 @@ export class ConstLint {
         return earlierMayFail ? false : 'diverges';
       }
       if (value === false) return false;
-      earlierMayFail ||= value !== true && !this.irrefutableGuard(cond);
+      earlierMayFail ||= value !== true && (cond.kind !== 'let' || !this.irrefutable(cond.pattern, cond.value));
     }
     return earlierMayFail ? undefined : true;
   }
 
-  private irrefutableGuard(cond: Condition): boolean {
-    if (cond.kind !== 'let' || !cond.pattern.ty || !this.budget) return false;
-    const type = placeType(resolve(cond.pattern.ty, true), cond.value, this.annotations);
-    return isIrrefutable(lowerPattern(cond.pattern, this.annotations, this.budget), type, this.budget);
+  private irrefutable(pattern: Pattern, source: Expr): boolean {
+    if (!pattern.ty || !this.budget) return false;
+    const type = placeType(resolve(pattern.ty, true), source, this.annotations);
+    return isIrrefutable(lowerPattern(pattern, this.annotations, this.budget), type, this.budget);
   }
 
   /**

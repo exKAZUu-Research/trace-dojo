@@ -4,7 +4,7 @@ import { patternBindingParts, patternBindings } from './astWalk';
 import type { Checker } from './checker';
 import { checkConstPattern, pathPattern, patternBindingRes } from './checkerConstPatterns';
 import { resolveStructPath, resolveValuePath } from './checkerPaths';
-import { checkFieldVisible, isPlaceExpr, requireMutablePlace } from './checkerPlaces';
+import { checkFieldVisible, isPlaceExpr, readsThroughUserImpl, requireMutablePlace } from './checkerPlaces';
 import { normalize } from './infer';
 import { compileError } from './items';
 import { checkRangeOrder } from './rangePatterns';
@@ -30,7 +30,7 @@ export function requireRefMutSource(c: Checker, pattern: Pattern, source: Expr):
     requireMutablePlace(c, source, 'ref mut で借りる');
     return;
   }
-  if (source.kind !== 'index' || !c.annotations.indexes.get(source)?.call) return;
+  if (!readsThroughUserImpl(c, source)) return;
   const bindings = patternBindingParts(pattern, c.annotations);
   if (bindings.some(({ refMut }) => refMut)) {
     requireMutablePlace(c, source, 'ref mut で借りる');
@@ -40,7 +40,7 @@ export function requireRefMutSource(c: Checker, pattern: Pattern, source: Expr):
   if (inferred) {
     compileError(
       inferred.local.span,
-      '添字で取り出した参照の先を可変で借りるには、パターンに &mut と ref mut を書いてください（E0596）。'
+      '演算子で取り出した参照の先を可変で借りるには、パターンに &mut と ref mut を書いてください（E0596）。'
     );
   }
 }

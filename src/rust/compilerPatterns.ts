@@ -1,12 +1,12 @@
 import type { LocalVar, PathRes } from './annotations';
 import type { Expr, Pattern } from './ast';
 import { patternBindingParts } from './astWalk';
+import { readsThroughUserImpl } from './checkerPlaces';
 import type { Compiler } from './compiler';
 import { copyForType, derefAll, isPlaceExpr, isRefType, stripRefs } from './compilerCommon';
 import { holdTemporary } from './compilerTemporaries';
 import { normalize } from './infer';
 import { ignoresCaptureInput, projectedBindings } from './loanCaptures';
-import { derefOnce } from './methods';
 import { compareValues, valuesEqual } from './ops';
 import { type Frame, MOVED } from './runtime';
 import { runtimeType } from './runtimeTypes';
@@ -73,27 +73,6 @@ export function compilePatternInput(
     if (dropped) holdTemporary(frame, evaluated, dropped(frame));
     return { value: evaluated.get(), place: evaluated };
   };
-}
-
-/**
- * Whether a place is reached through the program's `Deref` or `Index`, where reading it calls `deref` or `index` and
- * only writing it calls `deref_mut` or `index_mut`.
- */
-export function readsThroughUserImpl(c: Compiler, expr: Expr): boolean {
-  for (let part = expr; part.kind === 'index' || part.kind === 'field' || part.kind === 'unary'; part = part.operand) {
-    if (part.kind === 'unary' && part.op !== '*') return false;
-    if (stepsThroughUserImpl(c, part)) return true;
-  }
-  return false;
-}
-
-function stepsThroughUserImpl(c: Compiler, part: Extract<Expr, { kind: 'index' | 'field' | 'unary' }>): boolean {
-  if (part.kind === 'index') {
-    const index = c.annotations.indexes.get(part);
-    return index?.container === 'user' || index?.derefs.includes('user') === true;
-  }
-  if (part.kind === 'field') return c.annotations.fields.get(part)?.derefs.includes('user') === true;
-  return derefOnce(c.program, normalize(shallow(part.operand.ty!)))?.kind === 'user';
 }
 
 function bindsByRefMut(c: Compiler, pattern: Pattern): boolean {
