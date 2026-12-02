@@ -363,13 +363,13 @@ define({
     if (threads.holdsLock() || threads.firstSleep()) return UNIT_VALUE;
     threads.waiting(
       () => true,
-      () => threads.runAll(ctx)
+      () => threads.poll(ctx)
     );
     return UNIT_VALUE;
   },
   'std::thread::yield_now': (_args, ctx) => {
     const threads = scheduler(ctx);
-    if (!threads.holdsLock()) threads.runAll(ctx);
+    if (!threads.holdsLock()) threads.poll(ctx);
     return UNIT_VALUE;
   },
   'std::thread::current': (_args, ctx) => scheduler(ctx).running.at(-1) ?? 1,

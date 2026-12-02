@@ -9,6 +9,9 @@ import type { NativeContext } from './support';
  * the threads waiting run to their ends in the order they were spawned. Threads still waiting when `main` ends never
  * run, as the process ends with `main`.
  */
+/** The polls in a row that let nothing run, past which a thread polling above one that could go on is refused. */
+const MAX_IDLE_POLLS = 1000;
+
 export class Scheduler {
   private readonly pending = new Map<number, { handle: ThreadHandle; closure: Value; run: () => Value }>();
   private nextId = 2;
@@ -28,6 +31,8 @@ export class Scheduler {
   private readonly locks = new Set<CellBox>();
   /** The spawned threads that have slept, whose next sleep is a polling loop's. */
   private readonly slept = new Set<number>();
+  /** For each thread, its polls in a row that let no thread run while one below it could go on. */
+  private readonly idlePolls = new Map<number, number>();
 
   /** Whether the running thread is a spawned one sleeping for the first time, noting that it has slept. */
   firstSleep(): boolean {
@@ -35,6 +40,26 @@ export class Scheduler {
     if (current === 1 || this.slept.has(current)) return false;
     this.slept.add(current);
     return true;
+  }
+
+  /**
+   * Lets the threads waiting run for a sleep or a yield. A thread polling above one that could go on would, in Rust, see
+   * that one go on; past a bound on polls that change nothing, it is refused rather than left to spin to the limit.
+   */
+  poll(ctx: NativeContext): void {
+    const current = this.running.at(-1) ?? 1;
+    if (this.runAll(ctx) || !this.belowCouldGoOn()) {
+      this.idlePolls.delete(current);
+      return;
+    }
+    const idle = (this.idlePolls.get(current) ?? 0) + 1;
+    this.idlePolls.set(current, idle);
+    if (idle > MAX_IDLE_POLLS) {
+      throw new UnsupportedAtRun(
+        '途中で待っているスレッドが進むのを sleep や yield_now でくり返し待つことは、この採点環境では使えません。',
+        ctx.span
+      );
+    }
   }
 
   /** Notes a lock taken, forgetting the released ones, so a lock and what it guards go when their owner drops them. */
