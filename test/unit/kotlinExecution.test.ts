@@ -354,6 +354,26 @@ fun main() {
   });
 });
 
+test('requires type literals for Kotlin class-valued annotation arguments', () => {
+  const source = `import kotlin.reflect.KClass
+annotation class Mark(val type: KClass<*>)
+class Cat
+@Mark(Cat::class) fun main() { println("ok") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+  for (const expression of ['Cat()::class', '"x"::class']) {
+    expect(executeProgram('kotlin', source.replace('Cat::class', expression))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test('requires a non-null generic value for a Kotlin class reference', () => {
+  const source = `fun <T : Any> className(value: T) = value::class.simpleName
+fun main() { println(className("value")) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'String\n' });
+  expect(executeProgram('kotlin', source.replace('T : Any', 'T'))).toMatchObject({ kind: 'compileError' });
+});
+
 test('binds Kotlin annotation arguments in declaration order and checks spreads', () => {
   const source = `annotation class Mark(val n: Int, val text: String, vararg val rest: String)
 @Mark(n = 1, "ok", *arrayOf("a", "b"))

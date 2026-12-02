@@ -46,6 +46,7 @@ export interface Compiled {
   /** The value of an expression made only of literals, which never changes. */
   constant?: Value;
   isEnumEntry?: true;
+  isClassLiteral?: true;
   /** The key of the variable or property the expression reads, which smart casts narrow. */
   stableKey?: string;
   /** The receiver an implicit or explicit `this` reads, which in its initializer is the instance being built. */

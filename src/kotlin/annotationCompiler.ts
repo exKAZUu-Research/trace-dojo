@@ -540,7 +540,7 @@ const CONSTANT_INFIX_OPERATORS = new Set(['shl', 'shr', 'ushr', 'and', 'or', 'xo
 function isAnnotationConstant(compiled: Compiled, value: Expression): boolean {
   switch (value.kind) {
     case 'reference': {
-      return value.name === 'class';
+      return compiled.isClassLiteral === true;
     }
     case 'member':
     case 'name': {

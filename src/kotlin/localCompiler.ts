@@ -457,7 +457,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         : undefined;
     if (simpleName === 'Nothing' && !this.findClass(scope, simpleName) && !this.findTypeParameter(scope, simpleName)) {
       const value = classReference('java.lang.Void');
-      return { type: typed(NOTHING, 'inv'), repr: 'ref', eval: () => value };
+      return { type: typed(NOTHING, 'inv'), repr: 'ref', eval: () => value, isClassLiteral: true };
     }
     const typeParameter = simpleName === undefined ? undefined : this.findTypeParameter(scope, simpleName);
     if (receiver.kind === 'type' || qualifier?.kind === 'class' || typeParameter) {
@@ -471,7 +471,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       if (type.nullable) this.error(row, '::class の前には、null かもしれない型を書けません。');
       if (type.kind === 'nothing') {
         const value = classReference('java.lang.Void');
-        return { type: typed(type, 'inv'), repr: 'ref', eval: () => value };
+        return { type: typed(type, 'inv'), repr: 'ref', eval: () => value, isClassLiteral: true };
       }
       if (type.kind === 'param' && mentionsReified(type)) {
         return {
@@ -483,10 +483,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       if (type.kind !== 'class')
         return this.error(row, `${receiver.kind === 'type' ? '型引数' : '関数の型'} には ::class を使えません。`);
       const value = classReference(type.cls);
-      return { type: typed(type, 'inv'), repr: 'ref', eval: () => value };
+      return { type: typed(type, 'inv'), repr: 'ref', eval: () => value, isClassLiteral: true };
     }
     const compiled = this.compileExpression(scope, context, receiver.expression);
-    if (resolved(compiled.type).nullable) this.error(row, 'null かもしれない値には ::class を使えません。');
+    if (isNullable(resolved(compiled.type))) this.error(row, 'null かもしれない値には ::class を使えません。');
     const value = coerce(compiled, 'ref');
     return {
       type: typed(compiled.type, 'out'),
