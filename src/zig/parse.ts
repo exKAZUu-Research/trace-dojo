@@ -82,16 +82,27 @@ function zigSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[])
 function previousDeclarationError(node: Node, source: string): SourceDiagnostic | undefined {
   let preceding = node.previousNamedSibling;
   while (preceding?.type === 'comment') preceding = preceding.previousNamedSibling;
-  if (preceding?.type === 'doc_comment') {
-    const message = docTargetError(node.firstChild?.type);
-    if (message) return { row: preceding.startPosition.row, message };
-  }
+  const documentation = recoveredDocumentationError(node, preceding);
+  if (documentation) return documentation;
   if (
     preceding?.type === 'struct_initializer' &&
     /^(?:\s|\/\/[^\n]*\n)*(?:\.(?!\.)|\[|\()/.test(source.slice(preceding.endIndex))
   )
     return { row: preceding.startPosition.row, message: INITIALIZER_SUFFIX_ERROR };
   return undefined;
+}
+
+function recoveredDocumentationError(error: Node, previous: Node | null): SourceDiagnostic | undefined {
+  let doc = previous;
+  let target = error.firstChild;
+  if (target?.type === 'doc_comment') {
+    doc = target;
+    target = error.nextNamedSibling;
+    while (target?.type === 'comment') target = target.nextNamedSibling;
+  }
+  if (doc?.type !== 'doc_comment') return undefined;
+  const message = docTargetError(target?.type);
+  return message ? { row: doc.startPosition.row, message } : undefined;
 }
 
 function previousCodeToken(node: Node): Node | undefined {
