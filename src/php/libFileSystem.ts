@@ -316,9 +316,8 @@ defineFunction('glob(string $pattern, int $flags = 0): array|false', ({ args }) 
   const flags = args[1] === undefined ? 0n : (args[1] as bigint);
   const pattern = s(args[0]);
   const patterns = (flags & 1024n) === 0n ? [pattern] : expandBraces(pattern);
-  const matches = new Set<string>();
-  for (const each of patterns) for (const match of globMatches(each, (flags & 64n) === 0n)) matches.add(match);
-  let paths = [...matches];
+  let paths: string[] = [];
+  for (const each of patterns) for (const match of globMatches(each, (flags & 64n) === 0n)) paths.push(match);
   if ((flags & 8192n) !== 0n) paths = paths.filter((path) => kindOf(path) === 'directory');
   if ((flags & 2n) !== 0n) paths = paths.map((path) => (kindOf(path) === 'directory' ? `${path}/` : path));
   if ((flags & 4n) === 0n && (flags & 1024n) === 0n) paths.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
