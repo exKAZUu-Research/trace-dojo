@@ -636,6 +636,26 @@ int main() { M<A, B> m; return m.f(); }`;
   });
 });
 
+test('rejects a container built from a program iterator class', () => {
+  const program = `#include <cstddef>
+#include <vector>
+struct It {
+  using value_type = int;
+  using difference_type = std::ptrdiff_t;
+  int v;
+  int operator*() const { return v; }
+  It& operator++() { ++v; return *this; }
+  It operator++(int) { It old = *this; ++v; return old; }
+  bool operator==(const It& o) const { return v == o.v; }
+  bool operator!=(const It& o) const { return v != o.v; }
+};
+int main() { std::vector<int> v(It{0}, It{3}); return v.size(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 13, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

@@ -364,9 +364,9 @@ function compareIterators(operator: string, a: Ptr, b: Ptr, isReverse: boolean, 
 }
 
 /**
- * Walks from one iterator to another of a class that the program or the library's C++ source defines, with the class's
- * `!=`, `*`, and prefix `++`, giving what `use` makes of each element; undefined when the class is no input iterator
- * `std::iterator_traits` can read (`isInputIteratorClass`).
+ * Walks from one iterator to another of a class that the library's C++ source defines, with the class's `!=`, `*`, and
+ * prefix `++`, giving what `use` makes of each element; undefined for any other class, a program's iterator class
+ * included, which the call then reports as unsupported.
  * The iterators are the by-value parameters of the library function, so the walk advances the first one itself.
  */
 export function classIteratorWalk(
@@ -375,7 +375,7 @@ export function classIteratorWalk(
   row: number,
   use: (element: Expr) => Expr
 ): ((frame: Frame, first: unknown, last: unknown) => unknown[]) | undefined {
-  if (!compiler.isInputIteratorClass(type, row)) return;
+  if (type.kind !== 'class' || !type.cls.isLibrarySource || !compiler.isInputIteratorClass(type, row)) return;
   const bases: number[] = [];
   const [current, end] = [0, 1].map((index): Expr => ({
     type,
