@@ -1109,6 +1109,29 @@ fun main() { println(first() + second()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
 });
 
+test('honors Kotlin data class copy visibility annotations by their resolved symbol', () => {
+  const declaration = `data class C private constructor(val x: Int) {
+    companion object { fun make() = C(1) }
+    fun copyInside() = copy(x = 3)
+}`;
+  const outside = `${declaration}\nfun main() { println(C.make().copy(x = 2)) }`;
+  const inside = `${declaration}\nfun main() { println(C.make().copyInside()) }`;
+  const imported = 'import kotlin.ConsistentCopyVisibility as Consistent\n@Consistent\n';
+  expect(executeProgram('kotlin', imported + outside)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', imported + inside)).toMatchObject({ kind: 'executed', stdout: 'C(x=3)\n' });
+  expect(executeProgram('kotlin', '@ExposedCopyVisibility\n' + outside)).toMatchObject({
+    kind: 'executed',
+    stdout: 'C(x=2)\n',
+  });
+  for (const invalid of [
+    '@ConsistentCopyVisibility class C\nfun main() {}',
+    '@ExposedCopyVisibility class C\nfun main() {}',
+    '@ConsistentCopyVisibility @ExposedCopyVisibility\n' + outside,
+  ]) {
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('resolves Kotlin type and binding annotations in the scope where they are written', () => {
   const source = `@Target(AnnotationTarget.CLASS) annotation class Note
 class Demo {

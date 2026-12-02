@@ -959,6 +959,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   private declareMembersOpted(entry: ClassEntry): void {
     const { symbol, decl } = entry;
+    const usesConsistentCopyVisibility = this.usesConsistentCopyVisibility(entry);
     const primary = decl.primaryConstructor;
     if (primary && symbol.isObject) this.error(decl.row, 'object にはコンストラクタを書けません。');
     if (primary && symbol.isInterface) this.error(decl.row, 'インターフェースにはコンストラクタを書けません。');
@@ -971,7 +972,20 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     for (const member of decl.members) this.declareMember(entry, member);
     if (symbol.isValue) this.checkValueClassStorage(entry);
     if (symbol.isData || symbol.isValue || (symbol.isObject && decl.modifiers.keywords.has('data')))
-      this.declareDataMembers(entry);
+      this.declareDataMembers(entry, usesConsistentCopyVisibility);
+  }
+
+  private usesConsistentCopyVisibility({ decl, scope, symbol }: ClassEntry): boolean {
+    const { annotations } = decl.modifiers;
+    const consistent = this.builtinAnnotation(scope, annotations, 'kotlin.ConsistentCopyVisibility');
+    const exposed = this.builtinAnnotation(scope, annotations, 'kotlin.ExposedCopyVisibility');
+    const marker = consistent ?? exposed;
+    if (!marker) return false;
+    if (symbol.kind !== 'class' || !symbol.isData)
+      this.error(marker.row, `@${marker.name} は data class にだけ付けられます。`);
+    if (consistent && exposed)
+      this.error(exposed.row, '@ConsistentCopyVisibility と @ExposedCopyVisibility は同時に使えません。');
+    return consistent !== undefined;
   }
 
   /**
@@ -1711,7 +1725,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   /** The members a data class, a value class, and a data object get: `toString`, `equals`, `hashCode`, `copy`, `componentN`. */
-  private declareDataMembers(entry: ClassEntry): void {
+  private declareDataMembers(entry: ClassEntry, usesConsistentCopyVisibility: boolean): void {
     const { symbol } = entry;
     const properties = entry.parameterProperties.map((item) => item.symbol);
     this.declareDataAnyMembers(symbol, properties);
@@ -1729,7 +1743,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         false
       );
     }
-    this.declareCopy(entry);
+    this.declareCopy(entry, usesConsistentCopyVisibility);
   }
 
   private declareDataAnyMembers(symbol: ClassSymbol, properties: PropertySymbol[]): void {
@@ -1823,7 +1837,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   /** `copy` of a data class, whose omitted arguments are the receiver's properties. */
-  private declareCopy(entry: ClassEntry): void {
+  private declareCopy(entry: ClassEntry, usesConsistentCopyVisibility: boolean): void {
     const ctor = entry.constructorSymbol as FunctionSymbol;
     const copyParams: ParameterSymbol[] = ctor.params.map((param) => ({
       name: param.name,
@@ -1835,7 +1849,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     const copiedProperties = ctor.params.map(
       (_, index) => entry.parameterProperties.find((item) => item.index === index)?.symbol
     );
-    addGenerated(
+    const copy = addGenerated(
       entry.symbol,
       'copy',
       copyParams,
@@ -1850,6 +1864,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       },
       false
     );
+    if (usesConsistentCopyVisibility) copy.visibility = ctor.visibility;
   }
 
   /** A property's value in an instance, boxed as a reference for natives that format and compare it. */
