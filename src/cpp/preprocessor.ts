@@ -287,7 +287,7 @@ class Preprocessor {
     });
     const pp = expanded.map((token): PPToken => ({
       kind: token.kind,
-      text: token.text,
+      text: token.kind === 'number' ? token.text.replaceAll("'", '') : token.text,
       row: this.row,
       space: token.space,
     }));
