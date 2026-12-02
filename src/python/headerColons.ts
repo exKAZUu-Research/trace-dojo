@@ -16,8 +16,7 @@ export function findFirstSyntaxError(
   const pendingTries: LogicalLine[] = [];
   for (const [index, line] of before.entries()) {
     const missing = advanceTryStatements(source, pendingTries, line);
-    const syntaxError =
-      missing ?? (pendingTries.length > 0 ? (line.misplacedClause ?? line.delimiterError) : undefined);
+    const syntaxError = missing ?? (pendingTries.length > 0 ? (line.misplacedClause ?? line.tokenError) : undefined);
     if (syntaxError) {
       const errors = syntaxErrorsOf(codeBefore(source, lines, before.slice(0, index)));
       return errors.length > 0 ? errors : [syntaxError];

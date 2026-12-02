@@ -104,7 +104,7 @@ export interface LogicalLine {
   /** Whether the line has a colon outside brackets and strings. */
   hasColon: boolean;
   misplacedClause?: SourceDiagnostic;
-  delimiterError?: SourceDiagnostic;
+  tokenError?: SourceDiagnostic;
   /** Whether the line is a decorator, which the next line must follow at the same indentation. */
   isDecorator: boolean;
 }
@@ -222,7 +222,7 @@ interface Delimiter {
 }
 
 interface LineTokens {
-  delimiterError?: SourceDiagnostic;
+  tokenError?: SourceDiagnostic;
   lastToken: string;
   end: number;
   endRow: number;
@@ -234,6 +234,7 @@ class Scanner {
   row = 0;
   /** The brackets and f-string replacement fields open at the scanned point of the logical line. */
   private bracketLevel = 0;
+  private unterminatedStringRow?: number;
   private fstringLevel = 0;
 
   constructor(private readonly source: string) {}
@@ -292,6 +293,7 @@ class Scanner {
   // code-gauge-allow functionCognitiveComplexity -- Follows how CPython's tokenizer joins the physical lines of a logical line.
   readLogicalLine(): LineTokens {
     this.bracketLevel = 0;
+    this.unterminatedStringRow = undefined;
     const tokens: LineTokens = { lastToken: '', end: this.index, endRow: this.row, hasColon: false };
     const delimiters: Delimiter[] = [];
     while (!this.done) {
@@ -304,6 +306,8 @@ class Scanner {
       if (this.skipTrivia(ch)) continue;
       if (this.skipStringLiteral()) {
         tokens.lastToken = 'string';
+        if (this.unterminatedStringRow !== undefined)
+          tokens.tokenError ??= { row: this.unterminatedStringRow, message: '文字列の終わりの引用符が足りません。' };
       } else {
         this.trackDelimiter(ch, delimiters, tokens);
         if (ch === ':' && delimiters.length === 0 && this.peek(1) !== '=') tokens.hasColon = true;
@@ -314,7 +318,7 @@ class Scanner {
       tokens.endRow = this.row;
     }
     const unclosed = delimiters.at(-1);
-    if (unclosed) tokens.delimiterError ??= { row: unclosed.row, message: '括弧が閉じていません。' };
+    if (unclosed) tokens.tokenError ??= { row: unclosed.row, message: '括弧が閉じていません。' };
     return tokens;
   }
 
@@ -326,7 +330,7 @@ class Scanner {
     if (')]}'.includes(ch)) {
       const opener = delimiters.pop();
       if (opener && '([{'.indexOf(opener.token) !== ')]}'.indexOf(ch))
-        tokens.delimiterError ??= { row: this.row, message: `「${ch}」は「${opener.token}」に対応していません。` };
+        tokens.tokenError ??= { row: this.row, message: `「${ch}」は「${opener.token}」に対応していません。` };
       this.bracketLevel = Math.max(0, this.bracketLevel - 1);
     }
   }
@@ -372,7 +376,8 @@ class Scanner {
       throw new NestingLimitError(this.row, `f 文字列の入れ子が深すぎます（${MAX_FSTRING_LEVELS - 1} 段まで）。`);
     }
     try {
-      this.readStringBody(isFormatted, isRaw);
+      const startRow = this.row;
+      if (!this.readStringBody(isFormatted, isRaw)) this.unterminatedStringRow ??= startRow;
     } finally {
       if (isFormatted) this.fstringLevel--;
     }
@@ -380,7 +385,7 @@ class Scanner {
 
   // code-gauge-allow functionCognitiveComplexity -- One case per escape and quote rule of string literals.
   // code-gauge-allow functionNcss -- One case per escape and quote rule of string literals.
-  private readStringBody(isFormatted: boolean, isRaw: boolean): void {
+  private readStringBody(isFormatted: boolean, isRaw: boolean): boolean {
     const quote = this.peek() as string;
     const isTriple = this.peek(1) === quote && this.peek(2) === quote;
     const delimiter = isTriple ? quote.repeat(3) : quote;
@@ -388,18 +393,20 @@ class Scanner {
     while (!this.done) {
       if (this.source.startsWith(delimiter, this.index)) {
         this.index += delimiter.length;
-        return;
+        return true;
       }
       const ch = this.peek() as string;
-      if (ch === '\n' && !isTriple) return;
+      if (ch === '\n' && !isTriple) return false;
       if (ch === '\\' && !isRaw) {
         this.advance();
+        if (this.peek() === '\r' && this.peek(1) === '\n') this.advance();
         if (!this.done) this.advance();
         continue;
       }
       if (ch === '\\' && isRaw) {
         this.advance();
-        if (this.peek() === quote || this.peek() === '\\') this.advance();
+        if (this.peek() === '\r' && this.peek(1) === '\n') this.advance();
+        if (this.peek() === quote || this.peek() === '\\' || this.peek() === '\n') this.advance();
         continue;
       }
       if (isFormatted && ch === '{') {
@@ -415,6 +422,7 @@ class Scanner {
       }
       this.advance();
     }
+    return false;
   }
 
   /** Skips the expression of an f-string's replacement field, up to its closing brace. */
