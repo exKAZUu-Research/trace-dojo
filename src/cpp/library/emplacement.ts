@@ -98,7 +98,6 @@ export function emplacementCall<T, Position>(
   };
 }
 
-/** Whether `insert(args...)` constructs its entry: from an rvalue entry, or from a map's pair of another type. */
 /** The temporary entry a braced argument of `insert` initializes (`{key, value}`), if it initializes one. */
 function bracedEntry(compiler: ExpressionCompiler, args: Expr[], entryType: Type, row: number): Expr | undefined {
   const [arg] = args;
@@ -106,6 +105,7 @@ function bracedEntry(compiler: ExpressionCompiler, args: Expr[], entryType: Type
   return compiler.convert(arg, entryType, row);
 }
 
+/** Whether `insert(args...)` constructs its entry: from an rvalue entry, or from a map's pair of another type. */
 function constructsEntry(args: Expr[], { entryType, valueType }: EntryTypes): boolean {
   const [arg] = args;
   if (args.length !== 1 || arg.type.kind !== 'class') return false;
