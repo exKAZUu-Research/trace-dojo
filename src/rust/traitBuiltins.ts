@@ -328,10 +328,12 @@ function isPathLike(type: Type): boolean {
   return t.kind === 'adt' && ['String', 'Path', 'PathBuf'].includes(t.def.builtin ?? '');
 }
 
-/** What `fs::write` writes: text, or bytes in a slice, an array, or a `Vec`, or a reference to one. */
+/** What `fs::write` writes: text, or bytes in a slice, an array, or a `Vec`, or a reference or `Box` of one. */
 function isBytesLike(solver: TraitSolver, type: Type): boolean {
   const t = normalize(shallow(type));
-  if (t.kind === 'ref') return isBytesLike(solver, t.target);
+  if (t.kind === 'ref' || (t.kind === 'adt' && t.def.builtin === 'Box')) {
+    return isBytesLike(solver, t.kind === 'ref' ? t.target : t.args[0]);
+  }
   if (t.kind === 'str' || (t.kind === 'adt' && t.def.builtin === 'String')) return true;
   const elem =
     t.kind === 'slice' || t.kind === 'array'
