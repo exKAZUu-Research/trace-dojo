@@ -132,21 +132,23 @@ class Preprocessor {
     for (const [index, line] of lines.entries()) {
       this.row = line.row;
       this.budget.spend(Math.ceil((line.text.length + 1) / 64));
-      const blank = '\n'.repeat(line.rows - 1);
+      // A line left out keeps the block comment that goes on across it, so that the lines kept around it stay in or out
+      // of the comment as written.
+      const continuationRows = '\n'.repeat(line.rows - 1);
+      const blank = `${line.startsInComment ? '*/' : ''}${line.endsInComment ? '/*' : ''}${continuationRows}`;
       const directive = /^[ \t]*#[ \t]*([A-Za-z_]*)(.*)$/s.exec(line.code);
       try {
         if (directive && !line.startsInComment && line.rawContinuation === undefined) {
           const [, name, rest] = directive;
           const kept = this.directive(name, rest.trim(), conditionals, isActive());
-          // A directive whose line opens a block comment keeps it open for the lines that continue it.
-          output.push((kept && isActive() ? line.text : line.endsInComment ? '/*' : '') + blank);
+          output.push(kept && isActive() ? line.text + continuationRows : blank);
           continue;
         }
         if (!isActive()) {
           output.push(blank);
           continue;
         }
-        output.push(this.expandLine(line, lines[index + 1]) + blank);
+        output.push(this.expandLine(line, lines[index + 1]) + continuationRows);
       } catch (error) {
         if (!(error instanceof CompileError)) throw error;
         this.errors.push(...error.diagnostics);

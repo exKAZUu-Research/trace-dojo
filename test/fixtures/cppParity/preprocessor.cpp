@@ -31,6 +31,12 @@ int bad = 1;
 #define SEPARATED 100'005  // digit separator
 #define COMMENTED 7 /* a comment that
    continues */
+#if 0 /* disabled for now
+  because of a bug */
+int broken( {
+#define DISABLED /* open
+  close */
+#endif
 int traced(int a) {
   std::cout << __func__ << ' ' << __FUNCTION__ << ' ';
   return a;
