@@ -8,7 +8,17 @@ import { type AnyFloat, BigFloat, compareFloats, floatFromBigInt, minMaxFloat } 
 import { sizeOf } from '../layout';
 import { isArithmeticType } from '../operands';
 import type { Frame } from '../runtime';
-import { copyForStorage, known, newArray, runtime, type SemaApi, type TExpr, undefinedValue } from '../semaBase';
+import {
+  copyForStorage,
+  known,
+  newArray,
+  POINTER_OPERATIONS,
+  pointerShapeOf,
+  runtime,
+  type SemaApi,
+  type TExpr,
+  undefinedValue,
+} from '../semaBase';
 import { singleValueOf } from '../singleValue';
 import {
   arrayOf,
@@ -16,7 +26,9 @@ import {
   CONST_U8_SLICE,
   fnType,
   optionalOf,
+  pointerOf,
   pointerTo,
+  Sentinel,
   sliceOf,
   type StructType,
   TYPE,
@@ -30,7 +42,11 @@ import {
 import {
   isUndefinedMemory,
   NULL,
+  optionalPayload,
+  optionalSome,
   type Pointer,
+  scalarValuesEqual,
+  scanLength,
   Slice,
   storageByteLocation,
   storageLocation,
@@ -38,6 +54,7 @@ import {
   storeInto,
   type Value,
   type ZArray,
+  zeroArrayElement,
   ZStruct,
 } from '../values';
 import { WeakValueMap } from '../weakValueMap';
@@ -61,6 +78,7 @@ import {
   storeSliceValue,
   storeSliceValues,
   subSlice as uncheckedSubSlice,
+  traceMemoryWrites,
   tupleOf,
 } from './common';
 import { ALLOCATOR, allocatorState, ERROR_OUT_OF_MEMORY, reserveNativeAllocation } from './heap';
@@ -72,6 +90,7 @@ import {
   type Member,
   nativeCall,
   nativeStruct,
+  receiverAddress,
   structReceiver,
   typeMember,
 } from './native';
@@ -336,11 +355,27 @@ function iteratorType(kind: 'split' | 'token', delimiter: DelimiterKind, child: 
       (sema, call) => {
         expectArgs(sema, call, 0, name);
         const mutable = name !== 'rest' && !(kind === 'split' && name === 'peek');
-        const state = structReceiver(sema, call, created, mutable);
         const equality =
           name === 'reset' || (kind === 'split' && name === 'rest')
             ? () => equalValues
             : comparisonOf(sema, child, call.span);
+        if (mutable) {
+          const address = receiverAddress(sema, call, created).eval;
+          return runtime(
+            returnType,
+            (frame) => {
+              frame.runtime.spend();
+              const pointer = address(frame) as Pointer;
+              const receiver = pointer.load() as ZStruct;
+              const before = receiver.slots[indexSlot];
+              const result = run(receiver, equality(frame), nativeBudget(sema, frame));
+              if (receiver.slots[indexSlot] !== before) traceMemoryWrites(frame, call.span, pointer);
+              return result;
+            },
+            call.span
+          );
+        }
+        const state = structReceiver(sema, call, created, false);
         return runtime(
           returnType,
           (frame) => {
@@ -463,8 +498,167 @@ function iteratorFactory(name: string, kind: 'split' | 'token', delimiter: Delim
 
 // The namespace ---------------------------------------------------------------------------------------------------------
 
+/**
+ * Where the elements a slice, an array pointer, or a many-item pointer points to start, and how many precede the
+ * first that equals `stop`, or `guard`, which a many-item pointer must reach.
+ */
+function elementsUntil(
+  value: Value,
+  isArray: boolean,
+  stop: Value | undefined,
+  frame: Frame,
+  guard?: Value,
+  findsSentinel = false
+): { target: { slots: Value[] }; start: number; length: number } {
+  let target: { slots: Value[] };
+  let start: number;
+  let limit: number | undefined;
+  if (value instanceof Slice) {
+    target = value.target;
+    start = value.start;
+    limit = start + value.length;
+  } else if (isArray) {
+    const view = (value as Pointer).load() as ZArray;
+    target = view;
+    start = view.offset;
+    limit = start + view.length;
+  } else {
+    target = (value as Pointer).target;
+    start = (value as Pointer).index;
+  }
+  // Zero-sized elements all equal the sentinel, which a bounded scan therefore always finds.
+  if (!findsSentinel || limit === undefined || zeroArrayElement(target as ZArray))
+    return { target, start, length: scanLength(target, start, stop, () => frame.runtime.spend(), limit, guard) };
+  // Zig finds the declared sentinel past the length, then checks the slice it makes, sentinel included.
+  const length = scanLength(target, start, stop, () => frame.runtime.spend(), undefined, guard);
+  if (length > limit - start) indexOutOfBounds(length + 1, limit - start + 1);
+  return { target, start, length };
+}
+
+function pointerOperand(sema: SemaApi, operandType: Type, span: Span, name: string): PointerOperand {
+  let optionalDepth = 0;
+  let type = operandType;
+  while (type.kind === 'optional') {
+    sema.spendCompilation();
+    optionalDepth++;
+    type = type.child;
+  }
+  if (type.kind !== 'pointer') return sema.error(span, `${name} にはポインタかスライスを渡してください。`);
+  const array = type.size === 'one' && type.child.kind === 'array' ? type.child : undefined;
+  const child = array ? array.child : type.child;
+  // `std.mem` takes a C pointer to end at 0.
+  const zero: Expression = { kind: 'integer', row: span.row, col: span.col, endRow: span.endRow, value: 0n };
+  const sentinel =
+    type.size === 'c'
+      ? new Sentinel(sema.knownValue(sema.coerce(sema.compile(zero, child), child, span), '番兵'))
+      : (array ?? type).sentinel;
+  return { type, optionalDepth, array, child, sentinel };
+}
+
+interface PointerOperand {
+  type: Extract<Type, { kind: 'pointer' }>;
+  optionalDepth: number;
+  array: Extract<Type, { kind: 'array' }> | undefined;
+  child: Type;
+  sentinel: Sentinel | undefined;
+}
+
+/** The elements from a pointer up to a sentinel value, for `std.mem.span`, `len`, and `sliceTo`. */
+// code-gauge-allow functionCognitiveComplexity -- Checks the operand and the end value as Zig's std.mem does before scanning.
+function sentinelSpan(name: string, kind: SentinelSpanKind): () => Member {
+  return fnMember(name, (sema, call) => {
+    const args = expectArgs(sema, call, kind === 'sliceTo' ? 2 : 1, name);
+    const operand = sema.compile(args[0]);
+    if (operand.type.kind === 'noreturn') return operand;
+    const pointer = pointerOperand(sema, operand.type, call.span, name);
+    const { type, optionalDepth, array, child, sentinel } = pointer;
+    const delimiter =
+      kind === 'sliceTo'
+        ? sema.comptimeValue(() => sema.coerce(sema.compile(args[1], child), child, args[1]), args[1])
+        : undefined;
+    if (delimiter?.type.kind === 'noreturn') {
+      if (!sema.runsAtCompileTime(args[1]))
+        return sema.error(
+          args[1],
+          'std.mem.sliceTo の終わりの値を決める途中で、コンパイル時に実行時の関数から戻ることはできません。'
+        );
+      return sema.completeWithTerminalOperand(call.span, [operand], delimiter);
+    }
+    const end = delimiter?.value;
+    if (!acceptsOperand(kind, pointer))
+      return sema.error(call.span, `${name} には、番兵付きのポインタ（[*:0]u8 など）を渡してください。`);
+    const stop = end ?? sentinel?.value;
+    // A many-item pointer's scan for another value also stops at its sentinel, which Zig never reads past.
+    const guard = end !== undefined && type.size === 'many' ? sentinel?.value : undefined;
+    const sliceType = pointerOf('slice', child, { ...type, sentinel: resultSentinel(pointer, end) });
+    const span = (value: Value, frame: Frame): Value => {
+      if (value === NULL) return panic(PANIC.unreachable);
+      const findsSentinel = end !== undefined && sentinel !== undefined && scalarValuesEqual(end, sentinel.value);
+      const { target, start, length } = elementsUntil(value, array !== undefined, stop, frame, guard, findsSentinel);
+      return kind === 'len' ? BigInt(length) : new Slice(target, start, length);
+    };
+    return spanThroughOptionals(operand, kind === 'len' ? USIZE : sliceType, optionalDepth, span, call.span);
+  });
+}
+
+type SentinelSpanKind = 'span' | 'len' | 'sliceTo';
+
+function spanThroughOptionals(
+  operand: TExpr,
+  leafType: Type,
+  optionalDepth: number,
+  spanValue: (value: Value, frame: Frame) => Value,
+  span: Span
+): TExpr {
+  const payloadTypes: Type[] = [];
+  let resultType = leafType;
+  for (let depth = 0; depth < optionalDepth; depth++) {
+    payloadTypes.push(resultType);
+    resultType = optionalOf(resultType);
+  }
+  return runtime(
+    resultType,
+    (frame) => {
+      let value = operand.eval(frame);
+      let remaining = optionalDepth;
+      while (remaining > 0 && value !== NULL) {
+        frame.runtime.spend();
+        value = optionalPayload(value);
+        remaining--;
+      }
+      let result = remaining > 0 ? NULL : spanValue(value, frame);
+      for (let depth = remaining; depth < optionalDepth; depth++) result = optionalSome(result, payloadTypes[depth]);
+      return result;
+    },
+    span
+  );
+}
+
+/**
+ * Whether `std.mem` takes the pointer: `span` and `len` take a many-item pointer with a sentinel or a C pointer, and
+ * only `span` sees through an optional; `sliceTo` also takes a slice or a pointer to an array.
+ */
+function acceptsOperand(kind: SentinelSpanKind, { type, optionalDepth, sentinel }: PointerOperand): boolean {
+  const shape = pointerShapeOf(type);
+  if (kind === 'sliceTo') return shape !== 'one';
+  if (kind === 'len' && optionalDepth > 0) return false;
+  const { span } = POINTER_OPERATIONS[shape];
+  return span === 'always' || (span === 'sentinel' && sentinel !== undefined);
+}
+
+/** The sentinel of the slice that `std.mem.span` or `sliceTo(…, end)` returns, which only an end it can rely on gets. */
+function resultSentinel({ type, sentinel }: PointerOperand, end: Value | undefined): Value | undefined {
+  if (end === undefined) return sentinel?.value;
+  if (type.size === 'c') return end;
+  if (sentinel) return scalarValuesEqual(end, sentinel.value) ? end : undefined;
+  return type.size === 'many' ? end : undefined;
+}
+
 const MEMBERS: Record<string, () => Member> = {
   Allocator: typeMember(() => ALLOCATOR),
+  span: sentinelSpan('std.mem.span', 'span'),
+  len: sentinelSpan('std.mem.len', 'len'),
+  sliceTo: sentinelSpan('std.mem.sliceTo', 'sliceTo'),
   eql: generic('std.mem.eql', 3, (sema, call, type, [a, b]) => {
     const left = constSlice(sema, a, type);
     const right = constSlice(sema, b, type);
@@ -627,6 +821,7 @@ const MEMBERS: Record<string, () => Member> = {
       const shift = Number(amount as bigint);
       const values = slice.values((length) => frame.runtime.spend(length * (cost * 2 + 1)));
       storeSliceValues(slice, [...values.slice(shift), ...values.slice(0, shift)]);
+      if (slice.length > 0) traceMemoryWrites(frame, call.span, slice);
       return;
     });
   }),
@@ -638,6 +833,7 @@ const MEMBERS: Record<string, () => Member> = {
       const slice = value as Slice;
       const values = slice.values((length) => frame.runtime.spend(length * (cost * 2 + 1))).toReversed();
       storeSliceValues(slice, values);
+      if (slice.length > 0) traceMemoryWrites(frame, call.span, slice);
       return;
     });
   }),
@@ -653,6 +849,7 @@ const MEMBERS: Record<string, () => Member> = {
       const other = copyForStorage(y.load());
       storeInto(x.target, x.index, other);
       storeInto(y.target, y.index, temporary);
+      traceMemoryWrites(frame, call.span, x, y);
       return;
     });
   }),
@@ -667,11 +864,14 @@ const MEMBERS: Record<string, () => Member> = {
       const target = value as Slice;
       const equal = equality(frame);
       const spend = nativeBudget(sema, frame);
+      let wrote = false;
       for (let index = 0; index < target.length; index++) {
         if (!equal(readSlice(target, index, spend), from)) continue;
         spend(cost);
         storeSliceValue(target, index, to);
+        wrote = true;
       }
+      if (wrote && cost !== 0) traceMemoryWrites(frame, call.span, target);
       return;
     });
   }),
@@ -749,6 +949,7 @@ const MEMBERS: Record<string, () => Member> = {
           index++;
         }
       }
+      if (written > 0 && cost !== 0) traceMemoryWrites(frame, call.span, target);
       return BigInt(count);
     });
   }),
@@ -970,6 +1171,7 @@ function copier(name: string): () => Member {
         const index = backwards ? values.lengthValue - position - 1n : position;
         storeSliceValue(target, Number(index), values.get(Number(index)));
       }
+      if (values.lengthValue > 0n) traceMemoryWrites(frame, call.span, target);
       return;
     });
   });

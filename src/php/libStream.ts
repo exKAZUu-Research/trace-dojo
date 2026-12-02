@@ -91,7 +91,7 @@ export function openPathOrFailure(path: string, modeText: string, beforeOpen?: (
   let stream: Stream | undefined;
   const failure = fileSystemFailure(() => {
     if (files.resolveStreamPath(host)) throw new UnsupportedFeatureError('/dev/stdin などのデバイスファイル');
-    stream = fileStream(files.open(host, { ...OPEN_MODES[kind], append: false }, beforeOpen), mode);
+    stream = fileStream(files.open(host, { ...OPEN_MODES[kind], append: false }, false, beforeOpen), mode);
   });
   return failure ?? (stream as Stream);
 }

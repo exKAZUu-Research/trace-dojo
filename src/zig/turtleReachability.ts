@@ -3,6 +3,7 @@ import type { FunctionInstance } from './functions';
 import type { Frame } from './runtime';
 import type { Type } from './types';
 import {
+  isAllocated,
   isUndefinedMemory,
   NativeHandle,
   Pointer,
@@ -59,7 +60,9 @@ export class TurtleReachability {
         reached.set(item, types);
       }
       types.add(type);
-      if (type) this.typedChildren(value as Value, type, push, turtles);
+      if (Array.isArray(item)) {
+        for (const element of item) push(element, type);
+      } else if (type) this.typedChildren(value as Value, type, push, turtles);
       else this.children(item, push, turtles);
     }
     return turtles;
@@ -100,7 +103,10 @@ export class TurtleReachability {
       case 'array': {
         return (type.length !== 0n || type.sentinel !== undefined) && this.contains(type.child, seen);
       }
-      case 'pointer':
+      case 'pointer': {
+        const child = type.size === 'one' && type.child.kind === 'array' ? type.child.child : type.child;
+        return this.contains(child, seen);
+      }
       case 'optional': {
         return this.contains(type.child, seen);
       }
@@ -128,7 +134,6 @@ export class TurtleReachability {
     }
   }
 
-  // code-gauge-allow functionNcss -- Covers each representation that can retain a turtle.
   private typedChildren(value: Value, type: Type, push: Push, turtles: Set<unknown>): void {
     if (value instanceof ZUnion && value.backingReferences) {
       this.unionChildren(value, push);
@@ -140,8 +145,7 @@ export class TurtleReachability {
         return;
       }
       case 'pointer': {
-        if (value instanceof Slice) this.sequence(value, type.child, push);
-        else if (value instanceof Pointer) push(value.load(), type.child);
+        this.pointerChildren(value, type, push);
         return;
       }
       case 'optional': {
@@ -164,6 +168,16 @@ export class TurtleReachability {
         if (value && typeof value === 'object') this.children(value, push, turtles);
       }
     }
+  }
+
+  private pointerChildren(value: Value, type: Extract<Type, { kind: 'pointer' }>, push: Push): void {
+    if (value instanceof Slice || (value instanceof Pointer && type.size !== 'one'))
+      return push(value.target.slots, type.child);
+    // An address outside its allocation (as a buffer's end) reaches nothing.
+    if (!(value instanceof Pointer) || !isAllocated(value.target, value.index)) return;
+    const pointee = value.load();
+    if (type.child.kind === 'array' && pointee instanceof ZArray) return push(pointee.slots, type.child.child);
+    push(pointee, type.child);
   }
 
   private unionChildren(union: ZUnion, push: Push, type?: Extract<Type, { kind: 'union' }>): void {
@@ -196,19 +210,18 @@ export class TurtleReachability {
       if (value && typeof value === 'object') this.children(value, push, turtles);
       return;
     }
-    for (const [index, field] of type.fields.entries())
-      push(field.comptimeValue ? field.comptimeValue.value : value.slots[index], field.type);
+    for (const [index, field] of type.fields.entries()) {
+      const member = field.comptimeValue ? field.comptimeValue.value : value.slots[index];
+      if (field.traceSliceElementsOnly && member instanceof Slice && field.type.kind === 'pointer')
+        this.sequence(member, field.type.child, push);
+      else push(member, field.type);
+    }
     for (let index = type.fields.length; index < value.slots.length; index++) push(value.slots[index]);
   }
 
   private sequence(value: ZArray | Slice, child: Type, push: Push): void {
-    if (!this.mayContainTurtles(child)) return;
-    const extent = value instanceof Slice ? value.target.slots.length - value.start : value.length;
-    const length = Math.min(value.length, extent);
-    for (let index = 0; index < length; index++) {
-      this.spend();
-      push(value.get(index), child);
-    }
+    if (!this.mayContainTurtles(child) || isUndefinedMemory(value)) return;
+    this.untypedSequence(value, (element) => push(element, child));
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Traverses untyped temporaries and native storage without recursive host calls.
@@ -226,8 +239,6 @@ export class TurtleReachability {
         (type) => this.mayContainTurtles(type)
       ))
         push(value, type);
-    } else if (Array.isArray(item)) {
-      for (const value of item) push(value);
     } else if ('slots' in item && Array.isArray((item as Slots).slots)) {
       for (const value of (item as Slots).slots) push(value);
     }
@@ -240,7 +251,9 @@ export class TurtleReachability {
       push(singleton.value);
       return;
     }
-    for (let index = 0; BigInt(index) < value.lengthValue; index++) {
+    const start = value instanceof Slice ? Math.max(0, -value.start) : 0;
+    const end = value instanceof Slice ? Math.min(value.length, storage.slots.length - value.start) : value.length;
+    for (let index = start; index < end; index++) {
       this.spend();
       push(value.get(index));
     }

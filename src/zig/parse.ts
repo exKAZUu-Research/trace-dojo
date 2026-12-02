@@ -18,7 +18,7 @@ const MISSING_TOKEN_NAMES: Record<string, string> = {
 /** Parses a source file, throwing a `CompileError` for invalid or unsupported syntax. */
 export function parseZig(source: string, budget = new ExecutionBudget()): SourceFile {
   budget.spend(1 + Math.floor(source.length / 64));
-  const file = parseSource(parser, source, MISSING_TOKEN_NAMES, (root) => convertFile(root, budget), {
+  const file = parseSource(parser, source, MISSING_TOKEN_NAMES, (root) => convertFile(root, source, budget), {
     locateErrors: (root, errors) => zigSyntaxErrors(root, source, errors),
     progress: (cost) => budget.spend(cost),
   });

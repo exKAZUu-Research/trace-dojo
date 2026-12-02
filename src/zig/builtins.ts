@@ -15,11 +15,11 @@ import {
   panic,
   rem,
 } from './arith';
-import type { Expression, ExpressionOf, Span } from './ast';
+import type { ExpressionOf, Span } from './ast';
 import { activeUnionIndex, unionTagValue } from './bufferMemory';
 // code-gauge-allow-file fileNcss -- The file holds one layer of the compiler, whose parts share its private state.
 import { enumLookup } from './enumLookup';
-import { ExpressionCompiler, log2IntType } from './expressions';
+import { ExpressionCompiler, log2IntType, unwrapResult } from './expressions';
 import {
   type AnyFloat,
   asBigFloat,
@@ -39,6 +39,7 @@ import {
 } from './floats';
 import { integerOperationWork, spendIntegerShift } from './integerWork';
 import { sizeOf } from './layout';
+import { langNamespace } from './library/lang';
 import { importStd } from './library/std';
 import { spendMemory } from './memoryAccounting';
 import { MemoryFault } from './memoryFault';
@@ -49,7 +50,6 @@ import type { Frame } from './runtime';
 import {
   copyForStorage,
   copyIntoReservedStorage,
-  evaluateHeld,
   inMemoryCoercible,
   known,
   knownLengthOf,
@@ -58,7 +58,6 @@ import {
   type SemaApi,
   staticResultOf,
   type TExpr,
-  valueEvaluators,
 } from './semaBase';
 import { singleValueOf } from './singleValue';
 import {
@@ -73,20 +72,22 @@ import {
   maxInt,
   minInt,
   sliceOf,
+  type StructType,
   TYPE,
   type Type,
   typeName,
   U8,
   USIZE,
-  VOID,
   wrapInt,
 } from './types';
+import { UNAVAILABLE, unavailableMessage } from './unavailable';
 import { decodeIdentifierBytes, decodeUtf8, encodeIdentifierText, identifierTextByteLength } from './utf8';
 import {
   arrayPointerView,
   ErrorValue,
   isUndefinedMemory,
   markConstantStorage,
+  NULL,
   Pointer,
   Slice,
   storageOverlaps,
@@ -97,84 +98,6 @@ import {
   ZStruct,
   type ZUnion,
 } from './values';
-
-/** Builtins of stages C and D, which this grader rejects with the stage's message. */
-const UNAVAILABLE = new Map<string, string>([
-  ['@cImport', 'C との連携（@cImport）'],
-  ['@cInclude', 'C との連携（@cInclude）'],
-  ['@cDefine', 'C との連携（@cDefine）'],
-  ['@cUndef', 'C との連携（@cUndef）'],
-  ['@embedFile', '@embedFile（ファイルの読み込み）'],
-  ['@extern', '@extern'],
-  ['@export', '@export'],
-  ['@ptrCast', '@ptrCast（メモリの表現に依存する変換）'],
-  ['@intFromPtr', '@intFromPtr（メモリの表現に依存する変換）'],
-  ['@ptrFromInt', '@ptrFromInt（メモリの表現に依存する変換）'],
-  ['@fieldParentPtr', '@fieldParentPtr（メモリの表現に依存する変換）'],
-  ['@alignCast', '@alignCast'],
-  ['@addrSpaceCast', '@addrSpaceCast'],
-  ['@atomicLoad', 'アトミック操作（@atomicLoad）'],
-  ['@atomicStore', 'アトミック操作（@atomicStore）'],
-  ['@atomicRmw', 'アトミック操作（@atomicRmw）'],
-  ['@cmpxchgStrong', 'アトミック操作（@cmpxchgStrong）'],
-  ['@cmpxchgWeak', 'アトミック操作（@cmpxchgWeak）'],
-  ['@frameAddress', '@frameAddress'],
-  ['@returnAddress', '@returnAddress'],
-  ['@breakpoint', '@breakpoint'],
-  ['@trap', '@trap'],
-  ['@wasmMemorySize', 'WebAssembly の組み込み関数'],
-  ['@wasmMemoryGrow', 'WebAssembly の組み込み関数'],
-  ['@workGroupId', 'GPU の組み込み関数'],
-  ['@workGroupSize', 'GPU の組み込み関数'],
-  ['@workItemId', 'GPU の組み込み関数'],
-  ['@SpirvType', 'GPU の組み込み関数'],
-  ['@cVaArg', '可変個の引数'],
-  ['@cVaCopy', '可変個の引数'],
-  ['@cVaEnd', '可変個の引数'],
-  ['@cVaStart', '可変個の引数'],
-  ['@prefetch', '@prefetch'],
-  ['@setFloatMode', '@setFloatMode'],
-  ['@setRuntimeSafety', '@setRuntimeSafety'],
-  ['@setEvalBranchQuota', '@setEvalBranchQuota（comptime）'],
-  ['@compileError', '@compileError（comptime）'],
-  ['@compileLog', '@compileLog（comptime）'],
-  ['@inComptime', '@inComptime（comptime）'],
-  ['@typeInfo', '@typeInfo（リフレクション）'],
-  ['@typeName', '@typeName（リフレクション）'],
-  ['@Type', '@Type（リフレクション）'],
-  ['@field', '@field（リフレクション）'],
-  ['@hasDecl', '@hasDecl（リフレクション）'],
-  ['@hasField', '@hasField（リフレクション）'],
-  ['@FieldType', '@FieldType（リフレクション）'],
-  ['@src', '@src（リフレクション）'],
-  ['@call', '@call'],
-  ['@bitCast', '@bitCast（メモリの表現に依存する変換）'],
-  ['@sizeOf', '@sizeOf（メモリの表現）'],
-  ['@bitSizeOf', '@bitSizeOf（メモリの表現）'],
-  ['@alignOf', '@alignOf（メモリの表現）'],
-  ['@offsetOf', '@offsetOf（メモリの表現）'],
-  ['@bitOffsetOf', '@bitOffsetOf（メモリの表現）'],
-  ['@Vector', 'ベクトル（@Vector）'],
-  ['@reduce', 'ベクトル（@reduce）'],
-  ['@shuffle', 'ベクトル（@shuffle）'],
-  ['@select', 'ベクトル（@select）'],
-  ['@constCast', '@constCast'],
-  ['@volatileCast', '@volatileCast'],
-  ['@intFromError', '@intFromError（エラーの番号）'],
-  ['@errorFromInt', '@errorFromInt（エラーの番号）'],
-  ['@errorReturnTrace', '@errorReturnTrace'],
-  ['@branchHint', '@branchHint'],
-  ['@Int', '@Int（型の操作）'],
-  ['@Tuple', '@Tuple（型の操作）'],
-  ['@Pointer', '@Pointer（型の操作）'],
-  ['@Fn', '@Fn（型の操作）'],
-  ['@Struct', '@Struct（型の操作）'],
-  ['@Union', '@Union（型の操作）'],
-  ['@Enum', '@Enum（型の操作）'],
-  ['@EnumLiteral', '@EnumLiteral（型の操作）'],
-  ['@backingInt', '@backingInt'],
-  ['@fromBackingInt', '@fromBackingInt'],
-]);
 
 const ARGUMENT_COUNTS: Record<string, number> = {
   '@as': 2,
@@ -249,11 +172,34 @@ const MATH_OPERATIONS: Record<string, UnaryOperation> = {
 };
 
 export abstract class BuiltinCompiler extends ExpressionCompiler {
+  private std: StructType | undefined;
+  private lang: StructType | undefined;
+
+  protected langNamespace(): StructType {
+    return (this.lang ??= langNamespace());
+  }
   private readonly nameSlices = new Map<string, Slice>();
+
+  protected abstract collectOperandExits<T>(
+    lower: () => T,
+    afterConditionalExit?: boolean
+  ): { result: T; conditionalExit: boolean };
+
+  protected abstract compileMemoryWrite(
+    span: Span,
+    operands: readonly [TExpr, TExpr],
+    access: { writesMemory: boolean; conditionalExit: boolean },
+    write: (frame: Frame, values: Value[]) => void
+  ): TExpr;
+
+  /** Refuses a builtin that this grader does not run, before any class of the compiler handles the call. */
+  protected checkBuiltinAvailable(expression: ExpressionOf<'builtinCall'>): void {
+    const unavailable = UNAVAILABLE.get(expression.name);
+    if (unavailable) this.error(expression, unavailableMessage(expression.name));
+  }
+
   protected compileBuiltin(expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     const { name, args } = expression;
-    const unavailable = UNAVAILABLE.get(name);
-    if (unavailable) return this.error(expression, `${unavailable}は、この採点環境では使えません。`);
     const count = ARGUMENT_COUNTS[name];
     if (count === undefined && name !== '@min' && name !== '@max' && name !== '@TypeOf') {
       return this.error(expression, `組み込み関数 ${name} はありません。`);
@@ -267,27 +213,36 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       }
       case '@as': {
         const type = this.compileType(args[0]);
-        return this.coerce(this.compile(args[1], type), type, args[1]);
+        return this.compileValueOperand(args[1], type);
       }
       case '@This': {
         return known(TYPE, this.thisType(expression), expression);
       }
       case '@TypeOf': {
         if (args.length === 0) this.error(expression, '@TypeOf には引数が要ります。');
-        const types = args.map((arg) => this.withoutEffects(() => this.compile(arg)));
-        return known(TYPE, types.length === 1 ? types[0].type : this.peerType(types, expression), expression);
+        const operands: TExpr[] = [];
+        for (const arg of args) {
+          const operand = this.compile(arg);
+          if (operand.comptimeTransfer) {
+            return { ...operand.comptimeTransfer, comptimeTransfer: operand.comptimeTransfer };
+          }
+          operands.push(operand);
+        }
+        return known(TYPE, this.peerType(operands, expression), expression);
       }
       case '@panic': {
-        const message = this.coerce(this.compile(args[0], CONST_U8), CONST_U8, args[0]);
+        const message = this.compileValueOperand(args[0], CONST_U8);
+        if (message.type.kind === 'noreturn') return message;
         const evaluate = message.eval;
         return runtime({ kind: 'noreturn' }, (frame) => panic(bytesToText(evaluate(frame) as Slice)), expression);
       }
       case '@intCast': {
-        return this.intCastBuiltin(args[0], this.castTarget(expression, resultType, 'int'), expression);
+        const { operand, target } = this.compileCastInput(expression, resultType, 'int');
+        return target ? this.intCastBuiltin(operand, target, expression) : operand;
       }
       case '@truncate': {
-        const target = this.castTarget(expression, resultType, 'int');
-        const operand = this.compile(args[0]);
+        const { operand, target } = this.compileCastInput(expression, resultType, 'int');
+        if (!target) return operand;
         if (operand.type.kind !== 'int' && operand.type.kind !== 'comptime_int') {
           this.error(args[0], `@truncate は整数にだけ使えます（${typeName(operand.type)} 型です）。`);
         }
@@ -307,8 +262,8 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
         return this.derived(operand, target, (value) => wrapInt(value as bigint, target));
       }
       case '@floatCast': {
-        const target = this.castTarget(expression, resultType, 'float');
-        const operand = this.compile(args[0]);
+        const { operand, target } = this.compileCastInput(expression, resultType, 'float');
+        if (!target) return operand;
         if (operand.type.kind !== 'float' && operand.type.kind !== 'comptime_float') {
           this.error(args[0], `@floatCast は浮動小数点数にだけ使えます（${typeName(operand.type)} 型です）。`);
         }
@@ -317,8 +272,8 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
         return this.derived(operand, target, (value) => convertFloat(value as AnyFloat, target.bits));
       }
       case '@floatFromInt': {
-        const target = this.castTarget(expression, resultType, 'float');
-        const operand = this.compile(args[0]);
+        const { operand, target } = this.compileCastInput(expression, resultType, 'float');
+        if (!target) return operand;
         if (operand.type.kind !== 'int' && operand.type.kind !== 'comptime_int') {
           this.error(args[0], `@floatFromInt は整数にだけ使えます（${typeName(operand.type)} 型です）。`);
         }
@@ -330,8 +285,8 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
         });
       }
       case '@intFromFloat': {
-        const target = this.castTarget(expression, resultType, 'int');
-        const operand = this.compile(args[0]);
+        const { operand, target } = this.compileCastInput(expression, resultType, 'int');
+        if (!target) return operand;
         if (operand.type.kind !== 'float' && operand.type.kind !== 'comptime_float') {
           this.error(args[0], `@intFromFloat は浮動小数点数にだけ使えます（${typeName(operand.type)} 型です）。`);
         }
@@ -354,8 +309,9 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
         return this.derived(operand, target, (value) => intFromFloat(value as AnyFloat, target));
       }
       case '@intFromBool': {
-        const operand = this.coerce(this.compile(args[0], BOOL), BOOL, args[0]);
-        return this.derived(operand, intType(false, 1), (value) => (value ? 1n : 0n));
+        const operand = this.compile(args[0], BOOL);
+        if (operand.type.kind === 'noreturn') return operand;
+        return this.derived(this.coerce(operand, BOOL, args[0]), intType(false, 1), (value) => (value ? 1n : 0n));
       }
       case '@divTrunc':
       case '@divFloor':
@@ -405,28 +361,12 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
         return this.bitBuiltin(name, expression);
       }
       case '@mulAdd': {
-        const type = this.compileType(args[0]);
-        if (type.kind !== 'float' && type.kind !== 'comptime_float')
-          this.error(args[0], '@mulAdd は浮動小数点数の型にだけ使えます。');
-        const [a, b, c] = args.slice(1).map((arg) => this.coerce(this.compile(arg, type), type, arg));
-        const bits = type.kind === 'float' ? type.bits : 128;
-        return this.combine(
-          [a, b, c],
-          type,
-          ([x, y, z], frame) =>
-            fusedMultiplyAdd(
-              asBigFloat(x as AnyFloat),
-              asBigFloat(y as AnyFloat),
-              asBigFloat(z as AnyFloat),
-              bits,
-              (cost) => (frame ? frame.runtime.spend(cost) : this.spendCompilation(cost))
-            ),
-          expression
-        );
+        return this.mulAdd(expression);
       }
       case '@intFromEnum': {
         const operand = this.compile(args[0]);
         const type = operand.type;
+        if (type.kind === 'noreturn') return operand;
         if (type.kind === 'union' && type.tagType) {
           const tagType = type.tagType;
           const tags = this.enumFields(tagType);
@@ -439,10 +379,10 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
         return { ...operand, type: type.tagType as IntType, place: undefined };
       }
       case '@enumFromInt': {
-        const target = this.castTarget(expression, resultType, 'enum');
+        const { operand, target } = this.compileCastInput(expression, resultType, 'enum');
+        if (!target) return operand;
         const fields = enumLookup(this.enumFields(target), () => this.spendCompilation()).byValue;
         const tagType = target.tagType as IntType;
-        const operand = this.compile(args[0], tagType);
         if (!isIntegerType(operand.type)) this.error(args[0], '@enumFromInt の引数は整数にしてください。');
         if (operand.known && !fitsInt(operand.value as bigint, tagType))
           this.error(args[0], `enum ${typeName(target)} の整数型で値を表せません。`);
@@ -466,6 +406,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       }
       case '@errorName': {
         const operand = this.compile(args[0]);
+        if (operand.type.kind === 'noreturn') return operand;
         if (operand.type.kind !== 'error_set')
           this.error(args[0], `@errorName はエラーの値にだけ使えます（${typeName(operand.type)} 型です）。`);
         return this.derived(operand, NAME_SLICE, (value, frame) => this.nameSlice((value as ErrorValue).name, frame));
@@ -476,14 +417,16 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       case '@unionInit': {
         const type = this.compileType(args[0]);
         if (type.kind !== 'union') return this.error(args[0], '@unionInit の最初の引数は union の型にしてください。');
-        const fieldName = decodeIdentifierBytes(
-          byteValues(this.knownValue(this.compile(args[1], CONST_U8), 'フィールドの名前')).map(Number)
-        );
+        const field = this.comptimeValue(() => this.compileValueOperand(args[1], CONST_U8), args[1]);
+        if (field.type.kind === 'noreturn') return field;
+        const name = this.knownValue(field, 'フィールドの名前');
+        const fieldName = decodeIdentifierBytes(this.runComptimeFrame(args[1], () => byteValues(name)).map(Number));
         const fields = this.unionFields(type);
         const index = this.fieldIndexes(fields).get(fieldName);
         if (index === undefined)
           return this.error(args[1], `${typeName(type)} 型には、フィールド「${fieldName}」がありません。`);
-        const value = this.coerce(this.compile(args[2], fields[index].type), fields[index].type, args[2]);
+        const value = this.compileValueOperand(args[2], fields[index].type);
+        if (value.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [field], value);
         return this.materializeUnion(type, index, value, expression);
       }
       case '@memcpy':
@@ -501,7 +444,8 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
             '@splat には、配列の結果の型が要ります（const a: [4]u8 = @splat(0); のように書きます）。'
           );
         }
-        const element = this.coerce(this.compile(args[0], target.child), target.child, args[0]);
+        const element = this.compileValueOperand(args[0], target.child);
+        if (element.type.kind === 'noreturn') return element;
         this.storage.reserve(target);
         const { length, sentinel } = target;
         const zero = singleValueOf(target.child, () => this.spendCompilation());
@@ -528,9 +472,11 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
 
   // code-gauge-allow functionCognitiveComplexity -- Validates error-set membership in the phase where the operand is known.
   private errorCast(expression: ExpressionOf<'builtinCall'>, target: Type | undefined): TExpr {
-    if (!target || (target.kind !== 'error_set' && target.kind !== 'error_union'))
-      return this.error(expression, '@errorCast には、結果の型が要ります。');
+    if (!target) return this.error(expression, '@errorCast には、結果の型が要ります。');
     const operand = this.compile(expression.args[0]);
+    if (operand.type.kind === 'noreturn') return operand;
+    if (target.kind !== 'error_set' && target.kind !== 'error_union')
+      return this.error(expression, '@errorCast には、エラー集合かエラー共用体の結果の型が要ります。');
     if (operand.type.kind !== 'error_set' && operand.type.kind !== 'error_union')
       return this.error(expression, '@errorCast には、エラー集合かエラー共用体の値を渡してください。');
     if (operand.type.kind === 'error_union') {
@@ -556,7 +502,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     const [path] = expression.args;
     if (path.kind !== 'string') return this.error(expression, '@import の引数は、文字列のリテラルにしてください。');
     const name = decodeUtf8(path.bytes);
-    if (name === 'std') return known(TYPE, importStd(), expression);
+    if (name === 'std') return known(TYPE, (this.std ??= importStd(() => this.langNamespace())), expression);
     if (name === 'builtin' || name === 'root')
       return this.error(expression, `@import("${name}") は、この採点環境では使えません。`);
     return this.error(expression, `別のファイルの読み込み（@import("${name}")）は、この採点環境では使えません。`);
@@ -573,26 +519,23 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
 
   protected abstract rootType(): Type;
 
-  /** Analyzes an expression only for its type, as `@TypeOf` does, without running it. */
-  protected withoutEffects<T>(run: () => T): T {
-    return run();
-  }
-
-  /** The type that a cast builtin converts to: its result type. */
-  private castTarget<K extends keyof CastTargets>(
+  private compileCastInput<K extends keyof CastTargets>(
     expression: ExpressionOf<'builtinCall'>,
     resultType: Type | undefined,
     kind: K
-  ): CastTargets[K] {
-    let target = resultType;
-    while (target?.kind === 'optional' || target?.kind === 'error_union')
-      target = target.kind === 'optional' ? target.child : target.payload;
-    if (!target) {
+  ): { operand: TExpr; target?: CastTargets[K] } {
+    if (!resultType) {
       return this.error(
         expression,
         `${expression.name} には結果の型が要ります（@as(T, ${expression.name}(...)) のように書いてください）。`
       );
     }
+    const target = unwrapResult(resultType);
+    const operand = this.compile(
+      expression.args[0],
+      kind === 'enum' && target.kind === 'enum' ? target.tagType : undefined
+    );
+    if (operand.type.kind === 'noreturn') return { operand };
     const accepted =
       kind === 'int'
         ? target.kind === 'int' || target.kind === 'comptime_int'
@@ -600,13 +543,12 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
           ? target.kind === 'float' || target.kind === 'comptime_float'
           : target.kind === 'enum';
     if (!accepted) this.error(expression, `${expression.name} の結果の型として ${typeName(target)} 型は使えません。`);
-    return target as CastTargets[K];
+    return { operand, target: target as CastTargets[K] };
   }
 
-  private intCastBuiltin(arg: Expression, target: CastTargets['int'], span: Span): TExpr {
-    const operand = this.compile(arg);
+  private intCastBuiltin(operand: TExpr, target: CastTargets['int'], span: Span): TExpr {
     if (operand.type.kind !== 'int' && operand.type.kind !== 'comptime_int') {
-      return this.error(arg, `@intCast は整数にだけ使えます（${typeName(operand.type)} 型です）。`);
+      return this.error(operand.span, `@intCast は整数にだけ使えます（${typeName(operand.type)} 型です）。`);
     }
     if (target.kind === 'comptime_int') return this.coerce(this.comptimeOperand(operand), target, span);
     const int = target;
@@ -624,35 +566,14 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   private divisionBuiltin(name: string, expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     const [leftSyntax, rightSyntax] = expression.args;
     let left = this.compile(leftSyntax, resultType);
+    if (left.type.kind === 'noreturn') return left;
     let right = this.compile(rightSyntax, left.type);
-    if (left.type.kind.startsWith('comptime') && !right.type.kind.startsWith('comptime'))
-      left = this.compile(leftSyntax, right.type);
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
     const type = this.peerType([left, right], expression);
     left = this.coerce(left, type, leftSyntax);
     right = this.coerce(right, type, rightSyntax);
-    if (type.kind === 'float' || type.kind === 'comptime_float') {
-      const bits: FloatBits = type.kind === 'float' ? type.bits : 128;
-      const operation = (a: Value, b: Value): Value => {
-        const x = a as AnyFloat;
-        const y = b as AnyFloat;
-        switch (name) {
-          case '@mod': {
-            return floatMod(x, y, bits);
-          }
-          case '@rem': {
-            return floatRem(x, y, bits);
-          }
-          default: {
-            return floatDivision(name, x, y, bits);
-          }
-        }
-      };
-      if (name === '@divExact' && left.known && right.known) {
-        const quotient = floatOperationFor(left.value as AnyFloat, right.value as AnyFloat, bits);
-        if (!isIntegral(quotient)) this.error(expression, '割り切れない数を @divExact で割っています。');
-      }
-      return this.combine([left, right], type, ([a, b]) => operation(a, b), expression);
-    }
+    if (type.kind === 'float' || type.kind === 'comptime_float')
+      return this.floatingDivision(name, left, right, type, expression);
     if (type.kind !== 'int' && type.kind !== 'comptime_int') {
       return this.error(expression, `${name} は数の型にだけ使えます（${typeName(type)} 型です）。`);
     }
@@ -694,15 +615,35 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     return this.combine([left, right], type, ([a, b], frame) => operation(a, b, frame), expression);
   }
 
+  private floatingDivision(name: string, left: TExpr, right: TExpr, type: Type, span: Span): TExpr {
+    const bits: FloatBits = type.kind === 'float' ? type.bits : 128;
+    if (name === '@divExact' && left.known && right.known) {
+      const quotient = floatOperationFor(left.value as AnyFloat, right.value as AnyFloat, bits);
+      if (!isIntegral(quotient)) this.error(span, '割り切れない数を @divExact で割っています。');
+    }
+    return this.combine(
+      [left, right],
+      type,
+      ([a, b]) => {
+        const x = a as AnyFloat;
+        const y = b as AnyFloat;
+        if (name === '@mod') return floatMod(x, y, bits);
+        if (name === '@rem') return floatRem(x, y, bits);
+        return floatDivision(name, x, y, bits);
+      },
+      span
+    );
+  }
+
   /** `@min` and `@max`, whose integer result type Zig narrows to the range the result can take. */
   private minMax(name: string, expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     const { args } = expression;
     if (args.length < 2) this.error(expression, `${name} には2つ以上の引数が要ります。`);
-    let operands = args.map((arg) => this.compile(arg));
+    const operands = this.compileOperands(args, expression, (arg) => this.compile(arg));
+    if (!Array.isArray(operands)) return operands;
     const runtimeType = operands.find((operand) => !operand.type.kind.startsWith('comptime'))?.type;
     // Integers of any types combine by their ranges, so only other operands need a common type.
     const integers = operands.every((operand) => operand.type.kind === 'int' || operand.type.kind === 'comptime_int');
-    if (runtimeType && !integers) operands = args.map((arg) => this.compile(arg, runtimeType));
     void resultType;
     const peer = integers && runtimeType ? runtimeType : this.peerType(operands, expression);
     if (
@@ -762,6 +703,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   private absBuiltin(expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     const operand = this.compile(expression.args[0], resultType);
     const type = operand.type;
+    if (type.kind === 'noreturn') return operand;
     if (type.kind === 'int' || type.kind === 'comptime_int') {
       const result = type.kind === 'int' && type.signed ? intType(false, type.bits) : type;
       return this.derived(operand, result, (value, frame) => {
@@ -782,6 +724,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   private floatMath(name: string, expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     const operand = this.compile(expression.args[0], resultType);
     const type = operand.type;
+    if (type.kind === 'noreturn') return operand;
     if (type.kind !== 'float' && type.kind !== 'comptime_float') {
       return this.error(expression, `${name} は浮動小数点数にだけ使えます（${typeName(type)} 型です）。`);
     }
@@ -796,13 +739,40 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     return this.derived(operand, type, apply);
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Keeps checked overflow arithmetic and phase-specific work accounting together.
+  /** `@mulAdd(T, a, b, c)`: `a * b + c` rounded once. */
+  private mulAdd(expression: ExpressionOf<'builtinCall'>): TExpr {
+    const { args } = expression;
+    const type = this.compileType(args[0]);
+    const operands = this.compileOperands(args.slice(1), expression, (arg) => this.compile(arg, type));
+    if (!Array.isArray(operands)) return operands;
+    if (type.kind !== 'float' && type.kind !== 'comptime_float')
+      this.error(args[0], '@mulAdd は浮動小数点数の型にだけ使えます。');
+    const bits = type.kind === 'float' ? type.bits : 128;
+    return this.combine(
+      operands.map((operand, index) => this.coerce(operand, type, args[index + 1])),
+      type,
+      ([x, y, z], frame) =>
+        fusedMultiplyAdd(
+          asBigFloat(x as AnyFloat),
+          asBigFloat(y as AnyFloat),
+          asBigFloat(z as AnyFloat),
+          bits,
+          (cost) => (frame ? frame.runtime.spend(cost) : this.spendCompilation(cost))
+        ),
+      expression
+    );
+  }
+
   private overflowBuiltin(name: string, expression: ExpressionOf<'builtinCall'>): TExpr {
     const [leftSyntax, rightSyntax] = expression.args;
     let left = this.compile(leftSyntax);
+    if (left.type.kind === 'noreturn') return left;
     let right = this.compile(rightSyntax, left.type);
-    if (left.type.kind === 'comptime_int' && right.type.kind === 'int') left = this.compile(leftSyntax, right.type);
-    const type = name === '@shlWithOverflow' ? left.type : this.peerType([left, right], expression);
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
+    const type =
+      name === '@shlWithOverflow' && left.type.kind !== 'comptime_int'
+        ? left.type
+        : this.peerType([left, right], expression);
     if (type.kind !== 'int')
       return this.error(expression, `${name} は整数の型にだけ使えます（${typeName(type)} 型です）。`);
     left = this.coerce(left, type, leftSyntax);
@@ -814,35 +784,27 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       { name: '1', type: bit, hasDefault: false },
     ]);
     const work = integerOperationWork(name);
-    const compute = (a: Value, b: Value, frame?: Frame): Value => {
-      const x = a as bigint;
-      const y = b as bigint;
-      const spend = (cost: number): void => (frame ? frame.runtime.spend(cost) : this.spendCompilation(cost));
+    const compute = (x: bigint, y: bigint, frame?: Frame): Value => {
       if (name === '@shlWithOverflow') {
         checkShiftAmount(y, type);
-        spendIntegerShift(x, y, true, spend);
+        spendIntegerShift(x, y, true, (cost) => (frame ? frame.runtime.spend(cost) : this.spendCompilation(cost)));
       } else this.integerWork(x, y, work, frame);
-      const exact =
-        name === '@addWithOverflow'
-          ? x + y
-          : name === '@subWithOverflow'
-            ? x - y
-            : name === '@mulWithOverflow'
-              ? x * y
-              : x << y;
-      const wrapped = wrapInt(exact, type);
-      return new ZStruct([wrapped, wrapped === exact ? 0n : 1n]);
+      return new ZStruct(wrappedWithOverflowBit(name, x, y, type));
     };
-    return this.combine([left, right], tuple, ([a, b], frame) => compute(a, b, frame), expression);
+    return this.combine([left, right], tuple, ([a, b], frame) => compute(a as bigint, b as bigint, frame), expression);
   }
 
+  // code-gauge-allow functionNcss -- Both directions use the same checked count and bit-loss rules.
   private exactShift(name: string, expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
     const left = this.compile(expression.args[0], resultType);
     const type = left.type;
+    if (type.kind === 'noreturn') return left;
     if (type.kind !== 'int')
       return this.error(expression, `${name} は整数の型にだけ使えます（${typeName(type)} 型です）。`);
     const amountType = log2IntType(type);
-    const right = this.coerce(this.compile(expression.args[1], amountType), amountType, expression.args[1]);
+    const operand = this.compile(expression.args[1], amountType);
+    if (operand.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], operand);
+    const right = this.coerce(operand, amountType, expression.args[1]);
     this.checkKnownShift(right, type, expression.args[1]);
     return this.combine(
       [left, right],
@@ -876,6 +838,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   private bitBuiltin(name: string, expression: ExpressionOf<'builtinCall'>): TExpr {
     const operand = this.compile(expression.args[0]);
     const type = operand.type;
+    if (type.kind === 'noreturn') return operand;
     if (type.kind !== 'int')
       return this.error(expression, `${name} は整数の型にだけ使えます（${typeName(type)} 型です）。`);
     const { bits } = type;
@@ -933,6 +896,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   private tagName(expression: ExpressionOf<'builtinCall'>): TExpr {
     const operand = this.compile(expression.args[0]);
     const type = operand.type;
+    if (type.kind === 'noreturn') return operand;
     if (type.kind === 'enum_literal') {
       return this.derived(operand, NAME_SLICE, (value, frame) =>
         this.nameSlice((value as { name: string }).name, frame)
@@ -981,8 +945,12 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   // code-gauge-allow functionNcss -- Keeps bounds, alias checks and reference transfer in copy evaluation order.
   // code-gauge-allow functionCognitiveComplexity -- Keeps bounds, alias checks and reference transfer in copy evaluation order.
   private memoryCopy(name: string, expression: ExpressionOf<'builtinCall'>): TExpr {
-    const destination = this.compile(expression.args[0]);
-    const source = this.compile(expression.args[1]);
+    const left = this.collectOperandExits(() => this.compile(expression.args[0]));
+    const destination = left.result;
+    if (destination.type.kind === 'noreturn') return destination;
+    const right = this.collectOperandExits(() => this.compile(expression.args[1]), left.conditionalExit);
+    const source = right.result;
+    if (source.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [destination], source);
     this.checkMemoryOperand(destination, expression);
     this.checkMemoryOperand(source, expression);
     const target = elementAccessor(destination.type);
@@ -990,6 +958,11 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     if (!target || target.isConst)
       return this.error(expression.args[0], `${name} の書き込み先には、変更できる配列やスライスを指定してください。`);
     if (!from) return this.error(expression.args[1], `${name} の読み込み元には、配列やスライスを指定してください。`);
+    if (target.isUnbounded && from.isUnbounded)
+      return this.error(
+        expression,
+        `${name} の書き込み先と読み込み元の少なくとも一方には、長さのある配列やスライスを指定してください。`
+      );
     if (!inMemoryCoercible(from.child, target.child)) this.error(expression, `${name} の要素の型が一致しません。`);
     this.resolveStorage(target.child, expression);
     const cost = transferCost(target.child);
@@ -997,13 +970,28 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     const sourceLength = knownLengthOf(source);
     if (destinationLength !== undefined && sourceLength !== undefined && destinationLength !== sourceLength)
       this.error(expression, `コピー先の長さ ${destinationLength} と、コピー元の長さ ${sourceLength} が一致しません。`);
-    const evaluators = valueEvaluators([destination, source], false);
-    return runtime(
-      VOID,
-      (frame) => {
-        const valuesOf = evaluateHeld(frame, evaluators);
-        const out = target.view(valuesOf[0]);
-        const input = from.view(valuesOf[1]);
+    const knownNullDestination = staticResultOf(destination)?.value === NULL;
+    return this.compileMemoryWrite(
+      expression,
+      [destination, source],
+      {
+        writesMemory: sizeOf(target.child) !== 0 && destinationLength !== 0n && sourceLength !== 0n,
+        conditionalExit: right.conditionalExit,
+      },
+      (frame, valuesOf) => {
+        const out = target.isUnbounded
+          ? target.view(valuesOf[0], from.view(valuesOf[1]).length)
+          : target.view(valuesOf[0]);
+        const input = from.view(valuesOf[1], out.length);
+        // Zig unwraps a runtime C pointer destination as an optional, even for an empty transfer; a null the compiler
+        // knows, and a C pointer source, it does not check, so only a nonempty transfer through one faults.
+        if (
+          destination.type.kind === 'pointer' &&
+          destination.type.size === 'c' &&
+          !(valuesOf[0] instanceof Pointer) &&
+          !knownNullDestination
+        )
+          panic(PANIC.nullUnwrap);
         if (out.length !== input.length) panic(PANIC.memcpyLengths);
         if (out.length === 0n || sizeOf(target.child) === 0) return;
         if (
@@ -1011,44 +999,67 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
           storageOverlaps(out.slots, out.start, input.slots, input.start, Number(out.length), sizeOf(target.child))
         )
           panic(PANIC.memcpyAlias);
-        if (isUndefinedMemory(valuesOf[0]) || isUndefinedMemory(valuesOf[1])) throw new MemoryFault();
+        if (isUndefinedMemory(valuesOf[0]) || isUndefinedMemory(valuesOf[1]) || !out.isBacked || !input.isBacked)
+          throw new MemoryFault();
         frame.runtime.spend(Number(input.length) * cost);
         const values = input.slots.slots.slice(input.start, input.start + Number(input.length)).map(copyForStorage);
         for (const [index, value] of values.entries()) {
           frame.runtime.spend(cost * 2);
           storeInto(out.slots, out.start + index, value);
         }
-        return;
-      },
-      expression
+        frame.runtime.comptimeTrace?.store(
+          frame,
+          new Pointer(out.slots, out.start),
+          undefined,
+          expression,
+          expression.row
+        );
+      }
     );
   }
 
   private memset(expression: ExpressionOf<'builtinCall'>): TExpr {
-    const destination = this.compile(expression.args[0]);
+    const left = this.collectOperandExits(() => this.compile(expression.args[0]));
+    const destination = left.result;
+    if (destination.type.kind === 'noreturn') return destination;
     const target = elementAccessor(destination.type);
     if (!target || target.isConst)
       return this.error(expression.args[0], '@memset の書き込み先には、変更できる配列やスライスを指定してください。');
+    if (target.isUnbounded)
+      return this.error(expression.args[0], '@memset の書き込み先には、長さのある配列やスライスを指定してください。');
     if (sizeOf(target.child) !== 0) this.checkMemoryOperand(destination, expression);
-    const value = this.coerce(this.compile(expression.args[1], target.child), target.child, expression.args[1]);
+    const input = expression.args[1];
+    const right = this.collectOperandExits(() => this.compileValueOperand(input, target.child), left.conditionalExit);
+    if (right.result.type.kind === 'noreturn')
+      return this.completeWithTerminalOperand(expression, [destination], right.result);
     this.resolveStorage(target.child, expression);
     const cost = transferCost(target.child);
-    const evaluators = valueEvaluators([destination, value], false);
-    return runtime(
-      VOID,
-      (frame) => {
-        const [destination, value] = evaluateHeld(frame, evaluators);
+    return this.compileMemoryWrite(
+      expression,
+      [destination, right.result],
+      {
+        writesMemory: sizeOf(target.child) !== 0 && knownLengthOf(destination) !== 0n,
+        conditionalExit: right.conditionalExit,
+      },
+      (frame, [destination, value]) => {
         const out = target.view(destination);
         if (sizeOf(target.child) === 0) return;
+        if (!out.isBacked) throw new MemoryFault();
         frame.runtime.spend(cost);
         const filler = copyForStorage(value);
         for (let index = 0; index < Number(out.length); index++) {
           frame.runtime.spend(cost * 2);
           storeInto(out.slots, out.start + index, filler);
         }
-        return;
-      },
-      expression
+        if (out.length > 0n)
+          frame.runtime.comptimeTrace?.store(
+            frame,
+            new Pointer(out.slots, out.start),
+            undefined,
+            expression,
+            expression.row
+          );
+      }
     );
   }
 }
@@ -1074,7 +1085,12 @@ function elementAccessor(type: Type):
   | {
       child: Type;
       isConst: boolean;
-      view: (value: Value) => { slots: { slots: Value[] }; start: number; length: bigint };
+      /** Whether the operand has no length of its own, as a many-item pointer, so `view` takes the other's. */
+      isUnbounded?: boolean;
+      view: (
+        value: Value,
+        length?: bigint
+      ) => { slots: { slots: Value[] }; start: number; length: bigint; isBacked: boolean };
     }
   | undefined {
   if (type.kind === 'pointer' && type.size === 'slice') {
@@ -1083,7 +1099,12 @@ function elementAccessor(type: Type):
       isConst: type.isConst,
       view: (value) => {
         const slice = value as Slice;
-        return { slots: slice.target, start: slice.start, length: slice.lengthValue };
+        return {
+          slots: slice.target,
+          start: slice.start,
+          length: slice.lengthValue,
+          isBacked: slice.hasBackingRange(0, slice.length),
+        };
       },
     };
   }
@@ -1093,8 +1114,29 @@ function elementAccessor(type: Type):
       child: type.child.child,
       isConst: type.isConst,
       view: (value) => {
-        const array = arrayPointerView(value as Pointer, arrayType, sizeOf(arrayType.child));
-        return { slots: array, start: array.offset, length: array.lengthValue };
+        // An allowzero pointer's zero address has no storage, so only an empty array is transferred through it.
+        if (!(value instanceof Pointer))
+          return { slots: { slots: [] }, start: 0, length: arrayType.length, isBacked: arrayType.length === 0n };
+        const array = arrayPointerView(value, arrayType, sizeOf(arrayType.child));
+        return { slots: array, start: array.offset, length: array.lengthValue, isBacked: true };
+      },
+    };
+  }
+  if (type.kind === 'pointer' && (type.size === 'many' || type.size === 'c')) {
+    return {
+      child: type.child,
+      isConst: type.isConst,
+      isUnbounded: true,
+      view: (value, length = 0n) => {
+        // A zero address has no storage, so only an empty transfer uses it.
+        if (!(value instanceof Pointer)) return { slots: { slots: [] }, start: 0, length, isBacked: length === 0n };
+        const slice = new Slice(value.target, value.index, length);
+        return {
+          slots: value.target,
+          start: value.index,
+          length,
+          isBacked: slice.hasBackingRange(0, slice.length),
+        };
       },
     };
   }
@@ -1200,3 +1242,17 @@ export function intFittingRange(low: bigint, high: bigint, sema: SemaApi, span: 
 }
 
 export { COMPTIME_INT, USIZE };
+
+/** The wrapped result of an overflow builtin on integers of the type, with 1 when it overflowed. */
+function wrappedWithOverflowBit(name: string, x: bigint, y: bigint, type: IntType): [bigint, bigint] {
+  const exact =
+    name === '@addWithOverflow'
+      ? x + y
+      : name === '@subWithOverflow'
+        ? x - y
+        : name === '@mulWithOverflow'
+          ? x * y
+          : x << y;
+  const wrapped = wrapInt(exact, type);
+  return [wrapped, wrapped === exact ? 0n : 1n];
+}
