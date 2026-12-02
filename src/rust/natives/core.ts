@@ -41,17 +41,20 @@ import { checkedSizeOf, sizeOf } from './layout';
 import {
   call,
   callForEach,
+  callOwnedCallback,
   define,
   deref,
   libraryPanic,
   type NativeContext,
   none,
   ok,
+  onPanic,
   option,
   ordering,
   panic,
   placeOf,
   some,
+  takeNativeArg,
 } from './support';
 
 function turtleOf(self: Value): TurtleState {
@@ -326,28 +329,18 @@ define({
   'PartialOrd::gt': ([self, other], ctx) => testPartialOrder('gt', selfType(ctx), self, other, ctx.typeArgs[1]),
   'PartialOrd::ge': ([self, other], ctx) => testPartialOrder('ge', selfType(ctx), self, other, ctx.typeArgs[1]),
   'Ord::cmp': ([self, other], ctx) => ordering(ctx, compareValues(selfType(ctx), self, other) ?? 0),
-  'Ord::max': ([self, other], ctx) => (testPartialOrder('lt', selfType(ctx), other, self) ? self : other),
-  'Ord::min': ([self, other], ctx) => (testPartialOrder('lt', selfType(ctx), other, self) ? other : self),
-  'Ord::clamp': ([self, min, max], ctx) => {
-    const type = selfType(ctx);
-    if (!testPartialOrder('le', type, min, max)) {
-      // Integers report their bounds; other types assert.
-      const isInt = normalize(shallow(type)).kind === 'int';
-      panic(ctx, isInt ? `min > max. min = ${min as bigint}, max = ${max as bigint}` : 'assertion failed: min <= max');
-    }
-    if (testPartialOrder('lt', type, self, min)) return min;
-    if (testPartialOrder('gt', type, self, max)) return max;
-    return self;
-  },
+  'Ord::max': (args, ctx) => ordExtremum(ctx, args, true),
+  'Ord::min': (args, ctx) => ordExtremum(ctx, args, false),
+  'Ord::clamp': (args, ctx) => clampOwned(ctx, args),
   'Default::default': (_args, ctx) => builtinDefaultValue(ctx, selfType(ctx)),
   'From::from': ([value], ctx) => convert(ctx, value, ctx.typeArgs[1], selfType(ctx)),
   'Into::into': ([value], ctx) => ctx.interp.convertFrom(value, selfType(ctx), ctx.typeArgs[1], ctx.frame),
   'std::cmp::max': (args, ctx) => callOrd(ctx, 'max', args),
   'std::cmp::min': (args, ctx) => callOrd(ctx, 'min', args),
-  'std::cmp::max_by': ([a, b, f], ctx) => ((call(ctx, f, [a, b]) as EnumValue).variant === 2 ? a : b),
-  'std::cmp::min_by': ([a, b, f], ctx) => ((call(ctx, f, [a, b]) as EnumValue).variant === 2 ? b : a),
-  'std::cmp::max_by_key': ([a, b, f], ctx) => (secondKeyIsLess(ctx, a, b, f) ? a : b),
-  'std::cmp::min_by_key': ([a, b, f], ctx) => (secondKeyIsLess(ctx, a, b, f) ? b : a),
+  'std::cmp::max_by': (args, ctx) => cmpExtremum(ctx, args, true, false),
+  'std::cmp::min_by': (args, ctx) => cmpExtremum(ctx, args, false, false),
+  'std::cmp::max_by_key': (args, ctx) => cmpExtremum(ctx, args, true, true),
+  'std::cmp::min_by_key': (args, ctx) => cmpExtremum(ctx, args, false, true),
   'Box<[_]>::into_vec': ([self]) => exactCapacity(sliceItems(deref(self))),
   'Box<str>::into_string': ([self]) => textOf(self),
   'AsRef::as_ref': ([self], ctx) => {
@@ -441,11 +434,83 @@ define({
   },
 });
 
+function ordExtremum(ctx: NativeContext, args: Value[], max: boolean): Value {
+  const type = selfType(ctx);
+  const [first, second] = args;
+  return selectOwned(ctx, args, [type, type], () => (testPartialOrder('lt', type, second, first) === max ? 0 : 1));
+}
+
+function clampOwned(ctx: NativeContext, args: Value[]): Value {
+  const type = selfType(ctx);
+  const [self, min, max] = args;
+  return selectOwned(ctx, args, [type, type, type], () => {
+    if (!testPartialOrder('le', type, min, max)) {
+      // Integers report their bounds; other types assert.
+      const isInt = normalize(shallow(type)).kind === 'int';
+      panic(ctx, isInt ? `min > max. min = ${min as bigint}, max = ${max as bigint}` : 'assertion failed: min <= max');
+    }
+    if (testPartialOrder('lt', type, self, min)) return 1;
+    if (testPartialOrder('gt', type, self, max)) return 2;
+    return 0;
+  });
+}
+
+function cmpExtremum(ctx: NativeContext, args: Value[], max: boolean, byKey: boolean): Value {
+  const [type, callbackType] = ctx.typeArgs;
+  const [first, second, callback] = args;
+  if (byKey) {
+    return selectOwned(ctx, args, [type, type, callbackType], () =>
+      secondKeyIsLess(ctx, first, second, callback) === max ? 0 : 1
+    );
+  }
+  return selectOwned(ctx, args, [type, type], () => {
+    const orderingType = ctx.interp.program.builtinType('Ordering');
+    const order = callOwnedCallback(ctx, takeNativeArg(args, 2), callbackType, [first, second], orderingType);
+    return ((order as EnumValue).variant === 2) === max ? 0 : 1;
+  });
+}
+
+function selectOwned(ctx: NativeContext, args: Value[], types: Type[], select: () => number): Value {
+  const { dropper } = ctx.interp;
+  const dropRemaining = (): void => {
+    if (!dropper.active) return;
+    const indices = types.length === 2 ? [1, 0] : [2, 1, 0];
+    dropEach(
+      indices,
+      (index) => {
+        const value = takeNativeArg(args, index);
+        ctx.runtime.withOutgoingRoot(value, () => dropper.drop(value, types[index]));
+      },
+      ctx.frame
+    );
+  };
+  const index = onPanic(ctx, select, dropRemaining);
+  const result = takeNativeArg(args, index);
+  return ctx.runtime.withOutgoingRoot(result, () =>
+    onPanic(
+      ctx,
+      () => {
+        dropRemaining();
+        return result;
+      },
+      () => dropper.drop(result, types[index])
+    )
+  );
+}
+
 function secondKeyIsLess(ctx: NativeContext, a: Value, b: Value, f: Value): boolean {
-  const second = call(ctx, f, [b]);
-  return ctx.runtime.withRoots([second], () => {
-    const first = call(ctx, f, [a]);
-    return ctx.runtime.withRoots([first], () => testPartialOrder('lt', ctx.typeArgs[2], second, first));
+  const keyType = ctx.typeArgs[2];
+  const dropKeys = (keys: Value[]): void =>
+    dropEach(keys.toReversed(), (key) => ctx.interp.dropper.drop(key, keyType), ctx.frame);
+  const keys = callForEach(ctx, [b, a], (item) => call(ctx, f, [item]), dropKeys);
+  return ctx.runtime.withRoots([keys], () => {
+    const less = onPanic(
+      ctx,
+      () => testPartialOrder('lt', keyType, keys[0], keys[1]),
+      () => dropKeys(keys)
+    );
+    dropKeys(keys);
+    return less;
   });
 }
 

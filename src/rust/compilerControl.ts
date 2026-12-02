@@ -111,18 +111,28 @@ export function compileWhile(c: Compiler, expr: ExprOf<'while'>): Eval {
   const label = expr.label;
   const row = letPattern ? c.stepRow(expr.span) : undefined;
   const answered = bindsAnswer(letPattern);
+  const iteration = (frame: Frame): MatchResult =>
+    cond(frame, () =>
+      frame.withinScope(condLocals, () => {
+        stepBinding(frame, row, answered);
+        return body(frame);
+      })
+    );
   return (frame) => {
     for (;;) {
       frame.runtime.spend();
-      const breaks = cond(frame, () =>
-        frame.withinScope(condLocals, () => {
-          stepBinding(frame, row, answered);
-          return !!runBody(body, frame, label);
-        })
-      );
-      if (breaks === NO_MATCH || breaks === true) return UNIT_VALUE;
+      if (whileFinished(iteration, frame, label)) return UNIT_VALUE;
     }
   };
+}
+
+function whileFinished(iteration: (frame: Frame) => MatchResult, frame: Frame, label: string | undefined): boolean {
+  try {
+    return iteration(frame) === NO_MATCH;
+  } catch (error) {
+    if (!isLoopJump(error, label)) throw error;
+    return error.kind === 'break';
+  }
 }
 
 export function compileFor(c: Compiler, expr: ExprOf<'for'>): Eval {
@@ -239,11 +249,18 @@ function runBody(body: Eval, frame: Frame, label: string | undefined, isBlock = 
   try {
     body(frame);
   } catch (error) {
-    if (!(error instanceof ControlSignal) || error.kind === 'return') throw error;
-    if (error.label === undefined ? isBlock : error.label !== label) throw error;
+    if (!isLoopJump(error, label, isBlock)) throw error;
     if (error.kind === 'break') return error;
   }
   return undefined;
+}
+
+function isLoopJump(error: unknown, label: string | undefined, isBlock = false): error is ControlSignal {
+  return (
+    error instanceof ControlSignal &&
+    error.kind !== 'return' &&
+    (error.label === undefined ? !isBlock : error.label === label)
+  );
 }
 
 /** Whether a loop's pattern binds a value learners write down: a number, a `bool`, a `char`, or a string. */

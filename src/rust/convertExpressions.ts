@@ -562,7 +562,7 @@ export abstract class ExpressionConverter extends MacroConverter {
           endRow: body.endRow,
           items: [],
         };
-        const step = this.conditional(condition, body, otherwise, span);
+        const step = this.conditional(condition, body, otherwise, span, true);
         const loopBody: Block = {
           kind: 'block',
           stmts: [{ kind: 'expr', expr: step, semi: true, span }],
@@ -808,7 +808,13 @@ export abstract class ExpressionConverter extends MacroConverter {
    * `'chain: { if let Some(x) = a { if x > 3 { if let ... { break 'chain { ... } } } } else-branch }`: the first
    * condition that fails goes on to the else branch, and the bindings of each `let` reach the conditions after it.
    */
-  private conditional(condition: Node, consequent: Block, elseExpr: Expr | undefined, span: Span): Expr {
+  private conditional(
+    condition: Node,
+    consequent: Block,
+    elseExpr: Expr | undefined,
+    span: Span,
+    inWhileCondition = false
+  ): Expr {
     if (condition.type !== 'let_chain') {
       return { kind: 'if', cond: this.condition(condition), consequent, else: elseExpr, span };
     }
@@ -824,7 +830,8 @@ export abstract class ExpressionConverter extends MacroConverter {
         endRow: consequent.endRow,
         items: [],
       };
-      inner = { kind: 'if', cond: part, consequent: body, else: undefined, span };
+      const cond = inWhileCondition ? { ...part, inWhileCondition } : part;
+      inner = { kind: 'if', cond, consequent: body, else: undefined, span };
     }
     const fallback: Expr = elseExpr ?? { kind: 'tuple', elems: [], span };
     const stmts: Block['stmts'] = [{ kind: 'expr', expr: inner, semi: true, span }];

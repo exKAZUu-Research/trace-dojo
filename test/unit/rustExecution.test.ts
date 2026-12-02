@@ -5861,6 +5861,52 @@ fn main() {
   });
 });
 
+test('comparison selectors drop discarded inputs, keys, and callback captures in Rust order', () => {
+  const program = rustMain(
+    `let capture = Capture;
+    let winner = cmp::max_by(Item(1), Item(2), move |a, b| {
+        drop(capture);
+        a.0.cmp(&b.0)
+    });
+    println!("winner {}", winner.0);
+    drop(winner);
+    let capture = Capture;
+    let winner = cmp::min_by_key(Item(3), Item(4), move |a| { let _keep = &capture; Key(a.0) });
+    println!("winner {}", winner.0);
+    drop(winner);
+    let winner = Item(9).clamp(Item(5), Item(7));
+    println!("winner {}", winner.0);
+    drop(winner);
+    let _ = std::thread::spawn(|| {
+        let capture = Capture;
+        let _ = cmp::max_by_key(Item(1), Item(2), move |a| {
+            let _keep = &capture;
+            if a.0 == 1 { panic!("key"); }
+            Key(a.0)
+        });
+    }).join();
+    let _ = std::thread::spawn(|| {
+        let capture = Capture;
+        let _ = cmp::min_by(Item(1), Item(2), move |_, _| { let _keep = &capture; panic!("compare"); });
+    }).join();`,
+    `use std::cmp;
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Item(i32);
+impl Drop for Item { fn drop(&mut self) { println!("item {}", self.0); } }
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Key(i32);
+impl Drop for Key { fn drop(&mut self) { println!("key {}", self.0); } }
+struct Capture;
+impl Drop for Capture { fn drop(&mut self) { println!("capture"); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'capture\nitem 1\nwinner 2\nitem 2\nkey 3\nkey 4\ncapture\nitem 4\nwinner 3\nitem 3\n' +
+      'item 5\nitem 9\nwinner 7\nitem 7\nkey 2\ncapture\nitem 2\nitem 1\ncapture\nitem 2\nitem 1\n',
+  });
+});
+
 test('reports exact written range bounds before converting them into byte or slice offsets', () => {
   for (const [body, message] of [
     [
@@ -9789,6 +9835,23 @@ test('repr accepts comments and a trailing comma but requires separators between
     kind: 'compileError',
     diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0692') })],
   });
+});
+
+test('while conditions require labels for jumps that leave the condition', () => {
+  for (const pattern of ['', 'let Some(_) = Some(1) && ']) {
+    for (const jump of ['break', 'continue']) {
+      const program = rustMain(`loop { while ${pattern}{ ${jump}; } {} }`);
+      expect(executeProgram('rust', program)).toMatchObject({
+        kind: 'compileError',
+        diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0590') })],
+      });
+    }
+  }
+  const program = rustMain(`let mut attempts = 0;
+    'single: while { attempts += 1; if attempts == 1 { continue 'single; } break 'single; } {}
+    'chain: while let Some(n) = Some(6) && { loop { break; } print!("{n} "); break 'chain; } {}
+    println!("{attempts}");`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '6 2\n' });
 });
 
 test('comments spelled like macro fragment markers keep their ordinary Rust meaning', () => {

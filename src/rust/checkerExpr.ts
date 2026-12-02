@@ -1,9 +1,10 @@
-import type { Block, Condition, Expr, Span } from './ast';
+import type { Block, Condition, Expr } from './ast';
 import { forEachDirect } from './astWalk';
-import type { Checker, LoopContext } from './checker';
+import type { Checker } from './checker';
 import { checkCall, checkMethodCall } from './checkerCalls';
 import { checkClosure } from './checkerClosures';
 import { checkCompoundAssign } from './checkerCompound';
+import { findLoop, inLoop, inWhileCondition } from './checkerLoopScope';
 import { checkMacro } from './checkerMacros';
 import { checkAssign, checkBinary, checkCast, checkUnary, refExpr } from './checkerOperators';
 import { pathExpr, structExpr } from './checkerPaths';
@@ -310,8 +311,10 @@ function loopExpr(c: Checker, expr: Extract<Expr, { kind: 'loop' }>, expected: T
 
 function whileExpr(c: Checker, expr: Extract<Expr, { kind: 'while' }>): Type {
   c.withScope(() => {
-    checkCondition(c, expr.cond);
-    inLoop(c, expr.label, undefined, () => blockUnit(c, expr.body));
+    inLoop(c, expr.label, undefined, () => {
+      inWhileCondition(c, () => checkCondition(c, expr.cond));
+      blockUnit(c, expr.body);
+    });
   });
   return UNIT;
 }
@@ -369,34 +372,6 @@ function blockUnit(c: Checker, block: Block): void {
   }
 }
 
-function inLoop<T>(
-  c: Checker,
-  label: string | undefined,
-  breakType: Type | undefined,
-  run: (loop: LoopContext) => T,
-  isBlock = false
-): T {
-  const loop: LoopContext = { label, breakType, context: c.body.fn, isBlock };
-  c.body.loops.push(loop);
-  try {
-    return run(loop);
-  } finally {
-    c.body.loops.pop();
-  }
-}
-
-function findLoop(c: Checker, label: string | undefined, span: Span, keyword: string): LoopContext {
-  for (let index = c.body.loops.length - 1; index >= 0; index--) {
-    const loop = c.body.loops[index];
-    if (loop.context !== c.body.fn) break;
-    if (label === undefined ? !loop.isBlock : loop.label === label) {
-      return loop;
-    }
-  }
-  if (label !== undefined) compileError(span, `ラベル '${label} のループが見つかりません。`);
-  return compileError(span, `${keyword} は、ループの中にだけ書けます。`);
-}
-
 function checkCondition(c: Checker, cond: Condition, inGuard = false): void {
   if (cond.kind === 'expr') {
     c.coerceExpr(cond.expr, BOOL);
@@ -409,7 +384,8 @@ function checkCondition(c: Checker, cond: Condition, inGuard = false): void {
 
 function ifExpr(c: Checker, expr: Extract<Expr, { kind: 'if' }>, expected: Type | undefined): Type {
   return c.withScope(() => {
-    checkCondition(c, expr.cond);
+    if (expr.cond.inWhileCondition) inWhileCondition(c, () => checkCondition(c, expr.cond));
+    else checkCondition(c, expr.cond);
     if (!expr.else) {
       blockUnit(c, expr.consequent);
       return UNIT;
