@@ -203,15 +203,19 @@ function adtDefaultValue(ctx: NativeContext, t: Type & { kind: 'adt' }): Value {
     case 'BinaryHeap': {
       return [];
     }
-    case 'HashMap':
     case 'BTreeMap': {
-      const map = new MapValue(t.def.builtin === 'BTreeMap');
+      return new MapValue(true);
+    }
+    case 'HashMap': {
+      const map = new MapValue(false);
       sizeTable(map.entries.table, sizeOf({ kind: 'tuple', elems: t.args }, ctx));
       return map;
     }
-    case 'HashSet':
     case 'BTreeSet': {
-      const set = new SetValue(t.def.builtin === 'BTreeSet');
+      return new SetValue(true);
+    }
+    case 'HashSet': {
+      const set = new SetValue(false);
       sizeTable(set.entries.table, sizeOf(t.args[0], ctx));
       return set;
     }

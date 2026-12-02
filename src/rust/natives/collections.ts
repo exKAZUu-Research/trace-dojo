@@ -28,7 +28,7 @@ import {
 } from './support';
 
 /** A new `HashMap` or `HashSet` with its entries' size, and with room for `capacity` elements. */
-export function withTable<T extends MapValue | SetValue>(collection: T, size: number, capacity?: Value): T {
+function withTable<T extends MapValue | SetValue>(collection: T, size: number, capacity?: Value): T {
   const table = collection.entries.table;
   if (table) {
     table.entrySize = size;
@@ -98,7 +98,7 @@ function mapNatives(sorted: boolean): Record<string, Native> {
 
 function mapCapacityNatives(sorted: boolean): Record<string, Native> {
   return {
-    new: (_args, ctx) => withTable(new MapValue(sorted), entrySize(ctx)),
+    new: sorted ? () => new MapValue(true) : (_args, ctx) => withTable(new MapValue(false), entrySize(ctx)),
     with_capacity: ([capacity], ctx) => tableWithCapacity(ctx, new MapValue(sorted), entrySize(ctx), capacity),
     reserve: ([self, additional], ctx) => reserveTable(ctx, map(self), additional, entrySize(ctx)),
     shrink_to_fit: ([self]) => resize(map(self), (table) => table.shrinkTo(0)),
@@ -272,7 +272,9 @@ function edgeEntry(ctx: NativeContext, value: MapValue, first: boolean): Value {
 
 function setNatives(sorted: boolean): Record<string, (args: Value[], ctx: NativeContext) => Value> {
   return {
-    new: (_args, ctx) => withTable(new SetValue(sorted), sizeOf(ctx.typeArgs[0], ctx)),
+    new: sorted
+      ? () => new SetValue(true)
+      : (_args, ctx) => withTable(new SetValue(false), sizeOf(ctx.typeArgs[0], ctx)),
     with_capacity: ([capacity], ctx) =>
       tableWithCapacity(ctx, new SetValue(sorted), sizeOf(ctx.typeArgs[0], ctx), capacity),
     capacity: ([self]) => BigInt(set(self).entries.table!.capacity),

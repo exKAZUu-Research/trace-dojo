@@ -11594,6 +11594,18 @@ test('collection layout follows consecutive calls to an opaque trait method', ()
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 1\n' });
 });
 
+test('ordered collection constructors accept native wrappers with unmodeled inline layouts', () => {
+  const program = rustMain(
+    `let map = BTreeMap::<i32, Metadata>::new();
+    let default_map: BTreeMap<i32, Metadata> = Default::default();
+    let set = BTreeSet::<Metadata>::new();
+    let default_set: BTreeSet<Metadata> = Default::default();
+    println!("{} {} {} {}", map.len(), default_map.len(), set.len(), default_set.len());`,
+    'use std::{collections::{BTreeMap, BTreeSet}, fs::Metadata};'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 0 0 0\n' });
+});
+
 test('opaque I/O wrappers reject collection capacity that needs their inline layout', () => {
   for (const type of ['std::fs::OpenOptions', 'std::fs::Metadata', 'std::io::Error']) {
     const program = rustMain(`println!("{}", Vec::<${type}>::new().capacity());`);
