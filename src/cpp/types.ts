@@ -979,7 +979,7 @@ export function selfAndBases(cls: ClassInfo): ClassInfo[] {
 }
 
 /** A class and its first bases, the class first. */
-function firstBaseChain(cls: ClassInfo): ClassInfo[] {
+export function firstBaseChain(cls: ClassInfo): ClassInfo[] {
   const chain: ClassInfo[] = [];
   for (let current: ClassInfo | undefined = cls; current; current = current.base) chain.push(current);
   return chain;

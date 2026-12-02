@@ -1,10 +1,12 @@
 import { convertScalar } from '../c/arith';
 import { convertNumeric, type NumericValue } from './arithmetic';
+import { unsupported } from './errors';
 import { type Expr, mapMemberConstants } from './expr';
 import { erasePointee } from './pointerCasts';
 import type { Syntax } from './syntax';
 import {
   type ClassInfo,
+  firstBaseChain,
   type FunctionInfo,
   intRank,
   isArithmetic,
@@ -445,8 +447,13 @@ function memberPointerConversion(
   const apply = (e: Expr): Expr => ({ ...host.rvalue(e), type: to });
   const qualificationTarget = sameType(from.to, to.to) ? undefined : to.to;
   if (from.cls === to.cls) return sequence(Rank.Exact, apply, { qualificationTarget });
-  if (to.cls.isDerivedFrom(from.cls)) return sequence(Rank.Conversion, apply, { qualificationTarget });
-  return undefined;
+  if (!to.cls.isDerivedFrom(from.cls)) return undefined;
+  // Only a base on the first-base chain shares the derived object's member layout.
+  const throughFirstBases = firstBaseChain(to.cls).includes(from.cls);
+  const convert = throughFirstBases
+    ? apply
+    : (e: Expr): Expr => unsupported(e.row, 'メンバへのポインタの、2 番目以降の基底クラスや仮想基底クラスをまたぐ変換');
+  return sequence(Rank.Conversion, convert, { qualificationTarget });
 }
 
 function arithmeticConversion(

@@ -449,6 +449,17 @@ int main() { run(); }`,
   });
 });
 
+test('rejects a member pointer conversion across a base after the first', () => {
+  const program = `struct X { int x; };
+struct A { int a; };
+struct C : X, A {};
+int main() { int C::*p = &A::a; C c{}; return c.*p; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
