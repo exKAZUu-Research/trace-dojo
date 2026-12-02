@@ -113,8 +113,10 @@ export class Stream {
 
   write(data: string): void {
     // PHP writes to standard output past the output buffers, which only `php://output` goes through.
-    if (this.sink === 'stdout' || this.sink === 'output') rt().echo(data, this.sink === 'output');
-    else if (this.sink === 'stderr') rt().echoError(data);
+    if (this.sink === 'stdout' || this.sink === 'output') {
+      rt().echo(data, this.sink === 'output');
+      if (this.sink === 'output') this.position += data.length;
+    } else if (this.sink === 'stderr') rt().echoError(data);
     else {
       const store = this.storeOf();
       const at = this.mode.append ? store.length : this.offset;
