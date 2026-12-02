@@ -26,11 +26,15 @@ struct Hidden {
   int g() { return 4; }
   int y = 5;
 };
-struct Exposed : private Hidden {
+struct Mixin {
+  int z = 6;
+};
+struct Exposed : private Hidden, private Mixin {
  public:
   using Hidden::f;
   using Hidden::g;
   using Hidden::y;
+  using Mixin::z;
 };
 int main() {
   try { throw AppError("custom failure"); } catch (const std::exception& e) { std::cout << e.what() << "\n"; }
@@ -40,5 +44,5 @@ int main() {
   Overrider o;
   o.show(1); o.show(std::string("o"));
   Exposed exposed;
-  std::cout << exposed.f() << exposed.g() << exposed.y << "\n";
+  std::cout << exposed.f() << exposed.g() << exposed.y << exposed.z << "\n";
 }

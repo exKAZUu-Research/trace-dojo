@@ -5,4 +5,4 @@ Base::show(string)
 Derived::show(double)
 Overrider::show(int)
 Base::show(string)
-345
+3456

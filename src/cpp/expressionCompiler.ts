@@ -892,7 +892,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       for (const secondary of owner.secondaryBases) {
         // A member of a virtual base is one member, which the virtual base's own entry reaches.
         if (!hasMemberNamed(secondary.cls, name, secondary.isVirtual === true)) continue;
-        this.checkBaseConversion(cls, secondary.cls, row);
+        // A using-declaration on the way makes the member one of its class's, which names it with its own access.
+        if (declaresUsing(cls, owner, name)) this.checkAccess('public', secondary.cls, cls, row, name);
+        else this.checkBaseConversion(cls, secondary.cls, row);
         found.push(this.member(this.baseSubobject(object, secondary, row), name, row));
       }
     }
@@ -3902,4 +3904,13 @@ function readingLessThan(node: Syntax, name: Syntax): Syntax | undefined {
   const text = `${node.text.slice(0, at)}(${name.text})${node.text.slice(at + name.text.length)}`;
   const reread = parseExpressionAt(text, node);
   return reread?.type === 'comma_expression' ? undefined : reread;
+}
+
+/** Whether a class from `cls` down its first bases to `owner` has a using-declaration of `name`. */
+function declaresUsing(cls: ClassInfo, owner: ClassInfo, name: string): boolean {
+  for (let current: ClassInfo | undefined = cls; current; current = current.base) {
+    if (current.usingAccess.has(name)) return true;
+    if (current === owner) return false;
+  }
+  return false;
 }
