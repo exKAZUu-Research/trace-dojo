@@ -159,6 +159,7 @@ export class Converter extends DeclarationConverter {
   private statement(node: Node, topLevel: boolean): Stmt[] {
     const row = node.startPosition.row;
     switch (node.type) {
+      case 'void_cast_statement':
       case 'expression_statement': {
         const expression = node.namedChildren.find((child) => child.type !== 'comment');
         if (!expression) return [{ k: 'nop', row }];
@@ -1121,6 +1122,10 @@ export class Converter extends DeclarationConverter {
           alternate: this.expr(node.childForFieldName('alternative') as Node),
           row,
         };
+      }
+      case 'void_cast': {
+        const e = this.expr(node.childForFieldName('value') as Node);
+        return this.preserveSyntax ? { k: 'cast', type: 'void', e, row } : e;
       }
       case 'cast_expression': {
         const { type } = castType(node);

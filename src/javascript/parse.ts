@@ -1,3 +1,6 @@
+import type { Node } from '@willbooster/web-tree-sitter';
+
+import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { Program } from './ast';
@@ -12,12 +15,26 @@ const parser = await loadParser('@willbooster/tree-sitter-javascript/tree-sitter
  * @param trace Makes the statements that record steps report their rows, for a model program.
  */
 export function parseJavaScript(source: string, trace?: TraceOptions): Program {
-  return parseSource(parser, source, { identifier: '名前' }, (root) =>
-    new ProgramConverter(source, trace).convert(root)
+  return parseSource(
+    parser,
+    source,
+    { identifier: '名前' },
+    (root) => new ProgramConverter(source, trace).convert(root),
+    { locateErrors: scriptSyntaxErrors }
   );
 }
 
 /** The `// atomic` annotations of a script, read from its comment tokens. */
 export function findJavaScriptTraceAnnotations(source: string): TraceAnnotation[] {
   return traceAnnotationsIn(commentTokens(parser, source).filter((comment) => comment.text.startsWith('//')));
+}
+
+function scriptSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  if (errors.length === 0) return errors;
+  const node = root.namedChildren.find((child) => child.hasError);
+  const keyword = node?.firstChild?.text;
+  if (node?.isError && (keyword === 'import' || keyword === 'export')) {
+    return [{ row: node.startPosition.row, message: 'import や export は、この採点環境では使えません。' }];
+  }
+  return errors;
 }
