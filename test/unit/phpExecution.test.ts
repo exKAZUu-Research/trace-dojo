@@ -6444,8 +6444,13 @@ test('explicit SPL line reads advance past a cached current line', () => {
       $f->fwrite("a\\nb\\nc\\n");
       $f->rewind();
       echo trim($f->current()), ':', trim($f->$method()), ':', trim($f->current()), ':', $f->ftell(), ';';
-    }`;
-  expect(run(program)).toMatchObject({ kind: 'executed', stdout: 'a:b:b:4;a:b:b:4;' });
+    }
+    $empty = new SplTempFileObject(-1);
+    var_dump($empty->fgets(), $empty->key(), $empty->current());`;
+  expect(run(program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'a:b:b:4;a:b:b:4;string(0) ""\nint(1)\nstring(0) ""\n',
+  });
 });
 
 test('iterates files with SplFileObject as its flags make PHP read lines', () => {
