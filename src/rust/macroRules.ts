@@ -240,6 +240,9 @@ function parseRepetition(tokens: Token[], index: number, bindings: Set<string> |
   const op = tokens[cursor];
   if (!isRepetitionOp(op))
     throw new MacroError('マクロの繰り返し $( ... ) の後には、*、+、? のどれかを書いてください。');
+  if (op.text === '?' && separator !== undefined) {
+    throw new MacroError('マクロの ? による繰り返しには区切り記号を書けません。');
+  }
   return [{ kind: 'rep', parts: inner, separator, op: op.text as '*' | '+' | '?' }, cursor];
 }
 

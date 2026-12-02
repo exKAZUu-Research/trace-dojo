@@ -3413,6 +3413,21 @@ test('macro matchers reject duplicate bindings anywhere in one rule', () => {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'left 3 right\n' });
 });
 
+test('optional macro repetitions reject a separator on either side of a rule', () => {
+  for (const rule of ['($($value:literal),?) => { 0 $(+ $value)? }', '($($value:literal)?) => { 0 $(+ $value),? }']) {
+    expect(executeProgram('rust', rustMain('', `macro_rules! optional { ${rule} }`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('区切り記号を書けません') })],
+    });
+  }
+
+  const program = rustMain(
+    'println!("{} {}", optional!(), optional!(4));',
+    'macro_rules! optional { ($($value:literal)?) => { 0 $(+ $value)? } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 4\n' });
+});
+
 test('format macros require Rust string literals without a C or byte prefix', () => {
   const forward = 'macro_rules! render { ($text:literal) => { println!($text) } }';
   for (const body of ['println!(c"hello");', 'let _ = format!(c"hello");', 'panic!(c"hello");', 'render!(c"hello");']) {
