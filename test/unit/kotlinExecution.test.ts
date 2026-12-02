@@ -8059,6 +8059,36 @@ test('keeps the final successful empty Kotlin regex repetition', () => {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0..-1\n1..0\nnull\n0..-1\n' });
 });
 
+test('checks Kotlin regex lookbehind candidates from the nearest possible start', () => {
+  const source = `fun main() {
+    val text = "aaab"
+    for (pattern in listOf("(?<=(a+))b", "(?<=(a{1,3}))b", "(?<=(aa|a))b")) {
+        println(Regex(pattern).find(text)!!.groupValues)
+    }
+    println(Regex("(?<!(aa?))b").containsMatchIn(text))
+    println(Regex("(?<!(aa?))b").containsMatchIn("cb"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[b, a]\n[b, a]\n[b, a]\nfalse\ntrue\n',
+  });
+});
+
+test('applies Kotlin regex case flags to numeric and named backreferences', () => {
+  const source = String.raw`fun main() {
+    println(Regex("(?i)(abc)\\1").matches("abcABC"))
+    println(Regex("(?i)(?<id>abc)\\k<id>").find("ZabcABC")?.value)
+    println(Regex("(AbC)(?i:\\1)").matches("AbCABC"))
+    println(Regex("(?i)(abc)(?-i:\\1)").matches("abcABC"))
+    println(Regex("(?i)(é)\\1").matches("éÉ"))
+    println(Regex("(?iu)(é)\\1").matches("éÉ"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\nabcABC\ntrue\nfalse\nfalse\ntrue\n',
+  });
+});
+
 test('advances zero-width regex matches by UTF-16 offsets', () => {
   const source = `fun main() {
     println(Regex("").findAll("🙂").take(5).map { it.range.first }.toList())

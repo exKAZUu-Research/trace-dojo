@@ -4,6 +4,7 @@ export interface TranslatedRegex {
   flags: string;
   patternFlags: string;
   searchCodePoints: boolean;
+  asciiBackreferences: ReadonlySet<number>;
 }
 
 /** A pattern translation error with the position reported by Java's `Pattern`. */
@@ -102,10 +103,14 @@ const LINEBREAK = String.raw`(?:\r\n|[\n\x0B\f\r\x85\u2028\u2029])`;
 export function translateJavaRegex(pattern: string, isWhole: boolean): TranslatedRegex {
   const translator = new Translator(pattern);
   const translated = translator.translate();
+  const prefix = '^(?:';
   return {
     ...translated,
-    source: isWhole ? String.raw`^(?:${translated.source})(?![\s\S])` : translated.source,
+    source: isWhole ? String.raw`${prefix}${translated.source})(?![\s\S])` : translated.source,
     flags: `${translated.flags}v`,
+    asciiBackreferences: isWhole
+      ? new Set([...translated.asciiBackreferences].map((offset) => offset + prefix.length))
+      : translated.asciiBackreferences,
   };
 }
 
@@ -152,6 +157,8 @@ class Translator {
     },
   ];
   private readonly parts: string[] = [];
+  private translatedLength = 0;
+  private readonly asciiBackreferences = new Set<number>();
   /** Whether the last token is one a quantifier may follow, which the start of the pattern is not. */
   private canRepeat = false;
   /** The capturing groups opened so far, which back references may refer to. */
@@ -169,7 +176,11 @@ class Translator {
 
   translate(): TranslatedRegex {
     const flags = this.leadingFlags();
-    while (this.index < this.pattern.length) this.parts.push(this.atom());
+    while (this.index < this.pattern.length) {
+      const part = this.atom();
+      this.parts.push(part);
+      this.translatedLength += part.length;
+    }
     this.finishLiterals();
     if (this.groups.length > 1) this.fail('Unclosed group');
     return {
@@ -180,6 +191,7 @@ class Translator {
         .map(([flag]) => flag)
         .join(''),
       searchCodePoints: this.searchCodePoints,
+      asciiBackreferences: this.asciiBackreferences,
     };
   }
 
@@ -427,7 +439,14 @@ class Translator {
       group = longer;
       this.index++;
     }
-    return group > this.capturingGroups ? '(?!)' : `(?:\\${group})`;
+    if (group > this.capturingGroups) return '(?!)';
+    this.markBackreference('(?:'.length);
+    return `(?:\\${group})`;
+  }
+
+  private markBackreference(offset = 0): void {
+    const { isCaseInsensitive, isUnicodeCase } = this.current();
+    if (isCaseInsensitive && !isUnicodeCase) this.asciiBackreferences.add(this.translatedLength + offset);
   }
 
   /** Translates the escape after a backslash outside a class. */
@@ -470,6 +489,7 @@ class Translator {
         if (!this.groupNames.has(name[1] as string)) {
           this.fail(`named capturing group <${name[1]}> does not exist`, this.index - 1);
         }
+        this.markBackreference();
         return `\\${name[0]}`;
       }
       default: {

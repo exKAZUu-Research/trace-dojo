@@ -14,8 +14,8 @@ export interface RegExpFlags {
   ignoreCase: boolean;
   unicode: boolean;
   unicodeSets?: boolean;
-  /** Keep previous captures across repetitions and fail backreferences to an unset group, as Java does. */
-  javaCaptures?: boolean;
+  javaPattern?: boolean;
+  asciiBackreferences?: ReadonlySet<number>;
   /** Whether failed search attempts advance by code point independent of how atoms read the input. */
   searchCodePoints?: boolean;
   dotAll: boolean;
@@ -32,7 +32,7 @@ export interface CompiledRegExp {
   readonly names: ReadonlyMap<string, readonly number[]>;
   readonly unicode: boolean;
   readonly searchCodePoints: boolean;
-  readonly javaCaptures: boolean;
+  readonly javaPattern: boolean;
   readonly program: readonly Instruction[];
   readonly registerCount: number;
 }
@@ -65,7 +65,7 @@ export function compileRegExp(source: string, flags: RegExpFlags): CompiledRegEx
     names,
     unicode: flags.unicode && !flags.codeUnits,
     searchCodePoints: flags.searchCodePoints ?? (flags.unicode && !flags.codeUnits),
-    javaCaptures: flags.javaCaptures === true,
+    javaPattern: flags.javaPattern === true,
     program: compiler.program,
     registerCount: compiler.captureRegisterCount + 2 * compiler.loops,
   };
@@ -101,7 +101,7 @@ type Instruction =
   | { op: 'assert'; test: (input: string, position: number) => boolean }
   | { op: 'backref'; groups: readonly number[]; backward: boolean; equal: (a: number, b: number) => boolean }
   /** A lookaround whose body follows it and ends with `succeed`; matching continues at `next`. */
-  | { op: 'look'; negative: boolean; next: number }
+  | { op: 'look'; negative: boolean; next: number; forwardWidth?: MatchWidth }
   | { op: 'loopInit'; count: number }
   | { op: 'loop'; count: number; min: number; max: number; greedy: boolean; enter: number; exit: number }
   | { op: 'loopEnter'; start: number; firstRegister: number; endRegister: number }
@@ -110,6 +110,11 @@ type Instruction =
 
 interface Context extends RegExpFlags {
   backward: boolean;
+}
+
+interface MatchWidth {
+  min: number;
+  max: number;
 }
 
 class Compiler {
@@ -126,7 +131,7 @@ class Compiler {
   ) {
     this.unicode = flags.unicode;
     this.codeUnits = flags.codeUnits === true;
-    this.captureRegisterCount = 2 * (groups.length + 1) + (flags.javaCaptures ? groups.length : 0);
+    this.captureRegisterCount = 2 * (groups.length + 1) + (flags.javaPattern ? groups.length : 0);
   }
 
   emit(instruction: Instruction): number {
@@ -185,13 +190,7 @@ class Compiler {
         return;
       }
       case 'Backreference': {
-        const resolved = element.ambiguous ? element.resolved : [element.resolved];
-        this.emit({
-          op: 'backref',
-          groups: resolved.map((group) => this.groups.indexOf(group) + 1),
-          backward: context.backward,
-          equal: context.ignoreCase ? caseInsensitiveEqual(context.unicode) : (a, b) => a === b,
-        });
+        this.backreference(element, context);
         return;
       }
     }
@@ -201,10 +200,25 @@ class Compiler {
     const group = this.groups.indexOf(element) + 1;
     const start = 2 * group + (context.backward ? 1 : 0);
     const end = 2 * group + (context.backward ? 0 : 1);
-    const pendingStart = context.javaCaptures ? 2 * (this.groups.length + 1) + group - 1 : start;
+    const pendingStart = context.javaPattern ? 2 * (this.groups.length + 1) + group - 1 : start;
     this.emit({ op: 'save', register: pendingStart });
     this.alternatives(element.alternatives, context);
-    this.emit(context.javaCaptures ? { op: 'saveCapture', pendingStart, start, end } : { op: 'save', register: end });
+    this.emit(context.javaPattern ? { op: 'saveCapture', pendingStart, start, end } : { op: 'save', register: end });
+  }
+
+  private backreference(element: AST.Backreference, context: Context): void {
+    const groups = element.ambiguous ? element.resolved : [element.resolved];
+    const equal = context.asciiBackreferences?.has(element.start)
+      ? asciiCaseInsensitiveEqual
+      : context.ignoreCase
+        ? caseInsensitiveEqual(context.unicode)
+        : (a: number, b: number): boolean => a === b;
+    this.emit({
+      op: 'backref',
+      groups: groups.map((group) => this.groups.indexOf(group) + 1),
+      backward: context.backward,
+      equal,
+    });
   }
 
   /** A character beyond the BMP, read by code units: its two, which match one by one and have no case. */
@@ -224,7 +238,7 @@ class Compiler {
     const loop = this.loops++;
     const count = this.captureRegisterCount + 2 * loop;
     const inner: AST.CapturingGroup[] = [];
-    if (!context.javaCaptures) collectGroups(element.element, inner);
+    if (!context.javaPattern) collectGroups(element.element, inner);
     const numbers = inner.map((group) => this.groups.indexOf(group) + 1);
     this.emit({ op: 'loopInit', count });
     const decide: Extract<Instruction, { op: 'loop' }> = {
@@ -251,7 +265,7 @@ class Compiler {
       start: count + 1,
       min: element.min,
       decide: decideAt,
-      emptyExit: context.javaCaptures ? this.program.length + 1 : -1,
+      emptyExit: context.javaPattern ? this.program.length + 1 : -1,
     });
     decide.exit = this.program.length;
     if (astral && context.backward) this.emit({ op: 'char', test: literalTest(codeUnitAt(high, 0), false, true) });
@@ -291,9 +305,12 @@ class Compiler {
       }
       case 'lookahead':
       case 'lookbehind': {
+        const behind = element.kind === 'lookbehind';
+        const width = behind && context.javaPattern ? alternativesWidth(element.alternatives) : undefined;
         const look: Extract<Instruction, { op: 'look' }> = { op: 'look', negative: element.negate, next: 0 };
+        if (width && width.min !== width.max) look.forwardWidth = width;
         this.emit(look);
-        this.alternatives(element.alternatives, { ...context, backward: element.kind === 'lookbehind' });
+        this.alternatives(element.alternatives, { ...context, backward: behind && !look.forwardWidth });
         this.emit({ op: 'succeed' });
         look.next = this.program.length;
         return;
@@ -322,6 +339,45 @@ class Compiler {
       this.testCache.set(key, test);
     }
     return test;
+  }
+}
+
+function alternativesWidth(alternatives: readonly AST.Alternative[]): MatchWidth {
+  const result = { min: Infinity, max: 0 };
+  for (const { elements } of alternatives) {
+    let min = 0;
+    let max = 0;
+    for (const item of elements) {
+      const width = elementWidth(item);
+      min += width.min;
+      max += width.max;
+    }
+    result.min = Math.min(result.min, min);
+    result.max = Math.max(result.max, max);
+  }
+  return result;
+}
+
+function elementWidth(element: AST.Element): MatchWidth {
+  switch (element.type) {
+    case 'Group':
+    case 'CapturingGroup': {
+      return alternativesWidth(element.alternatives);
+    }
+    case 'Assertion': {
+      return { min: 0, max: 0 };
+    }
+    case 'Backreference': {
+      return { min: 0, max: Infinity };
+    }
+    case 'Quantifier': {
+      if (element.max === 0) return { min: 0, max: 0 };
+      const width = elementWidth(element.element);
+      return { min: width.min * element.min, max: width.max === 0 ? 0 : width.max * element.max };
+    }
+    default: {
+      return { min: 1, max: 1 };
+    }
   }
 }
 
@@ -441,6 +497,11 @@ function caseInsensitiveEqual(unicode: boolean): (a: number, b: number) => boole
   };
 }
 
+function asciiCaseInsensitiveEqual(a: number, b: number): boolean {
+  const lower = a | 0x20;
+  return a === b || (lower >= 0x61 && lower <= 0x7a && lower === (b | 0x20));
+}
+
 /** A UTF-16 code unit, which non-Unicode patterns and line terminators read. */
 function codeUnitAt(text: string, position: number): number {
   // oxlint-disable-next-line unicorn/prefer-code-point -- Patterns outside Unicode mode match UTF-16 code units.
@@ -507,7 +568,7 @@ class Machine {
     return this.run(0, start);
   }
 
-  private run(startPc: number, startPosition: number): number {
+  private run(startPc: number, startPosition: number, requiredEnd?: number): number {
     const { program } = this.compiled;
     const base = this.trail.length;
     /** Triples of the pc, the position, and the trail's length to resume from. */
@@ -517,8 +578,12 @@ class Machine {
     for (;;) {
       this.charge();
       const instruction = program[pc];
-      if (instruction.op === 'succeed') return this.position;
-      pc = this.step(instruction, pc, choices);
+      if (instruction.op === 'succeed') {
+        if (requiredEnd === undefined || this.position === requiredEnd) return this.position;
+        pc = -1;
+      } else {
+        pc = this.step(instruction, pc, choices);
+      }
       if (pc >= 0) continue;
       if (choices.length === 0) {
         this.undo(base);
@@ -563,7 +628,8 @@ class Machine {
       }
       case 'look': {
         const mark = this.trail.length;
-        const matched = this.run(pc + 1, position) >= 0;
+        const width = instruction.forwardWidth;
+        const matched = width ? this.lookBehind(pc + 1, position, width) : this.run(pc + 1, position) >= 0;
         this.position = position;
         if (matched !== instruction.negative) return instruction.next;
         this.undo(mark);
@@ -592,6 +658,16 @@ class Machine {
     }
   }
 
+  private lookBehind(pc: number, end: number, { min, max }: MatchWidth): boolean {
+    let start = end;
+    for (let distance = 0; start >= 0 && distance <= max; distance++) {
+      this.charge();
+      if (distance >= min && this.run(pc, start, end) >= 0) return true;
+      start -= isSurrogatePairAt(this.input, start - 2) ? 2 : 1;
+    }
+    return false;
+  }
+
   private advanceTo(next: number, pc: number): number {
     if (next < 0) return -1;
     this.position = next;
@@ -613,7 +689,7 @@ class Machine {
   private backreference(instruction: Extract<Instruction, { op: 'backref' }>, position: number): number {
     const { registers, input } = this;
     const group = instruction.groups.find((number) => registers[2 * number] >= 0 && registers[2 * number + 1] >= 0);
-    if (group === undefined) return this.compiled.javaCaptures ? -1 : position;
+    if (group === undefined) return this.compiled.javaPattern ? -1 : position;
     const from = registers[2 * group];
     const length = registers[2 * group + 1] - from;
     const start = instruction.backward ? position - length : position;
