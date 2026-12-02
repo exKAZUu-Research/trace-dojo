@@ -465,6 +465,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       (fn) => fn.params.length === 1 && sameType(unqualified(fn.params[0].type), cookedType)
     );
     const isTemplate = candidates.some((fn) => fn.params.length === 0);
+    if (!cooked && !takesRaw && !isTemplate && !candidates.every(hasStandardLiteralParameters))
+      return this.unsupported(literal.row, `標準にない仮引数のリテラル演算子 ${name}`);
     if (!cooked && !takesRaw && !isTemplate)
       return this.error(
         literal.row,
@@ -4000,4 +4002,17 @@ function declaresUsing(cls: ClassInfo, owner: ClassInfo, name: string): boolean 
 function isNativeReverseIterator(type: Type): boolean {
   const plain = unqualified(type);
   return plain.kind === 'class' && plain.cls.library?.kind === 'iterator' && plain.cls.library.isReverse === true;
+}
+
+/** Whether a literal operator takes one of the parameter lists C++20 [over.literal]p3 allows. */
+function hasStandardLiteralParameters(fn: FunctionInfo): boolean {
+  const types = fn.params.map((param) => unqualified(param.type));
+  if (types.length === 0) return true;
+  const [first, second] = types;
+  if (types.length === 2)
+    return (
+      first.kind === 'pointer' && isCharType(unqualified(first.to)) && second.kind === 'int' && second.name === 'ulong'
+    );
+  if (first.kind === 'pointer') return isCharType(unqualified(first.to));
+  return sameType(first, ULLONG) || sameType(first, LDOUBLE) || isCharType(first);
 }

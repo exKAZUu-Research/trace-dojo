@@ -534,6 +534,16 @@ int main() { LOG("%d", 1); }`;
   });
 });
 
+test.each([
+  ['int operator""_y(int v) { return v; }', 'return 5_y;'],
+  ['#include <string>\nusing namespace std::literals;', 'auto s = L"ab"s; return 0;'],
+])('rejects a narrowed user-defined literal: %s', (declarations, body) => {
+  expect(executeProgram('cpp', `${declarations}\nint main() { ${body} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
