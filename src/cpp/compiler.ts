@@ -1951,11 +1951,14 @@ export class Compiler extends CoroutineCompiler {
   }
 
   private completeVirtual(cls: ClassInfo, fn: FunctionInfo, key: string): void {
-    const overridden =
-      cls.base?.virtuals.get(key) ??
-      cls.secondaryBases.map((secondary) => secondary.cls.virtuals.get(key)).find(Boolean);
-    if (overridden) {
-      this.checkOverrider(fn, overridden);
+    const overridden = new Set(
+      [cls.base, ...cls.secondaryBases.map((secondary) => secondary.cls)].flatMap((base) => {
+        const virtual = base?.virtuals.get(key);
+        return virtual ? [virtual] : [];
+      })
+    );
+    if (overridden.size > 0) {
+      for (const virtual of overridden) this.checkOverrider(fn, virtual);
       fn.isVirtual = true;
     } else if (fn.isOverride) {
       this.error(fn.row, `override を付けた ${fn.name} は、親クラスの仮想関数を上書きしていません。`);

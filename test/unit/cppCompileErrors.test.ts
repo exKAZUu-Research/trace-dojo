@@ -2063,3 +2063,18 @@ int main() { f(1); }`;
     diagnostics: [{ row: 2, message: expect.stringContaining('明示的特殊化に合う関数テンプレート f がありません') }],
   });
 });
+
+test.each([
+  ['virtual void f() {}', '戻り値の型が、上書きする B::f と違います'],
+  ['virtual int f() noexcept { return 0; }', 'B::f は noexcept なので'],
+  ['virtual int f() final { return 0; }', 'B::f は final なので上書きできません'],
+])('checks an overrider against the virtual of a second base: %s', (virtual, message) => {
+  const program = `struct A { virtual int f() { return 1; } };
+struct B { ${virtual} };
+struct C : A, B { int f() override { return 2; } };
+int main() { C c; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining(message) }],
+  });
+});
