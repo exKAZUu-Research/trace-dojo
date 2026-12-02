@@ -134,7 +134,11 @@ function checkDocComments(root: Node): void {
 }
 
 function checkDeclarationDoc(node: Node, parent: Node): void {
-  if (parent.type === 'parameter') return;
+  if (
+    parent.type === 'parameter' &&
+    parent.children.some((part) => !isComment(part) && part.endIndex > part.startIndex)
+  )
+    return;
   let next = node.nextNamedSibling;
   while (next && isComment(next)) next = next.nextNamedSibling;
   if (CONTAINER_TYPES.has(parent.type)) {
