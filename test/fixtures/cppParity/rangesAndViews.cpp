@@ -1,5 +1,6 @@
 #include <set>
 #include <algorithm>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <ranges>
@@ -141,4 +142,27 @@ int main() {
     std::cout << x;
   for (auto x : std::views::iota(1) | std::views::drop(2) | std::views::take(2)) std::cout << x;
   std::cout << "\n";
+  std::vector<int> checked{1, 2, 3, 4};
+  auto noisy = [](int v) {
+    std::cout << "?" << v;
+    return v % 2 == 0;
+  };
+  auto noisyEvens = checked | std::views::filter(noisy);
+  if (!noisyEvens.empty()) std::cout << " nonempty ";
+  for (int v : noisyEvens) std::cout << " " << v;
+  std::cout << "\n";
+  for (int v : checked | std::views::take_while([](int v) {
+                 std::cout << "?" << v;
+                 return v < 3;
+               }))
+    std::cout << " " << v;
+  std::cout << "\n";
+  auto rest = checked | std::views::drop_while([](int v) {
+                std::cout << "?" << v;
+                return v < 3;
+              });
+  std::cout << rest.front() << rest.back() << "\n";
+  std::vector<int> sums(3, 0);
+  auto summed = std::ranges::transform(checked, std::vector<int>{10, 20}, sums.begin(), std::plus<>{});
+  std::cout << sums[0] << sums[1] << sums[2] << (summed.out == sums.begin() + 2) << "\n";
 }

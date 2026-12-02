@@ -26,14 +26,12 @@ constexpr auto end(R&& r) {
   else return r.end();
 }
 template <class R>
+  requires(is_array_v<remove_reference_t<R>> || requires(R& r) { r.size(); } ||
+           requires(R& r) { ranges::end(r) - ranges::begin(r); })
 constexpr auto size(R&& r) {
   if constexpr (is_array_v<remove_reference_t<R>>) return extent_v<remove_reference_t<R>>;
   else if constexpr (requires { r.size(); }) return r.size();
-  else {
-    unsigned long count = 0;
-    for (auto it = ranges::begin(r); it != ranges::end(r); ++it) ++count;
-    return count;
-  }
+  else return static_cast<unsigned long>(ranges::end(r) - ranges::begin(r));
 }
 template <class R>
 constexpr bool empty(R&& r) {
@@ -178,10 +176,24 @@ constexpr auto __all(R&& range) {
 template <class R>
 using __all_t = decltype(__all(declval<R>()));
 
+// The first position that begin() found, which a copy of its view drops because it may point into the original's range.
+template <class T>
+struct __non_propagating_cache {
+  T __value{};
+  bool __engaged = false;
+  constexpr __non_propagating_cache() = default;
+  constexpr __non_propagating_cache(const __non_propagating_cache&) {}
+  constexpr __non_propagating_cache& operator=(const __non_propagating_cache&) {
+    __engaged = false;
+    return *this;
+  }
+};
+
 template <class V, class P>
 class filter_view : public view_interface<filter_view<V, P>> {
   V __base;
   P __pred;
+  __non_propagating_cache<iterator_t<V>> __begin;
 
 public:
   struct sentinel {
@@ -199,9 +211,7 @@ public:
     using difference_type = long;
     using value_type = range_value_t<V>;
     constexpr iterator() = default;
-    constexpr iterator(filter_view& parent, iterator_t<V> current) : __parent(&parent), __current(current) {
-      __satisfy();
-    }
+    constexpr iterator(filter_view& parent, iterator_t<V> current) : __parent(&parent), __current(current) {}
     constexpr decltype(auto) operator*() const { return *__current; }
     constexpr iterator& operator++() {
       ++__current;
@@ -235,7 +245,14 @@ public:
   };
 
   constexpr filter_view(V base, P pred) : __base(std::move(base)), __pred(std::move(pred)) {}
-  constexpr iterator begin() { return iterator(*this, __base.begin()); }
+  constexpr iterator begin() {
+    if (!__begin.__engaged) {
+      __begin.__value = __base.begin();
+      while (__begin.__value != __base.end() && !std::invoke(__pred, *__begin.__value)) ++__begin.__value;
+      __begin.__engaged = true;
+    }
+    return iterator(*this, __begin.__value);
+  }
   constexpr auto end() {
     if constexpr (is_same_v<iterator_t<V>, sentinel_t<V>>) return iterator(*this, __base.end());
     else return sentinel{__base.end()};
@@ -387,7 +404,9 @@ public:
     }
     constexpr bool __done() const { return __remaining <= 0 || !(__current != __end); }
     friend constexpr bool operator==(const iterator& a, const iterator& b) {
-      if (a.__done() || b.__done()) return a.__done() && b.__done();
+      bool a_done = a.__done();
+      bool b_done = b.__done();
+      if (a_done || b_done) return a_done && b_done;
       return a.__current == b.__current;
     }
     friend constexpr bool operator!=(const iterator& a, const iterator& b) { return !(a == b); }
@@ -464,7 +483,9 @@ public:
       return __isEnd || !(__current != __end) || !std::invoke(__parent->__pred, *__current);
     }
     friend constexpr bool operator==(const iterator& a, const iterator& b) {
-      if (a.__done() || b.__done()) return a.__done() && b.__done();
+      bool a_done = a.__done();
+      bool b_done = b.__done();
+      if (a_done || b_done) return a_done && b_done;
       return a.__current == b.__current;
     }
     friend constexpr bool operator!=(const iterator& a, const iterator& b) { return !(a == b); }
@@ -479,13 +500,17 @@ template <class V, class P>
 class drop_while_view : public view_interface<drop_while_view<V, P>> {
   V __base;
   P __pred;
+  __non_propagating_cache<iterator_t<V>> __begin;
 
 public:
   constexpr drop_while_view(V base, P pred) : __base(std::move(base)), __pred(std::move(pred)) {}
   constexpr auto begin() {
-    auto it = __base.begin();
-    while (it != __base.end() && std::invoke(__pred, *it)) ++it;
-    return it;
+    if (!__begin.__engaged) {
+      __begin.__value = __base.begin();
+      while (__begin.__value != __base.end() && std::invoke(__pred, *__begin.__value)) ++__begin.__value;
+      __begin.__engaged = true;
+    }
+    return __begin.__value;
   }
   constexpr auto end() { return __base.end(); }
 };
@@ -805,6 +830,12 @@ inline constexpr empty_view<T> empty{};
 template <class I, class O>
 struct in_out_result {
   I in;
+  O out;
+};
+template <class I1, class I2, class O>
+struct in_in_out_result {
+  I1 in1;
+  I2 in2;
   O out;
 };
 template <class I, class F>
@@ -1179,7 +1210,10 @@ inline constexpr __copy_if_fn copy_if{};
 struct __transform_fn {
   // The iterator-pair form, which runs the range form over the pair.
   template <class I, class S, class O, class F, class P = identity>
-    requires(!__is_range<I> && requires(I i, S s) { i != s; })
+    requires(!__is_range<I> && requires(I i, S s, F& f, P& p) {
+      i != s;
+      std::invoke(f, std::invoke(p, *i));
+    })
   constexpr auto operator()(I first, S last, O out, F f, P proj = {}) const {
     return (*this)(__iterator_range<I, S>{first, last}, out, f, proj);
   }
@@ -1192,6 +1226,24 @@ struct __transform_fn {
       ++out;
     }
     return in_out_result<decltype(it), O>{it, out};
+  }
+  template <class I1, class S1, class I2, class S2, class O, class F, class P1 = identity, class P2 = identity>
+    requires(!__is_range<I1> && requires(I1 i, S1 s) { i != s; })
+  constexpr auto operator()(I1 first1, S1 last1, I2 first2, S2 last2, O out, F f, P1 proj1 = {}, P2 proj2 = {}) const {
+    return (*this)(__iterator_range<I1, S1>{first1, last1}, __iterator_range<I2, S2>{first2, last2}, out, f, proj1, proj2);
+  }
+  template <class R1, class R2, class O, class F, class P1 = identity, class P2 = identity>
+    requires(__is_range<R1> && __is_range<R2> && requires(F& f, P1& p1, P2& p2, R1& r1, R2& r2) {
+      std::invoke(f, std::invoke(p1, *ranges::begin(r1)), std::invoke(p2, *ranges::begin(r2)));
+    })
+  constexpr auto operator()(R1&& range1, R2&& range2, O out, F f, P1 proj1 = {}, P2 proj2 = {}) const {
+    auto it1 = ranges::begin(range1);
+    auto it2 = ranges::begin(range2);
+    for (; it1 != ranges::end(range1) && it2 != ranges::end(range2); ++it1, ++it2) {
+      *out = std::invoke(f, std::invoke(proj1, *it1), std::invoke(proj2, *it2));
+      ++out;
+    }
+    return in_in_out_result<decltype(it1), decltype(it2), O>{it1, it2, out};
   }
 };
 inline constexpr __transform_fn transform{};
