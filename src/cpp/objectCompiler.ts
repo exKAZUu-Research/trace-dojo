@@ -1076,7 +1076,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
         if (target instanceof CObject) {
           // A secondary base's subobject calls the final overrider of the object it is a base of.
           const owner = outermostObject(target);
-          callee = owner.cls.virtuals.get(key) ?? fn;
+          callee = finalOverrider(fn, key, target, owner);
           if (owner !== target && callee.owner && owner.cls.isDerivedFrom(callee.owner))
             self = owner.receiver(callee.owner);
         }
@@ -1445,6 +1445,17 @@ function copyAs(
   const operations = cls.operations;
   if (!operations) throw new Error(`${cls.name} cannot be copied`);
   return operations.copy(frame, source, destination, sourceIsConst);
+}
+
+/**
+ * The function a virtual call of `fn` on `target`, a subobject of `owner`, runs. The complete class's table keeps one
+ * function per signature, so another base's function of the same signature, which overrides nothing of the
+ * subobject's class, leaves the subobject's own overrider.
+ */
+function finalOverrider(fn: FunctionInfo, key: string, target: CObject, owner: CObject): FunctionInfo {
+  const final = owner.cls.virtuals.get(key);
+  if (final && (!fn.owner || !final.owner || final.owner.isDerivedFrom(fn.owner))) return final;
+  return target.cls.virtuals.get(key) ?? fn;
 }
 
 /** Whether constructing an object of a type implicitly runs no function: it holds scalars only, set without code. */

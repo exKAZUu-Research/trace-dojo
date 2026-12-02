@@ -13,6 +13,11 @@ struct Named {
   virtual std::string name() const { return "named:" + label; }
   void rename(const std::string& s) { label = s; }
 };
+struct Greeter { virtual void hi() { std::cout << "Greeter\n"; } };
+struct Waver { virtual void hi() { std::cout << "Waver\n"; } };
+struct Polite : Waver { void hi() override { std::cout << "Polite\n"; } };
+struct Both : Greeter, Waver {};
+struct BothPolite : Greeter, Polite {};
 struct Circle : public Drawable, public Named {
   double r;
   Circle(double radius) : Named("circle"), r(radius) {}
@@ -41,4 +46,14 @@ int main() {
     std::cout << item->name() << "\n";
     delete item;
   }
+  Both both;
+  Waver& waver = both;
+  Greeter& greeter = both;
+  waver.hi();
+  greeter.hi();
+  BothPolite polite;
+  Waver* politeWaver = &polite;
+  Greeter* politeGreeter = &polite;
+  politeWaver->hi();
+  politeGreeter->hi();
 }
