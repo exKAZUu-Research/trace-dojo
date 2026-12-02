@@ -26,7 +26,15 @@ void show(const Tagged& t) {
   if (t.kind == Tagged::INT) std::cout << "int " << t.i << "\n";
   else std::cout << "double " << t.d << "\n";
 }
+union Chosen {
+  int i = 1;
+  float f;
+  Chosen() : f(2.5f) {}
+};
 int main() {
+  Chosen chosen;
+  U2 repeated{.i = 1, .i = 2};
+  std::cout << chosen.f << " " << repeated.i << "\n";
   Value v;
   v.i = 42;
   std::cout << v.i << " " << sizeof(Value) << " " << alignof(Value) << "\n";

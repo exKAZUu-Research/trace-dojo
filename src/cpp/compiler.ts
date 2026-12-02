@@ -2114,8 +2114,10 @@ export class Compiler extends CoroutineCompiler {
     let hasWork = base !== undefined || virtualPart !== undefined;
     for (const field of cls.ownFields) {
       const explicit = initializers.get(field.name);
-      // A union makes a member with a constructor only when told to, since its other members share the room.
-      if (cls.isUnion && !explicit && !field.initializer && !isTrivialUnionMember(field.type)) continue;
+      // A union makes a member with a constructor only when told to, since its other members share the room, and a
+      // member a mem-initializer names replaces the one a default member initializer would make.
+      const isLeftOut = initializedVariant !== undefined || (!field.initializer && !isTrivialUnionMember(field.type));
+      if (cls.isUnion && !explicit && isLeftOut) continue;
       const secondary = cls.secondaryBases.find((candidate) => candidate.field === field);
       if (secondary?.isVirtual) continue;
       const part = secondary
@@ -2129,7 +2131,9 @@ export class Compiler extends CoroutineCompiler {
     if (!hasWork && !list && fn.params.length === 0) return undefined;
     if (cls.isUnion) {
       // The members of a union that hold objects are made alike, but only an initialized member is in use.
-      const active = cls.ownFields.find((field) => initializers.has(field.name) || field.initializer)?.index;
+      const active = cls.ownFields.find((field) =>
+        initializedVariant === undefined ? field.initializer : field.name === initializedVariant
+      )?.index;
       parts.push((frame) => {
         (frame.self?.read() as CObject).activeMember = active;
         return;
@@ -4896,6 +4900,7 @@ export class Compiler extends CoroutineCompiler {
     const fields = cls.ownFields;
     const grouped: Syntax[][] = fields.map(() => []);
     const direct = new Map<number, Syntax>();
+    let designatedVariant: string | undefined;
     let position = 0;
     for (const node of clauses.nodes.slice(clauses.next)) {
       const designators = node.type === 'initializer_pair' ? fieldsOf(node, 'designator') : [];
@@ -4913,7 +4918,8 @@ export class Compiler extends CoroutineCompiler {
         if (cls.anonymousFields.some((field) => field.name === name))
           return this.unsupported(node.row, '指示付きの {...} で、無名の共用体や構造体のメンバを初期化すること');
         if (index < 0) return this.error(node.row, `${cls.name} に ${name} というメンバはありません。`);
-        if (cls.isUnion && position > 0)
+        designatedVariant ??= name;
+        if (cls.isUnion && designatedVariant !== undefined && designatedVariant !== name)
           return this.error(node.row, '共用体の2つ以上のメンバを、指示付きの初期値で初期化することはできません。');
       }
       if (index >= fields.length) return this.error(node.row, `${cls.name} を初期化する {...} の値が多すぎます。`);
