@@ -219,6 +219,8 @@ template <class T, class D>
 struct hash<unique_ptr<T, D>> {
   unsigned long operator()(const unique_ptr<T, D>& p) const noexcept { return hash<T*>{}(p.get()); }
 };
+template <class T, class D>
+std::ostream& operator<<(std::ostream& os, const unique_ptr<T, D>& p) { return os << p.get(); }
 
 struct __shared_count {
   long __uses = 1;
@@ -499,6 +501,8 @@ template <class T>
 struct hash<shared_ptr<T>> {
   unsigned long operator()(const shared_ptr<T>& p) const noexcept { return hash<remove_extent_t<T>*>{}(p.get()); }
 };
+template <class T>
+std::ostream& operator<<(std::ostream& os, const shared_ptr<T>& p) { return os << p.get(); }
 template <class T>
 void swap(shared_ptr<T>& a, shared_ptr<T>& b) noexcept { a.swap(b); }
 template <class T>
