@@ -2,6 +2,7 @@ import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import { type FileHandle, FileSystemError, type FileSystemErrorCode, resolvePath } from '../interpreter/programIo';
 import { dec, enc, stringToBytes } from './bytes';
 import { notice, throwError } from './errors';
+import { hasLiveObject } from './garbage';
 import { rt, type Runtime } from './runtime';
 import { UnsupportedFeatureError } from './unsupported';
 import { PhpClass, PhpObject, type Value } from './values';
@@ -10,6 +11,7 @@ import { PhpClass, PhpObject, type Value } from './values';
 export const CHUNK_SIZE = 8192;
 
 const streamClass = new PhpClass('(stream)');
+const fileLocks = new WeakMap<object, Map<Stream, 'shared' | 'exclusive'>>();
 
 export function isStream(value: Value): value is PhpObject {
   return value instanceof PhpObject && value.cls === streamClass;
@@ -34,6 +36,7 @@ export interface StreamMode {
 
 /** An open stream, which PHP's `fopen`, `opendir`, and its standard streams return as a resource. */
 export class Stream {
+  resource?: PhpObject;
   isClosed = false;
   /** Whether a read reached the end, which `feof` reports until a seek. */
   eof = false;
@@ -54,8 +57,44 @@ export class Stream {
     private readonly store?: ByteStore,
     /** The standard stream that writes go to, for a stream that only writes there. */
     readonly sink?: 'stdout' | 'output' | 'stderr',
-    readonly isSeekable = true
+    readonly isSeekable = true,
+    private readonly lockFile?: object
   ) {}
+
+  get lockable(): boolean {
+    return this.lockFile !== undefined;
+  }
+
+  lock(operation: 'shared' | 'exclusive' | 'unlock', nonblocking: boolean): boolean {
+    if (!this.lockFile) return false;
+    let holders = fileLocks.get(this.lockFile);
+    if (operation === 'unlock') {
+      holders?.delete(this);
+      return true;
+    }
+    if (!holders) {
+      holders = new Map();
+      fileLocks.set(this.lockFile, holders);
+    }
+    for (const [stream, held] of holders) {
+      rt().spend();
+      if (stream.resource && !hasLiveObject(rt(), stream.resource)) {
+        stream.close();
+        continue;
+      }
+      if (stream !== this && (operation === 'exclusive' || held === 'exclusive')) {
+        if (!nonblocking) throw new UnsupportedFeatureError('競合するストリームロックの待機');
+        return false;
+      }
+    }
+    holders.set(this, operation);
+    return true;
+  }
+
+  close(): void {
+    this.lock('unlock', true);
+    this.isClosed = true;
+  }
 
   get length(): number {
     return this.store?.length ?? 0;
@@ -88,7 +127,7 @@ export class Stream {
       rt().spend();
       const bytes = store.bytes(this.offset, wanted);
       const found = ending === '' ? -1 : bytes.indexOf(ending, this.offset);
-      if (found !== -1 && found - this.offset < limit) {
+      if (found !== -1 && (keepEnding ? found - this.offset < limit : found + ending.length - this.offset <= limit)) {
         const end = keepEnding ? Math.min(found + ending.length, this.offset + limit) : found;
         const line = bytes.slice(this.offset, end);
         this.advance(keepEnding ? line.length : line.length + ending.length);
@@ -188,6 +227,7 @@ export function takeResourceId(): number {
 export function newStreamResource(stream: Stream, id = takeResourceId()): PhpObject {
   const object = new PhpObject(streamClass, id);
   object.internal = stream;
+  stream.resource = object;
   return object;
 }
 
@@ -234,7 +274,7 @@ export function memoryStream(eofAtEnd = false, mode?: StreamMode): Stream {
 }
 
 export function fileStream(handle: FileHandle, mode: StreamMode): Stream {
-  return new Stream(mode, new FileStore(handle));
+  return new Stream(mode, new FileStore(handle), undefined, true, handle.file);
 }
 
 /** A chunk of standard input at a time, as a stream's buffer reads it. */

@@ -427,6 +427,8 @@ const MUTATIONS: [string, Mutation][] = [
   ],
 ];
 
+// code-gauge-allow functionCognitiveComplexity -- Shares the mutable and immutable implementations with their distinct copy behavior.
+// code-gauge-allow functionNcss -- Keeps the date class's native method registrations together.
 function dateMethods(className: 'DateTime' | 'DateTimeImmutable'): NativeMethod[] {
   const immutable = className === 'DateTimeImmutable';
   const mutate = (thisObj: PhpObject, moment: Moment): PhpObject => {

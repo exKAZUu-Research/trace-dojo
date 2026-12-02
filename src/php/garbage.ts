@@ -1307,6 +1307,10 @@ export function hasStoredObject(runtime: Runtime, object: PhpObject): boolean {
   return ownedReachable(object, ownershipRoots(runtime, false), runtime);
 }
 
+export function hasLiveObject(runtime: Runtime, object: PhpObject): boolean {
+  return ownedReachable(object, ownershipRoots(runtime), runtime);
+}
+
 function ownershipRoots(runtime: Runtime, includeTemporaries = true): Set<unknown> {
   return new Set(
     ownershipRootSlots(runtime, includeTemporaries).filter(

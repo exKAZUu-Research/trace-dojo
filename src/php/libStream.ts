@@ -117,7 +117,7 @@ function phpStream(path: string, modeText: string): Stream | undefined {
 }
 
 defineFunction('fclose(resource $stream): bool', ({ args }) => {
-  openStream(args[0], 'fclose').isClosed = true;
+  openStream(args[0], 'fclose').close();
   return true;
 });
 
@@ -352,11 +352,16 @@ defineFunction('fflush(resource $stream): bool', ({ args }) => {
   return true;
 });
 defineFunction('flock(resource $stream, int $operation, &$would_block = null): bool', ({ args, refs }) => {
-  openStream(args[0], 'flock');
+  const stream = openStream(args[0], 'flock');
   const operation = (args[1] as bigint) & 3n;
   if (operation === 0n) {
     throwError('ValueError', 'flock(): Argument #2 ($operation) must be one of LOCK_SH, LOCK_EX, or LOCK_UN');
   }
   refs[2]?.assign(0n);
-  return true;
+  const result = stream.lock(
+    operation === 1n ? 'shared' : operation === 2n ? 'exclusive' : 'unlock',
+    ((args[1] as bigint) & 4n) !== 0n
+  );
+  if (!result && stream.lockable && ((args[1] as bigint) & 4n) !== 0n) refs[2]?.assign(1n);
+  return result;
 });
