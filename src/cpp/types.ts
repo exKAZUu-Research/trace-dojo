@@ -336,6 +336,8 @@ export class ClassInfo {
   /** The class template this class is an instance of, with its arguments. */
   templateOrigin?: object;
   templateArgs?: readonly Type[];
+  /** The explicit or partial specialization of the template the class is defined from; undefined for the primary. */
+  templatePattern?: object;
   /** The bindings of the template parameters the class's members see. */
   templateScopes?: Scope[];
   /** The template the class's name denotes with template arguments in its own scope (`Box<T>` in `Box`). */

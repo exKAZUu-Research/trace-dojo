@@ -19,6 +19,13 @@ template <class T> struct Tag<T, std::string> { static const char* s() { return 
 template <class T> struct Tag<T, const int*> { static const char* s() { return "cip"; } };
 template <class T, int N> struct Extent { static const char* s() { return "any"; } };
 template <class T> struct Extent<T, 3> { static const char* s() { return "three"; } };
+template <class T> struct Box { T v; void show() const; static int created; };
+template <class T> void Box<T>::show() const { std::cout << v << " "; }
+template <class T> int Box<T>::created = 7;
+template <> struct Box<bool> { bool v; void show() const { std::cout << (v ? "yes " : "no "); } };
+template <class T> struct Box<T*> { T* v; void show() const; };
+template <class T> void Box<T*>::show() const { std::cout << "ptr " << *v << " "; }
+template <> void Box<char>::show() const { std::cout << "char " << v << " "; }
 int main() {
   std::cout << HasSize<std::string>::value << HasSize<int>::value << HasSize<std::vector<int>>::value << "\n";
   std::cout << IsRange<std::vector<int>>::value << IsRange<double>::value << "\n";
@@ -27,4 +34,10 @@ int main() {
   std::cout << Tag<int, double>::s() << " " << Tag<int, std::string>::s() << " " << Tag<char, const int*>::s() << " "
             << Tag<char, int*>::s() << "\n";
   std::cout << Extent<int, 3>::s() << " " << Extent<int, 4>::s() << "\n";
+  int five = 5;
+  Box<int>{3}.show();
+  Box<bool>{true}.show();
+  Box<int*>{&five}.show();
+  Box<char>{'z'}.show();
+  std::cout << Box<int>::created << "\n";
 }

@@ -3070,6 +3070,7 @@ export class Compiler extends CoroutineCompiler {
     cls.row = node?.row ?? row;
     cls.templateOrigin = info;
     cls.templateArgs = bindings.args;
+    cls.templatePattern = chosen?.spec;
     cls.templateEntity = this.templateEntity(info);
     cls.namespace = info.namespace;
     if (chosen && chosen.spec.namespace !== info.namespace) cls.declaredIn = chosen.spec.namespace;
@@ -3213,6 +3214,7 @@ export class Compiler extends CoroutineCompiler {
     const scope = fieldOf(member.qualified, 'scope') as Syntax;
     const list = fieldOf(scope, 'arguments') as Syntax;
     const classParameters = member.parameters.slice(0, member.parameters.length - member.memberParameters.length);
+    if (!definesMemberOf(cls.templatePattern as ClassSpecialization | undefined, member, list, classParameters)) return;
     const deduction = new Deduction(this, classParameters);
     const args = cls.templateArgs ?? [];
     for (const [index, argument] of list.children.entries()) {
@@ -5365,4 +5367,26 @@ function asBase(side: Expr, base: ClassInfo): Expr {
 function takesRvalue(fn: FunctionInfo): boolean {
   const parameter = fn.params[0]?.type;
   return parameter?.kind === 'reference' && parameter.isRvalue === true;
+}
+
+/**
+ * Whether a member defined outside the class belongs to the pattern an instance is defined from: the primary template
+ * when its scope's arguments repeat the parameters (`Box<T>`), or the partial specialization whose arguments they
+ * repeat (`Box<T*>`). An explicit specialization's members are defined in it, never by the primary's definitions.
+ */
+function definesMemberOf(
+  pattern: ClassSpecialization | undefined,
+  member: ClassTemplateInfo['outOfClassMembers'][number],
+  list: Syntax,
+  classParameters: readonly TemplateParameter[]
+): boolean {
+  if (member.instanceKey !== undefined) return pattern === undefined;
+  const written = positionalText(list.text, classParameters).replaceAll(/\s+/g, '');
+  if (!pattern) {
+    const parameters = classParameters.map((parameter, index) => `$${index}${parameter.isPack ? '...' : ''}`);
+    return written === `<${parameters.join(',')}>`;
+  }
+  if (pattern.parameters.length === 0) return false;
+  const specialized = fieldOf(fieldOf(pattern.node, 'name') as Syntax, 'arguments') as Syntax;
+  return written === positionalText(specialized.text, pattern.parameters).replaceAll(/\s+/g, '');
 }
