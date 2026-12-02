@@ -245,6 +245,11 @@ template <class A, class... T>
 constexpr const A& get(const variant<T...>& v) {
   return get<__index_of<A, T...>()>(v);
 }
+template <class A, class... T>
+  requires(__index_of<A, T...>() < sizeof...(T))
+constexpr A&& get(variant<T...>&& v) {
+  return get<__index_of<A, T...>()>(std::move(v));
+}
 template <unsigned long I, class... T>
 constexpr add_pointer_t<typename __type_at<I, T...>::type> get_if(variant<T...>* v) noexcept {
   return v && v->index() == I ? &v->template __get<I>() : nullptr;

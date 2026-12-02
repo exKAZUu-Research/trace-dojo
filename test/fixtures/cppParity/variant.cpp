@@ -1,5 +1,6 @@
 #include <iostream>
 #include <variant>
+#include <utility>
 #include <string>
 #include <vector>
 #include <stdexcept>
@@ -65,4 +66,7 @@ int main() {
   }
   auto brokenCopy = broken;
   std::cout << (brokenCopy == broken) << (brokenCopy < broken) << (broken < std::variant<Noisy, Throwing>(std::in_place_index<0>, 3)) << "\n";
+  std::variant<int, std::string> moved = std::string("hello");
+  std::string taken = std::get<std::string>(std::move(moved));
+  std::cout << taken << " [" << std::get<std::string>(moved) << "]\n";
 }
