@@ -308,7 +308,7 @@ export class Pointer {
       storage = kind === 'optional' ? new OptionalSlots(this) : new SliceHeaderField(this, kind);
       projections.set(key, storage);
     }
-    return new Pointer(storage, 0);
+    return this.projectedPointer(storage);
   }
 
   projectErrorPayload(offset: number): Pointer {
@@ -320,6 +320,12 @@ export class Pointer {
       storage = new ErrorPayloadSlots(this, offset);
       projections.set(key, storage);
     }
+    return this.projectedPointer(storage);
+  }
+
+  /** A pointer to a projection of this pointee, which is read-only where the pointee is. */
+  private projectedPointer(storage: Slots): Pointer {
+    if (immutableStorage.has(this.target.slots)) immutableStorage.add(storage.slots);
     return new Pointer(storage, 0);
   }
 
