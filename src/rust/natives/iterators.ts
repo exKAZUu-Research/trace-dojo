@@ -4,7 +4,7 @@ import type { DebugPart } from '../debugText';
 import type { Dropper } from '../drops';
 import { normalize } from '../infer';
 import { type DebugValue, described, fieldsPart, iteratorDebug, numberPart, optionPart } from '../iterDebug';
-import { forwardedIterator, intoIterItem, intoIterShape, isUserIterator } from '../iterTypes';
+import { forwardedIterator, innerUserIterator, intoIterItem, intoIterShape, isUserIterator } from '../iterTypes';
 import {
   allocateCollectionSnapshot,
   castValue,
@@ -18,7 +18,7 @@ import {
 import { dropEach, isProgramPanic, MOVED } from '../runtime';
 import { iteratorCapability } from '../traits';
 import { canHoldGuard, canReachTurtle } from '../turtleTypes';
-import { intMax, sameType, shallow, type Type } from '../types';
+import { intMax, ref, sameType, shallow, type Type } from '../types';
 import {
   CellPlace,
   DONE,
@@ -735,7 +735,9 @@ define({
   },
   // `Iterator::next` of an iterator of std, which a type parameter or an opaque type bounded by `Iterator` reaches.
   'Iterator::next': ([self], ctx) => {
-    const item = nextOf(iterOf(ctx.interp.toIter(deref(self), ctx.typeArgs[0])));
+    // The program's iterator in a `Box` advances where it is, so a `next` that replaces `*self` keeps its state.
+    const lent = innerUserIterator(ctx.typeArgs[0]) ? ctx.interp.toIter(self, ref(ctx.typeArgs[0], true)) : undefined;
+    const item = nextOf(iterOf(lent ?? ctx.interp.toIter(deref(self), ctx.typeArgs[0])));
     return option(ctx, item === DONE ? undefined : item, item !== DONE);
   },
   'IterImpl<_, _>::next': ([self], ctx) => {

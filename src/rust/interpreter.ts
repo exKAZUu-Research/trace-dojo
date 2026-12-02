@@ -413,21 +413,37 @@ export class Interpreter implements CallSupport {
     return toIterator(value, type, { interp: this, runtime: this.runtime, span, dropper: this.dropper });
   }
 
-  /** A trait object (`Box<dyn Iterator>`, `&mut dyn Iterator`) holding the program's own iterator, iterated as that iterator. */
+  /**
+   * A trait object (`Box<dyn Iterator>`, `&mut dyn Iterator`, one boxed in another) holding the program's own iterator,
+   * iterated as that iterator; a lent one (`&mut`) writes each step back into the trait objects that hold it.
+   */
   private boxedUserIterator(value: Value, type: Type): IterValue | undefined {
     let holder: Value = value;
     while (isPlace(holder) && !(holder.get() instanceof DynValue)) holder = holder.get();
-    const dynamic = derefAll(holder);
+    let dynamic = derefAll(holder);
     if (!(dynamic instanceof DynValue)) return undefined;
-    const user = innerUserIterator(dynamic.type);
-    if (!user) return undefined;
-    if (normalize(shallow(type)).kind !== 'ref') return this.userIterator(derefAll(dynamic.value), user.iterator);
-    const outer = holder as Place;
-    const concrete = new AccessorPlace(
-      () => (outer.get() as DynValue).value,
-      (next) => outer.set(new DynValue(dynamic.type, next))
-    );
-    return this.userIterator(concrete, ref(user.iterator, true));
+    let place = normalize(shallow(type)).kind === 'ref' ? (holder as Place) : undefined;
+    for (;;) {
+      const current: DynValue = dynamic;
+      const outer = place;
+      const contents =
+        outer &&
+        new AccessorPlace(
+          () => (outer.get() as DynValue).value,
+          (next) => outer.set(new DynValue(current.type, next))
+        );
+      const user = innerUserIterator(current.type);
+      if (user?.borrowed) return this.userIterator(current.value, ref(user.iterator, true));
+      if (user) {
+        return contents
+          ? this.userIterator(contents, ref(user.iterator, true))
+          : this.userIterator(derefAll(current.value), user.iterator);
+      }
+      const inner = derefAll(current.value);
+      if (!(inner instanceof DynValue)) return undefined;
+      place = contents;
+      dynamic = inner;
+    }
   }
 
   private userIterator(value: Value, type: Type): IterValue {
