@@ -270,6 +270,8 @@ export interface FunctionInfo {
   isDeleted?: boolean;
   /** Whether the function is defaulted on its first declaration (`= default`), which leaves it not user-provided. */
   isDefaulted?: boolean;
+  /** Whether `using Base::Base;` gives the constructor, which a declared one with the same parameters hides. */
+  isInherited?: boolean;
 }
 
 /** The library's implementation of a function: it receives the arguments as the parameters declare them. */

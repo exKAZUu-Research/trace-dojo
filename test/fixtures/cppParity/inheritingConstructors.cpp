@@ -20,6 +20,10 @@ struct Overrider : Base {
   void show(int) const { std::cout << "Overrider::show(int)\n"; }
   using Base::show;
 };
+struct Replacing : Base {
+  using Base::Base;
+  Replacing(int x) : Base(x * 10) {}
+};
 struct Hidden {
   int f() { return 3; }
  protected:
@@ -41,6 +45,8 @@ int main() {
   Derived a(3), b(2, 4);
   std::cout << a.v << " " << b.v << " " << a.extra << "\n";
   a.show(1); a.show(std::string("s")); a.show(1.5);
+  Replacing r(2), r2(2, 3);
+  std::cout << r.v << " " << r2.v << "\n";
   Overrider o;
   o.show(1); o.show(std::string("o"));
   Exposed exposed;

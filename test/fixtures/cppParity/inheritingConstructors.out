@@ -3,6 +3,7 @@ custom failure
 Base::show(int)
 Base::show(string)
 Derived::show(double)
+20 6
 Overrider::show(int)
 Base::show(string)
 3456

@@ -1269,6 +1269,8 @@ export class Compiler extends CoroutineCompiler {
       this.claimAtomic(fn, node);
     }
     if (isConstructor) {
+      const hidden = cls.constructors.findIndex((other) => other.isInherited && sameDeclaredSignature(other, fn));
+      if (hidden !== -1) cls.constructors.splice(hidden, 1);
       this.addOverload(cls.constructors, fn, node.row);
     } else if (isDestructor) {
       if (fn.isDefaulted) this.defineDefaulted(cls, fn);
@@ -1572,6 +1574,7 @@ export class Compiler extends CoroutineCompiler {
       isDefined: true,
       definition: node,
       isInline: true,
+      isInherited: true,
     };
     if (!cls.constructors.some((other) => sameDeclaredSignature(other, fn))) cls.constructors.push(fn);
     return { fn, node };
