@@ -10398,12 +10398,10 @@ fun main() {
 fun <T : CharSequence> pick(first: T, vararg values: T) = first.length + values.size
 fun main() { val projected: KFunction2<String, *, Int> = ::pick }`;
   expect(executeProgram('kotlin', genericVararg)).toMatchObject({ kind: 'compileError' });
-  expect(
-    executeProgram(
-      'kotlin',
-      source.replace('val constructor: KFunction1<Array<out String>', 'val constructor: KFunction1<*')
-    )
-  ).toMatchObject({ kind: 'compileError' });
+  const projectedConstructor = `import kotlin.reflect.KFunction1
+class Box<T>(vararg values: T)
+fun main() { val constructor: KFunction1<*, Box<String>> = ::Box }`;
+  expect(executeProgram('kotlin', projectedConstructor)).toMatchObject({ kind: 'compileError' });
 });
 
 test('preserves KFunction identity for genuine Kotlin suspend references', () => {
