@@ -63,6 +63,7 @@ import {
   anyType,
   approximatedReadType,
   commonSupertype,
+  declaredSupertypes,
   isSameType,
   isSubtype,
   lambdaResultHint,
@@ -682,23 +683,21 @@ export abstract class ExpressionCompiler extends CallCompiler {
   protected classAsValue(cls: ClassSymbol, row: number, contract = this.commonContractOf(cls)): Compiled | undefined {
     if (!contract && !this.canName(cls)) return undefined;
     this.checkDeprecated(cls, row);
-    if (cls.isObject)
-      return {
-        type: this.typeInSource({ ...cls.type, commonContract: contract }),
-        repr: 'ref',
-        eval: this.objectInstance(cls),
-        stableKey: keyOf(cls),
-      };
-    const companionContract = cls.companion && contract?.nested.get(cls.companion.name);
-    if (cls.companion && (!contract || companionContract)) {
-      return {
-        type: this.typeInSource({ ...cls.companion.type, commonContract: companionContract }),
-        repr: 'ref',
-        eval: this.objectInstance(cls.companion),
-        stableKey: keyOf(cls.companion),
-      };
-    }
-    return undefined;
+    const type = this.singletonType(cls, contract);
+    return type && this.singletonValue(type);
+  }
+
+  protected singletonType(cls: ClassSymbol, contract = this.commonContractOf(cls)): ClassType | undefined {
+    if (cls.isObject) return this.typeInSource({ ...cls.type, commonContract: contract });
+    const companion = cls.companion;
+    if (!companion) return undefined;
+    const companionContract = contract?.nested.get(companion.name);
+    if (contract && !companionContract) return undefined;
+    return this.typeInSource({ ...companion.type, commonContract: companionContract });
+  }
+
+  protected singletonValue(type: ClassType): Compiled {
+    return { type, repr: 'ref', eval: this.objectInstance(type.cls), stableKey: keyOf(type.cls) };
   }
 
   protected readEnumEntry(cls: ClassSymbol, name: string, contract = this.commonContractOf(cls)): Compiled {
@@ -911,27 +910,15 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (nested) this.checkNestedAccessible(scope, nested, row);
     const nestedValue = nested && this.classAsValue(nested, row, nestedContract);
     if (nestedValue) return nestedValue;
-    const holder = cls.isObject ? cls : cls.companion;
-    const holderContract = holder === cls ? contract : holder && contract?.nested.get(holder.name);
-    const holderType = holder && (!contract || holderContract) && { ...holder.type, commonContract: holderContract };
+    const holderType = this.singletonType(cls, contract);
     const property = holderType && this.findProperty(holderType, name, row);
-    if (holder && holderType && property) {
+    if (holderType && property) {
       // Inside the object's own initializer, `O.y` reads a later property as soon as `y` would.
       this.checkInitialized(context, property.symbol, name, row);
-      return this.readProperty(
-        scope,
-        property,
-        {
-          type: holderType,
-          repr: 'ref',
-          eval: this.objectInstance(holder),
-          stableKey: keyOf(holder),
-        },
-        row
-      );
+      return this.readProperty(scope, property, this.singletonValue(holderType), row);
     }
     if (cls.kind === 'enum' && name === 'entries') return this.compileEnumEntries(cls);
-    return this.reportMissingQualifiedMember(cls, holder, name, row);
+    return this.reportMissingQualifiedMember(cls, holderType?.cls, name, row);
   }
 
   /** `p.name` for a package `p`: a top-level property or an object. */
@@ -1342,7 +1329,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const topLevels =
       this.withConstructors(scope, name, cls, alias, outer, receiverLevels.length + packageLevels.length === 0, row) ??
       packageLevels;
-    const levels = [...localLevels, ...receiverLevels, ...topLevels, ...this.singletonInvokeLevels(scope, cls, row)];
+    const contract = cls && this.commonContractOf(alias ?? cls);
+    const levels = [
+      ...localLevels,
+      ...receiverLevels,
+      ...topLevels,
+      ...this.singletonInvokeLevels(scope, cls, row, contract),
+    ];
     if (levels.length === 0) {
       if (local) throw local;
       if (cls?.isInner && !outer)
@@ -1380,31 +1373,40 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   /** An inner class that a receiver's class declares, which `receiver.Inner()` constructs. */
-  private innerClassOf(type: KType, name: string): ClassSymbol | undefined {
+  private innerClassOf(type: KType, name: string): ClassQualifier | undefined {
     const actual = resolved(type);
     if (actual.kind !== 'class') return undefined;
-    for (let cls: ClassSymbol | undefined = actual.cls; cls; cls = cls.superclass?.cls) {
-      const nested = cls.nested.get(name);
-      if (nested?.isInner) return nested;
+    for (let current: ClassType | undefined = actual; current;) {
+      const { cls, commonContract } = current;
+      const contract = commonContract?.nested.get(name);
+      const nested = !commonContract || contract ? cls.nested.get(name) : undefined;
+      if (nested?.isInner) return { kind: 'class', cls: nested, contract };
+      const parent: ClassType | undefined = declaredSupertypes(current).find((candidate) => !candidate.cls.isInterface);
+      current = parent && (substitute(parent, memberSubstitutionOf(current)) as ClassType);
     }
     return undefined;
   }
 
-  private innerConstructors(cls: ClassSymbol, outer: Compiled, row: number): Candidate[] {
+  private innerConstructors(
+    cls: ClassSymbol,
+    outer: Compiled,
+    row: number,
+    contract?: CommonClassContract
+  ): Candidate[] {
     const owner = cls.outer && this.supertypeAs(outer.type, cls.outer);
     const substitution = owner ? memberSubstitutionOf(owner) : new Map<TypeParameterSymbol, KType>();
-    return this.constructorCandidates(cls, row).map((candidate) => ({ ...candidate, substitution }));
+    return this.constructorCandidates(cls, row, contract).map((candidate) => ({ ...candidate, substitution }));
   }
 
-  private singletonInvokeLevels(scope: Scope, cls: ClassSymbol | undefined, row: number): CallLevel[] {
-    const singleton = cls?.isObject ? cls : cls?.companion;
+  private singletonInvokeLevels(
+    scope: Scope,
+    cls: ClassSymbol | undefined,
+    row: number,
+    contract?: CommonClassContract
+  ): CallLevel[] {
+    const singleton = cls && this.singletonType(cls, contract);
     if (!singleton) return [];
-    const receiver: Compiled = {
-      type: singleton.type,
-      repr: 'ref',
-      eval: this.objectInstance(singleton),
-      stableKey: keyOf(singleton),
-    };
+    const receiver = this.singletonValue(singleton);
     return this.memberCallLevels(scope, receiver, 'invoke', row).flatMap((level) => {
       if (!('candidates' in level)) return [];
       const candidates = level.candidates.filter((candidate) => candidate.symbol.isOperator);
@@ -1442,7 +1444,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       ];
     }
     const instantiable = !cls.isInterface && !cls.isAbstract && cls.kind !== 'enum';
-    const hasInvoke = this.singletonInvokeLevels(scope, cls, row).length > 0;
+    const hasInvoke = this.singletonInvokeLevels(scope, cls, row, contract).length > 0;
     if (!instantiable) return hasNoOtherLevel && !hasInvoke ? this.constructorCandidates(cls, row, contract) : [];
     const candidates = this.constructorCandidates(cls, row, contract);
     if (!hasInvoke) return candidates;
@@ -1795,7 +1797,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     // of its class, so it comes from the extensions in scope, not from the receiver's members.
     const members = this.memberCandidates(memberType, name).filter(({ symbol }) => !symbol.extensionReceiver);
     const inner = explicit ? this.innerClassOf(memberType, name) : undefined;
-    if (inner) members.push(...this.innerConstructors(inner, receiver, row));
+    if (inner) members.push(...this.innerConstructors(inner.cls, receiver, row, inner.contract));
     const memberProperty = this.membersOf<PropertySymbol>(memberType, name, 'property').find(
       ({ symbol }) => !this.isHidden(symbol)
     );
@@ -1985,29 +1987,20 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const nested = !contract || nestedContract ? cls.nested.get(name) : undefined;
     if (nested) this.checkNestedAccessible(scope, nested, row);
     const levels: CallLevel[] = [];
-    const holder = cls.isObject ? cls : cls.companion;
-    const holderContract = holder === cls ? contract : holder && contract?.nested.get(holder.name);
-    if (holder && (!contract || holderContract)) {
-      const receiver: Compiled = {
-        type: { ...holder.type, commonContract: holderContract },
-        repr: 'ref',
-        eval: this.objectInstance(holder),
-        stableKey: keyOf(holder),
-      };
-      levels.push(...this.memberCallLevels(scope, receiver, name, row));
-    }
+    const holder = this.singletonType(cls, contract);
+    if (holder) levels.push(...this.memberCallLevels(scope, this.singletonValue(holder), name, row));
     // An inner class needs an instance of its outer class, which `Outer.Inner()` does not give.
     if (nested?.isInner && levels.length === 0)
       this.error(row, `内部クラス ${nested.name} は、${cls.name} のインスタンスから作ってください。`);
     if (nested && !nested.isInner) {
       const candidates = this.callableConstructors(scope, nested, levels.length === 0, row, nestedContract);
       if (candidates.length > 0) levels.push({ candidates, receiver: undefined });
-      levels.push(...this.singletonInvokeLevels(scope, nested, row));
+      levels.push(...this.singletonInvokeLevels(scope, nested, row, nestedContract));
     }
     if (cls.kind === 'enum' && (name === 'values' || name === 'valueOf')) {
       return this.compileEnumFunction(scope, context, cls, name, { args, typeArgs }, row);
     }
-    if (levels.length === 0) return this.reportMissingQualifiedMember(cls, holder, name, row);
+    if (levels.length === 0) return this.reportMissingQualifiedMember(cls, holder?.cls, name, row);
     return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name);
   }
 
@@ -2038,7 +2031,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       cls && !cls.isFunInterface && !(cls.isAbstract && functions.some((symbol) => !symbol.extensionReceiver))
         ? this.constructorCandidates(cls, row, contract)
         : [];
-    const invokes = this.singletonInvokeLevels(scope, cls, row);
+    const invokes = this.singletonInvokeLevels(scope, cls, row, contract);
     const callable =
       cls && (cls.isFunInterface || invokes.length > 0)
         ? this.callableConstructors(scope, cls, packageLevels.length === 0, row, contract)

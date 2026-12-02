@@ -414,6 +414,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
             extensionReceiver: receiverType(scope, declaration.receiver),
             visibility: visibilityOfKeywords(keywords),
             isOpen: keywords.has('open') || keywords.has('abstract') || symbol.owner?.isInterface === true,
+            isOperator: keywords.has('operator'),
+            isInfix: keywords.has('infix'),
           },
           enclosing(scope)
         );

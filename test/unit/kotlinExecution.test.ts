@@ -1498,6 +1498,35 @@ fun show(): Int = Derived().matched()`;
   expect(run('class Leaking : Base() { override fun jvmOnly() = 3 }')).toMatchObject({ kind: 'compileError' });
 });
 
+test('uses Kotlin expect contracts for singleton calls, callable references, and inner constructors', () => {
+  const common = `expect object Service { fun normal(): String }
+expect class Factory { companion object { operator fun invoke(n: Int): Int } }
+expect class Box() { inner class Visible() { fun value(): Int } }
+fun useCommon(): String = (Service::normal)() + Factory(2) + Box().Visible().value()`;
+  const jvm = `actual object Service {
+    actual fun normal() = "ok"
+    fun hidden() = "jvm"
+    operator fun invoke() = "jvm"
+}
+actual class Factory {
+    actual companion object {
+        actual operator fun invoke(n: Int) = n + 1
+        fun hidden() = "jvm"
+    }
+}
+actual class Box actual constructor() {
+    actual inner class Visible actual constructor() { actual fun value() = 4 }
+    inner class Hidden { fun value() = 5 }
+}`;
+  const main = 'fun main() { println(useCommon()) }';
+  const run = (extra: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', main, { kotlinSources: { common: [`${common}\n${extra}`], jvm: [jvm] } });
+  expect(run('')).toMatchObject({ kind: 'executed', stdout: 'ok34\n' });
+  for (const call of ['(Service::hidden)()', '(Factory::hidden)()', 'Service()', 'Box().Hidden().value()']) {
+    expect(run(`fun unsupported() = ${call}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('resolves qualified Kotlin aliases and infers constructor arguments through their expansion', () => {
   const source = `package sample
 typealias Items<T> = MutableList<T>

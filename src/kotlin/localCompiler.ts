@@ -27,6 +27,7 @@ import { tailCallsOf } from './tailCalls';
 import { isSubtype } from './typeRelations';
 import {
   type ClassType,
+  type CommonClassContract,
   type FunctionType,
   hasOpenVariables,
   isNonNullClass,
@@ -272,25 +273,22 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       const free = this.freeFunctions(scope, name, expression.row).length > 0 || this.freeProperty(scope, name);
       const companion = free
         ? undefined
-        : this.receiversOf(scope).find((each) => each.cls?.companion && this.hasMember(each.cls.companion, name));
-      return companion?.cls?.companion
-        ? this.boundTarget(scope, context, this.objectValue(companion.cls.companion), expression.row)
+        : this.receiversOf(scope)
+            .map((each) => each.cls?.companion && this.singletonType(each.cls))
+            .find((type) => type && this.hasMember(type, name));
+      return companion
+        ? this.boundTarget(scope, context, this.singletonValue(companion), expression.row)
         : { kind: 'free' };
     }
-    const written =
-      receiver.kind === 'type'
-        ? resolved(this.resolveType(scope, receiver.type, true))
-        : this.compileQualifier(scope, receiver.expression);
-    const cls = written?.kind === 'class' ? written.cls : undefined;
-    if (cls) {
-      // An object's name is its instance, whose members, inherited ones and extensions included, it binds, as
-      // `Util::sq`; a member only a class's companion object has is bound to the companion, as `A::parse`.
-      const instance = this.referenceObjectQualifier(cls, name);
-      if (instance) return this.boundTarget(scope, context, this.objectValue(instance), expression.row);
-      if (receiver.kind === 'type') return { kind: 'unbound', type: written as KType };
-      return { kind: 'unbound', type: this.starredClassType(cls) };
+    if (receiver.kind === 'type') {
+      const type = resolved(this.resolveType(scope, receiver.type, true));
+      return this.typeReferenceTarget(scope, context, type, name, expression.row);
     }
-    if (receiver.kind === 'type') return { kind: 'unbound', type: this.resolveType(scope, receiver.type, true) };
+    const qualifier = this.compileQualifier(scope, receiver.expression);
+    if (qualifier?.kind === 'class') {
+      const type = this.starredClassType(qualifier.cls, qualifier.contract);
+      return this.typeReferenceTarget(scope, context, type, name, expression.row);
+    }
     return this.boundTarget(
       scope,
       context,
@@ -299,23 +297,31 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     );
   }
 
-  protected referenceObjectQualifier(cls: ClassSymbol, name: string): ClassSymbol | undefined {
-    if (cls.isObject) return cls;
-    const { companion } = cls;
-    return companion && !this.hasMember(cls, name) && this.hasMember(companion, name) ? companion : undefined;
+  private typeReferenceTarget(
+    scope: Scope,
+    context: FunctionContext,
+    type: KType,
+    name: string,
+    row: number
+  ): ReferenceTarget {
+    const singleton = type.kind === 'class' && this.referenceObjectQualifier(type, name);
+    return singleton
+      ? this.boundTarget(scope, context, this.singletonValue(singleton), row)
+      : { kind: 'unbound', type };
+  }
+
+  protected referenceObjectQualifier(type: ClassType, name: string): ClassType | undefined {
+    const singleton = this.singletonType(type.cls, type.commonContract);
+    if (type.cls.isObject) return singleton;
+    return singleton && !this.hasMember(type, name) && this.hasMember(singleton, name) ? singleton : undefined;
   }
 
   /** Whether a class has a function or property of a name, declared or inherited. */
-  private hasMember(cls: ClassSymbol, name: string): boolean {
+  private hasMember(type: ClassType, name: string): boolean {
     return (
-      this.membersOf<FunctionSymbol>(cls.type, name, 'function').length > 0 ||
-      this.membersOf<PropertySymbol>(cls.type, name, 'property').length > 0
+      this.membersOf<FunctionSymbol>(type, name, 'function').length > 0 ||
+      this.membersOf<PropertySymbol>(type, name, 'property').length > 0
     );
-  }
-
-  /** An object's instance as a value. */
-  private objectValue(cls: ClassSymbol): Compiled {
-    return { type: cls.type, repr: 'ref', eval: this.objectInstance(cls) };
   }
 
   /** A reference bound to a receiver, which is evaluated once, when the reference is created. */
@@ -338,8 +344,14 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   }
 
   /** A class written without its type arguments, as `List` of `List::size`, whose arguments are stars. */
-  private starredClassType(cls: ClassSymbol): ClassType {
-    return { kind: 'class', cls, args: cls.typeParameters.map(() => ({ variance: 'star' })), nullable: false };
+  protected starredClassType(cls: ClassSymbol, commonContract?: CommonClassContract): ClassType {
+    return this.typeInSource({
+      kind: 'class',
+      cls,
+      args: cls.typeParameters.map(() => ({ variance: 'star' })),
+      nullable: false,
+      commonContract,
+    });
   }
 
   // code-gauge-allow functionParameterCount -- binding and adaptation are determined by the selected reference.
