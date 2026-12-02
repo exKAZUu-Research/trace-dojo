@@ -268,7 +268,7 @@ const UNICODE: Record<string, () => Member> = {
   utf8CountCodepoints: concreteFnMember(
     'std.unicode.utf8CountCodepoints',
     [CONST_U8_SLICE],
-    errorUnionOf(nativeErrorSetOf([...UTF8_DECODE_ERRORS, 'Utf8InvalidStartByte', 'TruncatedInput']), USIZE),
+    errorUnionOf(nativeErrorSetOf(['Utf8InvalidStartByte', 'TruncatedInput', ...UTF8_DECODE_ERRORS]), USIZE),
     ([value], frame) => {
       const result = codepoints(value, (cost) => frame.runtime.spend(cost));
       return typeof result === 'string' ? ErrorValue.of(result) : BigInt(result);
