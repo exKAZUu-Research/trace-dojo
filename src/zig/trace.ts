@@ -128,7 +128,7 @@ const TRUNCATED: DisplayNode = { kind: 'value', value: '…', verbatim: true };
 function addVariable(variables: TraceVariables, name: string, value: Value, type: Type, pool: PreviewPool): void {
   if (isHiddenType(type)) return;
   spendPreview(pool, name.length);
-  const scalar = scalarOf(value, type, previewBudget(MAX_SCALAR_EXPANSION, pool));
+  const scalar = previewScalar(value, type, previewBudget(MAX_SCALAR_EXPANSION, pool));
   if (scalar !== NOT_SCALAR) variables.vars[name] = scalar;
   // Arrays and slices also appear as references so that learners can expand their elements.
   if (scalar !== NOT_SCALAR && !isSequence(type)) return;
@@ -163,7 +163,7 @@ function addReceiverFields(variables: TraceVariables, name: string, value: Value
   if (structType.kind !== 'struct' || !(struct instanceof ZStruct)) return;
   for (const [index, field] of (structType.fields ?? []).entries()) {
     spendPreview(pool, name.length + field.name.length + 1);
-    const scalar = scalarOf(struct.slots[index], field.type, previewBudget(MAX_SCALAR_EXPANSION, pool));
+    const scalar = previewScalar(struct.slots[index], field.type, previewBudget(MAX_SCALAR_EXPANSION, pool));
     if (scalar !== NOT_SCALAR) variables.vars[`${name}.${field.name}`] = scalar;
   }
 }
@@ -180,6 +180,19 @@ function isString(type: Type): boolean {
 
 // code-gauge-allow functionCognitiveComplexity -- Dispatches scalar conversion while sharing one expansion budget.
 // code-gauge-allow functionNcss -- Keeps supported scalar type cases together.
+/**
+ * A value's scalar preview; a pointer outside its allocation, which the program may hold without accessing, has none,
+ * and its display node shows it as undefined instead of the trace faulting.
+ */
+function previewScalar(value: Value, type: Type, budget: PreviewBudget): Scalar | typeof NOT_SCALAR {
+  try {
+    return scalarOf(value, type, budget);
+  } catch (error) {
+    if (error instanceof MemoryFault) return NOT_SCALAR;
+    throw error;
+  }
+}
+
 function scalarOf(
   value: Value,
   type: Type,
@@ -416,7 +429,7 @@ function displayValue(value: Value, type: Type, seen: Set<unknown>, budget: Prev
 }
 
 function scalarNodeOf(value: Value, type: Type, budget: PreviewBudget): DisplayNode | undefined {
-  const scalar = isSequence(type) && !isString(type) ? NOT_SCALAR : scalarOf(value, type, budget);
+  const scalar = isSequence(type) && !isString(type) ? NOT_SCALAR : previewScalar(value, type, budget);
   if (scalar !== NOT_SCALAR && !Array.isArray(scalar)) {
     return {
       kind: 'value',
