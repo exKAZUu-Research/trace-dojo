@@ -37,6 +37,7 @@ import {
 import { type FloatingValue, fusedNaN, negateFloat } from './floatSign';
 import { isOrderingClass, orderingNumber, orderingOf, UNORDERED } from './library/compare';
 import { lessThan, moveValue } from './library/elements';
+import { isSourceReverseIterator, REVERSE_ITERATOR_COMPARISON } from './library/iterators';
 import { cStringStore, throwLibrary } from './library/support';
 import { typeKey } from './library/templates';
 import {
@@ -1248,6 +1249,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
           ),
       };
     }
+    if (isSourceReverseIterator(left.type) && isNativeReverseIterator(right.type))
+      return this.unsupported(row, REVERSE_ITERATOR_COMPARISON);
     for (const operand of [left, right]) {
       if (operand.type.kind === 'class') {
         return this.error(
@@ -1462,6 +1465,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
     if (COMPARISONS.has(operator) && (isPointerLike(lt) || isPointerLike(rt)))
       return this.pointerComparison(operator, left, right, row);
+    if (isSourceReverseIterator(lt) && isNativeReverseIterator(rt))
+      return this.unsupported(row, REVERSE_ITERATOR_COMPARISON);
     return this.error(row, `演算子 ${operator} は ${typeName(lt)} と ${typeName(rt)} には使えません。`);
   }
 
@@ -3991,4 +3996,9 @@ function declaresUsing(cls: ClassInfo, owner: ClassInfo, name: string): boolean 
     if (current === owner) return false;
   }
   return false;
+}
+
+function isNativeReverseIterator(type: Type): boolean {
+  const plain = unqualified(type);
+  return plain.kind === 'class' && plain.cls.library?.kind === 'iterator' && plain.cls.library.isReverse === true;
 }

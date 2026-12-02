@@ -26,6 +26,7 @@ struct __hash_base {
     } else if constexpr (is_same_v<T, std::string> || is_same_v<T, std::string_view>) {
       return std::__builtin_hash_bytes(value.data(), value.size());
     } else if constexpr (is_same_v<T, decltype(nullptr)>) {
+      std::__builtin_unsupported("std::hash<std::nullptr_t>");
       return 0;
     } else {
       return std::__builtin_hash_pointer(value);

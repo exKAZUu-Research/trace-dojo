@@ -498,6 +498,18 @@ int main() { S s; return s + 1; }`;
   });
 });
 
+test.each([
+  ['std::vector<int> v{1}; return std::make_reverse_iterator(v.end()) != v.rend();'],
+  ['std::vector<int> v{1}; return v.rend() == std::make_reverse_iterator(v.begin());'],
+  ['constexpr std::optional<int> o = 4; return *o;'],
+])('rejects a narrowed library use: %s', (body) => {
+  const program = `#include <iterator>\n#include <optional>\n#include <vector>\nint main() { ${body} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

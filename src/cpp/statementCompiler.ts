@@ -827,6 +827,9 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     row: number,
     direct = false
   ): number | bigint | undefined {
+    const plain = unqualified(type);
+    if (plain.kind === 'class' && plain.cls.isLibrarySource && typeName(plain).startsWith('std::optional<'))
+      return this.unsupported(row, 'constexpr の std::optional の変数');
     if (!value) return this.error(row, 'constexpr の変数には初期値を書いてください。');
     if (!isArithmetic(type) && type.kind !== 'nullptr') return undefined;
     const isList = value.type === 'initializer_list';

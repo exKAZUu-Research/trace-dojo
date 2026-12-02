@@ -305,6 +305,7 @@ function iteratorOperator(
     case '>':
     case '>=': {
       if (!isSelf(second)) {
+        if (isSourceReverseIterator(second.type)) return compiler.unsupported(row, REVERSE_ITERATOR_COMPARISON);
         return compiler.error(
           row,
           `演算子 ${operator} は ${typeName(first.type)} と ${typeName(second.type)} には使えません。`
@@ -410,4 +411,12 @@ export function classIteratorWalk(
       frame.pending.length = base;
     }
   };
+}
+
+export const REVERSE_ITERATOR_COMPARISON = 'std::reverse_iterator とコンテナの reverse_iterator の比較';
+
+/** Whether a type is an instance of the library source's `std::reverse_iterator` template. */
+export function isSourceReverseIterator(type: Type): boolean {
+  const plain = unqualified(type);
+  return plain.kind === 'class' && plain.cls.isLibrarySource && typeName(plain).startsWith('std::reverse_iterator<');
 }
