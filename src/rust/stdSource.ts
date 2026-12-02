@@ -1668,10 +1668,10 @@ pub mod task {
 pub mod pin {
     pub struct Pin<P> { inner: () }
     impl<'a, T: ?Sized + super::marker::Unpin> Pin<&'a mut T> {
-        pub fn new(pointer: &'a mut T) -> Pin<&'a mut T>;
         pub fn get_mut(self) -> &'a mut T;
     }
     impl<P: super::ops::Deref> Pin<P> {
+        pub fn new(pointer: P) -> Pin<P> where P::Target: super::marker::Unpin;
         pub unsafe fn new_unchecked(pointer: P) -> Pin<P>;
         pub fn into_inner(pin: Pin<P>) -> P where P::Target: super::marker::Unpin;
     }

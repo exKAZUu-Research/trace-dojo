@@ -10782,6 +10782,21 @@ test('pinned references coerce through array and trait unsizing', () => {
   }
 });
 
+test('safe pinning preserves the pointer and requires an Unpin target', () => {
+  const program = rustMain(
+    `    let n = 2;
+    let a = Pin::new(&n);
+    let b = Pin::new(Box::new(3));
+    println!("{}", *Pin::into_inner(a) + *Pin::into_inner(b));`,
+    'use std::pin::Pin;'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '5\n' });
+  expect(executeProgram('rust', program.replace('Box::new(3)', 'Box::new(async {})'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Unpin') })],
+  });
+});
+
 test('unchecked pinning requires a pointer to the future', () => {
   const program = `use std::pin::Pin;
 fn main() { let f = async {}; let _p = unsafe { Pin::new_unchecked(f) }; }`;

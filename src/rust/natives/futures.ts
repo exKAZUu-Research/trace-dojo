@@ -46,7 +46,7 @@ define({
   'Waker::will_wake': () => true,
   'Waker::clone': (_args, ctx) => unitStruct(ctx, 'Waker'),
   'Future::into_future': identity,
-  'Pin<&mut _>::new': identity,
+  'Pin<_>::new': identity,
   'Pin<_>::new_unchecked': identity,
   'Pin<_>::into_inner': identity,
   'Pin<_>::as_mut': ([pinned], ctx) => pinnedDeref(ctx, pinned, ctx.typeArgs[0], true),
