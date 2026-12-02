@@ -589,6 +589,34 @@ export abstract class CompilerBase {
       this.error(row, `${cls.name} は抽象クラス（純粋仮想関数があるクラス）なので、要素として格納できません。`);
   }
 
+  /**
+   * The namespace or class a qualified declarator's name is declared in, walked through every component (the grammar
+   * nests `x::S::f` as `x::(S::f)`), with the innermost qualified name, whose own name is the declared one.
+   */
+  qualifiedDeclaratorScope(qualified: Syntax): { scope: ReturnType<CompilerBase['resolveScope']>; innermost: Syntax } {
+    let scope = this.resolveScope(fieldOf(qualified, 'scope') as Syntax);
+    let innermost = qualified;
+    for (let rest = fieldOf(qualified, 'name'); rest?.type === 'qualified_identifier'; rest = fieldOf(rest, 'name')) {
+      const component = fieldOf(rest, 'scope') as Syntax;
+      let next: Entity | undefined;
+      if (scope.kind === 'namespace' && scope.ns) next = scope.ns.member(component.text);
+      else if (scope.kind === 'class' && component.type !== 'template_type')
+        next = this.lookupInClass(scope.cls, component, component.row);
+      const cls =
+        next?.kind === 'class'
+          ? next.cls
+          : next?.kind === 'type' && next.type.kind === 'class'
+            ? next.type.cls
+            : undefined;
+      if (next?.kind === 'namespace' && next.ns) scope = { kind: 'namespace', ns: next.ns };
+      else if (cls) scope = { kind: 'class', cls };
+      else if (component.type === 'template_type') break;
+      else return this.error(component.row, `${component.text} はクラスでも名前空間でもありません。`);
+      innermost = rest;
+    }
+    return { scope, innermost };
+  }
+
   resolveScope(
     node: Syntax
   ): { kind: 'namespace'; ns?: NamespaceInfo } | { kind: 'class'; cls: ClassInfo } | { kind: 'enum'; info: EnumInfo } {
@@ -1072,9 +1100,10 @@ export abstract class CompilerBase {
    */
   applyDeclarator(base: Type, declarator: Syntax): Declared {
     // `int P::*p` declares a pointer to a member of `P`.
-    const memberPointer = declarator.type === 'qualified_identifier' ? fieldOf(declarator, 'name') : undefined;
+    let memberPointer = declarator.type === 'qualified_identifier' ? fieldOf(declarator, 'name') : undefined;
+    while (memberPointer?.type === 'qualified_identifier') memberPointer = fieldOf(memberPointer, 'name');
     if (memberPointer?.type === 'pointer_declarator' || memberPointer?.type === 'abstract_pointer_declarator') {
-      const scope = this.resolveScope(fieldOf(declarator, 'scope') as Syntax);
+      const { scope } = this.qualifiedDeclaratorScope(declarator);
       if (scope.kind !== 'class')
         return this.error(declarator.row, `${declarator.text} の :: の前にはクラスを書いてください。`);
       if (base.kind === 'reference') return this.error(declarator.row, '参照のメンバへのポインタは作れません。');

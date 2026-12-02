@@ -643,8 +643,8 @@ export class Compiler extends CoroutineCompiler {
 
   /** Defines a nested class outside its enclosing class (`class Outer::Inner { ... };`). */
   private qualifiedClassDefinition(node: Syntax, nameNode: Syntax, body: Syntax | undefined): Type {
-    const scope = this.resolveScope(fieldOf(nameNode, 'scope') as Syntax);
-    const name = (fieldOf(nameNode, 'name') as Syntax).text;
+    const { scope, innermost } = this.qualifiedDeclaratorScope(nameNode);
+    const name = (fieldOf(innermost, 'name') as Syntax).text;
     if (scope.kind !== 'class') return this.unsupported(node.row, `クラス ${nameNode.text} の定義`);
     const member = scope.cls.memberTypes.get(name);
     if (member?.kind !== 'class')
@@ -836,7 +836,7 @@ export class Compiler extends CoroutineCompiler {
         const declared = this.applyDeclarator(base, declarator);
         if (!declared.function) return this.error(declarator.row, 'friend にはクラスか関数を書いてください。');
         if (declared.nameNode?.type === 'qualified_identifier') {
-          const scope = this.resolveScope(fieldOf(declared.nameNode, 'scope') as Syntax);
+          const { scope } = this.qualifiedDeclaratorScope(declared.nameNode);
           if (scope.kind !== 'class')
             return this.error(declarator.row, `${declared.nameNode.text} はクラスのメンバではありません。`);
           const methods = scope.cls.methods.get(declared.name ?? '') ?? [];
@@ -2792,34 +2792,6 @@ export class Compiler extends CoroutineCompiler {
     }
   }
 
-  /**
-   * The namespace or class a qualified declarator's name is declared in, walked through every component (the grammar
-   * nests `x::S::f` as `x::(S::f)`), with the innermost qualified name, whose own name is the declared one.
-   */
-  qualifiedDeclaratorScope(qualified: Syntax): { scope: ReturnType<Compiler['resolveScope']>; innermost: Syntax } {
-    let scope = this.resolveScope(fieldOf(qualified, 'scope') as Syntax);
-    let innermost = qualified;
-    for (let rest = fieldOf(qualified, 'name'); rest?.type === 'qualified_identifier'; rest = fieldOf(rest, 'name')) {
-      const component = fieldOf(rest, 'scope') as Syntax;
-      let next: Entity | undefined;
-      if (scope.kind === 'namespace' && scope.ns) next = scope.ns.member(component.text);
-      else if (scope.kind === 'class' && component.type !== 'template_type')
-        next = this.lookupInClass(scope.cls, component, component.row);
-      const cls =
-        next?.kind === 'class'
-          ? next.cls
-          : next?.kind === 'type' && next.type.kind === 'class'
-            ? next.type.cls
-            : undefined;
-      if (next?.kind === 'namespace' && next.ns) scope = { kind: 'namespace', ns: next.ns };
-      else if (cls) scope = { kind: 'class', cls };
-      else if (component.type === 'template_type') break;
-      else return this.error(component.row, `${component.text} はクラスでも名前空間でもありません。`);
-      innermost = rest;
-    }
-    return { scope, innermost };
-  }
-
   private outOfClassDefinition(node: Syntax, qualified: Syntax, isExplicitSpecialization = false): void {
     const { scope, innermost } = this.qualifiedDeclaratorScope(qualified);
     if (scope.kind === 'namespace' && scope.ns) {
@@ -3915,9 +3887,9 @@ export class Compiler extends CoroutineCompiler {
   }
 
   private staticMemberDefinition(nameNode: Syntax, type: Type, declarator: Syntax): void {
-    const scope = this.resolveScope(fieldOf(nameNode, 'scope') as Syntax);
+    const { scope, innermost } = this.qualifiedDeclaratorScope(nameNode);
     if (scope.kind !== 'class') return this.unsupported(declarator.row, '名前空間のメンバの定義');
-    const name = (fieldOf(nameNode, 'name') as Syntax).text;
+    const name = (fieldOf(innermost, 'name') as Syntax).text;
     const info = scope.cls.staticFields.get(name);
     if (!info)
       return this.error(declarator.row, `${scope.cls.name} に static のメンバ変数 ${name} は宣言されていません。`);

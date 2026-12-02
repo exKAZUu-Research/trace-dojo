@@ -44,6 +44,20 @@ struct Outer {
     static constexpr int limit = 4;
   };
 };
+struct Deep {
+  struct Mid {
+    static int count;
+    struct Leaf;
+    int peek() const;
+  };
+};
+int Deep::Mid::count = 7;
+struct Deep::Mid::Leaf { int v = 2; };
+class Vault {
+  int secret = 9;
+  friend int Deep::Mid::peek() const;
+};
+int Deep::Mid::peek() const { return Vault().secret; }
 int main() {
   Grid<3> g, h;
   Grid<4> four{};
@@ -61,4 +75,5 @@ int main() {
   delete stack.top->below;
   delete stack.top;
   std::printf("%d%d\n", Outer::Inner::twice(3), Outer::Inner::limit);
+  std::printf("%d %d %d\n", Deep::Mid::count, Deep::Mid::Leaf().v, Deep::Mid().peek());
 }
