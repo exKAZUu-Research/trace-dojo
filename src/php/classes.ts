@@ -1559,6 +1559,7 @@ export function writeProp(
   const decl = lookupProp(object.cls, name, scope);
   const storage = arrayObjectProperty(object, name, scope, decl);
   if (storage) return storage.set(value);
+  (object.internal as { guardPropertyWrite?: (name: string) => void } | undefined)?.guardPropertyWrite?.(name);
   checkStaticInstanceAccess(object, name, scope, decl, 'set', !options.fetched);
   if (decl && !decl.isStatic) {
     if (!canAccessProp(decl, scope)) {
@@ -1760,6 +1761,7 @@ export function propRef(
   const property = lookupProp(object.cls, name, scope);
   const storage = arrayObjectProperty(object, name, scope, property);
   if (storage) return storage.ref();
+  (object.internal as { guardPropertyWrite?: (name: string) => void } | undefined)?.guardPropertyWrite?.(name);
   checkStaticInstanceAccess(object, name, scope, property, 'get', !reportedStatic);
   const decl = property?.isStatic ? undefined : property;
   const key = decl?.key ?? name;

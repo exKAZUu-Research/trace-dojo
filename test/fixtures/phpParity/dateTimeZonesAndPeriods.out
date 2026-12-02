@@ -66,3 +66,4 @@ DateObjectError: Object of type Broken (inheriting DateTime) has not been correc
 NULL
 bool(true)
 bool(true)
+int(4)

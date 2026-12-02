@@ -282,6 +282,7 @@ function applyInterval(moment: Moment, interval: PhpObject, sign: 1 | -1): Momen
   if (state.relative) {
     const relative = { ...state.relative };
     if (sign < 0 && (relative.haveWeekday || relative.special)) return undefined;
+    if (!relative.haveWeekday && !relative.special) relative.firstLast = 0;
     if (sign < 0 !== state.invert)
       for (const key of ['y', 'm', 'd', 'h', 'i', 's', 'us'] as const) relative[key] = -relative[key];
     return updateMoment(localTime(moment), relative, true, moment.zone);
@@ -790,11 +791,12 @@ function periodIterator(owner: PhpObject, exposed: boolean): PhpObject {
   return internalIterator(
     owner,
     {
-      has: (position) => {
-        const date = dates.at(position);
-        if (!date) period.current = dates.afterEnd;
-        return date !== undefined;
+      retainCurrent: true,
+      move: (position) => {
+        period.current =
+          dates.at(position) ?? (period.current ? advance(period.current, period.interval) : dates.afterEnd);
       },
+      has: (position) => dates.at(position) !== undefined,
       at: (position) => {
         const date = dates.at(position);
         if (!date) return;
@@ -851,6 +853,11 @@ class PeriodHolder {
 
   clone(): PeriodHolder {
     return new PeriodHolder(this.period && { ...this.period });
+  }
+
+  guardPropertyWrite(name: string): void {
+    if (['start', 'current', 'end', 'interval'].includes(name))
+      throwError('Error', `Cannot modify readonly property DatePeriod::$${name}`);
   }
 
   readProperty(name: string): Value | undefined {

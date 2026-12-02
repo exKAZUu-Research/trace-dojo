@@ -47,3 +47,8 @@ $parsed = DateTime::createFromFormat('e', 'Europe/Paris');
 $after = time();
 var_dump($now->getTimestamp() >= $before && $now->getTimestamp() <= $after);
 var_dump($parsed->getTimestamp() >= $before && $parsed->getTimestamp() <= $after);
+$dates = [];
+foreach (new DatePeriod(new DateTime('2024-01-01'), new DateInterval('P1D'), 3) as $date) $dates[] = $date;
+$ids = [];
+foreach ($dates as $date) $ids[] = spl_object_id($date);
+var_dump(count(array_unique($ids)));

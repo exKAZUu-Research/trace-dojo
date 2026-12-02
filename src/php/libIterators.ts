@@ -21,17 +21,20 @@ export function innerIteratorOf(object: PhpObject): InnerIterator {
 interface IteratorSource {
   has(position: number): boolean;
   at(position: number): Value | undefined;
+  move?(position: number): void;
+  retainCurrent?: boolean;
 }
 
 class LiveIteratorState {
   position = 0;
+  current: Value | undefined;
   constructor(
     readonly owner: PhpObject,
     readonly source: IteratorSource,
     private readonly engine?: PhpObject
   ) {}
   held(): Value[] {
-    return [this.engine ?? this.owner];
+    return this.current === undefined ? [this.engine ?? this.owner] : [this.current, this.engine ?? this.owner];
   }
   clone(): never {
     throwError('Error', 'Trying to clone an uncloneable object of class InternalIterator');
@@ -70,6 +73,12 @@ defineClass({
         const state = liveState(thisObj);
         const value = state.source.at(state.position);
         if (value === undefined) throwError('OutOfBoundsException', 'Index invalid or out of range');
+        if (state.source.retainCurrent) {
+          const previous = state.current;
+          state.current = value;
+          nativeOwnershipChanged(thisObj);
+          if (previous !== undefined && previous !== value) rt().releaseCallResult(previous);
+        }
         return value;
       },
     },
@@ -77,7 +86,9 @@ defineClass({
     {
       signature: 'next(): void',
       impl: ({ thisObj }) => {
-        liveState(thisObj).position++;
+        const state = liveState(thisObj);
+        state.position++;
+        state.source.move?.(state.position);
         return null;
       },
     },
@@ -88,7 +99,9 @@ defineClass({
     {
       signature: 'rewind(): void',
       impl: ({ thisObj }) => {
-        liveState(thisObj).position = 0;
+        const state = liveState(thisObj);
+        state.position = 0;
+        state.source.move?.(0);
         return null;
       },
     },
