@@ -1,7 +1,6 @@
 import { CRuntimeError } from '../c/errors';
-import { CompileError } from '../interpreter/diagnostics';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import { byteArray } from './bytes';
@@ -17,20 +16,10 @@ import { CHAR, type ClassInfo, pointerTo, type Type, typeName } from './types';
 import { ArrayStore, Box, CObject, Ptr } from './values';
 
 export function executeCppProgram(source: string, input?: ProgramInput): ProgramExecution {
-  let program: CompiledProgram;
-  try {
-    program = compileCpp(source);
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
-  try {
-    return { kind: 'executed', ...runProgram(new CppRuntime(input), program) };
-  } catch (error) {
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => compileCpp(source),
+    (program) => runProgram(new CppRuntime(input), program)
+  );
 }
 
 export function compileCpp(source: string, options: CompileOptions = {}): CompiledProgram {
@@ -80,12 +69,11 @@ export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (
     if (error instanceof ProgramExit && !error.skipsStatics) uncaughtException = exitWithStatics(runtime);
   }
   runtime.flushOutput();
-  return {
-    finalBoard: runtime.world.boardText(),
-    finalTurtles: runtime.world.turtleTraces(finalTurtleStates(runtime, captureTurtles())),
+  return programRunOf(
+    runtime,
     uncaughtException,
-    ...runtime.io.output(),
-  };
+    runtime.world.turtleTraces(finalTurtleStates(runtime, captureTurtles()))
+  );
 }
 
 /** Initializes the globals and runs main in the startup frame. */

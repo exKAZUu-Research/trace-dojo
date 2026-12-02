@@ -1,7 +1,5 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import { bootstrap } from './bootstrap';
 import { dec } from './bytes';
@@ -20,14 +18,10 @@ import { PhpObject } from './values';
 import './library';
 
 export function executePhpProgram(source: string, input?: ProgramInput): ProgramExecution {
-  try {
-    const parsed = parsePhp(source);
-    return { kind: 'executed', ...runProgram(new Runtime(input), parsed) };
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => parsePhp(source),
+    (parsed) => runProgram(new Runtime(input), parsed)
+  );
 }
 
 /**
@@ -57,10 +51,7 @@ export function runProgram(runtime: Runtime, parsed: ParsedProgram, onEnd?: (fra
     }
     const stdoutBytes = runtime.stdoutBytes;
     return {
-      finalBoard: runtime.world.boardText(),
-      finalTurtles: runtime.world.finalTurtleTraces(),
-      uncaughtException,
-      ...runtime.io.output(),
+      ...programRunOf(runtime, uncaughtException, runtime.world.finalTurtleTraces()),
       ...(stdoutBytes === undefined ? {} : { stdoutBytes }),
     };
   });
