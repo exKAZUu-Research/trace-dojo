@@ -65,17 +65,18 @@ function throwableOf(frame: Frame, error: unknown): KObject | undefined {
 export function whenEval(
   subjectEval: Eval | undefined,
   subjectSlot: number,
+  firstSubjectSlot: number,
   entries: { tests: ((frame: Frame) => boolean)[]; body: Eval }[]
 ): Eval {
   return (frame) => {
-    if (subjectEval) frame.locals[subjectSlot] = subjectEval(frame);
     try {
+      if (subjectEval) frame.locals[subjectSlot] = subjectEval(frame);
       for (const entry of entries) {
         if (entry.tests.length === 0 || entry.tests.some((test) => test(frame))) return entry.body(frame);
       }
       return UNIT;
     } finally {
-      if (subjectEval) frame.locals[subjectSlot] = UNASSIGNED;
+      if (subjectEval) frame.locals.fill(UNASSIGNED, firstSubjectSlot, subjectSlot + 1);
     }
   };
 }

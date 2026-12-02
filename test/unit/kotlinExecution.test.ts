@@ -7937,6 +7937,42 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n5\n' });
 });
 
+test('uses the explicit Kotlin when-subject type to infer its initializer before and after suspension', () => {
+  const source = `suspend fun pause() {}
+suspend fun main() {
+    when (val words: List<String> = emptyList()) { else -> println(words.size) }
+    when (val counts: Map<String, Int> = emptyMap()) {
+        else -> { pause(); println(counts.size) }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\n0\n' });
+});
+
+test('releases Kotlin when subjects and suspending block locals at scope exit', () => {
+  const source = `suspend fun pause() {}
+suspend fun main() {
+    when (val turtle = Turtle(0, 1)) { else -> println(turtle.canMoveForward()) }
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+    if (true) {
+        val turtle = Turtle(0, 1)
+        pause()
+        println(turtle.canMoveForward())
+    }
+    println(probe.canMoveForward())
+    try {
+        val turtle = Turtle(0, 1)
+        pause()
+        println(probe.canMoveForward())
+        error("exit")
+    } catch (error: IllegalStateException) { println(probe.canMoveForward()) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\ntrue\ntrue\ntrue\nfalse\ntrue\n',
+  });
+});
+
 test('rejects reassigning an outer val on a suspending loop back edge', () => {
   const source = `suspend fun readValue() = 42
 suspend fun main() {

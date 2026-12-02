@@ -157,7 +157,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
               for (const exec of execs) exec(frame);
               return lastEval(frame);
             } finally {
-              if (clears) for (let slot = firstSlot; slot < lastSlot; slot++) frame.locals[slot] = UNASSIGNED;
+              if (clears) frame.locals.fill(UNASSIGNED, firstSlot, lastSlot);
             }
           };
     return {
@@ -1382,6 +1382,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   ): Compiled {
     const { row } = expression;
     if (expression.subjectVariable) scope = new Scope(scope, context);
+    const firstSubjectSlot = context.info.slotCount;
     const subject = expression.subject && this.compileWhenSubject(scope, context, expression);
     const subjectSlot = subject ? context.allocate('\0subject', subject.type, false) : -1;
     const subjectValue: Compiled | undefined = subject && {
@@ -1437,6 +1438,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
           ? checkedBoolean(subject, subject.eval)
           : subject?.eval,
         subjectSlot,
+        firstSubjectSlot,
         compiledEntries
       ),
     };
@@ -1448,10 +1450,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
     context: FunctionContext,
     expression: Extract<Expression, { kind: 'when' }>
   ): Compiled {
-    const initializer = this.compileExpression(scope, context, expression.subject as Expression);
     const declaration = expression.subjectVariable;
+    const declared = declaration?.type ? this.resolveType(scope, declaration.type) : undefined;
+    const initializer = this.compileExpression(scope, context, expression.subject as Expression, declared);
     if (!declaration) return initializer;
-    const declared = declaration.type ? this.resolveType(scope, declaration.type) : undefined;
     const type = declared ?? this.inferredVariableType(initializer);
     const value = this.expectType(initializer, type, declaration.row);
     const variable = this.newVariable(scope, context, declaration.name, type, false, declaration.row);

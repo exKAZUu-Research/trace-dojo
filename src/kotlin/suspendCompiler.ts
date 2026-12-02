@@ -140,7 +140,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     } else {
       context.returnType = symbol.returnType as KType;
       context.returnRepr = returnRepr(symbol);
-      gen = this.compileSuspendStatements(scope, context, body.block.statements);
+      gen = this.compileSuspendStatements(scope, context, body.block.statements, 'function');
       if (!isNonNullClass(symbol.returnType, this.core.unit) && !this.flow.isDead)
         this.error(body.block.endRow, `関数 ${symbol.name} の最後に return を書いてください。`);
       const statements = gen;
@@ -198,7 +198,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       const last = statements.at(-1);
       if (!returnsUnit && last?.kind === 'expressionStatement') {
         // The last expression sees what the statements before it declare.
-        const before = this.compileSuspendStatements(lambdaScope, lambdaContext, statements.slice(0, -1), true);
+        const before = this.compileSuspendStatements(lambdaScope, lambdaContext, statements.slice(0, -1), 'shared');
         const value = this.compileSuspendValue(
           lambdaScope,
           lambdaContext,
@@ -323,14 +323,16 @@ export abstract class SuspendCompiler extends LocalCompiler {
     scope: Scope,
     context: FunctionContext,
     statements: Statement[],
-    inScope = false
+    mode: 'block' | 'function' | 'shared' = 'block'
   ): Gen {
-    const blockScope = inScope ? scope : new Scope(scope, context);
+    const firstSlot = context.info.slotCount;
+    const blockScope = mode === 'shared' ? scope : new Scope(scope, context);
     const steps = statements.map((statement) => this.compileSuspendStatement(blockScope, context, statement));
-    return function* (frame) {
+    const run: Gen = function* (frame) {
       for (const step of steps) yield* step(frame);
       return UNIT;
     };
+    return mode === 'block' ? releaseScopedSlots(run, firstSlot, context.info.slotCount) : run;
   }
 
   private compileSuspendBlock(scope: Scope, context: FunctionContext, block: Block): Gen {
@@ -364,7 +366,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
               propertyStatement(statement.row, held, statement.delegate),
               { ...statement, delegate: { kind: 'name', row: statement.row, name: held } },
             ],
-            true
+            'shared'
           );
         }
         if (!statement.initializer) return this.unsupportedSuspension(statement.row);
@@ -411,7 +413,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
             propertyStatement(statement.row, holder, statement.initializer),
             { ...statement, initializer: { kind: 'name', row: statement.row, name: holder } },
           ],
-          true
+          'shared'
         );
       }
       default: {
@@ -452,11 +454,17 @@ export abstract class SuspendCompiler extends LocalCompiler {
       return tested.gen;
     };
     let condition = isDoWhile ? undefined : compileTest(scope);
+    const firstSlot = context.info.slotCount;
     context.loops.push(loop);
     let body: Gen;
     try {
       // A do-while's condition sees the variables its body declares.
-      body = this.compileSuspendStatements(bodyScope, context, statement.body.statements, isDoWhile);
+      body = this.compileSuspendStatements(
+        bodyScope,
+        context,
+        statement.body.statements,
+        isDoWhile ? 'shared' : 'block'
+      );
     } finally {
       context.loops.pop();
     }
@@ -466,6 +474,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     // The loop ends where its condition is false, as far as the flow can tell, or where it breaks.
     const { exit } = tests;
     this.flow = Flow.merge([exit ?? this.flow, ...loop.breaks]);
+    const lastSlot = context.info.slotCount;
     const test = condition as Gen;
     const { identity } = loop;
     return function* (frame) {
@@ -474,12 +483,16 @@ export abstract class SuspendCompiler extends LocalCompiler {
         if (!isDoWhile && !((yield* test(frame)) as boolean)) return UNIT;
         frame.runtime.spend();
         try {
-          yield* body(frame);
-        } catch (error) {
-          if (!(error instanceof LoopSignal) || error.loop !== identity) throw error;
-          if (error.isBreak) return UNIT;
+          try {
+            yield* body(frame);
+          } catch (error) {
+            if (!(error instanceof LoopSignal) || error.loop !== identity) throw error;
+            if (error.isBreak) return UNIT;
+          }
+          if (isDoWhile && !((yield* test(frame)) as boolean)) return UNIT;
+        } finally {
+          if (isDoWhile) frame.locals.fill(UNASSIGNED, firstSlot, lastSlot);
         }
-        if (isDoWhile && !((yield* test(frame)) as boolean)) return UNIT;
       }
     };
   }
@@ -645,6 +658,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       true
     );
     if (error) throw error;
+    const firstSlot = context.info.slotCount;
     const holderScope = new Scope(scope, context);
     const name = hiddenName('value');
     const variable = this.newVariable(holderScope, context, name, type, true, expression.row);
@@ -656,14 +670,15 @@ export abstract class SuspendCompiler extends LocalCompiler {
       target,
       value,
     }));
-    const run = this.compileSuspendStatements(holderScope, context, statements, true);
+    const run = this.compileSuspendStatements(holderScope, context, statements, 'shared');
     this.flow.assigned.add(variable);
     const { read } = this.variableAccess(context, variable);
+    const evaluate: Gen = function* (frame) {
+      yield* run(frame);
+      return read(frame);
+    };
     return {
-      *gen(frame) {
-        yield* run(frame);
-        return read(frame);
-      },
+      gen: releaseScopedSlots(evaluate, firstSlot, context.info.slotCount),
       type,
       repr: reprOf(this.core, type),
     };
@@ -725,7 +740,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const assignment = { ...statement, target, value };
     if (!savedTarget) return this.compileSuspendStatements(scope, context, [...before, assignment]);
     const assignmentScope = new Scope(scope, context);
-    const prepare = this.compileSuspendStatements(assignmentScope, context, before, true);
+    const prepare = this.compileSuspendStatements(assignmentScope, context, before, 'shared');
     const assign = this.withStep(
       row,
       this.compileCompoundAssignment(assignmentScope, context, assignment, savedTarget),
@@ -764,18 +779,19 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const rewritten = this.hasNestedSuspension(scope, expression)
       ? this.hoistParts(scope, expression, before, expected, preparation)
       : expression;
+    const firstSlot = context.info.slotCount;
     const hoistScope = new Scope(scope, context);
     const prepareReceiver = this.compileSuspendStatements(
       hoistScope,
       context,
       before.slice(0, preparation.receiverSteps),
-      true
+      'shared'
     );
     const prepareArgs = this.compileSuspendStatements(
       hoistScope,
       context,
       before.slice(preparation.receiverSteps),
-      true
+      'shared'
     );
     const tailrec = context.tailrec;
     if (rewritten !== expression && tailrec?.calls.has(expression))
@@ -797,7 +813,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
             return yield* settle(frame, evaluate(frame));
           };
     return {
-      gen,
+      gen: releaseScopedSlots(gen, firstSlot, context.info.slotCount),
       type: compiled.type,
       repr: compiled.repr,
       integerLiteral: compiled.integerLiteral,
@@ -1297,6 +1313,17 @@ function withDefaults(defaults: (Eval | undefined)[], gen: Gen): Gen {
       if (evaluate && frame.locals[index] === MISSING) frame.locals[index] = evaluate(frame);
     }
     return yield* gen(frame);
+  };
+}
+
+function releaseScopedSlots(gen: Gen, firstSlot: number, lastSlot: number): Gen {
+  if (firstSlot === lastSlot) return gen;
+  return function* (frame) {
+    try {
+      return yield* gen(frame);
+    } finally {
+      frame.locals.fill(UNASSIGNED, firstSlot, lastSlot);
+    }
   };
 }
 
