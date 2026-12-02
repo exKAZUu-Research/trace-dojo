@@ -7902,6 +7902,22 @@ test.each([
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test('detects structural changes in the last Kotlin map replacement callback', () => {
+  const source = `fun main() {
+    for (map in listOf(mutableMapOf(1 to 1), hashMapOf(1 to 1), sortedMapOf(1 to 1))) {
+        map.replaceAll { key, value -> map[key] = 5; value + 1 }
+        println(map[1])
+        try {
+            map.replaceAll { _, value -> map.clear(); value }
+            println("missed")
+        } catch (error: ConcurrentModificationException) {
+            println(map.size)
+        }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n0\n2\n0\n2\n0\n' });
+});
+
 test.each(['/dev/stdin', '/dev/fd/0'])('reads the remaining Kotlin standard input through %s', (path) => {
   const source = `import java.io.File
 fun main() {
@@ -8549,6 +8565,28 @@ suspend fun main() {
     }
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\n0\n' });
+});
+
+test('uses live Kotlin sequence exclusion collections without copying sets to lists', () => {
+  const source = `fun main() {
+    val set = mutableSetOf(1)
+    val fromSet = (sequenceOf(1, 2, 3) - set).iterator()
+    set.add(2)
+    println(fromSet.asSequence().toList())
+    val list = mutableListOf(1)
+    val fromList = (sequenceOf(1, 2, 3) - list).iterator()
+    list[0] = 2
+    println(fromList.asSequence().toList())
+    val empty = mutableSetOf<Int>()
+    val fromEmpty = (sequenceOf(1, 2, 3) - empty).iterator()
+    empty.add(2)
+    println(fromEmpty.asSequence().toList())
+    println(((1..3000).asSequence() - (1..1500).toSet()).count())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[3]\n[1, 3]\n[1, 2, 3]\n1500\n',
+  });
 });
 
 test('defers Kotlin Sequence.ifEmpty source probing and fallback until consumption', () => {

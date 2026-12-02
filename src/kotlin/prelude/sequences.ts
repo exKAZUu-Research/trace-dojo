@@ -386,10 +386,9 @@ operator fun <T> Sequence<T>.minus(element: T): Sequence<T> = Sequence {
     iterator().asSequence().filter { if (!removed && it == element) { removed = true; false } else true }.iterator()
 }
 
-// Removing elements reads them when each iteration starts, as the stdlib's minus does.
 operator fun <T> Sequence<T>.minus(elements: Iterable<T>): Sequence<T> = Sequence {
-    val other = elements.toList()
-    this@minus.filterNot { it in other }.iterator()
+    val other = if (elements is Collection<T>) elements else elements.toList()
+    if (other.isEmpty()) this@minus.iterator() else this@minus.filterNot { it in other }.iterator()
 }
 
 operator fun <T> Sequence<T>.minus(elements: Array<out T>): Sequence<T> = Sequence {

@@ -1636,7 +1636,7 @@ private fun MutableMap<*, *>.remappingVersion(): Int? =
 internal external fun hashMapModCount(map: Map<*, *>): Int?
 
 fun <K, V> MutableMap<K, V>.replaceAll(function: (K, V) -> V) {
-    for (entry in entries) entry.setValue(function(entry.key, entry.value))
+    for (entry in entries) checkRemapping { entry.setValue(function(entry.key, entry.value)) }
 }
 
 /** Java's List.replaceAll, which Kotlin's MutableList has on the JVM. */
