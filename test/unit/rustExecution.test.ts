@@ -10756,6 +10756,32 @@ fn main() {
 });
 
 // Rust would wait forever on these; the interpreter stops them as deadlocks rather than ending them early.
+test('a condition variable releases the mutex during a plain wait and diagnoses wait_while', () => {
+  const program = `use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+fn main() {
+    let pair = Arc::new((Mutex::new(0), Condvar::new()));
+    let copy = pair.clone();
+    let mut value = pair.0.lock().unwrap();
+    let thread = thread::spawn(move || {
+        *copy.0.lock().unwrap() = 7;
+        copy.1.notify_one();
+    });
+    while *value == 0 { value = pair.1.wait(value).unwrap(); }
+    println!("{}", *value);
+    thread.join().unwrap();
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7\n' });
+  expect(
+    executeProgram('rust', program.replace('.wait(value)', '.wait_while(value, |value| *value == 0)'))
+  ).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      expect.objectContaining({ message: expect.stringContaining('wait_while は、この採点環境では使えません。') }),
+    ],
+  });
+});
+
 test('a receive that no thread can ever answer, or a lock taken twice, stops as a deadlock', () => {
   const waiting = `use std::sync::mpsc;
 fn main() {

@@ -1782,7 +1782,6 @@ pub mod sync {
     impl Condvar {
         pub const fn new() -> Condvar;
         pub fn wait<'a, T>(&self, guard: MutexGuard<'a, T>) -> LockResult<MutexGuard<'a, T>>;
-        pub fn wait_while<'a, T, F: FnMut(&mut T) -> bool>(&self, guard: MutexGuard<'a, T>, condition: F) -> LockResult<MutexGuard<'a, T>>;
         pub fn notify_one(&self);
         pub fn notify_all(&self);
     }
