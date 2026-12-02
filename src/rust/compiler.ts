@@ -659,7 +659,7 @@ export class Compiler {
         };
       }
       case 'dyn': {
-        return dynCoercion(read, runtimeType(coercion.type), coercion);
+        return dynCoercion(read, runtimeType(coercion.type), coercion, (type) => this.support.revealType(type));
       }
       case 'intoIter': {
         const from = runtimeType(coercion.from);
@@ -1127,7 +1127,8 @@ function dynView<T extends { value: Value }>(object: T, type: Type): T {
 function dynCoercion(
   read: Eval,
   type: (frame: Frame) => Type,
-  { mutable, shared, throughCell }: { mutable: boolean; shared?: boolean; throughCell?: boolean }
+  { mutable, shared, throughCell }: { mutable: boolean; shared?: boolean; throughCell?: boolean },
+  reveal: (type: Type) => Type
 ): Eval {
   if (throughCell) return (frame) => cellDyn(derefAll(read(frame)), type(frame), shared === true);
   // An `Rc` or `Arc` of a trait object is the same allocation and counts, whose value shows as the trait object.
@@ -1135,10 +1136,11 @@ function dynCoercion(
   if (!mutable) {
     return (frame) => {
       const concrete = type(frame);
-      // A reference as the trait object's value (`Box<dyn Write>` of `&mut s`) keeps the place it refers to.
+      // A reference as the trait object's value (`Box<dyn Write>` of `&mut s`, or an `impl Trait` that is one) keeps the
+      // place it refers to.
       return new DynValue(
         concrete,
-        shallow(concrete).kind === 'ref' ? referredPlace(read(frame)) : derefAll(read(frame))
+        shallow(reveal(concrete)).kind === 'ref' ? referredPlace(read(frame)) : derefAll(read(frame))
       );
     };
   }
