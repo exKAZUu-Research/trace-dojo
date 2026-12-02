@@ -95,7 +95,13 @@ function describeMainResult(interp: Interpreter, result: Value, type: Type): str
         }
         throw error_;
       }
-      interp.dropper.drop(error, errorType);
+      try {
+        interp.dropper.drop(error, errorType);
+      } catch (error_) {
+        // The report is printed before the error is dropped, so a panic in its destructor follows it.
+        if (isProgramPanic(error_)) return `Error: ${text}\n${describePanic(error_)}`;
+        throw error_;
+      }
       return `Error: ${text}`;
     });
   } finally {
