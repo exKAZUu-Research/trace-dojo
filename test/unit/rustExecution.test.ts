@@ -10506,6 +10506,19 @@ fn main() {
   }
 });
 
+test('wildcard alternatives leave nested captures available after creating a future', () => {
+  const program = rustMain(
+    `    let outer = Outer { inner: Inner { text: String::from("hello") } };
+    let pending = async move { let (_ | _) = outer.inner.text; };
+    let ignored = move || { let (_ | _) = outer.inner.text; };
+    ignored();
+    println!("{}", outer.inner.text.len());
+    drop(pending);`,
+    'struct Inner { text: String } struct Outer { inner: Inner }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '5\n' });
+});
+
 test('union field patterns report the unsupported form before reading storage', () => {
   const item = 'union Bits { integer: u32, float: f32 } struct Inner { bits: Bits } struct Outer { inner: Inner }';
   const body = `let outer = Outer { inner: Inner { bits: Bits { float: 1.0 } } };

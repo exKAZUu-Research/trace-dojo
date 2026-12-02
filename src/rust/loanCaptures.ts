@@ -164,16 +164,36 @@ function builtinDeref(type: Type | undefined, step: DerefKind): boolean {
   return step === 'own' && t?.kind === 'adt' && t.def.builtin === 'Box';
 }
 
-export function projectedBindings(
-  pattern: Pattern,
-  annotations: Annotations
-): ReturnType<typeof patternBindingParts> | undefined {
-  if (pattern.kind === 'wild') return [];
-  const aggregate = pattern.kind === 'tuple' || pattern.kind === 'struct' || pattern.kind === 'tupleStruct';
-  return aggregate && canProjectPattern(pattern, annotations) ? patternBindingParts(pattern, annotations) : undefined;
+export function ignoresCaptureInput(annotations: Annotations, source: Expr, patterns: Pattern[]): boolean {
+  let root = source;
+  while (root.kind === 'field' || root.kind === 'index' || (root.kind === 'unary' && root.op === '*')) {
+    root = root.operand;
+  }
+  const binding = annotations.paths.get(root);
+  return (
+    binding?.kind === 'capture' &&
+    patterns.every((pattern) => projectedPattern(annotations, pattern, source, binding.local)?.length === 0)
+  );
 }
 
-function canProjectPattern(pattern: Pattern, annotations: Annotations): boolean {
+export function projectedBindings(
+  pattern: Pattern,
+  annotations: Annotations,
+  choices?: Extract<Pattern, { kind: 'or' }>[]
+): ReturnType<typeof patternBindingParts> | undefined {
+  if (pattern.kind === 'wild') return [];
+  const aggregate =
+    pattern.kind === 'tuple' || pattern.kind === 'struct' || pattern.kind === 'tupleStruct' || pattern.kind === 'or';
+  return aggregate && canProjectPattern(pattern, annotations, choices)
+    ? patternBindingParts(pattern, annotations)
+    : undefined;
+}
+
+function canProjectPattern(
+  pattern: Pattern,
+  annotations: Annotations,
+  choices?: Extract<Pattern, { kind: 'or' }>[]
+): boolean {
   switch (pattern.kind) {
     case 'binding': {
       return !pattern.sub && !annotations.paths.has(pattern);
@@ -181,20 +201,29 @@ function canProjectPattern(pattern: Pattern, annotations: Annotations): boolean 
     case 'wild': {
       return true;
     }
+    case 'or': {
+      if (!isWildcardPattern(pattern)) return false;
+      choices?.push(pattern);
+      return true;
+    }
     case 'tuple': {
-      return pattern.elems.every((part) => canProjectPattern(part, annotations));
+      return pattern.elems.every((part) => canProjectPattern(part, annotations, choices));
     }
     case 'tupleStruct':
     case 'struct': {
       const type = pattern.ty && normalize(shallow(pattern.ty));
       if (type?.kind !== 'adt' || type.def.kind !== 'struct') return false;
       const fields = pattern.kind === 'struct' ? pattern.fields.map((field) => field.pattern) : pattern.elems;
-      return fields.every((part) => canProjectPattern(part, annotations));
+      return fields.every((part) => canProjectPattern(part, annotations, choices));
     }
     default: {
       return false;
     }
   }
+}
+
+function isWildcardPattern(pattern: Pattern): boolean {
+  return pattern.kind === 'wild' || (pattern.kind === 'or' && pattern.alternatives.every(isWildcardPattern));
 }
 
 function projectionPrefixType(base: Type, path: string[]): Type {

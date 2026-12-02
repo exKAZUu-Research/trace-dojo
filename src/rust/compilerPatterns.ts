@@ -5,7 +5,7 @@ import type { Compiler } from './compiler';
 import { copyForType, derefAll, isPlaceExpr, isRefType, stripRefs } from './compilerCommon';
 import { holdTemporary } from './compilerTemporaries';
 import { normalize } from './infer';
-import { projectedBindings } from './loanCaptures';
+import { ignoresCaptureInput, projectedBindings } from './loanCaptures';
 import { derefOnce } from './methods';
 import { compareValues, valuesEqual } from './ops';
 import { type Frame, MOVED } from './runtime';
@@ -24,6 +24,7 @@ import {
   sliceLength,
   SliceView,
   type StructValue,
+  UNIT_VALUE,
   type Value,
 } from './values';
 
@@ -50,6 +51,8 @@ export function compilePatternInput(
   expr: Expr,
   patterns: Pattern[]
 ): (frame: Frame) => { value: Value; place: Place } {
+  if (ignoresCaptureInput(c.annotations, expr, patterns))
+    return () => ({ value: UNIT_VALUE, place: new CellPlace(UNIT_VALUE) });
   const overloaded = readsThroughUserImpl(c, expr) && !patterns.some((pattern) => bindsByRefMut(c, pattern));
   if (overloaded || (expr.kind === 'index' && c.annotations.indexes.get(expr)?.container === 'map')) {
     const read = c.read(expr);
@@ -156,7 +159,8 @@ function probeBindings(
 }
 
 function compileProbe(c: Compiler, pattern: Pattern): PatternProbe {
-  if (projectedBindings(pattern, c.annotations)?.length === 0) return () => true;
+  const ignored = ignoredProbe(c, pattern);
+  if (ignored) return ignored;
   const type = resolve(pattern.ty ?? { kind: 'tuple', elems: [] }, true);
   switch (pattern.kind) {
     case 'rest':
@@ -194,6 +198,14 @@ function compileProbe(c: Compiler, pattern: Pattern): PatternProbe {
       return sliceMatcher(c, pattern);
     }
   }
+}
+
+function ignoredProbe(c: Compiler, pattern: Pattern): PatternProbe | undefined {
+  const choices: PatternOf<'or'>[] = [];
+  if (projectedBindings(pattern, c.annotations, choices)?.length !== 0) return undefined;
+  const probes = choices.map((choice) => orMatcher(c, choice));
+  return (frame, value, place, bindings) =>
+    !bindings.choose || probes.every((probe) => probe(frame, value, place, bindings));
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Compares both ends of a range pattern.
