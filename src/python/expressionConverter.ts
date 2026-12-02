@@ -32,6 +32,7 @@ import {
 } from './convertNodes';
 import { hasUnbracketedLambda, isOperatorOperand } from './lambdaPositions';
 import { parseNumber } from './numberLiterals';
+import { parameterSites } from './parameterSyntax';
 import { fail, ScopeBuilder } from './scopes';
 import { markSuspendingExpression } from './suspension';
 import type { SyntaxStorage } from './syntaxStorage';
@@ -56,12 +57,6 @@ export interface Context {
 const BINARY_OPERATORS = new Set(['+', '-', '*', '/', '//', '%', '**', '@', '<<', '>>', '&', '|', '^']);
 
 /** What the parameters converted so far allow next, as CPython checks their order. */
-interface ParameterOrder {
-  kind: Parameter['kind'];
-  sawDefault: boolean;
-  sawStar: boolean;
-}
-
 /** Converts expressions, targets, and parameters, registering the names they use and bind in their scopes. */
 
 /** The string prefixes CPython 3.14 accepts, in lowercase. */
@@ -745,53 +740,18 @@ export abstract class ExpressionConverter {
 
   /** Converts parameters, whose defaults and annotations belong to the enclosing scope. */
   protected parameters(node: Node): Parameter[] {
-    const params: Parameter[] = [];
-    const order: ParameterOrder = { kind: 'positional', sawDefault: false, sawStar: false };
     const names = new Set<string>();
-    for (const child of namedChildren(node)) {
+    return parameterSites(node).map(({ node: child, name: target, kind }) => {
       const row = rowOf(child);
-      if (child.type === 'positional_separator') {
-        makePositionalOnly(params, order, row);
-        continue;
-      }
-      if (child.type === 'keyword_separator') {
-        startKeywordOnly(order, row);
-        continue;
-      }
-      if (child.type === 'tuple_pattern') fail(row, 'Python 3 では、引数を ( ) で分解して受け取ることはできません。');
-      if (params.some((param) => param.kind === 'varKeywords'))
-        fail(row, '** を付けた引数の後には、引数を書けません。');
-      const parameter = this.parameter(child, order.kind);
-      if (names.has(parameter.name)) fail(row, `引数 ${parameter.name} が重複しています。`);
-      names.add(parameter.name);
-      checkParameterOrder(parameter, params, order, row);
-      params.push(parameter);
-    }
-    const hasNamedAfterStar = params.some((param) => param.kind === 'keywordOnly' || param.kind === 'varArgs');
-    if (order.sawStar && !hasNamedAfterStar) {
-      fail(rowOf(node), '* の後には、名前で渡す引数が必要です。');
-    }
-    return params;
-  }
-
-  private parameter(node: Node, kind: Parameter['kind']): Parameter {
-    const row = rowOf(node);
-    const valueNode = node.childForFieldName('value');
-    const typeNode = node.childForFieldName('type');
-    const annotation = typeNode ? this.inContext(this.annotationContext, () => this.annotation(typeNode)) : undefined;
-    const value = valueNode ? this.expression(valueNode) : undefined;
-    const base = { default: value, annotation, row };
-    const target =
-      node.type === 'identifier' || node.type === 'list_splat_pattern' || node.type === 'dictionary_splat_pattern'
-        ? node
-        : (node.childForFieldName('name') ?? namedChildren(node)[0]);
-    if (target.type === 'list_splat_pattern') {
-      return { name: this.mangle(namedChildren(target)[0].text), kind: 'varArgs', ...base };
-    }
-    if (target.type === 'dictionary_splat_pattern') {
-      return { name: this.mangle(namedChildren(target)[0].text), kind: 'varKeywords', ...base };
-    }
-    return { name: this.mangle(target.text), kind, ...base };
+      const valueNode = child.childForFieldName('value');
+      const typeNode = child.childForFieldName('type');
+      const annotation = typeNode ? this.inContext(this.annotationContext, () => this.annotation(typeNode)) : undefined;
+      const value = valueNode ? this.expression(valueNode) : undefined;
+      const name = this.mangle(target.text);
+      if (names.has(name)) fail(row, `引数 ${name} が重複しています。`);
+      names.add(name);
+      return { name, kind, default: value, annotation, row };
+    });
   }
 
   /** Converts a type annotation, which runs only when a program reads `__annotations__`. */
@@ -945,33 +905,6 @@ export abstract class ExpressionConverter {
 
 function isStarred(node: Node): boolean {
   return node.type === 'list_splat_pattern' || node.type === 'list_splat';
-}
-
-function makePositionalOnly(params: Parameter[], order: ParameterOrder, row: number): void {
-  if (params.length === 0) fail(row, '/ の前には引数が1つ以上必要です。');
-  if (order.sawStar || params.some((param) => param.kind === 'positionalOnly'))
-    fail(row, '/ は * より前に1回だけ書けます。');
-  for (const param of params) param.kind = 'positionalOnly';
-}
-
-function startKeywordOnly(order: ParameterOrder, row: number): void {
-  if (order.sawStar) fail(row, '* は1回しか書けません。');
-  order.sawStar = true;
-  order.kind = 'keywordOnly';
-}
-
-function checkParameterOrder(parameter: Parameter, params: Parameter[], order: ParameterOrder, row: number): void {
-  if (parameter.kind === 'varArgs') {
-    startKeywordOnly(order, row);
-  } else if (parameter.kind === 'varKeywords') {
-    order.kind = 'varKeywords';
-  } else if (params.some((param) => param.kind === 'varKeywords')) {
-    fail(row, '** を付けた引数の後には、引数を書けません。');
-  } else if (parameter.default) {
-    order.sawDefault = true;
-  } else if (order.sawDefault && order.kind === 'positional') {
-    fail(row, 'デフォルト値のない引数は、デフォルト値のある引数より前に書いてください。');
-  }
 }
 
 /** Rejects a node that is no expression this grader converts, saying why. */

@@ -9,6 +9,7 @@ import { argumentContainerError, ArgumentOrder, namedChildren } from './convertN
 import { findFirstSyntaxError } from './headerColons';
 import { deepNestingError, isHostStackOverflow } from './hostStack';
 import { findIndentationError, logicalLines } from './indentation';
+import { parameterSyntaxError } from './parameterSyntax';
 import { ProgramConverter } from './programConverter';
 import { currentRuntime, runningProgram } from './runtimeContext';
 import { SyntaxStorage } from './syntaxStorage';
@@ -217,9 +218,13 @@ function syntaxErrorsOf(text: string): SourceDiagnostic[] {
   return withPythonTree(text, (root) => {
     const errors = collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true);
     let first: { node: Node; message: string } | undefined;
-    for (const args of root.descendantsOfType(['argument_list', 'generator_expression'])) {
-      if (args.type === 'generator_expression' && args.parent?.childForFieldName('arguments')?.id !== args.id) continue;
-      const problem = argumentSyntaxError(args);
+    for (const args of root.descendantsOfType([
+      'argument_list',
+      'generator_expression',
+      'parameters',
+      'lambda_parameters',
+    ])) {
+      const problem = listSyntaxError(args);
       if (problem && (!first || problem.node.startIndex < first.node.startIndex)) first = problem;
     }
     if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
@@ -228,7 +233,10 @@ function syntaxErrorsOf(text: string): SourceDiagnostic[] {
   });
 }
 
-function argumentSyntaxError(args: Node): { node: Node; message: string } | undefined {
+function listSyntaxError(args: Node): { node: Node; message: string } | undefined {
+  if (args.type.endsWith('parameters')) return parameterSyntaxError(args);
+  if (args.type === 'generator_expression' && args.parent?.childForFieldName('arguments')?.id !== args.id)
+    return undefined;
   const message = argumentContainerError(args);
   if (message) return { node: args, message };
   if (args.type !== 'argument_list') return undefined;
