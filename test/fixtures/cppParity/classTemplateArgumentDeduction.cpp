@@ -1,3 +1,4 @@
+#include <initializer_list>
 #include <iostream>
 #include <vector>
 #include <utility>
@@ -40,7 +41,23 @@ struct CopiedBox {
   CopiedBox(T v) : value(v) {}
 };
 
+template <class T>
+struct Listed {
+  int n;
+  Listed(std::initializer_list<T> xs) : n((int)xs.size()) {}
+};
+template <class T>
+struct Row {
+  T cells[3];
+};
+template <class T, int N>
+int countOf(const T (&)[N]) {
+  return N;
+}
 int main() {
+  Listed listed({1, 2, 3});
+  Row row{{7, 8, 9}};
+  std::cout << listed.n << " " << row.cells[2] << " " << countOf({1, 2, 3, 4}) << "\n";
   Box b(3);
   Box c{2.5};
   Box d = b;

@@ -147,7 +147,7 @@ function tryCandidate(
     for (const declaration of candidate.declarations) {
       const pattern = deduction.pattern(declaration, fieldOf(declaration, 'declarator'));
       if (declaration.type === 'variadic_parameter_declaration') {
-        for (; index < args.length; index++) if (!matches(deduction, pattern, args[index])) return undefined;
+        for (; index < args.length; index++) if (!deduction.matchArgument(pattern, args[index])) return undefined;
         break;
       }
       const arg = args[index];
@@ -156,7 +156,7 @@ function tryCandidate(
         return undefined;
       }
       index++;
-      if (!matches(deduction, pattern, arg)) return undefined;
+      if (!deduction.matchArgument(pattern, arg)) return undefined;
     }
     if (index < args.length) return undefined;
     const type = candidate.result(deduction);
@@ -184,11 +184,6 @@ function tryListCandidate(compiler: Compiler, candidate: Candidate, args: readon
     if (isSubstitutionFailure(error)) return undefined;
     throw error;
   }
-}
-
-/** Whether an argument matches a parameter's pattern; a braced list deduces nothing, so it matches any. */
-function matches(deduction: Deduction, pattern: ReturnType<Deduction['pattern']>, arg: Expr): boolean {
-  return arg.braced !== undefined || deduction.matchArgument(pattern, arg);
 }
 
 function guideCandidates(compiler: Compiler, info: ClassTemplateInfo): Candidate[] {

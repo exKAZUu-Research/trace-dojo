@@ -423,12 +423,20 @@ export class Deduction {
   }
 
   /**
-   * Deduces the element type of a `std::initializer_list<T>` parameter from the types of a braced list's elements,
-   * telling whether they match, or undefined when the parameter is no initializer list, which a braced list deduces
-   * nothing from.
+   * Deduces the element type of a `std::initializer_list<T>` or array (`T[N]`) parameter from the types of a braced
+   * list's elements (and an array's bound from their count), telling whether they match, or undefined when the
+   * parameter is neither, which a braced list deduces nothing from (C++20 [temp.deduct.call]p1).
    */
   matchInitializerList(pattern: Pattern, elements: () => readonly Type[]): boolean | undefined {
     const list = pattern.kind === 'reference' ? pattern.to : pattern;
+    if (list.kind === 'array') {
+      const types = elements();
+      const fitsBound =
+        typeof list.size === 'string'
+          ? this.bindValue(list.size, types.length)
+          : list.size === undefined || types.length <= list.size;
+      return fitsBound && types.every((type) => this.match(list.of, unqualified(decay(nonReference(type)))));
+    }
     if (
       list.kind !== 'instance' ||
       list.args.length !== 1 ||
