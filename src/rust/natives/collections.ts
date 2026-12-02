@@ -13,7 +13,18 @@ import { arrayIter, extendedValue, mapIter, ownedIter, reserveHashInput, setIter
 import { sizeOf } from './layout';
 import { boundsOf } from './ranges';
 import { btreeSetOp, hashSetIter, type SetOp } from './setOps';
-import { call, define, deref, libraryPanic, type Native, type NativeContext, none, option, some } from './support';
+import {
+  call,
+  define,
+  deref,
+  libraryPanic,
+  type Native,
+  type NativeContext,
+  none,
+  onPanic,
+  option,
+  some,
+} from './support';
 
 /** A new `HashMap` or `HashSet` with its entries' size, and with room for `capacity` elements. */
 export function withTable<T extends MapValue | SetValue>(collection: T, size: number, capacity?: Value): T {
@@ -422,13 +433,7 @@ function entryValue(entry: Value): EntryValue {
   return deref(entry) as EntryValue;
 }
 
-function orInsertWith(
-  ctx: NativeContext,
-  entry: EntryValue,
-  make: () => Value,
-  panicDiscards: number[],
-  given?: Value
-): Value {
+function orInsertWith(ctx: NativeContext, entry: EntryValue, make: () => Value, given?: Value): Value {
   let existing = entry.map.entries.get(entry.lookup);
   if (existing) {
     // An occupied entry keeps the map's value, so a value given goes now.
@@ -440,21 +445,40 @@ function orInsertWith(
       entry.map.entries.set(entry.lookup, existing);
       entry.ownsKey = false;
     } catch (error) {
-      if (isProgramPanic(error)) ctx.discardedArgs = panicDiscards;
+      if (isProgramPanic(error)) ctx.discardedArgs = [0];
       throw error;
     }
   }
   return new ElementPlace(existing, 1);
 }
 
-const entryNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
-  or_insert: ([self, value], ctx) => orInsertWith(ctx, entryValue(self), () => value, [0], value),
-  or_insert_with: ([self, f], ctx) => orInsertWith(ctx, entryValue(self), () => call(ctx, f, []), [1, 0]),
-  or_insert_with_key: ([self, f], ctx) => {
-    const entry = entryValue(self);
-    return orInsertWith(ctx, entry, () => call(ctx, f, [entry.key]), [1, 0]);
+function callEntryDefault(ctx: NativeContext, ownedArgs: Value[], callbackArgs: Value[]): Value {
+  const callback = ownedArgs[1];
+  ownedArgs[1] = UNIT_VALUE;
+  const dropCallback = (): void => discard(ctx, callback, ctx.typeArgs[2]);
+  return ctx.runtime.withRoots([callback], () => {
+    const result = onPanic(ctx, () => call(ctx, callback, callbackArgs), dropCallback);
+    return ctx.runtime.withRoots([result], () =>
+      onPanic(
+        ctx,
+        () => {
+          dropCallback();
+          return result;
+        },
+        () => discard(ctx, result, ctx.typeArgs[1])
+      )
+    );
+  });
+}
+
+const entryNatives: Record<string, Native> = {
+  or_insert: ([self, value], ctx) => orInsertWith(ctx, entryValue(self), () => value, value),
+  or_insert_with: (args, ctx) => orInsertWith(ctx, entryValue(args[0]), () => callEntryDefault(ctx, args, [])),
+  or_insert_with_key: (args, ctx) => {
+    const entry = entryValue(args[0]);
+    return orInsertWith(ctx, entry, () => callEntryDefault(ctx, args, [entry.key]));
   },
-  or_default: ([self], ctx) => orInsertWith(ctx, entryValue(self), () => defaultValue(ctx, ctx.typeArgs[1]), [0]),
+  or_default: ([self], ctx) => orInsertWith(ctx, entryValue(self), () => defaultValue(ctx, ctx.typeArgs[1])),
   and_modify: ([self, f], ctx) => {
     const entry = entryValue(self);
     const existing = entry.map.entries.get(entry.lookup);

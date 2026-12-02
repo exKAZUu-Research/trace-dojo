@@ -11197,6 +11197,25 @@ impl Drop for Probe { fn drop(&mut self) { println!("probe"); } }`
   }
 });
 
+test('a vacant entry stays empty when its default callback destructor panics', () => {
+  const program = rustMain(
+    `    let map = Arc::new(Mutex::new(BTreeMap::<i32, i32>::new()));
+    let copy = map.clone();
+    let worker = std::thread::spawn(move || {
+        let mut locked = copy.lock().unwrap();
+        let probe = Probe;
+        locked.entry(1).or_insert_with(move || { let _keep = &probe; 7 });
+    });
+    println!("{}", worker.join().is_err());
+    map.clear_poison();
+    println!("{}", map.lock().unwrap().contains_key(&1));`,
+    `use std::{collections::BTreeMap, sync::{Arc, Mutex}};
+struct Probe;
+impl Drop for Probe { fn drop(&mut self) { panic!("capture"); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\nfalse\n' });
+});
+
 test('a folding iterator drops its accumulator once when fetching or folding panics', () => {
   const program = rustMain(
     `    let _ = std::thread::spawn(|| {
