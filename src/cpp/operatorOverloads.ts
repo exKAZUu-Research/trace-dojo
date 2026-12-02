@@ -127,12 +127,14 @@ export function withOverloads(
     if (error instanceof CompileError) return expr;
     throw error;
   }
-  const builtinConvertsByUser = operands.map(
+  // The built-in operator takes its operands without a user-defined conversion unless one is of a program's class,
+  // which a conversion function then converts; ranking that against the declared operator is left out.
+  const builtinConvertsByUser = operands.some(
     ({ type }) => type.kind === 'class' && !type.cls.library && !type.cls.isLibrarySource
   );
-  const isDeclaredBetter = convertsByUser.some((byUser, index) => !byUser && builtinConvertsByUser[index]);
-  const isBuiltinBetter = convertsByUser.some((byUser, index) => byUser && !builtinConvertsByUser[index]);
-  if (isDeclaredBetter && isBuiltinBetter)
-    return compiler.error(row, `演算子 ${symbol} の呼び出しに合うものが複数あり、どれを呼ぶのか決まりません。`);
-  return isDeclaredBetter ? expr : builtinExpr;
+  if (!builtinConvertsByUser) return builtinExpr;
+  return compiler.unsupported(
+    row,
+    `ユーザー定義の変換が要る演算子 ${symbol} と組み込みの演算子 ${symbol} のどちらを使うかの判断`
+  );
 }
