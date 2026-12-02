@@ -1,5 +1,7 @@
 import { exactCapacity } from '../capacity';
+import { normalize } from '../infer';
 import { isProgramPanic, type Runtime, UnsupportedAtRun } from '../runtime';
+import { shallow } from '../types';
 import {
   BorrowGuard,
   CellBox,
@@ -41,6 +43,8 @@ function scheduler(ctx: NativeContext): Scheduler {
 
 function spawn(ctx: NativeContext, f: Value): ThreadHandle {
   ctx.interp.dropper.activate();
+  // A closure lent by reference (`scope.spawn(&task)`, `F` = `&C`) stays its owner's.
+  const lent = normalize(shallow(ctx.typeArgs[0])).kind === 'ref';
   return scheduler(ctx).spawn(
     f,
     () => {
@@ -51,7 +55,7 @@ function spawn(ctx: NativeContext, f: Value): ThreadHandle {
           owned.push(result);
           return result;
         } finally {
-          const closure = unboxed(deref(f));
+          const closure = lent ? undefined : unboxed(deref(f));
           if (!ctx.runtime.exiting && closure instanceof FnValue) closure.dropCaptures?.();
         }
       });
