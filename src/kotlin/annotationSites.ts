@@ -4,6 +4,7 @@ export interface AnnotationSite {
   targets: readonly string[];
   /** The use-site targets the element accepts, as `get` and `field` on a property. */
   useSites: ReadonlySet<string>;
+  unavailableUseSites?: ReadonlySet<string>;
   defaultUseSite?: string;
 }
 

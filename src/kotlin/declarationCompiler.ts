@@ -1407,21 +1407,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     cls: ClassEntry | undefined,
     file: FileContext
   ): PropertyEntry {
-    this.validateAnnotations(
-      ownerScope,
-      decl.modifiers,
-      annotationSite(
-        ['PROPERTY', 'FIELD'],
-        [
-          'property',
-          'field',
-          'get',
-          ...(decl.isVar ? ['set', 'setparam'] : []),
-          ...(decl.delegate ? ['delegate'] : []),
-          ...(decl.receiver ? ['receiver'] : []),
-        ]
-      )
-    );
     if (decl.getter) this.validateAnnotations(ownerScope, decl.getter.modifiers, annotationSite(['PROPERTY_GETTER']));
     if (decl.setter) {
       this.validateAnnotations(ownerScope, decl.setter.modifiers, annotationSite(['PROPERTY_SETTER']));

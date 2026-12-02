@@ -791,6 +791,27 @@ fun main() { println(box(1).value) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n' });
 });
 
+test('checks Kotlin field annotation targets against the actual property storage', () => {
+  const target = '@Target(AnnotationTarget.FIELD) annotation class Flag';
+  const stored = `${target}
+class Holder(@field:Flag val count: Int) {
+    @field:Flag val physical = 3
+    @field:Flag val custom = 4
+        get() = field
+    @delegate:Flag val computed by lazy { 5 }
+}
+fun main() { val holder = Holder(2); println(holder.count + holder.physical + holder.custom + holder.computed) }`;
+  expect(executeProgram('kotlin', stored)).toMatchObject({ kind: 'executed', stdout: '14\n' });
+  for (const declaration of [
+    '@field:Flag val result: Int get() = 4',
+    '@field:Flag val result: Int by lazy { 4 }',
+    '@Flag val result: Int get() = 4',
+  ]) {
+    const source = `${target}\n${declaration}\nfun main() { println(result) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test.each([
   ['package sample', 'hidden()'],
   ['package sample', 'secret'],

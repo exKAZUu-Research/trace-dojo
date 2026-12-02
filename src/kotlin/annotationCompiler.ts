@@ -44,10 +44,12 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const seen = new Map<string, number>();
     for (const annotation of annotations) {
       const cls = this.annotationClass(scope, annotation);
+      if (cls) this.checkKotlinAnnotationSupport(cls, annotation, site);
+      if (annotation.useSiteTarget && site.unavailableUseSites?.has(annotation.useSiteTarget))
+        this.unavailable(annotation.row, `このプロパティへの @${annotation.useSiteTarget}: `);
       if (annotation.useSiteTarget && !site.useSites.has(annotation.useSiteTarget))
         this.error(annotation.row, `@${annotation.useSiteTarget}: は、ここでは使えません。`);
       if (!cls) continue;
-      this.checkKotlinAnnotationSupport(cls, annotation, site);
       this.checkAnnotationTarget(cls, annotation, site);
       this.checkAnnotationArguments(scope, cls, annotation.args ?? [], annotation.row);
       const key = `${cls.qualifiedName}:${annotation.useSiteTarget ?? site.defaultUseSite ?? ''}`;

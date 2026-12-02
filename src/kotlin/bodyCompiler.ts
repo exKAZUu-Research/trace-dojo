@@ -1,3 +1,4 @@
+import { annotationSite } from './annotationSites';
 // code-gauge-allow-file fileNcss -- the compiler of one area of Kotlin, whose parts call each other closely.
 import type { Expression, ParameterDecl, PropertyDecl, SecondaryConstructorDecl } from './ast';
 import type { ArgumentSyntax, Candidate, ResolvedCall } from './callCompiler';
@@ -637,6 +638,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   private validatePropertyStorage(entry: PropertyEntry): void {
     const { decl, symbol } = entry;
     const hasBackingField = this.hasBackingField(decl, symbol);
+    this.validatePropertyAnnotationSite(entry, hasBackingField);
     if (entry.cls?.symbol.isValue && !entry.file.isLibrary && hasBackingField)
       this.error(decl.row, 'value class には、値を保持するプロパティを追加できません。');
     if (!hasBackingField) {
@@ -648,6 +650,21 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     if (!decl.initializer && !symbol.isLateinit)
       this.error(decl.row, `プロパティ ${decl.name} には初期値を書いてください。`);
     this.bindGlobal(entry);
+  }
+
+  private validatePropertyAnnotationSite(entry: PropertyEntry, hasBackingField: boolean): void {
+    const { decl, scope } = entry;
+    if (entry.file.isLibrary || decl.modifiers.annotations.length === 0) return;
+    const site = annotationSite(hasBackingField ? ['PROPERTY', 'FIELD'] : ['PROPERTY'], [
+      'property',
+      'get',
+      ...(hasBackingField ? ['field'] : []),
+      ...(decl.isVar ? ['set', 'setparam'] : []),
+      ...(decl.delegate ? ['delegate'] : []),
+      ...(decl.receiver ? ['receiver'] : []),
+    ]);
+    if (!hasBackingField) site.unavailableUseSites = new Set(['field']);
+    this.validateAnnotations(scope.parent ?? scope, decl.modifiers, site);
   }
 
   private bindGlobal(entry: PropertyEntry): void {
