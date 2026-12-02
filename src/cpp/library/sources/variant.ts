@@ -97,7 +97,8 @@ constexpr unsigned long __find_alternative() {
 template <class... T>
 class variant {
   __variant_storage<T...> __storage;
-  unsigned char __index = 0;
+  static constexpr unsigned int __valueless = -1;
+  unsigned int __index = __valueless;
 
   template <unsigned long I>
   void __destroy() noexcept {
@@ -132,6 +133,9 @@ class variant {
       } else {
         __assign_from<I + 1>(std::forward<V>(other));
       }
+    } else {
+      __destroy<0>();
+      __index = __valueless;
     }
   }
 
@@ -180,6 +184,7 @@ public:
     requires(I < sizeof...(T))
   auto& emplace(Args&&... args) {
     __destroy<0>();
+    __index = __valueless;
     __construct<I>(std::forward<Args>(args)...);
     return __get<I>();
   }
@@ -189,8 +194,8 @@ public:
     return emplace<I>(std::forward<Args>(args)...);
   }
 
-  constexpr unsigned long index() const noexcept { return __index; }
-  constexpr bool valueless_by_exception() const noexcept { return false; }
+  constexpr unsigned long index() const noexcept { return __index == __valueless ? variant_npos : __index; }
+  constexpr bool valueless_by_exception() const noexcept { return __index == __valueless; }
   void swap(variant& other) {
     variant moved(std::move(other));
     other = std::move(*this);
@@ -305,6 +310,7 @@ constexpr decltype(auto) __visit_many(F&& f, V&& v, Vs&&... vs) {
 }
 template <class F, class V, class... Vs>
 constexpr decltype(auto) visit(F&& f, V&& v, Vs&&... vs) {
+  if (v.valueless_by_exception() || (vs.valueless_by_exception() || ...)) throw std::bad_variant_access();
   if constexpr (sizeof...(Vs) == 0) return __visit_at<0>(std::forward<F>(f), std::forward<V>(v));
   else return __visit_many<0>(std::forward<F>(f), std::forward<V>(v), std::forward<Vs>(vs)...);
 }
@@ -322,40 +328,40 @@ constexpr R visit(F&& f, Vs&&... vs) {
 }
 
 template <unsigned long I, class C, class... T>
-constexpr bool __compare_at(const variant<T...>& a, const variant<T...>& b, C compare) {
+constexpr bool __compare_at(const variant<T...>& a, const variant<T...>& b, bool if_valueless, C compare) {
   if constexpr (I < sizeof...(T)) {
     if (a.index() == I) return compare(a.template __get<I>(), b.template __get<I>());
-    return __compare_at<I + 1>(a, b, compare);
+    return __compare_at<I + 1>(a, b, if_valueless, compare);
   }
-  return false;
+  return if_valueless;
 }
 template <class... T>
 constexpr bool operator==(const variant<T...>& a, const variant<T...>& b) {
-  return a.index() == b.index() && __compare_at<0>(a, b, [](const auto& x, const auto& y) { return x == y; });
+  return a.index() == b.index() && __compare_at<0>(a, b, true, [](const auto& x, const auto& y) { return x == y; });
 }
 template <class... T>
 constexpr bool operator!=(const variant<T...>& a, const variant<T...>& b) {
-  return a.index() != b.index() || __compare_at<0>(a, b, [](const auto& x, const auto& y) { return x != y; });
+  return a.index() != b.index() || __compare_at<0>(a, b, false, [](const auto& x, const auto& y) { return x != y; });
 }
 template <class... T>
 constexpr bool operator<(const variant<T...>& a, const variant<T...>& b) {
-  if (a.index() != b.index()) return a.index() < b.index();
-  return __compare_at<0>(a, b, [](const auto& x, const auto& y) { return x < y; });
+  if (a.index() != b.index()) return a.index() + 1 < b.index() + 1;
+  return __compare_at<0>(a, b, false, [](const auto& x, const auto& y) { return x < y; });
 }
 template <class... T>
 constexpr bool operator>(const variant<T...>& a, const variant<T...>& b) {
-  if (a.index() != b.index()) return a.index() > b.index();
-  return __compare_at<0>(a, b, [](const auto& x, const auto& y) { return x > y; });
+  if (a.index() != b.index()) return a.index() + 1 > b.index() + 1;
+  return __compare_at<0>(a, b, false, [](const auto& x, const auto& y) { return x > y; });
 }
 template <class... T>
 constexpr bool operator<=(const variant<T...>& a, const variant<T...>& b) {
-  if (a.index() != b.index()) return a.index() < b.index();
-  return __compare_at<0>(a, b, [](const auto& x, const auto& y) { return x <= y; });
+  if (a.index() != b.index()) return a.index() + 1 < b.index() + 1;
+  return __compare_at<0>(a, b, true, [](const auto& x, const auto& y) { return x <= y; });
 }
 template <class... T>
 constexpr bool operator>=(const variant<T...>& a, const variant<T...>& b) {
-  if (a.index() != b.index()) return a.index() > b.index();
-  return __compare_at<0>(a, b, [](const auto& x, const auto& y) { return x >= y; });
+  if (a.index() != b.index()) return a.index() + 1 > b.index() + 1;
+  return __compare_at<0>(a, b, true, [](const auto& x, const auto& y) { return x >= y; });
 }
 template <class T>
 using __three_way_t = decltype(declval<const T&>() <=> declval<const T&>());
@@ -366,9 +372,9 @@ using __variant_ordering_t = conditional_t<
     conditional_t<(is_same_v<__three_way_t<T>, std::weak_ordering> || ...), std::weak_ordering, std::strong_ordering>>;
 template <class... T>
 constexpr __variant_ordering_t<T...> operator<=>(const variant<T...>& a, const variant<T...>& b) {
-  if (a.index() != b.index()) return a.index() <=> b.index();
+  if (a.index() != b.index()) return a.index() + 1 <=> b.index() + 1;
   __variant_ordering_t<T...> result = std::strong_ordering::equal;
-  __compare_at<0>(a, b, [&](const auto& x, const auto& y) {
+  __compare_at<0>(a, b, true, [&](const auto& x, const auto& y) {
     result = x <=> y;
     return true;
   });

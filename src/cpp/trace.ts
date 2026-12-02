@@ -262,7 +262,7 @@ class Snapshotter {
       }
       case 'variant': {
         let storage = memberOf(value, '__storage');
-        for (let index = Number(memberOf(value, '__index')?.value); index > 0; index--)
+        for (let index = Number(memberOf(value, '__index')?.value); index > 0 && storage; index--)
           storage = storage?.value instanceof CObject ? memberOf(storage.value, '__tail') : undefined;
         const held = storage?.value instanceof CObject ? memberOf(storage.value, '__head') : undefined;
         return (held && this.nodeOf(held.value, held.type, seen)) ?? NULL_NODE;

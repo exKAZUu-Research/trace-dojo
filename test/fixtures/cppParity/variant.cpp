@@ -2,6 +2,16 @@
 #include <variant>
 #include <string>
 #include <vector>
+#include <stdexcept>
+struct Noisy {
+  Noisy(int) {}
+  ~Noisy() { std::cout << "~Noisy\n"; }
+  auto operator<=>(const Noisy&) const = default;
+};
+struct Throwing {
+  Throwing(int) { throw std::runtime_error("ctor"); }
+  auto operator<=>(const Throwing&) const = default;
+};
 struct Printer {
   void operator()(int i) const { std::cout << "int " << i << "\n"; }
   void operator()(double d) const { std::cout << "double " << d << "\n"; }
@@ -40,4 +50,19 @@ int main() {
   std::visit([](const auto& x, const auto& y) { std::cout << x << y << "\n"; }, a, c);
   std::variant<int, double> whole = 2, half = 1.5;
   std::cout << std::visit<double>([](auto p, auto q, auto r) { return p + q + r; }, whole, half, whole) << "\n";
+  std::variant<Noisy, Throwing> broken(std::in_place_index<0>, 1);
+  try {
+    broken.emplace<1>(2);
+  } catch (const std::runtime_error&) {
+    std::cout << "caught\n";
+  }
+  std::cout << broken.valueless_by_exception() << (broken.index() == std::variant_npos) << sizeof(std::variant<char, bool>)
+            << "\n";
+  try {
+    std::visit([](const auto&) {}, broken);
+  } catch (const std::bad_variant_access&) {
+    std::cout << "valueless visit\n";
+  }
+  auto brokenCopy = broken;
+  std::cout << (brokenCopy == broken) << (brokenCopy < broken) << (broken < std::variant<Noisy, Throwing>(std::in_place_index<0>, 3)) << "\n";
 }
