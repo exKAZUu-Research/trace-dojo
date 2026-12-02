@@ -1323,6 +1323,7 @@ test.each([
     '#include <ctime>\nstruct time { time next() const; };\ntime time::next() const { return time{}; }',
     2,
   ],
+  ['a goto past an initialization', 'int main() {\n  goto L;\n  { int x = 5;\n  L: return x; } }', 1],
 ])('the interpreter rejects %s', (_, program, row) => {
   const execution = executeProgram('cpp', program.includes('int main') ? program : `${program}\nint main() {}`);
   expect(execution).toMatchObject({ kind: 'compileError', diagnostics: [{ row }] });

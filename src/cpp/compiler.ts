@@ -3687,15 +3687,11 @@ export class Compiler extends CoroutineCompiler {
       const statements = isTryBlock
         ? this.functionTryBlock(body, initialization, fn.isConstructor || fn.isDestructor)
         : this.compileStatements(body.children);
-      context.endBody();
+      this.endBody('ループや if・switch の中のラベルへ、その外から goto で移ること');
       // A function whose `auto` return type no `return` statement decided returns nothing.
       if (hasAuto(context.returnType)) {
         context.returnType = VOID;
         fn.ret = VOID;
-      }
-      for (const { label, row, isReachable } of context.gotos) {
-        if (!context.labels.has(label)) this.error(row, `ラベル ${label} はありません。`);
-        if (!isReachable) this.unsupported(row, 'ループや if・switch の中のラベルへ、その外から goto で移ること');
       }
       const undo = fn.isConstructor && cls ? this.constructorBodyFailure(cls, initializerList) : undefined;
       fn.compiled = this.functionBody(fn, context, memberInit, statements, undo);

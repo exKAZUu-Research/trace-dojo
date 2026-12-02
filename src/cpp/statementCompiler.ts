@@ -194,12 +194,15 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     let compiled: LabeledExec[];
     // The slots of the variables each statement declares in the block are `scope.slots` from its start to the next's.
     const slotStarts: number[] = [];
+    const declarationStarts: number[] = [];
     try {
       compiled = nodes.map((node) => {
         slotStarts.push(scope.slots.length);
+        declarationStarts.push(scope.declarations.length);
         return this.compileStatement(node);
       });
       slotStarts.push(scope.slots.length);
+      declarationStarts.push(scope.declarations.length);
     } finally {
       enclosingLabels.pop();
     }
@@ -213,8 +216,15 @@ export abstract class StatementCompiler extends ExpressionCompiler {
         return;
       };
     }
+    // A jump past a declaration still makes its variables, which have vacuous initialization.
+    const makeBypassed = (frame: Frame, from: number, to: number): void => {
+      for (const { enter } of scope.declarations.slice(declarationStarts[from], declarationStarts[to])) {
+        if (enter) enter(frame);
+      }
+    };
     const run = (frame: Frame, label: string | undefined): Completion => {
       let index = label === undefined ? 0 : (labels.get(label) as number);
+      makeBypassed(frame, 0, index);
       let entering = label;
       while (index < compiled.length) {
         const exec = compiled[index];
@@ -226,6 +236,8 @@ export abstract class StatementCompiler extends ExpressionCompiler {
           if (target <= index) {
             const slots = scope.slots.slice(slotStarts[target], slotStarts[index + 1]);
             endScope(frame, { slots, statics: [], destructibles: scope.destructibles });
+          } else {
+            makeBypassed(frame, index + 1, target);
           }
           index = target;
           entering = frame.gotoLabel;
@@ -237,6 +249,27 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       return;
     };
     return Object.assign((frame: Frame) => run(frame, undefined), { enter: run });
+  }
+
+  /**
+   * Ends a function's body, rejecting its `goto` statements whose label is missing, whose jump bypasses an
+   * initialization, or whose jump the interpreter cannot make, described by `unreachable`.
+   */
+  protected endBody(unreachable: string): void {
+    const { gotos, labels } = this.context;
+    this.context.endBody();
+    for (const { label, row, declarations, isReachable } of gotos) {
+      const target = labels.get(label);
+      if (!target) return this.error(row, `ラベル ${label} はありません。`);
+      const bypassed = target.declarations.find((declaration) => !declaration.enter && !declarations.has(declaration));
+      if (bypassed) {
+        this.error(
+          row,
+          `goto でラベル ${label} へ移ると、変数（${bypassed.node.text.split('\n')[0]}）の初期化を飛び越えます。`
+        );
+      }
+      if (!isReachable) this.unsupported(row, unreachable);
+    }
   }
 
   compileStatement(node: Syntax): LabeledExec {
@@ -268,8 +301,8 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       case 'labeled_statement': {
         const label = (fieldOf(node, 'label') as Syntax).text;
         const previous = this.context.labels.get(label);
-        if (previous !== undefined) this.error(node.row, `ラベル ${label} はすでに ${previous + 1} 行目にあります。`);
-        this.context.labels.set(label, node.row);
+        if (previous) this.error(node.row, `ラベル ${label} はすでに ${previous.row + 1} 行目にあります。`);
+        this.context.labels.set(label, { row: node.row, declarations: this.context.declarationsInScope() });
         const statement = node.children.find((child) => child.field !== 'label');
         if (!statement) return () => {};
         const exec: LabeledExec = this.compileStatement(statement);
@@ -289,21 +322,22 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       case 'goto_statement': {
         const label = (fieldOf(node, 'label') as Syntax).text;
         const isReachable = this.context.enclosingLabels.some((labels) => labels.has(label));
-        this.context.gotos.push({ label, row: node.row, isReachable });
+        const declarations = new Set(this.context.declarationsInScope());
+        this.context.gotos.push({ label, row: node.row, declarations, isReachable });
         return this.withStep(node.row, (frame) => {
           frame.gotoLabel = label;
           return GOTO;
         });
       }
       case 'declaration': {
-        return this.localDeclaration(node).exec;
+        return this.blockDeclaration(node);
       }
       case 'pragma_operator': {
         return () => {};
       }
       case 'expression_statement': {
         const declaration = this.misreadDeclaration(node);
-        if (declaration) return this.localDeclaration(declaration).exec;
+        if (declaration) return this.blockDeclaration(declaration);
         return this.expressionStatement(node);
       }
       case 'if_statement': {
@@ -425,6 +459,13 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       () => this.specifiedType(node, true),
       value.type === 'initializer_list'
     );
+  }
+
+  /** A declaration among a block's statements, which the block records for the jumps that pass it. */
+  private blockDeclaration(node: Syntax): Exec {
+    const { exec, enter } = this.localDeclaration(node);
+    if (enter !== undefined) this.context.scope.declarations.push({ node, enter });
+    return exec;
   }
 
   private localDeclaration(

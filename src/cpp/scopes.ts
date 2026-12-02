@@ -1,6 +1,7 @@
 import type { ConstantLocation, Expr } from './expr';
 import type { LibraryTemplate } from './library/registry';
-import type { Frame, LocalInfo } from './runtime';
+import type { Exec, Frame, LocalInfo } from './runtime';
+import type { Syntax } from './syntax';
 import type { ClassInfo, FieldInfo, FunctionInfo, GlobalInfo, StaticFieldInfo, Type } from './types';
 import type { Box, Value } from './values';
 
@@ -43,6 +44,15 @@ export type Entity =
   /** A library name the interpreter leaves out, such as `std::thread`. */
   | { kind: 'unsupported'; feature: string };
 
+/**
+ * A declaration of automatic variables in a block, with what makes its variables when a jump passes it: false when
+ * one of them needs initialization, which no jump may bypass (C++20 [stmt.dcl]p3).
+ */
+export interface BlockDeclaration {
+  node: Syntax;
+  enter: Exec | false;
+}
+
 export class Scope {
   readonly names = new Map<string, Entity>();
   isTryBlock = false;
@@ -56,6 +66,8 @@ export class Scope {
   readonly slots: number[] = [];
   /** The slots of the block's static variables, whose storage outlives the block. */
   readonly statics: number[] = [];
+  /** The block's declarations of automatic variables, in order, which a `goto` may jump past. */
+  readonly declarations: BlockDeclaration[] = [];
   /** The variables declared in this block that a `return` may still return without copying (clang's return slots). */
   readonly returnSlots = new Set<LocalInfo>();
   /**
@@ -91,13 +103,18 @@ export class FunctionContext {
   switchDepth = 0;
   /** The locals that a `return` returns without copying, which the result shares (NRVO). */
   readonly namedReturns = new Set<LocalInfo>();
-  /** The labels of the function's statements, by name, with their rows. */
-  readonly labels = new Map<string, number>();
+  /** The labels of the function's statements, by name, with their rows and the declarations in scope there. */
+  readonly labels = new Map<string, { row: number; declarations: readonly BlockDeclaration[] }>();
   /**
-   * The labels the function's `goto` statements jump to, with their rows and whether the jump only enters blocks,
-   * which the interpreter can do, rather than a loop or a branch of an `if`.
+   * The labels the function's `goto` statements jump to, with their rows, the declarations in scope there, and
+   * whether the jump only enters blocks, which the interpreter can do, rather than a loop or a branch of an `if`.
    */
-  readonly gotos: { label: string; row: number; isReachable: boolean }[] = [];
+  readonly gotos: {
+    label: string;
+    row: number;
+    declarations: ReadonlySet<BlockDeclaration>;
+    isReachable: boolean;
+  }[] = [];
   /** The labels each statement list around the statement compiled now may jump to, the innermost last. */
   readonly enclosingLabels: ReadonlyMap<string, number>[] = [];
 
@@ -124,6 +141,11 @@ export class FunctionContext {
 
   get scope(): Scope {
     return this.scopes.at(-1) as Scope;
+  }
+
+  /** The declarations of automatic variables in scope at the statement compiled now. */
+  declarationsInScope(): BlockDeclaration[] {
+    return this.scopes.flatMap((scope) => scope.declarations);
   }
 
   /** Whether `this` is a pointer to const, as in a const member function. */
