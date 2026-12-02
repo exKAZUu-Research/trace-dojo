@@ -1,4 +1,4 @@
-import type { Block, Expression, Statement } from './ast';
+import type { Block, Expression, ForStatement, Statement, WhileStatement } from './ast';
 
 /*
  * The rewrites that let suspend code run as a coroutine's steps: Kotlin constructs whose parts may suspend, written as
@@ -35,8 +35,11 @@ export function propertyStatement(row: number, name: string, initializer: Expres
   };
 }
 
-/** `for (x in xs) body` as `val it = xs.iterator(); while (it.hasNext()) { val x = it.next(); body }`. */
-export function forAsWhile(statement: Extract<Statement, { kind: 'for' }>): Statement[] {
+export function forAsWhile(statement: ForStatement): {
+  initializer: Statement;
+  loop: WhileStatement;
+  element: Expression;
+} {
   const { row } = statement;
   const iterator = hiddenName('iterator');
   const read: Expression = { kind: 'name', row, name: iterator };
@@ -49,28 +52,17 @@ export function forAsWhile(statement: Extract<Statement, { kind: 'for' }>): Stat
     args: [],
     trailingLambda: undefined,
   });
-  const { variable } = statement;
-  const element: Statement =
-    'names' in variable
-      ? {
-          kind: 'destructuring',
-          row,
-          modifiers: { keywords: new Set(), annotations: [] },
-          isVar: false,
-          names: variable.names,
-          initializer: call(read, 'next'),
-        }
-      : ({ ...propertyStatement(row, variable.name, call(read, 'next')), type: variable.type } as Statement);
-  return [
-    propertyStatement(row, iterator, call(statement.iterable, 'iterator')),
-    {
+  return {
+    initializer: propertyStatement(row, iterator, call(statement.iterable, 'iterator')),
+    loop: {
       kind: 'while',
       row,
       label: statement.label,
       condition: call(read, 'hasNext'),
-      body: { ...statement.body, statements: [element, ...statement.body.statements] },
+      body: statement.body,
     },
-  ];
+    element: call(read, 'next'),
+  };
 }
 
 /**

@@ -7948,6 +7948,57 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\n0\n' });
 });
 
+test('applies ordinary assignment rules to Kotlin locals whose value suspends', () => {
+  const source = `suspend fun seed(): Int = 4
+suspend fun main() {
+    val values = mutableMapOf("answer" to 1)
+    var answer: Int by values
+    answer = seed()
+    println(values["answer"])
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n' });
+  const rejected = `suspend fun seed(): Int = 4
+suspend fun main() {
+    val value: Int
+    val assign: suspend () -> Unit = { value = seed() }
+    assign()
+}`;
+  expect(executeProgram('kotlin', rejected)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each(['lateinit var value: String', 'const val value: String'])(
+  'rejects %s with a suspending local initializer',
+  (declaration) => {
+    const source = `suspend fun seed() = "text"
+suspend fun main() { ${declaration} = seed(); println(value) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+);
+
+test('renders Kotlin string template fragments before evaluating the next suspending fragment', () => {
+  const source = `class Thing(var name: String) {
+    override fun toString(): String { println("render " + name); return name }
+}
+suspend fun change(thing: Thing): Int { println("change"); thing.name = "new"; return 2 }
+suspend fun main() {
+    val thing = Thing("old")
+    println("\${thing} + \${change(thing)} + \${thing}")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'render old\nchange\nrender new\nold + 2 + new\n',
+  });
+});
+
+test('settles a Kotlin suspend call selected over a same-named noncallable local', () => {
+  const source = `suspend fun label(value: String) = value.uppercase()
+suspend fun main() {
+    val label = "text"
+    println(label(label))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'TEXT\n' });
+});
+
 test('releases Kotlin when subjects and suspending block locals at scope exit', () => {
   const source = `suspend fun pause() {}
 suspend fun main() {

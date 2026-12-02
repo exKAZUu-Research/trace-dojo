@@ -4,6 +4,24 @@ import { traceProgram } from '../../src/interpreter/program';
 import { misplacedAtomicMessage } from '../../src/interpreter/traceAnnotations';
 import type { TraceItem } from '../../src/problems/trace';
 
+test('traces Kotlin expressions and object loop bindings alike when their calls suspend', () => {
+  const source = `data class Box(val text: String)
+fun show(value: String) = value.uppercase()
+fun main() {
+    for (box in listOf(Box("a"), Box("b"))) {
+        println(show(box.text))
+    }
+    for ((box, value) in listOf(Box("c") to 1)) {
+        println(show(box.text) + value.toString())
+    }
+}`;
+  const paused = source.replaceAll(/^fun /gm, 'suspend fun ');
+  const ordinary = traceProgram('kotlin', source, source);
+  const suspended = traceProgram('kotlin', paused, paused);
+  expect(suspended.stdout).toBe('A\nB\nC1\n');
+  expect(suspended.traceItems.map(({ line }) => line)).toEqual(ordinary.traceItems.map(({ line }) => line));
+});
+
 test('keeps Kotlin trace line numbers in the primary source when calling a JVM implementation', () => {
   const source = 'fun main() {\n    println(platform())\n}';
   const actual = `

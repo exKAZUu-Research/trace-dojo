@@ -116,7 +116,6 @@ export abstract class StatementCompiler extends OperatorCompiler {
    *
    * @param clearsLocals Function bodies keep their locals so that a trace can report `main`'s final variables.
    */
-  // code-gauge-allow functionCognitiveComplexity -- statement compilation and execution both restore the block state when an exit interrupts them.
   protected compileStatementsValue(
     scope: Scope,
     context: FunctionContext,
@@ -172,7 +171,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   /** Whether an expression statement records a step: `if`, `when`, `try`, and jumps record none, as Java's do not. */
-  private recordsStepOf(expression: Expression): boolean {
+  protected recordsStepOf(expression: Expression): boolean {
     return !['if', 'when', 'try', 'return', 'throw', 'break', 'continue', 'lambda'].includes(expression.kind);
   }
 
@@ -244,15 +243,31 @@ export abstract class StatementCompiler extends OperatorCompiler {
     );
   }
 
-  // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
-  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   private compileLocalPropertyOpted(scope: Scope, context: FunctionContext, statement: PropertyDecl): Exec {
+    const { row, name } = statement;
+    const declared = this.validateLocalProperty(scope, statement);
+    if (statement.delegate) return this.compileLocalDelegate(scope, context, statement, declared);
+    if (!statement.initializer) {
+      if (!declared) this.error(row, `変数 ${name} の型を書くか、初期値を書いてください。`);
+      const variable = this.newVariable(scope, context, name, declared, statement.isVar, row);
+      variable.awaitsValue = !statement.isVar;
+      variable.isLateinit = statement.modifiers.keywords.has('lateinit');
+      return (frame) => {
+        if (variable.isCell) frame.locals[variable.slot] = new Cell(undefined, false);
+      };
+    }
+    const initializer = this.compileExpression(scope, context, statement.initializer, declared);
+    const initialize = this.initializeLocalProperty(scope, context, statement, declared, initializer);
+    return name.startsWith('\0') ? initialize : this.withStep(row, initialize, initializer.isCreation === true);
+  }
+
+  protected validateLocalProperty(scope: Scope, statement: PropertyDecl): KType | undefined {
     this.validateAnnotations(
       scope,
       statement.modifiers,
       annotationSite(['LOCAL_VARIABLE'], statement.delegate ? ['delegate'] : [])
     );
-    const { row, name } = statement;
+    const { row } = statement;
     if (statement.getter || statement.setter) this.error(row, 'ローカル変数には get・set を書けません。');
     const misplaced = [...statement.modifiers.keywords].find((keyword) => keyword !== 'lateinit');
     if (misplaced) this.error(row, `ローカル変数には ${misplaced} 修飾子を付けられません。`);
@@ -263,22 +278,22 @@ export abstract class StatementCompiler extends OperatorCompiler {
       if (statement.initializer || statement.delegate) this.error(row, 'lateinit の変数には初期値を書けません。');
       this.checkLateinitType(declared, row);
     }
-    if (statement.delegate) return this.compileLocalDelegate(scope, context, statement, declared);
-    if (!statement.initializer) {
-      if (!declared) this.error(row, `変数 ${name} の型を書くか、初期値を書いてください。`);
-      const variable = this.newVariable(scope, context, name, declared, statement.isVar, row);
-      variable.awaitsValue = !statement.isVar;
-      variable.isLateinit = isLateinit;
-      return (frame) => {
-        if (variable.isCell) frame.locals[variable.slot] = new Cell(undefined, false);
-      };
-    }
-    const initializer = this.compileExpression(scope, context, statement.initializer, declared);
+    return declared;
+  }
+
+  protected initializeLocalProperty(
+    scope: Scope,
+    context: FunctionContext,
+    statement: PropertyDecl,
+    declared: KType | undefined,
+    initializer: Compiled
+  ): Exec {
+    const { row, name } = statement;
     // A `var` that a smart-cast value initializes takes the value's declared type, starting smart-cast, as kotlinc infers
     // it, so that `var c = head` may later hold `c.next`.
     const unnarrowed = statement.isVar && !declared ? initializer.unnarrowedType : undefined;
     const type = declared ?? this.inferredVariableType(unnarrowed ? { ...initializer, type: unnarrowed } : initializer);
-    const value = this.expectType(initializer, type, statement.initializer.row);
+    const value = this.expectType(initializer, type, statement.initializer?.row ?? row);
     const variable = this.newVariable(scope, context, name, type, statement.isVar, row);
     this.flow.assigned.add(variable);
     this.flow.maybeAssigned.add(variable);
@@ -287,8 +302,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     // A suspend function's `when (v)` tests a variable holding `v`, whose tests smart-cast `v` as kotlinc's do.
     if (isHiddenSubject(name)) variable.subjectKey = initializer.stableKey;
     const write = this.variableAccess(context, variable).write;
-    const initialize: Exec = (frame) => write(frame, value(frame));
-    return name.startsWith('\0') ? initialize : this.withStep(row, initialize, initializer.isCreation === true);
+    return (frame) => write(frame, value(frame));
   }
 
   /** The type of a variable declared without one, which `null` alone cannot give. */
@@ -451,21 +465,22 @@ export abstract class StatementCompiler extends OperatorCompiler {
       const place = this.compilePlace(scope, context, target, row, false);
       const skipped = place.canSkip ? this.flow.copy() : undefined;
       const value = this.compileExpression(scope, context, statement.value, place.type);
-      const converted = this.expectType(value, place.type, statement.value.row);
-      const toPlace = convertRepr(converted, reprOf(this.core, place.type), place.repr);
-      place.recordAssignment?.(value.type);
-      this.narrowAfterAssignment(scope, target, value, place.type);
+      const assign = this.assignToPlace(scope, statement, place, value);
       if (skipped) this.flow = Flow.merge([skipped, this.flow]);
-      return this.withStep(
-        row,
-        (frame) =>
-          place.withBound(frame, (bound) => {
-            if (!bound.isSkipped) bound.set(toPlace(frame));
-          }),
-        value.isCreation === true
-      );
+      return this.withStep(row, assign, value.isCreation === true);
     }
     return this.withStep(row, this.compileCompoundAssignment(scope, context, statement), false);
+  }
+
+  protected assignToPlace(scope: Scope, statement: AssignmentStatement, place: Place, value: Compiled): Exec {
+    const converted = this.expectType(value, place.type, statement.value.row);
+    const toPlace = convertRepr(converted, reprOf(this.core, place.type), place.repr);
+    place.recordAssignment?.(value.type);
+    this.narrowAfterAssignment(scope, statement.target, value, place.type);
+    return (frame) =>
+      place.withBound(frame, (bound) => {
+        if (!bound.isSkipped) bound.set(toPlace(frame));
+      });
   }
 
   protected compileCompoundAssignment(
@@ -1182,7 +1197,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   /** The kind of the numbers a range or progression of the standard library steps through. */
   protected abstract progressionOf(type: KType): 'Int' | 'Long' | 'Char' | undefined;
 
-  private compileLoopBinding(
+  protected compileLoopBinding(
     scope: Scope,
     context: FunctionContext,
     variable: ForStatement['variable'],

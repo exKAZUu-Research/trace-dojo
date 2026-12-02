@@ -1,6 +1,5 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
-import { annotationSite } from './annotationSites';
-import type { Block, Expression, FunctionDecl, LambdaExpression, Statement } from './ast';
+import type { Block, Expression, ForStatement, FunctionDecl, LambdaExpression, PropertyDecl, Statement } from './ast';
 import { restartTailCall } from './bodyCompiler';
 import {
   type Compiled,
@@ -353,55 +352,28 @@ export abstract class SuspendCompiler extends LocalCompiler {
         const value = this.compileSuspendValue(scope, context, statement.expression, undefined, false);
         // A statement whose value never comes, as a call of an inline function whose lambda returns, ends the code.
         if (isNothing(resolved(value.type))) this.flow.isDead = true;
-        return value.gen;
+        const traceRow = this.recordsStepOf(statement.expression) ? statement.row : undefined;
+        return this.withSuspendStep(traceRow, value.isCall === true || value.isCreation === true, value.gen);
       }
       case 'property': {
-        if (statement.delegate) {
-          // `val x by f()` makes its delegate first, as kotlinc does, which then gives the variable its values.
-          const held = hiddenName('delegate');
-          return this.compileSuspendStatements(
-            scope,
-            context,
-            [
-              propertyStatement(statement.row, held, statement.delegate),
-              { ...statement, delegate: { kind: 'name', row: statement.row, name: held } },
-            ],
-            'shared'
-          );
-        }
-        if (!statement.initializer) return this.unsupportedSuspension(statement.row);
-        this.validateAnnotations(scope, statement.modifiers, annotationSite(['LOCAL_VARIABLE']));
-        const declared = statement.type ? this.resolveType(scope, statement.type) : this.hoistedTypes.get(statement);
-        const value = this.compileSuspendDestination(scope, context, statement.initializer, declared);
-        const type = declared ?? resolved(value.type);
-        const variable = this.newVariable(scope, context, statement.name, type, statement.isVar, statement.row);
-        this.flow.assigned.add(variable);
-        this.flow.maybeAssigned.add(variable);
-        const { write } = this.variableAccess(context, variable);
-        const convert = this.reprConverter(value.repr, reprOf(this.core, type));
-        return this.withSuspendWriteStep(statement.row, variable.name, value, function* (frame) {
-          write(frame, convert(frame, yield* value.gen(frame)));
-          return UNIT;
-        });
+        return this.withOptIns(this.optInsOf(scope, statement.modifiers.annotations), () =>
+          this.compileSuspendProperty(scope, context, statement)
+        );
       }
       case 'assignment': {
         const variable = statement.target.kind === 'name' ? this.findVariable(scope, statement.target.name) : undefined;
         if (statement.operator !== '=' || !variable) return this.compileSuspendAssignment(scope, context, statement);
-        const value = this.compileSuspendDestination(scope, context, statement.value, variable.type);
-        this.recordAssignment(context, variable, statement.row);
-        const { write } = this.variableAccess(context, variable);
-        const convert = this.reprConverter(value.repr, reprOf(this.core, variable.type));
-        return this.withSuspendWriteStep(statement.row, variable.name, value, function* (frame) {
-          write(frame, convert(frame, yield* value.gen(frame)));
-          return UNIT;
-        });
+        const place = this.compilePlace(scope, context, statement.target, statement.row, false);
+        const value = this.compileSuspendValue(scope, context, statement.value, place.type);
+        const run = this.applySuspendValue(value, (result) => this.assignToPlace(scope, statement, place, result));
+        return this.withSuspendWriteStep(statement.row, variable.name, value, run);
       }
       case 'while':
       case 'doWhile': {
         return this.compileSuspendLoop(scope, context, statement);
       }
       case 'for': {
-        return this.compileSuspendStatements(scope, context, forAsWhile(statement));
+        return this.compileSuspendFor(scope, context, statement);
       }
       case 'destructuring': {
         const holder = hiddenName('destructured');
@@ -422,16 +394,65 @@ export abstract class SuspendCompiler extends LocalCompiler {
     }
   }
 
+  private compileSuspendProperty(scope: Scope, context: FunctionContext, statement: PropertyDecl): Gen {
+    if (statement.delegate) {
+      const held = hiddenName('delegate');
+      return this.compileSuspendStatements(
+        scope,
+        context,
+        [
+          propertyStatement(statement.row, held, statement.delegate),
+          { ...statement, delegate: { kind: 'name', row: statement.row, name: held } },
+        ],
+        'shared'
+      );
+    }
+    if (!statement.initializer) return this.unsupportedSuspension(statement.row);
+    const declared = this.validateLocalProperty(scope, statement);
+    const value = this.compileSuspendValue(scope, context, statement.initializer, declared);
+    const run = this.applySuspendValue(value, (result) =>
+      this.initializeLocalProperty(scope, context, statement, declared, result)
+    );
+    return this.withSuspendWriteStep(statement.row, statement.name, value, run);
+  }
+
+  private applySuspendValue(value: SuspendValue, finish: (result: Compiled) => (frame: Frame) => void): Gen {
+    const held = new Handoff<Value>();
+    const write = finish({ ...value, eval: () => held.get() });
+    return function* (frame) {
+      const result = yield* value.gen(frame);
+      held.run(frame, result, () => write(frame));
+      return UNIT;
+    };
+  }
+
   private withSuspendWriteStep(row: number, name: string, value: SuspendValue, run: Gen): Gen {
-    const traceRow = this.recordsSteps && !this.file.isLibrary && !name.startsWith('\0') ? row : undefined;
+    return this.withSuspendStep(name.startsWith('\0') ? undefined : row, value.isCreation === true, run);
+  }
+
+  private withSuspendStep(row: number | undefined, onlyCalls: boolean, run: Gen): Gen {
+    const traceRow = this.recordsSteps && !this.file.isLibrary ? row : undefined;
     return function* (frame) {
       frame.runtime.spend();
       const { steps } = frame.runtime;
       const mark = steps.statementMark();
       const result = yield* run(frame);
-      if (traceRow !== undefined) steps.completeStatement(traceRow, value.isCreation === true, mark);
+      if (traceRow !== undefined) steps.completeStatement(traceRow, onlyCalls, mark);
       return result;
     };
+  }
+
+  private compileSuspendFor(scope: Scope, context: FunctionContext, statement: ForStatement): Gen {
+    const firstSlot = context.info.slotCount;
+    const iteratorScope = new Scope(scope, context);
+    const { initializer, loop, element } = forAsWhile(statement);
+    const prepare = this.compileSuspendStatement(iteratorScope, context, initializer);
+    const run = this.compileSuspendLoop(iteratorScope, context, loop, { variable: statement.variable, next: element });
+    const iterate: Gen = function* (frame) {
+      yield* prepare(frame);
+      return yield* run(frame);
+    };
+    return releaseScopedSlots(iterate, firstSlot, context.info.slotCount);
   }
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
@@ -439,7 +460,8 @@ export abstract class SuspendCompiler extends LocalCompiler {
   private compileSuspendLoop(
     scope: Scope,
     context: FunctionContext,
-    statement: Extract<Statement, { kind: 'while' | 'doWhile' }>
+    statement: Extract<Statement, { kind: 'while' | 'doWhile' }>,
+    iteration?: { variable: ForStatement['variable']; next: Expression }
   ): Gen {
     this.forgetAssignedIn(scope, [...statement.body.statements]);
     this.forgetAssignedIn(scope, statement.condition);
@@ -455,6 +477,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     };
     let condition = isDoWhile ? undefined : compileTest(scope);
     const firstSlot = context.info.slotCount;
+    const bind = iteration && this.compileSuspendIteration(bodyScope, context, iteration, statement.row);
     context.loops.push(loop);
     let body: Gen;
     try {
@@ -474,26 +497,41 @@ export abstract class SuspendCompiler extends LocalCompiler {
     // The loop ends where its condition is false, as far as the flow can tell, or where it breaks.
     const { exit } = tests;
     this.flow = Flow.merge([exit ?? this.flow, ...loop.breaks]);
-    const lastSlot = context.info.slotCount;
     const test = condition as Gen;
     const { identity } = loop;
+    const iterationBody: Gen = function* (frame) {
+      try {
+        if (bind) yield* bind(frame);
+        yield* body(frame);
+      } catch (error) {
+        if (!(error instanceof LoopSignal) || error.loop !== identity) throw error;
+        if (error.isBreak) return false;
+      }
+      return !isDoWhile || ((yield* test(frame)) as boolean);
+    };
+    const iterate =
+      isDoWhile || bind ? releaseScopedSlots(iterationBody, firstSlot, context.info.slotCount) : iterationBody;
     return function* (frame) {
       // `do { } while (c)` tests only after each run of its body, `while (c) { }` only before.
-      for (;;) {
-        if (!isDoWhile && !((yield* test(frame)) as boolean)) return UNIT;
+      while (isDoWhile || ((yield* test(frame)) as boolean)) {
         frame.runtime.spend();
-        try {
-          try {
-            yield* body(frame);
-          } catch (error) {
-            if (!(error instanceof LoopSignal) || error.loop !== identity) throw error;
-            if (error.isBreak) return UNIT;
-          }
-          if (isDoWhile && !((yield* test(frame)) as boolean)) return UNIT;
-        } finally {
-          if (isDoWhile) frame.locals.fill(UNASSIGNED, firstSlot, lastSlot);
-        }
+        if (!(yield* iterate(frame))) break;
       }
+      return UNIT;
+    };
+  }
+
+  private compileSuspendIteration(
+    scope: Scope,
+    context: FunctionContext,
+    iteration: { variable: ForStatement['variable']; next: Expression },
+    row: number
+  ): Gen {
+    const next = this.compileSuspendValue(scope, context, iteration.next, undefined);
+    const write = this.compileLoopBinding(scope, context, iteration.variable, next.type, next.repr, row);
+    return function* (frame) {
+      write(frame, yield* next.gen(frame));
+      return UNIT;
     };
   }
 
@@ -817,7 +855,11 @@ export abstract class SuspendCompiler extends LocalCompiler {
       type: compiled.type,
       repr: compiled.repr,
       integerLiteral: compiled.integerLiteral,
+      isCall: compiled.isCall,
       isCreation: compiled.isCreation,
+      calledFunction: compiled.calledFunction,
+      stableKey: compiled.stableKey,
+      unnarrowedType: compiled.unnarrowedType,
     };
   }
 
@@ -923,7 +965,13 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return { ...expression, receiver: receiver as Expression, indices };
       }
       case 'string': {
-        return withTemplateParts(expression, inOrder);
+        return withTemplateParts(expression, (parts) => {
+          const last = parts.findLastIndex((part) => this.mayYield(scope, part));
+          return parts.map((part, index) => {
+            if (index < last) return hold({ kind: 'string', row: part.row, parts: [part] }, this.core.string.type);
+            return index === last ? hoist(part) : part;
+          });
+        });
       }
       case 'collectionLiteral': {
         return { ...expression, elements: inOrder(expression.elements) };
@@ -1180,9 +1228,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
         (this.isSuspendFunctionValue(scope, target) ?? true)
       );
     }
+    if (this.suspendFunctionNames.has(name)) return true;
     const variable = this.findVariable(scope, name);
-    if (callee.kind === 'member' && (!variable || this.suspendFunctionNames.has(name)))
-      return this.suspendFunctionNames.has(name);
+    if (callee.kind === 'member' && !variable) return false;
     if (variable?.suspendInvocable) return true;
     if (variable) {
       const type = resolved(variable.type);
@@ -1193,7 +1241,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     // A name that no variable in scope has may still be a lambda's parameter, which is typed only when the lambda is
     // compiled: with a suspend `invoke` declared, calling it may suspend, and running it as a step is always correct.
     if (callee.kind === 'name' && this.suspendFunctionNames.has('invoke')) return true;
-    return this.suspendFunctionNames.has(name);
+    return false;
   }
 
   private isSuspendFunctionValue(scope: Scope, expression: Expression): boolean | undefined {
@@ -1252,11 +1300,12 @@ function withTemplateParts(
 }
 
 /** What a step gives: the value of an expression that may suspend, with its type and representation. */
-interface SuspendValue {
+interface SuspendValue extends Pick<Compiled, 'calledFunction' | 'stableKey' | 'unnarrowedType'> {
   gen: Gen;
   type: KType;
   repr: Compiled['repr'];
   integerLiteral?: Compiled['integerLiteral'];
+  isCall?: boolean;
   isCreation?: boolean;
 }
 
