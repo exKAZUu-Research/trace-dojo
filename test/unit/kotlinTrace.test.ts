@@ -514,3 +514,17 @@ suspend fun main() {
     [4, 4],
   ]);
 });
+
+test('shows floating-point bounds of natural-order sorted views', () => {
+  const program = `fun main() {
+    val all = sortedSetOf(-0.0, 0.0, 1.0)
+    val negative = all.headSet(0.0)
+    println(negative)
+}`;
+  const trace = traceProgram('kotlin', program, program);
+  expect(trace.stdout).toBe('[-0.0]\n');
+  expect(trace.traceItems.at(-1)?.referenceVars.negative).toEqual({
+    kind: 'array',
+    entries: { 0: { kind: 'value', value: -0 } },
+  });
+});

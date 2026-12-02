@@ -1,3 +1,4 @@
+import { compareDoubles } from '../operators';
 import { Boxed, indexedItems, type KObject, NULL, type Value } from '../values';
 import { defineTraceShape, fieldValue, type TraceShape } from './registry';
 
@@ -18,8 +19,16 @@ function withinBound(key: Value, bound: Value, isLow: boolean): boolean | undefi
   const value = naturalKey(key);
   const limit = naturalKey(fieldValue(bound as KObject, 'key'));
   if (value === undefined || limit === undefined || typeof value !== typeof limit) return undefined;
-  if (value === limit) return fieldValue(bound as KObject, 'inclusive') as boolean;
-  return isLow ? value > limit : value < limit;
+  const order =
+    typeof value === 'number' && typeof limit === 'number'
+      ? compareDoubles(value, limit)
+      : value < limit
+        ? -1
+        : value > limit
+          ? 1
+          : 0;
+  if (order === 0) return fieldValue(bound as KObject, 'inclusive') as boolean;
+  return isLow ? order > 0 : order < 0;
 }
 
 /**
