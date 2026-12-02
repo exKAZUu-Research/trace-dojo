@@ -11557,6 +11557,23 @@ test('Rust filesystem operations reject embedded NULs in input paths', () => {
   });
 });
 
+test('Rust filesystem reads share the stdin position across virtual input paths', () => {
+  const program = rustMain(
+    `let mut file = fs::File::open("/dev/stdin").unwrap();
+     let mut buf = [0u8; 1];
+     file.read(&mut buf).unwrap();
+     println!("{} {:?}", buf[0], fs::read("/dev/fd/0").unwrap());
+     println!("{}", fs::read_to_string("/dev/stdin").unwrap().len());`,
+    'use std::fs; use std::io::Read;'
+  );
+  expect(executeProgram('rust', program, { stdin: 'éz' })).toMatchObject({
+    kind: 'executed',
+    stdout: '195 [169, 122]\n0\n',
+  });
+  const text = rustMain('println!("{}", std::fs::read_to_string("/dev/fd/0").unwrap());');
+  expect(executeProgram('rust', text, { stdin: '月' })).toMatchObject({ kind: 'executed', stdout: '月\n' });
+});
+
 test('read-only Rust directory handles report the error on direct and buffered reads', () => {
   const program = rustMain(
     `let mut file = File::open(".").unwrap();

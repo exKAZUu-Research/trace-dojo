@@ -6,7 +6,7 @@ import { normalize } from '../infer';
 import type { Program } from '../items';
 import { UnsupportedAtRun } from '../runtime';
 import { outputStream, shallow, typeToString } from '../types';
-import { decodeUtf8, utf8Bytes, utf8Length } from '../utf8';
+import { decodeUtf8, utf8Length } from '../utf8';
 import {
   BufferedWriter,
   DONE,
@@ -519,9 +519,13 @@ define({
   'OpenOptions::create_new': ([self, flag]) => setOption(self, 'createNew', flag),
   'OpenOptions::open': ([self, path], ctx) => openFile(ctx, path, options(self)),
   'std::fs::read_to_string': ([path], ctx) =>
-    attempt(ctx, () => ownedInput(ctx, ctx.runtime.io.files.readFile(fileSystemPath(path)))),
+    attempt(ctx, () => ownedInput(ctx, readText(ctx, openInput(ctx, fileSystemPath(path))))),
   'std::fs::read': ([path], ctx) =>
-    attempt(ctx, () => utf8Bytes(ctx.runtime.io.files.readFile(fileSystemPath(path)), ctx.runtime)),
+    attempt(ctx, () => {
+      const bytes = readRemaining(openInput(ctx, fileSystemPath(path)));
+      ctx.runtime.allocate(bytes.length);
+      return Array.from(bytes, BigInt);
+    }),
   'std::fs::write': ([path, contents], ctx) =>
     attempt(ctx, () => {
       ctx.runtime.io.files
