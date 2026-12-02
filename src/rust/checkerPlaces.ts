@@ -131,13 +131,7 @@ function placeRoot(c: Checker, place: Expr): PlaceRoot {
       return throughDerefs(c, place.operand, field?.derefs ?? []);
     }
     case 'index': {
-      const index = c.annotations.indexes.get(place);
-      if (index?.container === 'map') return { kind: 'sharedRef' };
-      if (index?.implTypes) {
-        const [self, indexType] = index.implTypes;
-        c.require(self, { trait: c.program.traitDef('IndexMut'), args: [indexType] }, place.span);
-      }
-      return throughDerefs(c, place.operand, index?.derefs ?? []);
+      return indexRoot(c, place);
     }
     case 'unary': {
       return place.op === '*' ? derefRoot(c, place.operand) : { kind: 'temporary' };
@@ -151,6 +145,17 @@ function placeRoot(c: Checker, place: Expr): PlaceRoot {
       return { kind: 'temporary' };
     }
   }
+}
+
+function indexRoot(c: Checker, place: Extract<Expr, { kind: 'index' }>): PlaceRoot {
+  const index = c.annotations.indexes.get(place);
+  if (index?.container === 'map') return { kind: 'sharedRef' };
+  if (index?.implTypes) {
+    const check = (): void => requireMutableIndex(c, place);
+    if (unknownOperand(index.implTypes[1])) c.deferredChecks.push(check);
+    else check();
+  }
+  return throughDerefs(c, place.operand, index?.derefs ?? []);
 }
 
 /** The root of `*operand`: what a raw pointer points to, or what the reference or owner derefs to. */
@@ -198,7 +203,6 @@ function takeUnionWrite(c: Checker): boolean {
   return writing;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.
 export function checkField(c: Checker, expr: Extract<Expr, { kind: 'field' }>): Type {
   const writing = takeUnionWrite(c);
   const operandType = fieldOperandType(c, expr, writing);
@@ -207,28 +211,11 @@ export function checkField(c: Checker, expr: Extract<Expr, { kind: 'field' }>): 
     if (t.kind === 'var')
       compileError(expr.span, `型が決まらないので、フィールド ${expr.name} を読めません（変数の型を書いてください）。`);
     if (t.kind === 'tuple' && /^\d+$/.test(expr.name)) {
-      const index = Number(expr.name);
-      if (index >= t.elems.length) compileError(expr.nameSpan, `タプルに ${index} 番目の要素はありません。`);
-      c.annotations.fields.set(expr, { derefs: step.derefs, index, range: false });
-      return t.elems[index];
+      return tupleField(c, expr, t, step);
     }
     if (t.kind === 'adt' && t.def.kind === 'struct') {
-      const variant = t.def.variants[0];
-      const index = variant?.fields.findIndex((field) => field.name === expr.name) ?? -1;
-      if (index < 0) continue;
-      const field = variant.fields[index];
-      checkFieldVisible(c, t.def, field, expr.nameSpan);
-      // Only the union field a raw borrow names is not read; one it projects further (`&raw const u.a.0`) is.
-      if (t.def.isUnion && !writing && c.body.rawBorrowing !== expr)
-        c.requireUnsafe(expr.span, '共用体のフィールドを読むこと');
-      const subst = new Map(t.def.params.map((param, i) => [param, t.args[i]]));
-      c.annotations.fields.set(expr, {
-        derefs: step.derefs,
-        index,
-        range: RANGE_TYPES.has(t.def.builtin as string),
-        union: t.def.isUnion ? t : undefined,
-      });
-      return substitute(field.type, subst);
+      const field = structField(c, expr, t, step, writing);
+      if (field) return field;
     }
   }
   const t = typeToString(resolve(operandType));
@@ -237,6 +224,43 @@ export function checkField(c: Checker, expr: Extract<Expr, { kind: 'field' }>): 
     compileError(expr.nameSpan, `${expr.name} はメソッドなので、${expr.name}() と書いてください。`);
   }
   return compileError(expr.nameSpan, `${t} にフィールド ${expr.name} がありません。`);
+}
+
+function tupleField(
+  c: Checker,
+  expr: Extract<Expr, { kind: 'field' }>,
+  t: Extract<Type, { kind: 'tuple' }>,
+  step: DerefStep
+): Type {
+  const index = Number(expr.name);
+  if (index >= t.elems.length) compileError(expr.nameSpan, `タプルに ${index} 番目の要素はありません。`);
+  c.annotations.fields.set(expr, { derefs: step.derefs, index, range: false });
+  return t.elems[index];
+}
+
+function structField(
+  c: Checker,
+  expr: Extract<Expr, { kind: 'field' }>,
+  t: Extract<Type, { kind: 'adt' }>,
+  step: DerefStep,
+  writing: boolean
+): Type | undefined {
+  const variant = t.def.variants[0];
+  const index = variant?.fields.findIndex((field) => field.name === expr.name) ?? -1;
+  if (index < 0) return undefined;
+  const field = variant.fields[index];
+  checkFieldVisible(c, t.def, field, expr.nameSpan);
+  // Only the union field a raw borrow names is not read; one it projects further (`&raw const u.a.0`) is.
+  if (t.def.isUnion && !writing && c.body.rawBorrowing !== expr)
+    c.requireUnsafe(expr.span, '共用体のフィールドを読むこと');
+  const subst = new Map(t.def.params.map((param, i) => [param, t.args[i]]));
+  c.annotations.fields.set(expr, {
+    derefs: step.derefs,
+    index,
+    range: RANGE_TYPES.has(t.def.builtin as string),
+    union: t.def.isUnion ? t : undefined,
+  });
+  return substitute(field.type, subst);
 }
 
 /** The type of a field's operand; a write to a field of a union's field (`u.p.x = 3`) writes into it, unread. */
@@ -255,35 +279,98 @@ export function checkFieldVisible(c: Checker, def: AdtDef, field: FieldDef, span
   }
 }
 
+function requireMutableIndex(c: Checker, place: Extract<Expr, { kind: 'index' }>): void {
+  const index = c.annotations.indexes.get(place);
+  if (index?.container === 'map') compileError(place.span, 'マップの [ ] で得た参照の先は書き換えられません。');
+  if (!index?.implTypes) return;
+  const [self, indexType] = index.implTypes;
+  c.require(self, { trait: c.program.traitDef('IndexMut'), args: [indexType] }, place.span);
+}
+
 export function checkIndex(c: Checker, expr: Extract<Expr, { kind: 'index' }>): Type {
   const operandType = c.settled(c.expr(expr.operand, undefined));
-  let previous: Type | undefined;
-  for (const step of autoderefSteps(c.program, operandType)) {
-    const t = normalize(shallow(step.type));
-    const overloaded =
-      previous?.kind === 'adt' && (previous.def.builtin === 'Vec' || previous.def.builtin === 'String');
-    previous = t;
-    if (t.kind === 'var')
-      compileError(expr.span, '型が決まらないので、[ ] で要素を取り出せません（変数の型を書いてください）。');
-    if (t.kind === 'adt' && (t.def.builtin === 'HashMap' || t.def.builtin === 'BTreeMap')) {
-      return indexMap(c, expr, t, step);
-    }
-    const isDeque = t.kind === 'adt' && t.def.builtin === 'VecDeque';
-    if (t.kind === 'slice' || t.kind === 'array' || t.kind === 'str' || isDeque) {
-      return indexSequence(c, expr, t, step, overloaded);
-    }
-    const user = userIndex(c, expr, t, step);
-    if (user) return user;
+  const steps = autoderefSteps(c.program, operandType);
+  const written = steps.filter(({ type }) => hasWrittenIndex(c, type, freshVar()));
+  const index = c.expr(expr.index, written.length > 0 ? undefined : builtinIndexHint(steps));
+
+  if (written.length > 0 && unknownOperand(index)) {
+    const result = freshVar();
+    recordIndexImpl(c, expr, written[0], [written[0].type, index]);
+    c.deferredChecks.push(() => c.unifyOrError(expr.span, result, selectIndex(c, expr, index, steps, written)));
+    return result;
   }
-  return compileError(expr.span, `${typeToString(resolve(operandType))} は [ ] で要素を取り出せません。`);
+  return selectIndex(c, expr, index, steps, written);
 }
 
 type DerefStep = ReturnType<typeof autoderefSteps>[number];
 
-/** `x[i]` on a type with an `Index` impl of the program, or a type parameter bounded by `Index`. */
-function userIndex(c: Checker, expr: Extract<Expr, { kind: 'index' }>, t: Type, step: DerefStep): Type | undefined {
-  if (t.kind !== 'param' && !(t.kind === 'adt' && !t.def.builtin)) return undefined;
-  return resolveIndexImpl(c, expr, t, step, c.expr(expr.index, undefined));
+function selectIndex(
+  c: Checker,
+  expr: Extract<Expr, { kind: 'index' }>,
+  index: Type,
+  steps: DerefStep[],
+  written: DerefStep[]
+): Type {
+  for (const [i, step] of steps.entries()) {
+    const t = normalize(shallow(step.type));
+    if (t.kind === 'var')
+      compileError(expr.span, '型が決まらないので、[ ] で要素を取り出せません（変数の型を書いてください）。');
+    if (isMap(t)) return indexMap(c, expr, t, step, index);
+    const output = selectedIndexImpl(c, expr, step, index, written);
+    if (output) return output;
+    if (isSequence(t) && !hasSliceIndex(c, t, written, index))
+      return indexSequence(c, expr, t, step, indexesThroughDeref(steps[i - 1]?.type), index);
+  }
+  return compileError(expr.span, `${typeToString(resolve(steps[0].type))} は [ ] で要素を取り出せません。`);
+}
+
+function selectedIndexImpl(
+  c: Checker,
+  expr: Extract<Expr, { kind: 'index' }>,
+  step: DerefStep,
+  index: Type,
+  written: DerefStep[]
+): Type | undefined {
+  const t = normalize(shallow(step.type));
+  if (t.kind !== 'param' && !(written.includes(step) && hasWrittenIndex(c, t, index))) return undefined;
+  return resolveIndexImpl(c, expr, t, step, index);
+}
+
+function indexesThroughDeref(previous: Type | undefined): boolean {
+  return previous?.kind === 'adt' && (previous.def.builtin === 'Vec' || previous.def.builtin === 'String');
+}
+
+function hasSliceIndex(c: Checker, t: Type, written: DerefStep[], index: Type): boolean {
+  return (
+    t.kind === 'array' && written.some((step) => step.type.kind === 'slice' && hasWrittenIndex(c, step.type, index))
+  );
+}
+
+function isMap(t: Type): t is Extract<Type, { kind: 'adt' }> {
+  return t.kind === 'adt' && (t.def.builtin === 'HashMap' || t.def.builtin === 'BTreeMap');
+}
+
+function builtinIndexHint(steps: DerefStep[]): Type | undefined {
+  for (const { type } of steps) {
+    const t = normalize(shallow(type));
+    if (isMap(t)) return ref(t.args[0]);
+    if (isSequence(t)) return USIZE;
+    if (t.kind === 'param') return undefined;
+  }
+  return undefined;
+}
+
+function isSequence(t: Type): boolean {
+  return (
+    t.kind === 'slice' || t.kind === 'array' || t.kind === 'str' || (t.kind === 'adt' && t.def.builtin === 'VecDeque')
+  );
+}
+
+function hasWrittenIndex(c: Checker, self: Type, index: Type): boolean {
+  const snapshot = c.unifier.snapshot();
+  const answer = c.solver.implAnswer(c.program.traitDef('Index'), self, [index]);
+  c.unifier.rollback(snapshot);
+  return answer !== 'no';
 }
 
 function resolveIndexImpl(
@@ -327,9 +414,9 @@ function indexMap(
   c: Checker,
   expr: Extract<Expr, { kind: 'index' }>,
   map: Type & { kind: 'adt' },
-  step: DerefStep
+  step: DerefStep,
+  indexType: Type
 ): Type {
-  const indexType = c.expr(expr.index, ref(map.args[0]));
   if (!unknownOperand(indexType)) return selectMapIndex(c, expr, map, step, indexType);
   const result = freshVar();
   recordIndexImpl(c, expr, step, [map, indexType]);
@@ -369,17 +456,16 @@ function selectMapIndex(
   return valueType;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.
 function indexSequence(
   c: Checker,
   expr: Extract<Expr, { kind: 'index' }>,
   t: Type,
   step: DerefStep,
-  overloaded: boolean
+  overloaded: boolean,
+  indexType: Type
 ): Type {
   const isStr = t.kind === 'str';
-  const isDeque = t.kind === 'adt' && t.def.builtin === 'VecDeque';
-  const indexType = c.expr(expr.index, USIZE);
+  const isDeque = t.kind === 'adt';
   const it = normalize(shallow(indexType));
   if (it.kind === 'adt' && RANGE_TYPES.has(it.def.builtin as string)) {
     if (it.args[0]) c.unifyOrError(expr.index.span, USIZE, it.args[0]);
@@ -410,6 +496,5 @@ function indexSequence(
     derefs: step.derefs,
     overloaded: overloaded || isDeque,
   });
-  if (isDeque) return (t as { args: Type[] }).args[0];
-  return (t as { elem: Type }).elem;
+  return t.kind === 'adt' ? t.args[0] : (t as { elem: Type }).elem;
 }

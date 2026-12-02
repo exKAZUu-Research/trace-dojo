@@ -385,7 +385,7 @@ export class TraitSolver {
     return 'no';
   }
 
-  private implAnswer(trait: TraitDef, type: Type, args: Type[], item?: Type): Answer {
+  implAnswer(trait: TraitDef, type: Type, args: Type[], item?: Type): Answer {
     if (
       this.implGoals.length >= MAX_TRAIT_DEPTH ||
       this.implGoals.some((goal) => matchesImplGoal(goal, trait, type, args))
