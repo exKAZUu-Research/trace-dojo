@@ -320,6 +320,17 @@ test.each([
 });
 
 test.each([
+  ['enum F : short;\nenum F : int { B };', '列挙 F の基になる型が、前の宣言と違います。'],
+  ['enum F : short;\nenum F { B };', '列挙 F の基になる型が、前の宣言と違います。'],
+  ['enum class F { B };\nenum F;', '列挙 F は、前の宣言と enum class かどうかが違います。'],
+])('an enumeration redeclared differently is rejected: %s', (declarations, message) => {
+  expect(executeProgram('cpp', `${declarations}\nenum F e;\nint main() {}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message }],
+  });
+});
+
+test.each([
   'if constexpr (requires { requires std::swappable<T>; }) return 1; return 0;',
   'if constexpr (requires { std::swappable<T>; }) return 1; return 0;',
   'return Swappable<T>;',

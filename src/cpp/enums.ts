@@ -18,26 +18,13 @@ export function enumSpecifierType(compiler: CompilerBase, node: Syntax): Type {
     if (isScoped) return compiler.error(node.row, 'enum class には名前を書いてください。');
   }
   const name = nameNode?.text;
+  const fixedType = fixedUnderlyingType(compiler, baseNode, isScoped);
   const existing = name === undefined ? undefined : compiler.findDeclaredHere(name);
-  if (existing) {
-    if (existing.kind !== 'type' || existing.type.kind !== 'int' || !existing.type.enumeration)
-      return compiler.error(node.row, `${name} はすでに別のものとして宣言されています。`);
-    const info = existing.type.enumeration;
-    if (body && info.isDefined) return compiler.error(node.row, `列挙 ${name} はすでに定義されています。`);
-    if (!body) return existing.type;
-    defineEnumerators(compiler, info, body);
-    return existing.type;
-  }
-  let underlying: IntName = 'int';
-  if (baseNode) {
-    const base = compiler.resolveTypeSpecifier(baseNode);
-    if (!isInteger(base) || base.enumeration)
-      return compiler.error(baseNode.row, `列挙の基になる型 ${baseNode.text} は整数型でなければなりません。`);
-    underlying = base.name;
-  }
-  if (!body && !isScoped && !baseNode)
-    return compiler.error(node.row, `列挙 ${name} を使う前に、列挙子を定義してください。`);
-  const info = new EnumInfo(name ?? '(名前のない列挙)', isScoped, underlying, isScoped || baseNode !== undefined);
+  if (existing) return redeclaredEnumeration(compiler, node, existing, isScoped, fixedType);
+  const hasFixedType = fixedType !== undefined;
+  const underlying = fixedType ?? 'int';
+  if (!body && !hasFixedType) return compiler.error(node.row, `列挙 ${name} を使う前に、列挙子を定義してください。`);
+  const info = new EnumInfo(name ?? '(名前のない列挙)', isScoped, underlying, hasFixedType);
   const type: Extract<Type, { kind: 'int' }> = { kind: 'int', name: underlying, enumeration: info };
   if (name !== undefined) compiler.declareHere(name, { kind: 'type', type }, node.row);
   if (!body) return type;
@@ -45,6 +32,44 @@ export function enumSpecifierType(compiler: CompilerBase, node: Syntax): Type {
   // The enumerators decide the underlying type of an enumeration without a fixed one.
   type.name = info.underlying;
   return type;
+}
+
+/** The underlying type a declaration fixes (`enum E : short`, or `int` for a scoped one), if any. */
+function fixedUnderlyingType(
+  compiler: CompilerBase,
+  baseNode: Syntax | undefined,
+  isScoped: boolean
+): IntName | undefined {
+  if (!baseNode) return isScoped ? 'int' : undefined;
+  const base = compiler.resolveTypeSpecifier(baseNode);
+  if (!isInteger(base) || base.enumeration)
+    return compiler.error(baseNode.row, `列挙の基になる型 ${baseNode.text} は整数型でなければなりません。`);
+  return base.name;
+}
+
+function redeclaredEnumeration(
+  compiler: CompilerBase,
+  node: Syntax,
+  existing: Entity,
+  isScoped: boolean,
+  fixedType: IntName | undefined
+): Type {
+  const name = fieldOf(node, 'name')?.text;
+  if (existing.kind !== 'type' || existing.type.kind !== 'int' || !existing.type.enumeration)
+    return compiler.error(node.row, `${name} はすでに別のものとして宣言されています。`);
+  const info = existing.type.enumeration;
+  const body = fieldOf(node, 'body');
+  // `enum E x;` names a declared enumeration of either kind without redeclaring it.
+  const isReference = !body && fixedType === undefined && node.field === 'type';
+  if (!isReference) {
+    if (isScoped !== info.isScoped)
+      return compiler.error(node.row, `列挙 ${name} は、前の宣言と enum class かどうかが違います。`);
+    if (fixedType !== (info.hasFixedType ? info.underlying : undefined))
+      return compiler.error(node.row, `列挙 ${name} の基になる型が、前の宣言と違います。`);
+  }
+  if (body && info.isDefined) return compiler.error(node.row, `列挙 ${name} はすでに定義されています。`);
+  if (body) defineEnumerators(compiler, info, body);
+  return existing.type;
 }
 
 function defineEnumerators(compiler: CompilerBase, info: EnumInfo, body: Syntax): void {
