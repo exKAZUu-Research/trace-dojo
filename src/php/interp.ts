@@ -1358,6 +1358,9 @@ function operate(op: string, left: Value, right: Value, pending?: PhpThrow): Val
 // code-gauge-allow functionNcss -- Keeps conversion, warning and allocation order visible for each PHP cast.
 export function cast(type: string, value: Value): Value {
   switch (type) {
+    case 'void': {
+      return null;
+    }
     case 'int': {
       return toInt(value);
     }

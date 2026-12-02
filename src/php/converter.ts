@@ -908,7 +908,7 @@ export class Converter extends DeclarationConverter {
 
   private discard(value: Expr, row: number): Expr {
     if (value.k === 'var' && value.name !== 'this') return { k: 'lit', v: null, row };
-    return { k: 'cast', type: 'bool', e: value, row };
+    return { k: 'cast', type: 'void', e: value, row };
   }
 
   private opcodeOperand(node: Node): Expr {
