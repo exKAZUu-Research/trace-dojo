@@ -1,4 +1,5 @@
 import { epochDays, SECONDS_PER_DAY } from './dateCalendar';
+import { zoneData } from './dateZoneData';
 import { UnsupportedFeatureError } from './unsupported';
 
 /**
@@ -77,6 +78,8 @@ function idOffset(id: string, seconds: number): number {
 export function zoneInfo(zone: Zone, seconds: number): ZoneInfo {
   if (zone.type === 1) return { offset: zone.offset, dst: false };
   if (zone.type === 2) return { offset: zone.offset + (zone.dst ? 3600 : 0), dst: zone.dst };
+  const data = zoneData(zone.id, seconds);
+  if (data) return { offset: data.offset, dst: data.dst };
   const offset = idOffset(zone.id, seconds);
   const year = new Date(Math.max(-MAX_INSTANT, Math.min(MAX_INSTANT, seconds)) * 1000).getUTCFullYear();
   const standard = Math.min(
@@ -90,14 +93,32 @@ export function zoneInfo(zone: Zone, seconds: number): ZoneInfo {
  * The instant of a wall-clock time (seconds since the epoch read as UTC) in a zone. A time a DST gap skips moves
  * forward by the gap. For repeated times timelib probes the offset at the wall time interpreted as UTC.
  */
-export function localToInstant(zone: Zone, local: number): number {
+export function localToInstant(zone: Zone, local: number, sourceDst?: boolean): number {
   if (zone.type !== 3) return local - zoneInfo(zone, local).offset;
-  const candidate = local - idOffset(zone.id, local);
-  if (candidate + idOffset(zone.id, candidate) === local) return candidate;
-  const before = idOffset(zone.id, local - SECONDS_PER_DAY);
-  const after = idOffset(zone.id, local + SECONDS_PER_DAY);
+  const updated = sourceDst === undefined ? undefined : updatedAmbiguousInstant(zone.id, local, sourceDst);
+  if (updated !== undefined) return updated;
+  const offsetAt = (seconds: number): number => zoneInfo(zone, seconds).offset;
+  const candidate = local - offsetAt(local);
+  if (candidate + offsetAt(candidate) === local) return candidate;
+  const before = offsetAt(local - SECONDS_PER_DAY);
+  const after = offsetAt(local + SECONDS_PER_DAY);
   const laterCandidate = local - after;
-  return laterCandidate + idOffset(zone.id, laterCandidate) === local ? laterCandidate : local - before;
+  return laterCandidate + offsetAt(laterCandidate) === local ? laterCandidate : local - before;
+}
+
+function updatedAmbiguousInstant(id: string, local: number, sourceDst: boolean): number | undefined {
+  const current = zoneData(id, local);
+  const after = current && zoneData(id, local - current.offset);
+  if (!current || !after || current.offset !== after.offset) return undefined;
+  if (current.offset >= 0 && sourceDst && !current.dst) {
+    const earlier = zoneData(id, local - current.offset - 7200);
+    if (earlier && earlier.offset !== after.offset && local - earlier.offset < after.transition)
+      return local - earlier.offset;
+  } else if (current.offset <= 0 && current.dst && !sourceDst) {
+    const later = zoneData(id, local - current.offset + 7200);
+    if (later && later.offset !== after.offset && local - later.offset >= later.transition) return local - later.offset;
+  }
+  return undefined;
 }
 
 export function formatOffset(offset: number, colon: boolean): string {
@@ -114,39 +135,12 @@ export function zoneName(zone: Zone): string {
   return zone.type === 2 ? zone.abbr : zone.id;
 }
 
-/** Locales whose short zone names, between them, give the abbreviations tzdata uses for common zones. */
-const ABBREVIATION_LOCALES = ['en-US', 'en-GB', 'en-AU', 'en-IN', 'ja-JP'];
-const abbreviationFormatters = new Map<string, Intl.DateTimeFormat>();
-
 /** The abbreviation the `T` format shows, such as JST or CEST. */
 export function zoneAbbreviation(zone: Zone, seconds: number): string {
   if (zone.type === 1) return `GMT${formatOffset(zone.offset, false)}`;
   if (zone.type === 2) return zone.abbr.toUpperCase();
   if (zone.id.toUpperCase() === 'UTC') return 'UTC';
-  const found = abbreviationAt(zone.id, seconds);
+  const found = zoneData(zone.id, seconds)?.abbreviation;
   if (found) return found;
-  // CLDR names a zone's abbreviation only from 1970 on; an earlier time with the same offset shares it.
-  const offset = idOffset(zone.id, seconds);
-  for (const reference of [946_684_800, 962_409_600]) {
-    if (idOffset(zone.id, reference) !== offset) continue;
-    const name = abbreviationAt(zone.id, reference);
-    if (name) return name;
-  }
   throw new UnsupportedFeatureError(`タイムゾーン ${zone.id} の略称`);
-}
-
-function abbreviationAt(id: string, seconds: number): string | undefined {
-  const instant = Math.max(-MAX_INSTANT, Math.min(MAX_INSTANT, seconds)) * 1000;
-  for (const locale of ABBREVIATION_LOCALES) {
-    const key = `${locale} ${id.toLowerCase()}`;
-    let formatter = abbreviationFormatters.get(key);
-    if (!formatter) {
-      formatter = new Intl.DateTimeFormat(locale, { timeZone: id, timeZoneName: 'short' });
-      abbreviationFormatters.set(key, formatter);
-    }
-    const name = formatter.formatToParts(instant).find((part) => part.type === 'timeZoneName')?.value ?? '';
-    if (/^[A-Z]{3,5}$/.test(name) && name !== 'GMT') return name;
-    if ((name === 'GMT' || name === 'GMT+0') && idOffset(id, seconds) === 0) return 'GMT';
-  }
-  return undefined;
 }

@@ -17,6 +17,8 @@ import {
   SPECIAL_WEEKDAY,
 } from './dateParse';
 import { localToInstant, type Zone, zoneInfo } from './dateZone';
+import { zoneData } from './dateZoneData';
+import { UnsupportedFeatureError } from './unsupported';
 
 /** A point in time with the zone it is shown in: the state of a DateTime object. */
 export interface Moment {
@@ -38,7 +40,12 @@ export function localTime(moment: Moment): LocalTime {
 }
 
 /** Transcribes timelib_update_ts: applies the relative part to the fields and finds the instant in the zone. */
-export function updateMoment(fields: CivilFields, relative: Relative, haveRelative: boolean, zone: Zone): Moment {
+export function updateMoment(
+  fields: CivilFields & Partial<Pick<LocalTime, 'dst'>>,
+  relative: Relative,
+  haveRelative: boolean,
+  zone: Zone
+): Moment {
   const t: CivilFields = {
     y: fields.y,
     m: fields.m,
@@ -53,7 +60,7 @@ export function updateMoment(fields: CivilFields, relative: Relative, haveRelati
   adjustRelative(t, rel, haveRelative);
   if (rel.special?.type === SPECIAL_WEEKDAY) adjustSpecialWeekday(t, rel.special.amount);
   normalizeFields(t);
-  return { sse: localToInstant(zone, fieldsToSeconds(t)), us: t.us, zone };
+  return { sse: localToInstant(zone, fieldsToSeconds(t), fields.dst), us: t.us, zone };
 }
 
 function adjustSpecialEarly(t: CivilFields, rel: Relative): void {
@@ -220,8 +227,9 @@ export interface DiffResult extends IntervalFields {
   days: number;
 }
 
-/** Transcribes timelib_diff, leaving out its corrections for daylight saving changes between the two times. */
+/** Transcribes timelib_diff and its correction for changes in a named time zone. */
 // code-gauge-allow functionNcss -- Transcribes timelib_diff and its timelib_do_rel_normalize in order.
+// code-gauge-allow functionCognitiveComplexity -- Keeps timelib's ordered calendar normalization together.
 export function diffMoments(first: Moment, second: Moment): DiffResult {
   let invert = false;
   let [one, two] = [first, second];
@@ -235,6 +243,14 @@ export function diffMoments(first: Moment, second: Moment): DiffResult {
   }
   const rt = { y: b.y - a.y, m: b.m - a.m, d: b.d - a.d, h: b.h - a.h, i: b.i - a.i, s: b.s - a.s, us: b.us - a.us };
   if (!sameId) rt.s -= b.offset - a.offset;
+  const dstCorrection = b.offset - a.offset;
+  if (sameId && two.sse < one.sse) {
+    const flipped = Math.abs(rt.i * 60 + rt.s - dstCorrection);
+    rt.h = Math.trunc(flipped / 3600);
+    rt.i = Math.trunc((flipped % 3600) / 60);
+    rt.s = flipped % 60;
+    invert = !invert;
+  }
   const days = diffDays(one, two, a, b);
   const base = invert ? a : b;
   [rt.us, rt.s] = rangeLimit(0, 1_000_000, 1_000_000, rt.us, rt.s);
@@ -255,7 +271,46 @@ export function diffMoments(first: Moment, second: Moment): DiffResult {
     }
   }
   [rt.m, rt.y] = rangeLimit(0, 12, 12, rt.m, rt.y);
+  if (sameId && one.zone.type === 3) correctZoneDiff(rt, { id: one.zone.id, one, two, a, b, dstCorrection });
   return { ...rt, invert, days };
+}
+
+// code-gauge-allow functionCognitiveComplexity -- Mirrors timelib's distinct daylight-saving transition cases.
+function correctZoneDiff(
+  result: Pick<IntervalFields, 'd' | 'h' | 'i'>,
+  {
+    id,
+    one,
+    two,
+    a,
+    b,
+    dstCorrection,
+  }: { id: string; one: Moment; two: Moment; a: LocalTime; b: LocalTime; dstCorrection: number }
+): void {
+  const elapsed = two.sse - one.sse;
+  let adjust = a.dst && !b.dst && elapsed + dstCorrection < 86_400;
+  if (!a.dst && b.dst) {
+    const transition = zoneData(id, two.sse);
+    if (!transition) throw new UnsupportedFeatureError('この範囲のタイムゾーンの切り替えを含む日時の差');
+    const at = transition.transition;
+    adjust =
+      !(one.sse + 86_400 > at && one.sse + 86_400 <= at + dstCorrection) &&
+      two.sse >= at &&
+      (elapsed + dstCorrection) % 86_400 > two.sse - at;
+  } else if (a.dst === b.dst && elapsed >= 86_400) {
+    const transition = zoneData(id, two.sse - b.offset);
+    if (transition) {
+      const correction = a.offset - transition.offset;
+      if (two.sse >= transition.transition - correction && two.sse < transition.transition) {
+        result.d--;
+        result.h = 24;
+      }
+    }
+  }
+  if (adjust) {
+    result.h -= Math.trunc(dstCorrection / 3600);
+    result.i -= Math.trunc((dstCorrection % 3600) / 60);
+  }
 }
 
 function compareFields(a: CivilFields, b: CivilFields): number {

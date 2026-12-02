@@ -49,6 +49,23 @@ describe.each(browserEngines)('%s', (engine) => {
     60_000
   );
 
+  test('PHP resolves named time-zone transitions in a browser', async () => {
+    const source = `<?php
+$zone = new DateTimeZone('Europe/London');
+$date = new DateTime('2024-10-27 00:30', $zone);
+$date->modify('+1 hour');
+echo $date->format('H:i T U'), "\\n";`;
+    const execution = await page.evaluate(async (source) => {
+      const runner = globalThis.createRunner();
+      try {
+        return await runner.executeProgram('php', source);
+      } finally {
+        runner.terminate();
+      }
+    }, source);
+    expect(execution).toMatchObject({ kind: 'executed', stdout: '01:30 BST 1729989000\n' });
+  }, 60_000);
+
   test('Dart standard output decodes a large UTF-8 chunk after a split character', async () => {
     const program = `import 'dart:convert';
 import 'dart:io';
