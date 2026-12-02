@@ -64,6 +64,13 @@ Task run() {
     default:
       break;
   }
+  switch (long c{co_await Ready{6}}) {
+    case 6:
+      std::printf("six %ld\n", c);
+      break;
+    default:
+      break;
+  }
   co_return;
 }
 

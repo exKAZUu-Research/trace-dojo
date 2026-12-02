@@ -448,13 +448,9 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       return this.inScopeWith(mode, () => {
         const declared = value.type === 'declaration' ? declaredName(value) : undefined;
         const name = declared ?? this.hiddenName('condition');
-        const initializer = declared ? (fieldOf(value, 'value') as Syntax) : value;
-        // A condition's declaration has no init_declarator, so it is respelled as a statement: `int a = <value>;`.
-        const head = declared ? value.text.slice(0, initializer.start - value.start) : `auto ${name} = `;
-        const declaration = this.hiddenStatement(`${head}${HIDDEN_PREFIX}value;`, { value: initializer }, value.row);
         const reference = this.hiddenExpressionSyntax(name, {}, value.row);
         return sequence([
-          mode.statement(declaration),
+          mode.statement(this.conditionDeclaration(value, declared ? undefined : name)),
           this.resumableSwitch(replaceChild(node, clause, replaceChild(clause, value, reference))),
         ]);
       });
@@ -475,6 +471,23 @@ export abstract class CoroutineCompiler extends StatementCompiler {
             return;
           }
       )
+    );
+  }
+
+  /**
+   * A switch condition as a declaration statement, since a condition's declaration has no init_declarator:
+   * `int a = <value>;`, braced `int a{<element>, ...};`, or, for an expression, `auto <hidden> = <value>;`.
+   */
+  private conditionDeclaration(value: Syntax, hiddenName: string | undefined): Syntax {
+    const initializer = hiddenName ? value : (fieldOf(value, 'value') as Syntax);
+    const head = hiddenName ? `auto ${hiddenName} = ` : value.text.slice(0, initializer.start - value.start);
+    const isBraced = initializer.type === 'initializer_list';
+    const elements = isBraced ? initializer.children : [initializer];
+    const holes = elements.map((_, index) => `${HIDDEN_PREFIX}value${index}`).join(', ');
+    return this.hiddenStatement(
+      `${head}${isBraced ? `{${holes}}` : holes};`,
+      Object.fromEntries(elements.map((element, index) => [`value${index}`, element])),
+      value.row
     );
   }
 
