@@ -11,6 +11,7 @@ import { BorrowChecker } from './borrowck';
 import { wrapSelf } from './checkerCalls';
 import { settleClosures } from './checkerClosures';
 import { exprInner } from './checkerExpr';
+import type { LoopContext } from './checkerLoopScope';
 import { settleBinaries } from './checkerOperators';
 import { hasOpaque, OpaqueObligations, opaqueResultsFirst } from './checkerOrder';
 import { checkLetInitializer, checkParamPatterns, checkPattern } from './checkerPatterns';
@@ -80,17 +81,6 @@ export interface Obligation {
   type: Type;
   ref: TraitRef;
   span: Span;
-}
-
-export interface LoopContext {
-  label: string | undefined;
-  /** A labeled block, which only a labeled `break` leaves. */
-  isBlock?: boolean;
-  /** The type `break` values give a `loop`, or undefined for `while` and `for`, whose breaks carry no value. */
-  breakType: Type | undefined;
-  breakValues?: [Expr, Type][];
-  broke?: boolean;
-  context: FnContext;
 }
 
 export interface BodyContext {

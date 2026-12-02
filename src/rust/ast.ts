@@ -371,7 +371,9 @@ export type Expr = ExprBase &
     | { kind: 'macro'; macro: MacroCall }
   );
 
-export type Condition = { kind: 'expr'; expr: Expr } | { kind: 'let'; pattern: Pattern; value: Expr; span: Span };
+export type Condition = ({ kind: 'expr'; expr: Expr } | { kind: 'let'; pattern: Pattern; value: Expr; span: Span }) & {
+  inWhileCondition?: boolean;
+};
 
 export interface MatchArm {
   pattern: Pattern;
