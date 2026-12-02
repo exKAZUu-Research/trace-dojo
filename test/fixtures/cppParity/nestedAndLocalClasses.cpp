@@ -32,6 +32,14 @@ struct Outer {
   struct Inner { Mode m = Mode::B; int twice(int x) const { return x * 2; } };
   Inner in;
 };
+struct Outside {
+  struct User {
+    struct Shared* shared = nullptr;
+  };
+};
+struct Shared {
+  int v = 3;
+};
 struct Chain {
   struct Link {
     int v;
@@ -47,7 +55,10 @@ int main() {
   Chain chain;
   chain.push(4);
   Chain::Holder holder{chain.head};
-  std::cout << holder.first->v << "\n";
+  Shared shared;
+  Outside::User user;
+  user.shared = &shared;
+  std::cout << holder.first->v << " " << user.shared->v << "\n";
   List l;
   l.push(1); l.push(2); l.push(3);
   for (List::Iterator it = l.begin(); !it.done(); it.next()) std::cout << *it;

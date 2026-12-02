@@ -1040,7 +1040,8 @@ export class Compiler extends CoroutineCompiler {
       declarators.length === 0 &&
       (type?.type === 'class_specifier' || type?.type === 'struct_specifier' || type?.type === 'union_specifier')
     ) {
-      this.isClassMemberDeclaration = true;
+      // Only a declaration of the class alone sets it; a class body compiles its own members with it unset.
+      this.isClassMemberDeclaration = !fieldOf(type, 'body');
       let declared: Type;
       try {
         declared = this.resolveTypeSpecifier(type);
