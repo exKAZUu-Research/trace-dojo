@@ -673,6 +673,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
    */
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
   protected compileLocalFunction(scope: Scope, context: FunctionContext, decl: FunctionDecl): Exec {
+    this.checkJvmStaticPlacement(scope, decl.modifiers.annotations, undefined);
     this.validateAnnotations(scope, decl.modifiers, annotationSite(['FUNCTION'], decl.receiver ? ['receiver'] : []));
     this.rejectLocalModifiers(decl.modifiers.keywords, decl.row, 'ローカル関数');
     // kotlinc does not inline functions declared in function bodies, though it does their classes' members.

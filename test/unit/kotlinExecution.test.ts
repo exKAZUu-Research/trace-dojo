@@ -7590,6 +7590,52 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
 });
 
+test('applies JVM annotation rules to their resolved declarations', () => {
+  const valid = `import kotlin.jvm.JvmInline as Inline
+annotation class JvmStatic
+annotation class JvmInline
+@JvmStatic fun greet() = "ok"
+@JvmInline class Ordinary
+@Inline value class Index(val value: Int)
+fun main() { println(greet()); println(Index(42)) }`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: 'ok\nIndex(value=42)\n' });
+  for (const invalid of [
+    'import kotlin.jvm.JvmStatic as Static\n@Static fun greet() = "ok"\nfun main() {}',
+    'annotation class JvmInline\n@JvmInline value class Index(val value: Int)\nfun main() {}',
+    'import kotlin.jvm.JvmInline as Inline\n@Inline class Ordinary\nfun main() {}',
+  ]) {
+    expect(executeProgram('kotlin', invalid)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('resolves annotation metadata and its enum entries including imported aliases', () => {
+  const valid = `import kotlin.annotation.Target as Targets
+import kotlin.annotation.AnnotationTarget.FUNCTION as F
+import kotlin.annotation.Repeatable as Repeated
+import kotlin.RequiresOptIn.Level.WARNING as W
+@Targets(F)
+@Repeated
+annotation class Mark(val n: Int)
+@RequiresOptIn(level = W) annotation class Warning
+@Warning fun value() = 42
+@Mark(1) @Mark(2) fun main() { println(value()) }`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  const custom = `annotation class Repeatable
+annotation class RequiresOptIn
+@Repeatable annotation class Mark(val n: Int)
+@RequiresOptIn annotation class Ordinary
+@Ordinary fun value() = 42
+@Mark(1) fun main() { println(value()) }`;
+  expect(executeProgram('kotlin', custom)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  expect(executeProgram('kotlin', custom.replace('@Mark(1) fun main', '@Mark(1) @Mark(2) fun main'))).toMatchObject({
+    kind: 'compileError',
+  });
+  const deprecated = `import kotlin.DeprecationLevel.ERROR as E
+@Deprecated("Use a replacement", level = E) fun obsolete() = 1
+fun main() { println(obsolete()) }`;
+  expect(executeProgram('kotlin', deprecated)).toMatchObject({ kind: 'compileError' });
+});
+
 test('infers comparator callback types from later arguments of overloaded calls', () => {
   const source = `fun main() {
     println(sortedSetOf(compareByDescending { it.length }, "aa", "b", "ccc"))

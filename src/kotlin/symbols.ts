@@ -1,5 +1,6 @@
-import type { VISIBILITY_KEYWORDS } from './ast';
-import type { FunctionContext, ReceiverSymbol } from './compilerBase';
+import type { Annotation, VISIBILITY_KEYWORDS } from './ast';
+import type { FunctionContext, ReceiverSymbol, Scope } from './compilerBase';
+import type { FileContext } from './compilerCore';
 import type { Frame, FunctionInfo, Invoker, SuspendInvoker } from './runtime';
 import type { ClassType, KType } from './types';
 import type { Value } from './values';
@@ -80,8 +81,8 @@ export class ClassSymbol {
   isInner = false;
   /** For an inner class, the slot of the field that holds the instance of the class around it. */
   outerSlot: number | undefined;
-  /** For an annotation class, the annotations written on it, whose `@Target` and `@Repeatable` say where it applies. */
-  ownAnnotations: readonly { name: string; args?: readonly { value: unknown }[] }[] = [];
+  /** The context in which an annotation class's metadata is resolved, including its imports. */
+  annotationOrigin: { annotations: Annotation[]; file: FileContext; scope: Scope } | undefined;
   visibility: Visibility = 'public';
   /** The number of fields each instance holds, its superclasses' first. */
   fieldCount = 0;

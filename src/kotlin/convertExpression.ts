@@ -765,9 +765,6 @@ export abstract class ExpressionConverter {
       if (keywords.has(keyword)) throw syntaxError(child, `${keyword} 修飾子が2回書かれています。`);
       keywords.add(keyword);
     }
-    const isValueClass = allowsValueClass && (keywords.has('value') || keywords.has('inline')) && !keywords.has('enum');
-    if (node && !this.isLibrary && !isValueClass && annotations.some(({ name }) => name === 'JvmInline'))
-      throw syntaxError(node, '@JvmInline は value class にだけ付けられます。');
     const visibility = VISIBILITY_KEYWORDS.filter((keyword) => keywords.has(keyword));
     if (node && visibility.length > 1)
       throw syntaxError(node, `公開範囲の修飾子 ${visibility.join(' と ')} は同時に書けません。`);

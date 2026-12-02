@@ -64,7 +64,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
    */
   private annotationClass(scope: Scope, annotation: Annotation): ClassSymbol | undefined {
     const { path, name, row } = annotation;
-    const cls = path.length > 1 ? this.findQualifiedClass(path) : this.findClass(scope, name);
+    const cls = this.resolvedAnnotationClass(scope, annotation);
     if (cls) {
       if (!cls.isAnnotation) this.error(row, `${path.join('.')} はアノテーションクラスではありません。`);
       return cls;
@@ -89,20 +89,39 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   private annotationTargets(cls: ClassSymbol): ReadonlySet<string> {
     const known = this.targetsOfClass.get(cls);
     if (known) return known;
-    const target = this.ownAnnotations(cls).find((annotation) => annotation.name === 'Target');
-    const targets = target
-      ? new Set((target.args ?? []).flatMap((argument) => enumEntryNames(argument.value)))
-      : DEFAULT_TARGETS;
+    const targets =
+      this.withAnnotationOrigin(cls, (scope, annotations) => {
+        const target = this.builtinAnnotation(scope, annotations, 'kotlin.annotation.Target');
+        if (!target) return DEFAULT_TARGETS;
+        const enumClass = this.findQualifiedClass(['kotlin', 'annotation', 'AnnotationTarget']);
+        return new Set((target.args ?? []).flatMap(({ value }) => this.enumEntryNames(scope, enumClass, value)));
+      }) ?? DEFAULT_TARGETS;
     this.targetsOfClass.set(cls, targets);
     return targets;
   }
 
   private isRepeatable(cls: ClassSymbol): boolean {
-    return this.ownAnnotations(cls).some((annotation) => annotation.name === 'Repeatable');
+    return (
+      this.withAnnotationOrigin(
+        cls,
+        (scope, annotations) => this.builtinAnnotation(scope, annotations, 'kotlin.annotation.Repeatable') !== undefined
+      ) ?? false
+    );
   }
 
-  private ownAnnotations(cls: ClassSymbol): Annotation[] {
-    return cls.ownAnnotations as Annotation[];
+  private withAnnotationOrigin<T>(
+    cls: ClassSymbol,
+    read: (scope: Scope, annotations: Annotation[]) => T
+  ): T | undefined {
+    const origin = cls.annotationOrigin;
+    if (!origin) return undefined;
+    const caller = this.file;
+    this.file = origin.file;
+    try {
+      return read(origin.scope, origin.annotations);
+    } finally {
+      this.file = caller;
+    }
   }
 
   private checkAnnotationArguments(scope: Scope, cls: ClassSymbol, args: Argument[], row: number): void {
@@ -147,18 +166,29 @@ export abstract class AnnotationCompiler extends BodyCompiler {
 
   protected optInMarkersOf(scope: Scope, annotations: Annotation[]): ClassSymbol[] {
     if (this.file.isLibrary) return [];
-    return annotations.map((annotation) => this.resolvedAnnotationClass(scope, annotation)).filter(isOptInMarker);
+    return annotations.flatMap((annotation) => {
+      const cls = this.resolvedAnnotationClass(scope, annotation);
+      return this.isOptInMarker(cls) ? [cls] : [];
+    });
   }
 
   protected optInsOf(scope: Scope, annotations: Annotation[]): ClassSymbol[] {
     if (this.file.isLibrary) return [];
-    const optIns: ClassSymbol[] = [];
-    for (const annotation of annotations) {
-      const cls = this.resolvedAnnotationClass(scope, annotation);
-      if (isOptInMarker(cls)) optIns.push(cls);
-      if (cls?.kotlinName === 'kotlin.OptIn') optIns.push(...this.optInArguments(scope, annotation));
-    }
-    return optIns;
+    const optIn = this.builtinAnnotation(scope, annotations, 'kotlin.OptIn');
+    return [...this.optInMarkersOf(scope, annotations), ...(optIn ? this.optInArguments(scope, optIn) : [])];
+  }
+
+  private isOptInMarker(cls: ClassSymbol | undefined): cls is ClassSymbol {
+    if (!cls?.isAnnotation) return false;
+    return (
+      this.withAnnotationOrigin(cls, (scope, annotations) => {
+        const requires = this.builtinAnnotation(scope, annotations, 'kotlin.RequiresOptIn');
+        if (!requires) return false;
+        const level = requires.args?.find(({ name }) => name === 'level') ?? requires.args?.[1];
+        const enumClass = this.findQualifiedClass(['kotlin', 'RequiresOptIn', 'Level']);
+        return !level || this.enumEntryNames(scope, enumClass, level.value)[0] !== 'WARNING';
+      }) ?? false
+    );
   }
 
   /** The classes `@OptIn(A::class, B::class)` names, as `X::class` values or arrays of them. */
@@ -172,12 +202,6 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       const marker = path && (path.length > 1 ? this.findQualifiedClass(path) : this.findClass(scope, path[0]));
       return marker ? [marker] : [];
     });
-  }
-
-  /** The class an annotation names, without reporting one that is missing, which `checkAnnotations` reports. */
-  private resolvedAnnotationClass(scope: Scope, annotation: Annotation): ClassSymbol | undefined {
-    const { path, name } = annotation;
-    return path.length > 1 ? this.findQualifiedClass(path) : this.findClass(scope, name);
   }
 
   /** Checks one value of an annotation's argument, which must be a constant of the parameter's type. */
@@ -347,28 +371,32 @@ export abstract class AnnotationCompiler extends BodyCompiler {
    */
   protected deprecationLevel(scope: Scope, modifiers: Modifiers): DeprecationLevel | undefined {
     if (this.file.isLibrary) return undefined;
-    for (const annotation of modifiers.annotations) {
-      const { path, name } = annotation;
-      const cls = path.length > 1 ? this.findQualifiedClass(path) : this.findClass(scope, name);
-      if (cls?.kotlinName !== 'kotlin.Deprecated') continue;
-      const args = annotation.args ?? [];
-      const level =
-        args.find((argument) => argument.name === 'level') ?? (args[2]?.name === undefined ? args[2] : undefined);
-      const [entry] = level ? enumEntryNames(level.value) : [];
-      return (entry as DeprecationLevel | undefined) ?? 'WARNING';
-    }
-    return undefined;
+    const annotation = this.builtinAnnotation(scope, modifiers.annotations, 'kotlin.Deprecated');
+    if (!annotation) return undefined;
+    const args = annotation.args ?? [];
+    const level =
+      args.find((argument) => argument.name === 'level') ?? (args[2]?.name === undefined ? args[2] : undefined);
+    const enumClass = this.findQualifiedClass(['kotlin', 'DeprecationLevel']);
+    const [entry] = level ? this.enumEntryNames(scope, enumClass, level.value) : [];
+    return entry === 'ERROR' || entry === 'HIDDEN' ? entry : 'WARNING';
   }
-}
 
-/** The names of the enum entries an argument names, as `FUNCTION` of `AnnotationTarget.FUNCTION`. */
-function enumEntryNames(value: Expression): string[] {
-  if (value.kind === 'member') return [value.name];
-  if (value.kind === 'name') return [value.name];
-  if (value.kind === 'collectionLiteral') return value.elements.flatMap(enumEntryNames);
-  if (value.kind === 'call' && isArrayCall(value))
-    return value.args.flatMap((argument) => enumEntryNames(argument.value));
-  return [];
+  private enumEntryNames(scope: Scope, enumClass: ClassSymbol | undefined, value: Expression): string[] {
+    if (!enumClass) return [];
+    if (value.kind === 'parenthesized') return this.enumEntryNames(scope, enumClass, value.expression);
+    if (value.kind === 'collectionLiteral')
+      return value.elements.flatMap((element) => this.enumEntryNames(scope, enumClass, element));
+    if (isArrayCall(value))
+      return value.args.flatMap((argument) => this.enumEntryNames(scope, enumClass, argument.value));
+    if (value.kind === 'name') {
+      const imported = this.file.importedEnumEntries.get(value.name);
+      return imported?.owner === enumClass ? [imported.entry] : [];
+    }
+    if (value.kind !== 'member' || value.isSafe) return [];
+    const path = qualifiedPath(value.receiver);
+    const owner = path && (path.length > 1 ? this.findQualifiedClass(path) : this.findClass(scope, path[0]));
+    return owner === enumClass && owner.enumEntries.some(({ name }) => name === value.name) ? [value.name] : [];
+  }
 }
 
 function isArrayCall(value: Expression): value is Extract<Expression, { kind: 'call' }> {
@@ -385,16 +413,6 @@ function qualifiedPath(expression: Expression): string[] | undefined {
   if (expression.kind !== 'member' || expression.isSafe) return undefined;
   const receiver = qualifiedPath(expression.receiver);
   return receiver && [...receiver, expression.name];
-}
-
-/** Whether a class is an opt-in marker whose uses kotlinc rejects without an opt-in: `@RequiresOptIn` at its error level. */
-function isOptInMarker(cls: ClassSymbol | undefined): cls is ClassSymbol {
-  const requires = cls?.isAnnotation ? cls.ownAnnotations.find(({ name }) => name === 'RequiresOptIn') : undefined;
-  if (!requires) return false;
-  const level =
-    (requires.args ?? []).find((argument) => (argument as { name?: string }).name === 'level') ?? requires.args?.[1];
-  const value = level?.value as Expression | undefined;
-  return !(value && (value.kind === 'member' || value.kind === 'name') && value.name === 'WARNING');
 }
 
 /** The conversions of constants that kotlinc folds into constants. */

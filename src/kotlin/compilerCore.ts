@@ -134,6 +134,19 @@ export abstract class CompilerCore {
   protected abstract validateAnnotations(scope: Scope, modifiers: Modifiers, site: AnnotationSite): void;
   protected abstract checkAnnotations(scope: Scope, annotations: Annotation[], site: AnnotationSite): void;
 
+  protected resolvedAnnotationClass(scope: Scope, annotation: Annotation): ClassSymbol | undefined {
+    return annotation.path.length > 1
+      ? this.findQualifiedClass(annotation.path)
+      : this.findClass(scope, annotation.name);
+  }
+
+  protected builtinAnnotation(scope: Scope, annotations: Annotation[], qualifiedName: string): Annotation | undefined {
+    if (annotations.length === 0) return undefined;
+    const builtin = this.findQualifiedClass(qualifiedName.split('.'));
+    if (!builtin?.isLibrary) return undefined;
+    return annotations.find((annotation) => this.resolvedAnnotationClass(scope, annotation) === builtin);
+  }
+
   /** The opt-in markers among annotations: annotation classes that `@RequiresOptIn` marks with an error level. */
   protected abstract optInMarkersOf(scope: Scope, annotations: Annotation[]): ClassSymbol[];
 

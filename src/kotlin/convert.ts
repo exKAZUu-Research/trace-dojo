@@ -181,7 +181,7 @@ export class Converter extends ExpressionConverter {
         bounds: bound ? [this.convertType(bound)] : [],
         variance: keywords.includes('in') ? 'in' : keywords.includes('out') ? 'out' : undefined,
         isReified: keywords.includes('reified'),
-        onlyInputTypes: annotations.some(({ name }) => name === 'OnlyInputTypes'),
+        onlyInputTypes: this.isLibrary && annotations.some(({ name }) => name === 'OnlyInputTypes'),
         annotations,
       };
     });
@@ -341,13 +341,6 @@ export class Converter extends ExpressionConverter {
             : 'class';
     const isInlineClass = modifiers.keywords.has('inline');
     if (isInlineClass && classKind !== 'class') throw syntaxError(node, 'inline は通常のクラスにだけ付けられます。');
-    if (
-      !isInlineClass &&
-      modifiers.keywords.has('value') &&
-      !modifiers.annotations.some((annotation) => annotation.name === 'JvmInline')
-    ) {
-      throw syntaxError(node, 'value class には @JvmInline を付けてください。');
-    }
     const primaryNode = firstOfType(node, 'primary_constructor');
     const bodyNode = firstOfType(node, 'class_body') ?? firstOfType(node, 'enum_class_body');
     return {

@@ -222,7 +222,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     symbol.isInner = keywords.has('inner');
     if (symbol.isInner && (!outer || outer.symbol.isInterface || outer.symbol.isObject || decl.classKind !== 'class'))
       this.error(decl.row, 'inner は、クラスの中のクラスにだけ付けられます。');
-    if (symbol.isAnnotation) symbol.ownAnnotations = decl.modifiers.annotations;
     symbol.isNative = file.isLibrary && keywords.has('external');
     symbol.visibility = visibilityOf(decl.modifiers);
     symbol.row = decl.row;
@@ -231,6 +230,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.checkClassHeader(decl, symbol);
     const scope = new Scope(parentScope ?? outer?.scope, undefined);
     scope.staticClass = symbol;
+    if (symbol.isAnnotation) symbol.annotationOrigin = { annotations: decl.modifiers.annotations, file, scope };
     const entry: ClassEntry = {
       decl,
       symbol,
@@ -615,9 +615,17 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   private declareSupertypes(entry: ClassEntry): void {
     const { symbol } = entry;
+    if (!entry.file.isLibrary) this.checkValueClassAnnotation(entry);
     symbol.optInMarkers = this.optInMarkersOf(entry.scope, entry.decl.modifiers.annotations);
     symbol.optIns = this.optInsOf(entry.scope, entry.decl.modifiers.annotations);
     this.withOptIns(this.classOptIns(symbol), () => this.declareSupertypesOpted(entry));
+  }
+
+  private checkValueClassAnnotation({ decl, scope, symbol }: ClassEntry): void {
+    const marker = this.builtinAnnotation(scope, decl.modifiers.annotations, 'kotlin.jvm.JvmInline');
+    if (symbol.isValue && !decl.modifiers.keywords.has('inline') && !marker)
+      this.error(decl.row, 'value class には @JvmInline を付けてください。');
+    if (marker && !symbol.isValue) this.error(marker.row, '@JvmInline は value class にだけ付けられます。');
   }
 
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
@@ -1087,16 +1095,15 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     symbol.typeParameters = this.declareTypeParameters(scope, decl.typeParameters);
     const { keywords } = decl.modifiers;
     this.applyMemberModifiers(symbol, decl.modifiers, cls?.symbol);
-    if (!file.isLibrary && !cls?.symbol.isObject && decl.modifiers.annotations.some(({ name }) => name === 'JvmStatic'))
-      this.error(decl.row, '@JvmStatic は、object と companion object のメンバーにだけ付けられます。');
+    this.checkJvmStaticPlacement(ownerScope, decl.modifiers.annotations, cls?.symbol);
     symbol.isInline = keywords.has('inline');
     symbol.isTailrec = keywords.has('tailrec');
     symbol.isSuspend = keywords.has('suspend');
     if (symbol.isSuspend) this.suspendFunctionNames.add(symbol.name);
     if (!file.isLibrary) this.checkFunctionModifiers(decl, symbol, cls?.symbol);
-    symbol.resolvesByLambdaResult = decl.modifiers.annotations.some(
-      ({ name }) => name === 'OverloadResolutionByLambdaReturnType'
-    );
+    symbol.resolvesByLambdaResult =
+      this.builtinAnnotation(ownerScope, decl.modifiers.annotations, 'kotlin.OverloadResolutionByLambdaReturnType') !==
+      undefined;
     const deprecation = this.deprecationLevel(ownerScope, decl.modifiers);
     symbol.isDeprecatedError =
       (file.isLibrary && decl.modifiers.annotations.some(({ name }) => name === 'DeprecatedError')) ||
@@ -1121,6 +1128,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.functionEntries.push(entry);
     this.entryOfFunction.set(symbol, entry);
     return entry;
+  }
+
+  protected checkJvmStaticPlacement(scope: Scope, annotations: Annotation[], owner: ClassSymbol | undefined): void {
+    if (this.file.isLibrary || owner?.isObject) return;
+    const marker = this.builtinAnnotation(scope, annotations, 'kotlin.jvm.JvmStatic');
+    if (marker) this.error(marker.row, '@JvmStatic は、object と companion object のメンバーにだけ付けられます。');
   }
 
   /** Checks the modifiers of a function and its parameters that kotlinc restricts. */
@@ -1232,6 +1245,9 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     file: FileContext
   ): PropertyEntry {
     if (cls && decl.receiver && !file.isLibrary) this.unavailable(decl.row, 'クラスの中での拡張プロパティの宣言');
+    for (const modifiers of [decl.modifiers, decl.getter?.modifiers, decl.setter?.modifiers]) {
+      if (modifiers) this.checkJvmStaticPlacement(ownerScope, modifiers.annotations, cls?.symbol);
+    }
     const markers = this.optInMarkersOf(ownerScope, decl.modifiers.annotations);
     const optIns = this.optInsOf(ownerScope, decl.modifiers.annotations);
     const entry = this.withOptIns([...this.classOptIns(cls?.symbol), ...optIns], () =>
