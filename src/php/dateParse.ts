@@ -919,6 +919,7 @@ export function parseDateString(input: string): ParsedTime {
     }
     position += best[0];
   }
+  if (state.zone && !state.haveZone) state.haveZone = 1;
   if (state.haveTime && !isValidTime(state.h ?? 0, state.i ?? 0, state.s ?? 0))
     state.warnings.push({ position: text.length + 1, character: '\0', message: 'The parsed time was invalid' });
   if (state.haveDate && !isValidDate(state.y ?? 0, state.m ?? 0, state.d ?? 0))
