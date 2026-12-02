@@ -129,6 +129,11 @@ void sorting() {
             << std::all_of(b.begin(), b.begin() + 4, [&](int x) { return x <= b[4]; }) << '\n';
   std::nth_element(b.begin(), b.begin() + 1, b.end(), std::greater<int>());
   std::cout << "nth_element comp: " << b[1] << '\n';
+  print("nth_element order", b);
+  std::vector<int> wide(40);
+  for (int i = 0; i < 40; ++i) wide[i] = (i * 17) % 23;
+  std::nth_element(wide.begin(), wide.begin() + 25, wide.end());
+  print("nth_element wide", wide);
   std::deque<int> sorted{1, 2, 2, 2, 3, 5};
   auto range = std::equal_range(sorted.begin(), sorted.end(), 2);
   std::cout << "equal_range: " << range.first - sorted.begin() << ' ' << range.second - sorted.begin() << '\n';

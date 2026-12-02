@@ -4,8 +4,8 @@ import { TYPE_TRAITS } from './typeTraits';
 /**
  * The algorithms of `<algorithm>` and `<numeric>` that are plain loops over iterators, each written once with the
  * overloads libc++ declares. Those that permute elements in an order the standard leaves unspecified (`partition`,
- * the heap functions, `partial_sort`, `partial_sort_copy`) follow libc++'s steps, as programs print the order they
- * leave; `nth_element` instead runs `partial_sort`, which leaves the elements after the nth in another order.
+ * the heap functions, `partial_sort`, `partial_sort_copy`, `nth_element`) follow libc++'s steps, as programs print the
+ * order they leave.
  */
 export const ALGORITHM: LibrarySource = {
   names: [
@@ -687,8 +687,128 @@ constexpr R partial_sort_copy(I first, I last, R result_first, R result_last) {
 }
 
 template <class I, class C>
+constexpr bool __sort3(I x, I y, I z, C& comp) {
+  if (!comp(*y, *x)) {
+    if (!comp(*z, *y)) return false;
+    std::iter_swap(y, z);
+    if (comp(*y, *x)) std::iter_swap(x, y);
+    return true;
+  }
+  if (comp(*z, *y)) {
+    std::iter_swap(x, z);
+    return true;
+  }
+  std::iter_swap(x, y);
+  if (comp(*z, *y)) std::iter_swap(y, z);
+  return true;
+}
+template <class I, class C>
+constexpr void __selection_sort(I first, I last, C& comp) {
+  for (I lm1 = last - 1; first != lm1; ++first) {
+    I min = first;
+    for (I it = first + 1; it != last; ++it)
+      if (comp(*it, *min)) min = it;
+    if (min != first) std::iter_swap(first, min);
+  }
+}
+template <class I, class C>
+constexpr bool __nth_element_find_guard(I& i, I& j, I m, C& comp) {
+  while (true) {
+    if (i == --j) return false;
+    if (comp(*j, *m)) return true;
+  }
+}
+template <class I, class C>
 constexpr void nth_element(I first, I nth, I last, C comp) {
-  if (nth != last) std::partial_sort(first, nth + 1, last, comp);
+  while (true) {
+    if (nth == last) return;
+    long len = last - first;
+    switch (len) {
+      case 0:
+      case 1:
+        return;
+      case 2:
+        if (comp(*--last, *first)) std::iter_swap(first, last);
+        return;
+      case 3: {
+        I m = first;
+        __sort3(first, ++m, --last, comp);
+        return;
+      }
+    }
+    if (len <= 7) {
+      __selection_sort(first, last, comp);
+      return;
+    }
+    I m = first + len / 2;
+    I lm1 = last;
+    unsigned swaps = __sort3(first, m, --lm1, comp);
+    I i = first;
+    I j = lm1;
+    if (!comp(*i, *m)) {
+      if (__nth_element_find_guard(i, j, m, comp)) {
+        std::iter_swap(i, j);
+        ++swaps;
+      } else {
+        ++i;
+        j = last;
+        if (!comp(*first, *--j)) {
+          while (true) {
+            if (i == j) return;
+            if (comp(*first, *i)) {
+              std::iter_swap(i, j);
+              ++swaps;
+              ++i;
+              break;
+            }
+            ++i;
+          }
+        }
+        if (i == j) return;
+        while (true) {
+          while (!comp(*first, *i)) ++i;
+          do --j;
+          while (comp(*first, *j));
+          if (i >= j) break;
+          std::iter_swap(i, j);
+          ++swaps;
+          ++i;
+        }
+        if (nth < i) return;
+        first = i;
+        continue;
+      }
+    }
+    ++i;
+    if (i < j) {
+      while (true) {
+        while (comp(*i, *m)) ++i;
+        do --j;
+        while (!comp(*j, *m));
+        if (i >= j) break;
+        std::iter_swap(i, j);
+        ++swaps;
+        if (m == i) m = j;
+        ++i;
+      }
+    }
+    if (i != m && comp(*m, *i)) {
+      std::iter_swap(i, m);
+      ++swaps;
+    }
+    if (nth == i) return;
+    if (swaps == 0) {
+      j = m = nth < i ? first : i;
+      I end = nth < i ? i : last;
+      while (true) {
+        if (++j == end) return;
+        if (comp(*j, *m)) break;
+        m = j;
+      }
+    }
+    if (nth < i) last = i;
+    else first = ++i;
+  }
 }
 template <class I>
 constexpr void nth_element(I first, I nth, I last) {
