@@ -18,6 +18,7 @@ import {
 } from '../values';
 import {
   call,
+  callOwnedCallback,
   define,
   deref,
   err,
@@ -42,19 +43,9 @@ function spawn(ctx: NativeContext, f: Value): ThreadHandle {
   const callee = ctx.typeArgs[0];
   return scheduler(ctx).spawn(
     f,
-    () => {
-      const owned = [f];
-      return ctx.runtime.withRoots(owned, () => {
-        try {
-          const result = call(ctx, f, []);
-          owned.push(result);
-          return result;
-        } finally {
-          // The thread owns `f` as its type says: a closure lent by reference (`&task`, `Box<&C>`) stays its owner's.
-          if (!ctx.runtime.exiting) ctx.interp.dropper.drop(f, callee);
-        }
-      });
-    },
+    // The thread owns `f` as its type says (a closure lent by reference, `&task` or `Box<&C>`, stays its owner's), and
+    // a panic dropping it drops the result it returned.
+    () => callOwnedCallback(ctx, f, callee, [], ctx.typeArgs[1]),
     ctx.span
   );
 }
