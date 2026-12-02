@@ -1000,7 +1000,12 @@ export class Converter extends ExpressionConverter {
         args.push({ kind: 'constArg', value: this.expr(child), span: this.span(child) });
         continue;
       }
-      args.push(this.type(child));
+      const arg = this.type(child);
+      args.push(
+        child.type === 'tuple_type' && arg.kind === 'path'
+          ? { ...arg, span: this.span(child), parenthesized: true }
+          : arg
+      );
     }
     return args;
   }

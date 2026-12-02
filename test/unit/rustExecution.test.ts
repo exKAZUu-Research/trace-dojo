@@ -10618,14 +10618,17 @@ fn main() {
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
 test('trait paths interpret const arguments using the declared parameter types', () => {
   const program = rustMain(
-    'println!("{}", <A as Level<{ -1 }, ENABLED>>::level());',
+    `let _: Slot<(_)> = Slot::<2>;
+    println!("{}", <A as Level<{ -1 }, ENABLED>>::level());`,
     `const ENABLED: bool = true;
+const N: i32 = -1;
+struct Slot<const N: usize>;
 trait Level<const N: i32, const ON: bool> { fn level() -> i32; }
 struct A;
 impl Level<{ -1 }, ENABLED> for A { fn level() -> i32 { -1 } }`
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '-1\n' });
-  for (const arg of ['(u8,)', "&'static u8", '[u8; 1]']) {
+  for (const arg of ['(u8,)', "&'static u8", '[u8; 1]', '(N)', '((N))']) {
     const invalid = program.replace('{ -1 }', arg);
     expect(executeProgram('rust', invalid)).toMatchObject({
       kind: 'compileError',

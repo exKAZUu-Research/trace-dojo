@@ -95,7 +95,7 @@ export function argumentFor(arg: TypeAst, param: TypeParam | undefined, scope?: 
   if (!param?.constType) return arg;
   if (arg.kind === 'constArg') return { ...arg, type: param.constType };
   if (arg.kind === 'infer') return arg;
-  if (arg.kind !== 'path' || arg.path.segments.length !== 1 || arg.path.segments[0].args)
+  if (arg.kind !== 'path' || arg.parenthesized || arg.path.segments.length !== 1 || arg.path.segments[0].args)
     compileError(arg.span, '定数引数には型ではなく値を書いてください（E0747）。');
   const name = arg.path.segments[0].name;
   if (scope && namesType(name, scope, arg.span))
