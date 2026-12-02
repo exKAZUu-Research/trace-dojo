@@ -118,8 +118,14 @@ function printMacro(c: Compiler, macro: Macro<'print'>): Eval {
 
 function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
   const target = c.read(macro.target);
-  const format = macro.format ? compileFormat(c, macro.format) : () => '';
-  const newline = macro.newline ? '\n' : '';
+  // As rustc does, `writeln!` appends its newline to the format string, so the newline reaches the writer with the
+  // trailing literal, which decides where a `BufWriter` flushes.
+  const formatArgs =
+    macro.format && macro.newline
+      ? { ...macro.format, pieces: withTrailingNewline(macro.format.pieces) }
+      : macro.format;
+  const format = formatArgs ? compileFormat(c, formatArgs) : () => '';
+  const newline = macro.newline && !macro.format ? '\n' : '';
   const targetType = normalize(shallow(macro.target.ty!));
   const { type: written } = c.annotations.writers.get(macro.target)!;
   if (written.kind === 'adt' && written.def.builtin === 'String') {
@@ -135,6 +141,11 @@ function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
     return writeAbstract(c.program, place, written, { format, newline, span: macro.target.span });
   }
   return writeFormatter(c.program, target, format, newline);
+}
+
+function withTrailingNewline(pieces: FormatPiece[]): FormatPiece[] {
+  const last = pieces.at(-1);
+  return typeof last === 'string' ? [...pieces.slice(0, -1), `${last}\n`] : [...pieces, '\n'];
 }
 
 function writeFormatter(program: Program, target: Eval, format: FormatEval, newline: string): Eval {
