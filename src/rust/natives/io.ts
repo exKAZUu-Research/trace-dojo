@@ -5,7 +5,7 @@ import { concatStrings, reserveVec } from '../capacity';
 import { normalize } from '../infer';
 import type { Program } from '../items';
 import { UnsupportedAtRun } from '../runtime';
-import { type DerefKind, outputStream, shallow, typeToString } from '../types';
+import { type DerefKind, outputStream, shallow, type Type, typeToString } from '../types';
 import { decodeUtf8, utf8Length } from '../utf8';
 import {
   BufferedWriter,
@@ -474,9 +474,10 @@ define({
     // Its drop passes on what it holds.
     ctx.interp.dropper.activate();
     const { runtime, span } = ctx;
-    const stream = outputStream(writtenType(ctx.typeArgs[0]));
-    if (!stream && writeTarget(ctx.typeArgs[0]) !== 'file') {
-      unsupportedAtRun(ctx, `BufWriter<${typeToString(writtenType(ctx.typeArgs[0]))}> を作ること`);
+    const { type } = concreteWriter(ctx.typeArgs[0], inner);
+    const stream = outputStream(writtenType(type));
+    if (!stream && writeTarget(type) !== 'file') {
+      unsupportedAtRun(ctx, `BufWriter<${typeToString(writtenType(type))}> を作ること`);
     }
     return new BufferedWriter((bytes) => {
       if (!stream) return writeToStream(ctx.interp.program, inner, bytes, span);
@@ -659,6 +660,12 @@ function rejectNonUtf8Write(span: Span): never {
 
 const WRITER_OWNERS = new Set(['Box', 'MutexGuard', 'RwLockWriteGuard', 'RefMut']);
 
+/** The writer a `Write` method writes into: the one a `dyn Write` holds when it runs (`&mut dyn Write` as `W`). */
+export function concreteWriter(type: Type, value: Value): { type: Type; value: Value } {
+  const held = writtenType(type).kind === 'dyn' ? deref(value) : undefined;
+  return held instanceof DynValue ? { type: held.type, value: held.value } : { type, value };
+}
+
 /** What `write!` writes into: it reaches a writer through what derefs mutably to it (a lock's guard, a `Box`). */
 export function writtenType(type: Parameters<typeof normalize>[0], derefs?: DerefKind[]): ReturnType<typeof normalize> {
   let t = normalize(shallow(type));
@@ -687,7 +694,9 @@ export function writeTarget(type: Parameters<typeof normalize>[0]): 'file' | 'bu
   if (t.def.builtin === 'File') return 'file';
   if (t.def.builtin === 'Vec' && isU8(t.args[0])) return 'bytes';
   if (t.def.builtin !== 'BufWriter' || t.args.length === 0) return undefined;
-  return writeTarget(t.args[0]) === 'file' || outputStream(writtenType(t.args[0])) ? 'buffered' : undefined;
+  // `BufWriter::new` checks the writer a `dyn Write` holds when it is made.
+  const inner = writtenType(t.args[0]);
+  return inner.kind === 'dyn' || writeTarget(inner) === 'file' || outputStream(inner) ? 'buffered' : undefined;
 }
 
 /** The error an `io::Error` wraps, whose `Display` and `Debug` it shows when it is printed, not when it is made. */

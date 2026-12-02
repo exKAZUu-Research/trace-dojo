@@ -1,14 +1,6 @@
-import { type BuiltinAdt, outputStream, type Type } from '../types';
-import {
-  type BufferedWriter,
-  DynValue,
-  sliceItems,
-  type SliceView,
-  StructValue,
-  UNIT_VALUE,
-  type Value,
-} from '../values';
-import { appendByteValues, writeTarget, writeToStream, writtenType } from './io';
+import { type BuiltinAdt, outputStream } from '../types';
+import { type BufferedWriter, sliceItems, type SliceView, StructValue, UNIT_VALUE, type Value } from '../values';
+import { appendByteValues, concreteWriter, writeTarget, writeToStream, writtenType } from './io';
 import { define, deref, err, type NativeContext, ok } from './support';
 
 define({
@@ -55,10 +47,4 @@ function write(ctx: NativeContext, input: Value, writerValue: Value, written: Va
   if (!stream) throw new Error('Expected an output stream');
   ctx.runtime.writeBytes(stream, data);
   return ok(ctx, written);
-}
-
-/** The writer a `Write` method writes into: the one a `dyn Write` holds when it runs (`&mut dyn Write` as `W`). */
-function concreteWriter(type: Type, value: Value): { type: Type; value: Value } {
-  const held = writtenType(type).kind === 'dyn' ? deref(value) : undefined;
-  return held instanceof DynValue ? { type: held.type, value: held.value } : { type, value };
 }
