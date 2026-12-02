@@ -129,6 +129,7 @@ export interface ResolvedCall {
   usesDefaultArguments: boolean;
   /** The compiled arguments in the order they are written. */
   compiledArgs: (Compiled | undefined)[];
+  argumentTypes: KType[];
   /** The argument of the first parameter, whose smart casts the library's contracts, as `require`'s, carry on. */
   firstParameterArg: Compiled | undefined;
 }
@@ -1352,11 +1353,8 @@ export abstract class CallCompiler extends CompilerCore {
       }
     }
     this.fixVariables(attempt, row, context.allowOpenCallTypes);
-    const evaluateArgs = argumentEvaluator(
-      symbol,
-      this.argumentEvaluations(attempt, args, compiledArgs as Compiled[]),
-      (type) => this.varargArrayFactory(type)
-    );
+    const evaluations = this.argumentEvaluations(attempt, args, compiledArgs as Compiled[]);
+    const evaluateArgs = argumentEvaluator(symbol, evaluations, (type) => this.varargArrayFactory(type));
     const callRow = this.recordsSteps && !this.file.isLibrary ? row : undefined;
     const contextEvals = symbol.contextParameters.map((param) => {
       const type = substitute(param.type, substitution);
@@ -1441,6 +1439,7 @@ export abstract class CallCompiler extends CompilerCore {
         (param, index) => param.hasDefault && attempt.mapping[index].length === 0
       ),
       compiledArgs,
+      argumentTypes: evaluations.map((argument) => argument.expectedType),
       firstParameterArg: compiledArgs[attempt.mapping[0]?.[0] ?? -1],
       receiverRepr: receiverRepr(symbol),
       typeArguments,
@@ -1568,7 +1567,7 @@ export abstract class CallCompiler extends CompilerCore {
           const arrayType = this.varargArrayOf(param, paramType);
           if (!this.acceptsArgument(compiled, arrayType))
             this.error(args[index].row, typeMismatchMessage(arrayType, compiled.type));
-          return { index, paramIndex, eval: compiled.eval, isSpread };
+          return { index, paramIndex, eval: compiled.eval, isSpread, expectedType: arrayType };
         }
         if (!this.acceptsArgument(compiled, elementType)) {
           this.error(args[index].row, typeMismatchMessage(elementType, compiled.type));
@@ -1581,6 +1580,7 @@ export abstract class CallCompiler extends CompilerCore {
           paramIndex,
           eval: this.reprConvert(converted, fromRepr, declaredRepr),
           isSpread,
+          expectedType: elementType,
         };
       })
     );

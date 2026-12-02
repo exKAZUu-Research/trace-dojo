@@ -322,7 +322,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
           );
         }
         if (!statement.initializer) return this.unsupportedSuspension(statement.row);
-        const declared = statement.type ? this.resolveType(scope, statement.type) : undefined;
+        const declared = statement.type ? this.resolveType(scope, statement.type) : this.hoistedTypes.get(statement);
         const value = this.compileSuspendDestination(scope, context, statement.initializer, declared);
         const type = declared ?? resolved(value.type);
         const variable = this.newVariable(scope, context, statement.name, type, statement.isVar, statement.row);
@@ -667,7 +667,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
   ): SuspendValue {
     const before: Statement[] = [];
     const rewritten = this.hasNestedSuspension(scope, expression)
-      ? this.hoistParts(scope, expression, before)
+      ? this.hoistParts(scope, expression, before, expected)
       : expression;
     const hoistScope = new Scope(scope, context);
     const prior = this.compileSuspendStatements(hoistScope, context, before, true);
@@ -700,32 +700,36 @@ export abstract class SuspendCompiler extends LocalCompiler {
    */
   // code-gauge-allow functionCognitiveComplexity -- one case per kind of expression whose parts may suspend.
   // code-gauge-allow functionNcss -- one case per kind of expression whose parts may suspend.
-  private hoistParts(scope: Scope, expression: Expression, before: Statement[]): Expression {
-    const hold = (part: Expression): Expression => {
+  private hoistParts(scope: Scope, expression: Expression, before: Statement[], expected?: KType): Expression {
+    const hold = (part: Expression, type?: KType): Expression => {
       const name = hiddenName('suspended');
-      before.push(propertyStatement(part.row, name, part));
+      const statement = propertyStatement(part.row, name, part);
+      if (type && !hasOpenVariables(type)) this.hoistedTypes.set(statement, type);
+      before.push(statement);
       return { kind: 'name', row: part.row, name };
     };
-    const hoist = (part: Expression): Expression => {
+    const hoist = (part: Expression, type?: KType): Expression => {
       if (!this.mayYield(scope, part)) return part;
       // A branch that suspends gives its value through its own statements.
-      if (this.isBranchValue(scope, part)) return hold(part);
-      const inner = this.hoistParts(scope, part, before);
-      return this.isSuspendingCall(scope, part) ? hold(inner) : inner;
+      if (this.isBranchValue(scope, part)) return hold(part, type);
+      const inner = this.hoistParts(scope, part, before, type);
+      return this.isSuspendingCall(scope, part) ? hold(inner, type) : inner;
     };
-    const holdIfRead = (part: Expression): Expression => (readsState(part) ? hold(part) : part);
-    const inOrder = (parts: Expression[]): Expression[] => {
+    const holdIfRead = (part: Expression, type?: KType): Expression => (readsState(part) ? hold(part, type) : part);
+    const inOrder = (parts: Expression[], types?: readonly (KType | undefined)[]): Expression[] => {
       const last = parts.findLastIndex((part) => this.mayYield(scope, part));
       return parts.map((part, index) => {
         if (index > last) return part;
-        if (index < last && !this.mayYield(scope, part)) return this.holdEarlyPart(scope, part, holdIfRead);
-        return hoist(part);
+        if (index < last && !this.mayYield(scope, part))
+          return this.holdEarlyPart(scope, part, holdIfRead, types?.[index]);
+        return hoist(part, types?.[index]);
       });
     };
     switch (expression.kind) {
       case 'call': {
-        const { callee } = expression;
-        return withCallParts(expression, this.callOperand(scope, callee), inOrder);
+        const operand = this.callOperand(scope, expression.callee);
+        const types = this.callArgumentTypes(scope, expression, expected);
+        return withCallParts(expression, operand, (parts) => inOrder(parts, operand ? [undefined, ...types] : types));
       }
       case 'member': {
         return { ...expression, receiver: hoist(expression.receiver) };
@@ -774,10 +778,29 @@ export abstract class SuspendCompiler extends LocalCompiler {
     }
   }
 
-  private holdEarlyPart(scope: Scope, part: Expression, hold: (expression: Expression) => Expression): Expression {
+  private callArgumentTypes(
+    scope: Scope,
+    expression: Extract<Expression, { kind: 'call' }>,
+    expected: KType | undefined
+  ): readonly KType[] {
+    if (!scope.context || !this.mayYield(scope, expression.args)) return [];
+    let types: readonly KType[] = [];
+    this.probeApplicability(scope.context, (probe) => {
+      types = this.compileExpression(scope, probe, expression, expected).callArgumentTypes ?? [];
+    });
+    return types;
+  }
+
+  private holdEarlyPart(
+    scope: Scope,
+    part: Expression,
+    hold: (expression: Expression, type?: KType) => Expression,
+    type: KType | undefined
+  ): Expression {
     if (part.kind === 'reference') return this.mapReferenceReceiver(scope, part, hold);
-    if (part.kind === 'parenthesized') return { ...part, expression: this.holdEarlyPart(scope, part.expression, hold) };
-    return hold(part);
+    if (part.kind === 'parenthesized')
+      return { ...part, expression: this.holdEarlyPart(scope, part.expression, hold, type) };
+    return hold(part, part.kind === 'name' || part.kind === 'member' ? undefined : type);
   }
 
   private mapReferenceReceiver(

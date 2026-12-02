@@ -1587,6 +1587,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       floatRangeBounds: floatRangeBounds(call, receiverEval),
       isCall: true,
       calledFunction: symbol,
+      callArgumentTypes: call.argumentTypes,
       isCreation:
         call.candidate.kind === 'constructor' ||
         symbol.isConstructor ||
@@ -2083,6 +2084,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         }
       },
       isCall: true,
+      callArgumentTypes: params,
     };
   }
 

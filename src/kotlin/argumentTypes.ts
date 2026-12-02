@@ -120,6 +120,7 @@ function hintSubstitution(substitution: Substitution): Substitution {
 export interface ArgumentEvaluation {
   index: number;
   paramIndex: number;
+  expectedType: KType;
   eval: Eval;
   isSpread: boolean;
 }

@@ -236,6 +236,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
   /** Declares a class in a function body, whose members see the variables declared before it. */
   protected abstract compileLocalClass(scope: Scope, context: FunctionContext, decl: ClassDecl): Exec;
 
+  protected readonly hoistedTypes = new WeakMap<Statement, KType>();
+
   private compileLocalProperty(scope: Scope, context: FunctionContext, statement: PropertyDecl): Exec {
     return this.withOptIns(this.optInsOf(scope, statement.modifiers.annotations), () =>
       this.compileLocalPropertyOpted(scope, context, statement)
@@ -255,7 +257,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const misplaced = [...statement.modifiers.keywords].find((keyword) => keyword !== 'lateinit');
     if (misplaced) this.error(row, `ローカル変数には ${misplaced} 修飾子を付けられません。`);
     const isLateinit = statement.modifiers.keywords.has('lateinit');
-    const declared = statement.type ? this.resolveType(scope, statement.type) : undefined;
+    const declared = statement.type ? this.resolveType(scope, statement.type) : this.hoistedTypes.get(statement);
     if (isLateinit) {
       if (!statement.isVar) this.error(row, 'lateinit は var にだけ付けられます。');
       if (statement.initializer || statement.delegate) this.error(row, 'lateinit の変数には初期値を書けません。');

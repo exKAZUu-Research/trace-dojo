@@ -7306,6 +7306,26 @@ suspend fun main() {
   });
 });
 
+test('preserves expected argument types across a later suspension', () => {
+  const source = `suspend fun SequenceScope<Int>.next(): Int { yield(-1); return 1 }
+fun text(xs: List<String>, n: Int) = xs.size + n
+fun longs(xs: List<Long>, n: Int) = xs.sum().toInt() + n
+fun number(x: Long, n: Int) = x.toInt() + n
+fun order(c: Comparator<String>, n: Int) = c.compare("a", "bb") + n
+fun main() {
+    println(sequence<Int> {
+        yield(text(emptyList(), next()))
+        yield(longs(listOf(1, 2), next()))
+        yield(number(1 + 2, next()))
+        yield(order(compareBy { it.length }, next()))
+    }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[-1, 1, -1, 4, -1, 4, -1, 0]\n',
+  });
+});
+
 test('reports unsupported suspend operator notation and allows explicit calls', () => {
   const header = `import kotlin.sequences.SequenceScope
 suspend infix fun SequenceScope<Int>.twice(n: Int): Int { yield(n); return n * 2 }
