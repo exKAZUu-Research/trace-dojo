@@ -839,13 +839,17 @@ export class Compiler extends CoroutineCompiler {
           const { scope } = this.qualifiedDeclaratorScope(declared.nameNode);
           if (scope.kind !== 'class')
             return this.error(declarator.row, `${declared.nameNode.text} はクラスのメンバではありません。`);
-          const methods = scope.cls.methods.get(declared.name ?? '') ?? [];
-          if (methods.length === 0)
+          const probe = this.functionInfo(declared.name ?? '', declared.type, declared.function, inner, scope.cls);
+          // A qualified friend names the one member declared with its signature ([class.friend]p1).
+          const method = scope.cls.methods
+            .get(declared.name ?? '')
+            ?.find((candidate) => sameSignature(candidate, probe) && sameType(candidate.ret, probe.ret));
+          if (!method)
             return this.error(
               declarator.row,
-              `${scope.cls.name} に ${declared.name ?? ''} というメンバ関数はありません。`
+              `${scope.cls.name} に ${declared.nameNode.text} という（この引数と戻り値の型の）メンバ関数はありません。`
             );
-          for (const method of methods) cls.friendFunctions.add(method);
+          cls.friendFunctions.add(method);
           continue;
         }
         const isDefaulted = isDefinition && specialDefinition(inner) === 'default';
@@ -4342,12 +4346,17 @@ export class Compiler extends CoroutineCompiler {
   /** Stops at a narrowing conversion in list-initialization (C++20 [dcl.init.list]). */
   private checkNarrowing(expr: Expr, type: Type, row: number): void {
     const value = this.rvalue(expr);
-    const from = value.type;
     const to = unqualified(type);
+    // The value a conversion function produces is narrowed as one of its return type, never a constant ([dcl.init.list]p7).
+    const user =
+      value.type.kind === 'class' && isArithmetic(to)
+        ? implicitConversion(this, value, to, true, true)?.user
+        : undefined;
+    const from = user ? unqualified(user.ret.kind === 'reference' ? user.ret.to : user.ret) : value.type;
     const narrowing =
       from.kind === 'pointer'
         ? to.kind === 'int' && to.name === 'bool'
-        : isArithmetic(from) && isArithmetic(to) && isNarrowing(from, to, value.constant);
+        : isArithmetic(from) && isArithmetic(to) && isNarrowing(from, to, user ? undefined : value.constant);
     if (narrowing) {
       throw new NarrowingConversionError([
         {
@@ -4456,7 +4465,9 @@ export class Compiler extends CoroutineCompiler {
       const enumValue = this.enumFromUnderlying(type, expr, row);
       if (enumValue) return this.copyInitializer(type, enumValue, row, true);
     }
-    return this.copyInitializer(type, direct ? this.directInitializerArgument(type, expr) : expr, row, true);
+    if (!direct) return this.copyInitializer(type, expr, row, true);
+    if (expr.type.kind === 'class') this.checkNarrowing(expr, type, row);
+    return this.copyInitializer(type, this.directInitializerArgument(type, expr), row, true);
   }
 
   /** `E x{n}` and `E{n}` convert an integer to an enumeration with a fixed underlying type (C++20 [dcl.init.list]p3.8). */

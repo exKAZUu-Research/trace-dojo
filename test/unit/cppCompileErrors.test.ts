@@ -810,6 +810,39 @@ ${main}`;
   });
 });
 
+test.each(['std::vector<int> v{s};', 'int a[] = {s};', 'int i{s};', 'P p{s};'])(
+  'rejects narrowing the result of a conversion function in braces: %s',
+  (statement) => {
+    const program = `#include <vector>
+struct Sz { operator long() const { return 2; } };
+struct P { int v; };
+int main() { Sz s; ${statement} }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 3, message: expect.stringContaining('縮小変換') }],
+    });
+  }
+);
+
+test('befriends only the member a qualified friend declaration names', () => {
+  const program = `struct X; struct A { void f(int, X&); void f(double, X&); };
+struct X { private: int x = 1; friend void A::f(int, X&); };
+void A::f(int, X& o) { o.x = 2; }
+void A::f(double, X& o) { o.x = 3; }
+int main() { X o; A a; a.f(1, o); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: expect.stringContaining('x は X の private のメンバ') }],
+  });
+});
+
+test('rejects a qualified friend declaration whose return type differs from the member', () => {
+  const program = `struct A { struct B { void f() {} }; };
+struct X { friend int A::B::f(); };
+int main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
