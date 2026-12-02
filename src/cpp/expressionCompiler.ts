@@ -98,6 +98,7 @@ import {
   type StaticFieldInfo,
   type Type,
   typeName,
+  ULLONG,
   unqualified,
   withConst,
 } from './types';
@@ -459,9 +460,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       (fn) => fn.params.length === 1 && fn.params[0].type.kind === 'pointer' && isCharType(fn.params[0].type.to)
     );
     const isInteger = value.type.kind === 'int';
+    const cookedType = isInteger ? ULLONG : LDOUBLE;
     const cooked = candidates.some(
-      (fn) =>
-        fn.params.length === 1 && (isInteger ? fn.params[0].type.kind === 'int' : fn.params[0].type.kind === 'float')
+      (fn) => fn.params.length === 1 && sameType(unqualified(fn.params[0].type), cookedType)
     );
     const isTemplate = candidates.some((fn) => fn.params.length === 0);
     if (!cooked && !takesRaw && !isTemplate)
@@ -478,12 +479,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
           all: [{ ...literal, type: 'string_content' }],
         }),
       ];
-    return [
-      convertArithmetic(
-        this.rvalue(value),
-        isInteger ? { kind: 'int', name: 'ullong' } : { kind: 'float', name: 'ldouble' }
-      ),
-    ];
+    return [convertArithmetic(this.rvalue(value), cookedType)];
   }
 
   /**
