@@ -238,7 +238,12 @@ function constantFieldTypes(type: Type | undefined, ctor: string): Type[] {
  * The constructors of a type and their arities, or undefined for types with infinitely many values. `behindRef` tells
  * that the place is reached through a reference, where rustc keeps every variant.
  */
-function constructorsOf(type: Type, behindRef = false): { ctor: string; types: Type[] }[] | undefined {
+function constructorsOf(
+  type: Type,
+  budget: ExecutionBudget,
+  behindRef = false
+): { ctor: string; types: Type[] }[] | undefined {
+  budget.spend();
   const t = normalize(shallow(type));
   switch (t.kind) {
     case 'bool': {
@@ -253,40 +258,29 @@ function constructorsOf(type: Type, behindRef = false): { ctor: string; types: T
     case 'ref': {
       // A reference is a value even when what it points to has none (`&Infallible`), as rustc treats it; the places
       // inside it are behind it too, which their types as references carry on.
-      const target = constructorsOf(t.target, true);
+      const target = constructorsOf(t.target, budget, true);
       if (target?.length === 0) return undefined;
       return target?.map(({ ctor, types }) => ({ ctor, types: types.map((elem) => behindReference(elem)) }));
     }
     case 'adt': {
       // std's enums are matched by their variants, but for the `#[non_exhaustive]` ones, which need a `_` arm; its
       // structs by their fields only when all are public (`Range { start, end }`, `Reverse(x)`).
-      const opaque =
-        t.def.kind === 'enum' ? NON_EXHAUSTIVE_STD_ENUMS.has(t.def.builtin ?? '') : !hasOnlyPublicFields(t.def);
-      if (t.def.builtin && opaque) return undefined;
+      if (opaqueForPatterns(t.def, budget)) return undefined;
+      budget.spend(t.def.params.length + t.def.variants.length);
       const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
-      const variants = t.def.variants.map((variant) => ({
-        ctor: `v${variant.index}`,
-        types: variant.fields.map((field) => substitute(field.type, subst)),
-      }));
-      // A variant with a field of no value (`Err` of `Result<u32, Infallible>`) has no value either, which rustc's
-      // exhaustiveness leaves out of a place not behind a reference; a type being checked further out is taken as
-      // having values.
-      if (behindRef || emptinessChecks.has(t.def)) return variants;
-      emptinessChecks.add(t.def);
-      try {
-        return variants.filter(({ types }) => !types.some(isEmptyType));
-      } finally {
-        emptinessChecks.delete(t.def);
-      }
+      const variants = t.def.variants.map((variant) => {
+        budget.spend(variant.fields.length);
+        return { ctor: `v${variant.index}`, types: variant.fields.map((field) => substitute(field.type, subst)) };
+      });
+      if (behindRef) return variants;
+      const empty = emptyTypeCheck(budget, t.def);
+      return variants.filter(({ types }) => !types.some(empty));
     }
     default: {
       return undefined;
     }
   }
 }
-
-/** The definitions whose variants are being checked for a field of no value, which a recursive type reaches again. */
-const emptinessChecks = new Set<AdtDef>();
 
 function expandRow(row: Pat[]): Pat[][] {
   const [head, ...rest] = row;
@@ -304,7 +298,7 @@ function useful(rows: Pat[][], vector: Pat[], types: Type[], budget: ExecutionBu
   // Or-patterns in several positions multiply the cases to try, so the search counts against the compile limits.
   budget.spend();
   if (vector.length === 0) return rows.length === 0 ? [] : undefined;
-  const ignored = ignoredColumns(rows, vector, types);
+  const ignored = ignoredColumns(rows, vector, types, budget);
   if (ignored > 0) {
     const rowsAfter = rows.map((row) => row.slice(ignored));
     const witness = useful(rowsAfter, vector.slice(ignored), types.slice(ignored), budget, depth + 1);
@@ -330,7 +324,7 @@ function useful(rows: Pat[][], vector: Pat[], types: Type[], budget: ExecutionBu
   if (sliceElem && (head.kind === 'slice' || head.kind === 'any')) {
     return usefulInSlices(expanded, head, sliceElem, arrayLength(type), rest, restTypes, budget, depth);
   }
-  const ctors = constructorsOf(type);
+  const ctors = constructorsOf(type, budget);
   if (head.kind === 'ctor') {
     const arity = head.args.length;
     const subTypes = ctors?.find((c) => c.ctor === head.ctor)?.types ?? head.args.map(() => type);
@@ -353,27 +347,70 @@ function useful(rows: Pat[][], vector: Pat[], types: Type[], budget: ExecutionBu
  * How many leading columns are wildcards in the vector and every row, over types with values: they decide nothing, so
  * they are dropped at once rather than one nested call each (an array's elements are a column each).
  */
-function ignoredColumns(rows: Pat[][], vector: Pat[], types: Type[]): number {
+function ignoredColumns(rows: Pat[][], vector: Pat[], types: Type[], budget: ExecutionBudget): number {
+  const empty = emptyTypeCheck(budget);
   let count = 0;
   while (
     count < vector.length &&
     vector[count].kind === 'any' &&
     rows.every((row) => row[count]?.kind === 'any') &&
-    !isEmptyType(types[count])
+    !empty(types[count])
   )
     count++;
   return count;
 }
 
-/** Whether a type has no values, which `useful` finds when a wildcard column has nothing left to match. */
-function isEmptyType(type: Type): boolean {
-  if (rangeDomain(type)) return false;
-  const elem = sliceElementType(type);
-  if (elem) {
-    const length = arrayLength(type);
-    return length !== undefined && length > 0 && isEmptyType(elem);
+function emptyTypeCheck(budget: ExecutionBudget, owner?: AdtDef): (type: Type) => boolean {
+  const active = new Set(owner ? [owner] : []);
+  const completed = new Map<Type | AdtDef, boolean>();
+  let cycles = 0;
+  const empty = (type: Type): boolean => {
+    const t = inhabitationElement(type, budget);
+    if (t.kind !== 'adt') return false;
+    if (active.has(t.def)) {
+      cycles++;
+      return false;
+    }
+    const key = t.args.length === 0 ? t.def : t;
+    const known = completed.get(key);
+    if (known !== undefined) return known;
+    if (opaqueForPatterns(t.def, budget)) return false;
+    if (active.size >= MAX_SEARCH_DEPTH) throw new ExecutionLimitError('operations');
+    const before = cycles;
+    active.add(t.def);
+    const result = allVariantsEmpty(t, empty, budget);
+    active.delete(t.def);
+    // A recursive edge is provisionally inhabited. Reuse only answers independent of this query's ancestors.
+    if (before === cycles) completed.set(key, result);
+    return result;
+  };
+  return empty;
+}
+
+function inhabitationElement(type: Type, budget: ExecutionBudget): Type {
+  budget.spend();
+  let t = normalize(shallow(type));
+  while (t.kind === 'array' && t.len > 0) {
+    budget.spend();
+    t = normalize(shallow(t.elem));
   }
-  return constructorsOf(type)?.length === 0;
+  return t;
+}
+
+function allVariantsEmpty(
+  t: Extract<Type, { kind: 'adt' }>,
+  empty: (type: Type) => boolean,
+  budget: ExecutionBudget
+): boolean {
+  budget.spend(t.def.params.length);
+  const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
+  return t.def.variants.every((variant) => {
+    budget.spend();
+    return variant.fields.some((field) => {
+      budget.spend();
+      return empty(substitute(field.type, subst));
+    });
+  });
 }
 
 /** The witness `useful` gives for a wildcard column that no row constrains. */
@@ -391,7 +428,7 @@ function wildcardWitness(type: Type, budget: ExecutionBudget): Pat {
       variable: false,
     };
   }
-  const first = constructorsOf(type)?.[0];
+  const first = constructorsOf(type, budget)?.[0];
   return first ? { kind: 'ctor', ctor: first.ctor, args: first.types.map(() => ANY) } : ANY;
 }
 
@@ -572,7 +609,7 @@ export function missingPattern(patterns: Pat[], type: Type, budget: ExecutionBud
     budget
   );
   if (!witness) return undefined;
-  return describe(witness[0], type);
+  return describe(witness[0], type, budget);
 }
 
 export function isIrrefutable(pattern: Pat, type: Type, budget: ExecutionBudget): boolean {
@@ -580,18 +617,18 @@ export function isIrrefutable(pattern: Pat, type: Type, budget: ExecutionBudget)
 }
 
 // code-gauge-allow functionCognitiveComplexity -- One case per kind of pattern in a missing-pattern message.
-function describe(pattern: Pat, type: Type): string {
+function describe(pattern: Pat, type: Type, budget: ExecutionBudget): string {
   let t = normalize(shallow(type));
   while (t.kind === 'ref') t = normalize(shallow(t.target));
   if (pattern.kind === 'range') return describeRange(pattern, t);
   if (pattern.kind === 'slice') {
-    return describeSlice(pattern, sliceElementType(t) ?? t);
+    return describeSlice(pattern, sliceElementType(t) ?? t, budget);
   }
   if (pattern.kind !== 'ctor') return '_';
   if (pattern.ctor === 'true' || pattern.ctor === 'false') return pattern.ctor;
-  const ctors = constructorsOf(t);
+  const ctors = constructorsOf(t, budget);
   const types = ctors?.find((c) => c.ctor === pattern.ctor)?.types ?? [];
-  const args = pattern.args.map((arg, index) => describe(arg, types[index] ?? t));
+  const args = pattern.args.map((arg, index) => describe(arg, types[index] ?? t, budget));
   if (pattern.ctor === 'tuple') return `(${args.join(', ')})`;
   if (pattern.ctor === 'ref') return `&${args[0]}`;
   if (t.kind === 'adt' && pattern.ctor.startsWith('v')) {
@@ -607,8 +644,8 @@ function describe(pattern: Pat, type: Type): string {
   return '_';
 }
 
-function describeSlice(pattern: Extract<Pat, { kind: 'slice' }>, elem: Type): string {
-  const show = (part: Pat): string => describe(part, elem);
+function describeSlice(pattern: Extract<Pat, { kind: 'slice' }>, elem: Type, budget: ExecutionBudget): string {
+  const show = (part: Pat): string => describe(part, elem, budget);
   const parts = [...pattern.prefix.map(show), ...(pattern.variable ? ['..'] : []), ...pattern.suffix.map(show)];
   return `[${parts.join(', ')}]`;
 }
@@ -644,10 +681,12 @@ function isPointerSized(name: string): boolean {
 
 const NON_EXHAUSTIVE_STD_ENUMS = new Set(['IoErrorKind', 'IntErrorKind']);
 
-function hasOnlyPublicFields(def: AdtDef): boolean {
-  // An associated type's pseudo-type has no variant: its values have no constructors to match.
+function opaqueForPatterns(def: AdtDef, budget: ExecutionBudget): boolean {
+  if (!def.builtin) return false;
+  if (def.kind === 'enum') return NON_EXHAUSTIVE_STD_ENUMS.has(def.builtin);
   const fields = def.variants[0]?.fields ?? [];
-  return fields.length > 0 && fields.every((field) => field.visibleWithin === undefined);
+  budget.spend(fields.length);
+  return fields.length === 0 || fields.some((field) => field.visibleWithin !== undefined);
 }
 
 /** A type as reached through a shared reference, which keeps it as it is when it is a reference already. */
