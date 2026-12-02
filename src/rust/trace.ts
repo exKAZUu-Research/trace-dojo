@@ -105,6 +105,8 @@ function variablesOf(frame: Frame, names: MacroNames): TraceVariables {
 function storedValue(frame: Frame, slot: number): Value | typeof UNASSIGNED {
   const referent = frame.referents.get(slot);
   if (!referent) return frame.locals[slot];
+  // A part of a variable (`&owner.0`, `&owner[0]`) goes with the variable when it moves.
+  if (referent.root >= 0 && frame.locals[referent.root] === MOVED) return MOVED;
   const value = referent.place.get() as Value | typeof UNASSIGNED;
   return referent.view && value !== MOVED && value !== UNASSIGNED ? referent.view(value) : value;
 }
