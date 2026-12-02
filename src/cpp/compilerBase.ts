@@ -1,8 +1,10 @@
+import { byteArray } from './bytes';
 import { enumeratorEntity, enumSpecifierType } from './enums';
 import { compileError, unsupported, unsupportedMessage } from './errors';
 import type { Expr } from './expr';
 import { isSdkMemberDeclared } from './library/libcGlobals';
 import type { Library, LibraryTemplate } from './library/registry';
+import { literalBytes } from './literals';
 import { expandPacks, PACK_ELEMENT, withPackElement } from './packs';
 import { argumentTemplate, templateArgument, templateValue } from './programTemplates';
 import type { Eval } from './runtime';
@@ -682,6 +684,9 @@ export abstract class CompilerBase {
       this.error(node.row, `static_assert の条件（${conditionNode.text}）は定数式でなければなりません。`);
     if (Number(value) !== 0) return;
     const message = fieldOf(node, 'message');
+    // The library's C++ source names with a static_assert's message the use of it the interpreter leaves out.
+    if (node.row < 0 && message)
+      this.unsupported(node.row, new TextDecoder().decode(byteArray(literalBytes(message.children))));
     const detail = message ? `: ${message.text}` : '';
     this.error(node.row, `static_assert の条件 ${conditionNode.text} が成り立ちません${detail}`);
   }

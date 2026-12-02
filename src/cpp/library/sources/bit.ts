@@ -103,7 +103,7 @@ enum class endian { little = 1234, big = 4321, native = little };
 template <class To, class From>
   requires(sizeof(To) == sizeof(From))
 constexpr To bit_cast(const From& from) noexcept {
-  static_assert(is_arithmetic_v<To> && is_arithmetic_v<From>, "std::bit_cast of this type is not supported");
+  static_assert(is_arithmetic_v<To> && is_arithmetic_v<From>, "算術型以外の型を変換する std::bit_cast");
   if constexpr (is_floating_point_v<From>) {
     if constexpr (is_floating_point_v<To>) return from;
     else if constexpr (sizeof(From) == 4) return static_cast<To>(std::__builtin_float_bits(from));
