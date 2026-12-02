@@ -8128,6 +8128,9 @@ test('standard I/O glob imports diagnose known unsupported items and keep missin
   for (const [source, message] of [
     ['fn main() { let _: Cursor<Vec<u8>>; }', 'std::io::Cursor は、この採点環境では使えません。'],
     ['fn probe<T: Seek>() {} fn main() {}', 'std::io::Seek は、この採点環境では使えません。'],
+    ['fn main() { let _: LineWriter<_>; }', 'std::io::LineWriter は、この採点環境では使えません。'],
+    ['fn main() { let _ = sink(); }', 'std::io::sink は、この採点環境では使えません。'],
+    ['fn main() { let _ = snik(); }', 'snik が見つかりません。'],
     ['fn main() { let _: Curosr<Vec<u8>>; }', 'Curosr が見つかりません。'],
   ]) {
     expect(
