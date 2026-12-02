@@ -20,11 +20,13 @@ import {
   type GlobalInfo,
   type IntName,
   isArithmetic,
+  LONG,
   pointerTo,
   referenceTo,
   sameType,
   type Type,
   typeName,
+  unqualified,
   VOID,
   withConst,
 } from './types';
@@ -355,10 +357,37 @@ export abstract class CompilerBase {
     if (used) return used;
     const staticField = cls.staticFields.get(name);
     if (staticField) return { kind: 'staticField', field: staticField };
-    const memberType = cls.memberTypes.get(name);
+    const memberType = cls.memberTypes.get(name) ?? this.iteratorMemberType(cls, name);
     if (memberType) return { kind: 'type', type: memberType };
     const constant = cls.constants.get(name);
     if (constant) return { kind: 'value', make: constant };
+  }
+
+  /** A member type `std::iterator_traits` reads of a library container's iterator (C++20 [iterator.traits]). */
+  private iteratorMemberType(cls: ClassInfo, name: string): Type | undefined {
+    const iterator = cls.library;
+    if (iterator?.kind !== 'iterator') return undefined;
+    const element = iterator.args[0] as Type;
+    switch (name) {
+      case 'value_type': {
+        return unqualified(element);
+      }
+      case 'difference_type': {
+        return LONG;
+      }
+      case 'pointer': {
+        return pointerTo(element);
+      }
+      case 'reference': {
+        return referenceTo(element);
+      }
+      case 'iterator_category': {
+        const tag = ITERATOR_TAGS[iterator.iteratorCategory ?? 'randomAccess'];
+        const entity = this.findStdName(tag);
+        return entity?.kind === 'class' ? classType(entity.cls) : undefined;
+      }
+    }
+    return undefined;
   }
 
   /** Whether a class has the member types `std::iterator_traits` needs of an iterator without `iterator_category`. */
@@ -1340,3 +1369,9 @@ function conversionDeclarators(declarator: Syntax): { type: Syntax | undefined; 
   const all = declarator.all.flatMap((child) => (child === inner ? (split.type ? [split.type] : []) : [child]));
   return { type: { ...declarator, all, children: all.filter((child) => child.isNamed) }, parameters: split.parameters };
 }
+
+const ITERATOR_TAGS = {
+  forward: 'forward_iterator_tag',
+  bidirectional: 'bidirectional_iterator_tag',
+  randomAccess: 'random_access_iterator_tag',
+} as const;

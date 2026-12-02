@@ -1,10 +1,15 @@
 #include <iostream>
 #include <iterator>
 #include <type_traits>
+#include <list>
+#include <set>
 #include <vector>
 int main() {
   std::iterator_traits<int*>::value_type x = 3;
   std::cout << x << std::is_base_of_v<std::input_iterator_tag, std::random_access_iterator_tag>
             << std::is_same_v<std::iterator_traits<const int*>::value_type, int>
             << std::is_same_v<std::iterator_traits<int*>::iterator_category, std::random_access_iterator_tag> << "\n";
+  std::cout << std::is_same_v<std::iterator_traits<std::list<int>::iterator>::iterator_category, std::bidirectional_iterator_tag>
+            << std::is_same_v<std::iterator_traits<std::vector<int>::const_iterator>::value_type, int>
+            << std::is_same_v<std::iterator_traits<std::set<int>::iterator>::reference, const int&> << "\n";
 }
