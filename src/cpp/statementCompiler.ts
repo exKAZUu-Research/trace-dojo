@@ -1289,8 +1289,30 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       return this.error(node.row, 'if constexpr の条件には定数式を書いてください。');
     const value = this.constantValueOf(this.compileExpression(valueNode));
     if (value === undefined) return this.error(node.row, 'if constexpr の条件には定数式を書いてください。');
-    const chosen = Number(value) !== 0 ? fieldOf(node, 'consequence') : fieldOf(node, 'alternative')?.children[0];
-    return { init, branch: chosen ? this.inScopeWith(mode, () => mode.statement(chosen)) : undefined };
+    const branches = [fieldOf(node, 'consequence'), fieldOf(node, 'alternative')?.children[0]];
+    const chosenIndex = Number(value) !== 0 ? 0 : 1;
+    let branch: T | undefined;
+    for (const [index, statement] of branches.entries()) {
+      if (!statement) continue;
+      const compile = (): T => this.inScopeWith(mode, () => mode.statement(statement));
+      if (index === chosenIndex) branch = compile();
+      // Outside a template, the discarded statement is still checked, though never run (C++20 [stmt.if]p2).
+      else if (this.templateScopes.length === 0) this.discarding(compile);
+    }
+    return { init, branch };
+  }
+
+  /** Compiles a discarded statement, which uses no entity (C++20 [basic.def.odr]) and returns no value. */
+  private discarding(compile: () => unknown): void {
+    const previous = { unevaluated: this.isUnevaluated, discarding: this.context.isDiscarding };
+    this.isUnevaluated = true;
+    this.context.isDiscarding = true;
+    try {
+      compile();
+    } finally {
+      this.isUnevaluated = previous.unevaluated;
+      this.context.isDiscarding = previous.discarding;
+    }
   }
 
   private loopBody<T>(mode: StatementMode<T>, node: Syntax, header?: Scope): T {
@@ -1893,6 +1915,8 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     const isDeduced = hasAuto(this.context.returnType) || this.context.autoReturn !== undefined;
     const precompiled =
       valueNode && valueNode.type !== 'initializer_list' && isDeduced ? this.compileExpression(valueNode) : undefined;
+    // A `return` in a discarded statement takes no part in deducing the return type (C++20 [dcl.spec.auto]).
+    if (isDeduced && this.context.isDiscarding) return () => RETURN;
     if (hasAuto(this.context.returnType)) {
       this.context.autoReturn = this.context.returnType;
       this.deduceReturnType(precompiled, valueNode, node.row);

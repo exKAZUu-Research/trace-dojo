@@ -2129,3 +2129,13 @@ test.each([
     diagnostics: [{ row: 1, message: expect.stringContaining('k はすでに定義されています') }],
   });
 });
+
+test.each([
+  ['if constexpr (sizeof(int) == 4) {}\nelse { undefinedThing(); }', 'undefinedThing は宣言されていません。'],
+  ['if constexpr (false) {\nint x = "bad"; }', 'const char [4] 型の値を int 型に変換できません。'],
+])('checks the discarded branch of an if constexpr outside a template: %s', (statement, message) => {
+  expect(executeProgram('cpp', `int main() {\n${statement}\n}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message }],
+  });
+});

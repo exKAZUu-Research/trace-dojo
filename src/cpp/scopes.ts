@@ -135,6 +135,8 @@ export class FunctionContext {
   /** The `auto` return type the function declares, which every `return` must deduce the same type from. */
   autoReturn: Type | undefined;
   captures: CaptureLookup | undefined;
+  /** Whether the statement compiled now is the discarded branch of an `if constexpr`, which never runs. */
+  isDiscarding = false;
 
   /** @param returnType The function's return type, which its first `return` decides when it is `auto`. */
   constructor(
