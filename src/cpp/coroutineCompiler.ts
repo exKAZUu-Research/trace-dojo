@@ -126,9 +126,9 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       const [jump] = this.context.gotos;
       if (jump) this.unsupported(jump.row, 'コルーチンの中の goto');
       this.endBody('コルーチンの中の goto');
-      const teardown = (frame: Frame): void => {
+      const teardown = (frame: Frame, madeCopies = parameterCopies): void => {
         // The promise is destroyed before the parameter copies, which the end of its scope leaves alone.
-        const destroyCopies = parameterCopies.map((copy) => copy.destroyer(frame));
+        const destroyCopies = madeCopies.map((copy) => copy.destroyer(frame));
         endScope(frame, outerScope);
         for (const destroyCopy of destroyCopies.toReversed()) destroyCopy();
       };
@@ -136,11 +136,16 @@ export abstract class CoroutineCompiler extends StatementCompiler {
         slotCount: context.slotCount,
         locals: context.locals,
         body: (frame) => {
+          let madeCount = 0;
           try {
-            for (const copy of parameterCopies) copy.make(frame);
+            for (const copy of parameterCopies) {
+              copy.make(frame);
+              madeCount++;
+            }
             setup(frame);
           } catch (error) {
-            if (error instanceof CppException) teardown(frame);
+            // A parameter whose copy was not made still holds the caller's argument, which the caller destroys.
+            if (error instanceof CppException) teardown(frame, parameterCopies.slice(0, madeCount));
             throw error;
           }
           // A handle's address, the promise's, designates the promise's storage.
