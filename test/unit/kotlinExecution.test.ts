@@ -9313,6 +9313,18 @@ fun main() {
   });
 });
 
+test('slides overlapping Kotlin sequence windows within the operation budget', () => {
+  const source = `fun main() {
+    println((1..2000).asSequence().windowed(1000) { it.last() - it.first() }.take(1000).sum())
+    println((1..6).asSequence().windowed(3, 2, true).toList())
+    println((1..9).asSequence().windowed(2, 3, true).toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '999000\n[[1, 2, 3], [3, 4, 5], [5, 6]]\n[[1, 2], [4, 5], [7, 8]]\n',
+  });
+});
+
 test('reads the initial Kotlin runningFold value before opening its source', () => {
   const source = `fun main() {
     val values = listOf(2, 3).iterator().asSequence()

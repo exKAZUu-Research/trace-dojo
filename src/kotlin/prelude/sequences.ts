@@ -338,27 +338,65 @@ fun <T, R> Sequence<T>.zipWithNext(transform: (a: T, b: T) -> R): Sequence<R> = 
 
 fun <T> Sequence<T>.chunked(size: Int): Sequence<List<T>> = windowed(size, size, true)
 
-fun <T, R> Sequence<T>.chunked(size: Int, transform: (List<T>) -> R): Sequence<R> = windowed(size, size, true).map(transform)
+fun <T, R> Sequence<T>.chunked(size: Int, transform: (List<T>) -> R): Sequence<R> = windowed(size, size, true, transform)
 
-fun <T> Sequence<T>.windowed(size: Int, step: Int = 1, partialWindows: Boolean = false): Sequence<List<T>> {
-    require(size > 0 && step > 0) { if (size != step) "Both size $size and step $step must be greater than zero." else "size $size must be greater than zero." }
+fun <T> Sequence<T>.windowed(size: Int, step: Int = 1, partialWindows: Boolean = false): Sequence<List<T>> =
+    windowedBuffers(size, step, partialWindows, reuseBuffer = false)
+
+fun <T, R> Sequence<T>.windowed(size: Int, step: Int = 1, partialWindows: Boolean = false, transform: (List<T>) -> R): Sequence<R> =
+    windowedBuffers(size, step, partialWindows, reuseBuffer = step < size).map(transform)
+
+private fun <T> Sequence<T>.windowedBuffers(size: Int, step: Int, partialWindows: Boolean, reuseBuffer: Boolean): Sequence<List<T>> {
+    checkWindowSizeStep(size, step)
     return Sequence {
         val source = iterator()
-        val buffer = ArrayList<T>()
-        var skip = 0
+        val buffer = SequenceWindow<T>(size)
+        var advance = 0
         StepIterator<List<T>> { emitter ->
+            val discard = minOf(advance, buffer.size)
+            buffer.discard(discard)
+            var skip = advance - discard
             while (skip > 0 && source.hasNext()) { source.next(); skip-- }
             while (buffer.size < size && source.hasNext()) buffer.add(source.next())
             if (buffer.size == size || (partialWindows && buffer.isNotEmpty())) {
-                emitter.emit(ArrayList(buffer))
-                if (step >= buffer.size) { skip = step - buffer.size; buffer.clear() } else repeat(step) { buffer.removeAt(0) }
+                emitter.emit(if (reuseBuffer) buffer else ArrayList(buffer))
+                advance = step
             } else emitter.finish()
         }
     }
 }
 
-fun <T, R> Sequence<T>.windowed(size: Int, step: Int = 1, partialWindows: Boolean = false, transform: (List<T>) -> R): Sequence<R> =
-    windowed(size, step, partialWindows).map(transform)
+private class SequenceWindow<T>(private val capacity: Int) : IndexedList<T>(), RandomAccess {
+    private val slots = ArrayList<T?>()
+    private var head = 0
+    override var size = 0
+        private set
+
+    @Suppress("UNCHECKED_CAST")
+    override fun get(index: Int): T {
+        if (index < 0 || index >= size) throw IndexOutOfBoundsException("index: $index, size: $size")
+        return slots[slot(index)] as T
+    }
+
+    fun add(value: T) {
+        val index = slot(size)
+        if (index == slots.size) slots.add(value) else slots[index] = value
+        size++
+    }
+
+    fun discard(count: Int) {
+        repeat(count) {
+            slots[head] = null
+            head = if (head == capacity - 1) 0 else head + 1
+        }
+        size -= count
+    }
+
+    private fun slot(offset: Int): Int {
+        val tail = capacity - head
+        return if (offset < tail) head + offset else offset - tail
+    }
+}
 
 fun <T, R> Sequence<T>.runningFold(initial: R, operation: (acc: R, T) -> R): Sequence<R> = Sequence {
     var source: Iterator<T>? = null
