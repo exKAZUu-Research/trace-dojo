@@ -439,11 +439,11 @@ class Scanner {
         depth++;
         this.openBracket();
       }
+      if (depth === 0 && ch === '}') {
+        this.index++;
+        return;
+      }
       if (')]}'.includes(ch)) {
-        if (depth === 0 && ch === '}') {
-          this.index++;
-          return;
-        }
         depth--;
         this.bracketLevel--;
       }
