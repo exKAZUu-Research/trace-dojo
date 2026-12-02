@@ -150,7 +150,8 @@ export function sortByCachedKey(ctx: NativeContext, slice: Value, f: Value): voi
 }
 
 function sortCachedPairs(ctx: NativeContext, pairs: [Value, number][], keyType: Type): void {
-  const pairType = (name: IntName): Type => ({ kind: 'tuple', elems: [keyType, intType(name)] });
+  const concreteKey = ctx.interp.revealType(keyType);
+  const pairType = (name: IntName): Type => ({ kind: 'tuple', elems: [concreteKey, intType(name)] });
   const names: IntName[] = ['u8', 'u16', 'u32', 'usize'];
   let index = 0;
   while (
@@ -159,11 +160,10 @@ function sortCachedPairs(ctx: NativeContext, pairs: [Value, number][], keyType: 
   ) {
     index++;
   }
-  const comparisonType = ctx.interp.revealType(keyType);
   const isLess = (a: Value, b: Value): boolean => {
     const [keyA, indexA] = a as [Value, number];
     const [keyB, indexB] = b as [Value, number];
-    const order = comparePartialValues(comparisonType, keyA, keyB);
+    const order = comparePartialValues(concreteKey, keyA, keyB);
     return order === 0 ? indexA < indexB : (order ?? 0) < 0;
   };
   unstableSort(pairs, charged(ctx, isLess), sortElement(ctx, pairType(names[index])), () => ordViolation(ctx));

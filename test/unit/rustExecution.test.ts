@@ -1223,6 +1223,41 @@ test('cached-key sorting uses the layout and order of an opaque trait key', () =
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '[3, 2, 1] [3, 2, 1]\n' });
 });
 
+test('cached-key sorting uses the same comparisons for named and opaque Copy keys', () => {
+  const program = rustMain(
+    'run(&Source);',
+    `use std::cmp::Ordering;
+    #[derive(Clone, Copy, Eq, PartialEq)]
+    struct Logged(u8);
+    impl Ord for Logged {
+        fn cmp(&self, other: &Self) -> Ordering { self.0.cmp(&other.0) }
+    }
+    impl PartialOrd for Logged {
+        fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+            print!("{}:{} ", self.0, other.0);
+            Some(self.cmp(other))
+        }
+    }
+    trait Key { fn key(&self, value: i32) -> impl Ord; }
+    struct Source;
+    impl Key for Source { fn key(&self, value: i32) -> impl Ord { Logged(value as u8) } }
+    fn run<T: Key>(source: &T) {
+        let mut named: Vec<i32> = (0..21).map(|i| (i * 7) % 23).collect();
+        let mut opaque = named.clone();
+        named.sort_by_cached_key(|value| (Logged(*value as u8), 0u8));
+        println!("=> {:?}", named);
+        opaque.sort_by_cached_key(|value| (source.key(*value), 0u8));
+        println!("=> {:?}", opaque);
+    }`
+  );
+  const result = executeProgram('rust', program);
+  expect(result.kind).toBe('executed');
+  if (result.kind !== 'executed') return;
+  const [named, opaque] = result.stdout.trimEnd().split('\n');
+  expect(named).toContain('=> [0, ');
+  expect(opaque).toBe(named);
+});
+
 test('evaluates computed tuple and enum constants for pattern coverage', () => {
   const program = `#[derive(PartialEq, Eq)]
 enum Flag { Set(bool), Clear }
