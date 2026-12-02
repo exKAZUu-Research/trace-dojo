@@ -16,6 +16,7 @@ import {
   Runtime,
   RustPanic,
   StackOverflow,
+  ThreadResultAbort,
   UnsupportedAtRun,
 } from './runtime';
 import { resolve, shallow, type Type } from './types';
@@ -109,6 +110,9 @@ function describeUncaught(error: unknown, notesBacktrace: boolean): string | und
 ${second}
 panic in a destructor during cleanup
 thread caused non-unwinding panic. aborting.`;
+  }
+  if (error instanceof ThreadResultAbort) {
+    return `${describePanic(error.panic, notesBacktrace, error.thread)}\nfatal runtime error: thread result panicked on drop, aborting`;
   }
   if (error instanceof ProcessExit) return undefined;
   if (error instanceof UnsupportedAtRun) compileError(error.span, error.message);

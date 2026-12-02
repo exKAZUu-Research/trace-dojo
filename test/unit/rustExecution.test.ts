@@ -11885,6 +11885,31 @@ test('ordinary and scoped join handles can be shared when their thread returns a
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7\n8\n' });
 });
 
+test('a panicking unjoined thread result stops the program before unwinding its caller', () => {
+  const items = `use std::thread;
+     struct Bomb;
+     impl Drop for Bomb { fn drop(&mut self) { panic!("result destructor"); } }
+     struct Caller;
+     impl Drop for Caller { fn drop(&mut self) { println!("caller drop"); } }`;
+  for (const body of [
+    'thread::scope(|scope| { scope.spawn(|| Bomb); });',
+    'let handle = thread::spawn(|| Bomb); thread::yield_now(); drop(handle);',
+  ]) {
+    const program = rustMain(`let _caller = Caller; ${body} println!("returned");`, items);
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'executed',
+      stdout: '',
+      uncaughtException: expect.stringContaining('thread result panicked on drop'),
+    });
+  }
+  const joined = rustMain('let _caller = Caller; drop(thread::spawn(|| Bomb).join().unwrap());', items);
+  expect(executeProgram('rust', joined)).toMatchObject({
+    kind: 'executed',
+    stdout: 'caller drop\n',
+    uncaughtException: expect.stringContaining('result destructor'),
+  });
+});
+
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
 test('closures kept in collections, fields a move closure owns, and loop-body temporaries go where rustc drops them', () => {
   const program = `use std::cell::RefCell;

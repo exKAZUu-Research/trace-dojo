@@ -1,6 +1,6 @@
 import { isPseudo, normalize } from './infer';
 import type { Program } from './items';
-import { dropEach, type Frame, MOVED, type Runtime, UNASSIGNED } from './runtime';
+import { dropEach, type Frame, isProgramPanic, MOVED, type Runtime, ThreadResultAbort, UNASSIGNED } from './runtime';
 import { concreteType } from './runtimeTypes';
 import { type AdtDef, type FnDef, type ImplDef, shallow, substitute, type Type, type TypeParam } from './types';
 import {
@@ -214,7 +214,7 @@ export class Dropper {
       }
       case 'JoinHandle':
       case 'ScopedJoinHandle': {
-        (target as ThreadHandle).detach((result) => this.drop(result, t.args[0]));
+        (target as ThreadHandle).detach((result) => this.dropThreadResult(result, t.args[0]));
         return;
       }
       case 'Receiver':
@@ -345,6 +345,18 @@ export class Dropper {
       if (channel.waitingSends.has(channel.received + index + 1)) messages[index] = MOVED;
     }
     this.dropParts(messages, () => messageType);
+  }
+
+  private dropThreadResult(result: Value, type: Type): void {
+    try {
+      this.drop(result, type);
+    } catch (error) {
+      if (!isProgramPanic(error)) throw error;
+      const runtime = this.runtime();
+      const abort = new ThreadResultAbort(error, runtime.scheduler?.running.at(-1) ?? 1);
+      runtime.noteLeaving(abort);
+      throw abort;
+    }
   }
 
   private implFor(t: Type & { kind: 'adt' }): ImplDef | undefined {

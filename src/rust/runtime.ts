@@ -223,6 +223,15 @@ export class DoublePanic extends ProcessExit {
   }
 }
 
+export class ThreadResultAbort extends ProcessExit {
+  constructor(
+    readonly panic: RustPanic,
+    readonly thread: number
+  ) {
+    super(134);
+  }
+}
+
 export class ControlSignal {
   constructor(
     readonly kind: 'break' | 'continue' | 'return',
