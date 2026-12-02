@@ -1486,6 +1486,17 @@ export abstract class StatementCompiler extends CallCompiler {
     });
   }
 
+  /** Reads or writes compile-time storage directly, reporting what faults there as a compile error, as evaluation does. */
+  private comptimeAccess<T>(span: Span, access: () => T): T {
+    try {
+      return access();
+    } catch (error) {
+      if (error instanceof UnavailableOperation) this.error(span, error.message);
+      if (error instanceof MemoryFault) this.error(span, 'undefined のポインタは参照できません。');
+      throw error;
+    }
+  }
+
   private comptimeAssignment(
     expression: ExpressionOf<'assign'>,
     type: Type,
@@ -1507,7 +1518,11 @@ export abstract class StatementCompiler extends CallCompiler {
       expression.operator === '='
         ? this.compileInitializer(value, type)
         : this.compoundValue(
-            known(type, copyForStorage(pointer.load()), expression.targets[0]),
+            known(
+              type,
+              this.comptimeAccess(expression, () => copyForStorage(pointer.load())),
+              expression.targets[0]
+            ),
             expression.operator.slice(0, -1),
             value,
             expression
@@ -1524,13 +1539,9 @@ export abstract class StatementCompiler extends CallCompiler {
       };
     }
     this.refuseComptimeStoreUnderRuntimeCondition(owner, expression, conditionalExit);
-    try {
-      storeInto(pointer.target, pointer.index, this.requireComptimeOperand(stored, owner).value);
-    } catch (error) {
-      if (error instanceof UnavailableOperation) this.error(expression, error.message);
-      if (error instanceof MemoryFault) this.error(expression, 'undefined のポインタは参照できません。');
-      throw error;
-    }
+    this.comptimeAccess(expression, () =>
+      storeInto(pointer.target, pointer.index, this.requireComptimeOperand(stored, owner).value)
+    );
     const trace = this.traceComptimeWrite(owner, expression, row);
     if (!evaluateAddress && stored.known) return trace;
     return {
