@@ -11071,10 +11071,27 @@ test('retrying a generic bound preserves a type alias lifetime diagnostic', () =
   });
 });
 
+test('precise capture lists distinguish callable alias arguments from lifetimes bound by the callable', () => {
+  const program = rustMain(
+    '',
+    `type Callback<'a> = fn(&'a i32);
+fn f(_: Callback) -> impl std::fmt::Debug + use<> { 1 }`
+  );
+  for (const input of ['Callback', "Callback<'_>"]) {
+    expect(executeProgram('rust', program.replace('_: Callback', `_: ${input}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('use<...>') })],
+    });
+  }
+  for (const input of ["Callback<'static>", 'fn(&i32)']) {
+    expect(executeProgram('rust', program.replace('_: Callback', `_: ${input}`)).kind).toBe('executed');
+  }
+});
+
 test('type alias defaults use the alias lifetime while written arguments keep the caller lifetime', () => {
   const program = `type Obj<'a, T = Box<dyn std::fmt::Debug + 'a>, U = T> = (fn(&'a ()), T, U);
 fn size(_: Option<Obj<'_>>) -> impl std::fmt::Debug + use<> { 1 }
-fn explicit<'a>(_: Obj<'_, Box<dyn std::fmt::Debug + 'a>>) -> impl std::fmt::Debug + use<'a> { 1 }
+fn explicit<'a>(_: Obj<'static, Box<dyn std::fmt::Debug + 'a>>) -> impl std::fmt::Debug + use<'a> { 1 }
 fn main() {}`;
   for (const alias of ["Obj<'_>", 'Obj']) {
     expect(executeProgram('rust', program.replace("Option<Obj<'_>>", `Option<${alias}>`))).toMatchObject({

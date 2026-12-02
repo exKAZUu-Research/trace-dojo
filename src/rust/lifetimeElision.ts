@@ -34,9 +34,13 @@ export function checkElidedReturnLifetime(fn: FnDef, ast: FnItem): void {
 
 function checkInputCapture(fn: FnDef, receiver: FnItem['selfParam'], span: Span): void {
   const elidedSelf = borrowsSelf(fn) && (!receiver?.lifetime || receiver.lifetime === "'_");
-  if (elidedSelf || fn.paramTypes.some((type) => lifetimePlaces(type, true, false) > 0)) {
+  if (elidedSelf || fn.paramTypes.some(hasAnonymousInputLifetime)) {
     compileError(span, '一部のライフタイムや型引数だけを捕まえる use<...> の境界は、この採点環境では使えません。');
   }
+}
+
+function hasAnonymousInputLifetime(type: Type): boolean {
+  return lifetimePlaces(type, true) > 0 || lifetimePlaces(type, true, false) > 0;
 }
 
 type CountLifetime = (name: string | undefined, boundNames: readonly string[]) => number;
