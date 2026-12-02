@@ -11,8 +11,8 @@ import {
   classType,
   type FunctionInfo,
   intMax,
-  LONG,
   nonReference,
+  SIZE_T,
   type Type,
   typeName,
   unqualified,
@@ -69,7 +69,7 @@ export function formatFunctions(library: Library): { functions: Map<string, Func
     return native(
       'formatted_size',
       instance.params.map((param) => param.type),
-      LONG,
+      SIZE_T,
       (values, context) => BigInt((run(values, context) as StringValue).bytes.length)
     );
   });
