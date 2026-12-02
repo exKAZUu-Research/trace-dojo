@@ -27,6 +27,7 @@ import {
   RustPanic,
   StackOverflow,
   UnsupportedAtRun,
+  UnsupportedTypeLayout,
 } from './runtime';
 import { concreteType, DispatchTypeIds, matchConcrete, typeIdentity, typeKey } from './runtimeTypes';
 import { canHoldGuard, liveCaptureRoots, nativeArgumentTypes } from './turtleTypes';
@@ -775,7 +776,8 @@ function callWithCleanup(ctx: NativeContext, def: FnDef, args: Value[], call: ()
   try {
     result = call();
   } catch (error) {
-    if (error instanceof UnmodeledAddress) throw new UnsupportedAtRun(error.message, ctx.span);
+    if (error instanceof UnmodeledAddress || error instanceof UnsupportedTypeLayout)
+      throw new UnsupportedAtRun(error.message, ctx.span);
     if (isProgramPanic(error)) {
       ctx.runtime.noteLeaving(error);
       dropNativeArguments(ctx, def, args, receiver);

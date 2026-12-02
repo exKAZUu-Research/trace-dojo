@@ -11457,82 +11457,44 @@ test('vectors of ready futures and wakers grow from empty storage', () => {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 0\n4 4 8\n' });
 });
 
-test('a vector stores async state even for futures without captures', () => {
-  const program = rustMain(`let mut jobs = Vec::new();
-    println!("{}", jobs.capacity());
-    jobs.push(async { 7 });
-    let mut wrapped = Vec::with_capacity(3);
-    wrapped.push((async { 8 },));
-    let mut captured = Vec::new();
-    let n = 9i32;
-    captured.push(async move { n });
-    println!("{} {} {}", jobs.capacity(), wrapped.capacity(), captured.capacity());`);
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0\n8 3 4\n' });
-});
-
-test('async storage overlays disjoint suspension locals and keeps simultaneous locals', () => {
-  const program = rustMain(`let mut separate = Vec::new();
-    separate.push(async {
-        { let a = [0u8; 600]; std::future::ready(()).await; println!("{}", a[0]); }
-        { let b = [0u8; 601]; std::future::ready(()).await; println!("{}", b[0]); }
-    });
-    let mut together = Vec::new();
-    together.push(async {
-        let a = [0u8; 600];
-        let b = [0u8; 601];
-        std::future::ready(()).await;
-        println!("{} {}", a[0], b[0]);
-    });
-    let mut overlapping = Vec::new();
-    overlapping.push(async {
-        let b;
-        {
-            let a = [0u8; 600];
-            std::future::ready(()).await;
-            b = [0u8; 601];
-            println!("{} {}", a[0], b[0]);
-        }
-        std::future::ready(()).await;
-        println!("{}", b[0]);
-    });
-    println!("{} {} {}", separate.capacity(), together.capacity(), overlapping.capacity());`);
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 1 1\n' });
-});
-
-test('an enum storing an async block needs a tag even when the block captures a reference', () => {
-  for (const [length, capacity] of [
-    [1001, 4],
-    [1008, 1],
+test('size-dependent operations reject an inline compiler-generated future', () => {
+  for (const body of [
+    'let tasks = vec![(Some(async { 7 }), 0)]; println!("{}", tasks.capacity());',
+    'let mut tasks = Vec::with_capacity(3); tasks.push(async { 7 });',
+    'let mut tasks = Vec::new(); tasks.push(async { 7 });',
+    'let mut tasks = std::collections::VecDeque::new(); tasks.push_back(async { 7 });',
+    'let task = || async { 7 }; let mut tasks = [task(), task()]; tasks.sort_by(|_, _| std::cmp::Ordering::Equal);',
   ]) {
-    const program = rustMain(`let n = 7;
-      let reference = &n;
-      let data = [0u8; ${length}];
-      let mut pending = Vec::new();
-      pending.push(Some(async move { (reference, data) }));
-      println!("{}", pending.capacity());`);
-    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: `${capacity}\n` });
+    expect(executeProgram('rust', rustMain(body))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        expect.objectContaining({
+          message: expect.stringContaining('Future の大きさが必要な操作は、この採点環境では使えません。'),
+        }),
+      ],
+    });
   }
 });
 
-test('scratch storage with no live borrow or use after await stays out of the future', () => {
-  const program = rustMain(`let mut unused = Vec::new();
-    unused.push(async { let _scratch = [18u8; 1100]; std::future::ready(()).await; });
-    let mut copied = Vec::new();
-    copied.push(async {
-        let scratch = [18u8; 1100];
-        let value = scratch[0];
-        std::future::ready(()).await;
-        println!("{}", value);
+test('future values can be stored without an inline layout query', () => {
+  const program = rustMain(`let tasks = vec![async { 7 }];
+    let task = async { 9 };
+    let mut references = Vec::new();
+    references.push(&task);
+    let mut boxed = Vec::new();
+    boxed.push(Box::pin(async { 8 }));
+    println!("{} {} {}", tasks.len(), references.capacity(), boxed.capacity());`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 4 4\n' });
+});
+
+test('opaque I/O wrappers reject collection capacity that needs their inline layout', () => {
+  for (const type of ['std::fs::OpenOptions', 'std::fs::Metadata', 'std::io::Error']) {
+    const program = rustMain(`println!("{}", Vec::<${type}>::new().capacity());`);
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('大きさが必要な操作') })],
     });
-    let mut borrowed = Vec::new();
-    borrowed.push(async {
-        let scratch = [18u8; 1100];
-        let value = &scratch;
-        std::future::ready(()).await;
-        println!("{}", value[0]);
-    });
-    println!("{} {} {}", unused.capacity(), copied.capacity(), borrowed.capacity());`);
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 4 1\n' });
+  }
 });
 
 test('an existing task context keeps its waker lifetime when moved or borrowed', () => {

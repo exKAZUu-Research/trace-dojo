@@ -12,27 +12,23 @@ import { type AdtDef, integerConst, intMin, ref, shallow, type Type } from './ty
 
 export function suspendedOperands(
   body: Expr,
-  sites: ReadonlyMap<Block, Type[]>,
+  sites: ReadonlySet<Block>,
   annotations: Annotations,
-  budget: ExecutionBudget
+  budget: ExecutionBudget,
+  types: Set<Type>
 ): void {
-  const visited: Type[][] = [];
-  const addTypes = (held: Type[], start: number, end = visited.length): void => {
-    if (held.length === 0) return;
-    budget.spend((end - start) * held.length);
-    for (let index = start; index < end; index++) {
-      for (const type of held) visited[index].push(type);
-    }
+  const addTypes = (held: Type[]): void => {
+    budget.spend(held.length);
+    for (const type of held) types.add(type);
   };
-  visitSuspensions(body, [], { sites, visited, annotations, budget, addTypes });
+  visitSuspensions(body, [], { sites, annotations, budget, addTypes });
 }
 
 interface SuspensionAnalysis {
-  sites: ReadonlyMap<Block, Type[]>;
-  visited: Type[][];
+  sites: ReadonlySet<Block>;
   annotations: Annotations;
   budget: ExecutionBudget;
-  addTypes: (held: Type[], start: number, end?: number) => void;
+  addTypes: (held: Type[]) => void;
 }
 
 function visitSuspensions(expr: Expr, temporaries: Type[], analysis: SuspensionAnalysis): boolean {
@@ -43,9 +39,8 @@ function visitSuspensions(expr: Expr, temporaries: Type[], analysis: SuspensionA
     return visitLetSuspensions(expr.cond, expr, temporaries, analysis);
   }
   if (expr.kind === 'macro' && 'format' in expr.macro && expr.macro.kind !== 'write') {
-    const start = analysis.visited.length;
     const suspends = visitOperands(expr, [], analysis);
-    if (suspends) analysis.addTypes(temporaries, start);
+    if (suspends) analysis.addTypes(temporaries);
     return suspends;
   }
   return visitOperands(expr, temporaries, analysis);
@@ -53,21 +48,18 @@ function visitSuspensions(expr: Expr, temporaries: Type[], analysis: SuspensionA
 
 function visitOperands(expr: Expr, temporaries: Type[], analysis: SuspensionAnalysis): boolean {
   const scoped = hasChildScopes(expr);
-  const start = analysis.visited.length;
-  const state = expr.kind === 'block' ? analysis.sites.get(expr) : undefined;
-  if (state) analysis.visited.push(state);
-  let suspends = !!state;
+  let suspends = expr.kind === 'block' && analysis.sites.has(expr);
   const pending: Type[] = [];
   forEachDirect(expr, (child) => {
     const nested = scoped ? [] : temporaries;
-    const childStart = analysis.visited.length;
     if (visitSuspensions(child, nested, analysis)) {
-      analysis.addTypes(pending, childStart);
+      analysis.addTypes(pending);
+      pending.length = 0;
       suspends = true;
     }
     retainOperand(expr, child, analysis.annotations, nested, pending);
   });
-  if (scoped && suspends) analysis.addTypes(temporaries, start);
+  if (scoped && suspends) analysis.addTypes(temporaries);
   return suspends;
 }
 
@@ -85,13 +77,11 @@ function visitMatchSuspensions(
     const keepsOwner = guarded || !movesWholePattern(arm.pattern, analysis.annotations);
     retained ||= keepsOwner;
     const held: Type[] = [];
-    const start = analysis.visited.length;
     const guard = visitGuardSuspensions(arm.guard, held, analysis);
-    const bodyStart = analysis.visited.length;
     const body = visitSuspensions(arm.body, [], analysis);
-    if (body) analysis.addTypes(held, bodyStart);
-    if (owner) analysis.addTypes([owner], start, keepsOwner ? analysis.visited.length : bodyStart);
-    if (guard || body) analysis.addTypes(temporaries, start);
+    if (body) analysis.addTypes(held);
+    if (owner && (guard || (body && keepsOwner))) analysis.addTypes([owner]);
+    if (guard || body) analysis.addTypes(temporaries);
     suspends ||= guard || body;
   }
   if (owner && retained) temporaries.push(owner);
@@ -103,9 +93,8 @@ function visitGuardSuspensions(guard: MatchArm['guard'], held: Type[], analysis:
   for (const cond of guard ?? []) {
     const source = cond.kind === 'let' ? cond.value : cond.expr;
     const nested = cond.kind === 'let' ? held : [];
-    const start = analysis.visited.length;
     if (visitSuspensions(source, nested, analysis)) {
-      analysis.addTypes(held, start);
+      analysis.addTypes(held);
       suspends = true;
     }
     if (cond.kind === 'let' && !movesWholePattern(cond.pattern, analysis.annotations)) {
@@ -123,18 +112,16 @@ function visitLetSuspensions(
   analysis: SuspensionAnalysis
 ): boolean {
   const held: Type[] = [];
-  const start = analysis.visited.length;
   const condition = visitSuspensions(cond.value, held, analysis);
-  const bodyStart = analysis.visited.length;
   const body = visitSuspensions(expr.kind === 'if' ? expr.consequent : expr.body, [], analysis);
   if (body) {
     const owner = temporaryType(cond.value, analysis.annotations);
     if (owner && !movesWholePattern(cond.pattern, analysis.annotations)) held.push(owner);
-    analysis.addTypes(held, bodyStart);
+    analysis.addTypes(held);
   }
   const otherwise = expr.kind === 'if' && expr.else && visitSuspensions(expr.else, [], analysis);
   const suspends = Boolean(condition || body || otherwise);
-  if (suspends) analysis.addTypes(temporaries, start);
+  if (suspends) analysis.addTypes(temporaries);
   return suspends;
 }
 

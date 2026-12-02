@@ -16,7 +16,6 @@ import {
   sameKnown,
   writeKnownField,
 } from './constLint';
-import { coroutineStorage } from './coroutineLocals';
 import { dropImplTypes } from './dropGlue';
 import { normalize } from './infer';
 import { compileError } from './items';
@@ -25,6 +24,7 @@ import { captureStoragePlaces } from './loanCaptures';
 import type { LoanError } from './loanGraph';
 import { receiverReborrow } from './receiverReborrow';
 import { typeAfter } from './regions';
+import { suspendedOperands } from './temporaryScopes';
 import type { TraitSolver } from './traits';
 import { type AdtDef, resolve, shallow, substitute as substituteType, type Type } from './types';
 
@@ -77,24 +77,20 @@ export class BorrowChecker {
     this.dropImpls = dropImplTypes(solver.program.impls);
   }
 
-  suspendedStates(
+  suspendedTypes(
     expr: Extract<Expr, { kind: 'closure' }>,
     context: FnContext,
     sites: Map<Block, LocalVar[]>
-  ): { common: Type[]; variants: Type[][] } {
-    const reached = new Map<Block, Set<LocalVar>>();
-    const liveAt = (block: Block): Set<LocalVar> => {
-      const locals = reached.get(block) ?? new Set<LocalVar>();
-      reached.set(block, locals);
-      return locals;
-    };
+  ): Set<Type> {
+    const types = new Set<Type>();
+    const reached = new Set<Block>();
     this.atAwait = (block, state) => {
-      const live = liveAt(block);
+      reached.add(block);
       const locals = sites.get(block) ?? [];
       this.budget.spend(1 + locals.length);
       for (const local of locals) {
         const value = state.get(local);
-        if (value && value.init !== 'no') live.add(local);
+        if (value && value.init !== 'no') types.add(local.type);
       }
     };
     try {
@@ -103,12 +99,13 @@ export class BorrowChecker {
       if (!(error instanceof CompileError)) throw error;
       // Type inference may still be settling. The regular move pass reports its diagnostics after inference.
       for (const [block, locals] of sites) {
-        const live = liveAt(block);
         this.budget.spend(1 + locals.length);
-        for (const local of locals) live.add(local);
+        reached.add(block);
+        for (const local of locals) types.add(local.type);
       }
     }
-    return coroutineStorage(expr.body, reached, sites, this.annotations, this.budget);
+    suspendedOperands(expr.body, reached, this.annotations, this.budget, types);
+    return types;
   }
 
   checkConst(expr: Expr, context: FnContext): void {

@@ -1,8 +1,9 @@
 import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
+import type { Span } from '../ast';
 import { normalize } from '../infer';
 import { fieldTypes } from '../interpreter';
 import type { Module } from '../items';
-import { UnsupportedAtRun } from '../runtime';
+import { UnsupportedAtRun, UnsupportedTypeLayout } from '../runtime';
 import { type AdtDef, type IntName, shallow, type Type } from '../types';
 import { type NativeContext, unsupportedAtRun } from './support';
 
@@ -34,6 +35,7 @@ const CAPACITY_NICHE: Niche = { size: 8, available: 2n ** 63n };
 const POINTER_BUILTINS = new Set(['Box', 'Rc', 'Arc', 'Weak', 'ConstPtr', 'MutPtr']);
 
 const VEC_LAYOUT: Layout = { size: 24, align: 8, niche: CAPACITY_NICHE };
+const JOIN_HANDLE_LAYOUT: Layout = { size: 24, align: 8, niche: { size: 8, available: 1n } };
 
 const COLLECTION_LAYOUTS: Partial<Record<string, Layout>> = {
   String: VEC_LAYOUT,
@@ -61,7 +63,8 @@ const OPAQUE_LAYOUTS: Partial<Record<string, Layout>> = {
   StderrLock: POINTER,
   StdinLock: structLayout([POINTER, BOOL_LAYOUT]),
   File: { size: 4, align: 4, niche: { size: 4, available: 1n } },
-  JoinHandle: { size: 24, align: 8, niche: { size: 8, available: 1n } },
+  JoinHandle: JOIN_HANDLE_LAYOUT,
+  ScopedJoinHandle: JOIN_HANDLE_LAYOUT,
   // The channel's flavor (array, list, zero) is a tag, whose other values are a niche.
   Sender: { size: 16, align: 8, niche: { size: 8, available: 2n ** 64n - 3n } },
   Receiver: { size: 16, align: 8, niche: { size: 8, available: 2n ** 64n - 3n } },
@@ -72,8 +75,8 @@ const OPAQUE_LAYOUTS: Partial<Record<string, Layout>> = {
   Waker: structLayout([scalar(8), POINTER]),
 };
 
-export function sizeOf(type: Type): number {
-  return layoutOf(type).size;
+export function sizeOf(type: Type, span?: Span): number {
+  return layoutOf(type, undefined, span).size;
 }
 
 const NATIVE_WRAPPER_MODULES = new Set([
@@ -91,6 +94,7 @@ const NATIVE_WRAPPER_MODULES = new Set([
   'std::time',
 ]);
 const NATIVE_IO_WRAPPERS = new Set(['Stdin', 'StdinLock', 'BufReader', 'BufWriter']);
+const UNMODELED_INLINE_LAYOUTS = new Set(['AsyncFuture', 'IoError', 'Metadata', 'OpenOptions']);
 
 function hasPrivateNativeLayout(def: AdtDef): boolean {
   const module = def.module as Module | undefined;
@@ -108,16 +112,20 @@ export function checkedSizeOf(type: Type, ctx: NativeContext): number {
 }
 
 export function isZeroSized(type: Type, ctx: NativeContext): boolean {
-  const layout = layoutOf(type, (def) => {
-    ctx.runtime.spend();
-    // An explicit discriminant occupies storage even on a single fieldless variant. Its width cannot affect zero size.
-    if (def?.explicitEnumTag) return scalar(1);
-  });
+  const layout = layoutOf(
+    type,
+    (def) => {
+      ctx.runtime.spend();
+      // An explicit discriminant occupies storage even on a single fieldless variant. Its width cannot affect zero size.
+      if (def?.explicitEnumTag || def?.builtin === 'AsyncFuture') return scalar(1);
+    },
+    ctx.span
+  );
   return layout.size === 0;
 }
 
-export function layoutOf(type: Type, check?: (def?: AdtDef) => Layout | void): Layout {
-  const fieldLayout = (field: Type): Layout => layoutOf(field, check);
+export function layoutOf(type: Type, check?: (def?: AdtDef) => Layout | void, span?: Span): Layout {
+  const fieldLayout = (field: Type): Layout => layoutOf(field, check, span);
   const t = normalize(shallow(type));
   const known = check?.(t.kind === 'adt' ? t.def : undefined);
   if (known) return known;
@@ -153,12 +161,20 @@ export function layoutOf(type: Type, check?: (def?: AdtDef) => Layout | void): L
       return tupleLayout(t.elems.map(fieldLayout)).layout;
     }
     case 'adt': {
-      return builtinLayout(t.def.builtin, t.args, fieldLayout) ?? adtLayout(t.def, t.args, fieldLayout);
+      return inlineAdtLayout(t.def, t.args, fieldLayout, span);
     }
     default: {
       return { size: 0, align: 1 };
     }
   }
+}
+
+function inlineAdtLayout(def: AdtDef, args: Type[], fieldLayout: (type: Type) => Layout, span?: Span): Layout {
+  if (UNMODELED_INLINE_LAYOUTS.has(def.builtin ?? '')) {
+    const name = def.builtin === 'AsyncFuture' ? 'async ブロックや async 関数で作った Future' : def.name;
+    throw new UnsupportedTypeLayout(`${name} の大きさが必要な操作は、この採点環境では使えません。`, span ?? def.span);
+  }
+  return builtinLayout(def.builtin, args, fieldLayout) ?? adtLayout(def, args, fieldLayout);
 }
 
 export function builtinLayout(
@@ -169,7 +185,6 @@ export function builtinLayout(
   const fixed = COLLECTION_LAYOUTS[builtin as string] ?? OPAQUE_LAYOUTS[builtin as string];
   if (fixed) return fixed;
   if (builtin === 'Pin') return fieldLayout(args[0]);
-  if (builtin === 'AsyncFuture') return coroutineLayout(args[1], fieldLayout);
   if (builtin === 'BufReader' || builtin === 'BufWriter') return bufferedLayout(builtin, fieldLayout(args[0]));
   if (POINTER_BUILTINS.has(builtin as string))
     return pointerTo(args[0], builtin === 'ConstPtr' || builtin === 'MutPtr');
@@ -192,19 +207,6 @@ export function builtinLayout(
     return structLayout([bound, bound, fieldLayout({ kind: 'bool' })]);
   }
   return undefined;
-}
-
-function coroutineLayout(state: Type, fieldLayout: (type: Type) => Layout): Layout {
-  const t = normalize(shallow(state));
-  const tag = scalar(1);
-  const [captures, ...suspensions] = t.kind === 'tuple' ? t.elems : [state];
-  const fields = (type: Type): Layout[] => {
-    const group = normalize(shallow(type));
-    return group.kind === 'tuple' ? group.elems.map(fieldLayout) : [fieldLayout(type)];
-  };
-  const prefix = captures ? [...fields(captures), tag] : [tag];
-  const initial = structLayout(prefix);
-  return unionLayout([initial, ...suspensions.map((locals) => structLayout([...prefix, ...fields(locals)]))]);
 }
 
 function bufferedLayout(builtin: 'BufReader' | 'BufWriter', inner: Layout): Layout {

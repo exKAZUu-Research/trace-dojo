@@ -121,16 +121,11 @@ function updateFutureState(
   closure: ClosureType,
   state: Type[]
 ): void {
-  const captures = (closure.captures ?? []).map(({ type, mode }) =>
-    mode === 'value' ? type : ref(type, mode === 'mut')
-  );
-  state.length = 1;
-  state[0] = { kind: 'tuple', elems: captures };
+  state.length = 0;
+  for (const { type, mode } of closure.captures ?? []) state.push(mode === 'value' ? type : ref(type, mode === 'mut'));
   if (!fn.awaitLocals) return;
   const moves = new BorrowChecker(c.annotations, c.solver, c.budget);
-  const { common, variants } = moves.suspendedStates(expr, fn, fn.awaitLocals);
-  for (const type of common) captures.push(type);
-  for (const elems of variants) state.push({ kind: 'tuple', elems });
+  for (const type of moves.suspendedTypes(expr, fn, fn.awaitLocals)) state.push(type);
 }
 
 /** Repeats the capture analysis of closures that waited for a type, and returns whether one became final. */

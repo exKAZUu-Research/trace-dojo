@@ -158,6 +158,8 @@ export class RustPanic {
  */
 export class UnsupportedAtRun extends RustPanic {}
 
+export class UnsupportedTypeLayout extends UnsupportedAtRun {}
+
 /** A wait that nothing can end, which stops the whole program: a thread it happens in does not end alone. */
 export class Deadlock extends RustPanic {}
 
