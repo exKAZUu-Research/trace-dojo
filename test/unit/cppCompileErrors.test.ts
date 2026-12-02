@@ -652,7 +652,7 @@ struct It {
 int main() { std::vector<int> v(It{0}, It{3}); return v.size(); }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: 13, message: expect.stringContaining('この採点環境では使えません') }],
+    diagnostics: [{ row: 12, message: expect.stringContaining('この採点環境では使えません') }],
   });
 });
 
