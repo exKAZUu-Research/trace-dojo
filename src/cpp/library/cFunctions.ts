@@ -81,8 +81,7 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
       INT,
       ([stream, format, ...args], { frame }) => {
         const text = printf(frame, format as Ptr, args);
-        library.writeFile(stream as Ptr, frame, text);
-        return text.length;
+        return library.writeFile(stream as Ptr, frame, text) ? text.length : -1;
       },
       { isVariadic: true }
     )
@@ -117,8 +116,7 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
   add(
     native('vfprintf', [streamType, CONST_CHAR_PTR, CHAR_POINTER], INT, ([stream, format, list], { frame }) => {
       const text = printf(frame, format as Ptr, remainingArguments(list as Ptr));
-      library.writeFile(stream as Ptr, frame, text);
-      return text.length;
+      return library.writeFile(stream as Ptr, frame, text) ? text.length : -1;
     })
   );
   add(
@@ -151,16 +149,15 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
   add(
     native('fputs', [CONST_CHAR_PTR, streamType], INT, ([text, stream], { frame }) => {
       const bytes = readCString(text as Ptr, frame.runtime);
-      library.writeFile(stream as Ptr, frame, bytes);
       // macOS returns the number of bytes written.
-      return bytes.length;
+      return library.writeFile(stream as Ptr, frame, bytes) ? bytes.length : -1;
     })
   );
   for (const name of ['fputc', 'putc']) {
     add(
       native(name, [INT, streamType], INT, ([char, stream], { frame }) => {
-        library.writeFile(stream as Ptr, frame, String.fromCodePoint(asNumber(char) & 0xff));
-        return asNumber(char) & 0xff;
+        const byte = asNumber(char) & 0xff;
+        return library.writeFile(stream as Ptr, frame, String.fromCodePoint(byte)) ? byte : -1;
       })
     );
   }

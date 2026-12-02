@@ -216,19 +216,22 @@ export class Library {
     throw new CppRuntimeError('custom', '書き込み用に開いたファイルからは読めません。');
   }
 
-  /** Writes bytes to what a `FILE*` points to: standard output or error, or a file `fopen` opened to write. */
-  writeFile(pointer: Ptr, frame: Frame, bytes: string): void {
+  /**
+   * Writes bytes to what a `FILE*` points to: standard output or error, or a file `fopen` opened to write, telling
+   * whether it could, which a file opened only to read cannot.
+   */
+  writeFile(pointer: Ptr, frame: Frame, bytes: string): boolean {
     if (pointer.isNull) throw new CppRuntimeError('nullAccess');
     if (pointer.store === this.files.get('stdout') || pointer.store === this.files.get('stderr')) {
       frame.runtime.write(this.fileTarget(pointer), bytes);
-      return;
+      return true;
     }
     const file = pointer.store instanceof Box ? pointer.store.value : undefined;
     if (!(file instanceof StreamValueClass) || !file.isOpen)
       throw new CppRuntimeError('custom', '閉じたファイルには書き込めません。');
-    if (!(file.mode & (OPEN_MODE.out | OPEN_MODE.app)))
-      throw new CppRuntimeError('custom', '読み込み用に開いたファイルには書き込めません。');
+    if (!(file.mode & (OPEN_MODE.out | OPEN_MODE.app))) return false;
     file.write(frame, bytes);
+    return true;
   }
 
   /** The standard stream a `FILE*` points to. */

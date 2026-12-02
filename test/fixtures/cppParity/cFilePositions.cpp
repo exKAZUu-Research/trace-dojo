@@ -44,5 +44,6 @@ int main() {
     printf("%d%d ", scanned, feof(in));
   }
   printf("\n");
+  printf("%d %d %d\n", fputs("x", in), fputc('x', in), fprintf(in, "%d", 1));
   fclose(in);
 }
