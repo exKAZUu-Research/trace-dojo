@@ -129,6 +129,7 @@ function pointerLocation(location: { storage: object; index: number }): { storag
   return { storage, index: 0 };
 }
 
+/** Storage Zig keeps in read-only memory, which a write through a mutable view (@constCast) faults on. */
 const immutableStorage = new WeakSet<object>();
 
 export function markConstantStorage(storage: Slots, type?: Type): void {
@@ -427,6 +428,7 @@ export class Slice {
   }
 
   set(index: number, value: Value): void {
+    if (immutableStorage.has(this.target.slots)) throw new MemoryFault();
     this.target.slots[this.backingIndex(index)] = value;
   }
 
@@ -623,7 +625,6 @@ export function storeInto(target: Slots, index: number, value: Value): void {
 // code-gauge-allow functionCognitiveComplexity -- Preserves existing aggregate locations when storing copied values.
 // code-gauge-allow functionNcss -- Handles aggregate assignment and retained payloads at the storage boundary.
 function storeSnapshotInto(target: Slots, index: number, value: Value): void {
-  // Constant storage is read-only memory in Zig, which a write through a mutable view (@constCast) faults on.
   if (immutableStorage.has(target.slots)) throw new MemoryFault();
   value = valueWithRetainedPayload(target, index, value);
   if (storageLocations.has(target.slots)) {
