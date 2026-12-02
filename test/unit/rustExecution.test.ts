@@ -11292,6 +11292,26 @@ type G = fn(Callback<&'static i32>) -> Box<dyn Label>;`
   }
 });
 
+test('alias arguments written outside a callable must declare their lifetimes', () => {
+  const program = rustMain(
+    '',
+    `type Reader<'a> = fn() -> &'a str;
+type Use<T = Reader<'static>> = Option<T>;
+type Callback = fn(Reader) -> &str;`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const input of ['Reader', "Reader<'_>", "Reader<'missing>"]) {
+    expect(executeProgram('rust', program.replace("Reader<'static>", input)).kind).toBe('compileError');
+  }
+  const typeArg = program
+    .replace("Reader<'a> = fn() -> &'a str", 'Reader<T> = fn() -> T')
+    .replace("Reader<'static>", 'Reader<&str>');
+  expect(executeProgram('rust', typeArg.replace('type Callback = fn(Reader) -> &str;', ''))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+  });
+});
+
 test('an alias declaration checks the lifetimes in unused callable defaults', () => {
   const program = rustMain('', 'type Alias<T = fn(&str) -> &str> = Option<T>; type Override = Alias<i32>;');
   expect(executeProgram('rust', program).kind).toBe('executed');

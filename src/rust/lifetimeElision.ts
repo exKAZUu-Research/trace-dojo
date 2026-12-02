@@ -153,6 +153,16 @@ export function checkAssocTypeLifetimes(type: Type, span: Span, declared: string
  * and declared, as rustc does.
  */
 export function checkFieldLifetimes(type: Type, span: Span, declared: string[], what = 'フィールドの型'): void {
+  const alias = writtenAliasArguments(type);
+  if (alias) {
+    for (const lifetime of alias.lifetimes) checkFieldLifetime(lifetime, span, declared, what);
+    for (const arg of alias.types) checkFieldLifetimes(arg, span, declared, what);
+    return;
+  }
+  checkStoredType(type, span, declared, what);
+}
+
+function checkStoredType(type: Type, span: Span, declared: string[], what: string): void {
   const t = shallow(type);
   if (t.kind === 'ref') checkFieldLifetime(t.lifetime, span, declared, what);
   if (t.kind === 'dyn' && t.lifetime) checkFieldLifetime(t.lifetime, span, declared, what);
@@ -195,6 +205,12 @@ function checkAdtLifetimes(t: Extract<Type, { kind: 'adt' }>, span: Span, declar
 
 /** Requires each lifetime a type names to be declared, leaving those it leaves out alone. */
 function checkNamedLifetimes(type: Type, span: Span, declared: string[]): void {
+  const alias = writtenAliasArguments(type);
+  if (alias) {
+    checkExplicitNames(alias.lifetimes, span, declared);
+    for (const arg of alias.types) checkNamedLifetimes(arg, span, declared);
+    return;
+  }
   const t = shallow(type);
   checkExplicitNames(directLifetimes(t), span, declared);
   const known = [...declared, ...(callableBinders(t) ?? [])];

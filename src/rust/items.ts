@@ -1543,6 +1543,8 @@ function lowerAliasPath(
   // Resolving the alias lowers its parameters' defaults, which fill the arguments left out.
   const body = binding.resolve();
   const named = path.segments.at(-1)?.lifetimes ?? [];
+  if (named.length > 0 && named.length !== binding.lifetimes.length)
+    compileError(path.span, `型の別名のライフタイム引数は ${binding.lifetimes.length} 個必要です（E0107）。`);
   const lifetimes = new Map(binding.lifetimes.map((name, index) => [name, named[index]]));
   const instantiate = (type: Type, subst: Map<TypeParam, Type>): Type =>
     instantiateBoundType(type, lifetimes, subst, path.span, budget);
