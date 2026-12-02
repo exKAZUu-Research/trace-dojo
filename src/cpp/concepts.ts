@@ -11,6 +11,7 @@ import {
 } from './programTemplates';
 import { fieldOf, hasToken, type Syntax } from './syntax';
 import { isSigned, nonReference, referenceTo, sameType, type Type, unqualified, withConst } from './types';
+import { rejectNonPublicBaseConversion } from './typeTraits';
 
 /** A concept the program defines (`template <class T> concept C = ...;`). */
 export interface ConceptInfo extends ProgramTemplate {
@@ -78,6 +79,7 @@ function value(type: Type, row: number): Expr {
 }
 
 function convertible(compiler: Compiler, from: Type, to: Type, row: number): boolean {
+  rejectNonPublicBaseConversion(from, to, row);
   return compiles(compiler, () =>
     compiler.convert({ ...value(from, row), isLvalue: from.kind === 'reference' }, to, row)
   );

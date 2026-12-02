@@ -90,6 +90,8 @@ export type LibraryTemplate =
 const UNSUPPORTED_STD_NAMES: Record<string, string> = {
   format: '書式（std::format）',
   is_standard_layout: '型特性 std::is_standard_layout',
+  is_trivial: '型特性 std::is_trivial',
+  is_trivial_v: '型特性 std::is_trivial_v',
   is_standard_layout_v: '型特性 std::is_standard_layout_v',
   ranges: 'レンジ（std::ranges）',
   views: 'レンジ（std::views）',

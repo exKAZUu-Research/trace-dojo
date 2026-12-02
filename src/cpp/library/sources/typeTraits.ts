@@ -32,7 +32,6 @@ const TRAITS = [
   'is_empty',
   'is_aggregate',
   'is_trivially_copyable',
-  'is_trivial',
 ];
 const BINARY_TRAITS = ['is_base_of', 'is_convertible', 'is_assignable'];
 
@@ -267,12 +266,13 @@ template <class T> inline constexpr bool is_move_assignable_v = is_move_assignab
 template <class T> struct is_fundamental : bool_constant<(__is_arithmetic(T) || __is_void(T) || __is_null_pointer(T))> {};
 template <class T> inline constexpr bool is_fundamental_v = is_fundamental<T>::value;
 template <class T> struct is_scalar
-    : bool_constant<(__is_arithmetic(T) || __is_enum(T) || __is_pointer(T) || __is_null_pointer(T))> {};
+    : bool_constant<(__is_arithmetic(T) || __is_enum(T) || __is_pointer(T) || __is_null_pointer(T) ||
+                     __rejects_member_pointer(T))> {};
 template <class T> inline constexpr bool is_scalar_v = is_scalar<T>::value;
 template <class T> struct is_object
-    : bool_constant<!__is_function(T) && !__is_reference(T) && !__is_void(T)> {};
+    : bool_constant<!__is_function(T) && !__is_reference(T) && !__is_void(T) && !__rejects_member_pointer(T)> {};
 template <class T> inline constexpr bool is_object_v = is_object<T>::value;
-template <class T> struct is_compound : bool_constant<!is_fundamental<T>::value> {};
+template <class T> struct is_compound : bool_constant<!is_fundamental<T>::value && !__rejects_member_pointer(T)> {};
 template <class T> inline constexpr bool is_compound_v = is_compound<T>::value;
 `,
 };

@@ -425,6 +425,9 @@ int main() { ${body} }`;
 
 test.each([
   ['#include <type_traits>\nstruct S { int x; };', 'return std::is_standard_layout_v<S>;'],
+  ['#include <type_traits>\nstruct S { int x; };', 'return std::is_trivial_v<S>;'],
+  ['#include <type_traits>\nstruct A {};\nstruct B : private A {};', 'return std::is_convertible_v<B*, A*>;'],
+  ['#include <type_traits>\nstruct S { int x; };', 'return std::is_scalar_v<int S::*>;'],
   [
     '#include <concepts>\nvoid f();\ntemplate <class T> concept Quiet = requires { { f() } noexcept; };',
     'return Quiet<int>;',

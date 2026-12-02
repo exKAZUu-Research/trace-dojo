@@ -1,4 +1,5 @@
 import { CompileError } from '../interpreter/diagnostics';
+import { isBaseAccessible } from './access';
 import { type Compiler, isNarrowing } from './compiler';
 import { implicitConversion } from './conversions';
 import { unsupported } from './errors';
@@ -8,7 +9,6 @@ import { isSubstitutionFailure } from './programTemplates';
 import {
   type ClassInfo,
   classType,
-  hasVacuousInitialization,
   isArithmetic,
   isConstType,
   isSigned,
@@ -52,6 +52,7 @@ export const TYPE_TRAITS: Readonly<Record<string, Trait>> = {
   __is_base_of: (_, [base, derived]) =>
     base.kind === 'class' && derived.kind === 'class' && derived.cls.isDerivedFrom(base.cls),
   __is_convertible: (compiler, [from, to], row) =>
+    rejectNonPublicBaseConversion(from, to, row) ||
     to.kind === 'void' ||
     (from.kind !== 'void' &&
       compiles(compiler, () => implicitConversion(compiler, valueOf(from, row), to) ?? fail(row))),
@@ -81,7 +82,9 @@ export const TYPE_TRAITS: Readonly<Record<string, Trait>> = {
   __is_trivially_copyable: (_, [type], row) => isTriviallyCopyable(type, row),
   // std::function's choice of its own storage, which classes of the library's C++ source may also answer.
   __is_trivially_copyable_storage: (_, [type], row) => isTriviallyCopyable(type, row, true),
-  __is_trivial: (_, [type], row) => isTriviallyCopyable(type, row) && hasVacuousInitialization(unqualified(type)),
+  // Answers false, after reporting a member pointer, which is_scalar, is_object and is_compound leave out.
+  __rejects_member_pointer: (_, [type], row) =>
+    unqualified(type).kind === 'memberPointer' && unsupported(row, 'メンバへのポインタ型についての型特性'),
   // std::optional's exception specification of its move, which a container's reallocation reads.
   __is_nothrow_move_constructible: (_, [type]) => isNothrowMoveConstructible(unqualified(nonReference(type))),
 };
@@ -166,4 +169,22 @@ function isTriviallyCopyable(type: Type, row: number, answersLibrarySource = fal
 function copiesOrMoves(type: Type | undefined, cls: ClassInfo): boolean {
   const target = type?.kind === 'reference' ? type.to : type;
   return target?.kind === 'class' && target.cls === cls;
+}
+
+/**
+ * Reports a conversion between classes, or pointers or references to them, that reaches the target through a
+ * non-public base, whose answer the traits leave out; answers false otherwise.
+ */
+export function rejectNonPublicBaseConversion(from: Type, to: Type, row: number): false {
+  const [derived, base] = [pointedClass(from), pointedClass(to)];
+  if (derived && base && derived !== base && derived.isDerivedFrom(base) && !isBaseAccessible(derived, base, undefined))
+    unsupported(row, '非公開の基底クラスへの変換についての型特性');
+  return false;
+}
+
+/** The class a type, a reference to it or a pointer to it names. */
+function pointedClass(type: Type): ClassInfo | undefined {
+  const plain = unqualified(nonReference(type));
+  const target = plain.kind === 'pointer' ? unqualified(plain.to) : plain;
+  return target.kind === 'class' ? target.cls : undefined;
 }
