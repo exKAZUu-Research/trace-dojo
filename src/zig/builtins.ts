@@ -1114,7 +1114,10 @@ function elementAccessor(type: Type):
       child: type.child.child,
       isConst: type.isConst,
       view: (value) => {
-        const array = arrayPointerView(value as Pointer, arrayType, sizeOf(arrayType.child));
+        // An allowzero pointer's zero address has no storage, so only an empty array is transferred through it.
+        if (!(value instanceof Pointer))
+          return { slots: { slots: [] }, start: 0, length: arrayType.length, isBacked: arrayType.length === 0n };
+        const array = arrayPointerView(value, arrayType, sizeOf(arrayType.child));
         return { slots: array, start: array.offset, length: array.lengthValue, isBacked: true };
       },
     };
