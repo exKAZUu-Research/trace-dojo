@@ -421,6 +421,18 @@ test.each([
   });
 });
 
+test.each(['std::format("{}", 1)', 'std::vformat("{}", std::make_format_args(x))', 'std::formatted_size("{}", 1)'])(
+  'rejects std::format and its relatives: %s',
+  (call) => {
+    const program = `#include <format>
+int main() { int x = 1; (void)${call}; }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+    });
+  }
+);
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

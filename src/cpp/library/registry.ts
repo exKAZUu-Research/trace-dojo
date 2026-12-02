@@ -45,7 +45,6 @@ import { containerTemplates } from './containers';
 import { exceptionPointerFunctions } from './exceptionPointers';
 import { exceptionClasses } from './exceptions';
 import { filesystemFunctions } from './filesystem';
-import { formatFunctions } from './format';
 import {
   FLAGS,
   ManipulatorValue,
@@ -89,6 +88,7 @@ export type LibraryTemplate =
 
 /** The names the library declares that the interpreter leaves out, with the feature they belong to. */
 const UNSUPPORTED_STD_NAMES: Record<string, string> = {
+  format: '書式（std::format）',
   is_standard_layout: '型特性 std::is_standard_layout',
   is_standard_layout_v: '型特性 std::is_standard_layout_v',
   ranges: 'レンジ（std::ranges）',
@@ -490,9 +490,6 @@ export class Library {
     this.addFunctions(hashFunctions(), this.stdNames);
     this.addFunctions(bitCastFunctions(), this.stdNames);
     this.addFunctions(filesystemFunctions(this), this.stdNames);
-    const format = formatFunctions(this);
-    this.addFunctions(format.functions, this.stdNames);
-    this.addStd('format_args', { kind: 'class', cls: format.formatArgs });
     const exit = native('exit', [INT], VOID, ([status]) => {
       throw new ProgramExit(asNumber(status));
     });
