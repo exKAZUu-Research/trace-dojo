@@ -4,15 +4,10 @@ int main() {
   fputs("hello world\n", out);
   fclose(out);
   FILE* in = fopen("data.txt", "r");
-  fseek(in, 0, SEEK_END);
-  long size = ftell(in);
-  fseek(in, 6, SEEK_SET);
-  fseek(in, 1, SEEK_CUR);
   int c = fgetc(in);
-  fseek(in, -6, SEEK_END);
   char word[8];
   fscanf(in, "%7s", word);
-  printf("%ld %c %s\n", size, c, word);
+  printf("%c %s\n", c, word);
   fclose(in);
   char path[FILENAME_MAX] = "data.txt";
   char buffer[BUFSIZ];
@@ -22,13 +17,15 @@ int main() {
   fclose(in);
   FILE* log = fopen("log.txt", "w");
   fputs("héllo\n", log);
-  long written = ftell(log);
   fclose(log);
   log = fopen("log.txt", "a");
-  long start = ftell(log);
   fprintf(log, "%d\n", 42);
-  printf("%ld %ld %ld %d\n", written, start, ftell(log), feof(log));
+  printf("%d\n", feof(log));
   fclose(log);
+  in = fopen("log.txt", "r");
+  while (fgets(buffer, sizeof buffer, in)) printf("<%s>", buffer);
+  printf("\n");
+  fclose(in);
   out = fopen("lines.txt", "w");
   fputs("a\nb", out);
   fclose(out);
@@ -37,7 +34,8 @@ int main() {
     char* line = fgets(buffer, sizeof buffer, in);
     printf("[%s]%d ", line ? line : "NULL", feof(in));
   }
-  rewind(in);
+  fclose(in);
+  in = fopen("lines.txt", "r");
   char ch;
   while (!feof(in)) {
     int scanned = fscanf(in, "%c", &ch);

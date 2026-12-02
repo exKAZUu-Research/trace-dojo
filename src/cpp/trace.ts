@@ -252,10 +252,6 @@ class Snapshotter {
         const held = storage?.value instanceof CObject ? memberOf(storage.value, '__value') : undefined;
         return this.heldNode(held, seen);
       }
-      case 'complex': {
-        const real = this.heldNode(memberOf(value, '__re'), seen);
-        return { kind: 'object', entries: { real, imag: this.heldNode(memberOf(value, '__im'), seen) } };
-      }
       case 'initializer_list':
       case 'span': {
         const data = memberOf(value, '__data');
@@ -357,13 +353,9 @@ class Snapshotter {
     return NOT_SCALAR;
   }
 
-  /** The text a `std::string_view` or `std::filesystem::path` holds, or a `std::bitset`'s bits as `<<` writes them. */
+  /** The text a `std::string_view` holds, or a `std::bitset`'s bits as `<<` writes them. */
   private libraryScalar(value: CObject): Scalar | typeof NOT_SCALAR | undefined {
     if (value.cls.name === 'bitset') return this.bitsOf(value);
-    if (value.cls.name === 'path') {
-      const text = memberOf(value, '__p');
-      return text ? this.scalarOf(text.value, text.type) : NOT_SCALAR;
-    }
     if (value.cls.name !== 'string_view') return NOT_SCALAR;
     const data = memberOf(value, '__data')?.value;
     if (!(data instanceof Ptr) || data.isNull) return '';

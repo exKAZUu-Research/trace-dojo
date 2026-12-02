@@ -191,14 +191,14 @@ std::ostream& operator<<(std::ostream& os, const bitset<N>& b) {
 template <unsigned long N>
 std::istream& operator>>(std::istream& is, bitset<N>& b) {
   std::string read;
-  char c;
-  while (read.size() < N && is.get(c)) {
-    if (read.empty() && (c == ' ' || c == '\n' || c == '\t')) continue;
-    if (c != '0' && c != '1') {
-      is.unget();
-      break;
+  while (read.size() < N) {
+    int c = is.peek();
+    if (read.empty() && (c == ' ' || c == '\n' || c == '\t')) {
+      is.get();
+      continue;
     }
-    read += c;
+    if (c != '0' && c != '1') break;
+    read += static_cast<char>(is.get());
   }
   if (read.empty()) is.setstate(std::ios_base::failbit);
   else b = bitset<N>(read);

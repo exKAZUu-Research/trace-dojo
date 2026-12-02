@@ -437,19 +437,6 @@ function addInputFunctions(library: Library, add: (fn: FunctionInfo) => void, st
   for (const name of ['getc', 'fgetc'])
     add(native(name, [streamType], INT, ([file], { frame }) => readByte(library.inputStream(file as Ptr, frame))));
   add(
-    native('ungetc', [INT, streamType], INT, ([char, file], { frame }) => {
-      const stream = library.inputStream(file as Ptr, frame);
-      const value = asNumber(char);
-      if (value === -1) return -1;
-      // Pushing back the byte just read steps back over it; another byte would need a pushback buffer.
-      if (stream.position === 0 || byteAt(stream.buffer, stream.position - 1) !== (value & 0xff))
-        throw new CppRuntimeError('custom', unsupportedMessage('ungetc で、読み込んだものと違う文字を戻すこと'));
-      stream.position--;
-      stream.state &= ~IO_STATE.eofbit;
-      return value & 0xff;
-    })
-  );
-  add(
     native('fgets', [CHAR_POINTER, INT, streamType], CHAR_POINTER, ([target, size, file], { frame }) => {
       const stream = library.inputStream(file as Ptr, frame);
       const limit = asNumber(size) - 1;
@@ -501,12 +488,12 @@ const FOPEN_MODES: Record<string, number> = {
   a: OPEN_MODE.app,
 };
 
-/** `fopen`, `fclose`, and the functions that ask where a file stands, over the run's file system. */
+/** `fopen`, `fclose`, and the functions that ask about a file, over the run's file system. */
 function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, streamType: Type): void {
   add(
     native('fopen', [CONST_CHAR_PTR, CONST_CHAR_PTR], streamType, ([path, mode], { frame }) => {
       const modeText = textOf(mode, frame).replaceAll('b', '');
-      if (['r+', 'w+', 'a+'].includes(modeText))
+      if (modeText.includes('+'))
         throw new CppRuntimeError('custom', unsupportedMessage(`読み書き両用の fopen（"${modeText}"）`));
       const flags = FOPEN_MODES[modeText];
       if (flags === undefined) return NULL_PTR;
@@ -523,32 +510,6 @@ function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, str
   );
   add(native('ferror', [streamType], INT, () => 0));
   add(
-    native('rewind', [streamType], VOID, ([file], { frame }) => {
-      const stream = readStream(library, file, frame, 'rewind');
-      stream.position = 0;
-      stream.state = IO_STATE.goodbit;
-      return;
-    })
-  );
-  add(
-    native('ftell', [streamType], LONG, ([file], { frame }) => {
-      const written = writtenFileOf(file);
-      return BigInt(written ? written.writePosition : library.inputStream(file as Ptr, frame).position);
-    })
-  );
-  add(
-    native('fseek', [streamType, LONG, INT], INT, ([file, offset, whence], { frame }) => {
-      const stream = readStream(library, file, frame, 'fseek');
-      const base = [0, stream.position, stream.buffer.length][asNumber(whence)];
-      if (base === undefined) return -1;
-      const target = base + Number(offset);
-      if (target < 0) return -1;
-      stream.position = target;
-      stream.state &= ~IO_STATE.eofbit;
-      return 0;
-    })
-  );
-  add(
     native('rename', [CONST_CHAR_PTR, CONST_CHAR_PTR], INT, ([from, to], { frame }) => {
       try {
         frame.runtime.io.files.rename(textOf(from, frame), textOf(to, frame));
@@ -559,13 +520,6 @@ function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, str
       }
     })
   );
-}
-
-/** The stream a positioning function moves, which must read, since moving where a file is written is left out. */
-function readStream(library: Library, file: unknown, frame: Frame, name: string): StreamValue {
-  if (writtenFileOf(file))
-    throw new CppRuntimeError('custom', unsupportedMessage(`書き込み用に開いたファイルでの ${name}`));
-  return library.inputStream(file as Ptr, frame);
 }
 
 /** The stream of a file `fopen` opened only to write, if the pointer points to one. */

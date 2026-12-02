@@ -114,7 +114,7 @@ export function conceptNamed(
     entity =
       name.type === 'qualified_identifier' ? compiler.lookupQualified(name, true) : compiler.findName(name.text, true);
   } catch (error) {
-    // A name the library leaves out of a namespace in std (`std::filesystem::...`) would otherwise make the
+    // A name the library leaves out of a namespace in std (`std::numbers::...`) would otherwise make the
     // constraint fail silently, as a substitution failure does.
     const written = name.text.split('<')[0];
     if (isSubstitutionFailure(error) && /^std::\w+::/.test(written)) return compiler.unsupported(name.row, written);

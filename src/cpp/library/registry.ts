@@ -44,7 +44,6 @@ import { constantsOf } from './constants';
 import { containerTemplates } from './containers';
 import { exceptionPointerFunctions } from './exceptionPointers';
 import { exceptionClasses } from './exceptions';
-import { filesystemFunctions } from './filesystem';
 import {
   FLAGS,
   ManipulatorValue,
@@ -129,6 +128,8 @@ const UNSUPPORTED_STD_NAMES: Record<string, string> = {
   locale: 'ロケール（std::locale）',
   type_index: '実行時の型の情報（std::type_index）',
   forward: '完全転送（std::forward）',
+  complex: '複素数（std::complex）',
+  filesystem: 'ファイルシステム（std::filesystem）',
   valarray: 'std::valarray',
   wstring: 'ワイド文字列（std::wstring）',
   wcout: 'ワイド文字の出力（std::wcout）',
@@ -148,6 +149,10 @@ const UNSUPPORTED_C_NAMES: Record<string, string> = {
   fwrite: 'ファイルの読み書き（fwrite）',
   fgetpos: 'ファイルの読み書き（fgetpos）',
   fsetpos: 'ファイルの読み書き（fsetpos）',
+  fseek: 'ファイルの読み書き（fseek）',
+  ftell: 'ファイルの読み書き（ftell）',
+  rewind: 'ファイルの読み書き（rewind）',
+  ungetc: '標準入力・ファイル（ungetc）',
   tmpfile: 'ファイルの読み書き（tmpfile）',
   tmpnam: 'ファイルの読み書き（tmpnam）',
 };
@@ -494,7 +499,6 @@ export class Library {
     this.addFunctions(exceptionPointerFunctions(), this.stdNames);
     this.addFunctions(hashFunctions(), this.stdNames);
     this.addFunctions(bitCastFunctions(), this.stdNames);
-    this.addFunctions(filesystemFunctions(this), this.stdNames);
     // The library's C++ source rejects what it leaves out with this, which the program cannot catch as an exception.
     const unsupported = native('__builtin_unsupported', [CONST_CHAR_PTR], VOID, ([feature], { frame }) => {
       const text = new TextDecoder().decode(byteArray(readCString(feature as Ptr, frame.runtime)));

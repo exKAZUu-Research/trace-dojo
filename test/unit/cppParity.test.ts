@@ -1925,18 +1925,12 @@ int main() { ${body} }`;
   });
 });
 
-test('steps ungetc back over the byte just read and rejects pushing back another one', () => {
+test('rejects opening a file with fopen to both read and write', () => {
   const program = `#include <cstdio>
-int main() {
-  int c = getchar();
-  printf("%d ", ungetc(c, stdin));
-  printf("%c ", getchar());
-  ungetc('X', stdin);
-}`;
-  expect(executeProgram('cpp', program, { stdin: 'ab' })).toMatchObject({
+int main() { FILE* file = fopen("a.txt", "r+"); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'executed',
-    stdout: '97 a ',
-    uncaughtException: 'ungetc で、読み込んだものと違う文字を戻すことは、この採点環境では使えません。',
+    uncaughtException: '読み書き両用の fopen（"r+"）は、この採点環境では使えません。',
   });
 });
 

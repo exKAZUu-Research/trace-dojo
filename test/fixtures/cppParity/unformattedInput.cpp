@@ -24,12 +24,9 @@ int main() {
   int count = 0;
   while ((c = cin.get()) != EOF) ++count;
   std::cout << count << cin.eof() << cin.fail() << "\n";
-  cin.clear();
-  cin.unget();
-  std::cout << (char)cin.get() << cin.tellg() << "\n";
   std::istringstream ended("12 ab");
   ended >> n >> line;
-  std::cout << ended.tellg() << ended.fail() << "\n";
+  std::cout << line << ended.eof() << ended.fail() << "\n";
   std::istringstream exact("ab");
   char chunk[3];
   exact.get(chunk, 3);

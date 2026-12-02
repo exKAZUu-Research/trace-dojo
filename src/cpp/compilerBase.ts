@@ -255,7 +255,7 @@ export abstract class CompilerBase {
     const isNative = std !== undefined && std.kind !== 'unsupported';
     if ((!isNative || std?.kind === 'functions') && this.library.declaresStd(name)) {
       const written = this.librarySourceEntity(name);
-      // The library's C++ source adds overloads to the natives' (`std::abs` of a `std::complex`).
+      // The library's C++ source adds overloads to the natives' of the same name.
       if (written?.kind === 'functions' && std?.kind === 'functions')
         std = { kind: 'functions', functions: [...std.functions, ...written.functions] };
       else if (written && !isNative) return written;
@@ -442,7 +442,7 @@ export abstract class CompilerBase {
     const name = this.plainName(nameNode);
     const member = ns.member(name);
     if (member) return member;
-    // The namespaces nested in std (std::filesystem, std::numbers, ...) are the library's, which leaves names out.
+    // The namespaces nested in std (std::numbers, std::placeholders, ...) are the library's, which leaves names out.
     if (ns.qualifiedName.startsWith('std::')) return this.libraryGap(row, `${ns.qualifiedName}::${name}`);
     return this.error(row, `${ns.qualifiedName}::${name} は宣言されていません。`);
   }
@@ -604,21 +604,23 @@ export abstract class CompilerBase {
     let entity: Entity | undefined;
     const parts = namespaceParts(node);
     for (const part of parts) {
-      let found: Entity | undefined;
-      if (entity?.kind === 'namespace')
-        // `std::filesystem` names a namespace of the library's C++ source.
-        found = entity.ns ? entity.ns.member(part.text) : this.findStdName(part.text);
-      else if (!entity)
-        found =
-          part.text === 'std' && !this.findInNamespaces('std')
-            ? { kind: 'namespace', name: 'std' }
-            : this.findName(part.text, true);
-      const isLast = part === parts.at(-1);
-      if (found?.kind !== 'namespace' || (!found.ns && (isLast || entity)))
+      const found = this.namespacePart(entity, part.text);
+      if (found?.kind === 'unsupported') return this.unsupported(part.row, found.feature);
+      if (found?.kind !== 'namespace' || (!found.ns && (part === parts.at(-1) || entity)))
         return this.error(part.row, `${part.text} は名前空間ではありません。`);
       entity = found;
     }
     return entity ?? this.error(node.row, '名前空間の名前を書いてください。');
+  }
+
+  /** What a part of a nested namespace specifier names in the namespace the parts before it name. */
+  private namespacePart(outer: Entity | undefined, name: string): Entity | undefined {
+    // `std::numbers` names a namespace of the library's C++ source.
+    if (outer?.kind === 'namespace') return outer.ns ? outer.ns.member(name) : this.findStdName(name);
+    if (outer) return undefined;
+    return name === 'std' && !this.findInNamespaces('std')
+      ? { kind: 'namespace', name: 'std' }
+      : this.findName(name, true);
   }
 
   plainName(node: Syntax): string {

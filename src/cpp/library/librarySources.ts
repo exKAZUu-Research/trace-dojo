@@ -2,12 +2,10 @@ import { ALGORITHM, LIBRARY_ITERATOR_ALGORITHMS } from './sources/algorithm';
 import { ANY } from './sources/any';
 import { BIT } from './sources/bit';
 import { BITSET } from './sources/bitset';
-import { COMPLEX } from './sources/complex';
 import { CONCEPTS } from './sources/concepts';
 import { COROUTINE } from './sources/coroutine';
 import { DISTRIBUTIONS } from './sources/distributions';
 import { EXCEPTION_PTR } from './sources/exceptionPtr';
-import { FILESYSTEM } from './sources/filesystem';
 import { FORWARD_LIST } from './sources/forwardList';
 import { FUNCTION } from './sources/functional';
 import { HASH } from './sources/hash';
@@ -60,8 +58,6 @@ export const LIBRARY_SOURCES: readonly LibrarySource[] = [
   REVERSE_ITERATOR,
   ITERATOR_ADAPTORS,
   SPAN,
-  COMPLEX,
-  FILESYSTEM,
   FORWARD_LIST,
   CONCEPTS,
   ALGORITHM,

@@ -64,34 +64,28 @@ int main() {
 
 test('shows the containers and values of the library classes written in C++ by what they hold', () => {
   const program = `#include <bitset>
-#include <complex>
-#include <filesystem>
 #include <forward_list>
 #include <functional>
 #include <initializer_list>
 #include <memory>
 int main() {
   std::forward_list<int> items{1, 2};
-  std::complex<double> number(1, 2);
   std::bitset<70> bits(5);
   int target = 3;
   std::reference_wrapper<int> wrapper = std::ref(target);
   auto shared = std::make_shared<int>(4);
   std::weak_ptr<int> weak = shared;
   std::initializer_list<int> list = {4, 5};
-  std::filesystem::directory_entry entry(std::filesystem::path("a.txt"));
   int end = 0;
 }`;
   const last = traceProgram('cpp', program, program).traceItems.at(-1);
   expect(last?.vars).toEqual({ bits: `${'0'.repeat(67)}101`, target: 3, end: 0 });
   expect(last?.referenceVars).toEqual({
     items: { kind: 'array', entries: { 0: { kind: 'value', value: 1 }, 1: { kind: 'value', value: 2 } } },
-    number: { kind: 'object', entries: { real: { kind: 'value', value: 1 }, imag: { kind: 'value', value: 2 } } },
     wrapper: { kind: 'value', value: 3 },
     shared: { kind: 'value', value: 4 },
     weak: { kind: 'value', value: 4 },
     list: { kind: 'array', entries: { 0: { kind: 'value', value: 4 }, 1: { kind: 'value', value: 5 } } },
-    entry: { kind: 'value', value: 'a.txt' },
   });
 });
 

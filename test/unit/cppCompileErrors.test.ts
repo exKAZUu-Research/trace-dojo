@@ -67,8 +67,6 @@ test.each([
   ['map', 'std::map<int, int>::value_compare* comparison = nullptr;', 'value_compare'],
   ['random', 'std::uniform_int_distribution<int>::param_type* parameters = nullptr;', 'param_type'],
   ['functional', 'std::less<>::is_transparent* marker = nullptr;', 'is_transparent'],
-  ['filesystem', 'try {} catch (const std::filesystem::filesystem_error& error) { error.code(); }', 'code'],
-  ['filesystem', 'std::filesystem::path("a/b").lexically_relative("a");', 'lexically_relative'],
   [
     'string_view',
     'std::string_view("abc").compare(0, 1, "abc", 0, 1);',
@@ -431,6 +429,24 @@ int main() { ${body} }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
     diagnostics: [{ row: 2, message: `レンジ（${name}）は、この採点環境では使えません。` }],
+  });
+});
+
+test.each([
+  ['filesystem', 'return std::filesystem::exists("a.txt");', 'ファイルシステム（std::filesystem）'],
+  ['filesystem', 'namespace fs = std::filesystem;', 'ファイルシステム（std::filesystem）'],
+  ['complex', 'std::complex<double> number(1, 2);', '複素数（std::complex）'],
+  ['cstdio', 'FILE* file = fopen("a.txt", "r"); fseek(file, 0, SEEK_END);', 'ファイルの読み書き（fseek）'],
+  ['cstdio', 'ungetc(getchar(), stdin);', '標準入力・ファイル（ungetc）'],
+  ['iostream', "std::cin.putback('a');", 'std::istream::putback'],
+  ['fstream', 'std::ifstream ifs("a.txt"); ifs.seekg(0);', 'std::ifstream::seekg'],
+  ['fstream', 'std::ofstream ofs("a.txt", std::ios::ate);', 'std::ios::ate'],
+])('rejects the file and library features left out: <%s> %s', (header, body, feature) => {
+  const program = `#include <${header}>
+int main() { ${body} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: `${feature}は、この採点環境では使えません。` }],
   });
 });
 

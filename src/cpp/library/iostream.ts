@@ -65,7 +65,7 @@ export const FLAGS = {
   floatfield: 0x1_00 | 0x4,
 } as const;
 
-export const OPEN_MODE = { app: 0x01, ate: 0x02, binary: 0x04, in: 0x08, out: 0x10, trunc: 0x20 } as const;
+export const OPEN_MODE = { app: 0x01, binary: 0x04, in: 0x08, out: 0x10, trunc: 0x20 } as const;
 export const IO_STATE = { goodbit: 0, badbit: 1, eofbit: 2, failbit: 4 } as const;
 
 const STREAM_SIZES = {
@@ -117,10 +117,7 @@ export class StreamValue extends Store {
   private encoded: { source: string; bytes: Uint8Array } | undefined;
   /** Where reading continues in the buffer. */
   position = 0;
-  /**
-   * Where writing continues in the buffer, overwriting what is there, as `basic_stringbuf`'s put area does, or the
-   * byte offset in the file a file stream writes to.
-   */
+  /** Where writing continues in the buffer, overwriting what is there, as `basic_stringbuf`'s put area does. */
   writePosition = 0;
   state: number = IO_STATE.goodbit;
   /** The number of characters the last unformatted input extracted (`gcount()`). */
@@ -163,18 +160,15 @@ export class StreamValue extends Store {
     try {
       const appends = (mode & OPEN_MODE.app) !== 0;
       const truncates = (mode & OPEN_MODE.trunc) !== 0 || (writes && !reads && !appends);
-      // A file stream cannot seek its write position, so writing from the end (`ate`) is the same as appending.
-      const writesAtEnd = (mode & (OPEN_MODE.app | OPEN_MODE.ate)) !== 0;
       if (writes)
         this.file = files.open(path, {
           create: reads && !truncates && !appends ? 'never' : 'always',
           truncate: truncates,
-          append: writesAtEnd,
+          append: appends,
         });
       const bytes = utf8(files.readFile(path));
       this.startWith(reads ? bytes : '');
-      this.position = mode & OPEN_MODE.ate ? bytes.length : 0;
-      this.writePosition = writesAtEnd ? bytes.length : 0;
+      this.position = 0;
       this.fileDirection = undefined;
       this.isOpen = true;
       this.state = IO_STATE.goodbit;
@@ -194,7 +188,6 @@ export class StreamValue extends Store {
     this.isOpen = false;
     this.startWith('');
     this.position = 0;
-    this.writePosition = 0;
     return true;
   }
 
@@ -296,7 +289,7 @@ export class StreamValue extends Store {
   resetBuffer(frame: Frame, bytes: string): void {
     this.content.replaceBytes(frame, bytes);
     this.position = 0;
-    this.writePosition = this.mode & (OPEN_MODE.app | OPEN_MODE.ate) ? bytes.length : 0;
+    this.writePosition = this.mode & OPEN_MODE.app ? bytes.length : 0;
   }
 
   get(index: number): Value {
@@ -337,7 +330,6 @@ export class StreamValue extends Store {
       }
       this.useFileFor('write');
       this.file.write(decodeFileBytes(() => this.decoder.decode(byteArray(bytes), { stream: true })));
-      this.writePosition += bytes.length;
     } else {
       frame.runtime.write(this.target, bytes);
     }
@@ -1041,13 +1033,7 @@ function addInputMembers(cls: ClassInfo): void {
   input('peek', [], INT, peek);
   input('ignore', [LONG, INT], 'self', ignore, { optional: 2 });
   input('read', [charPointer, LONG], 'self', read);
-  input('unget', [], 'self', stepBack);
-  input('putback', [CHAR], 'self', putBack);
   input('gcount', [], LONG, (stream) => BigInt(stream.extracted), { isConst: true });
-  input('tellg', [], LONG, (stream, _args, frame) =>
-    readyForInput(stream) && seeks(stream, frame) ? BigInt(stream.position) : -1n
-  );
-  input('seekg', [LONG], 'self', seekg);
 }
 
 type InputOperation = (stream: StreamValue, args: unknown[], frame: Frame) => unknown;
@@ -1116,21 +1102,13 @@ const read: InputOperation = (stream, [pointer, count], frame) => {
   }
 };
 
-const seekg: InputOperation = (stream, [position], frame) => {
-  stream.state &= ~IO_STATE.eofbit;
-  if (stream.failed) return;
-  const target = Number(position);
-  if (!seeks(stream, frame) || target < 0 || target > stream.buffer.length) stream.state |= IO_STATE.failbit;
-  else stream.position = target;
-};
-
 /** Whether an unformatted input may read the stream, setting `failbit` when it may not. */
 function unformattedSentry(stream: StreamValue): boolean {
   stream.extracted = 0;
   return readyForInput(stream);
 }
 
-/** The check every `sentry` of `std::istream` starts with, which `tellg` makes without resetting `gcount`. */
+/** The check every `sentry` of `std::istream` starts with. */
 function readyForInput(stream: StreamValue): boolean {
   if (stream.isGood && stream.mode & OPEN_MODE.in) return true;
   stream.state |= IO_STATE.failbit;
@@ -1183,33 +1161,6 @@ function readInto(stream: StreamValue, args: unknown[], frame: Frame, extractsDe
   }
   if (limit > 0) target.offset(written).write(0);
   if (stream.extracted === 0 || (extractsDelimiter && isFull)) stream.state |= IO_STATE.failbit;
-}
-
-function stepBack(stream: StreamValue): void {
-  stream.state &= ~IO_STATE.eofbit;
-  if (!unformattedSentry(stream)) return;
-  if (stream.position > 0) stream.position--;
-  else stream.state |= IO_STATE.badbit;
-}
-
-/** `putback`, which steps back over the byte just read only when it is the given character, as `pbackfail` does. */
-function putBack(stream: StreamValue, [char]: unknown[], frame: Frame): void {
-  stream.state &= ~IO_STATE.eofbit;
-  if (!unformattedSentry(stream)) return;
-  const isPrevious = stream.position > 0 && byteAt(stream.buffer, stream.position - 1) === (asNumber(char) & 0xff);
-  if (isPrevious) {
-    stream.position--;
-    return;
-  }
-  // libc++'s standard input and a buffer open to write store a different character, which these buffers cannot.
-  if (stream === frame.runtime.standardInput() || (stream.mode & OPEN_MODE.out && stream.position > 0))
-    throw new CppRuntimeError('custom', unsupportedMessage('putback で、読み込んだものと違う文字を戻すこと'));
-  stream.state |= IO_STATE.badbit;
-}
-
-/** Whether a stream can seek, which libc++'s standard input cannot, wherever it comes from. */
-function seeks(stream: StreamValue, frame: Frame): boolean {
-  return stream !== frame.runtime.standardInput();
 }
 
 function fail(stream: StreamValue): number {

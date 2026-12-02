@@ -25,7 +25,5 @@ int main() {
   both << "12 34\nzz";
   cout << char(both.peek());
   both.ignore();
-  cout << char(both.get());
-  both.seekg(3);
-  cout << both.tellg() << char(both.get()) << '\n';
+  cout << char(both.get()) << '\n';
 }
