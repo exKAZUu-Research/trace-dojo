@@ -267,8 +267,6 @@ export class PropertySymbol implements MemberBase {
   isVar = false;
   visibility: Visibility = 'public';
   deprecation: DeprecationLevel | undefined;
-  getterDeprecation: DeprecationLevel | undefined;
-  setterDeprecation: DeprecationLevel | undefined;
   isPublishedApi = false;
   isAbstract = false;
   isOpen = false;

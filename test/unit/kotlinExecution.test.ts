@@ -306,35 +306,38 @@ fun main() {
   });
 });
 
-test('applies Kotlin deprecation to the accessor selected by the property operation', () => {
-  const source = `@get:Deprecated("old", level = DeprecationLevel.ERROR) var writeOnly = 1
-class Holder {
-    @set:Deprecated("old", level = DeprecationLevel.ERROR) var readOnly = 2
-}
-fun main() {
-    writeOnly = 3
-    println(Holder().readOnly)
-}`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n' });
-  const compound = source.replace('writeOnly = 3', 'writeOnly += 3');
-  expect(executeProgram('kotlin', compound)).toMatchObject({ kind: 'compileError' });
-  const write = source.replace('println(Holder().readOnly)', 'Holder().readOnly = 4');
-  expect(executeProgram('kotlin', write)).toMatchObject({ kind: 'compileError' });
+test.each([
+  '@get:Deprecated("old") val value = 1',
+  '@set:Deprecated("old") var value = 1',
+  'val value: Int @Deprecated("old") get() = 1',
+])('reports Kotlin accessor deprecation as unavailable in %s', (declaration) => {
+  expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません。') })],
+  });
 });
 
-test('honors a resolved Kotlin DEPRECATION_ERROR suppression in its declaration scope', () => {
-  const source = `import kotlin.Suppress as Allow
-@Deprecated("old", level = DeprecationLevel.ERROR) class Legacy(var value: Int)
-@Deprecated("old", level = DeprecationLevel.ERROR) private var old = 1
-@Allow("DEPRECATION_ERROR")
-fun main() {
-    old = 2
-    val x: Legacy = Legacy(old)
-    println(x.value)
-}`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n' });
-  const outside = `${source}\nfun outside() = old`;
-  expect(executeProgram('kotlin', outside)).toMatchObject({ kind: 'compileError' });
+test.each([
+  '@Suppress("DEPRECATION_ERROR") fun main() {}',
+  'const val IGNORE = "DEPRECATION_ERROR"\n@Suppress(IGNORE) fun main() {}',
+  '@Suppress("DEPRECATION_" + "ERROR") fun main() {}',
+  '@Suppress(*arrayOf("DEPRECATION_ERROR")) fun main() {}',
+  '@file:Suppress("DEPRECATION_ERROR")\nfun main() {}',
+  'fun main() { @Suppress("DEPRECATION_ERROR") val value = 1 }',
+  'suspend fun one(): Int = 1\nsuspend fun main() { @Suppress("DEPRECATION_ERROR") val value = one() }',
+])('reports unsupported Kotlin suppression arguments in %s', (source) => {
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません。') })],
+  });
+});
+
+test('resolves Kotlin Suppress before interpreting its arguments', () => {
+  const source = `package sample
+annotation class Suppress(val name: String)
+@Suppress("DEPRECATION_ERROR") fun main() { println("ok") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+  expect(executeProgram('kotlin', '@Suppress("UNCHECKED_CAST") fun main() {}')).toMatchObject({ kind: 'executed' });
 });
 
 test('checks a deprecated Kotlin lateinit property before reading its initialization state', () => {

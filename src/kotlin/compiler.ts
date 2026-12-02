@@ -136,7 +136,6 @@ export class Compiler extends SuspendCompiler {
 
   /** Compiles files together: their classes first, then their signatures, then their bodies. */
   // code-gauge-allow functionNcss -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
-  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   compileFiles(
     files: CompilationFile[],
     afterClasses: () => void,
@@ -163,7 +162,6 @@ export class Compiler extends SuspendCompiler {
       this.file = context;
       const scope = new Scope(undefined, undefined);
       context.optIns = this.optInsOf(scope, file.annotations);
-      context.suppressesDeprecationError = this.suppressesDeprecationError(scope, file.annotations);
     }
     const classOrder = this.declareHeaders(prepared);
     this.checkAtomicRows();
@@ -184,6 +182,13 @@ export class Compiler extends SuspendCompiler {
     afterHeaders();
     this.compileBodies();
     this.validateMultiplatformDeclarations(prepared);
+    return {
+      contexts: prepared.map(({ context }) => context),
+      initializers: this.compileTopLevelInitializers(),
+    };
+  }
+
+  private compileTopLevelInitializers(): CompiledProgram['initializers'] {
     const initializers: CompiledProgram['initializers'] = [];
     for (const entry of this.propertyEntries) {
       this.file = entry.file;
@@ -211,10 +216,8 @@ export class Compiler extends SuspendCompiler {
       const type = entry.symbol.type as KType;
       const compiled =
         entry.initializer ??
-        this.withDeprecationSuppression(this.declarationSuppressesDeprecation(entry.symbol), () =>
-          this.withOptIns(entry.symbol.optIns, () =>
-            this.inPropertyInitializer(entry, context, () => this.compileExpression(scope, context, initializer, type))
-          )
+        this.withOptIns(entry.symbol.optIns, () =>
+          this.inPropertyInitializer(entry, context, () => this.compileExpression(scope, context, initializer, type))
         );
       const evaluate = convertRepr(
         this.expectType(compiled, type, initializer.row),
@@ -233,7 +236,7 @@ export class Compiler extends SuspendCompiler {
         run: this.initializerRun(context.info, entry.decl.row, store, isStepped, compiled.isCreation === true),
       });
     }
-    return { contexts: prepared.map(({ context }) => context), initializers };
+    return initializers;
   }
 
   /**

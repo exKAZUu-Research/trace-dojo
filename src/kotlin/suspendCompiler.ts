@@ -1,4 +1,5 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
+import { annotationSite } from './annotationSites';
 import type { Block, Expression, FunctionDecl, LambdaExpression, Statement } from './ast';
 import { restartTailCall } from './bodyCompiler';
 import {
@@ -352,6 +353,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
           );
         }
         if (!statement.initializer) return this.unsupportedSuspension(statement.row);
+        this.validateAnnotations(scope, statement.modifiers, annotationSite(['LOCAL_VARIABLE']));
         const declared = statement.type ? this.resolveType(scope, statement.type) : this.hoistedTypes.get(statement);
         const value = this.compileSuspendDestination(scope, context, statement.initializer, declared);
         const type = declared ?? resolved(value.type);

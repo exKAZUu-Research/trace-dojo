@@ -658,9 +658,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (!entry.file.isLibrary) this.checkValueClassAnnotation(entry);
     symbol.optInMarkers = this.optInMarkersOf(entry.scope, entry.decl.modifiers.annotations);
     symbol.optIns = this.optInsOf(entry.scope, entry.decl.modifiers.annotations);
-    this.withDeprecationSuppression(this.declarationSuppressesDeprecation(symbol), () =>
-      this.withOptIns(this.classOptIns(symbol), () => this.declareSupertypesOpted(entry))
-    );
+    this.withOptIns(this.classOptIns(symbol), () => this.declareSupertypesOpted(entry));
   }
 
   private checkValueClassAnnotation({ decl, scope, symbol }: ClassEntry): void {
@@ -905,7 +903,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.recordDeclarationAnnotations(property, entry.scope, param.modifiers);
     property.row = param.row;
     property.isLibrary = entry.file.isLibrary;
-    this.recordAccessorDeprecation(property, entry.scope, param.modifiers);
     this.checkPropertyVariance(property);
     symbol.addMember(property);
     entry.parameterProperties.push({ param, symbol: property, index });
@@ -1114,13 +1111,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   ): FunctionEntry {
     const markers = this.optInMarkersOf(ownerScope, decl.modifiers.annotations);
     const optIns = this.optInsOf(ownerScope, decl.modifiers.annotations);
-    const suppress =
-      this.suppressesDeprecationError(ownerScope, decl.modifiers.annotations) ||
-      this.declarationSuppressesDeprecation(cls?.symbol);
-    const entry = this.withDeprecationSuppression(suppress, () =>
-      this.withOptIns([...this.classOptIns(cls?.symbol), ...optIns], () =>
-        this.declareFunctionOpted(decl, ownerScope, cls, file)
-      )
+    const entry = this.withOptIns([...this.classOptIns(cls?.symbol), ...optIns], () =>
+      this.declareFunctionOpted(decl, ownerScope, cls, file)
     );
     entry.symbol.optInMarkers = markers;
     entry.symbol.optIns = optIns;
@@ -1347,13 +1339,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     const markers = this.optInMarkersOf(ownerScope, decl.modifiers.annotations);
     const optIns = this.optInsOf(ownerScope, decl.modifiers.annotations);
-    const suppress =
-      this.suppressesDeprecationError(ownerScope, decl.modifiers.annotations) ||
-      this.declarationSuppressesDeprecation(cls?.symbol);
-    const entry = this.withDeprecationSuppression(suppress, () =>
-      this.withOptIns([...this.classOptIns(cls?.symbol), ...optIns], () =>
-        this.declarePropertyOpted(decl, ownerScope, cls, file)
-      )
+    const entry = this.withOptIns([...this.classOptIns(cls?.symbol), ...optIns], () =>
+      this.declarePropertyOpted(decl, ownerScope, cls, file)
     );
     entry.symbol.optInMarkers = markers;
     entry.symbol.optIns = optIns;
@@ -1402,7 +1389,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     symbol.typeParameters = this.declareTypeParameters(scope, decl.typeParameters);
     this.applyMemberModifiers(symbol, decl.modifiers, cls?.symbol);
     this.recordDeclarationAnnotations(symbol, ownerScope, decl.modifiers);
-    this.recordAccessorDeprecation(symbol, ownerScope, decl.modifiers, decl.getter?.modifiers, decl.setter?.modifiers);
     if (decl.receiver) symbol.extensionReceiver = this.resolveType(scope, decl.receiver);
     if (decl.type) symbol.type = this.resolveType(scope, decl.type);
     this.checkPropertyVariance(symbol);
@@ -1456,28 +1442,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     modifiers: Modifiers
   ): void {
     symbol.deprecation = this.deprecationLevel(scope, modifiers);
-    if (this.suppressesDeprecationError(scope, modifiers.annotations)) this.deprecationSuppressors.add(symbol);
     this.recordActual(symbol, modifiers);
     symbol.isPublishedApi =
       symbol.visibility === 'internal' &&
       this.builtinAnnotation(scope, modifiers.annotations, 'kotlin.PublishedApi') !== undefined;
   }
 
-  private recordAccessorDeprecation(
-    symbol: PropertySymbol,
-    scope: Scope,
-    modifiers: Modifiers,
-    getter?: Modifiers,
-    setter?: Modifiers
-  ): void {
-    symbol.getterDeprecation =
-      this.deprecationLevel(scope, modifiers, 'get') ?? (getter && this.deprecationLevel(scope, getter));
-    symbol.setterDeprecation =
-      this.deprecationLevel(scope, modifiers, 'set') ?? (setter && this.deprecationLevel(scope, setter));
-  }
-
-  /** Checks `lateinit` and `const`, which kotlinc allows only on the properties that can hold them. */
-  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   private checkPropertyModifiers(
     decl: PropertyDecl,
     symbol: PropertySymbol,
@@ -2176,7 +2146,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       packageName,
       isLibrary,
       isPrimarySource,
-      suppressesDeprecationError: false,
       importedClasses: new Map(),
       importedTypeAliases: new Map(),
       importedEnumEntries: new Map(),

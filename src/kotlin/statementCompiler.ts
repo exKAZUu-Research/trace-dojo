@@ -604,7 +604,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
           },
           row,
           scope,
-          { reads: isCompound, initializer: !isCompound && receiver.context === context ? context : undefined }
+          !isCompound && receiver.context === context ? context : undefined
         );
       }
     }
@@ -615,7 +615,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
         repr: 'ref',
         eval: this.objectInstance(companion.holder),
       };
-      return this.propertyPlace(companion.property, holder, row, scope, { reads: isCompound });
+      return this.propertyPlace(companion.property, holder, row, scope);
     }
     const property = this.topLevelPlainProperty(target.name);
     if (property) return this.topLevelPlace(scope, context, property, row, isCompound);
@@ -633,7 +633,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (target.receiver.kind === 'super') {
       if (target.isSafe) this.error(row, 'super には ?. を使えません。');
       const { property, receiver } = this.resolveSuperProperty(scope, context, target.name, row, target.receiver);
-      return this.propertyPlace(property, receiver, row, scope, { reads: isCompound });
+      return this.propertyPlace(property, receiver, row, scope);
     }
     const qualified = this.compileQualifier(scope, target.receiver);
     if (qualified?.kind === 'class')
@@ -650,16 +650,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (!target.isSafe) this.requirePropertyReceiver(receiver, property?.symbol, row);
     if (!property)
       return this.error(row, `${typeToString(resolved(receiver.type))} には ${target.name} がありません。`);
-    if (target.isSafe)
-      return this.safePlace(receiver, (holder) =>
-        this.propertyPlace(property, holder, row, scope, { reads: isCompound })
-      );
+    if (target.isSafe) return this.safePlace(receiver, (holder) => this.propertyPlace(property, holder, row, scope));
     const isOwnReceiver = target.receiver.kind === 'this' && !target.receiver.label;
     if (isOwnReceiver && isCompound) this.checkInitialized(context, property.symbol, target.name, row);
-    return this.propertyPlace(property, receiver, row, scope, {
-      reads: isCompound,
-      initializer: isOwnReceiver && !isCompound ? context : undefined,
-    });
+    return this.propertyPlace(property, receiver, row, scope, isOwnReceiver && !isCompound ? context : undefined);
   }
 
   private classPropertyPlace(
@@ -679,8 +673,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
       property,
       { type: holder.type, repr: 'ref', eval: this.objectInstance(holder) },
       row,
-      scope,
-      { reads: isCompound }
+      scope
     );
   }
 
@@ -697,7 +690,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const holder: Compiled | undefined = owner?.isObject
       ? { type: owner.type, repr: 'ref', eval: this.objectInstance(owner) }
       : undefined;
-    return this.propertyPlace({ symbol: property, substitution: new Map() }, holder, row, scope, { reads: isCompound });
+    return this.propertyPlace({ symbol: property, substitution: new Map() }, holder, row, scope);
   }
 
   private variablePlace(
@@ -810,15 +803,13 @@ export abstract class StatementCompiler extends OperatorCompiler {
     receiver: Compiled | undefined,
     row: number,
     scope: Scope,
-    { reads, initializer }: { reads: boolean; initializer?: FunctionContext }
+    initializer?: FunctionContext
   ): Place {
     const { symbol } = member;
     const type = resolved(substitute(this.ensurePropertyType(symbol, row), member.substitution));
     const initializes = initializer !== undefined && this.mayInitializeVal(initializer, symbol);
     if (!symbol.isVar && !initializes) this.error(row, `val で宣言した ${symbol.name} には、再び代入できません。`);
     this.checkAccessible(scope, symbol, row, member.isSuper ? undefined : receiver?.type);
-    if (reads) this.checkDeprecated(symbol, row, 'get');
-    this.checkDeprecated(symbol, row, 'set');
     if (symbol.isVar && symbol.setterVisibility === 'private' && !this.isInsideClass(scope, symbol.owner)) {
       this.error(row, `${symbol.name} の set は private なので、クラスの外からは代入できません。`);
     }

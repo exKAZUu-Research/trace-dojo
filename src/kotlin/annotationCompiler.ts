@@ -47,6 +47,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       if (annotation.useSiteTarget && !site.useSites.has(annotation.useSiteTarget))
         this.error(annotation.row, `@${annotation.useSiteTarget}: は、ここでは使えません。`);
       if (!cls) continue;
+      this.checkKotlinAnnotationSupport(cls, annotation, site);
       this.checkAnnotationTarget(cls, annotation, site);
       this.checkAnnotationArguments(scope, cls, annotation.args ?? [], annotation.row);
       const key = `${cls.qualifiedName}:${annotation.useSiteTarget ?? ''}`;
@@ -54,6 +55,20 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       if ((seen.get(key) as number) > 1 && !this.isRepeatable(cls))
         this.error(annotation.row, `@${annotation.name} は、同じ場所に2回書けません。`);
     }
+  }
+
+  private checkKotlinAnnotationSupport(cls: ClassSymbol, annotation: Annotation, site: AnnotationSite): void {
+    if (this.file.isLibrary || !cls.isLibrary) return;
+    if (cls.qualifiedName === 'kotlin.Deprecated') {
+      const accessor =
+        annotation.useSiteTarget === 'get' ||
+        annotation.useSiteTarget === 'set' ||
+        site.targets.includes('PROPERTY_GETTER') ||
+        site.targets.includes('PROPERTY_SETTER');
+      if (accessor) this.unavailable(annotation.row, 'get・set への @Deprecated');
+    }
+    if (cls.qualifiedName === 'kotlin.Suppress' && annotation.args?.some(isUnsupportedSuppression))
+      this.unavailable(annotation.row, '@Suppress でのエラーレベルの非推奨の抑制・文字列リテラル以外の引数');
   }
 
   /**
@@ -451,14 +466,10 @@ export abstract class AnnotationCompiler extends BodyCompiler {
    * The level of `@Deprecated` among a declaration's annotations: an `ERROR` makes kotlinc reject uses of it, and a
    * `HIDDEN` hides it from them.
    */
-  protected deprecationLevel(
-    scope: Scope,
-    modifiers: Modifiers,
-    accessor?: 'get' | 'set'
-  ): DeprecationLevel | undefined {
+  protected deprecationLevel(scope: Scope, modifiers: Modifiers): DeprecationLevel | undefined {
     if (this.file.isLibrary) return undefined;
-    const annotations = modifiers.annotations.filter(({ useSiteTarget }) =>
-      accessor ? useSiteTarget === accessor : useSiteTarget === undefined || useSiteTarget === 'property'
+    const annotations = modifiers.annotations.filter(
+      ({ useSiteTarget }) => useSiteTarget === undefined || useSiteTarget === 'property'
     );
     const annotation = this.builtinAnnotation(scope, annotations, 'kotlin.Deprecated');
     if (!annotation) return undefined;
@@ -484,6 +495,16 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const owner = path && (path.length > 1 ? this.findQualifiedClass(path) : this.findClass(scope, path[0]));
     return owner === enumClass && owner.enumEntries.some(({ name }) => name === value.name) ? [value.name] : [];
   }
+}
+
+function isUnsupportedSuppression({ value, isSpread, name }: Argument): boolean {
+  return (
+    isSpread ||
+    name !== undefined ||
+    value.kind !== 'string' ||
+    value.parts.some((part) => typeof part !== 'string') ||
+    value.parts.join('') === 'DEPRECATION_ERROR'
+  );
 }
 
 function isArrayFactoryName(name: string): boolean {
