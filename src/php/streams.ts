@@ -154,9 +154,11 @@ export class Stream {
     // PHP writes to standard output past the output buffers, which only `php://output` goes through.
     if (this.sink === 'stdout' || this.sink === 'output') {
       rt().echo(data, this.sink === 'output');
-      if (this.sink === 'output') this.position += data.length;
-    } else if (this.sink === 'stderr') rt().echoError(data);
-    else {
+      this.position += data.length;
+    } else if (this.sink === 'stderr') {
+      rt().echoError(data);
+      this.position += data.length;
+    } else {
       const store = this.storeOf();
       const at = this.mode.append ? store.length : this.offset;
       store.write(at, data);
@@ -257,8 +259,10 @@ export function standardInputStream(): Stream {
   return new Stream({ read: true, write: false, append: false }, new InputStore(), undefined, false);
 }
 
-export function standardOutputStream(sink: 'stdout' | 'output' | 'stderr'): Stream {
-  return new Stream({ read: false, write: true, append: false }, undefined, sink, false);
+export function standardOutputStream(sink: 'stdout' | 'output' | 'stderr', position = 0): Stream {
+  const stream = new Stream({ read: false, write: true, append: false }, undefined, sink, false);
+  stream.position = position;
+  return stream;
 }
 
 export function directoryStream(names: string[]): Stream {

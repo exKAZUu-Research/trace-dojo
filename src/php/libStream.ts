@@ -102,9 +102,9 @@ function phpStream(path: string, modeText: string): Stream | undefined {
   const name = (match[1] as string).toLowerCase();
   if (name === 'stdin' && path.length === match[0].length) return standardInputStream();
   if ((name === 'stdout' || name === 'output') && path.length === match[0].length) {
-    return standardOutputStream(name);
+    return standardOutputStream(name, name === 'stdout' ? rt().stdoutPosition : 0);
   }
-  if (name === 'stderr' && path.length === match[0].length) return standardOutputStream('stderr');
+  if (name === 'stderr' && path.length === match[0].length) return standardOutputStream('stderr', rt().stderrPosition);
   if (name === 'memory' || name === 'temp') {
     const kind = modeText[0];
     return memoryStream(name === 'temp', {

@@ -570,6 +570,8 @@ export class Runtime {
 
   /** The output buffers `ob_start` opened, innermost last. */
   readonly outputBuffers: OutputBuffer[] = [];
+  stdoutPosition = 0;
+  stderrPosition = 0;
   /** The output buffer whose handler is running. */
   runningOutputBuffer: OutputBuffer | undefined;
 
@@ -584,6 +586,7 @@ export class Runtime {
   /** Writes bytes to standard output past the output buffers, decoding complete UTF-8 sequences as they arrive. */
   writeStdout(bytes: string): void {
     if (bytes.length === 0) return;
+    if (!this.io.stdout.isClosed) this.stdoutPosition += bytes.length;
     const text = this.pendingOutput + bytes;
     const cut = completePrefix(text);
     this.pendingOutput = text.slice(cut);
@@ -610,6 +613,7 @@ export class Runtime {
 
   /** Writes to standard error, which the grader accepts without showing. */
   echoError(bytes: string): void {
+    if (!this.io.stderr.isClosed) this.stderrPosition += bytes.length;
     this.io.stderr.write(dec(bytes));
   }
 
