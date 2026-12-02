@@ -257,6 +257,27 @@ test.each(['source', 'source.iterator()'])('checks Kotlin yieldAll(%s) without p
   });
 });
 
+test.each([
+  ['sequence { println(marker.canMoveForward()); yield(1) }.constrainOnce()', 'true\n1\nfalse\ntrue\n'],
+  ['generateSequence<Int> { println(marker.canMoveForward()); null }', 'true\nfalse\ntrue\n'],
+])('releases captures held only by an exhausted one-shot Kotlin sequence from %s', (creation, stdout) => {
+  const source = `fun make(): Sequence<Int> {
+    val marker = Turtle(0, 1)
+    return ${creation}
+}
+fun main() {
+    val sequence = make()
+    val iterator = sequence.iterator()
+    if (iterator.hasNext()) println(iterator.next())
+    println(iterator.hasNext())
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+}`;
+  const result = executeProgram('kotlin', source);
+  expect(result).toMatchObject({ kind: 'executed', stdout });
+  if (result.kind === 'executed') expect(result.finalTurtles).toHaveLength(1);
+});
+
 test('releases turtles captured only by a completed Kotlin sequence builder', () => {
   const source = `fun make(): Iterator<Int> {
     val turtle = Turtle(0, 1)

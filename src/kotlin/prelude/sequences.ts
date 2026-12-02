@@ -47,11 +47,11 @@ internal class IteratorSequence<T>(private val factory: () -> Iterator<T>) : Seq
     override fun iterator(): Iterator<T> = factory()
 }
 
-internal class ConstrainedOnceSequence<T>(private val sequence: Sequence<T>) : Sequence<T> {
-    private var used = false
+internal class ConstrainedOnceSequence<T>(sequence: Sequence<T>) : Sequence<T> {
+    private var source: Sequence<T>? = sequence
     override fun iterator(): Iterator<T> {
-        if (used) throw IllegalStateException("This sequence can be consumed only once.")
-        used = true
+        val sequence = source ?: throw IllegalStateException("This sequence can be consumed only once.")
+        source = null
         return sequence.iterator()
     }
 }
