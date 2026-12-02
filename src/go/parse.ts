@@ -5,7 +5,7 @@ import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAn
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { File } from './ast';
 import { Converter } from './convert';
-import { decodeStringLiteral } from './literals';
+import { decodeRuneLiteral, decodeStringLiteral } from './literals';
 
 const parser = await loadParser('@willbooster/tree-sitter-go/tree-sitter-go.wasm');
 
@@ -20,23 +20,25 @@ export function parseGo(source: string): File {
       if (newlineErrors.length > 0) throw new CompileError(newlineErrors);
       return new Converter().convertFile(root);
     },
-    { locateErrors: (root, errors) => stringEscapeErrors(root, source, errors) }
+    { locateErrors: (root, errors) => literalEscapeErrors(root, source, errors) }
   );
 }
 
-function stringEscapeErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+function literalEscapeErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   if (errors.length === 0) return errors;
   let node: Node | undefined = root;
   while (node && !node.isError) node = node.children.find((child) => child.hasError);
   if (!node || node.startPosition.row !== errors[0].row) return errors;
-  const quoted = /"(?:[^"\\\r\n]|\\[^\r\n])*"/y;
-  for (const quote of node.descendantsOfType('"')) {
+  const quoted = /"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'/y;
+  for (const quote of [node, ...node.descendantsOfType(['"', 'ERROR'])]) {
     const offset = quote.startIndex;
     if (offset < quoted.lastIndex) continue;
     quoted.lastIndex = offset;
     const literal = quoted.exec(source)?.[0];
-    if (literal?.includes('\\'))
-      decodeStringLiteral(literal, (message) => new CompileError([{ row: quote.startPosition.row, message }]));
+    if (literal?.includes('\\')) {
+      const decode = literal.startsWith("'") ? decodeRuneLiteral : decodeStringLiteral;
+      decode(literal, (message) => new CompileError([{ row: quote.startPosition.row, message }]));
+    }
   }
   return errors;
 }
