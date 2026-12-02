@@ -26,7 +26,7 @@ import {
 } from './expr';
 import { SequenceValue } from './library/containerValues';
 import { callablePositions, constructElementFromRvalue, moveConstruction } from './library/elements';
-import { StringValue } from './library/string';
+import { StringValue, stringViewArgument } from './library/string';
 import { type Eval, type Frame, holdAll, Runtime, type Temporary } from './runtime';
 import type { Syntax } from './syntax';
 import {
@@ -821,7 +821,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
         continue;
       }
       if (arg.type.kind === 'void' && !arg.functions && !arg.braced) return undefined;
-      const conversion = implicitConversion(this, arg, param.type);
+      const conversion = stringViewArgument(this, fn, arg, param.type) ?? implicitConversion(this, arg, param.type);
       if (!conversion) return undefined;
       conversions.push(conversion);
     }

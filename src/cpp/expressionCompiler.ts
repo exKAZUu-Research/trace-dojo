@@ -39,6 +39,7 @@ import { type FloatingValue, fusedNaN, negateFloat } from './floatSign';
 import { isOrderingClass, orderingNumber, orderingOf, UNORDERED } from './library/compare';
 import { lessThan, moveValue } from './library/elements';
 import { isSourceReverseIterator, REVERSE_ITERATOR_COMPARISON } from './library/iterators';
+import { isStringView } from './library/string';
 import { cStringStore, throwLibrary } from './library/support';
 import { typeKey } from './library/templates';
 import {
@@ -3971,7 +3972,7 @@ function stringKind(type: Type): 'string' | 'view' | 'cString' | undefined {
   if (type.kind === 'array' || type.kind === 'pointer') return 'cString';
   if (type.kind !== 'class') return undefined;
   if (type.cls.library?.kind === 'string') return 'string';
-  if (type.cls.name === 'string_view' && type.cls.namespace?.name === 'std') return 'view';
+  if (isStringView(type)) return 'view';
   return undefined;
 }
 

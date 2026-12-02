@@ -103,6 +103,17 @@ int main() { ${body} }`;
   });
 });
 
+test.each(['std::string text = view;', 'void print(const std::string& text);\nvoid call() { print(view); }'])(
+  'rejects the implicit conversion of a std::string_view to std::string in %s',
+  (code) => {
+    const program = `#include <string>
+#include <string_view>
+std::string_view view = "abc";
+${code}`;
+    expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError' });
+  }
+);
+
 test('a C header does not expose FILE in namespace std', () => {
   const program = `#include <stdio.h>
 int main() { std::FILE* stream = stdout; }`;

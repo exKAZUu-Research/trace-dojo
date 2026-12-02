@@ -29,7 +29,7 @@ public:
   constexpr string_view(const char* s, unsigned long n) : __data(s), __size(n) {}
   string_view(const std::string& s) noexcept : __data(s.data()), __size(s.size()) {}
   string_view(nullptr_t) = delete;
-  operator std::string() const { return std::string(__data, __size); }
+  explicit operator std::string() const { return std::string(__data, __size); }
 
   constexpr const char* begin() const noexcept { return __data; }
   constexpr const char* end() const noexcept { return __data + __size; }

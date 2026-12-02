@@ -2,7 +2,7 @@ import { isFloatUnderflow, isSpaceByte, parseFloatPrefix, parseIntegerPrefix } f
 import { LIMITS } from '../../interpreter/limits';
 import { convertNumeric, type NumericValue } from '../arithmetic';
 import { byteArray, byteAt } from '../bytes';
-import { implicitConversion, scalarValue } from '../conversions';
+import { type ConversionHost, type ConversionSequence, implicitConversion, scalarValue } from '../conversions';
 import { CppRuntimeError } from '../errors';
 import { type Expr, type Initializer, initializerWithConstancy, type LibraryConstant } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
@@ -17,6 +17,7 @@ import {
   classType,
   DOUBLE,
   FLOAT,
+  type FunctionInfo,
   INT,
   isArithmetic,
   isConstType,
@@ -732,6 +733,23 @@ export function stringClass(library: Library): ClassInfo {
   return cls;
 }
 
+/**
+ * The conversion of a `std::string_view` argument to a `const std::string&` parameter of a `std::string` member, which
+ * libc++ declares as a template taking any type that converts to `string_view`, though `string_view` converts to
+ * `std::string` only explicitly.
+ */
+export function stringViewArgument(
+  host: ConversionHost,
+  fn: FunctionInfo,
+  arg: Expr,
+  param: Type
+): ConversionSequence | undefined {
+  if (fn.owner?.library?.kind !== 'string' || !isStringView(arg.type)) return undefined;
+  if (param.kind !== 'reference' || param.isRvalue || !isConstType(param.to)) return undefined;
+  const conversion = implicitConversion(host, arg, unqualified(param.to), true, true);
+  return conversion && { ...conversion, apply: (expr) => host.materialize(conversion.apply(expr)) };
+}
+
 export function makeString(frame: Frame, bytes: string): StringValue {
   checkStringLength(bytes.length);
   reserveStringBuffer(frame, fittingCapacity(bytes.length));
@@ -993,10 +1011,10 @@ function stringOperator(
     const { type, run } = compiler.rvalue(expr);
     if (type.kind === 'pointer' && isPlainChar(type.to)) return { kind: 'pointer', run };
   };
-  // `+=` and `=` are non-template members, so a class converting to `std::string` (such as `string_view`) binds to them.
+  // `+=` and `=` are non-template members, so a class converting to `std::string` binds to them.
   const convertedOperand = (expr: Expr): TextOperand | undefined => {
     if (expr.type.kind !== 'class') return;
-    const converted = implicitConversion(compiler, expr, type)?.apply(expr);
+    const converted = implicitConversion(compiler, expr, type, true, isStringView(expr.type))?.apply(expr);
     if (converted) return { kind: 'string', run: compiler.objectOf(converted) };
   };
   // Concatenation deduces char from both operands, while assignment converts arithmetic values to char.
@@ -1203,6 +1221,11 @@ export function stringFunctions(library: Library, cls: ClassInfo): Map<string, R
     );
   }
   return functions;
+}
+
+export function isStringView(type: Type): boolean {
+  const target = unqualified(type);
+  return target.kind === 'class' && target.cls.name === 'string_view' && target.cls.namespace?.name === 'std';
 }
 
 export { isSpaceByte, NULL_PTR };
