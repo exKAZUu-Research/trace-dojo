@@ -11905,7 +11905,7 @@ test('ordinary and scoped join handles can be shared when their thread returns a
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7\n8\n' });
 });
 
-test('a panicking unjoined thread result stops the program before unwinding its caller', () => {
+test('a thread result that needs drop is refused when its handle goes unjoined, and unwinds when joined', () => {
   const items = `use std::thread;
      struct Bomb;
      impl Drop for Bomb { fn drop(&mut self) { panic!("result destructor"); } }
@@ -11914,12 +11914,17 @@ test('a panicking unjoined thread result stops the program before unwinding its 
   for (const body of [
     'thread::scope(|scope| { scope.spawn(|| Bomb); });',
     'let handle = thread::spawn(|| Bomb); thread::yield_now(); drop(handle);',
+    'thread::scope(|scope| { let (_s, r) = std::sync::mpsc::channel::<()>(); scope.spawn(move || { assert!(r.recv().is_err()); Bomb }); panic!("parent panic"); });',
   ]) {
-    const program = rustMain(`let _caller = Caller; ${body} println!("returned");`, items);
-    expect(executeProgram('rust', program)).toMatchObject({
-      kind: 'executed',
-      stdout: '',
-      uncaughtException: expect.stringContaining('thread result panicked on drop'),
+    expect(
+      executeProgram('rust', rustMain(`let _caller = Caller; ${body} println!("returned");`, items))
+    ).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        expect.objectContaining({
+          message: '結果を drop する必要のあるスレッドを join せずに手放すことは、この採点環境では使えません。',
+        }),
+      ],
     });
   }
   const joined = rustMain('let _caller = Caller; drop(thread::spawn(|| Bomb).join().unwrap());', items);
@@ -11927,51 +11932,6 @@ test('a panicking unjoined thread result stops the program before unwinding its 
     kind: 'executed',
     stdout: 'caller drop\n',
     uncaughtException: expect.stringContaining('result destructor'),
-  });
-});
-
-test('completed thread results unwind their own fields before aborting an unwinding caller', () => {
-  const program = rustMain(
-    `std::thread::scope(|scope| {
-         let _handle = scope.spawn(|| Bomb(Field));
-         std::thread::yield_now();
-         panic!("parent panic");
-     });`,
-    `struct Field;
-     impl Drop for Field { fn drop(&mut self) { println!("field"); } }
-     struct Bomb(Field);
-     impl Drop for Bomb { fn drop(&mut self) { panic!("result destructor"); } }`
-  );
-  expect(executeProgram('rust', program)).toMatchObject({
-    kind: 'executed',
-    stdout: 'field\n',
-    uncaughtException: expect.stringMatching(
-      /parent panic[\s\S]*result destructor[\s\S]*thread result panicked on drop/
-    ),
-  });
-  const double = program.replace('println!("field")', 'panic!("field panic")');
-  expect(executeProgram('rust', double)).toMatchObject({
-    kind: 'executed',
-    uncaughtException: expect.stringMatching(
-      /parent panic[\s\S]*result destructor[\s\S]*field panic[\s\S]*non-unwinding panic/
-    ),
-  });
-});
-
-test('a pending scoped worker retains the panic that started scope cleanup', () => {
-  const program = rustMain(
-    `std::thread::scope(|scope| {
-         let (_sender, receiver) = std::sync::mpsc::channel::<()>();
-         scope.spawn(move || { assert!(receiver.recv().is_err()); Bomb });
-         panic!("parent panic");
-     });`,
-    'struct Bomb; impl Drop for Bomb { fn drop(&mut self) { panic!("result destructor"); } }'
-  );
-  expect(executeProgram('rust', program)).toMatchObject({
-    kind: 'executed',
-    uncaughtException: expect.stringMatching(
-      /thread 'main'.*\nparent panic[\s\S]*thread '<unnamed>'.*\nresult destructor[\s\S]*thread result panicked on drop/
-    ),
   });
 });
 

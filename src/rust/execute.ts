@@ -1,7 +1,6 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import { buildProgram, type BuiltProgram } from './build';
-import { ThreadResultAbort } from './drops';
 import { DEFAULT_SPEC } from './fmt';
 import { Interpreter } from './interpreter';
 import { compileError, type Module } from './items';
@@ -123,10 +122,6 @@ function describeExit(error: ProcessExit, notesBacktrace: boolean): string | und
     messages.push(
       describePanic(error.first, note, error.thread),
       `${describePanic(error.second, false, error.thread)}\npanic in a destructor during cleanup\nthread caused non-unwinding panic. aborting.`
-    );
-  } else if (error instanceof ThreadResultAbort) {
-    messages.push(
-      `${describePanic(error.panic, note, error.thread)}\nfatal runtime error: thread result panicked on drop, aborting`
     );
   }
   return messages.join('\n\n') || undefined;

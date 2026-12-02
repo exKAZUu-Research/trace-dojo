@@ -632,16 +632,17 @@ export class ChannelEnd {
 export class ThreadHandle {
   state: 'pending' | 'running' | 'done' | 'panicked' = 'pending';
   private result: Value;
-  private dropDetachedResult?: (value: Value) => void;
+  private detached = false;
   /** Whether a thread joined it, which `thread::scope` leaves to report its panic. */
   joined = false;
-  constructor(readonly id: number) {}
+  constructor(
+    readonly id: number,
+    /** The `spawn` call that made it, where a refusal to drop its result unjoined points. */
+    readonly span: Span
+  ) {}
   complete(state: 'done' | 'panicked', result: Value): void {
     this.state = state;
-    const drop = this.dropDetachedResult;
-    this.dropDetachedResult = undefined;
-    if (!drop) this.result = result;
-    else if (state === 'done') drop(result);
+    if (!this.detached) this.result = result;
   }
 
   get ownedResult(): Value {
@@ -654,10 +655,10 @@ export class ThreadHandle {
     return result;
   }
 
-  detach(drop: (value: Value) => void): void {
-    if (this.state === 'done') drop(this.takeResult());
-    else if (this.state === 'panicked') this.result = undefined;
-    else this.dropDetachedResult = drop;
+  /** Lets the thread go without a join: a result it has or will have is discarded, which needs no drop. */
+  detach(): void {
+    this.detached = true;
+    this.result = undefined;
   }
 }
 

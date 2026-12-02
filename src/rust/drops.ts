@@ -1,15 +1,6 @@
 import { isPseudo, normalize } from './infer';
 import type { Program } from './items';
-import {
-  dropEach,
-  type Frame,
-  isProgramPanic,
-  MOVED,
-  ProcessExit,
-  type Runtime,
-  type RustPanic,
-  UNASSIGNED,
-} from './runtime';
+import { dropEach, type Frame, MOVED, type Runtime, UNASSIGNED, UnsupportedAtRun } from './runtime';
 import { concreteType } from './runtimeTypes';
 import { type AdtDef, type FnDef, type ImplDef, shallow, substitute, type Type, type TypeParam } from './types';
 import {
@@ -38,15 +29,6 @@ import {
 } from './values';
 
 type Call = (fn: FnDef, typeArgs: Type[], args: Value[]) => Value;
-
-export class ThreadResultAbort extends ProcessExit {
-  constructor(
-    readonly panic: RustPanic,
-    readonly thread: number
-  ) {
-    super(134);
-  }
-}
 
 /**
  * Drops values as Rust does when their owner goes away: runs the program's `Drop` impls, then drops the parts of the
@@ -237,7 +219,15 @@ export class Dropper {
       }
       case 'JoinHandle':
       case 'ScopedJoinHandle': {
-        (target as ThreadHandle).detach((result) => this.dropThreadResult(result, t.args[0]));
+        const thread = target as ThreadHandle;
+        // A panicked thread has no result; the destructor of one dropped unjoined is not modeled.
+        if (thread.state !== 'panicked' && this.needsDrop(t.args[0])) {
+          throw new UnsupportedAtRun(
+            '結果を drop する必要のあるスレッドを join せずに手放すことは、この採点環境では使えません。',
+            thread.span
+          );
+        }
+        thread.detach();
         return;
       }
       case 'Receiver':
@@ -368,20 +358,6 @@ export class Dropper {
       if (channel.waitingSends.has(channel.received + index + 1)) messages[index] = MOVED;
     }
     this.dropParts(messages, () => messageType);
-  }
-
-  private dropThreadResult(result: Value, type: Type): void {
-    const runtime = this.runtime();
-    runtime.withUnwindBoundary(() => {
-      try {
-        this.drop(result, type);
-      } catch (error) {
-        if (!isProgramPanic(error)) throw error;
-        const abort = new ThreadResultAbort(error, runtime.scheduler?.running.at(-1) ?? 1);
-        runtime.noteLeaving(abort);
-        throw abort;
-      }
-    });
   }
 
   private implFor(t: Type & { kind: 'adt' }): ImplDef | undefined {

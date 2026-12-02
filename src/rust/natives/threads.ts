@@ -41,19 +41,23 @@ function scheduler(ctx: NativeContext): Scheduler {
 
 function spawn(ctx: NativeContext, f: Value): ThreadHandle {
   ctx.interp.dropper.activate();
-  return scheduler(ctx).spawn(f, () => {
-    const owned = [f];
-    return ctx.runtime.withRoots(owned, () => {
-      try {
-        const result = call(ctx, f, []);
-        owned.push(result);
-        return result;
-      } finally {
-        const closure = unboxed(deref(f));
-        if (!ctx.runtime.exiting && closure instanceof FnValue) closure.dropCaptures?.();
-      }
-    });
-  });
+  return scheduler(ctx).spawn(
+    f,
+    () => {
+      const owned = [f];
+      return ctx.runtime.withRoots(owned, () => {
+        try {
+          const result = call(ctx, f, []);
+          owned.push(result);
+          return result;
+        } finally {
+          const closure = unboxed(deref(f));
+          if (!ctx.runtime.exiting && closure instanceof FnValue) closure.dropCaptures?.();
+        }
+      });
+    },
+    ctx.span
+  );
 }
 
 function join(ctx: NativeContext, handle: Value): Value {

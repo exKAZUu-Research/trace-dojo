@@ -1,3 +1,4 @@
+import type { Span } from '../ast';
 import { Deadlock, isProgramPanic, type RustPanic, UnsupportedAtRun } from '../runtime';
 import { type CellBox, ThreadHandle, type Value } from '../values';
 import type { NativeContext } from './support';
@@ -90,8 +91,8 @@ export class Scheduler {
     for (const task of this.pending.values()) yield task.closure;
   }
 
-  spawn(closure: Value, run: () => Value): ThreadHandle {
-    const thread = new ThreadHandle(this.nextId++);
+  spawn(closure: Value, run: () => Value, span: Span): ThreadHandle {
+    const thread = new ThreadHandle(this.nextId++, span);
     this.pending.set(thread.id, { handle: thread, closure, run });
     return thread;
   }
