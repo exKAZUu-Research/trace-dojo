@@ -1946,6 +1946,22 @@ fn main() {
   });
 });
 
+test('macro rules see outer documentation as an attribute and regular comments as whitespace', () => {
+  const program = rustMain(
+    `println!("{}", label!(/// example
+       fn item() {}));
+     println!("{}", label!(/** first "line"
+second */ fn item() {}));
+     println!("{}", label!(//// ordinary
+       fn item() {}));`,
+    'macro_rules! label { (#[doc = $s:literal] fn item() {}) => { $s }; (fn item() {}) => { "plain" }; }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: ' example\n first "line"\nsecond \nplain\n',
+  });
+});
+
 test('accepts Rust doc comments alongside real attributes', () => {
   const program = `/// The point to show.
 #[derive(Debug)]

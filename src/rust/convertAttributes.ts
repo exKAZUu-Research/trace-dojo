@@ -476,7 +476,7 @@ export const INNER_ATTRIBUTE_PLACE =
 export function rejectLateInnerAttributes(children: Node[]): void {
   let started = false;
   for (const child of children) {
-    const isInner = child.type === 'inner_attribute_item' || innerDocText(child) !== undefined;
+    const isInner = child.type === 'inner_attribute_item' || isInnerDocComment(child);
     if (isInner && started)
       syntaxError({ row: child.startPosition.row, col: child.startPosition.column + 1 }, INNER_ATTRIBUTE_PLACE);
     if (!isInner && !['shebang', 'frontmatter'].includes(child.type) && (!isComment(child) || isDocComment(child))) {
@@ -485,11 +485,8 @@ export function rejectLateInnerAttributes(children: Node[]): void {
   }
 }
 
-/** The text of an inner doc comment (`//! d`, or a block comment opened with `/*!`), or undefined for another node. */
-export function innerDocText(node: Node): string | undefined {
-  if (node.type === 'line_comment' && node.text.startsWith('//!')) return node.text.slice(3).replace(/\r?\n$/, '');
-  if (node.type === 'block_comment' && node.text.startsWith('/*!')) return node.text.slice(3, -2);
-  return undefined;
+export function isInnerDocComment(node: Node): boolean {
+  return (node.type === 'line_comment' || node.type === 'block_comment') && node.text[2] === '!';
 }
 
 /** Whether a comment is a doc comment (`///`, `//!`, or a block comment opened with `/**` or `/*!`). */

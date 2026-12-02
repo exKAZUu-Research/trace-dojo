@@ -2,7 +2,13 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Span } from './ast';
-import { INNER_ATTRIBUTE_PLACE, innerDocText, rejectAttributeDocComments } from './convertAttributes';
+import {
+  INNER_ATTRIBUTE_PLACE,
+  isDocComment,
+  isInnerDocComment,
+  rejectAttributeDocComments,
+} from './convertAttributes';
+import { escapeDebug } from './fmt';
 import { matchFragment } from './macroFragments';
 import { hygienic, leafText } from './macroHygiene';
 import {
@@ -74,9 +80,7 @@ export function isStringLiteral(type: string): boolean {
 }
 const CLOSERS: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 
-const DOC_ATTRIBUTE_START = [
-  ['#', '#'],
-  ['!', '!'],
+const DOC_ATTRIBUTE_BODY = [
   ['[', '['],
   ['doc', 'identifier'],
   ['=', '='],
@@ -136,12 +140,15 @@ function collectComment(
     if (at?.marker) leaves.push({ kind: 'leaf', text: node.text, type: 'block_comment', at });
     return;
   }
-  const doc = innerDocText(node);
-  if (doc === undefined) return;
-  const at = node.startIndex;
-  for (const [text, type] of DOC_ATTRIBUTE_START) push(text, type, at, at);
-  push(JSON.stringify(doc), 'string_literal', at, node.endIndex);
-  push(']', ']', node.endIndex, node.endIndex);
+  if (!isDocComment(node)) return;
+  const { startIndex: start, endIndex: end } = node;
+  const origin = spanOf?.(node);
+  push('#', '#', start, start, origin);
+  if (isInnerDocComment(node)) push('!', '!', start, start, origin);
+  for (const [text, type] of DOC_ATTRIBUTE_BODY) push(text, type, start, start, origin);
+  const doc = node.type === 'line_comment' ? node.text.slice(3).replace(/\r?\n$/, '') : node.text.slice(3, -2);
+  push(`"${escapeDebug(doc.replaceAll('\r\n', '\n'), false)}"`, 'string_literal', start, end, origin);
+  push(']', ']', end, end, origin);
 }
 
 function group(leaves: (Token & { kind: 'leaf' })[], start: number, close?: string): [Token[], number] {
