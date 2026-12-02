@@ -25,7 +25,24 @@ export function checkLetInitializer(c: Checker, pattern: Pattern, init: Expr): v
 
 /** Requires the value a pattern matches to be mutable where a `ref mut` binding borrows it mutably. */
 export function requireRefMutSource(c: Checker, pattern: Pattern, source: Expr): void {
-  if (bindsRefMutDirectly(pattern) && isPlaceExpr(c, source)) requireMutablePlace(c, source, 'ref mut で借りる');
+  if (!isPlaceExpr(c, source)) return;
+  if (bindsRefMutDirectly(pattern)) {
+    requireMutablePlace(c, source, 'ref mut で借りる');
+    return;
+  }
+  if (source.kind !== 'index' || !c.annotations.indexes.get(source)?.call) return;
+  const bindings = patternBindingParts(pattern, c.annotations);
+  if (bindings.some(({ refMut }) => refMut)) {
+    requireMutablePlace(c, source, 'ref mut で借りる');
+    return;
+  }
+  const inferred = bindings.find(({ local }) => local.patternRef === 'refMut');
+  if (inferred) {
+    compileError(
+      inferred.local.span,
+      '添字で取り出した参照の先を可変で借りるには、パターンに &mut と ref mut を書いてください（E0596）。'
+    );
+  }
 }
 
 function bindsRefMutDirectly(pattern: Pattern): boolean {

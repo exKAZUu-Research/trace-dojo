@@ -11109,6 +11109,35 @@ test('matches with a ref mut pattern selects IndexMut', () => {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'mutable\ntrue\n' });
 });
 
+test('matches selects mutable indexing for an explicit reborrow through a reference pattern', () => {
+  const items = `use std::ops::{Index, IndexMut};
+     struct Holder<'a>(&'a mut Option<i32>);
+     impl<'a> Index<usize> for Holder<'a> {
+         type Output = &'a mut Option<i32>;
+         fn index(&self, _: usize) -> &&'a mut Option<i32> { println!("shared"); &self.0 }
+     }
+     impl<'a> IndexMut<usize> for Holder<'a> {
+         fn index_mut(&mut self, _: usize) -> &mut &'a mut Option<i32> { println!("mutable"); &mut self.0 }
+     }`;
+  const setup = 'let mut item = Some(3); let mut holder = Holder(&mut item);';
+  const program = rustMain(
+    `${setup}
+     println!("{}", matches!(holder[0], &mut Some(ref mut _item)));
+     println!("{}", matches!(holder[0], &mut Some(ref _item)));
+     println!("{}", matches!(holder[0], &mut Some(_copied)));`,
+    items
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'mutable\ntrue\nshared\ntrue\nshared\ntrue\n',
+  });
+  const inferred = rustMain(`${setup} let _ = matches!(holder[0], Some(_item));`, items);
+  expect(executeProgram('rust', inferred)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0596') })],
+  });
+});
+
 test('ordinary comments between function qualifiers preserve their parsed meaning', () => {
   const program = rustMain(
     '    println!("{}", unsafe { answer() });',
