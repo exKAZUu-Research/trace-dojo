@@ -151,7 +151,6 @@ export type Stmt = { row: number; suspends?: true } & (
   | { k: 'tick'; every: number; count: number }
 );
 
-/** An attribute (`#[Name(args)]`), whose arguments only reflection, which this environment lacks, evaluates. */
 export interface AttributeAst {
   /** The fully qualified class name, without a leading backslash. */
   name: string;
