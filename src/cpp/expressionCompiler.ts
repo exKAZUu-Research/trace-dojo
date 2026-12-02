@@ -1176,7 +1176,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const common = commonType(unqualified(a.type) as never, unqualified(b.type) as never) as ArithmeticType;
       const x = convertArithmetic(a, common).run;
       const y = convertArithmetic(b, common).run;
-      const cls = this.library.ordering(common.kind === 'float' ? 'partial_ordering' : 'strong_ordering');
+      const cls = this.builtinOrdering(row, common.kind === 'float' ? 'partial_ordering' : 'strong_ordering');
       return orderingOf(
         cls,
         (frame) =>
@@ -1194,7 +1194,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const x = a.run;
       const y = b.run;
       return orderingOf(
-        this.library.ordering('strong_ordering'),
+        this.builtinOrdering(row, 'strong_ordering'),
         (frame) => Math.sign((x(frame) as Ptr).compareAddress(y(frame) as Ptr)),
         row
       );
@@ -1206,7 +1206,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const x = this.materialize(left).run;
       const y = this.materialize(right).run;
       return orderingOf(
-        this.library.ordering('strong_ordering'),
+        this.builtinOrdering(row, 'strong_ordering'),
         (frame) => {
           const p = (x(frame) as Ptr).read();
           const q = (y(frame) as Ptr).read();
@@ -1216,6 +1216,13 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       );
     }
     return this.error(row, `演算子 <=> は ${typeName(left.type)} と ${typeName(right.type)} には使えません。`);
+  }
+
+  /** The ordering class a built-in `<=>` gives, which `<compare>` must declare (C++20 [expr.spaceship]p8). */
+  private builtinOrdering(row: number, name: 'strong_ordering' | 'partial_ordering'): ClassInfo {
+    if (!this.library.declaresStd(name))
+      this.error(row, `組み込みの <=> を使うには、std::${name} を宣言する #include <compare> を書いてください。`);
+    return this.library.ordering(name);
   }
 
   private reversedOrdering(order: Expr, row: number): Expr {

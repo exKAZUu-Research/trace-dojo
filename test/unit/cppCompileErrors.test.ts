@@ -894,6 +894,15 @@ int main() { std::vector v({1, 2.5}); }`;
   });
 });
 
+test('rejects a built-in three-way comparison without <compare>', () => {
+  const program = `#include <cstdio>
+int main() { std::printf("%d", (2 <=> 1) > 0); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('#include <compare>') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
