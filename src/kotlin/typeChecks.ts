@@ -1,8 +1,8 @@
-import type { Core } from './compilerBase';
-import { runtimeClassOf } from './dispatch';
+import { convertRepr, type Core, type Eval, reprOf } from './compilerBase';
+import { callFunction, runtimeClassOf } from './dispatch';
 import type { Frame } from './runtime';
 import type { ClassSymbol } from './symbols';
-import { type KType, resolved } from './types';
+import { type KType, nullable, resolved } from './types';
 import { KObject, type Value } from './values';
 
 /** A test of whether a value is an instance of a type, as `is` checks it with type arguments erased. */
@@ -16,10 +16,13 @@ export function instanceTest(core: Core, type: KType): (value: Value) => boolean
     }
     case 'function': {
       const arity = actual.params.length + (actual.receiver ? 1 : 0);
+      const iface = actual.isSuspend ? undefined : core.functionInterfaces[arity];
       return (value) =>
         value === undefined
           ? acceptsNull
-          : value instanceof KObject && (actual.isSuspend ? value.suspendFunction : value.function)?.arity === arity;
+          : value instanceof KObject &&
+            ((actual.isSuspend ? value.suspendFunction : value.function)?.arity === arity ||
+              (iface !== undefined && value.cls.isSubclassOf(iface)));
     }
     case 'class': {
       const target = actual.cls;
@@ -28,7 +31,8 @@ export function instanceTest(core: Core, type: KType): (value: Value) => boolean
         return (value) =>
           value === undefined
             ? acceptsNull
-            : value instanceof KObject && (value.function !== undefined || value.suspendFunction !== undefined);
+            : value instanceof KObject &&
+              (value.function !== undefined || value.suspendFunction !== undefined || value.cls.isSubclassOf(target));
       const checksMutability = isMutableCollectionType(target);
       return (value) => {
         if (value === undefined) return acceptsNull;
@@ -103,4 +107,14 @@ export function checkedRead(core: Core, read: (frame: Frame) => Value, narrowed:
     if (!test(value)) throwCastFailure(frame, value, narrowed);
     return value;
   };
+}
+
+export function convertErasedResult(core: Core, read: Eval, target: KType): Eval {
+  const repr = reprOf(core, target);
+  const numberMethod = core.number.members.get(`to${repr}`)?.[0];
+  if (numberMethod?.kind === 'function') {
+    const readNumber = checkedRead(core, read, nullable(core.number.type));
+    return (frame) => callFunction(numberMethod, frame, readNumber(frame), [], undefined);
+  }
+  return convertRepr(checkedRead(core, read, nullable(target)), 'ref', repr);
 }

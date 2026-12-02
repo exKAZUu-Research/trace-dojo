@@ -830,7 +830,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     );
     if (!symbol.type) symbol.type = getter.type;
     else if (!isSubtype(getter.type, symbol.type)) this.error(decl.row, typeMismatchMessage(symbol.type, getter.type));
-    const getEval = convertRepr(getter.eval, getter.repr, propertyRepr(symbol));
+    const getEval = this.convertTo(getter, symbol.type, row);
     // A top-level property's delegate lives in the globals, which the file's initializers fill when the run starts.
     const globalSlot = entry.cls ? undefined : this.globalDefaults.length;
     if (globalSlot !== undefined) {

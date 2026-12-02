@@ -365,6 +365,43 @@ fun main() { val local by Delegate(); println(local) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '5\n' });
 });
 
+test('checks erased Kotlin delegate results when they become concrete values', () => {
+  const source = `val size: Int by mapOf("size" to 3L)
+class Profile(entries: Map<String, Any>) { val name: String by entries }
+fun main() {
+    println(size + 1)
+    val age: Int by mapOf("age" to "text")
+    try { println(age + 1) } catch (error: ClassCastException) { println("local cast") }
+    try { println(Profile(mapOf("name" to 1)).name.length) }
+    catch (error: ClassCastException) { println("member cast") }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\nlocal cast\nmember cast\n' });
+});
+
+test('checks an erased Kotlin function result stored as a concrete type', () => {
+  const source = `fun <T> unchecked(value: Any): T = value as T
+fun main() {
+    val text: String = unchecked(1)
+    println(text.length)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringContaining('java.lang.ClassCastException'),
+  });
+});
+
+test('casts Kotlin objects implementing a function type by their arity', () => {
+  const source = `class Twice : (Int) -> Int { override fun invoke(value: Int) = value * 2 }
+fun main() {
+    val value: Any = Twice()
+    val callable = value as (Int) -> Int
+    println(callable(3))
+    println(value is Function<*>)
+    println(value as? () -> Int)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\ntrue\nnull\n' });
+});
+
 test('retains Kotlin smart casts through short-circuit conditions that suspend', () => {
   const source = `suspend fun SequenceScope<Int>.tick(n: Int): Boolean {
     yield(n)

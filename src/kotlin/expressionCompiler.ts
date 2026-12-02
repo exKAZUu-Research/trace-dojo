@@ -56,7 +56,7 @@ import {
   type VariableSymbol,
 } from './symbols';
 import { TailCallSignal } from './tailCalls';
-import { checkedRead } from './typeChecks';
+import { checkedRead, convertErasedResult } from './typeChecks';
 import {
   acceptsInferredUnit,
   anyType,
@@ -225,6 +225,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
         };
       }
     }
+    const resultType = compiled.calledFunction?.returnType;
+    if (compiled.repr === 'ref' && resultType && resolved(resultType).kind === 'param')
+      return convertErasedResult(this.core, compiled.eval, target);
     return convertRepr(compiled.eval, compiled.repr, reprOf(this.core, target));
   }
 

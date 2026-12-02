@@ -322,7 +322,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const getter = this.compileDelegateCall(scope, context, delegateCompiled, 'getValue', args, row, declared);
     const type = declared ?? getter.type;
     if (declared && !isSubtype(getter.type, declared)) this.error(row, typeMismatchMessage(declared, getter.type));
-    const evaluateGet = convertRepr(getter.eval, getter.repr, reprOf(this.core, type));
+    const evaluateGet = this.convertTo(getter, type, row);
     const setter = statement.isVar
       ? this.compileLocalDelegateSetter(scope, context, delegateCompiled, args, type, row, held)
       : undefined;
