@@ -544,7 +544,6 @@ export class Compiler extends CoroutineCompiler {
   }
 
   usingDeclaration(node: Syntax): void {
-    const isNamespace = hasToken(node, 'namespace');
     const target = node.children[0];
     if (!target) return;
     if (hasToken(node, 'enum')) {
@@ -555,24 +554,7 @@ export class Compiler extends CoroutineCompiler {
         this.declareHere(name, enumeratorEntity(info, name) as Entity, node.row);
       return;
     }
-    if (isNamespace) {
-      const nominated = target.text.replaceAll(/\s+/g, '');
-      const directives = this.context.fn ? this.context.scope : this.globalScope;
-      if (/^std::(?:literals(?:::\w+_literals)?|\w+_literals)$/.test(nominated)) {
-        if (this.context.fn) directives.usesStdLiterals = true;
-        else this.usesStdLiterals = true;
-      }
-      // The interpreter makes `"..."s` itself, which needs no namespace of the library.
-      if (/^std::(?:literals(?:::string_literals)?|string_literals)$/.test(nominated)) return;
-      if (/^std::(?:literals::)?(?:chrono_literals|chrono)$/.test(nominated))
-        return this.unsupported(node.row, '<chrono>');
-      const scope = this.resolveScope(target);
-      if (scope.kind !== 'namespace') return this.error(node.row, `${target.text} は名前空間ではありません。`);
-      if (scope.ns) directives.usings.push(scope.ns);
-      else if (this.context.fn) this.context.scope.usesStd = true;
-      else this.usesStd = true;
-      return;
-    }
+    if (hasToken(node, 'namespace')) return this.usingDirective(target, node.row);
     if (target.type !== 'qualified_identifier') return this.unsupported(node.row, `using ${target.text}`);
     // A leading `::` (`using ::std::cout;`) makes a qualified name without a scope around the rest of the name.
     const qualified = fieldOf(target, 'scope') ? target : (fieldOf(target, 'name') as Syntax);
@@ -604,6 +586,19 @@ export class Compiler extends CoroutineCompiler {
       this.addOverload(functions, fn, node.row);
     }
     names.set(name, { kind: 'functions', functions });
+  }
+
+  private usingDirective(target: Syntax, row: number): void {
+    const nominated = target.text.replaceAll(/\s+/g, '');
+    const flags = this.context.fn ? this.context.scope : this;
+    if (/^std::(?:literals(?:::\w+_literals)?|\w+_literals)$/.test(nominated)) flags.usesStdLiterals = true;
+    // The interpreter makes `"..."s` itself, which needs no namespace of the library.
+    if (/^std::(?:literals(?:::string_literals)?|string_literals)$/.test(nominated)) return;
+    if (/^std::(?:literals::)?(?:chrono_literals|chrono)$/.test(nominated)) return this.unsupported(row, '<chrono>');
+    const scope = this.resolveScope(target);
+    if (scope.kind !== 'namespace') return this.error(row, `${target.text} は名前空間ではありません。`);
+    if (scope.ns) (this.context.fn ? this.context.scope : this.globalScope).usings.push(scope.ns);
+    else flags.usesStd = true;
   }
 
   // Classes ----------------------------------------------------------------------------------------------------------

@@ -441,44 +441,45 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   /** The arguments a literal operator gets for a literal: its value, or a string literal's pointer and length. */
   private literalOperatorArguments(literal: Syntax, name: string, candidates: FunctionInfo[]): Expr[] {
-    const { row } = literal;
-    if (literal.type === 'number_literal') {
-      const value = this.compileExpression(literal);
-      const takesRaw = candidates.some(
-        (fn) => fn.params.length === 1 && fn.params[0].type.kind === 'pointer' && isCharType(fn.params[0].type.to)
-      );
-      const isInteger = value.type.kind === 'int';
-      const cooked = candidates.some(
-        (fn) =>
-          fn.params.length === 1 && (isInteger ? fn.params[0].type.kind === 'int' : fn.params[0].type.kind === 'float')
-      );
-      const isTemplate = candidates.some((fn) => fn.params.length === 0);
-      if (!cooked && !takesRaw && !isTemplate)
-        return this.error(
-          row,
-          `リテラル演算子 ${name} は、${isInteger ? '整数' : '浮動小数点数'}のリテラルには使えません。`
-        );
-      // A numeric literal goes to the operator that takes its value, or else to the one that takes its characters.
-      if (!cooked && takesRaw)
-        return [
-          this.stringLiteral({
-            ...literal,
-            type: 'string_literal',
-            children: [{ ...literal, type: 'string_content' }],
-            all: [{ ...literal, type: 'string_content' }],
-          }),
-        ];
-      return [
-        convertArithmetic(
-          this.rvalue(value),
-          isInteger ? { kind: 'int', name: 'ullong' } : { kind: 'float', name: 'ldouble' }
-        ),
-      ];
-    }
+    if (literal.type === 'number_literal') return this.numberLiteralOperatorArguments(literal, name, candidates);
     const value = this.compileExpression(literal);
     if (literal.type === 'char_literal') return [value];
     const length = (value.type as Extract<Type, { kind: 'array' }>).length ?? 1;
-    return [this.rvalue(value), constantExpr(SIZE_T, BigInt(length - 1), row)];
+    return [this.rvalue(value), constantExpr(SIZE_T, BigInt(length - 1), literal.row)];
+  }
+
+  /** A numeric literal's value for the operator that takes its kind of number, or else its characters. */
+  private numberLiteralOperatorArguments(literal: Syntax, name: string, candidates: FunctionInfo[]): Expr[] {
+    const value = this.compileExpression(literal);
+    const takesRaw = candidates.some(
+      (fn) => fn.params.length === 1 && fn.params[0].type.kind === 'pointer' && isCharType(fn.params[0].type.to)
+    );
+    const isInteger = value.type.kind === 'int';
+    const cooked = candidates.some(
+      (fn) =>
+        fn.params.length === 1 && (isInteger ? fn.params[0].type.kind === 'int' : fn.params[0].type.kind === 'float')
+    );
+    const isTemplate = candidates.some((fn) => fn.params.length === 0);
+    if (!cooked && !takesRaw && !isTemplate)
+      return this.error(
+        literal.row,
+        `リテラル演算子 ${name} は、${isInteger ? '整数' : '浮動小数点数'}のリテラルには使えません。`
+      );
+    if (!cooked && takesRaw)
+      return [
+        this.stringLiteral({
+          ...literal,
+          type: 'string_literal',
+          children: [{ ...literal, type: 'string_content' }],
+          all: [{ ...literal, type: 'string_content' }],
+        }),
+      ];
+    return [
+      convertArithmetic(
+        this.rvalue(value),
+        isInteger ? { kind: 'int', name: 'ullong' } : { kind: 'float', name: 'ldouble' }
+      ),
+    ];
   }
 
   /**

@@ -58,16 +58,11 @@ function withTemplateGuides(source: string): string {
 function rowsInsideTokens(source: string): Set<number> {
   const tree = parser.parse(source);
   const rows = new Set<number>();
-  if (!tree) return rows;
-  try {
-    for (const node of tree.rootNode.descendantsOfType(['comment', 'raw_string_literal', 'string_literal'])) {
-      if (!node) continue;
-      for (let row = node.startPosition.row + 1; row <= node.endPosition.row; row++) rows.add(row);
-    }
-    return rows;
-  } finally {
-    tree.delete();
+  for (const node of tree?.rootNode.descendantsOfType(['comment', 'raw_string_literal', 'string_literal']) ?? []) {
+    for (let row = node.startPosition.row + 1; row <= node.endPosition.row; row++) rows.add(row);
   }
+  tree?.delete();
+  return rows;
 }
 
 /**
