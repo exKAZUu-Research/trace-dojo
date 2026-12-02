@@ -1,4 +1,6 @@
 // oxlint-disable unicorn/prefer-code-point -- PHP strings hold bytes as code units 0–255, which charCodeAt and fromCharCode read and write as they are.
+import { exactDecimal, roundDigits, scientificParts } from '../interpreter/floatFormat';
+
 /** The next string in PHP's alphanumeric increment (`"a"` → `"b"`, `"Az"` → `"Ba"`, `"zz"` → `"aaa"`). */
 // code-gauge-allow functionCognitiveComplexity -- Propagates carry over ASCII character classes and handles a longer result.
 export function incrementString(text: string): string {
@@ -20,56 +22,6 @@ export function incrementString(text: string): string {
     }
     index--;
   }
-}
-
-/** The exact decimal digits of a finite double's magnitude, and the position of the decimal point among them. */
-export function exactDecimal(value: number): { digits: string; point: number } {
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, Math.abs(value));
-  const bits = view.getBigUint64(0);
-  const exponentBits = Number((bits >> 52n) & 0x7_ffn);
-  let mantissa = bits & 0xf_ff_ff_ff_ff_ff_ffn;
-  let exponent: number;
-  if (exponentBits === 0) exponent = -1074;
-  else {
-    mantissa |= 1n << 52n;
-    exponent = exponentBits - 1075;
-  }
-  if (mantissa === 0n) return { digits: '0', point: 1 };
-  if (exponent >= 0) {
-    const digits = (mantissa << BigInt(exponent)).toString();
-    return { digits, point: digits.length };
-  }
-  const scale = -exponent;
-  const digits = (mantissa * 5n ** BigInt(scale)).toString();
-  return { digits, point: digits.length - scale };
-}
-
-/**
- * Rounds a decimal digit string to `keep` digits, half to even as zend_dtoa does on the exact value, returning the
- * rounded digits and whether rounding carried into a new leading digit.
- */
-// code-gauge-allow duplicateLines -- Rounds exact digits as the formatters of the other languages do, each kept beside its own language.
-function roundDigits(digits: string, keep: number): { digits: string; carried: boolean } {
-  if (keep < 0) return { digits: '', carried: false };
-  if (keep >= digits.length) return { digits: digits + '0'.repeat(keep - digits.length), carried: false };
-  const kept = digits.slice(0, keep);
-  const rest = digits.slice(keep);
-  const first = rest.charCodeAt(0) - 48;
-  let roundUp = first > 5;
-  if (first === 5) {
-    const tail = rest.slice(1);
-    if (/[1-9]/.test(tail)) roundUp = true;
-    else {
-      const last = keep === 0 ? 0 : kept.charCodeAt(keep - 1) - 48;
-      roundUp = last % 2 === 1;
-    }
-  }
-  if (!roundUp) return { digits: kept, carried: false };
-  if (keep === 0) return { digits: '1', carried: true };
-  const incremented = (BigInt(kept) + 1n).toString().padStart(keep, '0');
-  if (incremented.length > keep) return { digits: incremented, carried: true };
-  return { digits: incremented, carried: false };
 }
 
 /** Formats `|value|` with `precision` decimals, rounding the exact value half to even, as printf's `%f` does. */
@@ -102,29 +54,17 @@ export function generalText(value: number, precision: number, upper: boolean): s
 
 /** Formats a float as printf's `%e` does: `1.234568e+4`, with at least one exponent digit. */
 export function exponentialText(value: number, precision: number, upper: boolean): string {
-  const { digits, exponent } = significantDigits(value, precision + 1);
+  const { digits, exponent } = scientificParts(value, precision + 1);
   const mantissa = precision > 0 ? `${digits[0]}.${digits.slice(1)}` : digits[0];
   return `${mantissa}${upper ? 'E' : 'e'}${exponent < 0 ? '-' : '+'}${Math.abs(exponent)}`;
 }
 
 export function trimmedSignificantDigits(value: number, count: number): { digits: string; exponent: number } {
-  const { digits: raw, exponent } = significantDigits(value, count);
+  const { digits: raw, exponent } = scientificParts(value, count);
   const original = exactDecimal(value).digits.replace(/^0+/, '');
   const smallIntegerTie =
     Number.isInteger(value) && exponent < 15 && /^50*$/.test(original.slice(count)) && raw === original.slice(0, count);
   return { digits: smallIntegerTie ? raw : raw.replace(/0+$/, '') || '0', exponent };
-}
-
-/** The first `count` significant digits of `|value|` rounded half to even, and its decimal exponent. */
-export function significantDigits(value: number, count: number): { digits: string; exponent: number } {
-  if (value === 0) return { digits: '0'.repeat(count), exponent: 0 };
-  const { digits, point } = exactDecimal(value);
-  const start = digits.search(/[1-9]/);
-  const significant = digits.slice(start);
-  const exponent = point - start - 1;
-  const { digits: rounded, carried } = roundDigits(significant, count);
-  if (carried) return { digits: rounded.slice(0, count), exponent: exponent + 1 };
-  return { digits: rounded, exponent };
 }
 
 const POWERS_OF_TEN = Array.from({ length: 23 }, (_, index) => Number(`1e${index}`));

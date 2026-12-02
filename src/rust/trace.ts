@@ -1,8 +1,8 @@
-import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import { LIMITS } from '../interpreter/limits';
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import { recordSizedTrace, TRACE_NODE_COST, traceBudget, type TraceVariables } from '../interpreter/traceRecorder';
 import type { DisplayNode, TraceItemVariable, TraceScalar } from '../problems/trace';
 import { buildProgram } from './build';
 import { runProgram } from './execute';
@@ -30,34 +30,18 @@ import {
   type Value,
 } from './values';
 
-/** The cost of a node in the trace, as the C++ recorder counts it. */
-const NODE_COST = 32;
-
 export function traceRustProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const built = buildProgram(program, new Set(trace.atomicAnnotations.keys()));
   const runtime = new Runtime(input);
-  let remaining = LIMITS.maxTraceSize;
-  const charge = (cost: number): void => {
-    remaining -= cost;
-    if (remaining < 0) throw new ExecutionLimitError('trace');
-  };
-  const recorder = new TraceRecorder(runtime, {
-    isAtomic: (frame) => frame.info.isAtomic,
-    variablesOf: snapshotOf,
-    recordItem: (item) => {
-      charge(item.board.length + NODE_COST * (item.callLines.length + item.turtles.length * 4 + 1));
-      charge(traceCost(item.vars) + traceCost(item.referenceVars));
-      return item;
+  return recordSizedTrace(
+    runtime,
+    {
+      isAtomic: (frame) => frame.info.isAtomic,
+      variablesOf: snapshotOf,
+      run: (keepFinalVars) => runProgram(runtime, built, true, (frame) => keepFinalVars(snapshotOf(frame).vars)),
     },
-  });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  // A model program may end with a panic to show how one stops the program.
-  const run = runProgram(runtime, built, true, (frame) => {
-    finalVars = snapshotOf(frame).vars;
-  });
-  charge(traceCost(finalVars));
-  return { traceItems: recorder.traceItems, finalVars, ...run };
+    LIMITS.maxTraceSize
+  );
 }
 
 /**
@@ -65,11 +49,7 @@ export function traceRustProgram(program: string, trace: TraceOptions, input?: P
  * expand into far more nodes than the run allocates, so the snapshot must stop before it is built in full.
  */
 function snapshotOf(frame: Frame): TraceVariables {
-  let remaining = LIMITS.maxTraceSize;
-  chargeSnapshot = (cost) => {
-    remaining -= cost;
-    if (remaining < 0) throw new ExecutionLimitError('trace');
-  };
+  chargeSnapshot = traceBudget(LIMITS.maxTraceSize);
   try {
     return variablesOf(frame);
   } finally {
@@ -79,14 +59,6 @@ function snapshotOf(frame: Frame): TraceVariables {
 
 /** What building the current snapshot spends of its budget; set only while a snapshot is being built. */
 let chargeSnapshot: ((cost: number) => void) | undefined;
-
-/** The cost of trace data, in the units of {@link LIMITS.maxTraceSize}: its text, plus a node's cost for each object. */
-function traceCost(data: unknown): number {
-  if (typeof data !== 'object' || data === null) return String(data).length;
-  let cost = NODE_COST;
-  for (const [key, child] of Object.entries(data)) cost += key.length + traceCost(child);
-  return cost;
-}
 
 /**
  * The variables a frame shows: its locals in scope, then the variables a closure captured. `self`'s fields show as
@@ -254,7 +226,7 @@ const NULL_NODE: DisplayNode = { kind: 'value', value: null };
 
 // code-gauge-allow functionCognitiveComplexity -- One case per kind of value the trace shows.
 function displayNodeOf(value: Value, type: Type, seen: Set<unknown>): DisplayNode | undefined {
-  chargeSnapshot?.(NODE_COST);
+  chargeSnapshot?.(TRACE_NODE_COST);
   const t = derefType(type);
   const v = deref(value);
   // A part moved out (`let a = s.a;`) leaves what held it.
