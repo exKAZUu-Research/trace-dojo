@@ -38,4 +38,7 @@ int main() {
   std::bitset<4> e;
   e.set();
   std::cout << e << " " << (e == std::bitset<4>(15)) << " " << std::bitset<16>(1000).count() << "\n";
+  int five = 5;
+  std::bitset<3> copied = five, other = std::bitset<3>(2);
+  std::cout << copied << " " << other << "\n";
 }

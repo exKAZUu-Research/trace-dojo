@@ -394,11 +394,15 @@ export abstract class StatementCompiler extends ExpressionCompiler {
 
   /**
    * The declaration an expression statement is when its comparisons start with a class template's name
-   * (`std::bitset<8> b;`), which the grammar reads as `std::bitset < 8 > b`.
+   * (`std::bitset<8> b;`, `std::bitset<8> b = x;`), which the grammar reads as `std::bitset < 8 > b`.
    */
   private misreadDeclaration(node: Syntax): Syntax | undefined {
     let first: Syntax | undefined = node.children[0];
-    while (first?.type === 'comma_expression' || first?.type === 'binary_expression') {
+    while (
+      first?.type === 'comma_expression' ||
+      first?.type === 'binary_expression' ||
+      first?.type === 'assignment_expression'
+    ) {
       if (first.type === 'binary_expression' && tokenOf(first, ['<']) === '<') break;
       first = fieldOf(first, 'left');
     }

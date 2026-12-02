@@ -7,3 +7,4 @@ bitset test argument out of range
 bitset string ctor has invalid argument
 past bitset string ctor has invalid argument
 1111 1 6
+101 010
