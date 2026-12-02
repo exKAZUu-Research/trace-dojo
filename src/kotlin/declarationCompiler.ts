@@ -775,6 +775,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (symbol.superclass) this.error(spec.row, '親のクラスは1つだけ書けます。');
     if (symbol.isInterface) this.error(spec.row, 'インターフェースの親にはインターフェースだけを書けます。');
     if (symbol.kind !== 'enumEntry') this.checkInheritable(parent, spec.row);
+    if (parent.isInner) this.unavailable(spec.row, 'inner クラスの継承');
     if (
       symbol.kind !== 'enumEntry' &&
       spec.kind === 'type' &&

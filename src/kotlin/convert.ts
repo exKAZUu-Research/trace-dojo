@@ -659,6 +659,8 @@ export class Converter extends ExpressionConverter {
 
   private convertDestructuring(node: Node, multi: Node): DestructuringDecl {
     const modifiers = this.convertModifiers(firstOfType(node, 'modifiers'));
+    const [keyword] = modifiers.keywords;
+    if (keyword) throw syntaxError(node, `分解宣言には ${keyword} 修飾子を付けられません。`);
     if (multi.childForFieldName('type')) throw syntaxError(multi, '分解宣言の全体には型を書けません。');
     const initializer = named(node).find((part) => part.startIndex > multi.startIndex);
     if (!initializer) throw syntaxError(node, '分解宣言には = で値を書いてください。');

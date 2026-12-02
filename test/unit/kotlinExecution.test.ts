@@ -867,6 +867,7 @@ test.each([
   ['DslMarker', '@DslMarker annotation class Domain'],
   ['JvmName', 'import kotlin.jvm.JvmName as Renamed\n@Renamed("renamed") fun learner() = 1'],
   ['JvmField', '@field:kotlin.jvm.JvmField val learner: Int get() = 1'],
+  ['JvmOverloads', 'class Learner @JvmOverloads constructor(val n: Int = 0)'],
   ['JvmRecord', 'import kotlin.jvm.JvmRecord as Record\n@Record data class Learner(val value: Int)'],
   [
     'SubclassOptInRequired',
@@ -909,6 +910,11 @@ fun main() {
       kind: 'compileError',
     });
   }
+});
+
+test.each(['inline', 'private', 'const'])('rejects %s on a local Kotlin destructuring declaration', (modifier) => {
+  const source = `fun main() { ${modifier} val (a, b) = Pair(1, 2); println(a + b) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
 test('validates annotations on Kotlin anonymous function parameters', () => {
@@ -9446,6 +9452,21 @@ fun main() {
     stdout: 'package 1\nlocal 2\ninstance\n',
   });
 });
+
+test.each(['inner class Leaf : Base()', 'fun leaf() = object : Base() {}'])(
+  'reports Kotlin inner class inheritance as unavailable in %s',
+  (declaration) => {
+    const source = `class Owner(val n: Int) {
+    open inner class Base { fun value() = n }
+    ${declaration}
+}
+fun main() {}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: 'inner クラスの継承は、この採点環境では使えません。' }],
+    });
+  }
+);
 
 test('compares explicitly called Kotlin inner constructors with member functions and extensions', () => {
   const source = `class A {
