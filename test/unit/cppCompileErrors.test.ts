@@ -477,6 +477,16 @@ int main() { S s; auto& [x, y] = s; return x + y; }`;
   });
 });
 
+test('rejects choosing a declared operator over a built-in one a conversion function makes viable', () => {
+  const program = `struct S { operator int() const { return 4; } };
+int operator+(S, double) { return 99; }
+int main() { S s; return s + 1; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
