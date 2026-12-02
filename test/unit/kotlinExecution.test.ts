@@ -532,6 +532,24 @@ fun main() {
   });
 });
 
+test('keeps expression-local Kotlin opt-ins around hoisted suspend calls', () => {
+  const source = `@RequiresOptIn annotation class Experimental
+@Experimental fun greet() = "hi"
+@Experimental suspend fun later() = "bye"
+fun show(value: String, n: Int) { println(value + n) }
+suspend fun count() = 1
+suspend fun main() {
+    show(@OptIn(Experimental::class) (later() + greet()), count())
+    println(@OptIn(Experimental::class) (later() + greet()) + count())
+    println("value=\${@OptIn(Experimental::class) (later() + greet())}")
+    println((@OptIn(Experimental::class) (later() + greet())) as CharSequence)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'byehi1\nbyehi1\nvalue=byehi\nbyehi\n',
+  });
+});
+
 test('validates Kotlin annotations on trailing lambda expressions', () => {
   const source = `@Target(AnnotationTarget.CLASS) annotation class OnlyClass
 fun main() { run @Missing { println("ran") } }`;
@@ -871,6 +889,17 @@ fun main() {
       kind: 'compileError',
     });
   }
+});
+
+test('validates annotations on Kotlin anonymous function parameters', () => {
+  const source = `@Target(AnnotationTarget.VALUE_PARAMETER) annotation class Mark
+fun main() {
+    val f = fun(@Mark x: Int) = x + 1
+    println(f(2))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  expect(executeProgram('kotlin', source.replace('@Mark x', '@Missing x'))).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('VALUE_PARAMETER', 'CLASS'))).toMatchObject({ kind: 'compileError' });
 });
 
 test.each([
@@ -7951,6 +7980,18 @@ fun pick(f: (String, Int) -> Int) = 2`;
   });
 });
 
+test('resolves bound and unbound Kotlin callable references to local extensions', () => {
+  const source = `fun twice() = "top-level"
+fun main() {
+    fun Int.twice() = this * 2
+    val unbound = Int::twice
+    val bound = 3::twice
+    val typed: (Int) -> Int = Int::twice
+    println(listOf(unbound(2), bound(), typed(4), listOf(5, 6).map(Int::twice)))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[4, 6, 8, [10, 12]]\n' });
+});
+
 test('compares Kotlin callable references by their declaration, receiver, and adaptation', () => {
   const source = `fun length(x: Int = 0) = x
 fun length(x: String) = x.length
@@ -8269,6 +8310,25 @@ suspend fun main() {
     println(values[0])
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n5\n' });
+});
+
+test.each([
+  ['var held = Piece(Turtle(0, 1))', 'held'],
+  ['val holder = Holder(Piece(Turtle(0, 1)))', 'holder.value'],
+])('releases old Kotlin compound assignment values after updating %s', (declaration, place) => {
+  const source = `class Piece(val turtle: Turtle) { operator fun plus(n: Int) = Piece(Turtle(2, 1)) }
+class Holder(var value: Piece)
+suspend fun zero() = 0
+suspend fun main() {
+    ${declaration}
+    ${place} += zero()
+    val probe = Turtle(0, 0)
+    println(probe.canMoveForward())
+}`;
+  const suspended = executeProgram('kotlin', source);
+  const ordinary = executeProgram('kotlin', source.replaceAll('suspend ', ''));
+  expect(suspended).toMatchObject({ kind: 'executed', stdout: 'true\n' });
+  expect(suspended).toEqual(ordinary);
 });
 
 test('uses the explicit Kotlin when-subject type to infer its initializer before and after suspension', () => {

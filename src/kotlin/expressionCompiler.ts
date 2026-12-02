@@ -1580,6 +1580,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return this.topLevelFunctions(name).map((level) => this.extensionFunctionCandidates(level, receiverType));
   }
 
+  protected localExtensionCandidateLevels(scope: Scope, receiverType: KType, name: string): Candidate[][] {
+    return this.localFunctionLevels(scope, name).map((level) => this.extensionFunctionCandidates(level, receiverType));
+  }
+
   private extensionFunctionCandidates(functions: FunctionSymbol[], receiverType: KType): Candidate[] {
     return functions.flatMap((symbol): Candidate[] => {
       const declared = symbol.extensionReceiver;
@@ -1737,8 +1741,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         ],
       });
     }
-    for (const local of this.localFunctionLevels(scope, name)) {
-      const candidates = this.extensionFunctionCandidates(local, receiver.type);
+    for (const candidates of this.localExtensionCandidateLevels(scope, receiver.type, name)) {
       if (candidates.length > 0) levels.push({ candidates, receiver });
     }
     for (const dispatch of [...this.receiversOf(scope), ...this.implicitSingletons(scope)]) {

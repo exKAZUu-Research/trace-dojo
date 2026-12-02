@@ -777,6 +777,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const value = held(statement.value);
     const assignment = { ...statement, target, value };
     if (!savedTarget) return this.compileSuspendStatements(scope, context, [...before, assignment]);
+    const firstSlot = context.info.slotCount;
     const assignmentScope = new Scope(scope, context);
     const prepare = this.compileSuspendStatements(assignmentScope, context, before, 'shared');
     const assign = this.withStep(
@@ -784,11 +785,12 @@ export abstract class SuspendCompiler extends LocalCompiler {
       this.compileCompoundAssignment(assignmentScope, context, assignment, savedTarget),
       false
     );
-    return function* (frame) {
+    const run: Gen = function* (frame) {
       yield* prepare(frame);
       assign(frame);
       return UNIT;
     };
+    return releaseScopedSlots(run, firstSlot, context.info.slotCount);
   }
 
   /** A safe call settles its arguments and result only on the non-null path. */
@@ -900,6 +902,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const hold = (part: Expression, type?: KType): Expression => this.holdSuspendPart(part, before, type);
     const hoist = (part: Expression, type?: KType): Expression => {
       if (!this.mayYield(scope, part)) return part;
+      if (part.annotations?.length) return hold(part, type);
       // A branch that suspends gives its value through its own statements.
       if (this.isBranchValue(scope, part) || (part.kind === 'call' && this.mayYield(scope, part.args)))
         return hold(part, type);

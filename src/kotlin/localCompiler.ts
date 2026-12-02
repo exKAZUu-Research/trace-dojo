@@ -372,7 +372,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   private namesFunction(scope: Scope, target: ReferenceTarget, name: string, row: number): boolean {
     if (target.kind === 'free') return this.freeFunctions(scope, name, row).length > 0;
     const receiverType = target.kind === 'unbound' ? target.type : target.receiver.type;
-    return this.receiverFunctions(receiverType, name).length > 0;
+    return this.receiverFunctions(scope, receiverType, name).length > 0;
   }
 
   /** What a reference names without an expected function type: one function, or a property. */
@@ -380,7 +380,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   private referencedSignature(scope: Scope, target: ReferenceTarget, name: string, row: number): ReferencedSignature {
     const receiverType =
       target.kind === 'free' ? undefined : target.kind === 'unbound' ? target.type : target.receiver.type;
-    const functions = receiverType ? this.receiverFunctions(receiverType, name) : this.freeFunctions(scope, name, row);
+    const functions = receiverType
+      ? this.receiverFunctions(scope, receiverType, name)
+      : this.freeFunctions(scope, name, row);
     if (functions.length > 1)
       this.error(row, `${name} は多重定義されているので、参照の型を書いて、どれを使うかを決めてください。`);
     const [candidate] = functions;
@@ -425,10 +427,15 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return cls.type;
   }
 
-  private receiverFunctions(receiverType: KType, name: string): Candidate[] {
+  private receiverFunctions(scope: Scope, receiverType: KType, name: string): Candidate[] {
     const members = this.memberCandidates(receiverType, name);
     if (members.length > 0) return uniqueRoots(members);
-    return this.extensionCandidateLevels(receiverType, name).find((level) => level.length > 0) ?? [];
+    return (
+      [
+        ...this.localExtensionCandidateLevels(scope, receiverType, name),
+        ...this.extensionCandidateLevels(receiverType, name),
+      ].find((level) => level.length > 0) ?? []
+    );
   }
 
   private freeFunctions(scope: Scope, name: string, row: number): Candidate[] {
@@ -687,6 +694,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       this.error(decl.row, `この関数には引数が ${expectedParams.length} 個要ります。`);
     this.rejectDuplicateNames(decl.params);
     const params = decl.params.map((param, index) => {
+      this.validateAnnotations(functionScope, param.modifiers, annotationSite(['VALUE_PARAMETER']));
       const written = param.type ? this.resolveType(functionScope, param.type) : undefined;
       const fromExpected = expectedParams?.[index];
       if (!written && !fromExpected) this.error(param.row, `引数 ${param.name} の型を書いてください。`);
