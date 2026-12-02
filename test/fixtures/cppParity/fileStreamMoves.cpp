@@ -49,4 +49,9 @@ int main() {
     marked << "\x82\n";
   }
   std::cout << slurp("bom.txt").size() << "\n";
+  std::ifstream reread("a.txt");
+  std::getline(reread, word);
+  reread.close();
+  word = "unread";
+  std::cout << static_cast<bool>(std::getline(reread, word)) << word << reread.eof() << "\n";
 }

@@ -189,6 +189,9 @@ export class StreamValue extends Store {
     this.file?.write(decodeFileBytes(() => this.decoder.decode()));
     this.file = undefined;
     this.isOpen = false;
+    this.startWith('');
+    this.position = 0;
+    this.writePosition = 0;
     return true;
   }
 
