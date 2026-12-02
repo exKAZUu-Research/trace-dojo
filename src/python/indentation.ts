@@ -354,7 +354,7 @@ class Scanner {
       return true;
     }
     if (/\s/.test(ch)) {
-      this.index++;
+      this.advance();
       return true;
     }
     return false;
@@ -407,10 +407,7 @@ class Scanner {
           this.index += 2;
           continue;
         }
-        this.openBracket();
-        this.index++;
-        this.readInterpolation(delimiter);
-        this.bracketLevel--;
+        this.readReplacementField(delimiter);
         continue;
       }
       this.advance();
@@ -425,22 +422,24 @@ class Scanner {
     if (next !== undefined && (!isRaw || next === quote || next === '\\' || next === '\n')) this.advance();
   }
 
+  private readReplacementField(delimiter: string): void {
+    this.openBracket();
+    this.index++;
+    this.readInterpolation(delimiter);
+    this.bracketLevel--;
+  }
+
   /** Skips the expression of an f-string's replacement field, up to its closing brace. */
   private readInterpolation(delimiter: string): void {
     let depth = 0;
     while (!this.done) {
-      const row = this.row;
-      if (this.peek() === '#') {
-        this.skipLine();
-        continue;
-      }
-      const outerQuote = depth === 0 && !this.stringError && this.source.startsWith(delimiter, this.index);
-      if (this.skipStringLiteral()) {
-        if (outerQuote && this.stringError)
-          this.stringError = { row, message: 'f 文字列の式を閉じる「}」が足りません。' };
-        continue;
-      }
       const ch = this.peek() as string;
+      if (this.skipTrivia(ch) || this.skipInterpolationString(delimiter, depth)) continue;
+      if (depth === 0 && ch === ':') {
+        this.index++;
+        this.readFormatSpec(delimiter);
+        return;
+      }
       if ('([{'.includes(ch)) {
         depth++;
         this.openBracket();
@@ -454,6 +453,20 @@ class Scanner {
         this.bracketLevel--;
       }
       this.advance();
+    }
+  }
+  private skipInterpolationString(delimiter: string, depth: number): boolean {
+    const row = this.row;
+    const outerQuote = depth === 0 && !this.stringError && this.source.startsWith(delimiter, this.index);
+    if (!this.skipStringLiteral()) return false;
+    if (outerQuote && this.stringError) this.stringError = { row, message: 'f 文字列の式を閉じる「}」が足りません。' };
+    return true;
+  }
+
+  private readFormatSpec(delimiter: string): void {
+    while (!this.done) {
+      if (this.peek() === '{') this.readReplacementField(delimiter);
+      else if (this.advance() === '}') return;
     }
   }
 }
