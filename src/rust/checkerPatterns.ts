@@ -1,6 +1,6 @@
 import type { LocalVar, PathRes } from './annotations';
 import type { Expr, Pattern, Span } from './ast';
-import { isWildcardPattern, patternBindingParts, patternBindings } from './astWalk';
+import { patternBindingParts, patternBindings } from './astWalk';
 import type { Checker } from './checker';
 import { checkConstPattern, pathPattern, patternBindingRes } from './checkerConstPatterns';
 import { resolveStructPath, resolveValuePath } from './checkerPaths';
@@ -538,6 +538,7 @@ function adtPattern(
       `${pattern.path.segments.map((s) => s.name).join('::')} は列挙子や構造体ではありません。`
     );
   }
+  if (res.def.isUnion) compileError(pattern.span, '共用体のフィールドを使うパターンは、この採点環境では使えません。');
   const self = adt(res.def, res.typeArgs);
   if (!c.unifier.tryUnify(t, self)) {
     compileError(
@@ -578,23 +579,8 @@ function adtPattern(
     if (res.def.kind === 'struct') checkFieldVisible(c, res.def, variant.fields[index], field.span);
     checkPatternPart(c, field.pattern, fieldType(index), subMode, bindingMode !== 'move');
   }
-  if (res.def.isUnion) {
-    checkUnionPattern(c, pattern);
-    return;
-  }
   const missing = variant.fields.filter((f) => !seen.has(f.name));
   if (missing.length > 0 && !pattern.rest) {
     compileError(pattern.span, `パターンにフィールド ${missing.map((f) => f.name).join(', ')} が足りません。`);
   }
-}
-
-function checkUnionPattern(c: Checker, pattern: Extract<Pattern, { kind: 'struct' }>): void {
-  if (pattern.fields.length !== 1)
-    compileError(pattern.span, '共用体のパターンにはフィールドを一つだけ書いてください。');
-  if (pattern.rest) compileError(pattern.span, '共用体のパターンには .. を書けません。');
-  const field = pattern.fields[0];
-  if (isWildcardPattern(field.pattern)) return;
-  c.requireUnsafe(field.span, '共用体のフィールドを読むこと');
-  if (patternBindingParts(field.pattern, c.annotations).some(({ local }) => local.patternRef || local.mode !== 'move'))
-    compileError(field.span, '共用体のフィールドをパターンで参照として束縛することは、この採点環境では使えません。');
 }

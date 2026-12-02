@@ -1,6 +1,6 @@
 import type { Annotations, LocalVar } from './annotations';
 import type { Expr, Pattern } from './ast';
-import { forEachDirect, isWildcardPattern, patternBindingParts } from './astWalk';
+import { forEachDirect, patternBindingParts } from './astWalk';
 import { normalize } from './infer';
 import { derefProjection, isReference } from './loanPlaces';
 import { derefSteps, typeAfter } from './regions';
@@ -166,22 +166,14 @@ function builtinDeref(type: Type | undefined, step: DerefKind): boolean {
 
 export function projectedBindings(
   pattern: Pattern,
-  annotations: Annotations,
-  choices?: Extract<Pattern, { kind: 'or' }>[]
+  annotations: Annotations
 ): ReturnType<typeof patternBindingParts> | undefined {
   if (pattern.kind === 'wild') return [];
-  const aggregate =
-    pattern.kind === 'tuple' || pattern.kind === 'struct' || pattern.kind === 'tupleStruct' || pattern.kind === 'or';
-  return aggregate && canProjectPattern(pattern, annotations, choices)
-    ? patternBindingParts(pattern, annotations)
-    : undefined;
+  const aggregate = pattern.kind === 'tuple' || pattern.kind === 'struct' || pattern.kind === 'tupleStruct';
+  return aggregate && canProjectPattern(pattern, annotations) ? patternBindingParts(pattern, annotations) : undefined;
 }
 
-function canProjectPattern(
-  pattern: Pattern,
-  annotations: Annotations,
-  choices?: Extract<Pattern, { kind: 'or' }>[]
-): boolean {
+function canProjectPattern(pattern: Pattern, annotations: Annotations): boolean {
   switch (pattern.kind) {
     case 'binding': {
       return !pattern.sub && !annotations.paths.has(pattern);
@@ -189,21 +181,15 @@ function canProjectPattern(
     case 'wild': {
       return true;
     }
-    case 'or': {
-      if (!isWildcardPattern(pattern)) return false;
-      choices?.push(pattern);
-      return true;
-    }
     case 'tuple': {
-      return pattern.elems.every((part) => canProjectPattern(part, annotations, choices));
+      return pattern.elems.every((part) => canProjectPattern(part, annotations));
     }
     case 'tupleStruct':
     case 'struct': {
       const type = pattern.ty && normalize(shallow(pattern.ty));
       if (type?.kind !== 'adt' || type.def.kind !== 'struct') return false;
-      if (type.def.isUnion && pattern.kind === 'struct' && !isWildcardPattern(pattern.fields[0].pattern)) return false;
       const fields = pattern.kind === 'struct' ? pattern.fields.map((field) => field.pattern) : pattern.elems;
-      return fields.every((part) => canProjectPattern(part, annotations, choices));
+      return fields.every((part) => canProjectPattern(part, annotations));
     }
     default: {
       return false;

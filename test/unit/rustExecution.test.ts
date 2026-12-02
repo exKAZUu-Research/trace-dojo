@@ -10506,21 +10506,14 @@ fn main() {
   }
 });
 
-test('union patterns read only the selected field and require unsafe for a binding', () => {
-  const item = 'union Bits { integer: u32, float: f32 } struct Wrapper(Bits);';
-  const body = `let bits = Bits { float: 1.0 };
-    let Bits { integer: _ | _ } = bits;
-    let outer = Wrapper(Bits { float: 1.0 });
-    let probe = || match outer {
-      Wrapper(Bits { integer: (_ | _) | _ }) if { print!("?"); false } => (), _ => ()
-    };
-    probe();
-    let number = unsafe { match bits { Bits { integer: 0 } => 0, Bits { integer } => integer } };
-    println!("{}", number);`;
-  expect(executeProgram('rust', rustMain(body, item))).toMatchObject({ kind: 'executed', stdout: '???1065353216\n' });
-  expect(executeProgram('rust', rustMain('let Bits { integer } = Bits { integer: 1 };', item))).toMatchObject({
+test('union field patterns report the unsupported form before reading storage', () => {
+  const item = 'union Bits { integer: u32, float: f32 } struct Inner { bits: Bits } struct Outer { inner: Inner }';
+  const body = `let outer = Outer { inner: Inner { bits: Bits { float: 1.0 } } };
+    let probe = || { let Bits { integer: _ | _ } = outer.inner.bits; };
+    probe();`;
+  expect(executeProgram('rust', rustMain(body, item))).toMatchObject({
     kind: 'compileError',
-    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0133') })],
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('共用体のフィールドを使うパターン') })],
   });
 });
 

@@ -1,9 +1,8 @@
 import type { LocalVar, PathRes } from './annotations';
 import type { Expr, Pattern } from './ast';
-import { isWildcardPattern, patternBindingParts } from './astWalk';
+import { patternBindingParts } from './astWalk';
 import type { Compiler } from './compiler';
 import { copyForType, derefAll, isPlaceExpr, isRefType, stripRefs } from './compilerCommon';
-import { compileUnionFields } from './compilerPlaces';
 import { holdTemporary } from './compilerTemporaries';
 import { normalize } from './infer';
 import { projectedBindings } from './loanCaptures';
@@ -12,7 +11,6 @@ import { compareValues, valuesEqual } from './ops';
 import { type Frame, MOVED } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { resolve, shallow, type Type } from './types';
-import { readUnionField } from './unionBytes';
 import {
   AccessorPlace,
   ArrayRestPlace,
@@ -158,8 +156,7 @@ function probeBindings(
 }
 
 function compileProbe(c: Compiler, pattern: Pattern): PatternProbe {
-  const ignored = ignoredProbe(c, pattern);
-  if (ignored) return ignored;
+  if (projectedBindings(pattern, c.annotations)?.length === 0) return () => true;
   const type = resolve(pattern.ty ?? { kind: 'tuple', elems: [] }, true);
   switch (pattern.kind) {
     case 'rest':
@@ -197,14 +194,6 @@ function compileProbe(c: Compiler, pattern: Pattern): PatternProbe {
       return sliceMatcher(c, pattern);
     }
   }
-}
-
-function ignoredProbe(c: Compiler, pattern: Pattern): PatternProbe | undefined {
-  const choices: PatternOf<'or'>[] = [];
-  if (projectedBindings(pattern, c.annotations, choices)?.length !== 0) return undefined;
-  const probes = choices.map((choice) => orMatcher(c, choice));
-  return (frame, value, place, bindings) =>
-    !bindings.choose || probes.every((probe) => probe(frame, value, place, bindings));
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Compares both ends of a range pattern.
@@ -373,7 +362,6 @@ function ctorMatcher(c: Compiler, pattern: PatternOf<'tupleStruct' | 'struct' | 
   const res = c.annotations.paths.get(pattern);
   if (!res) return () => true;
   if (res.kind !== 'ctor') return constMatcher(c, res, type);
-  if (res.def.isUnion && pattern.kind === 'struct') return unionMatcher(c, pattern, res);
   const variant = res.variant;
   const isEnum = res.def.kind === 'enum';
   const subs = fieldMatchers(c, pattern, res);
@@ -387,22 +375,6 @@ function ctorMatcher(c: Compiler, pattern: PatternOf<'tupleStruct' | 'struct' | 
       const fieldPlace = hasPlace ? () => fieldPlaceOf(target, fields, names[index], index) : undefined;
       return sub(frame, fields[index], fieldPlace, bindings);
     });
-  };
-}
-
-function unionMatcher(
-  c: Compiler,
-  pattern: PatternOf<'struct'>,
-  res: Extract<PathRes, { kind: 'ctor' }>
-): PatternProbe {
-  const field = pattern.fields[0];
-  if (isWildcardPattern(field.pattern)) return compileProbe(c, field.pattern);
-  const [[index, sub]] = fieldMatchers(c, pattern, res);
-  const types = compileUnionFields(res.def, res.typeArgs);
-  return (frame, value, _place, bindings) => {
-    const owner = derefAll(value) as StructValue;
-    const selected = readUnionField(owner, types(frame), index, { runtime: frame.runtime, span: field.span });
-    return sub(frame, selected, undefined, bindings);
   };
 }
 

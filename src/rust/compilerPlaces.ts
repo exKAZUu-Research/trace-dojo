@@ -348,7 +348,7 @@ export function compileField(c: Compiler, expr: ExprOf<'field'>): Eval {
   };
 }
 
-export function compileUnionFields(def: AdtDef, args: Type[]): (frame: Frame) => Type[] {
+function compileUnionFields(def: AdtDef, args: Type[]): (frame: Frame) => Type[] {
   const types = fieldTypes(def, args, 0).map((type) => resolve(type, true));
   if (!types.some(hasParams)) return () => types;
   const concrete = types.map(runtimeType);
