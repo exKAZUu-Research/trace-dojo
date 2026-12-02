@@ -1,6 +1,6 @@
 import type { LocalVar, PathRes } from './annotations';
 import type { Expr, Pattern } from './ast';
-import { ignoresUnionField, patternBindingParts } from './astWalk';
+import { isWildcardPattern, patternBindingParts } from './astWalk';
 import type { Compiler } from './compiler';
 import { copyForType, derefAll, isPlaceExpr, isRefType, stripRefs } from './compilerCommon';
 import { compileUnionFields } from './compilerPlaces';
@@ -158,9 +158,11 @@ function probeBindings(
 }
 
 function compileProbe(c: Compiler, pattern: Pattern): PatternProbe {
-  if (projectedBindings(pattern, c.annotations, true)?.length === 0) return () => true;
+  const ignored = ignoredProbe(c, pattern);
+  if (ignored) return ignored;
   const type = resolve(pattern.ty ?? { kind: 'tuple', elems: [] }, true);
   switch (pattern.kind) {
+    case 'rest':
     case 'wild': {
       return () => true;
     }
@@ -194,10 +196,15 @@ function compileProbe(c: Compiler, pattern: Pattern): PatternProbe {
     case 'slice': {
       return sliceMatcher(c, pattern);
     }
-    case 'rest': {
-      return () => true;
-    }
   }
+}
+
+function ignoredProbe(c: Compiler, pattern: Pattern): PatternProbe | undefined {
+  const choices: PatternOf<'or'>[] = [];
+  if (projectedBindings(pattern, c.annotations, choices)?.length !== 0) return undefined;
+  const probes = choices.map((choice) => orMatcher(c, choice));
+  return (frame, value, place, bindings) =>
+    !bindings.choose || probes.every((probe) => probe(frame, value, place, bindings));
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Compares both ends of a range pattern.
@@ -389,7 +396,7 @@ function unionMatcher(
   res: Extract<PathRes, { kind: 'ctor' }>
 ): PatternProbe {
   const field = pattern.fields[0];
-  if (ignoresUnionField(field.pattern)) return compileProbe(c, field.pattern);
+  if (isWildcardPattern(field.pattern)) return compileProbe(c, field.pattern);
   const [[index, sub]] = fieldMatchers(c, pattern, res);
   const types = compileUnionFields(res.def, res.typeArgs);
   return (frame, value, _place, bindings) => {

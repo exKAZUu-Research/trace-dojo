@@ -10484,10 +10484,14 @@ fn main() {
 });
 
 test('union patterns read only the selected field and require unsafe for a binding', () => {
-  const item = 'union Bits { integer: u32, float: f32 }';
+  const item = 'union Bits { integer: u32, float: f32 } struct Wrapper(Bits);';
   const body = `let bits = Bits { float: 1.0 };
     let Bits { integer: _ | _ } = bits;
-    match bits { Bits { integer: (_ | _) | _ } if { print!("?"); false } => (), _ => () };
+    let outer = Wrapper(Bits { float: 1.0 });
+    let probe = || match outer {
+      Wrapper(Bits { integer: (_ | _) | _ }) if { print!("?"); false } => (), _ => ()
+    };
+    probe();
     let number = unsafe { match bits { Bits { integer: 0 } => 0, Bits { integer } => integer } };
     println!("{}", number);`;
   expect(executeProgram('rust', rustMain(body, item))).toMatchObject({ kind: 'executed', stdout: '???1065353216\n' });

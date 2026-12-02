@@ -249,8 +249,8 @@ export interface PatternBindingPart {
   refMut: boolean;
 }
 
-export function ignoresUnionField(pattern: Pattern): boolean {
-  return pattern.kind === 'wild' || (pattern.kind === 'or' && pattern.alternatives.every(ignoresUnionField));
+export function isWildcardPattern(pattern: Pattern): boolean {
+  return pattern.kind === 'wild' || (pattern.kind === 'or' && pattern.alternatives.every(isWildcardPattern));
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Follows rustc's binding modes case by case.
