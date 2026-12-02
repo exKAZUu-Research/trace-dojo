@@ -13,7 +13,7 @@ import {
 import type { Scope } from './scopes';
 import { fieldOf, type Syntax } from './syntax';
 import { functionDeclarator, parameterListSpecificity } from './templateCompiler';
-import { type Type, typeName } from './types';
+import { classType, type Type, typeName } from './types';
 
 /** A deduction guide the program declares (`template <class T> Box(T) -> Box<T>;`). */
 export interface DeductionGuide {
@@ -49,7 +49,8 @@ export function deduceProgramClass(
 ): Type {
   const [only] = args;
   // The copy deduction candidate: a single argument of an instance of the template deduces that instance.
-  if (args.length === 1 && only.type.kind === 'class' && only.type.cls.templateOrigin === info) return only.type;
+  if (args.length === 1 && only.type.kind === 'class' && only.type.cls.templateOrigin === info)
+    return classType(only.type.cls);
   const constructors = constructorCandidates(compiler, info);
   if (isList && args.length > 0) {
     for (const candidate of constructors) {

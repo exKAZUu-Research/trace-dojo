@@ -13,3 +13,4 @@ int str
 36
 
 Named(const char*) -> Named<std::string>;
+5

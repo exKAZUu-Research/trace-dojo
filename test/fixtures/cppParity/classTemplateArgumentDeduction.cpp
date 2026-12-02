@@ -34,6 +34,12 @@ template <class T> struct TwoConstructors {
   TwoConstructors(T, std::string) { std::cout << "str "; }
   TwoConstructors(T, int) { std::cout << "int "; }
 };
+template <class T>
+struct CopiedBox {
+  T value;
+  CopiedBox(T v) : value(v) {}
+};
+
 int main() {
   Box b(3);
   Box c{2.5};
@@ -90,4 +96,8 @@ int main() {
   std::cout << R"(
 Named(const char*) -> Named<std::string>;
 )";
+  const CopiedBox<int> constant(1);
+  CopiedBox copied(constant);
+  copied.value = 5;
+  std::cout << copied.value << "\n";
 }
