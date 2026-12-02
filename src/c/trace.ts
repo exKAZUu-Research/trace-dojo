@@ -1,7 +1,7 @@
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import type { DisplayNode, TraceItemVariable } from '../problems/trace';
 import type { Scalar } from './arith';
 import type { CompiledProgram } from './compiler';
@@ -12,22 +12,16 @@ import type { Allocation } from './memory';
 import { type Frame, type FunctionInfo, Runtime } from './runtime';
 import { type CType, hasVla, isCharType, sizeIn, sizeOf } from './types';
 
-// code-gauge-allow duplicateLines -- Each language wires its own runtime into the shared TraceRecorder alike.
 export function traceCProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const compiled = compileC(program, { trace });
   const runtime = new Runtime(input);
   const snapshotter = new Snapshotter(runtime, compiled);
-  const recorder = new TraceRecorder(runtime, {
+  return recordTrace(runtime, {
     isAtomic: (frame) => frame.fn.isAtomic,
     variablesOf: (frame) => snapshotter.variablesOf(frame, true),
+    run: (keepFinalVars) =>
+      runProgram(runtime, compiled, (frame) => keepFinalVars(snapshotter.variablesOf(frame, false).vars)),
   });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  // A model program may end with an error to show how one stops the program.
-  const run = runProgram(runtime, compiled, (frame) => {
-    finalVars = snapshotter.variablesOf(frame, false).vars;
-  });
-  return { traceItems: recorder.traceItems, finalVars, ...run };
 }
 
 const NOT_SCALAR = Symbol('notScalar');

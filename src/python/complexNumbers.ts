@@ -1,6 +1,6 @@
+import { fma } from '../interpreter/binaryFloat';
 import type { BinaryOperator } from './ast';
 import { floatPower } from './floatPower';
-import { fusedMultiplyAdd as fma } from './modules/mathFma';
 import { asFloat, floatRepr } from './numbers';
 import { complexClass, NotImplemented, pyError } from './types';
 import { PyComplex, type PyValue } from './values';

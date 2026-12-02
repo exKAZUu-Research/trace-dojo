@@ -1,8 +1,9 @@
 import { isEqual } from 'es-toolkit/predicate';
 
-import type { TraceItem } from '../problems/trace';
+import type { TraceItem, TraceItemVariable } from '../problems/trace';
+import type { ProgramRecording, ProgramRun } from './interpreter';
 import { ExecutionLimitError, MAX_TRACE_ITEMS } from './limits';
-import type { StepRecorder } from './stepTracker';
+import type { StepRecorder, StepTracker } from './stepTracker';
 import type { TurtleWorld } from './turtleWorld';
 
 export type TraceVariables = Pick<TraceItem, 'vars' | 'referenceVars'>;
@@ -30,6 +31,75 @@ export interface FrameReader<F extends TracedFrame> {
   ignoreStateVariable?: IgnoreStateVariable;
   scalarVarsOf?(frame: F): TraceVariables['vars'];
   recordItem?(item: TraceItem): TraceItem;
+}
+
+/** How to run a model program, and what to read from its frames while recording its steps. */
+export interface TracedRun<F extends TracedFrame> extends FrameReader<F> {
+  /**
+   * Runs the program, passing `keepFinalVars` the variables of its entry point when it ends, even by an uncaught
+   * exception or a panic, which a model program may raise to show how one stops the program.
+   */
+  run(keepFinalVars: (vars: TraceItemVariable) => void): ProgramRun;
+}
+
+/** Runs a model program while a TraceRecorder records its steps. */
+export function recordTrace<F extends TracedFrame>(
+  runtime: TracedRuntime<F> & { readonly steps: StepTracker },
+  traced: TracedRun<F>
+): ProgramRecording {
+  const recorder = new TraceRecorder(runtime, traced);
+  runtime.steps.recorder = recorder;
+  let finalVars: TraceItemVariable = {};
+  const result = traced.run((vars) => {
+    finalVars = vars;
+  });
+  return { traceItems: recorder.traceItems, finalVars, ...result };
+}
+
+/**
+ * Records like recordTrace, charging `limit` for each recorded step's item and for the final variables, as
+ * {@link traceCost} measures them: a large array shown at each step adds up past what the run allocates.
+ */
+export function recordSizedTrace<F extends TracedFrame>(
+  runtime: TracedRuntime<F> & { readonly steps: StepTracker },
+  traced: TracedRun<F>,
+  limit: number
+): ProgramRecording {
+  const charge = traceBudget(limit);
+  const recording = recordTrace(runtime, {
+    ...traced,
+    recordItem: (item) => {
+      charge(traceItemBaseCost(item) + traceCost(item.vars) + traceCost(item.referenceVars));
+      return item;
+    },
+  });
+  charge(traceCost(recording.finalVars));
+  return recording;
+}
+
+/** The cost of an object in a trace, in the units of the trace size limits, on top of the text it holds. */
+export const TRACE_NODE_COST = 32;
+
+/** Spends `limit` units of trace size, throwing the trace limit once more is spent. */
+export function traceBudget(limit: number): (cost: number) => void {
+  let remaining = limit;
+  return (cost) => {
+    remaining -= cost;
+    if (remaining < 0) throw new ExecutionLimitError('trace');
+  };
+}
+
+/** The cost of what a trace item keeps besides its variables: its board, call rows, and turtles. */
+export function traceItemBaseCost(item: TraceItem): number {
+  return item.board.length + TRACE_NODE_COST * (item.callLines.length + item.turtles.length * 4 + 1);
+}
+
+/** The cost of trace data: its text, plus a node's cost for each object. */
+export function traceCost(data: unknown): number {
+  if (typeof data !== 'object' || data === null) return String(data).length;
+  let cost = TRACE_NODE_COST;
+  for (const [key, child] of Object.entries(data)) cost += key.length + traceCost(child);
+  return cost;
 }
 
 /** Collects the trace items of a model program, starting with its state before it runs. */
