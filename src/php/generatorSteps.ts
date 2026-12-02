@@ -44,6 +44,12 @@ export function* evSteps(e: Expr): Steps<Value> {
       if (e.consequent === undefined) return toBool(test) ? test : yield* evSteps(e.alternate);
       return toBool(test) ? yield* evSteps(e.consequent) : yield* evSteps(e.alternate);
     }
+    case 'isset': {
+      for (const item of e.items) {
+        if (!ev({ ...e, items: [yield* hoist(item, true)] })) return false;
+      }
+      return true;
+    }
     case 'match': {
       return yield* matchSteps(e);
     }
@@ -215,9 +221,6 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
   print: hoistOperand,
   *empty(e) {
     return { ...e, e: yield* hoist(e.e, true) };
-  },
-  *isset(e) {
-    return { ...e, items: yield* hoistAll(e.items.map((item) => [item, true])) };
   },
   *instanceof(e) {
     const [subject, classExpression] = yield* hoistAll([[e.e, false], ...classSlot(e.cls)]);
