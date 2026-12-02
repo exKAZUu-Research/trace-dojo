@@ -1415,6 +1415,7 @@ export abstract class SemaBase implements SemaApi {
     // null.
     if (
       from.kind === 'pointer' &&
+      from.size !== 'slice' &&
       pointerAllowsZero(from) &&
       to.child.kind === 'pointer' &&
       !pointerAllowsZero(to.child) &&
@@ -1497,7 +1498,13 @@ export abstract class SemaBase implements SemaApi {
       return this.coerceFunctionPointer(expression, sourceSignature, to, span);
     if (to.size === 'c' && from.kind !== 'pointer') return this.coerceToCPointer(expression, to, span);
     // An optional pointer's null is the zero address that an allowzero pointer holds.
-    if (to.allowZero && from.kind === 'optional' && from.child.kind === 'pointer' && !pointerAllowsZero(from.child)) {
+    if (
+      to.allowZero &&
+      to.size !== 'slice' &&
+      from.kind === 'optional' &&
+      from.child.kind === 'pointer' &&
+      !pointerAllowsZero(from.child)
+    ) {
       const child = from.child;
       const retyped =
         pointerCoercionOf(child, to)?.convert === 'retype' &&
