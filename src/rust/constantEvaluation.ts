@@ -26,11 +26,13 @@ import {
   EnumValue,
   FnValue,
   type FunctionInstance,
+  FutureValue,
   isPlace,
   NaNValue,
   PastEndPlace,
   RangeValue,
   RawPtr,
+  SharedBox,
   sliceItems,
   SliceView,
   StructValue,
@@ -252,12 +254,23 @@ function* constantFunctions(root: Value, budget: ExecutionBudget): IterableItera
 function constantParts(value: Value): Iterator<Value> | undefined {
   if (Array.isArray(value)) return value.values();
   if (value instanceof StructValue || value instanceof EnumValue) return value.fields.values();
+  if (value instanceof FnValue) return constantClosureCaptures(value);
+  if (value instanceof FutureValue) return value.roots.values();
   if (value instanceof SliceView) return constantSlice(value);
   if (isPlace(value)) return [value.get()].values();
   if (value instanceof RawPtr && value.place && !(value.place instanceof PastEndPlace)) return [value.place].values();
-  if (value instanceof DynValue || value instanceof CellBox) return [value.value].values();
+  if (value instanceof DynValue || value instanceof CellBox || value instanceof SharedBox)
+    return [value.value].values();
   if (value instanceof RangeValue) return [value.start, value.end].values();
   return undefined;
+}
+
+function constantClosureCaptures(value: FnValue): Iterator<Value> | undefined {
+  const span = value.constantClosure?.inlineConstSpan;
+  if (span) {
+    compileError(span, '定数から得たクロージャ内の const ブロックは、この採点環境では使えません。');
+  }
+  return value.constantClosure?.captures.values();
 }
 
 function* constantSlice(slice: SliceView): IterableIterator<Value> {

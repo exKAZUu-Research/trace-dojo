@@ -249,8 +249,8 @@ export class ConstLint {
         const item = this.annotations.unevaluatedRepeatOperands.has(expr.value) ? undefined : this.expr(expr.value);
         this.expr(expr.count);
         const type = checkedType(expr.ty);
-        return this.patternEvaluation && type?.kind === 'array'
-          ? { fields: new Map(), repeat: { length: type.len, item } }
+        return type?.kind === 'array' && type.len >= 0
+          ? { ctor: 'tuple', fields: new Map(), repeat: { length: type.len, item } }
           : undefined;
       }
       case 'call':
@@ -450,6 +450,7 @@ export class ConstLint {
       );
     }
     this.endBlock();
+    if (!this.patternEvaluation && typeof operand === 'object' && operand.repeat) return undefined;
     return typeof index === 'bigint' ? knownField(operand, String(index)) : undefined;
   }
 
@@ -1074,19 +1075,33 @@ function allKnownMatches(results: (boolean | undefined)[]): boolean | undefined 
 function knownEqual(left: Known | undefined, right: Known | undefined): boolean | undefined {
   if (left === undefined || right === undefined) return undefined;
   if (typeof left !== 'object' || typeof right !== 'object') return left === right;
-  if (left.repeat || right.repeat) {
-    if (!left.repeat || !right.repeat) return undefined;
-    if (left.repeat.length !== right.repeat.length) return false;
-    const names = new Set([...left.fields.keys(), ...right.fields.keys()]);
-    return allKnownMatches([
-      knownEqual(left.repeat.item, right.repeat.item),
-      ...[...names].map((name) => knownEqual(knownField(left, name), knownField(right, name))),
-    ]);
-  }
+  if (left.repeat) return repeatedArrayEqual(left, right, left.repeat);
+  if (right.repeat) return repeatedArrayEqual(right, left, right.repeat);
   if (left.ctor !== undefined && right.ctor !== undefined && left.ctor !== right.ctor) return false;
   let equal = left.ctor === right.ctor && left.fields.size === right.fields.size;
   for (const [name, value] of left.fields) {
     const fieldEqual = knownEqual(value, right.fields.get(name));
+    if (fieldEqual === false) return false;
+    equal &&= fieldEqual === true;
+  }
+  return equal ? true : undefined;
+}
+
+function repeatedArrayEqual(
+  left: Aggregate,
+  right: Aggregate,
+  repeat: NonNullable<Aggregate['repeat']>
+): boolean | undefined {
+  if (!right.repeat && right.ctor !== 'tuple') return undefined;
+  if (repeat.length !== (right.repeat?.length ?? right.fields.size)) return false;
+  const overrides = right.repeat ? new Set(left.fields.keys()) : undefined;
+  if (overrides) for (const field of right.fields.keys()) overrides.add(field);
+  const defaultEqual =
+    right.repeat && overrides && overrides.size < repeat.length ? knownEqual(repeat.item, right.repeat.item) : true;
+  if (defaultEqual === false) return false;
+  let equal = defaultEqual === true;
+  for (const name of overrides ?? right.fields.keys()) {
+    const fieldEqual = knownEqual(knownField(left, name), knownField(right, name));
     if (fieldEqual === false) return false;
     equal &&= fieldEqual === true;
   }

@@ -4818,6 +4818,11 @@ test('constant evaluation checks closures returned by const functions', () => {
     kind: 'executed',
     stdout: '7\n',
   });
+  const discarded = rustMain(
+    'println!("{N}");',
+    'const fn number() -> i32 { let _unused = (|| const { 7i32 }, 1); 42 } const N: i32 = number();'
+  );
+  expect(executeProgram('rust', discarded)).toMatchObject({ kind: 'executed', stdout: '42\n' });
 });
 
 test('named function pointers in constant values are checked before execution', () => {
@@ -6530,6 +6535,8 @@ test('panic lints visit named aggregate patterns with partially known inputs', (
 test('panic lints recognize named array and record patterns whose fields are all known', () => {
   for (const [items, input, different] of [
     ['const VALUE: [i32; 1] = [1];', '[1]', '[2]'],
+    ['const VALUE: [i32; 2] = [1; 2];', '[1; 2]', '[2; 2]'],
+    ['const VALUE: [i32; 2] = [1; 2];', '[1, 1]', '[1, 2]'],
     [
       '#[derive(PartialEq, Eq)] struct Point { x: i32 } const VALUE: Point = Point { x: 1 };',
       '(Point { x: 1 })',

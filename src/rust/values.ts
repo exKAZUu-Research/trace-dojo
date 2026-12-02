@@ -1,5 +1,6 @@
 import type { FileHandle, FileSystemErrorCode, TextReader } from '../interpreter/programIo';
 import type { TurtleState } from '../interpreter/turtleWorld';
+import type { Span } from './ast';
 import { CollectionEntries, type CollectionKey } from './collectionEntries';
 import type { DebugPart } from './debugText';
 import type { DebugValue } from './iterDebug';
@@ -278,7 +279,8 @@ export class FnValue {
     readonly call: (args: Value[], callRow: number | undefined) => Value,
     readonly name: string,
     readonly roots: unknown[] = [],
-    readonly instance?: FunctionInstance
+    readonly instance?: FunctionInstance,
+    readonly constantClosure?: { captures: readonly Place[]; inlineConstSpan?: Span }
   ) {}
 
   /**
@@ -657,7 +659,7 @@ export const PENDING: unique symbol = Symbol('pending');
 export class FutureValue {
   constructor(
     readonly poll: (context: Value) => Value | typeof PENDING,
-    readonly roots: unknown[] = [],
+    readonly roots: Value[] = [],
     private dropOwned?: () => void
   ) {}
 
