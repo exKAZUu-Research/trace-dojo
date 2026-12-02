@@ -87,6 +87,7 @@ import {
   ErrorValue,
   isUndefinedMemory,
   markConstantStorage,
+  NULL,
   Pointer,
   Slice,
   storageOverlaps,
@@ -969,6 +970,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     const sourceLength = knownLengthOf(source);
     if (destinationLength !== undefined && sourceLength !== undefined && destinationLength !== sourceLength)
       this.error(expression, `コピー先の長さ ${destinationLength} と、コピー元の長さ ${sourceLength} が一致しません。`);
+    const knownNullDestination = staticResultOf(destination)?.value === NULL;
     return this.compileMemoryWrite(
       expression,
       [destination, source],
@@ -977,13 +979,19 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
         conditionalExit: right.conditionalExit,
       },
       (frame, valuesOf) => {
-        // Zig unwraps a C pointer destination as an optional, even for an empty transfer; a C pointer source it does not.
-        if (destination.type.kind === 'pointer' && destination.type.size === 'c' && !(valuesOf[0] instanceof Pointer))
-          panic(PANIC.nullUnwrap);
         const out = target.isUnbounded
           ? target.view(valuesOf[0], from.view(valuesOf[1]).length)
           : target.view(valuesOf[0]);
         const input = from.view(valuesOf[1], out.length);
+        // Zig unwraps a runtime C pointer destination as an optional, even for an empty transfer; a null the compiler
+        // knows, and a C pointer source, it does not check, so only a nonempty transfer through one faults.
+        if (
+          destination.type.kind === 'pointer' &&
+          destination.type.size === 'c' &&
+          !(valuesOf[0] instanceof Pointer) &&
+          !knownNullDestination
+        )
+          panic(PANIC.nullUnwrap);
         if (out.length !== input.length) panic(PANIC.memcpyLengths);
         if (out.length === 0n || sizeOf(target.child) === 0) return;
         if (
