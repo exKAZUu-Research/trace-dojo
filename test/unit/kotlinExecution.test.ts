@@ -2,6 +2,42 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('resolves inline suspend callbacks after captured immutable variables are initialized', () => {
+  const source = `suspend fun main() {
+    val x: Int
+    val result = run {
+        x = 3
+        val callback: suspend () -> Int = { println("called"); 4 }
+        callback()
+    }
+    println(result)
+    println(x)
+}`;
+  const expected = { kind: 'executed', stdout: 'called\n4\n3\n' };
+  expect(executeProgram('kotlin', source)).toMatchObject(expected);
+  expect(executeProgram('kotlin', source.replace('callback()', 'callback.invoke()'))).toMatchObject(expected);
+  const argument = `suspend fun main() {
+    val callback: suspend () -> Int = { println("called"); 4 }
+    val x: Int
+    println(callback.let { x = 3; it() })
+    println(x)
+}`;
+  expect(executeProgram('kotlin', argument)).toMatchObject(expected);
+});
+
+test('compiles bare local and non-local returns after a suspend call in a Kotlin inline block', () => {
+  const source = `suspend fun tick() { println("tick") }
+suspend fun main() {
+    run { tick(); return }
+    println("after")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'tick\n' });
+  expect(executeProgram('kotlin', source.replace('return }', 'return@run }'))).toMatchObject({
+    kind: 'executed',
+    stdout: 'tick\nafter\n',
+  });
+});
+
 test('uses nullability for Kotlin Elvis conditions with a suspending fallback', () => {
   const source = `suspend fun fallback(): Boolean { println("fallback"); return true }
 suspend fun main() {

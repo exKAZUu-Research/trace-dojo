@@ -159,13 +159,15 @@ export abstract class SuspendCompiler extends LocalCompiler {
     context: FunctionContext,
     lambda: LambdaExpression,
     expected: FunctionType,
-    inline = false
+    inline = false,
+    invokesExactlyOnce = false
   ): Compiled {
     // An inline lambda's `return` leaves the function around it, and its `break` the loops around it.
     const returnTarget = inline ? (context.returnTarget ?? (context.isLambda ? undefined : context)) : undefined;
     const lambdaContext = new FunctionContext(context, true, 'lambda', context.info.isLibrary, returnTarget);
     lambdaContext.isSuspend = true;
     lambdaContext.inlineLambda = inline;
+    lambdaContext.invokesExactlyOnce = invokesExactlyOnce;
     if (inline) lambdaContext.loops = [...context.loops];
     lambdaContext.label = lambda.label;
     const lambdaScope = new Scope(scope, lambdaContext);
@@ -175,7 +177,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     lambdaContext.restrictedScope = inline ? suspendScopeOf(context) : this.restrictedScopeOf(lambdaScope.receiver);
     const outerFlow = this.flow;
     this.flow = outerFlow.copy();
-    this.forgetAssignedIn(scope, lambda.statements);
+    if (!invokesExactlyOnce) this.forgetAssignedIn(scope, lambda.statements);
     const paramReprs = params.map((param) => {
       const variable = this.newParameter(lambdaScope, lambdaContext, param.name, param.type, param.row);
       this.flow.assigned.add(variable);
@@ -218,9 +220,11 @@ export abstract class SuspendCompiler extends LocalCompiler {
           return UNIT;
         };
       }
-    } finally {
+    } catch (error) {
       this.flow = outerFlow;
+      throw error;
     }
+    this.finishLambdaFlow(lambdaContext, outerFlow);
     const build = this.captureBuilder(context, lambdaContext);
     const { info } = lambdaContext;
     const hasReceiver = receiverType !== undefined;
@@ -256,11 +260,12 @@ export abstract class SuspendCompiler extends LocalCompiler {
     expected: FunctionType,
     invokesExactlyOnce: boolean
   ): Compiled | undefined {
-    if (this.inlineSuspendProbe || !this.mayYield(scope, lambda.statements)) return undefined;
+    if (this.inlineSuspendProbe || !this.mayYield(scope, lambda.statements, true)) return undefined;
     let suspends = false;
-    this.probeApplicability(
+    const failure = this.probeApplicability(
       context,
       (probe) => {
+        probe.invokesExactlyOnce = invokesExactlyOnce;
         const observation = { context: probe, suspends: false };
         this.inlineSuspendProbe = observation;
         try {
@@ -272,8 +277,18 @@ export abstract class SuspendCompiler extends LocalCompiler {
       },
       true
     );
-    if (!suspends) return undefined;
-    const compiled = this.compileSuspendLambda(scope, context, lambda, { ...expected, isSuspend: true }, true);
+    if (!suspends) {
+      if (failure) throw failure;
+      return undefined;
+    }
+    const compiled = this.compileSuspendLambda(
+      scope,
+      context,
+      lambda,
+      { ...expected, isSuspend: true },
+      true,
+      invokesExactlyOnce
+    );
     // Its type is the inline function's parameter type, which calls resolve against.
     return { ...compiled, type: { ...(compiled.type as FunctionType), isSuspend: undefined }, suspending: true };
   }
@@ -1041,7 +1056,11 @@ export abstract class SuspendCompiler extends LocalCompiler {
     context: FunctionContext,
     expression: Extract<Expression, { kind: 'return' }>
   ): SuspendValue {
-    if (expression.label !== undefined && expression.value) {
+    if (!expression.value) {
+      const compiled = this.compileExpression(scope, context, expression);
+      return { ...compiled, gen: synchronous(compiled.eval) };
+    }
+    if (expression.label !== undefined) {
       // `return@label f()` gives its value first, and then returns as any `return@label` does.
       const { row } = expression;
       const held = hiddenName('returned');
@@ -1053,7 +1072,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       return { gen, type: NOTHING, repr: 'ref' };
     }
     const target = context.isLambda ? context.returnTarget : context;
-    if (!target || !expression.value) return this.unsupportedSuspension(expression.row);
+    if (!target) return this.unsupportedSuspension(expression.row);
     const returnType = target.returnType;
     const value = this.compileSuspendDestination(scope, context, expression.value, returnType);
     const to = target.returnRepr ?? reprOf(this.core, returnType ?? value.type);
@@ -1102,16 +1121,20 @@ export abstract class SuspendCompiler extends LocalCompiler {
   // What may suspend.
 
   /** Whether code makes a suspend call outside lambdas and local declarations, which then suspends the coroutine. */
-  private mayYield(scope: Scope, node: unknown): boolean {
+  private mayYield(scope: Scope, node: unknown, unresolvedNamesMaySuspend = false): boolean {
     if (!node || typeof node !== 'object') return false;
-    if (Array.isArray(node)) return node.some((child) => this.mayYield(scope, child));
+    if (Array.isArray(node)) return node.some((child) => this.mayYield(scope, child, unresolvedNamesMaySuspend));
     const { kind } = node as { kind?: string };
     if (kind === 'call') {
       const call = node as Extract<Expression, { kind: 'call' }>;
-      if (this.isSuspendCallee(scope, call.callee) || this.passesSuspendingFunction(scope, call)) return true;
+      if (
+        this.isSuspendCallee(scope, call.callee, unresolvedNamesMaySuspend) ||
+        this.passesSuspendingFunction(scope, call)
+      )
+        return true;
     }
     if (kind !== undefined && OPAQUE_KINDS.has(kind)) return false;
-    return Object.values(node).some((child) => this.mayYield(scope, child));
+    return Object.values(node).some((child) => this.mayYield(scope, child, unresolvedNamesMaySuspend));
   }
 
   /**
@@ -1124,12 +1147,13 @@ export abstract class SuspendCompiler extends LocalCompiler {
       ...(call.trailingLambda ? [call.trailingLambda] : []),
     ];
     return values.some((value) => {
-      if (value.kind === 'lambda') return this.mayYield(scope, value.statements);
+      if (value.kind === 'lambda') return this.mayYield(scope, value.statements, true);
       return value.kind === 'name' && this.findVariable(scope, value.name)?.suspendInvocable === true;
     });
   }
 
-  private isSuspendCallee(scope: Scope, callee: Expression): boolean {
+  private isSuspendCallee(scope: Scope, callee: Expression, unresolvedNamesMaySuspend = false): boolean {
+    if (callee.kind === 'name' && unresolvedNamesMaySuspend) return true;
     const name = callee.kind === 'name' || callee.kind === 'member' ? callee.name : undefined;
     if (name === undefined) return this.isSuspendFunctionValue(scope, callee) ?? true;
     if (callee.kind === 'member' && name === 'invoke') {

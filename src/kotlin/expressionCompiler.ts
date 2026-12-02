@@ -2464,10 +2464,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       expectedReturn,
       lambda.row
     );
-    // A lambda run exactly once keeps its definite assignments, but not its smart casts, which kotlinc drops.
-    if (invokesExactlyOnce) this.flow.replaceNarrowing(outerFlow);
-    else this.flow = outerFlow;
-    for (const variable of lambdaContext.inlineWrites) this.flow.forget(keyOf(variable));
+    this.finishLambdaFlow(lambdaContext, outerFlow);
     const { returned } = lambdaContext.lambdaResult;
     const resultType = returnsUnit
       ? this.unitType
@@ -2619,6 +2616,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
       },
       expected
     );
+  }
+
+  /** Exactly-once lambdas guarantee assignments, while Kotlin drops their smart casts. */
+  protected finishLambdaFlow(context: FunctionContext, outerFlow: Flow): void {
+    if (context.invokesExactlyOnce) this.flow.replaceNarrowing(outerFlow);
+    else this.flow = outerFlow;
+    for (const variable of context.inlineWrites) this.flow.forget(keyOf(variable));
   }
 
   /** A lambda of a suspend function type, whose body runs as a coroutine's steps. */
