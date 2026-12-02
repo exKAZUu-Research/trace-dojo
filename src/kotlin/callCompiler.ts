@@ -1258,6 +1258,10 @@ export abstract class CallCompiler extends CompilerCore {
   ): void {
     this.requireMemberOptIn(member, row);
     const { owner, visibility } = member;
+    if (!this.file.isLibrary && member.kind === 'property' && member.name === 'name' && owner?.isLibrary) {
+      const callable = this.findQualifiedClass(['kotlin', 'reflect', 'KCallable']);
+      if (callable && owner.isSubclassOf(callable)) this.unavailable(row, '呼び出し可能な参照の名前');
+    }
     // The library's internal declarations are the prelude's helpers, which programs, another module, cannot see: a
     // top-level one is no name of kotlinc's library at all.
     if (visibility === 'internal' && member.isLibrary && !this.file.isLibrary)

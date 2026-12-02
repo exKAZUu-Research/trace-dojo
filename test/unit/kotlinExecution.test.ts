@@ -7497,6 +7497,22 @@ test('returns from the lambdas of repeat and forEach that suspend by their impli
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[0, 2]\n[1, 3]\n' });
 });
 
+test.each(['::call.name', '::value.name', 'property.name'])(
+  'reports callable name reflection %s as unavailable',
+  (name) => {
+    const source = `fun call() = 1
+val value = 2
+fun main() {
+    val property: kotlin.reflect.KCallable<Int> = ::value
+    println(${name})
+}`;
+    expect(executeProgram('kotlin', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ message: '呼び出し可能な参照の名前は、この採点環境では使えません。' }],
+    });
+  }
+);
+
 test.each(['listOf', 'arrayOf', 'sequenceOf'])('appends to the joinTo destination between %s transforms', (factory) => {
   const source = `fun main() {
     val buffer = StringBuilder()

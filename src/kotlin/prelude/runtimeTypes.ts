@@ -324,8 +324,7 @@ internal class FunctionReference${arity}<${args}>(override val name: String, pri
 }
 
 /**
- * \`kotlin.reflect\`: classes and callable references, as Kotlin/JVM provides them without its full reflection library,
- * which tells a class's names and a callable's name.
+ * The library needs the names of callable references for property delegation and their string representations.
  */
 export const REFLECT_SOURCE = `package kotlin.reflect
 
