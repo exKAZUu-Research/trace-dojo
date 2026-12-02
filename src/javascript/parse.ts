@@ -31,9 +31,10 @@ export function findJavaScriptTraceAnnotations(source: string): TraceAnnotation[
 
 function scriptSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   if (errors.length === 0) return errors;
-  const node = root.namedChildren.find((child) => child.hasError);
+  let node: Node | undefined = root;
+  while (node && !node.isError) node = node.children.find((child) => child.hasError);
   const keyword = node?.firstChild?.text;
-  if (node?.isError && (keyword === 'import' || keyword === 'export')) {
+  if (node && (keyword === 'import' || keyword === 'export')) {
     return [{ row: node.startPosition.row, message: 'import や export は、この採点環境では使えません。' }];
   }
   return errors;
