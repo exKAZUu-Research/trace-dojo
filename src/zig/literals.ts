@@ -31,6 +31,16 @@ export function isComment(node: Node): boolean {
   return node.type === 'comment' || node.type === 'doc_comment' || node.type === 'container_doc_comment';
 }
 
+export function inlineDocError(source: string, node: Node): string | undefined {
+  const start = node.startIndex;
+  const marker = source.slice(start, start + 4);
+  if (!/^(?:\/\/!|\/\/\/(?!\/))/.test(marker)) return undefined;
+  const lineStart = source.lastIndexOf('\n', start - 1) + 1;
+  return source.slice(lineStart, start).trim() === ''
+    ? undefined
+    : 'ドキュメントコメントは、コードと同じ行には書けません（行の先頭から書いてください）。';
+}
+
 export function docTargetError(keyword: string | undefined): string | undefined {
   if (keyword === 'test' || keyword === 'test_declaration')
     return '/// のドキュメントコメントは、test には付けられません。';

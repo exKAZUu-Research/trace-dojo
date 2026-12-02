@@ -6,7 +6,7 @@ import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAn
 import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { SourceFile } from './ast';
 import { convertFile, INITIALIZER_SUFFIX_ERROR } from './convert';
-import { docTargetError, isComment } from './literals';
+import { docTargetError, inlineDocError, isComment } from './literals';
 
 const parser = await loadParser('@willbooster/tree-sitter-zig/tree-sitter-zig.wasm');
 
@@ -64,7 +64,7 @@ function zigSyntaxErrors(
   const node = firstErrorNode(root);
   if (!node) return [first];
   const token = previousCodeToken(node);
-  const targeted = recoveredDocumentationError(node) ?? initializerSuffixError(token, source);
+  const targeted = recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
   if (targeted) return [targeted];
   const opens = (node.text.match(/\{/g) ?? []).length;
   const closes = (node.text.match(/\}/g) ?? []).length;
@@ -90,7 +90,9 @@ function initializerSuffixError(token: Node | undefined, source: string): Source
   return undefined;
 }
 
-function recoveredDocumentationError(error: Node): SourceDiagnostic | undefined {
+function recoveredDocumentationError(error: Node, source: string): SourceDiagnostic | undefined {
+  const inlineError = inlineDocError(source, error);
+  if (inlineError) return { row: error.startPosition.row, message: inlineError };
   let doc = error.previousNamedSibling;
   while (doc?.type === 'comment') doc = doc.previousNamedSibling;
   let target = error.firstChild;
