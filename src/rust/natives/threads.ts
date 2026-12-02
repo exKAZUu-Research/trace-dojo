@@ -1,7 +1,5 @@
 import { exactCapacity } from '../capacity';
-import { normalize } from '../infer';
 import { isProgramPanic, type Runtime, UnsupportedAtRun } from '../runtime';
-import { shallow } from '../types';
 import {
   BorrowGuard,
   CellBox,
@@ -9,14 +7,12 @@ import {
   DONE,
   DurationValue,
   EnumValue,
-  FnValue,
   IterValue,
   MAX_DURATION,
   SharedBox,
   StructValue,
   textOf,
   type ThreadHandle,
-  unboxed,
   UNIT_VALUE,
   type Value,
 } from '../values';
@@ -43,8 +39,7 @@ function scheduler(ctx: NativeContext): Scheduler {
 
 function spawn(ctx: NativeContext, f: Value): ThreadHandle {
   ctx.interp.dropper.activate();
-  // A closure lent by reference (`scope.spawn(&task)`, `F` = `&C`) stays its owner's.
-  const lent = normalize(shallow(ctx.typeArgs[0])).kind === 'ref';
+  const callee = ctx.typeArgs[0];
   return scheduler(ctx).spawn(
     f,
     () => {
@@ -55,8 +50,8 @@ function spawn(ctx: NativeContext, f: Value): ThreadHandle {
           owned.push(result);
           return result;
         } finally {
-          const closure = lent ? undefined : unboxed(deref(f));
-          if (!ctx.runtime.exiting && closure instanceof FnValue) closure.dropCaptures?.();
+          // The thread owns `f` as its type says: a closure lent by reference (`&task`, `Box<&C>`) stays its owner's.
+          if (!ctx.runtime.exiting) ctx.interp.dropper.drop(f, callee);
         }
       });
     },
