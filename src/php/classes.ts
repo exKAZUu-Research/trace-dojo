@@ -1442,6 +1442,8 @@ export function readProp(
       return mode === 'native' ? asInternal(() => invoke(target, [], undefined)) : invoke(target, [], rt().row);
     }
     requireVirtualPropertyHook(object, decl, 'get');
+    const native = readNativeProperty(object, decl);
+    if (native !== undefined) return native;
     const slot = object.props.get(decl.key);
     if (slot === undefined || slot === UNINIT) {
       if (slot === undefined || object.unsetProperties?.has(decl.key)) {
@@ -1972,6 +1974,8 @@ export function issetProp(object: PhpObject, name: string, scope: PhpClass | und
   if (decl && !decl.isStatic && canAccessProp(decl, scope)) {
     requireVirtualPropertyHook(object, decl, 'get');
     if (decl.hooks?.get) return readProp(object, name, scope, internal ? 'native' : 'quiet') !== null;
+    const native = readNativeProperty(object, decl);
+    if (native !== undefined) return native !== null;
     const slot = object.props.get(decl.key);
     if (slot === UNINIT && !object.unsetProperties?.has(decl.key)) return false;
     if (slot !== undefined && slot !== UNINIT) return isSetSlot(slot);
@@ -2039,10 +2043,18 @@ export function nativePropertySlot(
   decl: PropDecl | undefined
 ): Value | Ref | undefined {
   if (decl?.hooks?.get) return readProp(object, decl.name, decl.cls, 'native');
+  const native = readNativeProperty(object, decl);
+  if (native !== undefined) return native;
   const slot = object.props.get(key);
   if (slot !== undefined && slot !== UNINIT) return slot;
   if (decl?.hooks && !decl.isVirtual && !object.unsetProperties?.has(decl.key)) return null;
   return undefined;
+}
+
+function readNativeProperty(object: PhpObject, decl: PropDecl | undefined): Value | undefined {
+  if (!decl || decl.cls.isUser) return undefined;
+  const storage = object.internal as { readProperty?: (name: string) => Value | undefined } | undefined;
+  return storage?.readProperty?.(decl.name);
 }
 
 export function propNameOf(key: string): string {

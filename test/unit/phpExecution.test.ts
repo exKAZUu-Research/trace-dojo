@@ -6530,3 +6530,13 @@ test('discards void expressions in for lists without reading bare variables', ()
     for ((void) $missing, $i = 0; $i < 1; ++$i, (void) $missing) echo 'body3;';`;
   expect(executeProgram('php', program)).toMatchObject({ kind: 'executed', stdout: 'f;body;f;f;body2;f;body3;' });
 });
+
+test('reads DatePeriod boundaries and its current date during iteration', () => {
+  const program = String.raw`<?php
+    $p = new DatePeriod(new DateTimeImmutable('2024-01-01'), new DateInterval('P1D'), new DateTimeImmutable('2024-01-03'));
+    echo $p->start->format('j'), ';', $p->end->format('j'), ';', $p->interval->d, ';';
+    var_dump($p->current);
+    foreach ($p as $date) echo $p->current->format('j'), ';';
+    echo $p->current->format('j');`;
+  expect(executeProgram('php', program)).toMatchObject({ kind: 'executed', stdout: '1;3;1;NULL\n1;2;3' });
+});

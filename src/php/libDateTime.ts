@@ -697,11 +697,15 @@ function periodIterator(owner: PhpObject, exposed: boolean): PhpObject {
   return internalIterator(
     owner,
     {
-      has: (position) => dates.at(position) !== undefined,
+      has: (position) => {
+        const date = dates.at(position);
+        if (!date) period.current = dates.afterEnd;
+        return date !== undefined;
+      },
       at: (position) => {
         const date = dates.at(position);
         if (!date) return;
-        period.current = advance(date, period.interval);
+        period.current = date;
         return newDateObject(period.startClass, { ...date });
       },
     },
@@ -717,6 +721,10 @@ class PeriodDates {
 
   constructor(private readonly period: PeriodState) {
     this.next = period.includeStart ? period.start : advance(period.start, period.interval);
+  }
+
+  get afterEnd(): Moment {
+    return this.next;
   }
 
   at(position: number): Moment | undefined {
@@ -751,6 +759,15 @@ class PeriodHolder {
     return new PeriodHolder(this.period && { ...this.period });
   }
 
+  readProperty(name: string): Value | undefined {
+    if (!['start', 'current', 'end', 'interval'].includes(name)) return undefined;
+    const period = this.period;
+    if (!period) notInitialized(classNamed('DatePeriod'));
+    if (name === 'interval') return intervalFromCopy(period.interval);
+    const moment = name === 'start' ? period.start : name === 'current' ? period.current : period.end;
+    return moment ? newDateObject(period.startClass, { ...moment }) : null;
+  }
+
   debugEntries(): [Key, Value][] {
     const period = this.period;
     if (!period) return [];
@@ -779,6 +796,10 @@ defineClass({
   interfaces: ['IteratorAggregate', 'Traversable'],
   consts: { EXCLUDE_START_DATE, INCLUDE_END_DATE },
   props: [
+    { name: 'start', visibility: 'public', type: '?DateTimeInterface', isReadonly: true },
+    { name: 'current', visibility: 'public', type: '?DateTimeInterface', isReadonly: true },
+    { name: 'end', visibility: 'public', type: '?DateTimeInterface', isReadonly: true },
+    { name: 'interval', visibility: 'public', type: '?DateInterval', isReadonly: true },
     { name: 'recurrences', visibility: 'public', type: 'int', isReadonly: true },
     { name: 'include_start_date', visibility: 'public', type: 'bool', isReadonly: true },
     { name: 'include_end_date', visibility: 'public', type: 'bool', isReadonly: true },
