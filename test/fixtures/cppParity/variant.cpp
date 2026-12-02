@@ -71,4 +71,6 @@ int main() {
   std::cout << taken << " [" << std::get<std::string>(moved) << "]\n";
   std::variant_alternative_t<0, const std::variant<int, double>> constant = 3;
   std::cout << constant << "\n";
+  std::variant<int, std::string> byType(std::in_place_type<std::string>);
+  std::cout << byType.index() << " [" << std::get<std::string>(byType) << "]\n";
 }

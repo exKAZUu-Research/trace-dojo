@@ -753,15 +753,11 @@ export abstract class StatementCompiler extends ExpressionCompiler {
 
   private parameterStartsWithValue(parameter: Syntax): boolean {
     const type = fieldOf(parameter, 'type');
-    if (type?.type !== 'type_identifier' && type?.type !== 'qualified_identifier') return false;
-    const entity = type.type === 'qualified_identifier' ? this.lookupQualified(type) : this.findName(type.text);
-    return (
-      entity !== undefined &&
-      entity.kind !== 'class' &&
-      entity.kind !== 'hiddenClass' &&
-      entity.kind !== 'type' &&
-      entity.kind !== 'template'
-    );
+    const named = type?.type === 'template_type' ? fieldOf(type, 'name') : type;
+    if (named?.type !== 'type_identifier' && named?.type !== 'qualified_identifier') return false;
+    const entity = named.type === 'qualified_identifier' ? this.lookupQualified(named) : this.findName(named.text);
+    if (entity?.kind === 'template') return entity.template.program?.kind === 'variable';
+    return entity !== undefined && entity.kind !== 'class' && entity.kind !== 'hiddenClass' && entity.kind !== 'type';
   }
 
   private isClassLike(type: Type): boolean {
