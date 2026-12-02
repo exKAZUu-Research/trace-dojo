@@ -63,6 +63,7 @@ import {
   anyType,
   approximatedReadType,
   commonSupertype,
+  isSameType,
   isSubtype,
   lambdaResultHint,
   memberSubstitutionOf,
@@ -1183,8 +1184,15 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const { cls } = receiver;
     let supertypes = cls.supertypes.length > 0 ? cls.supertypes : [anyType()];
     if (qualifier?.type) {
-      const named = resolved(this.resolveType(scope, qualifier.type, true));
-      const direct = named.kind === 'class' ? supertypes.find((supertype) => supertype.cls === named.cls) : undefined;
+      const explicitArguments =
+        qualifier.type.kind === 'named' && qualifier.type.parts.some(({ args }) => args.length > 0);
+      const named = resolved(this.resolveType(scope, qualifier.type, !explicitArguments));
+      const direct =
+        named.kind === 'class'
+          ? supertypes.find(
+              (supertype) => supertype.cls === named.cls && (!explicitArguments || isSameType(supertype, named))
+            )
+          : undefined;
       if (!direct) this.error(row, `${typeToString(named)} は ${cls.name} の直接の親ではありません。`);
       supertypes = [direct];
     }

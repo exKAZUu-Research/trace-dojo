@@ -2,6 +2,21 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('checks explicitly written Kotlin super qualifier arguments against the direct parent', () => {
+  const source = `open class A<T> { open fun f() = "ok" }
+class B : A<String>() { override fun f() = super<QUALIFIER>.f() }
+fun main() { println(B().f()) }`;
+  for (const qualifier of ['A', 'A<String>']) {
+    expect(executeProgram('kotlin', source.replace('QUALIFIER', qualifier))).toMatchObject({
+      kind: 'executed',
+      stdout: 'ok\n',
+    });
+  }
+  for (const qualifier of ['A<Int>', 'A<*>']) {
+    expect(executeProgram('kotlin', source.replace('QUALIFIER', qualifier))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('retains explicit and implicit call labels for parenthesized Kotlin lambda arguments', () => {
   const source = `fun main() {
     run(({ println("start"); return@run }))
