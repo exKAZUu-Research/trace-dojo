@@ -323,6 +323,7 @@ function declareClassTemplate(
     // `template <> struct std::hash<Point>` specializes a template of a namespace by its qualified name.
     const template = withPlainName(written, qualifiedName, fieldOf(qualifiedName, 'name') as Syntax);
     const info = compiler.classTemplateNamed(template);
+    rejectUnspecializing(compiler, info, parameters, qualifiedName, constraint);
     if (!body) return;
     info.specializations.push({
       parameters,
@@ -344,6 +345,7 @@ function declareClassTemplate(
   if (nameNode.type === 'template_type') {
     // `template <class T> class Box<T*>` or `template <> class Box<int>` specializes a declared template.
     const info = compiler.classTemplateNamed(fieldOf(nameNode, 'name') as Syntax);
+    rejectUnspecializing(compiler, info, parameters, nameNode, constraint);
     if (!body) return;
     info.specializations.push({
       parameters,
@@ -368,6 +370,31 @@ function declareClassTemplate(
     constraints: constraint ? [constraint] : [],
   };
   compiler.declareHere(name, compiler.templateEntity(info), node.row);
+}
+
+/**
+ * Rejects a partial specialization whose arguments are its own parameters in order, which specializes nothing
+ * (C++20 [temp.spec.partial.general]) unless constraints make it more specialized.
+ */
+function rejectUnspecializing(
+  compiler: Compiler,
+  primary: ClassTemplateInfo,
+  parameters: readonly TemplateParameter[],
+  written: Syntax,
+  constraint: Syntax | undefined
+): void {
+  if (constraint || parameters.length === 0 || parameters.length !== primary.parameters.length) return;
+  const args = fieldOf(written, 'arguments')?.children ?? [];
+  const asWritten = args.map((arg) => arg.text.replaceAll(/\s+/g, ''));
+  const own = parameters.map((parameter) => `${parameter.name}${parameter.isPack ? '...' : ''}`);
+  const asPrimary = parameters.every(
+    (parameter, index) =>
+      !parameter.constraint &&
+      parameter.kind === primary.parameters[index].kind &&
+      parameter.isPack === primary.parameters[index].isPack
+  );
+  if (!asPrimary || asWritten.join(',') !== own.join(',')) return;
+  compiler.error(written.row, `部分特殊化 ${written.text} は、どのテンプレート引数も特殊化していません。`);
 }
 
 export function declareFunctionTemplate(
