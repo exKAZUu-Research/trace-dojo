@@ -384,14 +384,14 @@ test.each([
   ],
   ['template <class... Ts> struct M : H<Ts>... {};', 'M<int> m;', '親クラスのパック展開 H<Ts>...'],
   ['template <class... Ts> struct M : Ts... { using H<Ts>::f...; };', 'M<H<int>> m;', 'using 宣言のパック展開'],
-])('rejects a class-context pack expansion other than Ts...: %s', (declaration, use) => {
+])('rejects a class-context pack expansion other than Ts...: %s', (declaration, use, expected) => {
   const program = `template <class T> struct H { int f() { return 1; } };
 struct A {};
 ${declaration}
 int main() { ${use} }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+    diagnostics: [{ message: expect.stringContaining(expected) }],
   });
 });
 
