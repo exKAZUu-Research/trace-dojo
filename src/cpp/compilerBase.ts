@@ -4,6 +4,7 @@ import type { Expr } from './expr';
 import { isSdkMemberDeclared } from './library/libcGlobals';
 import type { Library, LibraryTemplate } from './library/registry';
 import { expandPacks, PACK_ELEMENT, withPackElement } from './packs';
+import { argumentTemplate, templateArgument, templateValue } from './programTemplates';
 import type { Eval } from './runtime';
 import { type Entity, FunctionContext, type NamespaceInfo, Scope } from './scopes';
 import { fieldOf, fieldsOf, hasToken, type Syntax } from './syntax';
@@ -247,6 +248,12 @@ export abstract class CompilerBase {
 
   /** The class template a type's name names without template arguments, or undefined when it names none. */
   protected namedClassTemplate(node: Syntax): LibraryTemplate | undefined {
+    const template = this.namedTemplate(node);
+    return !template?.program || template.program.kind === 'class' ? template : undefined;
+  }
+
+  /** The template a name (`Box`, `std::vector`) names without template arguments, or undefined when it names none. */
+  private namedTemplate(node: Syntax): LibraryTemplate | undefined {
     if (node.type !== 'type_identifier' && node.type !== 'identifier' && node.type !== 'qualified_identifier')
       return undefined;
     const inner = node.type === 'qualified_identifier' ? fieldOf(node, 'name')?.type : undefined;
@@ -257,9 +264,7 @@ export abstract class CompilerBase {
     } catch {
       return undefined;
     }
-    if (entity?.kind !== 'template') return undefined;
-    const program = entity.template.program;
-    return !program || program.kind === 'class' ? entity.template : undefined;
+    return entity?.kind === 'template' ? entity.template : undefined;
   }
 
   protected abstract deduceClassTemplate(template: LibraryTemplate, args: Expr[], row: number, isList: boolean): Type;
@@ -808,7 +813,7 @@ export abstract class CompilerBase {
     if (!template.takesArrayBound && template.program) return template.instantiate(this.templateArguments(list), row);
     if (!template.takesArrayBound) {
       const args = this.templateArguments(list);
-      if (args.some((arg) => arg.kind === 'int' && arg.templateValue !== undefined))
+      if (args.some((arg) => templateValue(arg) !== undefined || argumentTemplate(arg)))
         return this.error(row, `std::${template.name} のテンプレート引数には型を書いてください。`);
       return this.library.trackDefinition(template.name, template.instantiate(args, row));
     }
@@ -880,9 +885,21 @@ export abstract class CompilerBase {
         )
           return this.valueArgument(named);
       }
-      return this.typeDescriptor(argument);
+      return this.templateNameArgument(argument) ?? this.typeDescriptor(argument);
     }
     return this.expressionAsType(argument) ?? this.valueArgument(argument);
+  }
+
+  /** The template a template argument names (`Wrap<std::vector>`), or undefined when it names none. */
+  templateNameArgument(node: Syntax): Type | undefined {
+    const name = node.type === 'type_descriptor' && !fieldOf(node, 'declarator') ? fieldOf(node, 'type') : node;
+    const template = name && this.namedTemplate(name);
+    if (!template) return undefined;
+    if (template.takesArrayBound) return this.unsupported(node.row, `テンプレート引数としての std::${template.name}`);
+    const kind = template.program?.kind;
+    if (kind === 'variable' || kind === 'concept')
+      return this.error(node.row, `${node.text} はクラステンプレートではありません。`);
+    return templateArgument(template);
   }
 
   /** A non-type template argument: the value of a constant expression, with its type. */

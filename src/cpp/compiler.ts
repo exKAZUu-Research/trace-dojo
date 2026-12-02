@@ -54,6 +54,7 @@ import { memberOperators } from './operatorOverloads';
 import { expandPacks, packElements, withPackElement } from './packs';
 import { parseLibrarySource } from './parse';
 import {
+  argumentKind,
   argumentsKey,
   argumentsText,
   type ClassSpecialization,
@@ -63,6 +64,7 @@ import {
   positionalText,
   type ProgramTemplate,
   type TemplateArgument,
+  templateArgument,
   TemplateBindings,
   type TemplateParameter,
   templateValue,
@@ -157,6 +159,12 @@ export interface CompiledProgram {
 
 /** How deeply instantiations may nest, short of the host's stack, as compilers limit recursive templates. */
 const MAX_INSTANTIATION_DEPTH = 256;
+
+const PARAMETER_KIND_NAMES: Record<TemplateParameter['kind'], string> = {
+  type: '型',
+  value: '値',
+  template: 'クラステンプレート',
+};
 
 /** Compiles a translation unit of C++20 that uses the interpreter's subset of the language and its library. */
 export class Compiler extends CoroutineCompiler {
@@ -2821,6 +2829,12 @@ export class Compiler extends CoroutineCompiler {
     return cls.templateOrigin === template ? cls.templateArgs : undefined;
   }
 
+  /** The template a class is an instance of, as a template argument, or undefined when it is no instance. */
+  classTemplateArgument(cls: ClassInfo): Type | undefined {
+    const entity = cls.templateEntity ?? (cls.library && this.library.std(cls.library.kind));
+    return entity?.kind === 'template' ? templateArgument(entity.template) : undefined;
+  }
+
   /** Runs `run` where a template instance's declarations are compiled: its namespace, its class, and its bindings. */
   inTemplate<T>(template: ProgramTemplate, bindings: TemplateBindings | undefined, run: () => T): T {
     const saved = {
@@ -2993,6 +3007,10 @@ export class Compiler extends CoroutineCompiler {
   defaultTemplateArgument(info: ProgramTemplate, bindings: TemplateBindings, parameter: TemplateParameter): Type {
     const node = parameter.defaultValue as Syntax;
     return this.inTemplate(info, bindings, () => {
+      if (parameter.kind === 'template') {
+        const argument = this.templateNameArgument(node);
+        return argument ?? this.error(node.row, `${node.text} はクラステンプレートではありません。`);
+      }
       if (parameter.kind === 'type')
         return this.typeDescriptor(
           node.type === 'type_descriptor'
@@ -3063,11 +3081,15 @@ export class Compiler extends CoroutineCompiler {
       if (!argument && parameter.defaultValue) argument = this.defaultTemplateArgument(info, bindings, parameter);
       if (!argument) return this.error(row, `${info.name} のテンプレート引数が足りません。`);
       const value = templateValue(argument);
-      if ((parameter.kind === 'value') !== (value !== undefined))
+      if (argumentKind(argument) !== parameter.kind) {
+        // A class template's name in its own scope names the class, which a template parameter takes as the template.
+        if (parameter.kind === 'template' && argument.kind === 'class' && argument.cls.templateEntity)
+          return this.unsupported(row, `クラステンプレートの中での自分の名前 ${argument.cls.name} のテンプレート引数`);
         return this.error(
           row,
-          `${info.name} の ${index + 1} 番目のテンプレート引数には、${parameter.kind === 'value' ? '値' : '型'}を書いてください。`
+          `${info.name} の ${index + 1} 番目のテンプレート引数には、${PARAMETER_KIND_NAMES[parameter.kind]}を書いてください。`
         );
+      }
       if (parameter.kind === 'value')
         argument = this.valueTemplateArgument(info, bindings, parameter, value as number | bigint, argument);
       bindings.bind(parameter, argument);

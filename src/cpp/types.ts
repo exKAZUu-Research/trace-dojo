@@ -1,6 +1,7 @@
 import { type FloatName, INT_PROPERTIES, type IntName } from '../c/types';
 import type { ConstantLocation, Expr, LibraryConstant } from './expr';
 import type { ClassOperations, LibraryClass } from './library/libraryClass';
+import type { LibraryTemplate } from './library/registry';
 import type { CompiledFunction, Eval, Frame } from './runtime';
 import type { Entity, NamespaceInfo, Scope } from './scopes';
 import type { Syntax } from './syntax';
@@ -14,7 +15,8 @@ interface Qualified {
 
 /** A C++ type; a reference type appears only where a variable, parameter, or function result is declared. */
 export type Type =
-  | ({ kind: 'void' } & Qualified)
+  /** Void, or a template template argument (`Wrap<std::vector>`) carrying the template it names. */
+  | ({ kind: 'void'; template?: LibraryTemplate } & Qualified)
   /** An integer type, or an enumeration whose values have the type `name` underlies. */
   | ({
       kind: 'int';
@@ -720,6 +722,9 @@ function baseName(type: Type): string {
     case 'class': {
       return classDisplayName(type.cls);
     }
+    case 'void': {
+      return type.template ? templateDisplayName(type.template) : 'void';
+    }
     default: {
       return 'void';
     }
@@ -731,6 +736,13 @@ export function classDisplayName(cls: ClassInfo): string {
   const args = cls.templateArgs ? `<${cls.templateArgs.map(templateArgumentName).join(', ')}>` : '';
   if (cls.outer) return `${classDisplayName(cls.outer)}::${cls.name}${args}`;
   return cls.namespace ? `${cls.namespace.qualifiedName}::${cls.name}${args}` : `${cls.name}${args}`;
+}
+
+function templateDisplayName(template: LibraryTemplate): string {
+  const { program } = template;
+  if (!program) return `std::${template.name}`;
+  if (program.owner) return `${classDisplayName(program.owner)}::${program.name}`;
+  return program.namespace ? `${program.namespace.qualifiedName}::${program.name}` : program.name;
 }
 
 function templateArgumentName(type: Type): string {

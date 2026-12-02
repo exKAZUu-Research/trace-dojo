@@ -3,6 +3,7 @@ import type { DeductionGuide } from './classTemplateDeduction';
 import type { Compiler } from './compiler';
 import { UnsupportedFeatureError } from './errors';
 import { constantExpr, type Expr } from './expr';
+import type { LibraryTemplate } from './library/registry';
 import { typeKey } from './library/templates';
 import { type Entity, type NamespaceInfo, Scope } from './scopes';
 import { fieldOf, hasToken, type Syntax } from './syntax';
@@ -33,14 +34,30 @@ export interface TemplateParameter {
 }
 
 /**
- * A template argument, as `Compiler.templateArguments` gives it: a type, or a value that the template argument list
- * names (`Array<int, 3>`), carried by an integer type with its value.
+ * A template argument, as `Compiler.templateArguments` gives it: a type, a value that the template argument list
+ * names (`Array<int, 3>`), carried by an integer type with its value, or a template (`Wrap<std::vector>`), carried by
+ * a void type with the template.
  */
 export type TemplateArgument = Type;
 
 /** The value a template argument carries, when it is a constant rather than a type. */
 export function templateValue(argument: TemplateArgument): number | bigint | undefined {
   return argument.kind === 'int' ? argument.templateValue : undefined;
+}
+
+/** The template a template argument names, when it is a template rather than a type or a value. */
+export function argumentTemplate(argument: TemplateArgument): LibraryTemplate | undefined {
+  return argument.kind === 'void' ? argument.template : undefined;
+}
+
+/** The kind of template parameter a template argument is for. */
+export function argumentKind(argument: TemplateArgument): TemplateParameter['kind'] {
+  if (argumentTemplate(argument)) return 'template';
+  return templateValue(argument) === undefined ? 'type' : 'value';
+}
+
+export function templateArgument(template: LibraryTemplate): TemplateArgument {
+  return { kind: 'void', template };
 }
 
 export function valueArgument(type: IntType, value: number | bigint): TemplateArgument {
@@ -151,6 +168,8 @@ export class TemplateBindings {
 }
 
 function argumentEntity(argument: TemplateArgument): Entity {
+  const template = argumentTemplate(argument);
+  if (template) return { kind: 'template', template };
   const value = templateValue(argument);
   if (value === undefined) return { kind: 'type', type: argument };
   const { templateValue: _, ...plain } = unqualified(argument as IntType);
@@ -164,7 +183,14 @@ type Pattern =
   | { kind: 'pointer'; to: Pattern; isConst: boolean }
   | { kind: 'reference'; to: Pattern; isRvalue: boolean }
   | { kind: 'array'; of: Pattern; size: string | number | undefined }
-  | { kind: 'instance'; name: Syntax; args: (Pattern | { kind: 'valueName'; name: string })[]; isConst: boolean }
+  | {
+      kind: 'instance';
+      name: Syntax;
+      args: (Pattern | { kind: 'valueName'; name: string })[];
+      isConst: boolean;
+      /** Whether the name is a template parameter's (`C<T>`), which the argument's class template deduces. */
+      isParameter: boolean;
+    }
   | { kind: 'function'; ret: Pattern; params: Pattern[] }
   | { kind: 'nondeduced' };
 
@@ -224,7 +250,9 @@ export class Deduction {
       return { kind: 'parameter', name: node.text, isConst };
     if (!this.mentionsParameter(node)) return { kind: 'fixed', node, declarator: undefined, isConst };
     const templateType = node.type === 'qualified_identifier' ? fieldOf(node, 'name') : node;
-    if (templateType?.type === 'template_type' && !this.mentionsParameter(fieldOf(templateType, 'name') as Syntax)) {
+    const templateName = templateType?.type === 'template_type' ? (fieldOf(templateType, 'name') as Syntax) : undefined;
+    const isParameter = templateName !== undefined && this.parameterNamed(templateName.text)?.kind === 'template';
+    if (templateType?.type === 'template_type' && (isParameter || !this.mentionsParameter(templateName as Syntax))) {
       const name =
         node.type === 'qualified_identifier'
           ? {
@@ -249,7 +277,7 @@ export class Deduction {
           return { kind: 'valueName', name: argument.text };
         return { kind: 'nondeduced' };
       });
-      return { kind: 'instance', name, args, isConst };
+      return { kind: 'instance', name, args, isConst, isParameter };
     }
     return { kind: 'nondeduced' };
   }
@@ -416,40 +444,53 @@ export class Deduction {
   }
 
   private matchInstance(pattern: Extract<Pattern, { kind: 'instance' }>, type: Type): boolean {
-    const template = this.compiler.templateOfName(pattern.name);
-    if (template instanceof Object && (template as ClassTemplateInfo).kind === 'alias')
-      return this.matchAlias(pattern, template as ClassTemplateInfo, type);
+    const parameter = pattern.isParameter ? pattern.name.text : undefined;
+    const named = parameter === undefined ? this.compiler.templateOfName(pattern.name) : this.boundTemplate(parameter);
+    if (named instanceof Object && (named as ClassTemplateInfo).kind === 'alias')
+      return this.matchAlias(pattern, named as ClassTemplateInfo, type);
     if (type.kind !== 'class') return false;
     // A derived class's base that is an instance of the template matches too.
     for (let cls: ClassInfo | undefined = type.cls; cls; cls = cls.base) {
+      const deduced =
+        named === undefined && parameter !== undefined ? this.compiler.classTemplateArgument(cls) : undefined;
+      const template = deduced ? templateIdentity(deduced) : named;
       const args = this.compiler.instanceArguments(cls, template);
       if (!args) continue;
-      const packName = this.trailingPack(pattern.args);
-      const fixed = packName === undefined ? pattern.args : pattern.args.slice(0, -1);
-      if (args.length < fixed.length) {
-        // The library's containers keep no defaulted arguments, such as `std::set`'s comparator, to deduce from.
-        if (typeof template === 'string')
-          return this.compiler.unsupported(pattern.name.row, `${pattern.name.text} の既定のテンプレート引数の推論`);
-        return false;
-      }
-      // A pattern may leave out defaulted arguments (`std::unique_ptr<T>` for `unique_ptr<int, default_delete<int>>`),
-      // which the instance's parameter types then check in overload resolution.
-      const omitsDefaults =
-        typeof template === 'string' ||
-        (template as ProgramTemplate).parameters
-          .slice(fixed.length)
-          .every((parameter) => parameter.defaultValue !== undefined || parameter.isPack);
-      if (packName === undefined && args.length > fixed.length && !omitsDefaults) return false;
-      for (const [index, argPattern] of fixed.entries()) {
-        const argument = args[index];
-        if (argPattern.kind === 'valueName') {
-          const value = templateValue(argument);
-          if (value === undefined || !this.bindValue(argPattern.name, value)) return false;
-        } else if (!this.match(argPattern, argument)) return false;
-      }
-      return packName === undefined || this.bindPack(packName, args.slice(fixed.length));
+      if (deduced && !this.bind(parameter as string, deduced)) return false;
+      return this.matchInstanceArguments(pattern, template, args);
     }
     return false;
+  }
+
+  /** Matches the arguments of an instance of `template` against the ones a pattern writes. */
+  private matchInstanceArguments(
+    pattern: Extract<Pattern, { kind: 'instance' }>,
+    template: object | string | undefined,
+    args: readonly Type[]
+  ): boolean {
+    const packName = this.trailingPack(pattern.args);
+    const fixed = packName === undefined ? pattern.args : pattern.args.slice(0, -1);
+    // The library's containers keep no defaulted arguments, such as `std::set`'s comparator, to deduce from, which
+    // a pack (`C<T...>`) would deduce too.
+    if (typeof template === 'string' && (args.length < fixed.length || packName !== undefined))
+      return this.compiler.unsupported(pattern.name.row, `std::${template} の既定のテンプレート引数の推論`);
+    if (args.length < fixed.length) return false;
+    // A pattern may leave out defaulted arguments (`std::unique_ptr<T>` for `unique_ptr<int, default_delete<int>>`),
+    // which the instance's parameter types then check in overload resolution.
+    const omitsDefaults =
+      typeof template === 'string' ||
+      (template as ProgramTemplate).parameters
+        .slice(fixed.length)
+        .every((parameter) => parameter.defaultValue !== undefined || parameter.isPack);
+    if (packName === undefined && args.length > fixed.length && !omitsDefaults) return false;
+    for (const [index, argPattern] of fixed.entries()) {
+      const argument = args[index];
+      if (argPattern.kind === 'valueName') {
+        const value = templateValue(argument);
+        if (value === undefined || !this.bindValue(argPattern.name, value)) return false;
+      } else if (!this.match(argPattern, argument)) return false;
+    }
+    return packName === undefined || this.bindPack(packName, args.slice(fixed.length));
   }
 
   /**
@@ -478,6 +519,12 @@ export class Deduction {
       }
     }
     return true;
+  }
+
+  /** The template a template parameter is bound to, as `Compiler.templateOfName` gives it, if it is bound. */
+  private boundTemplate(name: string): object | string | undefined {
+    const bound = this.types.get(name);
+    return bound && templateIdentity(bound);
   }
 
   /** Matches patterns against types one by one, where a trailing pack (`Args...`) takes the types left over. */
@@ -530,6 +577,12 @@ export class Deduction {
     this.values.set(name, value);
     return true;
   }
+}
+
+/** A template argument's template as `Compiler.templateOfName` gives it: the program's template or a library name. */
+function templateIdentity(argument: TemplateArgument): object | string | undefined {
+  const template = argumentTemplate(argument);
+  return template && (template.program ?? template.name);
 }
 
 function innerDeclarator(declarator: Syntax): Syntax | undefined {
