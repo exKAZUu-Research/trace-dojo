@@ -31,7 +31,7 @@ import {
   Scope,
   typeMismatchMessage,
 } from './compilerBase';
-import { DEFAULT_IMPORTS, type MemberRef } from './compilerCore';
+import { type ClassBinding, DEFAULT_IMPORTS, type MemberRef } from './compilerCore';
 import { getPropertyValue, propertyRepr, receiverRepr } from './dispatch';
 import {
   extensionPropertySpecificity,
@@ -587,18 +587,18 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const imported = this.importedEnumEntry(name, row);
     if (imported) {
       this.checkNestedAccessible(scope, imported.owner, row);
-      return this.readEnumEntry(imported.owner, imported.entry);
+      return this.readEnumEntry(imported.owner, imported.entry, imported.contract);
     }
-    const cls = this.findClass(scope, name);
-    if (cls) this.checkNestedAccessible(scope, cls, row);
-    const alias = cls && this.findTypeAlias(scope, name);
-    const value = cls && this.classAsValue(cls, row, this.commonContractOf(alias ?? cls));
+    const binding = this.findClassBinding(scope, name);
+    if (binding) this.checkNestedAccessible(scope, binding.cls, row);
+    const alias = binding && this.findTypeAlias(scope, name);
+    const value = binding && this.classAsValue(binding.cls, row, binding.contract);
     if (value) {
       if (alias) this.checkTypeAliasUse(alias, row);
       return value;
     }
     this.rejectHeaderMember(name, row);
-    if (cls) this.error(row, `${name} はクラスなので、値としては使えません。`);
+    if (binding) this.error(row, `${name} はクラスなので、値としては使えません。`);
     this.rejectUnavailableLibraryReference(name, row);
     return this.error(row, `${name} が見つかりません。`);
   }
@@ -1031,12 +1031,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
     }
     if (this.findStaticMember(scope, name, row)) return undefined;
     if (this.topLevelProperties(name).length > 0) return undefined;
-    const cls = this.findClass(scope, name);
-    if (cls) {
-      this.checkNestedAccessible(scope, cls, row);
+    const binding = this.findClassBinding(scope, name);
+    if (binding) {
+      this.checkNestedAccessible(scope, binding.cls, row);
       const alias = this.findTypeAlias(scope, name);
       if (alias) this.checkTypeAliasUse(alias, row);
-      return { kind: 'class', cls, contract: this.commonContractOf(alias ?? cls) };
+      return { kind: 'class', ...binding };
     }
     const packageScope = this.packages.get(name);
     if (packageScope || name === 'java' || name === 'javax')
@@ -1319,7 +1319,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
       ...this.companionLevels(scope, name, row),
     ];
     const packageLevels = this.topLevelCallLevels(scope, name, row);
-    const cls = this.findClass(scope, name);
+    const binding = this.findClassBinding(scope, name);
+    const cls = binding?.cls;
     const alias = this.findTypeAlias(scope, name);
     const outer = cls?.isInner ? this.outerInstance(scope, context, cls) : undefined;
     const localLevels = this.localFunctionLevels(scope, name).flatMap((functions) => {
@@ -1327,14 +1328,20 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return candidates.length > 0 ? [{ candidates, receiver: undefined }] : [];
     });
     const topLevels =
-      this.withConstructors(scope, name, cls, alias, outer, receiverLevels.length + packageLevels.length === 0, row) ??
-      packageLevels;
-    const contract = cls && this.commonContractOf(alias ?? cls);
+      this.withConstructors(
+        scope,
+        name,
+        binding,
+        alias,
+        outer,
+        receiverLevels.length + packageLevels.length === 0,
+        row
+      ) ?? packageLevels;
     const levels = [
       ...localLevels,
       ...receiverLevels,
       ...topLevels,
-      ...this.singletonInvokeLevels(scope, cls, row, contract),
+      ...this.singletonInvokeLevels(scope, cls, row, binding?.contract),
     ];
     if (levels.length === 0) {
       if (local) throw local;
@@ -1456,18 +1463,19 @@ export abstract class ExpressionCompiler extends CallCompiler {
   private withConstructors(
     scope: Scope,
     name: string,
-    cls: ClassSymbol | undefined,
+    binding: ClassBinding | undefined,
     alias: TypeAliasSymbol | undefined,
     outer: Compiled | undefined,
     hasNoOtherLevel: boolean,
     row: number
   ): CallLevel[] | undefined {
-    if (!cls) return undefined;
+    if (!binding) return undefined;
+    const { cls, contract } = binding;
     const constructors = outer
-      ? this.innerConstructors(cls, outer, row).map((candidate) => ({ ...candidate, innerReceiver: outer }))
+      ? this.innerConstructors(cls, outer, row, contract).map((candidate) => ({ ...candidate, innerReceiver: outer }))
       : cls.isInner
         ? []
-        : this.callableConstructors(scope, cls, hasNoOtherLevel, row, this.commonContractOf(alias ?? cls));
+        : this.callableConstructors(scope, cls, hasNoOtherLevel, row, contract);
     const candidates = this.aliasConstructors(alias, constructors, row);
     if (candidates.length === 0) return undefined;
     return this.topLevelCallLevels(scope, name, row, {
@@ -2842,10 +2850,8 @@ interface PackageQualifier {
   scope: PackageScope | undefined;
 }
 
-interface ClassQualifier {
+interface ClassQualifier extends ClassBinding {
   kind: 'class';
-  cls: ClassSymbol;
-  contract?: CommonClassContract;
 }
 type Qualifier = ClassQualifier | PackageQualifier;
 

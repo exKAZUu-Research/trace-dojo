@@ -486,6 +486,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     symbol.isLibrary = file.isLibrary;
     this.recordDeclaration(symbol, decl.modifiers, file, outer?.symbol);
     if (!file.isLibrary) this.typeAliasSymbols.push(symbol);
+    this.recordAliasImportTarget(symbol, file, outer?.scope, decl.type);
     return symbol;
   }
 
@@ -542,18 +543,21 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   /** Resolves a file's imports, which name classes, top-level functions and properties, and members of objects. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
-  protected resolveImports(file: KotlinFile, context: FileContext): void {
+  protected resolveImports(file: KotlinFile, context: FileContext, allowsAliasOwners = true): void {
     for (const declaration of file.imports) {
       const { path, row } = declaration;
       if (declaration.isWildcard) {
         const name = path.join('.');
-        const owner = this.packages.has(name) ? undefined : this.findQualifiedClassifier(path);
+        const owner = this.packages.has(name) ? undefined : this.findQualifiedClassifier(path, allowsAliasOwners);
         if (owner) {
           if (owner.cls.isObject) this.error(row, `object ${owner.cls.name} からは、* で import できません。`);
           this.importClassMembers(context, owner.cls, owner.contract);
           continue;
         }
-        if (!this.packages.has(name) && !isKnownLibraryPackage(name)) this.rejectImport(row, name);
+        if (!this.packages.has(name) && !isKnownLibraryPackage(name)) {
+          if (allowsAliasOwners) this.rejectImport(row, name);
+          continue;
+        }
         if (!context.starPackages.includes(name)) context.starPackages.push(name);
         continue;
       }
@@ -566,7 +570,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         continue;
       }
       if (packageScope) this.importFromPackage(context, packageScope, name, declaration);
-      else this.importFromClass(context, name, declaration);
+      else this.importFromClass(context, name, declaration, allowsAliasOwners);
     }
   }
 
@@ -576,13 +580,16 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     contract: CommonClassContract | undefined
   ): void {
     for (const [name, symbol] of [...owner.nested, ...owner.typeAliases]) {
-      if (contract && !contract.nested.has(name)) continue;
+      const projected = contract?.nested.get(name);
+      if (contract && !projected) continue;
       let candidates = context.starClassifiers.get(name);
-      if (!candidates) context.starClassifiers.set(name, (candidates = new Set()));
-      candidates.add(symbol);
+      if (!candidates) context.starClassifiers.set(name, (candidates = []));
+      if (!candidates.some((candidate) => candidate.symbol === symbol && candidate.contract === projected))
+        candidates.push({ symbol, contract: projected });
     }
     for (const { name } of owner.enumEntries) {
-      if (!contract || contract.enumEntries.has(name)) this.importEnumEntry(context, name, owner, name, 'wildcard');
+      if (!contract || contract.enumEntries.has(name))
+        this.importEnumEntry(context, name, { owner, entry: name, contract }, 'wildcard');
     }
   }
 
@@ -613,21 +620,21 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   /** Imports a nested class or the members of an object, or a class by its qualified name. */
-  private importFromClass(context: FileContext, name: string, source: Import): void {
+  private importFromClass(context: FileContext, name: string, source: Import, allowsAliasOwners: boolean): void {
     const { path, row } = source;
-    const resolved = this.findQualifiedClassifier(path.slice(0, -1));
+    const resolved = this.findQualifiedClassifier(path.slice(0, -1), allowsAliasOwners);
     const original = path.at(-1) as string;
     if (!resolved) {
-      const cls = this.findQualifiedClass(path);
-      if (!cls) this.rejectImport(row, path.join('.'));
-      this.importClassifier(context, name, cls, source);
+      const target = this.findQualifiedClassifier(path, allowsAliasOwners);
+      if (target) this.importClassifier(context, name, target.cls, source, target.contract);
+      else if (allowsAliasOwners) this.rejectImport(row, path.join('.'));
       return;
     }
     const { cls: owner, contract } = resolved;
     if (!contract || contract.nested.has(original)) {
       const nested = owner.nested.get(original) ?? owner.typeAliases.get(original);
       if (nested && (!(nested instanceof TypeAliasSymbol) || this.canNameTypeAlias(undefined, nested))) {
-        this.importClassifier(context, name, nested, source);
+        this.importClassifier(context, name, nested, source, contract?.nested.get(original));
         return;
       }
     }
@@ -636,7 +643,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       (!contract || contract.enumEntries.has(original)) &&
       owner.enumEntries.some((entry) => entry.name === original)
     ) {
-      this.importEnumEntry(context, name, owner, original, 'explicit');
+      this.importEnumEntry(context, name, { owner, entry: original, contract }, 'explicit');
       return;
     }
     if (!owner.isLibrary && !this.membersDeclared) return;
@@ -645,23 +652,32 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.importObjectMembers(context, name, members);
   }
 
-  private importClassifier(context: FileContext, name: string, symbol: Classifier | string, source: Import): void {
+  private importClassifier(
+    context: FileContext,
+    name: string,
+    symbol: Classifier | string,
+    source: Import,
+    contract?: CommonClassContract
+  ): void {
     const previous = context.importedClassifiers.get(name);
     if (previous && previous.source !== source) this.error(source.row, `import 名 ${name} が重複しています。`);
-    context.importedClassifiers.set(name, { symbol, source });
+    context.importedClassifiers.set(name, { symbol, source, contract });
   }
 
   private importEnumEntry(
     context: FileContext,
     name: string,
-    owner: ClassSymbol,
-    entry: string,
+    binding: { owner: ClassSymbol; entry: string; contract?: CommonClassContract },
     level: 'explicit' | 'wildcard'
   ): void {
     let candidates = context.importedEnumEntries.get(name);
     if (!candidates) context.importedEnumEntries.set(name, (candidates = { explicit: [], wildcard: [] }));
-    if (!candidates[level].some((each) => each.owner === owner && each.entry === entry))
-      candidates[level].push({ owner, entry });
+    if (
+      !candidates[level].some(
+        (each) => each.owner === binding.owner && each.entry === binding.entry && each.contract === binding.contract
+      )
+    )
+      candidates[level].push(binding);
   }
 
   /** Imports members of an object, such as `Delegates.observable`, as if they were top-level. */

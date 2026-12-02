@@ -1391,6 +1391,34 @@ expect class Outer {
   expect(run('import sample.Outer.*', 'Hidden().value()')).toMatchObject({ kind: 'compileError' });
 });
 
+test('preserves expected enum and nested classifier imports backed by Kotlin actual aliases', () => {
+  const jvm = `package sample
+enum class Host { Visible, Hidden }
+actual typealias Token = Host
+class Implementation<T> {
+    class Nested { fun shared() = "nested"; fun platformOnly() = "jvm" }
+}
+actual typealias Outer<T> = Implementation<T>
+fun main() { println(readCommon()) }`;
+  const contract = `expect enum class Token { Visible }
+expect class Outer<T> { class Nested() { fun shared(): String } }`;
+  const run = (imports: string, body: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', jvm, {
+      kotlinSources: { common: [`package sample\n${imports}\n${contract}\nfun readCommon() = ${body}`] },
+    });
+  for (const imports of [
+    'import sample.Token.Visible\nimport sample.Outer.Nested',
+    'import sample.Token.*\nimport sample.Outer.*',
+  ]) {
+    expect(run(imports, 'Visible.name + Visible.compareTo(Token.Visible) + Nested().shared()')).toMatchObject({
+      kind: 'executed',
+      stdout: 'Visible0nested\n',
+    });
+    expect(run(imports, 'Nested().platformOnly()')).toMatchObject({ kind: 'compileError' });
+  }
+  expect(run('import sample.Token.Hidden', '"unused"')).toMatchObject({ kind: 'compileError' });
+});
+
 test('validates qualified Kotlin annotation constructors inside annotation values', () => {
   const source = `package sample
 class Holder { annotation class Nested(val value: String) }
