@@ -809,16 +809,23 @@ export abstract class CompilerCore {
 
   /** The class a fully qualified name such as `kotlin.collections.List` stands for. */
   protected findQualifiedClass(path: string[]): ClassSymbol | undefined {
+    return this.findQualifiedClassifier(path)?.cls;
+  }
+
+  protected findQualifiedClassifier(path: string[]): { cls: ClassSymbol; contract?: CommonClassContract } | undefined {
     // A split of 0 looks the path up in the default package, as `Config.Companion` names a class there.
     for (let split = path.length - 1; split >= 0; split--) {
       const scope = this.packages.get(path.slice(0, split).join('.'));
       let cls = scope?.classes.get(path[split]);
       if (!cls || !this.isDeclarationInFileScope(cls) || !this.isDeclarationInSourceSet(cls)) continue;
+      let contract = this.commonContractOf(cls);
       for (const name of path.slice(split + 1)) {
+        if (contract && !contract.nested.has(name)) return undefined;
+        contract = contract?.nested.get(name);
         cls = cls.nested.get(name);
         if (!cls || !this.isDeclarationInFileScope(cls)) return undefined;
       }
-      return cls;
+      return { cls, contract };
     }
     return undefined;
   }

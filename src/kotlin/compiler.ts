@@ -165,6 +165,7 @@ export class Compiler extends SuspendCompiler {
     }
     const classOrder = this.declareHeaders(prepared);
     this.checkAtomicRows();
+    this.validateMultiplatformDeclarations(prepared, true);
     for (const { file, context } of prepared) {
       this.file = context;
       this.resolveImports(file, context);
@@ -176,7 +177,6 @@ export class Compiler extends SuspendCompiler {
       const fileScope = new Scope(undefined, undefined);
       this.checkAnnotations(fileScope, file.annotations, annotationSite(['FILE'], ['file']));
     }
-    this.validateMultiplatformDeclarations(prepared, true);
     this.linkClasses(classOrder);
     afterHeaders();
     this.compileBodies();

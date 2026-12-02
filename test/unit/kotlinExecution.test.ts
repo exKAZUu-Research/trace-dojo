@@ -1357,6 +1357,40 @@ fun jvmOnly() = "jvm"`;
   }
 });
 
+test('restricts class imports in common Kotlin sources to the expected declarations', () => {
+  const jvm = `package sample
+actual object Library {
+    actual fun shared() = "shared"
+    fun platformOnly() = "jvm"
+}
+actual enum class Token { Visible, Hidden }
+actual class Outer {
+    actual class Shared actual constructor() { actual fun value() = "nested" }
+    class Hidden { fun value() = "jvm" }
+}
+fun main() { println(readCommon()) }`;
+  const contract = `expect object Library { fun shared(): String }
+expect enum class Token { Visible }
+expect class Outer {
+    class Shared() { fun value(): String }
+}`;
+  const run = (imports: string, body: string): ReturnType<typeof executeProgram> =>
+    executeProgram('kotlin', jvm, {
+      kotlinSources: { common: [`package sample\n${imports}\n${contract}\nfun readCommon() = ${body}`] },
+    });
+  expect(
+    run(
+      'import sample.Library.shared\nimport sample.Token.Visible\nimport sample.Outer.*',
+      'shared() + Visible + Shared().value()'
+    )
+  ).toMatchObject({ kind: 'executed', stdout: 'sharedVisiblenested\n' });
+  for (const importer of ['Library.platformOnly', 'Token.Hidden', 'Outer.Hidden', 'Outer.Hidden.*']) {
+    expect(run(`import sample.${importer}`, '"unused"')).toMatchObject({ kind: 'compileError' });
+  }
+  expect(run('import sample.Token.*', 'Hidden')).toMatchObject({ kind: 'compileError' });
+  expect(run('import sample.Outer.*', 'Hidden().value()')).toMatchObject({ kind: 'compileError' });
+});
+
 test('initializes additional Kotlin source files on first top-level access', () => {
   const used = `package used
 const val MAGIC = 7

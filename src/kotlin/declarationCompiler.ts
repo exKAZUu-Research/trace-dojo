@@ -539,10 +539,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       const { path, row } = declaration;
       if (declaration.isWildcard) {
         const name = path.join('.');
-        const owner = this.packages.has(name) ? undefined : this.findQualifiedClass(path);
+        const owner = this.packages.has(name) ? undefined : this.findQualifiedClassifier(path);
         if (owner) {
-          if (owner.isObject) this.error(row, `object ${owner.name} からは、* で import できません。`);
-          this.importClassMembers(context, owner);
+          if (owner.cls.isObject) this.error(row, `object ${owner.cls.name} からは、* で import できません。`);
+          this.importClassMembers(context, owner.cls, owner.contract);
           continue;
         }
         if (!this.packages.has(name) && !isKnownLibraryPackage(name)) this.rejectImport(row, name);
@@ -562,15 +562,20 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
   }
 
-  /** `import a.Owner.*`, which imports an object's members, an enum's entries, and the nested classes. */
-  private importClassMembers(context: FileContext, owner: ClassSymbol): void {
+  private importClassMembers(
+    context: FileContext,
+    owner: ClassSymbol,
+    contract: CommonClassContract | undefined
+  ): void {
     for (const [name, symbol] of [...owner.nested, ...owner.typeAliases]) {
+      if (contract && !contract.nested.has(name)) continue;
       let candidates = context.starClassifiers.get(name);
       if (!candidates) context.starClassifiers.set(name, (candidates = new Set()));
       candidates.add(symbol);
     }
-    for (const entry of owner.enumEntries) this.importEnumEntry(context, entry.name, owner, entry.name, 'wildcard');
-    if (owner.isObject) for (const [name, members] of owner.members) this.importObjectMembers(context, name, members);
+    for (const { name } of owner.enumEntries) {
+      if (!contract || contract.enumEntries.has(name)) this.importEnumEntry(context, name, owner, name, 'wildcard');
+    }
   }
 
   /** Imports a class, functions, or properties of a package by their name. */
@@ -602,33 +607,34 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   /** Imports a nested class or the members of an object, or a class by its qualified name. */
   private importFromClass(context: FileContext, name: string, source: Import): void {
     const { path, row } = source;
-    const owner = this.findQualifiedClass(path.slice(0, -1));
+    const resolved = this.findQualifiedClassifier(path.slice(0, -1));
     const original = path.at(-1) as string;
-    const nested = owner?.nested.get(original);
-    if (nested) {
-      this.importClassifier(context, name, nested, source);
+    if (!resolved) {
+      const cls = this.findQualifiedClass(path);
+      if (!cls) this.rejectImport(row, path.join('.'));
+      this.importClassifier(context, name, cls, source);
       return;
     }
-    const nestedAlias = owner?.typeAliases.get(original);
-    if (nestedAlias && this.canNameTypeAlias(undefined, nestedAlias)) {
-      this.importClassifier(context, name, nestedAlias, source);
-      return;
+    const { cls: owner, contract } = resolved;
+    if (!contract || contract.nested.has(original)) {
+      const nested = owner.nested.get(original) ?? owner.typeAliases.get(original);
+      if (nested && (!(nested instanceof TypeAliasSymbol) || this.canNameTypeAlias(undefined, nested))) {
+        this.importClassifier(context, name, nested, source);
+        return;
+      }
     }
-    if (owner?.kind === 'enum' && owner.enumEntries.some((entry) => entry.name === original)) {
+    if (
+      owner.kind === 'enum' &&
+      (!contract || contract.enumEntries.has(original)) &&
+      owner.enumEntries.some((entry) => entry.name === original)
+    ) {
       this.importEnumEntry(context, name, owner, original, 'explicit');
       return;
     }
-    // The program's own classes declare their members after the first pass of the imports, which the second resolves.
-    if (owner && !owner.isLibrary && !this.membersDeclared) return;
-    if (owner) {
-      const members = owner.members.get(original) ?? [];
-      if (members.length === 0 || !owner.isObject) this.rejectImport(row, path.join('.'));
-      this.importObjectMembers(context, name, members);
-      return;
-    }
-    const cls = this.findQualifiedClass(path);
-    if (!cls) this.rejectImport(row, path.join('.'));
-    this.importClassifier(context, name, cls, source);
+    if (!owner.isLibrary && !this.membersDeclared) return;
+    const members = (contract?.members ?? owner.members).get(original);
+    if (!members?.length || !owner.isObject) this.rejectImport(row, path.join('.'));
+    this.importObjectMembers(context, name, members);
   }
 
   private importClassifier(context: FileContext, name: string, symbol: Classifier | string, source: Import): void {
