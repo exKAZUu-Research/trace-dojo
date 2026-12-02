@@ -386,8 +386,27 @@ export abstract class CoroutineCompiler extends StatementCompiler {
   }
 
   private resumableRangeFor(node: Syntax): Resumable {
-    for (const field of ['initializer', 'right']) this.rejectAwaitIn(fieldOf(node, field), '範囲 for 文の範囲');
     const mode = this.resumableMode;
+    const initializer = fieldOf(node, 'initializer');
+    if (initializer && isCoroutineCode(initializer)) {
+      return this.inScopeWith(mode, () =>
+        sequence([mode.statement(asStatement(initializer)), this.resumableRangeFor(withoutChild(node, initializer))])
+      );
+    }
+    const range = fieldOf(node, 'right') as Syntax;
+    // `for (x : range)` evaluates the range once into `auto&& __range` (C++20 [stmt.ranged]), which may await.
+    if (isCoroutineCode(range)) {
+      return this.inScopeWith(mode, () => {
+        const name = this.hiddenName('range');
+        const declaration = this.hiddenStatement(
+          `auto&& ${name} = ${HIDDEN_PREFIX}value;`,
+          { value: range },
+          range.row
+        );
+        const reference = this.hiddenExpressionSyntax(name, {}, range.row);
+        return sequence([mode.statement(declaration), this.resumableRangeFor(replaceChild(node, range, reference))]);
+      });
+    }
     return this.inScopeWith(mode, () => {
       const { init, start, notDone, advance, enter, body, bodyScope } = this.rangeForParts(node, mode);
       const iteration = resumableScopeExit(function* (frame): Resumption {
@@ -411,8 +430,35 @@ export abstract class CoroutineCompiler extends StatementCompiler {
   }
 
   private resumableSwitch(node: Syntax): Resumable {
-    this.rejectAwaitIn(fieldOf(node, 'condition'), 'switch 文の条件');
     const mode = this.resumableMode;
+    const clause = fieldOf(node, 'condition') as Syntax;
+    const initializer = fieldOf(clause, 'initializer');
+    if (initializer && isCoroutineCode(initializer)) {
+      return this.inScopeWith(mode, () =>
+        sequence([
+          mode.statement(asStatement(initializer)),
+          this.resumableSwitch(replaceChild(node, clause, withoutChild(clause, initializer))),
+        ])
+      );
+    }
+    const value = fieldOf(clause, 'value');
+    // The condition is evaluated once before the cases, so one that awaits is declared first (into a hidden variable
+    // unless it declares one itself), and the switch tests the variable.
+    if (value && isCoroutineCode(value)) {
+      return this.inScopeWith(mode, () => {
+        const declared = value.type === 'declaration' ? declaredName(value) : undefined;
+        const name = declared ?? this.hiddenName('condition');
+        const initializer = declared ? (fieldOf(value, 'value') as Syntax) : value;
+        // A condition's declaration has no init_declarator, so it is respelled as a statement: `int a = <value>;`.
+        const head = declared ? value.text.slice(0, initializer.start - value.start) : `auto ${name} = `;
+        const declaration = this.hiddenStatement(`${head}${HIDDEN_PREFIX}value;`, { value: initializer }, value.row);
+        const reference = this.hiddenExpressionSyntax(name, {}, value.row);
+        return sequence([
+          mode.statement(declaration),
+          this.resumableSwitch(replaceChild(node, clause, replaceChild(clause, value, reference))),
+        ]);
+      });
+    }
     return this.inScopeWith(mode, () =>
       this.switchParts(
         node,
@@ -1128,6 +1174,13 @@ function replaceHidden(node: Syntax, text: string, replacement: Syntax): Syntax 
     return replaced;
   });
   return changed ? { ...node, all, children: all.filter((child) => child.isNamed) } : node;
+}
+
+/** The name a condition's declaration (`int a = f()`) declares. */
+function declaredName(declaration: Syntax): string | undefined {
+  let declarator = fieldOf(declaration, 'declarator');
+  while (declarator && declarator.type !== 'identifier') declarator = fieldOf(declarator, 'declarator');
+  return declarator?.text;
 }
 
 function withoutChild(node: Syntax, child: Syntax): Syntax {
