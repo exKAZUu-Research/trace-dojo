@@ -1010,7 +1010,10 @@ export class Compiler extends CoroutineCompiler {
     const isInline = this.hasSpecifier(node, 'inline') || isConstexpr;
     let base: Type | undefined;
     for (const declarator of declarators) {
+      const clause = node.all[node.all.indexOf(declarator) + 1];
       if (this.isFunctionDeclarator(declarator)) {
+        if (clause?.type === 'bitfield_clause')
+          this.error(declarator.row, 'メンバ関数はビットフィールドにできません。');
         this.memberFunction(cls, node, access, false, declarator);
         continue;
       }
@@ -1018,7 +1021,6 @@ export class Compiler extends CoroutineCompiler {
       base ??= this.specifiedType(node, isStatic);
       const declared = this.applyDeclarator(base, declarator);
       const name = declared.name as string;
-      const clause = node.all[node.all.indexOf(declarator) + 1];
       const bitWidth = clause?.type === 'bitfield_clause' ? this.bitFieldWidth(declared.type, clause, name) : undefined;
       if (!name && bitWidth !== undefined) {
         cls.unnamedBitFields.push({ before: cls.ownFields.length, type: declared.type, width: bitWidth });
