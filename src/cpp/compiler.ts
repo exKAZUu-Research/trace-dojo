@@ -2076,7 +2076,7 @@ export class Compiler extends CoroutineCompiler {
         initializers.set(secondary.field.name, initializer);
         continue;
       }
-      if (!cls.ownFields.some((field) => field.name === name)) {
+      if (![...cls.ownFields, ...cls.anonymousFields].some((field) => field.name === name)) {
         this.error(initializer.row, `${name} は ${cls.name} のメンバでも親クラスでもありません。`);
       }
       if (initializers.has(name)) this.error(initializer.row, `メンバ ${name} の初期化が重複しています。`);
@@ -2114,9 +2114,12 @@ export class Compiler extends CoroutineCompiler {
       if (cls.isUnion && !explicit && !field.initializer && !isTrivialUnionMember(field.type)) continue;
       const secondary = cls.secondaryBases.find((candidate) => candidate.field === field);
       if (secondary?.isVirtual) continue;
+      const anonymous = cls.anonymousFields.filter((inner) => inner.path?.[0] === field);
       const part = secondary
         ? this.secondaryBaseInitialization(secondary, explicit)
-        : this.fieldInitialization(field, explicit);
+        : anonymous.some((inner) => initializers.has(inner.name))
+          ? this.anonymousMemberInitialization(field, initializers)
+          : this.fieldInitialization(field, explicit);
       if (part) {
         parts.push(part);
         hasWork = true;
@@ -2132,6 +2135,29 @@ export class Compiler extends CoroutineCompiler {
       });
     }
     return initializeInOrder(parts, base !== undefined, this.undoConstruction(cls));
+  }
+
+  /** Initializes an anonymous union or struct member whose own members a constructor's initializers name. */
+  private anonymousMemberInitialization(field: FieldInfo, initializers: ReadonlyMap<string, Syntax>): Exec {
+    const { cls } = field.type as Extract<Type, { kind: 'class' }>;
+    const objectOf = (frame: Frame): CObject => (frame.self?.read() as CObject).values[field.index] as CObject;
+    const parts = cls.ownFields.flatMap((inner) => {
+      const explicit = initializers.get(inner.name);
+      // A union's member named in the initializers is its only one made (C++20 [class.base.init]p9).
+      if (cls.isUnion && !explicit) return [];
+      return this.fieldInitialization(inner, explicit, objectOf) ?? [];
+    });
+    const active = cls.isUnion ? cls.ownFields.find((inner) => initializers.has(inner.name))?.index : undefined;
+    return (frame) => {
+      const object = frame.self?.read() as CObject;
+      initializeAt(frame, field.type, object.location(field.index), object.values[field.index], (target) => {
+        const member = newObject(frame, cls, object.zeroInitialized, asObject(target));
+        for (const part of parts) part(frame);
+        member.activeMember = active;
+        return member;
+      });
+      return;
+    };
   }
 
   /** The member initializers of a constructor, a pack expansion among them (`Ts(xs)...`) reported as unsupported. */
@@ -2358,7 +2384,11 @@ export class Compiler extends CoroutineCompiler {
   }
 
   /** Initializes one member as a constructor does, recording the step of an initializer that learners see. */
-  private fieldInitialization(field: FieldInfo, explicit: Syntax | undefined): Exec | undefined {
+  private fieldInitialization(
+    field: FieldInfo,
+    explicit: Syntax | undefined,
+    objectOf = (frame: Frame): CObject => frame.self?.read() as CObject
+  ): Exec | undefined {
     const { index, type } = field;
     let value: Initializer | undefined;
     let row = field.row;
@@ -2412,7 +2442,7 @@ export class Compiler extends CoroutineCompiler {
     } else if (type.kind === 'array') {
       const init = this.defaultInitializer(type, row);
       return (frame) => {
-        const object = frame.self?.read() as CObject;
+        const object = objectOf(frame);
         initializeAt(frame, type, object.location(index), object.values[index], (target) =>
           init(frame, target, object.zeroInitialized)
         );
@@ -2422,7 +2452,7 @@ export class Compiler extends CoroutineCompiler {
       return undefined;
     }
     const exec = this.fullExpression<undefined>((frame) => {
-      const object = frame.self?.read() as CObject;
+      const object = objectOf(frame);
       initializeAt(frame, type, object.location(index), object.values[index], (target) =>
         value(frame, target, object.zeroInitialized)
       );
@@ -4920,20 +4950,27 @@ export class Compiler extends CoroutineCompiler {
       if (designators.length === 0 && cls.base)
         return this.unsupported(node.row, '基底クラスのある集成体の、指示付きの {...} の中の位置で決まる値');
       let index = position;
+      let inner = designators.slice(1);
       if (designators.length > 0) {
         const designator = designators[0];
         if (designator.type !== 'field_designator')
           return this.error(node.row, 'クラスの初期値に [添字] は書けません。');
         const name = designator.children[0].text;
         index = fields.findIndex((field) => field.name === name);
+        // `.i = 1` for a member of an anonymous union designates `i` within the union's own braces.
+        const anonymous = cls.anonymousFields.find((field) => field.name === name)?.path?.[0];
+        if (anonymous) {
+          index = fields.indexOf(anonymous);
+          inner = designators;
+        }
         if (index < 0) return this.error(node.row, `${cls.name} に ${name} というメンバはありません。`);
       }
       if (index >= fields.length) return this.error(node.row, `${cls.name} を初期化する {...} の値が多すぎます。`);
-      if (designators.length > 1) {
+      if (inner.length > 0) {
         const nested: Syntax = {
           ...node,
-          all: [...designators.slice(1), fieldOf(node, 'value') as Syntax],
-          children: [...designators.slice(1), fieldOf(node, 'value') as Syntax],
+          all: [...inner, fieldOf(node, 'value') as Syntax],
+          children: [...inner, fieldOf(node, 'value') as Syntax],
         };
         grouped[index].push(nested);
         direct.delete(index);
