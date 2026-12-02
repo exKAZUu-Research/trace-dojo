@@ -771,6 +771,9 @@ function specializeFunctionTemplate(
   nameNode: Syntax
 ): void {
   if (patterns.length === 0) return compiler.error(node.row, `${qualifiedName} は関数テンプレートではありません。`);
+  // Choosing which of several templates a specialization specializes (C++20 [temp.expl.spec]) is left out.
+  if (patterns.length > 1)
+    return compiler.unsupported(node.row, `複数ある関数テンプレート ${qualifiedName} の明示的特殊化`);
   // A specialization's arguments are matched against an instance's without binding a type pack's elements; an
   // empty argument list (`va<>`) and value packs bind.
   const explicit = nameNode.type === 'template_function' ? fieldOf(nameNode, 'arguments') : undefined;

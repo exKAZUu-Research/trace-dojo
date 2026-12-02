@@ -66,19 +66,6 @@ int shapes::sides<int>(int) {
 }
 namespace shapes {
 template <class T>
-int sides(T, T) {
-  return 2;
-}
-}  // namespace shapes
-template <>
-int shapes::sides<int>(int, int) {
-  return 8;
-}
-template <class T> const char* pick(T) { return "T"; }
-template <class T> const char* pick(T*) { return "T*"; }
-template <> const char* pick<int>(int*) { return "int*"; }
-namespace shapes {
-template <class T>
 T square(T side);
 }  // namespace shapes
 template <class T>
@@ -126,7 +113,6 @@ int main() {
   std::cout << Traits<double>::name() << " " << Traits<int>::name() << " " << Traits<char*>::name() << "\n";
   std::cout << Fact<5>::value << " " << factorial<6> << " " << kind<int>() << " " << kind<char>() << "\n";
   std::cout << shapes::sides(1) << shapes::sides(1.5) << " " << shapes::square(3) << shapes::square(0.5) << "\n";
-  std::cout << shapes::sides(1, 2) << shapes::sides(1.5, 2.5) << " " << pick(&n) << pick(n) << "\n";
   std::cout << outer::inner::code<int>() << outer::inner::code<char>() << "\n";
   std::cout << Cell<int>{7}.as<double>() << "\n";
   Printer printer;

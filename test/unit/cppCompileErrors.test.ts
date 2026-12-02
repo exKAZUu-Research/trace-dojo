@@ -771,6 +771,17 @@ int main() { return noexcept(P()); }`;
   });
 });
 
+test('rejects an explicit specialization of an overloaded function template', () => {
+  const program = `template <class T> const char* pick(T) { return "T"; }
+template <class T> const char* pick(T*) { return "T*"; }
+template <> const char* pick<int>(int*) { return "int*"; }
+int main() { int n = 0; pick(&n); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
@@ -2084,14 +2095,13 @@ test.each([
   'template <> void f<int>(int x, int y, int z) {}',
   'template <> void f<int>(double x) {}',
   'template <> void f(int* x, int y) {}',
-])('rejects an explicit specialization that matches no overload: %s', (specialization) => {
+])('rejects an explicit specialization that matches no template: %s', (specialization) => {
   const program = `template <class T> void f(T x) {}
-template <class T> void f(T x, T y) {}
 ${specialization}
 int main() { f(1); }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: 2, message: expect.stringContaining('明示的特殊化に合う関数テンプレート f がありません') }],
+    diagnostics: [{ row: 1, message: expect.stringContaining('明示的特殊化に合う関数テンプレート f がありません') }],
   });
 });
 
