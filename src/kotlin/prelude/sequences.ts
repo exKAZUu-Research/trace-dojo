@@ -409,9 +409,9 @@ inline fun <T, R : Comparable<R>> Sequence<T>.sortedBy(crossinline selector: (T)
 
 inline fun <T, R : Comparable<R>> Sequence<T>.sortedByDescending(crossinline selector: (T) -> R?): Sequence<T> = sortedWith(compareByDescending(selector))
 
-fun <T> Sequence<T>.ifEmpty(defaultValue: () -> Sequence<T>): Sequence<T> = Sequence {
-    val source = iterator()
-    if (source.hasNext()) source else defaultValue().iterator()
+fun <T> Sequence<T>.ifEmpty(defaultValue: () -> Sequence<T>): Sequence<T> = sequence {
+    val source = this@ifEmpty.iterator()
+    if (source.hasNext()) yieldAll(source) else yieldAll(defaultValue())
 }
 
 fun <T> Sequence<T>.toList(): List<T> {

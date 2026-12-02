@@ -7994,6 +7994,24 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\n0\n' });
 });
 
+test('defers Kotlin Sequence.ifEmpty source probing and fallback until consumption', () => {
+  const source = `fun main() {
+    val empty = emptySequence<Int>().ifEmpty { print("fallback "); sequenceOf(1) }
+    val nonempty = sequenceOf(2).filter { print("filter "); true }.ifEmpty { error("unexpected fallback") }
+    print("before ")
+    val first = empty.iterator()
+    val second = nonempty.iterator()
+    print("after ")
+    println(first.next())
+    println(second.hasNext())
+    println(second.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'before after fallback 1\nfilter true\n2\n',
+  });
+});
+
 test('applies ordinary assignment rules to Kotlin locals whose value suspends', () => {
   const source = `suspend fun seed(): Int = 4
 suspend fun main() {
