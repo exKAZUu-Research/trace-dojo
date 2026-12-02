@@ -54,4 +54,11 @@ int main() {
   reread.close();
   word = "unread";
   std::cout << static_cast<bool>(std::getline(reread, word)) << word << reread.eof() << "\n";
+  std::ifstream sized("b.txt", std::ios::binary | std::ios::ate);
+  std::cout << sized.tellg() << "\n";
+  {
+    std::fstream extended("b.txt", std::ios::in | std::ios::out | std::ios::ate);
+    extended << "!";
+  }
+  std::cout << slurp("b.txt") << "\n";
 }

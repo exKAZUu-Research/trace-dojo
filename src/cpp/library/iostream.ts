@@ -163,15 +163,18 @@ export class StreamValue extends Store {
     try {
       const appends = (mode & OPEN_MODE.app) !== 0;
       const truncates = (mode & OPEN_MODE.trunc) !== 0 || (writes && !reads && !appends);
+      // A file stream cannot seek its write position, so writing from the end (`ate`) is the same as appending.
+      const writesAtEnd = (mode & (OPEN_MODE.app | OPEN_MODE.ate)) !== 0;
       if (writes)
         this.file = files.open(path, {
           create: reads && !truncates && !appends ? 'never' : 'always',
           truncate: truncates,
-          append: appends,
+          append: writesAtEnd,
         });
-      this.startWith(reads ? utf8(files.readFile(path)) : '');
-      this.position = 0;
-      this.writePosition = appends ? utf8(files.readFile(path)).length : 0;
+      const bytes = utf8(files.readFile(path));
+      this.startWith(reads ? bytes : '');
+      this.position = mode & OPEN_MODE.ate ? bytes.length : 0;
+      this.writePosition = writesAtEnd ? bytes.length : 0;
       this.fileDirection = undefined;
       this.isOpen = true;
       this.state = IO_STATE.goodbit;
