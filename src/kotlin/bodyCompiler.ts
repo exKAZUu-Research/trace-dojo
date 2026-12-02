@@ -523,6 +523,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       else if (!symbol.type && decl.getter?.body) {
         symbol.type = this.compileAccessorType(entry);
       }
+      this.noteSuspendProperty(symbol);
       if (decl.getter?.body) this.withSavedState(entry, () => this.compileGetter(entry));
       if (decl.setter?.body) this.withSavedState(entry, () => this.compileSetter(entry));
       if (!decl.type) this.checkPropertyVariance(symbol);

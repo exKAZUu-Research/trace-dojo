@@ -290,6 +290,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   /** The names of the suspend functions the program and a sequence builder's scope declare, whose calls may suspend. */
   protected readonly suspendFunctionNames = new Set(['yield', 'yieldAll']);
+  protected readonly inferredPropertyNames = new Set<string>();
 
   /** The type aliases of the program, whose expansions are checked even when nothing uses them. */
   protected readonly typeAliasSymbols: TypeAliasSymbol[] = [];
@@ -1077,9 +1078,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   }
 
   /** Counts a property of a suspend function type among the names whose calls may suspend, as `h.g(3)` calls it. */
-  private noteSuspendProperty(property: PropertySymbol): void {
+  protected noteSuspendProperty(property: PropertySymbol): void {
     const type = property.type && resolved(property.type);
     if (type?.kind === 'function' && type.isSuspend) this.suspendFunctionNames.add(property.name);
+    if (!type && !this.file.isLibrary) this.inferredPropertyNames.add(property.name);
   }
 
   private unitTypeOrUndefined(): KType {

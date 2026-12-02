@@ -1247,6 +1247,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       );
     }
     if (this.suspendFunctionNames.has(name)) return true;
+    if (this.inferredPropertyNames.has(name) && this.isSuspendFunctionValue(scope, callee)) return true;
     const variable = this.findVariable(scope, name);
     if (callee.kind === 'member' && !variable) return false;
     if (variable?.suspendInvocable) return true;

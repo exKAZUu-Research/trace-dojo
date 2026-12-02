@@ -61,6 +61,23 @@ test('requires an explicit result type for recursive local Kotlin suspend functi
   });
 });
 
+test('executes inferred Kotlin suspend properties in calls and earlier initializers', () => {
+  const source = `suspend fun step() = 3
+fun make(): suspend () -> Int = { step() }
+fun deferred(block: suspend () -> Int) = block
+val first = deferred { H().f() }
+class H { val f = make() }
+object O { val f = make() }
+val f = make()
+suspend fun main() {
+    println(first())
+    println(H().f())
+    println(O.f())
+    println(f())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n3\n3\n3\n' });
+});
+
 test('compiles bare local and non-local returns after a suspend call in a Kotlin inline block', () => {
   const source = `suspend fun tick() { println("tick") }
 suspend fun main() {
