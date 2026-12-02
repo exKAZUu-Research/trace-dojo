@@ -285,8 +285,6 @@ export function checkComparisonOperands(c: Checker, left: Expr, right: Expr, op:
   const rightType = c.expr(right, guides ? leftType : undefined);
   const r = normalize(shallow(rightType));
   const isEquality = op === '==' || op === '!=';
-  const uncompared = uncomparedStdType(l);
-  if (uncompared) compileError(span, `${uncompared} を ${op} で比べることは、この採点環境では使えません。`);
   const trait = { trait: c.program.traitDef(isEquality ? 'PartialEq' : 'PartialOrd'), args: [rightType] };
   const answer = c.solver.implements(l, trait);
   if (answer === 'yes') return [leftType, rightType];
@@ -294,6 +292,8 @@ export function checkComparisonOperands(c: Checker, left: Expr, right: Expr, op:
     c.require(l, trait, span);
     return [leftType, rightType];
   }
+  const uncompared = uncomparedStdType(l);
+  if (uncompared) compileError(span, `${uncompared} を ${op} で比べることは、この採点環境では使えません。`);
   if (!c.unifier.tryUnify(leftType, rightType)) {
     const lt = typeToString(resolve(leftType));
     const rt = typeToString(resolve(rightType));

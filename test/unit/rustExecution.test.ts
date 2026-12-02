@@ -10751,6 +10751,25 @@ test('Rust range patterns compare float endpoints in the inferred scrutinee type
   });
 });
 
+test('custom comparisons can ignore a field whose standard type cannot be compared', () => {
+  const program = rustMain(
+    `let a = Record(1, PathBuf::new());
+    let b = Record(1, PathBuf::new());
+    println!("{} {}", a == b, &a == &b);`,
+    `use std::path::PathBuf;
+struct Record<T>(i32, T);
+impl<T> PartialEq for Record<T> {
+    fn eq(&self, other: &Self) -> bool { self.0 == other.0 }
+}`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true true\n' });
+  const pathComparison = rustMain('assert!(PathBuf::new() == PathBuf::new());', 'use std::path::PathBuf;');
+  expect(executeProgram('rust', pathComparison)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('PathBuf を == で比べること') })],
+  });
+});
+
 test('an overloaded operator can return a static reference independently of borrowed operands', () => {
   const program = `use std::ops::Add;
 struct Wrap<'a>(&'a str);
