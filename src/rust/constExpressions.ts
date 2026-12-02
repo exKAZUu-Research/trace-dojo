@@ -1,12 +1,25 @@
 // code-gauge-allow-file fileNcss -- Evaluates typed Rust constants with shared projection and cycle state.
-import type { Expr, PathAst, TypeAst } from './ast';
+import type { Expr, PathAst, Span, TypeAst } from './ast';
+import { forEachDirect } from './astWalk';
 import { FLOAT_LIMITS, floatConstant } from './floatLimits';
 import { Unifier } from './infer';
-import { lookupScalarConstant, lookupType, lookupValue, lowerType, type TypeScope } from './items';
+import {
+  compileError,
+  lookupScalarConstant,
+  lookupType,
+  lookupValue,
+  lowerType,
+  resolveTraitPath,
+  resolveTypePath,
+  type TypeScope,
+  variantOf,
+} from './items';
 import { castValue, floatArith, intArith, wrap } from './ops';
 import { RustPanic } from './runtime';
+import { TraitSolver } from './traits';
 import {
   adt,
+  type AdtDef,
   BOOL,
   CHAR,
   type ConstDef,
@@ -29,6 +42,66 @@ import {
 import { utf8Length } from './utf8';
 
 export function constInteger(expr: Expr, scope: TypeScope, expected = USIZE): bigint | undefined {
+  const value = constScalarValue(expr, scope, expected);
+  return typeof value === 'bigint' ? value : undefined;
+}
+
+/** A constant integer a program requires (an array's length, a discriminant), refused with `message` otherwise. */
+export function requiredConstInteger(
+  expr: Expr,
+  scope: TypeScope,
+  span: Span,
+  message: string,
+  expected: Type = USIZE
+): bigint {
+  const value = constScalarValue(expr, scope, expected);
+  if (typeof value === 'bigint') return value;
+  return refuseConstInType(expr, scope, span, message);
+}
+
+/**
+ * Refuses a constant in a type that did not evaluate: with the unsupported diagnostic when it, or a constant it names,
+ * calls a function or a method other than `len` or holds a block, an `if` or a `match`, which this environment does
+ * not evaluate in a type, or with `message` otherwise.
+ */
+export function refuseConstInType(expr: Expr, scope: TypeScope, span: Span, message: string): never {
+  if (castsVariant(expr, scope)) {
+    compileError(span, '型の中の定数で、列挙子を as で整数にすることは、この採点環境では使えません。');
+  }
+  if (holdsUnevaluated(expr, scope, new Set())) {
+    compileError(span, '関数やメソッドの呼び出し、ブロックを型の中の定数に使うことは、この採点環境では使えません。');
+  }
+  return compileError(span, message);
+}
+
+const UNEVALUATED_KINDS = new Set(['call', 'block', 'if', 'match', 'loop', 'while', 'for']);
+
+function holdsUnevaluated(expr: Expr, scope: TypeScope, seen: Set<ConstDef>): boolean {
+  if (bracedExpression(expr) !== expr) return holdsUnevaluated(bracedExpression(expr), scope, seen);
+  if (UNEVALUATED_KINDS.has(expr.kind)) return true;
+  if (expr.kind === 'methodCall' && (expr.method !== 'len' || expr.args.length > 0)) return true;
+  if (expr.kind === 'path') {
+    const found = scalarConstant(expr.path, scope);
+    if (found?.def.ast.value && !seen.has(found.def)) {
+      seen.add(found.def);
+      if (holdsUnevaluated(found.def.ast.value, constantScope(found.def, found.selfType, scope), seen)) return true;
+    }
+  }
+  let found = false;
+  forEachDirect(expr, (child) => {
+    found ||= holdsUnevaluated(child, scope, seen);
+  });
+  return found;
+}
+
+/** The expression inside braces with nothing else (`{ W + 1 }`), as a constant is written in a type, or `expr` itself. */
+export function bracedExpression(expr: Expr): Expr {
+  if (expr.kind !== 'block' || expr.stmts.length > 0 || expr.items.length > 0 || expr.isUnsafe || !expr.tail)
+    return expr;
+  return bracedExpression(expr.tail);
+}
+
+export function constScalarValue(expr: Expr, scope: TypeScope, expected: Type): bigint | boolean | string | undefined {
   const evaluatingLengths = scope.evaluatingLengths ?? new Set<Expr>();
   if (evaluatingLengths.has(expr) || evaluatingLengths.size >= 64) return;
   evaluatingLengths.add(expr);
@@ -36,10 +109,17 @@ export function constInteger(expr: Expr, scope: TypeScope, expected = USIZE): bi
     const scalar = constScalar(
       expr,
       { ...scope, evaluatingLengths },
-      { visiting: new Set(), values: new Map(), hints: new WeakMap(), unifier: new Unifier(), projections: new Set() },
+      {
+        visiting: new Set(),
+        values: new Map(),
+        hints: new WeakMap(),
+        unifier: new Unifier(),
+        projections: new Set(),
+      },
       expected
     );
-    return scalar && sameType(scalar.type, expected) && typeof scalar.value === 'bigint' ? scalar.value : undefined;
+    if (!scalar || !sameType(scalar.type, expected) || typeof scalar.value === 'number') return undefined;
+    return scalar.value;
   } catch (error) {
     if (error instanceof RustPanic) return undefined;
     throw error;
@@ -103,6 +183,10 @@ function constScalar(
     case 'field':
     case 'index': {
       return projectedScalar(expr, scope, state, expected, evaluate);
+    }
+    case 'block': {
+      const inner = bracedExpression(expr);
+      return inner === expr ? undefined : constScalar(inner, scope, state, expected, evaluate);
     }
     case 'methodCall': {
       if (expr.method !== 'len' || expr.args.length > 0 || expr.turbofish) return;
@@ -194,7 +278,7 @@ function constantLocation(
 ): ConstLocation | undefined {
   switch (expr.kind) {
     case 'path': {
-      const found = lookupScalarConstant(expr.path, scope);
+      const found = scalarConstant(expr.path, scope);
       const initializer = found?.def.ast.value;
       if (!found || !initializer || state.visiting.has(found.def) || state.visiting.size >= 64) return;
       const { def, selfType } = found;
@@ -377,7 +461,7 @@ function lengthValue(expr: Expr, scope: TypeScope, state: ConstEvaluation): bigi
 }
 
 function constPathLength(path: PathAst, scope: TypeScope, state: ConstEvaluation): bigint | undefined {
-  const found = lookupScalarConstant(path, scope);
+  const found = scalarConstant(path, scope);
   if (!found || state.visiting.has(found.def) || state.visiting.size >= 64) return;
   const { def, selfType } = found;
   const initializer = def.ast.value;
@@ -440,13 +524,49 @@ function constScalarCast(
   if (!source) return;
   const type = lowerType(expr.type, scope);
   const numeric = source.type.kind === 'int' || source.type.kind === 'float';
-  if (type.kind === 'int' && (numeric || source.type.kind === 'bool' || source.type.kind === 'char')) {
+  const integral = numeric || source.type.kind === 'bool' || source.type.kind === 'char' || source.type.kind === 'adt';
+  if (type.kind === 'int' && integral) {
     return castScalar(source, type);
   }
   if (type.kind === 'float' && numeric) return castScalar(source, type);
   if (type.kind === 'char' && source.type.kind === 'int' && source.type.name === 'u8') {
     return castScalar(source, type);
   }
+}
+
+/** Whether a constant casts an enum's variant to an integer (`A::X as isize`), which this does not evaluate in a type. */
+function castsVariant(expr: Expr, scope: TypeScope, seen = new Set<ConstDef>()): boolean {
+  if (expr.kind === 'cast') {
+    const operand = bracedExpression(expr.operand);
+    if (operand.kind === 'path' && !operand.path.segments[0].qualified && namedVariant(operand.path, scope))
+      return true;
+  }
+  if (expr.kind === 'path') {
+    const named = scalarConstant(expr.path, scope);
+    if (named?.def.ast.value && !seen.has(named.def)) {
+      seen.add(named.def);
+      if (castsVariant(named.def.ast.value, constantScope(named.def, named.selfType, scope), seen)) return true;
+    }
+  }
+  let found = false;
+  forEachDirect(expr, (child) => {
+    found ||= castsVariant(child, scope, seen);
+  });
+  return found;
+}
+
+function namedVariant(path: PathAst, scope: TypeScope): { def: AdtDef; variant: number } | undefined {
+  const prefix = path.segments.slice(0, -1).map(({ name }) => name);
+  const name = path.segments.at(-1)!.name;
+  if (prefix.length === 0) {
+    const binding = lookupValue(scope.module, name, path.span);
+    return binding?.kind === 'ctor' ? binding : undefined;
+  }
+  const self = prefix.length === 1 && prefix[0] === 'Self';
+  const owner = self ? scope.selfType && shallow(scope.selfType) : resolveTypePath(prefix, scope.module, path.span);
+  const def = owner?.kind === 'adt' ? owner.def : undefined;
+  const variant = def && variantOf(def, name, path.span);
+  return variant && { def, variant: variant.index };
 }
 
 function castScalar(source: ConstScalar, type: Type): ConstScalar {
@@ -557,7 +677,7 @@ function inferScalarHint(expr: Expr, scope: TypeScope, state: ConstEvaluation): 
     case 'path': {
       const builtin = builtinScalar(expr.path, scope);
       if (builtin) return builtin.type;
-      const entry = lookupScalarConstant(expr.path, scope);
+      const entry = scalarConstant(expr.path, scope);
       return entry && declaredScalarType(entry.def);
     }
     case 'unary': {
@@ -595,14 +715,34 @@ function builtinScalar(path: PathAst, scope: TypeScope): ConstScalar | undefined
 function constScalarPath(path: PathAst, scope: TypeScope, state: ConstEvaluation): ConstScalar | undefined {
   const builtin = builtinScalar(path, scope);
   if (builtin) return builtin;
-  const found = lookupScalarConstant(path, scope);
+  const found = scalarConstant(path, scope);
   if (!found || state.visiting.has(found.def) || state.visiting.size >= 64) return;
   const { def, selfType } = found;
-  const cached = !def.impl?.params.length;
+  const cached = !def.impl?.params.length && !def.trait;
   if (cached && state.values.has(def)) return state.values.get(def);
   const result = evaluateNamedScalar(def, selfType, state, scope);
   if (cached) state.values.set(def, result);
   return result;
+}
+
+/** The constant a path names: `<T as Trait>::NAME` names the one of that impl. */
+function scalarConstant(path: PathAst, scope: TypeScope): { def: ConstDef; selfType: Type | undefined } | undefined {
+  const qualified = path.segments[0].qualified;
+  if (!qualified) return lookupScalarConstant(path, scope);
+  if (path.segments.length !== 2) return;
+  const selfType = lowerType(qualified.self, scope);
+  const name = path.segments[1].name;
+  if (!qualified.trait) {
+    const unqualified = { ...path, segments: [{ name: 'Self', args: undefined, span: path.span }, path.segments[1]] };
+    return lookupScalarConstant(unqualified, { ...scope, selfType });
+  }
+  const { trait, args } = resolveTraitPath(qualified.trait, scope, selfType);
+  const solver = new TraitSolver(scope.module.program, new Unifier());
+  const impl = scope.module.program.impls.find(
+    (candidate) => candidate.trait?.trait === trait && solver.matchImpl(candidate, selfType, args)
+  );
+  const def = impl?.consts.get(name) ?? (impl && trait.consts.get(name));
+  return def && { def, selfType };
 }
 
 function declaredScalarType(def: ConstDef): Type | undefined {

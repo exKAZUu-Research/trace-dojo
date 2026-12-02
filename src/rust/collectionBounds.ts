@@ -13,10 +13,10 @@ export function collectionKeyTraits(builtin: BuiltinAdt | undefined): readonly s
   return builtin ? (KEY_TRAITS[builtin] ?? []) : [];
 }
 
-export function collectionKeyAnswer(solver: TraitSolver, type: Type & { kind: 'adt' }): Answer {
+export function collectionKeyAnswer(solver: TraitSolver, type: Type & { kind: 'adt' }, key = type.args[0]): Answer {
   let answer: Answer = 'yes';
   for (const name of collectionKeyTraits(type.def.builtin)) {
-    const bound = solver.implements(type.args[0], { trait: solver.program.traitDef(name), args: [] });
+    const bound = solver.implements(key, { trait: solver.program.traitDef(name), args: [] });
     if (bound === 'no') return 'no';
     if (bound === 'unknown') answer = 'unknown';
   }

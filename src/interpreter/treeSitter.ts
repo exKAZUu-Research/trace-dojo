@@ -2,7 +2,7 @@ import { Language, type Node, Parser, type Tree } from '@willbooster/web-tree-si
 
 import { readWasm } from '#interpreterWasm';
 
-import { CompileError, type SourceDiagnostic } from './diagnostics';
+import { CompileError, type SourceDiagnostic, sourceDiagnostic } from './diagnostics';
 
 const runtimeWasm = await readWasm('@willbooster/web-tree-sitter/web-tree-sitter.wasm');
 await Parser.init({ wasmBinary: runtimeWasm.buffer });
@@ -203,9 +203,11 @@ function ownError(node: Node, missingTokenNames: Record<string, string>): Source
   if (node.isMissing) {
     // An own name only, as a token type such as `constructor` would otherwise find Object.prototype's.
     const name = Object.hasOwn(missingTokenNames, node.type) ? missingTokenNames[node.type] : node.type;
-    return { row: rowBeforeMissing(node), message: `「${name}」が足りません。` };
+    return sourceDiagnostic(rowBeforeMissing(node), node.startIndex, `「${name}」が足りません。`);
   }
-  return node.isError ? { row: node.startPosition.row, message: '書き方に誤りがあります。' } : undefined;
+  return node.isError
+    ? sourceDiagnostic(node.startPosition.row, node.startIndex, '書き方に誤りがあります。')
+    : undefined;
 }
 
 /**
