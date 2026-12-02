@@ -45,4 +45,5 @@ int main() {
   std::cout << chosen(4) << (orNull == nullptr) << (twice == square) << applyDeclared(square, 6) << "\n";
   std::set<UnOp> ops{square, twice, square};
   std::cout << ops.size() << (fp < op) << (op <= op) << (op > fp) << "\n";
+  std::cout << fp << q << std::boolalpha << op << "\n";
 }

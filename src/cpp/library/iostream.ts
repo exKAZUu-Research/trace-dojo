@@ -853,6 +853,11 @@ export class Streams {
         stream.writeField(frame, 'nullptr');
       };
     }
+    // No operator<< takes a function or member pointer, which converts to bool (C++20 [conv.bool]).
+    if ((valueType.kind === 'pointer' && valueType.to.kind === 'function') || valueType.kind === 'memberPointer') {
+      const test = compiler.condition(value, row);
+      return (frame, stream) => writeBool(frame, stream, test(frame));
+    }
     if (valueType.kind === 'pointer') {
       if (isCharType(valueType.to)) {
         return (frame, stream) => {
