@@ -96,7 +96,9 @@ export class GeneratorState {
     this.ensureInitialized();
     if (this.value instanceof Ref) return this.value;
     const ref = Ref.temporary(this.value);
+    ref.rc++;
     this.value = ref;
+    nativeOwnershipChanged(this.object);
     return ref;
   }
 
@@ -228,9 +230,15 @@ export class GeneratorState {
       if (!request.delegated && typeof request.key === 'bigint' && request.key > this.largestKey)
         this.largestKey = request.key;
     }
+    if (request.value instanceof Ref) request.value.rc++;
+    if (this.value instanceof Ref) this.value.rc--;
     this.value = request.value;
     this.hasYielded = true;
     rt().release(previous);
+  }
+
+  close(): void {
+    if (this.value instanceof Ref) this.value.rc--;
   }
 
   /** Destroys the generator as PHP's shutdown destroys the objects that remain. */
