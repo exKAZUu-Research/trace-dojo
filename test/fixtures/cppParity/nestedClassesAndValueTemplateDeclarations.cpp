@@ -55,7 +55,7 @@ int Deep::Mid::count = 7;
 struct Deep::Mid::Leaf { int v = 2; };
 class Vault {
   int secret = 9;
-  friend int Deep::Mid::peek() const;
+  friend struct Deep::Mid;
 };
 int Deep::Mid::peek() const { return Vault().secret; }
 int main() {

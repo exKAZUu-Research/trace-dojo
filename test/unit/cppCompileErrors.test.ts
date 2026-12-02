@@ -827,25 +827,6 @@ int main() { Sz s; ${statement} }`;
   }
 );
 
-test('befriends only the member a qualified friend declaration names', () => {
-  const program = `struct X; struct A { void f(int, X&); void f(double, X&); };
-struct X { private: int x = 1; friend void A::f(int, X&); };
-void A::f(int, X& o) { o.x = 2; }
-void A::f(double, X& o) { o.x = 3; }
-int main() { X o; A a; a.f(1, o); }`;
-  expect(executeProgram('cpp', program)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 3, message: expect.stringContaining('x は X の private のメンバ') }],
-  });
-});
-
-test('rejects a qualified friend declaration whose return type differs from the member', () => {
-  const program = `struct A { struct B { void f() {} }; };
-struct X { friend int A::B::f(); };
-int main() {}`;
-  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
-});
-
 test.each(['union U { int i = 1; float f = 2; };', 'struct S { int kind; union { int i = 1; float f = 2; }; };'])(
   'rejects default member initializers on two members of one union: %s',
   (declaration) => {
@@ -858,14 +839,13 @@ test.each(['union U { int i = 1; float f = 2; };', 'struct S { int kind; union {
   }
 );
 
-test('befriends the specialization of a member template a friend declaration names', () => {
-  const program = `struct X; struct A { template <class T> void f(T, X&); };
-struct X { private: int x = 13; friend void A::f(int, X&); };
-template <class T> void A::f(T a, X& o) { o.x += (int)a; }
-int main() { X o; A a; a.f(1, o); a.f(1.5, o); }`;
+test.each([
+  'struct X; struct A { int f(X&); };\nstruct X { friend int A::f(X&); };\nint main() {}',
+  'struct A { struct B { void f(); }; };\nstruct X { friend void A::B::f(); };\nint main() {}',
+])('rejects a friend declaration naming a member function: %s', (program) => {
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: 2, message: expect.stringContaining('x は X の private のメンバ') }],
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
   });
 });
 

@@ -354,8 +354,6 @@ export class ClassInfo {
   localScopes?: Scope[];
   readonly friendClasses = new Set<ClassInfo>();
   readonly friendFunctions = new Set<FunctionInfo>();
-  /** The specializations of member templates that are friends, named by their declarations (`friend void A::f(int);`). */
-  readonly friendSpecializations: { owner: ClassInfo; declaration: FunctionInfo }[] = [];
   /** The class templates every instance of which is a friend (`template <class U> friend class Box;`). */
   readonly friendClassTemplates = new Set<object>();
   /** The names of the function templates every instance of which is a friend. */
@@ -468,11 +466,6 @@ export function isCopyConstructor(fn: FunctionInfo, cls: ClassInfo): boolean {
 /** Whether two declarations of a function take the same parameters with the same cv- and ref-qualifiers. */
 export function sameSignature(a: FunctionInfo, b: FunctionInfo): boolean {
   return a.refQualifier === b.refQualifier && sameParameters(a, b);
-}
-
-/** Whether two declarations declare the same function: the same signature and return type. */
-export function sameDeclaration(a: FunctionInfo, b: FunctionInfo): boolean {
-  return sameSignature(a, b) && sameType(a.ret, b.ret);
 }
 
 export function sameParameters(a: FunctionInfo, b: FunctionInfo): boolean {

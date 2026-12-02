@@ -117,7 +117,6 @@ import {
   type ParamInfo,
   referenceTo,
   repeatedBase,
-  sameDeclaration,
   sameSignature,
   sameType,
   type SecondaryBase,
@@ -838,27 +837,11 @@ export class Compiler extends CoroutineCompiler {
       for (const declarator of declarators) {
         const declared = this.applyDeclarator(base, declarator);
         if (!declared.function) return this.error(declarator.row, 'friend にはクラスか関数を書いてください。');
-        if (declared.nameNode?.type === 'qualified_identifier') {
-          const { scope } = this.qualifiedDeclaratorScope(declared.nameNode);
-          if (scope.kind !== 'class')
-            return this.error(declarator.row, `${declared.nameNode.text} はクラスのメンバではありません。`);
-          const probe = this.functionInfo(declared.name ?? '', declared.type, declared.function, inner, scope.cls);
-          // A qualified friend names the one member declared with its signature ([class.friend]p1).
-          const candidates = scope.cls.methods.get(declared.name ?? '') ?? [];
-          const method = candidates.find((fn) => !fn.instantiate && sameDeclaration(fn, probe));
-          // A specialization of a member template is befriended by its signature, as its instance may not exist yet.
-          if (!method && candidates.some((fn) => fn.instantiate)) {
-            cls.friendSpecializations.push({ owner: scope.cls, declaration: probe });
-            continue;
-          }
-          if (!method)
-            return this.error(
-              declarator.row,
-              `${scope.cls.name} に ${declared.nameNode.text} という（この引数と戻り値の型の）メンバ関数はありません。`
-            );
-          cls.friendFunctions.add(method);
-          continue;
-        }
+        if (declared.nameNode?.type === 'qualified_identifier')
+          return this.unsupported(
+            declarator.row,
+            `クラスのメンバ関数を名指しする friend 宣言（friend ${declared.nameNode.text}）`
+          );
         const isDefaulted = isDefinition && specialDefinition(inner) === 'default';
         const fn = this.declareFunction(inner, declared, isDefinition && !isDefaulted);
         cls.friendFunctions.add(fn);

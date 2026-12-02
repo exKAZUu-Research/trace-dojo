@@ -8,7 +8,7 @@ class Account {
   int balance = 100;
   mutable int reads = 0;
   friend class Auditor;
-  friend int Bank::peek(const Account&);
+  friend class Bank;
   friend void deposit(Account& a, int n);
   friend std::ostream& operator<<(std::ostream& os, const Account& a) {
     a.reads++;
