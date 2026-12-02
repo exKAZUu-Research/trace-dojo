@@ -613,7 +613,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return this.error(row, `パラメータパック ${name} は、... で展開して使ってください。`);
       }
       case 'ambiguous': {
-        return this.error(row, `${name} が、自分で宣言したものと std::${name} のどちらを指すのか決まりません。`);
+        return this.ambiguityError(entity, row);
       }
       case 'unsupported': {
         return this.unsupported(row, entity.feature);

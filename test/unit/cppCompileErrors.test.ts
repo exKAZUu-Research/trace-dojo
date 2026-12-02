@@ -1598,6 +1598,20 @@ test.each([
   });
 });
 
+test.each([
+  ['int f() { return 1; }', 'f()', '関数 f の呼び出しに合うものが複数あり'],
+  ['int x = 1;', 'x', 'x が、a::x と b::x のどちらを指すのか決まりません'],
+])('rejects a name that two nominated namespaces declare: %s', (declaration, use, message) => {
+  const program = `namespace a { ${declaration} }
+namespace b { ${declaration.replace('1', '2')} }
+using namespace a; using namespace b;
+int main() { return ${use}; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: expect.stringContaining(message) }],
+  });
+});
+
 test.each(['sizeof(s.b)', 'sizeof s.b'])('rejects a bit-field operand of %s', (operand) => {
   const program = `struct S { int a : 3; int b : 5; };
 int main() { S s{}; return ${operand}; }`;

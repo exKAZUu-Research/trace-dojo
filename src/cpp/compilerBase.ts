@@ -8,7 +8,7 @@ import { literalBytes } from './literals';
 import { expandPacks, PACK_ELEMENT, withPackElement } from './packs';
 import { argumentTemplate, templateArgument, templateValue } from './programTemplates';
 import type { Eval } from './runtime';
-import { type Entity, FunctionContext, type NamespaceInfo, Scope } from './scopes';
+import { combineEntities, type Entity, FunctionContext, type NamespaceInfo, Scope } from './scopes';
 import { fieldOf, fieldsOf, hasToken, namespaceParts, type Syntax } from './syntax';
 import {
   CHARACTER_TYPES,
@@ -37,6 +37,12 @@ export interface Declared {
   type: Type;
   /** The function declarator, for a function's declaration. */
   function?: Syntax;
+}
+
+/** A `using namespace` directive in effect, with the namespace in which its nominated namespace's members appear. */
+interface Directive {
+  nominated: NamespaceInfo;
+  level: NamespaceInfo | undefined;
 }
 
 /** The parts of the compiler that every other part uses: messages, scopes, names, and types. */
@@ -128,7 +134,7 @@ export abstract class CompilerBase {
     const inNamespace = this.findInNamespaces(name);
     if (inNamespace && (!typeOnly || isTypeName(inNamespace))) return inNamespace;
     if (typeOnly) {
-      const global = this.typeOnlyGlobalName(name);
+      const global = this.typeOnlyGlobalName(name, this.directives());
       if (global) return global;
       const candidate = this.hasUsingStd ? this.findStdName(name) : undefined;
       return candidate && isTypeName(candidate) ? candidate : undefined;
@@ -136,21 +142,45 @@ export abstract class CompilerBase {
     return this.findGlobalName(name);
   }
 
-  /**
-   * What a name denotes in the namespaces around the code compiled now, short of the global namespace, or through the
-   * `using namespace` directives of its blocks.
-   */
+  /** What a name denotes in the namespaces around the code compiled now, short of the global namespace. */
   private findInNamespaces(name: string): Entity | undefined {
-    const local = this.nominated(
-      this.context.scopes.flatMap((scope) => scope.usings),
-      name
-    );
-    if (local) return local;
+    const directives = this.directives();
     for (let ns = this.namespace; ns; ns = ns.parent) {
-      const found = ns.member(name) ?? (this.isProgramStd(ns) ? this.findStdName(name) : undefined);
+      const found =
+        this.namespaceLevelName(ns, name, directives) ?? (this.isProgramStd(ns) ? this.findStdName(name) : undefined);
       if (found) return found;
     }
     return undefined;
+  }
+
+  /**
+   * What unqualified lookup finds for a name in one namespace (the global one when `level` is undefined): its
+   * declarations together with those of the namespaces whose directives make their members appear there.
+   */
+  private namespaceLevelName(
+    level: NamespaceInfo | undefined,
+    name: string,
+    directives: readonly Directive[]
+  ): Entity | undefined {
+    const declared = level ? level.declared(name) : this.rootScope.names.get(name);
+    return combineEntities(name, [
+      [declared, level?.qualifiedName ?? ''],
+      ...directives
+        .filter((directive) => directive.level === level)
+        .map((directive) => [directive.nominated.member(name), directive.nominated.qualifiedName] as const),
+    ]);
+  }
+
+  /**
+   * The `using namespace` directives in effect here, each with the namespace its nominated namespace's members appear
+   * in to unqualified lookup: the nearest one enclosing both the directive and the nominated namespace (C++20
+   * [namespace.udir]p2).
+   */
+  private directives(): Directive[] {
+    const directives = this.context.scopes.flatMap((scope) => directivesIn(scope, this.namespace));
+    for (let ns = this.namespace; ns; ns = ns.parent) directives.push(...directivesIn(ns.scope, ns));
+    directives.push(...directivesIn(this.rootScope, undefined));
+    return directives;
   }
 
   /** Whether a namespace is `std` as the program reopens it (`namespace std { template <> struct hash<P> ... }`). */
@@ -164,15 +194,6 @@ export abstract class CompilerBase {
     return this.context.lookupLocal(name) ?? this.findInNamespaces(name) ?? this.findGlobalName(name);
   }
 
-  /** What a name denotes in the namespaces `using namespace` directives nominate. */
-  protected nominated(namespaces: readonly NamespaceInfo[], name: string): Entity | undefined {
-    for (const ns of namespaces) {
-      const found = ns.member(name);
-      if (found) return found;
-    }
-    return undefined;
-  }
-
   private get hasUsingStd(): boolean {
     return this.usesStd || this.context.scopes.some((scope) => scope.usesStd);
   }
@@ -184,7 +205,7 @@ export abstract class CompilerBase {
 
   /** Looks a name up in the global namespace, including the names `using` brought in. */
   findGlobalName(name: string): Entity | undefined {
-    const found = this.ordinaryGlobalName(name);
+    const found = this.ordinaryGlobalName(name, this.directives());
     const own = found === this.rootScope.names.get(name) ? found : undefined;
     const usesStd = this.hasUsingStd;
     if (own && usesStd && this.library.conflictsWithStdName(name, own.kind === 'functions')) {
@@ -202,8 +223,9 @@ export abstract class CompilerBase {
     return found ?? std;
   }
 
-  private ordinaryGlobalName(name: string): Entity | undefined {
-    const own = this.rootScope.names.get(name) ?? this.nominated(this.rootScope.usings, name);
+  /** What a name denotes in the global namespace, with the members of the namespaces `directives` nominate there. */
+  private ordinaryGlobalName(name: string, directives: readonly Directive[]): Entity | undefined {
+    const own = this.namespaceLevelName(undefined, name, directives);
     const library = this.library.global(name);
     if (own?.kind === 'class' && this.library.hasGlobalDeclaration(name)) {
       return library ?? { kind: 'hiddenClass', cls: own.cls };
@@ -214,8 +236,8 @@ export abstract class CompilerBase {
     return own ?? library;
   }
 
-  private typeOnlyGlobalName(name: string): Entity | undefined {
-    const own = this.rootScope.names.get(name) ?? this.nominated(this.rootScope.usings, name);
+  private typeOnlyGlobalName(name: string, directives: readonly Directive[]): Entity | undefined {
+    const own = this.namespaceLevelName(undefined, name, directives);
     if (own && isTypeName(own)) return own;
     const library = this.library.global(name);
     return library && isTypeName(library) ? library : undefined;
@@ -293,11 +315,17 @@ export abstract class CompilerBase {
         return this.error(row, `${name} は宣言されていません（使うには #include <${header}> を書いてください）。`);
       return this.error(row, `${name} は宣言されていません。`);
     }
-    if (entity.kind === 'ambiguous') {
-      return this.error(row, `${name} が、自分で宣言したものと std::${name} のどちらを指すのか決まりません。`);
-    }
+    if (entity.kind === 'ambiguous') return this.ambiguityError(entity, row);
     if (entity.kind === 'unsupported') return this.unsupported(row, entity.feature);
     return entity;
+  }
+
+  protected ambiguityError(entity: Extract<Entity, { kind: 'ambiguous' }>, row: number): never {
+    const { name, candidates } = entity;
+    if (!candidates)
+      return this.error(row, `${name} が、自分で宣言したものと std::${name} のどちらを指すのか決まりません。`);
+    const choices = candidates.length === 2 ? `${candidates.join(' と ')} のどちら` : `${candidates.join('・')} のどれ`;
+    return this.error(row, `${name} が、${choices}を指すのか決まりません。`);
   }
 
   private checkUnimplementedSdkName(name: string, row: number, scope: 'global' | 'std'): void {
@@ -397,7 +425,9 @@ export abstract class CompilerBase {
       }
     }
     const name = this.plainName(nameNode);
-    const entity = typeOnly ? this.typeOnlyGlobalName(name) : this.ordinaryGlobalName(name);
+    // A qualified name sees the global namespace's own directives, not those of the blocks around it.
+    const directives = this.rootScope.usings.map((nominated) => ({ nominated, level: undefined }));
+    const entity = typeOnly ? this.typeOnlyGlobalName(name, directives) : this.ordinaryGlobalName(name, directives);
     if (!entity) {
       this.checkUnimplementedSdkName(name, nameNode.row, 'global');
       return this.error(nameNode.row, `::${name} は宣言されていません。`);
@@ -1158,6 +1188,19 @@ export abstract class CompilerBase {
   describeType(type: Type): string {
     return typeName(type);
   }
+}
+
+/** The `using namespace` directives of a scope in the namespace `at`. */
+function directivesIn(scope: Scope, at: NamespaceInfo | undefined): Directive[] {
+  return scope.usings.map((nominated) => ({ nominated, level: enclosingBoth(at, nominated) }));
+}
+
+/** The nearest namespace (undefined for the global one) that encloses or is both `at` and `nominated`. */
+function enclosingBoth(at: NamespaceInfo | undefined, nominated: NamespaceInfo): NamespaceInfo | undefined {
+  for (let ns = at; ns; ns = ns.parent) {
+    for (let outer: NamespaceInfo | undefined = nominated; outer; outer = outer.parent) if (outer === ns) return ns;
+  }
+  return undefined;
 }
 
 /**

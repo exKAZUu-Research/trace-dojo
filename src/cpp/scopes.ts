@@ -2,7 +2,15 @@ import type { ConstantLocation, Expr } from './expr';
 import type { LibraryTemplate } from './library/registry';
 import type { Exec, Frame, LocalInfo } from './runtime';
 import type { Syntax } from './syntax';
-import type { ClassInfo, FieldInfo, FunctionInfo, GlobalInfo, StaticFieldInfo, Type } from './types';
+import {
+  type ClassInfo,
+  type FieldInfo,
+  type FunctionInfo,
+  type GlobalInfo,
+  sameType,
+  type StaticFieldInfo,
+  type Type,
+} from './types';
 import type { Box, Value } from './values';
 
 export interface ConstantReference {
@@ -29,8 +37,11 @@ export type Entity =
   | { kind: 'functions'; functions: FunctionInfo[] }
   | { kind: 'field'; field: FieldInfo }
   | { kind: 'staticField'; field: StaticFieldInfo }
-  /** A name both the program and `using namespace std;` declare, which clang++ cannot choose between. */
-  | { kind: 'ambiguous'; name: string }
+  /**
+   * A name that declarations of several scopes give, which clang++ cannot choose between: the program's and
+   * `using namespace std;`'s, or those of the qualified `candidates`, which namespaces nominated together declare.
+   */
+  | { kind: 'ambiguous'; name: string; candidates?: string[] }
   | { kind: 'class'; cls: ClassInfo }
   | { kind: 'hiddenClass'; cls: ClassInfo }
   | { kind: 'type'; type: Type }
@@ -230,16 +241,59 @@ export class NamespaceInfo {
     return this.parent ? `${this.parent.qualifiedName}::${this.name}` : this.name;
   }
 
-  /** What `name` denotes as a member of this namespace: its own, an inline namespace's, or a nominated one's. */
+  /**
+   * What `name` denotes as a qualified member of this namespace: its own and its inline namespaces' declarations, or
+   * else those of the namespaces it nominates (C++20 [namespace.qual]p2).
+   */
   member(name: string, seen = new Set<NamespaceInfo>()): Entity | undefined {
     if (seen.has(this)) return undefined;
     seen.add(this);
-    const own = this.scope.names.get(name);
-    if (own) return own;
-    for (const inner of [...this.inlineNamespaces, ...this.scope.usings]) {
-      const found = inner.member(name, seen);
-      if (found) return found;
-    }
-    return undefined;
+    return (
+      this.declared(name, seen) ??
+      combineEntities(
+        name,
+        this.scope.usings.map((ns) => [ns.member(name, seen), ns.qualifiedName])
+      )
+    );
   }
+
+  /** What this namespace and its inline namespaces declare `name` as. */
+  declared(name: string, seen = new Set<NamespaceInfo>([this])): Entity | undefined {
+    return combineEntities(name, [
+      [this.scope.names.get(name), this.qualifiedName],
+      ...this.inlineNamespaces.map((inner): FoundEntity => [inner.member(name, seen), inner.qualifiedName]),
+    ]);
+  }
+}
+
+/** An entity a lookup found, with the qualified name of the namespace (`''` for the global one) that declares it. */
+export type FoundEntity = readonly [Entity | undefined, string];
+
+/**
+ * What the declarations of `name` that one lookup finds in several namespaces denote together: their functions as one
+ * overload set, the entity they all denote, or else an ambiguity (C++20 [basic.lookup]p1).
+ */
+export function combineEntities(name: string, found: readonly FoundEntity[]): Entity | undefined {
+  const present = found.filter((item): item is readonly [Entity, string] => item[0] !== undefined);
+  const [first] = present;
+  if (!first || present.length === 1) return first?.[0];
+  if (present.every(([entity]) => entity.kind === 'functions'))
+    return {
+      kind: 'functions',
+      functions: [...new Set(present.flatMap(([entity]) => (entity.kind === 'functions' ? entity.functions : [])))],
+    };
+  if (present.every(([entity]) => sameEntity(entity, first[0]))) return first[0];
+  const candidates = present.flatMap(([entity, place]) =>
+    entity.kind === 'ambiguous' && entity.candidates ? entity.candidates : [`${place}::${name}`]
+  );
+  return { kind: 'ambiguous', name, candidates: [...new Set(candidates)] };
+}
+
+function sameEntity(a: Entity, b: Entity): boolean {
+  if (a === b) return true;
+  if (a.kind === 'namespace' && b.kind === 'namespace') return a.ns === b.ns;
+  if (a.kind === 'class' && b.kind === 'class') return a.cls === b.cls;
+  if (a.kind === 'template' && b.kind === 'template') return a.template === b.template;
+  if (a.kind === 'global' && b.kind === 'global') return a.global === b.global;
+  return a.kind === 'type' && b.kind === 'type' && sameType(a.type, b.type);
 }
