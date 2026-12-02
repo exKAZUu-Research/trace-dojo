@@ -170,7 +170,7 @@ function closureKindOf(
         byValue ? 'value' : uses.modeOf(place, binding);
       const fallback = byValue || uses.moved.has(local) ? 'value' : uses.mutated.has(local) ? 'mut' : 'ref';
       const { captures, ignoredPaths } = captureProjections(annotations, expr.body, local, modeOf, fallback, ownership);
-      if (ignoredPaths.length > 0) ignoredCapturePaths.set(local, ignoredPaths);
+      ignoredCapturePaths.set(local, ignoredPaths);
       return [local, captures];
     })
   );
@@ -220,17 +220,19 @@ class CaptureUses {
     forEachDirect(
       expr,
       (child) => this.visit(child, consumes(child, consumed)),
-      (patterns, source) => {
-        if (!this.capturedLocal(source)) return false;
-        if (ignoresCaptureInput(this.annotations, source, patterns)) return true;
-        if (patterns.length !== 1) return false;
-        const parts = projectedBindings(patterns[0], this.annotations);
-        if (!parts) return false;
-        const moves = parts.some(({ local, throughRef }) => !throughRef && !this.isCopy(local.type));
-        this.visit(source, moves);
-        return true;
-      }
+      (patterns, source) => this.visitPatternSource(patterns, source)
     );
+  }
+
+  private visitPatternSource(patterns: Pattern[], source: Expr): boolean {
+    if (!this.capturedLocal(source)) return false;
+    if (ignoresCaptureInput(this.annotations, source, patterns)) return true;
+    if (patterns.length !== 1) return false;
+    const parts = projectedBindings(patterns[0], this.annotations);
+    if (!parts) return false;
+    const moves = parts.some(({ local, throughRef }) => !throughRef && !this.isCopy(local.type));
+    this.visit(source, moves);
+    return true;
   }
 
   /** Calling a captured `FnOnce` closure moves it. */

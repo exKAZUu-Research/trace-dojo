@@ -693,9 +693,7 @@ export class BorrowChecker {
     for (const local of info.context.captures) {
       const varState = current.get(local);
       if (!varState) continue;
-      for (const path of info.context.ignoredCapturePaths?.get(local) ?? []) {
-        this.checkUsable(local, varState, expr.span, 'read', path);
-      }
+      this.checkIgnoredCapture(local, varState, expr.span, info.context.ignoredCapturePaths?.get(local) ?? []);
       const captures = captureStoragePlaces(info.context.projectedCaptures?.get(local) ?? [], local.type);
       for (const { proj, type, mode } of captures) {
         const path = proj.length === 0 ? '' : `.${proj.join('.')}`;
@@ -706,6 +704,10 @@ export class BorrowChecker {
       }
     }
     return current;
+  }
+
+  private checkIgnoredCapture(local: LocalVar, state: VarState, span: Span, paths: string[]): void {
+    for (const path of paths) this.checkUsable(local, state, span, 'read', path);
   }
 
   private formatArgs(format: FormatArgs | undefined, state: State): State {
