@@ -17,7 +17,7 @@ export function findFirstSyntaxError(
   for (const [index, line] of before.entries()) {
     if (advanceTryStatements(source, pendingTries, line)) {
       const errors = syntaxErrorsOf(codeBefore(source, lines, before.slice(0, index)));
-      return missingHandler(line.row, errors);
+      return errors.length > 0 ? errors : missingHandler(line.row);
     }
     const error = missingColonError(source, line, lines[index + 1], pendingTries, syntaxErrorsOf);
     if (error) return error;
@@ -27,7 +27,7 @@ export function findFirstSyntaxError(
   const needsHandler = pendingTries.length > 0 && !last.opensBlock;
   if (!indentationError && !needsHandler) return undefined;
   const errors = syntaxErrorsOf(codeBefore(source, lines, before));
-  if (!indentationError) return missingHandler(lastRow(source), errors);
+  if (!indentationError) return errors.length > 0 ? undefined : missingHandler(lastRow(source));
   // An error found only in the completion is one of the last line.
   for (const error of errors) error.row = Math.min(error.row, last.endRow);
   return errors.length > 0 ? errors : undefined;
@@ -125,8 +125,7 @@ function advanceTryStatements(source: string, open: LogicalLine[], line: Logical
   return missing;
 }
 
-function missingHandler(row: number, earlier: SourceDiagnostic[]): SourceDiagnostic[] | undefined {
-  if (earlier.length > 0) return undefined;
+function missingHandler(row: number): SourceDiagnostic[] {
   return [{ row, message: 'try 文には、except か finally の節が必要です。' }];
 }
 
