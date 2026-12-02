@@ -1505,6 +1505,16 @@ test.each(['#if __has_include(<optional>\n#endif', '#if __has_include\n#endif'])
   }
 );
 
+test.each(['#if __cpp_lib_ranges >= 201911L\n#endif', '#ifdef __cpp_lib_format\n#endif'])(
+  'rejects a library feature-test macro, whose value the interpreter does not know: %s',
+  (directive) => {
+    expect(executeProgram('cpp', `${directive}\nint main() {}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません。') }],
+    });
+  }
+);
+
 test.each([
   ['template <int N> constexpr int f = N + f<N - 1>;', 'f<3>'],
   ['template <int N> struct S { static constexpr int v = N + S<N - 1>::v; };', 'S<3>::v'],

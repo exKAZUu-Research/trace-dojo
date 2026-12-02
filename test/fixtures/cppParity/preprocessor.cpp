@@ -52,7 +52,7 @@ int main() {
 #define OFFSET -1
   std::cout << N-OFFSET << "\n";
   std::printf("%d %d %d\n", SEPARATED, COMMENTED, 2 * 10'000);  // ten thousand
-#if __cpp_constexpr >= 202002L
+#if defined(__has_include) && __cpp_constexpr >= 202002L
   std::cout << "constexpr C++20 " << __APPLE__ << "\n";
 #endif
 }

@@ -98,6 +98,12 @@ const PREDEFINED = new RegExp(
   `\\b(?:${[...Object.keys(PREDEFINED_MACROS), ...DYNAMIC_MACROS, '_Pragma'].join('|')})\\b`
 );
 
+/**
+ * The names of the feature-test macros and the `__has_` operators besides `__has_include` that clang++ defines, which
+ * the interpreter does not know the values of.
+ */
+const UNKNOWN_PREDEFINED = /^__(?:cpp_\w+|has_(?!include$)\w+)$/;
+
 /** The name a program's file has, which `__FILE__` gives. */
 const FILE_NAME = 'main.cpp';
 
@@ -274,7 +280,7 @@ class Preprocessor {
     const expanded = this.expand(tokens).map((token): Token => {
       if (token.kind !== 'identifier') return token;
       // The compiler, not the preprocessor, knows the values of the macros the headers define.
-      if (isLibcHeaderMacro(token.text, this.headers))
+      if (isLibcHeaderMacro(token.text, this.headers) || UNKNOWN_PREDEFINED.test(token.text))
         return unsupported(this.row, `#${kind} の条件での ${token.text} の値`);
       // The names left after expansion are 0, but for C++'s `true` (C++20 [cpp.cond]p12).
       return { ...token, kind: 'number', text: token.text === 'true' ? '1' : '0' };
@@ -289,7 +295,10 @@ class Preprocessor {
   }
 
   private isDefined(name: string): boolean {
-    return this.macros.has(name) || ['__LINE__', '__FILE__'].includes(name) || isLibcHeaderMacro(name, this.headers);
+    if (this.macros.has(name) || isDynamic(name) || name === '__has_include' || isLibcHeaderMacro(name, this.headers))
+      return true;
+    if (UNKNOWN_PREDEFINED.test(name)) return unsupported(this.row, `${name} が定義されているかの判定`);
+    return false;
   }
 
   /** Replaces `defined X`, `defined(X)`, and `__has_include(<h>)` with 1 or 0, before macros expand. */
