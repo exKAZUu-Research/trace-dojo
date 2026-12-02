@@ -324,14 +324,19 @@ export abstract class CallCompiler extends ReflectionCompiler {
     // `.always_inline` inlines a known function pointer's declaration as it does a call by name.
     const identity = staticValue instanceof FnValue && expression.forceInline ? staticValue.fn.identity : undefined;
     const value = identity && isFnDecl(identity) ? new FnRef(identity) : staticValue;
-    if (value instanceof NativeFn || value instanceof FnRef) {
-      const target = callee.known && value === staticValue ? callee : known(callee.type, value, callee.span);
-      const result = this.callStatic(target, value, receiver, expression, resultType);
-      return callee.known ? result : this.evaluateAfterOperands(expression, [callee], result);
-    }
     const type = callee.type;
     const fnType =
       type.kind === 'fn' ? type : type.kind === 'pointer' && type.child.kind === 'fn' ? type.child : undefined;
+    if (value instanceof NativeFn || value instanceof FnRef) {
+      const target = callee.known && value === staticValue ? callee : known(callee.type, value, callee.span);
+      const called = this.callStatic(target, value, receiver, expression, resultType);
+      // The call has the pointer's result type, which may hold more errors than the inlined declaration returns.
+      const result =
+        value !== staticValue && fnType && called.type.kind !== 'noreturn'
+          ? this.coerce(called, fnType.returnType, expression)
+          : called;
+      return callee.known ? result : this.evaluateAfterOperands(expression, [callee], result);
+    }
     if (!fnType) return this.error(expression, `${typeName(type)} 型の値は、呼び出せません。`);
     return this.callPointer(callee, fnType, expression, receiver);
   }
