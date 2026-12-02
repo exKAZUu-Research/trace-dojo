@@ -649,6 +649,31 @@ export abstract class CallCompiler extends ReflectionCompiler {
   private readonly resolvingSignatures = new Set<Decl>();
   private readonly inferredErrorSetOwners = new WeakMap<ErrorSetType, FnRef>();
 
+  /** The inferred error sets of analyses for one call's known arguments. */
+  private readonly specializedErrorSets = new WeakSet<ErrorSetType>();
+  /** The inferred error sets that take each unresolved specialized set's errors when it resolves. */
+  private readonly absorbingErrorSets = new WeakMap<ErrorSetType, ErrorSetType[]>();
+
+  protected absorbPendingErrors(into: ErrorSetType, from: ErrorSetType): boolean {
+    if (from.resolved !== false || !this.specializedErrorSets.has(from)) return false;
+    const absorbing = this.absorbingErrorSets.get(from);
+    if (absorbing) absorbing.push(into);
+    else this.absorbingErrorSets.set(from, [into]);
+    return true;
+  }
+
+  protected settleAbsorbedErrors(set: ErrorSetType): void {
+    const absorbing = this.absorbingErrorSets.get(set);
+    if (!absorbing) return;
+    this.absorbingErrorSets.delete(set);
+    for (const into of absorbing) {
+      if (!into.names) continue;
+      if (set.names) for (const name of set.names) into.names.add(name);
+      else into.names = undefined;
+      if (into.resolved !== false) this.settleAbsorbedErrors(into);
+    }
+  }
+
   /** The declaration of each specialized analysis's own inferred error set. */
   private readonly specializedErrorSetSources = new WeakMap<ErrorSetType, FnRef>();
 
@@ -901,6 +926,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
       inferredFrom: syntax.name,
       resolved: false,
     };
+    if (specialized) this.specializedErrorSets.add(errors);
     if (specialized && declared?.kind === 'error_union' && this.inferredErrorSetOwners.has(declared.errorSet))
       this.specializedErrorSetSources.set(errors, new FnRef(decl));
     return { returnType: errorUnionOf(errors, payload), inferredErrors: errors };

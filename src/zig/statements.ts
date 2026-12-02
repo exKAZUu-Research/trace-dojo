@@ -532,6 +532,7 @@ export abstract class StatementCompiler extends CallCompiler {
     instance.state = 'compiled';
     if (compilation.inferredErrors) {
       compilation.inferredErrors.resolved = true;
+      this.settleAbsorbedErrors(compilation.inferredErrors);
       this.errorNamesInOrder(compilation.inferredErrors);
     }
   }
@@ -2201,6 +2202,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (!inferred?.names) return;
     const set = type.kind === 'error_union' ? type.errorSet : type.kind === 'error_set' ? type : undefined;
     if (!set) return;
+    if (value && !value.known && this.absorbPendingErrors(inferred, set)) return;
     if (value && !value.known) this.resolveConsumedErrors(set, value.span);
     if (set.names === undefined) {
       inferred.names = undefined;
@@ -4574,13 +4576,18 @@ export abstract class StatementCompiler extends CallCompiler {
       return this.error(expression, `try はエラー共用体の値にだけ使えます（${typeName(type)} 型です）。`);
     }
     const errorSet = type.errorSet;
-    this.resolveConsumedErrors(errorSet, expression.operand);
     const returnType = fn.returnType;
+    const absorbed =
+      !operand.known &&
+      returnType.kind === 'error_union' &&
+      fn.inferredErrors === returnType.errorSet &&
+      this.absorbPendingErrors(returnType.errorSet, errorSet);
+    if (!absorbed) this.resolveConsumedErrors(errorSet, expression.operand);
     const neverFails = errorUnionCannotFail(operand);
     if (returnType.kind !== 'error_union' && !neverFails) {
       return this.error(expression, `エラーを返さない関数（${typeName(returnType)} 型）では、try は使えません。`);
     }
-    if (!neverFails) this.recordErrors(type, operand);
+    if (!neverFails && !absorbed) this.recordErrors(type, operand);
     if (
       !neverFails &&
       returnType.kind === 'error_union' &&

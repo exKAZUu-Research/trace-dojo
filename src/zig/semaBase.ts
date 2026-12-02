@@ -387,6 +387,12 @@ export abstract class SemaBase implements SemaApi {
 
   protected abstract resolveInferredErrorSet(type: ErrorSetType, span: Span): void;
 
+  /**
+   * Makes an inferred error set take the errors of an unresolved set when that set resolves, telling whether it did;
+   * the set of a compile-time call whose body is analyzed when the call is evaluated resolves only then.
+   */
+  protected abstract absorbPendingErrors(into: ErrorSetType, from: ErrorSetType): boolean;
+
   requiresComptime(type: Type, span: Span): boolean {
     this.resolveStorage(type, span);
     return isComptimeOnly(type);
@@ -1469,6 +1475,12 @@ export abstract class SemaBase implements SemaApi {
   ): TExpr | undefined {
     const from = expression.type;
     if (from.kind === 'error_union') {
+      if (
+        this.growsErrorSet(to.errorSet) &&
+        this.absorbPendingErrors(to.errorSet, from.errorSet) &&
+        inMemoryCoercible(from.payload, to.payload)
+      )
+        return { ...expression, type: to };
       if (from.errorSet !== to.errorSet && to.errorSet.names) {
         this.resolveConsumedErrors(from.errorSet, span);
         this.resolveConsumedErrors(to.errorSet, span);
