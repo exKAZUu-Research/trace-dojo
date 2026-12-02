@@ -542,7 +542,8 @@ function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, str
   add(
     native('fseek', [streamType, LONG, INT], INT, ([file, offset, whence], { frame }) => {
       const stream = readStream(library, file, frame, 'fseek');
-      const base = asNumber(whence) === 0 ? 0 : asNumber(whence) === 1 ? stream.position : stream.buffer.length;
+      const base = [0, stream.position, stream.buffer.length][asNumber(whence)];
+      if (base === undefined) return -1;
       const target = base + Number(offset);
       if (target < 0) return -1;
       stream.position = target;
