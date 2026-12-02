@@ -8959,6 +8959,21 @@ fun main() {
   });
 });
 
+test('treats incompatible Kotlin sorted map keys as unequal', () => {
+  const source = `fun compare(left: Map<*, *>, right: Map<*, *>) { println(left == right) }
+fun main() {
+    compare(sortedMapOf("x" to 1), sortedMapOf(1 to 1))
+    compare(sortedMapOf("x" to null), sortedMapOf(1 to null))
+    compare(sortedMapOf(compareBy<String?> { it }, null to null), sortedMapOf(1 to null))
+    compare(sortedMapOf("x" to null), sortedMapOf("x" to null))
+    compare(sortedMapOf("x" to null), sortedMapOf("y" to null))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false\nfalse\nfalse\ntrue\nfalse\n',
+  });
+});
+
 test('preserves the identity and self references of Kotlin sorted map views', () => {
   const source = `fun main() {
     val map = sortedMapOf<String, Any>()

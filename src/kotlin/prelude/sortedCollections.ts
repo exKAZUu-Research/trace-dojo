@@ -133,15 +133,17 @@ internal abstract class AbstractMap<K, V> : MutableMap<K, V> {
         if (other === this) return true
         if (other !is Map<*, *> || other.size != size) return false
         val map = other as Map<Any?, Any?>
-        for (entry in entries) {
-            val value = entry.value
-            if (value == null) {
-                if (!(map[entry.key] == null && map.containsKey(entry.key))) return false
-            } else if (value != map[entry.key]) {
-                return false
+        return try {
+            for (entry in entries) {
+                val value = entry.value
+                if (value != map[entry.key] || (value == null && !map.containsKey(entry.key))) return false
             }
+            true
+        } catch (e: ClassCastException) {
+            false
+        } catch (e: NullPointerException) {
+            false
         }
-        return true
     }
 
     override fun hashCode(): Int {
