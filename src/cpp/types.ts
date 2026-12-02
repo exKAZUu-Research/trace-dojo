@@ -805,12 +805,12 @@ export function alignOf(type: Type): number {
 
 export function isStandardLayout(cls: ClassInfo): boolean {
   if (!cls.isComplete || cls.isPolymorphic) return false;
-  if (cls.library?.aggregateArray) return standardLayoutMember(cls.library.aggregateArray.type);
+  if (cls.library?.aggregateArray) return isStandardLayoutType(cls.library.aggregateArray.type);
   if (cls.library && cls.library.kind !== 'pair') return false;
   const first = cls.fields[0];
   if (
     cls.fields.some(
-      (field) => field.owner !== first.owner || field.access !== first.access || !standardLayoutMember(field.type)
+      (field) => field.owner !== first.owner || field.access !== first.access || !isStandardLayoutType(field.type)
     )
   )
     return false;
@@ -821,9 +821,9 @@ export function isStandardLayout(cls: ClassInfo): boolean {
   return !cls.base || isStandardLayout(cls.base);
 }
 
-function standardLayoutMember(type: Type): boolean {
-  if (type.kind === 'reference') return false;
-  if (type.kind === 'array') return standardLayoutMember(type.of);
+export function isStandardLayoutType(type: Type): boolean {
+  if (type.kind === 'reference' || type.kind === 'void' || type.kind === 'function') return false;
+  if (type.kind === 'array') return isStandardLayoutType(type.of);
   return type.kind !== 'class' || isStandardLayout(type.cls);
 }
 
