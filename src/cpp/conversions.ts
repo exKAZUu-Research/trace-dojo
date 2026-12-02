@@ -130,6 +130,7 @@ function conversionFunction(
   if (!best) return undefined;
   return sequence(Rank.UserDefined, (e) => best.second.apply(host.callConversion(e, best.fn)), {
     user: best.fn,
+    trailingStandard: best.second,
   });
 }
 
@@ -314,6 +315,7 @@ function lvalueConversionFunction(host: ConversionHost, expr: Expr, target: Type
   return sequence(Rank.UserDefined, (e) => best.second.apply(host.callConversion(e, best.fn)), {
     user: best.fn,
     reference: best.second.reference,
+    trailingStandard: best.second,
   });
 }
 
