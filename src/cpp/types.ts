@@ -823,6 +823,20 @@ export function fieldSubobjectOffset(derived: ClassInfo, field: FieldInfo): numb
   return baseSubobjectOffset(derived, field.owner) + own;
 }
 
+/**
+ * Whether an object of a type holds a subobject of a class with virtual bases, whose Itanium layout (a vtable pointer
+ * and the virtual bases placed once at the end of the complete object) `classLayout` does not follow.
+ */
+export function holdsVirtualBases(type: Type): boolean {
+  while (type.kind === 'array') type = type.of;
+  if (type.kind !== 'class' || type.cls.library) return false;
+  const { cls } = type;
+  if (cls.virtualBases.length > 0) return true;
+  if (cls.base && holdsVirtualBases(classType(cls.base))) return true;
+  if (cls.secondaryBases.some((secondary) => holdsVirtualBases(classType(secondary.cls)))) return true;
+  return cls.ownFields.some((field) => field.type.kind !== 'reference' && holdsVirtualBases(field.type));
+}
+
 interface ClassLayout {
   size: number;
   align: number;

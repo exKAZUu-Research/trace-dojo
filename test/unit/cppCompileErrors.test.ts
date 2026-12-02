@@ -346,6 +346,18 @@ int main() { return unbox(Box<int>{3}); }`;
   });
 });
 
+test('rejects sizeof of a class with virtual bases', () => {
+  const program = `struct Base { int id; };
+struct L : virtual Base {};
+struct R : virtual Base {};
+struct D : L, R {};
+int main() { return sizeof(D); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 4, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects choosing between differently constrained templates by subsumption', () => {
   const program = `#include <concepts>
 template <std::integral T> int h(T) { return 1; }

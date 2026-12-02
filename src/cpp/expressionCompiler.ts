@@ -69,6 +69,7 @@ import {
   FLOAT,
   type FunctionInfo,
   type GlobalInfo,
+  holdsVirtualBases,
   INT,
   isArithmetic,
   isCharType,
@@ -289,6 +290,11 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         const operand = fieldOf(node, 'type') ?? node.children[0];
         const type =
           operand.type === 'type_descriptor' ? this.typeDescriptor(operand) : this.compileExpression(operand).type;
+        this.rejectVirtualBaseLayout(
+          nonReference(type),
+          node.row,
+          'alignof による、仮想基底クラスを持つクラスのアラインメント'
+        );
         return constantExpr(SIZE_T, BigInt(alignOf(nonReference(type))), node.row);
       }
       case 'offsetof_expression': {
@@ -2577,7 +2583,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (element.kind === 'class' && !element.cls.isComplete)
       return this.error(node.row, `クラス ${element.cls.name} はまだ定義されていません。`);
     this.checkLibraryLayout(element, node.row);
+    this.rejectVirtualBaseLayout(type, node.row, 'sizeof による、仮想基底クラスを持つクラスの大きさ');
     return constantExpr(SIZE_T, BigInt(sizeOf(type)), node.row);
+  }
+
+  private rejectVirtualBaseLayout(type: Type, row: number, feature: string): void {
+    if (holdsVirtualBases(type)) this.unsupported(row, feature);
   }
 
   private sizeofOperandType(node: Syntax): Type {
