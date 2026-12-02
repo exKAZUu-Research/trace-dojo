@@ -1546,6 +1546,8 @@ pub mod io {
     }
     impl<R: Read + ?Sized> Read for &mut R {}
     impl<R: BufRead + ?Sized> BufRead for &mut R {}
+    impl<R: Read + ?Sized> Read for Box<R> {}
+    impl<R: BufRead + ?Sized> BufRead for Box<R> {}
     impl Read for Stdin {}
     impl Read for StdinLock {}
     impl BufRead for StdinLock {}
