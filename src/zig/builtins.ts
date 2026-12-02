@@ -980,7 +980,8 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
           storageOverlaps(out.slots, out.start, input.slots, input.start, Number(out.length), sizeOf(target.child))
         )
           panic(PANIC.memcpyAlias);
-        if (isUndefinedMemory(valuesOf[0]) || isUndefinedMemory(valuesOf[1])) throw new MemoryFault();
+        if (isUndefinedMemory(valuesOf[0]) || isUndefinedMemory(valuesOf[1]) || !out.isBacked || !input.isBacked)
+          throw new MemoryFault();
         frame.runtime.spend(Number(input.length) * cost);
         const values = input.slots.slots.slice(input.start, input.start + Number(input.length)).map(copyForStorage);
         for (const [index, value] of values.entries()) {
@@ -1022,6 +1023,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
       (frame, [destination, value]) => {
         const out = target.view(destination);
         if (sizeOf(target.child) === 0) return;
+        if (!out.isBacked) throw new MemoryFault();
         frame.runtime.spend(cost);
         const filler = copyForStorage(value);
         for (let index = 0; index < Number(out.length); index++) {
@@ -1062,7 +1064,7 @@ function elementAccessor(type: Type):
   | {
       child: Type;
       isConst: boolean;
-      view: (value: Value) => { slots: { slots: Value[] }; start: number; length: bigint };
+      view: (value: Value) => { slots: { slots: Value[] }; start: number; length: bigint; isBacked: boolean };
     }
   | undefined {
   if (type.kind === 'pointer' && type.size === 'slice') {
@@ -1071,7 +1073,12 @@ function elementAccessor(type: Type):
       isConst: type.isConst,
       view: (value) => {
         const slice = value as Slice;
-        return { slots: slice.target, start: slice.start, length: slice.lengthValue };
+        return {
+          slots: slice.target,
+          start: slice.start,
+          length: slice.lengthValue,
+          isBacked: slice.hasBackingRange(0, slice.length),
+        };
       },
     };
   }
@@ -1082,7 +1089,7 @@ function elementAccessor(type: Type):
       isConst: type.isConst,
       view: (value) => {
         const array = arrayPointerView(value as Pointer, arrayType, sizeOf(arrayType.child));
-        return { slots: array, start: array.offset, length: array.lengthValue };
+        return { slots: array, start: array.offset, length: array.lengthValue, isBacked: true };
       },
     };
   }
