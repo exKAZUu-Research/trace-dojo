@@ -4784,6 +4784,16 @@ test('inline const inside a closure created by a constant receives an unsupporte
     });
   }
 
+  for (const setup of [
+    'let run: fn() = const { || { let _: i32 = const { panic!("inner") }; } };',
+    'let runs: [fn(); 1] = const { [(|| { let _: i32 = const { panic!("inner") }; }) as fn()] }; let run = runs[0];',
+  ]) {
+    expect(executeProgram('rust', rustMain(`${setup} println!("started"); run();`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+    });
+  }
+
   const program = rustMain(
     'let local = || const { 3 }; println!("{} {} {}", RUN(), NUMBER, local());',
     'const RUN: fn() -> i32 = || 7; const NUMBER: i32 = const { 5 };'
@@ -6447,6 +6457,23 @@ test('panic lints evaluate refutable named patterns when the matched value is kn
     );
     expect(executeProgram('rust', program).kind).toBe('executed');
     expect(executeProgram('rust', program.replace('const YES: bool = true', 'const YES: bool = false'))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+    });
+  }
+});
+
+test('panic lints evaluate named range bounds in arms and guards', () => {
+  for (const pattern of ['LOW..=2', '0..=HIGH', 'LOW..HIGH', '_ if let LOW..=HIGH = 1 &&']) {
+    const guard = pattern.startsWith('_ if') ? pattern : `${pattern} if`;
+    const program = rustMain(
+      `match 1i32 { ${guard} { return; } => {}, _ => { let a = [0]; let _n = a[1]; } }`,
+      'const LOW: i32 = 0; const HIGH: i32 = 2;'
+    );
+    expect(executeProgram('rust', program).kind).toBe('executed');
+    expect(
+      executeProgram('rust', program.replace('match 1i32', 'match 3i32').replace('= 1 &&', '= 3 &&'))
+    ).toMatchObject({
       kind: 'compileError',
       diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
     });

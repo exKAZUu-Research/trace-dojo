@@ -143,14 +143,14 @@ function literalExpr(
 /** `const { ... }`, which may use no variable from outside it (E0435) and only what constants may do. */
 function constBlock(c: Checker, block: Block, expected: Type | undefined): Type {
   const parent = c.body;
-  if (parent.constItem && parent.isClosure) {
+  if (parent.inConstant && parent.isClosure) {
     compileError(
       block.span,
-      '定数や static 項目で作られるクロージャ内の const ブロックは、この採点環境では使えません。'
+      '定数、static 項目、const ブロックで作られるクロージャ内の const ブロックは、この採点環境では使えません。'
     );
   }
   const outer = new Set(parent.scopes.flatMap((scope) => [...scope.bindings.values()]));
-  c.body = { ...parent, constInitializer: parent.fn, loops: [] };
+  c.body = { ...parent, constInitializer: parent.fn, inConstant: true, loops: [] };
   let type: Type;
   try {
     type = c.checkBlock(block, expected);

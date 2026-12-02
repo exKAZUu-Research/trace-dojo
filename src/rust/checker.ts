@@ -95,7 +95,7 @@ export interface Obligation {
 export interface BodyContext {
   fn: FnContext;
   constInitializer?: FnContext;
-  constItem?: true;
+  inConstant?: true;
   retType: Type;
   loops: LoopContext[];
   scopes: LocalScope[];
@@ -529,7 +529,7 @@ export class Checker {
         implTrait: impl?.trait,
       });
       this.body.constInitializer = this.body.fn;
-      this.body.constItem = true;
+      this.body.inConstant = true;
       this.fnContexts.set(def, this.body.fn);
       this.coverageChecks.set(def, this.body.coverage);
       this.coerceExpr(ast.value, def.type);

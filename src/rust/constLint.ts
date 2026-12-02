@@ -1045,7 +1045,8 @@ function rangeMatches(
     if (bound.kind === 'lit') return bound.expr.kind === 'int' ? bound.expr.value : undefined;
     const res = annotations.paths.get(bound);
     const known =
-      res?.kind === 'const' ? constant?.(res.def) : res?.kind === 'builtinConst' ? integerConst(res.name) : undefined;
+      annotations.constPatterns.get(bound) ??
+      (res?.kind === 'const' ? constant?.(res.def) : res?.kind === 'builtinConst' ? integerConst(res.name) : undefined);
     return typeof known === 'bigint' ? known : undefined;
   };
   const start = end(pattern.start);
