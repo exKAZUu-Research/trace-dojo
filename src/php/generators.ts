@@ -72,12 +72,21 @@ export class GeneratorState {
   }
 
   ensureInitialized(): void {
-    if (this.hasYielded || this.status === 'finished') return;
+    if (!this.needsStart()) return;
     try {
       this.resume();
     } finally {
       this.atFirstYield = true;
     }
+  }
+
+  /** Runs the body to its first `yield` for a delegating `yield from`, which leaves the generator unable to rewind. */
+  startForDelegation(): void {
+    if (this.needsStart()) this.resume();
+  }
+
+  private needsStart(): boolean {
+    return !this.hasYielded && this.status !== 'finished';
   }
 
   engineIteration(method: 'rewind' | 'valid' | 'current' | 'key' | 'next'): Value {

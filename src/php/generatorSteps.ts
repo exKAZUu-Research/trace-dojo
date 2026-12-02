@@ -578,7 +578,7 @@ function* delegateSteps(subject: PhpObject, row: number): Steps<Value> {
   if (inner.status === 'running') throwError('Error', 'Impossible to yield from the Generator being currently run');
   if (inner.status === 'finished') throwError('Error', ABORTED_DELEGATE);
   try {
-    inner.ensureInitialized();
+    inner.startForDelegation();
     while (!inner.isFinished()) {
       let sent: Value;
       try {
