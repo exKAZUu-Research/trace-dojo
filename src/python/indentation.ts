@@ -234,7 +234,7 @@ class Scanner {
   row = 0;
   /** The brackets and f-string replacement fields open at the scanned point of the logical line. */
   private bracketLevel = 0;
-  private unterminatedStringRow?: number;
+  private stringError?: SourceDiagnostic;
   private fstringLevel = 0;
 
   constructor(private readonly source: string) {}
@@ -293,7 +293,7 @@ class Scanner {
   // code-gauge-allow functionCognitiveComplexity -- Follows how CPython's tokenizer joins the physical lines of a logical line.
   readLogicalLine(): LineTokens {
     this.bracketLevel = 0;
-    this.unterminatedStringRow = undefined;
+    this.stringError = undefined;
     const tokens: LineTokens = { lastToken: '', end: this.index, endRow: this.row, hasColon: false };
     const delimiters: Delimiter[] = [];
     while (!this.done) {
@@ -306,8 +306,7 @@ class Scanner {
       if (this.skipTrivia(ch)) continue;
       if (this.skipStringLiteral()) {
         tokens.lastToken = 'string';
-        if (this.unterminatedStringRow !== undefined)
-          tokens.tokenError ??= { row: this.unterminatedStringRow, message: '文字列の終わりの引用符が足りません。' };
+        tokens.tokenError ??= this.stringError;
       } else {
         this.trackDelimiter(ch, delimiters, tokens);
         if (ch === ':' && delimiters.length === 0 && this.peek(1) !== '=') tokens.hasColon = true;
@@ -377,7 +376,8 @@ class Scanner {
     }
     try {
       const startRow = this.row;
-      if (!this.readStringBody(isFormatted, isRaw)) this.unterminatedStringRow ??= startRow;
+      if (!this.readStringBody(isFormatted, isRaw))
+        this.stringError ??= { row: startRow, message: '文字列の終わりの引用符が足りません。' };
     } finally {
       if (isFormatted) this.fstringLevel--;
     }
@@ -407,7 +407,7 @@ class Scanner {
         }
         this.openBracket();
         this.index++;
-        this.readInterpolation();
+        this.readInterpolation(delimiter);
         this.bracketLevel--;
         continue;
       }
@@ -424,10 +424,16 @@ class Scanner {
   }
 
   /** Skips the expression of an f-string's replacement field, up to its closing brace. */
-  private readInterpolation(): void {
+  private readInterpolation(delimiter: string): void {
     let depth = 0;
     while (!this.done) {
-      if (this.skipStringLiteral()) continue;
+      const row = this.row;
+      const outerQuote = depth === 0 && !this.stringError && this.source.startsWith(delimiter, this.index);
+      if (this.skipStringLiteral()) {
+        if (outerQuote && this.stringError)
+          this.stringError = { row, message: 'f 文字列の式を閉じる「}」が足りません。' };
+        continue;
+      }
       const ch = this.peek() as string;
       if ('([{'.includes(ch)) {
         depth++;
