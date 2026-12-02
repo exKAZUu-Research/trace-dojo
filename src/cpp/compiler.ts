@@ -1483,16 +1483,15 @@ export class Compiler extends CoroutineCompiler {
       if (!isBarePackName(scopeNode))
         return this.unsupported(node.row, `using 宣言のパック展開 ${scopeNode.text}::...（Ts:: の形だけ使えます）`);
       const name = this.plainName(nameNode);
+      if (name !== 'operator()')
+        return this.unsupported(node.row, `using 宣言のパック展開 ${target.text}...（operator() だけ使えます）`);
       for (const element of packElements(this, scopeNode, node.row)) {
         const scope = withPackElement(this, element, (pattern) => this.resolveScope(pattern));
         if (scope.kind !== 'class' || !cls.isDerivedFrom(scope.cls))
           return this.error(node.row, `${element.text} は ${cls.name} の親クラスではありません。`);
         const functions = memberOperators(scope.cls, name);
-        if (functions.length === 0) {
-          // Each base the pack names must declare the name, which only member functions may be here.
-          this.lookupInClass(scope.cls, nameNode, node.row);
-          return this.unsupported(node.row, `using 宣言のパック展開での関数でないメンバ ${scope.cls.name}::${name}`);
-        }
+        if (functions.length === 0)
+          return this.error(node.row, `${scope.cls.name} に operator() というメンバはありません。`);
         this.useBaseMembers(cls, scope.cls, name, { kind: 'functions', functions }, access, node.row);
       }
       return;

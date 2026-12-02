@@ -625,6 +625,17 @@ int main() { run(); }`;
   });
 });
 
+test('rejects a pack using-declaration of a member other than operator()', () => {
+  const program = `struct A { int f() { return 1; } };
+struct B { int f(int) { return 2; } };
+template <class... Ts> struct M : Ts... { using Ts::f...; };
+int main() { M<A, B> m; return m.f(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
