@@ -76,6 +76,7 @@ import {
   type UnionType,
   USIZE,
   VOID,
+  withPointerAttributes,
 } from './types';
 import { UnavailableOperation } from './unavailable';
 import { aggregateFacts, fieldFacts, staticResultOf, type ValueFacts, valueFactsOf } from './valueFacts';
@@ -1410,14 +1411,24 @@ export abstract class SemaBase implements SemaApi {
     if (from.kind === 'null') return known(to, NULL, span);
     if (from.kind === 'optional' && inMemoryCoercible(from, to)) return { ...expression, type: to };
     if (from.kind === 'optional' && to.child.kind !== 'optional') return undefined;
-    // A null C pointer cannot be the payload of a nonnullable pointer type, so it becomes the optional's null.
+    // A null C or allowzero pointer cannot be the payload of a nonnullable pointer type, so it becomes the optional's
+    // null.
     if (
       from.kind === 'pointer' &&
-      from.size === 'c' &&
+      pointerAllowsZero(from) &&
       to.child.kind === 'pointer' &&
       !pointerAllowsZero(to.child) &&
       // Only whether the conversion exists matters, so the value, which may be a known null, is not converted.
-      this.tryCoerce({ ...expression, known: false, value: undefined }, to.child, span)
+      this.tryCoerce(
+        {
+          ...expression,
+          type: from.size === 'c' ? from : withPointerAttributes(from, { allowZero: false }),
+          known: false,
+          value: undefined,
+        },
+        to.child,
+        span
+      )
     )
       return { ...expression, type: to, place: undefined };
     const payload = this.tryCoerce(expression, to.child, span);
@@ -1485,6 +1496,14 @@ export abstract class SemaBase implements SemaApi {
     )
       return this.coerceFunctionPointer(expression, sourceSignature, to, span);
     if (to.size === 'c' && from.kind !== 'pointer') return this.coerceToCPointer(expression, to, span);
+    // An optional pointer's null is the zero address that an allowzero pointer holds.
+    if (to.allowZero && from.kind === 'optional' && from.child.kind === 'pointer' && !pointerAllowsZero(from.child)) {
+      const child = from.child;
+      const retyped =
+        pointerCoercionOf(child, to)?.convert === 'retype' &&
+        this.tryCoerce({ ...expression, type: child, known: false, value: undefined }, to, span);
+      return retyped ? { ...expression, type: to, place: undefined } : undefined;
+    }
     if (from.kind !== 'pointer') return undefined;
     const rule = pointerCoercionOf(from, to);
     if (!rule || !pointerQualifiersCoercible(from, to)) return undefined;
