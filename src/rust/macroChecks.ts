@@ -120,6 +120,14 @@ export function checkFragment(reparse: Reparse, fragment: string, tokens: Token[
   return reparse(source, (root) => acceptsFragment(root, fragment), 'probe') === true;
 }
 
+export function singleMacroPattern(root: Node): Node | undefined {
+  const match = root.descendantsOfType('match_expression')[0];
+  const arms = match?.childForFieldName('body')?.namedChildren.filter((child) => child.type === 'match_arm');
+  if (arms?.length !== 1) return undefined;
+  const pattern = arms[0].childForFieldName('pattern');
+  return pattern && !pattern.childForFieldName('condition') ? pattern : undefined;
+}
+
 function acceptsFragment(root: Node, fragment: string): boolean {
   const node = root.firstNamedChild;
   if (!node) return false;
@@ -131,6 +139,7 @@ function acceptsFragment(root: Node, fragment: string): boolean {
     if (root.namedChildCount !== 1) return false;
     return node.type !== 'expression_statement' || macroInvocationOf(node) !== undefined;
   }
+  if (fragment === 'pat' || fragment === 'pat_param') return singleMacroPattern(root) !== undefined;
   if (fragment !== 'path') return true;
   const type = node.childForFieldName('type');
   return !!type && (PATH_TYPES.has(type.type) || (type.type === 'function_type' && !!type.childForFieldName('trait')));
