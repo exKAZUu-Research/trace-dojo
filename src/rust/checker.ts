@@ -53,6 +53,7 @@ import {
   type IntName,
   isSigned,
   isUnit,
+  isUnsafeFn,
   mapChildren,
   NEVER,
   newTypeParam,
@@ -1069,6 +1070,11 @@ export class Checker {
     for (const [expr, candidate] of values) {
       const type = typeof candidate === 'function' ? candidate(merged) : candidate;
       if (shallow(type).kind === 'never') continue;
+      const previousType = merged && shallow(merged);
+      const currentType = shallow(type);
+      if (previousType?.kind === 'fn' && currentType.kind === 'fn' && previousType.item !== currentType.item) {
+        merged = { ...previousType, isUnsafe: isUnsafeFn(previousType) || isUnsafeFn(currentType), item: undefined };
+      }
       if (merged !== undefined && !this.tryCoerce(expr, type, merged)) {
         const target = type;
         const lub = this.attempt(() => {
@@ -1078,11 +1084,6 @@ export class Checker {
         merged = type;
       }
       merged ??= type;
-      const previousType = shallow(merged);
-      const currentType = shallow(type);
-      if (previousType.kind === 'fn' && currentType.kind === 'fn' && previousType.item !== currentType.item) {
-        merged = { ...previousType, item: undefined };
-      }
       previous.push([expr, type]);
     }
     return merged;

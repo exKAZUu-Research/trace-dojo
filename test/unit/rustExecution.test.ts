@@ -10400,6 +10400,18 @@ test('ordinary comments between function qualifiers preserve their parsed meanin
   );
 });
 
+test('inferred function pointers retain the safety of each branch', () => {
+  const functions = 'unsafe fn a() -> i32 { 1 } unsafe fn b() -> i32 { 2 } fn c() -> i32 { 3 }';
+  for (const choice of ['if true { a } else { b }', 'if true { c } else { b }', 'if true { a } else { c }']) {
+    const program = rustMain(`    let f = ${choice}; println!("{}", f());`, functions);
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0133') })],
+    });
+    expect(executeProgram('rust', program.replace('f()', 'unsafe { f() }'))).toMatchObject({ kind: 'executed' });
+  }
+});
+
 test('function pointer types reject declaration-only qualifiers', () => {
   const program = rustMain('    let p: fn() -> i32 = answer; println!("{}", p());', 'fn answer() -> i32 { 42 }');
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '42\n' });
