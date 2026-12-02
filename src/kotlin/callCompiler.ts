@@ -785,7 +785,7 @@ export abstract class CallCompiler extends CompilerCore {
   private constrainFromLambdaParameters(scope: Scope, attempt: Attempt, args: ArgumentSyntax[]): void {
     for (const [index, { value }] of args.entries()) {
       if (!isLambdaArgument(value) || !value.params?.some((param) => param.type)) continue;
-      const declared = parameterTypeOf(attempt, index);
+      const declared = parameterOf(attempt, index)?.type;
       if (!declared) continue;
       const type = resolved(substitute(declared, attempt.substitution));
       const callable = this.samOf(type)?.functionType ?? type;
@@ -1283,8 +1283,8 @@ export abstract class CallCompiler extends CompilerCore {
     const aSubstitution = a.candidate.substitution;
     const { substitution: bSubstitution, variables } = this.freshSubstitution(b);
     for (const [index, compiled] of compiledArgs.entries()) {
-      const aType = parameterTypeOf(a, index);
-      const bType = parameterTypeOf(b, index);
+      const aType = this.specificityParameterType(a, index);
+      const bType = this.specificityParameterType(b, index);
       // A lambda that declares a parameter's type compares as a value of either function type would, as
       // `(Number) -> Unit` is more specific than `(Int) -> Unit`; an untyped one is ranked by its result later.
       const comparesSam = a.candidate.isSamConstructor !== b.candidate.isSamConstructor;
@@ -1314,6 +1314,12 @@ export abstract class CallCompiler extends CompilerCore {
     )
       return false;
     return this.specificityBoundsHold(variables);
+  }
+
+  private specificityParameterType(attempt: Attempt, index: number): KType | undefined {
+    const param = parameterOf(attempt, index);
+    const argument = attempt.referenceArguments?.[index];
+    return param && argument && passesArray(argument, param) ? this.varargArrayOf(param, param.type) : param?.type;
   }
 
   private freshSubstitution(attempt: Attempt): { substitution: Substitution; variables: InferenceVariable[] } {
@@ -2058,10 +2064,9 @@ interface CallSyntax {
   checkingApplicability?: boolean;
 }
 
-/** The declared type of the parameter that takes an argument, or `undefined` for none. */
-function parameterTypeOf(attempt: Attempt, argIndex: number): KType | undefined {
+function parameterOf(attempt: Attempt, argIndex: number): ParameterSymbol | undefined {
   const paramIndex = attempt.mapping.findIndex((indexes) => indexes.includes(argIndex));
-  return attempt.candidate.symbol.params[paramIndex]?.type;
+  return attempt.candidate.symbol.params[paramIndex];
 }
 
 function referenceBindingOf(

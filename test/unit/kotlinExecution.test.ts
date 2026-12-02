@@ -9919,13 +9919,20 @@ test('ranks Kotlin array and vararg declarations together in typed callable refe
 fun fixed(values: Array<String>) = "array " + values.size
 fun generic(vararg values: Any) = "vararg " + values.size
 fun <T : CharSequence> generic(values: Array<T>) = "generic " + values.size
+fun narrower(vararg values: String) = "vararg " + values.size
+fun narrower(values: Array<out CharSequence>) = "array " + values.size
 fun main() {
     val fixedReference: (Array<String>) -> String = ::fixed
     val genericReference: (Array<String>) -> String = ::generic
+    val narrowerReference: (Array<String>) -> String = ::narrower
     println(fixedReference(arrayOf("a", "b")))
     println(genericReference(arrayOf("a", "b")))
+    println(narrowerReference(arrayOf("a", "b")))
 }`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'array 2\ngeneric 2\n' });
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'array 2\ngeneric 2\nvararg 2\n',
+  });
 });
 
 test('resolves Kotlin reflective references with projected or inferred input types', () => {
