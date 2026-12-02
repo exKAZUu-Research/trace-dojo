@@ -89,6 +89,8 @@ class ZoneState {
 /** What DateInterval keeps beside its properties: the relative time a date string gave. */
 class IntervalState {
   invert = false;
+  microseconds?: number;
+  fraction?: number;
 
   constructor(public relative?: Relative) {}
 
@@ -119,9 +121,18 @@ class IntervalState {
     return false;
   }
 
+  normalizeDynamicProperty(name: string, value: Value): Value {
+    if (name !== 'f') return value;
+    this.microseconds = Math.trunc(toFloat(value) * 1_000_000);
+    this.fraction = this.microseconds / 1_000_000;
+    return this.fraction;
+  }
+
   clone(): IntervalState {
     const copy = new IntervalState(this.relative && { ...this.relative });
     copy.invert = this.invert;
+    copy.microseconds = this.microseconds;
+    copy.fraction = this.fraction;
     return copy;
   }
 }
@@ -222,6 +233,8 @@ function setIntervalProps(object: PhpObject, fields: IntervalFields, days: numbe
   const props = object.props;
   for (const key of ['y', 'm', 'd', 'h', 'i', 's'] as const) props.set(key, BigInt(fields[key]));
   props.set('f', fields.us / 1_000_000);
+  intervalState(object).microseconds = fields.us;
+  intervalState(object).fraction = fields.us / 1_000_000;
   props.set('invert', fields.invert ? 1n : 0n);
   props.set('days', days === false ? false : BigInt(days));
   props.set('from_string', false);
@@ -242,6 +255,9 @@ function intervalFields(object: PhpObject | IntervalCopy): IntervalFields {
   const read = (key: string): Value =>
     object instanceof PhpObject ? prop(object, key) : (object.props.find(([name]) => name === key)?.[1] ?? null);
   const int = (key: string): number => Number(toInt(read(key)));
+  const state = object instanceof PhpObject ? intervalState(object) : object.state;
+  const fraction = toFloat(read('f'));
+  const us = state.fraction === fraction ? (state.microseconds ?? 0) : Math.trunc(fraction * 1_000_000);
   return {
     y: int('y'),
     m: int('m'),
@@ -249,7 +265,7 @@ function intervalFields(object: PhpObject | IntervalCopy): IntervalFields {
     h: int('h'),
     i: int('i'),
     s: int('s'),
-    us: Math.trunc(toFloat(read('f')) * 1_000_000),
+    us,
     invert: int('invert') !== 0,
   };
 }

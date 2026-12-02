@@ -1610,16 +1610,24 @@ export function writeProp(
     object.internal as { writeDynamicProperty?: (name: string, value: Value) => boolean } | undefined
   )?.writeDynamicProperty?.(name, value);
   if (native) return value;
+  const assigned = value;
+  const normalize = (
+    object.internal as { normalizeDynamicProperty?: (name: string, value: Value) => Value } | undefined
+  )?.normalizeDynamicProperty;
+  if (normalize) value = normalize.call(object.internal, name, value);
   const slot = object.props.get(name);
   if (slot !== undefined) {
-    if (slot instanceof Ref) return slot.assign(value);
+    if (slot instanceof Ref) {
+      const result = slot.assign(value);
+      return normalize ? assigned : result;
+    }
     object.props.set(name, share(value));
     dropped(slot);
-    return value;
+    return assigned;
   }
   if (writeOverloadedProperty(object, name, value)) return value;
   createDynamicProp(object, name, share(value));
-  return value;
+  return assigned;
 }
 
 function writeOverloadedProperty(object: PhpObject, name: string, value: Value): boolean {

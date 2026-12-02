@@ -73,3 +73,9 @@ echo (new DateTimeZone('Asia/Tokyo'))->getOffset(new DateTime('2024-01-01')), "\
 echo (new DateTime('2024-01-15'))->format('L t z N jS'), "\n";
 var_dump(date_interval_create_from_date_string('xyzzyx'));
 try { DateInterval::createFromDateString('xyzzyx'); } catch (Exception $e) { echo get_class($e), ': ', $e->getMessage(), "\n"; }
+$a = new DateTime('2024-01-01 00:00:00.000000');
+$b = new DateTime('2024-01-01 00:00:00.000249');
+$interval = $a->diff($b);
+echo $interval->format('%F'), ' ', $a->add($interval)->format('H:i:s.u'), "\n";
+$interval->f = $interval->f;
+echo $interval->format('%F'), "\n";
