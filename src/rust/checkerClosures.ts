@@ -7,7 +7,7 @@ import { checkParamPatterns } from './checkerPatterns';
 import { neverCompletes } from './divergence';
 import { dropImplTypes } from './dropGlue';
 import { compileError } from './items';
-import { type CaptureMode, captureProjections, projectedBindings } from './loanCaptures';
+import { type CaptureMode, captureProjections, ignoresCaptureInput, projectedBindings } from './loanCaptures';
 import { receiverReborrow } from './receiverReborrow';
 import { typeAfter } from './regions';
 import type { TraitSolver } from './traits';
@@ -160,6 +160,8 @@ function closureKindOf(
   uses.visit(expr.body, true);
   fn.movedCaptures = [...uses.moved];
   const ownership = { isCopy: uses.isCopy, dropImpls: dropImplTypes(solver.program.impls) };
+  fn.ignoredCapturePaths = new Map();
+  const ignoredCapturePaths = fn.ignoredCapturePaths;
   fn.projectedCaptures = new Map(
     fn.captures.map((local) => {
       const ownsInput = expr.isAsync === 'fn' && local.owner === fn.parent;
@@ -167,7 +169,9 @@ function closureKindOf(
       const modeOf = (place: Expr, binding?: LocalVar): CaptureMode =>
         byValue ? 'value' : uses.modeOf(place, binding);
       const fallback = byValue || uses.moved.has(local) ? 'value' : uses.mutated.has(local) ? 'mut' : 'ref';
-      return [local, captureProjections(annotations, expr.body, local, modeOf, fallback, ownership)];
+      const { captures, ignoredPaths } = captureProjections(annotations, expr.body, local, modeOf, fallback, ownership);
+      if (ignoredPaths.length > 0) ignoredCapturePaths.set(local, ignoredPaths);
+      return [local, captures];
     })
   );
   const captures = [...fn.projectedCaptures.values()].flat();
@@ -216,9 +220,11 @@ class CaptureUses {
     forEachDirect(
       expr,
       (child) => this.visit(child, consumes(child, consumed)),
-      (pattern, source) => {
+      (patterns, source) => {
         if (!this.capturedLocal(source)) return false;
-        const parts = projectedBindings(pattern, this.annotations);
+        if (ignoresCaptureInput(this.annotations, source, patterns)) return true;
+        if (patterns.length !== 1) return false;
+        const parts = projectedBindings(patterns[0], this.annotations);
         if (!parts) return false;
         const moves = parts.some(({ local, throughRef }) => !throughRef && !this.isCopy(local.type));
         this.visit(source, moves);

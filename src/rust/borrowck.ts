@@ -693,6 +693,9 @@ export class BorrowChecker {
     for (const local of info.context.captures) {
       const varState = current.get(local);
       if (!varState) continue;
+      for (const path of info.context.ignoredCapturePaths?.get(local) ?? []) {
+        this.checkUsable(local, varState, expr.span, 'read', path);
+      }
       const captures = captureStoragePlaces(info.context.projectedCaptures?.get(local) ?? [], local.type);
       for (const { proj, type, mode } of captures) {
         const path = proj.length === 0 ? '' : `.${proj.join('.')}`;

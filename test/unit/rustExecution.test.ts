@@ -10534,6 +10534,17 @@ test('wildcard alternatives leave nested captures available after creating a fut
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '5\n' });
 });
 
+test('a guard can match an ignored capture without moving it, but the source must be initialized', () => {
+  const capture = 'let choose = move |flag: bool| match text { _ | _ if flag => 1, _ => 0 };';
+  const initialized = `let text = String::from("hello"); ${capture} println!("{} {}", text.len(), choose(true));`;
+  expect(executeProgram('rust', rustMain(initialized))).toMatchObject({ kind: 'executed', stdout: '5 1\n' });
+  const uninitialized = `let text: String; ${capture} println!("{}", choose(true));`;
+  expect(executeProgram('rust', rustMain(uninitialized))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('text に値が入っていない') })],
+  });
+});
+
 test('union field patterns report the unsupported form before reading storage', () => {
   const item = 'union Bits { integer: u32, float: f32 } struct Inner { bits: Bits } struct Outer { inner: Inner }';
   const body = `let outer = Outer { inner: Inner { bits: Bits { float: 1.0 } } };

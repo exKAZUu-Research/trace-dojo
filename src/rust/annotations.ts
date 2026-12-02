@@ -33,6 +33,7 @@ export interface FnContext {
   /** For a closure, the captured variables it moves out, which it captures by value even without `move`. */
   movedCaptures?: LocalVar[];
   projectedCaptures?: Map<LocalVar, ProjectedCapture[]>;
+  ignoredCapturePaths?: Map<LocalVar, string[]>;
   awaitLocals?: Map<Block, LocalVar[]>;
   reborrowedCaptures?: Set<LocalVar>;
 }

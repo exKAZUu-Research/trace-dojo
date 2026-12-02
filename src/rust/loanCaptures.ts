@@ -21,12 +21,16 @@ export interface ProjectedCapture extends Projection {
 export function captureStoragePlaces(captures: ProjectedCapture[], type: Type): ProjectedCapture[] {
   return mergeCaptures(
     captures.map((capture) => {
-      const boundary = capture.proj.findIndex((part) => ['*', '#', '&', '[]'].includes(part));
-      if (boundary === -1) return capture;
-      const proj = capture.proj.slice(0, boundary);
+      const proj = storagePath(capture.proj);
+      if (proj === capture.proj) return capture;
       return { ...capture, proj, type: projectionPrefixType(type, proj) };
     })
   );
+}
+
+function storagePath(projection: string[]): string[] {
+  const boundary = projection.findIndex((part) => ['*', '#', '&', '[]'].includes(part));
+  return boundary === -1 ? projection : projection.slice(0, boundary);
 }
 
 export interface CaptureOwnership {
@@ -41,7 +45,7 @@ export function captureProjections(
   modeOf: (place: Expr, binding?: LocalVar) => CaptureMode,
   fallback: CaptureMode,
   ownership: CaptureOwnership
-): ProjectedCapture[] {
+): { captures: ProjectedCapture[]; ignoredPaths: string[] } {
   const observations: ProjectedCapture[] = [];
   const ignored = forEachCapture(annotations, body, local, (place, { proj, type }, binding) => {
     const mode = modeOf(place, binding);
@@ -56,8 +60,9 @@ export function captureProjections(
         : { proj: path, type: pathType, mode }
     );
   });
-  if (observations.length === 0 && !ignored) observations.push({ proj: [], type: local.type, mode: fallback });
-  return mergeCaptures(observations);
+  if (observations.length === 0 && ignored.length === 0)
+    observations.push({ proj: [], type: local.type, mode: fallback });
+  return { captures: mergeCaptures(observations), ignoredPaths: ignored };
 }
 
 /** Like rustc, a closure moving a field of a value whose type has a `Drop` impl moves that whole value instead. */
@@ -92,8 +97,8 @@ function forEachCapture(
   body: Expr,
   local: LocalVar,
   capture: (expr: Expr, projection: Projection, binding?: LocalVar) => void
-): boolean {
-  let ignored = false;
+): string[] {
+  const ignored: string[] = [];
   visit(body);
   return ignored;
 
@@ -116,10 +121,16 @@ function forEachCapture(
     if (expr.kind === 'index') visit(expr.index);
   }
 
-  function capturePattern(pattern: Pattern, source: Expr): boolean {
-    const projections = projectedPattern(annotations, pattern, source, local);
+  function capturePattern(patterns: Pattern[], source: Expr): boolean {
+    const path = ignoredInputPath(annotations, source, patterns, local);
+    if (path) {
+      const fields = storagePath(path);
+      ignored.push(fields.length === 0 ? '' : `.${fields.join('.')}`);
+      return true;
+    }
+    if (patterns.length !== 1) return false;
+    const projections = projectedPattern(annotations, patterns[0], source, local);
     if (!projections) return false;
-    if (projections.length === 0) ignored = true;
     for (const { place, binding } of projections) capture(source, place, binding);
     if (source.kind === 'index') visit(source.index);
     return true;
@@ -170,10 +181,18 @@ export function ignoresCaptureInput(annotations: Annotations, source: Expr, patt
     root = root.operand;
   }
   const binding = annotations.paths.get(root);
-  return (
-    binding?.kind === 'capture' &&
-    patterns.every((pattern) => projectedPattern(annotations, pattern, source, binding.local)?.length === 0)
-  );
+  return binding?.kind === 'capture' && ignoredInputPath(annotations, source, patterns, binding.local) !== undefined;
+}
+
+function ignoredInputPath(
+  annotations: Annotations,
+  source: Expr,
+  patterns: Pattern[],
+  local: LocalVar
+): string[] | undefined {
+  const path = fieldChain(annotations, source, local);
+  if (!path || patterns.length === 0 || path.includes('[]') || callsDeref(annotations, source)) return undefined;
+  return patterns.every((pattern) => projectedBindings(pattern, annotations)?.length === 0) ? path : undefined;
 }
 
 export function projectedBindings(

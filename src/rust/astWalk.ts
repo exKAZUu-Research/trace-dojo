@@ -3,7 +3,7 @@ import type { Block, Condition, Expr, MacroCall, Pattern } from './ast';
 import { normalize } from './infer';
 import { shallow } from './types';
 
-type PatternSource = (pattern: Pattern, source: Expr) => boolean;
+type PatternSource = (patterns: Pattern[], source: Expr) => boolean;
 
 export function walkBlock(block: Block, visit: (expr: Expr) => void, patternSource?: PatternSource): void {
   for (const stmt of block.stmts) {
@@ -145,8 +145,13 @@ function forEachDirectInControlFlow(expr: Expr, visit: (expr: Expr) => void, pat
       return;
     }
     case 'match': {
-      if (expr.arms.length === 1) visitPatternSource(expr.arms[0].pattern, expr.scrutinee, visit, patternSource);
-      else visit(expr.scrutinee);
+      if (
+        !patternSource?.(
+          expr.arms.map((arm) => arm.pattern),
+          expr.scrutinee
+        )
+      )
+        visit(expr.scrutinee);
       for (const arm of expr.arms) {
         for (const cond of arm.guard ?? []) visitCondition(cond, visit, patternSource);
         visit(arm.body);
@@ -229,7 +234,7 @@ function visitPatternSource(
   visit: (expr: Expr) => void,
   capture?: PatternSource
 ): void {
-  if (!capture?.(pattern, source)) visit(source);
+  if (!capture?.([pattern], source)) visit(source);
 }
 
 /** The variables a pattern binds, in order, each once (or-patterns bind the same variables in each alternative). */
