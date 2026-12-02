@@ -1113,7 +1113,8 @@ function elementAccessor(type: Type):
       isConst: type.isConst,
       isUnbounded: true,
       view: (value, length = 0n) => {
-        if (!(value instanceof Pointer)) throw new MemoryFault();
+        // A zero address, which only allowzero and C pointers hold, has no storage, so only an empty transfer uses it.
+        if (!(value instanceof Pointer)) return { slots: { slots: [] }, start: 0, length, isBacked: length === 0n };
         const slice = new Slice(value.target, value.index, length);
         return {
           slots: value.target,
