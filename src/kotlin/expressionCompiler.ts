@@ -49,7 +49,7 @@ import { floatRangeBounds } from './rangeBounds';
 import { type Frame, KotlinThrow, LoopSignal, ReturnSignal, SuspendCall, UNASSIGNED } from './runtime';
 import {
   type ClassSymbol,
-  type FunctionSymbol,
+  FunctionSymbol,
   type PropertySymbol,
   type TypeAliasSymbol,
   type TypeParameterSymbol,
@@ -1268,7 +1268,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const packageLevels = this.topLevelCallLevels(scope, name, row);
     const cls = this.findClass(scope, name);
     const alias = this.findTypeAlias(scope, name);
-    const sam = this.samCallLevel(scope, cls, alias, { args, typeArgs, expected, row });
     if (cls?.isInner) {
       const outer = this.outerInstance(scope, context, cls, row);
       const levels: CallLevel[] = [
@@ -1292,49 +1291,15 @@ export abstract class ExpressionCompiler extends CallCompiler {
             },
           ]
         : [];
-    const topLevels = sam
-      ? this.topLevelCallLevels(scope, name, row, { level: this.classLevel(scope, name, alias), call: sam })
-      : (this.withConstructors(scope, name, cls, alias, receiverLevels.length + packageLevels.length === 0, row) ??
-        packageLevels);
+    const topLevels =
+      this.withConstructors(scope, name, cls, alias, receiverLevels.length + packageLevels.length === 0, row) ??
+      packageLevels;
     const levels = [...localLevels, ...receiverLevels, ...topLevels, ...this.singletonInvokeLevels(scope, cls, row)];
     if (levels.length === 0) {
       if (local) throw local;
       return this.compileUnresolvedCall(scope, context, name, { args, typeArgs }, variable !== undefined, row);
     }
     return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name, local);
-  }
-
-  private samCallLevel(
-    scope: Scope,
-    cls: ClassSymbol | undefined,
-    alias: TypeAliasSymbol | undefined,
-    {
-      args,
-      typeArgs,
-      expected,
-      row,
-    }: { args: ArgumentSyntax[]; typeArgs: KType[]; expected: KType | undefined; row: number }
-  ): CallLevel | undefined {
-    if (!cls?.isFunInterface || args.length !== 1) return undefined;
-    return {
-      samConstructor: (context) =>
-        this.samConstructorCall(scope, context, cls, args, this.samAliasArguments(alias, typeArgs, row), expected),
-    };
-  }
-
-  /**
-   * The type arguments a constructor call through a type alias passes the class: those the alias fixes, as `ArrayList<Int>`
-   * for `typealias Numbers = ArrayList<Int>`, with the call's own type arguments in place of the alias's parameters.
-   */
-  private samAliasArguments(alias: TypeAliasSymbol | undefined, typeArgs: KType[], row: number): KType[] {
-    if (!alias) return typeArgs;
-    const expansion = resolved(this.typeAliasExpansion(alias, row));
-    if (expansion.kind !== 'class' || !expansion.cls.isFunInterface) return typeArgs;
-    if (typeArgs.length !== alias.typeParameters.length) return typeArgs;
-    const substitution = new Map(alias.typeParameters.map((param, index) => [param, typeArgs[index]]));
-    return expansion.args.flatMap((argument) =>
-      argument.variance === 'inv' ? [substitute(argument.type, substitution)] : []
-    );
   }
 
   private aliasConstructors(alias: TypeAliasSymbol | undefined, candidates: Candidate[], row: number): Candidate[] {
@@ -1403,6 +1368,16 @@ export abstract class ExpressionCompiler extends CallCompiler {
    * factory of a class with a private constructor is.
    */
   private callableConstructors(scope: Scope, cls: ClassSymbol, hasNoOtherLevel: boolean, row: number): Candidate[] {
+    const sam = this.samOf(cls.selfType);
+    if (sam) {
+      const symbol = new FunctionSymbol(cls.name);
+      symbol.owner = cls;
+      symbol.isLibrary = cls.isLibrary;
+      symbol.params = [{ name: 'function', type: sam.functionType, hasDefault: false, isVararg: false }];
+      return [
+        { symbol, kind: 'constructor', isSamConstructor: true, receiverType: undefined, substitution: new Map() },
+      ];
+    }
     const instantiable = !cls.isInterface && !cls.isAbstract && cls.kind !== 'enum';
     const hasInvoke = this.singletonInvokeLevels(scope, cls, row).length > 0;
     if (!instantiable) return hasNoOtherLevel && !hasInvoke ? this.constructorCandidates(cls, row) : [];
@@ -1424,7 +1399,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const candidates = this.aliasConstructors(alias, this.callableConstructors(scope, cls, hasNoOtherLevel, row), row);
     if (candidates.length === 0) return undefined;
     return this.topLevelCallLevels(scope, name, row, {
-      call: { candidates, receiver: undefined },
+      candidates,
       level: this.classLevel(scope, name, alias),
     });
   }
@@ -1529,21 +1504,22 @@ export abstract class ExpressionCompiler extends CallCompiler {
     scope: Scope,
     name: string,
     row: number,
-    classCall?: { call: CallLevel; level: number }
+    constructors?: { candidates: Candidate[]; level: number }
   ): CallLevel[] {
     const properties = this.topLevelProperties(name, true);
     const levels = this.topLevelFunctions(name, true).flatMap((functions, index) => {
       const own = this.packageCallLevels(scope, functions, properties[index], row);
-      return classCall?.level === index ? this.withClassCall(own, classCall.call) : own;
+      return constructors?.level === index ? this.withClassCall(own, constructors.candidates) : own;
     });
-    return classCall?.level === -1 ? [classCall.call, ...levels] : levels;
+    return constructors?.level === -1
+      ? [{ candidates: constructors.candidates, receiver: undefined }, ...levels]
+      : levels;
   }
 
-  private withClassCall(levels: CallLevel[], classCall: CallLevel): CallLevel[] {
+  private withClassCall(levels: CallLevel[], candidates: Candidate[]): CallLevel[] {
     const [first, ...rest] = levels;
-    if (!first || !('candidates' in first)) return [classCall, ...levels];
-    if (!('candidates' in classCall)) return [first, classCall, ...rest];
-    return [{ candidates: [...classCall.candidates, ...first.candidates], receiver: undefined }, ...rest];
+    if (!first || !('candidates' in first)) return [{ candidates, receiver: undefined }, ...levels];
+    return [{ candidates: [...candidates, ...first.candidates], receiver: undefined }, ...rest];
   }
 
   private packageCallLevels(
@@ -1593,15 +1569,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return this.reportUnknownFunction(name, row);
   }
 
-  protected abstract samConstructorCall(
-    scope: Scope,
-    context: FunctionContext,
-    cls: ClassSymbol,
-    args: ArgumentSyntax[],
-    typeArgs: KType[],
-    expected: KType | undefined
-  ): Compiled | undefined;
-
   /** Reports a call of a function that the program cannot use, naming the features that this environment lacks. */
   protected abstract reportUnknownFunction(name: string, row: number): never;
 
@@ -1633,6 +1600,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
   /** Calls a resolved function on its receiver, checking that a receiver that may be `null` is accepted. */
   protected finishCall(call: ResolvedCall, receiver: Compiled | undefined, row: number): Compiled {
     const { symbol } = call;
+    if (call.candidate.isSamConstructor) {
+      const sam = this.samOf(call.type);
+      const lambda = call.compiledArgs[0];
+      if (!sam || !lambda) throw new Error('Missing SAM constructor argument');
+      return { ...this.samWrap(lambda, sam, call.type), isCreation: true };
+    }
     const tailCall = this.tailCallSite;
     if (tailCall && symbol === tailCall.symbol && (!receiver || receiver.thisOf?.context === tailCall.context)) {
       this.tailCallSite = undefined;
@@ -1916,12 +1889,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (nested?.isInner && levels.length === 0)
       this.error(row, `内部クラス ${nested.name} は、${cls.name} のインスタンスから作ってください。`);
     if (nested && !nested.isInner) {
-      const sam = this.samCallLevel(scope, nested, undefined, { args, typeArgs, expected, row });
-      if (sam) levels.push(sam);
-      else {
-        const candidates = this.callableConstructors(scope, nested, levels.length === 0, row);
-        if (candidates.length > 0) levels.push({ candidates, receiver: undefined });
-      }
+      const candidates = this.callableConstructors(scope, nested, levels.length === 0, row);
+      if (candidates.length > 0) levels.push({ candidates, receiver: undefined });
       levels.push(...this.singletonInvokeLevels(scope, nested, row));
     }
     if (cls.kind === 'enum' && (name === 'values' || name === 'valueOf')) {
@@ -1951,21 +1920,20 @@ export abstract class ExpressionCompiler extends CallCompiler {
       alias && this.canNameTypeAlias(scope, alias) ? resolved(this.typeAliasExpansion(alias, row)) : undefined;
     const declared = expanded?.kind === 'class' ? expanded.cls : qualified.scope?.classes.get(name);
     const cls = declared && this.canName(declared) ? declared : undefined;
-    const sam = this.samCallLevel(scope, cls, alias, { args, typeArgs, expected, row });
     // A class a program cannot construct, as java.io.BufferedReader, which only the library makes, adds no level, so
     // that its name reports as the library's that is unavailable.
     const constructors =
-      cls && !sam && !(cls.isAbstract && functions.some((symbol) => !symbol.extensionReceiver))
+      cls && !cls.isFunInterface && !(cls.isAbstract && functions.some((symbol) => !symbol.extensionReceiver))
         ? this.constructorCandidates(cls, row)
         : [];
     const invokes = this.singletonInvokeLevels(scope, cls, row);
     const callable =
-      cls && !sam && invokes.length > 0
+      cls && (cls.isFunInterface || invokes.length > 0)
         ? this.callableConstructors(scope, cls, packageLevels.length === 0, row)
         : constructors;
-    const levels = sam ? this.withClassCall(packageLevels, sam) : packageLevels;
-    if (callable.length > 0)
-      levels.push({ candidates: this.aliasConstructors(alias, callable, row), receiver: undefined });
+    const candidates = this.aliasConstructors(alias, callable, row);
+    const levels = cls?.isFunInterface ? this.withClassCall(packageLevels, candidates) : packageLevels;
+    if (!cls?.isFunInterface && candidates.length > 0) levels.push({ candidates, receiver: undefined });
     levels.push(...invokes);
     if (levels.length === 0) {
       this.rejectUnavailableLibraryReference(`${qualified.path}.${name}`, row);

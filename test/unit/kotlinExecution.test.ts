@@ -882,6 +882,17 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'local 3\n5\n' });
 });
 
+test.each([
+  ['fun Job(value: Any)', true],
+  ['fun <T> Job(value: T)', true],
+  ['fun Job(value: () -> Int)', false],
+])('compares a Kotlin SAM constructor against the same-scope overload %s', (declaration, usesSam) => {
+  const source = `fun interface Job { fun run(): Int }
+${declaration}: String = "function"
+fun main() { val result: Any = Job { 3 }; println(result is Job) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: `${usesSam}\n` });
+});
+
 test('calls Kotlin singleton invoke operators through simple, package and nested names', () => {
   const source = `package sample
 object Square { operator fun invoke(value: Int) = value * value }

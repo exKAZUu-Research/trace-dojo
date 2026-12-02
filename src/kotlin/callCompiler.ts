@@ -87,6 +87,7 @@ export interface DelegateContext {
 export interface Candidate {
   symbol: FunctionSymbol;
   kind: 'member' | 'extension' | 'function' | 'constructor';
+  isSamConstructor?: boolean;
   /** The type arguments supplied by a receiver or an explicitly declared superclass. */
   substitution: Substitution;
   aliasParameters?: TypeParameterSymbol[];
@@ -107,10 +108,7 @@ export interface FunctionValueCandidate {
   specificity?: ReceiverSpecificity | undefined;
 }
 
-export type CallLevel =
-  | DeclaredCallLevel
-  | { functionValues: FunctionValueCandidate[] }
-  | { samConstructor: (context: FunctionContext) => Compiled | undefined };
+export type CallLevel = DeclaredCallLevel | { functionValues: FunctionValueCandidate[] };
 
 /** A call whose function and type arguments are decided. */
 export interface ResolvedCall {
@@ -350,19 +348,6 @@ export abstract class CallCompiler extends CompilerCore {
     for (const level of levels) {
       if ('candidates' in level) {
         declared.push(level);
-        continue;
-      }
-      if ('samConstructor' in level) {
-        if (this.hasApplicableLevel(scope, context, declared, call, expected)) break;
-        let applies = false;
-        const error = this.probeApplicability(context, (probe) => {
-          applies = level.samConstructor(probe) !== undefined;
-        });
-        fallbackError ??= error;
-        if (!error && applies) {
-          const compiled = level.samConstructor(context);
-          if (compiled) return compiled;
-        }
         continue;
       }
       if (explicitTypeArgs.length > 0) continue;
@@ -1141,6 +1126,8 @@ export abstract class CallCompiler extends CompilerCore {
       const fewest = Math.min(...best.map(unusedParameters));
       best = best.filter((attempt) => unusedParameters(attempt) === fewest);
     }
+    const declared = best.filter(({ candidate }) => !candidate.isSamConstructor);
+    if (declared.length > 0) best = declared;
     if (best.length === 1) return best[0];
     const byLambda = this.chooseByLambdaResult(best.length > 0 ? best : attempts, args, scope, context);
     if (byLambda) return byLambda;
@@ -1171,7 +1158,8 @@ export abstract class CallCompiler extends CompilerCore {
       const bType = parameterTypeOf(b, index);
       // A lambda that declares a parameter's type compares as a value of either function type would, as
       // `(Number) -> Unit` is more specific than `(Int) -> Unit`; an untyped one is ranked by its result later.
-      if (!aType || !bType || (!compiled && !hasTypedParameters(args[index]?.value))) continue;
+      const comparesSam = a.candidate.isSamConstructor !== b.candidate.isSamConstructor;
+      if (!aType || !bType || (!comparesSam && !compiled && !hasTypedParameters(args[index]?.value))) continue;
       // An integer literal is an Int unless only another integer type fits, as `1..4` calls `rangeTo(Int)`; a type
       // parameter fits any, so `maxOf(Long, Long)` is as specific as `maxOf(T, T)` for `maxOf(1, 2L)`.
       if (compiled?.integerLiteral && aType.kind !== 'param' && bType.kind !== 'param') {

@@ -1,5 +1,5 @@
 import { annotationSite } from './annotationSites';
-import type { Declaration, Expression, KotlinFile } from './ast';
+import type { Declaration, KotlinFile } from './ast';
 import type { ArgumentSyntax, Candidate, ResolvedCall } from './callCompiler';
 import {
   type Compiled,
@@ -11,7 +11,6 @@ import {
   type PackageScope,
   reprOf,
   Scope,
-  typeMismatchMessage,
 } from './compilerBase';
 import { type FileContext, TURTLE_PACKAGE } from './compilerCore';
 import { callFunction, parameterReprs, receiverRepr } from './dispatch';
@@ -23,8 +22,8 @@ import { runtimeType } from './reified';
 import { Frame, type FunctionInfo, MISSING } from './runtime';
 import { SuspendCompiler } from './suspendCompiler';
 import { ClassSymbol, FunctionSymbol, type MemberSymbol, type TypeParameterSymbol, VariableSymbol } from './symbols';
-import { anyType, fixVariable, isSubtype } from './typeRelations';
-import { type ClassType, classType, type FunctionType, isNonNullClass, type KType, resolved } from './types';
+import { isSubtype } from './typeRelations';
+import { type ClassType, isNonNullClass, type KType, resolved } from './types';
 import { KObject, NULL, type Value } from './values';
 
 /** Adds a symbol to the imports of a name, once, since a file's imports are resolved before and after its headers. */
@@ -352,104 +351,6 @@ export class Compiler extends SuspendCompiler {
       }
       return call(caller, receiver, frame.locals as Value[]);
     };
-  }
-
-  /** `Comparator<Int> { a, b -> ... }`: a lambda or function value converted to a `fun interface` by its constructor. */
-  protected samConstructorCall(
-    scope: Scope,
-    context: FunctionContext,
-    cls: ClassSymbol,
-    args: ArgumentSyntax[],
-    typeArgs: KType[],
-    expected: KType | undefined
-  ): Compiled | undefined {
-    const [argument] = args;
-    if (!cls.isFunInterface || args.length !== 1 || typeArgs.length > cls.typeParameters.length) return undefined;
-    // Kotlin names the parameter of a `fun interface`'s constructor `function`.
-    if (argument.name !== undefined && argument.name !== 'function')
-      this.error(argument.row, `${cls.name} に ${argument.name} という引数はありません。`);
-    return this.compileSamConstructor(scope, context, cls, argument.value, typeArgs, expected);
-  }
-
-  /**
-   * A `fun interface`'s constructor takes its type arguments from the call or from a complete expected type, as
-   * `Comparator<Int> { ... }` and `sortedWith(Comparator { ... })` do, or else infers them as kotlinc does: from the
-   * types the lambda declares for its parameters, as `Comparator { a: Int, b: Int -> ... }`, and from its result.
-   */
-  private compileSamConstructor(
-    scope: Scope,
-    context: FunctionContext,
-    cls: ClassSymbol,
-    argument: Expression,
-    typeArgs: KType[],
-    expected: KType | undefined
-  ): Compiled {
-    const expectedType = expected ? resolved(expected) : undefined;
-    let type: ClassType;
-    if (typeArgs.length === cls.typeParameters.length) type = classType(cls, typeArgs);
-    else if (
-      expectedType?.kind === 'class' &&
-      expectedType.cls === cls &&
-      expectedType.args.every((typeArgument) => typeArgument.variance !== 'star')
-    )
-      type = { ...expectedType, nullable: false };
-    else type = this.inferredSamType(scope, cls, argument);
-    const sam = this.samOf(type) as NonNullable<ReturnType<Compiler['samOf']>>;
-    // The lambda's parameters need their types, which variables of an expected type such as `Comparator<in T>` give.
-    for (const param of sam.functionType.params) {
-      const actual = resolved(param);
-      if (actual.kind === 'variable' && !actual.variable.fixed && !fixVariable(actual.variable))
-        this.error(argument.row, `${cls.name} の型引数を推論できません。${cls.name}<型> { ... } と書いてください。`);
-    }
-    const compiled = this.compileSamFunction(scope, context, argument, sam.functionType);
-    for (const typeArgument of type.args) {
-      const actual = typeArgument.variance === 'star' ? undefined : resolved(typeArgument.type);
-      if (actual?.kind === 'variable' && !actual.variable.fixed)
-        actual.variable.fixed = fixVariable(actual.variable) ?? anyType(true);
-    }
-    return { ...this.samWrap(compiled, sam, type), isCreation: true };
-  }
-
-  /**
-   * The type of a `fun interface`'s constructor written without type arguments: a type variable for each, which the
-   * types the lambda declares for the parameters of the interface's function fix.
-   */
-  private inferredSamType(scope: Scope, cls: ClassSymbol, argument: Expression): ClassType {
-    const variables = cls.typeParameters.map((param) => ({ param, lower: [], upper: [], fixed: undefined }));
-    const type = classType(
-      cls,
-      variables.map((variable) => ({ kind: 'variable', variable, nullable: false }) as KType)
-    );
-    const sam = this.samOf(type);
-    const declared = argument.kind === 'lambda' ? (argument.params ?? []) : [];
-    for (const [index, param] of (sam?.functionType.params ?? []).entries()) {
-      const actual = resolved(param);
-      const declaredType = declared[index]?.type;
-      if (actual.kind === 'variable' && !actual.variable.fixed && declaredType)
-        actual.variable.fixed = this.resolveType(scope, declaredType);
-    }
-    return type;
-  }
-
-  /** The function a `fun interface`'s constructor wraps: a lambda, or a value of a function type such as `(Int, Int) -> Int`. */
-  private compileSamFunction(
-    scope: Scope,
-    context: FunctionContext,
-    argument: Expression,
-    functionType: FunctionType
-  ): Compiled {
-    if (argument.kind !== 'lambda') {
-      const compiled = this.compileExpression(scope, context, argument, functionType);
-      if (!isSubtype(compiled.type, functionType))
-        this.error(argument.row, typeMismatchMessage(functionType, compiled.type));
-      return compiled;
-    }
-    const compiled = this.compileLambda(scope, context, argument, resolved(functionType) as FunctionType, false);
-    const bodyType = (resolved(compiled.type) as FunctionType).returnType;
-    if (!isSubtype(bodyType, functionType.returnType) && !isNonNullClass(functionType.returnType, this.core.unit)) {
-      this.error(argument.row, typeMismatchMessage(functionType.returnType, bodyType));
-    }
-    return compiled;
   }
 
   protected samWrap(lambda: Compiled, sam: NonNullable<ReturnType<Compiler['samOf']>>, type: KType): Compiled {
