@@ -5,6 +5,7 @@
 #include <list>
 #include <map>
 #include <numeric>
+#include <random>
 #include <set>
 #include <sstream>
 #include <string>
@@ -113,4 +114,9 @@ int main() {
   std::back_inserter(fromTemporary) = 1;
   std::back_inserter(fromTemporary) = std::back_inserter(fromTemporary);
   std::cout << fromTemporary.size() << fromTemporary[0] << "\n";
+  std::vector<int> population{1, 2, 3, 4, 5, 6, 7, 8};
+  std::mt19937 engine(7);
+  std::sample(population.begin(), population.end(), std::ostream_iterator<int>(std::cout, " "), 3, engine);
+  std::move(population.begin(), population.begin() + 2, std::ostream_iterator<int>(std::cout, " "));
+  std::cout << "\n";
 }

@@ -1,4 +1,5 @@
 import type { LibrarySource } from '../librarySources';
+import { ITERATOR_TRAITS } from './iterator';
 import { TYPE_TRAITS } from './typeTraits';
 
 /**
@@ -1165,6 +1166,8 @@ export const LIBRARY_ITERATOR_ALGORITHMS: LibrarySource = {
   names: [
     'copy',
     'copy_if',
+    'move',
+    'sample',
     'transform',
     'for_each',
     'generate_n',
@@ -1185,6 +1188,7 @@ export const LIBRARY_ITERATOR_ALGORITHMS: LibrarySource = {
     'next',
     'prev',
   ],
+  uses: [TYPE_TRAITS, ITERATOR_TRAITS],
   source: String.raw`
 template <class I>
 concept __library_iterator = __is_library_source_class(I);
@@ -1237,6 +1241,28 @@ constexpr O copy_if(I first, I last, O out, P pred) {
     if (pred(*first)) {
       *out = *first;
       ++out;
+    }
+  }
+  return out;
+}
+template <class I, class O>
+  requires __library_iterator<I> || __library_iterator<O>
+constexpr O move(I first, I last, O out) {
+  for (; first != last; ++first, (void)++out) *out = std::move(*first);
+  return out;
+}
+// libc++'s selection sampling (Knuth's Algorithm S), which it uses for a forward input range.
+template <class I, class O, class N, class G>
+  requires(__library_iterator<I> || __library_iterator<O>) &&
+          is_base_of_v<forward_iterator_tag, typename iterator_traits<I>::iterator_category>
+O sample(I first, I last, O out, N n, G&& g) {
+  long unsampled = std::distance(first, last);
+  long wanted = n < unsampled ? n : unsampled;
+  for (; wanted != 0; ++first) {
+    if (std::uniform_int_distribution<long>(0, --unsampled)(g) < wanted) {
+      *out = *first;
+      ++out;
+      --wanted;
     }
   }
   return out;
