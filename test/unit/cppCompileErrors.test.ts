@@ -1868,3 +1868,17 @@ int main() { const char* text = "hello"; ${container} a(CharIt{text}, CharIt{tex
     });
   }
 );
+
+test.each(['P(const P&) = default;', 'P(P&&) = default;'])(
+  'rejects brace initialization from members of a class declaring only %s',
+  (constructor) => {
+    const program = `struct P { int x; ${constructor} };
+int main() { P p{1}; }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        { row: 1, message: expect.stringContaining('P のコンストラクタ に、引数（int）に合うものがありません') },
+      ],
+    });
+  }
+);
