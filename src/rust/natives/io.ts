@@ -201,12 +201,6 @@ function pathKind(
   return path === '' ? undefined : ctx.runtime.io.files.kindOf(path, errors);
 }
 
-function textToWrite(value: Value, span: Span): string {
-  const target = deref(value);
-  if (typeof target === 'string' || target instanceof StringValue) return textOf(target);
-  return writtenText(sliceItems(target as Value[] | SliceView), span);
-}
-
 function stream(value: Value): IoStream {
   let held = deref(value);
   while (held instanceof DynValue) held = deref(held.value);
@@ -531,9 +525,14 @@ define({
     }),
   'std::fs::write': ([path, contents], ctx) =>
     attempt(ctx, () => {
-      ctx.runtime.io.files
-        .open(fileSystemPath(path), { create: 'always', truncate: true, append: false })
-        .write(textToWrite(contents, ctx.span));
+      const file = ctx.runtime.io.files.open(fileSystemPath(path), { create: 'always', truncate: true, append: false });
+      const target = deref(contents);
+      if (typeof target === 'string' || target instanceof StringValue) {
+        file.write(textOf(target));
+      } else {
+        const bytes = Uint8Array.from(sliceItems(target as Value[] | SliceView), (byte) => Number(byte as bigint));
+        file.writeRawBytes(bytes, () => rejectNonUtf8Write(ctx.span));
+      }
       return UNIT_VALUE;
     }),
   'std::fs::remove_file': ([path], ctx) =>
@@ -652,16 +651,6 @@ export function writeToStream(
   const bytes = typeof data === 'string' ? fileEncoder.encode(data) : data;
   writer.writeRawBytes(bytes, () => rejectNonUtf8Write(span));
   return undefined;
-}
-
-/** The text bytes stand for, which must be UTF-8 as the file system holds text. */
-function writtenText(bytes: readonly Value[], span: Span): string {
-  const array = Uint8Array.from(bytes, (byte) => Number(byte as bigint));
-  try {
-    return decodeUtf8(array, true);
-  } catch {
-    return rejectNonUtf8Write(span);
-  }
 }
 
 function rejectNonUtf8Write(span: Span): never {
