@@ -87,7 +87,10 @@ defineFunction('gmdate(string $format, ?int $timestamp = null): string', ({ args
 const IDATE_FORMATS = new Set('BdgGhHiIjLmnNostUwWyYzZ');
 defineFunction('idate(string $format, ?int $timestamp = null): int|false', ({ args }) => {
   const format = args[0] as string;
-  if (format.length !== 1) throwError('ValueError', 'idate(): Argument #1 ($format) must be one character');
+  if (format.length !== 1) {
+    warn('idate(): idate format is one char');
+    return false;
+  }
   if (!IDATE_FORMATS.has(format)) {
     warn('idate(): Unrecognized date format token');
     return false;
