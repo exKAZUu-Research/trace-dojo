@@ -7942,6 +7942,27 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'first\nclosed\n' });
 });
 
+test.each([
+  ['a++', /^java\.lang\.UnsupportedOperationException: .*は、この採点環境では使えません。$/],
+  ['(?>a)', /^java\.lang\.UnsupportedOperationException: .*は、この採点環境では使えません。$/],
+  ['[', /^java\.util\.regex\.PatternSyntaxException: Unclosed character class/],
+])('distinguishes unsupported Kotlin regex constructs from malformed syntax for %s', (pattern, exception) => {
+  expect(executeProgram('kotlin', `fun main() { Regex("${pattern}") }`)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringMatching(exception),
+  });
+});
+
+test('does not run the Kotlin regex matcher when a split can return only the original input', () => {
+  const source = `fun main() {
+    val regex = Regex("(a+)+b")
+    val input = "a".repeat(30)
+    println(regex.split(input, limit = 1).single() == input)
+    println(input.split(regex, limit = 1).single() == input)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n' });
+});
+
 test('advances zero-width regex matches by UTF-16 offsets', () => {
   const source = `fun main() {
     println(Regex("").findAll("🙂").take(5).map { it.range.first }.toList())

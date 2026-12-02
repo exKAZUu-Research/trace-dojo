@@ -1,7 +1,8 @@
 import { type CompiledRegExp, compileRegExp, execRegExp } from '../../interpreter/regexEngine';
 import { patternSyntaxMessage } from '../../java/builtinText';
-import { translateJavaRegex, UnsupportedRegexError } from '../../java/javaRegex';
+import { RegexTranslationError, translateJavaRegex, UnsupportedRegexError } from '../../java/javaRegex';
 import { javaReplacer, ReplacementError } from '../../java/javaReplacement';
+import { unavailableMessage } from '../convertSupport';
 import type { Frame } from '../runtime';
 import { indexedItems, KObject, NULL, type Value } from '../values';
 import { defineNative, defineNativeProperty, newItems, throwError } from './registry';
@@ -39,11 +40,7 @@ function optionNames(options: Value): string[] {
 function compile(frame: Frame, pattern: string, options: Value): CompiledRegex {
   const names = optionNames(options);
   if (names.includes('CANON_EQ'))
-    throwError(
-      frame,
-      'java.lang.UnsupportedOperationException',
-      'RegexOption.CANON_EQ は、この採点環境では使えません。'
-    );
+    throwError(frame, 'java.lang.UnsupportedOperationException', unavailableMessage('RegexOption.CANON_EQ '));
   const flags = names.map((name) => OPTION_FLAGS[name] ?? '').join('');
   const literal = names.includes('LITERAL')
     ? `\\Q${pattern.replaceAll(String.raw`\E`, String.raw`\E\\E\Q`)}\\E`
@@ -57,9 +54,15 @@ function compile(frame: Frame, pattern: string, options: Value): CompiledRegex {
       whole: compileTranslated(source, true),
     };
   } catch (error) {
-    if (!(error instanceof SyntaxError || error instanceof UnsupportedRegexError)) throw error;
+    if (error instanceof UnsupportedRegexError)
+      return throwError(
+        frame,
+        'java.lang.UnsupportedOperationException',
+        unavailableMessage(`正規表現の機能（${error.description}）`)
+      );
+    if (!(error instanceof SyntaxError || error instanceof RegexTranslationError)) throw error;
     const { description, index } =
-      error instanceof UnsupportedRegexError ? error : { description: 'Invalid regular expression', index: -1 };
+      error instanceof RegexTranslationError ? error : { description: 'Invalid regular expression', index: -1 };
     return throwError(
       frame,
       'java.util.regex.PatternSyntaxException',

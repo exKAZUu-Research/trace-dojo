@@ -138,8 +138,9 @@ external class Regex {
 
     fun split(input: CharSequence, limit: Int = 0): List<String> {
         require(limit >= 0) { "Limit must be non-negative, but was \$limit" }
+        if (limit == 1) return listOf(input.toString())
         var match = find(input)
-        if (limit == 1 || match == null) return listOf(input.toString())
+        if (match == null) return listOf(input.toString())
         val result = ArrayList<String>()
         var lastStart = 0
         val lastSplit = limit - 1

@@ -5,8 +5,8 @@ export interface TranslatedRegex {
   searchCodePoints: boolean;
 }
 
-/** A pattern that Java rejects, or that uses what JavaScript cannot express, with where `Pattern` reports it. */
-export class UnsupportedRegexError extends Error {
+/** A pattern translation error with the position reported by Java's `Pattern`. */
+export class RegexTranslationError extends Error {
   constructor(
     readonly description: string,
     /** The index `PatternSyntaxException` reports, or -1 for none. */
@@ -15,6 +15,8 @@ export class UnsupportedRegexError extends Error {
     super(description);
   }
 }
+
+export class UnsupportedRegexError extends RegexTranslationError {}
 
 /** The POSIX classes of `java.util.regex.Pattern`, which match ASCII characters only, as `v`-mode classes. */
 const POSIX_CLASSES: Record<string, string> = {
@@ -193,7 +195,7 @@ class Translator {
   }
 
   private fail(reason: string, index = this.index): never {
-    throw new UnsupportedRegexError(reason, index);
+    throw new RegexTranslationError(reason, index);
   }
 
   /** Translates the next token outside a class. */
@@ -332,7 +334,7 @@ class Translator {
   /** The `?` of a lazy quantifier, or a failure for Java's possessive `+`, which JavaScript lacks. */
   private quantifierSuffix(): string {
     const next = this.pattern[this.index];
-    if (next === '+') this.fail('Possessive quantifiers are not supported');
+    if (next === '+') throw new UnsupportedRegexError('Possessive quantifiers are not supported', this.index);
     if (next !== '?') return '';
     this.index++;
     return '?';
@@ -366,7 +368,7 @@ class Translator {
       this.groups.push(group);
       return `(${plain[0]}`;
     }
-    if (rest.startsWith('?>')) this.fail('Atomic groups are not supported');
+    if (rest.startsWith('?>')) throw new UnsupportedRegexError('Atomic groups are not supported', this.index);
     const flagged = /^\?([a-zA-Z]*)(?:-([a-zA-Z]*))?([:)])/.exec(rest);
     if (!flagged) this.fail('Unknown inline modifier');
     this.index += flagged[0].length;
@@ -391,6 +393,7 @@ class Translator {
 
   private setGroupFlag(group: Group, flag: string, isOn: boolean): void {
     const field = GROUP_FLAGS[flag];
+    if (flag === 'c' || flag === 'U') throw new UnsupportedRegexError(`Unsupported flag ${flag}`, this.index);
     if (!field) this.fail(`Unsupported flag ${flag}`);
     group[field] = isOn;
   }
@@ -482,7 +485,7 @@ class Translator {
     }
     const point = this.escapedCharacter(char);
     if (point === undefined) this.fail(`Illegal or unsupported escape sequence \\${char}`);
-    return inClass ? this.classRange(point, point, false) : this.literal(point);
+    return this.literal(point);
   }
 
   /** The character a character escape stands for, or `undefined` when `char` starts none. */
