@@ -720,12 +720,21 @@ function comparisonWithRhs({ solver, t, ref, name }: Goal, expected: Type): Answ
 }
 
 function sequenceEquality(solver: TraitSolver, ref: TraitRef, left: Type, right: Type): Answer | undefined {
+  const sequences = equalitySequences(left, right);
+  if (!sequences) return undefined;
+  const { leftElement, rightElement, lengths } = sequences;
+  return lengths === 'yes' ? solver.implements(leftElement, { trait: ref.trait, args: [rightElement] }) : lengths;
+}
+
+function equalitySequences(
+  left: Type,
+  right: Type
+): { leftElement: Type; rightElement: Type; lengths: Answer } | undefined {
   const a = sequenceSide(left);
   const b = sequenceSide(right);
   if (!a || !b || !SEQUENCE_EQ.has(`${a.kind}=${b.kind}`)) return undefined;
   const lengths = a.len !== undefined && b.len !== undefined ? sameLength(a.len, b.len) : 'yes';
-  if (lengths !== 'yes') return lengths;
-  return solver.implements(a.elem, { trait: ref.trait, args: [b.elem] });
+  return { leftElement: a.elem, rightElement: b.elem, lengths };
 }
 
 /** Lengths of arrays, a const parameter (`N`) matching only itself, and one not inferred yet matching any. */
@@ -804,8 +813,24 @@ export function unsupportedStdHint(type: Type, trait: string): string | undefine
   return name && `${name} を比べることは、この採点環境では使えません。`;
 }
 
+export function uncomparedOperands(left: Type, right: Type, trait: string): string | undefined {
+  if (sameType(left, right)) return uncomparedStdType(left, trait);
+  if (left.kind === 'ref' && right.kind === 'ref' && (trait !== 'PartialOrd' || !left.mutable || right.mutable)) {
+    return uncomparedOperands(normalize(shallow(left.target)), normalize(shallow(right.target)), trait);
+  }
+  const sequences = trait === 'PartialEq' ? equalitySequences(left, right) : undefined;
+  if (sequences?.lengths === 'yes') {
+    return uncomparedOperands(
+      normalize(shallow(sequences.leftElement)),
+      normalize(shallow(sequences.rightElement)),
+      trait
+    );
+  }
+  return uncomparedStdType(left, '');
+}
+
 /** The std type in `type`, at any depth, that this environment does not compare, if it holds one. */
-export function uncomparedStdType(type: Type, derivedTrait: string): string | undefined {
+function uncomparedStdType(type: Type, derivedTrait: string): string | undefined {
   // One held in what compares its parts (`Vec<PathBuf>`, `[&CStr; 1]`) is not compared either.
   return heldStdType(type, UNCOMPARED_STD_TYPES, derivedTrait);
 }

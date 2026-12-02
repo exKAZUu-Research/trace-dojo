@@ -21,8 +21,8 @@ import {
 } from './operatorImpls';
 import { isRawPointer } from './pointerCoercions';
 import { rejectReferenceCastWrite } from './referenceCasting';
-import { uncomparedStdType } from './traitBuiltins';
-import { BOOL, freshVar, intType, ref, resolve, sameType, shallow, type Type, typeToString, UNIT } from './types';
+import { uncomparedOperands } from './traitBuiltins';
+import { BOOL, freshVar, intType, ref, resolve, shallow, type Type, typeToString, UNIT } from './types';
 
 /**
  * Gives each pending operator its result type once its operands' types are known: rustc waits while the left one is
@@ -292,7 +292,7 @@ export function checkComparisonOperands(c: Checker, left: Expr, right: Expr, op:
     c.require(l, trait, span);
     return [leftType, rightType];
   }
-  const uncompared = uncomparedStdType(l, sameType(l, r) ? traitName : '');
+  const uncompared = uncomparedOperands(l, r, traitName);
   if (uncompared) compileError(span, `${uncompared} を ${op} で比べることは、この採点環境では使えません。`);
   if (!c.unifier.tryUnify(leftType, rightType)) comparisonTypeMismatch(c, leftType, rightType, op, span);
   c.require(leftType, trait, span);

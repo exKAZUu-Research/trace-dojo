@@ -10818,10 +10818,12 @@ impl<T> PartialEq for Record<T> {
     'let a = Record(PathBuf::new()); let b = Record(PathBuf::new()); assert!(&a == &b);',
     'use std::path::PathBuf; #[derive(PartialEq)] struct Record<T>(T);'
   );
-  expect(executeProgram('rust', derived)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [expect.objectContaining({ message: expect.stringContaining('PathBuf を == で比べること') })],
-  });
+  for (const compared of [derived, derived.replace('&a == &b', 'vec![a] == [b]')]) {
+    expect(executeProgram('rust', compared)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('PathBuf を == で比べること') })],
+    });
+  }
   const pathComparison = rustMain('assert!(PathBuf::new() == PathBuf::new());', 'use std::path::PathBuf;');
   expect(executeProgram('rust', pathComparison)).toMatchObject({
     kind: 'compileError',
