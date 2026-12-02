@@ -1440,8 +1440,7 @@ export class Compiler extends CoroutineCompiler {
         if (type.kind !== 'class' || !cls.isDerivedFrom(type.cls))
           return this.error(node.row, `${typeName(type)} は ${cls.name} の親クラスではありません。`);
         const methods = memberOperators(type.cls, name);
-        this.checkUsingAccess(cls, type.cls, methods, node.row, name);
-        cls.methods.set(name, [...(cls.methods.get(name) ?? []), ...methods]);
+        this.useBaseMembers(cls, type.cls, name, methods, methods, access, node.row);
       }
       return;
     }
@@ -1466,10 +1465,32 @@ export class Compiler extends CoroutineCompiler {
       entity.kind !== 'type'
     )
       return this.error(node.row, `${target.text} はメンバではありません。`);
-    const members = entity.kind === 'functions' ? entity.functions : entity.kind === 'type' ? [] : [entity.field];
-    this.checkUsingAccess(cls, base, members, node.row, name);
-    if (entity.kind !== 'type') cls.usingAccess.set(name, access);
-    if (entity.kind === 'functions') cls.methods.set(name, [...(cls.methods.get(name) ?? []), ...entity.functions]);
+    if (entity.kind === 'type') return;
+    const functions = entity.kind === 'functions' ? entity.functions : [];
+    this.useBaseMembers(
+      cls,
+      base,
+      name,
+      entity.kind === 'functions' ? functions : [entity.field],
+      functions,
+      access,
+      node.row
+    );
+  }
+
+  /** Gives the class the base's members of `name` with the access of the section the using-declaration stands in. */
+  private useBaseMembers(
+    cls: ClassInfo,
+    base: ClassInfo,
+    name: string,
+    members: readonly { access: Access; owner?: ClassInfo }[],
+    functions: readonly FunctionInfo[],
+    access: Access,
+    row: number
+  ): void {
+    this.checkUsingAccess(cls, base, members, row, name);
+    cls.usingAccess.set(name, access);
+    if (functions.length > 0) cls.methods.set(name, [...(cls.methods.get(name) ?? []), ...functions]);
   }
 
   /**
