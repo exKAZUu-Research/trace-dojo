@@ -55,6 +55,11 @@ export interface FunctionCompilation {
   comptimeArgs: readonly (TExpr | undefined)[];
   returnType: Type;
   inferredErrors?: ErrorSetType;
+  /**
+   * Whether the body adds to the declaration's inferred error set without resolving it, as an analysis for one call's
+   * known arguments reaches only their branches; the declaration's own analysis resolves it.
+   */
+  leavesErrorsOpen?: boolean;
   isMethod: boolean;
   inlineCall?: InlineCallAnalysis;
 }
@@ -833,7 +838,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const { returnType, inferredErrors } = this.inParameterScope(
       decl,
       paramTypes,
-      () => this.instantiatedResultType(decl, signature, atCompileTime || inlineCall !== undefined),
+      () => this.instantiatedResultType(decl, signature),
       comptimeArgs
     );
     const instance = new FunctionInstance(syntax.name, paramTypes, returnType);
@@ -854,6 +859,11 @@ export abstract class CallCompiler extends ReflectionCompiler {
         comptimeArgs,
         returnType,
         inferredErrors,
+        leavesErrorsOpen:
+          atCompileTime &&
+          inferredErrors !== undefined &&
+          this.inferredErrorSetOwners.has(inferredErrors) &&
+          !this.requiresComptime(unwrapResult(returnType), syntax),
         isMethod,
         inlineCall,
       });
@@ -864,20 +874,15 @@ export abstract class CallCompiler extends ReflectionCompiler {
     return instance;
   }
 
-  /**
-   * The result type of an instance. An instance analyzed for one call's known arguments, which reaches only their
-   * branches, infers its own error set, as the declaration's must hold every error the function can return.
-   */
   private instantiatedResultType(
     decl: Extract<Decl, { kind: 'fn' }>,
-    signature: FnType | undefined,
-    callSpecific: boolean
+    signature: FnType | undefined
   ): { returnType: Type; inferredErrors?: ErrorSetType } {
     const { syntax } = decl;
     const declared = this.specializedReturnType(this.declarationTypes.get(decl), signature);
     const type = declared && declared !== ANYTYPE ? declared : this.compileType(syntax.returnType);
     if (!syntax.inferredErrorSet) return { returnType: type };
-    if (declared?.kind === 'error_union' && declared.errorSet.resolved === false && !callSpecific)
+    if (declared?.kind === 'error_union' && declared.errorSet.resolved === false)
       return { returnType: declared, inferredErrors: declared.errorSet };
     const payload = declared?.kind === 'error_union' ? declared.payload : type;
     const errors: ErrorSetType = {

@@ -530,7 +530,7 @@ export abstract class StatementCompiler extends CallCompiler {
       this.fn = outerFn;
     }
     instance.state = 'compiled';
-    if (compilation.inferredErrors) {
+    if (compilation.inferredErrors && !compilation.leavesErrorsOpen) {
       compilation.inferredErrors.resolved = true;
       this.errorNamesInOrder(compilation.inferredErrors);
     }
