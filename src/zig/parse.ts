@@ -19,16 +19,11 @@ const MISSING_TOKEN_NAMES: Record<string, string> = {
 /** Parses a source file, throwing a `CompileError` for invalid or unsupported syntax. */
 export function parseZig(source: string, budget = new ExecutionBudget()): SourceFile {
   budget.spend(1 + Math.floor(source.length / 64));
-  const file = parseSource(
-    parser,
-    maskBitpackNames(source, budget),
-    MISSING_TOKEN_NAMES,
-    (root) => convertFile(root, source, budget),
-    {
-      locateErrors: (root, errors) => zigSyntaxErrors(root, source, errors),
-      progress: (cost) => budget.spend(cost),
-    }
-  );
+  const parsedSource = maskBitpackNames(source, budget);
+  const file = parseSource(parser, parsedSource, MISSING_TOKEN_NAMES, (root) => convertFile(root, source, budget), {
+    locateErrors: (root, errors) => zigSyntaxErrors(root, parsedSource, errors, budget),
+    progress: (cost) => budget.spend(cost),
+  });
   budget.spend();
   return file;
 }
@@ -58,7 +53,12 @@ function maskBitpackNames(source: string, budget: ExecutionBudget): string {
  * Zig's parser reports the first syntax error: a missing `;` at the end of the line before the next statement, and an
  * unclosed block at the end of the file. tree-sitter's recovery reports the token after the gap, and often several.
  */
-function zigSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+function zigSyntaxErrors(
+  root: Node,
+  source: string,
+  errors: SourceDiagnostic[],
+  budget: ExecutionBudget
+): SourceDiagnostic[] {
   if (errors.length === 0) return errors;
   const first = errors.toSorted((a, b) => a.row - b.row)[0];
   const node = firstErrorNode(root);
@@ -72,7 +72,7 @@ function zigSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[])
     return [{ ...first, row: root.endPosition.row }];
   }
   if (!token || token.endPosition.row >= node.startPosition.row) return [first];
-  if (/[\w)\]"']$/.test(token.text) || closesValueRequiringSemicolon(token)) {
+  if (semicolonRepairsError(source, token.endIndex, node.startIndex, budget)) {
     return [{ row: token.endPosition.row, message: '「;」が足りません。' }];
   }
   return [first];
@@ -120,13 +120,15 @@ function previousCodeToken(node: Node): Node | undefined {
   return undefined;
 }
 
-function closesValueRequiringSemicolon(token: Node): boolean {
-  if (token.type !== '}') return false;
-  for (let part = token.parent; part; part = part.parent) {
-    if (part.type === 'block' && part.endIndex !== token.endIndex) return false;
-    if (['variable_declaration', 'assignment_expression', 'return_expression'].includes(part.type)) return true;
+function semicolonRepairsError(source: string, offset: number, errorIndex: number, budget: ExecutionBudget): boolean {
+  const repaired = parseTree(parser, source.slice(0, offset) + ';' + source.slice(offset), () => budget.spend());
+  try {
+    if (!repaired.rootNode.hasError) return true;
+    const remaining = firstErrorNode(repaired.rootNode);
+    return remaining !== undefined && remaining.startIndex > errorIndex + 1;
+  } finally {
+    repaired.delete();
   }
-  return false;
 }
 
 /** The first node in source order that is a parse error or a token the parser inserted. */
