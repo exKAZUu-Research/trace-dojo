@@ -120,19 +120,6 @@ export function checkFragment(reparse: Reparse, fragment: string, tokens: Token[
   return reparse(source, (root) => acceptsFragment(root, fragment), 'probe') === true;
 }
 
-export function singleMacroPattern(root: Node): Node | undefined {
-  const match = root.descendantsOfType('match_expression')[0];
-  const arms = match?.childForFieldName('body')?.namedChildren.filter((child) => child.type === 'match_arm');
-  if (arms?.length !== 1) return undefined;
-  const arm = arms[0];
-  const pattern = arm.childForFieldName('pattern');
-  if (!pattern || pattern.childForFieldName('condition')) return undefined;
-  const value = arm.childForFieldName('value');
-  return arm.namedChildren.every((child) => child.id === pattern.id || child.id === value?.id || isComment(child))
-    ? pattern
-    : undefined;
-}
-
 function acceptsFragment(root: Node, fragment: string): boolean {
   const node = root.firstNamedChild;
   if (!node) return false;
@@ -148,6 +135,19 @@ function acceptsFragment(root: Node, fragment: string): boolean {
   if (fragment !== 'path') return true;
   const type = node.childForFieldName('type');
   return !!type && (PATH_TYPES.has(type.type) || (type.type === 'function_type' && !!type.childForFieldName('trait')));
+}
+
+function singleMacroPattern(root: Node): Node | undefined {
+  const match = root.descendantsOfType('match_expression')[0];
+  const arms = match?.childForFieldName('body')?.namedChildren.filter((child) => child.type === 'match_arm');
+  if (arms?.length !== 1) return undefined;
+  const arm = arms[0];
+  const pattern = arm.childForFieldName('pattern');
+  if (!pattern || pattern.childForFieldName('condition')) return undefined;
+  const value = arm.childForFieldName('value');
+  return arm.namedChildren.every((child) => child.id === pattern.id || child.id === value?.id || isComment(child))
+    ? pattern
+    : undefined;
 }
 
 export function macroInvocationOf(statement: Node): Node | undefined {

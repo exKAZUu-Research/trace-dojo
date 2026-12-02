@@ -10596,17 +10596,19 @@ test('a guard can match an ignored capture without moving it, but the source mus
   });
 });
 
-test('macros expand to wildcard patterns in let bindings and match arms', () => {
-  const program = rustMain(
-    'let any!() = 3; match 7 { any!() => println!("matched") }',
-    'macro_rules! any { () => { _ }; }'
-  );
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'matched\n' });
-  for (const expansion of ['_ => (), 0', '#[cfg(any())] _']) {
-    const invalid = program.replace('() => { _ }', `() => { ${expansion} }`);
-    expect(executeProgram('rust', invalid)).toMatchObject({
+test('macro pattern captures work and direct pattern invocations receive an unsupported diagnostic', () => {
+  const item = `macro_rules! accepts { ($pattern:pat) => { matches!(7, $pattern) }; }
+macro_rules! any { () => { _ }; }`;
+  const ordinary = rustMain('println!("{} {}", accepts!(_), accepts!(7));', item);
+  expect(executeProgram('rust', ordinary)).toMatchObject({ kind: 'executed', stdout: 'true true\n' });
+  for (const body of ['let any!() = 3;', 'match 7 { any!() => () }']) {
+    expect(executeProgram('rust', rustMain(body, item))).toMatchObject({
       kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message: expect.stringContaining('このマクロはパターンになりません') })],
+      diagnostics: [
+        expect.objectContaining({
+          message: expect.stringContaining('パターンの位置に書かれたマクロ呼び出しは、この採点環境では使えません。'),
+        }),
+      ],
     });
   }
 });

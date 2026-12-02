@@ -4,8 +4,6 @@ import type { PathSegment, Pattern, Span } from './ast';
 import { isComment, SyntaxConverter, syntaxError, unavailable } from './convertSyntax';
 
 export abstract class PatternConverter extends SyntaxConverter {
-  protected abstract userMacroPattern(node: Node): Pattern;
-
   protected matchPattern(node: Node): Pattern {
     const condition = node.childForFieldName('condition');
     const pattern = this.subpatterns(node).find((child) => child.id !== condition?.id);
@@ -159,7 +157,7 @@ export abstract class PatternConverter extends SyntaxConverter {
         return { kind: 'path', path: { segments, span }, span };
       }
       case 'macro_invocation': {
-        return this.userMacroPattern(node);
+        return unavailable(span, 'パターンの位置に書かれたマクロ呼び出し');
       }
       case 'box_pattern': {
         return syntaxError(span, 'box パターンは、不安定な機能なので使えません（E0658）。');

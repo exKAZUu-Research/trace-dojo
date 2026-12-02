@@ -14,7 +14,6 @@ import {
   macroInvocationOf,
   macroPath,
   missingMacro,
-  singleMacroPattern,
 } from './macroChecks';
 import { expansionText } from './macroExpansions';
 import { expand, MacroError, tokensOf } from './macroRules';
@@ -159,17 +158,6 @@ export abstract class MacroConverter extends MacroScopeConverter {
     return type.kind === 'path' || type.kind === 'infer' ? { ...type, typeSyntax: true } : type;
   }
 
-  protected userMacroPattern(node: Node): Pattern {
-    return this.expandUserMacro(
-      node,
-      (code) => `fn macro_expansion() { match x { ${code} => {} } }`,
-      (root) => {
-        const pattern = singleMacroPattern(root);
-        if (!pattern) syntaxError(this.span(node), 'このマクロはパターンになりません。');
-        return this.matchPattern(pattern);
-      }
-    );
-  }
   protected macro(node: Node): MacroCall {
     const span = this.span(node);
     const name = this.builtinMacroName(node);
@@ -465,11 +453,8 @@ export abstract class MacroConverter extends MacroScopeConverter {
           if (!arm) syntaxError(span, 'matches! の書き方に誤りがあります。');
           const matchPattern = this.field(arm, 'pattern');
           const condition = matchPattern.childForFieldName('condition');
-          const patternNode = matchPattern.namedChildren.find(
-            (child) => !isComment(child) && child.id !== condition?.id
-          );
           return {
-            pattern: patternNode ? this.pattern(patternNode) : ({ kind: 'wild', span } as Pattern),
+            pattern: this.matchPattern(matchPattern),
             guard: condition ? [{ kind: 'expr', expr: this.expr(condition) }] : undefined,
           };
         },
