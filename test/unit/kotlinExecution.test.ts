@@ -1326,6 +1326,52 @@ fun jvmOnly() = "jvm"`;
   }
 });
 
+test('initializes additional Kotlin source files on first top-level access', () => {
+  const used = `package used
+const val MAGIC = 7
+class Helper
+fun start(): Int { println("init"); return 40 }
+var current = start()
+val later = run { println("later"); current + 2 }
+fun next() = ++current`;
+  const unused = 'package unused\nval ignored = run { println("unused"); 0 }';
+  const main = `import used.*
+fun main() {
+    Helper()
+    println(MAGIC)
+    println("before")
+    println(FIRST_ACCESS)
+    println(later)
+    println(current)
+}`;
+  const input = { kotlinSources: { common: [], jvm: [unused, used] } };
+  expect(executeProgram('kotlin', main.replace('FIRST_ACCESS', 'current'), input)).toMatchObject({
+    kind: 'executed',
+    stdout: '7\nbefore\ninit\nlater\n40\n42\n40\n',
+  });
+  expect(executeProgram('kotlin', main.replace('FIRST_ACCESS', 'next()'), input)).toMatchObject({
+    kind: 'executed',
+    stdout: '7\nbefore\ninit\nlater\n41\n42\n41\n',
+  });
+});
+
+test('remembers a failed initialization of an additional Kotlin source file', () => {
+  const jvm = `package failing
+val failure: Int = error("init")
+fun work() = failure`;
+  const main = `import failing.work
+fun main() {
+    println("main")
+    repeat(2) {
+        try { println(work()) } catch (error: Throwable) { println(error::class.simpleName) }
+    }
+}`;
+  expect(executeProgram('kotlin', main, { kotlinSources: { common: [], jvm: [jvm] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'main\nExceptionInInitializerError\nNoClassDefFoundError\n',
+  });
+});
+
 test('keeps the common Kotlin APIs of actual aliases distinct', () => {
   const common = `package example
 interface Shared

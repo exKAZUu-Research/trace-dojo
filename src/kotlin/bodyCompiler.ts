@@ -305,6 +305,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       if (symbol.isSuspend) {
         context.isSuspend = true;
         this.compileSuspendFunction(entry, scope, context, defaults, hiddenEnd);
+        if (!entry.cls) symbol.invokeSuspend = initializeFileBefore(entry.file, symbol.invokeSuspend);
         this.validateOperatorResult(decl, symbol);
         entry.state = 'done';
         return;
@@ -336,6 +337,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       }
       this.validateOperatorResult(decl, symbol);
       this.finishFunction(symbol, context, defaults, body, hiddenEnd);
+      if (!entry.cls) symbol.invoke = initializeFileBefore(entry.file, symbol.invoke);
       entry.state = 'done';
     });
   }
@@ -528,6 +530,10 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       if (decl.setter?.body) this.withSavedState(entry, () => this.compileSetter(entry));
       if (!decl.type) this.checkPropertyVariance(symbol);
       this.validatePropertyStorage(entry);
+      if (!entry.cls && !symbol.isConst) {
+        symbol.get = initializeFileBefore(entry.file, symbol.get);
+        symbol.set = initializeFileBefore(entry.file, symbol.set);
+      }
       entry.state = 'done';
     });
   }
@@ -575,7 +581,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
 
   protected checkGlobalInitialized(context: FunctionContext, property: PropertySymbol, row: number): void {
     const initializer = this.activeFileInitializers.get(context.directExecutionContext());
-    const entry = this.entryOfProperty.get(property);
+    const entry = this.entryOfProperty.get(this.implementationMemberOf(property));
     if (!initializer || !entry || initializer.file !== entry.file) return;
     const { decl } = entry;
     if (decl.modifiers.keywords.has('const') || (!decl.delegate && !decl.initializer)) return;
@@ -689,7 +695,8 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const { name } = symbol;
     symbol.get ??= symbol.isLateinit
       ? (frame) => uninitializedCheck(frame, frame.runtime.globals[slot], name)
-      : (frame) => frame.runtime.globals[slot];
+      : (frame) =>
+          symbol.isConst ? (symbol.constantInitializer ?? frame.runtime.globals[slot]) : frame.runtime.globals[slot];
     symbol.set ??= (frame, _receiver, value) => {
       frame.runtime.globals[slot] = value;
     };
@@ -1579,4 +1586,21 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   protected abstract enumEntriesClass(): ClassSymbol;
 
   protected abstract enumEntriesValue(): (entries: KObject[]) => KObject;
+}
+
+function initializeFileBefore<Args extends unknown[], Result>(
+  file: FileContext,
+  invoke: ((frame: Frame, ...args: Args) => Result) | undefined
+): ((frame: Frame, ...args: Args) => Result) | undefined {
+  const initialization = file.deferredInitialization;
+  if (!invoke || !initialization) return invoke;
+  const { facade, initializers } = initialization;
+  return (frame, ...args) => {
+    if (initializers.length > 0) {
+      frame.runtime.initializeClass(frame, facade, () => {
+        for (const initialize of initializers) initialize(frame);
+      });
+    }
+    return invoke(frame, ...args);
+  };
 }

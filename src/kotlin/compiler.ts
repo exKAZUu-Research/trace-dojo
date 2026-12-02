@@ -147,7 +147,7 @@ export class Compiler extends SuspendCompiler {
     this.atomicRows = options.atomicRows ?? new Set();
     this.claimedAtomicRows.clear();
     this.recordsProgramSteps = options.recordsSteps ?? false;
-    const prepared = files.map((source) => this.prepareFile(source));
+    const prepared = files.map((source, index) => this.prepareFile(source, index));
     this.prepareCommonClassContracts(prepared);
     for (const { file, context } of prepared) {
       this.file = context;
@@ -189,6 +189,12 @@ export class Compiler extends SuspendCompiler {
 
   private compileTopLevelInitializers(): CompiledProgram['initializers'] {
     const initializers: CompiledProgram['initializers'] = [];
+    const additionalConstants: CompiledProgram['initializers'] = [];
+    const add = (file: FileContext, initializer: CompiledProgram['initializers'][number], isConst = false): void => {
+      if (!file.deferredInitialization) initializers.push(initializer);
+      else if (isConst) additionalConstants.push(initializer);
+      else file.deferredInitialization.initializers.push(initializer.run);
+    };
     for (const entry of this.propertyEntries) {
       this.file = entry.file;
       const { delegateGlobal } = entry;
@@ -199,7 +205,7 @@ export class Compiler extends SuspendCompiler {
         const store = (inner: Frame): void => {
           inner.runtime.globals[delegateGlobal] = evaluate(inner);
         };
-        initializers.push({
+        add(entry.file, {
           row: entry.decl.row,
           isConstant: false,
           run: this.initializerRun(info, entry.decl.row, store, isStepped, entry.initializer.isCreation === true),
@@ -229,25 +235,40 @@ export class Compiler extends SuspendCompiler {
       const store = (inner: Frame): void => {
         inner.runtime.globals[slot] = evaluate(inner);
       };
-      initializers.push({
-        row: entry.decl.row,
-        isConstant: compiled.constant !== undefined || initializer.kind === 'null',
-        run: this.initializerRun(context.info, entry.decl.row, store, isStepped, compiled.isCreation === true),
-      });
+      add(
+        entry.file,
+        {
+          row: entry.decl.row,
+          isConstant: compiled.constant !== undefined || initializer.kind === 'null',
+          run: this.initializerRun(context.info, entry.decl.row, store, isStepped, compiled.isCreation === true),
+        },
+        entry.symbol.isConst
+      );
     }
-    return initializers;
+    return [...additionalConstants, ...initializers];
   }
 
   /**
    * Runs a top-level property's initializer in a frame of its own, recording its step there, as a Java static field's
    * initializer records one in its class's initializer: the step shows the property's new value.
    */
-  private prepareFile({ file, isLibrary, isPrimarySource = false }: CompilationFile): {
+  private prepareFile(
+    { file, isLibrary, isPrimarySource = false }: CompilationFile,
+    index: number
+  ): {
     file: KotlinFile;
     context: FileContext;
     expected: Declaration[];
   } {
     const context = this.newFileContext(file.packageName ?? '', isLibrary, isPrimarySource, file.sourceSet);
+    if (!isLibrary && !isPrimarySource) {
+      const name = `Source${index}Kt`;
+      const qualifiedName = context.packageName ? `${context.packageName}.${name}` : name;
+      context.deferredInitialization = {
+        facade: new ClassSymbol('class', name, qualifiedName, undefined),
+        initializers: [],
+      };
+    }
     const expected = file.declarations.filter(
       (declaration) => declaration.kind !== 'destructuring' && declaration.modifiers.keywords.has('expect')
     );

@@ -92,6 +92,7 @@ export interface FileContext {
   isLibrary: boolean;
   isPrimarySource: boolean;
   sourceSet: KotlinSourceSet | undefined;
+  deferredInitialization?: { facade: ClassSymbol; initializers: ((frame: Frame) => void)[] };
   importedClassifiers: Map<string, { symbol: Classifier | string; source: Import }>;
   starClassifiers: Map<string, Set<Classifier>>;
   /**
