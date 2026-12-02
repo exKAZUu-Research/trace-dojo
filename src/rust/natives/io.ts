@@ -697,12 +697,8 @@ export function writeTarget(type: Parameters<typeof normalize>[0]): 'file' | 'bu
   if (t.kind !== 'adt') return undefined;
   if (t.def.builtin === 'File') return 'file';
   if (t.def.builtin === 'Vec' && isU8(t.args[0])) return 'bytes';
-  if (t.def.builtin !== 'BufWriter' || t.args.length === 0) return undefined;
-  // `BufWriter::new` checks the writer a `dyn Write` or a type parameter stands for when it is made.
-  const inner = writtenType(t.args[0]);
-  return inner.kind === 'dyn' || inner.kind === 'param' || writeTarget(inner) === 'file' || outputStream(inner)
-    ? 'buffered'
-    : undefined;
+  // `BufWriter::new` rejects a writer it cannot buffer when it is made, so every `BufWriter` holds a supported one.
+  return t.def.builtin === 'BufWriter' ? 'buffered' : undefined;
 }
 
 /** The error an `io::Error` wraps, whose `Display` and `Debug` it shows when it is printed, not when it is made. */
