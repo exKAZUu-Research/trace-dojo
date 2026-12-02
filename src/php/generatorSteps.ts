@@ -5,7 +5,7 @@ import { lower } from './bytes';
 import { paramIsByRef } from './calls';
 import { toBool } from './conversions';
 import { notice, throwError } from './errors';
-import { GeneratorState } from './generators';
+import { completeDelegation, GeneratorState } from './generators';
 import { ev, evQuiet } from './interp';
 import { acquireIterator, InnerIterator } from './iteratorAcquisition';
 import { strictEquals } from './operators';
@@ -405,22 +405,26 @@ function* delegateSteps(subject: PhpObject, row: number): Steps<Value> {
   const inner = subject.internal as GeneratorState;
   if (inner.status === 'running') throwError('Error', 'Impossible to yield from the Generator being currently run');
   if (inner.status === 'finished') throwError('Error', ABORTED_DELEGATE);
-  inner.ensureInitialized();
-  while (!inner.isFinished()) {
-    let sent: Value;
-    try {
-      sent = yield { key: inner.key, value: inner.value, delegated: true, sourceGenerator: subject };
-    } catch (error) {
-      if (!(error instanceof PhpThrow)) throw error;
+  try {
+    inner.ensureInitialized();
+    while (!inner.isFinished()) {
+      let sent: Value;
+      try {
+        sent = yield { key: inner.key, value: inner.value, delegated: true, sourceGenerator: subject };
+      } catch (error) {
+        if (!(error instanceof PhpThrow)) throw error;
+        rt().row = row;
+        inner.resume({ k: 'throw', error });
+        continue;
+      }
       rt().row = row;
-      inner.resume({ k: 'throw', error });
-      continue;
+      inner.resume({ k: 'send', v: sent });
     }
-    rt().row = row;
-    inner.resume({ k: 'send', v: sent });
+    if (!inner.returned) throwError('Error', ABORTED_DELEGATE);
+    return inner.returned.v;
+  } finally {
+    completeDelegation(subject);
   }
-  if (!inner.returned) throwError('Error', ABORTED_DELEGATE);
-  return inner.returned.v;
 }
 
 function* traverseSteps(subject: PhpObject): Steps<Value> {

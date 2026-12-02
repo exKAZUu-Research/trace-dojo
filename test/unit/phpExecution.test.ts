@@ -6464,6 +6464,16 @@ test('tracks the current value of a delegated generator', () => {
     kind: 'executed',
     stdout: '~1;advanced;outer;closed;~2;end;',
   });
+  const sequential = String.raw`<?php
+    class T { function __destruct() { echo 'destroy;'; } }
+    function first() { yield new T(); }
+    function second() { yield 9; yield 10; }
+    function outer() { yield from first(); echo 'middle;'; yield from second(); echo 'done;'; }
+    $g = outer(); $g->current(); $g->next(); echo 'next;'; $g->next(); echo 'last;'; $g->next();`;
+  expect(executeProgram('php', sequential)).toMatchObject({
+    kind: 'executed',
+    stdout: 'middle;next;last;destroy;done;',
+  });
 });
 
 test('redacts named sensitive variadic arguments in stack traces', () => {

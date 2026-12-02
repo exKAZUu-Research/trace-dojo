@@ -21,6 +21,7 @@ export class GeneratorState {
   private valueSlot: Value | Ref = null;
   private sourceGenerator?: PhpObject;
   private previousSource?: PhpObject;
+  private resumeHoldIndex?: number;
   /** The value the body returned, once it returned rather than threw. */
   returned?: { v: Value };
   private readonly exec: ExecState;
@@ -165,6 +166,7 @@ export class GeneratorState {
   }
 
   /** Runs the body until its next `yield` or its end. */
+  // code-gauge-allow functionNcss -- Keeps resumption and its source lifetime in one ordered operation.
   resume(resumption?: Resumption): void {
     if (this.status === 'running') throwError('Error', 'Cannot resume an already running generator');
     if (this.status === 'finished') return;
@@ -173,21 +175,35 @@ export class GeneratorState {
     nativeOwnershipChanged(this.object);
     this.record.row = implicitCallRow();
     this.updateTraceCallRow();
-    let result: ReturnType<typeof runBlocks>;
+    const runtime = rt();
+    const source = this.sourceGenerator;
+    if (source) {
+      this.resumeHoldIndex = runtime.held.length;
+      runtime.held.push(source);
+    }
     try {
-      result = runInFrame(this.frame, this.record, () => runBlocks(this.exec, resumption));
-    } catch (error) {
-      this.finish(undefined, error);
-      throw error;
+      let result: ReturnType<typeof runBlocks>;
+      try {
+        result = runInFrame(this.frame, this.record, () => runBlocks(this.exec, resumption));
+      } catch (error) {
+        this.finish(undefined, error);
+        throw error;
+      }
+      if (result === SUSPENDED) {
+        this.status = 'suspended';
+        this.accept(this.exec.suspendedAt as YieldRequest);
+        nativeOwnershipChanged(this.object);
+        return;
+      }
+      if (result?.t === 'goto') throw new Error(`Unresolved goto ${result.label}`);
+      this.finish({ v: result?.t === 'return' ? deref(result.slot) : null });
+    } finally {
+      if (source) {
+        runtime.held.pop();
+        this.resumeHoldIndex = undefined;
+        runtime.release([source]);
+      }
     }
-    if (result === SUSPENDED) {
-      this.status = 'suspended';
-      this.accept(this.exec.suspendedAt as YieldRequest);
-      nativeOwnershipChanged(this.object);
-      return;
-    }
-    if (result?.t === 'goto') throw new Error(`Unresolved goto ${result.label}`);
-    this.finish({ v: result?.t === 'return' ? deref(result.slot) : null });
   }
 
   /** What `var_dump` and `print_r` show: the function the generator runs. */
@@ -200,14 +216,17 @@ export class GeneratorState {
   held(): unknown[] {
     const values: unknown[] = [this.keyValue, this.valueSlot];
     if (this.sourceGenerator && this.status !== 'running') values.push(this.sourceGenerator);
-    if (this.previousSource) values.push(this.previousSource);
     if (this.returned) values.push(this.returned.v);
     // A running generator's frame is among the running frames, which hold its values themselves.
-    if (this.status === 'running' || (this.status === 'finished' && !this.destroyed)) return values;
+    if (this.status === 'running' || (this.status === 'finished' && !this.destroyed)) {
+      if (this.previousSource) values.push(this.previousSource);
+      return values;
+    }
     const frame = this.frame;
     values.push(...frame.vars.values(), ...frame.temporaries, ...frame.argumentHolders, frame.returning);
     if (frame.thisObj) values.push(frame.thisObj);
     if (frame.closure) values.push(frame.closure);
+    if (this.previousSource) values.push(this.previousSource);
     return values;
   }
 
@@ -270,6 +289,8 @@ export class GeneratorState {
     this.previousSource = undefined;
     if (this.sourceGenerator !== source) this.sourceGenerator = undefined;
     if (previous) {
+      const index = this.resumeHoldIndex;
+      if (index !== undefined && rt().held[index] === previous) rt().held[index] = null;
       nativeOwnershipChanged(this.object);
       rt().release([previous]);
     }
