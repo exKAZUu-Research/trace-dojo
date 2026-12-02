@@ -129,7 +129,12 @@ export function logicalLines(source: string): { lines: LogicalLine[]; limitError
     try {
       const keyword = scanner.peekWord();
       const { lastToken, ...tokens } = scanner.readLogicalLine();
-      const misplacedClause = recordClauseHeader(previous, indent.column, keyword, row);
+      const clauseHeader =
+        keyword === 'async' &&
+        /^async(?:[ \t\f]|\\(?:\r\n|[\r\n]))+for(?![\p{L}\p{N}_])/u.test(source.slice(start, tokens.end))
+          ? 'for'
+          : keyword;
+      const misplacedClause = recordClauseHeader(previous, indent.column, clauseHeader, row);
       const opensBlock = lastToken === ':' && BLOCK_KEYWORDS.has(keyword) && !misplacedClause;
       lines.push({ row, offset, start, indent, opensBlock, isDecorator: ch === '@', misplacedClause, ...tokens });
     } catch (error) {
@@ -154,7 +159,7 @@ export function logicalLines(source: string): { lines: LogicalLine[]; limitError
 /** The headers a clause such as `else` continues, which must come before it at its indentation. */
 const CLAUSE_HEADERS = new Map<string, readonly string[]>([
   ['elif', ['if', 'elif']],
-  ['else', ['if', 'elif', 'for', 'while', 'try', 'except', 'async']],
+  ['else', ['if', 'elif', 'for', 'while', 'try', 'except']],
   ['except', ['try', 'except']],
   ['finally', ['try', 'except', 'try-else']],
 ]);
@@ -169,7 +174,9 @@ function recordClauseHeader(
   const eligible = CLAUSE_HEADERS.get(keyword);
   let misplaced: SourceDiagnostic | undefined;
   if (eligible && !eligible.includes(header ?? '')) {
-    const hasHeader = [...previous.values()].some((candidate) => eligible.includes(candidate));
+    const hasHeader = [...previous.values()].some(
+      (candidate) => eligible.includes(candidate) && !(keyword === 'else' && candidate === 'try')
+    );
     misplaced = {
       row,
       message: hasHeader ? clauseIndentationMessage(keyword) : `${keyword} に対応する文がありません。`,
