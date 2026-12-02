@@ -159,7 +159,7 @@ export class GeneratorState {
     this.status = 'running';
     nativeOwnershipChanged(this.object);
     this.record.row = implicitCallRow();
-    this.frame.callRow = rt().shuttingDown ? undefined : rt().instructionRow;
+    this.updateTraceCallRow();
     let result: ReturnType<typeof runBlocks>;
     try {
       result = runInFrame(this.frame, this.record, () => runBlocks(this.exec, resumption));
@@ -209,6 +209,7 @@ export class GeneratorState {
     this.destroyed = !runsFinally;
     nativeOwnershipChanged(this.object);
     if (!runsFinally) return false;
+    this.updateTraceCallRow();
     try {
       const result = runInFrame(this.frame, this.record, () => runBlocks(this.exec, { k: 'close' }));
       if (result === SUSPENDED) throwError('Error', 'Cannot yield from finally in a force-closed generator');
@@ -217,6 +218,10 @@ export class GeneratorState {
       this.destroyed = true;
       nativeOwnershipChanged(this.object);
     }
+  }
+
+  private updateTraceCallRow(): void {
+    this.frame.callRow = rt().shuttingDown ? undefined : rt().instructionRow;
   }
 
   private insideFinally(): boolean {
