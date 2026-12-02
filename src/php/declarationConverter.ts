@@ -1279,7 +1279,7 @@ export abstract class DeclarationConverter extends ConverterBase {
     }
     const hooks: NonNullable<PropertyDeclAst['hooks']> = { syntax: this.preserveSyntax ? [] : undefined };
     for (const { hook, kind, body, final } of declarations) {
-      const attributes = this.attributeList(hook, { targets: ['method'] });
+      const attributes = this.attributeList(hook, { targets: ['method'], isPropertyHook: true });
       const paramsNode = hook.childForFieldName('parameters');
       const outerFn = this.fn;
       const outerLoop = this.loop;

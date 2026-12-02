@@ -20,6 +20,7 @@ export interface AttributeSubject {
   targets: AttributeTarget[];
   cls?: Pick<ClassDecl, 'kind' | 'name' | 'isAbstract' | 'isReadonly'>;
   returnType?: TypeDecl;
+  isPropertyHook?: boolean;
 }
 
 const ALL_TARGETS: AttributeTarget[] = [
@@ -124,6 +125,8 @@ export function attributeError(attributes: readonly AttributeAst[], subject: Att
 function validatorError(name: string, subject: AttributeSubject): string | undefined {
   const cls = subject.cls;
   if (cls && subject.targets.includes('class')) return classValidatorError(name, cls);
+  if (name === 'NoDiscard' && subject.isPropertyHook)
+    return String.raw`#[\NoDiscard] is not supported for property hooks`;
   if (name === 'NoDiscard' && subject.returnType?.k === 'named') {
     const type = subject.returnType.name;
     if (type === 'void')
