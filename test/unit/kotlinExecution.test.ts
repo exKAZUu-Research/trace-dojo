@@ -7963,6 +7963,32 @@ test('does not run the Kotlin regex matcher when a split can return only the ori
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n' });
 });
 
+test('retains Kotlin regex captures between iterations for groups, replacements, and backreferences', () => {
+  const source = String.raw`fun main() {
+    val regex = Regex("(a(b)?)+")
+    println(regex.matchEntire("aba")!!.groupValues)
+    println(regex.replace("aba", "<$2>"))
+    println(Regex("(a(b)?)+\\2").matches("abab"))
+    println(Regex("(a|b\\1)+").matchEntire("aba")!!.groupValues)
+    println(Regex("(a)?b\\1").matches("b"))
+    println(Regex("(?<x>a)?b\\k<x>").matches("b"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[aba, a, b]\n<b>\ntrue\n[aba, ba]\nfalse\nfalse\n',
+  });
+});
+
+test('keeps the final successful empty Kotlin regex repetition', () => {
+  const source = String.raw`fun main() {
+    println(Regex("(a?)*").matchEntire("")!!.groups[1]?.range)
+    println(Regex("(a?)*").matchEntire("a")!!.groups[1]?.range)
+    println(Regex("(a?)*?").matchEntire("")!!.groups[1]?.range)
+    println(Regex("(a?)*?\\1").matchEntire("")!!.groups[1]?.range)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0..-1\n1..0\nnull\n0..-1\n' });
+});
+
 test('advances zero-width regex matches by UTF-16 offsets', () => {
   const source = `fun main() {
     println(Regex("").findAll("🙂").take(5).map { it.range.first }.toList())

@@ -76,6 +76,7 @@ function compileTranslated(source: string, isWhole: boolean): CompiledRegExp {
   return compileRegExp(translated, {
     unicode: true,
     unicodeSets: true,
+    javaCaptures: true,
     searchCodePoints,
     ignoreCase: flags.includes('i'),
     multiLine: false,

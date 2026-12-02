@@ -14,6 +14,8 @@ export interface RegExpFlags {
   ignoreCase: boolean;
   unicode: boolean;
   unicodeSets?: boolean;
+  /** Keep previous captures across repetitions and fail backreferences to an unset group, as Java does. */
+  javaCaptures?: boolean;
   /** Whether failed search attempts advance by code point independent of how atoms read the input. */
   searchCodePoints?: boolean;
   dotAll: boolean;
@@ -30,6 +32,7 @@ export interface CompiledRegExp {
   readonly names: ReadonlyMap<string, readonly number[]>;
   readonly unicode: boolean;
   readonly searchCodePoints: boolean;
+  readonly javaCaptures: boolean;
   readonly program: readonly Instruction[];
   readonly registerCount: number;
 }
@@ -47,7 +50,7 @@ export function compileRegExp(source: string, flags: RegExpFlags): CompiledRegEx
   });
   const groups: AST.CapturingGroup[] = [];
   collectGroups(pattern, groups);
-  const compiler = new Compiler(groups, flags.unicode, flags.codeUnits === true);
+  const compiler = new Compiler(groups, flags);
   compiler.alternatives(pattern.alternatives, { ...flags, backward: false });
   compiler.emit({ op: 'succeed' });
   const names = new Map<string, number[]>();
@@ -62,8 +65,9 @@ export function compileRegExp(source: string, flags: RegExpFlags): CompiledRegEx
     names,
     unicode: flags.unicode && !flags.codeUnits,
     searchCodePoints: flags.searchCodePoints ?? (flags.unicode && !flags.codeUnits),
+    javaCaptures: flags.javaCaptures === true,
     program: compiler.program,
-    registerCount: 2 * (groups.length + 1) + 2 * compiler.loops,
+    registerCount: compiler.captureRegisterCount + 2 * compiler.loops,
   };
 }
 
@@ -93,6 +97,7 @@ type Instruction =
   | { op: 'split'; first: number; second: number }
   | { op: 'jump'; to: number }
   | { op: 'save'; register: number }
+  | { op: 'saveCapture'; pendingStart: number; start: number; end: number }
   | { op: 'assert'; test: (input: string, position: number) => boolean }
   | { op: 'backref'; groups: readonly number[]; backward: boolean; equal: (a: number, b: number) => boolean }
   /** A lookaround whose body follows it and ends with `succeed`; matching continues at `next`. */
@@ -100,7 +105,7 @@ type Instruction =
   | { op: 'loopInit'; count: number }
   | { op: 'loop'; count: number; min: number; max: number; greedy: boolean; enter: number; exit: number }
   | { op: 'loopEnter'; start: number; firstRegister: number; endRegister: number }
-  | { op: 'loopEnd'; count: number; start: number; min: number; decide: number }
+  | { op: 'loopEnd'; count: number; start: number; min: number; decide: number; emptyExit: number }
   | { op: 'succeed' };
 
 interface Context extends RegExpFlags {
@@ -109,14 +114,20 @@ interface Context extends RegExpFlags {
 
 class Compiler {
   readonly program: Instruction[] = [];
+  readonly captureRegisterCount: number;
   loops = 0;
   private readonly testCache = new Map<string, CharTest>();
+  private readonly unicode: boolean;
+  private readonly codeUnits: boolean;
 
   constructor(
     private readonly groups: readonly AST.CapturingGroup[],
-    private readonly unicode: boolean,
-    private readonly codeUnits: boolean
-  ) {}
+    flags: RegExpFlags
+  ) {
+    this.unicode = flags.unicode;
+    this.codeUnits = flags.codeUnits === true;
+    this.captureRegisterCount = 2 * (groups.length + 1) + (flags.javaCaptures ? groups.length : 0);
+  }
 
   emit(instruction: Instruction): number {
     this.program.push(instruction);
@@ -162,10 +173,7 @@ class Compiler {
         return;
       }
       case 'CapturingGroup': {
-        const group = this.groups.indexOf(element) + 1;
-        this.emit({ op: 'save', register: 2 * group + (context.backward ? 1 : 0) });
-        this.alternatives(element.alternatives, context);
-        this.emit({ op: 'save', register: 2 * group + (context.backward ? 0 : 1) });
+        this.capture(element, context);
         return;
       }
       case 'Quantifier': {
@@ -189,6 +197,16 @@ class Compiler {
     }
   }
 
+  private capture(element: AST.CapturingGroup, context: Context): void {
+    const group = this.groups.indexOf(element) + 1;
+    const start = 2 * group + (context.backward ? 1 : 0);
+    const end = 2 * group + (context.backward ? 0 : 1);
+    const pendingStart = context.javaCaptures ? 2 * (this.groups.length + 1) + group - 1 : start;
+    this.emit({ op: 'save', register: pendingStart });
+    this.alternatives(element.alternatives, context);
+    this.emit(context.javaCaptures ? { op: 'saveCapture', pendingStart, start, end } : { op: 'save', register: end });
+  }
+
   /** A character beyond the BMP, read by code units: its two, which match one by one and have no case. */
   private codeUnitsOf(element: AST.Character, context: Context): void {
     const units = String.fromCodePoint(element.value).split('');
@@ -196,7 +214,7 @@ class Compiler {
       this.emit({ op: 'char', test: literalTest(codeUnitAt(unit, 0), false, context.backward) });
   }
 
-  /** ECMAScript's RepeatMatcher: a counted loop that clears its groups each iteration and stops on an empty one. */
+  /** A counted loop with a choice to exit once it has met the minimum. */
   private quantifier(element: AST.Quantifier, context: Context): void {
     if (element.max === 0) return;
     // Reading code units, a quantifier after a character beyond the BMP repeats its last code unit, as in .NET.
@@ -204,9 +222,9 @@ class Compiler {
     const [high, low] = astral ? String.fromCodePoint((element.element as AST.Character).value).split('') : [];
     if (astral && !context.backward) this.emit({ op: 'char', test: literalTest(codeUnitAt(high, 0), false, false) });
     const loop = this.loops++;
-    const count = 2 * (this.groups.length + 1) + 2 * loop;
+    const count = this.captureRegisterCount + 2 * loop;
     const inner: AST.CapturingGroup[] = [];
-    collectGroups(element.element, inner);
+    if (!context.javaCaptures) collectGroups(element.element, inner);
     const numbers = inner.map((group) => this.groups.indexOf(group) + 1);
     this.emit({ op: 'loopInit', count });
     const decide: Extract<Instruction, { op: 'loop' }> = {
@@ -227,7 +245,14 @@ class Compiler {
     });
     if (astral) this.emit({ op: 'char', test: literalTest(codeUnitAt(low, 0), false, context.backward) });
     else this.element(element.element, context);
-    this.emit({ op: 'loopEnd', count, start: count + 1, min: element.min, decide: decideAt });
+    this.emit({
+      op: 'loopEnd',
+      count,
+      start: count + 1,
+      min: element.min,
+      decide: decideAt,
+      emptyExit: context.javaCaptures ? this.program.length + 1 : -1,
+    });
     decide.exit = this.program.length;
     if (astral && context.backward) this.emit({ op: 'char', test: literalTest(codeUnitAt(high, 0), false, true) });
   }
@@ -528,6 +553,11 @@ class Machine {
         this.set(instruction.register, position);
         return pc + 1;
       }
+      case 'saveCapture': {
+        this.set(instruction.start, registers[instruction.pendingStart]);
+        this.set(instruction.end, position);
+        return pc + 1;
+      }
       case 'assert': {
         return instruction.test(this.input, position) ? pc + 1 : -1;
       }
@@ -555,8 +585,7 @@ class Machine {
       }
       case 'loopEnd': {
         const count = registers[instruction.count];
-        // An iteration past the minimum that matched nothing fails, which ends loops over empty matches.
-        if (count >= instruction.min && position === registers[instruction.start]) return -1;
+        if (count >= instruction.min && position === registers[instruction.start]) return instruction.emptyExit;
         this.set(instruction.count, count + 1);
         return instruction.decide;
       }
@@ -584,7 +613,7 @@ class Machine {
   private backreference(instruction: Extract<Instruction, { op: 'backref' }>, position: number): number {
     const { registers, input } = this;
     const group = instruction.groups.find((number) => registers[2 * number] >= 0 && registers[2 * number + 1] >= 0);
-    if (group === undefined) return position;
+    if (group === undefined) return this.compiled.javaCaptures ? -1 : position;
     const from = registers[2 * group];
     const length = registers[2 * group + 1] - from;
     const start = instruction.backward ? position - length : position;
