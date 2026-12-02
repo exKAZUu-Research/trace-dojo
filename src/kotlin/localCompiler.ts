@@ -232,7 +232,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (!reflective && !this.core.functionInterfaces.includes(actual.cls)) return undefined;
     const types = actual.args.map((argument, index) => {
       if (argument.variance !== 'star') return argument.type;
-      return reflective && index < actual.args.length - 1 ? NOTHING : this.anyNullableType;
+      return reflective && index < actual.args.length - 1 ? this.projectedReferenceInput : this.anyNullableType;
     });
     return {
       kind: 'function',
@@ -258,7 +258,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return {
       ...expected,
       receiver: undefined,
-      params: [hasOpenVariables(first) || first === NOTHING ? target.type : first, ...rest],
+      params: [hasOpenVariables(first) || first === this.projectedReferenceInput ? target.type : first, ...rest],
     };
   }
 

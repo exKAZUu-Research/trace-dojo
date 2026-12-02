@@ -511,6 +511,7 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   protected readonly referenceCalls = new WeakSet<ArgumentSyntax[]>();
+  protected readonly projectedReferenceInput: KType = { kind: 'nothing', nullable: false };
 
   private selectCall(
     scope: Scope,
@@ -579,7 +580,9 @@ export abstract class CallCompiler extends CompilerCore {
     const vararg = params.findIndex((param) => param.isVararg);
     const array = compiled[vararg]?.type;
     const forwarded =
-      array && this.arrayElementType(resolved(array)) && args.length <= params.length
+      array &&
+      (array === this.projectedReferenceInput || this.arrayElementType(resolved(array))) &&
+      args.length <= params.length
         ? args.map((argument, index) => ({
             ...argument,
             name: index > vararg ? params[index].name : argument.name,

@@ -10074,6 +10074,24 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\ntrue\n4\nstr!\n' });
 });
 
+test('preserves Kotlin vararg array signatures in projected callable references', () => {
+  const source = `import kotlin.reflect.KFunction1
+fun total(vararg n: Int) = n.sum()
+class Box { fun words(vararg text: String) = text.size }
+fun main() {
+    val projected: KFunction1<*, Int> = ::total
+    val typed: KFunction1<IntArray, Int> = ::total
+    println(projected == typed)
+    println(typed(intArrayOf(2, 3)))
+    val receiver = Box()
+    val projectedBound: KFunction1<*, Int> = receiver::words
+    val typedBound: KFunction1<Array<out String>, Int> = receiver::words
+    println(projectedBound == typedBound)
+    println(typedBound(arrayOf("a", "b")))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'true\n5\ntrue\n2\n' });
+});
+
 test('preserves KFunction identity for genuine Kotlin suspend references', () => {
   const source = `import kotlin.reflect.KFunction
 suspend fun f(): Int = 1
