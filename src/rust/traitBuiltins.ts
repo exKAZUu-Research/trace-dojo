@@ -800,25 +800,25 @@ export function unsupportedStdHint(type: Type, trait: string): string | undefine
     const name = heldStdType(type, UNDEBUGGED_STD_TYPES);
     return name && `${name} の {:?} は、この採点環境では使えません。`;
   }
-  const name = ['PartialEq', 'Eq', 'PartialOrd', 'Ord'].includes(trait) ? uncomparedStdType(type) : undefined;
+  const name = ['PartialEq', 'Eq', 'PartialOrd', 'Ord'].includes(trait) ? uncomparedStdType(type, trait) : undefined;
   return name && `${name} を比べることは、この採点環境では使えません。`;
 }
 
 /** The std type in `type`, at any depth, that this environment does not compare, if it holds one. */
-export function uncomparedStdType(type: Type): string | undefined {
+export function uncomparedStdType(type: Type, derivedTrait: string): string | undefined {
   // One held in what compares its parts (`Vec<PathBuf>`, `[&CStr; 1]`) is not compared either.
-  return heldStdType(type, UNCOMPARED_STD_TYPES, false);
+  return heldStdType(type, UNCOMPARED_STD_TYPES, derivedTrait);
 }
 
 /** The name of a std type among `builtins` that `type` holds at any depth (`Option<Metadata>`, `&Scope`), if any. */
-function heldStdType(type: Type, builtins: ReadonlySet<string>, includeUserTypeArgs = true): string | undefined {
+function heldStdType(type: Type, builtins: ReadonlySet<string>, derivedTrait?: string): string | undefined {
   const t = normalize(shallow(type));
   if (t.kind === 'adt') {
     if (builtins.has(t.def.builtin ?? '')) return t.def.name;
-    if (!t.def.builtin && !includeUserTypeArgs) return undefined;
+    if (!t.def.builtin && derivedTrait !== undefined && !t.def.derives.has(derivedTrait)) return undefined;
   }
   for (const part of childTypes(t)) {
-    const name = heldStdType(part, builtins, includeUserTypeArgs);
+    const name = heldStdType(part, builtins, derivedTrait);
     if (name) return name;
   }
   return undefined;

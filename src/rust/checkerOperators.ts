@@ -22,7 +22,7 @@ import {
 import { isRawPointer } from './pointerCoercions';
 import { rejectReferenceCastWrite } from './referenceCasting';
 import { uncomparedStdType } from './traitBuiltins';
-import { BOOL, freshVar, intType, ref, resolve, shallow, type Type, typeToString, UNIT } from './types';
+import { BOOL, freshVar, intType, ref, resolve, sameType, shallow, type Type, typeToString, UNIT } from './types';
 
 /**
  * Gives each pending operator its result type once its operands' types are known: rustc waits while the left one is
@@ -284,31 +284,35 @@ export function checkComparisonOperands(c: Checker, left: Expr, right: Expr, op:
   const guides = !(l.kind === 'var' && !l.v.literal) && !isSequence(l);
   const rightType = c.expr(right, guides ? leftType : undefined);
   const r = normalize(shallow(rightType));
-  const isEquality = op === '==' || op === '!=';
-  const trait = { trait: c.program.traitDef(isEquality ? 'PartialEq' : 'PartialOrd'), args: [rightType] };
+  const traitName = op === '==' || op === '!=' ? 'PartialEq' : 'PartialOrd';
+  const trait = { trait: c.program.traitDef(traitName), args: [rightType] };
   const answer = c.solver.implements(l, trait);
   if (answer === 'yes') return [leftType, rightType];
   if (answer === 'unknown') {
     c.require(l, trait, span);
     return [leftType, rightType];
   }
-  const uncompared = uncomparedStdType(l);
+  const uncompared = uncomparedStdType(l, sameType(l, r) ? traitName : '');
   if (uncompared) compileError(span, `${uncompared} を ${op} で比べることは、この採点環境では使えません。`);
-  if (!c.unifier.tryUnify(leftType, rightType)) {
-    const lt = typeToString(resolve(leftType));
-    const rt = typeToString(resolve(rightType));
-    const lr = l.kind === 'ref' ? normalize(shallow(l.target)) : l;
-    const rr = r.kind === 'ref' ? normalize(shallow(r.target)) : r;
-    if (c.unifier.tryUnify(lr, rr)) {
-      compileError(
-        span,
-        `${lt} と ${rt} は ${op} で比べられません（* で参照をたどるか、& を付けて、型をそろえてください）。`
-      );
-    }
-    compileError(span, `${lt} と ${rt} は ${op} で比べられません（型をそろえてください）。`);
-  }
+  if (!c.unifier.tryUnify(leftType, rightType)) comparisonTypeMismatch(c, leftType, rightType, op, span);
   c.require(leftType, trait, span);
   return [leftType, rightType];
+}
+
+function comparisonTypeMismatch(c: Checker, leftType: Type, rightType: Type, op: string, span: Span): never {
+  const l = normalize(shallow(leftType));
+  const r = normalize(shallow(rightType));
+  const lt = typeToString(resolve(leftType));
+  const rt = typeToString(resolve(rightType));
+  const lr = l.kind === 'ref' ? normalize(shallow(l.target)) : l;
+  const rr = r.kind === 'ref' ? normalize(shallow(r.target)) : r;
+  if (c.unifier.tryUnify(lr, rr)) {
+    compileError(
+      span,
+      `${lt} と ${rt} は ${op} で比べられません（* で参照をたどるか、& を付けて、型をそろえてください）。`
+    );
+  }
+  compileError(span, `${lt} と ${rt} は ${op} で比べられません（型をそろえてください）。`);
 }
 
 export function checkAssign(c: Checker, expr: Extract<Expr, { kind: 'assign' }>): Type {
