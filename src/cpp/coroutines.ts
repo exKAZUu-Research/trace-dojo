@@ -109,7 +109,7 @@ export class Coroutine {
         }
         const suspension = step.value;
         this.isSuspendedAtFinal = suspension.isFinal;
-        this.suspendedTryBlocks = runtime.tryBlocks.splice(base);
+        this.suspendedTryBlocks = runtime.tryBlocks.slice(base);
         this.isRunning = false;
         let result: Value | Ptr;
         try {
@@ -126,6 +126,7 @@ export class Coroutine {
           step = this.body.next();
           continue;
         }
+        runtime.tryBlocks.splice(base);
         if (suspension.result === 'handle') {
           const address = handleAddress(result);
           return address && coroutineAt(this.frame, address);

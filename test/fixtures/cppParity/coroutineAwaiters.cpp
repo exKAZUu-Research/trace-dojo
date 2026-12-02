@@ -1,5 +1,6 @@
 #include <coroutine>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -53,6 +54,21 @@ struct Member {
   Awaiter operator co_await() { return Awaiter{&value}; }
 };
 
+struct Failing {
+  bool await_ready() const { return false; }
+  void await_suspend(std::coroutine_handle<>) { throw std::runtime_error("await_suspend failed"); }
+  void await_resume() {}
+};
+
+Task failing() {
+  try {
+    co_await Failing{};
+    std::cout << "not reached\n";
+  } catch (const std::runtime_error& e) {
+    std::cout << "caught " << e.what() << "\n";
+  }
+}
+
 std::coroutine_handle<> saved;
 
 Task run() {
@@ -78,4 +94,7 @@ int main() {
     std::cout << "main: done=" << t.h.done() << "\n";
   }
   t.h.destroy();
+  Task f = failing();
+  std::cout << "failing: done=" << f.h.done() << "\n";
+  f.h.destroy();
 }

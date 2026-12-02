@@ -12,3 +12,6 @@ big
 sum=6
 return_void
 main: done=1
+caught await_suspend failed
+return_void
+failing: done=1
