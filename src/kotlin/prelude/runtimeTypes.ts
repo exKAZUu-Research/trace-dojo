@@ -38,7 +38,7 @@ fun File.forEachLine(action: (line: String) -> Unit) {
     for (line in readLines()) action(line)
 }
 
-inline fun <T> File.useLines(block: (Sequence<String>) -> T): T = block(readLines().asSequence())
+inline fun <T> File.useLines(block: (Sequence<String>) -> T): T = bufferedReader().useLines(block)
 
 // The forms that name a charset, which can only be UTF-8 here, as Charsets.UTF_8 is.
 fun File.readText(charset: java.nio.charset.Charset): String = readText()

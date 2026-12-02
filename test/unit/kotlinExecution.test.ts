@@ -6624,6 +6624,17 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test('consumes only requested lines when opening a virtual file with useLines', () => {
+  const source = String.raw`import java.io.File
+
+fun main() {
+    val file = File("input.txt")
+    file.writeText("first\n" + "line\n".repeat(150000))
+    println(file.useLines { it.first() })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'first\n' });
+});
+
 test('rejects reads after a buffered reader is closed by use', () => {
   const source = `import java.io.File
 import java.io.IOException
