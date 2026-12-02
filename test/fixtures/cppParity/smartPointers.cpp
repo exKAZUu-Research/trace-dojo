@@ -152,4 +152,7 @@ int main() {
   owners.insert(std::move(first));
   owners.insert(std::make_unique<int>(3));
   std::cout << owners.size() << (first == nullptr) << "\n";
+  std::map<int, std::unique_ptr<int>> registry;
+  registry.insert({1, std::make_unique<int>(5)});
+  std::cout << registry.size() << *registry[1] << "\n";
 }

@@ -1,4 +1,5 @@
 import { CompileError } from '../../interpreter/diagnostics';
+import { implicitConversion } from '../conversions';
 import { CppException } from '../errors';
 import type { Expr, Initializer } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
@@ -69,6 +70,9 @@ export function emplacementCall<T, Position>(
   const mappedLocation = member === 'insert_or_assign' ? call.mappedLocation : undefined;
   if (mappedLocation && args.length !== 2)
     return compiler.error(row, 'insert_or_assign にはキーと値を書いてください。');
+  // `m.insert({key, value})` makes a temporary entry, which insert(value_type&&) then moves in.
+  const braced = member === 'insert' ? bracedEntry(compiler, args, call.types.entryType, row) : undefined;
+  if (braced) args = [braced];
   const isConstructingInsert = member === 'insert' && constructsEntry(args, call.types);
   if (member !== 'emplace' && member !== 'try_emplace' && !isConstructingInsert && !mappedLocation) return;
   if (isConstType(object.type)) return compiler.error(row, `const のオブジェクトには ${member} を使えません。`);
@@ -95,6 +99,13 @@ export function emplacementCall<T, Position>(
 }
 
 /** Whether `insert(args...)` constructs its entry: from an rvalue entry, or from a map's pair of another type. */
+/** The temporary entry a braced argument of `insert` initializes (`{key, value}`), if it initializes one. */
+function bracedEntry(compiler: ExpressionCompiler, args: Expr[], entryType: Type, row: number): Expr | undefined {
+  const [arg] = args;
+  if (args.length !== 1 || !arg.braced || !implicitConversion(compiler, arg, entryType)) return undefined;
+  return compiler.convert(arg, entryType, row);
+}
+
 function constructsEntry(args: Expr[], { entryType, valueType }: EntryTypes): boolean {
   const [arg] = args;
   if (args.length !== 1 || arg.type.kind !== 'class') return false;
