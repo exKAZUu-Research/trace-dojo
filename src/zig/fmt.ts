@@ -347,7 +347,8 @@ export function checkFormat(spec: string, type: Type, info: TypeInfo, depth = MA
     }
     case 'array': {
       if (!isAny) throw new FormatError('cannot format array without a specifier (i.e. {s} or {any})');
-      checkRuntimeElements(type.child, info);
+      // The loop over an empty array indexes nothing; a slice of the same elements is still indexed by a runtime value.
+      if (type.length > 0n) checkRuntimeElements(type.child, info);
       if (depth > 0) checkFormat(spec, type.child, info, depth - 1);
       return;
     }
