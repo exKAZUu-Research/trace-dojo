@@ -61,7 +61,7 @@ import {
   USIZE,
   VOID,
 } from './types';
-import { unavailableMessage } from './unavailable';
+import { unavailableMessage, UnavailableOperation } from './unavailable';
 import { payloadFacts, valueFactsOf } from './valueFacts';
 import {
   arrayPointerView,
@@ -1520,7 +1520,12 @@ export abstract class StatementCompiler extends CallCompiler {
       };
     }
     this.refuseComptimeStoreUnderRuntimeCondition(owner, expression, conditionalExit);
-    storeInto(pointer.target, pointer.index, this.requireComptimeOperand(stored, owner).value);
+    try {
+      storeInto(pointer.target, pointer.index, this.requireComptimeOperand(stored, owner).value);
+    } catch (error) {
+      if (error instanceof UnavailableOperation) this.error(expression, error.message);
+      throw error;
+    }
     const trace = this.traceComptimeWrite(owner, expression, row);
     if (!evaluateAddress && stored.known) return trace;
     return {
