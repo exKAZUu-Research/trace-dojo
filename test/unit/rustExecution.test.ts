@@ -11292,6 +11292,17 @@ type G = fn(Callback<&'static i32>) -> Box<dyn Label>;`
   }
 });
 
+test('an alias declaration checks the lifetimes in unused callable defaults', () => {
+  const program = rustMain('', 'type Alias<T = fn(&str) -> &str> = Option<T>; type Override = Alias<i32>;');
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const fn of ['fn() -> &str', 'Box<dyn Fn() -> &str>']) {
+    expect(executeProgram('rust', program.replace('fn(&str) -> &str', fn))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+    });
+  }
+});
+
 test('an outer callable supplies lifetimes written in a callable alias argument', () => {
   const program = rustMain(
     '',

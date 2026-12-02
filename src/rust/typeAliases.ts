@@ -3,7 +3,7 @@ import type { Span, TypeAliasItem } from './ast';
 import { callableBinders, containsFreeLifetime } from './boundLifetimes';
 import { argumentFor } from './genericArgs';
 import { compileError, lowerType, type Module, type TypeScope } from './items';
-import { checkFieldLifetimes } from './lifetimeElision';
+import { checkFieldLifetimes, checkFnSugarElision } from './lifetimeElision';
 import { declareTypeParams } from './typeParams';
 import { mapChildren, shallow, type Subst, substitute, type Type, type TypeParam } from './types';
 
@@ -22,11 +22,14 @@ export function typeAlias(item: TypeAliasItem, module: Module): { params: TypePa
     resolving = true;
     try {
       for (const [index, param] of item.generics.params.entries()) {
-        if (param.defaultType)
-          params[index].defaultType = lowerType(argumentFor(param.defaultType, params[index]), scope);
+        if (!param.defaultType) continue;
+        const written = argumentFor(param.defaultType, params[index]);
+        const type = lowerType(written, scope);
+        validateAliasType(type, written.span, item.generics.lifetimes);
+        params[index].defaultType = type;
       }
       const type = lowerType(item.type, scope);
-      checkFieldLifetimes(type, item.span, item.generics.lifetimes, '型の別名');
+      validateAliasType(type, item.span, item.generics.lifetimes);
       resolved = type;
     } finally {
       resolving = false;
@@ -34,6 +37,11 @@ export function typeAlias(item: TypeAliasItem, module: Module): { params: TypePa
     return resolved;
   };
   return { params, resolve };
+}
+
+function validateAliasType(type: Type, span: Span, declared: string[]): void {
+  checkFieldLifetimes(type, span, declared, '型の別名');
+  checkFnSugarElision(type, span);
 }
 
 export function instantiateBoundType(

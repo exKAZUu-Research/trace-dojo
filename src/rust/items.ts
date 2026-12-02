@@ -37,7 +37,7 @@ import { checkVariantNames, defaultVariant, discriminants, importedVariant } fro
 import { argumentFor, deferDefault, lowerArrayType, lowerConstArg, withDefaultArgs, withDefaults } from './genericArgs';
 import { checkImplMethods, checkImplSafety, resolveReceiver } from './implChecks';
 import { Unifier } from './infer';
-import { checkAssocTypeLifetimes, checkFnSugarElision } from './lifetimeElision';
+import { checkAssocTypeLifetimes } from './lifetimeElision';
 import { reprFlags } from './reprFlags';
 import {
   BUILTIN_ENUMS,
@@ -357,7 +357,7 @@ export class ItemCollector {
             item.span
           );
           // rustc checks an alias's type whether or not anything uses the alias.
-          this.lowering.push(() => checkFnSugarElision(resolve(), item.span));
+          this.lowering.push(resolve);
           break;
         }
       }
