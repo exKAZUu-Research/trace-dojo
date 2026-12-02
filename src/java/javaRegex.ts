@@ -2,6 +2,7 @@
 export interface TranslatedRegex {
   source: string;
   flags: string;
+  hasLookbehind: boolean;
 }
 
 /** A pattern that Java rejects, or that uses what JavaScript cannot express, with where `Pattern` reports it. */
@@ -97,8 +98,13 @@ const LINEBREAK = String.raw`(?:\r\n|[\n\x0B\f\r\x85\u2028\u2029])`;
  */
 export function translateJavaRegex(pattern: string, isWhole: boolean): TranslatedRegex {
   const translator = new Translator(pattern);
-  const { source, flags } = translator.translate();
-  return { source: isWhole ? String.raw`(?<![\s\S])(?:${source})(?![\s\S])` : source, flags: `${flags}v` };
+  const translated = translator.translate();
+  const { source, flags } = translated;
+  return {
+    ...translated,
+    source: isWhole ? String.raw`(?<![\s\S])(?:${source})(?![\s\S])` : source,
+    flags: `${flags}v`,
+  };
 }
 
 /** The group state each embedded flag sets, as `(?s)` sets DOTALL. */
@@ -148,6 +154,7 @@ class Translator {
   private canRepeat = false;
   /** The capturing groups opened so far, which back references may refer to. */
   private capturingGroups = 0;
+  private hasLookbehind = false;
   private readonly groupNames = new Set<string>();
 
   constructor(private readonly pattern: string) {}
@@ -156,7 +163,11 @@ class Translator {
     const flags = this.leadingFlags();
     while (this.index < this.pattern.length) this.parts.push(this.atom());
     if (this.groups.length > 1) this.fail('Unclosed group');
-    return { source: this.parts.join('') + ')'.repeat(this.current().extraCloses), flags };
+    return {
+      source: this.parts.join('') + ')'.repeat(this.current().extraCloses),
+      flags,
+      hasLookbehind: this.hasLookbehind,
+    };
   }
 
   /**
@@ -325,6 +336,7 @@ class Translator {
       this.fail('capturing group name does not start with a Latin letter', this.index + 2);
     const plain = /^\?(?::|=|!|<=|<!|<([a-zA-Z][a-zA-Z0-9]*)>)/.exec(rest);
     if (plain) {
+      this.hasLookbehind ||= plain[0] === '?<=' || plain[0] === '?<!';
       if (plain[1] !== undefined) {
         this.capturingGroups++;
         this.groupNames.add(plain[1]);

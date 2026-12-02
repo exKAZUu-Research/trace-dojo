@@ -11,6 +11,7 @@ interface CompiledRegex {
   /** Finds matches from any index, with the boundaries of the groups. */
   search: RegExp;
   interiorSearch?: RegExp;
+  hasLookbehind: boolean;
   /** Matches the whole input only, as `matchEntire` does. */
   whole: RegExp;
 }
@@ -59,6 +60,7 @@ function compile(frame: Frame, pattern: string, options: Value): CompiledRegex {
       pattern,
       options,
       search: searchRegExp,
+      hasLookbehind: search.hasLookbehind,
       whole: new RegExp(whole.source, `${whole.flags}gd`),
     };
   } catch (error) {
@@ -118,6 +120,12 @@ function matchFrom(
   start: number
 ): RegExpExecArray | null {
   if ((text.codePointAt(start - 1) ?? 0) > 0xff_ff) {
+    if (regex.hasLookbehind)
+      throwError(
+        frame,
+        'java.lang.UnsupportedOperationException',
+        'サロゲートペアの途中からの後読みは、この採点環境では使えません。'
+      );
     // A Unicode RegExp rewinds to the start of a pair. Isolate the low surrogate for one sticky attempt
     // at the requested UTF-16 offset, retaining the indices and the input boundaries for anchors.
     const interior = (regex.interiorSearch ??= new RegExp(search.source, search.flags.replace('g', 'y')));
