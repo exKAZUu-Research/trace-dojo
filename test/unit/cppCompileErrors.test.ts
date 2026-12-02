@@ -338,11 +338,12 @@ int main() { return f<int>(); }`;
 
 test('rejects a using-declaration that exposes a private member of a base', () => {
   const program = `struct B { private: int hidden = 9; };
-struct D : B { public: using B::hidden; };
+struct C { public: int hidden = 2; };
+struct D : B, C { public: using C::hidden; using B::hidden; };
 int main() { D d; return d.hidden; }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: 1, message: 'hidden は B の private のメンバなので、ここでは使えません。' }],
+    diagnostics: [{ row: 2, message: 'hidden は B の private のメンバなので、ここでは使えません。' }],
   });
 });
 

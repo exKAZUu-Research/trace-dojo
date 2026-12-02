@@ -1461,9 +1461,11 @@ export class Compiler extends CoroutineCompiler {
       entity.kind !== 'type'
     )
       return this.error(node.row, `${target.text} はメンバではありません。`);
-    // A using-declaration names only members its class may access (C++20 [namespace.udecl]p19).
+    // A using-declaration names only members its class may access (C++20 [namespace.udecl]p19), named through the
+    // base it names, whatever the class's other using-declarations of the name record.
     const members = entity.kind === 'functions' ? entity.functions : entity.kind === 'type' ? [] : [entity.field];
-    for (const member of members) this.checkAccess(member.access, member.owner ?? base, cls, node.row, name);
+    if (members.length > 0) this.checkBaseConversion(cls, base, node.row);
+    for (const member of members) this.checkAccess(member.access, member.owner ?? base, base, node.row, name);
     if (entity.kind !== 'type') cls.usingAccess.set(name, access);
     if (entity.kind === 'functions') cls.methods.set(name, [...(cls.methods.get(name) ?? []), ...entity.functions]);
   }
