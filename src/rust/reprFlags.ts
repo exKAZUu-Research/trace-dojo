@@ -1,6 +1,7 @@
 import { compileError, type Module } from './items';
 import { builtinLayout, layoutOf } from './natives/layout';
 import { type AdtDef, childTypes, INT_NAMES, shallow, type Type, type TypeParam } from './types';
+import { usageOf } from './unusedParams';
 
 export function reprFlags(
   hints: readonly string[] | undefined,
@@ -37,8 +38,15 @@ function layoutUnknown(type: Type, seen: Set<AdtDef>, bound: readonly TypeParam[
   if (t.kind === 'param') return !bound.includes(t.param);
   if (t.kind !== 'adt') return childTypes(t).some((child) => layoutUnknown(child, seen, bound));
   if (t.def.explicitEnumTag) return true;
-  if (t.args.some((arg) => layoutUnknown(arg, seen, bound))) return true;
-  if ((t.def.module as Module | undefined)?.isStd) return builtinLayout(t.def.builtin, t.args) === undefined;
+  const isStd = (t.def.module as Module | undefined)?.isStd;
+  let usage: ReturnType<typeof usageOf> | undefined;
+  for (const [index, arg] of t.args.entries()) {
+    if (!layoutUnknown(arg, seen, bound)) continue;
+    if (isStd || !t.def.params[index]?.constType) return true;
+    usage ??= usageOf(t.def);
+    if (usage.params[index]) return true;
+  }
+  if (isStd) return builtinLayout(t.def.builtin, t.args) === undefined;
   if (seen.has(t.def)) return false;
   seen.add(t.def);
   return t.def.variants.some((variant) =>

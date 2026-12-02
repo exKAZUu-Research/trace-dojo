@@ -32,7 +32,7 @@ export function checkParamsUsed(def: AdtDef): void {
 }
 
 /** The usage of the declared types that `root` reaches, found by marking uses until nothing changes. */
-function usageOf(root: AdtDef): Usage {
+export function usageOf(root: AdtDef): Usage {
   const usages = new Map<AdtDef, Usage>();
   const declared = [root];
   for (const def of declared) {
