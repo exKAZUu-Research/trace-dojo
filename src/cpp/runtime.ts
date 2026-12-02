@@ -415,7 +415,7 @@ export class Runtime implements TracedRuntime<Frame> {
   ): Frame {
     this.spend();
     // The library's C++ source forwards a call through frames of its own (std::function reaches its target through
-    // four), which the program's call depth does not count, as clang++'s inlined libc++ adds none; the total stays
+    // two), which the program's call depth does not count, as clang++'s inlined libc++ adds none; the total stays
     // bounded so the host stack never overflows.
     const isLibraryFrame = fn !== undefined && fn.row < 0;
     if (

@@ -20,7 +20,13 @@ struct __callable_of final : __callable<R, Args...> {
   F __f;
   explicit __callable_of(const F& f) : __f(f) {}
   explicit __callable_of(F&& f) : __f(std::move(f)) {}
-  R __call(Args... args) override { return std::invoke_r<R>(__f, std::forward<Args>(args)...); }
+  // A direct call of a callable that is not a member pointer saves the frames of std::invoke_r and std::invoke, which
+  // the host stack holds for each level of a recursion through std::function.
+  R __call(Args... args) override {
+    if constexpr (is_member_pointer_v<F>) return std::invoke_r<R>(__f, std::forward<Args>(args)...);
+    else if constexpr (is_void_v<R>) __f(std::forward<Args>(args)...);
+    else return __f(std::forward<Args>(args)...);
+  }
   __callable<R, Args...>* __clone() const override { return new __callable_of(__f); }
   bool __is_small() const override { return sizeof(F) <= 3 * sizeof(void*) && __is_trivially_copyable_storage(F); }
 };
