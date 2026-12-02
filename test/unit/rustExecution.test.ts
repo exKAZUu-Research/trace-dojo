@@ -6624,6 +6624,21 @@ test('panic lints match rounded f32 literals in record patterns', () => {
   expect(executeProgram('rust', program.replace('x: 0.1 } =>', 'x: 0.2 } =>')).kind).toBe('executed');
 });
 
+test('a skipped match guard cannot establish a constant for the next arm', () => {
+  const program = rustMain(
+    'println!("{}", quotient(false));',
+    `fn quotient(flag: bool) -> i32 {
+         let mut n = 1;
+         match flag { true if { n = 0; false } => 0, _ => 10 / n }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '10\n' });
+  expect(executeProgram('rust', program.replace('quotient(false)', 'quotient(true)'))).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringContaining('divide by zero'),
+  });
+});
+
 test('a successful match drops guard locals before the arm pattern bindings', () => {
   const program = rustMain(
     `match Probe("arm") {

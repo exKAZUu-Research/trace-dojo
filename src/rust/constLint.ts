@@ -606,8 +606,8 @@ export class ConstLint {
     let earlierMayFail = false;
     for (const cond of conditions) {
       const value = this.condition(cond);
+      this.endBlock();
       if (this.diverged) {
-        this.endBlock();
         this.diverged = false;
         return earlierMayFail ? false : 'diverges';
       }
