@@ -249,7 +249,7 @@ function arrayRepeatExpr(c: Checker, expr: Extract<Expr, { kind: 'arrayRepeat' }
   return { kind: 'array', elem, len };
 }
 
-/** `[value; count]` copies its value unless the value is a constant (a `const` item or block), which is made anew. */
+/** `[value; count]` copies its value unless the value is a `const` item, which is made anew. */
 function requireRepeatable(c: Checker, expr: Extract<Expr, { kind: 'arrayRepeat' }>, elem: Type): void {
   if (c.solver.isCopy(resolve(elem, true))) return;
   if (!c.annotations.isConstantRepeatOperand(expr.value)) {
@@ -296,7 +296,10 @@ function breakExpr(c: Checker, expr: Extract<Expr, { kind: 'break' }>): Type {
   const loop = findLoop(c, expr.label, expr.span, 'break');
   if (expr.value) {
     if (!loop.breakType)
-      compileError(expr.span, 'while や for の break には値を書けません（値を返せるのは loop だけです）。');
+      compileError(
+        expr.span,
+        'while や for の break には値を書けません（値を返せるのは loop とラベル付きブロックだけです）。'
+      );
     if (loop.breakValues) loop.breakValues.push([expr.value, c.expr(expr.value, undefined)]);
     else c.coerceAtReferenceSite(expr.value, loop.breakType);
   } else if (loop.breakType) {
