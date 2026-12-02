@@ -864,6 +864,9 @@ export abstract class ExpressionCompiler extends SemaBase {
           // Debug builds check a C pointer for null where it is used, as `.?` does.
           if (value === NULL) return nullUnwrapPanic();
           if (!(value instanceof Pointer)) throw new MemoryFault();
+          // Arithmetic can move a C pointer outside its allocation, as indexing through it checks.
+          const physical = !zeroArrayElement(value.target as ZArray);
+          if (value.index < 0 || (physical && value.index >= value.target.slots.length)) throw new MemoryFault();
           return value;
         }
       );
