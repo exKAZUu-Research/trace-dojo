@@ -142,4 +142,9 @@ int main() {
   auto sharedWords = std::make_shared<std::string[]>(2, "hi");
   auto sharedFixed = std::make_shared<double[4]>();
   std::cout << sharedInts[1] << sharedInts[0] << sharedWords[1] << sharedFixed[3] << "\n";
+  auto first = std::make_unique<int>(1), second = std::make_unique<int>(2);
+  std::unique_ptr<int> none;
+  auto left = std::make_shared<int>(1), right = std::make_shared<int>(2);
+  std::cout << ((first < second) != (second < first)) << (first > nullptr) << (nullptr >= none) << (none <= nullptr)
+            << ((left >= right) != (left < right)) << (left <= left) << (nullptr < left) << "\n";
 }

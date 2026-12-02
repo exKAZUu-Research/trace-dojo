@@ -212,6 +212,7 @@ template <class T, class D>
 bool operator==(const unique_ptr<T, D>& a, nullptr_t) noexcept { return !a; }
 template <class T, class D>
 bool operator!=(const unique_ptr<T, D>& a, nullptr_t) noexcept { return static_cast<bool>(a); }
+${orderings('class T, class D', 'unique_ptr<T, D>', 'typename unique_ptr<T, D>::pointer', 'class U, class E', 'unique_ptr<U, E>')}
 template <class T, class D>
 void swap(unique_ptr<T, D>& a, unique_ptr<T, D>& b) noexcept { a.swap(b); }
 template <class T, class D>
@@ -489,12 +490,11 @@ template <class T, class U>
 bool operator==(const shared_ptr<T>& a, const shared_ptr<U>& b) noexcept { return a.get() == b.get(); }
 template <class T, class U>
 bool operator!=(const shared_ptr<T>& a, const shared_ptr<U>& b) noexcept { return a.get() != b.get(); }
-template <class T, class U>
-bool operator<(const shared_ptr<T>& a, const shared_ptr<U>& b) noexcept { return a.get() < b.get(); }
 template <class T>
 bool operator==(const shared_ptr<T>& a, nullptr_t) noexcept { return !a; }
 template <class T>
 bool operator!=(const shared_ptr<T>& a, nullptr_t) noexcept { return static_cast<bool>(a); }
+${orderings('class T', 'shared_ptr<T>', 'remove_extent_t<T>*', 'class U', 'shared_ptr<U>')}
 template <class T>
 struct hash<shared_ptr<T>> {
   unsigned long operator()(const shared_ptr<T>& p) const noexcept { return hash<remove_extent_t<T>*>{}(p.get()); }
@@ -505,3 +505,25 @@ template <class T>
 void swap(weak_ptr<T>& a, weak_ptr<T>& b) noexcept { a.swap(b); }
 `,
 };
+
+/**
+ * The orderings of a smart pointer by `get()`, against another smart pointer or `nullptr`, which orders as a null
+ * pointer of the same type (C++20 [unique.ptr.special], [util.smartptr.shared.cmp]).
+ */
+function orderings(params: string, self: string, pointer: string, otherParams: string, other: string): string {
+  return ['<', '<=', '>', '>=', '<=>']
+    .map((op) => {
+      const result = op === '<=>' ? 'std::strong_ordering' : 'bool';
+      const reversed =
+        op === '<=>'
+          ? ''
+          : `template <${params}>
+${result} operator${op}(nullptr_t, const ${self}& b) noexcept { return static_cast<${pointer}>(nullptr) ${op} b.get(); }`;
+      return `template <${params}, ${otherParams}>
+${result} operator${op}(const ${self}& a, const ${other}& b) noexcept { return a.get() ${op} b.get(); }
+template <${params}>
+${result} operator${op}(const ${self}& a, nullptr_t) noexcept { return a.get() ${op} static_cast<${pointer}>(nullptr); }
+${reversed}`;
+    })
+    .join('\n');
+}
