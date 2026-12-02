@@ -10770,21 +10770,25 @@ impl<T> PartialEq for Record<T> {
   });
 });
 
-test('an overloaded operator can return a static reference independently of borrowed operands', () => {
+test('an overloaded operator output borrows only from the lifetimes in its signature', () => {
   const program = `use std::ops::Add;
 struct Wrap<'a>(&'a str);
-impl<'a> Add for Wrap<'a> {
-    type Output = (&'a str, &'static str);
-    fn add(self, _: Self) -> Self::Output { (self.0, "label") }
+impl<'a, 'b> Add<Wrap<'b>> for Wrap<'a> {
+    type Output = (&'a str, Wrap<'static>);
+    fn add(self, _: Wrap<'b>) -> Self::Output { (self.0, Wrap("label")) }
 }
-fn add<'a>(a: Wrap<'a>, b: Wrap<'a>) -> (&'a str, &'static str) { a + b }
+fn add<'a, 'b>(a: Wrap<'a>, b: Wrap<'b>) -> (&'a str, Wrap<'static>) { a + b }
 fn main() {
     let data = String::from("short");
-    let pair = add(Wrap(data.as_str()), Wrap(data.as_str()));
-    println!("{} {}", pair.0, pair.1);
+    let pair;
+    { let other = String::from("other"); pair = add(Wrap(data.as_str()), Wrap(other.as_str())); }
+    println!("{} {}", pair.0, pair.1.0);
 }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'short label\n' });
-  const invalid = program.replace("-> (&'a str, &'static str) { a + b }", "-> (&'static str, &'static str) { a + b }");
+  const invalid = program.replace(
+    "-> (&'a str, Wrap<'static>) { a + b }",
+    "-> (&'static str, Wrap<'static>) { a + b }"
+  );
   expect(executeProgram('rust', invalid)).toMatchObject({ kind: 'compileError' });
 });
 

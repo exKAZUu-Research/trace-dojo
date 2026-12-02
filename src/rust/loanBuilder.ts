@@ -923,14 +923,12 @@ export class LoanBuilder {
     };
     const values = [operand(expr.left), operand(expr.right)];
     const result = this.callPoint(expr, values, []);
-    const operator = this.annotations.operators.get(expr);
     relateBinaryOperands(
-      this.outlives,
-      this.layout(values[0]),
-      this.layout(values[1]),
-      this.layout(result),
-      operator?.callBorrows,
-      operator && this.staticRegion
+      { outlives: this.outlives, fresh: this.fresh, staticRegion: () => this.static() },
+      this.solver,
+      this.annotations.operators.get(expr),
+      [this.layout(values[0]), this.layout(values[1])],
+      this.layout(result)
     );
     return result;
   }

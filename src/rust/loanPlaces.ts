@@ -1,6 +1,7 @@
-import type { Annotations, MethodRes } from './annotations';
+import type { Annotations, MethodRes, OperatorRes } from './annotations';
 import type { Expr, Pattern } from './ast';
 import { normalize } from './infer';
+import type { Module } from './items';
 import { userIteratorImpl } from './iterTypes';
 import type { Place, Var } from './loanGraph';
 import {
@@ -12,11 +13,11 @@ import {
   ownedDerefLayout,
   relate,
   relateLoopItem,
-  type RVar,
 } from './regions';
 import { type Regions, SignatureInstance } from './signatureInstance';
 import { arrayTryFrom } from './traitConversions';
-import { type ConstDef, type FnDef, sameType, shallow, type Type } from './types';
+import type { TraitSolver } from './traits';
+import { type ConstDef, type FnDef, resolve, sameType, shallow, type Type } from './types';
 
 export function staticPlace(roots: Map<ConstDef, Var>, def: ConstDef, allocate: () => Var): Place {
   let root = roots.get(def);
@@ -70,18 +71,53 @@ export function borrowsComparisonOperands(expr: Extract<Expr, { kind: 'binary' }
 }
 
 export function relateBinaryOperands(
-  outlives: Outlives,
-  left: Layout,
-  right: Layout,
-  result: Layout,
-  callBorrows?: { left: boolean; right: boolean },
-  staticOutput?: RVar
+  regions: Regions,
+  solver: TraitSolver,
+  operator: OperatorRes | undefined,
+  inputs: [Layout, Layout],
+  result: Layout
 ): void {
+  if (isNone(result)) return;
+  const chosen = operator && userOperatorSignature(solver, operator);
+  const { outlives, fresh, staticRegion } = regions;
+  if (chosen) {
+    const signature = new SignatureInstance(chosen.fn, chosen.typeArgs, fresh, outlives, staticRegion);
+    signature.bindInputs(inputs);
+    signature.bindOutput(result, inputs);
+    return;
+  }
+  const staticOutput = operator ? staticRegion() : undefined;
   const relateOperand: Outlives = (source, output) => {
     if (output !== staticOutput) outlives(source, output);
   };
-  relate(relateOperand, callBorrows?.left ? derefLayout(left) : left, result);
-  relate(relateOperand, callBorrows?.right ? derefLayout(right) : right, result);
+  const { left, right } = operator?.callBorrows ?? {};
+  relate(relateOperand, left ? derefLayout(inputs[0]) : inputs[0], result);
+  relate(relateOperand, right ? derefLayout(inputs[1]) : inputs[1], result);
+}
+
+function userOperatorSignature(
+  solver: TraitSolver,
+  operator: OperatorRes
+): { fn: FnDef; typeArgs: Type[] } | undefined {
+  const { fn: declaration, typeArgs } = operator;
+  const [self, ...args] = typeArgs;
+  const trait = declaration.trait;
+  if (!trait) return undefined;
+  let selected: { fn: FnDef; typeArgs: Type[] } | undefined;
+  for (const impl of solver.program.impls) {
+    solver.program.budget.spend();
+    if (impl.trait?.trait !== trait || (impl.module as Module).isStd) continue;
+    const fn = impl.methods.get(declaration.name);
+    if (!fn) continue;
+    const snapshot = solver.unifier.snapshot();
+    const subst = solver.matchImpl(impl, self, args);
+    const matched = subst && fn.params.map((param) => resolve(subst.get(param) ?? { kind: 'param', param }));
+    solver.unifier.rollback(snapshot);
+    if (!matched) continue;
+    if (selected) return undefined;
+    selected = { fn: { ...fn, ret: impl.assocTypes.get('Output') ?? fn.ret }, typeArgs: matched };
+  }
+  return selected;
 }
 
 /**
