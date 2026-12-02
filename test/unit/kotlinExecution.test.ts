@@ -8472,6 +8472,53 @@ fun main() {
   });
 });
 
+test('preserves Kotlin buffered file read-ahead across writes', () => {
+  const source = String.raw`import java.io.File
+fun main() {
+    val file = File("scratch-file")
+    file.writeText("a\nb")
+    file.bufferedReader().use { reader ->
+        println(reader.readLine())
+        file.writeText("x\ny")
+        println(reader.readLine())
+    }
+    file.writeText("a".repeat(8192) + "old")
+    file.bufferedReader().use { reader ->
+        println(reader.read().toChar())
+        file.writeText("x".repeat(8192) + "new")
+        val rest = reader.readText()
+        println(rest.length)
+        println(rest.take(3) + rest.takeLast(3))
+        println(reader.read())
+    }
+    file.writeText("before")
+    file.bufferedReader().use { reader ->
+        println(reader.ready())
+        file.writeText("after")
+        println(reader.readText())
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'a\nb\na\n8194\naaanew\n-1\ntrue\nafter\n',
+  });
+});
+
+test('reads remaining Kotlin buffered text within the operation budget', () => {
+  const source = `import java.io.File
+fun main() {
+    File("input.txt").bufferedReader().use {
+        println(it.read().toChar())
+        println(it.readText().length)
+        println(it.read())
+    }
+}`;
+  expect(executeProgram('kotlin', source, { files: { 'input.txt': 'x'.repeat(500_000) } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'x\n499999\n-1\n',
+  });
+});
+
 test('keeps what writers write until they flush or close, and loses what an unclosed writer holds', () => {
   const source = `import java.io.File
 fun main() {

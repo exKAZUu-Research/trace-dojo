@@ -1,4 +1,10 @@
-import { encodeJvmText, type FileHandle, FileSystemError, type TextReader } from '../../interpreter/programIo';
+import {
+  encodeJvmText,
+  type FileHandle,
+  FileSystemError,
+  ReadAheadBuffer,
+  type TextReader,
+} from '../../interpreter/programIo';
 import { javaFileKind, javaFileLength, normalizeSlashes, parentPathOf } from '../../java/builtinIoSupport';
 import { stringHash, stringOf } from '../format';
 import { type Frame, ProgramExit } from '../runtime';
@@ -185,8 +191,25 @@ defineNative('kotlin.io.File.bufferedReader()', (frame, receiver) => {
   } catch (error) {
     return rethrown(frame, path, error);
   }
+  let activeFrame: Frame | undefined;
+  const buffer = new ReadAheadBuffer(frame.runtime.io, () => {
+    const caller = activeFrame;
+    if (!caller) throw new Error('Buffered text was read outside a Kotlin reader operation');
+    return buffer.readMore(reader, (length, added) => caller.runtime.allocateString(caller, length, added));
+  });
+  const source: BufferedReaderSource = {
+    isReady: () => buffer.hasUnreadText || reader.position < reader.text.length,
+    read: (caller, operation) => {
+      activeFrame = caller;
+      try {
+        return operation(buffer.reader);
+      } finally {
+        activeFrame = undefined;
+      }
+    },
+  };
   const value = new KObject(libraryClass('java.io.BufferedReader'), 0);
-  value.native = { reader };
+  value.native = { source };
   return value;
 });
 
@@ -208,9 +231,14 @@ defineNative('kotlin.io.File.bufferedWriter()', (frame, receiver) =>
 );
 defineNative('kotlin.io.File.printWriter()', (frame, receiver) => openWriter(frame, receiver, 'java.io.PrintWriter'));
 
-function openReaderOf(frame: Frame, value: Value): TextReader {
-  const reader = (value as KObject).native?.reader as TextReader | undefined;
-  return reader ?? throwError(frame, 'java.io.IOException', 'Stream closed');
+interface BufferedReaderSource {
+  isReady: () => boolean;
+  read: (frame: Frame, operation: (reader: TextReader) => Value) => Value;
+}
+
+function openReaderOf(frame: Frame, value: Value): BufferedReaderSource {
+  const source = (value as KObject).native?.source as BufferedReaderSource | undefined;
+  return source ?? throwError(frame, 'java.io.IOException', 'Stream closed');
 }
 
 function writerOf(value: Value): BufferedFileWriter {
@@ -229,15 +257,16 @@ function printing(frame: Frame, value: Value, run: (writer: BufferedFileWriter) 
   if (!writer.isClosed) run(writer);
 }
 
-defineNative(
-  'java.io.BufferedReader.readLine()',
-  (frame, receiver) => openReaderOf(frame, receiver).readLine() ?? NULL
+defineNative('java.io.BufferedReader.readLine()', (frame, receiver) =>
+  openReaderOf(frame, receiver).read(frame, (reader) => reader.readLine() ?? NULL)
 );
-defineNative('java.io.BufferedReader.read()', (frame, receiver) => {
-  const char = openReaderOf(frame, receiver).read();
-  return char === undefined ? -1 : (char.codePointAt(0) as number);
-});
-defineNative('java.io.BufferedReader.ready()', (frame, receiver) => !openReaderOf(frame, receiver).isAtEnd);
+defineNative('java.io.BufferedReader.read()', (frame, receiver) =>
+  openReaderOf(frame, receiver).read(frame, (reader) => reader.read()?.codePointAt(0) ?? -1)
+);
+defineNative('java.io.BufferedReader.ready()', (frame, receiver) => openReaderOf(frame, receiver).isReady());
+defineNative('kotlin.io.BufferedReader.readText()', (frame, receiver) =>
+  openReaderOf(frame, receiver).read(frame, (reader) => reader.readRest())
+);
 defineNative('java.io.BufferedReader.close()', (_frame, receiver) => {
   (receiver as KObject).native = undefined;
 });

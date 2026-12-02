@@ -260,6 +260,42 @@ export class TextReader {
   }
 }
 
+export class ReadAheadBuffer {
+  readonly reader: TextReader;
+  private buffered = '';
+
+  constructor(
+    io: ProgramIO,
+    refill: () => boolean,
+    private readonly capacity = 8192,
+    private readonly stopsAtLine = false
+  ) {
+    this.reader = io.partReader(() => this.buffered, refill);
+  }
+
+  get hasUnreadText(): boolean {
+    return this.reader.position < this.buffered.length;
+  }
+
+  readMore(source: TextReader, reserve: (length: number, added: number) => void): boolean {
+    if (source.isAtEnd) return false;
+    const { text, position } = source;
+    let end = Math.min(position + this.capacity, text.length);
+    if (this.stopsAtLine) {
+      const terminator = /\r\n|[\n\r]/g;
+      terminator.lastIndex = position;
+      if (terminator.test(text)) end = Math.min(end, terminator.lastIndex);
+    }
+    const part = text.slice(position, end);
+    const kept = this.buffered.slice(this.reader.position);
+    source.position = end;
+    reserve(kept.length + part.length, part.length);
+    this.buffered = kept + part;
+    this.reader.position = 0;
+    return true;
+  }
+}
+
 /** Why a file system operation failed, named by its POSIX error code. */
 export type FileSystemErrorCode = 'ENOENT' | 'EEXIST' | 'EISDIR' | 'ENOTDIR' | 'ENOTEMPTY' | 'EINVAL';
 

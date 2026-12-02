@@ -3,6 +3,7 @@ import {
   FileSystemError,
   type FileSystemErrorCode,
   type OpenMode,
+  ReadAheadBuffer,
   type TextReader,
   type VirtualFileSystem,
 } from '../interpreter/programIo';
@@ -130,32 +131,28 @@ export class TextSource implements ReadSource {
  * it.
  */
 export class ReadAheadSource implements ReadSource {
-  private readonly text: TextReader;
+  private readonly buffer: ReadAheadBuffer;
   private isClosed = false;
-  private buffered = '';
 
   readonly isConsole: boolean;
 
   constructor(
     frame: Frame,
     private readonly inner: ReadSource,
-    private readonly chunkSize = BUFFER_SIZE
+    chunkSize = BUFFER_SIZE
   ) {
     this.isConsole = inner.isConsole === true;
-    this.text = frame.runtime.io.partReader(
-      () => this.buffered,
-      () => this.readMore(frame)
-    );
+    this.buffer = new ReadAheadBuffer(frame.runtime.io, () => this.readMore(frame), chunkSize, this.isConsole);
   }
 
   reader(frame: Frame): TextReader {
     if (this.isClosed) throwBuiltin(frame, 'IOException', 'Stream closed');
-    return this.text;
+    return this.buffer.reader;
   }
 
   isReady(frame: Frame): boolean {
-    const { position } = this.reader(frame);
-    return position < this.buffered.length || this.inner.isReady(frame);
+    this.reader(frame);
+    return this.buffer.hasUnreadText || this.inner.isReady(frame);
   }
 
   close(frame: Frame): void {
@@ -166,24 +163,9 @@ export class ReadAheadSource implements ReadSource {
 
   /** Reads the next part of the source into the buffer, keeping what remains unread, telling whether any came. */
   readMore(frame: Frame): boolean {
-    const source = this.inner.reader(frame);
-    if (source.isAtEnd) return false;
-    const { text, position } = source;
-    // A read takes what fits in the buffer, and from a console no more than the line entered.
-    let end = Math.min(position + this.chunkSize, text.length);
-    if (this.isConsole) {
-      const terminator = /\r\n|[\n\r]/g;
-      terminator.lastIndex = position;
-      if (terminator.test(text)) end = Math.min(end, terminator.lastIndex);
-    }
-    source.position = end;
-    const part = text.slice(position, end);
-    // Read text no reader will read again is dropped, keeping the buffer within one string.
-    const kept = this.buffered.slice(this.text.position);
-    frame.runtime.allocateString(frame, kept.length + part.length, part.length);
-    this.buffered = `${kept}${part}`;
-    this.text.position = 0;
-    return true;
+    return this.buffer.readMore(this.inner.reader(frame), (length, added) =>
+      frame.runtime.allocateString(frame, length, added)
+    );
   }
 }
 

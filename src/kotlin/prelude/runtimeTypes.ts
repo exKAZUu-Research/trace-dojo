@@ -61,15 +61,7 @@ inline fun <T> BufferedReader.useLines(block: (Sequence<String>) -> T): T = use 
 
 fun BufferedReader.forEachLine(action: (line: String) -> Unit): Unit = useLines { it.forEach(action) }
 
-fun BufferedReader.readText(): String {
-    val text = StringBuilder()
-    while (true) {
-        val char = read()
-        if (char < 0) break
-        text.append(char.toChar())
-    }
-    return text.toString()
-}
+external fun BufferedReader.readText(): String
 
 val File.extension: String
     get() = name.substringAfterLast('.', "")
