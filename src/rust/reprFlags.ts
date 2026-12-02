@@ -1,16 +1,16 @@
 import { compileError, type Module } from './items';
 import { builtinLayout, layoutOf } from './natives/layout';
-import { type AdtDef, childTypes, shallow, type Type, type TypeParam } from './types';
+import { type AdtDef, childTypes, INT_NAMES, shallow, type Type, type TypeParam } from './types';
 
 export function reprFlags(
   hints: readonly string[] | undefined,
   kind: AdtDef['kind']
-): Pick<AdtDef, 'isReprC' | 'isReprTransparent' | 'hasExplicitEnumTag'> {
-  const tagged = kind === 'enum' && hints?.some((hint) => hint === 'C' || /^[iu](?:8|16|32|64|128|size)$/.test(hint));
+): Pick<AdtDef, 'isReprC' | 'isReprTransparent' | 'explicitEnumTag'> {
+  const tag = hints && (INT_NAMES.find((name) => hints.includes(name)) ?? (hints.includes('C') ? 'C' : undefined));
   return {
     isReprC: kind === 'struct' ? hints?.includes('C') : undefined,
     isReprTransparent: hints?.includes('transparent'),
-    hasExplicitEnumTag: tagged,
+    explicitEnumTag: kind === 'enum' ? tag : undefined,
   };
 }
 
@@ -36,7 +36,7 @@ function layoutUnknown(type: Type, seen: Set<AdtDef>, bound: readonly TypeParam[
   const t = shallow(type);
   if (t.kind === 'param') return !bound.includes(t.param);
   if (t.kind !== 'adt') return childTypes(t).some((child) => layoutUnknown(child, seen, bound));
-  if (t.def.hasExplicitEnumTag) return true;
+  if (t.def.explicitEnumTag) return true;
   if (t.args.some((arg) => layoutUnknown(arg, seen, bound))) return true;
   if ((t.def.module as Module | undefined)?.isStd) return builtinLayout(t.def.builtin, t.args) === undefined;
   if (seen.has(t.def)) return false;

@@ -250,7 +250,7 @@ export interface AdtDef {
   isReprC?: boolean;
   /** A struct or single-variant enum with `#[repr(transparent)]`. */
   isReprTransparent?: boolean;
-  hasExplicitEnumTag?: boolean;
+  explicitEnumTag?: IntName | 'C';
   projection?: { trait: TraitDef; name: string };
 }
 

@@ -2,6 +2,7 @@ import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import { normalize } from '../infer';
 import { fieldTypes } from '../interpreter';
 import type { Module } from '../items';
+import { UnsupportedAtRun } from '../runtime';
 import { type AdtDef, type IntName, shallow, type Type } from '../types';
 import { type NativeContext, unsupportedAtRun } from './support';
 
@@ -92,7 +93,7 @@ export function checkedSizeOf(type: Type, ctx: NativeContext): number {
     ctx.runtime.spend();
     if (def && hasPrivateNativeLayout(def)) unsupportedAtRun(ctx, `${def.name} を含む型の大きさ（size_of）`);
     if (def?.isUnion) unsupportedAtRun(ctx, 'union を含む型の大きさ（size_of）');
-    if (def?.hasExplicitEnumTag) unsupportedAtRun(ctx, '#[repr] で配置を変えた型の大きさ（size_of）');
+    if (def?.explicitEnumTag) unsupportedAtRun(ctx, '#[repr] で配置を変えた型の大きさ（size_of）');
   }).size;
 }
 
@@ -100,7 +101,7 @@ export function isZeroSized(type: Type, ctx: NativeContext): boolean {
   const layout = layoutOf(type, (def) => {
     ctx.runtime.spend();
     // An explicit discriminant occupies storage even on a single fieldless variant. Its width cannot affect zero size.
-    if (def?.hasExplicitEnumTag) return scalar(1);
+    if (def?.explicitEnumTag) return scalar(1);
   });
   return layout.size === 0;
 }
@@ -235,6 +236,14 @@ function metadataTail(target: Type, depth: number, tails: Map<AdtDef, Type>): Ty
 }
 
 function adtLayout(def: AdtDef, args: Type[], fieldLayout: (type: Type) => Layout): Layout {
+  if (def.explicitEnumTag) {
+    if (def.explicitEnumTag !== 'C' && def.variants.every((variant) => variant.fields.length === 0))
+      return taggedLayout(def, [], intBytes(def.explicitEnumTag));
+    throw new UnsupportedAtRun(
+      `#[repr] で配置を変えた ${def.name} の大きさが必要な操作は、この採点環境では使えません。`,
+      def.span
+    );
+  }
   const variants = def.variants.map((_, index) => fieldTypes(def, args, index).map(fieldLayout));
   if (def.kind === 'struct' && def.isReprC) return reprCLayout(variants[0] ?? []).layout;
   if (def.kind === 'struct' || variants.length === 1) return structLayout(variants[0] ?? []);
@@ -287,14 +296,14 @@ export function reprCLayout(fields: Layout[]): { layout: Layout; offsets: number
 }
 
 /** A tag of the smallest integer that holds the discriminants, then each variant's fields by ascending alignment. */
-function taggedLayout(def: AdtDef, variants: Layout[][]): Layout {
-  let min = def.variants[0].discriminant;
+function taggedLayout(def: AdtDef, variants: Layout[][], explicitSize?: number): Layout {
+  let min = def.variants[0]?.discriminant ?? 0n;
   let max = min;
   for (const { discriminant } of def.variants) {
     if (discriminant < min) min = discriminant;
     if (discriminant > max) max = discriminant;
   }
-  const tagSize = [1, 2, 4, 8].find((bytes) => fitsInt(min, max, bytes)) ?? 16;
+  const tagSize = explicitSize ?? [1, 2, 4, 8].find((bytes) => fitsInt(min, max, bytes)) ?? 16;
   let align = tagSize;
   let size = tagSize;
   for (const fields of variants) {
