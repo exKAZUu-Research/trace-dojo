@@ -2,8 +2,24 @@ import type { Expression } from './ast';
 import { type Compiled, type Eval, isBareCallExpression } from './compilerBase';
 import { type Frame, MISSING } from './runtime';
 import type { FunctionSymbol } from './symbols';
-import { branchHint, determinedType, isSameType, soleLowerBound, withDeterminedVariables } from './typeRelations';
-import { hasOpenVariables, type KType, resolved, substitute, type Substitution } from './types';
+import {
+  branchHint,
+  commonSupertype,
+  determinedType,
+  isSameType,
+  soleLowerBound,
+  withDeterminedVariables,
+} from './typeRelations';
+import {
+  hasOpenVariables,
+  type KType,
+  nonNull,
+  nullable,
+  resolved,
+  substitute,
+  type Substitution,
+  type VariableType,
+} from './types';
 import type { KObject, Value } from './values';
 
 /** What the expected type of an argument needs of an attempt to call a candidate. */
@@ -87,23 +103,28 @@ function agreedParameterType(
   return agreed;
 }
 
-export function argumentTypeHints(attempts: ArgumentAttempt[], argumentIndex: number): (KType | undefined)[] {
+export function argumentTypeHints(
+  attempts: ArgumentAttempt[],
+  argumentIndex: number,
+  joinLowerBounds = false
+): (KType | undefined)[] {
   return attempts.map((attempt) => {
     const paramIndex = attempt.mapping.findIndex((indexes) => indexes.includes(argumentIndex));
     const parameter = attempt.candidate.symbol.params[paramIndex];
     if (!parameter) return;
-    const inferred = hintSubstitution(attempt.substitution);
+    const inferred = hintSubstitution(attempt.substitution, joinLowerBounds);
     return withDeterminedVariables(substitute(parameter.type, inferred));
   });
 }
 
-function hintSubstitution(substitution: Substitution): Substitution {
+function hintSubstitution(substitution: Substitution, joinLowerBounds: boolean): Substitution {
   const inferred = new Map(substitution);
   for (const [param, type] of inferred) {
     const actual = resolved(type);
     // kotlinc fixes a variable to its lowest proper bound, so `T` of `words.maxWith(...)` takes the receiver's element
     // type rather than an upper bound, such as `String?`, that the expected result type gives.
-    const hint = actual.kind === 'variable' ? (soleLowerBound(actual) ?? determinedType(actual)) : actual;
+    const lower = actual.kind === 'variable' && joinLowerBounds ? joinedLowerBound(actual) : undefined;
+    const hint = actual.kind === 'variable' ? (lower ?? soleLowerBound(actual) ?? determinedType(actual)) : actual;
     if (hint) inferred.set(param, hint);
   }
   for (const [param, type] of inferred) {
@@ -114,6 +135,13 @@ function hintSubstitution(substitution: Substitution): Substitution {
     if (bound) inferred.set(param, bound);
   }
   return inferred;
+}
+
+function joinedLowerBound(type: VariableType): KType | undefined {
+  const bounds = type.variable.lower.map(resolved).filter((bound) => !hasOpenVariables(bound));
+  if (bounds.length === 0) return undefined;
+  const common = commonSupertype(bounds);
+  return type.definitelyNonNull ? nonNull(common) : type.nullable ? nullable(common) : common;
 }
 
 /** An argument's evaluation, by its index among the written arguments and the index of the parameter that takes it. */

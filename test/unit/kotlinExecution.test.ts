@@ -2,6 +2,27 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('infers a Kotlin comparator input from mixed types, a single candidate and spread arguments', () => {
+  const source = `open class Animal(val name: String)
+class Dog(n: String) : Animal(n)
+fun <T> pick(c: Comparator<T>, a: T, b: T): T = if (c.compare(a, b) >= 0) a else b
+fun <T> choose(c: Comparator<in T>, vararg xs: T): T = xs[0]
+
+fun main() {
+    println(sortedSetOf(compareBy { it.name }, Dog("d"), Animal("c")).map { it.name })
+    val maybe: String? = "aa"
+    println(sortedSetOf(compareBy { it?.length ?: 0 }, "b", maybe, null))
+    println(pick(compareBy { it.length }, "aa", "b"))
+    println(choose(compareBy { it.length }, "aa"))
+    val words = arrayOf("aa", "b", "ccc")
+    println(sortedSetOf(compareBy { it.length }, *words))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[c, d]\n[null, b, aa]\naa\naa\n[b, aa, ccc]\n',
+  });
+});
+
 test('applies Kotlin deprecation to the accessor selected by the property operation', () => {
   const source = `@get:Deprecated("old", level = DeprecationLevel.ERROR) var writeOnly = 1
 class Holder {

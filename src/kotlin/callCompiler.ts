@@ -600,16 +600,19 @@ export abstract class CallCompiler extends CompilerCore {
         siblings.length === 0 || isBareCallExpression(argument.value)
       );
       const sibling = this.siblingArgumentHint(scope, context, argument, expectedType, args, compiledArgs, siblings);
+      const known = expectedType && !hasOpenVariables(expectedType) ? expectedType : undefined;
       const expected =
         sibling ??
+        known ??
+        this.laterArgumentHint(scope, context, args, viable, index) ??
         expectedType ??
         (containsBareCall(argument.value)
           ? this.checkBareArgumentHints(scope, context, argument.value, argumentTypeHints(viable, index))
-          : this.laterArgumentHint(scope, context, args, viable, index));
+          : undefined);
       const compiled = this.compileArgument(scope, context, argument.value, expected, isOverloaded);
       compiledArgs.push(compiled);
       if (!argument.isSpread && !compiled.integerLiteral)
-        viable = viable.filter((attempt) => this.constrainArgumentHint(attempt, index, compiled));
+        viable = viable.filter((attempt) => this.constrainArgumentHint(attempt, index, compiled, argument));
     }
     return compiledArgs;
   }
@@ -622,10 +625,9 @@ export abstract class CallCompiler extends CompilerCore {
     index: number
   ): KType | undefined {
     const expression = args[index].value;
-    if (this.probingArgumentHint || attempts.length < 2 || expression.kind !== 'call' || !expression.trailingLambda)
-      return undefined;
-    const witnesses = args.flatMap(({ value, isSpread }, position) => {
-      if (position <= index || isSpread || isPostponedArgument(value)) return [];
+    if (this.probingArgumentHint || expression.kind !== 'call' || !expression.trailingLambda) return undefined;
+    const witnesses = args.flatMap(({ value }, position) => {
+      if (position <= index || isPostponedArgument(value)) return [];
       let inferred: Compiled | undefined;
       this.probeApplicability(context, (probe) => {
         inferred = this.compileExpression(scope, probe, value);
@@ -640,9 +642,13 @@ export abstract class CallCompiler extends CompilerCore {
         upper: [...variable.upper],
       }));
       try {
-        if (!witnesses.every(({ position, inferred }) => this.constrainArgumentHint(attempt, position, inferred)))
+        if (
+          !witnesses.every(({ position, inferred }) =>
+            this.constrainArgumentHint(attempt, position, inferred, args[position])
+          )
+        )
           return [];
-        return argumentTypeHints([attempt], index);
+        return argumentTypeHints([attempt], index, true);
       } finally {
         for (const { variable, lower, upper } of saved) {
           variable.lower.splice(0, variable.lower.length, ...lower);
@@ -699,12 +705,22 @@ export abstract class CallCompiler extends CompilerCore {
     }
   }
 
-  private constrainArgumentHint(attempt: Attempt, index: number, argument: Compiled): boolean {
+  private constrainArgumentHint(
+    attempt: Attempt,
+    index: number,
+    compiled: Compiled,
+    argument: ArgumentSyntax
+  ): boolean {
     const paramIndex = attempt.mapping.findIndex((indexes) => indexes.includes(index));
     const param = attempt.candidate.symbol.params[paramIndex];
     if (!param) return false;
     const type = substitute(param.type, attempt.substitution);
-    if (!this.acceptsArgument(argument, param.isVararg ? this.varargElementType(type) : type)) return false;
+    const expected = passesArray(argument, param)
+      ? this.varargArrayOf(param, type)
+      : param.isVararg
+        ? this.varargElementType(type)
+        : type;
+    if (!this.acceptsArgument(compiled, expected)) return false;
     return attempt.variables.every((variable) => nominalBoundsFit(variable, attempt.substitution));
   }
 
