@@ -131,6 +131,7 @@ export abstract class CompilerCore {
     if (unavailableName) this.unavailable(row, unavailableName);
   }
 
+  protected abstract validateAnnotations(scope: Scope, modifiers: Modifiers, site: AnnotationSite): void;
   protected abstract checkAnnotations(scope: Scope, annotations: Annotation[], site: AnnotationSite): void;
 
   /** The opt-in markers among annotations: annotation classes that `@RequiresOptIn` marks with an error level. */
