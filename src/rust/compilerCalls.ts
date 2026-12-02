@@ -96,8 +96,14 @@ function compileReceiver(c: Compiler, expr: ExprOf<'methodCall'>, method: Method
   const borrowed = adjust.autoref !== 'none';
   const read =
     byValue && !reborrowed ? c.value(expr.receiver) : valueThrough(c, expr.receiver, adjust.derefs, borrowed);
-  if (iterFrom) return (frame) => c.support.toIter(read(frame), iterFrom(frame));
-  if (method.fn.selfMode === 'value' && adjust.autoref === 'none' && adjust.derefs.length > 0) {
+  const derefsSelf = method.fn.selfMode === 'value' && adjust.autoref === 'none' && adjust.derefs.length > 0;
+  if (iterFrom) {
+    // An iterator moved out of its `Box` (`boxed.take(1)`) leaves the box, so only the adapter drops it.
+    const owned = derefsSelf && adjust.derefs.every((step) => step === 'own');
+    const source = owned ? derefedSelf(c, expr.receiver, adjust.derefs, read) : read;
+    return (frame) => c.support.toIter(source(frame), iterFrom(frame));
+  }
+  if (derefsSelf) {
     const self = derefedSelf(c, expr.receiver, adjust.derefs, read);
     return adjust.derefs.includes('mutRef') ? borrowedIteratorSelf(self) : self;
   }
