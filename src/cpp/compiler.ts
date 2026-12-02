@@ -1280,6 +1280,9 @@ export class Compiler extends CoroutineCompiler {
       this.checkDefaultable(cls, fn, node.row);
       // A defaulted copy or move operation behaves as the implicit one, which the class keeps.
       if ((isConstructor && fn.params.length > 0) || rawName === 'operator=') {
+        // The class keeps no access for a defaulted copy or move, so one outside a public section is left out.
+        if (access !== 'public')
+          return this.unsupported(node.row, `${access} の部分で = default にしたコピー・ムーブの関数`);
         const [param] = fn.params;
         if (param?.type.kind === 'reference' && param.type.isRvalue) {
           if (isConstructor) cls.hasDefaultedMoveConstructor = true;
