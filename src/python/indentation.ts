@@ -34,7 +34,7 @@ export function findIndentationError(
     const diagnostic = indentError(stack, line, previous);
     if (diagnostic) return { diagnostic, lineIndex };
     // A clause where none may stand is the parser's error, which comes before the indentation of the lines after it.
-    if (line.misplaced) return undefined;
+    if (line.misplacedClause) return undefined;
     previous = line;
   }
   if (limitError) return { diagnostic: limitError, lineIndex: Math.max(0, lines.length - 1) };
@@ -81,6 +81,10 @@ export function lastRow(source: string): number {
   return Math.max(0, source.replace(/(?:\r\n|[\r\n])$/, '').split(/\r\n|[\r\n]/).length - 1);
 }
 
+export function clauseIndentationMessage(keyword: string): string {
+  return `${keyword} は、対応する文と同じ字下げで書いてください。`;
+}
+
 function expectedBlock(opener: LogicalLine): string {
   return `${opener.row + 1}行目の : の後には、字下げ（インデント）した本体が必要です。`;
 }
@@ -99,8 +103,8 @@ export interface LogicalLine {
   opensBlock: boolean;
   /** Whether the line has a colon outside brackets and strings. */
   hasColon: boolean;
-  /** Whether the line is a clause such as `else` that follows no header it may continue. */
-  misplaced: boolean;
+  /** A clause keyword such as `else` that follows no header it may continue. */
+  misplacedClause?: string;
   /** Whether the line is a decorator, which the next line must follow at the same indentation. */
   isDecorator: boolean;
 }
@@ -128,9 +132,9 @@ export function logicalLines(source: string): { lines: LogicalLine[]; limitError
       const keyword = scanner.peekWord();
       const { lastToken, ...tokens } = scanner.readLogicalLine();
       for (const column of previous.keys()) if (column > indent.column) previous.delete(column);
-      const misplaced = !continuesHeader(keyword, previous.get(indent.column));
-      const opensBlock = lastToken === ':' && BLOCK_KEYWORDS.has(keyword) && !misplaced;
-      lines.push({ row, offset, start, indent, opensBlock, isDecorator: ch === '@', misplaced, ...tokens });
+      const misplacedClause = continuesHeader(keyword, previous.get(indent.column)) ? undefined : keyword;
+      const opensBlock = lastToken === ':' && BLOCK_KEYWORDS.has(keyword) && !misplacedClause;
+      lines.push({ row, offset, start, indent, opensBlock, isDecorator: ch === '@', misplacedClause, ...tokens });
       previous.set(indent.column, keyword);
     } catch (error) {
       if (!(error instanceof NestingLimitError)) throw error;
@@ -144,7 +148,6 @@ export function logicalLines(source: string): { lines: LogicalLine[]; limitError
         opensBlock: false,
         hasColon: false,
         isDecorator: false,
-        misplaced: false,
       });
       return { lines, limitError: { row: error.row, message: error.message } };
     }

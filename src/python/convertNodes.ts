@@ -1,5 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import { clauseIndentationMessage } from './indentation';
 import { fail } from './scopes';
 import { lookupName } from './unicodeDatabase';
 
@@ -39,7 +40,7 @@ export function checkClauseLines(node: Node): void {
       fail(rowOf(clause), `${keyword} は、行の先頭に書いてください。`);
     }
     if (clause.startPosition.column !== node.startPosition.column) {
-      fail(rowOf(clause), `${keyword} は、対応する文と同じ字下げで書いてください。`);
+      fail(rowOf(clause), clauseIndentationMessage(keyword));
     }
   }
 }

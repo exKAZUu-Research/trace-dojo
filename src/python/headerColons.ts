@@ -1,5 +1,5 @@
 import type { SourceDiagnostic } from '../interpreter/diagnostics';
-import { type IndentationError, lastRow, type LogicalLine } from './indentation';
+import { clauseIndentationMessage, type IndentationError, lastRow, type LogicalLine } from './indentation';
 
 /**
  * Completes unfinished headers and try suites to distinguish their missing colon or handler from earlier errors.
@@ -16,10 +16,11 @@ export function findFirstSyntaxError(
   const pendingTries: LogicalLine[] = [];
   for (const [index, line] of before.entries()) {
     const missing = advanceTryStatements(source, pendingTries, line);
-    if (missing || (line.misplaced && pendingTries.length > 0)) {
+    const clause = line.misplacedClause;
+    if (missing || (clause && pendingTries.length > 0)) {
       const errors = syntaxErrorsOf(codeBefore(source, lines, before.slice(0, index)));
       if (errors.length > 0) return errors;
-      return missing ? [missing] : undefined;
+      return [missing ?? { row: line.row, message: clauseIndentationMessage(clause as string) }];
     }
     const error = missingColonError(source, line, lines[index + 1], pendingTries, syntaxErrorsOf);
     if (error) return error;
