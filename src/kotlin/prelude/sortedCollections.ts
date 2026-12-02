@@ -80,7 +80,10 @@ internal class TreeMap<K, V>(private val order: Comparator<in K>?) : AbstractMap
     }
 
     private fun find(key: K): Int {
-        if (order == null && key == null) throw NullPointerException()
+        if (order == null) {
+            if (key == null) throw NullPointerException()
+            if (key !is Comparable<*>) throw ClassCastException()
+        }
         return search(key)
     }
 

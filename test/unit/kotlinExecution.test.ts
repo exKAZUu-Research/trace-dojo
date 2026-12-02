@@ -9097,6 +9097,30 @@ fun main() {
   });
 });
 
+test('checks natural-order keys before looking in an empty Kotlin sorted collection', () => {
+  const source = `fun show(check: () -> Any?) {
+    try { println(check()) } catch (error: Exception) { println(error::class.simpleName) }
+}
+fun main() {
+    val set = sortedSetOf<Any?>()
+    show { set.contains(Any()) }
+    show { set.remove(Any()) }
+    show { set.contains(null) }
+    show { set.contains(1) }
+    val map = sortedMapOf<Int, String>() as MutableMap<Any?, String>
+    show { map[Any()] }
+    show { map.remove(Any()) }
+    val custom = sortedSetOf<Any?>(Comparator { _, _ -> error("unneeded") })
+    show { custom.contains(Any()) }
+    show { custom.remove(null) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'ClassCastException\nClassCastException\nNullPointerException\nfalse\nClassCastException\nClassCastException\nfalse\nfalse\n',
+  });
+});
+
 test('treats incompatible Kotlin sorted map keys as unequal', () => {
   const source = `fun compare(left: Map<*, *>, right: Map<*, *>) { println(left == right) }
 fun main() {
