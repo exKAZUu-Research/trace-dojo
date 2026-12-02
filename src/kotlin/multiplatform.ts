@@ -2,14 +2,23 @@ import type {
   ClassDecl,
   Declaration,
   FunctionDecl,
+  Modifiers,
   ParameterDecl,
   PropertyDecl,
   TypeParameterDecl,
   TypeRef,
 } from './ast';
+import { visibilityOfKeywords, writtenVisibility } from './ast';
 import { compileError, type PackageScope, Scope } from './compilerBase';
 import { unavailableMessage } from './convertSupport';
-import type { ClassSymbol, FunctionSymbol, PropertySymbol, TypeAliasSymbol, TypeParameterSymbol } from './symbols';
+import type {
+  ClassSymbol,
+  FunctionSymbol,
+  PropertySymbol,
+  TypeAliasSymbol,
+  TypeParameterSymbol,
+  Visibility,
+} from './symbols';
 import { asSuper, isSameType, substitutionOf } from './typeRelations';
 import { type ClassType, type KType, resolved, substitute, type Substitution } from './types';
 
@@ -79,6 +88,8 @@ function matchClass(
     !actual ||
     (!implicitlyActual && !resolver.isActual(actual)) ||
     type.cls.kind !== declaration.classKind ||
+    !matchesVisibility(visibilityOfKeywords(declaration.modifiers.keywords), actual.visibility) ||
+    !matchesModality(declaration.modifiers, type.cls, declaration.classKind === 'interface') ||
     (declaration.isFunInterface && !type.cls.isFunInterface) ||
     !parameters ||
     !matchTypeParameters(declaration.typeParameters, parameters, scope, resolver)
@@ -86,8 +97,18 @@ function matchClass(
     noActual(declaration);
   scope.staticClass = type.cls;
   if (!implicitlyActual) markMatched(declaration, actual, matched);
+  matchClassContract(declaration, type, scope, matched, resolver, !expansion && !implicitlyActual);
+}
+
+function matchClassContract(
+  declaration: ClassDecl,
+  type: ClassType,
+  scope: Scope,
+  matched: Set<ActualDeclaration>,
+  resolver: ContractResolver,
+  markerRequired: boolean
+): void {
   const substitution = substitutionOf(type);
-  const markerRequired = !expansion && !implicitlyActual;
   for (const spec of declaration.supers) {
     if (spec.kind === 'delegated' || spec.kind === 'constructorCall')
       throw compileError(spec.row, 'expect 宣言の継承先には、型だけを書いてください。');
@@ -162,7 +183,8 @@ function matchFunction(
   if (declaration.body) throw compileError(declaration.row, 'expect 関数には本体を書けません。');
   rejectExpectedDefaults(declaration.params);
   const match = functions.find((symbol) => {
-    if (markerRequired && !resolver.isActual(symbol)) return false;
+    if ((markerRequired && !resolver.isActual(symbol)) || !matchesMemberModifiers(declaration.modifiers, symbol))
+      return false;
     const scope = new Scope(parent, undefined);
     return (
       matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
@@ -199,10 +221,11 @@ function matchProperty(
       'expect プロパティには型を書き、初期値・委譲・アクセサの本体は書かないでください。'
     );
   const match = properties.find((symbol) => {
-    if (markerRequired && !resolver.isActual(symbol)) return false;
+    if ((markerRequired && !resolver.isActual(symbol)) || !matchesMemberModifiers(declaration.modifiers, symbol))
+      return false;
     const scope = new Scope(parent, undefined);
     return (
-      (!declaration.isVar || symbol.isVar) &&
+      (!declaration.isVar || (symbol.isVar && matchesSetterVisibility(declaration, symbol))) &&
       matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
       matchesType(declaration.receiver, symbol.extensionReceiver, scope, substitution, resolver) &&
       matchesType(declaration.type, symbol.type, scope, substitution, resolver)
@@ -213,7 +236,7 @@ function matchProperty(
 }
 
 function matchConstructor(
-  declaration: { row: number; params: ParameterDecl[] },
+  declaration: { row: number; params: ParameterDecl[]; modifiers: Modifiers },
   type: ClassType,
   scope: Scope,
   substitution: Substitution,
@@ -225,11 +248,50 @@ function matchConstructor(
   const match = type.cls.constructors.find(
     (symbol) =>
       (!markerRequired || resolver.isActual(symbol)) &&
+      matchesVisibility(visibilityOfKeywords(declaration.modifiers.keywords), symbol.visibility) &&
       matchParameters(declaration.params, symbol, scope, substitution, resolver)
   );
   const named = { name: type.cls.name, row: declaration.row };
   if (!match) noActual(named);
   if (markerRequired) markMatched(named, match, matched);
+}
+
+function matchesMemberModifiers(modifiers: Modifiers, symbol: FunctionSymbol | PropertySymbol): boolean {
+  const expected = visibilityOfKeywords(modifiers.keywords);
+  return (
+    matchesVisibility(expected, symbol.visibility) &&
+    matchesModality(modifiers, symbol, symbol.owner?.isInterface === true && expected !== 'private')
+  );
+}
+
+function matchesSetterVisibility(declaration: PropertyDecl, symbol: PropertySymbol): boolean {
+  const explicit = declaration.setter && writtenVisibility(declaration.setter.modifiers.keywords);
+  return matchesVisibility(explicit ?? visibilityOfKeywords(declaration.modifiers.keywords), symbol.setterVisibility);
+}
+
+function matchesVisibility(expected: Visibility, actual: Visibility): boolean {
+  return expected === actual || actual === 'public' || expected === 'private';
+}
+
+function matchesModality(
+  modifiers: Modifiers,
+  symbol: ClassSymbol | FunctionSymbol | PropertySymbol,
+  isImplicitlyAbstract: boolean
+): boolean {
+  const { keywords } = modifiers;
+  const expected = modality(
+    keywords.has('sealed'),
+    isImplicitlyAbstract || keywords.has('abstract'),
+    keywords.has('open')
+  );
+  const actual = modality('isSealed' in symbol && symbol.isSealed, symbol.isAbstract, symbol.isOpen);
+  return actual === expected || (actual === 'open' && expected === 'final');
+}
+
+function modality(sealed: boolean, abstract: boolean, open: boolean): 'sealed' | 'abstract' | 'open' | 'final' {
+  if (sealed) return 'sealed';
+  if (abstract) return 'abstract';
+  return open ? 'open' : 'final';
 }
 
 function matchParameters(

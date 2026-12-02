@@ -512,6 +512,33 @@ test.each([
   expect(executeProgram('kotlin', 'fun main() {}', input)).toMatchObject({ kind: 'compileError' });
 });
 
+test.each([
+  ['expect fun greet(): String', 'private actual fun greet() = "hi"'],
+  ['expect val label: String', 'private actual val label = "hi"'],
+  ['expect class Marker', 'internal actual class Marker'],
+  ['expect open class Marker { open fun get(): Int }', 'actual class Marker { actual fun get() = 1 }'],
+  [
+    'expect abstract class Marker { abstract fun get(): Int }',
+    'actual abstract class Marker { actual open fun get() = 1 }',
+  ],
+  ['expect interface Marker { fun get(): Int }', 'actual interface Marker { actual fun get() = 1 }'],
+  ['expect class Marker { var value: Int }', 'actual class Marker { actual var value = 1; private set }'],
+  ['expect class Marker()', 'actual class Marker private actual constructor()'],
+])('rejects a Kotlin actual declaration with incompatible attributes for %s', (expected, actual) => {
+  const input = { kotlinSources: { common: [expected], jvm: [actual] } };
+  expect(executeProgram('kotlin', 'fun main() {}', input)).toMatchObject({ kind: 'compileError' });
+});
+
+test('allows a matching Kotlin actual declaration to be public and open', () => {
+  const common = 'internal expect class Marker() { fun get(): Int }';
+  const jvm = 'actual open class Marker actual constructor() { actual open fun get() = 4 }';
+  const input = { kotlinSources: { common: [common], jvm: [jvm] } };
+  expect(executeProgram('kotlin', 'fun main() { println(Marker().get()) }', input)).toMatchObject({
+    kind: 'executed',
+    stdout: '4\n',
+  });
+});
+
 test('resolves qualified Kotlin aliases and infers constructor arguments through their expansion', () => {
   const source = `package sample
 typealias Items<T> = MutableList<T>
