@@ -438,9 +438,10 @@ export class Compiler {
   private copiedBorrow(expr: Expr, slot: number, read: Eval): Eval {
     const res = expr.kind === 'path' ? this.annotations.paths.get(expr) : undefined;
     const coercedView = this.coercedView(expr);
+    const followsSource = res?.kind === 'local' && !userDerefCoercion(this.annotations.coercions.get(expr));
     return (frame) => {
       const value = read(frame);
-      const referent = res?.kind === 'local' ? frame.referents.get(res.local.slot) : undefined;
+      const referent = followsSource ? frame.referents.get(res.local.slot) : undefined;
       if (!referent) frame.referents.delete(slot);
       else if (!coercedView) frame.referents.set(slot, referent);
       else {
@@ -453,7 +454,13 @@ export class Compiler {
     };
   }
 
+  /** How a binding shows the referent it follows; none for a coercion through the program's own `Deref`. */
   private coercedView(expr: Expr): ((frame: Frame) => (value: Value) => Value) | undefined {
+    // The program's `Deref` runs once, at the coercion: a view would run it again for every snapshot of the binding.
+    return userDerefCoercion(this.annotations.coercions.get(expr)) ? undefined : this.coercer(expr);
+  }
+
+  private coercer(expr: Expr): ((frame: Frame) => (value: Value) => Value) | undefined {
     const coercion = this.annotations.coercions.get(expr);
     if (!coercion) return undefined;
     const pending: Value[] = [];
@@ -475,8 +482,16 @@ export class Compiler {
     const res = this.annotations.paths.get(root);
     const rootSlot = res?.kind === 'local' ? res.local.slot : -1;
     const coercedView = this.coercedView(expr);
+    // A coercion through the program's `Deref` gives the binding the value it returned, which it shows as it is.
+    const userCoercion = coercedView
+      ? undefined
+      : userDerefCoercion(this.annotations.coercions.get(expr)) && this.coercer(expr);
     return (frame) => {
       const target = place(frame);
+      if (userCoercion) {
+        frame.referents.delete(slot);
+        return userCoercion(frame)(target.get());
+      }
       if (!coercedView) {
         frame.referents.set(slot, { place: target, root: rootSlot });
         return target.get();
@@ -1115,6 +1130,10 @@ function dynView<T extends { value: Value }>(object: T, type: Type): T {
     set: (target, key, value) =>
       Reflect.set(target, key, key === 'value' && value instanceof DynValue ? value.value : value),
   });
+}
+
+function userDerefCoercion(coercion: Coercion | undefined): boolean {
+  return coercion?.kind === 'deref' && coercion.derefs.includes('user');
 }
 
 function dynCoercion(

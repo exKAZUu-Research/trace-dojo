@@ -443,6 +443,19 @@ test('traces the live value of an indexed referent without rerunning the index',
   expect(trace.finalVars).toEqual({ items: [9, 2], first: 9, alias: 9, done: true });
 });
 
+test('binds a borrow coerced through a user Deref without running deref again for snapshots', () => {
+  const program = `struct W(i32);
+impl std::ops::Deref for W { type Target = i32; fn deref(&self) -> &i32 { println!("deref"); &self.0 } }
+fn main() {
+    let w = W(7);
+    let r: &i32 = &w;
+    println!("{}", r);
+}`;
+  const trace = traceProgram('rust', program, program);
+  expect(trace.stdout).toBe('deref\n7\n');
+  expect(trace.finalVars).toMatchObject({ r: 7 });
+});
+
 test('binds a map-index borrow without reevaluating its key', () => {
   for (const collection of ['HashMap', 'BTreeMap']) {
     const program = `use std::collections::${collection};
