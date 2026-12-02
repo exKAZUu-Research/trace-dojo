@@ -471,7 +471,6 @@ function freeze(e: Expr, place: boolean): Expr {
   switch (e.k) {
     case 'lit':
     case 'var':
-    case 'const':
     case 'magic':
     case 'held':
     case 'closure':

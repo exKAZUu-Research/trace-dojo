@@ -21,3 +21,9 @@ State::$value = 'after';
 $generator->send(['before' => 1]);
 $object->value = 'last';
 $generator->send('yes');
+#[Deprecated] const LEGACY = 'x';
+set_error_handler(function () { echo "deprecated\n"; return true; });
+function constantOperand() { var_dump(str_contains(LEGACY, yield 'prompt')); }
+$generator = constantOperand();
+echo $generator->current(), "\n";
+$generator->send('x');
