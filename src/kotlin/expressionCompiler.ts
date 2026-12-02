@@ -831,7 +831,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
         if (this.membersOf(target.type, name, 'function').length > 0) {
           this.error(row, `${name} は関数なので、${name}() のように呼び出してください。`);
         }
-        this.reportMissingMember(target.type, name, row);
+        this.reportMissingMember(target.type, name, row, true);
       }
       this.requirePropertyReceiver(target, property.symbol, row);
       if (expression.receiver.kind === 'this' && !expression.receiver.label)
@@ -1839,11 +1839,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return this.reportMissingMember(receiver.type, name, row);
   }
 
-  private reportMissingMember(type: KType, name: string, row: number): never {
+  private reportMissingMember(type: KType, name: string, row: number, isProperty = false): never {
     const importable = importableExtension(this.packages, DEFAULT_IMPORTS, type, name);
     if (importable)
       this.error(row, `${typeToString(type)} の ${name} を使うには、import ${importable}.${name} を書いてください。`);
-    const unavailable = unavailableLibraryMember(type, name);
+    const unavailable = unavailableLibraryMember(type, name, isProperty);
     if (unavailable) this.unavailable(row, unavailable);
     const actual = resolved(type);
     if (actual.kind === 'class') this.rejectJavaStubMember(actual.cls, name, row);

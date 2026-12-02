@@ -35,6 +35,14 @@ test('rejects as unavailable the JVM members the prelude leaves out', () => {
   expect(JSON.stringify(result)).toContain('この採点環境では使えません');
 });
 
+test('recognizes unavailable Kotlin property syntax for JVM File getters', () => {
+  const result = executeProgram('kotlin', 'import java.io.File\nfun main() { println(File("a").absoluteFile) }');
+  expect(result).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+  });
+});
+
 test.each([
   ['a qualified constructor call', 'fun main() { println(java.util.TreeMap<Int, Int>()) }'],
   ['an import', 'import java.util.TreeSet\nfun main() { println(TreeSet<Int>()) }'],

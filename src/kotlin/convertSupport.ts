@@ -11,7 +11,9 @@ export function unavailableJavaFeature(path: string): string | undefined {
   const within = (prefix: string): boolean => path === prefix || path.startsWith(prefix + '.');
   if (path === 'java.lang.System.in') return 'Java の System.in（readln() を使ってください）';
   if (within('java.util.Scanner')) return 'Java の Scanner（readln() を使ってください）';
-  if (within('java.nio')) return 'java.nio のファイルの読み書き（java.io.File を使ってください）';
+  if (within('java.nio.file')) return 'java.nio.file のファイルの読み書き（java.io.File を使ってください）';
+  if (within('java.nio.charset')) return 'java.nio.charset（UTF-8 には Charsets.UTF_8 を使ってください）';
+  if (within('java.nio')) return `${path} `;
   if (within('java.net')) return 'ネットワーク';
   if (within('java.util.concurrent')) return 'コルーチン・スレッド';
   if (within('java.lang.reflect')) return 'リフレクション';

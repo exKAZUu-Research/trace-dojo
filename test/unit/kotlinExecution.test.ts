@@ -747,6 +747,13 @@ actual typealias Token = JvmToken`;
   expect(result).toMatchObject({ kind: 'executed', stdout: 'jvm-3\n' });
 });
 
+test('accepts a Kotlin Suppress annotation on type parameters', () => {
+  const source = `class Box<@Suppress("UNUSED") T>(val value: T)
+fun <@Suppress("UNUSED") T> box(value: T) = Box(value)
+fun main() { println(box(1).value) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
 test.each([
   ['package sample', 'hidden()'],
   ['package sample', 'secret'],
