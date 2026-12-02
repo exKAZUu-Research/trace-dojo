@@ -446,7 +446,12 @@ class Unserializer {
         object.props.set(key, slot);
       },
     });
-    if (decl?.type) checkPropertyType(decl, value, object);
+    if (!decl?.type) return;
+    const coerced = checkPropertyType(decl, value, object);
+    if (coerced === value) return;
+    const slot = object.props.get(key);
+    if (slot instanceof Ref) slot.v = coerced;
+    else object.props.set(key, coerced);
   }
 
   private enumCase(location: Location, start: number, headerLength: number, length: number): Value {
@@ -531,13 +536,13 @@ function propertyKeyFor(object: PhpObject, name: string): string | undefined {
   return name;
 }
 
-/** Checks a value unserialized into a typed property as PHP does: strictly, without coercion. */
-function checkPropertyType(decl: PropDecl, value: Value, object: PhpObject): void {
+/** Checks a value unserialized into a typed property as PHP does: in strict mode, which still widens int to float. */
+function checkPropertyType(decl: PropDecl, value: Value, object: PhpObject): Value {
   const runtime = rt();
   const strict = runtime.strictTypes;
   runtime.strictTypes = true;
   try {
-    coerceProperty(decl, value, object);
+    return coerceProperty(decl, value, object);
   } finally {
     runtime.strictTypes = strict;
   }
