@@ -1965,21 +1965,23 @@ export abstract class ExpressionCompiler extends CallCompiler {
     row: number,
     explicitReceiver?: Compiled
   ): Compiled {
-    void hasTrailingLambda;
     const type = resolved(functionValue.type);
     if (type.kind === 'class' && !type.nullable && this.hasInvokeOperator(scope, type, row)) {
       if (explicitReceiver) return this.error(row, `${typeToString(type)} の値は呼び出せません。`);
-      return this.compileMethodCall(
+      const levels = this.syntaxCandidateLevels(scope, functionValue, 'invoke', row, '()', 'isOperator');
+      const call = this.resolveCall(
         scope,
         context,
-        functionValue,
-        'invoke',
+        levels,
         args,
         hasTrailingLambda,
         [],
         undefined,
-        row
+        functionValue,
+        row,
+        'invoke'
       );
+      return this.finishCall(call, functionValue, row);
     }
     if (type.kind !== 'function') {
       if (type.kind === 'class' && type.nullable)

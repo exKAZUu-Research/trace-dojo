@@ -6598,6 +6598,22 @@ fun main() { println(use(${reference})) }`;
   expect(executeProgram('kotlin', source).kind).toBe(compiles ? 'executed' : 'compileError');
 });
 
+test('uses only operator overloads for implicit invoke syntax', () => {
+  const source = `class Format {
+    operator fun invoke(text: String) = "text: " + text
+    fun invoke(number: Int) = "number: " + number
+}
+fun main() {
+    val format = Format()
+    println(format("x"))
+    println(format.invoke(3))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'text: x\nnumber: 3\n' });
+  expect(executeProgram('kotlin', source.replace('format.invoke(3)', 'format(3)'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('calls values through invoke operators declared as extensions', () => {
   const source = `class A(val n: Int)
 operator fun A.invoke(x: Int): Int = n + x
