@@ -161,7 +161,9 @@ export class Compiler extends SuspendCompiler {
     }
     for (const { file, context } of prepared) {
       this.file = context;
-      context.optIns = this.optInsOf(new Scope(undefined, undefined), file.annotations);
+      const scope = new Scope(undefined, undefined);
+      context.optIns = this.optInsOf(scope, file.annotations);
+      context.suppressesDeprecationError = this.suppressesDeprecationError(scope, file.annotations);
     }
     const classOrder = this.declareHeaders(prepared);
     this.checkAtomicRows();
@@ -209,8 +211,10 @@ export class Compiler extends SuspendCompiler {
       const type = entry.symbol.type as KType;
       const compiled =
         entry.initializer ??
-        this.withOptIns(entry.symbol.optIns, () =>
-          this.inPropertyInitializer(entry, context, () => this.compileExpression(scope, context, initializer, type))
+        this.withDeprecationSuppression(this.declarationSuppressesDeprecation(entry.symbol), () =>
+          this.withOptIns(entry.symbol.optIns, () =>
+            this.inPropertyInitializer(entry, context, () => this.compileExpression(scope, context, initializer, type))
+          )
         );
       const evaluate = convertRepr(
         this.expectType(compiled, type, initializer.row),

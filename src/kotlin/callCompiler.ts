@@ -1266,8 +1266,8 @@ export abstract class CallCompiler extends CompilerCore {
 
   private recordInlineCall(context: FunctionContext, target: FunctionSymbol, row: number): void {
     if (context.isProbe || this.file.isLibrary || !target.isInline) return;
-    const caller = this.enclosingInlineDeclaration(context);
-    if (!caller) return;
+    const caller = this.enclosingInlineDeclaration(context)?.symbol;
+    if (caller?.kind !== 'function') return;
     const pending = new Set([target]);
     for (const function_ of pending) {
       if (function_ === caller) this.error(row, `インライン関数 ${caller.name} は再帰呼び出しできません。`);

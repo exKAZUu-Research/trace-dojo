@@ -9,6 +9,7 @@ import {
   type TypeAliasSymbol,
   type TypeParameterSymbol,
   VariableSymbol,
+  type Visibility,
 } from './symbols';
 import { anyType, commonSupertype, isSubtype } from './typeRelations';
 import { type ClassType, type KType, nonNull, NOTHING, resolved, type TypeArgument, typeToString } from './types';
@@ -161,7 +162,7 @@ export class FunctionContext {
   /** Gives the returns compiled before an inferred result type the representation that type settles on. */
   readonly inferredReturns: ((to: Repr) => void)[] = [];
   inlineLambda = false;
-  inlineDeclaration: FunctionSymbol | undefined;
+  inlineDeclaration: { symbol: FunctionSymbol | PropertySymbol; visibility: Visibility } | undefined;
   /** The name `return@label` leaves the context by: a function's name, or a lambda's label. */
   label: string | undefined;
   /** Whether the context is a suspend function's or lambda's, which may call suspend functions. */

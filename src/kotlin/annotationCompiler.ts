@@ -451,9 +451,16 @@ export abstract class AnnotationCompiler extends BodyCompiler {
    * The level of `@Deprecated` among a declaration's annotations: an `ERROR` makes kotlinc reject uses of it, and a
    * `HIDDEN` hides it from them.
    */
-  protected deprecationLevel(scope: Scope, modifiers: Modifiers): DeprecationLevel | undefined {
+  protected deprecationLevel(
+    scope: Scope,
+    modifiers: Modifiers,
+    accessor?: 'get' | 'set'
+  ): DeprecationLevel | undefined {
     if (this.file.isLibrary) return undefined;
-    const annotation = this.builtinAnnotation(scope, modifiers.annotations, 'kotlin.Deprecated');
+    const annotations = modifiers.annotations.filter(({ useSiteTarget }) =>
+      accessor ? useSiteTarget === accessor : useSiteTarget === undefined || useSiteTarget === 'property'
+    );
+    const annotation = this.builtinAnnotation(scope, annotations, 'kotlin.Deprecated');
     if (!annotation) return undefined;
     const args = annotation.args ?? [];
     const level =

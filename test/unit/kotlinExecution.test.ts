@@ -2,6 +2,51 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('applies Kotlin deprecation to the accessor selected by the property operation', () => {
+  const source = `@get:Deprecated("old", level = DeprecationLevel.ERROR) var writeOnly = 1
+class Holder {
+    @set:Deprecated("old", level = DeprecationLevel.ERROR) var readOnly = 2
+}
+fun main() {
+    writeOnly = 3
+    println(Holder().readOnly)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+  const compound = source.replace('writeOnly = 3', 'writeOnly += 3');
+  expect(executeProgram('kotlin', compound)).toMatchObject({ kind: 'compileError' });
+  const write = source.replace('println(Holder().readOnly)', 'Holder().readOnly = 4');
+  expect(executeProgram('kotlin', write)).toMatchObject({ kind: 'compileError' });
+});
+
+test('honors a resolved Kotlin DEPRECATION_ERROR suppression in its declaration scope', () => {
+  const source = `import kotlin.Suppress as Allow
+@Deprecated("old", level = DeprecationLevel.ERROR) class Legacy(var value: Int)
+@Deprecated("old", level = DeprecationLevel.ERROR) private var old = 1
+@Allow("DEPRECATION_ERROR")
+fun main() {
+    old = 2
+    val x: Legacy = Legacy(old)
+    println(x.value)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+  const outside = `${source}\nfun outside() = old`;
+  expect(executeProgram('kotlin', outside)).toMatchObject({ kind: 'compileError' });
+});
+
+test('checks a deprecated Kotlin lateinit property before reading its initialization state', () => {
+  const source = `@Deprecated("old", level = DeprecationLevel.ERROR) lateinit var old: String
+fun main() { println(::old.isInitialized) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  'class Box { private val items = 1; inline val count: Int get() = items }',
+  'class Box { private val items = 1; val count: Int inline get() = items }',
+  'open class Box { open inline val count: Int get() = 1 }',
+])('checks Kotlin inline property accessors in %s', (declaration) => {
+  expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+});
+
 test('binds spread and named array arguments of Kotlin OptIn', () => {
   const source = `import kotlin.contracts.ExperimentalExtendedContracts
 @RequiresOptIn annotation class Experiments

@@ -74,6 +74,7 @@ export interface FileContext {
   packageName: string;
   isLibrary: boolean;
   isPrimarySource: boolean;
+  suppressesDeprecationError: boolean;
   importedClasses: Map<string, ClassSymbol>;
   importedTypeAliases: Map<string, TypeAliasSymbol>;
   /**
@@ -189,16 +190,30 @@ export abstract class CompilerCore {
   }
 
   /** The level of a declaration's `@Deprecated`, whose `ERROR` and `HIDDEN` reject uses of the declaration. */
-  protected abstract deprecationLevel(scope: Scope, modifiers: Modifiers): DeprecationLevel | undefined;
+  protected abstract deprecationLevel(
+    scope: Scope,
+    modifiers: Modifiers,
+    accessor?: 'get' | 'set'
+  ): DeprecationLevel | undefined;
 
   protected isHidden(symbol: ClassSymbol | FunctionSymbol | PropertySymbol): boolean {
     return !this.file.isLibrary && symbol.deprecation === 'HIDDEN';
   }
 
-  protected checkDeprecated(symbol: ClassSymbol | FunctionSymbol | PropertySymbol, row: number): void {
+  protected checkDeprecated(
+    symbol: ClassSymbol | FunctionSymbol | PropertySymbol,
+    row: number,
+    accessor?: 'get' | 'set'
+  ): void {
     if (this.file.isLibrary) return;
-    if (symbol.deprecation === 'HIDDEN') this.error(row, `${symbol.name} が見つかりません。`);
-    if (symbol.deprecation === 'ERROR')
+    const level =
+      symbol.kind !== 'property' || !accessor
+        ? symbol.deprecation
+        : accessor === 'get'
+          ? symbol.getterDeprecation
+          : symbol.setterDeprecation;
+    if (level === 'HIDDEN') this.error(row, `${symbol.name} が見つかりません。`);
+    if (level === 'ERROR' && !this.file.suppressesDeprecationError && !this.deprecationSuppressed)
       this.error(
         row,
         symbol.isLibrary
@@ -207,7 +222,33 @@ export abstract class CompilerCore {
       );
   }
 
-  protected enclosingInlineDeclaration(context: FunctionContext | undefined): FunctionSymbol | undefined {
+  private deprecationSuppressed = false;
+  protected readonly deprecationSuppressors = new WeakSet<ClassSymbol | FunctionSymbol | PropertySymbol>();
+
+  protected suppressesDeprecationError(scope: Scope, annotations: Annotation[]): boolean {
+    const suppress = this.builtinAnnotation(scope, annotations, 'kotlin.Suppress');
+    return suppress?.args?.some(({ value }) => hasDeprecationErrorName(value)) === true;
+  }
+
+  protected declarationSuppressesDeprecation(
+    symbol: ClassSymbol | FunctionSymbol | PropertySymbol | undefined
+  ): boolean {
+    if (!symbol) return false;
+    if (this.deprecationSuppressors.has(symbol)) return true;
+    return this.declarationSuppressesDeprecation('owner' in symbol ? symbol.owner : symbol.outer);
+  }
+
+  protected withDeprecationSuppression<T>(enabled: boolean, run: () => T): T {
+    const saved = this.deprecationSuppressed;
+    this.deprecationSuppressed = enabled;
+    try {
+      return run();
+    } finally {
+      this.deprecationSuppressed = saved;
+    }
+  }
+
+  protected enclosingInlineDeclaration(context: FunctionContext | undefined): FunctionContext['inlineDeclaration'] {
     for (let current = context; current; current = current.parent) {
       if (current.inlineDeclaration) return current.inlineDeclaration;
     }
@@ -221,7 +262,7 @@ export abstract class CompilerCore {
   ): void {
     if (this.file.isLibrary) return;
     const caller = this.enclosingInlineDeclaration(context);
-    if (!caller || !isPublishedDeclaration(caller)) return;
+    if (!caller || caller.visibility === 'private' || !isPublishedDeclaration(caller.symbol)) return;
     if (!isPublishedDeclaration(symbol) || (caller.visibility === 'public' && symbol.visibility === 'protected'))
       this.error(row, `公開されたインライン関数から ${symbol.name} にはアクセスできません。`);
   }
@@ -909,6 +950,12 @@ function isPublishedDeclaration(symbol: ClassSymbol | FunctionSymbol | PropertyS
   if (symbol.visibility === 'private' || (symbol.visibility === 'internal' && !symbol.isPublishedApi)) return false;
   const owner = 'owner' in symbol ? symbol.owner : symbol.outer;
   return !owner || isPublishedDeclaration(owner);
+}
+
+function hasDeprecationErrorName(value: Expression): boolean {
+  if (value.kind === 'parenthesized') return hasDeprecationErrorName(value.expression);
+  if (value.kind === 'collectionLiteral') return value.elements.some(hasDeprecationErrorName);
+  return value.kind === 'string' && value.parts.length === 1 && value.parts[0] === 'DEPRECATION_ERROR';
 }
 
 /** Whether `member` overrides `other`, directly or through members in between. */

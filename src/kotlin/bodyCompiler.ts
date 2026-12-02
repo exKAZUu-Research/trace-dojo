@@ -222,7 +222,9 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     this.startFlow();
     this.uninitializedProperties = undefined;
     try {
-      return this.withOptIns([...this.classOptIns(entry.cls?.symbol), ...entry.symbol.optIns], compile);
+      return this.withDeprecationSuppression(this.declarationSuppressesDeprecation(entry.symbol), () =>
+        this.withOptIns([...this.classOptIns(entry.cls?.symbol), ...entry.symbol.optIns], compile)
+      );
     } catch (error) {
       entry.state = 'pending';
       throw error;
@@ -249,7 +251,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       );
       Object.defineProperty(context, 'returnTarget', { value: context });
       context.label = symbol.name;
-      if (symbol.isInline) context.inlineDeclaration = symbol;
+      if (symbol.isInline) context.inlineDeclaration = { symbol, visibility: symbol.visibility };
       if (symbol.isTailrec && decl.body)
         context.tailrec = { symbol, calls: tailCallsOf(decl.body, isNonNullClass(symbol.returnType, this.core.unit)) };
       context.info.isAtomic = symbol.isAtomic;
@@ -636,9 +638,16 @@ export abstract class BodyCompiler extends DeclarationCompiler {
 
   private validatePropertyStorage(entry: PropertyEntry): void {
     const { decl, symbol } = entry;
-    if (entry.cls?.symbol.isValue && !entry.file.isLibrary && this.hasBackingField(decl, symbol))
+    const hasBackingField = this.hasBackingField(decl, symbol);
+    if (
+      !entry.file.isLibrary &&
+      (hasBackingField || decl.delegate) &&
+      (this.isInlineAccessor(decl, 'get') || this.isInlineAccessor(decl, 'set'))
+    )
+      this.error(decl.row, 'バッキングフィールドを持つプロパティには inline を付けられません。');
+    if (entry.cls?.symbol.isValue && !entry.file.isLibrary && hasBackingField)
       this.error(decl.row, 'value class には、値を保持するプロパティを追加できません。');
-    if (!this.hasBackingField(decl, symbol)) {
+    if (!hasBackingField) {
       if (decl.initializer && !decl.modifiers.keywords.has('external'))
         this.error(decl.row, `バッキングフィールドを持たないプロパティ ${decl.name} には初期値を書けません。`);
       return;
@@ -692,6 +701,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       isProbe
     );
     Object.defineProperty(context, 'returnTarget', { value: context });
+    if (this.isInlineAccessor(entry.decl, kind)) {
+      const { symbol } = entry;
+      const visibility = kind === 'set' ? (symbol.setterVisibility ?? symbol.visibility) : symbol.visibility;
+      context.inlineDeclaration = { symbol, visibility };
+    }
     context.info.showsThis = entry.cls !== undefined && !entry.cls.symbol.isObject && !entry.file.isLibrary;
     const scope = new Scope(this.withOuterReceivers(entry.scope, entry.cls?.symbol, context), context);
     this.addReceivers(scope, context, entry.cls, entry.symbol.extensionReceiver);
@@ -864,7 +878,9 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   // Classes' initializers.
 
   private compileClassInitializer(entry: ClassEntry): void {
-    this.withOptIns(this.classOptIns(entry.symbol), () => this.compileClassInitializerOpted(entry));
+    this.withDeprecationSuppression(this.declarationSuppressesDeprecation(entry.symbol), () =>
+      this.withOptIns(this.classOptIns(entry.symbol), () => this.compileClassInitializerOpted(entry))
+    );
   }
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
@@ -1237,7 +1253,10 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     }
     if (!member.initializer || property.slot === undefined) return undefined;
     const compiled =
-      propertyEntry.initializer ?? this.compileExpression(scope, context, member.initializer, property.type);
+      propertyEntry.initializer ??
+      this.withDeprecationSuppression(this.declarationSuppressesDeprecation(property), () =>
+        this.compileExpression(scope, context, member.initializer as Expression, property.type)
+      );
     const type = property.type as KType;
     const evaluate = convertRepr(
       this.expectType(compiled, type, member.initializer.row),

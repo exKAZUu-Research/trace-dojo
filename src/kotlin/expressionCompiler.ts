@@ -759,6 +759,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   protected readProperty(scope: Scope, member: MemberRef<PropertySymbol>, receiver: Compiled, row: number): Compiled {
     const { symbol, substitution } = member;
     this.checkAccessible(scope, symbol, row, receiver.type);
+    this.checkDeprecated(symbol, row, 'get');
     const declaredType = this.ensurePropertyType(symbol, row);
     const type = approximatedReadType(substitute(declaredType, substitution));
     const receiverEval = convertRepr(receiver.eval, receiver.repr, receiverRepr(symbol));
@@ -786,6 +787,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
 
   protected readTopLevelProperty(context: FunctionContext, symbol: PropertySymbol, row: number): Compiled {
     this.checkDeprecated(symbol, row);
+    this.checkDeprecated(symbol, row, 'get');
     this.checkInlineVisibility(context, symbol, row);
     this.requireMemberOptIn(symbol, row);
     this.checkGlobalInitialized(context, symbol, row);
@@ -1077,6 +1079,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     const { property, receiver } = this.resolveSuperProperty(scope, context, name, row, qualifier);
     const { symbol } = property;
+    this.checkDeprecated(symbol, row, 'get');
     return {
       type: resolved(substitute(this.ensurePropertyType(symbol, row), property.substitution)),
       repr: propertyRepr(symbol),
