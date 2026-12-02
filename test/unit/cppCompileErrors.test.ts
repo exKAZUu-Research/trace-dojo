@@ -336,6 +336,16 @@ int main() { return f<int>(); }`;
   });
 });
 
+test('rejects a using-declaration that exposes a private member of a base', () => {
+  const program = `struct B { private: int hidden = 9; };
+struct D : B { public: using B::hidden; };
+int main() { D d; return d.hidden; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: 'hidden は B の private のメンバなので、ここでは使えません。' }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
