@@ -120,6 +120,9 @@ const VEC_GROWING: Record<string, (args: Value[]) => number | bigint> = {
   resize_with: resizeAdditional,
 };
 
+/** The argument these natives take by value to store, which a panic before storing it must drop. */
+const VEC_GROWING_ELEMENT: Record<string, number> = { push: 1, insert: 2, push_back: 1, push_front: 1, resize: 2 };
+
 function resizeAdditional([self, newLen]: Value[]): bigint {
   const additional = (newLen as bigint) - BigInt(vec(self).length);
   return additional > 0n ? additional : 0n;
@@ -191,7 +194,10 @@ export function withCapacity(
         const length = items.length;
         const count = BigInt(additional(args));
         const size = sizeOf(elemType(ctx), ctx);
+        const element = VEC_GROWING_ELEMENT[name];
+        if (element !== undefined) ctx.discardedArgs = [element];
         checkVecCapacity(ctx, length, count, size);
+        ctx.discardedArgs = undefined;
         reserveVec(items, length, Number(count), size);
         return native(args, ctx);
       };
