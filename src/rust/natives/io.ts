@@ -566,6 +566,7 @@ define({
     }),
   'std::fs::copy': ([from, to], ctx) => {
     const { files } = ctx.runtime.io;
+    const { span } = ctx;
     if (pathKind(ctx, from) === 'directory') {
       return err(
         ctx,
@@ -577,11 +578,11 @@ define({
       );
     }
     return attempt(ctx, () => {
-      const readSource = files.openForReading(fileSystemPath(from));
+      const readSource = files.openForReadingBytes(fileSystemPath(from));
       const destination = files.open(fileSystemPath(to), { create: 'always', truncate: true, append: false });
-      const text = readSource();
-      destination.write(text);
-      return BigInt(utf8Length(text));
+      const bytes = readSource(0, Number.POSITIVE_INFINITY);
+      destination.writeRawBytes(bytes, () => rejectNonUtf8Write(span));
+      return BigInt(bytes.length);
     });
   },
   'std::fs::exists': ([path], ctx) => attempt(ctx, () => pathKind(ctx, path, 'propagate') !== undefined),

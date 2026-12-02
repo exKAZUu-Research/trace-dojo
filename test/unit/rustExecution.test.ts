@@ -13726,6 +13726,23 @@ test('byte-oriented Rust overwrites can split an existing UTF-8 scalar', () => {
   });
 });
 
+test('Rust file copy preserves bytes before they form Unicode text', () => {
+  const program = rustMain(
+    `let mut source = fs::File::create("source.txt").unwrap();
+     source.write_all(&[0xc3]).unwrap();
+     println!("{}", fs::copy("source.txt", "copy.txt").unwrap());
+     source.write_all(&[0xa9]).unwrap();
+     let mut copy = fs::OpenOptions::new().append(true).open("copy.txt").unwrap();
+     copy.write_all(&[0xa9]).unwrap();`,
+    'use std::{fs, io::Write};'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+    finalFiles: { 'source.txt': 'é', 'copy.txt': 'é' },
+  });
+});
+
 test('an unfinished Rust file write receives a diagnostic when collecting the result', () => {
   const program = rustMain(
     'let mut file = std::fs::File::create("out.txt").unwrap(); file.write_all(&[0xc3]).unwrap();',
