@@ -1020,17 +1020,27 @@ function runFrame(frame: Frame, compiled: CompiledFn, args: Value[], onEnd?: Fra
  * first, a pattern parameter's leftover after the variables it binds.
  */
 function dropFrameLocals(dropper: Dropper, frame: Frame, compiled: CompiledFn): void {
-  const bodySlots = compiled.bodySlots ?? [];
   const paramSlots = compiled.paramSlots ?? [];
-  const params = new Set(paramSlots.flat());
-  const others = compiled.info.locals
-    .map((local) => local.slot)
-    .filter((slot) => !bodySlots.includes(slot) && !params.has(slot));
+  const localSlots = frameLocalOrder(compiled);
   dropInTurn(frame, [
-    () => dropper.dropSlots(frame, [...others.toSorted((a, b) => a - b), ...bodySlots]),
+    () => dropper.dropSlots(frame, localSlots),
     ...paramSlots
       .map((slots, index) => [() => dropper.dropSlots(frame, slots), () => frame.paramLeftovers.get(index)?.()])
       .toReversed()
       .flat(),
   ]);
+}
+
+/** The order a function's non-parameter slots go in when it returns, which depends only on the compiled function. */
+const LOCAL_ORDERS = new WeakMap<CompiledFn, readonly number[]>();
+
+function frameLocalOrder(compiled: CompiledFn): readonly number[] {
+  const cached = LOCAL_ORDERS.get(compiled);
+  if (cached) return cached;
+  const bodySlots = compiled.bodySlots ?? [];
+  const excluded = new Set([...bodySlots, ...(compiled.paramSlots ?? []).flat()]);
+  const others = compiled.info.locals.map((local) => local.slot).filter((slot) => !excluded.has(slot));
+  const order = [...others.toSorted((a, b) => a - b), ...bodySlots];
+  LOCAL_ORDERS.set(compiled, order);
+  return order;
 }
