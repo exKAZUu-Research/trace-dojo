@@ -433,8 +433,7 @@ export class HashValue extends MapValue {
     return this.size === 0 ? undefined : this.lookup(frame, key);
   }
 
-  lookup(frame: Frame, key: Value): HashNode | undefined {
-    const hash = this.hash(key, frame, this);
+  lookup(frame: Frame, key: Value, hash = this.hash(key, frame, this)): HashNode | undefined {
     const count = this.buckets.length;
     if (count === 0) return;
     const index = constrain(hash, count);
@@ -457,18 +456,24 @@ export class HashValue extends MapValue {
   }
 
   /**
-   * Inserts an entry as `__emplace_unique_key_args` does, or as `__node_insert_multi` does after the entries with its
-   * key (before `hint` when it has the key), giving its position and whether it was inserted.
+   * Inserts an entry as `__emplace_unique_key_args` does when `missedHash` gives the hash of a unique key that a lookup
+   * just failed to find, and otherwise as libc++ inserts a node it constructed: `__node_insert_unique`, or
+   * `__node_insert_multi` after the entries with its key (before `hint` when it has the key). Gives the entry's position
+   * and whether it was inserted.
    */
-  insert(frame: Frame, entry: Value, hint?: HashNode): [HashNode, boolean] {
+  insert(frame: Frame, entry: Value, hint?: HashNode, missedHash?: bigint): [HashNode, boolean] {
     const key = this.keyOf(entry);
-    if (!this.isMulti) {
-      const existing = this.lookup(frame, key);
+    let hash = missedHash;
+    let isHintEqual = false;
+    if (hash === undefined) {
+      // Constructing the node hashes it, and inserting it hashes it again unless an equal hint gives the hash.
+      this.hash(key, frame, this);
+      isHintEqual = this.isMulti && hint !== undefined && this.equal(this.keyOf(hint.value), key, frame, this);
+      hash = isHintEqual ? (hint as HashNode).hash : this.hash(key, frame, this);
+      const existing = this.isMulti ? undefined : this.lookup(frame, key, hash);
       if (existing) return [existing, false];
     }
-    const isHintEqual = this.isMulti && hint !== undefined && this.equal(this.keyOf(hint.value), key, frame, this);
     frame.runtime.reserve(3);
-    const hash = isHintEqual ? (hint as HashNode).hash : this.hash(key, frame, this);
     const count = this.grow(frame);
     const index = constrain(hash, count);
     const node: HashNode = { next: undefined, hash, value: entry, owner: this };
@@ -792,10 +797,13 @@ export function unorderedClass(
     keyOf,
     lookup: (frame, self, key) => {
       if (isMulti) return;
-      const node = self.lookup(frame, key);
-      return node && { at: node, found: true };
+      const hash = self.hash(key, frame, self);
+      const node = self.lookup(frame, key, hash);
+      // A missing key's position is an unlinked node that only carries the hash for the insertion to reuse.
+      return node ? { at: node, found: true } : { at: { next: undefined, hash, value: key }, found: false };
     },
-    insert: (frame, self, entry, hint) => self.insert(frame, entry, hint && hashPosition(self, hint).node),
+    insert: (frame, self, entry, hint, missed) =>
+      self.insert(frame, entry, hint && hashPosition(self, hint).node, missed?.hash),
     checkHint: hashPosition,
     ops,
   };
@@ -863,7 +871,8 @@ export function unorderedClass(
         run: compiler_.subscriptObject(left, keyRun, (frame, receiver, key) => {
           const self = receiver as HashValue;
           const keyValue = (key as Ptr).read();
-          let node = self.lookup(frame, keyValue);
+          const hash = self.hash(keyValue, frame, self);
+          let node = self.lookup(frame, keyValue, hash);
           if (!node) {
             [node] = self.insert(
               frame,
@@ -872,7 +881,9 @@ export function unorderedClass(
                 (entryType as Extract<Type, { kind: 'class' }>).cls,
                 [(f, target) => keyOps.copy(f, keyValue, target), (f, target) => mappedOps.make(f, target)],
                 (index) => (index === 0 ? keyOps.destroy : mappedOps.destroy)
-              )
+              ),
+              undefined,
+              hash
             );
           }
           return new Ptr(node.value as CObject, 1);

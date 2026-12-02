@@ -22,7 +22,25 @@ struct CaseInsensitiveEqual {
     return true;
   }
 };
+struct CountingHash {
+  std::size_t operator()(int x) const {
+    std::cout << "h" << x << " ";
+    return x;
+  }
+};
 int main() {
+  std::unordered_set<int, CountingHash> counted;
+  counted.insert(1);
+  counted.insert(1);
+  counted.emplace(2);
+  std::unordered_map<int, int, CountingHash> countedMap;
+  countedMap[3] = 1;
+  countedMap.try_emplace(4, 1);
+  countedMap.insert({5, 1});
+  std::unordered_multiset<int, CountingHash> countedMulti;
+  countedMulti.insert(6);
+  countedMulti.insert(countedMulti.begin(), 6);
+  std::cout << "\n";
   std::unordered_map<std::pair<int, int>, int, PairHash> grid;
   grid[{1, 2}] = 5;
   grid[{2, 1}] = 7;
