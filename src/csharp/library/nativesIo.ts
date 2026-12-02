@@ -1,4 +1,3 @@
-// code-gauge-allow-file fileNcss -- The nativesIo module keeps the console, file, reader, and writer natives that share writer and reader states together.
 import { FileSystemError, type OutputChannel, resolvePath, type TextReader } from '../../interpreter/programIo';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { exceptionText } from '../objects';
