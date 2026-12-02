@@ -13259,6 +13259,16 @@ test('null pointer constructors reject pointees that require metadata', () => {
   }
 });
 
+test('constant evaluation can check whether a modeled raw pointer is null', () => {
+  const program = rustMain(
+    'println!("{EMPTY} {MUT_EMPTY} {LOCAL}");',
+    `const EMPTY: bool = std::ptr::null::<i32>().is_null();
+     const MUT_EMPTY: bool = std::ptr::null_mut::<i32>().is_null();
+     const LOCAL: bool = { let value = 1; (&raw const value).is_null() };`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true true false\n' });
+});
+
 test('extending a vector stores yielded borrows and releases iterator callback borrows', () => {
   const program = rustMain(
     `    let label = String::from("label"); let mut out = Vec::new();

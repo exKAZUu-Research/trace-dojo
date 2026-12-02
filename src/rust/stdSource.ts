@@ -911,7 +911,7 @@ pub mod ptr {
         pub unsafe fn add(self, count: usize) -> ConstPtr<T>;
         pub unsafe fn sub(self, count: usize) -> ConstPtr<T>;
         pub unsafe fn offset(self, count: isize) -> ConstPtr<T>;
-        pub fn is_null(self) -> bool;
+        pub const fn is_null(self) -> bool;
         pub unsafe fn read(self) -> T;
         pub unsafe fn as_ref(self) -> Option<&T>;
     }
@@ -919,7 +919,7 @@ pub mod ptr {
         pub unsafe fn add(self, count: usize) -> MutPtr<T>;
         pub unsafe fn sub(self, count: usize) -> MutPtr<T>;
         pub unsafe fn offset(self, count: isize) -> MutPtr<T>;
-        pub fn is_null(self) -> bool;
+        pub const fn is_null(self) -> bool;
         pub unsafe fn read(self) -> T;
         pub unsafe fn write(self, value: T);
         pub unsafe fn as_ref(self) -> Option<&T>;
