@@ -474,7 +474,7 @@ define({
     // Its drop passes on what it holds.
     ctx.interp.dropper.activate();
     const { runtime, span } = ctx;
-    const stream = outputStream(ctx.typeArgs[0]);
+    const stream = outputStream(writtenType(ctx.typeArgs[0]));
     if (!stream && writeTarget(ctx.typeArgs[0]) !== 'file') {
       unsupportedAtRun(ctx, `BufWriter<${typeToString(writtenType(ctx.typeArgs[0]))}> を作ること`);
     }
@@ -687,7 +687,7 @@ export function writeTarget(type: Parameters<typeof normalize>[0]): 'file' | 'bu
   if (t.def.builtin === 'File') return 'file';
   if (t.def.builtin === 'Vec' && isU8(t.args[0])) return 'bytes';
   if (t.def.builtin !== 'BufWriter' || t.args.length === 0) return undefined;
-  return writeTarget(t.args[0]) === 'file' || outputStream(t.args[0]) ? 'buffered' : undefined;
+  return writeTarget(t.args[0]) === 'file' || outputStream(writtenType(t.args[0])) ? 'buffered' : undefined;
 }
 
 /** The error an `io::Error` wraps, whose `Display` and `Debug` it shows when it is printed, not when it is made. */
