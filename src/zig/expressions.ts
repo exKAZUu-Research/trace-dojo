@@ -895,7 +895,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       load && type.isConst && isConstantData(fact?.value)
         ? { ...this.derived(pointer, type.child, (value) => (value as Pointer).load()), span, place }
         : runtime(type.child, (frame) => evaluate(frame).load(), span, place);
-    return this.validateComptimeLoad(this.comptimeVarRead(result, place), load);
+    return this.validateComptimeLoad(load ? this.comptimeVarRead(result, place) : result, load);
   }
 
   private validateComptimeLoad(expression: TExpr, load = true): TExpr {

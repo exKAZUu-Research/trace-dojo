@@ -68,6 +68,7 @@ import {
   Cell,
   compileTimeReadable,
   ErrorValue,
+  isAllocated,
   NULL,
   optionalPayload,
   optionalSome,
@@ -3181,6 +3182,8 @@ export abstract class StatementCompiler extends CallCompiler {
     const copy = (reference: Pointer | Slice, type: PointerType): Value =>
       this.snapshotTraceReference(reference, type, span, snapshots, depth - 1);
     if (value instanceof Pointer) {
+      // An address outside the allocation (as a buffer's end) has no pointee to copy.
+      if (!isAllocated(value.target, value.index)) return value;
       const cell = new Cell(undefined);
       const snapshot = new Pointer(cell, 0);
       snapshots.set(value, snapshot);

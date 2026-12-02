@@ -156,7 +156,11 @@ export function markConstantStorage(storage: Slots, type?: Type): void {
  * is accessed. Zero-sized storage has no slots to be outside of.
  */
 export function requireAllocated(target: Slots, index: number): void {
-  if (index < 0 || (index >= target.slots.length && !zeroArrayValues.has(target.slots))) throw new MemoryFault();
+  if (!isAllocated(target, index)) throw new MemoryFault();
+}
+
+export function isAllocated(target: Slots, index: number): boolean {
+  return index >= 0 && (index < target.slots.length || zeroArrayValues.has(target.slots));
 }
 
 export function isConstantStorage(storage: Slots): boolean {
