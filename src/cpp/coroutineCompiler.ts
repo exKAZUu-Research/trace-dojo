@@ -120,8 +120,11 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       const parameterCopies = this.parameterCopies(fn, row);
       const { setup, promiseLocation } = this.promiseSetup(fn, row);
       const statements = this.inScopeWith(this.resumableMode, () => this.resumableStatements(body.children));
+      // The frames whose initial suspend point has called `await_resume`.
+      const initialResumed = new WeakSet<Frame>();
       const run = coroutineRun({
-        initial: this.suspendPoint(`${HIDDEN_PREFIX}promise.initial_suspend()`, row, false),
+        initial: this.suspendPoint(`${HIDDEN_PREFIX}promise.initial_suspend()`, row, false, initialResumed),
+        initialResumed,
         statements,
         fallsOff: this.hasPromiseMember('return_void')
           ? this.compileStatement(this.hiddenStatement(`${HIDDEN_PREFIX}promise.return_void();`, {}))
@@ -887,13 +890,19 @@ export abstract class CoroutineCompiler extends StatementCompiler {
   }
 
   /** The initial or the final suspend point, which awaits what a member function of the promise returns. */
-  private suspendPoint(text: string, row: number, isFinal: boolean): Resumable {
+  private suspendPoint(text: string, row: number, isFinal: boolean, resumed?: WeakSet<Frame>): Resumable {
     const start = this.hiddenSlots.length;
     const pieces: Resumable[] = [];
     const awaitableName = this.hiddenName('awaitable');
     pieces.push(this.retainingPiece(`auto&& ${awaitableName} = ${text};`, {}));
     const awaiterName = this.awaiterOf(pieces, awaitableName, row);
     pieces.push(this.suspension(awaiterName, row, isFinal));
+    if (resumed)
+      pieces.push(
+        synchronous((frame) => {
+          resumed.add(frame);
+        })
+      );
     pieces.push(this.hiddenPiece(`${awaiterName}.await_resume();`, {}));
     return this.fullStatement(pieces, start);
   }
@@ -1000,27 +1009,33 @@ export abstract class CoroutineCompiler extends StatementCompiler {
  * The run of a coroutine's body after the setup: the initial suspend point, the body in a handler that gives every
  * exception to the promise (C++20 [dcl.fct.def.coroutine]p5), the final suspend point, and then the end of the frame.
  */
+/**
+ * The run of a coroutine's body (C++20 [dcl.fct.def.coroutine]p5): an exception from the initial suspend point's
+ * `await_resume` or from the statements goes to `unhandled_exception`, and one before that `await_resume` to the caller.
+ */
 function coroutineRun(parts: {
   initial: Resumable;
+  initialResumed: WeakSet<Frame>;
   statements: Resumable;
   fallsOff: Exec | undefined;
   unhandled: Exec;
   final: Resumable;
 }): (teardown: (frame: Frame) => void) => Resumable {
-  const { initial, statements, fallsOff, unhandled, final } = parts;
+  const { initial, initialResumed, statements, fallsOff, unhandled, final } = parts;
   return (teardown) =>
     function* (frame): Resumption {
-      yield* initial(frame);
       const { tryBlocks } = frame.runtime;
-      tryBlocks.push(() => true);
+      tryBlocks.push(() => initialResumed.has(frame));
       let isActive = true;
       try {
+        yield* initial(frame);
         const completion = yield* statements(frame);
         if (completion !== RETURN) fallsOff?.(frame);
       } catch (error) {
         if (!(error instanceof CppException)) throw error;
         tryBlocks.pop();
         isActive = false;
+        if (!initialResumed.has(frame)) throw error;
         runHandler(frame, unhandled, error);
       } finally {
         if (isActive) tryBlocks.pop();
