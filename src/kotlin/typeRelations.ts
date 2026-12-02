@@ -163,6 +163,7 @@ export function functionInterfaceOf(type: FunctionType): ClassType | undefined {
 
 function constrainSubtype(sub: KType, sup: KType): boolean {
   if (sup.kind === 'variable') {
+    if (sup.definitelyNonNull && isNullable(sub)) return false;
     if (sub.kind === 'variable') {
       if (sub.variable === sup.variable) return true;
       addBound(sub.variable, 'upper', sup);
@@ -418,7 +419,7 @@ export function soleLowerBound(type: KType): KType | undefined {
   if (type.kind !== 'variable' || type.variable.fixed) return undefined;
   const [first, ...rest] = type.variable.lower.map(resolved);
   if (!first || first.kind !== 'class' || rest.some((other) => !isSameType(other, first))) return undefined;
-  return first;
+  return type.definitelyNonNull ? nonNull(first) : first;
 }
 
 /** Whether every bound of a fixed variable holds. */
@@ -438,7 +439,7 @@ export function determinedType(type: KType | undefined): KType | undefined {
   if (type?.kind !== 'variable') return type;
   const [upper, ...others] = type.variable.upper;
   if (!upper || hasOpenVariables(upper) || others.some((other) => !isSameType(other, upper))) return undefined;
-  return upper;
+  return type.definitelyNonNull ? nonNull(upper) : upper;
 }
 
 export function acceptsInferredUnit(unit: KType, type: KType | undefined): boolean {

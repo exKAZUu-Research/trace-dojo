@@ -1590,7 +1590,11 @@ fun <K, V> MutableMap<K, V>.remove(key: K, value: V): Boolean {
     return true
 }
 
-inline fun <K, V> MutableMap<K, V>.merge(key: K, value: V, remappingFunction: (V, V) -> V?): V? {
+inline fun <K, V> MutableMap<K, V>.merge(
+    key: K,
+    value: V & Any,
+    remappingFunction: (V & Any, V & Any) -> V?
+): V? {
     val old = get(key)
     val new = if (old == null) value else remappingFunction(old, value)
     if (new == null) remove(key) else put(key, new)

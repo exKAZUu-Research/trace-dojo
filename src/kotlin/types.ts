@@ -41,6 +41,7 @@ export interface VariableType {
   kind: 'variable';
   variable: InferenceVariable;
   nullable: boolean;
+  definitelyNonNull?: boolean;
 }
 
 export interface InferenceVariable {
@@ -62,7 +63,7 @@ export function classType(cls: ClassSymbol, args: KType[] = [], nullable = false
 }
 
 export function withNullability<T extends KType>(type: T, nullable: boolean): T {
-  if (type.kind === 'param' && nullable && type.definitelyNonNull)
+  if ((type.kind === 'param' || type.kind === 'variable') && nullable && type.definitelyNonNull)
     return { ...type, nullable, definitelyNonNull: undefined };
   if (type.nullable === nullable) return type;
   return { ...type, nullable };
@@ -113,7 +114,10 @@ export function substitute(type: KType, substitution: Substitution): KType {
     case 'param': {
       const replacement = substitution.get(type.param);
       if (!replacement) return type;
-      if (type.definitelyNonNull) return nonNull(replacement);
+      if (type.definitelyNonNull)
+        return replacement.kind === 'variable' && !replacement.variable.fixed
+          ? { ...replacement, nullable: false, definitelyNonNull: true }
+          : nonNull(replacement);
       return type.nullable ? nullable(replacement) : replacement;
     }
     case 'class': {
@@ -149,6 +153,7 @@ export function resolved(type: KType): KType {
       const { fixed } = type.variable;
       if (!fixed) return type;
       const inner = resolved(fixed);
+      if (type.definitelyNonNull) return nonNull(inner);
       return type.nullable ? nullable(inner) : inner;
     }
     case 'class': {

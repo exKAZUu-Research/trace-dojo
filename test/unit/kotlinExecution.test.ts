@@ -6346,6 +6346,18 @@ test.each([
   });
 });
 
+test('requires a nonnull merge operand for a nullable map value', () => {
+  const source = `fun main() {
+    val values = mutableMapOf<String, Int?>("key" to 5)
+    println(values.merge("key", 1) { old, new -> old + new })
+    values.merge("key", 1) { _, _ -> null }
+    println(values.containsKey("key"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\nfalse\n' });
+  const nullableOperand = source.replace('merge("key", 1)', 'merge("key", null)');
+  expect(executeProgram('kotlin', nullableOperand)).toMatchObject({ kind: 'compileError' });
+});
+
 test("runs Java's default map methods with its null rules, and a map's default for getValue", () => {
   const source = `fun main() {
     val counts = mutableMapOf<String, Int>()
