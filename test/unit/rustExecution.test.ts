@@ -11322,18 +11322,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   });
 });
 
-test('generic write macros resolve the actual writer of an opaque argument', () => {
+test('write macros resolve opaque writers directly and through generic helpers', () => {
   const program = rustMain(
-    'write_line(output()); write_line(file());',
+    `write_line(output());
+     write_line(file("helper.txt"));
+     let mut out = output();
+     writeln!(out, "direct").unwrap();
+     let mut file = file("direct.txt");
+     writeln!(&mut file, "direct").unwrap();`,
     `use std::io::{self, Write};
      fn output() -> impl Write { io::stdout() }
-     fn file() -> impl Write { std::fs::File::create("report.txt").unwrap() }
+     fn file(name: &str) -> impl Write { std::fs::File::create(name).unwrap() }
      fn write_line<W: Write>(mut out: W) { writeln!(out, "hello").unwrap(); }`
   );
   expect(executeProgram('rust', program)).toMatchObject({
     kind: 'executed',
-    stdout: 'hello\n',
-    finalFiles: { 'report.txt': 'hello\n' },
+    stdout: 'hello\ndirect\n',
+    finalFiles: { 'helper.txt': 'hello\n', 'direct.txt': 'direct\n' },
+  });
+  const missingImport = rustMain(
+    'let mut out = output(); writeln!(out, "direct").unwrap();',
+    'fn output() -> impl std::io::Write { std::io::stdout() }'
+  );
+  expect(executeProgram('rust', missingImport)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('use std::io::Write') })],
   });
 });
 

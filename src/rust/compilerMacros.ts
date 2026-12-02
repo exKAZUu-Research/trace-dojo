@@ -131,7 +131,7 @@ function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
   if (stream) return writeStream(c, macro, target, format, stream, newline);
   const file = writeTarget(inner);
   if (file) return writeFile(c.program, target, format, newline, file, macro.target.span);
-  if (written.kind === 'dyn' || written.kind === 'param') {
+  if (written.kind === 'dyn' || written.kind === 'param' || written.kind === 'opaque') {
     const place = c.place(macro.target.kind === 'ref' ? macro.target.operand : macro.target);
     return writeAbstract(c, place, written, { format, newline, span: macro.target.span });
   }
@@ -198,7 +198,6 @@ function fileSink(
     : (chunk: string) => writeToStream(program, writer, chunk, span);
 }
 
-/** `write!` to a `dyn Write` or a `W: Write`, which writes as the writer it holds when it runs does. */
 function writeAbstract({ program, support }: Compiler, place: PlaceEval, writer: Type, text: WrittenText): Eval {
   const { format, newline, span } = text;
   const declared = writer.kind === 'dyn' ? undefined : runtimeType(writer);

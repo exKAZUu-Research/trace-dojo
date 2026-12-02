@@ -75,7 +75,7 @@ function writeMacro(c: Checker, macro: Extract<MacroCall, { kind: 'write' }>): T
   const written = writtenType(target);
   const writer = writerTrait(c, inner, written, macro.target.span);
   if (!isFormatter && !writer) rejectWriteTarget(macro.target.span, target, written);
-  // A writer known by a bound or a trait object reaches the trait's method through it, without a `use`.
+  // A type parameter or a trait object reaches the trait's method without a `use`.
   if (writer && written.kind !== 'param' && written.kind !== 'dyn') checkWriterTrait(c, macro.target, writer);
   const derefs = target.kind === 'ref' ? ([target.mutable ? 'mutRef' : 'ref'] as const) : [];
   requireMutablePlace(c, macro.target, 'write! で書き込む', derefs);
@@ -99,7 +99,7 @@ function rejectWriteTarget(span: Span, target: Type, written: Type): never {
   // A writer known only by a trait other than `io::Write` or `fmt::Write`, or a `BufWriter` over a writer other than a
   // file or a standard stream, is beyond what `write!` reaches here.
   const bufWriter = written.kind === 'adt' && written.def.builtin === 'BufWriter';
-  if (written.kind === 'dyn' || written.kind === 'param' || bufWriter) {
+  if (written.kind === 'dyn' || written.kind === 'param' || written.kind === 'opaque' || bufWriter) {
     compileError(span, `${typeToString(resolve(target))} への write! は、この採点環境では使えません。`);
   }
   return compileError(
@@ -108,12 +108,8 @@ function rejectWriteTarget(span: Span, target: Type, written: Type): never {
   );
 }
 
-/**
- * The `Write` trait a `dyn Write` or a type parameter bounded by one writes by (`io` or `fmt`), whose writer `write!`
- * finds when it runs.
- */
 function abstractWriter(c: Checker, written: Type, span: Span): 'io' | 'fmt' | undefined {
-  if (written.kind !== 'dyn' && written.kind !== 'param') return undefined;
+  if (written.kind !== 'dyn' && written.kind !== 'param' && written.kind !== 'opaque') return undefined;
   return (['io', 'fmt'] as const).find((module) => {
     const write = resolveTypePath([module, 'Write'], c.program.std, span);
     if (write.kind !== 'trait') return false;
