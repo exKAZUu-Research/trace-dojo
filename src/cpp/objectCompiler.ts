@@ -525,8 +525,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const type = classType(cls);
     const movesSource = isMovable(expr);
     const candidates = this.writtenCopyConstructors(cls);
-    const isDefaulted = movesSource ? cls.hasDefaultedMoveConstructor : cls.hasDefaultedCopyConstructor;
-    if (candidates.length > 0 && !isDefaulted) {
+    if (candidates.length > 0 && !this.selectsDefaultedCopy(cls, expr)) {
       const viable = isCopyInitialization ? candidates.filter((candidate) => !candidate.isExplicit) : candidates;
       const selected = this.resolve(`コピーコンストラクタ ${cls.name}`, viable, [expr], undefined, expr.row);
       return this.constructWith(cls, selected, [expr], expr.row);
@@ -592,6 +591,14 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       return bestOf(this.matchingOverloads(written, [moved]), (a, b) => this.compareCandidates(a, b)) ? moved : expr;
     }
     return implicitConversion(this, moved, unqualified(destination)) ? moved : expr;
+  }
+
+  /** Whether copying or moving from a source selects a constructor the class declares `= default`. */
+  protected selectsDefaultedCopy(cls: ClassInfo, source: Expr): boolean {
+    if (cls.defaultedCopyConstructors.length === 0) return false;
+    const candidates = [...this.writtenCopyConstructors(cls), ...cls.defaultedCopyConstructors];
+    const best = bestOf(this.matchingOverloads(candidates, [source]), (a, b) => this.compareCandidates(a, b));
+    return best?.fn.isDefaulted === true;
   }
 
   protected writtenCopyConstructors(cls: ClassInfo): FunctionInfo[] {

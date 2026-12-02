@@ -9,3 +9,6 @@ copy
 int
 4p1
 0
+nonconst copy
+nonconst copy
+mixed

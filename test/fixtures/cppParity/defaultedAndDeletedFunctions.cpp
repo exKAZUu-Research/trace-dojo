@@ -26,6 +26,12 @@ struct Tracked {
   Tracked(const Tracked& o) : id(o.id + 100) { std::cout << "copy\n"; }
   Tracked& operator=(const Tracked& o) { id = o.id + 1000; std::cout << "assign\n"; return *this; }
 };
+struct Mixed {
+  Mixed() {}
+  Mixed(const Mixed&) = default;
+  Mixed(Mixed&) { std::cout << "nonconst copy\n"; }
+};
+void takesMixed(Mixed) {}
 struct Holder { Tracked t{1}; int k = 2; };
 struct Point {
   int x = 4;
@@ -64,4 +70,10 @@ int main() {
   std::cout << q1.x << q1.label << (q1 == q2) << "\n";
   q2.x = 5;
   std::cout << (q1 == q2) << "\n";
+  Mixed m;
+  const Mixed cm;
+  Mixed m2 = m;
+  Mixed m3(cm);
+  takesMixed(m);
+  std::cout << "mixed\n";
 }

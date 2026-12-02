@@ -1251,6 +1251,7 @@ export class Compiler extends CoroutineCompiler {
       // A defaulted copy or move operation behaves as the implicit one, which the class keeps.
       if ((isConstructor && fn.params.length > 0) || rawName === 'operator=') {
         const [param] = fn.params;
+        if (isConstructor) cls.defaultedCopyConstructors.push(fn);
         if (param?.type.kind === 'reference' && param.type.isRvalue) {
           if (isConstructor) cls.hasDefaultedMoveConstructor = true;
           else cls.hasDefaultedMoveAssignment = true;
