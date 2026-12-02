@@ -1,6 +1,6 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
 import type { AnnotationSite } from './annotationSites';
-import type { Annotation, Expression, Modifiers, Statement, TypeProjectionRef, TypeRef } from './ast';
+import type { Annotation, Expression, Modifiers, NamedTypeRef, Statement, TypeProjectionRef, TypeRef } from './ast';
 import {
   compileError,
   type Core,
@@ -285,7 +285,6 @@ export abstract class CompilerCore {
 
   /** @param allowsBareClass Whether a generic class may be written without arguments, as `is List` may. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
-  // code-gauge-allow functionNcss -- the type is resolved and checked in the order the written name and arguments determine it.
   resolveType(scope: Scope, ref: TypeRef, allowsBareClass = false): KType {
     if (ref.kind === 'function') {
       return {
@@ -299,26 +298,8 @@ export abstract class CompilerCore {
     }
     const [first, ...rest] = ref.parts;
     if (rest.length === 0) {
-      const param = this.findTypeParameter(scope, first.name);
-      if (param) {
-        if (first.args.length > 0) this.error(ref.row, `型引数 ${first.name} には型引数を書けません。`);
-        return {
-          kind: 'param',
-          param,
-          nullable: ref.nullable,
-          definitelyNonNull: ref.definitelyNonNull,
-          allowsUnsafeVariance:
-            ref.annotations && this.builtinAnnotation(scope, ref.annotations, 'kotlin.UnsafeVariance')
-              ? true
-              : undefined,
-        };
-      }
-      if (ref.definitelyNonNull) this.error(ref.row, '& Any の前には、型引数を書いてください。');
-      if (first.name === 'Nothing' && !this.findClass(scope, 'Nothing')) {
-        return ref.nullable ? nullable(NOTHING) : NOTHING;
-      }
-      const alias = this.findTypeAlias(scope, first.name);
-      if (alias) return this.expandTypeAlias(scope, alias, first.args, ref.nullable, ref.row);
+      const simple = this.resolveSimpleType(scope, ref, first);
+      if (simple) return simple;
     }
     const local = this.findClass(scope, first.name);
     const names = ref.parts.map((part) => part.name);
@@ -331,35 +312,62 @@ export abstract class CompilerCore {
       if (alias) return this.expandTypeAlias(scope, alias, argumentPart.args, ref.nullable, ref.row);
     }
     const found = local ? undefined : this.findQualifiedClass(names);
-    const qualified = found && this.canName(found) ? found : undefined;
-    let cls = local ?? qualified;
+    const qualified = found && this.canName(found) ? this.qualifiedClassRoot(found) : undefined;
+    const cls = local ?? qualified?.cls;
     if (!cls) {
       const path = names.join('.');
       this.rejectUnavailableLibraryReference(path, ref.row);
       this.error(ref.row, `型 ${path} が見つかりません。`);
     }
-    // A fully qualified name such as `kotlin.reflect.KProperty<*>` carries its arguments on its last part.
-    const consumed = qualified ? ref.parts.length : 1;
-    const argumentsPart = qualified ? (ref.parts.at(-1) as typeof first) : first;
-    // A qualifier such as `Map` in `Map.Entry<K, V>` names a scope, whose own type arguments it may leave out.
+    const consumed = qualified ? ref.parts.length - qualified.depth : 1;
+    return this.resolveClassType(scope, ref, cls, consumed, allowsBareClass);
+  }
+
+  private resolveSimpleType(scope: Scope, ref: NamedTypeRef, first: NamedTypeRef['parts'][number]): KType | undefined {
+    const param = this.findTypeParameter(scope, first.name);
+    if (param) {
+      if (first.args.length > 0) this.error(ref.row, `型引数 ${first.name} には型引数を書けません。`);
+      return {
+        kind: 'param',
+        param,
+        nullable: ref.nullable,
+        definitelyNonNull: ref.definitelyNonNull,
+        allowsUnsafeVariance:
+          ref.annotations && this.builtinAnnotation(scope, ref.annotations, 'kotlin.UnsafeVariance') ? true : undefined,
+      };
+    }
+    if (ref.definitelyNonNull) this.error(ref.row, '& Any の前には、型引数を書いてください。');
+    if (first.name === 'Nothing' && !this.findClass(scope, 'Nothing')) {
+      return ref.nullable ? nullable(NOTHING) : NOTHING;
+    }
+    const alias = this.findTypeAlias(scope, first.name);
+    return alias && this.expandTypeAlias(scope, alias, first.args, ref.nullable, ref.row);
+  }
+
+  private resolveClassType(
+    scope: Scope,
+    ref: NamedTypeRef,
+    cls: ClassSymbol,
+    consumed: number,
+    allowsBareClass: boolean
+  ): KType {
+    const argumentsPart = ref.parts[consumed - 1];
+    // A qualifier such as `Map` in `Map.Entry<K, V>` can leave out its own type arguments.
     const isQualifier = consumed < ref.parts.length;
-    let args: TypeArgument[] =
-      isQualifier && argumentsPart.args.length === 0
-        ? []
-        : allowsBareClass && argumentsPart.args.length === 0 && !isQualifier
-          ? cls.typeParameters.map((): TypeArgument => ({ variance: 'star' }))
-          : this.resolveArguments(scope, cls, argumentsPart.args, ref.row);
+    let outer = cls.isInner ? cls.outer?.selfType : undefined;
+    let args = this.resolveClassPartArguments(scope, cls, argumentsPart, outer, ref.row, isQualifier, allowsBareClass);
     for (const [index, part] of ref.parts.slice(consumed).entries()) {
       const nestedAlias = cls.typeAliases.get(part.name);
       if (nestedAlias && index === ref.parts.length - consumed - 1)
         return this.expandTypeAlias(scope, nestedAlias, part.args, ref.nullable, ref.row);
       const nested: ClassSymbol | undefined = cls.nested.get(part.name);
       if (!nested) this.error(ref.row, `型 ${cls.name}.${part.name} が見つかりません。`);
+      if (nested.isInner && args.length !== cls.typeParameters.length)
+        this.error(ref.row, `内部クラス ${nested.name} の前に、型 ${cls.name} の型引数を書いてください。`);
+      outer = nested.isInner ? { kind: 'class', cls, args, outer, nullable: false } : undefined;
       cls = nested;
-      args =
-        allowsBareClass && part.args.length === 0
-          ? cls.typeParameters.map((): TypeArgument => ({ variance: 'star' }))
-          : this.resolveArguments(scope, cls, part.args, ref.row);
+      const qualifiesNested = index < ref.parts.length - consumed - 1;
+      args = this.resolveClassPartArguments(scope, cls, part, outer, ref.row, qualifiesNested, allowsBareClass);
     }
     this.checkNestedAccessible(scope, cls, ref.row);
     this.requireOptIn(cls.optInMarkers, cls.name, ref.row);
@@ -374,10 +382,43 @@ export abstract class CompilerCore {
         returnType: types.at(-1) as KType,
         nullable: ref.nullable,
       };
-    return { kind: 'class', cls, args, nullable: ref.nullable };
+    return { kind: 'class', cls, args, nullable: ref.nullable, outer };
   }
 
-  private resolveArguments(scope: Scope, cls: ClassSymbol, refs: TypeProjectionRef[], row: number): TypeArgument[] {
+  // code-gauge-allow functionParameterCount -- the qualifiers and the optional inference context determine omitted type arguments.
+  private resolveClassPartArguments(
+    scope: Scope,
+    cls: ClassSymbol,
+    part: NamedTypeRef['parts'][number],
+    outer: ClassType | undefined,
+    row: number,
+    isQualifier: boolean,
+    allowsBareClass: boolean
+  ): TypeArgument[] {
+    if (part.args.length === 0) {
+      if (isQualifier) return [];
+      if (allowsBareClass) return cls.typeParameters.map(() => ({ variance: 'star' }));
+    }
+    return this.resolveArguments(scope, cls, part.args, row, outer);
+  }
+
+  private qualifiedClassRoot(target: ClassSymbol): { cls: ClassSymbol; depth: number } {
+    let cls = target;
+    let depth = 0;
+    while (cls.outer) {
+      cls = cls.outer;
+      depth++;
+    }
+    return { cls, depth };
+  }
+
+  private resolveArguments(
+    scope: Scope,
+    cls: ClassSymbol,
+    refs: TypeProjectionRef[],
+    row: number,
+    outer?: ClassType
+  ): TypeArgument[] {
     if (refs.length !== cls.typeParameters.length) {
       if (refs.length === 0) this.error(row, `型 ${cls.name} には型引数が ${cls.typeParameters.length} 個要ります。`);
       this.error(row, `型 ${cls.name} の型引数の数が違います。`);
@@ -387,7 +428,7 @@ export abstract class CompilerCore {
       return { variance: projection.variance ?? 'inv', type: this.resolveType(scope, projection.type) };
     });
     if (!this.file.isLibrary && cls.typeParameters.some((param) => param.bounds.length > 0)) {
-      const type: ClassType = { kind: 'class', cls, args, nullable: false };
+      const type: ClassType = { kind: 'class', cls, args, nullable: false, outer };
       if (this.pendingTypeBounds) this.pendingTypeBounds.push({ type, row });
       else this.checkTypeBounds(type, row);
     }
@@ -458,6 +499,7 @@ export abstract class CompilerCore {
     if (type.kind === 'class') {
       return {
         ...type,
+        outer: type.outer && (expand(type.outer) as ClassType),
         args: type.args.map((argument) => this.substituteAliasArgument(argument, argumentsByParameter, row)),
       };
     }

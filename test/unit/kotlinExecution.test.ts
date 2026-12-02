@@ -2,6 +2,51 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('retains the type arguments of Kotlin inner classes and their outer instances', () => {
+  const source = `package sample
+class Outer<A>(val first: A) {
+    inner class Middle<B>(val second: B) {
+        inner class Inner<C>(val third: C) {
+            fun one(): A = this@Outer.first
+            fun two(): B = this@Middle.second
+        }
+        fun make() = Inner(true)
+    }
+    inner class Copy(val copy: A)
+}
+fun main() {
+    val outer = Outer("word")
+    val inner: sample.Outer<String>.Middle<Int>.Inner<Boolean> = outer.Middle(5).make()
+    println(listOf(inner.one().length, inner.two() + 1, inner.third, outer.Copy("x").copy))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[4, 6, true, x]\n' });
+  expect(executeProgram('kotlin', source.replace('outer.Copy("x")', 'outer.Copy(1)'))).toMatchObject({
+    kind: 'compileError',
+  });
+  expect(executeProgram('kotlin', source.replace('Outer<String>.Middle', 'Outer<Int>.Middle'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
+test('preserves captured Kotlin alias bounds through generic extension receivers', () => {
+  const source = `typealias Items<T> = MutableList<T>
+fun <T> MutableList<T>.firstItem(): T = this[0]
+fun main() {
+    val source = mutableListOf("one")
+    val readable: Items<out String> = source
+    val writable: Items<in String> = mutableListOf<Any>()
+    writable.addAll(listOf("two"))
+    println(readable.firstItem().length)
+    println(writable[0])
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\ntwo\n' });
+  for (const write of ['readable.addAll(listOf("x"))', 'readable.addAll(arrayOf("x"))', 'readable += "x"']) {
+    expect(executeProgram('kotlin', source.replace('writable.addAll(listOf("two"))', write))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
 test('keeps a filtered sequence turtle until the iterator hands it out', () => {
   const source = `fun main() {
     val it = sequence { yield(Turtle(0, 1)) }.filter { true }.iterator()

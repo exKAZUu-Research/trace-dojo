@@ -64,6 +64,7 @@ import {
   commonSupertype,
   isSubtype,
   lambdaResultHint,
+  memberSubstitutionOf,
 } from './typeRelations';
 import {
   type ClassType,
@@ -1327,7 +1328,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
       if (argument.variance !== 'inv') this.unavailable(row, '型投影を含む型の別名からのインスタンス生成');
       substitution.set(expansion.cls.typeParameters[index], argument.type);
     }
-    return candidates.map((candidate) => ({ ...candidate, substitution, aliasParameters: alias.typeParameters }));
+    return candidates.map((candidate) => ({
+      ...candidate,
+      substitution: new Map([...candidate.substitution, ...substitution]),
+      aliasParameters: alias.typeParameters,
+    }));
   }
 
   /** The instance of the class around an inner class that an implicit receiver gives its constructor. */
@@ -1350,6 +1355,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
       if (nested?.isInner) return nested;
     }
     return undefined;
+  }
+
+  private innerConstructors(cls: ClassSymbol, outer: Compiled, row: number): Candidate[] {
+    const owner = cls.outer && this.supertypeAs(outer.type, cls.outer);
+    const substitution = owner ? memberSubstitutionOf(owner) : new Map<TypeParameterSymbol, KType>();
+    return this.constructorCandidates(cls, row).map((candidate) => ({ ...candidate, substitution }));
   }
 
   /** The `invoke` operators of a class's companion object, which `Foo(1)` calls when no constructor takes it. */

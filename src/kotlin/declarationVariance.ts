@@ -27,7 +27,7 @@ export function findVarianceConflict(
         const conflict = findVarianceConflict(argument.type, compose(position, variance), parameters);
         if (conflict) return conflict;
       }
-      return undefined;
+      return type.outer && findVarianceConflict(type.outer, position, parameters);
     }
     case 'function': {
       const inputs = [...type.params];

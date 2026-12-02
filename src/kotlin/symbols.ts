@@ -123,6 +123,7 @@ export class ClassSymbol {
       cls: this,
       args: this.typeParameters.map((param) => ({ variance: 'inv', type: { kind: 'param', param, nullable: false } })),
       nullable: false,
+      outer: this.isInner ? this.outer?.selfType : undefined,
     };
   }
 

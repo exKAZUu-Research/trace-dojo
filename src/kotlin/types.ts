@@ -8,6 +8,7 @@ export interface ClassType {
   cls: ClassSymbol;
   args: TypeArgument[];
   nullable: boolean;
+  outer?: ClassType;
 }
 
 export interface ParameterType {
@@ -120,9 +121,10 @@ export function substitute(type: KType, substitution: Substitution): KType {
       return type.nullable ? nullable(replacement) : replacement;
     }
     case 'class': {
-      if (type.args.length === 0) return type;
+      if (type.args.length === 0 && !type.outer) return type;
       return {
         ...type,
+        outer: type.outer && (substitute(type.outer, substitution) as ClassType),
         args: type.args.map((argument) =>
           argument.variance === 'star'
             ? argument
@@ -155,13 +157,16 @@ export function resolved(type: KType): KType {
       return type.nullable ? nullable(inner) : inner;
     }
     case 'class': {
-      if (type.args.length === 0) return type;
-      return {
-        ...type,
-        args: type.args.map((argument) =>
-          argument.variance === 'star' ? argument : { variance: argument.variance, type: resolved(argument.type) }
-        ),
-      };
+      if (type.args.length === 0 && !type.outer) return type;
+      const outer = type.outer && (resolved(type.outer) as ClassType);
+      const args = type.args.map((argument) => {
+        if (argument.variance === 'star') return argument;
+        const inner = resolved(argument.type);
+        return inner === argument.type ? argument : { ...argument, type: inner };
+      });
+      return outer === type.outer && args.every((argument, index) => argument === type.args[index])
+        ? type
+        : { ...type, args, outer };
     }
     case 'function': {
       return {
@@ -189,7 +194,10 @@ export function mentionsVariable(type: KType, test: (variable: InferenceVariable
       return test(type.variable) || (type.variable.fixed !== undefined && mentionsVariable(type.variable.fixed, test));
     }
     case 'class': {
-      return type.args.some((argument) => argument.variance !== 'star' && mentionsVariable(argument.type, test));
+      return (
+        (type.outer !== undefined && mentionsVariable(type.outer, test)) ||
+        type.args.some((argument) => argument.variance !== 'star' && mentionsVariable(argument.type, test))
+      );
     }
     case 'function': {
       return (
@@ -220,7 +228,8 @@ export function typeToString(type: KType): string {
                 return `${variance}${typeToString(argument.type)}`;
               })
               .join(', ')}>`;
-      return `${type.cls.name}${args}${suffix}`;
+      const outer = type.outer ? `${typeToString(type.outer)}.` : '';
+      return `${outer}${type.cls.name}${args}${suffix}`;
     }
     case 'param': {
       return type.definitelyNonNull ? `${type.param.name} & Any` : `${type.param.name}${suffix}`;

@@ -44,34 +44,44 @@ export function anyType(isNullableAny = false): ClassType {
 
 /** The substitution of a class's type parameters by the arguments of a type of it. */
 export function substitutionOf(type: ClassType): Map<TypeParameterSymbol, KType> {
-  const map = new Map<TypeParameterSymbol, KType>();
-  for (const [index, param] of type.cls.typeParameters.entries()) {
-    const argument = type.args[index];
-    if (!argument) continue;
-    map.set(param, argument.variance === 'star' ? upperBoundOf(param) : argument.type);
-  }
-  return map;
+  return substitutionWithCaptures(type, false);
 }
 
 const capturesOfArgument = new WeakMap<TypeArgument, Map<TypeParameterSymbol, TypeParameterSymbol>>();
 
 export function memberSubstitutionOf(type: ClassType): Map<TypeParameterSymbol, KType> {
-  const substitution = substitutionOf(type);
+  return substitutionWithCaptures(type, true);
+}
+
+function substitutionWithCaptures(type: ClassType, capture: boolean): Map<TypeParameterSymbol, KType> {
+  const substitution = type.outer
+    ? substitutionWithCaptures(type.outer, capture)
+    : new Map<TypeParameterSymbol, KType>();
   for (const [index, param] of type.cls.typeParameters.entries()) {
     const argument = type.args[index];
-    if (!argument || argument.variance === 'inv' || argument.variance === param.variance) continue;
-    let captures = capturesOfArgument.get(argument);
-    if (!captures) capturesOfArgument.set(argument, (captures = new Map()));
-    let capture = captures.get(param);
-    if (!capture) {
-      capture = new TypeParameterSymbol(param.name, 'inv', false);
-      capture.bounds = [argument.variance === 'out' ? argument.type : upperBoundOf(param)];
-      capture.projectionLowerBound = argument.variance === 'in' ? argument.type : NOTHING;
-      captures.set(param, capture);
-    }
-    substitution.set(param, { kind: 'param', param: capture, nullable: false });
+    if (!argument) continue;
+    const value =
+      capture && argument.variance !== 'inv' && argument.variance !== param.variance
+        ? capturedArgument(argument, param)
+        : argument.variance === 'star'
+          ? upperBoundOf(param)
+          : argument.type;
+    substitution.set(param, value);
   }
   return substitution;
+}
+
+function capturedArgument(argument: TypeArgument, parameter: TypeParameterSymbol): KType {
+  let captures = capturesOfArgument.get(argument);
+  if (!captures) capturesOfArgument.set(argument, (captures = new Map()));
+  let capture = captures.get(parameter);
+  if (!capture) {
+    capture = new TypeParameterSymbol(parameter.name, 'inv', false);
+    capture.bounds = [argument.variance === 'out' ? argument.type : upperBoundOf(parameter)];
+    capture.projectionLowerBound = argument.variance === 'in' ? argument.type : NOTHING;
+    captures.set(parameter, capture);
+  }
+  return { kind: 'param', param: capture, nullable: false };
 }
 
 export function approximatedReadType(type: KType): KType {
@@ -88,7 +98,7 @@ export function upperBoundOf(param: TypeParameterSymbol): KType {
 /** The supertype of `type` whose class is `target`, with the type arguments the hierarchy gives it. */
 export function asSuper(type: ClassType, target: ClassSymbol): ClassType | undefined {
   if (type.cls === target) return type;
-  const substitution = substitutionOf(type);
+  const substitution = memberSubstitutionOf(type);
   for (const supertype of type.cls.supertypes) {
     const found = asSuper(substitute(supertype, substitution) as ClassType, target);
     if (found) return withNullability(found, type.nullable);
@@ -140,8 +150,9 @@ export function isSubtype(subType: KType, superType: KType): boolean {
   }
   const supertype = asSuper(withNullability(sub, false), sup.cls);
   if (!supertype) return false;
+  if (sup.outer && (!supertype.outer || !isSubtype(supertype.outer, sup.outer))) return false;
   return sup.args.every((argument, index) =>
-    isArgumentSubtype(supertype.args[index], argument, sup.cls.typeParameters[index]?.variance ?? 'inv')
+    isArgumentSubtype(supertype.args[index], argument, sup.cls.typeParameters[index])
   );
 }
 
@@ -188,10 +199,16 @@ function isFunctionSubtype(sub: FunctionType, sup: FunctionType): boolean {
   );
 }
 
-function isArgumentSubtype(sub: TypeArgument | undefined, sup: TypeArgument, declared: 'inv' | 'in' | 'out'): boolean {
+function isArgumentSubtype(
+  sub: TypeArgument | undefined,
+  sup: TypeArgument,
+  parameter: TypeParameterSymbol | undefined
+): boolean {
   if (sup.variance === 'star') return true;
   if (!sub) return false;
-  const variance = sup.variance === 'inv' ? declared : sup.variance;
+  const variance = sup.variance === 'inv' ? (parameter?.variance ?? 'inv') : sup.variance;
+  if (variance === 'inv' && parameter && sub.variance !== 'inv' && sup.type.kind === 'variable')
+    return isSameType(capturedArgument(sub, parameter), sup.type);
   if (sub.variance === 'star') return variance === 'out' && isSubtype(anyType(true), sup.type);
   switch (variance) {
     case 'out': {
@@ -340,6 +357,9 @@ function mostSpecific(types: KType[]): KType | undefined {
 function mergeArguments(candidate: ClassType, types: KType[]): ClassType | undefined {
   const supers = types.map((type) => (type.kind === 'class' ? asSuper(type, candidate.cls) : undefined));
   if (supers.some((type) => !type)) return undefined;
+  const outerTypes = supers.flatMap((type) => (type?.outer ? [type.outer] : []));
+  const outer = outerTypes.length === 0 ? undefined : commonSupertype(outerTypes);
+  if (outer && (outer.kind !== 'class' || outer.cls !== candidate.cls.outer)) return undefined;
   const args = candidate.cls.typeParameters.map((param, index): TypeArgument => {
     const argumentTypes = supers.map((type) => {
       const argument = (type as ClassType).args[index];
@@ -354,7 +374,7 @@ function mergeArguments(candidate: ClassType, types: KType[]): ClassType | undef
     }
     return { variance: 'star' };
   });
-  return { kind: 'class', cls: candidate.cls, args, nullable: false };
+  return { kind: 'class', cls: candidate.cls, args, nullable: false, outer };
 }
 
 /** The supertypes of a type, nearest first, as breadth-first search finds them. */
@@ -514,6 +534,7 @@ export function withDeterminedVariables(type: KType): KType {
     case 'class': {
       return {
         ...type,
+        outer: type.outer && (withDeterminedVariables(type.outer) as ClassType),
         args: type.args.map((argument) =>
           argument.variance === 'star' ? argument : { ...argument, type: withDeterminedVariables(argument.type) }
         ),
