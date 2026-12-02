@@ -1,7 +1,7 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
 import { compareSync, encodeBase64, hashSync } from 'bcryptjs';
 
-import { ExecutionLimitError } from '../interpreter/limits';
+import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import { bytesToString, dec, enc, lower } from './bytes';
 import { autoloadClass, findDeclaredClass } from './classes';
 import { setIniZone } from './dateSupport';
@@ -395,18 +395,12 @@ defineConstant('PASSWORD_BCRYPT_DEFAULT_COST', 12n);
 const DEFAULT_COST = 12;
 const BCRYPT_HASH = /^\$2y\$(\d\d)\$[./A-Za-z0-9]{53}$/;
 
-/**
- * The total bcrypt work (the sum of 2^cost) a run may do. bcrypt is slow by design, and bcryptjs takes about 0.2
- * seconds or more for PHP's default cost 12, so its time does not count against the time limit, and this bounds it
- * instead.
- */
-const MAX_BCRYPT_WORK = 6 * 2 ** DEFAULT_COST;
 const bcryptWork = new WeakMap<Runtime, number>();
 
 function runBcrypt<T>(cost: number, work: () => T): T {
   const runtime = rt();
   const total = (bcryptWork.get(runtime) ?? 0) + 2 ** cost;
-  if (total > MAX_BCRYPT_WORK) throw new ExecutionLimitError('time');
+  if (total > LIMITS.maxBcryptWork) throw new ExecutionLimitError('time');
   bcryptWork.set(runtime, total);
   runtime.spend();
   return runtime.budget.excludingTime(work);
