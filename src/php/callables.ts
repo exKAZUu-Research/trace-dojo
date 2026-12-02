@@ -385,12 +385,17 @@ function callOperandRow(call: Extract<Expr, { k: 'call' }>): number {
 
 function evalCompiledCallbackArgs(args: Arg[], fn: NativeFunction): ArgValue[] {
   const [callback, ...remaining] = args;
-  const [target] = evalArgs([callback], fn, fn.name);
-  rt().row = compiledOperandRow(callback.e);
-  validateNativeCallback(fn, target);
+  const target = prepareCompiledCallback(callback, fn);
   const forwarded = evalArgs(remaining, undefined, undefined);
   for (const [index, argument] of forwarded.entries()) argument.position = index + 1;
   return [target, ...forwarded];
+}
+
+export function prepareCompiledCallback(callback: Arg, fn: NativeFunction): ArgValue {
+  const [target] = evalArgs([callback], fn, fn.name);
+  rt().row = compiledOperandRow(callback.e);
+  if (target.validatedCallback === undefined) validateNativeCallback(fn, target);
+  return target;
 }
 
 function compiledLiteralCallback(callback: Expr): boolean {

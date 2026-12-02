@@ -3,7 +3,7 @@ import { unsetTarget } from './assignment';
 import type { Expr, Stmt } from './ast';
 import { toBool } from './conversions';
 import { evSteps, hoist, type Steps } from './generatorSteps';
-import { evOpcodeOperand, prepareOperand } from './interp';
+import { evOpcodeOperand, evQuiet, prepareOperand } from './interp';
 import { looseEquals, toStr } from './operators';
 import { share } from './places';
 import { type Frame, rt, type Runtime } from './runtime';
@@ -182,7 +182,8 @@ function* forClauseSteps(expressions: Expr[], row: number, frame: Frame, held: n
   const runtime = rt();
   runtime.row = row;
   for (const expression of expressions) {
-    yield* evSteps(expression);
+    if (expression.k === 'var') evQuiet(expression);
+    else yield* evSteps(expression, true);
     runtime.dropTemporaries(frame, held);
   }
   runtime.steps.step(row);
@@ -198,8 +199,10 @@ function* forHeaderSteps(top: SuspendingLoopFrame, stmt: Extract<Stmt, { k: 'for
   top.started = true;
   runtime.row = stmt.row;
   let go = true;
-  for (const e of stmt.cond) {
-    go = toBool(yield* evSteps(e));
+  for (const [index, e] of stmt.cond.entries()) {
+    if (index === stmt.cond.length - 1) go = toBool(yield* evSteps(e));
+    else if (e.k === 'var') evQuiet(e);
+    else yield* evSteps(e, true);
     runtime.dropTemporaries(frame, top.held);
   }
   return go;

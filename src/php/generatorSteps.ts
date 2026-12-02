@@ -9,6 +9,7 @@ import {
   dynamicMethodName,
   evalArgs,
   methodArgumentSignature,
+  prepareCompiledCallback,
   staticArgumentSignature,
 } from './callables';
 import { classMethodLabel, functionDisplayName } from './calls';
@@ -37,7 +38,16 @@ import { share } from './places';
 import { PhpThrow, rt } from './runtime';
 import { suspends } from './suspension';
 import { UnsupportedFeatureError } from './unsupported';
-import { type Callable, deref, PhpArray, type PhpClass, PhpObject, type Ref, type Value } from './values';
+import {
+  type Callable,
+  deref,
+  type NativeFunction,
+  PhpArray,
+  type PhpClass,
+  PhpObject,
+  type Ref,
+  type Value,
+} from './values';
 
 /** What a `yield` yields: its key, which is undefined when the generator numbers it, and its value. */
 export interface YieldRequest {
@@ -217,6 +227,8 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
       const functions = rt().functions;
       const fn = functions.get(lower(e.fn.name)) ?? (e.fn.fallback && functions.get(lower(e.fn.fallback)));
       const specialized = callSpecialization(e);
+      if (fn && fn.kind === 'native' && specialized === 'forwarding')
+        return { ...e, args: yield* hoistForwardedArgs(e.args, fn) };
       if (fn && fn.kind === 'native' && specialized && specialized !== 'forwarding') {
         const args = yield* hoistAll(e.args.map((arg) => [arg.e, false]));
         return { ...e, args: withArgs(e.args, args) };
@@ -229,6 +241,12 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
       const callee = ev(fn);
       const target = callTargetOf(callee, 'direct');
       const specialized = target.fn.kind === 'native' && callSpecialization(e);
+      if (target.fn.kind === 'native' && specialized === 'forwarding')
+        return {
+          ...e,
+          fn: e.fn.k === 'lit' ? e.fn : held(callee, e.fn.row),
+          args: yield* hoistForwardedArgs(e.args, target.fn),
+        };
       if (specialized && specialized !== 'forwarding') {
         const args = yield* hoistAll(e.args.map((arg) => [arg.e, false]));
         return { ...e, fn: e.fn.k === 'lit' ? e.fn : held(callee, e.fn.row), args: withArgs(e.args, args) };
@@ -398,6 +416,14 @@ function* hoistCallArgs(
     }
   }
   return result;
+}
+
+function* hoistForwardedArgs(args: Arg[], fn: NativeFunction): Steps<Arg[]> {
+  const [callback, ...rest] = args;
+  const expression = yield* hoist(callback.e, false);
+  const prepared = prepareCompiledCallback({ ...callback, e: expression }, fn);
+  const first = { ...callback, e: expression.k === 'lit' ? expression : held(prepared.v, expression.row), prepared };
+  return [first, ...(yield* hoistCallArgs(rest, undefined))];
 }
 
 function* hoistOperand<E extends Extract<Expr, { e: Expr }>>(e: E): Steps<Expr> {

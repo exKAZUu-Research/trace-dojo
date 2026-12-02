@@ -73,8 +73,11 @@ export class GeneratorState {
 
   ensureInitialized(): void {
     if (this.hasYielded || this.status === 'finished') return;
-    this.resume();
-    this.atFirstYield = true;
+    try {
+      this.resume();
+    } finally {
+      this.atFirstYield = true;
+    }
   }
 
   engineIteration(method: 'rewind' | 'valid' | 'current' | 'key' | 'next'): Value {
