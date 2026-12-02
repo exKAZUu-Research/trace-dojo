@@ -151,6 +151,12 @@ export function markConstantStorage(storage: Slots, type?: Type): void {
   for (const value of storage.slots) markConstantValue(value, child);
 }
 
+/** A view over part of other storage, which is read-only where any storage it is derived from is. */
+export function derivedView(view: Slots, ...sources: readonly Slots[]): Slots {
+  if (sources.some((source) => immutableStorage.has(source.slots))) immutableStorage.add(view.slots);
+  return view;
+}
+
 function markConstantValue(value: Value, type: Type | undefined): void {
   if (isAggregate(value)) markConstantStorage(value, type);
   else if (value instanceof Some) {
@@ -325,8 +331,7 @@ export class Pointer {
 
   /** A pointer to a projection of this pointee, which is read-only where the pointee is. */
   private projectedPointer(storage: Slots): Pointer {
-    if (immutableStorage.has(this.target.slots)) immutableStorage.add(storage.slots);
-    return new Pointer(storage, 0);
+    return new Pointer(derivedView(storage, this.target), 0);
   }
 
   static optionalProjection(target: Slots, index: number): OptionalSlots | undefined {

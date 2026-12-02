@@ -114,6 +114,7 @@ import { concatenatedFacts, fieldFacts, payloadFacts, valueFactsOf } from './val
 import {
   arrayPointerView,
   compileTimeReadable,
+  derivedView,
   EnumLiteral,
   ErrorValue,
   FnValue,
@@ -654,7 +655,8 @@ export abstract class ExpressionCompiler extends SemaBase {
       type.layout === 'extern' ? 0 : undefined
     );
     if (type.layout !== 'auto') {
-      const view = (value: Value): Slots => physicalUnion(type, value as ZUnion).fieldView!(index);
+      const view = (value: Value): Slots =>
+        derivedView(physicalUnion(type, value as ZUnion).fieldView!(index), value as ZUnion);
       const project = this.fieldPointer(
         type,
         field.type,
@@ -715,7 +717,9 @@ export abstract class ExpressionCompiler extends SemaBase {
       (parent, value) => {
         const source = value ?? parent.load();
         const union = check ? check(source) : (source as ZUnion);
-        const slots = fixed ? physicalUnion(type, union).fieldView!(activeUnionIndex(union)) : union;
+        const slots = fixed
+          ? derivedView(physicalUnion(type, union).fieldView!(activeUnionIndex(union)), union, parent.target)
+          : union;
         return new Pointer(slots, 0);
       }
     );
