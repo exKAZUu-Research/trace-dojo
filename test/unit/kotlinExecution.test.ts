@@ -6601,6 +6601,16 @@ test('looks keys up in sorted sets and maps within the operation limit', () => {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '5000\n' });
 });
 
+test.each([
+  ['initializer', 'suspend fun main() { val n: Int = value(); println(n) }'],
+  ['assignment', 'suspend fun main() { var n = 0; n = value(); println(n) }'],
+  ['return', 'suspend fun result(): Int { return value() }\nsuspend fun main() { println(result()) }'],
+])('checks the destination type of a suspend call in a %s', (_destination, program) => {
+  const source = `suspend fun value() = "text"
+${program}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
 test('rejects reads after a buffered reader is closed by use', () => {
   const source = `import java.io.File
 import java.io.IOException

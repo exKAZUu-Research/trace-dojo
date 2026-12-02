@@ -5,6 +5,7 @@ import {
   convertRepr,
   Flow,
   FunctionContext,
+  Handoff,
   type LoopContext,
   ReceiverSymbol,
   reprOf,
@@ -114,7 +115,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         context.returnType = symbol.returnType;
         context.returnRepr = returnRepr(symbol);
       }
-      const value = this.compileSuspendValue(scope, context, body.expression, symbol.returnType);
+      const value = this.compileSuspendDestination(scope, context, body.expression, symbol.returnType);
       symbol.returnType ??= resolved(value.type);
       const convert = this.reprConverter(value.repr, returnRepr(symbol));
       gen = function* (frame) {
@@ -311,7 +312,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         }
         if (!statement.initializer) return this.unsupportedSuspension(statement.row);
         const declared = statement.type ? this.resolveType(scope, statement.type) : undefined;
-        const value = this.compileSuspendValue(scope, context, statement.initializer, declared);
+        const value = this.compileSuspendDestination(scope, context, statement.initializer, declared);
         const type = declared ?? resolved(value.type);
         const variable = this.newVariable(scope, context, statement.name, type, statement.isVar, statement.row);
         this.flow.assigned.add(variable);
@@ -328,7 +329,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         if (statement.operator !== '=' || !variable) return this.compileSuspendAssignment(scope, context, statement);
         if (!variable.isVar && this.flow.maybeAssigned.has(variable))
           this.error(statement.row, `val で宣言した ${variable.name} には、再び代入できません。`);
-        const value = this.compileSuspendValue(scope, context, statement.value, variable.type);
+        const value = this.compileSuspendDestination(scope, context, statement.value, variable.type);
         this.flow.assigned.add(variable);
         this.flow.maybeAssigned.add(variable);
         const { write } = this.variableAccess(context, variable);
@@ -390,7 +391,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const tests: { exit?: Flow } = {};
     const compileTest = (testScope: Scope): Gen => {
       if (conditionYields)
-        return this.compileSuspendValue(testScope, context, statement.condition, this.core.boolean.type).gen;
+        return this.compileSuspendDestination(testScope, context, statement.condition, this.core.boolean.type).gen;
       const tested = this.compileCondition(testScope, context, statement.condition);
       tests.exit = this.withNarrowing(this.flow, tested.whenFalse);
       this.applyNarrowing(tested.whenTrue);
@@ -666,6 +667,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       },
       type: compiled.type,
       repr: compiled.repr,
+      integerLiteral: compiled.integerLiteral,
     };
   }
 
@@ -817,7 +819,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
     const target = context.isLambda ? context.returnTarget : context;
     if (!target || !expression.value) return this.unsupportedSuspension(expression.row);
     const returnType = target.returnType;
-    const value = this.compileSuspendValue(scope, context, expression.value, returnType);
+    const value = this.compileSuspendDestination(scope, context, expression.value, returnType);
     const to = target.returnRepr ?? reprOf(this.core, returnType ?? value.type);
     const convert = this.reprConverter(value.repr, to);
     const frameOf = this.frameAccess(context, target);
@@ -828,6 +830,26 @@ export abstract class SuspendCompiler extends LocalCompiler {
       },
       type: NOTHING,
       repr: 'ref',
+    };
+  }
+
+  private compileSuspendDestination(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Expression,
+    expected: KType | undefined
+  ): SuspendValue {
+    const value = this.compileSuspendValue(scope, context, expression, expected);
+    if (!expected) return value;
+    const result = new Handoff<Value>();
+    const convert = this.expectType({ ...value, eval: () => result.get() }, expected, expression.row);
+    return {
+      type: expected,
+      repr: reprOf(this.core, expected),
+      *gen(frame) {
+        const evaluated = yield* value.gen(frame);
+        return result.run(frame, evaluated, () => convert(frame));
+      },
     };
   }
 
@@ -1014,6 +1036,7 @@ interface SuspendValue {
   gen: Gen;
   type: KType;
   repr: Compiled['repr'];
+  integerLiteral?: Compiled['integerLiteral'];
 }
 
 /** The parts of an expression whose value no later code can change: constants, and the code a lambda or reference is. */
