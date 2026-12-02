@@ -21,6 +21,7 @@ import { CppException, CppRuntimeError, NarrowingConversionError } from './error
 import {
   constantExpr,
   type Expr,
+  type FunctionCandidates,
   type Initializer,
   type InitializerTarget,
   initializerWithConstancy,
@@ -280,19 +281,32 @@ export class Compiler extends CoroutineCompiler {
     return constant === undefined ? undefined : Number(constant);
   }
 
+  /**
+   * The element `index` of a tuple-like object a structured binding binds (C++20 [dcl.struct.bind]p4): `e.get<i>()`
+   * when the class has a member template `get` whose first parameter is a value, otherwise `get<i>(e)`, which only
+   * argument-dependent lookup finds.
+   */
   protected override tupleLikeElement(source: Expr, index: number, row: number): Expr {
+    const templateArgs: Type[] = [{ kind: 'int', name: 'ulong', templateValue: BigInt(index) }];
+    if (source.type.kind === 'class' && hasMemberGetTemplate(source.type.cls)) {
+      const member = this.member(source, 'get', row);
+      return this.callWith(
+        { ...member, functions: { ...(member.functions as FunctionCandidates), templateArgs } },
+        [],
+        row
+      );
+    }
     const get = this.libraryNamespace.member('get');
-    if (get?.kind !== 'functions') return this.error(row, 'get が宣言されていません。');
+    const candidates = this.withArgumentDependentLookup('get', get?.kind === 'functions' ? get.functions : [], [
+      source,
+    ]);
+    if (candidates.length === 0) return this.error(row, 'get が宣言されていません。');
     const callee: Expr = {
       type: VOID,
       isLvalue: false,
       row,
       run: () => {},
-      functions: {
-        name: 'get',
-        candidates: get.functions,
-        templateArgs: [{ kind: 'int', name: 'ulong', templateValue: BigInt(index) }],
-      },
+      functions: { name: 'get', candidates, templateArgs },
     };
     return this.callWith(callee, [source], row);
   }
@@ -5389,4 +5403,13 @@ function definesMemberOf(
   if (pattern.parameters.length === 0) return false;
   const specialized = fieldOf(fieldOf(pattern.node, 'name') as Syntax, 'arguments') as Syntax;
   return written === positionalText(specialized.text, pattern.parameters).replaceAll(/\s+/g, '');
+}
+
+function hasMemberGetTemplate(cls: ClassInfo): boolean {
+  for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
+    const methods = owner.methods.get('get');
+    if (methods)
+      return methods.some((fn) => (fn.templatePattern as ProgramTemplate | undefined)?.parameters[0]?.kind === 'value');
+  }
+  return false;
 }
