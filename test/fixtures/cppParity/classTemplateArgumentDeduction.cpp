@@ -58,6 +58,9 @@ int main() {
   Listed listed({1, 2, 3});
   Row row{{7, 8, 9}};
   std::cout << listed.n << " " << row.cells[2] << " " << countOf({1, 2, 3, 4}) << "\n";
+  std::vector fromList({1, 2, 3});
+  std::set sortedList({3, 1, 2});
+  std::cout << fromList.size() << " " << *sortedList.begin() << "\n";
   Box b(3);
   Box c{2.5};
   Box d = b;

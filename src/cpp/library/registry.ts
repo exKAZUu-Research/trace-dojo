@@ -283,6 +283,18 @@ export class Library {
    * bound. `isList` tells a braced initializer, whose elements are the container's elements even when they are iterators.
    */
   deduceTemplateArguments(name: string, args: readonly Expr[], isList: boolean): Type[] | undefined {
+    // `std::vector v({1, 2})` passes a braced list to the `std::initializer_list<T>` constructor, whose elements
+    // deduce T as a list initializer's do ([temp.deduct.call]p1).
+    const [only] = args;
+    if (args.length === 1 && only.braced && DEDUCIBLE_CONTAINERS.has(name)) {
+      const elements = only.braced.children.filter((node) => node.isNamed);
+      if (elements.some((node) => node.type === 'initializer_list')) return undefined;
+      return this.deduceTemplateArguments(
+        name,
+        elements.map((node) => this.compiler.compileExpression(node)),
+        true
+      );
+    }
     if (args.some((arg) => arg.braced)) return undefined;
     const types = args.map((arg) => decay(unqualified(nonReference(arg.type))));
     const [first, second] = types;
