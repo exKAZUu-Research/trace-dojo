@@ -390,9 +390,28 @@ function deferBody(node: Node): Expression {
 }
 
 function expressionStatementBody(node: Node): Expression {
+  rejectSemicolonAfterBlock(node);
   const inner = expressionChildren(node)[0];
   if (!inner) fail(node, '書き方に誤りがあります。');
   return expression(inner);
+}
+
+const BLOCK_ENDINGS: ReadonlySet<string> = new Set([
+  'block',
+  'block_expression',
+  'labeled_type_expression',
+  'switch_expression',
+]);
+
+/**
+ * Rejects `;` after a statement that ends with a block, as in `if (c) {};`, which Zig's parser reports as a statement
+ * that it expected and found `;` in place of; tree-sitter-zig attaches that `;` to the statement.
+ */
+function rejectSemicolonAfterBlock(node: Node): void {
+  const children = node.children.filter((child) => !isComment(child));
+  const semicolon = children.findIndex((child) => child.type === ';');
+  if (semicolon > 0 && BLOCK_ENDINGS.has(children[semicolon - 1].type))
+    fail(children[semicolon], 'ブロックで終わる文の後には、; を書けません。');
 }
 
 function variableStatement(node: Node): Statement {
@@ -962,6 +981,7 @@ function afterHeader(node: Node): Node[] {
 // code-gauge-allow functionNcss -- Walks the parts of one syntax node in source order.
 // code-gauge-allow functionCognitiveComplexity -- Walks the parts of one syntax node in source order.
 function ifExpression(node: Node, span: Span): Expression {
+  rejectSemicolonAfterBlock(node);
   const condition = expression(node.childForFieldName('condition') as Node);
   const rest = afterHeader(node);
   let capture: Capture | undefined;
@@ -999,6 +1019,7 @@ function ifExpression(node: Node, span: Span): Expression {
 // code-gauge-allow functionNcss -- Walks the parts of one syntax node in source order.
 // code-gauge-allow functionCognitiveComplexity -- Walks the parts of one syntax node in source order.
 function whileExpression(node: Node, span: Span, outerLabel: Label | undefined): Expression {
+  rejectSemicolonAfterBlock(node);
   const condition = expression(node.childForFieldName('condition') as Node);
   const labelNode = node.namedChildren.find((child) => child.type === 'block_label');
   const label = outerLabel ?? (labelNode ? blockLabel(labelNode) : undefined);
@@ -1049,6 +1070,7 @@ function whileExpression(node: Node, span: Span, outerLabel: Label | undefined):
 // code-gauge-allow functionNcss -- Walks the parts of one syntax node in source order.
 // code-gauge-allow functionCognitiveComplexity -- Walks the parts of one syntax node in source order.
 function forExpression(node: Node, span: Span, outerLabel: Label | undefined): Expression {
+  rejectSemicolonAfterBlock(node);
   const labelNode = node.namedChildren.find((child) => child.type === 'block_label');
   const label = outerLabel ?? (labelNode ? blockLabel(labelNode) : undefined);
   const open = node.children.findIndex((child) => child.type === '(');
