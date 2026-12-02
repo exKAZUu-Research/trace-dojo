@@ -371,9 +371,11 @@ export function iteratorRange(
   ops: () => ElementOperations,
   output: 'construct' | 'assign' = 'construct'
 ): IteratorRange | undefined {
-  const params = [first, last].map((arg) =>
+  const [firstType, lastType] = [first, last].map((arg) =>
     arg.type.kind === 'array' ? pointerTo(arg.type.of) : unqualified(arg.type)
   );
+  // Both parameters are one template parameter, which a braced end (`{}`) leaves to the first to deduce.
+  const params = [firstType, last.braced ? firstType : lastType];
   if (!sameType(params[0], params[1])) return;
   const type = params[0];
   if (type.kind === 'class' && !type.cls.library) return classIteratorRange(compiler, params, element, ops, first.row);

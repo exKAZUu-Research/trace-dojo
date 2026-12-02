@@ -71,6 +71,11 @@ int main() {
   std::cout << (it == end) << *it;
   ++it;
   std::cout << (it == end) << (it != end) << "\n";
+  std::istringstream all("3 1 3"), unique("3 1 3"), again("7 8");
+  std::vector<int> whole(std::istream_iterator<int>(all), {});
+  std::set<int> distinct(std::istream_iterator<int>(unique), {});
+  whole.assign(std::istream_iterator<int>(again), {});
+  std::cout << whole.size() << whole[1] << distinct.size() << "\n";
 
   std::vector<std::string> from{"aa", "bb", "cc"};
   std::vector<std::string> moved(std::make_move_iterator(from.begin()), std::make_move_iterator(from.end()));
