@@ -1,5 +1,6 @@
 import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import type { Span } from '../ast';
+import { DEFAULT_ENTRY_SIZE } from '../capacity';
 import type { CallSupport } from '../compiler';
 import { normalize } from '../infer';
 import { fieldTypes } from '../interpreter';
@@ -84,6 +85,19 @@ export interface LayoutContext {
 
 export function sizeOf(type: Type, ctx?: LayoutContext): number {
   return layoutOf(type, undefined, ctx).size;
+}
+
+/**
+ * The entry size an empty hash table needs, which decides only whether entries fit in a byte: an entry of a type whose
+ * layout the interpreter does not model (`fs::Metadata`) is larger, as the table's default size is.
+ */
+export function emptyTableEntrySize(type: Type, ctx?: LayoutContext): number {
+  try {
+    return sizeOf(type, ctx);
+  } catch (error) {
+    if (error instanceof UnsupportedTypeLayout) return DEFAULT_ENTRY_SIZE;
+    throw error;
+  }
 }
 
 const NATIVE_WRAPPER_MODULES = new Set([

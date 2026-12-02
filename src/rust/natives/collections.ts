@@ -1,8 +1,8 @@
-import { DEFAULT_ENTRY_SIZE, type TableMap } from '../capacity';
+import type { TableMap } from '../capacity';
 import type { CollectionEntries, CollectionKey } from '../collectionEntries';
 import { normalize } from '../infer';
 import { cloneValue, compareValues, testPartialOrder, valuesEqual } from '../ops';
-import { isProgramPanic, UnsupportedTypeLayout } from '../runtime';
+import { isProgramPanic } from '../runtime';
 import { shallow, type Type } from '../types';
 import { DONE, ElementPlace, EntryValue, type IterValue, MapValue, SetValue, UNIT_VALUE, type Value } from '../values';
 import { checkTableCapacity } from './capacityNatives';
@@ -10,7 +10,7 @@ import { insertEntry, insertSetMember } from './collectionInsertion';
 import { defaultValue } from './core';
 import { extendItems } from './extendItems';
 import { arrayIter, extendedValue, mapIter, ownedIter, reserveHashInput, setIter, snapshotIter } from './iterators';
-import { sizeOf } from './layout';
+import { emptyTableEntrySize, sizeOf } from './layout';
 import { boundsOf } from './ranges';
 import { btreeSetOp, hashSetIter, type SetOp } from './setOps';
 import {
@@ -39,20 +39,11 @@ function withTable<T extends MapValue | SetValue>(collection: T, size: number, c
 
 /** The size of a `HashMap`'s key and value together, as its table stores them. */
 function entrySize(ctx: NativeContext): number {
-  return sizeOf({ kind: 'tuple', elems: [ctx.typeArgs[0], ctx.typeArgs[1]] }, ctx);
+  return sizeOf(entryType(ctx), ctx);
 }
 
-/**
- * The entry size an empty table needs, which decides only whether entries fit in a byte: an entry of a type whose
- * layout the interpreter does not model (`fs::Metadata`) is larger, as the table's default size is.
- */
-function emptyTableEntrySize(size: () => number): number {
-  try {
-    return size();
-  } catch (error) {
-    if (error instanceof UnsupportedTypeLayout) return DEFAULT_ENTRY_SIZE;
-    throw error;
-  }
+function entryType(ctx: NativeContext): Type {
+  return { kind: 'tuple', elems: [ctx.typeArgs[0], ctx.typeArgs[1]] };
 }
 
 /** `with_capacity` of a `HashMap` or a `HashSet`, which panics as hashbrown does when the table would overflow. */
@@ -113,11 +104,7 @@ function mapCapacityNatives(sorted: boolean): Record<string, Native> {
   return {
     new: sorted
       ? () => new MapValue(true)
-      : (_args, ctx) =>
-          withTable(
-            new MapValue(false),
-            emptyTableEntrySize(() => entrySize(ctx))
-          ),
+      : (_args, ctx) => withTable(new MapValue(false), emptyTableEntrySize(entryType(ctx), ctx)),
     with_capacity: ([capacity], ctx) => tableWithCapacity(ctx, new MapValue(sorted), entrySize(ctx), capacity),
     reserve: ([self, additional], ctx) => reserveTable(ctx, map(self), additional, entrySize(ctx)),
     shrink_to_fit: ([self]) => resize(map(self), (table) => table.shrinkTo(0)),
@@ -295,11 +282,7 @@ function setNatives(sorted: boolean): Record<string, (args: Value[], ctx: Native
   return {
     new: sorted
       ? () => new SetValue(true)
-      : (_args, ctx) =>
-          withTable(
-            new SetValue(false),
-            emptyTableEntrySize(() => sizeOf(ctx.typeArgs[0], ctx))
-          ),
+      : (_args, ctx) => withTable(new SetValue(false), emptyTableEntrySize(ctx.typeArgs[0], ctx)),
     with_capacity: ([capacity], ctx) =>
       tableWithCapacity(ctx, new SetValue(sorted), sizeOf(ctx.typeArgs[0], ctx), capacity),
     capacity: ([self]) => BigInt(set(self).entries.table!.capacity),

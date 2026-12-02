@@ -37,7 +37,7 @@ import {
 import { intoStringBytes } from './capacityNatives';
 import { cloneFromDefault } from './cloning';
 import { collectInto } from './iterators';
-import { checkedSizeOf, sizeOf } from './layout';
+import { checkedSizeOf, emptyTableEntrySize } from './layout';
 import {
   call,
   callForEach,
@@ -209,7 +209,7 @@ function adtDefaultValue(ctx: NativeContext, t: Type & { kind: 'adt' }): Value {
     }
     case 'HashMap': {
       const map = new MapValue(false);
-      sizeTable(map.entries.table, sizeOf({ kind: 'tuple', elems: t.args }, ctx));
+      sizeTable(map.entries.table, emptyTableEntrySize({ kind: 'tuple', elems: t.args }, ctx));
       return map;
     }
     case 'BTreeSet': {
@@ -217,7 +217,7 @@ function adtDefaultValue(ctx: NativeContext, t: Type & { kind: 'adt' }): Value {
     }
     case 'HashSet': {
       const set = new SetValue(false);
-      sizeTable(set.entries.table, sizeOf(t.args[0], ctx));
+      sizeTable(set.entries.table, emptyTableEntrySize(t.args[0], ctx));
       return set;
     }
     case 'Option': {
