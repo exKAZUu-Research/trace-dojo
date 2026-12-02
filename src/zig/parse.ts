@@ -41,8 +41,9 @@ function maskBitpackNames(source: string, budget: ExecutionBudget): string {
     const parts: string[] = [];
     for (const token of tree.rootNode.descendantsOfType('bitpack')) {
       budget.spend();
-      const parent = token.parent;
-      if (parent?.type === 'struct_declaration' || parent?.type === 'union_declaration') continue;
+      let next = token.nextSibling;
+      while (next?.type === 'comment') next = next.nextSibling;
+      if (next?.type === 'struct' || next?.type === 'union') continue;
       parts.push(source.slice(start, token.startIndex), 'bitpacK');
       start = token.endIndex;
     }
