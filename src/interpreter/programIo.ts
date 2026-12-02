@@ -227,12 +227,12 @@ export class TextReader {
     return this.text[this.position++];
   }
 
-  /** The text up to the next line terminator (`\n`, `\r\n`, or `\r`), consuming the terminator too. */
-  readLine(): string | undefined {
+  /** Reads through LF or CRLF, also accepting standalone CR for readers that recognize it as a line terminator. */
+  readLine(lineEnding: 'any' | 'lf' = 'any'): string | undefined {
     if (this.isAtEnd) return undefined;
     for (;;) {
       const { text } = this;
-      const match = /\r\n?|\n/g;
+      const match = lineEnding === 'lf' ? /\r?\n/g : /\r\n?|\n/g;
       match.lastIndex = this.position;
       const terminator = match.exec(text);
       // A line, or a `\r` that a `\n` may follow, that reaches the end of the text may continue in the next part.

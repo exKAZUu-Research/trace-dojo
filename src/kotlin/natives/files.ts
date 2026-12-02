@@ -15,10 +15,10 @@ defineNative('kotlin.system.exitProcess(Int)', (_frame, _receiver, [status]) => 
 });
 
 /** The standard input that `readln` and `readLine` read, a line at a time. */
-defineNative('kotlin.io.readLine()', (frame) => frame.runtime.io.stdin.reader.readLine() ?? NULL);
-defineNative('kotlin.io.readlnOrNull()', (frame) => frame.runtime.io.stdin.reader.readLine() ?? NULL);
+defineNative('kotlin.io.readLine()', (frame) => frame.runtime.io.stdin.reader.readLine('lf') ?? NULL);
+defineNative('kotlin.io.readlnOrNull()', (frame) => frame.runtime.io.stdin.reader.readLine('lf') ?? NULL);
 defineNative('kotlin.io.readln()', (frame) => {
-  const line = frame.runtime.io.stdin.reader.readLine();
+  const line = frame.runtime.io.stdin.reader.readLine('lf');
   return line ?? throwError(frame, 'kotlin.io.ReadAfterEOFException', 'EOF has already been reached');
 });
 
@@ -166,7 +166,7 @@ defineNative('java.io.File.toString()', (_frame, receiver) => pathOf(receiver));
 defineNative('kotlin.io.File.readText()', (frame, receiver) => {
   const path = pathOf(receiver);
   try {
-    return frame.runtime.io.files.readFile(path);
+    return frame.runtime.io.openReader(path).readRest();
   } catch (error) {
     return rethrown(frame, path, error);
   }

@@ -7156,6 +7156,31 @@ test("runs Java's default map methods with its null rules, and a map's default f
   });
 });
 
+test.each(['/dev/stdin', '/dev/fd/0'])('reads the remaining Kotlin standard input through %s', (path) => {
+  const source = `import java.io.File
+fun main() {
+    println(readln())
+    print(File("${path}").readText())
+    println(readlnOrNull())
+}`;
+  expect(executeProgram('kotlin', source, { stdin: 'head\ntail\n' })).toMatchObject({
+    kind: 'executed',
+    stdout: 'head\ntail\nnull\n',
+  });
+});
+
+test('preserves standalone carriage returns when reading Kotlin standard input', () => {
+  const source = `fun main() {
+    println(readln().map { it.code })
+    println(readLine()?.map { it.code })
+    println(readlnOrNull()?.map { it.code })
+}`;
+  expect(executeProgram('kotlin', source, { stdin: 'a\rb\rc\r\nd\r' })).toMatchObject({
+    kind: 'executed',
+    stdout: '[97, 13, 98, 13, 99]\n[100, 13]\nnull\n',
+  });
+});
+
 test('reads standard input and the files of a run, and leaves the files it writes', () => {
   const source = `import java.io.File
 fun main() {
