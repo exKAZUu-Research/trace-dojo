@@ -479,10 +479,10 @@ export class Interpreter implements CallSupport {
     return value;
   }
 
-  evaluateInlineConstant(block: Block, context: FnContext, types: ReadonlyMap<TypeParam, Type>): void {
+  evaluateInlineConstant(block: Block, context: FnContext, types: ReadonlyMap<TypeParam, Type>): Value {
     const compiled = this.compiler.compileConst(block, context);
     try {
-      this.inConstContext(block.span, () => this.invoke(compiled, types, [], undefined, []));
+      return this.inConstContext(block.span, () => this.invoke(compiled, types, [], undefined, []));
     } catch (error) {
       if (error instanceof RustPanic) compileError(error.span, `定数の計算中にエラーが起きました。 ${error.message}`);
       throw error;

@@ -4812,6 +4812,21 @@ test('named function pointers in constant values are checked before execution', 
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7\n' });
 });
 
+test('inline constants and raw pointer constants expose their named callable values to validation', () => {
+  const check = 'fn check() { let _: i32 = const { panic!("inline constant failure") }; }';
+  for (const [body, items] of [
+    ['let run: fn() = const { check }; run();', ''],
+    ['let runs: [fn(); 1] = const { [check as fn()] }; runs[0]();', ''],
+    ['unsafe { (*RUN)(); }', 'const RUN: *const fn() = &(check as fn());'],
+    ['unsafe { (*RUN)[0](); }', 'const RUN: *const [fn(); 1] = &([check as fn()]);'],
+  ]) {
+    expect(executeProgram('rust', rustMain(`println!("started"); ${body}`, `${check} ${items}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('inline constant failure') })],
+    });
+  }
+});
+
 test('inline Rust constants have their own control-flow boundaries', () => {
   for (const body of [
     'let _ = const { return; };',
@@ -6418,6 +6433,20 @@ test('panic lints know named constants used as irrefutable arm and guard pattern
     );
     expect(executeProgram('rust', program).kind).toBe('executed');
     expect(executeProgram('rust', program.replace('enum Token { End }', 'enum Token { End, Next }'))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+    });
+  }
+});
+
+test('panic lints evaluate refutable named patterns when the matched value is known', () => {
+  for (const pattern of ['YES if { return; }', '_ if let YES = true && { return; }']) {
+    const program = rustMain(
+      `match true { ${pattern} => {}, _ => { let a = [0]; let _n = a[1]; } }`,
+      'const YES: bool = true;'
+    );
+    expect(executeProgram('rust', program).kind).toBe('executed');
+    expect(executeProgram('rust', program.replace('const YES: bool = true', 'const YES: bool = false'))).toMatchObject({
       kind: 'compileError',
       diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
     });

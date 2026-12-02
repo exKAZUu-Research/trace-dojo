@@ -976,7 +976,11 @@ function patternMatches(
   if (constructor?.kind === 'ctor') {
     if (typeof value !== 'object' || !value.ctor) return undefined;
     if (value.ctor !== `v${constructor.variant}`) return false;
-  } else if (constructor?.kind === 'const') return knownEqual(value, constant?.(constructor.def));
+  } else if (constructor?.kind === 'const') {
+    return knownEqual(value, annotations.constPatterns.get(pattern) ?? constant?.(constructor.def));
+  } else if (constructor?.kind === 'builtinConst') {
+    return knownEqual(value, annotations.constPatterns.get(pattern));
+  }
   switch (pattern.kind) {
     case 'path':
     case 'wild': {

@@ -28,7 +28,9 @@ import {
   type FunctionInstance,
   isPlace,
   NaNValue,
+  PastEndPlace,
   RangeValue,
+  RawPtr,
   sliceItems,
   SliceView,
   StructValue,
@@ -157,7 +159,8 @@ class ConstantEvaluation {
     this.budget.spend();
     if (annotations.unevaluatedRepeatOperands.has(expr)) return;
     if (expr.kind === 'block' && expr.isConst) {
-      this.interpreter.evaluateInlineConstant(expr, annotations.inlineConstants.get(expr)!, subst);
+      const value = this.interpreter.evaluateInlineConstant(expr, annotations.inlineConstants.get(expr)!, subst);
+      this.followConstantValue(value);
       return;
     }
     const path = annotations.paths.get(expr);
@@ -202,7 +205,10 @@ class ConstantEvaluation {
 
   private validate(def: ConstDef, types: Type[]): void {
     if ((!def.ast.value && !def.trait) || !types.every(concrete) || !this.firstInstance(def, types)) return;
-    const value = this.interpreter.evaluateCheckedConstant(def, types);
+    this.followConstantValue(this.interpreter.evaluateCheckedConstant(def, types));
+  }
+
+  private followConstantValue(value: Value): void {
     if (this.checker.annotations.inlineConstants.size > 0 && typeof value === 'object') {
       for (const functionInstance of constantFunctions(value, this.budget)) this.pending.push(functionInstance);
     }
@@ -248,6 +254,7 @@ function constantParts(value: Value): Iterator<Value> | undefined {
   if (value instanceof StructValue || value instanceof EnumValue) return value.fields.values();
   if (value instanceof SliceView) return constantSlice(value);
   if (isPlace(value)) return [value.get()].values();
+  if (value instanceof RawPtr && value.place && !(value.place instanceof PastEndPlace)) return [value.place].values();
   if (value instanceof DynValue || value instanceof CellBox) return [value.value].values();
   if (value instanceof RangeValue) return [value.start, value.end].values();
   return undefined;
