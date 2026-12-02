@@ -342,7 +342,7 @@ class Compiler {
     const key = `${flagsOf(context)}${context.backward ? '<' : '>'}${source}`;
     let test = this.testCache.get(key);
     if (!test) {
-      test = hostTest(source, context, context.backward, this.codeUnits);
+      test = atomTest(source, context, this.codeUnits);
       this.testCache.set(key, test);
     }
     return test;
@@ -436,6 +436,22 @@ function isTrailingSurrogateLiteral(codePoint: number, flags: RegExpFlags): bool
 function flagsOf(context: RegExpFlags): string {
   const unicode = context.unicodeSets ? 'v' : context.unicode ? 'u' : '';
   return `${context.ignoreCase ? 'i' : ''}${context.multiLine ? 'm' : ''}${unicode}${context.dotAll ? 's' : ''}`;
+}
+
+function atomTest(source: string, context: Context, codeUnits: boolean): CharTest {
+  const { backward } = context;
+  const test = hostTest(source, context, backward, codeUnits);
+  if (!context.javaPattern || !context.ignoreCase) return test;
+  const asciiWords = source.replaceAll(/\\([wW])/g, (_, word: string) =>
+    word === 'w' ? String.raw`\d` : String.raw`\D`
+  );
+  if (asciiWords === source) return test;
+  const other = hostTest(asciiWords, context, backward, codeUnits);
+  return (input, position) => {
+    // These are the two added word characters in ECMAScript's Unicode case-insensitive mode. Neither is a digit.
+    const point = codeUnitAt(input, backward ? position - 1 : position);
+    return (point === 0x1_7f || point === 0x21_2a ? other : test)(input, position);
+  };
 }
 
 /** A test of one atom by a sticky host RegExp of that atom alone, which matches at most one character. */

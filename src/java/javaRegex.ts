@@ -481,7 +481,7 @@ class Translator {
         if (char === 'b' && this.rest().startsWith('b{g}'))
           throw new UnsupportedRegexError('Grapheme boundaries are not supported', this.index);
         this.index++;
-        return `\\${char}`;
+        return this.asciiWordAtom(`\\${char}`);
       }
       case 'A': {
         this.index++;
@@ -537,11 +537,15 @@ class Translator {
     if (predefined !== undefined) {
       this.finishLiterals();
       this.searchCodePoints ||= 'DSWHV'.includes(char);
-      return predefined;
+      return !inClass && (char === 'w' || char === 'W') ? this.asciiWordAtom(predefined) : predefined;
     }
     const point = this.escapedCharacter(char);
     if (point === undefined) this.fail(`Illegal escape sequence \\${char}`);
     return this.literal(point);
+  }
+
+  private asciiWordAtom(atom: string): string {
+    return foldsUnicodeCase(this.current()) ? `(?-i:${atom})` : atom;
   }
 
   /** The character a character escape stands for, or `undefined` when `char` starts none. */

@@ -9581,6 +9581,23 @@ test('folds dotted and dotless I with Kotlin regex Unicode case matching', () =>
   });
 });
 
+test('uses ASCII word classes and boundaries in case-insensitive Kotlin regexes', () => {
+  const source = String.raw`fun main() {
+    val samples = listOf("K", "ſ", "K", "_", "-")
+    for (pattern in listOf("\\w", "\\W", "[\\w-]", "[^\\w]", "[\\w&&[^K]]", "\\bK\\b", "\\BK\\B")) {
+        val regex = Regex(pattern, RegexOption.IGNORE_CASE)
+        println(samples.map { regex.matches(it) })
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '[false, false, true, true, false]\n[true, true, false, false, true]\n[false, false, true, true, true]\n' +
+      '[true, true, false, false, true]\n[false, false, false, true, false]\n' +
+      '[false, false, true, false, false]\n[true, false, false, false, false]\n',
+  });
+});
+
 test('reports Kotlin regex syntax positions in the learner pattern even with options', () => {
   const source = `fun main() {
     for (pattern in listOf("[", "*", "(x", "a{3,2}")) {
