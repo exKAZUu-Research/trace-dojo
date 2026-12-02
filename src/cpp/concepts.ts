@@ -98,7 +98,7 @@ export function conceptNamed(
   if (name.type === 'qualified_identifier' && fieldOf(name, 'scope')?.text === 'std') {
     const inner = fieldOf(name, 'name') as Syntax;
     const plain = inner.type === 'template_type' || inner.type === 'template_function' ? fieldOf(inner, 'name') : inner;
-    const library = plain && LIBRARY_CONCEPTS[plain.text];
+    const library = plain && libraryConcept(plain.text);
     if (library) return (args, row) => library(compiler, args, row);
   }
   let entity;
@@ -120,11 +120,16 @@ export function conceptNamed(
     compiler.lookupName(name.text, name.row);
   } catch (error) {
     if (!(error instanceof UnsupportedFeatureError)) return undefined;
-    const library = LIBRARY_CONCEPTS[name.text];
+    const library = libraryConcept(name.text);
     if (library) return (args, row) => library(compiler, args, row);
     throw error;
   }
   return undefined;
+}
+
+/** A concept of `LIBRARY_CONCEPTS`, never a property every object inherits (`toString`). */
+function libraryConcept(name: string): ((compiler: Compiler, args: Type[], row: number) => boolean) | undefined {
+  return Object.hasOwn(LIBRARY_CONCEPTS, name) ? LIBRARY_CONCEPTS[name] : undefined;
 }
 
 /** Whether template arguments satisfy a concept. */
