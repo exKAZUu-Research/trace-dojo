@@ -75,6 +75,7 @@ export interface CompiledFn {
   info: FunctionInfo;
   bind: (frame: Frame, args: Value[]) => void;
   body: Eval;
+  inlineConstSpan?: Span;
   /** The slots the body's own variables are in, in the order declared, which go the last declared first. */
   bodySlots?: readonly number[];
   /** The slots each parameter binds, in the order declared; the parameters go after the body, the last one first. */
@@ -877,7 +878,12 @@ export class Compiler {
     const { context } = info;
     const outer = this.fn;
     const functionInfo: FunctionInfo = { name: '{closure}', slotCount: 0, locals: [], captures: [], isAtomic: false };
-    const compiled: CompiledFn = { info: functionInfo, bind: () => {}, body: () => {} };
+    const compiled: CompiledFn = {
+      info: functionInfo,
+      bind: () => {},
+      body: () => {},
+      inlineConstSpan: context.inlineConstSpan,
+    };
     this.withFn(context, () => {
       // A closure's steps are recorded as its function's are.
       this.recordsSteps = this.tracing && !outer.isAtomic && !context.isAtomic;

@@ -39,6 +39,7 @@ export interface FnContext {
   isAtomic: boolean;
   isMove: boolean;
   closureKind: 'Fn' | 'FnMut' | 'FnOnce';
+  inlineConstSpan?: Span;
   /** For a closure, the captured variables it moves out, which it captures by value even without `move`. */
   movedCaptures?: LocalVar[];
   projectedCaptures?: Map<LocalVar, ProjectedCapture[]>;

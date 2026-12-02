@@ -4801,6 +4801,25 @@ test('inline const inside a closure created by a constant receives an unsupporte
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7 5 3\n' });
 });
 
+test('constant evaluation checks closures returned by const functions', () => {
+  const make = 'const fn make() -> fn() -> i32 { || const { 7 } }';
+  for (const [setup, item] of [
+    ['let run = const { make() };', ''],
+    ['let run = RUN;', 'const RUN: fn() -> i32 = make();'],
+    ['let run = RUN;', 'static RUN: fn() -> i32 = make();'],
+  ]) {
+    const program = rustMain(`${setup} println!("{}", run());`, `${make} ${item}`);
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+    });
+  }
+  expect(executeProgram('rust', rustMain('println!("{}", make()());', make))).toMatchObject({
+    kind: 'executed',
+    stdout: '7\n',
+  });
+});
+
 test('named function pointers in constant values are checked before execution', () => {
   const check = 'fn check() { let _: i32 = const { panic!("inline constant failure") }; }';
   for (const [call, item] of [

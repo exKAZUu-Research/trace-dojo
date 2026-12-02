@@ -342,6 +342,12 @@ export class Interpreter implements CallSupport {
   }
 
   makeClosure(compiled: CompiledFn, frame: Frame, captures: ClosureCapture[]): FnValue {
+    if (this.constContext && compiled.inlineConstSpan) {
+      compileError(
+        compiled.inlineConstSpan,
+        '定数の評価中に作られるクロージャ内の const ブロックは、この採点環境では使えません。'
+      );
+    }
     const { typeArgs } = frame;
     const places = captures.map(({ place }) => place);
     const roots = liveCaptureRoots(places, compiled.info.captures, typeArgs);
