@@ -450,16 +450,46 @@ export function testPartialOrder(method: OrderMethod, type: Type, a: Value, b: V
     const user = hooks?.order?.(method, t, deref(a), deref(b), right);
     if (user !== undefined) return user;
   }
-  if (t.kind === 'adt' && t.def.builtin === 'RefCell') {
-    return withCellPair(a, b, CELL_ORDER_BORROWS[method], (x, y) => testPartialOrder(method, t.args[0], x, y));
-  }
-  if (t.kind === 'adt' && t.def.builtin === 'Reverse' && right.kind === 'adt' && right.def.builtin === 'Reverse') {
-    const x = deref(a) as StructValue;
-    const y = deref(b) as StructValue;
-    return testPartialOrder(method, right.args[0], y.fields[0], x.fields[0], t.args[0]);
+  if (t.kind === 'adt' && right.kind === 'adt' && t.def === right.def) {
+    const forwarded = wrapperOrder(method, t, right, a, b);
+    if (forwarded !== undefined) return forwarded;
   }
   const order = comparePartialValues(t, a, b, rhs);
   return order !== undefined && orderTests[method](order);
+}
+
+function wrapperOrder(
+  method: OrderMethod,
+  left: Type & { kind: 'adt' },
+  right: Type & { kind: 'adt' },
+  a: Value,
+  b: Value
+): boolean | undefined {
+  const inner = left.args[0];
+  const test = (x: Value, y: Value): boolean => testPartialOrder(method, inner, x, y, right.args[0]);
+  switch (left.def.builtin) {
+    case 'Box': {
+      return test(a, b);
+    }
+    case 'Rc':
+    case 'Arc': {
+      return test(pointee(a), pointee(b));
+    }
+    case 'Cell': {
+      return test(copyRepresentation(pointee(a), inner), copyRepresentation(pointee(b), inner));
+    }
+    case 'RefCell': {
+      return withCellPair(a, b, CELL_ORDER_BORROWS[method], test);
+    }
+    case 'Reverse': {
+      const x = deref(a) as StructValue;
+      const y = deref(b) as StructValue;
+      return testPartialOrder(method, right.args[0], y.fields[0], x.fields[0], inner);
+    }
+    default: {
+      return undefined;
+    }
+  }
 }
 
 function partialFloatOrder(a: number, b: number): number | undefined {
