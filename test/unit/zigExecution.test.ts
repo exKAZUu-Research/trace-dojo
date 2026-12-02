@@ -7081,6 +7081,25 @@ test('star formatting renders pointer types without dereferencing their data', (
   });
 });
 
+test('any formatting rejects width and precision for unbounded pointer addresses', () => {
+  for (const [pointer, format] of [
+    ['[*]u8', '{any:20}'],
+    ['[*c]u8', '{any:.2}'],
+  ]) {
+    const source = `const std = @import("std");
+pub fn main() void {
+    var values = [_]u8{ 1, 2 };
+    const ptr: ${pointer} = &values;
+    std.debug.print("${format}", .{ptr});
+}`;
+    expect(executeProgram('zig', source)).toMatchObject({
+      kind: 'executed',
+      stderr: '',
+      uncaughtException: 'panic: reached unreachable code',
+    });
+  }
+});
+
 test.each(['u8', 'u16'])('inline union else excludes all explicit %s cases independently of prong order', (integer) => {
   const inline = 'inline else=>|v,tag|{if(v)std.debug.print("{t}",.{tag});},';
   for (const prongs of [`${inline}.a=>{},.c=>{},`, `.a=>{},${inline}.c=>{},`, `.a=>{},.c=>{},${inline}`]) {
