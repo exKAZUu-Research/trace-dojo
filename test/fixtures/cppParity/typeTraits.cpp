@@ -22,6 +22,11 @@ int halve(T);
 template <class U, std::enable_if_t<std::is_integral_v<U>, bool>>
 int halve(U x) { return x / 2; }
 template <class T>
+struct Bytes {
+  static constexpr auto value = sizeof(T);
+  static constexpr auto twice = value * 2;
+};
+template <class T>
 const char* describe() {
   if constexpr (std::is_pointer_v<T>) return "pointer";
   else if constexpr (std::is_same_v<T, std::string>) return "string";
@@ -58,4 +63,6 @@ int main() {
   static_assert(std::is_arithmetic_v<int>);
   std::cout << std::is_invocable_v<decltype(&Getter::get), const Getter&> << std::is_invocable_r_v<void, void (*)()>
             << std::is_same_v<std::invoke_result_t<decltype(&Getter::get), const Getter&>, int> << "\n";
+  std::cout << Bytes<double>::value << " " << Bytes<char>::twice << " "
+            << std::is_same_v<decltype(Bytes<int>::value), const std::size_t> << "\n";
 }

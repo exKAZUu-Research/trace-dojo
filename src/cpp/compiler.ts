@@ -115,6 +115,7 @@ import {
   isWide,
   nonReference,
   type ParamInfo,
+  referenceTo,
   sameParameters,
   sameType,
   type SecondaryBase,
@@ -1025,7 +1026,7 @@ export class Compiler extends CoroutineCompiler {
         continue;
       }
       if (hasToken(node, 'virtual')) this.error(declarator.row, 'virtual はメンバ関数にしか付けられません。');
-      base ??= this.specifiedType(node);
+      base ??= this.specifiedType(node, isStatic);
       const declared = this.applyDeclarator(base, declarator);
       const name = declared.name as string;
       const clause = node.all[node.all.indexOf(declarator) + 1];
@@ -1040,8 +1041,9 @@ export class Compiler extends CoroutineCompiler {
       const directInitializer =
         initializer?.type === 'initializer_list' && node.all[node.all.indexOf(initializer) - 1]?.type !== '=';
       if (isStatic) {
-        if (isConstexpr) this.requireConstantInitializer(declared.type, initializer, declarator.row, directInitializer);
-        this.staticMember(cls, name, declared.type, access, declarator.row, initializer, {
+        const type = this.staticMemberType(declared.type, declarator, initializer, name);
+        if (isConstexpr) this.requireConstantInitializer(type, initializer, declarator.row, directInitializer);
+        this.staticMember(cls, name, type, access, declarator.row, initializer, {
           isInline,
           isConstexpr,
           directInitializer,
@@ -1117,6 +1119,15 @@ export class Compiler extends CoroutineCompiler {
       .slice(index + 1)
       .find((child) => child.field === 'declarator' || child.field === 'default_value');
     return next?.field === 'default_value' ? next : undefined;
+  }
+
+  private staticMemberType(declared: Type, declarator: Syntax, initializer: Syntax | undefined, name: string): Type {
+    const type = this.decltypeAutoType(declared, declarator, initializer, name);
+    if (!hasAuto(type)) return type;
+    const value = this.compileExpression(this.autoInitializer(declarator, initializer, name));
+    if (type.kind !== 'reference') return this.deduceAuto(type, value, declarator.row);
+    const isRvalue = type.isRvalue === true && (!value.isLvalue || value.isXvalue === true);
+    return referenceTo(this.deduceAutoReference(type.to, value), isRvalue);
   }
 
   private staticMember(
