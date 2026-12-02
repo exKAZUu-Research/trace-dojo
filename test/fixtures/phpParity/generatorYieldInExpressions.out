@@ -23,10 +23,28 @@ j=1
 yielded 10 => 9
 j=2
 yielded 11 => 9
-
-Fatal error: Uncaught TypeError: Unsupported operand types: int + array in /main.php:11
-Stack trace:
-#0 [internal function]: g()
-#1 /main.php(34): Generator->send(Array)
-#2 {main}
-  thrown in /main.php on line 11
+yielded 12 => 10
+v=7
+v=8
+yielded 13 => 11
+case x
+yielded 14 => 12
+p=1 q=2
+yielded 15 => 13
+HELLO
+yielded 16 => 14
+yielded 17 => 15
+array(2) {
+  [0]=>
+  string(2) "v1"
+  ["k"]=>
+  string(2) "v2"
+}
+yielded 18 => 16
+two
+yielded 19 => 17
+dflt
+yielded 20 => 18
+F
+yielded 21 => 19
+string(3) "ret"

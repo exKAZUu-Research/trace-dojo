@@ -25,7 +25,7 @@ function g() {
     echo (yield 18) ? 'T' : 'F', "\n";
     return yield 19;
 }
-$sends = [null, 'a', 'b', 10, 20, 'X', 1, true, true, false, 1, 1, [7, 8], 'x', [1, 2], 'hello', 'v1', 'v2', 2, null, 0, 'ret'];
+$sends = [null, 'a', 'b', 10, 20, 'X', 1, true, true, false, 1, 1, 1, [7, 8], 'x', [1, 2], 'hello', 'v1', 'v2', 2, null, 0, 'ret'];
 $gen = g();
 $i = 0;
 $gen->current();
