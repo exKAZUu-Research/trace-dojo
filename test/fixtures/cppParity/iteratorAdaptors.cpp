@@ -76,6 +76,11 @@ int main() {
   std::set<int> distinct(std::istream_iterator<int>(unique), {});
   whole.assign(std::istream_iterator<int>(again), {});
   std::cout << whole.size() << whole[1] << distinct.size() << "\n";
+  std::istringstream counted("the quick brown fox"), stepped("4 5 6 7");
+  std::cout << std::distance(std::istream_iterator<std::string>(counted), std::istream_iterator<std::string>());
+  std::istream_iterator<int> step(stepped);
+  std::advance(step, 1);
+  std::cout << *step << *std::next(step, 2) << "\n";
 
   std::vector<std::string> from{"aa", "bb", "cc"};
   std::vector<std::string> moved(std::make_move_iterator(from.begin()), std::make_move_iterator(from.end()));
@@ -87,6 +92,7 @@ int main() {
   std::cout << "[" << source[0] << "]\n";
   std::move_iterator<std::vector<int>::iterator> m(v.begin());
   std::cout << *m << m[3] << *(m + 1) << (std::make_move_iterator(v.end()) - m) << "\n";
+  std::cout << std::distance(m, std::make_move_iterator(v.end())) << *std::next(m) << *std::prev(m + 2) << "\n";
   std::copy(std::make_reverse_iterator(v.end()), std::make_reverse_iterator(v.begin()),
             std::ostream_iterator<int>(std::cout, " "));
   std::cout << "\n";

@@ -1131,8 +1131,8 @@ constexpr T* midpoint(T* a, T* b) {
 };
 
 /**
- * The overloads of the natively defined algorithms for iterators of classes the library's C++ source defines (the
- * stream, insert, and move iterators, and `std::reverse_iterator`), which the natives do not take.
+ * The overloads of the natively defined algorithms and iterator operations for iterators of classes the library's C++
+ * source defines (the stream, insert, and move iterators, and `std::reverse_iterator`), which the natives do not take.
  */
 export const LIBRARY_ITERATOR_ALGORITHMS: LibrarySource = {
   names: [
@@ -1153,10 +1153,49 @@ export const LIBRARY_ITERATOR_ALGORITHMS: LibrarySource = {
     'accumulate',
     'inner_product',
     'partial_sum',
+    'distance',
+    'advance',
+    'next',
+    'prev',
   ],
   source: String.raw`
 template <class I>
 concept __library_iterator = __is_library_source_class(I);
+
+template <class I>
+  requires __library_iterator<I>
+constexpr long distance(I first, I last) {
+  if constexpr (requires { last - first; }) {
+    return last - first;
+  } else {
+    long n = 0;
+    for (; first != last; ++first) ++n;
+    return n;
+  }
+}
+template <class I, class N>
+  requires __library_iterator<I>
+constexpr void advance(I& it, N n) {
+  if constexpr (requires { it += n; }) {
+    it += n;
+  } else {
+    for (; n > 0; --n) ++it;
+    if constexpr (requires { --it; })
+      for (; n < 0; ++n) --it;
+  }
+}
+template <class I>
+  requires __library_iterator<I>
+constexpr I next(I it, long n = 1) {
+  std::advance(it, n);
+  return it;
+}
+template <class I>
+  requires __library_iterator<I>
+constexpr I prev(I it, long n = 1) {
+  std::advance(it, -n);
+  return it;
+}
 
 template <class I, class O>
   requires __library_iterator<I> || __library_iterator<O>
