@@ -396,11 +396,8 @@ export class Interpreter implements CallSupport {
 
   toIter(value: Value, from: Type, span: Span = NO_SPAN): Value {
     const type = this.revealType(from);
-    // A `Box` holds its value as it is, so a boxed iterator of the program's is iterated as that iterator.
-    const user = value instanceof IterValue ? undefined : innerUserIterator(type);
-    if (user) return this.userIterator(value, user.borrowed ? ref(user.iterator, true) : user.iterator);
-    const boxed = this.boxedUserIterator(value, type);
-    if (boxed) return boxed;
+    const user = this.programIterator(value, type);
+    if (user) return user;
     const receiver = stripRefs(type);
     if (receiver.kind === 'adt' && receiver.def.builtin === 'Receiver') {
       const frame = this.runtime.frames.at(-1) as Frame;
@@ -411,6 +408,17 @@ export class Interpreter implements CallSupport {
       return iter;
     }
     return toIterator(value, type, { interp: this, runtime: this.runtime, span, dropper: this.dropper });
+  }
+
+  /**
+   * The program's own iterator that `value` is or holds (in `Box`es, `&mut`s and trait objects), iterated as that
+   * iterator; a `&mut` type lends it, so its state stays where it is.
+   */
+  programIterator(value: Value, type: Type): IterValue | undefined {
+    // A `Box` holds its value as it is, so a boxed iterator of the program's is iterated as that iterator.
+    const user = value instanceof IterValue ? undefined : innerUserIterator(type);
+    if (user) return this.userIterator(value, user.borrowed ? ref(user.iterator, true) : user.iterator);
+    return this.boxedUserIterator(value, type);
   }
 
   /**
@@ -441,7 +449,10 @@ export class Interpreter implements CallSupport {
       }
       const inner = derefAll(current.value);
       if (!(inner instanceof DynValue)) return undefined;
-      place = contents;
+      // A payload that borrows the next trait object (`Box::new(&mut inner)`) lends it, wherever it is held.
+      let borrowed = current.value;
+      while (isPlace(borrowed) && !(borrowed.get() instanceof DynValue)) borrowed = borrowed.get();
+      place = isPlace(borrowed) ? borrowed : contents;
       dynamic = inner;
     }
   }

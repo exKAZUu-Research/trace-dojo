@@ -4,7 +4,7 @@ import type { DebugPart } from '../debugText';
 import type { Dropper } from '../drops';
 import { normalize } from '../infer';
 import { type DebugValue, described, fieldsPart, iteratorDebug, numberPart, optionPart } from '../iterDebug';
-import { forwardedIterator, innerUserIterator, intoIterItem, intoIterShape, isUserIterator } from '../iterTypes';
+import { forwardedIterator, intoIterItem, intoIterShape, isUserIterator } from '../iterTypes';
 import {
   allocateCollectionSnapshot,
   castValue,
@@ -736,7 +736,7 @@ define({
   // `Iterator::next` of an iterator of std, which a type parameter or an opaque type bounded by `Iterator` reaches.
   'Iterator::next': ([self], ctx) => {
     // The program's iterator in a `Box` advances where it is, so a `next` that replaces `*self` keeps its state.
-    const lent = innerUserIterator(ctx.typeArgs[0]) ? ctx.interp.toIter(self, ref(ctx.typeArgs[0], true)) : undefined;
+    const lent = ctx.interp.programIterator(self, ref(ctx.typeArgs[0], true));
     const item = nextOf(iterOf(lent ?? ctx.interp.toIter(deref(self), ctx.typeArgs[0])));
     return option(ctx, item === DONE ? undefined : item, item !== DONE);
   },
