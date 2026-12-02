@@ -31,6 +31,7 @@ import {
   withHeldDiagnostics,
   withOperandWarnings,
 } from './errors';
+import { incompleteObject, rejectIncomplete, warnIncompleteProperty } from './incompleteClass';
 import { strictEquals } from './operators';
 import { share } from './places';
 import { FatalError, type PhpThrow, rt, SCRIPT_PATH } from './runtime';
@@ -1415,6 +1416,10 @@ export function readProp(
 ): Value {
   const quiet = mode !== 'read';
   rt().spend();
+  if (incompleteObject(object)) {
+    warnIncompleteProperty(object);
+    return null;
+  }
   if (object.isResource) {
     if (!quiet) warn(`Attempt to read property "${name}" on resource`);
     return null;
@@ -1521,6 +1526,7 @@ export function writeProp(
   scope: PhpClass | undefined,
   options: { fetched?: boolean; operation?: 'assignOp' } = {}
 ): Value {
+  rejectIncomplete(object, 'modify a property');
   if (object.isResource) throwError('Error', `Attempt to assign property "${name}" on resource`);
   const runtime = rt();
   const pending = runtime.pendingAssignmentWarning;
@@ -1828,6 +1834,7 @@ export function bindPropertyReference(
   scope: PhpClass | undefined,
   valueFallback = false
 ): void {
+  rejectIncomplete(object, 'modify a property');
   if (object.isResource) throwError('Error', `Attempt to modify property "${name}" on resource`);
   const property = lookupProp(object.cls, name, scope);
   const storage = arrayObjectProperty(object, name, scope, property);
@@ -1930,6 +1937,7 @@ function checkReferenceValue(ref: Ref, value: Value): Value {
 // code-gauge-allow functionCognitiveComplexity -- Follows PHP's class linking and property access rules in their order of checks.
 // code-gauge-allow functionNcss -- Keeps the ordered PHP cases together; splitting them would only move the same dispatch into helpers.
 export function unsetProp(object: PhpObject, name: string, scope: PhpClass | undefined): void {
+  rejectIncomplete(object, 'modify a property');
   if (object.isResource) return;
   const decl = lookupProp(object.cls, name, scope);
   const storage = arrayObjectProperty(object, name, scope, decl);
@@ -1977,6 +1985,10 @@ export function unsetProp(object: PhpObject, name: string, scope: PhpClass | und
 
 // code-gauge-allow functionCognitiveComplexity -- Follows PHP's class linking and property access rules in their order of checks.
 export function issetProp(object: PhpObject, name: string, scope: PhpClass | undefined, internal = false): boolean {
+  if (incompleteObject(object)) {
+    warnIncompleteProperty(object);
+    return false;
+  }
   if (object.isResource) return false;
   const decl = lookupProp(object.cls, name, scope);
   const storage = arrayObjectProperty(object, name, scope, decl);

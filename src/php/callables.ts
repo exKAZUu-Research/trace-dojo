@@ -31,6 +31,7 @@ import { canCall, classScopeMessage, lookupMethod, requireClass } from './classe
 import { debugType, toBool, valueName } from './conversions';
 import { deprecated, notice, probe, ProbeFailure, throwError, warn, withPendingException } from './errors';
 import { recordPossibleRoot, type ReleaseMode } from './garbage';
+import { rejectIncomplete } from './incompleteClass';
 import {
   type Chain,
   ev,
@@ -439,6 +440,7 @@ export function methodCallExpression(e: Extract<Expr, { k: 'mcall' }>, discardRe
   if (!(object instanceof PhpObject) || object.isResource) {
     throwError('Error', `Call to a member function ${methodName}() on ${valueName(object)}`);
   }
+  rejectIncomplete(object, 'call a method');
   checkInstanceReceiver(e, object);
   runtime.frame.temporaries.push(object);
   const scope = runtime.frame.scope;
@@ -701,6 +703,7 @@ export function callMethod(
     captureReturn?: (value: Value) => void;
   }
 ): Value {
+  rejectIncomplete(object, 'call a method');
   const method = (options?.lookupClass ?? object.cls).findMethod(lower(name));
   if (!method) {
     const magic = object.cls.findMethod('__call');

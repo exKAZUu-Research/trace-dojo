@@ -33,6 +33,7 @@ import {
 } from './errors';
 import { traceLine } from './exceptions';
 import { collectGarbage } from './garbage';
+import { incompleteObject, rejectIncomplete, warnIncompleteProperty } from './incompleteClass';
 import { cast, cloneObject, deprecatedConstant, iterate, rejectUnsupportedConstant } from './interp';
 import { isCtypeSpace } from './libLocale';
 import { defineAlias, defineConstant, defineFunction, markDirectOnly, markReferenceForwarding } from './native';
@@ -460,6 +461,7 @@ defineFunction('get_class_methods(object|string $object_or_class): array', ({ ar
 });
 defineFunction('method_exists(mixed $object_or_class, string $method): bool', ({ args }) => {
   const target = args[0];
+  if (target instanceof PhpObject) rejectIncomplete(target, 'call a method');
   const cls = memberQueryClass(target, 'method_exists');
   const method = cls?.findMethod(lower(args[1] as string));
   return (
@@ -468,6 +470,10 @@ defineFunction('method_exists(mixed $object_or_class, string $method): bool', ({
 });
 defineFunction('property_exists(mixed $object_or_class, string $property): bool', ({ args }) => {
   const target = args[0];
+  if (target instanceof PhpObject && incompleteObject(target)) {
+    warnIncompleteProperty(target, 'property_exists()');
+    return false;
+  }
   const name = args[1] as string;
   const cls = memberQueryClass(target, 'property_exists');
   if (!cls) return false;
