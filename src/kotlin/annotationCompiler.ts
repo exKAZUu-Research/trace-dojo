@@ -5,7 +5,7 @@ import { type Compiled, Flow, FunctionContext, Scope, typeMismatchMessage } from
 import { isKnownLibraryAnnotation, knownLibraryDeclaration } from './libraryApi';
 import type { ClassSymbol, DeprecationLevel, ParameterSymbol, PropertySymbol } from './symbols';
 import { isSubtype } from './typeRelations';
-import { type KType, resolved } from './types';
+import { classType, type KType, resolved } from './types';
 
 /** The targets an annotation class without `@Target` applies to, as Kotlin defines them. */
 const DEFAULT_TARGETS = new Set([
@@ -125,13 +125,20 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   private checkAnnotationArguments(scope: Scope, cls: ClassSymbol, args: Argument[], row: number): void {
     const params = cls.constructors[0]?.params ?? [];
     const given = this.bindAnnotationArguments(cls, params, args);
+    const isOptIn = cls.isLibrary && cls === this.findQualifiedClass(['kotlin', 'OptIn']);
     for (const param of params) {
       const values = given.get(param) ?? [];
       if (values.length === 0 && !param.hasDefault && !param.isVararg)
         this.error(row, `@${cls.name} に引数 ${param.name} を書いてください。`);
       for (const { name, isSpread, value, row: argumentRow } of values) {
         const arrayArgument = param.isVararg && (isSpread || name !== undefined);
-        this.checkAnnotationValue(scope, value, arrayArgument ? this.varargType(param.type) : param.type, argumentRow);
+        this.checkAnnotationValue(
+          scope,
+          value,
+          arrayArgument ? this.varargType(param.type) : param.type,
+          argumentRow,
+          isOptIn && param.name === 'markerClass'
+        );
       }
     }
   }
@@ -191,26 +198,37 @@ export abstract class AnnotationCompiler extends BodyCompiler {
 
   /** The classes `@OptIn(A::class, B::class)` names, as `X::class` values or arrays of them. */
   private optInArguments(scope: Scope, annotation: Annotation): ClassSymbol[] {
-    const values = (annotation.args ?? []).flatMap((argument) =>
-      argument.value.kind === 'collectionLiteral' ? argument.value.elements : [argument.value]
-    );
-    return values.flatMap((value) => {
-      const receiver = value.kind === 'reference' && value.name === 'class' ? value.receiver : undefined;
-      const path = receiver?.kind === 'expression' ? qualifiedPath(receiver.expression) : undefined;
-      const marker = path && (path.length > 1 ? this.findQualifiedClass(path) : this.findClass(scope, path[0]));
-      return marker ? [marker] : [];
-    });
+    return (annotation.args ?? []).flatMap(({ value }) => this.optInMarkersInValue(scope, value));
+  }
+
+  private optInMarkersInValue(scope: Scope, value: Expression): ClassSymbol[] {
+    if (value.kind === 'parenthesized') return this.optInMarkersInValue(scope, value.expression);
+    const elements = this.constantArrayArguments(scope, value);
+    if (elements) return elements.flatMap((element) => this.optInMarkersInValue(scope, element.value));
+    const receiver = value.kind === 'reference' && value.name === 'class' ? value.receiver : undefined;
+    const path = receiver?.kind === 'expression' ? qualifiedPath(receiver.expression) : undefined;
+    const marker = path && (path.length > 1 ? this.findQualifiedClass(path) : this.findClass(scope, path[0]));
+    return marker ? [marker] : [];
   }
 
   /** Checks one value of an annotation's argument, which must be a constant of the parameter's type. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
-  private checkAnnotationValue(scope: Scope, value: Expression, type: KType, row: number): void {
-    if (value.kind === 'parenthesized') return this.checkAnnotationValue(scope, value.expression, type, row);
+  private checkAnnotationValue(
+    scope: Scope,
+    value: Expression,
+    type: KType,
+    row: number,
+    allowsLibraryMarker = false
+  ): void {
+    if (value.kind === 'parenthesized')
+      return this.checkAnnotationValue(scope, value.expression, type, row, allowsLibraryMarker);
     const expected = resolved(type);
-    if (value.kind === 'collectionLiteral') {
-      const element = this.arrayElementType(expected);
-      if (!element) this.error(row, typeMismatchMessage(expected, this.anyType));
-      for (const item of value.elements) this.checkAnnotationValue(scope, item, element, item.row);
+    const arrayArguments =
+      value.kind === 'collectionLiteral' || allowsLibraryMarker ? this.constantArrayArguments(scope, value) : undefined;
+    if (
+      arrayArguments &&
+      this.checkExpectedAnnotationArray(scope, value, expected, arrayArguments, allowsLibraryMarker)
+    ) {
       return;
     }
     if (value.kind === 'call' && value.callee.kind !== 'member') {
@@ -221,13 +239,74 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         return;
       }
     }
-    if (value.kind === 'reference' && value.name === 'class' && this.isLibraryMarkerReference(scope, value)) return;
+    if (value.kind === 'reference' && value.name === 'class' && this.isLibraryMarkerReference(scope, value)) {
+      const kClass = this.findQualifiedClass(['kotlin', 'reflect', 'KClass']);
+      const annotation = this.findQualifiedClass(['kotlin', 'Annotation']);
+      if (kClass && annotation) {
+        const markerType = classType(kClass, [annotation.type]);
+        if (!isSubtype(markerType, expected)) this.error(row, typeMismatchMessage(expected, markerType));
+      }
+      if (allowsLibraryMarker) return;
+      this.unavailable(row, '標準ライブラリのアノテーションクラスへの参照');
+    }
     const compiled = this.compileAnnotationExpression(scope, value, expected);
     // An integer literal fits only the integer types it can be, as an argument of a call does.
     if (!this.acceptsArgument(compiled, expected)) this.error(row, typeMismatchMessage(expected, compiled.type));
     if (value.kind === 'call' && this.checkAnnotationArrayCall(scope, value, compiled)) return;
     if (!this.isConstantExpression(scope, value) && !isAnnotationConstant(compiled, value))
       this.error(row, 'アノテーションの引数には、定数を書いてください。');
+  }
+
+  private checkExpectedAnnotationArray(
+    scope: Scope,
+    value: Expression,
+    expected: KType,
+    args: Argument[],
+    allowsLibraryMarker: boolean
+  ): boolean {
+    const explicitElement = value.kind === 'call' && value.typeArgs[0];
+    const type = explicitElement ? classType(this.core.array, [this.resolveType(scope, explicitElement)]) : expected;
+    if (!isSubtype(type, expected)) this.error(value.row, typeMismatchMessage(expected, type));
+    const element = this.arrayElementType(type);
+    if (!element) {
+      if (value.kind !== 'collectionLiteral') return false;
+      this.error(value.row, typeMismatchMessage(expected, this.anyType));
+    }
+    const spreadType = value.kind === 'call' ? this.varargType(element) : type;
+    for (const { value: argument, isSpread, name, row } of args) {
+      if (name !== undefined && name !== 'elements') this.error(row, `引数 ${name} はありません。`);
+      this.checkAnnotationValue(
+        scope,
+        argument,
+        isSpread || name !== undefined ? spreadType : element,
+        row,
+        allowsLibraryMarker
+      );
+    }
+    return true;
+  }
+
+  private constantArrayArguments(scope: Scope, value: Expression): Argument[] | undefined {
+    if (value.kind === 'collectionLiteral')
+      return value.elements.map((element) => ({ value: element, row: element.row, name: undefined, isSpread: false }));
+    if (value.kind !== 'call' || value.trailingLambda || value.typeArgs.length > 1) return undefined;
+    const path = qualifiedPath(value.callee);
+    const name = path?.at(-1);
+    if (!path || name === undefined) return undefined;
+    const functions =
+      path.length > 1
+        ? this.packages.get(path.slice(0, -1).join('.'))?.functions.get(name)
+        : !this.findVariable(scope, name) && this.localFunctions(scope, name).length === 0
+          ? this.topLevelFunctions(name)[0]
+          : undefined;
+    if (
+      !functions?.length ||
+      !functions.every(
+        (symbol) => symbol.isLibrary && symbol.packageName === 'kotlin.collections' && symbol.name === 'arrayOf'
+      )
+    )
+      return undefined;
+    return value.args;
   }
 
   private checkAnnotationArrayCall(
@@ -326,7 +405,12 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     if (receiver?.kind !== 'expression') return false;
     const path = qualifiedPath(receiver.expression);
     if (!path) return false;
-    if (path.length === 1 ? this.findClass(scope, path[0]) : this.findQualifiedClass(path)) return false;
+    if (
+      path.length === 1
+        ? this.findClass(scope, path[0]) || this.findVariable(scope, path[0])
+        : this.findQualifiedClass(path)
+    )
+      return false;
     const name = path.join('.');
     const libraryName =
       path.length > 1
@@ -382,10 +466,8 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   private enumEntryNames(scope: Scope, enumClass: ClassSymbol | undefined, value: Expression): string[] {
     if (!enumClass) return [];
     if (value.kind === 'parenthesized') return this.enumEntryNames(scope, enumClass, value.expression);
-    if (value.kind === 'collectionLiteral')
-      return value.elements.flatMap((element) => this.enumEntryNames(scope, enumClass, element));
-    if (isArrayCall(value))
-      return value.args.flatMap((argument) => this.enumEntryNames(scope, enumClass, argument.value));
+    const elements = this.constantArrayArguments(scope, value);
+    if (elements) return elements.flatMap((argument) => this.enumEntryNames(scope, enumClass, argument.value));
     if (value.kind === 'name') {
       const imported = this.file.importedEnumEntries.get(value.name);
       return imported?.owner === enumClass ? [imported.entry] : [];
@@ -395,10 +477,6 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const owner = path && (path.length > 1 ? this.findQualifiedClass(path) : this.findClass(scope, path[0]));
     return owner === enumClass && owner.enumEntries.some(({ name }) => name === value.name) ? [value.name] : [];
   }
-}
-
-function isArrayCall(value: Expression): value is Extract<Expression, { kind: 'call' }> {
-  return value.kind === 'call' && value.callee.kind === 'name' && isArrayFactoryName(value.callee.name);
 }
 
 function isArrayFactoryName(name: string): boolean {

@@ -2,6 +2,29 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('binds spread and named array arguments of Kotlin OptIn', () => {
+  const source = `import kotlin.contracts.ExperimentalExtendedContracts
+@RequiresOptIn annotation class Experiments
+@Experiments fun experimental() = 3
+
+@OptIn(*arrayOf(*arrayOf(Experiments::class, ExperimentalExtendedContracts::class)))
+fun spread() = experimental()
+
+@OptIn(markerClass = arrayOf(Experiments::class))
+fun named() = experimental()
+
+fun main() { println(spread() + named()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '6\n' });
+});
+
+test.each([
+  '@Target(AnnotationTarget.FUNCTION) annotation class Note(val x: Int)\n@Note(ExperimentalExtendedContracts::class)',
+  '@OptIn(*arrayOf<Int>(ExperimentalExtendedContracts::class))',
+])('checks the parameter type of an undeclared Kotlin library marker in %s', (annotation) => {
+  const source = `import kotlin.contracts.ExperimentalExtendedContracts\n${annotation}\nfun main() {}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
 test.each([
   'context(prefix: String)\nval title: String get() = prefix\nfun main() {}',
   'context(a: String) fun greet() = a\nfun main() {}',
