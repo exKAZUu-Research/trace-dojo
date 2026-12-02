@@ -4531,6 +4531,31 @@ test('exhaustive array field patterns use the instantiated const argument', () =
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
 });
 
+test('fixed array patterns can move disjoint elements and rests', () => {
+  const initialization = 'let items = [String::from("a"), String::from("b"), String::from("c")];';
+  const program = rustMain(`${initialization}
+    let [first, ..] = items;
+    let [_, middle @ .., _] = items;
+    let [.., last] = items;
+    println!("{}{}{}", first, middle[0], last);
+    ${initialization}
+    let [rest @ .., _] = items;
+    let [_, _, last] = items;
+    println!("{}{}{}", rest[0], rest[1], last);`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'abc\nabc\n' });
+
+  for (const body of [
+    'let [first, ..] = items; let [span @ ..] = items;',
+    'let [rest @ .., _] = items; let [_, second, _] = items;',
+    'let [rest @ .., _] = items; let [_, overlap @ ..] = items;',
+  ]) {
+    expect(executeProgram('rust', rustMain(`${initialization} ${body}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('ムーブ') })],
+    });
+  }
+});
+
 test('array constants cover the same cases as written slice patterns in Rust matches', () => {
   const program = rustMain(
     `let a = match [true] { YES => 1, [false] => 2 };

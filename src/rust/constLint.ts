@@ -3,7 +3,7 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations, LocalVar, PathRes } from './annotations';
 import type { Block, Condition, Expr, MacroCall, MatchArm, Pattern, Stmt } from './ast';
-import { forEachDirect, patternBindings, walkBlock } from './astWalk';
+import { forEachDirect, patternBindings, rangeProjectionOverlaps, walkBlock } from './astWalk';
 import { constInteger } from './constExpressions';
 import { type PropagationMode, propagationModes } from './constPropagation';
 import { FLOAT_LIMITS } from './floatLimits';
@@ -842,6 +842,7 @@ const RUNTIME_DROP_TYPES = new Set([
 ]);
 
 interface ConstDropContext {
+  arrayMoves: string[];
   moved: ReadonlySet<string>;
   budget: ExecutionBudget;
   dropImpls: ReadonlySet<AdtDef>;
@@ -853,7 +854,7 @@ export function constantNeedsDrop(
   budget: ExecutionBudget,
   dropImpls: ReadonlySet<AdtDef>
 ): boolean {
-  const context = { moved: new Set<string>(), budget, dropImpls };
+  const context = { moved: new Set<string>(), arrayMoves: [], budget, dropImpls };
   if (!needsConstDrop(def.type, undefined, context, '', 0)) return false;
   const value = def.ast.value && ConstLint.valueOf(def.ast.value, annotations, []);
   return needsConstDrop(def.type, value, context, '', 0);
@@ -867,7 +868,9 @@ export function checkConstDrop(
   budget: ExecutionBudget,
   dropImpls: ReadonlySet<AdtDef>
 ): void {
-  if (type && needsConstDrop(type, value, { moved, budget, dropImpls }, '', 0)) {
+  budget.spend(moved.size);
+  const arrayMoves = [...moved].filter((path) => path.includes(':'));
+  if (type && needsConstDrop(type, value, { moved, arrayMoves, budget, dropImpls }, '', 0)) {
     compileError(span, 'この値の破棄は定数の初期化中にはできません。');
   }
 }
@@ -882,6 +885,8 @@ function needsConstDrop(
 ): boolean {
   context.budget.spend();
   if (depth >= 64 || context.moved.has(path)) return false;
+  context.budget.spend(context.arrayMoves.length);
+  if (context.arrayMoves.some((moved) => rangeProjectionOverlaps(moved, path))) return false;
   const t = normalize(shallow(type));
   const fieldNeedsDrop = (name: string, field: Type): boolean =>
     needsConstDrop(field, knownField(value, name), context, `${path}.${name}`, depth + 1);

@@ -272,7 +272,10 @@ export function patternBindingParts(pattern: Pattern, annotations: Annotations):
         return;
       }
       case 'slice': {
-        for (const [index, elem] of p.elems.entries()) visit(elem, `${path}.${sliceElementIndex(p, index)}`, under);
+        const length = patternArrayLength(p);
+        for (const [index, elem] of p.elems.entries()) {
+          visit(elem, `${path}.${sliceElementProjection(p, index, length)}`, under);
+        }
         return;
       }
       case 'tuple':
@@ -301,9 +304,42 @@ export function patternBindingParts(pattern: Pattern, annotations: Annotations):
   return parts;
 }
 
-/** The element of the value a slice pattern's element matches: one after `..` counts from the array's end. */
-function sliceElementIndex(pattern: Extract<Pattern, { kind: 'slice' }>, index: number): number {
-  const t = pattern.ty && normalize(shallow(pattern.ty));
-  if (pattern.restIndex === undefined || index <= pattern.restIndex || t?.kind !== 'array') return index;
-  return t.len - (pattern.elems.length - index);
+export function patternArrayLength(pattern: Extract<Pattern, { kind: 'slice' }>): number | undefined {
+  let t = pattern.ty && normalize(shallow(pattern.ty));
+  while (t?.kind === 'ref') t = normalize(shallow(t.target));
+  return t?.kind === 'array' ? t.len : undefined;
+}
+
+/** A fixed array rest is one half-open index interval so tracking it uses constant storage. */
+export function sliceElementProjection(
+  pattern: Extract<Pattern, { kind: 'slice' }>,
+  index: number,
+  length: number | undefined
+): string {
+  const rest = pattern.restIndex;
+  if (rest === undefined || index < rest || length === undefined) return String(index);
+  if (index > rest) return String(length - (pattern.elems.length - index));
+  return `${rest}:${length - (pattern.elems.length - rest - 1)}`;
+}
+
+export function emptyArrayProjection(path: string): boolean {
+  const start = path.lastIndexOf('.') + 1;
+  const split = path.indexOf(':', start);
+  return split !== -1 && path.slice(start, split) === path.slice(split + 1);
+}
+
+export function rangeProjectionOverlaps(range: string, path: string): boolean {
+  const last = range.lastIndexOf('.');
+  const separator = range.indexOf(':', last + 1);
+  if (separator === -1 || !path.startsWith(range.slice(0, last + 1))) return false;
+  const start = Number(range.slice(last + 1, separator));
+  const end = Number(range.slice(separator + 1));
+  const [first, after] = path
+    .slice(last + 1)
+    .split('.', 1)[0]
+    .split(':', 2);
+  if (!first) return false;
+  const otherStart = Number(first);
+  const otherEnd = after === undefined ? otherStart + 1 : Number(after);
+  return Math.max(start, otherStart) < Math.min(end, otherEnd);
 }

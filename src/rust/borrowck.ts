@@ -3,7 +3,15 @@ import { CompileError } from '../interpreter/diagnostics';
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Annotations, FnContext, LocalVar, MethodRes } from './annotations';
 import type { Block, Condition, Expr, FnItem, FormatArgs, Generics, MatchArm, Pattern, Span, Stmt } from './ast';
-import { forEachDirect, patternBindingParts, patternBindings } from './astWalk';
+import {
+  emptyArrayProjection,
+  forEachDirect,
+  patternArrayLength,
+  patternBindingParts,
+  patternBindings,
+  rangeProjectionOverlaps,
+  sliceElementProjection,
+} from './astWalk';
 import { boundOutlivesError } from './boundOutlives';
 import { rejectGuardMove, withGuardLocals } from './checkerPlaces';
 import { isPlaceExpr } from './compilerCommon';
@@ -627,7 +635,7 @@ export class BorrowChecker {
   /** The parts of the matched value that a pattern's bindings take by value and that are not `Copy`. */
   private movedParts(pattern: Pattern): string[] {
     return patternBindingParts(pattern, this.annotations)
-      .filter((part) => !part.throughRef && !this.isCopy(part.local.type))
+      .filter((part) => !part.throughRef && !emptyArrayProjection(part.path) && !this.isCopy(part.local.type))
       .map((part) => part.path);
   }
 
@@ -845,7 +853,13 @@ export class BorrowChecker {
       );
     }
     for (const moved of varState.partial) {
-      if (path === moved || path.startsWith(`${moved}.`) || (descendants && moved.startsWith(`${path}.`))) {
+      this.budget.spend();
+      if (
+        path === moved ||
+        path.startsWith(`${moved}.`) ||
+        rangeProjectionOverlaps(moved, path) ||
+        (descendants && (moved.startsWith(`${path}.`) || rangeProjectionOverlaps(path, moved)))
+      ) {
         compileError(
           span,
           `変数 ${local.name} の一部（${local.name}${moved}）は ${varState.movedAt ? `${varState.movedAt.row + 1} 行目で` : ''}ムーブされたので、${local.name} を使えません。`
@@ -1105,6 +1119,10 @@ function patternReads(pattern: Pattern, path: string, read: (path: string, desce
       for (const [index, child] of pattern.elems.entries()) patternReads(child, `${path}.${index}`, read);
       return;
     }
+    case 'slice': {
+      readArrayPattern(pattern, path, read);
+      return;
+    }
     case 'struct': {
       read(path, false);
       for (const { name, pattern: child } of pattern.fields) patternReads(child, `${path}.${name}`, read);
@@ -1117,6 +1135,23 @@ function patternReads(pattern: Pattern, path: string, read: (path: string, desce
     default: {
       read(path, true);
     }
+  }
+}
+
+function readArrayPattern(
+  pattern: Extract<Pattern, { kind: 'slice' }>,
+  path: string,
+  read: (path: string, descendants: boolean) => void
+): void {
+  const length = patternArrayLength(pattern);
+  if (length === undefined) {
+    read(path, true);
+    return;
+  }
+  read(path, false);
+  for (const [index, child] of pattern.elems.entries()) {
+    const part = `${path}.${sliceElementProjection(pattern, index, length)}`;
+    if (child.kind !== 'rest' && !emptyArrayProjection(part)) patternReads(child, part, read);
   }
 }
 
