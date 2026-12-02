@@ -96,14 +96,20 @@ export abstract class MacroScopeConverter extends PatternConverter {
   protected predeclareExport(node: Node): void {
     const rules = this.readMacroRules(node);
     this.predeclared.set(node.id, rules);
-    this.exportedMacros.set(this.identifier(this.field(node, 'name')), rules);
+    this.exportMacro(this.identifier(this.field(node, 'name')), rules, node);
   }
 
   protected defineMacro(node: Node, macroExport = false): void {
     const name = this.identifier(this.field(node, 'name'));
     const rules = this.predeclared.get(node.id) ?? this.readMacroRules(node);
-    if (macroExport) this.exportedMacros.set(name, rules);
+    if (macroExport) this.exportMacro(name, rules, node);
     this.userMacros.set(name, rules);
+  }
+
+  private exportMacro(name: string, rules: MacroRule[], node: Node): void {
+    const previous = this.exportedMacros.get(name);
+    if (previous && previous !== rules) syntaxError(this.span(node), `マクロ ${name} が2回定義されています（E0428）。`);
+    this.exportedMacros.set(name, rules);
   }
 
   private readMacroRules(node: Node): MacroRule[] {
