@@ -13,6 +13,7 @@ import {
   constValueOf,
   constValueType,
   freshVar,
+  intType,
   isBuiltin,
   isIteratorShape,
   isSigned,
@@ -25,6 +26,8 @@ import {
   type Type,
   USIZE,
 } from './types';
+
+const U8 = intType('u8');
 
 interface Goal {
   solver: TraitSolver;
@@ -266,7 +269,7 @@ const RULES: Record<string, Rule> = {
   Deref: (goal) => derefTrait(goal, false),
   DerefMut: (goal) => derefTrait(goal, true),
   AsPath: ({ t }) => (isPathLike(t) ? 'yes' : 'no'),
-  AsBytes: ({ t }) => (isBytesLike(t) ? 'yes' : 'no'),
+  AsBytes: ({ solver, t }) => (isBytesLike(solver, t) ? 'yes' : 'no'),
   Index: (goal) => indexes(goal, false),
   IndexMut: (goal) => indexes(goal, true),
   Neg: ({ t }) => {
@@ -326,9 +329,9 @@ function isPathLike(type: Type): boolean {
 }
 
 /** What `fs::write` writes: text, or bytes in a slice, an array, or a `Vec`, or a reference to one. */
-function isBytesLike(type: Type): boolean {
+function isBytesLike(solver: TraitSolver, type: Type): boolean {
   const t = normalize(shallow(type));
-  if (t.kind === 'ref') return isBytesLike(t.target);
+  if (t.kind === 'ref') return isBytesLike(solver, t.target);
   if (t.kind === 'str' || (t.kind === 'adt' && t.def.builtin === 'String')) return true;
   const elem =
     t.kind === 'slice' || t.kind === 'array'
@@ -336,8 +339,8 @@ function isBytesLike(type: Type): boolean {
       : t.kind === 'adt' && t.def.builtin === 'Vec'
         ? t.args[0]
         : undefined;
-  const e = elem && normalize(shallow(elem));
-  return e?.kind === 'int' && e.name === 'u8';
+  // As `AsRef<[u8]>` does in rustc, the bytes' type infers an integer literal's.
+  return elem !== undefined && solver.unifier.tryUnify(elem, U8);
 }
 
 /** A number or `bool`, or a shared reference to one, which std's operator impls take. */
