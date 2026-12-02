@@ -858,6 +858,19 @@ test('lets different Kotlin files declare and use their own private functions', 
   expect(executeProgram('kotlin', source, input)).toMatchObject({ kind: 'executed', stdout: '3\n' });
 });
 
+test.each(['import Owner.Status.READY', 'import Owner.Status.*'])(
+  'checks visibility of the Kotlin enum owning an imported entry through %s',
+  (import_) => {
+    const source = `${import_}
+class Owner { enum class Status { READY } }
+fun main() { println(READY) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'READY\n' });
+    expect(executeProgram('kotlin', source.replace('enum class', 'private enum class'))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+);
+
 test('resolves Kotlin nested annotations through package scope and classifier imports', () => {
   const source = `package sample
 import sample.Markers as Alias
