@@ -1,11 +1,4 @@
-import { exactParts } from '../interpreter/floatFormat';
-
-/** The exact decimal value of a finite double's magnitude, as `digits / 10 ** scale`. */
-export function exactDecimal(value: number): { digits: bigint; scale: number } {
-  const { mantissa, exponent } = exactParts(value);
-  if (exponent >= 0) return { digits: mantissa << BigInt(exponent), scale: 0 };
-  return { digits: mantissa * 5n ** BigInt(-exponent), scale: -exponent };
-}
+import { exactDecimalFraction } from '../interpreter/floatFormat';
 
 /** Divides with rounding half to even, as C's printf rounds an exact decimal expansion. */
 function divideHalfEven(dividend: bigint, divisor: bigint): bigint {
@@ -17,7 +10,7 @@ function divideHalfEven(dividend: bigint, divisor: bigint): bigint {
 
 /** The digits of `|value|` rounded to `precision` decimals, as C's `%.*f` makes them (without the sign). */
 export function fixedDigits(value: number, precision: number): string {
-  const { digits, scale } = exactDecimal(value);
+  const { digits, scale } = exactDecimalFraction(value);
   const scaled =
     scale <= precision
       ? digits * 10n ** BigInt(precision - scale)
@@ -30,7 +23,7 @@ export function fixedDigits(value: number, precision: number): string {
 /** The mantissa digits and exponent of `|value|` rounded to `precision` decimals after the first digit (`%.*e`). */
 export function exponentParts(value: number, precision: number): { mantissa: string; exponent: number } {
   if (value === 0) return { mantissa: precision > 0 ? `0.${'0'.repeat(precision)}` : '0', exponent: 0 };
-  const { digits, scale } = exactDecimal(value);
+  const { digits, scale } = exactDecimalFraction(value);
   const text = digits.toString();
   let exponent = text.length - 1 - scale;
   const keep = precision + 1;
@@ -113,7 +106,7 @@ function roundHalfEven(x: number, s: number): number {
 }
 
 function roundByRational(value: number, ndigits: number, mode: 'up' | 'even' | 'down'): number {
-  const { digits, scale } = exactDecimal(value);
+  const { digits, scale } = exactDecimalFraction(value);
   if (scale <= ndigits) return value;
   const divisor = 10n ** BigInt(scale - ndigits);
   let quotient = digits / divisor;
@@ -268,7 +261,7 @@ function trimZeros(digits: number[]): string {
 }
 
 function exactDigits(value: number, mode: 2 | 3, ndigits: number, half: boolean): { digits: string; decpt: number } {
-  const { digits: mantissa, scale } = exactDecimal(value);
+  const { digits: mantissa, scale } = exactDecimalFraction(value);
   const text = mantissa.toString();
   const k = text.length - 1 - scale;
   const ilim = mode === 2 ? ndigits : ndigits + k + 1;

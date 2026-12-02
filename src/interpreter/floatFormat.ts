@@ -15,16 +15,23 @@ export function exactParts(value: number): { mantissa: bigint; exponent: number 
     : { mantissa: fraction | (1n << 52n), exponent: biased - 1075 };
 }
 
+/** The exact value of a finite double's magnitude as `digits / 10 ** scale`. */
+export function exactDecimalFraction(value: number): { digits: bigint; scale: number } {
+  const { mantissa, exponent } = exactParts(value);
+  // mantissa / 2^k = mantissa * 5^k / 10^k
+  if (exponent >= 0) return { digits: mantissa << BigInt(exponent), scale: 0 };
+  return { digits: mantissa * 5n ** BigInt(-exponent), scale: -exponent };
+}
+
 /**
  * The exact decimal digits of a finite double's magnitude without leading or trailing zeros ("0" for zero), and where
  * the decimal point goes: the value is 0.digits × 10^point.
  */
 export function exactDecimal(value: number): { digits: string; point: number } {
   if (value === 0) return { digits: '0', point: 1 };
-  const { mantissa, exponent } = exactParts(value);
-  // mantissa / 2^k = mantissa * 5^k / 10^k
-  const text = (exponent >= 0 ? mantissa << BigInt(exponent) : mantissa * 5n ** BigInt(-exponent)).toString();
-  return { digits: text.replace(/0+$/, ''), point: exponent >= 0 ? text.length : text.length + exponent };
+  const { digits, scale } = exactDecimalFraction(value);
+  const text = digits.toString();
+  return { digits: text.replace(/0+$/, ''), point: text.length - scale };
 }
 
 /**
