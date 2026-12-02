@@ -1271,7 +1271,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       const outer = this.outerInstance(scope, context, cls, row);
       const levels: CallLevel[] = [
         ...receiverLevels,
-        { candidates: this.aliasConstructors(alias, this.constructorCandidates(cls, row), row), receiver: outer },
+        { candidates: this.aliasConstructors(alias, this.innerConstructors(cls, outer, row), row), receiver: outer },
       ];
       return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name);
     }
@@ -1687,7 +1687,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const inner = this.innerClassOf(receiver.type, name);
     if (inner) {
       this.requireNonNullReceiver(receiver, row, false);
-      const levels: CallLevel[] = [{ candidates: this.constructorCandidates(inner, row), receiver }];
+      const levels: CallLevel[] = [{ candidates: this.innerConstructors(inner, receiver, row), receiver }];
       return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name);
     }
     const levels = this.memberCallLevels(scope, receiver, name, row, true);
