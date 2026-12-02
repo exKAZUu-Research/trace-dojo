@@ -32,6 +32,7 @@ const char* describe() {
   else if constexpr (std::is_same_v<T, std::string>) return "string";
   else return "other";
 }
+struct StaticLambda { static constexpr auto next = [](int x) { return x + 1; }; };
 int main() {
   std::cout << std::boolalpha;
   std::cout << std::is_same<int, int>::value << std::is_same_v<int, long> << "\n";
@@ -65,4 +66,5 @@ int main() {
             << std::is_same_v<std::invoke_result_t<decltype(&Getter::get), const Getter&>, int> << "\n";
   std::cout << Bytes<double>::value << " " << Bytes<char>::twice << " "
             << std::is_same_v<decltype(Bytes<int>::value), const std::size_t> << "\n";
+  std::cout << StaticLambda::next(2) << "\n";
 }

@@ -1043,9 +1043,9 @@ export class Compiler extends CoroutineCompiler {
       const directInitializer =
         initializer?.type === 'initializer_list' && node.all[node.all.indexOf(initializer) - 1]?.type !== '=';
       if (isStatic) {
-        const type = this.staticMemberType(declared.type, declarator, initializer, name);
-        if (isConstexpr) this.requireConstantInitializer(type, initializer, declarator.row, directInitializer);
-        this.staticMember(cls, name, type, access, declarator.row, initializer, {
+        const { type, initializer: deduced } = this.staticMemberType(declared.type, declarator, initializer, name);
+        if (isConstexpr) this.requireConstantInitializer(type, deduced, declarator.row, directInitializer);
+        this.staticMember(cls, name, type, access, declarator.row, deduced, {
           isInline,
           isConstexpr,
           directInitializer,
@@ -1123,13 +1123,25 @@ export class Compiler extends CoroutineCompiler {
     return next?.field === 'default_value' ? next : undefined;
   }
 
-  private staticMemberType(declared: Type, declarator: Syntax, initializer: Syntax | undefined, name: string): Type {
+  /**
+   * A static data member's type, a placeholder deduced from its initializer, with the initializer to initialize it
+   * from: the expression the deduction compiled, when the initializer is one, whose type (a closure's, say) a second
+   * compilation would not repeat.
+   */
+  private staticMemberType(
+    declared: Type,
+    declarator: Syntax,
+    initializer: Syntax | undefined,
+    name: string
+  ): { type: Type; initializer: Syntax | undefined } {
     const type = this.decltypeAutoType(declared, declarator, initializer, name);
-    if (!hasAuto(type)) return type;
-    const value = this.compileExpression(this.autoInitializer(declarator, initializer, name));
-    if (type.kind !== 'reference') return this.deduceAuto(type, value, declarator.row);
+    if (!hasAuto(type)) return { type, initializer };
+    const written = this.autoInitializer(declarator, initializer, name);
+    const value = this.compileExpression(written);
+    const compiled = written === initializer ? this.compiledSyntax(value) : initializer;
+    if (type.kind !== 'reference') return { type: this.deduceAuto(type, value, declarator.row), initializer: compiled };
     const isRvalue = type.isRvalue === true && (!value.isLvalue || value.isXvalue === true);
-    return referenceTo(this.deduceAutoReference(type.to, value), isRvalue);
+    return { type: referenceTo(this.deduceAutoReference(type.to, value), isRvalue), initializer: compiled };
   }
 
   private staticMember(
