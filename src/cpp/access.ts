@@ -58,7 +58,8 @@ export function accessAsMemberOf(access: Access, owner: ClassInfo, cls: ClassInf
   if (declared) return declared;
   const inBase = cls.base && accessAsMemberOf(access, owner, cls.base, name);
   if (inBase && inBase !== 'private') return cls.baseAccess === 'public' ? inBase : cls.baseAccess;
-  for (const secondary of cls.secondaryBases) {
+  // A virtual base reaches `secondaryBases` only once the class's members are declared.
+  for (const secondary of [...cls.secondaryBases, ...cls.directVirtualBases]) {
     const inherited = accessAsMemberOf(access, owner, secondary.cls, name);
     if (inherited && inherited !== 'private') return secondary.access === 'public' ? inherited : secondary.access;
   }

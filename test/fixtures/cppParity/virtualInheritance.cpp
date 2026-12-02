@@ -24,6 +24,11 @@ struct Swimmer : virtual Animal {
 struct Duck : Walker, Swimmer {
   Duck() : Animal(2) {}
 };
+struct Swimming : virtual Animal {
+  using Animal::legs;
+  using Animal::sound;
+  const char* sound(int) const { return "splash"; }
+};
 struct Bat : Mammal, Winged {
   Bat() : Animal(5) { std::cout << "Bat\n"; }
   ~Bat() override { std::cout << "~Bat\n"; }
@@ -46,6 +51,10 @@ int main() {
     d.grow();
     const Swimmer& s = d;
     std::cout << d.count() << " " << s.count() << " " << s.legs << "\n";
+  }
+  {
+    Swimming fish;
+    std::cout << fish.legs << " " << fish.sound() << " " << fish.sound(1) << "\n";
   }
   Animal* p = new Bat;
   std::cout << p->sound() << "\n";
