@@ -1,6 +1,5 @@
 import moment from 'moment-timezone';
 import { TzDatabase } from 'timezonecomplete';
-import tzdata from 'tzdata/timezone-data.json';
 
 import { epochDays, SECONDS_PER_DAY } from './dateCalendar';
 import { rt } from './runtime';
@@ -12,6 +11,8 @@ export interface ZoneData {
   transition: number;
 }
 
+// Bun preserves the JSON import attribute in external Node bundles only on a dynamic import.
+const { default: tzdata } = await import('tzdata/timezone-data.json', { with: { type: 'json' } });
 let database: TzDatabase | undefined;
 const years = new Map<string, ZoneData[]>();
 const recurrenceStart = 2100;
