@@ -733,7 +733,15 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const viable = this.matchingOverloads(candidates, args, object, templateArgs, isFunctionPointer);
     const best = this.chooseOverload(description, viable, row);
     if (best) return best;
-    const iterator = candidates.every((candidate) => candidate.native) ? args.find(isClassIterator) : undefined;
+    const iterator = candidates.every((candidate) => candidate.native)
+      ? args.find(
+          ({ type }) =>
+            type.kind === 'class' &&
+            !type.cls.library &&
+            type.cls.methods.has('operator++') &&
+            this.hasIteratorTraits(type.cls)
+        )
+      : undefined;
     if (iterator)
       return unsupported(
         row,
@@ -1367,11 +1375,6 @@ export function isMovable(expr: Expr): boolean {
 }
 
 /** Whether an argument is an iterator of a class that the program or the library's C++ source defines. */
-function isClassIterator(arg: Expr): boolean {
-  const { type } = arg;
-  return type.kind === 'class' && !type.cls.library && type.cls.methods.has('operator++');
-}
-
 /** A new object of a class, whose members its constructor initializes. */
 export function newObject(frame: Frame, cls: ClassInfo, zeroInitialize = false, destination?: CObject): CObject {
   if (destination?.liveness !== Liveness.Alive) return allocateObject(frame.runtime, cls, zeroInitialize);

@@ -349,6 +349,14 @@ export abstract class CompilerBase {
     if (constant) return { kind: 'value', make: constant };
   }
 
+  /**
+   * Whether a class has the member types `std::iterator_traits` needs of an iterator without `iterator_category`
+   * (C++20 [iterator.traits]), the only kind a program can define here since the iterator tags are unavailable.
+   */
+  hasIteratorTraits(cls: ClassInfo): boolean {
+    return ['value_type', 'difference_type'].every((name) => this.inheritedMember(cls, name, true) !== undefined);
+  }
+
   /** A member of a class or of its bases, the first base's before the others' (C++20 [class.member.lookup]). */
   private inheritedMember(cls: ClassInfo, name: string, typeOnly: boolean): Entity | undefined {
     for (let current: ClassInfo | undefined = cls; current; current = current.base) {

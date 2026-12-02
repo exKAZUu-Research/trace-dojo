@@ -19,6 +19,8 @@ class __path_iterator {
   unsigned long __index = 0;
 
 public:
+  using value_type = P;
+  using difference_type = long;
   __path_iterator() {}
   __path_iterator(const std::vector<std::string>& elements, unsigned long index) : __index(index) {
     for (const std::string& element : elements) __elements.push_back(P(element));
@@ -405,6 +407,8 @@ class directory_iterator {
   unsigned long __index = 0;
 
 public:
+  using value_type = directory_entry;
+  using difference_type = long;
   directory_iterator() noexcept {}
   explicit directory_iterator(const path& directory)
       : __entries_(std::make_shared<std::vector<directory_entry>>(
@@ -438,6 +442,8 @@ class recursive_directory_iterator {
   }
 
 public:
+  using value_type = directory_entry;
+  using difference_type = long;
   recursive_directory_iterator() noexcept {}
   explicit recursive_directory_iterator(const path& directory)
       : __entries_(std::make_shared<std::vector<std::pair<directory_entry, int>>>()) {

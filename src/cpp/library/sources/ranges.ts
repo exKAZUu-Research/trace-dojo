@@ -275,6 +275,7 @@ public:
 
   public:
     using difference_type = long;
+    using value_type = remove_cvref_t<invoke_result_t<F&, range_reference_t<V>>>;
     constexpr iterator() = default;
     constexpr iterator(transform_view& parent, iterator_t<V> current) : __parent(&parent), __current(current) {}
     constexpr decltype(auto) operator*() const { return std::invoke(__parent->__f, *__current); }
@@ -388,6 +389,7 @@ public:
 
   public:
     using difference_type = long;
+    using value_type = range_value_t<V>;
     constexpr iterator() = default;
     constexpr iterator(iterator_t<V> current, sentinel_t<V> end, long remaining)
         : __current(current), __end(end), __remaining(remaining) {}
@@ -466,6 +468,7 @@ public:
 
   public:
     using difference_type = long;
+    using value_type = range_value_t<V>;
     constexpr iterator() = default;
     constexpr iterator(take_while_view& parent, iterator_t<V> current, sentinel_t<V> end, bool isEnd)
         : __parent(&parent), __current(current), __end(end), __isEnd(isEnd) {}
@@ -538,6 +541,7 @@ public:
 
   public:
     using difference_type = long;
+    using value_type = remove_cvref_t<tuple_element_t<N, range_value_t<V>>>;
     constexpr iterator() = default;
     constexpr explicit iterator(iterator_t<V> current) : __current(current) {}
     constexpr decltype(auto) operator*() const { return std::get<N>(*__current); }
