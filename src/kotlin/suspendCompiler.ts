@@ -720,7 +720,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
     };
     switch (expression.kind) {
       case 'call': {
-        return withCallParts(expression, inOrder);
+        const { callee } = expression;
+        const receiver =
+          callee.kind === 'member' && this.hasCallReceiverValue(scope, callee) ? callee.receiver : undefined;
+        return withCallParts(expression, receiver, inOrder);
       }
       case 'member': {
         return { ...expression, receiver: hoist(expression.receiver) };
@@ -764,6 +767,16 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.unsupportedSuspension(expression.row);
       }
     }
+  }
+
+  private hasCallReceiverValue(scope: Scope, callee: Extract<Expression, { kind: 'member' }>): boolean {
+    const qualifier = this.compileQualifier(scope, callee.receiver);
+    if (!qualifier) return true;
+    if (qualifier.kind === 'package') return false;
+    const { cls } = qualifier;
+    if (cls.nested.has(callee.name)) return false;
+    if (cls.kind === 'enum' && (callee.name === 'values' || callee.name === 'valueOf')) return false;
+    return cls.isObject || cls.companion !== undefined;
   }
 
   /** Whether an expression is a call that suspends: of a suspend function, or of a suspend function value. */
@@ -959,19 +972,19 @@ type Eval = (frame: Frame) => Value;
 /** A call with its receiver and arguments, which run in that order, replaced by what `inOrder` gives for them. */
 function withCallParts(
   call: Extract<Expression, { kind: 'call' }>,
+  receiver: Expression | undefined,
   inOrder: (parts: Expression[]) => Expression[]
 ): Expression {
   const { callee } = call;
   const lambda = call.trailingLambda ? [call.trailingLambda] : [];
-  const receiver = callee.kind === 'member' ? [callee.receiver] : [];
-  const parts = inOrder([...receiver, ...call.args.map((argument) => argument.value), ...lambda]);
+  const parts = inOrder([...(receiver ? [receiver] : []), ...call.args.map((argument) => argument.value), ...lambda]);
   const args = call.args.map((argument, index) => ({
     ...argument,
-    value: parts[receiver.length + index] as Expression,
+    value: parts[(receiver ? 1 : 0) + index] as Expression,
   }));
   return {
     ...call,
-    callee: callee.kind === 'member' ? { ...callee, receiver: parts[0] as Expression } : callee,
+    callee: receiver && callee.kind === 'member' ? { ...callee, receiver: parts[0] as Expression } : callee,
     args,
   };
 }

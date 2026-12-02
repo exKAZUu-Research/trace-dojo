@@ -7422,6 +7422,20 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
 });
 
+test('preserves class and package qualifiers across suspending arguments', () => {
+  const source = `enum class Color { RED, GREEN }
+class Outer { class Nested(val n: Int); companion object }
+suspend fun SequenceScope<Int>.id(x: Int): Int { yield(x); return x }
+fun main() {
+    println(sequence<Int> {
+        yield(Color.valueOf(if (id(1) == 1) "RED" else "GREEN").ordinal)
+        yield(kotlin.math.max(1, id(2)))
+        yield(Outer.Nested(id(3)).n)
+    }.toList())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 0, 2, 2, 3, 3]\n' });
+});
+
 test('suspends a sequence builder inside the inline lambdas and branches its block runs', () => {
   const source = `fun main() {
     val filtered = sequence { listOf(1, 2, 3).filter { yield(it); it > 1 }.forEach { yield(it * 10) } }
