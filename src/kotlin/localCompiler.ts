@@ -165,8 +165,9 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     reflective: ClassType | undefined
   ): Compiled {
     const fitted = this.fitReferenceParameters(target, expected);
-    const lambda = referenceLambda(target, name, fitted.params.length, row, false, undefined, true);
-    const inferred = this.fitProjectedReference(scope, context, lambda, fitted, target, reflective);
+    const referenceCall = {};
+    const lambda = referenceLambda(target, name, fitted.params.length, row, false, undefined, referenceCall);
+    const inferred = this.fitProjectedReference(scope, context, { lambda, referenceCall }, fitted, target, reflective);
     const getter = this.compileLambda(scope, context, lambda, inferred, false, false, true);
     const { calledFunction: declaration, referenceArguments, ...callable } = getter;
     if (!declaration) return this.withReferenceIdentity(scope, context, target, callable);
@@ -202,7 +203,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   private fitProjectedReference(
     scope: Scope,
     context: FunctionContext,
-    lambda: LambdaExpression,
+    { lambda, referenceCall }: { lambda: LambdaExpression; referenceCall: object },
     fitted: FunctionType,
     target: ReferenceTarget,
     reflective: ClassType | undefined
@@ -211,6 +212,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     const receivers = Number(target.kind === 'unbound');
     const unresolved = projections.slice(receivers).some((projection) => projection.variance === 'star');
     if (!unresolved) return fitted;
+    this.projectedReferenceCalls.set(referenceCall, {});
     let argumentTypes: KType[] | undefined;
     const error = this.probeApplicability(context, (probe) => {
       const getter = this.compileLambda(scope, probe, lambda, fitted, false, false, true);
@@ -1189,7 +1191,7 @@ function referenceLambda(
   row: number,
   isProperty: boolean,
   spread?: ReferenceSpread,
-  isReferenceCall?: true
+  referenceCall?: object
 ): LambdaExpression {
   const names = Array.from({ length: arity }, (_, index) => parameterName(index));
   const argument = (parameter: string): Expression => ({ kind: 'name', row, name: parameter });
@@ -1204,7 +1206,7 @@ function referenceLambda(
         kind: 'call',
         row,
         callee,
-        isReferenceCall,
+        referenceCall,
         typeArgs: [],
         args: values.map((value, index) => ({
           row,

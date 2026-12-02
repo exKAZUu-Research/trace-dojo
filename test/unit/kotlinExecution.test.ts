@@ -10364,8 +10364,8 @@ test('ranks Kotlin callable references without treating projected inputs as arra
 import kotlin.reflect.KFunction2
 fun pick(vararg values: String) = values.size
 fun pick(values: Any) = 0
-fun pair(first: String, vararg rest: String) = 1
-fun pair(first: Any, rest: Any) = 0
+fun pair(first: String, vararg rest: CharSequence) = 1
+fun pair(first: Any, rest: Array<out CharSequence>) = 0
 class Box<T>(vararg values: T) {
     val count = values.size
     fun pick(vararg values: Int) = values.size
@@ -10382,8 +10382,9 @@ fun main() {
     val memberArray: KFunction2<Box<String>, IntArray, Int> = Box<String>::pick
     println(listOf(member == memberFixed, member == memberArray))
     val projectedPair: KFunction2<String, *, Int> = ::pair
-    val fixedPair: KFunction2<Any, Any, Int> = ::pair
-    println(projectedPair == fixedPair)
+    val fixedPair: KFunction2<Any, Array<out CharSequence>, Int> = ::pair
+    val concretePair: KFunction2<String, Array<out CharSequence>, Int> = ::pair
+    println(listOf(projectedPair == fixedPair, concretePair == fixedPair))
     val function: KFunction2<String, *, Int> = ::generic
     val typed: KFunction2<String, Int, Int> = ::generic
     println(function == typed)
@@ -10392,7 +10393,7 @@ fun main() {
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: '[true, false]\n[true, false]\ntrue\ntrue\n1\n',
+    stdout: '[true, false]\n[true, false]\n[true, false]\ntrue\n1\n',
   });
   const genericVararg = `import kotlin.reflect.KFunction2
 fun <T : CharSequence> pick(first: T, vararg values: T) = first.length + values.size

@@ -162,6 +162,11 @@ interface Attempt {
   hasMismatchedLambda?: boolean;
 }
 
+interface ProjectedReferenceSelection {
+  candidate: Candidate;
+  bindingKey: string;
+}
+
 /** The indexes of the arguments assigned to each parameter. */
 // code-gauge-allow functionCognitiveComplexity -- mapping keeps the positional cursor, named assignments, and trailing lambda in source order.
 export function mapArguments(
@@ -511,7 +516,8 @@ export abstract class CallCompiler extends CompilerCore {
     return this.completeCall(scope, context, chosen, chosen.referenceArguments ?? args, compiledArgs, expected, row);
   }
 
-  protected readonly referenceCalls = new WeakSet<ArgumentSyntax[]>();
+  protected readonly referenceCalls = new WeakMap<ArgumentSyntax[], object>();
+  protected readonly projectedReferenceCalls = new WeakMap<object, { selection?: ProjectedReferenceSelection }>();
   protected readonly projectedReferenceInput: KType = { kind: 'nothing', nullable: false };
 
   private selectCall(
@@ -557,19 +563,45 @@ export abstract class CallCompiler extends CompilerCore {
     receiverOf: (candidate: Candidate) => Compiled | undefined,
     expected: KType | undefined
   ): Attempt | undefined {
+    const referenceCall = this.referenceCalls.get(call.args);
+    const projected = referenceCall && this.projectedReferenceCalls.get(referenceCall);
+    const selection = projected?.selection;
     for (const level of levels) {
       const applicable = level.flatMap((candidate) => {
-        const attempt = this.referenceAttempt(candidate, call, compiled, receiverOf(candidate), expected);
+        if (selection && !this.sameReferenceCandidate(selection.candidate, candidate)) return [];
+        const attempt = this.referenceAttempt(
+          candidate,
+          call,
+          compiled,
+          receiverOf(candidate),
+          expected,
+          selection?.bindingKey
+        );
         return attempt ? [attempt] : [];
       });
       if (applicable.length === 0) continue;
       const withoutProjectedVararg = applicable.filter((attempt) => !attempt.hasProjectedVararg);
       const fitting = withoutProjectedVararg.length > 0 ? withoutProjectedVararg : applicable;
-      return call.checkingApplicability || fitting.length === 1
-        ? fitting[0]
-        : this.mostSpecific(fitting, compiled, call.args, scope, context, call.row, call.name);
+      if (call.checkingApplicability) return fitting[0];
+      const chosen =
+        fitting.length === 1
+          ? fitting[0]
+          : this.mostSpecific(fitting, compiled, call.args, scope, context, call.row, call.name);
+      if (projected && !selection && chosen.referenceArguments) {
+        projected.selection = {
+          candidate: chosen.candidate,
+          bindingKey: referenceBindingKey(chosen.mapping, chosen.referenceArguments),
+        };
+      }
+      return chosen;
     }
     return undefined;
+  }
+
+  private sameReferenceCandidate(selected: Candidate, candidate: Candidate): boolean {
+    if (selected.kind !== candidate.kind || selected.isSamConstructor !== candidate.isSamConstructor) return false;
+    if (candidate.isSamConstructor) return selected.symbol.owner === candidate.symbol.owner;
+    return this.implementationMemberOf(selected.symbol) === this.implementationMemberOf(candidate.symbol);
   }
 
   private referenceAttempt(
@@ -577,7 +609,8 @@ export abstract class CallCompiler extends CompilerCore {
     { args, explicitTypeArgs, row }: CallSyntax,
     compiled: (Compiled | undefined)[],
     receiver: Compiled | undefined,
-    expected: KType | undefined
+    expected: KType | undefined,
+    bindingKey?: string
   ): Attempt | undefined {
     const { params } = candidate.symbol;
     const vararg = params.findIndex((param) => param.isVararg);
@@ -595,6 +628,7 @@ export abstract class CallCompiler extends CompilerCore {
     for (const binding of forwarded ? [forwarded, args] : [args]) {
       const attempt = this.startAttempt(candidate, binding, false, explicitTypeArgs);
       if (!attempt) continue;
+      if (bindingKey !== undefined && bindingKey !== referenceBindingKey(attempt.mapping, binding)) continue;
       this.constrainByKnownExpected(attempt, expected, row);
       if (!this.isApplicable(attempt, binding, compiled, receiver)) continue;
       if (
@@ -2092,11 +2126,15 @@ function referenceBindingOf(
       (indexes, paramIndex) =>
         indexes.length === 1 && (!candidate.symbol.params[paramIndex].isVararg || args[indexes[0]].isSpread)
     ),
-    key: mapping
-      .map((indexes) => indexes.map((index) => `${args[index].isSpread ? '*' : ''}${index}`).join(','))
-      .join('/'),
+    key: referenceBindingKey(mapping, args),
     types,
   };
+}
+
+function referenceBindingKey(mapping: number[][], args: ArgumentSyntax[]): string {
+  return mapping
+    .map((indexes) => indexes.map((index) => `${args[index].isSpread ? '*' : ''}${index}`).join(','))
+    .join('/');
 }
 
 /** The default and vararg parameters an attempt leaves unused, which make a candidate less specific. */

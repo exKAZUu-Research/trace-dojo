@@ -418,7 +418,7 @@ export interface CallExpression {
   row: number;
   callee: Expression;
   isLoopOperator?: true;
-  isReferenceCall?: true;
+  referenceCall?: object;
   typeArgs: TypeRef[];
   args: Argument[];
   /** A lambda written after the parentheses, which is the last argument. */
