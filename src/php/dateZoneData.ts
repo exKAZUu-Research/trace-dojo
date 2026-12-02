@@ -1,3 +1,4 @@
+import moment from 'moment-timezone';
 import { TzDatabase } from 'timezonecomplete';
 import tzdata from 'tzdata/timezone-data.json';
 
@@ -12,7 +13,6 @@ export interface ZoneData {
 }
 
 let database: TzDatabase | undefined;
-let names: Map<string, string> | undefined;
 const years = new Map<string, ZoneData[]>();
 const recurrenceStart = 2100;
 const recurrenceCutoff = epochDays(recurrenceStart, 1, 1) * SECONDS_PER_DAY * 1000;
@@ -56,15 +56,15 @@ function entriesForYear(id: string, year: number): ZoneData[] | undefined {
   if (!entries) {
     rt().spend(2048);
     const db = timeZones();
-    const name = names?.get(id.toLowerCase());
-    if (!name) return undefined;
+    const zone = moment.tz.zone(id);
+    if (!zone) return undefined;
     entries = [];
-    for (const transition of db.getTransitionsTotalOffsets(name, year - 1, year)) {
-      const time = transition.at;
-      const offset = db.totalOffset(name, time).seconds();
-      const dst = offset !== db.standardOffset(name, time).seconds();
-      const raw = db.abbreviation(name, time);
-      const abbreviation = /^UTC[+-]/.test(raw) ? numericAbbreviation(offset) : raw;
+    const start = epochDays(year - 1, 1, 1) * SECONDS_PER_DAY * 1000;
+    const end = epochDays(year + 1, 1, 1) * SECONDS_PER_DAY * 1000;
+    for (const time of transitionTimes(zone, db, year, start, end)) {
+      const offset = Math.round(-zone.utcOffset(time) * 60);
+      const dst = offset !== db.standardOffset(zone.name, time).seconds();
+      const abbreviation = zone.abbr(time);
       const previous = entries.at(-1);
       if (previous && previous.offset === offset && previous.dst === dst && previous.abbreviation === abbreviation)
         continue;
@@ -79,20 +79,27 @@ function entriesForYear(id: string, year: number): ZoneData[] | undefined {
   return entries;
 }
 
+function transitionTimes(zone: moment.MomentZone, db: TzDatabase, year: number, start: number, end: number): number[] {
+  let low = 0;
+  let high = zone.untils.length - 1;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (zone.untils[middle] <= start) low = middle + 1;
+    else high = middle;
+  }
+  const transitions = new Set([start]);
+  for (let index = low; index < zone.untils.length && zone.untils[index] < end; index++)
+    transitions.add(zone.untils[index]);
+  // A standard-offset change can change the DST flag without changing the total offset or abbreviation.
+  for (const transition of db.getTransitionsTotalOffsets(zone.name, year - 1, year))
+    if (transition.at >= start && transition.at < end) transitions.add(transition.at);
+  return [...transitions].toSorted((a, b) => a - b);
+}
+
 function timeZones(): TzDatabase {
   if (!database) {
     TzDatabase.init(tzdata);
     database = TzDatabase.instance();
-    names = new Map(database.zoneNames().map((name) => [name.toLowerCase(), name]));
   }
   return database;
-}
-
-function numericAbbreviation(offset: number): string {
-  const sign = offset < 0 ? '-' : '+';
-  const absolute = Math.abs(offset);
-  const hours = String(Math.floor(absolute / 3600)).padStart(2, '0');
-  const minutes = Math.floor((absolute % 3600) / 60);
-  const seconds = absolute % 60;
-  return `${sign}${hours}${minutes || seconds ? String(minutes).padStart(2, '0') : ''}${seconds ? String(seconds).padStart(2, '0') : ''}`;
 }

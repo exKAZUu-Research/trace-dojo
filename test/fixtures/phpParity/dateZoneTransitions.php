@@ -12,3 +12,9 @@ foreach (['Europe/Istanbul', 'Asia/Dubai', 'Europe/Lisbon'] as $name) {
     $date = (new DateTime('@1700000000'))->setTimezone(new DateTimeZone($name));
     echo $name, ' ', $date->format('T'), "\n";
 }
+foreach (['Africa/Cairo', 'America/Port-au-Prince', 'Europe/Chisinau'] as $name) {
+    foreach (['2024-01-03T10:46:40Z', '2024-07-03T10:46:40Z'] as $instant) {
+        $date = (new DateTime($instant))->setTimezone(new DateTimeZone($name));
+        echo $name, ' ', $date->format('c T I'), "\n";
+    }
+}
