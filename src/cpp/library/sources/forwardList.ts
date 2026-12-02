@@ -132,10 +132,10 @@ public:
     __items.splice(__after(position), other.__items, other.__after(it));
   }
   void splice_after(const_iterator position, forward_list& other, const_iterator first, const_iterator last) {
-    __items.splice(__after(position), other.__items, other.__after(first), last);
+    if (first != last) __items.splice(__after(position), other.__items, other.__after(first), last);
   }
   void splice_after(const_iterator position, forward_list&& other, const_iterator first, const_iterator last) {
-    __items.splice(__after(position), other.__items, other.__after(first), last);
+    splice_after(position, other, first, last);
   }
 
   unsigned long remove(const T& value) { return __items.remove(value); }
