@@ -1460,8 +1460,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** A pointer moved by a number of elements, which must stay within its array or one past its end. */
-  /** `pointer + offset` (or `- offset`), evaluating the offset first when it is the left operand. */
+  /**
+   * `pointer + offset` (or `- offset`), a pointer moved by a number of elements, which must stay within its array or
+   * one past its end; the offset is evaluated first when it is the left operand.
+   */
   pointerOffset(pointer: Expr, offset: Expr, sign: 1 | -1, row: number, offsetFirst = false): Expr {
     const type = pointer.type as Extract<Type, { kind: 'pointer' }>;
     this.checkPointerArithmetic(type, row);

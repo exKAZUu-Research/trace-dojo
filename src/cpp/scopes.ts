@@ -205,12 +205,11 @@ export class FunctionContext {
       const entity = this.scopes[index].names.get(name);
       if (entity && (!accept || accept(entity))) return entity;
     }
-    // A local class sees the types and constants of the enclosing blocks, but not their variables.
+    // A local class sees the names of the enclosing blocks, but of their variables only the constexpr and static ones.
     for (const scope of this.outerScopes) {
       const entity = scope.names.get(name);
-      if (entity && entity.kind !== 'local' && (!accept || accept(entity))) return entity;
-      if (entity?.kind === 'local' && (entity.isConstexpr || entity.staticStorage) && (!accept || accept(entity)))
-        return entity;
+      const isVisible = entity?.kind !== 'local' || entity.isConstexpr || entity.staticStorage;
+      if (entity && isVisible && (!accept || accept(entity))) return entity;
     }
   }
 }

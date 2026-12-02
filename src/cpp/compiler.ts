@@ -2409,7 +2409,6 @@ export class Compiler extends CoroutineCompiler {
     return type.kind === 'class' || (type.kind === 'array' && this.isClassType(type.of));
   }
 
-  /** How objects of a class are copied, assigned, and destroyed. */
   /**
    * Marks deleted the implicit copy constructor and copy assignment of a class that declares a move constructor or move
    * assignment and no copy operation of that kind (C++20 [class.copy.ctor]p6, [class.copy.assign]p2).
@@ -2456,6 +2455,7 @@ export class Compiler extends CoroutineCompiler {
     );
   }
 
+  /** How objects of a class are copied, assigned, and destroyed. */
   private classOperations(cls: ClassInfo, hasUserCopy: boolean): ClassInfo['operations'] {
     const base = cls.base;
     const ownFields = cls.ownFields;
@@ -5219,12 +5219,12 @@ function arrayStorage(value: Value): ArrayStore | undefined {
   return value instanceof ArrayStore ? value : undefined;
 }
 
-/** The initializer-clauses of a braced list, which the elements of an aggregate take in order. */
 /** Whether a braced list's clauses designate what they initialize (`{.x = 1}`, `{[2] = 3}`). */
 function isDesignated(clauses: Clauses): boolean {
   return clauses.next === 0 && clauses.nodes.some((node) => node.type === 'initializer_pair');
 }
 
+/** The initializer-clauses of a braced list, which the elements of an aggregate take in order. */
 interface Clauses {
   readonly nodes: readonly Syntax[];
   next: number;
@@ -5372,7 +5372,6 @@ function intMaxOf(type: Extract<Type, { kind: 'int' }>): bigint {
   return intMax(type.name);
 }
 
-/** The function declarator of a declarator, which pointer and reference declarators may wrap (`int* f()`). */
 /** A declarator without its `...`, which a function parameter pack's declarator has (`Ts&... xs`). */
 function withoutEllipsis(node: Syntax): Syntax | undefined {
   if (node.type === 'variadic_declarator') return node.children[0] && { ...node.children[0], field: node.field };

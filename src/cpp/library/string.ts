@@ -201,7 +201,6 @@ const MAX_SIZE = 0x7f_ff_ff_ff_ff_ff_ff_f6n;
 /** The longest string that the interpreter makes, which is far shorter than `max_size()`. */
 const MAX_LENGTH = LIMITS.maxStringLength;
 
-/** Reads the bytes of an argument that is a `std::string` (by reference) or a `const char*`. */
 /** The bytes a numeric conversion copies and scans, charged per 64 bytes like other byte scans. */
 function numberText(frame: Frame, value: unknown): Uint8Array {
   const text = textOf(frame, value);
@@ -209,6 +208,7 @@ function numberText(frame: Frame, value: unknown): Uint8Array {
   return byteArray(text);
 }
 
+/** Reads the bytes of an argument that is a `std::string` (by reference) or a `const char*`. */
 function textOf(frame: Frame, value: unknown): string {
   if (value instanceof Ptr) {
     const target = value.store instanceof StringValue && value.index === 0 ? value.store : value.read();
