@@ -16,13 +16,11 @@ class bitset {
   void __check(unsigned long pos, const char* what) const {
     if (pos >= N) throw std::out_of_range(what);
   }
-  template <class S>
-  void __assign(const S& s, unsigned long length, char zero, char one) {
+  template <class S, class CharT>
+  void __assign(const S& s, unsigned long length, CharT zero, CharT one) {
+    for (unsigned long i = 0; i < length; ++i)
+      if (s[i] != zero && s[i] != one) throw std::invalid_argument("bitset string ctor has invalid argument");
     unsigned long count = length < N ? length : N;
-    for (unsigned long i = 0; i < count; ++i) {
-      char c = s[i];
-      if (c != zero && c != one) throw std::invalid_argument("bitset string ctor has invalid argument");
-    }
     for (unsigned long i = 0; i < count; ++i) set(count - 1 - i, s[i] == one);
   }
 

@@ -30,6 +30,11 @@ int main() {
   } catch (const std::invalid_argument& e) {
     std::cout << e.what() << "\n";
   }
+  try {
+    std::bitset<2> past("10x");
+  } catch (const std::invalid_argument& e) {
+    std::cout << "past " << e.what() << "\n";
+  }
   std::bitset<4> e;
   e.set();
   std::cout << e << " " << (e == std::bitset<4>(15)) << " " << std::bitset<16>(1000).count() << "\n";
