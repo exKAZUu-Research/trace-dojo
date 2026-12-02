@@ -38,6 +38,7 @@ import {
   substitutionOf,
 } from './typeRelations';
 import {
+  childTypes,
   type ClassType,
   type KType,
   NOTHING,
@@ -92,6 +93,13 @@ export interface FileContext {
 
 type FileDeclaration = ClassSymbol | FunctionSymbol | PropertySymbol | TypeAliasSymbol;
 
+interface TypeBoundCheck {
+  type: KType;
+  row: number;
+  includesChildren: boolean;
+  deferred: ReadonlySet<TypeParameterSymbol>;
+}
+
 /** A member found on a receiver's type, with the type arguments that the receiver gives its class. */
 export interface MemberRef<T extends MemberSymbol = MemberSymbol> {
   symbol: T;
@@ -112,7 +120,8 @@ export abstract class CompilerCore {
   protected get recordsSteps(): boolean {
     return this.recordsProgramSteps && this.file.isPrimarySource;
   }
-  private pendingTypeBounds: { type: ClassType; row: number }[] | undefined;
+  private pendingTypeBounds: TypeBoundCheck[] | undefined;
+  private aliasParameters: ReadonlySet<TypeParameterSymbol> = new Set();
 
   constructor(packages: Map<string, PackageScope>) {
     this.packages = packages;
@@ -417,8 +426,7 @@ export abstract class CompilerCore {
     });
     if (!this.file.isLibrary && cls.typeParameters.some((param) => param.bounds.length > 0)) {
       const type: ClassType = { kind: 'class', cls, args, nullable: false, outer };
-      if (this.pendingTypeBounds) this.pendingTypeBounds.push({ type, row });
-      else this.checkTypeBounds(type, row);
+      this.queueTypeBounds(type, row, false);
     }
     return args;
   }
@@ -429,23 +437,36 @@ export abstract class CompilerCore {
     this.pendingTypeBounds = pending;
     try {
       const result = resolve();
-      for (const { type, row } of pending) this.checkTypeBounds(type, row);
+      for (const check of pending) this.checkTypeBounds(check);
       return result;
     } finally {
       this.pendingTypeBounds = previous;
     }
   }
 
-  private checkTypeBounds(type: ClassType, row: number): void {
-    const substitution = substitutionOf(type);
-    for (const [index, parameter] of type.cls.typeParameters.entries()) {
-      const argument = type.args[index];
-      if (argument.variance === 'star') continue;
-      for (const bound of parameter.bounds) {
-        const expected = substitute(bound, substitution);
-        if (!isSubtype(argument.type, expected)) this.error(row, typeMismatchMessage(expected, argument.type));
+  private queueTypeBounds(type: KType, row: number, includesChildren: boolean): void {
+    const check = { type, row, includesChildren, deferred: this.aliasParameters };
+    if (this.pendingTypeBounds) this.pendingTypeBounds.push(check);
+    else this.checkTypeBounds(check);
+  }
+
+  private checkTypeBounds({ type, row, includesChildren, deferred }: TypeBoundCheck): void {
+    for (const { argument, bound } of this.typeBounds(type, includesChildren)) {
+      if (deferred.size > 0 && (mentionsParameter(argument, deferred) || mentionsParameter(bound, deferred))) continue;
+      if (!isSubtype(argument, bound)) this.error(row, typeMismatchMessage(bound, argument));
+    }
+  }
+
+  protected *typeBounds(type: KType, includesChildren: boolean): Iterable<{ argument: KType; bound: KType }> {
+    if (type.kind === 'class') {
+      const substitution = substitutionOf(type);
+      for (const [index, parameter] of type.cls.typeParameters.entries()) {
+        const argument = type.args[index];
+        if (!argument || argument.variance === 'star') continue;
+        for (const bound of parameter.bounds) yield { argument: argument.type, bound: substitute(bound, substitution) };
       }
     }
+    if (includesChildren) for (const child of childTypes(type)) yield* this.typeBounds(child, true);
   }
 
   protected findTypeParameter(scope: Scope | undefined, name: string): TypeParameterSymbol | undefined {
@@ -473,7 +494,18 @@ export abstract class CompilerCore {
       argumentsByParameter.set(alias.typeParameters[index], this.resolveType(scope, projection.type));
     }
     const type = substitute(expansion, argumentsByParameter);
+    if (!this.file.isLibrary) this.queueTypeBounds(type, row, true);
     return isNullable ? nullable(type) : type;
+  }
+
+  protected resolveTypeAliasExpansion(scope: Scope, ref: TypeRef, parameters: TypeParameterSymbol[]): KType {
+    const previous = this.aliasParameters;
+    this.aliasParameters = new Set(parameters);
+    try {
+      return this.resolveType(scope, ref);
+    } finally {
+      this.aliasParameters = previous;
+    }
   }
 
   protected typeAliasExpansion(alias: TypeAliasSymbol, row: number): KType {
@@ -950,6 +982,11 @@ function isPublishedDeclaration(symbol: ClassSymbol | FunctionSymbol | PropertyS
   if (symbol.visibility === 'private' || (symbol.visibility === 'internal' && !symbol.isPublishedApi)) return false;
   const owner = 'owner' in symbol ? symbol.owner : symbol.outer;
   return !owner || isPublishedDeclaration(owner);
+}
+
+function mentionsParameter(type: KType, parameters: ReadonlySet<TypeParameterSymbol>): boolean {
+  if (type.kind === 'param') return parameters.has(type.param);
+  return childTypes(type).some((child) => mentionsParameter(child, parameters));
 }
 
 /** Whether `member` overrides `other`, directly or through members in between. */

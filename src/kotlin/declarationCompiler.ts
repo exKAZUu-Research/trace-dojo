@@ -332,7 +332,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           if (param.variance) this.error(param.row, '型の別名の型引数には、in・out を書けません。');
         }
         this.validateAnnotations(scope, decl.modifiers, annotationSite(['TYPEALIAS']));
-        return { typeParameters, expansion: this.resolveType(scope, decl.type) };
+        return { typeParameters, expansion: this.resolveTypeAliasExpansion(scope, decl.type, typeParameters) };
       } finally {
         this.file = saved;
       }

@@ -181,6 +181,18 @@ export function hasOpenVariables(type: KType): boolean {
   return mentionsVariable(type, (variable) => variable.fixed === undefined);
 }
 
+export function childTypes(type: KType): KType[] {
+  if (type.kind === 'class') {
+    const args = type.args.flatMap((arg) => (arg.variance === 'star' ? [] : [arg.type]));
+    return type.outer ? [type.outer, ...args] : args;
+  }
+  if (type.kind === 'function') {
+    const parts = [...type.params, type.returnType];
+    return type.receiver ? [type.receiver, ...parts] : parts;
+  }
+  return [];
+}
+
 /** Whether a type mentions an inference variable that `test` accepts, looking through fixed variables to their types. */
 export function mentionsVariable(type: KType, test: (variable: InferenceVariable) => boolean): boolean {
   switch (type.kind) {

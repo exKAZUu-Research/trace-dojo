@@ -1317,7 +1317,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return candidates.map((candidate) => ({
       ...candidate,
       substitution: new Map([...candidate.substitution, ...substitution]),
-      aliasParameters: alias.typeParameters,
+      typeAlias: { parameters: alias.typeParameters, expansion },
     }));
   }
 

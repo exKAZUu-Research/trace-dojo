@@ -996,6 +996,39 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '9\nab\n' });
 });
 
+test('checks Kotlin generic alias bounds at their uses in types and constructor calls', () => {
+  const definitions = `class Box<T : Number>(val value: T)
+typealias B<T> = Box<T>
+typealias Nested<T> = List<B<T>>
+typealias Factory<T> = () -> B<T>
+enum class Color { RED }
+typealias EnumType<T> = Enum<T>`;
+  const main = `fun main() {
+    val x: B<Int> = B(1)
+    val y: Nested<Int> = listOf(B<Int>(2))
+    val z: Factory<Int> = { B(3) }
+    val color: EnumType<Color> = Color.RED
+    println(listOf(x.value, y[0].value, z().value, color.name))
+}`;
+  expect(executeProgram('kotlin', `${definitions}\n${main}`)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, 2, 3, RED]\n',
+  });
+  for (const invalid of [
+    'typealias Bad = Box<String>',
+    'typealias Bad<T> = Pair<T, Box<String>>',
+    'fun invalid(x: B<String>) = x',
+    'fun invalid(x: Nested<String>) = x',
+    'fun invalid(x: Factory<String>) = x',
+    'fun invalid() = B("bad")',
+    'fun invalid() = B<String>("bad")',
+  ]) {
+    expect(executeProgram('kotlin', `${definitions}\n${invalid}\nfun main() {}`)).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
 test('uses the receiver arguments in Kotlin projected property and function return bounds', () => {
   const source = `class Picker<A, B : A>(val value: B) { fun pick(): B = value }
 typealias Choice<T> = Picker<T, *>

@@ -90,7 +90,7 @@ export interface Candidate {
   isSamConstructor?: boolean;
   /** The type arguments supplied by a receiver or an explicitly declared superclass. */
   substitution: Substitution;
-  aliasParameters?: TypeParameterSymbol[];
+  typeAlias?: { parameters: TypeParameterSymbol[]; expansion: ClassType };
   /** The receiver's static type, for a member or an extension. */
   receiverType: KType | undefined;
   /** For an extension declared in a class, the implicit receiver that is the class's instance the call passes. */
@@ -866,7 +866,7 @@ export abstract class CallCompiler extends CompilerCore {
   /** The type parameters a call infers: the function's, and for a constructor its class's. */
   private inferredTypeParameters(candidate: Candidate): TypeParameterSymbol[] {
     const { symbol } = candidate;
-    if (candidate.aliasParameters) return [...candidate.aliasParameters, ...symbol.typeParameters];
+    if (candidate.typeAlias) return [...candidate.typeAlias.parameters, ...symbol.typeParameters];
     if (candidate.kind === 'constructor' && symbol.owner)
       return [
         ...symbol.owner.typeParameters.filter((parameter) => !candidate.substitution.has(parameter)),
@@ -876,7 +876,7 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   private applyAliasParameters(candidate: Candidate, substitution: Map<TypeParameterSymbol, KType>): void {
-    if (!candidate.aliasParameters) return;
+    if (!candidate.typeAlias) return;
     for (const [parameter, type] of candidate.substitution) substitution.set(parameter, substitute(type, substitution));
   }
 
@@ -927,9 +927,12 @@ export abstract class CallCompiler extends CompilerCore {
   }
 
   private inferenceCanApply({ candidate, variables, substitution }: Attempt): boolean {
+    const aliasSubstitution = candidate.typeAlias && new Map(substitution);
     if (variables.length === 0)
-      return this.inferredTypeParameters(candidate).every((param) =>
-        this.fitsClosedBounds(param, substitution.get(param) as KType, substitution)
+      return (
+        this.inferredTypeParameters(candidate).every((param) =>
+          this.fitsClosedBounds(param, substitution.get(param) as KType, substitution)
+        ) && !this.unsatisfiedAliasBound(candidate, substitution)
       );
     for (const variable of variables) {
       const copy: InferenceVariable = {
@@ -941,8 +944,23 @@ export abstract class CallCompiler extends CompilerCore {
       fixVariable(copy);
       if (!fitsInferenceBounds(copy)) return false;
       if (copy.fixed && !this.fitsClosedBounds(copy.param, copy.fixed, substitution)) return false;
+      if (copy.fixed) aliasSubstitution?.set(copy.param, copy.fixed);
     }
-    return true;
+    return !aliasSubstitution || !this.unsatisfiedAliasBound(candidate, aliasSubstitution);
+  }
+
+  private unsatisfiedAliasBound(
+    candidate: Candidate,
+    substitution: Substitution
+  ): { argument: KType; bound: KType } | undefined {
+    const alias = candidate.typeAlias;
+    if (!alias) return;
+    const type = resolved(substitute(alias.expansion, substitution));
+    for (const constraint of this.typeBounds(type, true)) {
+      const { argument, bound } = constraint;
+      if (!hasOpenVariables(argument) && !hasOpenVariables(bound) && !isSubtype(argument, bound)) return constraint;
+    }
+    return;
   }
 
   private fitsClosedBounds(param: TypeParameterSymbol, type: KType, substitution: Substitution): boolean {
@@ -1588,6 +1606,8 @@ export abstract class CallCompiler extends CompilerCore {
         }
       }
     }
+    const invalid = this.unsatisfiedAliasBound(candidate, substitution);
+    if (invalid) this.error(row, typeMismatchMessage(invalid.bound, invalid.argument));
   }
 
   /**
