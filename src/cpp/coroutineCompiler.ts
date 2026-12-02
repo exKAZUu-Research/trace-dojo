@@ -19,7 +19,8 @@ const HIDDEN_ROW = -1;
 const HIDDEN_PREFIX = '__coro_';
 
 /** The nodes that make a function a coroutine (C++20 [dcl.fct.def.coroutine]p1). */
-const COROUTINE_NODES = new Set(['co_await_expression', 'co_yield_statement', 'co_return_statement']);
+const SUSPENDING_NODES = new Set(['co_await_expression', 'co_yield_statement']);
+const COROUTINE_NODES = new Set([...SUSPENDING_NODES, 'co_return_statement']);
 
 /** The expressions whose operands are evaluated in the order they are written, before the expression itself. */
 const OPERAND_EXPRESSIONS = new Set([
@@ -64,14 +65,19 @@ export function isCoroutineCode(node: Syntax): boolean {
   return firstCoroutineNode(node) !== undefined;
 }
 
-function firstCoroutineNode(node: Syntax): Syntax | undefined {
-  if (COROUTINE_NODES.has(node.type)) return node;
+function firstCoroutineNode(node: Syntax, nodes: ReadonlySet<string> = COROUTINE_NODES): Syntax | undefined {
+  if (nodes.has(node.type)) return node;
   if (OTHER_BODIES.has(node.type)) return undefined;
   for (const child of node.children) {
-    const found = firstCoroutineNode(child);
+    const found = firstCoroutineNode(child, nodes);
     if (found) return found;
   }
   return undefined;
+}
+
+/** The first `co_await` or `co_yield` in a statement, which suspends the coroutine, unlike `co_return`. */
+function firstSuspendingNode(node: Syntax): Syntax | undefined {
+  return firstCoroutineNode(node, SUSPENDING_NODES);
 }
 
 /**
@@ -417,9 +423,21 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     );
   }
 
+  /** A `co_return` in a handler of the coroutine's `try`, which returns without suspending. */
+  protected override coReturnStatement(node: Syntax): Exec {
+    if (!this.promiseClass) return super.coReturnStatement(node);
+    const statement = this.loweredStatement(node);
+    return (frame) => {
+      const step = statement(frame).next();
+      // A handler holds no co_await or co_yield (resumableTry), so the statement completes without suspending.
+      if (!step.done) throw new Error('co_return suspended in a handler');
+      return step.value;
+    };
+  }
+
   private resumableTry(node: Syntax): Resumable {
     for (const clause of node.children.filter((child) => child.type === 'catch_clause')) {
-      const awaiting = firstCoroutineNode(clause);
+      const awaiting = firstSuspendingNode(clause);
       if (awaiting) return this.error(awaiting.row, 'catch の中では co_await や co_yield を使えません。');
     }
     const { body, matches, handle } = this.tryParts(node, this.resumableMode);

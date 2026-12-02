@@ -376,10 +376,18 @@ export abstract class StatementCompiler extends ExpressionCompiler {
         this.usingDeclaration(node);
         return () => {};
       }
+      case 'co_return_statement': {
+        return this.coReturnStatement(node);
+      }
       default: {
         return this.error(node.row, `${node.text.split('\n')[0]} は文として書けません。`);
       }
     }
+  }
+
+  /** A `co_return` outside a coroutine's resumable statements, such as in a handler of its `try`. */
+  protected coReturnStatement(node: Syntax): Exec {
+    return this.error(node.row, `${node.text.split('\n')[0]} は文として書けません。`);
   }
 
   /** Brings `std` names into scope, for `using namespace std;` or `using std::cout;`. */
