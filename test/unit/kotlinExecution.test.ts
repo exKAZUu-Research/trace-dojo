@@ -2,6 +2,16 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('retains explicit and implicit call labels for parenthesized Kotlin lambda arguments', () => {
+  const source = `fun main() {
+    run(({ println("start"); return@run }))
+    run((done@{ println("explicit"); return@done }))
+    listOf(1, 2).forEach(({ if (it == 1) return@forEach; println(it) }))
+    println("after")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'start\nexplicit\n2\nafter\n' });
+});
+
 test('resolves inline suspend callbacks after captured immutable variables are initialized', () => {
   const source = `suspend fun main() {
     val x: Int

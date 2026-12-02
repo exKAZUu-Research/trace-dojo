@@ -442,19 +442,17 @@ export abstract class ExpressionConverter {
     return intoRightOperand(callee, (operand) => {
       // A lambda passed to a function takes the function's name as its label, unless it has its own.
       const name = operand.kind === 'name' ? operand.name : operand.kind === 'member' ? operand.name : undefined;
-      const labeled = (lambda: LambdaExpression): LambdaExpression =>
-        lambda.label === undefined ? { ...lambda, label: name } : lambda;
+      for (const { value } of args) {
+        if (value.kind === 'lambda') value.label ??= name;
+      }
+      if (trailingLambda) trailingLambda.label ??= name;
       return {
         kind: 'call',
         row: rowOf(node),
         callee: operand,
         typeArgs,
-        args: args.map((argument) =>
-          argument.value.kind === 'lambda' && !GROUPED.has(argument.value)
-            ? { ...argument, value: labeled(argument.value) }
-            : argument
-        ),
-        trailingLambda: trailingLambda && labeled(trailingLambda),
+        args,
+        trailingLambda,
       };
     });
   }
