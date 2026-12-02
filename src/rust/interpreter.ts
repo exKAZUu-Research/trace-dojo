@@ -1,4 +1,5 @@
 // code-gauge-allow-file fileNcss -- The runtime entry points share one interpreter.
+import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import type { FnContext } from './annotations';
 import type { Block, Span } from './ast';
 import type { Checker } from './checker';
@@ -73,6 +74,11 @@ import {
 } from './values';
 
 type FrameEnd = (frame: Frame, result: Value | undefined) => void;
+
+interface TypeReveal {
+  active: Set<OpaqueType>;
+  depth: number;
+}
 
 interface Dispatch {
   fn: FnDef;
@@ -214,7 +220,7 @@ export class Interpreter implements CallSupport {
     receiver: Type,
     name: string,
     suppliedArgs: Type[] = [],
-    revealing: ReadonlySet<number> = new Set()
+    revealing?: TypeReveal
   ): Dispatch | undefined {
     const self = this.revealType(receiver, revealing);
     const traitArgs = suppliedArgs.map((type) => this.revealType(type, revealing));
@@ -510,33 +516,38 @@ export class Interpreter implements CallSupport {
     }
   }
 
-  private revealType(type: Type, revealing: ReadonlySet<number> = new Set()): Type {
+  private revealType(type: Type, revealing?: TypeReveal): Type {
+    revealing ??= { active: new Set(), depth: 0 };
+    if (revealing.depth >= LIMITS.maxCallDepth) throw new ExecutionLimitError('operations');
+    this.runtime.spend();
     const frame = this.runtime.frames.at(-1);
     const current = normalize(shallow(frame ? concreteType(type, frame.typeArgs) : type));
-    if (current.kind !== 'opaque') return mapChildren(current, (child) => this.revealType(child, revealing));
-    const { id } = current.opaque;
-    if (revealing.has(id)) return current;
-    const next = new Set([...revealing, id]);
-    const projected = this.resolveOpaqueImplementation(current.opaque, next);
-    if (projected) return this.revealType(projected, next);
-    const { hidden } = current.opaque;
-    return hidden ? this.revealType(resolve(hidden, true), next) : current;
+    const next = { active: revealing.active, depth: revealing.depth + 1 };
+    if (current.kind !== 'opaque') return mapChildren(current, (child) => this.revealType(child, next));
+    const { opaque } = current;
+    if (next.active.has(opaque)) return current;
+    next.active.add(opaque);
+    try {
+      const projected = this.resolveOpaqueImplementation(opaque, next);
+      if (projected) return this.revealType(projected, next);
+      const { hidden } = opaque;
+      return hidden ? this.revealType(resolve(hidden, true), next) : current;
+    } finally {
+      next.active.delete(opaque);
+    }
   }
 
-  resolveOpaqueImplementation(opaque: OpaqueType, revealing = new Set([opaque.id])): Type | undefined {
+  resolveOpaqueImplementation(opaque: OpaqueType, revealing?: TypeReveal): Type | undefined {
     const { method, args, id } = opaque;
     if (!method?.trait || method.trait.methods.get(method.name) !== method) return;
-    const { fn, typeArgs } = this.resolveFunctionInstance(method, args, revealing);
+    const active = revealing ?? { active: new Set([opaque]), depth: 1 };
+    const { fn, typeArgs } = this.resolveFunctionInstance(method, args, active);
     if (fn === method) return;
     const bindings = new Map(fn.params.map((param, index) => [param, typeArgs[index]]));
     return opaqueProjection(method.ret, concreteType(fn.ret, bindings), id);
   }
 
-  resolveFunctionInstance(
-    fn: FnDef,
-    typeArgs: Type[],
-    revealing: ReadonlySet<number> = new Set()
-  ): { fn: FnDef; typeArgs: Type[] } {
+  resolveFunctionInstance(fn: FnDef, typeArgs: Type[], revealing?: TypeReveal): { fn: FnDef; typeArgs: Type[] } {
     const trait = fn.trait;
     if (!trait || trait.methods.get(fn.name) !== fn) return { fn, typeArgs };
     const self = this.revealType(typeArgs[0], revealing);

@@ -11526,6 +11526,22 @@ test('collection layout follows the implementation of a generic trait method', (
   });
 });
 
+test('collection layout follows consecutive calls to an opaque trait method', () => {
+  const program = rustMain(
+    'run(Counter(0));',
+    `trait Step { fn step(self) -> impl Step; }
+    struct Counter(u32);
+    impl Step for Counter { fn step(self) -> impl Step { Counter(self.0 + 1) } }
+    fn run<T: Step>(start: T) {
+        let first = start.step();
+        let second = first.step();
+        let list = vec![Some(second.step())];
+        println!("{} {}", list.len(), list.capacity());
+    }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 1\n' });
+});
+
 test('opaque I/O wrappers reject collection capacity that needs their inline layout', () => {
   for (const type of ['std::fs::OpenOptions', 'std::fs::Metadata', 'std::io::Error']) {
     const program = rustMain(`println!("{}", Vec::<${type}>::new().capacity());`);
