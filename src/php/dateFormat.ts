@@ -68,8 +68,9 @@ const FORMATTERS: Record<string, Formatter> = {
   p: (t, moment) => (isUtcLike(moment.zone) ? 'Z' : formatOffset(t.offset, true)),
   T: (_t, moment, local) => (local ? zoneAbbreviation(moment.zone, moment.sse) : 'GMT'),
   Z: (t) => String(t.offset),
-  c: (_t, moment) => formatMoment(moment, String.raw`Y-m-d\TH:i:sP`),
-  r: (_t, moment) => formatMoment(moment, 'D, d M Y H:i:s O'),
+  c: (t, moment) => `${pad(t.y, 4 - Number(t.y < 0))}${formatMoment(moment, String.raw`-m-d\TH:i:sP`)}`,
+  r: (t, moment) =>
+    `${formatMoment(moment, 'D, d M ')}${pad(t.y, 4 - Number(t.y < 0))}${formatMoment(moment, ' H:i:s O')}`,
   U: (_t, moment) => String(moment.sse),
 };
 
