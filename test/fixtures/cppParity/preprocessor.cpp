@@ -33,6 +33,10 @@ int bad = 1;
 #define SEPARATED 100'005  // digit separator
 #define COMMENTED 7 /* a comment that
    continues */
+int traced(int a) {
+  std::cout << __func__ << ' ' << __FUNCTION__ << ' ';
+  return a;
+}
 int main() {
   int CAT(my, Var) = N;
   int arr[N] = {};
@@ -55,4 +59,5 @@ int main() {
 #if defined(__has_include) && __cpp_constexpr >= 202002L
   std::cout << "constexpr C++20 " << __APPLE__ << "\n";
 #endif
+  std::cout << traced(4) << ' ' << __func__ << "\n";
 }

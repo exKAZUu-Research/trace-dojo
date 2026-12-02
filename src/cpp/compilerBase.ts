@@ -298,6 +298,9 @@ export abstract class CompilerBase {
     return entity?.kind === 'template' ? entity.template : undefined;
   }
 
+  /** The string literal of the current function's unqualified name, as `__func__` gives it. */
+  protected abstract functionNameLiteral(row: number): Expr;
+
   protected abstract deduceClassTemplate(template: LibraryTemplate, args: Expr[], row: number, isList: boolean): Type;
 
   /** What `std::name` denotes when the library defines it in C++ source, which is compiled on its first use. */
@@ -307,6 +310,12 @@ export abstract class CompilerBase {
 
   lookupName(name: string, row: number, typeOnly = false): Entity {
     const entity = this.findName(name, typeOnly);
+    if (!entity && this.context.fn && !typeOnly) {
+      // A function body's predefined variable holds the function's name (C++20 [dcl.fct.def.general]p8).
+      if (name === '__func__' || name === '__FUNCTION__')
+        return { kind: 'value', make: (at) => this.functionNameLiteral(at) };
+      if (name === '__PRETTY_FUNCTION__') return this.unsupported(row, '__PRETTY_FUNCTION__');
+    }
     if (!entity) {
       this.checkUnimplementedSdkName(name, row, 'global');
       if (this.hasUsingStd) this.checkUnimplementedSdkName(name, row, 'std');

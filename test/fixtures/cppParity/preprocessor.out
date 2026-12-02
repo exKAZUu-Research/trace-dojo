@@ -1,5 +1,5 @@
 36 7 hello world 5 5
-debug3 3 40 202002
+debug3 3 44 202002
 42
 plain
 5
@@ -10,3 +10,4 @@ has vector
 6
 100005 7 20000
 constexpr C++20 1
+traced traced 4 main

@@ -386,6 +386,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
+  protected override functionNameLiteral(row: number): Expr {
+    const name = this.context.fn?.name ?? '';
+    const literal = parseExpressionAt(JSON.stringify(name), { row, start: 0 } as Syntax) as Syntax;
+    return this.stringLiteral(literal);
+  }
+
   private stringLiteral(node: Syntax): Expr {
     const parts = node.type === 'concatenated_string' ? node.children : [node];
     let bytes = '';
