@@ -34,7 +34,7 @@ export interface EntryTable<T, Position = number> {
   ops: () => ElementOperations;
 }
 
-/** How an associative container compiles `emplace`, `try_emplace`, and `insert` of a pair of another type. */
+/** How an associative container compiles `emplace`, `try_emplace`, and an `insert` that constructs its entry. */
 export interface EmplacementCall<T, Position> {
   types: EntryTypes;
   table: EntryTable<T, Position>;
@@ -54,8 +54,8 @@ interface Emplacing {
 }
 
 /**
- * Compiles `emplace(args...)`, `try_emplace(key, args...)`, and `insert(pair)` with a pair of another type than the
- * entries, or gives undefined for another member function.
+ * Compiles `emplace(args...)`, `try_emplace(key, args...)`, and `insert` of an rvalue entry or of a map's pair of
+ * another type, or gives undefined for another member function.
  */
 export function emplacementCall<T, Position>(
   compiler: ExpressionCompiler,
@@ -65,21 +65,12 @@ export function emplacementCall<T, Position>(
   row: number,
   call: EmplacementCall<T, Position>
 ): Expr | undefined {
-  const { entryType, valueType } = call.types;
-  if (member === 'try_emplace' && !valueType) return;
+  if (member === 'try_emplace' && !call.types.valueType) return;
   const mappedLocation = member === 'insert_or_assign' ? call.mappedLocation : undefined;
   if (mappedLocation && args.length !== 2)
     return compiler.error(row, 'insert_or_assign にはキーと値を書いてください。');
-  const [arg] = args;
-  const isPairInsert =
-    member === 'insert' &&
-    valueType !== undefined &&
-    args.length === 1 &&
-    arg.type.kind === 'class' &&
-    arg.type.cls.library?.kind === 'pair' &&
-    (arg.type.cls !== (entryType as Extract<Type, { kind: 'class' }>).cls ||
-      ((!arg.isLvalue || arg.isXvalue) && !isConstType(arg.type)));
-  if (member !== 'emplace' && member !== 'try_emplace' && !isPairInsert && !mappedLocation) return;
+  const isConstructingInsert = member === 'insert' && constructsEntry(args, call.types);
+  if (member !== 'emplace' && member !== 'try_emplace' && !isConstructingInsert && !mappedLocation) return;
   if (isConstType(object.type)) return compiler.error(row, `const のオブジェクトには ${member} を使えません。`);
   const self = compiler.objectOf(object);
   const mode = mappedLocation ? 'assign' : member === 'try_emplace' ? 'try' : 'insert';
@@ -101,6 +92,15 @@ export function emplacementCall<T, Position>(
         })
       ),
   };
+}
+
+/** Whether `insert(args...)` constructs its entry: from an rvalue entry, or from a map's pair of another type. */
+function constructsEntry(args: Expr[], { entryType, valueType }: EntryTypes): boolean {
+  const [arg] = args;
+  if (args.length !== 1 || arg.type.kind !== 'class') return false;
+  if (entryType.kind === 'class' && arg.type.cls === entryType.cls)
+    return (!arg.isLvalue || arg.isXvalue === true) && !isConstType(arg.type);
+  return valueType !== undefined && arg.type.cls.library?.kind === 'pair';
 }
 
 /**

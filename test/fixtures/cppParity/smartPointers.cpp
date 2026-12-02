@@ -1,4 +1,5 @@
 #include <map>
+#include <set>
 #include <iostream>
 #include <memory>
 #include <vector>
@@ -147,4 +148,8 @@ int main() {
   auto left = std::make_shared<int>(1), right = std::make_shared<int>(2);
   std::cout << ((first < second) != (second < first)) << (first > nullptr) << (nullptr >= none) << (none <= nullptr)
             << ((left >= right) != (left < right)) << (left <= left) << (nullptr < left) << "\n";
+  std::set<std::unique_ptr<int>> owners;
+  owners.insert(std::move(first));
+  owners.insert(std::make_unique<int>(3));
+  std::cout << owners.size() << (first == nullptr) << "\n";
 }
