@@ -289,8 +289,13 @@ class FileNode {
   syncedByteLength = 0;
   rejectPendingByteWrite?: () => never;
   rejectInvalidRawBytes?: () => never;
+  rawTextLength?: number;
   /** Whether a path names the file, whose contents then count as stored; a deleted file counts only what is written. */
   isLinked = true;
+
+  get storedLength(): number {
+    return this.rawTextLength ?? this.content.length;
+  }
 }
 
 class DirectoryNode {
@@ -475,7 +480,6 @@ export class VirtualFileSystem {
   private readonly root = new DirectoryNode();
   private readonly pendingByteWrites = new Set<FileNode>();
   private readonly dirtyByteFiles = new Set<FileNode>();
-  private dirtyByteLength = 0;
   /** The total length of the files' contents and of all the program writes to files it deleted while open. */
   private storedLength = 0;
 
@@ -619,8 +623,8 @@ export class VirtualFileSystem {
     node.rejectPendingByteWrite?.();
     parent.children.set(name, node);
     if (mode.truncate) {
-      this.storedLength -= node.content.length;
-      this.untrackRawBytes(node);
+      this.storedLength -= node.storedLength;
+      this.dirtyByteFiles.delete(node);
       node.content = '';
       resetByteBuffer(node);
     }
@@ -720,21 +724,31 @@ export class VirtualFileSystem {
     const oldLength = node.rawByteLength;
     const newLength = Math.max(oldLength, position + bytes.length);
     const written = bytes.length + Math.max(0, position - oldLength);
-    this.budget.spend(Math.ceil((written + 1) / 64));
-    if (node.isLinked) {
-      const previous = this.dirtyByteFiles.has(node) ? oldLength : 0;
-      const total = this.dirtyByteLength - previous + newLength;
-      // A valid UTF-8 file uses at most three bytes per UTF-16 code unit.
-      if (total > 3 * LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
-      this.dirtyByteLength = total;
-      this.dirtyByteFiles.add(node);
-      this.storedLength -= node.content.length;
-    } else {
-      this.storedLength += written;
-      if (this.storedLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+    // Each UTF-16 unit accounts for at most three UTF-8 bytes, even in the decoder's replacement mode.
+    if (newLength > 3 * LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+    const overwrite = position < oldLength;
+    this.budget.spend(Math.ceil(((overwrite ? newLength : written) + 1) / 64));
+    const overwritten =
+      overwrite && newLength <= initial.length
+        ? initial.slice(position, Math.min(oldLength, position + bytes.length))
+        : undefined;
+    // A UTF-8 scalar incomplete at the old end can start within its last three bytes.
+    const tailStart = overwrite ? 0 : Math.max(0, oldLength - 3);
+    const prefixLength = overwrite
+      ? 0
+      : node.storedLength - UTF8_DECODER.decode(initial.subarray(tailStart, oldLength)).length;
+    const buffer = writeFileBytes(initial, oldLength, newLength, position, bytes);
+    const textLength = prefixLength + UTF8_DECODER.decode(buffer.subarray(tailStart, newLength)).length;
+    const storedLength = this.storedLength + (node.isLinked ? textLength - node.storedLength : written);
+    if (storedLength > LIMITS.maxStoredLength) {
+      if (overwritten) initial.set(overwritten, position);
+      throw new ExecutionLimitError('storage');
     }
-    node.rawBytes = writeFileBytes(initial, oldLength, newLength, position, bytes);
+    this.storedLength = storedLength;
+    if (node.isLinked) this.dirtyByteFiles.add(node);
+    node.rawBytes = buffer;
     node.rawByteLength = newLength;
+    node.rawTextLength = textLength;
     node.content = '';
     node.rejectInvalidRawBytes = rejectInvalid;
   }
@@ -749,18 +763,11 @@ export class VirtualFileSystem {
       if (error instanceof TypeError) node.rejectInvalidRawBytes();
       throw error;
     }
-    if (node.isLinked) {
-      this.storedLength += content.length;
-      if (this.storedLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
-    }
-    this.untrackRawBytes(node);
+    this.dirtyByteFiles.delete(node);
     node.rejectInvalidRawBytes = undefined;
+    node.rawTextLength = undefined;
     node.content = content;
     node.syncedByteLength = node.rawByteLength;
-  }
-
-  private untrackRawBytes(node: FileNode): void {
-    if (this.dirtyByteFiles.delete(node)) this.dirtyByteLength -= node.rawByteLength;
   }
 
   private ensureByteBuffer(node: FileNode): Uint8Array {
@@ -883,8 +890,8 @@ export class VirtualFileSystem {
   private release(node: FileSystemNode): void {
     node.isLinked = false;
     if (node.kind === 'file') {
-      this.untrackRawBytes(node);
-      this.storedLength -= node.content.length;
+      this.dirtyByteFiles.delete(node);
+      this.storedLength -= node.storedLength;
     }
   }
 
@@ -995,6 +1002,7 @@ function resetByteBuffer(node: FileNode): void {
   node.rawByteLength = 0;
   node.syncedByteLength = 0;
   node.rejectInvalidRawBytes = undefined;
+  node.rawTextLength = undefined;
 }
 
 function writeFileBytes(
