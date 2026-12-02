@@ -185,6 +185,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
   /** Checks one value of an annotation's argument, which must be a constant of the parameter's type. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   private checkAnnotationValue(scope: Scope, value: Expression, type: KType, row: number): void {
+    if (value.kind === 'parenthesized') return this.checkAnnotationValue(scope, value.expression, type, row);
     const expected = resolved(type);
     if (value.kind === 'collectionLiteral') {
       const element = this.arrayElementType(expected);
@@ -406,8 +407,7 @@ function isAnnotationConstant(compiled: Compiled, value: Expression): boolean {
     }
     case 'member':
     case 'name': {
-      const type = resolved(compiled.type);
-      return type.kind === 'class' && type.cls.kind === 'enum';
+      return compiled.isEnumEntry === true;
     }
     case 'call': {
       return isArrayCall(value);

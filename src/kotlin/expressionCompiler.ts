@@ -649,6 +649,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return {
       type: cls.type,
       repr: 'ref',
+      isEnumEntry: true,
       eval: (frame) => {
         companionLike(frame);
         return frame.runtime.enumEntries.get(cls)?.values[ordinal];

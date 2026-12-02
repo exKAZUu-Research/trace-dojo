@@ -6277,6 +6277,11 @@ test.each([
   'fun main() { @OptIn(MissingMarker::class) val answer = 42; println(answer) }',
   'annotation class Mark(val value: Int)\n@Mark(value = 1, value = 2) fun main() {}',
   'annotation class Mark(val value: Int)\n@Mark(1, value = 2) fun main() {}',
+  `enum class Choice { A, B }
+val choice = Choice.A
+annotation class Mark(val value: Choice)
+@Mark(choice)
+fun main() {}`,
   '@JvmInline class Index(val value: Int)\nfun main() {}',
   '@JvmInline fun main() {}',
   '@JvmInline(1) value class Index(val value: Int)\nfun main() {}',
