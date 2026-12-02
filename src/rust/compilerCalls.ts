@@ -100,29 +100,48 @@ function compileReceiver(c: Compiler, expr: ExprOf<'methodCall'>, method: Method
   // The iterator a `&mut` lends is the one its derefs reach (the `Count` a `Box<Count>` owns).
   const lent = adjust.asIter ? runtimeType(stripRefs(derefedType(c, expr.receiver, adjust.derefs))) : undefined;
   if (adjust.autoref === 'mut') return mutReceiver(c, expr.receiver, adjust.derefs, lent);
-  if (lent && adjust.autoref === 'none' && adjust.derefs.includes('mutRef')) {
-    // An adapter that takes `self` through a `&mut` (`(&mut boxed).take(1)`) only borrows the iterator.
-    const place = placeThrough(c, expr.receiver, adjust.derefs);
-    return (frame) => lentIterator(c, place(frame), lent(frame));
-  }
-  const byValue = adjust.autoref === 'none' && method.fn.selfMode === 'value' && adjust.derefs.length === 0;
-  // rustc reborrows a `&mut` receiver rather than moving it out of its variable.
-  const reborrowed = byValue && isMutReference(expr.receiver.ty);
-  const borrowed = adjust.autoref !== 'none';
-  const read =
-    byValue && !reborrowed ? c.value(expr.receiver) : valueThrough(c, expr.receiver, adjust.derefs, borrowed);
+  // An adapter that takes `self` through a `&mut` (`(&mut boxed).take(1)`) only borrows the iterator.
+  if (lent && adjust.autoref === 'none' && adjust.derefs.includes('mutRef'))
+    return lentReceiver(c, expr.receiver, adjust.derefs, lent);
+  const read = receiverValue(c, expr.receiver, method);
   const derefsSelf = method.fn.selfMode === 'value' && adjust.autoref === 'none' && adjust.derefs.length > 0;
-  if (iterFrom) {
-    // An iterator moved out of its `Box` (`boxed.take(1)`) leaves the box, so only the adapter drops it.
-    const owned = derefsSelf && adjust.derefs.every((step) => step === 'own');
-    const source = owned ? derefedSelf(c, expr.receiver, adjust.derefs, read) : read;
-    return (frame) => c.support.toIter(source(frame), iterFrom(frame));
-  }
+  if (iterFrom) return ownedIterator(c, expr.receiver, derefsSelf ? adjust.derefs : [], read, iterFrom);
   if (derefsSelf) {
     const self = derefedSelf(c, expr.receiver, adjust.derefs, read);
     return adjust.derefs.includes('mutRef') ? borrowedIteratorSelf(self) : self;
   }
   return read;
+}
+
+function receiverValue(c: Compiler, receiver: Expr, method: MethodRes): Eval {
+  const adjust = method.receiver;
+  const byValue = adjust.autoref === 'none' && method.fn.selfMode === 'value' && adjust.derefs.length === 0;
+  // rustc reborrows a `&mut` receiver rather than moving it out of its variable.
+  if (byValue && !isMutReference(receiver.ty)) return c.value(receiver);
+  return valueThrough(c, receiver, adjust.derefs, adjust.autoref !== 'none');
+}
+
+function lentReceiver(
+  c: Compiler,
+  receiver: Expr,
+  derefs: ReceiverAdjust['derefs'],
+  lent: (frame: Frame) => Type
+): Eval {
+  const place = placeThrough(c, receiver, derefs);
+  return (frame) => lentIterator(c, place(frame), lent(frame));
+}
+
+/** An iterator receiver taken by value; one moved out of its `Box` (`boxed.take(1)`) leaves the box, so only the adapter drops it. */
+function ownedIterator(
+  c: Compiler,
+  receiver: Expr,
+  derefs: ReceiverAdjust['derefs'],
+  read: Eval,
+  iterFrom: (frame: Frame) => Type
+): Eval {
+  const owned = derefs.length > 0 && derefs.every((step) => step === 'own');
+  const source = owned ? derefedSelf(c, receiver, derefs, read) : read;
+  return (frame) => c.support.toIter(source(frame), iterFrom(frame));
 }
 
 /** A receiver lent as `&mut self`, whose temporary owner, if any, drops when its statement ends. */

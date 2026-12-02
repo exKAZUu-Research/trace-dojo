@@ -423,20 +423,13 @@ export class Interpreter implements CallSupport {
    * iterated as that iterator; a lent one (`&mut`) writes each step back into the trait objects that hold it.
    */
   private boxedUserIterator(value: Value, type: Type): IterValue | undefined {
-    let holder: Value = value;
-    while (isPlace(holder) && !(holder.get() instanceof DynValue)) holder = holder.get();
+    const holder = dynHolder(value);
     let dynamic = derefAll(holder);
     if (!(dynamic instanceof DynValue)) return undefined;
     let place = normalize(shallow(type)).kind === 'ref' ? (holder as Place) : undefined;
     for (;;) {
       const current: DynValue = dynamic;
-      const outer = place;
-      const contents =
-        outer &&
-        new AccessorPlace(
-          () => (outer.get() as DynValue).value,
-          (next) => outer.set(new DynValue(current.type, next))
-        );
+      const contents = place && dynContents(place, current);
       // A payload of an `impl Iterator` type is the program's iterator its function returns.
       const user = innerUserIterator(this.revealType(current.type));
       if (user?.borrowed) return this.userIterator(current.value, ref(user.iterator, true));
@@ -448,8 +441,7 @@ export class Interpreter implements CallSupport {
       const inner = derefAll(current.value);
       if (!(inner instanceof DynValue)) return undefined;
       // A payload that borrows the next trait object (`Box::new(&mut inner)`) lends it, wherever it is held.
-      let borrowed = current.value;
-      while (isPlace(borrowed) && !(borrowed.get() instanceof DynValue)) borrowed = borrowed.get();
+      const borrowed = dynHolder(current.value);
       place = isPlace(borrowed) ? borrowed : contents;
       dynamic = inner;
     }
@@ -807,15 +799,29 @@ function receiverText(receiver: Value | undefined): string | undefined {
   return value instanceof FormatterValue ? value.text : undefined;
 }
 
+/** The place, through places, that holds a trait object, or `value` itself when none does. */
+function dynHolder(value: Value): Value {
+  let holder = value;
+  while (isPlace(holder) && !(holder.get() instanceof DynValue)) holder = holder.get();
+  return holder;
+}
+
+/** The payload of the trait object `outer` holds, written back as a new trait object of the same type. */
+function dynContents(outer: Place, current: DynValue): Place {
+  return new AccessorPlace(
+    () => (outer.get() as DynValue).value,
+    (next) => outer.set(new DynValue(current.type, next))
+  );
+}
+
 function callWithCleanup(ctx: NativeContext, def: FnDef, args: Value[], call: () => Value): Value {
   const receiver = ownedIteratorReceiver(def, args[0]);
   let result: Value;
   try {
     result = call();
   } catch (error) {
-    if (error instanceof UnmodeledAddress || error instanceof UnsupportedTypeLayout)
-      throw new UnsupportedAtRun(error.message, ctx.span);
-    if (error instanceof UnsupportedFormat && !error.located) throw new UnsupportedFormat(error.what, ctx.span);
+    const located = locatedUnsupported(error, ctx.span);
+    if (located !== error) throw located;
     if (isProgramPanic(error)) {
       ctx.runtime.noteLeaving(error);
       dropNativeArguments(ctx, def, args, receiver);
@@ -836,6 +842,14 @@ function callWithCleanup(ctx: NativeContext, def: FnDef, args: Value[], call: ()
     throw error;
   }
   return result;
+}
+
+/** A native's refusal of what the interpreter does not model, reported at the call. */
+function locatedUnsupported(error: unknown, span: Span): unknown {
+  if (error instanceof UnmodeledAddress || error instanceof UnsupportedTypeLayout) {
+    return new UnsupportedAtRun(error.message, span);
+  }
+  return error instanceof UnsupportedFormat && !error.located ? new UnsupportedFormat(error.what, span) : error;
 }
 
 function dropNativeArguments(
