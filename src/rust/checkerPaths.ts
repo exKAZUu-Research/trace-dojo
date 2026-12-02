@@ -237,7 +237,7 @@ function singleNameRes(c: Checker, segment: PathAst['segments'][number], span: S
     if (lookupType(c.body.module, name, span)) {
       compileError(span, `${name} は型の名前で、値ではありません。`);
     }
-    reportUnavailableGlobs(c.body.module, name, span);
+    reportUnavailableGlobs(c.body.module, name, span, 'value');
     compileError(span, `${name} が見つかりません。`);
   }
   return valueBindingRes(c, binding, segment.args, span, name);
@@ -254,7 +254,7 @@ function moduleValueRes(
   const hidden = module.isStd && INTERNAL_STD_HELPERS.has(last.name) && !last.internal;
   const binding = hidden ? undefined : lookupQualifiedValue(module, c.body.module, last.name, span);
   if (!binding) {
-    reportUnavailableQualifiedItem(c.body.module, module, last.name, span);
+    reportUnavailableQualifiedItem(c.body.module, module, last.name, span, 'value');
     compileError(span, `${names.join('::')} が見つかりません。`);
   }
   return valueBindingRes(c, binding, last.args, span, names.join('::'));

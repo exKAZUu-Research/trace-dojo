@@ -1158,7 +1158,7 @@ function resolveImportedName(
       : undefined;
     const bindings = [typeEntry, valueEntry, macro];
     if (!bindings.some(Boolean) && !isStdMacroPath(path)) {
-      reportUnavailableQualifiedItem(module, parent.module, last, span);
+      reportUnavailableQualifiedItem(module, parent.module, last, span, 'either');
     }
     for (const binding of bindings) checkVisible(binding, module, last, span);
     return { types: typeEntry, values: valueEntry, macro };
@@ -1235,7 +1235,7 @@ export function resolveTypePath(segments: string[], module: Module, span: Span):
       if (first === 'rand' || first === 'regex' || first === 'serde' || first === 'chrono') {
         compileError(span, `外部のクレート ${first} は、この採点環境では使えません。`);
       }
-      reportUnavailableGlobs(module, first, span);
+      reportUnavailableGlobs(module, first, span, 'type');
       compileError(span, `${first} が見つかりません。`);
     }
   }
@@ -1252,7 +1252,7 @@ export function resolveTypePath(segments: string[], module: Module, span: Span):
     if (!entry) {
       if (owner === module.program.externPrelude)
         compileError(span, `外部のクレート ${segment} は、この採点環境では使えません。`);
-      reportUnavailableQualifiedItem(module, owner, segment, span);
+      reportUnavailableQualifiedItem(module, owner, segment, span, 'type');
       compileError(span, `${segments.join('::')} が見つかりません。`);
     }
     checkVisible(entry, module, segment, span);

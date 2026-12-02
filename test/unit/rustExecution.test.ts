@@ -8154,6 +8154,15 @@ test('qualified paths and named imports respect visibility when diagnosing unava
       diagnostics: [expect.objectContaining({ message: `std::io::${name} は、この採点環境では使えません。` })],
     });
   }
+  for (const [source, name] of [
+    ['fn main() { let _: prelude::sink; }', 'prelude::sink'],
+    ['fn main() { let _ = prelude::Seek(); }', 'prelude::Seek'],
+  ]) {
+    expect(executeProgram('rust', `${exposed}\n${source}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: `${name} が見つかりません。` })],
+    });
+  }
   const restricted = `mod outer {
     pub mod exposed { pub(super) use std::io::*; }
     pub mod caller { use crate::bridge::*; pub fn run() { let _ = sink(); } }

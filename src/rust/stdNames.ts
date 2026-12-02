@@ -236,18 +236,37 @@ export function isStdMacroPath(path: readonly string[]): boolean {
 
 let reportingGlobs = false;
 
-export function reportUnavailableQualifiedItem(from: Module, owner: Module, name: string, span: Span): void {
-  if (owner.isStd) unavailableStdItem([...owner.path.split('::'), name], span);
-  reportUnavailableGlobs(from, name, span, owner);
+type LookupNamespace = 'type' | 'value' | 'either';
+
+export function reportUnavailableQualifiedItem(
+  from: Module,
+  owner: Module,
+  name: string,
+  span: Span,
+  namespace: LookupNamespace
+): void {
+  if (owner.isStd) {
+    const path = owner.path.split('::');
+    const declared = unavailableItemNamespace(path, name);
+    if (!declared || declared === namespace || namespace === 'either') unavailableStdItem([...path, name], span);
+    return;
+  }
+  reportUnavailableGlobs(from, name, span, namespace, owner);
 }
 
-export function reportUnavailableGlobs(module: Module, name: string, span: Span, qualified?: Module): void {
+export function reportUnavailableGlobs(
+  module: Module,
+  name: string,
+  span: Span,
+  namespace: LookupNamespace,
+  qualified?: Module
+): void {
   // A missing segment in a glob's own path can reenter this fallback.
   if (reportingGlobs) return;
   reportingGlobs = true;
   try {
     for (const target of standardGlobTargets(module, qualified)) {
-      const path = unavailableGlobPath(target.path.split('::'), name);
+      const path = unavailableGlobPath(target.path.split('::'), name, namespace);
       if (path) checkUnavailableStd(path, span);
     }
   } finally {
@@ -298,42 +317,53 @@ function* visibleGlobTargets(scope: Module, importer: Module | undefined): Itera
 }
 
 /** The unavailable items of the std modules this environment declares in part, which a glob of one could mean. */
-const UNAVAILABLE_GLOB_ITEMS: Record<string, ReadonlySet<string>> = {
-  io: new Set([
-    'BorrowedBuf',
-    'BorrowedCursor',
-    'Bytes',
-    'Chain',
-    'Cursor',
-    'Empty',
-    'IntoInnerError',
-    'IoSlice',
-    'IoSliceMut',
-    'IsTerminal',
-    'Lines',
-    'LineWriter',
-    'PipeReader',
-    'PipeWriter',
-    'Repeat',
-    'Seek',
-    'SeekFrom',
-    'Sink',
-    'Split',
-    'Take',
-    'WriterPanicked',
-    'copy',
-    'empty',
-    'pipe',
-    'repeat',
-    'sink',
-  ]),
-  time: new Set(['Instant', 'SystemTime', 'SystemTimeError', 'UNIX_EPOCH', 'TryFromFloatSecsError']),
+const UNAVAILABLE_GLOB_ITEMS: Record<string, { type: ReadonlySet<string>; value: ReadonlySet<string> }> = {
+  io: {
+    type: new Set([
+      'BorrowedBuf',
+      'BorrowedCursor',
+      'Bytes',
+      'Chain',
+      'Cursor',
+      'Empty',
+      'IntoInnerError',
+      'IoSlice',
+      'IoSliceMut',
+      'IsTerminal',
+      'Lines',
+      'LineWriter',
+      'PipeReader',
+      'PipeWriter',
+      'Repeat',
+      'Seek',
+      'SeekFrom',
+      'Sink',
+      'Split',
+      'Take',
+      'WriterPanicked',
+    ]),
+    value: new Set(['copy', 'empty', 'pipe', 'repeat', 'sink']),
+  },
+  time: {
+    type: new Set(['Instant', 'SystemTime', 'SystemTimeError', 'TryFromFloatSecsError']),
+    value: new Set(['UNIX_EPOCH']),
+  },
 };
 
-function unavailableGlobPath(path: string[], name: string): string[] | undefined {
-  const items = path.length === 2 ? UNAVAILABLE_GLOB_ITEMS[path[1]] : undefined;
-  if (items ? !items.has(name) : !/^\p{Lu}/u.test(name)) return undefined;
-  return path.length === 2 && path[1] === 'io' ? [...path, name] : path;
+function unavailableGlobPath(path: string[], name: string, namespace: LookupNamespace): string[] | undefined {
+  if (path.length !== 2 || !Object.hasOwn(UNAVAILABLE_GLOB_ITEMS, path[1])) {
+    return /^\p{Lu}/u.test(name) ? path : undefined;
+  }
+  const declared = unavailableItemNamespace(path, name);
+  if (!declared || (namespace !== 'either' && declared !== namespace)) return undefined;
+  return path[1] === 'io' ? [...path, name] : path;
+}
+
+function unavailableItemNamespace(path: string[], name: string): 'type' | 'value' | undefined {
+  if (path.length !== 2 || !Object.hasOwn(UNAVAILABLE_GLOB_ITEMS, path[1])) return undefined;
+  const items = UNAVAILABLE_GLOB_ITEMS[path[1]];
+  if (items.type.has(name)) return 'type';
+  return items.value.has(name) ? 'value' : undefined;
 }
 
 export function unavailableStdItem(segments: string[], span: Span): never {
