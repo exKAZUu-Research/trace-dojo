@@ -225,7 +225,8 @@ function matchProperty(
       return false;
     const scope = new Scope(parent, undefined);
     return (
-      (!declaration.isVar || (symbol.isVar && matchesSetterVisibility(declaration, symbol))) &&
+      declaration.isVar === symbol.isVar &&
+      (!declaration.isVar || matchesSetterVisibility(declaration, symbol)) &&
       matchTypeParameters(declaration.typeParameters, symbol.typeParameters, scope, resolver, substitution) &&
       matchesType(declaration.receiver, symbol.extensionReceiver, scope, substitution, resolver) &&
       matchesType(declaration.type, symbol.type, scope, substitution, resolver)

@@ -702,7 +702,6 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     symbol.isInfix = decl.modifiers.keywords.has('infix');
     symbol.isOperator = decl.modifiers.keywords.has('operator');
     symbol.isTailrec = decl.modifiers.keywords.has('tailrec');
-    if (!symbol.isLibrary) this.checkFunctionModifiers(decl, symbol, undefined);
     const functionContext = new FunctionContext(context, false, decl.name, context.info.isLibrary, undefined);
     Object.defineProperty(functionContext, 'returnTarget', { value: functionContext });
     functionContext.label = decl.name;
@@ -713,6 +712,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       functionScope.receiver = new ReceiverSymbol(symbol.extensionReceiver, functionContext, undefined, decl.name);
     }
     symbol.params = decl.params.map((param) => this.localParameter(functionScope, param));
+    if (!symbol.isLibrary) this.checkFunctionModifiers(decl, symbol, undefined);
     this.rejectDuplicateNames(decl.params);
     if (decl.returnType) symbol.returnType = this.resolveType(functionScope, decl.returnType);
     else if (decl.body?.kind !== 'expression') symbol.returnType = this.unitType;

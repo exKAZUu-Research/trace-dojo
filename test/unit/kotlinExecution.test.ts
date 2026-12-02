@@ -802,6 +802,7 @@ test.each([
 test.each([
   ['expect fun greet(): String', 'private actual fun greet() = "hi"'],
   ['expect val label: String', 'private actual val label = "hi"'],
+  ['expect val label: String', 'actual var label = "hi"'],
   ['expect class Marker', 'internal actual class Marker'],
   ['expect open class Marker { open fun get(): Int }', 'actual class Marker { actual fun get() = 1 }'],
   [
@@ -810,6 +811,7 @@ test.each([
   ],
   ['expect interface Marker { fun get(): Int }', 'actual interface Marker { actual fun get() = 1 }'],
   ['expect class Marker { var value: Int }', 'actual class Marker { actual var value = 1; private set }'],
+  ['expect class Marker { val value: Int }', 'actual class Marker { actual var value = 1 }'],
   ['expect class Marker()', 'actual class Marker private actual constructor()'],
 ])('rejects a Kotlin actual declaration with incompatible attributes for %s', (expected, actual) => {
   const input = { kotlinSources: { common: [expected], jvm: [actual] } };
@@ -6602,6 +6604,45 @@ fun main() {
     'a positional argument after an out-of-order named argument',
     false,
     'fun point(x: Int, y: Int) {}\nfun main() { point(y = 2, 1) }',
+  ],
+  [
+    'noinline on an ordinary Kotlin parameter',
+    false,
+    'inline fun value(noinline x: Int) = x\nfun main() { println(value(1)) }',
+  ],
+  [
+    'crossinline on an ordinary Kotlin parameter',
+    false,
+    'inline fun value(crossinline x: Int) = x\nfun main() { println(value(1)) }',
+  ],
+  [
+    'crossinline on a nullable Kotlin function type',
+    false,
+    'typealias Action = (() -> Int)?\ninline fun value(crossinline x: Action) = x?.invoke() ?: 0\nfun main() {}',
+  ],
+  [
+    'noinline on a nullable Kotlin function type',
+    true,
+    'typealias Action = (() -> Int)?\ninline fun value(noinline x: Action) = x?.invoke() ?: 0\nfun main() { println(value(null)) }',
+  ],
+  [
+    'a Kotlin override that changes suspend status',
+    false,
+    'open class Base { open fun value(): Int = 1 }\nclass Child : Base() { override suspend fun value(): Int = 2 }\nfun main() {}',
+  ],
+  [
+    'a Kotlin override with incompatible generic bounds',
+    false,
+    `open class Base { open fun <T : Number> value(x: T): String = "base" }
+class Child : Base() { override fun <U : CharSequence> value(x: U): String = "child" }
+fun main() { val value: Base = Child(); println(value.value(42)) }`,
+  ],
+  [
+    'a Kotlin override with equivalent substituted generic bounds',
+    true,
+    `open class Base<T> { open fun <U : T> value(x: U): String = "base" }
+class Child : Base<String>() { override fun <V : String> value(x: V): String = x }
+fun main() { val value: Base<String> = Child(); println(value.value("child")) }`,
   ],
   [
     'a return from a crossinline comparator selector',

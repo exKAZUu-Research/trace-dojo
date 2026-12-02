@@ -1079,18 +1079,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           { kind: 'param', param: symbol.typeParameters[index], nullable: false },
         ])
       );
-      if (
-        !other.typeParameters.every((parameter, index) => {
-          const expected = symbol.typeParameters[index].bounds;
-          const bounds = parameter.bounds.length > 0 ? parameter.bounds : [anyType(true)];
-          const targets = expected.length > 0 ? expected : [anyType(true)];
-          return (
-            bounds.length === targets.length &&
-            bounds.every((bound) => targets.some((target) => isSameType(substitute(bound, substitution), target)))
-          );
-        })
-      )
-        continue;
+      if (!sameTypeParameterBounds(other.typeParameters, substitution, symbol.typeParameters)) continue;
       const sameReceiver =
         (other.extensionReceiver === undefined) === (symbol.extensionReceiver === undefined) &&
         (!other.extensionReceiver ||
@@ -1198,7 +1187,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     symbol.isTailrec = keywords.has('tailrec');
     symbol.isSuspend = keywords.has('suspend');
     if (symbol.isSuspend) this.suspendFunctionNames.add(symbol.name);
-    if (!file.isLibrary) this.checkFunctionModifiers(decl, symbol, cls?.symbol);
     symbol.resolvesByLambdaResult =
       this.builtinAnnotation(ownerScope, decl.modifiers.annotations, 'kotlin.OverloadResolutionByLambdaReturnType') !==
       undefined;
@@ -1210,6 +1198,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     symbol.isAtomic = !file.isLibrary && this.claimAtomicRange(decl.row, decl.headerEndRow);
     if (decl.receiver) symbol.extensionReceiver = this.resolveType(scope, decl.receiver);
     symbol.params = decl.params.map((param) => this.declareParameter(scope, param));
+    if (!file.isLibrary) this.checkFunctionModifiers(decl, symbol, cls?.symbol);
     this.rejectDuplicateNames(decl.params);
     if (decl.returnType) symbol.returnType = this.resolveType(scope, decl.returnType);
     else if (decl.body?.kind !== 'expression') symbol.returnType = this.core.unit.type;
@@ -1281,19 +1270,29 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.error(decl.row, 'reified な型引数は、インライン関数にだけ書けます。');
     if (decl.params.filter((param) => param.modifiers.keywords.has('vararg')).length > 1)
       this.error(decl.row, 'vararg の引数は1つだけ書けます。');
-    for (const param of decl.params) {
-      const { keywords } = param.modifiers;
-      const misplaced = [...keywords].find((keyword) => !PARAMETER_MODIFIERS.has(keyword));
-      if (misplaced) this.error(param.row, `引数には ${misplaced} 修飾子を付けられません。`);
-      if ((keywords.has('noinline') || keywords.has('crossinline')) && !symbol.isInline)
-        this.error(param.row, 'noinline・crossinline は、インライン関数の引数にだけ付けられます。');
-    }
+    for (const [index, param] of decl.params.entries())
+      this.checkFunctionParameterModifiers(param, symbol.params[index], symbol.isInline);
     // An open member of a final class or object has no overrides, as kotlinc counts it.
     if (symbol.isTailrec && (owner?.isInterface || (symbol.isOpen && owner?.isInheritable)))
       this.error(decl.row, 'tailrec は、オーバーライドできない関数にだけ付けられます。');
     if (symbol.isInline) this.checkInlineMember(symbol);
     const misplaced = [...decl.modifiers.keywords].find((keyword) => PROPERTY_ONLY_MODIFIERS.has(keyword));
     if (misplaced) this.error(decl.row, `関数には ${misplaced} 修飾子を付けられません。`);
+  }
+
+  private checkFunctionParameterModifiers(param: ParameterDecl, symbol: ParameterSymbol, isInline: boolean): void {
+    const { keywords } = param.modifiers;
+    const misplaced = [...keywords].find((keyword) => !PARAMETER_MODIFIERS.has(keyword));
+    if (misplaced) this.error(param.row, `引数には ${misplaced} 修飾子を付けられません。`);
+    const noinline = keywords.has('noinline');
+    const crossinline = keywords.has('crossinline');
+    if (noinline && crossinline) this.error(param.row, 'noinline と crossinline は、いっしょには書けません。');
+    const type = resolved(symbol.type);
+    const isFunction = type.kind === 'function' && !symbol.isVararg;
+    if ((noinline || crossinline) && (!isInline || !isFunction))
+      this.error(param.row, 'noinline・crossinline は、インライン関数の関数型の引数にだけ付けられます。');
+    if (isInline && isFunction && type.nullable && !noinline)
+      this.error(param.row, 'インライン関数の null を許す関数型の引数には、noinline を付けてください。');
   }
 
   private checkInlineMember(symbol: MemberSymbol): void {
@@ -1960,6 +1959,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           if (candidate.typeParameters.length !== member.typeParameters.length) continue;
           for (const [index, param] of member.typeParameters.entries())
             paired.set(param, { kind: 'param', param: candidate.typeParameters[index], nullable: false });
+          if (!sameTypeParameterBounds(candidate.typeParameters, substitution, member.typeParameters, paired)) continue;
           const matches = candidate.params.every((param, index) =>
             isSameType(substitute(param.type, substitution), substitute(member.params[index].type, paired))
           );
@@ -1975,6 +1975,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
           )
         )
           continue;
+        if (member.kind === 'function' && candidate.kind === 'function' && member.isSuspend !== candidate.isSuspend)
+          this.error(member.row, `${member.name} の suspend 修飾子を、親の宣言とそろえてください。`);
         this.checkOverrideType(cls, member, candidate, substitution, paired);
         if (!found.includes(candidate)) found.push(candidate);
       }
@@ -2207,6 +2209,25 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   protected nothing(): KType {
     return NOTHING;
   }
+}
+
+function sameTypeParameterBounds(
+  first: TypeParameterSymbol[],
+  firstTypes: Substitution,
+  second: TypeParameterSymbol[],
+  secondTypes?: Substitution
+): boolean {
+  return first.every(({ bounds }, index) => {
+    const expected = second[index].bounds;
+    const left = bounds.length > 0 ? bounds.map((bound) => substitute(bound, firstTypes)) : [anyType(true)];
+    const right = expected.length > 0 ? expected : [anyType(true)];
+    return (
+      left.length === right.length &&
+      right.every((bound) =>
+        left.some((actual) => isSameType(actual, secondTypes ? substitute(bound, secondTypes) : bound))
+      )
+    );
+  });
 }
 
 function compatibleJvmInheritance(a: MemberSymbol, b: MemberSymbol): boolean {
