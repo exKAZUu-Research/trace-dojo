@@ -190,23 +190,9 @@ function exactFloat32Parts(value: number): { mantissa: number; exponent: number 
 // code-gauge-allow functionNcss -- Go's hexadecimal format keeps IEEE normalization, rounding and digit extraction together.
 function hexFloat(value: number, precision: number, bitSize: 32 | 64, upper: boolean): string {
   const mantissaBits = bitSize === 32 ? 23 : 52;
-  const view = new DataView(new ArrayBuffer(8));
-  let bits: bigint;
-  let biased: number;
-  if (bitSize === 32) {
-    view.setFloat32(0, value);
-    bits = BigInt(view.getUint32(0));
-    biased = Number(bits >> 23n) & 0xff;
-  } else {
-    view.setFloat64(0, value);
-    bits = view.getBigUint64(0);
-    biased = Number(bits >> 52n) & 0x7_ff;
-  }
-  let mant = bits & ((1n << BigInt(mantissaBits)) - 1n);
-  let exp = biased;
-  if (exp === 0) exp++;
-  else mant |= 1n << BigInt(mantissaBits);
-  exp -= bitSize === 32 ? 127 : 1023;
+  const parts = bitSize === 32 ? exactFloat32Parts(value) : exactParts(value);
+  let mant = BigInt(parts.mantissa);
+  let exp = parts.exponent + mantissaBits;
   if (mant === 0n) exp = 0;
   mant <<= BigInt(60 - mantissaBits);
   while (mant !== 0n && (mant & (1n << 60n)) === 0n) {
