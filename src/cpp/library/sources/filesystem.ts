@@ -361,9 +361,10 @@ constexpr copy_options operator&(copy_options a, copy_options b) {
 constexpr bool __has(copy_options options, copy_options flag) { return (options & flag) != copy_options::none; }
 
 inline bool copy_file(const path& from, const path& to, copy_options options = copy_options::none) {
-  int mode = __has(options, copy_options::skip_existing) ? 1
-             : __has(options, copy_options::overwrite_existing) || __has(options, copy_options::update_existing) ? 2
-                                                                                                                : 0;
+  int mode = __has(options, copy_options::skip_existing)        ? 1
+             : __has(options, copy_options::overwrite_existing) ? 2
+             : __has(options, copy_options::update_existing)    ? 3
+                                                                : 0;
   int result = std::__builtin_fs_copy_file(from.c_str(), to.c_str(), mode);
   if (result < 0) __throw_error("copy_file", result, to, from);
   return result == 1;

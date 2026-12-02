@@ -101,7 +101,8 @@ function createDirectory(files: VirtualFileSystem, path: string, recursive: bool
 
 /**
  * Copies a file, which `copy_options::skip_existing` (1) skips when the target exists and `overwrite_existing` (2)
- * replaces, telling whether it copied the file.
+ * replaces, telling whether it copied the file. `update_existing` (3) is rejected for an existing target, since the
+ * run's files keep no modification times to compare.
  */
 function copyFile(files: VirtualFileSystem, source: string, target: string, option: number): number {
   const kind = files.kindOf(source);
@@ -110,7 +111,9 @@ function copyFile(files: VirtualFileSystem, source: string, target: string, opti
   if (existing === 'directory') throw new FileSystemError('EISDIR', target);
   if (existing === 'file') {
     if (option === 1) return 0;
-    if (option !== 2 || files.isSameFile(source, target)) throw new FileSystemError('EEXIST', target);
+    if (option === 0 || files.isSameFile(source, target)) throw new FileSystemError('EEXIST', target);
+    if (option === 3)
+      throw new CppRuntimeError('custom', unsupportedMessage('既にあるファイルへの copy_options::update_existing'));
   }
   const content = files.readFile(source);
   files.open(target, { create: 'always', truncate: true, append: false }).write(content);
