@@ -171,18 +171,18 @@ function roundDecimal({ digits, point }: Decimal, count: number): Decimal {
 }
 
 function binaryExponent(value: number, bitSize: 32 | 64): string {
-  const view = new DataView(new ArrayBuffer(8));
-  if (bitSize === 32) {
-    view.setFloat32(0, value);
-    const bits = view.getUint32(0);
-    const biased = (bits >>> 23) & 0xff;
-    let mantissa = bits & 0x7f_ff_ff;
-    if (biased !== 0) mantissa |= 0x80_00_00;
-    const exponent = (biased === 0 ? 1 : biased) - 127 - 23;
-    return `${mantissa}p${exponent >= 0 ? '+' : ''}${exponent}`;
-  }
-  const { mantissa, exponent } = exactParts(value);
+  const { mantissa, exponent } = bitSize === 32 ? exactFloat32Parts(value) : exactParts(value);
   return `${mantissa}p${exponent >= 0 ? '+' : ''}${exponent}`;
+}
+
+/** The exact magnitude of a finite float32 as `mantissa * 2^exponent`. */
+function exactFloat32Parts(value: number): { mantissa: number; exponent: number } {
+  const view = new DataView(new ArrayBuffer(4));
+  view.setFloat32(0, value);
+  const bits = view.getUint32(0);
+  const biased = (bits >>> 23) & 0xff;
+  const fraction = bits & 0x7f_ff_ff;
+  return { mantissa: biased === 0 ? fraction : fraction | 0x80_00_00, exponent: (biased === 0 ? 1 : biased) - 150 };
 }
 
 /** `strconv.fmtX`: the %x form of a non-negative float, with the leading 1 at bit 60 while it rounds. */
