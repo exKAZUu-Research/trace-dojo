@@ -51,7 +51,7 @@ import {
   zeroOf,
 } from './objectCompiler';
 import { memberOperators } from './operatorOverloads';
-import { expandPacks, packElements, withPackElement } from './packs';
+import { expandPacks, PACK_ELEMENT, packElements, withPackElement } from './packs';
 import { parseLibrarySource } from './parse';
 import {
   argumentKind,
@@ -1988,26 +1988,29 @@ export class Compiler extends CoroutineCompiler {
     const virtualBases = cls.virtualBases;
     let baseInitializer: Syntax | undefined;
     let delegate: Syntax | undefined;
-    for (const initializer of list?.children ?? []) {
-      if (initializer.type !== 'field_initializer') continue;
-      const nameNode = initializer.children[0];
-      const { text: name } = nameNode;
+    for (const initializer of this.expandedInitializers(list)) {
+      const pattern = initializer.type === PACK_ELEMENT ? initializer.children[0] : initializer;
+      const { text: name } = pattern.children[0];
+      const names = (candidate: ClassInfo): boolean =>
+        initializer.type === PACK_ELEMENT
+          ? withPackElement(this, initializer, (element) => this.namesClass(element.children[0], candidate))
+          : this.namesClass(pattern.children[0], candidate);
       if (name === cls.name) {
         delegate = initializer;
         continue;
       }
       // A virtual base, direct or not, takes the initializer of the constructor of the complete object's class.
-      const virtualBase = virtualBases.find((candidate) => this.namesClass(nameNode, candidate));
+      const virtualBase = virtualBases.find(names);
       if (virtualBase) {
         virtualInitializers.set(virtualBase, initializer);
         continue;
       }
-      if (cls.base && this.namesClass(nameNode, cls.base)) {
+      if (cls.base && names(cls.base)) {
         if (baseInitializer) this.error(initializer.row, `親クラス ${name} の初期化が重複しています。`);
         baseInitializer = initializer;
         continue;
       }
-      const secondary = cls.secondaryBases.find((candidate) => this.namesClass(nameNode, candidate.cls));
+      const secondary = cls.secondaryBases.find((candidate) => names(candidate.cls));
       if (secondary) {
         if (initializers.has(secondary.field.name))
           this.error(initializer.row, `親クラス ${name} の初期化が重複しています。`);
@@ -2070,6 +2073,26 @@ export class Compiler extends CoroutineCompiler {
       });
     }
     return initializeInOrder(parts, base !== undefined, this.undoConstruction(cls));
+  }
+
+  /**
+   * The member initializers of a constructor, with a pack expansion (`Ts(xs)...`) expanded into one initializer for each
+   * base its pack names.
+   */
+  private expandedInitializers(list: Syntax | undefined): Syntax[] {
+    return (list?.children ?? []).flatMap((initializer) => {
+      if (initializer.type !== 'field_initializer') return [];
+      if (!hasToken(initializer, '...')) return [initializer];
+      // The grammar reads the pack's name as a member's, which names no pack.
+      const [name, ...rest] = initializer.children;
+      const named = { ...name, type: 'type_identifier' };
+      const pattern = {
+        ...initializer,
+        children: [named, ...rest],
+        all: initializer.all.map((child) => (child === name ? named : child)),
+      };
+      return packElements(this, pattern, initializer.row);
+    });
   }
 
   /**
@@ -2205,6 +2228,8 @@ export class Compiler extends CoroutineCompiler {
     row: number,
     receiver: (frame: Frame) => Ptr = (frame) => frame.self as Ptr
   ): Exec {
+    if (initializer?.type === PACK_ELEMENT)
+      return withPackElement(this, initializer, (pattern) => this.baseInitialization(base, pattern, row, receiver));
     this.requireVirtualDefinitions(base, row);
     const braces = initializer?.children[1];
     if (braces?.type === 'initializer_list' && this.isAggregate(base)) {
