@@ -213,7 +213,8 @@ function writeAbstract(program: Program, place: PlaceEval, writer: Type, text: W
     const destination = place(frame);
     let value = writerOf(destination);
     let t = declared ? writtenType(declared(frame)) : writer;
-    if (t.kind !== 'opaque' && value instanceof DynValue) [t, value] = [writtenType(value.type), writerOf(value.value)];
+    while (t.kind !== 'opaque' && value instanceof DynValue)
+      [t, value] = [writtenType(value.type), writerOf(value.value)];
     if (t.kind === 'adt' && t.def.builtin === 'String') {
       return writeIntoString(program, stringPlace(destination), format, frame, newline);
     }

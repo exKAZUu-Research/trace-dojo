@@ -662,8 +662,12 @@ const WRITER_OWNERS = new Set(['Box', 'MutexGuard', 'RwLockWriteGuard', 'RefMut'
 
 /** The writer a `Write` method writes into: the one a `dyn Write` holds when it runs (`&mut dyn Write` as `W`). */
 export function concreteWriter(type: Type, value: Value): { type: Type; value: Value } {
-  const held = writtenType(type).kind === 'dyn' ? deref(value) : undefined;
-  return held instanceof DynValue ? { type: held.type, value: held.value } : { type, value };
+  let writer = { type, value };
+  for (;;) {
+    const held = writtenType(writer.type).kind === 'dyn' ? deref(writer.value) : undefined;
+    if (!(held instanceof DynValue)) return writer;
+    writer = { type: held.type, value: held.value };
+  }
 }
 
 /** What `write!` writes into: it reaches a writer through what derefs mutably to it (a lock's guard, a `Box`). */
