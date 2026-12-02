@@ -1213,9 +1213,14 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const libraryResult = this.libraryOperator(operator, [left, right], row);
     if (libraryResult) return libraryResult;
     if (operator === '&&' || operator === '||') return this.logical(operator, left, right, row);
-    const member = [left, right].find((operand) => operand.type.kind === 'memberPointer')?.type;
-    if (member && (operator === '==' || operator === '!=')) {
-      // Pointers to members compare equal when they designate the same member, or are both null.
+    const members = [left, right].flatMap((operand) =>
+      operand.type.kind === 'memberPointer' ? [unqualified(operand.type)] : []
+    );
+    if (members.length > 0 && (operator === '==' || operator === '!=')) {
+      // Pointers to members compare equal when they designate the same member, or are both null, compared as their
+      // composite type, the operand type the other converts to (`int S::*` and `const int S::*` as the latter).
+      const member =
+        members.find((type) => [left, right].every((operand) => implicitConversion(this, operand, type))) ?? members[0];
       const a = this.convert(left, unqualified(member), row).run;
       const b = this.convert(right, unqualified(member), row).run;
       return {

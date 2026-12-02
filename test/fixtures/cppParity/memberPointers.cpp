@@ -37,4 +37,10 @@ int main() {
   printf("%d\n", t.*tagged);
   Machine machine;
   printf("%d\n", (machine.*machine.next)());
+  {
+    struct Pair { int x = 7; int y = 8; };
+    int Pair::*nonConst = &Pair::x;
+    const int Pair::*constant = nonConst;
+    printf("%d%d%d\n", nonConst == constant, constant == nonConst, nonConst != constant);
+  }
 }
