@@ -177,6 +177,11 @@ void sortedRanges() {
                      [](const auto& x, const auto& y) { return x.first < y.first; });
   for (const auto& [n, c] : tagged) std::cout << n << c << ' ';
   std::cout << '\n';
+  std::vector<int> large;
+  for (int i = 1000; i < 2000; ++i) large.push_back(i);
+  for (int i = 0; i < 1000; ++i) large.push_back(i);
+  std::inplace_merge(large.begin(), large.begin() + 1000, large.end());
+  std::cout << large.front() << ' ' << large.back() << ' ' << std::is_sorted(large.begin(), large.end()) << '\n';
   std::cout << "includes: " << std::includes(a.begin(), a.end(), b.begin(), b.end()) << ' '
             << std::includes(a.begin(), a.end(), out.begin(), out.begin() + 2) << '\n';
   out.clear();

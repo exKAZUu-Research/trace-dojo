@@ -51,6 +51,7 @@ min: 1
 merge: 1 2 2 3 4 4 5 5 5 6
 inplace_merge: 1 2 3 4 7 8
 1a 1b 3a 3b 
+0 1999 1
 includes: 0 1
 set_union: 1 2 3 4 5 5 6
 set_intersection: 2 4 5

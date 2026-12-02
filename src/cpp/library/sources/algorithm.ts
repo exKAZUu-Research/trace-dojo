@@ -867,16 +867,43 @@ constexpr O merge(I1 first1, I1 last1, I2 first2, I2 last2, O out) {
   return std::merge(first1, last1, first2, last2, out, __less{});
 }
 
+// libc++'s buffered merge: the shorter range moves to a buffer and merges back from the end it starts at.
 template <class I, class C>
 void inplace_merge(I first, I middle, I last, C comp) {
-  while (first != middle && middle != last) {
-    if (comp(*middle, *first)) {
-      I next = middle;
-      ++next;
-      std::rotate(first, middle, next);
-      middle = next;
+  std::vector<__iter_value<I>> buffer;
+  if (std::distance(first, middle) <= std::distance(middle, last)) {
+    for (I i = first; i != middle; ++i) buffer.push_back(std::move(*i));
+    auto source = buffer.begin();
+    for (; source != buffer.end(); ++first) {
+      if (middle == last) {
+        for (; source != buffer.end(); ++source, ++first) *first = std::move(*source);
+        return;
+      }
+      if (comp(*middle, *source)) {
+        *first = std::move(*middle);
+        ++middle;
+      } else {
+        *first = std::move(*source);
+        ++source;
+      }
     }
-    ++first;
+  } else {
+    for (I i = middle; i != last; ++i) buffer.push_back(std::move(*i));
+    auto source = buffer.end();
+    while (source != buffer.begin()) {
+      if (middle == first) {
+        while (source != buffer.begin()) *--last = std::move(*--source);
+        return;
+      }
+      I before = middle;
+      --before;
+      if (comp(*(source - 1), *before)) {
+        *--last = std::move(*before);
+        middle = before;
+      } else {
+        *--last = std::move(*--source);
+      }
+    }
   }
 }
 template <class I>
