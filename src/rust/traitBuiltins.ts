@@ -268,8 +268,10 @@ const RULES: Record<string, Rule> = {
   ),
   Deref: (goal) => derefTrait(goal, false),
   DerefMut: (goal) => derefTrait(goal, true),
-  AsPath: ({ t }) => (isPathLike(t) ? 'yes' : 'no'),
-  AsBytes: ({ solver, t }) => (isBytesLike(solver, t) ? 'yes' : 'no'),
+  // A reference is what it refers to is, which a parameter bounded by `AsRef` answers through the solver.
+  AsPath: ({ solver, t, ref }) => (t.kind === 'ref' ? solver.implements(t.target, ref) : isPathLike(t) ? 'yes' : 'no'),
+  AsBytes: ({ solver, t, ref }) =>
+    t.kind === 'ref' ? solver.implements(t.target, ref) : isBytesLike(solver, t) ? 'yes' : 'no',
   Index: (goal) => indexes(goal, false),
   IndexMut: (goal) => indexes(goal, true),
   Neg: ({ t }) => {
