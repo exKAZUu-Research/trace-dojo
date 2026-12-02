@@ -6,6 +6,7 @@ import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAn
 import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { SourceFile } from './ast';
 import { convertFile } from './convert';
+import { docTargetError, isComment } from './literals';
 
 const parser = await loadParser('@willbooster/tree-sitter-zig/tree-sitter-zig.wasm');
 
@@ -62,20 +63,38 @@ function zigSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[])
   const first = errors.toSorted((a, b) => a.row - b.row)[0];
   const node = firstErrorNode(root);
   if (!node) return [first];
+  let preceding = node.previousNamedSibling;
+  while (preceding?.type === 'comment') preceding = preceding.previousNamedSibling;
+  if (preceding?.type === 'doc_comment') {
+    const message = docTargetError(node.firstChild?.type);
+    if (message) return [{ row: preceding.startPosition.row, message }];
+  }
   const opens = (node.text.match(/\{/g) ?? []).length;
   const closes = (node.text.match(/\}/g) ?? []).length;
   if (node.isError && node.endIndex >= source.trimEnd().length && opens > closes) {
     return [{ ...first, row: root.endPosition.row }];
   }
-  const before = source.slice(0, node.startIndex);
-  const lineStart = before.lastIndexOf('\n') + 1;
-  const previous = before.trimEnd();
+  const token = previousCodeToken(node);
+  if (!token || token.endPosition.row >= node.startPosition.row) return [first];
   // A `}` ends a literal that needs `;` inside a function, but a declaration at the top level.
-  const endsStatement = /[\w)\]"']$/.test(previous) || (previous.endsWith('}') && insideBlock(node));
-  if (before.slice(lineStart).trim() === '' && endsStatement) {
-    return [{ row: previous.split('\n').length - 1, message: '「;」が足りません。' }];
+  if (/[\w)\]"']$/.test(token.text) || (token.type === '}' && insideBlock(node))) {
+    return [{ row: token.endPosition.row, message: '「;」が足りません。' }];
   }
   return [first];
+}
+
+function previousCodeToken(node: Node): Node | undefined {
+  let cursor: Node | null = node;
+  while (cursor) {
+    if (!cursor.previousSibling) {
+      cursor = cursor.parent;
+      continue;
+    }
+    cursor = cursor.previousSibling;
+    while (!isComment(cursor) && cursor.lastChild) cursor = cursor.lastChild;
+    if (!isComment(cursor) && !cursor.isMissing) return cursor;
+  }
+  return undefined;
 }
 
 function insideBlock(node: Node): boolean {

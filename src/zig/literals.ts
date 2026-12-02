@@ -14,7 +14,7 @@ export function validateCommentText(root: Node, source: string, budget: Executio
   budget.spend();
   while (pending.length > 0) {
     const node = pending.pop() as Node;
-    if (node.type === 'comment' || node.type === 'doc_comment' || node.type === 'container_doc_comment') {
+    if (isComment(node)) {
       const end = node.endIndex;
       budget.spend(end - node.startIndex);
       const text = node.text;
@@ -25,6 +25,18 @@ export function validateCommentText(root: Node, source: string, budget: Executio
       for (const child of node.namedChildren) pending.push(child);
     }
   }
+}
+
+export function isComment(node: Node): boolean {
+  return node.type === 'comment' || node.type === 'doc_comment' || node.type === 'container_doc_comment';
+}
+
+export function docTargetError(keyword: string | undefined): string | undefined {
+  if (keyword === 'test' || keyword === 'test_declaration')
+    return '/// のドキュメントコメントは、test には付けられません。';
+  if (keyword === 'comptime' || keyword === 'comptime_declaration')
+    return '/// のドキュメントコメントは、comptime ブロックには付けられません。';
+  return undefined;
 }
 
 export class LiteralDecoder {

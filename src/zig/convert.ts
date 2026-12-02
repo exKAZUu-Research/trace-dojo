@@ -28,7 +28,14 @@ import type {
   UnaryOperator,
   VariableDeclaration,
 } from './ast';
-import { LiteralDecoder, parseFloatText, parseIntegerText, validateCommentText } from './literals';
+import {
+  docTargetError,
+  isComment,
+  LiteralDecoder,
+  parseFloatText,
+  parseIntegerText,
+  validateCommentText,
+} from './literals';
 // code-gauge-allow-file fileNcss -- The file holds one layer of the compiler, whose parts share its private state.
 import { unavailableMessage } from './unavailable';
 
@@ -85,10 +92,6 @@ function isExpressionNode(child: Node): boolean {
   return KEYWORD_VALUES.has(child.type);
 }
 
-function isComment(node: Node): boolean {
-  return node.type === 'comment' || node.type === 'doc_comment' || node.type === 'container_doc_comment';
-}
-
 function hasToken(node: Node, token: string): boolean {
   return node.children.some((child) => !child.isNamed && child.type === token);
 }
@@ -126,19 +129,20 @@ function checkDocComments(root: Node): void {
         fail(node, '//! のドキュメントコメントは、ファイルや型の宣言の先頭にだけ書けます。');
       continue;
     }
-    if (parent.type === 'parameter') continue;
-    let next = node.nextNamedSibling;
-    while (next && isComment(next)) next = next.nextNamedSibling;
-    if (CONTAINER_TYPES.has(parent.type) && next?.type === 'test_declaration')
-      fail(node, '/// のドキュメントコメントは、test には付けられません。');
-    if (CONTAINER_TYPES.has(parent.type) && next?.type === 'comptime_declaration')
-      fail(node, '/// のドキュメントコメントは、comptime ブロックには付けられません。');
-    const documented = CONTAINER_TYPES.has(parent.type)
-      ? next && DOCUMENTED_TYPES.has(next.type)
-      : parent.type === 'error_set_declaration' && next?.type === 'identifier';
-    if (!documented)
-      fail(node, '/// のドキュメントコメントは、宣言・フィールド・引数・エラーの名前の直前にだけ書けます。');
+    checkDeclarationDoc(node, parent);
   }
+}
+
+function checkDeclarationDoc(node: Node, parent: Node): void {
+  if (parent.type === 'parameter') return;
+  let next = node.nextNamedSibling;
+  while (next && isComment(next)) next = next.nextNamedSibling;
+  if (CONTAINER_TYPES.has(parent.type)) {
+    const message = docTargetError(next?.type);
+    if (message) fail(node, message);
+    if (next && DOCUMENTED_TYPES.has(next.type)) return;
+  } else if (parent.type === 'error_set_declaration' && next?.type === 'identifier') return;
+  fail(node, '/// のドキュメントコメントは、宣言・フィールド・引数・エラーの名前の直前にだけ書けます。');
 }
 
 function atContainerStart(comment: Node, parent: Node): boolean {
