@@ -186,6 +186,8 @@ class Translator {
   translate(): TranslatedRegex {
     const flags = this.leadingFlags();
     while (this.index < this.pattern.length) {
+      this.skipIgnoredComments();
+      if (this.index === this.pattern.length) break;
       const part = this.atom();
       this.parts.push(part);
       this.translatedLength += part.length;
@@ -234,7 +236,7 @@ class Translator {
     const point = this.pattern.codePointAt(this.index) as number;
     const char = String.fromCodePoint(point);
     this.index += char.length;
-    if (this.skipsToken(char)) return '';
+    this.checkQuantifier(char);
     if ('[()*+?{$^.|'.includes(char)) this.finishLiterals('*+?{'.includes(char));
     switch (char) {
       case '\\': {
@@ -273,17 +275,11 @@ class Translator {
     }
   }
 
-  /**
-   * Whether the token starting with `char` is whitespace or a comment that comments mode skips; rejects a quantifier
-   * with nothing to repeat, as Java's dangling meta character error does.
-   */
-  private skipsToken(char: string): boolean {
-    if (this.current().isComments && this.skipsComment(char)) return true;
+  private checkQuantifier(char: string): void {
     const canRepeat = this.canRepeat;
     // Only a quantifier, `|`, and a group's opening leave nothing for a quantifier to repeat.
     this.canRepeat = !'*+?{|('.includes(char);
     if ('*+?'.includes(char) && !canRepeat) this.fail(`Dangling meta character '${char}'`, this.index - 1);
-    return false;
   }
 
   /** Where `^` or `$` matches, at the input's bounds or, with MULTILINE, at its lines'. */
@@ -353,13 +349,20 @@ class Translator {
     return point >= 0x41 && point <= 0x5a ? point + 32 : undefined;
   }
 
-  /** In comments mode, whether `char` is whitespace or starts a comment, which the pattern skips. */
-  private skipsComment(char: string): boolean {
-    if (/\s/.test(char)) return true;
-    if (char !== '#') return false;
-    const end = this.pattern.indexOf('\n', this.index);
-    this.index = end === -1 ? this.pattern.length : end + 1;
-    return true;
+  private skipIgnoredComments(): void {
+    if (!this.current().isComments) return;
+    while (this.index < this.pattern.length) {
+      const char = this.pattern[this.index];
+      if (/[\t-\r ]/.test(char)) {
+        this.index++;
+      } else if (char === '#') {
+        const lineEnd = this.current().isUnixLines ? /\n/g : /[\n\r\u0085\u2028\u2029]/g;
+        lineEnd.lastIndex = this.index + 1;
+        this.index = lineEnd.exec(this.pattern)?.index ?? this.pattern.length;
+      } else {
+        return;
+      }
+    }
   }
 
   /** The `?` of a lazy quantifier, or a failure for Java's possessive `+`, which JavaScript lacks. */
@@ -628,11 +631,13 @@ class Translator {
    * `&&` intersects, as in `[a-z&&[^aeiou]]`.
    */
   private characterClass(): string {
+    this.skipIgnoredComments();
     const isNegated = this.pattern[this.index] === '^';
     this.searchCodePoints ||= isNegated;
     if (isNegated) this.index++;
     const operands: string[][] = [[]];
     for (;;) {
+      this.skipIgnoredComments();
       const char = this.pattern[this.index];
       if (char === undefined) this.fail('Unclosed character class', this.pattern.length - 1);
       if (char === ']') {
@@ -661,9 +666,12 @@ class Translator {
     }
     const start = this.classCharacter();
     if (typeof start === 'string') return start;
-    const isRange = this.pattern[this.index] === '-' && !/^-(?:\]|&&)/.test(this.rest());
-    if (!isRange) return this.classRange(start, start, false);
+    this.skipIgnoredComments();
+    if (this.pattern[this.index] !== '-') return this.classRange(start, start, false);
     this.index++;
+    this.skipIgnoredComments();
+    if (this.pattern[this.index] === ']' || this.rest().startsWith('&&'))
+      return this.classRange(start, start, false) + literal(0x2d);
     // A range that the pattern ends before its end character is illegal, as `[a-` is.
     if (this.index >= this.pattern.length) this.fail('Illegal character range');
     const end = this.classCharacter();

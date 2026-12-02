@@ -9560,6 +9560,28 @@ test.each([
   });
 });
 
+test('uses JVM whitespace and line endings for Kotlin regex comments', () => {
+  const source = String.raw`fun main() {
+    val flags = setOf(RegexOption.COMMENTS)
+    for (space in listOf("　", "\u00A0", " ", "\t", "\u000B")) {
+        val regex = Regex("a" + space + "b", flags)
+        println(regex.matches("a" + space + "b") to regex.matches("ab"))
+    }
+    for (line in listOf("\r", "\n", "\r\n", "\u0085", "\u2028", "\u2029")) {
+        val regex = Regex("a#comment" + line + " b", flags)
+        println(listOf(regex.matches("a" + line + "b"), regex.matches("ab"), regex.matches("a")))
+    }
+    val unix = Regex("a#comment\r b\n d", setOf(RegexOption.COMMENTS, RegexOption.UNIX_LINES))
+    println(unix.matches("ad"))
+    println(Regex("[a b]", flags).matches(" "))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '(true, false)\n(true, false)\n(false, true)\n(false, true)\n(false, true)\n[false, true, false]\n[false, true, false]\n[false, true, false]\n[true, false, false]\n[true, false, false]\n[true, false, false]\ntrue\nfalse\n',
+  });
+});
+
 test('reports the effective Kotlin regex options without leaking scoped flags', () => {
   const source = `fun main() {
     println(Regex("(?i)foo").options)
