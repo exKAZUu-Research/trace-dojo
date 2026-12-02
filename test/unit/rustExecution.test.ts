@@ -4519,9 +4519,7 @@ test('empty Rust vec! repeats release the seed before evaluating the next expres
     `let shared = Rc::new(1);
      let _ = (vec![shared.clone(); 0], println!("{}", Rc::strong_count(&shared)));
      println!("end");`,
-    `use std::rc::Rc;
-     #[derive(Clone)] struct D(i32);
-     impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }`
+    'use std::rc::Rc;'
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\nend\n' });
 });
