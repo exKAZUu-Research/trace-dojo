@@ -605,6 +605,7 @@ export class VirtualFileSystem {
     return bytes.slice(start, end);
   }
 
+  /** @param beforeOpen Runs once the file exists and is truncated; when it throws, the file is restored as it was. */
   open(path: string, mode: OpenMode, read = false, beforeOpen?: () => void): FileHandle {
     const { parent, name, node: existing, namesDirectory } = this.locate(path);
     if (existing && mode.create === 'exclusive') throw new FileSystemError('EEXIST', path);
@@ -612,12 +613,22 @@ export class VirtualFileSystem {
     if (!existing && mode.create === 'never') throw new FileSystemError('ENOENT', path);
     const node = existing ?? new FileNode();
     node.rejectPendingByteWrite?.();
-    beforeOpen?.();
+    const saved = { ...node };
     parent.children.set(name, node);
     if (mode.truncate) {
       this.storedLength -= node.content.length;
       node.content = '';
       resetByteBuffer(node);
+    }
+    try {
+      beforeOpen?.();
+    } catch (error) {
+      // An operation that cannot proceed leaves the file as it was.
+      if (existing) {
+        Object.assign(node, saved);
+        this.storedLength += mode.truncate ? node.content.length : 0;
+      } else parent.children.delete(name);
+      throw error;
     }
     return new FileHandle(this, node, mode.append, true, read);
   }

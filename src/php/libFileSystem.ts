@@ -91,7 +91,8 @@ function seekTo(stream: Stream, offset: number): boolean {
 
 defineFunction('file(string $filename, int $flags = 0, $context = null): array|false', ({ args }) => {
   const flags = args[1] === undefined ? 0n : (args[1] as bigint);
-  if (flags < 0n || flags > 31n) throwError('ValueError', 'file(): Argument #2 ($flags) must be a valid flag value');
+  // FILE_USE_INCLUDE_PATH | FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES | FILE_NO_DEFAULT_CONTEXT
+  if ((flags & ~23n) !== 0n) throwError('ValueError', 'file(): Argument #2 ($flags) must be a valid flag value');
   const content = withStream('file', s(args[0]), 'rb', (stream) => stream.readRest());
   if (content === false) return false;
   return PhpArray.list(fileLines(content, (flags & 2n) === 0n, (flags & 4n) !== 0n));
@@ -118,7 +119,8 @@ defineFunction(
   'file_put_contents(string $filename, mixed $data, int $flags = 0, $context = null): int|false',
   ({ args }) => {
     const flags = args[2] === undefined ? 0n : (args[2] as bigint);
-    // PHP reads the data only once the destination has opened, so a failed open leaves a source stream unread.
+    // PHP reads the data only once the destination has opened and been truncated, so a failed open leaves a source
+    // stream unread and a stream on the destination itself reads nothing.
     let data: string | undefined;
     const locked = (flags & 2n) !== 0n;
     const append = (flags & 8n) !== 0n;
@@ -230,6 +232,8 @@ defineFunction('filesize(string $filename): int|false', ({ args }) => {
 defineFunction('touch(string $filename, ?int $mtime = null, ?int $atime = null): bool', ({ args }) => {
   const path = s(args[0]);
   if (path === '') return false;
+  // Modification times are not modeled, so touching an existing file or directory changes nothing.
+  if (kindOf(path) !== undefined) return true;
   const failure = fileSystemFailure(() => {
     rt().io.files.open(hostPath(path), { create: 'always', truncate: false, append: true });
   });
