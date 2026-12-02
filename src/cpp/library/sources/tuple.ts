@@ -212,11 +212,27 @@ constexpr const tuple_element_t<I, std::pair<A, B>>& get(const std::pair<A, B>& 
   if constexpr (I == 0) return p.first;
   else return p.second;
 }
+template <unsigned long I, class A, class B>
+  requires(I < 2)
+constexpr tuple_element_t<I, std::pair<A, B>>&& get(std::pair<A, B>&& p) noexcept {
+  return static_cast<tuple_element_t<I, std::pair<A, B>>&&>(std::get<I>(p));
+}
 template <class T, class A, class B>
   requires(is_same_v<T, A> != is_same_v<T, B>)
 constexpr T& get(std::pair<A, B>& p) noexcept {
   if constexpr (is_same_v<T, A>) return p.first;
   else return p.second;
+}
+template <class T, class A, class B>
+  requires(is_same_v<T, A> != is_same_v<T, B>)
+constexpr const T& get(const std::pair<A, B>& p) noexcept {
+  if constexpr (is_same_v<T, A>) return p.first;
+  else return p.second;
+}
+template <class T, class A, class B>
+  requires(is_same_v<T, A> != is_same_v<T, B>)
+constexpr T&& get(std::pair<A, B>&& p) noexcept {
+  return static_cast<T&&>(std::get<T>(p));
 }
 
 template <class T, class... U>
@@ -240,6 +256,11 @@ template <class T, class... U>
   requires(__index_of<T, U...>() < sizeof...(U))
 constexpr const T& get(const tuple<U...>& t) noexcept {
   return __tuple_at<__index_of<T, U...>()>::get(t);
+}
+template <class T, class... U>
+  requires(__index_of<T, U...>() < sizeof...(U))
+constexpr T&& get(tuple<U...>&& t) noexcept {
+  return static_cast<T&&>(__tuple_at<__index_of<T, U...>()>::get(t));
 }
 
 template <class T>
