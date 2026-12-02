@@ -286,6 +286,7 @@ export interface LambdaParameter {
 
 export interface LambdaExpression {
   kind: 'lambda';
+  annotations?: Annotation[];
   row: number;
   endRow: number;
   /** The label that `return@label` and `this@label` name: written as `label@`, or else the function it is passed to. */
@@ -329,7 +330,9 @@ export type BinaryOperator =
   | '..'
   | '..<';
 
-export type Expression =
+export type Expression = ExpressionKind & { annotations?: Annotation[] };
+
+type ExpressionKind =
   | { kind: 'integer'; row: number; text: string; value: bigint; suffix: '' | 'L' | 'u' | 'uL' }
   | { kind: 'real'; row: number; text: string; value: number; isFloat: boolean }
   | { kind: 'char'; row: number; value: number }

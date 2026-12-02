@@ -477,6 +477,16 @@ export abstract class SuspendCompiler extends LocalCompiler {
     expression: Expression,
     usesConstantReachability = false
   ): SuspendCondition {
+    if (expression.annotations?.length) {
+      return this.withOptIns(this.optInsOf(scope, expression.annotations), () =>
+        this.compileSuspendCondition(
+          scope,
+          context,
+          { ...expression, annotations: undefined },
+          usesConstantReachability
+        )
+      );
+    }
     if (!this.mayYield(scope, expression)) {
       const tested = this.compileCondition(scope, context, expression);
       const whenTrue = this.withNarrowing(this.flow, tested.whenTrue);
@@ -534,6 +544,11 @@ export abstract class SuspendCompiler extends LocalCompiler {
     expected: KType | undefined,
     asValue = true
   ): SuspendValue {
+    if (expression.annotations?.length) {
+      return this.withOptIns(this.optInsOf(scope, expression.annotations), () =>
+        this.compileSuspendValue(scope, context, { ...expression, annotations: undefined }, expected, asValue)
+      );
+    }
     switch (expression.kind) {
       case 'parenthesized': {
         return this.compileSuspendValue(scope, context, expression.expression, expected, asValue);

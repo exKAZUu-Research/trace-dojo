@@ -354,6 +354,32 @@ fun main() {
   });
 });
 
+test('validates Kotlin annotations on trailing lambda expressions', () => {
+  const source = `@Target(AnnotationTarget.CLASS) annotation class OnlyClass
+fun main() { run @Missing { println("ran") } }`;
+  for (const annotation of ['Missing', 'OnlyClass']) {
+    expect(executeProgram('kotlin', source.replace('@Missing', '@' + annotation))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+});
+
+test('applies Kotlin opt-ins only inside the annotated expression or trailing lambda', () => {
+  const source = `@RequiresOptIn annotation class Experimental
+@Experimental fun greet() = "hi"
+@Experimental suspend fun later() = "bye"
+suspend fun main() {
+    val plain = @OptIn(Experimental::class) greet()
+    val lambda = run @OptIn(Experimental::class) { greet() }
+    val suspended = @OptIn(Experimental::class) later()
+    println(plain + lambda + suspended)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'hihibye\n' });
+  expect(executeProgram('kotlin', source.replace('println(plain', 'greet(); println(plain'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('honors a warning-level Kotlin opt-in marker through its scoped enum name', () => {
   const source = `@RequiresOptIn(level = RequiresOptIn.Level.WARNING) annotation class Experimental
 @Experimental fun greeting() = "hi"

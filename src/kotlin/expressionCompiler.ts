@@ -263,7 +263,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
     expected: KType | undefined,
     use: ExpressionUse
   ): Compiled {
-    return this.recordExpressionExit(this.compileExpressionKind(scope, context, expression, expected, use));
+    const compile = (): Compiled =>
+      this.recordExpressionExit(this.compileExpressionKind(scope, context, expression, expected, use));
+    return expression.annotations?.length
+      ? this.withOptIns(this.optInsOf(scope, expression.annotations), compile)
+      : compile();
   }
 
   private recordExpressionExit(compiled: Compiled): Compiled {
@@ -2394,6 +2398,19 @@ export abstract class ExpressionCompiler extends CallCompiler {
     /** Whether the compiler wrote the lambda for a reference, whose frame traces leave out as a library's. */
     isSynthetic = false
   ): Compiled {
+    if (lambda.annotations?.length) {
+      return this.withOptIns(this.optInsOf(scope, lambda.annotations), () =>
+        this.compileLambda(
+          scope,
+          context,
+          { ...lambda, annotations: undefined },
+          expected,
+          isInline,
+          invokesExactlyOnce,
+          isSynthetic
+        )
+      );
+    }
     if (expected?.isSuspend) return this.compileSuspendLambda(scope, context, lambda, expected);
     // An inline function runs its lambda in place, so the lambda may suspend the coroutine that calls the function.
     if (isInline && expected && allowsSuspendCalls(context)) {

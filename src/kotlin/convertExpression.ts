@@ -136,9 +136,9 @@ export abstract class ExpressionConverter {
       }
       case 'annotated_expression': {
         const parts = named(node);
-        for (const annotation of parts.filter((part) => part.type === 'annotation'))
-          this.looseAnnotation(annotation, 'EXPRESSION');
-        return this.convertExpression(required(parts.findLast((part) => part.type !== 'annotation')));
+        const annotations = namedOfType(node, 'annotation').map((part) => this.looseAnnotation(part, 'EXPRESSION'));
+        const expression = this.convertExpression(required(parts.findLast((part) => part.type !== 'annotation')));
+        return { ...expression, annotations: [...annotations, ...(expression.annotations ?? [])] };
       }
       case 'callable_reference': {
         const typeNode = firstOfType(node, 'user_type');
@@ -426,9 +426,14 @@ export abstract class ExpressionConverter {
         case 'annotated_lambda': {
           const labelNode = firstOfType(part, 'label');
           const lambda = this.convertLambda(required(firstOfType(part, 'lambda_literal')));
-          trailingLambda = labelNode
-            ? { ...lambda, label: labelNode.text.slice(0, -1).replaceAll(/^`|`$/g, '') }
-            : lambda;
+          const annotations = namedOfType(part, 'annotation').map((annotation) =>
+            this.looseAnnotation(annotation, 'EXPRESSION')
+          );
+          trailingLambda = {
+            ...lambda,
+            annotations: annotations.length > 0 ? annotations : undefined,
+            label: labelNode ? labelNode.text.slice(0, -1).replaceAll(/^`|`$/g, '') : lambda.label,
+          };
           break;
         }
         default: {
