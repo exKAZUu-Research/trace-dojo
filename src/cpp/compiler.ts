@@ -159,6 +159,7 @@ export interface CompiledProgram {
 
 /** How deeply instantiations may nest, short of the host's stack, as compilers limit recursive templates. */
 const MAX_INSTANTIATION_DEPTH = 256;
+const DERIVED_DECLARATORS = new Set(['pointer_declarator', 'reference_declarator', 'array_declarator']);
 
 const PARAMETER_KIND_NAMES: Record<TemplateParameter['kind'], string> = {
   type: '型',
@@ -1157,13 +1158,16 @@ export class Compiler extends CoroutineCompiler {
   }
 
   private isFunctionDeclarator(declarator: Syntax): boolean {
+    // The derivation nearest the name decides: `int (*fp)(int)` and `void (A::*pm)()` declare pointers.
+    let declaresFunction = false;
     let current: Syntax | undefined = declarator;
     while (current) {
-      if (current.type === 'function_declarator' || current.type === 'operator_cast') return true;
-      if (current.type === 'parenthesized_declarator') return false;
+      if (current.type === 'operator_cast') return true;
+      if (current.type === 'function_declarator') declaresFunction = true;
+      else if (DERIVED_DECLARATORS.has(current.type)) declaresFunction = false;
       current = fieldOf(current, 'declarator') ?? current.children.find((child) => child.type.endsWith('declarator'));
     }
-    return false;
+    return declaresFunction;
   }
 
   /** Declares a member function, constructor, or destructor of a class from its declaration or in-class definition. */

@@ -7,6 +7,10 @@ struct P {
 };
 struct Q : P { int id() const override { return 1; } };
 struct Tag { int tag = 7; };
+struct Machine {
+  int step() { return 8; }
+  int (Machine::*next)() = &Machine::step;
+};
 struct Tagged : P, Tag {};
 int apply(const P& p, int (P::*f)() const) { return (p.*f)(); }
 int main() {
@@ -28,4 +32,6 @@ int main() {
   int Tagged::*tagged = &Tag::tag;
   Tagged t;
   printf("%d\n", t.*tagged);
+  Machine machine;
+  printf("%d\n", (machine.*machine.next)());
 }
