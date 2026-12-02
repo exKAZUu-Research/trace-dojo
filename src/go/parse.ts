@@ -29,10 +29,10 @@ function stringEscapeErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagn
   let node: Node | undefined = root;
   while (node && !node.isError) node = node.children.find((child) => child.hasError);
   if (!node || node.startPosition.row !== errors[0].row) return errors;
-  const text = node.text;
-  if (text.includes('\\') && /^"(?:[^"\\\r\n]|\\[^\r\n])*"$/.test(text)) {
+  const literal = /^"(?:[^"\\\r\n]|\\[^\r\n])*"/.exec(node.text)?.[0];
+  if (literal?.includes('\\')) {
     const row = node.startPosition.row;
-    decodeStringLiteral(text, (message) => new CompileError([{ row, message }]));
+    decodeStringLiteral(literal, (message) => new CompileError([{ row, message }]));
   }
   return errors;
 }
