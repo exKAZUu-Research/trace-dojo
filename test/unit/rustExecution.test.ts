@@ -10573,11 +10573,13 @@ test('macros expand to wildcard patterns in let bindings and match arms', () => 
     'macro_rules! any { () => { _ }; }'
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'matched\n' });
-  const invalid = program.replace('() => { _ }', '() => { _ => (), 0 }');
-  expect(executeProgram('rust', invalid)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [expect.objectContaining({ message: expect.stringContaining('このマクロはパターンになりません') })],
-  });
+  for (const expansion of ['_ => (), 0', '#[cfg(any())] _']) {
+    const invalid = program.replace('() => { _ }', `() => { ${expansion} }`);
+    expect(executeProgram('rust', invalid)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('このマクロはパターンになりません') })],
+    });
+  }
 });
 
 test('union field patterns report the unsupported form before reading storage', () => {
