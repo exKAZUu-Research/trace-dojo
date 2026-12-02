@@ -181,12 +181,22 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   protected compileStatement(scope: Scope, context: FunctionContext, statement: Statement): Exec {
+    this.checkLoopAnnotations(scope, statement);
     this.recordExceptionEntry(scope, context, statement);
     const exec = this.compileStatementBody(scope, context, statement);
     return (frame) => {
       frame.runtime.spend();
       exec(frame);
     };
+  }
+
+  protected checkLoopAnnotations(scope: Scope, statement: Statement): void {
+    if (
+      (statement.kind === 'for' || statement.kind === 'while' || statement.kind === 'doWhile') &&
+      statement.annotations?.length
+    ) {
+      this.checkAnnotationAfterHeaders(scope, statement.annotations, annotationSite(['EXPRESSION']));
+    }
   }
 
   private compileStatementBody(scope: Scope, context: FunctionContext, statement: Statement): Exec {
@@ -1209,6 +1219,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
   ): (frame: Frame, value: Value) => void {
     const stepRow = this.recordsSteps && !this.file.isLibrary ? row : undefined;
     if ('name' in variable) {
+      if (variable.annotations?.length)
+        this.checkAnnotationAfterHeaders(scope, variable.annotations, annotationSite(['VALUE_PARAMETER']));
       const declared = variable.type ? this.resolveType(scope, variable.type) : undefined;
       if (declared && !isSubtype(elementType, declared)) this.error(row, typeMismatchMessage(declared, elementType));
       const type = declared ?? elementType;
@@ -1259,7 +1271,12 @@ export abstract class StatementCompiler extends OperatorCompiler {
     row: number
   ): ({ name: string; type: KType; value: Eval; row: number } | undefined)[] {
     return names.map((part, index) => {
-      if (!part) return;
+      if (part.annotations?.length)
+        this.checkAnnotationAfterHeaders(scope, part.annotations, annotationSite(['LOCAL_VARIABLE']));
+      if (part.name === undefined) {
+        if (part.type) this.resolveType(scope, part.type);
+        return;
+      }
       const component = this.compileOperatorCall(
         scope,
         context,
@@ -1468,6 +1485,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
     expression: Extract<Expression, { kind: 'when' }>
   ): Compiled {
     const declaration = expression.subjectVariable;
+    if (declaration?.annotations?.length)
+      this.checkAnnotationAfterHeaders(scope, declaration.annotations, annotationSite(['LOCAL_VARIABLE']));
     const declared = declaration?.type ? this.resolveType(scope, declaration.type) : undefined;
     const initializer = this.compileExpression(scope, context, expression.subject as Expression, declared);
     if (!declaration) return initializer;
@@ -1852,6 +1871,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
     clause: Extract<Expression, { kind: 'try' }>['catches'][number]
   ): CatchBinding {
     const catchScope = new Scope(scope, context);
+    if (clause.annotations?.length)
+      this.checkAnnotationAfterHeaders(scope, clause.annotations, annotationSite(['VALUE_PARAMETER']));
     const type = this.resolveType(scope, clause.type);
     if (!isSubtype(type, this.core.throwable.type))
       this.error(clause.row, typeMismatchMessage(this.core.throwable.type, type));

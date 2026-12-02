@@ -45,15 +45,6 @@ export abstract class ExpressionConverter {
     private readonly sourceSet?: 'common' | 'jvm'
   ) {}
 
-  /** The annotations on what is not a declaration, which the compiler checks in the file's scope. */
-  protected readonly looseAnnotations: { annotation: Annotation; target: string }[] = [];
-
-  protected looseAnnotation(node: Node, target: string): Annotation {
-    const annotation = this.convertAnnotation(node);
-    this.looseAnnotations.push({ annotation, target });
-    return annotation;
-  }
-
   protected abstract convertStatement(node: Node): Statement;
 
   /** The class an object expression declares. */
@@ -494,19 +485,7 @@ export abstract class ExpressionConverter {
     const entries: WhenEntry[] = [];
     for (const child of named(node)) {
       if (child.type === 'when_subject') {
-        const parts = named(child);
-        for (const annotation of parts.filter((part) => part.type === 'annotation'))
-          this.looseAnnotation(annotation, 'LOCAL_VARIABLE');
-        const variable = parts.find((part) => part.type === 'variable_declaration');
-        const expression = parts.find((part) => part !== variable && part.type !== 'annotation');
-        if (!expression) throw syntaxError(child, 'when の主語に値を書いてください。');
-        if (variable) {
-          if (!hasToken(child, 'val')) throw syntaxError(child, 'when の主語で宣言する変数には val を書いてください。');
-          const declared = this.convertVariableDeclaration(variable);
-          if (declared.name === undefined) throw syntaxError(variable, '_ は変数の名前に使えません。');
-          subjectVariable = { row: declared.row, name: declared.name, type: declared.type };
-        }
-        subject = this.convertExpression(expression);
+        ({ subject, subjectVariable } = this.convertWhenSubject(child));
         continue;
       }
       if (child.type !== 'when_entry') throw syntaxError(child, '書き方に誤りがあります。');
@@ -537,13 +516,34 @@ export abstract class ExpressionConverter {
     return { kind: 'when', row: rowOf(node), subject, subjectVariable, entries };
   }
 
+  private convertWhenSubject(node: Node): Pick<Extract<Expression, { kind: 'when' }>, 'subject' | 'subjectVariable'> {
+    const parts = named(node);
+    const annotations = namedOfType(node, 'annotation').map((annotation) => this.convertAnnotation(annotation));
+    const variable = parts.find((part) => part.type === 'variable_declaration');
+    const expression = parts.find((part) => part !== variable && part.type !== 'annotation');
+    if (!expression) throw syntaxError(node, 'when の主語に値を書いてください。');
+    const subject = this.convertExpression(expression);
+    if (!variable) {
+      if (annotations.length > 0) subject.annotations = [...annotations, ...(subject.annotations ?? [])];
+      return { subject, subjectVariable: undefined };
+    }
+    if (!hasToken(node, 'val')) throw syntaxError(node, 'when の主語で宣言する変数には val を書いてください。');
+    const declared = this.convertVariableDeclaration(variable);
+    if (declared.name === undefined) throw syntaxError(variable, '_ は変数の名前に使えません。');
+    const subjectVariable = {
+      ...declared,
+      name: declared.name,
+      annotations: [...annotations, ...(declared.annotations ?? [])],
+    };
+    return { subject, subjectVariable };
+  }
+
   private convertTry(node: Node): Expression {
     const parts = named(node);
     const body = this.convertBody(parts[0], node);
     const catches = namedOfType(node, 'catch_block').map((block) => {
       const blockParts = named(block);
-      for (const annotation of blockParts.filter((part) => part.type === 'annotation'))
-        this.looseAnnotation(annotation, 'VALUE_PARAMETER');
+      const annotations = namedOfType(block, 'annotation').map((annotation) => this.convertAnnotation(annotation));
       const nameNode = required(firstOfType(block, 'identifier'));
       const typeNode = required(
         blockParts.find((part) => part !== nameNode && part.type !== 'block' && part.type !== 'annotation')
@@ -551,6 +551,7 @@ export abstract class ExpressionConverter {
       return {
         row: rowOf(block),
         name: identifierName(nameNode),
+        annotations,
         type: this.convertType(typeNode),
         body: this.convertBody(firstOfType(block, 'block'), block),
       };
@@ -584,10 +585,9 @@ export abstract class ExpressionConverter {
           modifiers: { keywords: new Set(), annotations: [] },
           isParameter: true,
           isVar: false,
-          names: namedOfType(parameter, 'variable_declaration').map((variable) => {
-            const declared = this.convertVariableDeclaration(variable);
-            return declared.name === undefined ? undefined : { ...declared, name: declared.name };
-          }),
+          names: namedOfType(parameter, 'variable_declaration').map((variable) =>
+            this.convertVariableDeclaration(variable)
+          ),
           initializer: { kind: 'name', row, name },
         });
         return { row, name, type: typeNode ? this.convertType(typeNode) : undefined };
@@ -611,17 +611,18 @@ export abstract class ExpressionConverter {
   /** A `variable_declaration`: a name with an optional type, where `_` names nothing. */
   convertVariableDeclaration(
     node: Node,
-    annotationTarget: 'LOCAL_VARIABLE' | 'VALUE_PARAMETER' | false = 'LOCAL_VARIABLE'
+    allowsAnnotations = true
   ): {
     row: number;
     name: string | undefined;
     type: TypeRef | undefined;
+    annotations?: Annotation[];
   } {
     const parts = named(node);
-    for (const annotation of parts.filter((part) => part.type === 'annotation')) {
-      if (!annotationTarget) throw syntaxError(annotation, '通常のラムダ式の引数にはアノテーションを書けません。');
-      this.looseAnnotation(annotation, annotationTarget);
-    }
+    const annotations = namedOfType(node, 'annotation').map((annotation) => {
+      if (!allowsAnnotations) throw syntaxError(annotation, '通常のラムダ式の引数にはアノテーションを書けません。');
+      return this.convertAnnotation(annotation);
+    });
     const nameNode = required(parts.find((part) => part.type === 'identifier'));
     const typeNode = parts.find((part) => part !== nameNode && part.type !== 'annotation');
     const name = identifierName(nameNode);
@@ -629,6 +630,7 @@ export abstract class ExpressionConverter {
       row: rowOf(node),
       name: nameNode.text === '_' ? undefined : name,
       type: typeNode ? this.convertType(typeNode) : undefined,
+      annotations: annotations.length > 0 ? annotations : undefined,
     };
   }
 
@@ -646,7 +648,7 @@ export abstract class ExpressionConverter {
         const inner = this.convertType(required(parts.find((child) => child.type !== 'type_modifiers')));
         if (inner.kind === 'named' && inner.definitelyNonNull)
           throw syntaxError(node, '確実に null でない型（T & Any）には ? を付けられません。');
-        if (inner.kind === 'named' && annotations.length > 0)
+        if (annotations.length > 0)
           return { ...inner, nullable: true, annotations: [...annotations, ...(inner.annotations ?? [])] };
         return { ...inner, nullable: true };
       }
@@ -679,10 +681,11 @@ export abstract class ExpressionConverter {
           }
           return this.convertType(parameter);
         });
-        this.collectTypeAnnotations(modifiersNode);
+        const annotations = this.collectTypeAnnotations(modifiersNode);
         return {
           kind: 'function',
           row,
+          annotations: annotations.length > 0 ? annotations : undefined,
           receiver: receiverNode ? this.convertType(receiverNode) : undefined,
           params,
           returnType: this.convertType(required(signature.at(-1))),
@@ -732,7 +735,7 @@ export abstract class ExpressionConverter {
     for (const child of children(node))
       if (child.type === 'suspend' && owner?.type !== 'function_type' && !isFunctionReceiver)
         throw syntaxError(child, 'suspend は関数型にだけ付けられます。');
-    return namedOfType(node, 'annotation').map((annotation) => this.looseAnnotation(annotation, 'TYPE'));
+    return namedOfType(node, 'annotation').map((annotation) => this.convertAnnotation(annotation));
   }
 
   private convertProjection(node: Node): TypeProjectionRef {

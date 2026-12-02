@@ -152,6 +152,7 @@ export abstract class CompilerCore {
 
   protected abstract validateAnnotations(scope: Scope, modifiers: Modifiers, site: AnnotationSite): void;
   protected abstract checkAnnotations(scope: Scope, annotations: Annotation[], site: AnnotationSite): void;
+  protected abstract checkAnnotationAfterHeaders(scope: Scope, annotations: Annotation[], site: AnnotationSite): void;
 
   protected resolvedAnnotationClass(scope: Scope, annotation: Annotation): ClassSymbol | undefined {
     return this.findScopedClass(scope, annotation.path);
@@ -297,6 +298,7 @@ export abstract class CompilerCore {
   /** @param allowsBareClass Whether a generic class may be written without arguments, as `is List` may. */
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   resolveType(scope: Scope, ref: TypeRef, allowsBareClass = false): KType {
+    if (ref.annotations?.length) this.checkAnnotationAfterHeaders(scope, ref.annotations, annotationSite(['TYPE']));
     if (ref.kind === 'function') {
       return {
         kind: 'function',

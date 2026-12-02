@@ -9,7 +9,6 @@ import type {
   ClassKind,
   ClassParameterDecl,
   Declaration,
-  DestructuredName,
   DestructuringDecl,
   EnumEntryDecl,
   FunctionBody,
@@ -94,7 +93,7 @@ export class Converter extends ExpressionConverter {
         }
       }
     }
-    return { packageName, annotations, imports, declarations, looseAnnotations: this.looseAnnotations };
+    return { packageName, annotations, imports, declarations };
   }
 
   private convertImport(node: Node): Import {
@@ -268,6 +267,7 @@ export class Converter extends ExpressionConverter {
     const variable = required(firstOfType(node, 'variable_declaration'));
     const declared = this.convertVariableDeclaration(variable);
     if (declared.name === undefined) throw syntaxError(variable, '_ は変数の名前に使えません。');
+    if (declared.annotations) modifiers.annotations.push(...declared.annotations);
     const receiverNode = parts.find((part) => isTypeNode(part) && part.startIndex < variable.startIndex);
     const delegateNode = firstOfType(node, 'property_delegate');
     const initializerNode = parts.find(
@@ -592,25 +592,24 @@ export class Converter extends ExpressionConverter {
         };
       }
       case 'for_statement': {
-        this.collectLoopAnnotations(node);
         return this.convertFor(node);
       }
       case 'while_statement': {
-        this.collectLoopAnnotations(node);
         return {
           kind: 'while',
           row,
+          annotations: this.loopAnnotations(node),
           label: labelOf(node),
           condition: this.convertExpression(required(node.childForFieldName('condition'))),
           body: this.withLocal(true, () => this.convertBody(node.childForFieldName('body'), node)),
         };
       }
       case 'do_while_statement': {
-        this.collectLoopAnnotations(node);
         const condition = required(node.childForFieldName('condition'));
         return {
           kind: 'doWhile',
           row,
+          annotations: this.loopAnnotations(node),
           label: labelOf(node),
           conditionRow: rowOf(condition),
           condition: this.convertExpression(condition),
@@ -627,8 +626,9 @@ export class Converter extends ExpressionConverter {
     }
   }
 
-  private collectLoopAnnotations(node: Node): void {
-    for (const annotation of namedOfType(node, 'annotation')) this.looseAnnotation(annotation, 'EXPRESSION');
+  private loopAnnotations(node: Node): Annotation[] | undefined {
+    const nodes = namedOfType(node, 'annotation');
+    return nodes.length > 0 ? nodes.map((annotation) => this.convertAnnotation(annotation)) : undefined;
   }
 
   private convertFor(node: Node): Statement {
@@ -643,13 +643,14 @@ export class Converter extends ExpressionConverter {
       if (variableNode.childForFieldName('type')) throw syntaxError(variableNode, '分解宣言の全体には型を書けません。');
       variable = { row: rowOf(variableNode), names: this.destructuredNames(variableNode) };
     } else {
-      const declared = this.convertVariableDeclaration(variableNode, 'VALUE_PARAMETER');
+      const declared = this.convertVariableDeclaration(variableNode);
       if (declared.name === undefined) throw syntaxError(variableNode, '_ は for の変数の名前に使えません。');
-      variable = { row: declared.row, name: declared.name, type: declared.type };
+      variable = { ...declared, name: declared.name };
     }
     return {
       kind: 'for',
       row: rowOf(node),
+      annotations: this.loopAnnotations(node),
       label: labelOf(node),
       variable,
       iterable: this.convertExpression(iterableNode),
@@ -674,11 +675,8 @@ export class Converter extends ExpressionConverter {
     };
   }
 
-  private destructuredNames(node: Node): DestructuredName[] {
-    return namedOfType(node, 'variable_declaration').map((variable) => {
-      const declared = this.convertVariableDeclaration(variable);
-      return declared.name === undefined ? undefined : { row: declared.row, name: declared.name, type: declared.type };
-    });
+  private destructuredNames(node: Node): DestructuringDecl['names'] {
+    return namedOfType(node, 'variable_declaration').map((variable) => this.convertVariableDeclaration(variable));
   }
 }
 

@@ -568,7 +568,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     this.checkAnnotationAfterHeaders(scope, modifiers.annotations, site);
   }
 
-  private checkAnnotationAfterHeaders(scope: Scope, annotations: Annotation[], site: AnnotationSite): void {
+  protected checkAnnotationAfterHeaders(scope: Scope, annotations: Annotation[], site: AnnotationSite): void {
     if (this.file.isLibrary || annotations.length === 0) return;
     if (this.membersDeclared) {
       this.checkAnnotations(scope, annotations, site);

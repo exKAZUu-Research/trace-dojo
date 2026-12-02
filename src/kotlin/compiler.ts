@@ -174,8 +174,6 @@ export class Compiler extends SuspendCompiler {
       this.file = context;
       const fileScope = new Scope(undefined, undefined);
       this.checkAnnotations(fileScope, file.annotations, annotationSite(['FILE'], ['file']));
-      for (const { annotation, target } of file.looseAnnotations)
-        this.checkAnnotations(fileScope, [annotation], annotationSite([target]));
     }
     this.linkClasses(classOrder);
     afterHeaders();

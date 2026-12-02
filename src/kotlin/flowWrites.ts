@@ -125,7 +125,7 @@ function visitFor(loop: Partial<ForStatement>, shadowed: Set<string>, names: Set
   const within = new Set(shadowed);
   const variable = loop.variable;
   if (variable && 'name' in variable) within.add(variable.name);
-  else for (const item of variable?.names ?? []) if (item?.name) within.add(item.name);
+  else for (const item of variable?.names ?? []) if (item.name) within.add(item.name);
   visit(loop.body, within, names);
 }
 
@@ -144,7 +144,7 @@ function visitStatements(statements: Statement[], shadowed: Set<string>, names: 
     visit(statement, shadowed, names);
     if (statement.kind === 'property') shadowed.add(statement.name);
     if (statement.kind === 'destructuring') {
-      for (const item of statement.names) if (item?.name) shadowed.add(item.name);
+      for (const item of statement.names) if (item.name) shadowed.add(item.name);
     }
   }
 }

@@ -6,11 +6,6 @@ export interface KotlinFile {
   annotations: Annotation[];
   imports: Import[];
   declarations: Declaration[];
-  /**
-   * The annotations written on what is not a declaration, such as an expression, a type, or a local variable, with the
-   * target each applies to as `AnnotationTarget` names it.
-   */
-  looseAnnotations: { annotation: Annotation; target: string }[];
 }
 
 export interface Import {
@@ -65,6 +60,7 @@ export interface NamedTypeRef {
 export interface FunctionTypeRef {
   kind: 'function';
   row: number;
+  annotations?: Annotation[];
   receiver: TypeRef | undefined;
   params: TypeRef[];
   returnType: TypeRef;
@@ -204,7 +200,12 @@ export interface PropertyDecl {
 }
 
 /** A variable of a destructuring declaration, or `undefined` for `_`. */
-export type DestructuredName = { row: number; name: string; type: TypeRef | undefined } | undefined;
+export interface VariableBinding {
+  row: number;
+  name: string | undefined;
+  type: TypeRef | undefined;
+  annotations?: Annotation[];
+}
 
 export interface DestructuringDecl {
   kind: 'destructuring';
@@ -213,7 +214,7 @@ export interface DestructuringDecl {
   /** Whether the declaration destructures a lambda's parameter, which is part of the lambda's call, not a step. */
   isParameter?: boolean;
   isVar: boolean;
-  names: DestructuredName[];
+  names: VariableBinding[];
   initializer: Expression;
 }
 
@@ -246,8 +247,9 @@ export interface AssignmentStatement {
 export interface ForStatement {
   kind: 'for';
   row: number;
+  annotations?: Annotation[];
   label: string | undefined;
-  variable: { row: number; name: string; type: TypeRef | undefined } | { row: number; names: DestructuredName[] };
+  variable: (VariableBinding & { name: string }) | { row: number; names: VariableBinding[] };
   iterable: Expression;
   body: Block;
 }
@@ -255,6 +257,7 @@ export interface ForStatement {
 export interface WhileStatement {
   kind: 'while';
   row: number;
+  annotations?: Annotation[];
   label: string | undefined;
   condition: Expression;
   body: Block;
@@ -263,6 +266,7 @@ export interface WhileStatement {
 export interface DoWhileStatement {
   kind: 'doWhile';
   row: number;
+  annotations?: Annotation[];
   label: string | undefined;
   /** The row of `while`, where the condition is evaluated. */
   conditionRow: number;
@@ -360,14 +364,14 @@ type ExpressionKind =
       row: number;
       subject: Expression | undefined;
       /** The variable of `when (val x = ...)`, which holds the subject. */
-      subjectVariable: { row: number; name: string; type: TypeRef | undefined } | undefined;
+      subjectVariable: (VariableBinding & { name: string }) | undefined;
       entries: WhenEntry[];
     }
   | {
       kind: 'try';
       row: number;
       body: Block;
-      catches: { row: number; name: string; type: TypeRef; body: Block }[];
+      catches: (VariableBinding & { name: string; type: TypeRef; body: Block })[];
       finally: Block | undefined;
     }
   | LambdaExpression

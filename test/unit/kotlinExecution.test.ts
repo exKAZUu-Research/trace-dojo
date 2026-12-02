@@ -1019,6 +1019,24 @@ fun main() { println(first() + second()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
 });
 
+test('resolves Kotlin type and binding annotations in the scope where they are written', () => {
+  const source = `@Target(AnnotationTarget.CLASS) annotation class Note
+class Demo {
+    @Target(AnnotationTarget.TYPE, AnnotationTarget.VALUE_PARAMETER, AnnotationTarget.LOCAL_VARIABLE)
+    annotation class Note
+    fun show() {
+        val x: @Note Int = 1
+        val next: @Note () -> Int = { x + 1 }
+        for (@Note n in listOf(next())) println(n)
+        try { throw IllegalArgumentException("caught") }
+        catch (@Note error: IllegalArgumentException) { println(error.message) }
+        println(when (@Note val n = x) { 1 -> n; else -> 0 })
+    }
+}
+fun main() { Demo().show() }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '2\ncaught\n1\n' });
+});
+
 test.each([
   ['Mark', 'annotation class Mark'],
   ['Middle.Mark', 'class Middle { annotation class Mark }'],

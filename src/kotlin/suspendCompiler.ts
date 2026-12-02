@@ -360,6 +360,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return UNIT;
       });
     }
+    this.checkLoopAnnotations(scope, statement);
     switch (statement.kind) {
       case 'expressionStatement': {
         const value = this.compileSuspendValue(scope, context, statement.expression, undefined, false);
