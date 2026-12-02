@@ -23,6 +23,7 @@ import {
   define,
   deref,
   err,
+  libraryPanic,
   type NativeContext,
   none,
   ok,
@@ -30,7 +31,6 @@ import {
   panic,
   placeOf,
   some,
-  unsupportedAtRun,
 } from './support';
 import { deadlock, Scheduler } from './threadScheduler';
 
@@ -475,7 +475,7 @@ define({
   'Receiver<_>::try_iter': ([receiver], ctx) => receiverIter(ctx, receiver, false),
   'Duration::new': ([secs, nanos], ctx) => {
     const total = (secs as bigint) * NANOS + (nanos as bigint);
-    return bounded(ctx, total);
+    return bounded(ctx, total, DURATION_OVERFLOW.new);
   },
   'Duration::from_secs': ([secs]) => new DurationValue((secs as bigint) * NANOS),
   'Duration::from_millis': ([millis]) => new DurationValue((millis as bigint) * 1_000_000n),
@@ -496,24 +496,32 @@ define({
     const difference = duration(a) - duration(b);
     return new DurationValue(difference < 0n ? -difference : difference);
   },
-  'Duration::add': ([a, b], ctx) => bounded(ctx, duration(a) + duration(b)),
-  'Duration::sub': ([a, b], ctx) => bounded(ctx, duration(a) - duration(b)),
-  'Duration::mul': ([d, factor], ctx) => bounded(ctx, duration(d) * (factor as bigint)),
+  'Duration::add': ([a, b], ctx) => bounded(ctx, duration(a) + duration(b), DURATION_OVERFLOW.add),
+  'Duration::sub': ([a, b], ctx) => bounded(ctx, duration(a) - duration(b), DURATION_OVERFLOW.sub),
+  'Duration::mul': ([d, factor], ctx) => bounded(ctx, duration(d) * (factor as bigint), DURATION_OVERFLOW.mul),
   'Duration::div': ([d, divisor], ctx) => divided(ctx, d, divisor),
   // `u32 * Duration`, the one operator impl std gives `u32` with a right operand that is not a number.
-  'u32::mul': ([factor, d], ctx) => bounded(ctx, (factor as bigint) * duration(d)),
-  'Duration::add_assign': ([d, other], ctx) => assigned(d, bounded(ctx, duration(d) + duration(other))),
-  'Duration::sub_assign': ([d, other], ctx) => assigned(d, bounded(ctx, duration(d) - duration(other))),
-  'Duration::mul_assign': ([d, factor], ctx) => assigned(d, bounded(ctx, duration(d) * (factor as bigint))),
+  'u32::mul': ([factor, d], ctx) => bounded(ctx, (factor as bigint) * duration(d), DURATION_OVERFLOW.mul),
+  'Duration::add_assign': ([d, other], ctx) =>
+    assigned(d, bounded(ctx, duration(d) + duration(other), DURATION_OVERFLOW.add)),
+  'Duration::sub_assign': ([d, other], ctx) =>
+    assigned(d, bounded(ctx, duration(d) - duration(other), DURATION_OVERFLOW.sub)),
+  'Duration::mul_assign': ([d, factor], ctx) =>
+    assigned(d, bounded(ctx, duration(d) * (factor as bigint), DURATION_OVERFLOW.mul)),
   'Duration::div_assign': ([d, divisor], ctx) => assigned(d, divided(ctx, d, divisor)),
 });
 
-/**
- * A `Duration` of `nanos`. One out of its range (an overflow or a negative result), where std panics inside its
- * library, is unsupported here.
- */
-function bounded(ctx: NativeContext, nanos: bigint): DurationValue {
-  if (nanos < 0n || nanos > MAX_DURATION) unsupportedAtRun(ctx, 'Duration の範囲を超える計算');
+/** Where and how std panics for a `Duration` out of its range (an overflow or a negative result). */
+const DURATION_OVERFLOW = {
+  new: ['overflow in Duration::new', 'core/src/time.rs:201:18'],
+  add: ['overflow when adding durations', 'core/src/time.rs:1257:31'],
+  sub: ['overflow when subtracting durations', 'core/src/time.rs:1277:31'],
+  mul: ['overflow when multiplying duration by scalar', 'core/src/time.rs:1297:31'],
+} as const;
+
+/** A `Duration` of `nanos`, which panics as std does when it is out of range. */
+function bounded(ctx: NativeContext, nanos: bigint, [message, location]: readonly [string, string]): DurationValue {
+  if (nanos < 0n || nanos > MAX_DURATION) libraryPanic(ctx, message, location);
   return new DurationValue(nanos);
 }
 
