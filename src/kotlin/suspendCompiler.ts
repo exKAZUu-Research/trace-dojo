@@ -483,8 +483,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
       whenFalse.isDead ||= usesConstantReachability && tested.compiled.constant === true;
       return { gen: synchronous(tested.compiled.eval), whenTrue, whenFalse };
     }
-    if (expression.kind === 'parenthesized')
-      return this.compileSuspendCondition(scope, context, expression.expression, usesConstantReachability);
+    if (expression.kind === 'parenthesized') return this.compileSuspendCondition(scope, context, expression.expression);
     if (
       expression.kind === 'prefix' &&
       expression.operator === '!' &&
@@ -493,12 +492,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         this.core.boolean
       )
     ) {
-      const { gen, whenTrue, whenFalse } = this.compileSuspendCondition(
-        scope,
-        context,
-        expression.operand,
-        usesConstantReachability
-      );
+      const { gen, whenTrue, whenFalse } = this.compileSuspendCondition(scope, context, expression.operand);
       return {
         *gen(frame) {
           return !(yield* gen(frame));
@@ -508,10 +502,10 @@ export abstract class SuspendCompiler extends LocalCompiler {
       };
     }
     if (isShortCircuit(expression)) {
-      const left = this.compileSuspendCondition(scope, context, expression.left, usesConstantReachability);
+      const left = this.compileSuspendCondition(scope, context, expression.left);
       const isAnd = expression.operator === '&&';
       this.flow = isAnd ? left.whenTrue : left.whenFalse;
-      const right = this.compileSuspendCondition(scope, context, expression.right, usesConstantReachability);
+      const right = this.compileSuspendCondition(scope, context, expression.right);
       return {
         *gen(frame) {
           const result = (yield* left.gen(frame)) as boolean;

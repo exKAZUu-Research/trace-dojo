@@ -2,6 +2,24 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('requires returns after Kotlin loops whose full conditions can suspend', () => {
+  const source = `suspend fun SequenceScope<Int>.step(): Boolean { yield(3); return false }
+suspend fun SequenceScope<Int>.pump(): Int { while (true) { yield(2) } }
+fun main() { println(sequence<Int> { yield(pump()) }.take(3).toList()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[2, 2, 2]\n' });
+  for (const loop of [
+    'while (true || step()) { yield(2) }',
+    'while (step() || true) { yield(2) }',
+    'while (!(false && step())) { yield(2) }',
+    'do { yield(2) } while (true || step())',
+  ]) {
+    expect(executeProgram('kotlin', source.replace('while (true) { yield(2) }', loop))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('return') })],
+    });
+  }
+});
+
 test('retains the type arguments of Kotlin inner classes and their outer instances', () => {
   const source = `package sample
 class Outer<A>(val first: A) {
