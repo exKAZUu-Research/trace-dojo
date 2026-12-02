@@ -44,7 +44,7 @@ export function exactDecimal(value: number): { digits: string; point: number } {
  * Rounds a digit string to `count` digits with ties to even, returning the rounded digits (exactly `count` of them,
  * or `count + 1` when rounding carries into a new leading digit).
  */
-function roundDigits(digits: string, count: number): { digits: string; carried: boolean } {
+export function roundDigits(digits: string, count: number): { digits: string; carried: boolean } {
   if (count < 0) return { digits: '', carried: false };
   if (digits.length <= count) return { digits: digits.padEnd(count, '0'), carried: false };
   const kept = digits.slice(0, count);
@@ -90,7 +90,7 @@ export function formatFixed(value: number, precision: number): string {
 }
 
 /** The digits and exponent of a finite non-negative double rounded to `significant` digits, as `%e` shows it. */
-function scientificParts(value: number, significant: number): { digits: string; exponent: number } {
+export function scientificParts(value: number, significant: number): { digits: string; exponent: number } {
   if (value === 0) return { digits: '0'.repeat(significant), exponent: 0 };
   const { digits, point } = exactDecimal(value);
   const { digits: rounded, carried } = roundDigits(digits, significant);
