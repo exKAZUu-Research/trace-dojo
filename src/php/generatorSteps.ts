@@ -21,6 +21,7 @@ export interface YieldRequest {
   value: Value | Ref;
   /** Whether the value comes from `yield from`, whose keys leave the generator's own numbering alone. */
   delegated?: boolean;
+  fromGenerator?: boolean;
 }
 
 /** The evaluation of a generator's statement part that may suspend at a `yield` and resume with the sent value. */
@@ -407,7 +408,7 @@ function* delegateSteps(inner: GeneratorState, row: number): Steps<Value> {
   while (!inner.isFinished()) {
     let sent: Value;
     try {
-      sent = yield { key: inner.key, value: inner.value, delegated: true };
+      sent = yield { key: inner.key, value: inner.value, delegated: true, fromGenerator: true };
     } catch (error) {
       if (!(error instanceof PhpThrow)) throw error;
       rt().row = row;

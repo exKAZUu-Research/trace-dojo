@@ -17,6 +17,8 @@ export class GeneratorState {
   status: GeneratorStatus = 'created';
   key: Value = null;
   value: Value | Ref = null;
+  private delegatedValue = false;
+  private releasingDelegated = false;
   /** The value the body returned, once it returned rather than threw. */
   returned?: { v: Value };
   private readonly exec: ExecState;
@@ -98,6 +100,7 @@ export class GeneratorState {
     const ref = Ref.temporary(this.value);
     ref.rc++;
     this.value = ref;
+    this.delegatedValue = false;
     nativeOwnershipChanged(this.object);
     return ref;
   }
@@ -182,7 +185,7 @@ export class GeneratorState {
 
   /** The values the generator holds, which garbage collection reaches through the Generator object. */
   held(): unknown[] {
-    const values: unknown[] = [this.key, this.value];
+    const values: unknown[] = this.releasingDelegated ? [this.key] : [this.key, this.value];
     if (this.returned) values.push(this.returned.v);
     // A running generator's frame is among the running frames, which hold its values themselves.
     if (this.status === 'running' || (this.status === 'finished' && !this.destroyed)) return values;
@@ -200,6 +203,8 @@ export class GeneratorState {
   beforeRelease(): boolean {
     if (this.status === 'finished' || this.status === 'running') return false;
     const runsFinally = this.status === 'suspended' && this.insideFinally();
+    this.releasingDelegated = this.delegatedValue;
+    if (this.releasingDelegated && this.value instanceof Ref) this.value.rc--;
     this.markFinished();
     this.destroyed = !runsFinally;
     nativeOwnershipChanged(this.object);
@@ -231,14 +236,15 @@ export class GeneratorState {
         this.largestKey = request.key;
     }
     if (request.value instanceof Ref) request.value.rc++;
-    if (this.value instanceof Ref) this.value.rc--;
+    if (!this.releasingDelegated && this.value instanceof Ref) this.value.rc--;
     this.value = request.value;
+    this.delegatedValue = request.fromGenerator === true;
     this.hasYielded = true;
     rt().release(previous);
   }
 
   close(): void {
-    if (this.value instanceof Ref) this.value.rc--;
+    if (!this.releasingDelegated && this.value instanceof Ref) this.value.rc--;
   }
 
   /** Destroys the generator as PHP's shutdown destroys the objects that remain. */
