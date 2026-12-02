@@ -266,22 +266,6 @@ function checkOverrideAttributes(cls: PhpClass): void {
         property.declarationAst?.row ?? cls.declaredRow
       );
   }
-  checkConstantOverrides(cls);
-}
-
-function checkConstantOverrides(cls: PhpClass): void {
-  for (const constant of cls.consts.values()) {
-    if (constant.cls !== cls || !hasAttribute(constant.attributes, 'Override')) continue;
-    const inherited = [
-      cls.parent?.findConst(constant.name),
-      ...cls.interfaces.map((iface) => iface.findConst(constant.name)),
-    ];
-    if (!inherited.some((parent) => parent && parent.visibility !== 'private'))
-      throw new FatalError(
-        `${cls.name}::${constant.name} has #[\\Override] attribute, but no matching parent constant exists`,
-        constant.attributes?.find((attribute) => hasAttribute([attribute], 'Override'))?.row ?? cls.declaredRow
-      );
-  }
 }
 
 function overridesMethod(cls: PhpClass, lname: string): boolean {

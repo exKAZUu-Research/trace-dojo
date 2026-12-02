@@ -2,11 +2,11 @@
 interface BaseContract { public function run(); const X = 1; }
 interface Contract extends BaseContract {
     #[Override] public function run();
-    #[Override] const X = 2;
+    const X = 2;
 }
 class Base { protected const X = 1; }
 class Child extends Base implements Contract {
-    #[Override] public const X = 3;
+    public const X = 3;
     #[Override] public function run() {}
 }
 echo Contract::X, Child::X, "\n";

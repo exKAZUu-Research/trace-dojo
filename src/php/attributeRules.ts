@@ -40,7 +40,7 @@ const BUILTIN_ATTRIBUTES = new Map<string, { name: string; targets: AttributeTar
       ['ReturnTypeWillChange', ['method']],
       ['AllowDynamicProperties', ['class']],
       ['SensitiveParameter', ['parameter']],
-      ['Override', ['method', 'property', 'class constant']],
+      ['Override', ['method', 'property']],
       ['Deprecated', ['class', 'function', 'method', 'class constant', 'constant']],
       ['NoDiscard', ['function', 'method']],
       ['DelayedTargetValidation', ALL_TARGETS],

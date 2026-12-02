@@ -920,6 +920,14 @@ ${action}`);
   expect(execution).toMatchObject({ kind: 'executed', stdout });
 });
 
+test('rejects Override on a class constant in PHP 8.5', () => {
+  const source = '<?php class Base { const X = 1; } class Child extends Base { #[Override] const X = 2; }';
+  expect(run(source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'Attribute "Override" cannot target class constant (allowed targets: method, property)' }],
+  });
+});
+
 test.each(['<?php echo "hello"; declare(strict_types=1);', '<?php function f() {} declare(strict_types=1);'])(
   'rejects a late strict_types declaration before execution: %s',
   (source) => {
