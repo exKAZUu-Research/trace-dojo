@@ -342,7 +342,8 @@ export function checkFormat(spec: string, type: Type, info: TypeInfo, depth = MA
       }
       if (!isAny) throw new FormatError('cannot format slice without a specifier (i.e. {s}, {x}, {b64}, or {any})');
       // Many-item and C pointers print an address, reading no element.
-      if (type.size === 'slice') checkRuntimeElements(type.child, info);
+      if (type.size !== 'slice') return;
+      checkRuntimeElements(type.child, info);
       if (depth > 0) checkFormat(spec, type.child, info, depth - 1);
       return;
     }
