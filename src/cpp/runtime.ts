@@ -231,6 +231,8 @@ export class Runtime implements TracedRuntime<Frame> {
   terminateHandler: { ref: FunctionRef; call: (frame: Frame) => void } | undefined;
   private isTerminating = false;
   randomState = 1;
+  /** The streams `fopen` opened that `fclose` has not closed, which `fflush(NULL)` flushes. */
+  readonly openCFiles = new Set<StreamValue>();
   /** The objects with static storage duration that have destructors, in the order their construction completed. */
   readonly staticObjects: { box: Box; destroy: (frame: Frame, value: Value) => void }[] = [];
 

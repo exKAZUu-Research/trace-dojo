@@ -162,9 +162,10 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
     );
   }
   add(
-    native('fflush', [streamType], INT, ([file]) => {
-      const stream = file instanceof Ptr && file.store instanceof Box ? file.store.value : undefined;
-      if (stream instanceof StreamValue) stream.flush();
+    native('fflush', [streamType], INT, ([file], { frame }) => {
+      const pointer = file as Ptr;
+      const streams = pointer.isNull ? frame.runtime.openCFiles : [pointer.store instanceof Box && pointer.store.value];
+      for (const stream of streams) if (stream instanceof StreamValue) stream.flush();
       return 0;
     })
   );
@@ -508,10 +509,18 @@ function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, str
       if (flags === undefined) return NULL_PTR;
       const stream = new StreamValue('fstream', 'file', flags);
       stream.openFile(frame, textOf(path, frame), flags);
-      return stream.isOpen ? new Ptr(new Box(stream), 0) : NULL_PTR;
+      if (!stream.isOpen) return NULL_PTR;
+      frame.runtime.openCFiles.add(stream);
+      return new Ptr(new Box(stream), 0);
     })
   );
-  add(native('fclose', [streamType], INT, ([file]) => (fileOf(library, file).closeFile() ? 0 : -1)));
+  add(
+    native('fclose', [streamType], INT, ([file], { frame }) => {
+      const stream = fileOf(library, file);
+      frame.runtime.openCFiles.delete(stream);
+      return stream.closeFile() ? 0 : -1;
+    })
+  );
   add(
     native('feof', [streamType], INT, ([file], { frame }) =>
       (library.fileStream(file as Ptr, frame)?.state ?? 0) & IO_STATE.eofbit ? 1 : 0

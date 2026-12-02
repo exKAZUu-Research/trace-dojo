@@ -55,4 +55,11 @@ int main() {
   printf("[%s]\n", fgets(buffer, sizeof buffer, in));
   fclose(in);
   fclose(out);
+  out = fopen("all.txt", "w");
+  fputs("def", out);
+  fflush(NULL);
+  in = fopen("all.txt", "r");
+  printf("[%s]\n", fgets(buffer, sizeof buffer, in));
+  fclose(in);
+  fclose(out);
 }
