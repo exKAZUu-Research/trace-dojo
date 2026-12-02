@@ -22,6 +22,8 @@ const transport = vi.hoisted(() => ({
   submitRegular: vi.fn(),
   switchRegular: vi.fn(),
 }));
+const generate = vi.hoisted(() => vi.fn());
+vi.mock('../../../src/problems/generation/generateInBrowser', () => ({ generateInBrowser: generate }));
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({
   useParams: () => ({ courseId: 'test', lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d' }),
@@ -55,7 +57,7 @@ const grade = vi.mocked(gradeFillInBlankCode);
 const blankDisplay = {
   problemFormat: 'fillInBlank' as const,
   sessionId: 23,
-  problemId: 'fillInBlank2',
+  problemId: 'test2',
   displayProgram: 'class Main { public static void main(String[] args) { int x = 【1】; } }',
   finalBoard: '.......\n.......\n.......\n.......\n.......\n.......\n.......',
   finalTurtles: [],
@@ -98,8 +100,23 @@ beforeEach(() => {
   vi.clearAllMocks();
   for (const mutation of Object.values(transport)) mutation.mockReset();
   grade.mockReset();
+  generate.mockReset();
   transport.end.mockResolvedValue({ status: 'ended' });
   localStorage.clear();
+});
+
+test('leaving the challenge during generation discards the prepared edit before confirmation', async () => {
+  const generation = Promise.withResolvers<object>();
+  generate.mockReturnValue(generation.promise);
+  transport.start.mockResolvedValue({ status: 'generate' });
+  const rendered = renderPage('fillInBlank', true);
+  await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
+  rendered.unmount();
+  await act(async () => {
+    generation.resolve({ snapshot: blankDisplay });
+    await generation.promise;
+  });
+  expect(transport.start).toHaveBeenCalledTimes(1);
 });
 
 test('keeps syntax hints disabled in challenge fill-in questions', async () => {
@@ -121,6 +138,7 @@ test('a valid URL format starts exactly once under StrictMode and renders the ex
     courseId: 'test',
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
   });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
@@ -167,6 +185,7 @@ test('a browser format change starts the new format and ignores the stale previo
     courseId: 'test',
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
   });
   await act(async () => resolveRegular(regularDisplay));
   expect(screen.getByRole('textbox', { name: /Java/ })).toBeVisible();
@@ -259,6 +278,7 @@ test('an empty regular format can recover by choosing fill-in-blank', async () =
     courseId: 'test',
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
   });
 });
 
@@ -310,6 +330,7 @@ test('completed fill-in-blank next keeps the active format and renders the retur
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     sessionId: 23,
     problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
   });
   expect(await screen.findByRole('textbox', { name: /Java/ })).toHaveAttribute('contenteditable', 'true');
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -351,6 +372,7 @@ test('a just-completed fill-in-blank keeps its answer, deduplicates Next, and re
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     sessionId: 23,
     problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
   });
   const nextStarter = 'class NextProblem {\n  int nextValue = 【1】;\n}\n';
   await act(async () => resolveNext({ ...blankDisplay, sessionId: 24, displayProgram: nextStarter }));
@@ -420,6 +442,7 @@ test('an error stays inside the modal and choosing the other format updates the 
     courseId: 'test',
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
   });
 });
 
@@ -441,7 +464,7 @@ test('a deferred result from before close does not replace the exercise started 
   let resolve!: (display: typeof blankDisplay) => void;
   transport.start
     .mockReturnValueOnce(new Promise((_resolve) => (resolve = _resolve)))
-    .mockResolvedValueOnce({ ...blankDisplay, sessionId: 99, problemId: 'fillInBlank3' });
+    .mockResolvedValueOnce({ ...blankDisplay, sessionId: 99, problemId: 'test3' });
   const user = userEvent.setup();
   const rendered = renderPage();
   await user.click(screen.getByRole('button', { name: /穴埋め問題/ }));
@@ -449,9 +472,9 @@ test('a deferred result from before close does not replace the exercise started 
   expect(transport.end).not.toHaveBeenCalled();
   expect(navigation.push).toHaveBeenCalledWith('/courses/test/lectures/8d692b48-8c19-4679-8d8f-3f27a051d44d');
   rendered.rerender(page('fillInBlank'));
-  expect(await screen.findByRole('heading', { level: 1, name: '穴埋めのテスト用問題(3)' })).toBeVisible();
+  expect(await screen.findByRole('heading', { level: 1, name: 'ステップ実行のテスト用問題(3)' })).toBeVisible();
   await act(async () => resolve(blankDisplay));
-  expect(screen.getByRole('heading', { level: 1, name: '穴埋めのテスト用問題(3)' })).toBeVisible();
+  expect(screen.getByRole('heading', { level: 1, name: 'ステップ実行のテスト用問題(3)' })).toBeVisible();
   expect(transport.start).toHaveBeenCalledTimes(2);
 });
 
@@ -774,6 +797,7 @@ test('bug repair selection supports compiler feedback, full-source repair, compl
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     sessionId: 23,
     problemFormat: 'bugFix',
+    generatesInBrowser: true,
   });
   expect(readRenderedJavaSource(await screen.findByRole('textbox', { name: /Java/ }))).toBe(
     syntaxBugDisplay.displayProgram

@@ -49,6 +49,29 @@ describe.each(browserEngines)('%s', (engine) => {
     60_000
   );
 
+  test('Dart standard output decodes a large UTF-8 chunk after a split character', async () => {
+    const program = `import 'dart:convert';
+import 'dart:io';
+void main() {
+  final bytes = utf8.encode('あ' * 50001);
+  stdout.add(bytes.sublist(0, 1));
+  stdout.add(bytes.sublist(1));
+}`;
+    const execution = await page.evaluate(async (source) => {
+      const runner = globalThis.createRunner();
+      try {
+        return await runner.executeProgram('dart', source);
+      } finally {
+        runner.terminate();
+      }
+    }, program);
+    expect(execution).toMatchObject({
+      kind: 'executed',
+      uncaughtException: undefined,
+    });
+    expect(execution.kind === 'executed' && execution.stdout === 'あ'.repeat(50_001)).toBe(true);
+  });
+
   test('the runner stops a program that outlasts the wall-clock limit and runs the next one', async () => {
     const endless = `public class Main {
   public static void main(String[] args) {

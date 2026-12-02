@@ -1,14 +1,12 @@
+// code-gauge-allow-file fileNcss -- Keeps POSIX virtual files, byte-offset handles, and standard-stream path resolution together.
 import { type ExecutionBudget, ExecutionLimitError, LIMITS } from './limits';
 
-/** What a run starts from besides its program. */
 export interface ProgramInput {
-  /** The text the program reads from standard input. */
   stdin?: string;
   /** The contents of the files that exist when the program starts, by path; their directories exist as well. */
   files?: Readonly<Record<string, string>>;
 }
 
-/** What a run leaves besides its turtles. */
 export interface ProgramOutput {
   stdout: string;
   /** Original stdout when it cannot be recovered from the UTF-8 display text. */
@@ -20,8 +18,9 @@ export interface ProgramOutput {
 
 /** The working directory, which relative paths start from. */
 export const WORKING_DIRECTORY = '/';
-/** The path that reads standard input as a file, as on Linux. */
-const STDIN_PATH = '/dev/stdin';
+export type StandardStreamName = 'stdin' | 'stdout' | 'stderr';
+export const UTF8_ENCODER = new TextEncoder();
+export const UTF8_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
 
 /**
  * The standard streams and the file system of one run, which every language's builtins share. Files hold text, which
@@ -52,10 +51,10 @@ export class ProgramIO {
 
   /**
    * Opens a file to read, which reads what the file holds as it reads, as a POSIX file descriptor does, and where
-   * `/dev/stdin` reads what remains of standard input.
+   * `/dev/stdin` or `/dev/fd/0` reads what remains of standard input.
    */
   openReader(path: string): TextReader {
-    if (resolvePath(path) === STDIN_PATH) return this.stdin.reader;
+    if (this.files.resolveStreamPath(path) === 'stdin') return this.stdin.reader;
     return new TextReader(this.files.openForReading(path), this.budget);
   }
 
@@ -63,9 +62,17 @@ export class ProgramIO {
     return new TextReader(() => text, this.budget);
   }
 
-  /** A reader of a text that arrives in parts, which `refill` adds when the reader has read the text so far. */
-  partReader(source: () => string, refill: () => boolean): TextReader {
-    return new TextReader(source, this.budget, refill);
+  /** A reader of what a command wrote into a pipe, which `read -t 0` finds ready only while text remains. */
+  pipeReader(text: string, writtenLate = false): TextReader {
+    return new TextReader(() => text, this.budget, undefined, true, writtenLate);
+  }
+
+  /**
+   * A reader of a text that arrives in parts, which `refill` adds when the reader has read the text so far;
+   * `onEmptyPoll` runs when `read -t 0` finds nothing in hand to read.
+   */
+  partReader(source: () => string, refill: () => boolean, onEmptyPoll?: () => void): TextReader {
+    return new TextReader(source, this.budget, refill, true, false, onEmptyPoll);
   }
 
   output(): ProgramOutput {
@@ -127,8 +134,44 @@ export class TextReader {
   constructor(
     private readonly source: () => string,
     private readonly budget: ExecutionBudget,
-    private readonly refill?: () => boolean
+    private readonly refill?: () => boolean,
+    /** Whether the text comes through a pipe, which a poll finds ready only while text remains. */
+    readonly throughPipe = false,
+    /**
+     * Whether the first poll finds the pipe empty, as its writer has not written yet then; that poll, waiting for the
+     * writer, or reading ends it.
+     */
+    private writtenLate = false,
+    private readonly onEmptyPoll?: () => void
   ) {}
+
+  /** Whether a read found the end of the text, which shows its writer has closed the pipe. */
+  private endSeen = false;
+
+  /** Treats the writer as having written its text, as once the shell has waited for it. */
+  markWritten(): void {
+    this.writtenLate = false;
+    this.endSeen = true;
+  }
+
+  /**
+   * Whether a poll of the descriptor finds text ready to read: it answers from the text in hand and never refills,
+   * so it neither starts nor waits for the command writing the pipe.
+   */
+  get readyToPoll(): boolean {
+    // A pipe whose end a read has found is closed by its writer, which a poll finds ready, as at a file's end.
+    if (!this.throughPipe || this.endSeen) return true;
+    const notYetWritten = this.writtenLate && this.position === 0;
+    // Time passes between polls, in which the writer writes, and a writer that has already run to its end closes the
+    // pipe: a pipe with nothing left polls as not ready once, then ready.
+    this.writtenLate = false;
+    const ready = !notYetWritten && this.position < this.text.length;
+    if (!ready) {
+      this.onEmptyPoll?.();
+      if (this.refill === undefined && !notYetWritten) this.endSeen = true;
+    }
+    return ready;
+  }
 
   get text(): string {
     return this.source();
@@ -137,12 +180,14 @@ export class TextReader {
   /** Whether no text remains, after refilling the source when it can. */
   get isAtEnd(): boolean {
     while (this.position >= this.text.length) {
-      if (!this.refill?.()) return true;
+      if (!this.refill?.()) {
+        this.endSeen = true;
+        return true;
+      }
     }
     return false;
   }
 
-  /** The next code unit, or `undefined` at the end. */
   read(): string | undefined {
     this.budget.spend();
     if (this.isAtEnd) return undefined;
@@ -173,6 +218,7 @@ export class TextReader {
     while (this.refill?.()) {
       // Each refill adds a part until none remains.
     }
+    this.endSeen = true;
     const { text } = this;
     const rest = text.slice(this.position);
     this.position = text.length;
@@ -195,11 +241,9 @@ export class FileSystemError extends Error {
   }
 }
 
-/** How opening a file for writing treats a file that exists or not. */
 export interface OpenMode {
   /** Whether to create a missing file always, never, or only when none exists, failing if one does. */
   create: 'always' | 'never' | 'exclusive';
-  /** Whether to empty an existing file. */
   truncate: boolean;
   /** Whether writes go to the end of the file, rather than over its text from its start. */
   append: boolean;
@@ -208,6 +252,11 @@ export interface OpenMode {
 class FileNode {
   readonly kind = 'file';
   content = '';
+  /** Backing UTF-8 byte buffer when byte-addressed writes have updated the file. */
+  rawBytes?: Uint8Array;
+  rawByteLength = 0;
+  syncedByteLength = 0;
+  rejectPendingByteWrite?: () => never;
   /** Whether a path names the file, whose contents then count as stored; a deleted file counts only what is written. */
   isLinked = true;
 }
@@ -220,7 +269,9 @@ class DirectoryNode {
 /** A file opened for writing, which keeps writing to the same file after it is renamed or deleted, as on POSIX. */
 export class FileHandle {
   /** Where the next write goes, or `undefined` for the end of the file. */
-  private position: number | undefined;
+  position: number | undefined;
+  private bytePosition: number | undefined;
+  private rejectPendingByteWrite?: () => never;
 
   constructor(
     private readonly files: VirtualFileSystem,
@@ -228,11 +279,42 @@ export class FileHandle {
     append: boolean
   ) {
     this.position = append ? undefined : 0;
+    this.bytePosition = append ? undefined : 0;
+  }
+
+  read(): string {
+    return this.files.readNode(this.node);
   }
 
   write(text: string): void {
-    this.files.writeAt(this.node, this.position ?? this.node.content.length, text);
+    this.writeAt(this.position ?? this.node.content.length, text);
     if (this.position !== undefined) this.position += text.length;
+  }
+
+  seekBytesToEnd(): void {
+    this.requireCompleteByteWrite();
+    this.bytePosition = this.files.ensureByteLength(this.node);
+  }
+
+  /** Writes UTF-8 bytes at the handle's byte offset or the end of the file. */
+  writeBytes(bytes: Uint8Array, decoder = UTF8_DECODER, rejectPending?: () => never): void {
+    if (this.node.rejectPendingByteWrite !== this.rejectPendingByteWrite) this.requireCompleteByteWrite();
+    if (bytes.length > 0) {
+      const start = this.bytePosition ?? this.files.ensureByteLength(this.node);
+      this.files.writeBytesAt(this.node, start, bytes, decoder);
+      if (this.bytePosition !== undefined) this.bytePosition += bytes.length;
+    }
+    this.rejectPendingByteWrite = rejectPending;
+    this.files.setPendingByteWrite(this.node, rejectPending);
+  }
+
+  requireCompleteByteWrite(): void {
+    this.node.rejectPendingByteWrite?.();
+  }
+
+  /** Writes at a position that the caller keeps instead of {@link position}, as a handle that also reads does. */
+  writeAt(position: number, text: string): void {
+    this.files.writeAt(this.node, position, text);
   }
 }
 
@@ -253,11 +335,26 @@ interface Location {
   dots: '.' | '..' | undefined;
 }
 
-/** A directory that a walk down a path has entered, with its name in its parent. */
 interface Step {
   directory: DirectoryNode;
   name: string;
 }
+
+const DEV_STREAMS: Readonly<Record<string, StandardStreamName>> = {
+  stdin: 'stdin',
+  stdout: 'stdout',
+  stderr: 'stderr',
+};
+const DEV_FDS: Readonly<Record<string, StandardStreamName>> = {
+  '0': 'stdin',
+  '1': 'stdout',
+  '2': 'stderr',
+};
+
+type StreamStep =
+  | { kind: 'real'; dir: DirectoryNode }
+  | { kind: 'dev'; dir: DirectoryNode | undefined }
+  | { kind: 'devFd'; dir: DirectoryNode | undefined };
 
 /**
  * An in-memory file system holding text files, whose total length is bounded by {@link LIMITS}. Each call charges
@@ -265,10 +362,74 @@ interface Step {
  */
 export class VirtualFileSystem {
   private readonly root = new DirectoryNode();
+  private readonly pendingByteWrites = new Set<FileNode>();
   /** The total length of the files' contents and of all the program writes to files it deleted while open. */
   private storedLength = 0;
 
   constructor(private readonly budget: ExecutionBudget) {}
+
+  /**
+   * Resolves `path` component-by-component to a standard stream (`/dev/stdin`, `/dev/stdout`, `/dev/stderr`, or
+   * `/dev/fd/0..2`), failing with `ENOENT` or `ENOTDIR` when an intermediate component is missing or is a file.
+   */
+  resolveStreamPath(path: string): StandardStreamName | undefined {
+    const { components, namesDirectory } = this.componentsOf(path);
+    const last = components.pop();
+    const steps: StreamStep[] = [{ kind: 'real', dir: this.root }];
+    for (const name of components) {
+      if (!this.enterStreamStep(steps, name, path)) return undefined;
+    }
+    if (last === undefined || last === '.' || last === '..') return undefined;
+    const top = steps.at(-1) as StreamStep;
+    if (top.kind === 'dev' && Object.hasOwn(DEV_STREAMS, last)) {
+      if (namesDirectory) throw new FileSystemError('ENOTDIR', path);
+      return DEV_STREAMS[last];
+    }
+    if (top.kind === 'devFd' && Object.hasOwn(DEV_FDS, last)) {
+      if (namesDirectory) throw new FileSystemError('ENOTDIR', path);
+      return DEV_FDS[last];
+    }
+    return undefined;
+  }
+
+  private enterStreamStep(steps: StreamStep[], name: string, path: string): boolean {
+    if (name === '.') return true;
+    if (name === '..') {
+      if (steps.length > 1) steps.pop();
+      return true;
+    }
+    const top = steps.at(-1) as StreamStep;
+    const special = this.specialStreamStep(steps.length, top, name, path);
+    if (special) {
+      steps.push(special);
+      return true;
+    }
+    const child = top.dir?.children.get(name);
+    if (!child) throw new FileSystemError('ENOENT', path);
+    if (child.kind === 'file') throw new FileSystemError('ENOTDIR', path);
+    steps.push({ kind: 'real', dir: child });
+    return true;
+  }
+
+  private specialStreamStep(depth: number, top: StreamStep, name: string, path: string): StreamStep | undefined {
+    if (depth === 1 && top.kind === 'real' && name === 'dev') {
+      const realDev = this.root.children.get('dev');
+      if (realDev?.kind === 'file') throw new FileSystemError('ENOTDIR', path);
+      return { kind: 'dev', dir: realDev };
+    }
+    if (top.kind === 'dev' && name === 'fd') {
+      const realFd = top.dir?.children.get('fd');
+      if (realFd?.kind === 'file') throw new FileSystemError('ENOTDIR', path);
+      return { kind: 'devFd', dir: realFd };
+    }
+    if (
+      (top.kind === 'dev' && Object.hasOwn(DEV_STREAMS, name)) ||
+      (top.kind === 'devFd' && Object.hasOwn(DEV_FDS, name))
+    ) {
+      throw new FileSystemError('ENOTDIR', path);
+    }
+    return undefined;
+  }
 
   kindOf(path: string): 'file' | 'directory' | undefined {
     try {
@@ -280,7 +441,12 @@ export class VirtualFileSystem {
   }
 
   readFile(path: string): string {
-    const content = this.fileNodeOf(path).content;
+    return this.readNode(this.fileNodeOf(path));
+  }
+
+  readNode(node: FileNode): string {
+    node.rejectPendingByteWrite?.();
+    const { content } = node;
     this.budget.spend(Math.ceil((content.length + 1) / 64));
     return content;
   }
@@ -288,7 +454,24 @@ export class VirtualFileSystem {
   /** The text of a file as it is whenever it is called, which follows the file after a rename or a deletion. */
   openForReading(path: string): () => string {
     const node = this.fileNodeOf(path);
-    return () => node.content;
+    node.rejectPendingByteWrite?.();
+    return () => {
+      node.rejectPendingByteWrite?.();
+      return node.content;
+    };
+  }
+
+  openForReadingBytes(path: string): (position: number, count: number) => Uint8Array {
+    const node = this.fileNodeOf(path);
+    node.rejectPendingByteWrite?.();
+    return (position, count) => {
+      node.rejectPendingByteWrite?.();
+      const bytes = this.ensureByteBuffer(node);
+      const start = Math.min(position, node.rawByteLength);
+      const end = Math.min(start + count, node.rawByteLength);
+      this.budget.spend(Math.ceil((end - start + 1) / 64));
+      return bytes.slice(start, end);
+    };
   }
 
   open(path: string, mode: OpenMode): FileHandle {
@@ -297,16 +480,20 @@ export class VirtualFileSystem {
     if (existing?.kind === 'directory' || name === '' || namesDirectory) throw new FileSystemError('EISDIR', path);
     if (!existing && mode.create === 'never') throw new FileSystemError('ENOENT', path);
     const node = existing ?? new FileNode();
+    node.rejectPendingByteWrite?.();
     parent.children.set(name, node);
     if (mode.truncate) {
       this.storedLength -= node.content.length;
       node.content = '';
+      resetByteBuffer(node);
     }
     return new FileHandle(this, node, mode.append);
   }
 
   writeAt(node: FileNode, position: number, text: string): void {
+    node.rejectPendingByteWrite?.();
     this.budget.spend(Math.ceil((text.length + Math.max(position - node.content.length, 0) + 1) / 64));
+    resetByteBuffer(node);
     // Writing past the end, as a handle may after another truncates the file, leaves a gap of NUL characters.
     const content = node.content.padEnd(text === '' ? 0 : position, '\0');
     const updated = `${content.slice(0, position)}${text}${content.slice(position + text.length)}`;
@@ -314,6 +501,69 @@ export class VirtualFileSystem {
     this.storedLength += node.isLinked ? updated.length - node.content.length : text.length + gap;
     if (this.storedLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
     node.content = updated;
+  }
+
+  setPendingByteWrite(node: FileNode, rejectPending: (() => never) | undefined): void {
+    node.rejectPendingByteWrite = rejectPending;
+    if (rejectPending) this.pendingByteWrites.add(node);
+    else this.pendingByteWrites.delete(node);
+  }
+
+  requireCompleteByteWrites(): void {
+    this.pendingByteWrites.values().next().value?.rejectPendingByteWrite?.();
+  }
+
+  ensureByteLength(node: FileNode): number {
+    this.ensureByteBuffer(node);
+    return node.rawByteLength;
+  }
+
+  writeBytesAt(node: FileNode, position: number, bytes: Uint8Array, decoder: TextDecoder): void {
+    const initial = this.ensureByteBuffer(node);
+    const oldLength = node.rawByteLength;
+    const gap = Math.max(position - oldLength, 0);
+    const newLength = Math.max(oldLength, position + bytes.length);
+    const chargeBytes = position < oldLength ? newLength : bytes.length + gap;
+    this.budget.spend(Math.ceil((chargeBytes + 1) / 64));
+    const buffer = growByteBuffer(initial, oldLength, newLength);
+    const overwritten =
+      decoder.fatal && buffer === initial && position < oldLength
+        ? initial.slice(position, Math.min(oldLength, position + bytes.length))
+        : undefined;
+    if (position > oldLength) buffer.fill(0, oldLength, position);
+    buffer.set(bytes, position);
+    let updated: string;
+    try {
+      updated =
+        position < oldLength
+          ? decoder.decode(buffer.subarray(0, newLength))
+          : node.content + decoder.decode(buffer.subarray(node.syncedByteLength, newLength));
+    } catch (error) {
+      if (overwritten) buffer.set(overwritten, position);
+      throw error;
+    }
+    this.storedLength += node.isLinked ? updated.length - node.content.length : bytes.length + gap;
+    if (this.storedLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+    node.rawBytes = buffer;
+    node.rawByteLength = newLength;
+    node.syncedByteLength = newLength;
+    node.content = updated;
+  }
+
+  private ensureByteBuffer(node: FileNode): Uint8Array {
+    if (node.rawBytes) return node.rawBytes;
+    if (node.content.length === 0) {
+      node.rawBytes = new Uint8Array(64);
+      node.rawByteLength = 0;
+      node.syncedByteLength = 0;
+      return node.rawBytes;
+    }
+    this.budget.spend(Math.ceil((node.content.length + 1) / 64));
+    const encoded = UTF8_ENCODER.encode(node.content);
+    node.rawBytes = encoded;
+    node.rawByteLength = encoded.length;
+    node.syncedByteLength = encoded.length;
+    return encoded;
   }
 
   /**
@@ -521,4 +771,19 @@ function segmentsOf(path: string): string[] {
     else segments.push(segment);
   }
   return segments;
+}
+
+function resetByteBuffer(node: FileNode): void {
+  node.rawBytes = undefined;
+  node.rawByteLength = 0;
+  node.syncedByteLength = 0;
+}
+
+function growByteBuffer(buffer: Uint8Array, oldLength: number, newLength: number): Uint8Array {
+  if (newLength <= buffer.length) return buffer;
+  let capacity = Math.max(64, buffer.length * 2);
+  while (capacity < newLength) capacity *= 2;
+  const grown = new Uint8Array(capacity);
+  grown.set(buffer.subarray(0, oldLength));
+  return grown;
 }

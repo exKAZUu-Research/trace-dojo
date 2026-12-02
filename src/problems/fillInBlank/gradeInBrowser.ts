@@ -1,5 +1,5 @@
 import { getBrowserProblemRunner } from '../browserProblemRunner';
-import type { JavaChallengeTarget } from '../javaChallenges/types';
+import type { ChallengeTarget } from '../generation/types';
 import { type FillInBlankVerdict, gradeFillInBlankCode } from './grade';
 
 /**
@@ -8,7 +8,7 @@ import { type FillInBlankVerdict, gradeFillInBlankCode } from './grade';
  * @param report Not called for an answer that could not be graded, which leaves nothing to store.
  */
 export async function gradeInBrowser(
-  problem: JavaChallengeTarget,
+  problem: ChallengeTarget,
   code: string,
   report: (status: 'correct' | 'incorrect') => Promise<unknown>
 ): Promise<FillInBlankVerdict> {
