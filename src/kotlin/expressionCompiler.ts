@@ -1268,9 +1268,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const packageLevels = this.topLevelCallLevels(scope, name, row);
     const cls = this.findClass(scope, name);
     const alias = this.findTypeAlias(scope, name);
-    const sam =
-      cls && this.samConstructorCall(scope, context, cls, args, this.samAliasArguments(alias, typeArgs, row), expected);
-    if (sam) return sam;
+    const sam = this.samCallLevel(scope, cls, alias, { args, typeArgs, expected, row });
     if (cls?.isInner) {
       const outer = this.outerInstance(scope, context, cls, row);
       const levels: CallLevel[] = [
@@ -1294,18 +1292,34 @@ export abstract class ExpressionCompiler extends CallCompiler {
             },
           ]
         : [];
-    const levels = [
-      ...localLevels,
-      ...receiverLevels,
-      ...(this.withConstructors(scope, name, cls, alias, receiverLevels.length + packageLevels.length === 0, row) ??
-        packageLevels),
-      ...(cls?.companion ? this.companionInvokeLevels(scope, cls.companion, row) : []),
-    ];
+    const topLevels = sam
+      ? this.topLevelCallLevels(scope, name, row, { level: this.classLevel(scope, name, alias), call: sam })
+      : (this.withConstructors(scope, name, cls, alias, receiverLevels.length + packageLevels.length === 0, row) ??
+        packageLevels);
+    const levels = [...localLevels, ...receiverLevels, ...topLevels, ...this.singletonInvokeLevels(scope, cls, row)];
     if (levels.length === 0) {
       if (local) throw local;
       return this.compileUnresolvedCall(scope, context, name, { args, typeArgs }, variable !== undefined, row);
     }
     return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name, local);
+  }
+
+  private samCallLevel(
+    scope: Scope,
+    cls: ClassSymbol | undefined,
+    alias: TypeAliasSymbol | undefined,
+    {
+      args,
+      typeArgs,
+      expected,
+      row,
+    }: { args: ArgumentSyntax[]; typeArgs: KType[]; expected: KType | undefined; row: number }
+  ): CallLevel | undefined {
+    if (!cls?.isFunInterface || args.length !== 1) return undefined;
+    return {
+      samConstructor: (context) =>
+        this.samConstructorCall(scope, context, cls, args, this.samAliasArguments(alias, typeArgs, row), expected),
+    };
   }
 
   /**
@@ -1367,17 +1381,20 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return this.constructorCandidates(cls, row).map((candidate) => ({ ...candidate, substitution }));
   }
 
-  /** The `invoke` operators of a class's companion object, which `Foo(1)` calls when no constructor takes it. */
-  private companionInvokeLevels(scope: Scope, companion: ClassSymbol, row: number): CallLevel[] {
+  private singletonInvokeLevels(scope: Scope, cls: ClassSymbol | undefined, row: number): CallLevel[] {
+    const singleton = cls?.isObject ? cls : cls?.companion;
+    if (!singleton) return [];
     const receiver: Compiled = {
-      type: companion.type,
+      type: singleton.type,
       repr: 'ref',
-      eval: this.objectInstance(companion),
-      stableKey: keyOf(companion),
+      eval: this.objectInstance(singleton),
+      stableKey: keyOf(singleton),
     };
-    return this.memberCallLevels(scope, receiver, 'invoke', row).filter(
-      (level) => 'candidates' in level && level.candidates.some((candidate) => candidate.symbol.isOperator)
-    );
+    return this.memberCallLevels(scope, receiver, 'invoke', row).flatMap((level) => {
+      if (!('candidates' in level)) return [];
+      const candidates = level.candidates.filter((candidate) => candidate.symbol.isOperator);
+      return candidates.length > 0 ? [{ ...level, candidates }] : [];
+    });
   }
 
   /**
@@ -1387,7 +1404,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
    */
   private callableConstructors(scope: Scope, cls: ClassSymbol, hasNoOtherLevel: boolean, row: number): Candidate[] {
     const instantiable = !cls.isInterface && !cls.isAbstract && cls.kind !== 'enum';
-    const hasInvoke = cls.companion !== undefined && this.companionInvokeLevels(scope, cls.companion, row).length > 0;
+    const hasInvoke = this.singletonInvokeLevels(scope, cls, row).length > 0;
     if (!instantiable) return hasNoOtherLevel && !hasInvoke ? this.constructorCandidates(cls, row) : [];
     const candidates = this.constructorCandidates(cls, row);
     if (!hasInvoke) return candidates;
@@ -1407,8 +1424,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const candidates = this.aliasConstructors(alias, this.callableConstructors(scope, cls, hasNoOtherLevel, row), row);
     if (candidates.length === 0) return undefined;
     return this.topLevelCallLevels(scope, name, row, {
-      candidates,
-      level: this.classLevel(scope, name),
+      call: { candidates, receiver: undefined },
+      level: this.classLevel(scope, name, alias),
     });
   }
 
@@ -1512,28 +1529,21 @@ export abstract class ExpressionCompiler extends CallCompiler {
     scope: Scope,
     name: string,
     row: number,
-    constructors?: { candidates: Candidate[]; level: number }
+    classCall?: { call: CallLevel; level: number }
   ): CallLevel[] {
     const properties = this.topLevelProperties(name, true);
-    const constructorLevel: CallLevel[] = constructors
-      ? [{ candidates: constructors.candidates, receiver: undefined }]
-      : [];
     const levels = this.topLevelFunctions(name, true).flatMap((functions, index) => {
       const own = this.packageCallLevels(scope, functions, properties[index], row);
-      if (constructors?.level !== index) return own;
-      // Constructors and the functions of the same level form one overload set.
-      const [first, ...rest] = own;
-      return first && 'candidates' in first
-        ? [
-            {
-              candidates: [...constructors.candidates, ...first.candidates],
-              receiver: undefined,
-            },
-            ...rest,
-          ]
-        : [...constructorLevel, ...own];
+      return classCall?.level === index ? this.withClassCall(own, classCall.call) : own;
     });
-    return constructors?.level === -1 ? [...constructorLevel, ...levels] : levels;
+    return classCall?.level === -1 ? [classCall.call, ...levels] : levels;
+  }
+
+  private withClassCall(levels: CallLevel[], classCall: CallLevel): CallLevel[] {
+    const [first, ...rest] = levels;
+    if (!first || !('candidates' in first)) return [classCall, ...levels];
+    if (!('candidates' in classCall)) return [first, classCall, ...rest];
+    return [{ candidates: [...classCall.candidates, ...first.candidates], receiver: undefined }, ...rest];
   }
 
   private packageCallLevels(
@@ -1906,10 +1916,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (nested?.isInner && levels.length === 0)
       this.error(row, `内部クラス ${nested.name} は、${cls.name} のインスタンスから作ってください。`);
     if (nested && !nested.isInner) {
-      const constructors = this.callableConstructors(scope, nested, levels.length === 0, row);
-      if (constructors.length > 0) levels.push({ candidates: constructors, receiver: undefined });
-      // A nested class's companion `invoke` answers `Outer.Nested(5)` as it answers `Nested(5)`.
-      if (nested.companion) levels.push(...this.companionInvokeLevels(scope, nested.companion, row));
+      const sam = this.samCallLevel(scope, nested, undefined, { args, typeArgs, expected, row });
+      if (sam) levels.push(sam);
+      else {
+        const candidates = this.callableConstructors(scope, nested, levels.length === 0, row);
+        if (candidates.length > 0) levels.push({ candidates, receiver: undefined });
+      }
+      levels.push(...this.singletonInvokeLevels(scope, nested, row));
     }
     if (cls.kind === 'enum' && (name === 'values' || name === 'valueOf')) {
       return this.compileEnumFunction(scope, context, cls, name, { args, typeArgs }, row);
@@ -1932,25 +1945,25 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     const functions = qualified.scope?.functions.get(name) ?? [];
     const properties = qualified.scope?.properties.get(name) ?? [];
-    const levels = this.packageCallLevels(scope, functions, properties, row);
+    const packageLevels = this.packageCallLevels(scope, functions, properties, row);
     const alias = qualified.scope?.typeAliases.get(name);
     const expanded =
       alias && this.canNameTypeAlias(scope, alias) ? resolved(this.typeAliasExpansion(alias, row)) : undefined;
     const declared = expanded?.kind === 'class' ? expanded.cls : qualified.scope?.classes.get(name);
     const cls = declared && this.canName(declared) ? declared : undefined;
-    const sam =
-      cls && this.samConstructorCall(scope, context, cls, args, this.samAliasArguments(alias, typeArgs, row), expected);
-    if (sam) return sam;
+    const sam = this.samCallLevel(scope, cls, alias, { args, typeArgs, expected, row });
     // A class a program cannot construct, as java.io.BufferedReader, which only the library makes, adds no level, so
     // that its name reports as the library's that is unavailable.
     const constructors =
-      cls && !(cls.isAbstract && functions.some((symbol) => !symbol.extensionReceiver))
+      cls && !sam && !(cls.isAbstract && functions.some((symbol) => !symbol.extensionReceiver))
         ? this.constructorCandidates(cls, row)
         : [];
-    // A program's class with a companion `invoke` answers `demo.Foo(2)` as it answers `Foo(2)`.
-    const invokes = cls?.companion ? this.companionInvokeLevels(scope, cls.companion, row) : [];
+    const invokes = this.singletonInvokeLevels(scope, cls, row);
     const callable =
-      cls && invokes.length > 0 ? this.callableConstructors(scope, cls, levels.length === 0, row) : constructors;
+      cls && !sam && invokes.length > 0
+        ? this.callableConstructors(scope, cls, packageLevels.length === 0, row)
+        : constructors;
+    const levels = sam ? this.withClassCall(packageLevels, sam) : packageLevels;
     if (callable.length > 0)
       levels.push({ candidates: this.aliasConstructors(alias, callable, row), receiver: undefined });
     levels.push(...invokes);

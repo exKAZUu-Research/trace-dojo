@@ -107,7 +107,10 @@ export interface FunctionValueCandidate {
   specificity?: ReceiverSpecificity | undefined;
 }
 
-export type CallLevel = DeclaredCallLevel | { functionValues: FunctionValueCandidate[] };
+export type CallLevel =
+  | DeclaredCallLevel
+  | { functionValues: FunctionValueCandidate[] }
+  | { samConstructor: (context: FunctionContext) => Compiled | undefined };
 
 /** A call whose function and type arguments are decided. */
 export interface ResolvedCall {
@@ -347,6 +350,19 @@ export abstract class CallCompiler extends CompilerCore {
     for (const level of levels) {
       if ('candidates' in level) {
         declared.push(level);
+        continue;
+      }
+      if ('samConstructor' in level) {
+        if (this.hasApplicableLevel(scope, context, declared, call, expected)) break;
+        let applies = false;
+        const error = this.probeApplicability(context, (probe) => {
+          applies = level.samConstructor(probe) !== undefined;
+        });
+        fallbackError ??= error;
+        if (!error && applies) {
+          const compiled = level.samConstructor(context);
+          if (compiled) return compiled;
+        }
         continue;
       }
       if (explicitTypeArgs.length > 0) continue;

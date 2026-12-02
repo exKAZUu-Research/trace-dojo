@@ -868,6 +868,35 @@ fun main() { println(first() + second()) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n' });
 });
 
+test('places Kotlin functional-interface constructors after applicable local functions', () => {
+  const source = `fun interface Task { fun value(): Int }
+fun fallback(): Int {
+    fun Task(value: Int): String = "other " + value
+    return Task { 5 }.value()
+}
+fun main() {
+    fun Task(block: () -> Int): String = "local " + block()
+    println(Task { 3 })
+    println(fallback())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'local 3\n5\n' });
+});
+
+test('calls Kotlin singleton invoke operators through simple, package and nested names', () => {
+  const source = `package sample
+object Square { operator fun invoke(value: Int) = value * value }
+object Extension
+operator fun Extension.invoke(value: Int) = value * 2
+class Container { object Cube { operator fun invoke(value: Int) = value * value * value } }
+fun main() {
+    println(Square(4))
+    println(sample.Square(5))
+    println(Container.Cube(2))
+    println(Extension(3))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '16\n25\n8\n6\n' });
+});
+
 test('keeps a private Kotlin nested type alias inside its declaring class', () => {
   const declaration = `class Owner {
     private typealias Hidden = String

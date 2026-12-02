@@ -729,7 +729,13 @@ export abstract class CompilerCore {
    * Where the class a simple name means sits among the levels of `topLevelFunctions`: -1 for a class of the scopes,
    * then explicit imports, the current package, star imports and the defaults, as `findClass` looks them up.
    */
-  protected classLevel(scope: Scope, name: string): number {
+  protected classLevel(scope: Scope, name: string, alias?: TypeAliasSymbol): number {
+    if (alias) {
+      if (this.file.importedTypeAliases.get(name) === alias) return 0;
+      if (this.packages.get(this.file.packageName)?.typeAliases.get(name) === alias) return 1;
+      if (this.file.starPackages.some((pkg) => this.packages.get(pkg)?.typeAliases.get(name) === alias)) return 2;
+      return -1;
+    }
     if (findClassInScope(scope, name)) return -1;
     if (this.file.importedClasses.has(name)) return 0;
     if (this.packages.get(this.file.packageName)?.classes.has(name)) return 1;
