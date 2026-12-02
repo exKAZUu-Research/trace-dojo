@@ -309,8 +309,7 @@ class Translator {
     if (!foldsUnicodeCase(this.current())) return false;
     const character = String.fromCodePoint(point);
     const upper = character.toUpperCase();
-    const simpleUpper = [...upper].length === 1 ? upper : character;
-    return simpleUpper !== simpleUpper.toLowerCase();
+    return [...upper].length === 1 ? upper !== upper.toLowerCase() : /\p{Lt}/iu.test(character);
   }
 
   /** The other case of an ASCII letter while case is ignored for ASCII only, as Java's `i` without `u` does. */
