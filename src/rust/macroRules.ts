@@ -293,22 +293,24 @@ function matchParts(
   context: ExpansionContext
 ): number {
   let position = start;
-  for (const [index, part] of parts.entries()) {
+  for (let index = 0; index < parts.length; index++) {
     context.budget?.spend();
-    position = matchPart(part, parts[index + 1], tokens, position, bindings, context);
+    position = matchPart(parts, index, tokens, position, bindings, context);
     if (position < 0) return -1;
   }
   return position;
 }
 
 function matchPart(
-  part: Part,
-  following: Part | undefined,
+  parts: Part[],
+  index: number,
   tokens: Token[],
   position: number,
   bindings: Map<string, Binding>,
   context: ExpansionContext
 ): number {
+  const part = parts[index];
+  const following = parts[index + 1];
   const token = tokens[position];
   if (token?.kind === 'leaf') context.budget?.spend(token.text.length);
   switch (part.kind) {
@@ -323,7 +325,8 @@ function matchPart(
       return matchVariable(part, following, tokens, position, bindings, context);
     }
     case 'rep': {
-      return matchRepetition(part, following, tokens, position, bindings, context);
+      const suffix = index + 2 === parts.length ? trailingSeparator(following, part.separator) : undefined;
+      return matchRepetition(part, suffix ?? following, tokens, position, bindings, context);
     }
   }
 }
@@ -352,10 +355,16 @@ function matchVariable(
   return end;
 }
 
+function trailingSeparator(following: Part, separator: string | undefined): string | undefined {
+  if (following.kind !== 'rep' || following.op !== '?' || following.parts.length !== 1) return;
+  const [head] = following.parts;
+  if (head.kind === 'token' && head.token.text === separator) return separator;
+}
+
 // code-gauge-allow functionCognitiveComplexity -- Follows the macro_rules repetition matcher of rustc.
 function matchRepetition(
   part: Part & { kind: 'rep' },
-  following: Part | undefined,
+  following: Part | string | undefined,
   tokens: Token[],
   start: number,
   bindings: Map<string, Binding>,

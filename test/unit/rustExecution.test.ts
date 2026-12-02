@@ -9742,6 +9742,29 @@ test('a locally ambiguous macro repetition reports the competing binding before 
   expect(executeProgram('rust', separate)).toMatchObject({ kind: 'executed', stdout: '1\n' });
 });
 
+test('macro boundaries that need a syntax-fragment choice report the supported limit', () => {
+  for (const [matcher, input] of [
+    ['$($t:tt)* $e:expr', '1 + 2'],
+    ['$($i:ident)* $p:path', 'Name'],
+    ['$($i:ident)? $p:pat', 'x'],
+  ]) {
+    const program = rustMain(
+      `let _ = choose!(${input});`,
+      `macro_rules! choose { (${matcher}) => {1}; ($($t:tt)*) => {2}; }`
+    );
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+    });
+  }
+  const ordinary = rustMain(
+    'println!("{} {}", list!(2, 3,), suffix!(a b; 4 + 1));',
+    `macro_rules! list { ($($e:expr),* $(,)?) => { 0 $(+ $e)* }; }
+     macro_rules! suffix { ($($i:ident)* ; $e:expr) => { $e }; }`
+  );
+  expect(executeProgram('rust', ordinary)).toMatchObject({ kind: 'executed', stdout: '5 5\n' });
+});
+
 test('literal fragment ambiguity is detected for direct and forwarded macro arguments', () => {
   for (const [matcher, invocation] of [
     ['$($a:literal)* $b:literal', 'choose!(7)'],

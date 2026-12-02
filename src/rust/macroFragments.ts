@@ -26,30 +26,57 @@ const SINGLE_TOKEN_FRAGMENTS: Record<string, (token: Token) => boolean> = {
 
 export function checkLocalAmbiguity(
   repeated: Part | string | undefined,
-  following: Part | undefined,
+  following: Part | string | undefined,
   token: Token | undefined,
   budget?: ExecutionBudget
 ): void {
   if (!token || !following || !repeated) return;
-  if (following.kind !== 'var' && (typeof repeated === 'string' || repeated.kind !== 'var')) return;
   budget?.spend(1 + (leafText(token)?.length ?? 0));
-  if (matchesSingleToken(repeated, token) && matchesSingleToken(following, token)) {
+  const left = matchHead(repeated, token, budget);
+  if (left === false) return;
+  // A separator before another element may also be the list's optional trailing separator.
+  if (typeof repeated === 'string' && repeated === following) return;
+  const right = matchHead(following, token, budget);
+  if (right === false) return;
+  const parsed =
+    (typeof following !== 'string' && following.kind === 'var') ||
+    (typeof repeated !== 'string' && repeated.kind === 'var');
+  if (left && right && parsed) {
     throw new MacroError('マクロの繰り返しとその直後のパターンのどちらにも一致するため、書き方が曖昧です。');
   }
+  throw new MacroError('繰り返しとその直後のパターンの判別に構文の解析が必要なマクロは、この採点環境では使えません。');
 }
 
-function matchesSingleToken(part: Part | string, token: Token): boolean {
+/** True or false when the token alone settles the head, or undefined when parsing or a nullable choice is needed. */
+function matchHead(part: Part | string, token: Token, budget?: ExecutionBudget): boolean | undefined {
   if (typeof part === 'string') return !token.at?.fragment && leafText(token) === part;
   if (part.kind === 'token') return !token.at?.fragment && leafText(token) === part.token.text;
   if (part.kind === 'group') return !token.at?.fragment && token.kind === 'group' && token.open === part.open;
-  return part.kind === 'var' && startsSimpleFragment(part.fragment, token);
+  if (part.kind === 'rep') return undefined;
+  return startsSimpleFragment(part.fragment ?? 'tt', token, budget);
 }
 
-function startsSimpleFragment(fragment: string | undefined, token: Token): boolean {
-  if (token.at?.fragment) return takesForwardedWhole(fragment, token.at.fragment.kind);
+function startsSimpleFragment(fragment: string, token: Token, budget?: ExecutionBudget): boolean | undefined {
+  const original = token.at?.fragment?.kind;
+  if (original) return forwardedHead(fragment, original, token, budget);
   if (fragment === 'literal') return literalStart(token);
-  const matches = SINGLE_TOKEN_FRAGMENTS[fragment ?? ''];
-  return matches?.(token) === true;
+  const matches = SINGLE_TOKEN_FRAGMENTS[fragment];
+  if (matches) return matches(token);
+  const text = leafText(token);
+  if (text === ',' || text === '=>' || (text === ';' && fragment !== 'stmt')) return false;
+  if (!startsFragment(fragment, text)) return false;
+  return undefined;
+}
+
+function forwardedHead(
+  fragment: string,
+  original: string,
+  token: Token,
+  budget?: ExecutionBudget
+): boolean | undefined {
+  if (takesForwardedWhole(fragment, original)) return true;
+  if (fragment === 'ident' || fragment === 'lifetime') return false;
+  return acceptsForwarded(fragment, original) || mayReinterpret(fragment, original, token, budget) ? undefined : false;
 }
 
 /** Where a fragment that starts at `start` ends, or -1 if none does. */
