@@ -20,22 +20,21 @@ export function parseGo(source: string): File {
       if (newlineErrors.length > 0) throw new CompileError(newlineErrors);
       return new Converter().convertFile(root);
     },
-    { locateErrors: stringEscapeErrors }
+    { locateErrors: (root, errors) => stringEscapeErrors(root, source, errors) }
   );
 }
 
-function stringEscapeErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+function stringEscapeErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   if (errors.length === 0) return errors;
   let node: Node | undefined = root;
   while (node && !node.isError) node = node.children.find((child) => child.hasError);
   if (!node || node.startPosition.row !== errors[0].row) return errors;
-  const text = node.text;
   const quoted = /"(?:[^"\\\r\n]|\\[^\r\n])*"/y;
   for (const quote of node.descendantsOfType('"')) {
-    const offset = quote.startIndex - node.startIndex;
+    const offset = quote.startIndex;
     if (offset < quoted.lastIndex) continue;
     quoted.lastIndex = offset;
-    const literal = quoted.exec(text)?.[0];
+    const literal = quoted.exec(source)?.[0];
     if (literal?.includes('\\'))
       decodeStringLiteral(literal, (message) => new CompileError([{ row: quote.startPosition.row, message }]));
   }
