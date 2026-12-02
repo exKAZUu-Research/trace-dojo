@@ -640,7 +640,6 @@ function invalidOptions(options: OpenOptionsValue): string | undefined {
 }
 
 const fileEncoder = new TextEncoder();
-const fileDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 export function writeToStream(
   program: Program,
@@ -652,10 +651,10 @@ export function writeToStream(
   if (!writer) return badDescriptor(program);
   try {
     const bytes = typeof data === 'string' ? fileEncoder.encode(data) : data;
-    writer.writeBytes(bytes, fileDecoder);
+    writer.writeUtf8Chunk(bytes, () => rejectNonUtf8Write(span));
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
-    throw new UnsupportedAtRun('UTF-8 でないバイト列をファイルに書くことは、この採点環境では使えません。', span);
+    rejectNonUtf8Write(span);
   }
   return undefined;
 }
@@ -666,8 +665,12 @@ function writtenText(bytes: readonly Value[], span: Span): string {
   try {
     return decodeUtf8(array, true);
   } catch {
-    throw new UnsupportedAtRun('UTF-8 でないバイト列をファイルに書くことは、この採点環境では使えません。', span);
+    return rejectNonUtf8Write(span);
   }
+}
+
+function rejectNonUtf8Write(span: Span): never {
+  throw new UnsupportedAtRun('UTF-8 でないバイト列をファイルに書くことは、この採点環境では使えません。', span);
 }
 
 const WRITER_OWNERS = new Set(['Box', 'MutexGuard', 'RwLockWriteGuard', 'RefMut']);

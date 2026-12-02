@@ -13587,6 +13587,38 @@ fn main() {
   });
 });
 
+test('byte-oriented Rust writers can copy a UTF-8 character in separate writes', () => {
+  for (const writer of ['file', 'io::BufWriter::new(file)']) {
+    const program = rustMain(
+      `let file = fs::File::create("out.txt").unwrap();
+       let mut out = ${writer};
+       let mut b = [0u8; 1];
+       while io::stdin().read(&mut b).unwrap() != 0 {
+           out.write_all(&b).unwrap();
+           out.flush().unwrap();
+       }
+       println!("{}", fs::read_to_string("out.txt").unwrap());`,
+      'use std::{fs, io::{self, Read, Write}};'
+    );
+    expect(executeProgram('rust', program, { stdin: 'é猫' })).toMatchObject({
+      kind: 'executed',
+      stdout: 'é猫\n',
+      finalFiles: { 'out.txt': 'é猫' },
+    });
+  }
+});
+
+test('an unfinished Rust file write receives a diagnostic when collecting the result', () => {
+  const program = rustMain(
+    'let mut file = std::fs::File::create("out.txt").unwrap(); file.write_all(&[0xc3]).unwrap();',
+    'use std::io::Write;'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('utf8') })],
+  });
+});
+
 test('Rust filesystem operations reject embedded NULs in input paths', () => {
   const program = rustMain(
     String.raw`let raw = "a\0b";

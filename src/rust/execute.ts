@@ -71,6 +71,12 @@ export function runProgram(
     interp.restoreOperations();
   }
   runtime.finishOutput();
+  try {
+    runtime.io.files.requireCompleteByteWrites();
+  } catch (error) {
+    if (error instanceof UnsupportedAtRun) compileError(error.span, error.message);
+    throw error;
+  }
   return {
     finalBoard: runtime.world.boardText(),
     finalTurtles: runtime.world.turtleTraces(),
