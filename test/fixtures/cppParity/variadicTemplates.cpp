@@ -14,6 +14,7 @@ template <int... N> int total() { return (N + ... + 100); }
 template <class T, int... N> T halfSum() { return (T(N) + ... + T(0)) / 2; }
 template <class... Ts> std::vector<int> toVector(Ts... xs) { return {static_cast<int>(xs)...}; }
 template <class... Ts> void each(Ts... xs) { ((std::cout << "[" << xs << "]"), ...); std::cout << "\n"; }
+template <class... Ts> std::vector<int> offsets(Ts... xs) { return {static_cast<int>(sizeof...(Ts) * 10 + xs)...}; }
 template <class... Ts> struct Holder { static const int size = sizeof...(Ts); };
 template <int... N>
 int pick() {
@@ -44,6 +45,8 @@ int main() {
   for (int x : v) std::cout << x << " ";
   std::cout << "\n";
   each(1, "x", 2.5);
+  for (int x : offsets(1, 2, 3)) std::cout << x << " ";
+  std::cout << "\n";
   std::cout << Holder<int, char, double>::size << "\n";
   std::cout << pick<1, 2>() << pick<1>() << none() << none(1) << "\n";
 }

@@ -16,13 +16,17 @@ export function packsIn(
   node: Syntax,
   found = new Map<string, Entity[]>()
 ): Map<string, Entity[]> {
-  if (node.type === 'parameter_pack_expansion' || node.type === PACK_ELEMENT) return found;
+  if (node.type === 'parameter_pack_expansion' || node.type === PACK_ELEMENT || isSizeofPack(node)) return found;
   if (node.type === 'identifier' || node.type === 'type_identifier' || node.type === 'namespace_identifier') {
     const entity = compiler.findName(node.text);
     if (entity?.kind === 'pack') found.set(node.text, entity.items);
   }
   for (const child of node.children) packsIn(compiler, child, found);
   return found;
+}
+
+function isSizeofPack(node: Syntax): boolean {
+  return node.type === 'sizeof_expression' && node.all.some((child) => child.type === '...');
 }
 
 /**
