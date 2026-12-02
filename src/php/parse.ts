@@ -260,7 +260,7 @@ function recoveredEnumError(root: Node, error: Node, rewrites: Rewrite[]): Sourc
     if (!PROPERTY_START.test(root.text.slice(member.startIndex - root.startIndex))) return undefined;
     return { row, message: `Enum ${qualifiedName(root, parts[keyword + 1])} cannot include properties` };
   }
-  const word = member.type === 'name' ? member.text.toLowerCase() : '';
+  const word = member.type === 'name' || member.type === 'case' ? member.text.toLowerCase() : '';
   if (word === 'case') return { row, message: 'Case can only be used in enums' };
   if (word === 'enum') return { row, message: 'syntax error, unexpected token "enum", expecting "function"' };
 }
@@ -291,11 +291,21 @@ function enumHeaderError(
   return { row, message: 'syntax error' };
 }
 
-/** The name a declaration in the program's top level gets, with the namespace declared before it. */
+/**
+ * The name a declaration gets with the namespace it is in: the last `namespace X;` before it or the bracketed
+ * `namespace X { ... }` around it, including one whose braces the parser recovered into an error node.
+ */
 function qualifiedName(root: Node, name: Node): string {
-  const namespace = root.namedChildren
-    .findLast((node) => node.type === 'namespace_definition' && node.startIndex < name.startIndex)
-    ?.childForFieldName('name')?.text;
+  let namespace: string | undefined;
+  for (const node of root.descendantsOfType(['namespace_definition', 'namespace'])) {
+    if (!node || node.startIndex >= name.startIndex) break;
+    if (node.type === 'namespace_definition') {
+      const body = node.childForFieldName('body');
+      if (!body || body.endIndex > name.startIndex) namespace = node.childForFieldName('name')?.text;
+    } else if (node.parent?.type === 'ERROR' && node.nextSibling?.type === 'namespace_name') {
+      namespace = node.nextSibling.text;
+    }
+  }
   return namespace ? `${namespace}\\${name.text}` : name.text;
 }
 
