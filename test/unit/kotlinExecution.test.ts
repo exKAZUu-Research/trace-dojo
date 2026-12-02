@@ -1391,6 +1391,16 @@ expect class Outer {
   expect(run('import sample.Outer.*', 'Hidden().value()')).toMatchObject({ kind: 'compileError' });
 });
 
+test('inherits enum metadata and ordering through an expected Kotlin enum', () => {
+  const common = `expect enum class Box { A }
+fun fromCommon() = Box.A.name + Box.A.ordinal + Box.A.compareTo(Box.A)`;
+  const jvm = 'actual enum class Box { A, B }\nfun main() { println(fromCommon()) }';
+  expect(executeProgram('kotlin', jvm, { kotlinSources: { common: [common] } })).toMatchObject({
+    kind: 'executed',
+    stdout: 'A00\n',
+  });
+});
+
 test('initializes additional Kotlin source files on first top-level access', () => {
   const used = `package used
 const val MAGIC = 7

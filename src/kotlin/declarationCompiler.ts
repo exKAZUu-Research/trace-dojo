@@ -81,6 +81,7 @@ import {
 import { anyType, functionInterfaceOf, isSameType, isSubtype, substitutionOf } from './typeRelations';
 import {
   type ClassType,
+  classType,
   type CommonClassContract,
   type FunctionType,
   isNullable,
@@ -385,7 +386,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         const parent = enclosing(scope);
         const contract = parent ? parent.nested.get(declaration.name) : this.commonContractOf(classifier);
         if (!contract) return;
-        contract.supertypes = [];
+        contract.supertypes =
+          declaration.classKind === 'enum' ? [classType(this.core.enum, [{ ...type, commonContract: contract }])] : [];
         const aliasParameters = new Map<TypeParameterSymbol, KType>();
         if (classifier instanceof TypeAliasSymbol) {
           for (const [index, argument] of type.args.entries()) {
@@ -883,14 +885,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         enumEntry.modifiers.annotations,
         annotationSite(['FIELD', 'PROPERTY'], ['field'], 'field')
       );
-    if (symbol.kind === 'enum') {
-      symbol.superclass = {
-        kind: 'class',
-        cls: this.core.enum,
-        args: [{ variance: 'inv', type: symbol.type }],
-        nullable: false,
-      };
-    }
+    if (symbol.kind === 'enum') symbol.superclass = classType(this.core.enum, [symbol.type]);
     if (!symbol.superclass && !symbol.isInterface && symbol !== this.core?.any)
       symbol.superclass = this.core ? anyType() : undefined;
   }
