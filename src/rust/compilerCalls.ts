@@ -11,8 +11,8 @@ import { borrowedView } from './natives/iterators';
 import { copyRepresentation, needsCopy } from './ops';
 import { type Frame, MOVED } from './runtime';
 import { runtimeType } from './runtimeTypes';
-import { type FnDef, shallow, type Type } from './types';
-import { CellPlace, FnValue, isPlace, IterValue, type Place, unboxed, type Value } from './values';
+import { type FnDef, ref, shallow, type Type } from './types';
+import { CellPlace, DynValue, FnValue, isPlace, IterValue, type Place, unboxed, type Value } from './values';
 
 type ExprOf<K extends Expr['kind']> = Extract<Expr, { kind: K }>;
 
@@ -82,14 +82,21 @@ function borrowedIterator(c: Compiler, place: (frame: Frame) => Place, iterFrom:
   return (frame) => {
     const target = place(frame);
     const type = iterFrom(frame);
-    return new CellPlace(c.support.toIter(isUserIterator(type) ? target : target.get(), type));
+    if (isUserIterator(type)) return new CellPlace(c.support.toIter(target, type));
+    // A trait object lends the iterator it holds, whose state goes back into it.
+    if (target.get() instanceof DynValue) return new CellPlace(c.support.toIter(target, ref(type, true)));
+    return new CellPlace(c.support.toIter(target.get(), type));
   };
 }
 
 function compileReceiver(c: Compiler, expr: ExprOf<'methodCall'>, method: MethodRes): Eval {
   const adjust: ReceiverAdjust = method.receiver;
   const iterFrom = adjust.asIter ? runtimeType(stripRefs(expr.receiver.ty!)) : undefined;
-  if (adjust.autoref === 'mut') return mutReceiver(c, expr.receiver, adjust.derefs, iterFrom);
+  if (adjust.autoref === 'mut') {
+    // The iterator a `&mut` receiver lends is the one its derefs reach (the `Count` a `Box<Count>` owns).
+    const lent = adjust.asIter ? runtimeType(stripRefs(derefedType(c, expr.receiver, adjust.derefs))) : undefined;
+    return mutReceiver(c, expr.receiver, adjust.derefs, lent);
+  }
   const byValue = adjust.autoref === 'none' && method.fn.selfMode === 'value' && adjust.derefs.length === 0;
   // rustc reborrows a `&mut` receiver rather than moving it out of its variable.
   const reborrowed = byValue && isMutReference(expr.receiver.ty);
