@@ -41,6 +41,9 @@ export type Value =
   | typeof UNINIT
   | undefined;
 
+/** The value of an element of a union member that took over from another member and has not been written since. */
+const REINTERPRETED_BYTES = new PartialScalar(0n, 0);
+
 export function isIndeterminate(value: Value): boolean {
   return value === UNINIT || value instanceof PartialScalar;
 }
@@ -410,7 +413,7 @@ export class CObject extends Store {
   /**
    * Makes a member of a union the one in use as an access to it does: reading another member than the one written last
    * would reinterpret its bytes, which depend on the CPU, so only a member that is an object or an array, whose own
-   * members the access goes on to write, takes over.
+   * members the access goes on to write, takes over, and its elements read before they are written are rejected.
    */
   private readUnionMember(index: number): void {
     const active = this.activeMember;
@@ -418,15 +421,10 @@ export class CObject extends Store {
       this.activeMember = index;
       return;
     }
-    const type = this.completeClass.fields[index]?.type;
-    if (type?.kind === 'class' || type?.kind === 'array') {
-      this.activeMember = index;
-      return;
-    }
-    throw new CppRuntimeError(
-      'custom',
-      '共用体で、最後に書き込んだのとは別のメンバーを読むこと（値のメモリ上の表し方は、CPU や OS によって違います）は、この採点環境では使えません。'
-    );
+    const value = this.values[index];
+    if (!(value instanceof CObject || value instanceof ArrayStore)) throw unionReinterpretation();
+    this.activeMember = index;
+    markReinterpreted(value);
   }
 
   destroyReferenceTemporaries(frame: Frame): void {
@@ -704,8 +702,25 @@ export class Ptr {
 }
 
 function initializedValue(value: Value): Value {
+  if (value === REINTERPRETED_BYTES) throw unionReinterpretation();
   if (isIndeterminate(value)) throw new CppRuntimeError('uninitialized');
   return value;
+}
+
+function markReinterpreted(store: CObject | ArrayStore): void {
+  if (store instanceof CObject) store.activeMember = undefined;
+  const { values } = store;
+  for (const [index, value] of values.entries()) {
+    if (value instanceof CObject || value instanceof ArrayStore) markReinterpreted(value);
+    else if (!(value instanceof Store)) values[index] = REINTERPRETED_BYTES;
+  }
+}
+
+function unionReinterpretation(): CppRuntimeError {
+  return new CppRuntimeError(
+    'custom',
+    '共用体で、最後に書き込んだのとは別のメンバーを読むこと（値のメモリ上の表し方は、CPU や OS によって違います）は、この採点環境では使えません。'
+  );
 }
 
 function inlineArrayOf(value: Value): ArrayStore | undefined {

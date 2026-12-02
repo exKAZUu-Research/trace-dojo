@@ -291,6 +291,25 @@ int main() {
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', uncaughtException: message });
 });
 
+test.each(['u.i = 65; std::cout << u.c[0];', 'u.s.a = 1; u.i = 5; std::cout << u.s.a;'])(
+  'rejects reading an element of a union member that took over from another member in %s',
+  (body) => {
+    const program = `#include <iostream>
+struct S { int a; int b; };
+union U { int i; char c[4]; S s; };
+int main() {
+  U u;
+  ${body}
+}`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'executed',
+      stdout: '',
+      uncaughtException:
+        '共用体で、最後に書き込んだのとは別のメンバーを読むこと（値のメモリ上の表し方は、CPU や OS によって違います）は、この採点環境では使えません。',
+    });
+  }
+);
+
 test.each(['P p{7}; void* q = &p + 1;', 'P* p = new P{7}; void* q = p + 1;'])(
   'rejects reading a first member through a one-past object pointer after %s',
   (setup) => {
