@@ -199,22 +199,25 @@ export function isPlaceExpr(c: Checker, expr: Expr): boolean {
   return expr.kind === 'unary' && expr.op === '*';
 }
 
-export function readsThroughUserImpl(c: Pick<Checker, 'program' | 'annotations'>, expr: Expr): boolean {
+export function overloadedPlaceProjection(
+  c: Pick<Checker, 'program' | 'annotations'>,
+  expr: Expr
+): 'index' | 'deref' | undefined {
+  let projection: 'deref' | undefined;
   for (let part = expr; part.kind === 'index' || part.kind === 'field' || part.kind === 'unary'; part = part.operand) {
-    if (part.kind === 'unary' && (part.op !== '*' || rawPointerType(normalize(shallow(part.operand.ty!)))))
-      return false;
-    if (stepsThroughUserImpl(c, part)) return true;
+    if (part.kind === 'unary' && (part.op !== '*' || rawPointerType(normalize(shallow(part.operand.ty!))))) break;
+    if (part.kind === 'index' && c.annotations.indexes.get(part)?.container === 'user') return 'index';
+    if (stepsThroughUserDeref(c, part)) projection = 'deref';
   }
-  return false;
+  return projection;
 }
 
-function stepsThroughUserImpl(
+function stepsThroughUserDeref(
   c: Pick<Checker, 'program' | 'annotations'>,
   part: Extract<Expr, { kind: 'index' | 'field' | 'unary' }>
 ): boolean {
   if (part.kind === 'index') {
-    const index = c.annotations.indexes.get(part);
-    return index?.container === 'user' || index?.derefs.includes('user') === true;
+    return c.annotations.indexes.get(part)?.derefs.includes('user') === true;
   }
   if (part.kind === 'field') return c.annotations.fields.get(part)?.derefs.includes('user') === true;
   return derefOnce(c.program, normalize(shallow(part.operand.ty!)))?.kind === 'user';

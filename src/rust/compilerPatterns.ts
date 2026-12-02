@@ -1,7 +1,7 @@
 import type { LocalVar, PathRes } from './annotations';
 import type { Expr, Pattern } from './ast';
 import { patternBindingParts } from './astWalk';
-import { readsThroughUserImpl } from './checkerPlaces';
+import { overloadedPlaceProjection } from './checkerPlaces';
 import type { Compiler } from './compiler';
 import { copyForType, derefAll, isPlaceExpr, isRefType, stripRefs } from './compilerCommon';
 import { holdTemporary } from './compilerTemporaries';
@@ -53,7 +53,7 @@ export function compilePatternInput(
 ): (frame: Frame) => { value: Value; place: Place } {
   if (ignoresCaptureInput(c.annotations, expr, patterns))
     return () => ({ value: UNIT_VALUE, place: new CellPlace(UNIT_VALUE) });
-  const overloaded = readsThroughUserImpl(c, expr) && !patterns.some((pattern) => bindsByRefMut(c, pattern));
+  const overloaded = overloadedPlaceProjection(c, expr) && !patterns.some((pattern) => bindsByRefMut(c, pattern));
   if (overloaded || (expr.kind === 'index' && c.annotations.indexes.get(expr)?.container === 'map')) {
     const read = c.read(expr);
     return (frame) => {

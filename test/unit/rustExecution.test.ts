@@ -11264,9 +11264,7 @@ fn main() {
   });
 });
 
-// A pattern reads `*x` and `v[i]` through `Deref` and `Index`, and writes through `DerefMut` and `IndexMut` only for
-// `ref mut`; the wrong one panics on a `Ref` or loses the write.
-test('a scrutinee behind Deref or Index is read shared unless a pattern binds it by ref mut', () => {
+test('patterns borrow through DerefMut and an explicit mutable borrow through IndexMut', () => {
   const program = `use std::cell::RefCell;
 use std::ops::{Index, IndexMut};
 struct G(Vec<Option<i32>>);
@@ -11277,7 +11275,8 @@ fn main() {
     if let Some(v) = *c.borrow() { println!("v {v}"); }
     match *c.borrow_mut() { ref mut x => *x = Some(9) }
     let mut g = G(vec![Some(1)]);
-    if let Some(ref mut x) = g[0] { *x += 4; }
+    let slot = &mut g[0];
+    if let Some(x) = slot { *x += 4; }
     println!("{:?} {:?}", c.borrow(), g.0);
 }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'v 1\nSome(9) [Some(5)]\n' });
@@ -11305,23 +11304,12 @@ test('an indexed mutable reference uses IndexMut to write through it', () => {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'mutable\nmutable\n42\n' });
 });
 
-test('matches with a ref mut pattern selects IndexMut', () => {
-  const program = rustMain(
-    'let mut grid = Grid(Some(3)); println!("{}", matches!(grid[0], Some(ref mut _item)));',
-    `use std::ops::{Index, IndexMut};
-     struct Grid(Option<i32>);
-     impl Index<usize> for Grid {
-         type Output = Option<i32>;
-         fn index(&self, _: usize) -> &Option<i32> { println!("shared"); &self.0 }
-     }
-     impl IndexMut<usize> for Grid {
-         fn index_mut(&mut self, _: usize) -> &mut Option<i32> { println!("mutable"); &mut self.0 }
-     }`
-  );
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'mutable\ntrue\n' });
+test('matches permits mutable patterns through builtin indexing', () => {
+  const program = rustMain('let mut grid = [Some(3)]; println!("{}", matches!(grid[0], Some(ref mut _item)));');
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\n' });
 });
 
-test('matches selects mutable indexing for an explicit reborrow through a reference pattern', () => {
+test('patterns can read through learner-defined indexes and diagnose mutable borrows through them', () => {
   for (const [source, output, value] of [
     ['holder[0]', "&'a mut Option<i32>", '&mut item'],
     ['holder[0].0', "(&'a mut Option<i32>,)", '(&mut item,)'],
@@ -11338,20 +11326,24 @@ test('matches selects mutable indexing for an explicit reborrow through a refere
     const setup = `let mut item = Some(3); let mut holder = Holder(${value});`;
     const program = rustMain(
       `${setup}
-       println!("{}", matches!(${source}, &mut Some(ref mut _item)));
        println!("{}", matches!(${source}, &mut Some(ref _item)));
        println!("{}", matches!(${source}, &mut Some(_copied)));`,
       items
     );
     expect(executeProgram('rust', program)).toMatchObject({
       kind: 'executed',
-      stdout: 'mutable\ntrue\nshared\ntrue\nshared\ntrue\n',
+      stdout: 'shared\ntrue\nshared\ntrue\n',
     });
-    const inferred = rustMain(`${setup} let _ = matches!(${source}, Some(_item));`, items);
-    expect(executeProgram('rust', inferred)).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0596') })],
-    });
+    for (const body of [
+      `let _ = matches!(${source}, &mut Some(ref mut _item));`,
+      `if let Some(_item) = ${source} {}`,
+      `match *${source} { Some(ref mut _item) => {}, _ => {} }`,
+    ]) {
+      expect(executeProgram('rust', rustMain(`${setup} ${body}`, items))).toMatchObject({
+        kind: 'compileError',
+        diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+      });
+    }
   }
 });
 

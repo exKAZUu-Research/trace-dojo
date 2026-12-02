@@ -4,7 +4,7 @@ import { patternBindingParts, patternBindings } from './astWalk';
 import type { Checker } from './checker';
 import { checkConstPattern, pathPattern, patternBindingRes } from './checkerConstPatterns';
 import { resolveStructPath, resolveValuePath } from './checkerPaths';
-import { checkFieldVisible, isPlaceExpr, readsThroughUserImpl, requireMutablePlace } from './checkerPlaces';
+import { checkFieldVisible, isPlaceExpr, overloadedPlaceProjection, requireMutablePlace } from './checkerPlaces';
 import { normalize } from './infer';
 import { compileError } from './items';
 import { checkRangeOrder } from './rangePatterns';
@@ -26,11 +26,21 @@ export function checkLetInitializer(c: Checker, pattern: Pattern, init: Expr): v
 /** Requires the value a pattern matches to be mutable where a `ref mut` binding borrows it mutably. */
 export function requireRefMutSource(c: Checker, pattern: Pattern, source: Expr): void {
   if (!isPlaceExpr(c, source)) return;
+  const projection = overloadedPlaceProjection(c, source);
+  if (projection === 'index') {
+    const mutable = patternBindingParts(pattern, c.annotations).find(
+      ({ local, refMut }) => refMut || local.patternRef === 'refMut' || local.mode === 'refMut'
+    );
+    if (mutable) {
+      compileError(mutable.local.span, '自作の Index を通して可変に借りるパターンは、この採点環境では使えません。');
+    }
+    return;
+  }
   if (bindsRefMutDirectly(pattern)) {
     requireMutablePlace(c, source, 'ref mut で借りる');
     return;
   }
-  if (!readsThroughUserImpl(c, source)) return;
+  if (!projection) return;
   const bindings = patternBindingParts(pattern, c.annotations);
   if (bindings.some(({ refMut }) => refMut)) {
     requireMutablePlace(c, source, 'ref mut で借りる');

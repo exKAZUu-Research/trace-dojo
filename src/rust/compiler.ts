@@ -3,7 +3,7 @@ import type { Annotations, Coercion, FnContext, LocalVar, PathRes } from './anno
 import type { Block, Expr, Pattern, Span, Stmt } from './ast';
 import { patternBindingParts, patternBindings } from './astWalk';
 import type { Checker } from './checker';
-import { readsThroughUserImpl } from './checkerPlaces';
+import { overloadedPlaceProjection } from './checkerPlaces';
 import { compileCall, compileMethodCall } from './compilerCalls';
 import {
   construct,
@@ -470,7 +470,7 @@ export class Compiler {
    * say) applies to the value read from that one evaluation of the place, so an index's expression runs once.
    */
   private directBorrow(expr: Expr, operand: Expr, slot: number): Eval {
-    const place = readsThroughUserImpl(this, operand) ? readPlace(this.read(operand)) : this.place(operand);
+    const place = overloadedPlaceProjection(this, operand) ? readPlace(this.read(operand)) : this.place(operand);
     let root = operand;
     while (root.kind === 'field' || root.kind === 'index' || root.kind === 'unary') root = root.operand;
     const res = this.annotations.paths.get(root);
@@ -807,7 +807,7 @@ export class Compiler {
     const res = expr.target.kind === 'path' ? this.annotations.paths.get(expr.target) : undefined;
     // `_ = place` neither moves nor drops what the place holds, though evaluating the place still checks its indexes.
     if (res?.kind === 'discard' && isPlaceExpr(expr.value, this.annotations)) {
-      const place = readsThroughUserImpl(this, expr.value) ? this.read(expr.value) : this.place(expr.value);
+      const place = overloadedPlaceProjection(this, expr.value) ? this.read(expr.value) : this.place(expr.value);
       return (frame) => {
         place(frame);
         return UNIT_VALUE;
