@@ -1597,3 +1597,10 @@ test.each([
     diagnostics: [{ row: 0, message: expect.stringContaining(message) }],
   });
 });
+
+test('rejects an undefined macro written as a declaration specifier', () => {
+  expect(executeProgram('cpp', 'EXPORTX int f() { return 1; }\nint main() { return f(); }')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('EXPORTX は宣言されていません') }],
+  });
+});

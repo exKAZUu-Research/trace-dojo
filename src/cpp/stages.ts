@@ -71,6 +71,10 @@ export function rejectUnsupportedSyntax(root: Syntax): void {
         checkDirective(node);
         return;
       }
+      // The preprocessor expands every macro it knows, so the name here is undefined.
+      case 'macro_specifier': {
+        return compileError(node.row, `${fieldOf(node, 'name')?.text ?? node.text} は宣言されていません。`);
+      }
       case 'storage_class_specifier':
       case 'type_qualifier': {
         checkSpecifier(node);
