@@ -264,11 +264,12 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     ) {
       return;
     }
-    if (value.kind === 'call' && value.callee.kind !== 'member') {
-      const callee = value.callee.kind === 'name' ? this.findClass(scope, value.callee.name) : undefined;
-      if (callee?.isAnnotation) {
-        if (!isSubtype(callee.type, expected)) this.error(row, typeMismatchMessage(expected, callee.type));
-        this.checkAnnotationArguments(scope, callee, value.args, value.row);
+    if (value.kind === 'call' && expected.kind === 'class' && expected.cls.isAnnotation) {
+      const callee = this.compileQualifier(scope, value.callee);
+      if (callee?.kind === 'class' && callee.cls.isAnnotation) {
+        const annotationType = this.typeInSource({ ...callee.cls.type, commonContract: callee.contract });
+        if (!isSubtype(annotationType, expected)) this.error(row, typeMismatchMessage(expected, annotationType));
+        this.checkAnnotationArguments(scope, callee.cls, value.args, value.row);
         return;
       }
     }

@@ -1391,6 +1391,19 @@ expect class Outer {
   expect(run('import sample.Outer.*', 'Hidden().value()')).toMatchObject({ kind: 'compileError' });
 });
 
+test('validates qualified Kotlin annotation constructors inside annotation values', () => {
+  const source = `package sample
+class Holder { annotation class Nested(val value: String) }
+annotation class Local(val value: String)
+annotation class Mark(val nested: Holder.Nested, val local: Local)
+@Mark(Holder.Nested("x"), sample.Local("y"))
+fun main() { println("ok") }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+  expect(executeProgram('kotlin', source.replace('Holder.Nested("x")', 'Holder.Nested(1)'))).toMatchObject({
+    kind: 'compileError',
+  });
+});
+
 test('inherits the language-defined supertypes of expected Kotlin enums and annotations', () => {
   const common = `expect enum class Box { A }
 expect annotation class Marker()
