@@ -33,7 +33,28 @@ void show(const Tagged& t) {
   if (t.kind == Tagged::INT) std::cout << "int " << t.i << "\n";
   else std::cout << "double " << t.d << "\n";
 }
+struct Tail {
+  int kind;
+  union {
+    int i;
+    float f;
+  };
+  int tail;
+};
+struct TwoUnions {
+  union {
+    int a;
+    float b;
+  };
+  union {
+    int c;
+    float d;
+  };
+};
 int main() {
+  Tail tail{.tail = 3, .i = 2};
+  TwoUnions two{.c = 1, .a = 2};
+  std::cout << tail.tail << tail.i << " " << two.a << two.c << "\n";
   Value v;
   v.i = 42;
   std::cout << v.i << " " << sizeof(Value) << " " << alignof(Value) << "\n";

@@ -843,6 +843,29 @@ int main() {}`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
 });
 
+test.each(['union U { int i = 1; float f = 2; };', 'struct S { int kind; union { int i = 1; float f = 2; }; };'])(
+  'rejects default member initializers on two members of one union: %s',
+  (declaration) => {
+    expect(executeProgram('cpp', `${declaration}\nint main() {}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        { row: 0, message: expect.stringContaining('共用体の2つ以上のメンバに、既定の初期値は書けません') },
+      ],
+    });
+  }
+);
+
+test('befriends the specialization of a member template a friend declaration names', () => {
+  const program = `struct X; struct A { template <class T> void f(T, X&); };
+struct X { private: int x = 13; friend void A::f(int, X&); };
+template <class T> void A::f(T a, X& o) { o.x += (int)a; }
+int main() { X o; A a; a.f(1, o); a.f(1.5, o); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('x は X の private のメンバ') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

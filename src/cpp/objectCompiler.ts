@@ -44,6 +44,7 @@ import {
   isCopyConstructor,
   nonReference,
   pointerTo,
+  sameDeclaration,
   sameParameters,
   sameType,
   sizeOf,
@@ -639,6 +640,14 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     if (this.usingLibraryAccess) return false;
     const fn = this.context.captures ? this.context.captures.enclosingFunction : this.context.fn;
     if (fn !== undefined && cls.friendFunctions.has(fn)) return true;
+    if (
+      fn?.isTemplate &&
+      cls.friendSpecializations.some(
+        ({ owner, declaration }) =>
+          fn.owner === owner && fn.name === declaration.name && sameDeclaration(fn, declaration)
+      )
+    )
+      return true;
     if (fn?.templateScopes && !fn.owner && cls.friendTemplateNames.has(fn.name)) return true;
     const here = this.accessingClass;
     if (!here) return false;

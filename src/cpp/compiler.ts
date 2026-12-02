@@ -117,7 +117,8 @@ import {
   type ParamInfo,
   referenceTo,
   repeatedBase,
-  sameParameters,
+  sameDeclaration,
+  sameSignature,
   sameType,
   type SecondaryBase,
   SIZE_T,
@@ -745,6 +746,8 @@ export class Compiler extends CoroutineCompiler {
         }
       }
       hideUsingDeclaredOverloads(cls);
+      const [, second] = cls.isUnion ? cls.ownFields.filter((field) => field.initializer) : [];
+      if (second) this.error(second.row, '共用体の2つ以上のメンバに、既定の初期値は書けません。');
       this.completeVirtualBases(cls);
       const repeated = repeatedBase(cls);
       if (repeated) this.unsupported(node.row, `基底クラス ${repeated.name} を複数の経路で継承するクラス`);
@@ -841,9 +844,13 @@ export class Compiler extends CoroutineCompiler {
             return this.error(declarator.row, `${declared.nameNode.text} はクラスのメンバではありません。`);
           const probe = this.functionInfo(declared.name ?? '', declared.type, declared.function, inner, scope.cls);
           // A qualified friend names the one member declared with its signature ([class.friend]p1).
-          const method = scope.cls.methods
-            .get(declared.name ?? '')
-            ?.find((candidate) => sameSignature(candidate, probe) && sameType(candidate.ret, probe.ret));
+          const candidates = scope.cls.methods.get(declared.name ?? '') ?? [];
+          const method = candidates.find((fn) => !fn.instantiate && sameDeclaration(fn, probe));
+          // A specialization of a member template is befriended by its signature, as its instance may not exist yet.
+          if (!method && candidates.some((fn) => fn.instantiate)) {
+            cls.friendSpecializations.push({ owner: scope.cls, declaration: probe });
+            continue;
+          }
           if (!method)
             return this.error(
               declarator.row,
@@ -4944,6 +4951,7 @@ export class Compiler extends CoroutineCompiler {
     const fields = cls.ownFields;
     const grouped: Syntax[][] = fields.map(() => []);
     const direct = new Map<number, Syntax>();
+    const designatedVariants = new Map<FieldInfo, string>();
     let position = 0;
     for (const node of clauses.nodes.slice(clauses.next)) {
       const designators = node.type === 'initializer_pair' ? fieldsOf(node, 'designator') : [];
@@ -4965,7 +4973,9 @@ export class Compiler extends CoroutineCompiler {
           inner = designators;
         }
         if (index < 0) return this.error(node.row, `${cls.name} に ${name} というメンバはありません。`);
-        if ((cls.isUnion && position > 0) || (anonymous && isUnionMember(anonymous) && index < position))
+        const variant = anonymous && isUnionMember(anonymous) ? designatedVariants.get(anonymous) : undefined;
+        if (anonymous) designatedVariants.set(anonymous, variant ?? name);
+        if ((cls.isUnion && position > 0) || (variant !== undefined && variant !== name))
           return this.error(node.row, '共用体の2つ以上のメンバを、指示付きの初期値で初期化することはできません。');
       }
       if (index >= fields.length) return this.error(node.row, `${cls.name} を初期化する {...} の値が多すぎます。`);
@@ -5325,11 +5335,6 @@ function hideUsingDeclaredOverloads(cls: ClassInfo): void {
 
 function sameDeclaredSignature(a: FunctionInfo, b: FunctionInfo): boolean {
   return !a.instantiate && !b.instantiate && sameSignature(a, b);
-}
-
-/** Whether two declarations of a function take the same parameters with the same cv- and ref-qualifiers. */
-function sameSignature(a: FunctionInfo, b: FunctionInfo): boolean {
-  return a.refQualifier === b.refQualifier && sameParameters(a, b);
 }
 
 function registerStaticTemporary(frame: Frame, box: Box): void {
