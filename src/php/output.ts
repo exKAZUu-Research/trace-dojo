@@ -127,7 +127,7 @@ export function nativeDebugSnapshot(object: PhpObject): PhpArray {
     if (slot === UNINIT || slot === UNDEFINED_RESULT) continue;
     const decl = declForKey(object.cls, key);
     const name = decl?.visibility === 'protected' ? `\0*\0${decl.name}` : key;
-    if (nativeKeys.has(name)) continue;
+    if (nativeKeys.has(name) && decl && !decl.cls.isUser) continue;
     snapshot.setSlot(name, copyValueSlot(slot, indexed !== undefined));
   }
   for (const [key, value] of nativeEntries) snapshot.setSlot(key, copyValueSlot(value));
