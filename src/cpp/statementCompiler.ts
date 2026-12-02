@@ -1732,6 +1732,8 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     // A class that `std::tuple_size` gives a size splits into what `get<i>` gives (C++20 [dcl.struct.bind]).
     const size = this.tupleLikeSize(type);
     if (size !== undefined) {
+      if (!type.cls.isLibrarySource)
+        return this.unsupported(row, `std::tuple_size を特殊化したクラス ${typeName(type)} の構造化束縛`);
       if (size !== count) return mismatch(size);
       return Array.from({ length: count }, (_, index) => this.tupleLikeElement(getArgument, index, row));
     }

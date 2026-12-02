@@ -460,6 +460,19 @@ int main() { int C::*p = &A::a; C c{}; return c.*p; }`;
   });
 });
 
+test('rejects a structured binding of a class the program makes tuple-like', () => {
+  const program = `#include <tuple>
+struct S { int a = 1; int b = 2; };
+template <std::size_t I> int get(const S& s) { return I == 0 ? s.a : s.b; }
+template <> struct std::tuple_size<S> : std::integral_constant<std::size_t, 2> {};
+template <std::size_t I> struct std::tuple_element<I, S> { using type = int; };
+int main() { S s; auto& [x, y] = s; return x + y; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 5, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
