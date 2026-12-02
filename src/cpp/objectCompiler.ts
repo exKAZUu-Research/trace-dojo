@@ -8,6 +8,7 @@ import {
   type ConversionHost,
   type ConversionSequence,
   convertArithmetic,
+  functionTypeOf,
   implicitConversion,
   needsSubsumption,
   Rank,
@@ -704,6 +705,13 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   }
 
   private conversionMessage(expr: Expr, to: Type, what: string): string {
+    // A function's name has no type of its own until a conversion picks one of its functions.
+    const named = expr.functions;
+    if (named) {
+      const [only] = named.candidates;
+      const signature = named.candidates.length === 1 ? `（${typeName(functionTypeOf(only))}）` : ' ';
+      return `関数 ${named.name}${signature}を ${typeName(to)} 型に変換できません。`;
+    }
     const from = typeName(expr.type);
     if (to.kind === 'reference' && !isConstType(to.to) && expr.isLvalue && isConstType(expr.type)) {
       return `const の${what}（${from}）を、const でない参照（${typeName(to)}）に束縛できません。`;
@@ -1370,7 +1378,6 @@ export function isMovable(expr: Expr): boolean {
   return (!expr.isLvalue || expr.isXvalue === true) && !isConstType(expr.type);
 }
 
-/** Whether an argument is an iterator of a class that the program or the library's C++ source defines. */
 /** A new object of a class, whose members its constructor initializes. */
 export function newObject(frame: Frame, cls: ClassInfo, zeroInitialize = false, destination?: CObject): CObject {
   if (destination?.liveness !== Liveness.Alive) return allocateObject(frame.runtime, cls, zeroInitialize);
