@@ -596,9 +596,11 @@ export class Converter extends ExpressionConverter {
         };
       }
       case 'for_statement': {
+        this.collectLoopAnnotations(node);
         return this.convertFor(node);
       }
       case 'while_statement': {
+        this.collectLoopAnnotations(node);
         return {
           kind: 'while',
           row,
@@ -608,6 +610,7 @@ export class Converter extends ExpressionConverter {
         };
       }
       case 'do_while_statement': {
+        this.collectLoopAnnotations(node);
         const condition = required(node.childForFieldName('condition'));
         return {
           kind: 'doWhile',
@@ -626,6 +629,10 @@ export class Converter extends ExpressionConverter {
         };
       }
     }
+  }
+
+  private collectLoopAnnotations(node: Node): void {
+    for (const annotation of namedOfType(node, 'annotation')) this.looseAnnotation(annotation, 'EXPRESSION');
   }
 
   private convertFor(node: Node): Statement {

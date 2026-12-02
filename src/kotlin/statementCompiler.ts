@@ -379,8 +379,11 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   private compileDestructuring(scope: Scope, context: FunctionContext, statement: DestructuringDecl): Exec {
-    const { row } = statement;
-    const initializer = this.compileExpression(scope, context, statement.initializer);
+    const { row, modifiers } = statement;
+    this.validateAnnotations(scope, modifiers, annotationSite(['LOCAL_VARIABLE']));
+    const initializer = this.withOptIns(this.optInsOf(scope, modifiers.annotations), () =>
+      this.compileExpression(scope, context, statement.initializer)
+    );
     const holder = this.newVariable(scope, context, '\0destructured', initializer.type, false, row, false);
     scope.variables.delete('\0destructured');
     this.flow.assigned.add(holder);

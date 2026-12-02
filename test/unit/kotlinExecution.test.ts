@@ -6344,6 +6344,10 @@ fun main() {}`,
 fun calculate() = 42
 @Mark(intArrayOf(1, *intArrayOf(calculate())))
 fun main() {}`,
+  'fun main() { @Missing val (a, b) = Pair(1, 2); println(a + b) }',
+  'fun main() { @Missing for (i in 1..1) println(i) }',
+  'fun main() { @Missing while (false) println(1) }',
+  'fun main() { @Missing do { println(1) } while (false) }',
   '@JvmInline class Index(val value: Int)\nfun main() {}',
   '@JvmInline fun main() {}',
   '@JvmInline(1) value class Index(val value: Int)\nfun main() {}',

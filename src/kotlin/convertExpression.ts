@@ -45,7 +45,7 @@ export abstract class ExpressionConverter {
   /** The annotations on what is not a declaration, which the compiler checks in the file's scope. */
   protected readonly looseAnnotations: { annotation: Annotation; target: string }[] = [];
 
-  private looseAnnotation(node: Node, target: string): void {
+  protected looseAnnotation(node: Node, target: string): void {
     const annotation = this.convertAnnotation(node);
     this.looseAnnotations.push({ annotation, target });
   }
