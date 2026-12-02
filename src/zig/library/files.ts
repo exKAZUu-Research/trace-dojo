@@ -7,6 +7,7 @@ import {
   errorSetOf,
   errorUnionOf,
   fnType,
+  nativeErrorSetOf,
   optionalOf,
   pointerTo,
   sliceOf,
@@ -98,7 +99,7 @@ export function readerValue(buffer: Slice, descriptor: number, streaming: boolea
 
 const READ_ERROR = errorSetOf(['ReadFailed', 'EndOfStream']);
 const DELIMITER_ERROR = errorSetOf(['ReadFailed', 'EndOfStream', 'StreamTooLong']);
-export const LIMITED_ALLOC_ERROR = errorSetOf(['OutOfMemory', 'ReadFailed', 'StreamTooLong']);
+export const LIMITED_ALLOC_ERROR = nativeErrorSetOf(['ReadFailed', 'OutOfMemory', 'StreamTooLong']);
 export const SLICE = sliceOf(U8, false);
 
 /** A failure of a reader, which its method returns as the Zig error of that name. */

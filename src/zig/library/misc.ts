@@ -15,6 +15,7 @@ import {
   fitsInt,
   fnType,
   intType,
+  nativeErrorSetOf,
   optionalOf,
   pointerTo,
   sliceOf,
@@ -238,7 +239,7 @@ const UNICODE: Record<string, () => Member> = {
   utf8Encode: concreteFnMember(
     'std.unicode.utf8Encode',
     [U21, sliceOf(U8, false)],
-    errorUnionOf(errorSetOf(['Utf8CannotEncodeSurrogateHalf', 'CodepointTooLarge']), U3),
+    errorUnionOf(nativeErrorSetOf(['Utf8CannotEncodeSurrogateHalf', 'CodepointTooLarge']), U3),
     ([value, target]) => {
       const n = Number(value as bigint);
       const length = utf8SequenceLength(n);

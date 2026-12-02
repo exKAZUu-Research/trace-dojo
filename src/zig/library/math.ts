@@ -56,6 +56,7 @@ import {
   intType,
   maxInt,
   minInt,
+  nativeErrorSetOf,
   optionalOf,
   type StructType,
   TYPE,
@@ -346,7 +347,7 @@ function floatConstant(name: string, exponent: (format: (typeof FORMATS)[FloatBi
   });
 }
 
-const DIVISION_ERRORS = errorSetOf(['DivisionByZero', 'Overflow']);
+const DIVISION_ERRORS = nativeErrorSetOf(['Overflow', 'DivisionByZero']);
 const MOD_ERRORS = errorSetOf(['DivisionByZero', 'NegativeDenominator']);
 
 // code-gauge-allow functionCognitiveComplexity -- Shares argument validation and error-union handling across integer division variants.
@@ -756,7 +757,7 @@ const MEMBERS: Record<string, () => Member> = {
   divCeil: intDivision('std.math.divCeil', DIVISION_ERRORS, (a, b) => divCeil(a, b, undefined)),
   divExact: intDivision(
     'std.math.divExact',
-    errorSetOf(['DivisionByZero', 'Overflow', 'UnexpectedRemainder']),
+    nativeErrorSetOf(['Overflow', 'DivisionByZero', 'UnexpectedRemainder']),
     (a, b) => divExact(a, b, undefined)
   ),
   mod: intDivision('std.math.mod', MOD_ERRORS, (a, b) => mod(a, b)),

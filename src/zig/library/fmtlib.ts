@@ -11,6 +11,7 @@ import {
   intType,
   maxInt,
   minInt,
+  nativeErrorSetOf,
   sliceOf,
   type StructType,
   type Type,
@@ -29,7 +30,7 @@ import { compilePrint } from './print';
 import { discardedBytes, discardingWriter, type WriterState, WriterWriteError } from './writer';
 
 const CASE = nativeEnum('fmt.Case', ['lower', 'upper']);
-const PARSE_INT_ERRORS = errorSetOf(['Overflow', 'InvalidCharacter']);
+const PARSE_INT_ERRORS = nativeErrorSetOf(['Overflow', 'InvalidCharacter']);
 const INVALID_CHARACTER = ErrorValue.of('InvalidCharacter');
 const OVERFLOW = ErrorValue.of('Overflow');
 

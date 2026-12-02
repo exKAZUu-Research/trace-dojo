@@ -6,10 +6,10 @@ import {
   BOOL,
   CONST_U8_SLICE,
   type EnumType,
-  errorSetOf,
   type ErrorSetType,
   errorUnionOf,
   fnType,
+  nativeErrorSetOf,
   optionalOf,
   pointerTo,
   type StructField,
@@ -104,7 +104,13 @@ const DIR_ITERATOR = nativeStruct('Io.Dir.Iterator', {}, [], {
   storageSlots: 3,
   byteSize: 2088,
 });
-const ITERATOR_ERROR = errorSetOf(['AccessDenied', 'PermissionDenied', 'SystemResources', 'Unexpected', 'Canceled']);
+const ITERATOR_ERROR = nativeErrorSetOf([
+  'Canceled',
+  'SystemResources',
+  'AccessDenied',
+  'Unexpected',
+  'PermissionDenied',
+]);
 const ACCESS_OPTIONS: StructType = {
   ...optionsStruct('Io.Dir.AccessOptions', [
     { name: 'follow_symlinks', type: BOOL, hasDefault: true, defaultValue: true },
