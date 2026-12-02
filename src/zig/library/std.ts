@@ -96,7 +96,7 @@ export function importStd(langNamespace: () => StructType): StructType {
     ...unavailableMembers({
       Thread: 'スレッド（std.Thread）',
       atomic: 'アトミック操作（std.atomic）',
-      fs: 'ファイルの読み書き（std.fs）',
+      fs: 'std.fs（ファイルの読み書きには std.Io.Dir を使ってください）',
       http: 'ネットワーク（std.http）',
       os: 'OS の機能（std.os）',
       posix: 'OS の機能（std.posix）',
