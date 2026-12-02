@@ -1,4 +1,5 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
+// code-gauge-allow-file fileNcss -- The resumable expression evaluator keeps its shared hoisting rules together.
 import { placeOf } from './assignment';
 import type { Arg, ClassRef, Expr, ListItem } from './ast';
 import { compiledBuiltinName, simpleSprintfFormat, specializedBuiltinCall } from './builtinCompiler';
@@ -63,6 +64,14 @@ export function* evSteps(e: Expr, discardResult = false): Steps<Value> {
     }
     case 'yieldFrom': {
       return yield* yieldFromSteps(e);
+    }
+    case 'silence': {
+      const end = rt().beginSilence();
+      try {
+        return ev(yield* hoist(e.e, false), discardResult);
+      } finally {
+        end();
+      }
     }
     case 'bin': {
       return yield* binarySteps(e);

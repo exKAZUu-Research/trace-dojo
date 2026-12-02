@@ -1,4 +1,5 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
+// code-gauge-allow-file fileNcss -- The date classes share their native state and property projections.
 import { createObject } from './classes';
 import { dayFromIsoWeek } from './dateCalendar';
 import { formatMoment } from './dateFormat';

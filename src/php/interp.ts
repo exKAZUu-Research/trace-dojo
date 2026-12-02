@@ -355,7 +355,7 @@ export function evChain(e: Expr, discardResult = false): Chain {
       return cast(e.type, evOpcodeOperand(e.e));
     }
     case 'silence': {
-      return withSilence(runtime, () => ev(e.e));
+      return withSilence(runtime, () => ev(e.e, discardResult));
     }
     case 'clone': {
       return cloneExpression(e);

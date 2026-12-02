@@ -1,4 +1,5 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
+// code-gauge-allow-file fileNcss -- File and directory functions share the same virtual filesystem and stream helpers.
 import picomatch from 'picomatch/posix';
 
 import { FileSystemError, resolvePath } from '../interpreter/programIo';
