@@ -1455,6 +1455,8 @@ function backInserter(library: Library, container: Type, appendMethod: FunctionI
     operator: (compiler, operator, operands, row) => {
       const [iterator, value] = operands;
       if (!iterator || iterator.type.kind !== 'class' || iterator.type.cls !== cls) return;
+      // Its operators are non-const members, which a const iterator cannot call.
+      if (isConstType(iterator.type)) return;
       if ((operator === '*' || operator === '++') && operands.length === 1)
         return { ...compiler.materialize(iterator), isXvalue: false };
       if (operator === 'x++' && operands.length === 1) return compiler.rvalue(iterator);

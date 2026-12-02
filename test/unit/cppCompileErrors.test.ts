@@ -656,6 +656,16 @@ int main() { std::vector<int> v(It{0}, It{3}); return v.size(); }`;
   });
 });
 
+test('rejects assigning through a const back_insert_iterator', () => {
+  const program = `#include <iterator>
+#include <vector>
+int main() { std::vector<int> v; const auto it = std::back_inserter(v); it = 1; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: 'const の変数（または const の値）には代入できません。' }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
