@@ -456,7 +456,7 @@ export function declareFunctionTemplate(
   if (existing) {
     if (node.type !== 'function_definition') return;
     // The definition may name the parameters differently, so the template takes its names, keeping earlier defaults.
-    redefine(existing, node);
+    redefine(compiler, existing, node);
     existing.parameters.splice(
       0,
       Infinity,
@@ -836,7 +836,7 @@ function defineTemplateMember(
     const pattern = compiler.functionTemplateIfAny(name, cls.cls, parameters, node);
     if (!pattern)
       return compiler.error(node.row, `${cls.cls.name} にメンバ関数テンプレート ${name} は宣言されていません。`);
-    redefine(pattern, node);
+    redefine(compiler, pattern, node);
     return;
   }
   // `Outer<T>::Inner<U>::f` names a member of a member class template.
@@ -858,7 +858,11 @@ function defineTemplateMember(
 }
 
 /** Makes a definition the node of the function template it defines, keeping its declaration's default arguments. */
-function redefine(info: FunctionTemplateInfo, definition: Syntax): void {
+function redefine(compiler: Compiler, info: FunctionTemplateInfo, definition: Syntax): void {
+  if (info.node?.type === 'function_definition') {
+    const name = info.owner ? `${info.owner.name}::${info.name}` : info.name;
+    compiler.error(definition.row, `関数テンプレート ${name} はすでに定義されています。`);
+  }
   if (info.node) {
     const declarator = functionDeclarator(fieldOf(info.node, 'declarator') as Syntax);
     const parameters = (declarator && fieldOf(declarator, 'parameters')?.children) ?? [];

@@ -2119,3 +2119,13 @@ int main() { C c; }`;
     diagnostics: [{ row: 2, message: expect.stringContaining(message) }],
   });
 });
+
+test.each([
+  'template <class T> void k(T v) {}\ntemplate <class T> void k(T v) {}\nint main() { k(1); }',
+  'struct S { template <class T> void k(T v) {} };\ntemplate <class T> void S::k(T v) {}\nint main() { S().k(1); }',
+])('rejects a function template defined twice: %s', (program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('k はすでに定義されています') }],
+  });
+});
