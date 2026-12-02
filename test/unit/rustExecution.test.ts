@@ -10863,6 +10863,10 @@ fn main() {
     println!("{}", result.0);
 }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'fixed\n' });
+  const bound = program
+    .replace("Add<R, Output = Wrap<'static>>", 'Add<R>')
+    .replace("T: Plus<Right<'a>>", "T: Plus<Right<'a>, Output = Wrap<'static>>");
+  expect(executeProgram('rust', bound)).toMatchObject({ kind: 'executed', stdout: 'fixed\n' });
 });
 
 test('an overloaded unary operator preserves the lifetime of its returned borrow', () => {

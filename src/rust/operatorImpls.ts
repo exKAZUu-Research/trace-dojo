@@ -1,5 +1,5 @@
 import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
-import { projectionOf } from './assocTypes';
+import { boundAssocType, projectionOf } from './assocTypes';
 import type { Expr, Span } from './ast';
 import type { Checker } from './checker';
 import { deepNormalize, normalize } from './infer';
@@ -151,28 +151,32 @@ export function overloadedOperator(
   }
   c.require(self, ref, span);
   const assumption = operatorAssumption(c, normalize(shallow(self)), ref);
-  const output = assumption?.bound.assoc?.get('Output');
+  const output = assumption?.output;
   c.annotations.operators.set(expr, {
     fn: trait.methods.get(method)!,
     typeArgs: [self, ...args],
     boundSignature: assumption &&
       output && {
         params: [...c.body.typeParams.values()],
-        inputs: [assumption.type, ...assumption.bound.args],
+        inputs: [assumption.type, ...assumption.args],
         output,
       },
   });
   return output ?? (trait.assocTypes.has('Output') ? projectionOf(trait, 'Output', self, args) : UNIT);
 }
 
-function operatorAssumption(c: Checker, self: Type, requested: TraitRef): { type: Type; bound: TraitRef } | undefined {
+function operatorAssumption(
+  c: Checker,
+  self: Type,
+  requested: TraitRef
+): { type: Type; args: Type[]; output: Type } | undefined {
   const own = self.kind === 'param' ? self.param.bounds.map((bound) => ({ type: self, bound })) : [];
   for (const { type, bound } of [...own, ...c.solver.assumptions]) {
     if (!sameType(type, self)) continue;
-    const matched = allSupertraits([bound], type).find(
-      (candidate) => sameTraitInputs(candidate, requested) && candidate.assoc?.has('Output')
-    );
-    if (matched) return { type, bound: matched };
+    const candidates = allSupertraits([bound], type);
+    const output = boundAssocType(candidates, type, requested, 'Output');
+    const matched = output && candidates.find((candidate) => sameTraitInputs(candidate, requested));
+    if (matched && output) return { type, args: matched.args, output };
   }
   return undefined;
 }
