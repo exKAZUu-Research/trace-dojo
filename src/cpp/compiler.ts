@@ -1684,7 +1684,7 @@ export class Compiler extends CoroutineCompiler {
    * Whether a function declarator's exception specification says it throws nothing: `noexcept`, `noexcept(true)`,
    * or `throw()` (C++20 [except.spec]).
    */
-  private exceptionSpecification(declarator: Syntax): boolean {
+  exceptionSpecification(declarator: Syntax): boolean {
     const throwSpecifier = declarator.children.find((child) => child.type === 'throw_specifier');
     if (throwSpecifier) {
       if (throwSpecifier.children.length > 0)

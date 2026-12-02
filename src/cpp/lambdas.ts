@@ -414,7 +414,7 @@ function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; 
       isVirtual: false,
       isInline: false,
       isConst: !isMutable,
-      isNoexcept: declarator?.children.some((child) => child.type === 'noexcept') === true,
+      isNoexcept: declarator !== undefined && compiler.exceptionSpecification(declarator),
       isPure: false,
       isConstructor: false,
       isDestructor: false,
