@@ -6,6 +6,7 @@ import type { FunctionInstance } from './functions';
 import { reserveMemory, spendMemory } from './memoryAccounting';
 import { MemoryFault, UNDEFINED_MEMORY } from './memoryFault';
 import type { Type, UnionType } from './types';
+import { UnavailableOperation } from './unavailable';
 import { WeakValueMap } from './weakValueMap';
 
 export interface FunctionReference {
@@ -689,6 +690,7 @@ class SliceHeaderField implements Slots {
         return field === 'length' ? slice.lengthValue : new Pointer(slice.target, slice.start);
       },
       set: (value: Value) => {
+        if (value === NULL) throw new UnavailableOperation('pointer:nullSlice');
         const slice = pointer.load() as Slice;
         const next =
           field === 'length'

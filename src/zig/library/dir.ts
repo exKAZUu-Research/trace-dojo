@@ -1,6 +1,6 @@
 import { type DirectoryHandle, FileSystemError, UTF8_ENCODER } from '../../interpreter/programIo';
 import { PANIC, panic } from '../arith';
-import { type Frame, UnavailableOperation } from '../runtime';
+import type { Frame } from '../runtime';
 import { known, type NativeCall, runtime, type SemaApi, type TExpr } from '../semaBase';
 import {
   BOOL,
@@ -20,6 +20,7 @@ import {
   U64,
   VOID,
 } from '../types';
+import { UnavailableOperation } from '../unavailable';
 import { ErrorValue, type NativeHandle, NULL, type Pointer, Slice, type Value, ZArray, ZStruct } from '../values';
 import { allocatorArg } from './common';
 import { attempt, IO_TYPE, LIMIT, limitOf, ownBytes, receiverMethod, SLICE, UNLIMITED } from './files';

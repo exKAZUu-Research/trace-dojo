@@ -37,7 +37,7 @@ import { MemoryFault } from './memoryFault';
 import { callableNative } from './nativeAdapter';
 import { asFloat, comparisonTest, isArithmeticType, isIntegerType, isZero, sign } from './operands';
 import { sliceHeaderPointer } from './pointerViews';
-import { type Frame, Jump, UnavailableOperation, withHeldValues } from './runtime';
+import { type Frame, Jump, withHeldValues } from './runtime';
 import {
   addDecls,
   copyForFrame,
@@ -109,7 +109,7 @@ import {
   withPointerAttributes,
   wrapInt,
 } from './types';
-import { unavailableMessage } from './unavailable';
+import { unavailableMessage, UnavailableOperation } from './unavailable';
 import { concatenatedFacts, fieldFacts, payloadFacts, valueFactsOf } from './valueFacts';
 import {
   arrayPointerView,

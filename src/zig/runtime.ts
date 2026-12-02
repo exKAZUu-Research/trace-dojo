@@ -18,7 +18,7 @@ import type { FunctionInstance } from './functions';
 import type { LocalBinding } from './semaBase';
 import { TurtleReachability } from './turtleReachability';
 import type { Type } from './types';
-import { unavailableMessage } from './unavailable';
+import { UnavailableOperation } from './unavailable';
 import { type Pointer, type Slots, UNASSIGNED, type Value } from './values';
 
 /** A panic, which ends the program: Zig's safety checks and `@panic` cannot be caught. */
@@ -26,14 +26,6 @@ export class ZigPanic extends Error {
   constructor(readonly text: string) {
     super(`panic: ${text}`);
     this.name = 'ZigPanic';
-  }
-}
-
-/** Ends the program at an operation that the grader does not run, with the 「使えません」 diagnostic. */
-export class UnavailableOperation extends Error {
-  constructor(key: string) {
-    super(unavailableMessage(key));
-    this.name = 'UnavailableOperation';
   }
 }
 

@@ -61,6 +61,7 @@ export const UNAVAILABLE: ReadonlyMap<string, Unavailable> = new Map<string, Una
   ['@call:alwaysTail', { what: '@call(.always_tail, ...)（CPU やコンパイラに依存する末尾呼び出しの指定）' }],
   ['testing:bitUnion', { what: 'packed union と extern union の std.testing.expectEqual' }],
   ['pointer:differentMemory', { what: '別々のメモリを指すポインタどうしの引き算' }],
+  ['pointer:nullSlice', { what: 'スライスの ptr へのヌルポインタの代入' }],
   ['pointer:nullOffset', { what: 'ヌル C ポインタから、0 以外のアドレスを計算する操作' }],
   ['reflection:libraryFn', { what: '標準ライブラリの関数の型の @typeInfo と @typeName' }],
   ['@Vector', { what: 'ベクトル（@Vector）' }],
@@ -88,6 +89,14 @@ export const UNAVAILABLE: ReadonlyMap<string, Unavailable> = new Map<string, Una
 ]);
 
 /** The 「使えません」 diagnostic for an entry of `UNAVAILABLE`. */
+/** Ends the program at an operation that the grader does not run, with the 「使えません」 diagnostic. */
+export class UnavailableOperation extends Error {
+  constructor(key: string) {
+    super(unavailableMessage(key));
+    this.name = 'UnavailableOperation';
+  }
+}
+
 export function unavailableMessage(key: string): string {
   const entry = UNAVAILABLE.get(key);
   if (!entry) throw new Error(`${key} is not listed as unavailable`);

@@ -13,9 +13,9 @@ import {
   OutOfMemory,
   Runtime,
   StackOverflow,
-  UnavailableOperation,
   ZigPanic,
 } from './runtime';
+import { UnavailableOperation } from './unavailable';
 import { ErrorValue } from './values';
 
 export function executeZigProgram(source: string, input?: ProgramInput): ProgramExecution {

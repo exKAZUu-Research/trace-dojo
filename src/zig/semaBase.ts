@@ -36,7 +36,7 @@ import { isPublicStdField } from './library/native';
 import { valuesEqual } from './library/valueEquality';
 import { spendMemory } from './memoryAccounting';
 import { MemoryFault, UNDEFINED_MEMORY } from './memoryFault';
-import { type BranchCount, type Frame, UnavailableOperation, ZigPanic } from './runtime';
+import { type BranchCount, type Frame, ZigPanic } from './runtime';
 import { singleValueOf } from './singleValue';
 import {
   ANYTYPE,
@@ -77,6 +77,7 @@ import {
   USIZE,
   VOID,
 } from './types';
+import { UnavailableOperation } from './unavailable';
 import { aggregateFacts, fieldFacts, staticResultOf, type ValueFacts, valueFactsOf } from './valueFacts';
 import {
   arrayPointerView,
