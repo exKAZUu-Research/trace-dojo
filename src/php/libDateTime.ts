@@ -405,6 +405,20 @@ function dateMethods(className: 'DateTime' | 'DateTimeImmutable'): NativeMethod[
     },
     ...serializationMethods(),
     {
+      signature: 'createFromTimestamp(int|float $timestamp): static',
+      isStatic: true,
+      impl: ({ args, calledClass }) => {
+        const timestamp = Number(args[0]);
+        const sse = timestampSeconds(Math.floor(timestamp));
+        const us = Math.round((timestamp - sse) * 1_000_000);
+        return newDateObject(calledClass as PhpClass, {
+          sse: sse + Math.floor(us / 1_000_000),
+          us: us % 1_000_000,
+          zone: { type: 1, offset: 0 },
+        });
+      },
+    },
+    {
       signature: `createFromFormat(string $format, string $datetime, ?DateTimeZone $timezone = null): ${className}|false`,
       isStatic: true,
       impl: ({ args, calledClass }) => {
