@@ -376,6 +376,12 @@ export function boundStaticMethodParameters(
 
 function checkReferenceArgumentReceiver(expression: Expr): void {
   if (hasNullsafeReceiver(expression)) return;
+  let current = expression;
+  while (current.k === 'idx' || current.k === 'prop') {
+    const base = current.k === 'idx' ? current.base : current.obj;
+    if (current.k === 'prop' && (base.k === 'cconst' || base.k === 'const')) return;
+    current = base;
+  }
   const root = writableFetchRoot(expression);
   if (root === expression) return;
   if (root.k === 'clone')

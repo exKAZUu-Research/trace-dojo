@@ -953,7 +953,7 @@ export class Converter extends DeclarationConverter {
         return;
       }
       case 'prop': {
-        this.checkWriteBase(e.obj, node);
+        this.checkWriteBase(e.obj, node, true);
         return;
       }
       case 'varvar':
@@ -973,14 +973,14 @@ export class Converter extends DeclarationConverter {
     }
   }
 
-  private checkWriteBase(base: Expr, node: Node): void {
+  private checkWriteBase(base: Expr, node: Node, property = false): void {
     if (base.k === 'idx' || base.k === 'prop') {
       this.checkWritable(base, node);
       return;
     }
     if (base.k === 'clone' || (base.k === 'call' && this.builtinWriteResult(base)))
       this.error(node, 'Cannot use result of built-in function in write context');
-    if (isWritableFetchBase(base)) return;
+    if (isWritableFetchBase(base) || (property && (base.k === 'cconst' || base.k === 'const'))) return;
     this.error(node, 'この式には代入できません（Cannot use temporary expression in write context）。');
   }
 

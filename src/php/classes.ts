@@ -242,9 +242,9 @@ function addConstants(cls: PhpClass, decl: ClassDecl): void {
   }
 }
 
-/** Checks that what `#[\Override]` marks overrides a method or property of a parent class or an interface. */
+/** Checks that `#[\Override]` marks a member inherited from a parent class or interface. */
 function checkOverrideAttributes(cls: PhpClass): void {
-  if (cls.kind === 'trait' || cls.kind === 'interface') return;
+  if (cls.kind === 'trait') return;
   for (const method of cls.methods.values()) {
     if (method.cls !== cls || method.fn.kind !== 'user' || !hasAttribute(method.fn.decl.attributes, 'Override'))
       continue;
@@ -264,6 +264,22 @@ function checkOverrideAttributes(cls: PhpClass): void {
       throw new FatalError(
         `${cls.name}::$${property.name} has #[\\Override] attribute, but no matching parent property exists`,
         property.declarationAst?.row ?? cls.declaredRow
+      );
+  }
+  checkConstantOverrides(cls);
+}
+
+function checkConstantOverrides(cls: PhpClass): void {
+  for (const constant of cls.consts.values()) {
+    if (constant.cls !== cls || !hasAttribute(constant.attributes, 'Override')) continue;
+    const inherited = [
+      cls.parent?.findConst(constant.name),
+      ...cls.interfaces.map((iface) => iface.findConst(constant.name)),
+    ];
+    if (!inherited.some((parent) => parent && parent.visibility !== 'private'))
+      throw new FatalError(
+        `${cls.name}::${constant.name} has #[\\Override] attribute, but no matching parent constant exists`,
+        constant.attributes?.find((attribute) => hasAttribute([attribute], 'Override'))?.row ?? cls.declaredRow
       );
   }
 }
@@ -915,6 +931,7 @@ function effectiveInterfaceMethods(iface: PhpClass): Map<string, Method> {
 
 const abstractProperties = new WeakMap<PhpClass, Map<string, PropDecl>>();
 
+// code-gauge-allow functionCognitiveComplexity -- Combines parent and interface property contracts before checking hooks.
 function bindPropertyHooks(cls: PhpClass, row: number): string[] {
   const properties = new Map(cls.propByName);
   if (cls.parent) {
@@ -989,6 +1006,7 @@ interface HookedProperty {
 }
 
 /** Checks overriding hooks as PHP checks them as methods, before the property types. */
+// code-gauge-allow functionCognitiveComplexity -- Checks getter and setter signatures against their respective scopes.
 function checkHookSignatures(parent: PropDecl, child: HookedProperty, childClass: PhpClass, row: number): void {
   for (const kind of ['get', 'set'] as const) {
     const inherited = parent.hooks?.[kind];
