@@ -18,6 +18,11 @@ export function findFirstSyntaxError(
     const missing = advanceTryStatements(source, pendingTries, line);
     const syntaxError = missing ?? (pendingTries.length > 0 ? (line.misplacedClause ?? line.tokenError) : undefined);
     if (syntaxError) {
+      if (
+        syntaxError === line.tokenError &&
+        syntaxErrorsOf(codeBefore(source, lines, before.slice(0, index + 1))).length === 0
+      )
+        continue;
       const errors = syntaxErrorsOf(codeBefore(source, lines, before.slice(0, index)));
       return errors.length > 0 ? errors : [syntaxError];
     }

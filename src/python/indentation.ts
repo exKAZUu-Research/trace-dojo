@@ -430,6 +430,10 @@ class Scanner {
     let depth = 0;
     while (!this.done) {
       const row = this.row;
+      if (this.peek() === '#') {
+        this.skipLine();
+        continue;
+      }
       const outerQuote = depth === 0 && !this.stringError && this.source.startsWith(delimiter, this.index);
       if (this.skipStringLiteral()) {
         if (outerQuote && this.stringError)
