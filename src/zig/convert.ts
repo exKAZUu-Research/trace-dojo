@@ -596,16 +596,8 @@ export function expression(node: Node): Expression {
       return { kind: 'try', ...span, operand: onlyChild(node) };
     }
     case 'catch_expression': {
-      checkOperatorSpacing(node.children.find((child) => child.type === 'catch') as Node);
-      const [operand, handler] = expressionChildren(node).filter((child) => child.type !== 'payload');
-      const capture = node.namedChildren.find((child) => child.type === 'payload');
-      return {
-        kind: 'catch',
-        ...span,
-        operand: expression(operand),
-        capture: capture ? single(payload(capture), capture) : undefined,
-        handler: expression(handler),
-      };
+      const [operand, handler] = catchParts(node);
+      return catchChain(expression(operand), node, handler, span);
     }
     case 'if_statement':
     case 'if_expression':
@@ -782,6 +774,37 @@ function intoPrefixType(object: Expression, build: (inner: Expression) => Expres
       return build(object);
     }
   }
+}
+
+const CATCH_LEVEL: ReadonlySet<string> = new Set(['orelse', '&', '^', '|']);
+
+function catchParts(node: Node): [operand: Node, handler: Node] {
+  const [operand, handler] = expressionChildren(node).filter((child) => child.type !== 'payload');
+  return [operand, handler];
+}
+
+/**
+ * `operand catch handler`, grouped as Zig groups `catch` with `orelse`, `&`, `^`, and `|`: left to right at one
+ * precedence. tree-sitter-zig parses `catch` right-associatively, so its handler swallows the operators that follow.
+ */
+function catchChain(operand: Expression, catchNode: Node, handler: Node, span: Span): Expression {
+  if (handler.type === 'binary_expression' && CATCH_LEVEL.has((handler.childForFieldName('operator') as Node).type)) {
+    const left = catchChain(operand, catchNode, handler.childForFieldName('left') as Node, span);
+    return binaryWith(handler, span, left, expression(handler.childForFieldName('right') as Node));
+  }
+  if (handler.type === 'catch_expression') {
+    const [innerOperand, innerHandler] = catchParts(handler);
+    return catchChain(catchChain(operand, catchNode, innerOperand, span), handler, innerHandler, span);
+  }
+  checkOperatorSpacing(catchNode.children.find((child) => child.type === 'catch') as Node);
+  const capture = catchNode.namedChildren.find((child) => child.type === 'payload');
+  return {
+    kind: 'catch',
+    ...span,
+    operand,
+    capture: capture ? single(payload(capture), capture) : undefined,
+    handler: expression(handler),
+  };
 }
 
 function binaryExpression(node: Node, span: Span): Expression {
