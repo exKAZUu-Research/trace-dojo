@@ -71,7 +71,7 @@ export function openPath(functionName: string, path: string, modeText: string): 
 /** Opens a file or a `php://` stream, or returns why it cannot, as PHP words it after "Failed to open stream: ". */
 export function openPathOrFailure(path: string, modeText: string): Stream | string {
   if (path === '') throwError('ValueError', 'Path must not be empty');
-  const special = phpStream(path);
+  const special = phpStream(path, modeText);
   if (special) return special;
   const kind = modeText[0] as keyof typeof OPEN_MODES | undefined;
   if (kind === undefined || !Object.hasOwn(OPEN_MODES, kind)) return `\`${modeText}' is not a valid mode for fopen`;
@@ -90,7 +90,7 @@ export function openPathOrFailure(path: string, modeText: string): Stream | stri
   return failure ?? (stream as Stream);
 }
 
-function phpStream(path: string): Stream | undefined {
+function phpStream(path: string, modeText: string): Stream | undefined {
   const match = /^php:\/\/([^/]*)/i.exec(path);
   if (!match) return undefined;
   const name = (match[1] as string).toLowerCase();
@@ -99,7 +99,14 @@ function phpStream(path: string): Stream | undefined {
     return standardOutputStream(name);
   }
   if (name === 'stderr' && path.length === match[0].length) return standardOutputStream('stderr');
-  if (name === 'memory' || name === 'temp') return memoryStream(name === 'temp');
+  if (name === 'memory' || name === 'temp') {
+    const kind = modeText[0];
+    return memoryStream(name === 'temp', {
+      read: true,
+      write: kind === 'w' || kind === 'a' || modeText.includes('+'),
+      append: kind === 'a',
+    });
+  }
   throw new UnsupportedFeatureError(`ストリーム ${path}`);
 }
 

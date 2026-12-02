@@ -225,8 +225,8 @@ export function directoryStream(names: string[]): Stream {
   return stream;
 }
 
-export function memoryStream(eofAtEnd = false): Stream {
-  const stream = new Stream({ read: true, write: true, append: false }, new MemoryStore());
+export function memoryStream(eofAtEnd = false, mode?: StreamMode): Stream {
+  const stream = new Stream(mode ?? { read: true, write: true, append: false }, new MemoryStore());
   stream.eofAtEnd = eofAtEnd;
   return stream;
 }
