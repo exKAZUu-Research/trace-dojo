@@ -3058,7 +3058,7 @@ export class Compiler extends CoroutineCompiler {
     else this.globalScope.names.set(pattern.name, { kind: 'functions', functions: [pattern] });
   }
 
-  private functionTemplates(name: string, owner: ClassInfo | undefined): FunctionInfo[] {
+  functionTemplates(name: string, owner: ClassInfo | undefined): FunctionInfo[] {
     const functions = owner
       ? name === owner.name
         ? owner.constructors
@@ -3090,15 +3090,6 @@ export class Compiler extends CoroutineCompiler {
         (overloadText === undefined || pattern.overloadText === overloadText) &&
         (signature === undefined ||
           (pattern.node && parameterSignature(pattern.node, pattern.parameters) === signature))
-    );
-  }
-
-  /** Whether every function template of a name has a type parameter pack, which a specialization cannot bind. */
-  allFunctionTemplatesTakeTypePacks(name: string, owner: ClassInfo | undefined): boolean {
-    return this.functionTemplates(name, owner).every((fn) =>
-      (fn.templatePattern as FunctionTemplateInfo).parameters.some(
-        (parameter) => parameter.isPack && parameter.kind === 'type'
-      )
     );
   }
 

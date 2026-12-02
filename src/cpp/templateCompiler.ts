@@ -19,7 +19,7 @@ import {
 } from './programTemplates';
 import type { NamespaceInfo } from './scopes';
 import { fieldOf, fieldsOf, type Syntax } from './syntax';
-import { type Access, type ClassInfo, type FunctionInfo, type ParamInfo, type Type, VOID } from './types';
+import { type Access, type ClassInfo, type FunctionInfo, type ParamInfo, sameType, type Type, VOID } from './types';
 
 /** A function template the program declares, which a call instantiates from its arguments. */
 interface FunctionTemplateInfo extends ProgramTemplate {
@@ -434,14 +434,8 @@ export function declareFunctionTemplate(
   }
   const name = compiler.plainName(nameNode);
   if (parameters.length === 0 || nameNode.type === 'template_function') {
-    const pattern = compiler.functionTemplateNamed(name, owner, nameNode.row);
-    // A specialization's arguments are matched against an instance's without binding a type pack's elements; an
-    // empty argument list (`va<>`) and value packs bind.
-    const explicit = nameNode.type === 'template_function' ? fieldOf(nameNode, 'arguments') : undefined;
-    const isEmptyList = explicit !== undefined && !explicit.children.some((child) => child.isNamed);
-    if (!isEmptyList && compiler.allFunctionTemplatesTakeTypePacks(name, owner))
-      return compiler.unsupported(node.row, `可変長の関数テンプレート ${name} の明示的特殊化`);
-    pattern.specializations.push(node);
+    const patterns = compiler.functionTemplates(name, owner).map((fn) => fn.templatePattern as FunctionTemplateInfo);
+    specializeFunctionTemplate(compiler, patterns, name, name, node, nameNode);
     return;
   }
   const overloadText = positionalText(
@@ -639,7 +633,10 @@ function deduceFromArguments(
   return index >= args.length;
 }
 
-/** The key of the template arguments an explicit specialization specializes, deduced from its parameters' types. */
+/**
+ * The key of the template arguments an explicit specialization specializes, deduced from its parameters' types, or
+ * undefined when the template's parameter types under those arguments are not the ones the specialization declares.
+ */
 function specializationKey(compiler: Compiler, info: FunctionTemplateInfo, spec: Syntax): string | undefined {
   const declared = compiler.declaredParameterTypes(spec);
   if (!declared) return undefined;
@@ -664,7 +661,29 @@ function specializationKey(compiler: Compiler, info: FunctionTemplateInfo, spec:
       return undefined;
   }
   const bindings = completeBindings(compiler, info, deduction);
-  return bindings && argumentsKey(bindings.args);
+  if (!bindings || !substitutesTo(compiler, info, bindings, declarations, declared)) return undefined;
+  return argumentsKey(bindings.args);
+}
+
+/** Whether a function template's parameter declarations under its bindings have the given types. */
+function substitutesTo(
+  compiler: Compiler,
+  info: FunctionTemplateInfo,
+  bindings: TemplateBindings,
+  declarations: readonly Syntax[],
+  types: readonly Type[]
+): boolean {
+  let substituted: Type[];
+  try {
+    substituted = compiler.inTemplate(info, bindings, () => compiler.parameterTypesOf(declarations));
+  } catch (error) {
+    if (!isSubstitutionFailure(error)) throw error;
+    return false;
+  }
+  return (
+    substituted.length === types.length &&
+    substituted.every((type, index) => sameType(type, types[index] as Type, false))
+  );
 }
 
 function bindExplicit(deduction: Deduction, parameters: readonly TemplateParameter[], explicit: Type[]): boolean {
@@ -745,12 +764,30 @@ function specializeNamespaceTemplate(
     entity?.kind === 'functions'
       ? entity.functions.flatMap((fn) => (fn.templatePattern ? [fn.templatePattern as FunctionTemplateInfo] : []))
       : [];
-  const [pattern] = patterns;
-  if (!pattern) return compiler.error(node.row, `${ns.qualifiedName}::${name} は関数テンプレートではありません。`);
+  specializeFunctionTemplate(compiler, patterns, `${ns.qualifiedName}::${name}`, name, node, nameNode);
+}
+
+/**
+ * Adds an explicit specialization to the overload whose parameters it specializes, or to the first overload when
+ * none of them deduces its arguments.
+ */
+function specializeFunctionTemplate(
+  compiler: Compiler,
+  patterns: readonly FunctionTemplateInfo[],
+  qualifiedName: string,
+  name: string,
+  node: Syntax,
+  nameNode: Syntax
+): void {
+  if (patterns.length === 0) return compiler.error(node.row, `${qualifiedName} は関数テンプレートではありません。`);
+  // A specialization's arguments are matched against an instance's without binding a type pack's elements; an
+  // empty argument list (`va<>`) and value packs bind.
   const explicit = nameNode.type === 'template_function' ? fieldOf(nameNode, 'arguments') : undefined;
   const isEmptyList = explicit !== undefined && !explicit.children.some((child) => child.isNamed);
   if (!isEmptyList && patterns.every(takesTypePack))
     return compiler.unsupported(node.row, `可変長の関数テンプレート ${name} の明示的特殊化`);
+  const pattern =
+    patterns.find((candidate) => specializationKey(compiler, candidate, node) !== undefined) ?? patterns[0];
   pattern.specializations.push(node);
 }
 
