@@ -7217,6 +7217,23 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[6, 8, 10]\n' });
 });
 
+test('reflects the JVM class names for reified function types', () => {
+  const many = Array.from({ length: 23 }, () => 'Int').join(', ');
+  const source = `inline fun <reified T> names() = "\${T::class.simpleName}/\${T::class.qualifiedName}"
+fun main() {
+    println(names<() -> Unit>())
+    println(names<(Int) -> String>())
+    println(names<String.(Int) -> Unit>())
+    println(names<suspend () -> Unit>())
+    println(names<(${many}) -> Unit>())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'Function0/kotlin.Function0\nFunction1/kotlin.Function1\nFunction2/kotlin.Function2\nFunction1/kotlin.Function1\nFunctionN/kotlin.jvm.functions.FunctionN\n',
+  });
+});
+
 test('rejects an ordinary callable instance used as a suspend function', () => {
   const source = `class Doubler : (Int) -> Int { override fun invoke(x: Int): Int = x * 2 }
 suspend fun main() {

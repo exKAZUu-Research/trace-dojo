@@ -47,8 +47,7 @@ const MAPPED_CLASSES = new Set([
   'kotlin.collections.MutableListIterator',
 ]);
 
-/** What a `KClass` stands for: a class, or `Nothing`, which the JVM represents by `java.lang.Void`. */
-export type ClassReference = { cls: ClassSymbol } | { nothing: true };
+type ClassReference = ClassSymbol | 'java.lang.Void' | 'kotlin.jvm.functions.FunctionN';
 
 export function classReference(reference: ClassReference): KObject {
   const value = new KObject(libraryClass('kotlin.reflect.KClass'), 0);
@@ -61,28 +60,26 @@ function referenceOf(value: Value): ClassReference {
 }
 
 function simpleName(reference: ClassReference): string | undefined {
-  if ('nothing' in reference) return 'Void';
-  return reference.cls.isAnonymous ? undefined : reference.cls.name;
+  if (typeof reference === 'string') return reference.slice(reference.lastIndexOf('.') + 1);
+  return reference.isAnonymous ? undefined : reference.name;
 }
 
-function qualifiedName(reference: ClassReference): string | undefined {
-  if ('nothing' in reference) return 'java.lang.Void';
-  const { cls } = reference;
+function qualifiedName(cls: ClassReference): string | undefined {
+  if (typeof cls === 'string') return cls;
   if (cls.isAnonymous || cls.isLocal) return undefined;
-  if (!cls.isLibrary || MAPPED_CLASSES.has(cls.kotlinName)) return cls.kotlinName;
-  return cls.qualifiedName.replaceAll('$', '.');
+  return mappedName(cls) ?? cls.qualifiedName.replaceAll('$', '.');
 }
 
 /** The name `toString` of a `KClass` tells, which is the JVM's binary name for a class that Kotlin does not map. */
-function binaryName(reference: ClassReference): string {
-  if ('nothing' in reference) return 'java.lang.Void';
-  const { cls } = reference;
-  return cls.isLibrary && MAPPED_CLASSES.has(cls.kotlinName) ? cls.kotlinName : cls.qualifiedName;
+function binaryName(cls: ClassReference): string {
+  if (typeof cls === 'string') return cls;
+  return (cls.isLibrary ? mappedName(cls) : undefined) ?? cls.qualifiedName;
 }
 
-function isSameReference(a: ClassReference, b: ClassReference): boolean {
-  if ('nothing' in a || 'nothing' in b) return 'nothing' in a && 'nothing' in b;
-  return a.cls === b.cls;
+function mappedName(cls: ClassSymbol): string | undefined {
+  if (!cls.isLibrary || MAPPED_CLASSES.has(cls.kotlinName)) return cls.kotlinName;
+  if (/^kotlin\.jvm\.functions\.Function[0-9]+$/.test(cls.kotlinName)) return `kotlin.${cls.name}`;
+  return undefined;
 }
 
 defineNativeProperty(
@@ -95,7 +92,7 @@ defineNativeProperty(
 );
 defineNative('kotlin.reflect.KClass.equals(Any?)', (_frame, receiver, [other]) => {
   if (!(other instanceof KObject) || other.cls !== libraryClass('kotlin.reflect.KClass')) return false;
-  return isSameReference(referenceOf(receiver), referenceOf(other));
+  return referenceOf(receiver) === referenceOf(other);
 });
 defineNative('kotlin.reflect.KClass.hashCode()', (frame, receiver) =>
   stringHash(binaryName(referenceOf(receiver)), frame)

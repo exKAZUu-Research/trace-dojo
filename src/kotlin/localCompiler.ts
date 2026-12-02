@@ -18,7 +18,7 @@ import {
 import type { ClassEntry } from './declarationCompiler';
 import { returnRepr, runtimeClassOf } from './dispatch';
 import { lambdaValue } from './lambdaValue';
-import { type ClassReference, classReference } from './natives/reflection';
+import { classReference } from './natives/reflection';
 import { mentionsReified, runtimeType } from './reified';
 import { type Frame, type LocalEnv, localEnvOf, MISSING, type Suspension } from './runtime';
 import type { Exec } from './statementCompiler';
@@ -446,7 +446,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         ? receiver.expression.name
         : undefined;
     if (simpleName === 'Nothing' && !this.findClass(scope, simpleName) && !this.findTypeParameter(scope, simpleName)) {
-      const value = classReference({ nothing: true });
+      const value = classReference('java.lang.Void');
       return { type: typed(NOTHING, 'inv'), repr: 'ref', eval: () => value };
     }
     const typeParameter = simpleName === undefined ? undefined : this.findTypeParameter(scope, simpleName);
@@ -460,22 +460,19 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         this.error(row, `型引数 ${type.param.name} は reified ではないので、::class を使えません。`);
       if (type.nullable) this.error(row, '::class の前には、null かもしれない型を書けません。');
       if (type.kind === 'nothing') {
-        const value = classReference({ nothing: true });
+        const value = classReference('java.lang.Void');
         return { type: typed(type, 'inv'), repr: 'ref', eval: () => value };
       }
       if (type.kind === 'param' && mentionsReified(type)) {
         return {
           type: typed(type, 'inv'),
           repr: 'ref',
-          eval: (frame) => {
-            const actual = resolved(runtimeType(type, frame));
-            return actual.kind === 'class' ? classReference({ cls: actual.cls }) : classReference({ nothing: true });
-          },
+          eval: (frame) => this.reifiedClass(frame, resolved(runtimeType(type, frame))),
         };
       }
       if (type.kind !== 'class')
         return this.error(row, `${receiver.kind === 'type' ? '型引数' : '関数の型'} には ::class を使えません。`);
-      const value = classReference({ cls: type.cls } satisfies ClassReference);
+      const value = classReference(type.cls);
       return { type: typed(type, 'inv'), repr: 'ref', eval: () => value };
     }
     const compiled = this.compileExpression(scope, context, receiver.expression);
@@ -484,8 +481,22 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     return {
       type: typed(compiled.type, 'out'),
       repr: 'ref',
-      eval: (frame) => classReference({ cls: runtimeClassOf(value(frame)) }),
+      eval: (frame) => classReference(runtimeClassOf(value(frame))),
     };
+  }
+
+  private reifiedClass(frame: Frame, type: KType): Value {
+    if (type.kind === 'class') return classReference(type.cls);
+    if (type.kind === 'nothing') return classReference('java.lang.Void');
+    if (type.kind === 'function') {
+      const arity = type.params.length + Number(type.receiver !== undefined) + Number(type.isSuspend === true);
+      return classReference(this.core.functionInterfaces[arity] ?? 'kotlin.jvm.functions.FunctionN');
+    }
+    return frame.runtime.throwError(
+      frame,
+      'java.lang.UnsupportedOperationException',
+      '型のクラス参照は、この採点環境では使えません。'
+    );
   }
 
   // Anonymous functions.
