@@ -480,6 +480,11 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
    * what the interpreter leaves out.
    */
   private standardLiteral(suffix: string, literal: Syntax, row: number): Expr {
+    if (['s', 'sv', 'i', 'if', 'il'].includes(suffix) && !this.hasStdLiterals)
+      return this.error(
+        row,
+        `リテラル演算子 operator""${suffix} は宣言されていません（using namespace std::literals; を書くと使えます）。`
+      );
     if (suffix === 's' && literal.type !== 'number_literal') {
       const value = this.compileExpression(literal);
       const length = (value.type as Extract<Type, { kind: 'array' }>).length ?? 1;

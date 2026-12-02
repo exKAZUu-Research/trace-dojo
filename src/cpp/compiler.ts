@@ -242,6 +242,7 @@ export class Compiler extends CoroutineCompiler {
       namespace: this.namespace,
       templateScopes: this.templateScopes,
       usesStd: this.usesStd,
+      usesStdLiterals: this.usesStdLiterals,
       defersBodies: this.defersBodies,
       userRow: this.userRow,
     };
@@ -250,6 +251,7 @@ export class Compiler extends CoroutineCompiler {
     this.namespace = this.libraryNamespace;
     this.templateScopes = [];
     this.usesStd = false;
+    this.usesStdLiterals = false;
     this.defersBodies = false;
     try {
       for (const item of parsedLibrarySource(source).children) this.topLevel(item);
@@ -554,13 +556,18 @@ export class Compiler extends CoroutineCompiler {
       return;
     }
     if (isNamespace) {
-      // The library's literal suffixes need no directive here: the interpreter knows `"..."s` wherever it appears.
-      if (/^std::(?:literals(?:::string_literals)?|string_literals)$/.test(target.text.replaceAll(/\s+/g, ''))) return;
-      if (/^std::(?:literals::)?(?:chrono_literals|chrono)$/.test(target.text.replaceAll(/\s+/g, '')))
+      const nominated = target.text.replaceAll(/\s+/g, '');
+      const directives = this.context.fn ? this.context.scope : this.globalScope;
+      if (/^std::(?:literals(?:::\w+_literals)?|\w+_literals)$/.test(nominated)) {
+        if (this.context.fn) directives.usesStdLiterals = true;
+        else this.usesStdLiterals = true;
+      }
+      // The interpreter makes `"..."s` itself, which needs no namespace of the library.
+      if (/^std::(?:literals(?:::string_literals)?|string_literals)$/.test(nominated)) return;
+      if (/^std::(?:literals::)?(?:chrono_literals|chrono)$/.test(nominated))
         return this.unsupported(node.row, '<chrono>');
       const scope = this.resolveScope(target);
       if (scope.kind !== 'namespace') return this.error(node.row, `${target.text} は名前空間ではありません。`);
-      const directives = this.context.fn ? this.context.scope : this.globalScope;
       if (scope.ns) directives.usings.push(scope.ns);
       else if (this.context.fn) this.context.scope.usesStd = true;
       else this.usesStd = true;
@@ -2795,9 +2802,19 @@ export class Compiler extends CoroutineCompiler {
    * defined, so a library body never sees the program's `using namespace std;`.
    */
   private deferBody(fn: FunctionInfo, node: Syntax): void {
-    const defined = { memberClass: this.memberClass, namespace: this.namespace, usesStd: this.usesStd };
+    const defined = {
+      memberClass: this.memberClass,
+      namespace: this.namespace,
+      usesStd: this.usesStd,
+      usesStdLiterals: this.usesStdLiterals,
+    };
     fn.lazyCompile = () => {
-      const saved = { memberClass: this.memberClass, namespace: this.namespace, usesStd: this.usesStd };
+      const saved = {
+        memberClass: this.memberClass,
+        namespace: this.namespace,
+        usesStd: this.usesStd,
+        usesStdLiterals: this.usesStdLiterals,
+      };
       Object.assign(this, defined);
       try {
         this.compileFunctionBody(fn, node);
@@ -2868,13 +2885,17 @@ export class Compiler extends CoroutineCompiler {
       namespace: this.namespace,
       templateScopes: this.templateScopes,
       usesStd: this.usesStd,
+      usesStdLiterals: this.usesStdLiterals,
     };
     this.context = new FunctionContext(undefined, undefined, VOID);
     this.memberClass = template.owner;
     this.namespace = template.namespace;
     this.templateScopes = bindings ? [...template.enclosing, bindings.scope] : [...template.enclosing];
     // The library's C++ source, at negative rows, never sees the program's `using namespace std;`.
-    if ((template.node?.row ?? 0) < 0) this.usesStd = false;
+    if ((template.node?.row ?? 0) < 0) {
+      this.usesStd = false;
+      this.usesStdLiterals = false;
+    }
     if (bindings && this.instantiationDepth >= MAX_INSTANTIATION_DEPTH)
       return this.error(
         template.node?.row ?? 0,

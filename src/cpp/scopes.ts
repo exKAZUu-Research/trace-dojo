@@ -47,6 +47,7 @@ export class Scope {
   readonly names = new Map<string, Entity>();
   isTryBlock = false;
   usesStd = false;
+  usesStdLiterals = false;
   /** The namespaces `using namespace` directives in this scope nominate, whose names unqualified lookup finds. */
   readonly usings: NamespaceInfo[] = [];
   /** The variables declared in this block whose destruction has an effect, by slot. */

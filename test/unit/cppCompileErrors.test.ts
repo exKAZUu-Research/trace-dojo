@@ -1515,6 +1515,13 @@ test.each(['#if __cpp_lib_ranges >= 201911L\n#endif', '#ifdef __cpp_lib_format\n
   }
 );
 
+test('rejects a library literal suffix without a using-directive that makes it visible', () => {
+  expect(executeProgram('cpp', '#include <string>\nint main() { auto s = "abc"s; }')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('operator""s は宣言されていません') }],
+  });
+});
+
 test.each([
   ['template <int N> constexpr int f = N + f<N - 1>;', 'f<3>'],
   ['template <int N> struct S { static constexpr int v = N + S<N - 1>::v; };', 'S<3>::v'],

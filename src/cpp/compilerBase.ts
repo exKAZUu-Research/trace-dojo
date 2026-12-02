@@ -52,6 +52,8 @@ export abstract class CompilerBase {
   }
   /** The names `using namespace std;` makes visible, in effect after it appears. */
   usesStd = false;
+  /** Whether a `using namespace` directive has made the library's literal operators (`"abc"s`) visible. */
+  usesStdLiterals = false;
   readonly globals: GlobalInfo[] = [];
   context: FunctionContext = new FunctionContext(undefined, undefined, VOID);
   /** The class whose member declarations are being compiled, whose members are in scope. */
@@ -171,6 +173,11 @@ export abstract class CompilerBase {
 
   private get hasUsingStd(): boolean {
     return this.usesStd || this.context.scopes.some((scope) => scope.usesStd);
+  }
+
+  /** Whether `"abc"s` and the other library literal suffixes may be used here, as their namespace is nominated. */
+  protected get hasStdLiterals(): boolean {
+    return this.hasUsingStd || this.usesStdLiterals || this.context.scopes.some((scope) => scope.usesStdLiterals);
   }
 
   /** Looks a name up in the global namespace, including the names `using` brought in. */
