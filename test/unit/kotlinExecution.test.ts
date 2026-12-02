@@ -7185,7 +7185,6 @@ test('finds and merges the elements of sorted sets and maps by their order, as j
     val t = sortedSetOf(5, 2, 9, 7)
     println(listOf(t.ceiling(3), t.floor(3), t.higher(7), t.lower(2)))
     println(t.descendingSet())
-    println(t.subSet(2, false, 7, true))
     println(listOf(t.pollFirst(), t.pollLast()))
     println(t)
     val parity = Comparator<Int> { a, b -> a % 2 - b % 2 }
@@ -7196,43 +7195,61 @@ test('finds and merges the elements of sorted sets and maps by their order, as j
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: '[5, 2, 9, null]\n[9, 7, 5, 2]\n[5, 7]\n[2, 9]\n[5, 7]\n[[1], false, true]\n[{1=b}, true, true]\n',
+    stdout: '[5, 2, 9, null]\n[9, 7, 5, 2]\n[2, 9]\n[5, 7]\n[[1], false, true]\n[{1=b}, true, true]\n',
   });
 });
 
-test("gives views of sorted sets and maps that read and write them, as java.util's do", () => {
+test('keeps the descending set and map collection views live', () => {
   const source = `fun main() {
-    val s = sortedSetOf(3, 1, 2)
-    val head = s.headSet(3)
-    val descending = s.descendingSet()
-    s.add(0)
-    val tail = s.tailSet(2)
-    tail.add(7)
-    println(listOf(head, descending, s))
-    try { tail.add(0) } catch (e: Exception) { println(e) }
-    val m = sortedMapOf(1 to "a", 2 to "b")
-    val headMap = m.headMap(2)
-    m[0] = "z"
-    println(headMap)
+    val set = sortedSetOf(3, 1, 2)
+    val descending = set.descendingSet()
+    descending.add(7)
+    set.add(0)
+    descending.remove(2)
+    println(listOf(descending, set))
+    val map = sortedMapOf(1 to "a", 2 to "b")
+    val keys = map.keys
+    val values = map.values
+    val entries = map.entries
+    map[0] = "z"
+    values.remove("a")
+    println(listOf(keys, values, entries))
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout:
-      '[[0, 1, 2], [7, 3, 2, 1, 0], [0, 1, 2, 3, 7]]\njava.lang.IllegalArgumentException: key out of range\n{0=z, 1=a}\n',
+    stdout: '[[7, 3, 1, 0], [0, 1, 3, 7]]\n[[0, 2], [z, b], [0=z, 2=b]]\n',
   });
 });
 
-test('treats coincident exclusive bounds as an empty sorted view', () => {
+test.each([
+  ['sortedSetOf(1, 2)', 'headSet(2)'],
+  ['sortedSetOf(1, 2)', 'tailSet(1)'],
+  ['sortedSetOf(1, 2)', 'subSet(1, false, 2, true)'],
+  ['sortedMapOf(1 to 1, 2 to 2)', 'headMap(2)'],
+  ['sortedMapOf(1 to 1, 2 to 2)', 'tailMap(1)'],
+  ['sortedMapOf(1 to 1, 2 to 2)', 'subMap(1, 2)'],
+])('reports bounded Kotlin sorted views as unavailable for %s.%s', (collection, view) => {
+  const source = `fun main() { val collection = ${collection}; println(collection.${view}) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+  });
+});
+
+test('inserts and removes thousands of Kotlin sorted entries within the operation limit', () => {
   const source = `fun main() {
-    val all = sortedSetOf(1, 2, 3)
-    val view = all.subSet(2, false, 2, false)
-    println(view.size)
-    println(view.isEmpty())
-    println(view.pollFirst())
-    view.clear()
-    println(all)
+    val sorted = sortedSetOf<Int>()
+    for (i in 0 until 3001) sorted.add(i * 1669 % 3001)
+    var sum = 0
+    while (sorted.isNotEmpty()) sum += sorted.pollFirst() ?: -1
+    println(sum)
 }`;
-  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\ntrue\nnull\n[1, 2, 3]\n' });
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  try {
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4501500\n' });
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test('removes elements of sorted sets by their order after their hash codes change', () => {

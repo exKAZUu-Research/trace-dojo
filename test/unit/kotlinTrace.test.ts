@@ -531,16 +531,17 @@ suspend fun main() {
   ]);
 });
 
-test('shows floating-point bounds of natural-order sorted views', () => {
+test('shows a custom-ordered descending view in its iteration order', () => {
   const program = `fun main() {
-    val all = sortedSetOf(-0.0, 0.0, 1.0)
-    val negative = all.headSet(0.0)
-    println(negative)
+    val all = sortedSetOf(compareBy<Int> { -it }, 1, 3, 2)
+    val descending = all.descendingSet()
+    descending.add(4)
+    println(descending)
 }`;
   const trace = traceProgram('kotlin', program, program);
-  expect(trace.stdout).toBe('[-0.0]\n');
-  expect(trace.traceItems.at(-1)?.referenceVars.negative).toEqual({
+  expect(trace.stdout).toBe('[1, 2, 3, 4]\n');
+  expect(trace.traceItems.at(-1)?.referenceVars.descending).toEqual({
     kind: 'array',
-    entries: { 0: { kind: 'value', value: -0 } },
+    entries: Object.fromEntries([1, 2, 3, 4].map((value, index) => [index, { kind: 'value', value }])),
   });
 });

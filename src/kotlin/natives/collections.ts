@@ -423,7 +423,14 @@ function insertionIndex(frame: Frame, list: Value, position: number): number {
   return position;
 }
 
-function replaceListItems(frame: Frame, list: KObject, index: number, removed: number, added: Value[]): void {
+function replaceListItems(
+  frame: Frame,
+  list: KObject,
+  index: number,
+  removed: number,
+  added: Value[],
+  bulk = false
+): void {
   const view = listView(list);
   const source = view?.source ?? list;
   const oldSize = indexedSize(source);
@@ -431,7 +438,7 @@ function replaceListItems(frame: Frame, list: KObject, index: number, removed: n
   const growth = added.length - removed;
   // An ArrayDeque moves the shorter side of its circular buffer, so removing or adding at either end costs nothing.
   const moved = listKind(source) === 'ArrayDeque' ? Math.min(from, oldSize - from - removed) : oldSize - from;
-  frame.runtime.spend(moved + added.length);
+  frame.runtime.spend((bulk ? 0 : moved) + added.length);
   if (growth > 0) frame.runtime.allocate(frame, growth);
   const values = listStorageForSize(frame, source, oldSize + growth);
   replaceListRange(values, from, removed, added, oldSize);
@@ -439,7 +446,23 @@ function replaceListItems(frame: Frame, list: KObject, index: number, removed: n
   else values.length = oldSize + growth;
   touch(source);
   updateListViews(list, source, growth);
+  if (bulk) frame.runtime.budget.checkClock();
 }
+
+// Sorted collections account for comparisons in Kotlin; their indexed moves run as bounded native copies.
+defineNative('java.util.ArrayList<T>.insertOrdered(Int, T)', (frame, receiver, [index, value]) => {
+  const list = receiver as KObject;
+  replaceListItems(frame, list, insertionIndex(frame, list, index as number), 0, [value], true);
+  return UNIT;
+});
+defineNative('java.util.ArrayList<T>.removeOrdered(Int)', (frame, receiver, [index]) => {
+  const list = receiver as KObject;
+  const at = index as number;
+  checkIndex(frame, list, at);
+  const value = indexedItem(list, at);
+  replaceListItems(frame, list, at, 1, [], true);
+  return value;
+});
 
 function updateListViews(list: KObject, source: KObject, growth: number): void {
   for (let current = list, range = listView(list); range; current = range.parent, range = listView(current)) {

@@ -13,18 +13,12 @@ internal interface SortedMap<K, V> : MutableMap<K, V> {
     fun comparator(): Comparator<in K>?
     fun firstKey(): K
     fun lastKey(): K
-    fun headMap(toKey: K): SortedMap<K, V>
-    fun tailMap(fromKey: K): SortedMap<K, V>
-    fun subMap(fromKey: K, toKey: K): SortedMap<K, V>
 }
 
 internal interface SortedSet<E> : MutableSet<E> {
     fun comparator(): Comparator<in E>?
     fun first(): E
     fun last(): E
-    fun headSet(toElement: E): SortedSet<E>
-    fun tailSet(fromElement: E): SortedSet<E>
-    fun subSet(fromElement: E, toElement: E): SortedSet<E>
 }
 
 internal interface NavigableSet<E> : SortedSet<E> {
@@ -36,55 +30,33 @@ internal interface NavigableSet<E> : SortedSet<E> {
     fun pollLast(): E?
     fun descendingSet(): NavigableSet<E>
     fun descendingIterator(): MutableIterator<E>
-    fun headSet(toElement: E, inclusive: Boolean): NavigableSet<E>
-    fun tailSet(fromElement: E, inclusive: Boolean): NavigableSet<E>
-    fun subSet(fromElement: E, fromInclusive: Boolean, toElement: E, toInclusive: Boolean): NavigableSet<E>
 }
 
 @Suppress("UNCHECKED_CAST")
 internal fun <T> compareInOrder(comparator: Comparator<in T>?, a: T, b: T): Int =
     if (comparator != null) comparator.compare(a, b) else (a as Comparable<Any?>).compareTo(b)
 
-/** A bound of a sorted map's view: the key it starts or ends at, and whether the key itself is in the view. */
-internal class OrderBound<K>(val key: K, val inclusive: Boolean)
+internal external fun <T> ArrayList<T>.insertOrdered(index: Int, value: T)
+internal external fun <T> ArrayList<T>.removeOrdered(index: Int): T
 
-/** The entries of a TreeMap and of every view of it, in its order, with the count of changes iterators fail fast on. */
-internal class TreeStore<K, V> {
-    val nodes = ArrayList<TreeMapEntry<K, V>>()
-    var modCount = 0
-}
-
-/**
- * A TreeMap, or a view of one between two bounds, as headMap, tailMap, and subMap give, which reads and writes the
- * entries of the map it views, as java.util.TreeMap's views do.
- */
-internal class TreeMap<K, V> private constructor(
-    private val order: Comparator<in K>?,
-    private val store: TreeStore<K, V>,
-    private val low: OrderBound<K>?,
-    private val high: OrderBound<K>?
-) : AbstractMap<K, V>(), SortedMap<K, V> {
-    constructor() : this(null, TreeStore(), null, null)
-    constructor(comparator: Comparator<in K>?) : this(comparator, TreeStore(), null, null)
-    constructor(map: Map<out K, V>) : this(null, TreeStore(), null, null) {
+internal class TreeMap<K, V>(private val order: Comparator<in K>?) : AbstractMap<K, V>(), SortedMap<K, V> {
+    constructor() : this(null)
+    constructor(map: Map<out K, V>) : this(null) {
         putAll(map)
     }
 
-    internal val modCount: Int get() = store.modCount
-    private val nodes: ArrayList<TreeMapEntry<K, V>> get() = store.nodes
+    private val nodes = ArrayList<TreeMapEntry<K, V>>()
+    internal var modCount = 0
+        private set
 
     override fun comparator(): Comparator<in K>? = order
 
-    /**
-     * The index among all the entries of the entry whose key the order counts as \`key\`, or -(the index it would go at
-     * + 1): the one search of the map, as java.util.TreeMap finds keys by comparing them, never by equals or hashCode.
-     */
+    /** The index of the key, or the negative insertion point minus one. */
     internal fun search(key: K): Int {
         var low = 0
         var high = nodes.size - 1
         while (low <= high) {
             val middle = (low + high) ushr 1
-            // The key sought comes first, as java.util.TreeMap passes it to the comparator.
             val comparison = compareInOrder(order, key, nodes[middle].key)
             if (comparison > 0) low = middle + 1 else if (comparison < 0) high = middle - 1 else return middle
         }
@@ -93,106 +65,50 @@ internal class TreeMap<K, V> private constructor(
 
     private fun insertion(found: Int): Int = if (found >= 0) found else -(found + 1)
 
-    // The view's entries are those from lowIndex() up to before highIndex(), among all the entries.
-    internal fun lowIndex(): Int {
-        val bound = low ?: return 0
-        val found = search(bound.key)
-        return if (found >= 0 && !bound.inclusive) found + 1 else insertion(found)
-    }
-
-    internal fun highIndex(): Int {
-        val bound = high ?: return nodes.size
-        val found = search(bound.key)
-        // When both bounds exclude the same key, the low index is already past it.
-        return if (found >= 0 && (bound.inclusive || tooLow(bound.key))) found + 1 else insertion(found)
-    }
-
-    private fun tooLow(key: K): Boolean {
-        val bound = low ?: return false
-        val comparison = compareInOrder(order, key, bound.key)
-        return comparison < 0 || (comparison == 0 && !bound.inclusive)
-    }
-
-    private fun tooHigh(key: K): Boolean {
-        val bound = high ?: return false
-        val comparison = compareInOrder(order, key, bound.key)
-        return comparison > 0 || (comparison == 0 && !bound.inclusive)
-    }
-
-    internal fun inRange(key: K): Boolean = !tooLow(key) && !tooHigh(key)
-
     internal fun nodeAt(index: Int): TreeMapEntry<K, V> = nodes[index]
 
     internal fun removeNodeAt(index: Int): TreeMapEntry<K, V> {
-        store.modCount++
-        return nodes.removeAt(index)
+        modCount++
+        return nodes.removeOrdered(index)
     }
 
     private fun find(key: K): Int {
         if (order == null && key == null) throw NullPointerException()
-        return if (inRange(key)) search(key) else -1
+        return search(key)
     }
 
-    override val size: Int get() = highIndex() - lowIndex()
+    override val size: Int get() = nodes.size
     override fun containsKey(key: K): Boolean = find(key) >= 0
     override fun get(key: K): V? = find(key).let { if (it >= 0) nodes[it].value else null }
 
     override fun put(key: K, value: V): V? {
         if (nodes.isEmpty()) compareInOrder(order, key, key)
-        if (!inRange(key)) throw IllegalArgumentException("key out of range")
         val index = search(key)
         if (index >= 0) return nodes[index].setValue(value)
-        nodes.add(-(index + 1), TreeMapEntry(key, value))
-        store.modCount++
+        nodes.insertOrdered(-(index + 1), TreeMapEntry(key, value))
+        modCount++
         return null
     }
 
     override fun remove(key: K): V? = find(key).let { if (it >= 0) removeNodeAt(it).value else null }
 
     override fun clear() {
-        val from = lowIndex()
-        repeat(highIndex() - from) { nodes.removeAt(from) }
-        store.modCount++
+        nodes.clear()
+        modCount++
     }
 
     override val keys: MutableSet<K> get() = TreeMapKeys(this)
     override val values: MutableCollection<V> get() = TreeMapValues(this)
     override val entries: MutableSet<MutableMap.MutableEntry<K, V>> get() = TreeMapEntries(this)
 
-    override fun firstKey(): K = lowIndex().let { if (it < highIndex()) nodes[it].key else throw NoSuchElementException() }
-    override fun lastKey(): K = (highIndex() - 1).let { if (it >= lowIndex()) nodes[it].key else throw NoSuchElementException() }
+    override fun firstKey(): K = if (nodes.isEmpty()) throw NoSuchElementException() else nodes[0].key
+    override fun lastKey(): K = if (nodes.isEmpty()) throw NoSuchElementException() else nodes[nodes.size - 1].key
 
-    // The keys around a key within the view, which a TreeSet's navigation reads.
-    internal fun keyAt(index: Int): List<K> = if (index >= lowIndex() && index < highIndex()) listOf(nodes[index].key) else listOf()
-    internal fun ceilingKey(key: K): List<K> = keyAt(maxOf(insertion(search(key)), lowIndex()))
-    internal fun higherKey(key: K): List<K> =
-        keyAt(maxOf(search(key).let { if (it >= 0) it + 1 else insertion(it) }, lowIndex()))
-    internal fun floorKey(key: K): List<K> =
-        keyAt(minOf(search(key).let { if (it >= 0) it else insertion(it) - 1 }, highIndex() - 1))
-    internal fun lowerKey(key: K): List<K> =
-        keyAt(minOf(search(key).let { if (it >= 0) it - 1 else insertion(it) - 1 }, highIndex() - 1))
-
-    override fun headMap(toKey: K): SortedMap<K, V> = view(low, narrowed(toKey, false))
-    override fun tailMap(fromKey: K): SortedMap<K, V> = view(narrowed(fromKey, true), high)
-    override fun subMap(fromKey: K, toKey: K): SortedMap<K, V> = subView(fromKey, true, toKey, false)
-
-    internal fun headView(toKey: K, inclusive: Boolean): TreeMap<K, V> = view(low, narrowed(toKey, inclusive))
-    internal fun tailView(fromKey: K, inclusive: Boolean): TreeMap<K, V> = view(narrowed(fromKey, inclusive), high)
-    internal fun subView(fromKey: K, fromInclusive: Boolean, toKey: K, toInclusive: Boolean): TreeMap<K, V> {
-        if (compareInOrder(order, fromKey, toKey) > 0) throw IllegalArgumentException("fromKey > toKey")
-        return view(narrowed(fromKey, fromInclusive), narrowed(toKey, toInclusive))
-    }
-
-    // A view's bound must lie within the view it narrows, as java.util.TreeMap's views require.
-    private fun narrowed(key: K, inclusive: Boolean): OrderBound<K> {
-        compareInOrder(order, key, key)
-        val within = if (inclusive) inRange(key) else !(low?.let { compareInOrder(order, key, it.key) < 0 } ?: false) &&
-            !(high?.let { compareInOrder(order, key, it.key) > 0 } ?: false)
-        if (!within) throw IllegalArgumentException("key out of range")
-        return OrderBound(key, inclusive)
-    }
-
-    private fun view(from: OrderBound<K>?, to: OrderBound<K>?): TreeMap<K, V> = TreeMap(order, store, from, to)
+    private fun keyAt(index: Int): K? = if (index >= 0 && index < nodes.size) nodes[index].key else null
+    internal fun ceilingKey(key: K): K? = keyAt(insertion(search(key)))
+    internal fun higherKey(key: K): K? = keyAt(search(key).let { if (it >= 0) it + 1 else insertion(it) })
+    internal fun floorKey(key: K): K? = keyAt(search(key).let { if (it >= 0) it else insertion(it) - 1 })
+    internal fun lowerKey(key: K): K? = keyAt(insertion(search(key)) - 1)
 }
 
 /** java.util.AbstractMap's members, which read the map through its entries. */
@@ -242,7 +158,7 @@ internal class TreeMapEntry<K, V>(override val key: K, override var value: V) : 
 }
 
 /**
- * An iterator over a TreeMap's entries in its view, in order or in reverse, which removes through the map, and fails
+ * An iterator over a TreeMap's entries in order or in reverse, which removes through the map and fails
  * fast on other changes.
  */
 internal class TreeMapIterator<K, V, T>(
@@ -250,23 +166,23 @@ internal class TreeMapIterator<K, V, T>(
     private val isDescending: Boolean,
     private val select: (TreeMapEntry<K, V>) -> T
 ) : MutableIterator<T> {
-    private var next = if (isDescending) map.highIndex() - 1 else map.lowIndex()
+    private var next = if (isDescending) map.size - 1 else 0
     private var last = -1
     private var expected = map.modCount
     // Whether an entry followed the last one returned, as java.util.TreeMap's iterator holds the next entry: changes
     // after that step do not change the answer, and the next step then fails fast.
-    private var hadNext = inView()
+    private var hadNext = hasEntry()
 
-    private fun inView(): Boolean = if (isDescending) next >= map.lowIndex() else next < map.highIndex()
+    private fun hasEntry(): Boolean = if (isDescending) next >= 0 else next < map.size
 
-    override fun hasNext(): Boolean = if (map.modCount == expected) inView() else hadNext
+    override fun hasNext(): Boolean = if (map.modCount == expected) hasEntry() else hadNext
 
     override fun next(): T {
         if (map.modCount != expected) throw ConcurrentModificationException()
-        if (!inView()) throw NoSuchElementException()
+        if (!hasEntry()) throw NoSuchElementException()
         last = next
         next = if (isDescending) next - 1 else next + 1
-        hadNext = inView()
+        hadNext = hasEntry()
         return select(map.nodeAt(last))
     }
 
@@ -277,7 +193,7 @@ internal class TreeMapIterator<K, V, T>(
         if (!isDescending) next = last
         last = -1
         expected = map.modCount
-        hadNext = inView()
+        hadNext = hasEntry()
     }
 }
 
@@ -363,12 +279,12 @@ private class TreeMapEntries<K, V>(private val map: TreeMap<K, V>) : AbstractSet
     override fun add(element: MutableMap.MutableEntry<K, V>): Boolean = throw UnsupportedOperationException()
 
     override fun contains(element: MutableMap.MutableEntry<K, V>): Boolean {
-        val index = if (map.inRange(element.key)) map.search(element.key) else -1
+        val index = map.search(element.key)
         return index >= 0 && map.nodeAt(index).value == element.value
     }
 
     override fun remove(element: MutableMap.MutableEntry<K, V>): Boolean {
-        val index = if (map.inRange(element.key)) map.search(element.key) else -1
+        val index = map.search(element.key)
         if (index < 0 || map.nodeAt(index).value != element.value) return false
         map.removeNodeAt(index)
         return true
@@ -415,10 +331,7 @@ private class TreeMapValues<K, V>(private val map: TreeMap<K, V>) : MutableColle
     }
 }
 
-/**
- * A TreeSet, or a view of one, as headSet, tailSet, subSet, and descendingSet give: the keys of a TreeMap or of a
- * view of it, in its order or in reverse, so that every view reads and writes the elements of the set it views.
- */
+/** A TreeSet and its descending view share the same map. */
 internal class TreeSet<E> private constructor(
     private val map: TreeMap<E, Boolean>,
     private val isDescending: Boolean
@@ -446,36 +359,17 @@ internal class TreeSet<E> private constructor(
     override fun last(): E = if (isDescending) map.firstKey() else map.lastKey()
 
     // In reverse, what is lower is higher in the map's order.
-    @Suppress("UNCHECKED_CAST")
-    private fun one(found: List<E>): E? = if (found.isEmpty()) null else found[0]
-    override fun lower(e: E): E? = one(if (isDescending) map.higherKey(e) else map.lowerKey(e))
-    override fun floor(e: E): E? = one(if (isDescending) map.ceilingKey(e) else map.floorKey(e))
-    override fun ceiling(e: E): E? = one(if (isDescending) map.floorKey(e) else map.ceilingKey(e))
-    override fun higher(e: E): E? = one(if (isDescending) map.lowerKey(e) else map.higherKey(e))
+    override fun lower(e: E): E? = if (isDescending) map.higherKey(e) else map.lowerKey(e)
+    override fun floor(e: E): E? = if (isDescending) map.ceilingKey(e) else map.floorKey(e)
+    override fun ceiling(e: E): E? = if (isDescending) map.floorKey(e) else map.ceilingKey(e)
+    override fun higher(e: E): E? = if (isDescending) map.lowerKey(e) else map.higherKey(e)
 
     override fun pollFirst(): E? = poll(isDescending)
     override fun pollLast(): E? = poll(!isDescending)
 
     private fun poll(fromHigh: Boolean): E? {
         if (map.isEmpty()) return null
-        return map.removeNodeAt(if (fromHigh) map.highIndex() - 1 else map.lowIndex()).key
-    }
-
-    override fun headSet(toElement: E): SortedSet<E> = headSet(toElement, false)
-    override fun tailSet(fromElement: E): SortedSet<E> = tailSet(fromElement, true)
-    override fun subSet(fromElement: E, toElement: E): SortedSet<E> = subSet(fromElement, true, toElement, false)
-
-    override fun headSet(toElement: E, inclusive: Boolean): NavigableSet<E> =
-        TreeSet(if (isDescending) map.tailView(toElement, inclusive) else map.headView(toElement, inclusive), isDescending)
-
-    override fun tailSet(fromElement: E, inclusive: Boolean): NavigableSet<E> =
-        TreeSet(if (isDescending) map.headView(fromElement, inclusive) else map.tailView(fromElement, inclusive), isDescending)
-
-    override fun subSet(fromElement: E, fromInclusive: Boolean, toElement: E, toInclusive: Boolean): NavigableSet<E> {
-        val view =
-            if (isDescending) map.subView(toElement, toInclusive, fromElement, fromInclusive)
-            else map.subView(fromElement, fromInclusive, toElement, toInclusive)
-        return TreeSet(view, isDescending)
+        return map.removeNodeAt(if (fromHigh) map.size - 1 else 0).key
     }
 
     override fun descendingSet(): NavigableSet<E> = TreeSet(map, !isDescending)
