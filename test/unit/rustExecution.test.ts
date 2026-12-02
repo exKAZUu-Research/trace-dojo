@@ -10629,6 +10629,13 @@ struct A;
 impl Level<{ -1 }, ENABLED> for A { fn level() -> i32 { -1 } }`
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '-1\n' });
+  for (const arg of ['(u8,)', "&'static u8", '[u8; 1]']) {
+    const invalid = program.replace('{ -1 }', arg);
+    expect(executeProgram('rust', invalid)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0747') })],
+    });
+  }
 });
 
 test('generic parameters take const values, defaults, ?Sized, lifetime bounds, and self: Box<Self>', () => {
