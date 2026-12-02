@@ -67,4 +67,10 @@ int main() {
   std::cout << last() << " " << corner() << corner() << grid[1][1] << "\n";
   Nested withNestedThis;
   std::cout << withNestedThis.run() << "\n";
+  auto doubled = [](int k = 1) { return k * 2; };
+  int counted = 0;
+  auto bump = [&counted](int k = 1) { counted += k; };
+  bump();
+  bump(4);
+  std::cout << doubled() << doubled(5) << counted << "\n";
 }

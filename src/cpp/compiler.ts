@@ -3429,6 +3429,8 @@ export class Compiler extends CoroutineCompiler {
   /** Compiles a lambda's body as its closure type's function call operator, which sees the lambda's captures. */
   compileLambdaBody(fn: FunctionInfo, node: Syntax, captures: CaptureLookup): void {
     this.lambdaCaptures.set(captures.closure, captures);
+    this.checkTrailingDefaults(fn.params);
+    this.bindDefaultArguments(fn);
     this.compileFunctionBody(fn, node);
   }
 
