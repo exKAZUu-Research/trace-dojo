@@ -11273,6 +11273,17 @@ impl Drop for Probe { fn drop(&mut self) { println!("probe"); } }`
   }
 });
 
+test('an occupied entry drops a boxed default without calling it', () => {
+  const program = rustMain(
+    `    let mut map = std::collections::BTreeMap::from([(1, 2)]);
+    let probe = Probe;
+    let default: Box<dyn FnOnce() -> i32> = Box::new(move || { let _keep = &probe; panic!("unexpected call"); });
+    println!("{}", map.entry(1).or_insert_with(default));`,
+    'struct Probe; impl Drop for Probe { fn drop(&mut self) { println!("drop"); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'drop\n2\n' });
+});
+
 test('a vacant entry stays empty when its default callback destructor panics', () => {
   const program = rustMain(
     `    let map = Arc::new(Mutex::new(BTreeMap::<i32, i32>::new()));

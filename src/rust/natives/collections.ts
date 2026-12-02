@@ -433,11 +433,10 @@ function entryValue(entry: Value): EntryValue {
   return deref(entry) as EntryValue;
 }
 
-function orInsertWith(ctx: NativeContext, entry: EntryValue, make: () => Value, given?: Value): Value {
+function orInsertWith(ctx: NativeContext, entry: EntryValue, make: () => Value, ifOccupied?: () => void): Value {
   let existing = entry.map.entries.get(entry.lookup);
   if (existing) {
-    // An occupied entry keeps the map's value, so a value given goes now.
-    if (given !== undefined) discard(ctx, given, ctx.typeArgs[1]);
+    ifOccupied?.();
   } else {
     ctx.runtime.allocate(2);
     try {
@@ -452,9 +451,23 @@ function orInsertWith(ctx: NativeContext, entry: EntryValue, make: () => Value, 
   return new ElementPlace(existing, 1);
 }
 
-function callEntryDefault(ctx: NativeContext, ownedArgs: Value[], callbackArgs: Value[]): Value {
-  const callback = ownedArgs[1];
-  ownedArgs[1] = UNIT_VALUE;
+function entryWithDefault(ctx: NativeContext, args: Value[], withKey: boolean): Value {
+  const entry = entryValue(args[0]);
+  return orInsertWith(
+    ctx,
+    entry,
+    () => callEntryDefault(ctx, takeEntryDefault(args), withKey ? [entry.key] : []),
+    () => discard(ctx, takeEntryDefault(args), ctx.typeArgs[2])
+  );
+}
+
+function takeEntryDefault(args: Value[]): Value {
+  const callback = args[1];
+  args[1] = UNIT_VALUE;
+  return callback;
+}
+
+function callEntryDefault(ctx: NativeContext, callback: Value, callbackArgs: Value[]): Value {
   const dropCallback = (): void => discard(ctx, callback, ctx.typeArgs[2]);
   return ctx.runtime.withRoots([callback], () => {
     const result = onPanic(ctx, () => call(ctx, callback, callbackArgs), dropCallback);
@@ -472,12 +485,15 @@ function callEntryDefault(ctx: NativeContext, ownedArgs: Value[], callbackArgs: 
 }
 
 const entryNatives: Record<string, Native> = {
-  or_insert: ([self, value], ctx) => orInsertWith(ctx, entryValue(self), () => value, value),
-  or_insert_with: (args, ctx) => orInsertWith(ctx, entryValue(args[0]), () => callEntryDefault(ctx, args, [])),
-  or_insert_with_key: (args, ctx) => {
-    const entry = entryValue(args[0]);
-    return orInsertWith(ctx, entry, () => callEntryDefault(ctx, args, [entry.key]));
-  },
+  or_insert: ([self, value], ctx) =>
+    orInsertWith(
+      ctx,
+      entryValue(self),
+      () => value,
+      () => discard(ctx, value, ctx.typeArgs[1])
+    ),
+  or_insert_with: (args, ctx) => entryWithDefault(ctx, args, false),
+  or_insert_with_key: (args, ctx) => entryWithDefault(ctx, args, true),
   or_default: ([self], ctx) => orInsertWith(ctx, entryValue(self), () => defaultValue(ctx, ctx.typeArgs[1])),
   and_modify: ([self, f], ctx) => {
     const entry = entryValue(self);
