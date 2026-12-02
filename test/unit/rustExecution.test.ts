@@ -6108,6 +6108,14 @@ test('Option and Result map_or release owned boxed callbacks', () => {
   });
 });
 
+test('native outcome methods call boxed trait objects that borrow a mutable closure', () => {
+  const program = rustMain(`let mut total = 0;
+    let mut add = |value| { total += value; total };
+    let boxed: Box<dyn FnMut(i32) -> i32> = Box::new(&mut add);
+    println!("{} {}", Some(3).map_or(0, boxed), add(4));`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 7\n' });
+});
+
 test('comparison selectors drop discarded inputs, keys, and callback captures in Rust order', () => {
   const program = rustMain(
     `let capture = Capture;
@@ -6247,11 +6255,34 @@ test('a diverging match guard leaves the paths that skip it reachable to panic l
     });
   }
 
-  const unreachable = rustMain(
-    'check();',
-    `fn check() { match true { true if { return; } => {}, _ => { ${outOfBounds} } } }`
+  for (const condition of ['{ return; }', 'let Some(_) = Some(()) && { return; }', 'let _x = 1 && { return; }']) {
+    const unreachable = rustMain(
+      'check();',
+      `fn check() { match true { true if ${condition} => {}, _ => { ${outOfBounds} } } }`
+    );
+    expect(executeProgram('rust', unreachable).kind).toBe('executed');
+  }
+});
+
+test('a successful match drops guard locals before the arm pattern bindings', () => {
+  const program = rustMain(
+    `match Probe("arm") {
+        _arm if let Some(_first) = Some(Probe("first")) && let Some(_second) = Some(Probe("second")) => {
+            println!("body");
+        }
+        _ => {}
+    }
+    match Probe("scrutinee") {
+        _failed if let Some(_early) = Some(Probe("early")) && false => {}
+        _kept => println!("fallback"),
+    }`,
+    `struct Probe(&'static str);
+     impl Drop for Probe { fn drop(&mut self) { println!("{}", self.0); } }`
   );
-  expect(executeProgram('rust', unreachable).kind).toBe('executed');
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'body\nsecond\nfirst\narm\nearly\nfallback\nscrutinee\n',
+  });
 });
 
 test('dispatches PartialEq inequality independently of equality', () => {
@@ -10967,6 +10998,12 @@ test('ordinary comments between function qualifiers preserve their parsed meanin
   expect(executeProgram('rust', program.replace('/* extern async */', '/** Documentation */')).kind).toBe(
     'compileError'
   );
+  for (const qualifiers of ['const const', 'unsafe unsafe', 'async async', 'unsafe const', 'unsafe async']) {
+    expect(executeProgram('rust', rustMain('', `${qualifiers} fn unused() {}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('関数の修飾子') })],
+    });
+  }
 });
 
 test('inferred function pointers retain the safety of each branch', () => {
@@ -11176,6 +11213,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     kind: 'executed',
     stdout: 'Hello, Ferris! [3, 4]\none\ntwo\nNo such file or directory (os error 2) NotFound\n',
     finalFiles: { 'poem.txt': 'one\ntwo\n' },
+  });
+});
+
+test('generic write macros resolve the actual writer of an opaque argument', () => {
+  const program = rustMain(
+    'write_line(output()); write_line(file());',
+    `use std::io::{self, Write};
+     fn output() -> impl Write { io::stdout() }
+     fn file() -> impl Write { std::fs::File::create("report.txt").unwrap() }
+     fn write_line<W: Write>(mut out: W) { writeln!(out, "hello").unwrap(); }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'hello\n',
+    finalFiles: { 'report.txt': 'hello\n' },
+  });
+});
+
+test('write to a byte vector keeps the written prefix when formatting panics', () => {
+  const program = rustMain(
+    'let mut report = Report(Vec::new()); let _ = write!(report.0, "prefix {}", Fail);',
+    `use std::{fmt, io::Write};
+     struct Report(Vec<u8>);
+     impl Drop for Report {
+         fn drop(&mut self) { println!("{}", std::str::from_utf8(&self.0).unwrap()); }
+     }
+     struct Fail;
+     impl fmt::Display for Fail {
+         fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result { panic!("format failed"); }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'prefix \n',
+    uncaughtException: expect.stringContaining('format failed'),
   });
 });
 

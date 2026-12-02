@@ -264,6 +264,9 @@ export class Converter extends ExpressionConverter {
     if (isAsync && isConst) syntaxError(span, '関数には const と async を同時に指定できません。');
     if (words.includes('extern_modifier')) unavailable(span, '外部から呼べる関数（extern fn）');
     if (words.some((word) => !['const', 'unsafe', 'async'].includes(word))) unavailable(span, '関数の修飾子');
+    if (new Set(words).size !== words.length || (isUnsafe && words.at(-1) !== 'unsafe')) {
+      syntaxError(span, '関数の修飾子はそれぞれ一度だけ書き、unsafe は const または async の後に書いてください。');
+    }
     const enclosingGenerics = this.enclosingGenerics;
     const parametersNode = this.field(node, 'parameters');
     let selfParam: SelfParam | undefined;

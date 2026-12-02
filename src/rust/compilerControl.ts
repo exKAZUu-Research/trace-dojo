@@ -60,18 +60,17 @@ function compileArm(
   const takeAll = takesWhole(c, expr.scrutinee, arm.pattern);
   return (frame, value, place) => {
     for (const moveOut of matcher(frame, value, () => place, !!guard)) {
+      let ownsBindings = false;
       const run = (): Value => {
         moveOut();
+        ownsBindings = true;
         takeAll?.(frame);
-        return frame.withinScope(slots, () => body(frame));
+        return body(frame);
       };
-      if (!guard) return run();
-      try {
-        const result = guard(frame, run);
-        if (result !== NO_MATCH) return result;
-      } finally {
-        frame.endScope(slots, false);
-      }
+      const result = frame.runtime.withCleanup(guard ? () => guard(frame, run) : run, () =>
+        frame.endScope(slots, ownsBindings)
+      );
+      if (result !== NO_MATCH) return result;
     }
     return NO_MATCH;
   };

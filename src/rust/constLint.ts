@@ -614,8 +614,8 @@ export class ConstLint {
         this.diverged = false;
         return earlierMayFail ? false : 'diverges';
       }
-      if (cond.kind === 'expr' && value === false) return false;
-      earlierMayFail ||= cond.kind !== 'expr' || value !== true;
+      if (value === false) return false;
+      earlierMayFail ||= value !== true;
     }
     return earlierMayFail ? undefined : true;
   }

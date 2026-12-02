@@ -133,7 +133,7 @@ function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
   if (file) return writeFile(c.program, target, format, newline, file, macro.target.span);
   if (written.kind === 'dyn' || written.kind === 'param') {
     const place = c.place(macro.target.kind === 'ref' ? macro.target.operand : macro.target);
-    return writeAbstract(c.program, place, written, { format, newline, span: macro.target.span });
+    return writeAbstract(c, place, written, { format, newline, span: macro.target.span });
   }
   return writeFormatter(c.program, target, format, newline);
 }
@@ -175,24 +175,31 @@ interface WrittenText {
 
 function writeToFile(program: Program, writer: Value, kind: WriterKind, frame: Frame, formatted: WrittenText): Value {
   const { format, newline, span } = formatted;
-  if (kind === 'bytes') {
-    // A formatter that fails while the bytes take everything makes `write_fmt` panic, as for a standard stream.
-    const { text, failed } = formatPartly(format, frame);
-    appendByteValues(writer, utf8Bytes(text, frame.runtime));
-    if (failed) throw new RustPanic(IO_WRITE_FAILURE.message, span, IO_WRITE_FAILURE.location);
-    appendByteValues(writer, utf8Bytes(newline, frame.runtime));
-    return writeResult(program, false);
-  }
-  const sink =
-    kind === 'buffered'
-      ? (chunk: string) => (writer as BufferedWriter).write(new TextEncoder().encode(chunk))
-      : (chunk: string) => writeToStream(program, writer, chunk, span);
+  const sink = fileSink(program, writer, kind, frame, span);
   const error = writeChunks(sink, format, frame, newline, span);
   return error ? new EnumValue(program.adtDef('Result'), 1, [error]) : writeResult(program, false);
 }
 
+function fileSink(
+  program: Program,
+  writer: Value,
+  kind: WriterKind,
+  frame: Frame,
+  span: Span
+): (chunk: string) => Value | undefined {
+  if (kind === 'bytes') {
+    return (chunk: string): undefined => {
+      appendByteValues(writer, utf8Bytes(chunk, frame.runtime));
+      return undefined;
+    };
+  }
+  return kind === 'buffered'
+    ? (chunk: string) => (writer as BufferedWriter).write(new TextEncoder().encode(chunk))
+    : (chunk: string) => writeToStream(program, writer, chunk, span);
+}
+
 /** `write!` to a `dyn Write` or a `W: Write`, which writes as the writer it holds when it runs does. */
-function writeAbstract(program: Program, place: PlaceEval, writer: Type, text: WrittenText): Eval {
+function writeAbstract({ program, support }: Compiler, place: PlaceEval, writer: Type, text: WrittenText): Eval {
   const { format, newline, span } = text;
   const declared = writer.kind === 'dyn' ? undefined : runtimeType(writer);
   return (frame) => {
@@ -200,7 +207,7 @@ function writeAbstract(program: Program, place: PlaceEval, writer: Type, text: W
     let value = writerOf(destination);
     let type = declared?.(frame);
     if (value instanceof DynValue) [type, value] = [value.type, writerOf(value.value)];
-    const t = writtenType(type!);
+    const t = writtenType(support.revealType(type!));
     if (t.kind === 'adt' && t.def.builtin === 'String') {
       return writeIntoString(program, stringPlace(destination), format, frame, newline);
     }
