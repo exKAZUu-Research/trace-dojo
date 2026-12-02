@@ -8175,6 +8175,20 @@ fn main() { outer::caller::run(); }`;
   });
 });
 
+test('I/O prelude diagnostics name only exports in the expected namespace', () => {
+  for (const [source, message] of [
+    ['use std::io::prelude::*; fn check<T: Seek>() {} fn main() {}', 'std::io::Seek は、この採点環境では使えません。'],
+    ['use std::io::prelude::*; fn main() { Seek(); }', 'Seek が見つかりません。'],
+    ['use std::io::prelude::*; fn main() { let _: Cursor<Vec<u8>>; }', 'Cursor が見つかりません。'],
+    ['fn main() { std::io::prelude::Seek(); }', 'std::io::prelude::Seek が見つかりません。'],
+  ]) {
+    expect(executeProgram('rust', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message })],
+    });
+  }
+});
+
 test('shift counts typed by a later call work, and boundary checks may alternate between strings', () => {
   const program = rustMain(`    let right = |n| 8u32 >> n;
     let left = |n| 1u64 << n;

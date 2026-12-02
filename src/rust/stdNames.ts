@@ -248,7 +248,12 @@ export function reportUnavailableQualifiedItem(
   if (owner.isStd) {
     const path = owner.path.split('::');
     const declared = unavailableItemNamespace(path, name);
-    if (!declared || declared === namespace || namespace === 'either') unavailableStdItem([...path, name], span);
+    if (declared) {
+      const unavailable = unavailableGlobPath(path, name, namespace);
+      if (unavailable) unavailableStdItem(unavailable, span);
+    } else if (owner.path !== 'std::io::prelude') {
+      unavailableStdItem([...path, name], span);
+    }
     return;
   }
   reportUnavailableGlobs(from, name, span, namespace, owner);
@@ -318,7 +323,7 @@ function* visibleGlobTargets(scope: Module, importer: Module | undefined): Itera
 
 /** The unavailable items of the std modules this environment declares in part, which a glob of one could mean. */
 const UNAVAILABLE_GLOB_ITEMS: Record<string, { type: ReadonlySet<string>; value: ReadonlySet<string> }> = {
-  io: {
+  'std::io': {
     type: new Set([
       'BorrowedBuf',
       'BorrowedCursor',
@@ -344,24 +349,29 @@ const UNAVAILABLE_GLOB_ITEMS: Record<string, { type: ReadonlySet<string>; value:
     ]),
     value: new Set(['copy', 'empty', 'pipe', 'repeat', 'sink']),
   },
-  time: {
+  'std::io::prelude': {
+    type: new Set(['Seek']),
+    value: new Set(),
+  },
+  'std::time': {
     type: new Set(['Instant', 'SystemTime', 'SystemTimeError', 'TryFromFloatSecsError']),
     value: new Set(['UNIX_EPOCH']),
   },
 };
 
 function unavailableGlobPath(path: string[], name: string, namespace: LookupNamespace): string[] | undefined {
-  if (path.length !== 2 || !Object.hasOwn(UNAVAILABLE_GLOB_ITEMS, path[1])) {
+  if (!Object.hasOwn(UNAVAILABLE_GLOB_ITEMS, path.join('::'))) {
     return /^\p{Lu}/u.test(name) ? path : undefined;
   }
   const declared = unavailableItemNamespace(path, name);
   if (!declared || (namespace !== 'either' && declared !== namespace)) return undefined;
-  return path[1] === 'io' ? [...path, name] : path;
+  return path[1] === 'io' ? ['std', 'io', name] : path;
 }
 
 function unavailableItemNamespace(path: string[], name: string): 'type' | 'value' | undefined {
-  if (path.length !== 2 || !Object.hasOwn(UNAVAILABLE_GLOB_ITEMS, path[1])) return undefined;
-  const items = UNAVAILABLE_GLOB_ITEMS[path[1]];
+  const owner = path.join('::');
+  if (!Object.hasOwn(UNAVAILABLE_GLOB_ITEMS, owner)) return undefined;
+  const items = UNAVAILABLE_GLOB_ITEMS[owner];
   if (items.type.has(name)) return 'type';
   return items.value.has(name) ? 'value' : undefined;
 }
