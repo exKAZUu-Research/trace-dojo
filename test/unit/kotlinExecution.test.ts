@@ -7590,6 +7590,14 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
 });
 
+test('infers comparator callback types from later arguments of overloaded calls', () => {
+  const source = `fun main() {
+    println(sortedSetOf(compareByDescending { it.length }, "aa", "b", "ccc"))
+    println(sortedMapOf(compareBy { it.length }, "bb" to 2, "a" to 1))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[ccc, aa, b]\n{a=1, bb=2}\n' });
+});
+
 test('accepts Kotlin legacy inline classes as value classes', () => {
   const source = `inline class Measure(val number: Int)
 fun main() { println(Measure(1)); println(Measure(1) == Measure(1)) }`;

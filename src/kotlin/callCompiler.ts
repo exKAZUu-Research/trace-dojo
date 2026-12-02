@@ -610,13 +610,52 @@ export abstract class CallCompiler extends CompilerCore {
         expectedType ??
         (containsBareCall(argument.value)
           ? this.checkBareArgumentHints(scope, context, argument.value, argumentTypeHints(viable, index))
-          : undefined);
+          : this.laterArgumentHint(scope, context, args, viable, index));
       const compiled = this.compileArgument(scope, context, argument.value, expected, isOverloaded);
       compiledArgs.push(compiled);
       if (!argument.isSpread && !compiled.integerLiteral)
         viable = viable.filter((attempt) => this.constrainArgumentHint(attempt, index, compiled));
     }
     return compiledArgs;
+  }
+
+  private laterArgumentHint(
+    scope: Scope,
+    context: FunctionContext,
+    args: ArgumentSyntax[],
+    attempts: Attempt[],
+    index: number
+  ): KType | undefined {
+    const expression = args[index].value;
+    if (this.probingArgumentHint || attempts.length < 2 || expression.kind !== 'call' || !expression.trailingLambda)
+      return undefined;
+    const witnesses = args.flatMap(({ value, isSpread }, position) => {
+      if (position <= index || isSpread || isPostponedArgument(value)) return [];
+      let inferred: Compiled | undefined;
+      this.probeApplicability(context, (probe) => {
+        inferred = this.compileExpression(scope, probe, value);
+      });
+      return inferred && !inferred.integerLiteral && !hasOpenVariables(inferred.type) ? [{ position, inferred }] : [];
+    });
+    if (witnesses.length === 0) return undefined;
+    const hints = attempts.flatMap((attempt) => {
+      const saved = attempt.variables.map((variable) => ({
+        variable,
+        lower: [...variable.lower],
+        upper: [...variable.upper],
+      }));
+      try {
+        if (!witnesses.every(({ position, inferred }) => this.constrainArgumentHint(attempt, position, inferred)))
+          return [];
+        return argumentTypeHints([attempt], index);
+      } finally {
+        for (const { variable, lower, upper } of saved) {
+          variable.lower.splice(0, variable.lower.length, ...lower);
+          variable.upper.splice(0, variable.upper.length, ...upper);
+        }
+      }
+    });
+    return this.checkBareArgumentHints(scope, context, expression, hints);
   }
 
   // code-gauge-allow functionParameterCount -- argument evidence depends on the original scope, flow, and sibling positions.
