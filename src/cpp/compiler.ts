@@ -936,11 +936,10 @@ export class Compiler extends CoroutineCompiler {
       }
       if (!child.isNamed || child.type === 'access_specifier' || child.type === 'virtual') continue;
       if (clause.all[index + 1]?.type === '...') {
-        const pack = this.findName(child.text);
-        if (pack?.kind !== 'pack')
-          return this.error(child.row, `${child.text}... の ${child.text} はパックではありません。`);
-        for (const item of pack.items)
-          bases.push({ node: child, type: this.typeOfEntity(item, child), access, isVirtual });
+        for (const element of packElements(this, child, child.row)) {
+          const type = withPackElement(this, element, (pattern) => this.resolveTypeSpecifier(pattern, false, true));
+          bases.push({ node: child, type, access, isVirtual });
+        }
         continue;
       }
       bases.push({ node: child, type: this.resolveTypeSpecifier(child, false, true), access, isVirtual });
@@ -1434,17 +1433,14 @@ export class Compiler extends CoroutineCompiler {
       return this.error(node.row, `using ${target?.text ?? ''} は書けません。`);
     const { scope: scopeNode, name: nameNode } = splitQualified(target);
     if (hasToken(node, '...')) {
-      // `using Ts::operator()...;` brings the member of each base a pack names.
-      const pack = this.findName(scopeNode.text);
-      if (pack?.kind !== 'pack')
-        return this.error(node.row, `${scopeNode.text}... の ${scopeNode.text} はパックではありません。`);
+      // `using Ts::operator()...;` brings the member of each base a pack expansion names.
       const name = this.plainName(nameNode);
-      for (const item of pack.items) {
-        const type = this.typeOfEntity(item, scopeNode);
-        if (type.kind !== 'class' || !cls.isDerivedFrom(type.cls))
-          return this.error(node.row, `${typeName(type)} は ${cls.name} の親クラスではありません。`);
-        const functions = memberOperators(type.cls, name);
-        this.useBaseMembers(cls, type.cls, name, { kind: 'functions', functions }, access, node.row);
+      for (const element of packElements(this, scopeNode, node.row)) {
+        const scope = withPackElement(this, element, (pattern) => this.resolveScope(pattern));
+        if (scope.kind !== 'class' || !cls.isDerivedFrom(scope.cls))
+          return this.error(node.row, `${element.text} は ${cls.name} の親クラスではありません。`);
+        const functions = memberOperators(scope.cls, name);
+        this.useBaseMembers(cls, scope.cls, name, { kind: 'functions', functions }, access, node.row);
       }
       return;
     }

@@ -17,7 +17,7 @@ export function packsIn(
   found = new Map<string, Entity[]>()
 ): Map<string, Entity[]> {
   if (node.type === 'parameter_pack_expansion' || node.type === PACK_ELEMENT) return found;
-  if (node.type === 'identifier' || node.type === 'type_identifier') {
+  if (node.type === 'identifier' || node.type === 'type_identifier' || node.type === 'namespace_identifier') {
     const entity = compiler.findName(node.text);
     if (entity?.kind === 'pack') found.set(node.text, entity.items);
   }
