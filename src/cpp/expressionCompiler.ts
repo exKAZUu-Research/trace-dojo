@@ -51,6 +51,7 @@ import {
 import { constructArray, initializeAt, invoke, isMovable, ObjectCompiler, zeroOf } from './objectCompiler';
 import { hasUserType, memberOperators, overloadedOperator, withOverloads } from './operatorOverloads';
 import { expandPacks, PACK_ELEMENT, packElements, packsIn, withPackElement } from './packs';
+import { parseExpressionAt } from './parse';
 import { erasePointee, recoverPointee } from './pointerCasts';
 import type { ClassTemplateInfo } from './programTemplates';
 import { type Eval, type Frame, holdAll } from './runtime';
@@ -238,7 +239,13 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return this.callExpression(node);
       }
       case 'binary_expression': {
-        return this.binaryExpression(node);
+        try {
+          return this.binaryExpression(node);
+        } catch (error) {
+          const reread = error instanceof LessThanAfterName ? readingLessThan(node, error.nameNode) : undefined;
+          if (!reread) throw error;
+          return this.compileExpression(reread);
+        }
       }
       case 'unary_expression': {
         return this.unaryExpression(node);
@@ -626,6 +633,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       nameNode.type === 'qualified_identifier'
         ? this.lookupQualified(nameNode)
         : this.lookupName(nameNode.text, node.row);
+    if (entity.kind !== 'functions' && entity.kind !== 'template') throw new LessThanAfterName(nameNode);
     const templateArgs = this.templateArguments(fieldOf(node, 'arguments') as Syntax);
     const variable = entity.kind === 'template' ? entity.template.program : undefined;
     if (variable?.kind === 'variable')
@@ -3874,4 +3882,24 @@ function stringKind(type: Type): 'string' | 'view' | 'cString' | undefined {
   if (type.cls.library?.kind === 'string') return 'string';
   if (type.cls.name === 'string_view' && type.cls.namespace?.name === 'std') return 'view';
   return undefined;
+}
+
+/** A `<` the grammar read as a template argument list after a name that names no template (C++20 [temp.names]p3). */
+class LessThanAfterName extends CompileError {
+  constructor(readonly nameNode: Syntax) {
+    super([{ row: nameNode.row, message: `${nameNode.text} は関数テンプレートではありません。` }]);
+  }
+}
+
+/**
+ * An expression reparsed with a name that names no template in parentheses, which makes the `<` after it a less-than
+ * operator (`i < n && std::cin >> x`, which the grammar reads as `i<n && std::cin> > x`), or undefined when the
+ * expression does not read so.
+ */
+function readingLessThan(node: Syntax, name: Syntax): Syntax | undefined {
+  if (name.start < node.start || name.end > node.end) return undefined;
+  const at = name.start - node.start;
+  const text = `${node.text.slice(0, at)}(${name.text})${node.text.slice(at + name.text.length)}`;
+  const reread = parseExpressionAt(text, node);
+  return reread?.type === 'comma_expression' ? undefined : reread;
 }

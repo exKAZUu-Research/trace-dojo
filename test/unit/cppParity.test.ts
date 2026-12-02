@@ -1953,6 +1953,20 @@ test('reads standard input through std::cin and the C functions in turn', () => 
   });
 });
 
+test('reads a counted list in a loop whose condition compares and then reads', () => {
+  const program = `#include <iostream>
+int main() {
+  int n, x, sum = 0, i = 0;
+  std::cin >> n;
+  while (i < n && std::cin >> x) {
+    sum += x;
+    i++;
+  }
+  std::cout << sum << "\\n";
+}`;
+  expect(executeProgram('cpp', program, { stdin: '2 5 6 7\n' })).toMatchObject({ kind: 'executed', stdout: '11\n' });
+});
+
 // The interpreter's clock stands still here, so the test's own timeout bounds the run: re-encoding the remaining input
 // on every scanf call takes far longer than it for 40,000 numbers.
 test('reads long standard input with scanf in time linear in its length', { timeout: 5000 }, () => {
