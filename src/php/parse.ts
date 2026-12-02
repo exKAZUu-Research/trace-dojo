@@ -279,12 +279,15 @@ function enumHeaderError(
   const rest = root.text.slice(following.endIndex - root.startIndex);
   const typeText = /^\s*([^{]*?)\s*(?:\bimplements\b|\{)/i.exec(rest);
   if (!typeText) return undefined;
-  const type = typeToString(parseTypeText(typeText[1].replaceAll(/\s+/g, '')));
+  // Comments may surround the type, so blanking them keeps the offsets of the type's own text.
+  const blanked = typeText[1].replaceAll(/\/\*[^]*?\*\/|(?:\/\/|#)[^\n]*/g, (comment) => ' '.repeat(comment.length));
+  const typeSource = blanked.trim();
+  const type = typeToString(parseTypeText(typeSource.replaceAll(/\s+/g, '')));
   if (type !== 'int' && type !== 'string')
     return { row, message: `Enum backing type must be int or string, ${type} given` };
-  if (typeText[1] === type) return undefined;
-  const start = following.endIndex + typeText[0].indexOf(typeText[1]);
-  rewrites.push({ start, end: start + typeText[1].length, replacement: type });
+  if (typeSource === type) return undefined;
+  const start = following.endIndex + typeText[0].indexOf(typeText[1]) + blanked.indexOf(typeSource);
+  rewrites.push({ start, end: start + typeSource.length, replacement: type });
   return { row, message: 'syntax error' };
 }
 
