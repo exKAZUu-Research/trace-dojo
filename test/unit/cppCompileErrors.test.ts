@@ -74,8 +74,6 @@ test.each([
     'std::string_view("abc").compare(0, 1, "abc", 0, 1);',
     'compare（int, int, const char [4], int, int）',
   ],
-  ['ranges', 'int values[] = {1, 0, 2}; auto parts = values | std::views::split(0);', 'split'],
-  ['algorithm', 'int values[] = {1, 1}; std::ranges::unique(values);', 'unique'],
 ])('reports an unavailable member of the standard <%s> library', (header, body, member) => {
   const program = `#include <${header}>
 bool isOdd(int value) { return value % 2 != 0; }
@@ -394,6 +392,19 @@ int main() { ${use} }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
     diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test.each([
+  ['int values[] = {1, 0, 2}; auto parts = values | std::views::split(0);', 'std::views'],
+  ['int values[] = {1, 1}; std::ranges::sort(values);', 'std::ranges'],
+])('rejects the ranges library: %s', (body, name) => {
+  const program = `#include <ranges>
+#include <algorithm>
+int main() { ${body} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: `レンジ（${name}）は、この採点環境では使えません。` }],
   });
 });
 

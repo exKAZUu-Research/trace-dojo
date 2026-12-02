@@ -115,8 +115,6 @@ class span {
   unsigned long __size = 0;
 
 public:
-  // Makes std::ranges::view hold, as libc++ specializes enable_view for it.
-  using __enable_view = void;
   using element_type = T;
   using value_type = remove_cv_t<T>;
   using size_type = unsigned long;

@@ -89,6 +89,8 @@ export type LibraryTemplate =
 
 /** The names the library declares that the interpreter leaves out, with the feature they belong to. */
 const UNSUPPORTED_STD_NAMES: Record<string, string> = {
+  ranges: 'レンジ（std::ranges）',
+  views: 'レンジ（std::views）',
   wcin: '標準入力（std::wcin）',
   // Types here carry no volatile qualifier, so these traits could not tell a volatile type apart.
   is_volatile: 'volatile の型特性（std::is_volatile）',

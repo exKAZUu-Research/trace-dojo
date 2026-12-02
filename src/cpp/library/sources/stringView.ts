@@ -16,8 +16,6 @@ class string_view {
   }
 
 public:
-  // Makes std::ranges::view hold, as libc++ specializes enable_view for it.
-  using __enable_view = void;
   using value_type = char;
   using size_type = unsigned long;
   using const_iterator = const char*;

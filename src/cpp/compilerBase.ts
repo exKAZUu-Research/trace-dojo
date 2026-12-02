@@ -413,7 +413,7 @@ export abstract class CompilerBase {
     const name = this.plainName(nameNode);
     const member = ns.member(name);
     if (member) return member;
-    // The namespaces nested in std (std::ranges, std::views, ...) are the library's, which leaves names out.
+    // The namespaces nested in std (std::filesystem, std::numbers, ...) are the library's, which leaves names out.
     if (ns.qualifiedName.startsWith('std::')) return this.libraryGap(row, `${ns.qualifiedName}::${name}`);
     return this.error(row, `${ns.qualifiedName}::${name} は宣言されていません。`);
   }

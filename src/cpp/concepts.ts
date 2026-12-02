@@ -106,7 +106,7 @@ export function conceptNamed(
     entity =
       name.type === 'qualified_identifier' ? compiler.lookupQualified(name, true) : compiler.findName(name.text, true);
   } catch (error) {
-    // A name the library leaves out of a namespace in std (`std::ranges::common_range`) would otherwise make the
+    // A name the library leaves out of a namespace in std (`std::filesystem::...`) would otherwise make the
     // constraint fail silently, as a substitution failure does.
     const written = name.text.split('<')[0];
     if (isSubstitutionFailure(error) && /^std::\w+::/.test(written)) return compiler.unsupported(name.row, written);
@@ -161,7 +161,7 @@ function typeConstraint(
 
 /**
  * A concept-id's name without its template arguments, and the argument list; a qualified name nests each qualifier
- * around the rest of the name (`std::ranges::range<R>`).
+ * around the rest of the name (`std::detail::C<T>`).
  */
 export function splitConceptId(node: Syntax): { nameNode: Syntax; list: Syntax | undefined } {
   if (node.type === 'qualified_identifier') {
