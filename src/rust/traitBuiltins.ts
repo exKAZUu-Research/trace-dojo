@@ -947,6 +947,10 @@ function asRef({ solver, t, ref }: Goal): Answer {
   const target = normalize(shallow(ref.args[0]));
   if (t.kind === 'ref') return solver.implements(t.target, ref);
   const isString = t.kind === 'str' || (t.kind === 'adt' && t.def.builtin === 'String');
+  // Strings and paths are paths, which std's file functions take as `AsRef<Path>`.
+  if (target.kind === 'adt' && target.def.builtin === 'Path') {
+    return isString || (t.kind === 'adt' && (t.def.builtin === 'Path' || t.def.builtin === 'PathBuf')) ? 'yes' : 'no';
+  }
   // Strings are also their UTF-8 bytes.
   const bytes: Type = { kind: 'slice', elem: { kind: 'int', name: 'u8' } };
   if (isString) {

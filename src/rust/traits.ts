@@ -118,6 +118,7 @@ export class TraitSolver {
     if (answer !== 'no') return answer;
     const implementation = this.implAnswer(trait, t, ref.args);
     if (implementation !== 'no') return implementation;
+    if (asRefStandsFor(t, trait.builtin)) return 'yes';
     return trait.builtin && PARAMETER_BLANKET_TRAITS.has(trait.builtin) ? this.builtinOnly(t, ref) : 'no';
   }
 
@@ -525,4 +526,20 @@ export function closureKindAtLeast(have: string, need: string): boolean {
 function projectionOfBound(bound: TraitRef, name: string, self: Type): Type | undefined {
   const assoc = bound.trait.assocTypes.get(name);
   return assoc && adt(assoc.projection, [self, ...bound.args]);
+}
+
+/**
+ * Whether a parameter bounded by `AsRef<Path>` or `AsRef<str>` (`AsRef<[u8]>` or `AsRef<str>`) meets `AsPath`
+ * (`AsBytes`), which std's file functions declare in place of those `AsRef` bounds.
+ */
+function asRefStandsFor(t: Type & { kind: 'param' }, pseudo: string | undefined): boolean {
+  if (pseudo !== 'AsPath' && pseudo !== 'AsBytes') return false;
+  return t.param.bounds.some(({ trait, args }) => {
+    if (trait.builtin !== 'AsRef' || !args[0]) return false;
+    const target = normalize(shallow(args[0]));
+    if (target.kind === 'str') return true;
+    if (pseudo === 'AsPath') return target.kind === 'adt' && target.def.builtin === 'Path';
+    const elem = target.kind === 'slice' ? normalize(shallow(target.elem)) : undefined;
+    return elem?.kind === 'int' && elem.name === 'u8';
+  });
 }
