@@ -893,7 +893,8 @@ const KEEPS_CLOSURE = new Set([
 ]);
 
 function releaseOf(value: Value): (() => void) | undefined {
-  if (value instanceof FnValue && value.dropCaptures) return value.dropCaptures;
+  const callable = value instanceof DynValue ? value.value : value;
+  if (callable instanceof FnValue && callable.dropCaptures) return callable.dropCaptures;
   if (value instanceof IterValue && value.releases) return () => releaseIterator(value);
   return undefined;
 }
