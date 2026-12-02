@@ -206,7 +206,10 @@ defineFunction('register_tick_function(callable $callback, mixed ...$args): bool
 defineFunction('unregister_tick_function(callable $callback): void', ({ args }) => {
   const runtime = rt();
   const index = runtime.tickFunctions.findIndex(({ callback }) => sameCallable(callback, args[0]));
-  if (index !== -1) runtime.tickFunctions.splice(index, 1);
+  if (index === -1) return null;
+  if (runtime.tickFunctions[index]?.calling)
+    throwError('Error', 'Registered tick function cannot be unregistered while it is being executed');
+  runtime.tickFunctions.splice(index, 1);
   return null;
 });
 

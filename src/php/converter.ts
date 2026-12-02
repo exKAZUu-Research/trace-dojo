@@ -56,13 +56,17 @@ const CALL_EXPRESSIONS = new Set([
 ]);
 const VARIABLE_OPCODE_RESULTS = new Set<Expr['k']>(['mcall', 'scall', 'new', 'newAnon', 'assignRef']);
 
-/** The statements after which PHP runs no tick under `declare(ticks=N)`. */
-const UNTICKED_STATEMENTS = new Set([
+/** The declarations PHP binds at compile time at the top level, so no tick follows them there. */
+const DECLARATIONS = new Set([
   'function_definition',
   'class_declaration',
   'interface_declaration',
   'trait_declaration',
   'enum_declaration',
+]);
+
+/** The statements after which PHP runs no tick under `declare(ticks=N)`. */
+const UNTICKED_STATEMENTS = new Set([
   'empty_statement',
   'compound_statement',
   'named_label_statement',
@@ -120,7 +124,7 @@ export class Converter extends DeclarationConverter {
       for (const child of semanticChildren(node)) this.appendTopLevel(child, fileScope);
       return;
     }
-    this.body.push(...this.statement(node, true));
+    appendFoldingTicks(this.body, this.statement(node, true), true);
     if (
       fileScope &&
       this.namespaceStyle === 'bracketed' &&
@@ -152,12 +156,7 @@ export class Converter extends DeclarationConverter {
   protected block(node: Node | null | undefined): Stmt[] {
     if (!node) return [];
     if (node.type === 'compound_statement' || node.type === 'colon_block') {
-      const statements: Stmt[] = [];
-      for (const child of node.namedChildren) {
-        if (child.type === 'comment') continue;
-        statements.push(...this.statement(child, false));
-      }
-      return statements;
+      return this.statementList(node.namedChildren);
     }
     return this.statement(node, false);
   }
@@ -166,7 +165,16 @@ export class Converter extends DeclarationConverter {
     const statements: Stmt[] = [];
     for (const node of nodes) {
       if (node.type === 'comment') continue;
-      statements.push(...this.block(node));
+      appendFoldingTicks(statements, this.block(node), false);
+    }
+    return statements;
+  }
+
+  private statementList(nodes: Node[]): Stmt[] {
+    const statements: Stmt[] = [];
+    for (const node of nodes) {
+      if (node.type === 'comment') continue;
+      appendFoldingTicks(statements, this.statement(node, false), false);
     }
     return statements;
   }
@@ -176,13 +184,13 @@ export class Converter extends DeclarationConverter {
 
   /**
    * Converts a statement, followed by the ticks PHP runs after it under `declare(ticks=N)`: one after each statement
-   * (an `echo`, `global`, `static` or `unset` list counts each item), but none after declarations, blocks, empty
-   * statements, `if`, and `switch`, and after a `try` only as its clauses decide.
+   * (an `echo`, `global`, `static` or `unset` list counts each item), but none after blocks, empty statements, labels,
+   * and declarations at the top level, which PHP binds at compile time. Callers fold a tick that follows another.
    */
-  // code-gauge-allow functionNcss -- One case per statement kind whose ticks PHP counts differently.
   private statement(node: Node, topLevel: boolean): Stmt[] {
     const statements = this.untickedStatement(node, topLevel);
-    if (this.ticks === 0 || UNTICKED_STATEMENTS.has(node.type)) return statements;
+    if (this.ticks === 0 || UNTICKED_STATEMENTS.has(node.type) || (topLevel && DECLARATIONS.has(node.type)))
+      return statements;
     const every = this.ticks;
     return statements.flatMap((statement): Stmt[] => {
       const tick = (count: number): Stmt => ({ k: 'tick', every, count, row: statement.row });
@@ -205,16 +213,9 @@ export class Converter extends DeclarationConverter {
         case 'unset': {
           return [statement, tick(statement.targets.length)];
         }
-        case 'try': {
-          return ticksAfterTry(statement) ? [statement, tick(1)] : [statement];
-        }
-        case 'func':
-        case 'class':
         case 'nop':
         case 'block':
-        case 'label':
-        case 'if':
-        case 'switch': {
+        case 'label': {
           return [statement];
         }
         default: {
@@ -557,7 +558,7 @@ export class Converter extends DeclarationConverter {
             const statements = child.namedChildren.filter((part) => part.id !== value?.id && part.type !== 'comment');
             return {
               test: value ? this.expr(value) : undefined,
-              body: statements.flatMap((statement) => this.statement(statement, false)),
+              body: this.statementList(statements),
               row: child.startPosition.row,
             };
           }),
@@ -2536,10 +2537,62 @@ const REFERENCEABLE_NODES = new Set([
   'scoped_property_access_expression',
 ]);
 
-/** PHP's tick after a try is reached from a finally or an empty last catch, not from a last catch with code. */
-function ticksAfterTry(statement: Extract<Stmt, { k: 'try' }>): boolean {
-  const lastCatch = statement.catches.at(-1);
-  return statement.fin !== undefined || lastCatch?.body.length === 0;
+/**
+ * Appends statements to a list, dropping a tick that would directly follow another: PHP compiles no tick opcode right
+ * after one, which matters after compound statements whose last opcode is a tick and after `declare(ticks=N);`.
+ */
+function appendFoldingTicks(target: Stmt[], statements: Stmt[], topLevel: boolean): void {
+  let afterTick = listEndsWithTick(target, topLevel) ?? false;
+  for (const statement of statements) {
+    if (statement.k === 'tick' && afterTick) continue;
+    target.push(statement);
+    afterTick = endsWithTick(statement, topLevel) ?? afterTick;
+  }
+}
+
+/** Whether the last opcode PHP compiles for the statements is a tick, or undefined when they compile to none. */
+function listEndsWithTick(statements: Stmt[], topLevel: boolean): boolean | undefined {
+  for (let index = statements.length - 1; index >= 0; index--) {
+    const ends = endsWithTick(statements[index] as Stmt, topLevel);
+    if (ends !== undefined) return ends;
+  }
+  return undefined;
+}
+
+function endsWithTick(statement: Stmt, topLevel: boolean): boolean | undefined {
+  switch (statement.k) {
+    case 'tick': {
+      return true;
+    }
+    case 'nop':
+    case 'label': {
+      return undefined;
+    }
+    case 'func':
+    case 'class': {
+      return topLevel ? undefined : false;
+    }
+    case 'block': {
+      return listEndsWithTick(statement.body, topLevel);
+    }
+    // An empty branch leaves the condition's jump last.
+    case 'if': {
+      return listEndsWithTick(statement.alternate ?? statement.consequent, false) ?? false;
+    }
+    // PHP frees a temporary subject after the cases.
+    case 'switch': {
+      if (statement.subject.k !== 'var' && statement.subject.k !== 'lit') return false;
+      return listEndsWithTick(statement.cases.at(-1)?.body ?? [], false) ?? false;
+    }
+    // A finally ends with its return opcode, and an empty catch with the catch opcode.
+    case 'try': {
+      if (statement.fin) return false;
+      return listEndsWithTick(statement.catches.at(-1)?.body ?? [], false) ?? false;
+    }
+    default: {
+      return false;
+    }
+  }
 }
 
 function echoPart(index: number, last: number): 'first' | 'middle' | 'last' {

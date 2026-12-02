@@ -492,6 +492,8 @@ function tick(runtime: Runtime, every: number, count: number): void {
       } finally {
         entry.calling = false;
       }
+      // PHP walks a linked list, so the next entry is the one after this entry once the call has changed the list.
+      entryIndex = runtime.tickFunctions.indexOf(entry);
     }
   }
 }
