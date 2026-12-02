@@ -17,7 +17,7 @@ import {
 import { classLocation, convertArithmetic, implicitConversion } from './conversions';
 import { CoroutineCompiler, isCoroutineCode } from './coroutineCompiler';
 import { enumeratorEntity } from './enums';
-import { CppException, CppRuntimeError, NarrowingConversionError } from './errors';
+import { CppException, CppRuntimeError, isHostStackOverflow, NarrowingConversionError } from './errors';
 import {
   constantExpr,
   type Expr,
@@ -158,7 +158,7 @@ export interface CompiledProgram {
 }
 
 /** How deeply instantiations may nest, short of the host's stack, as compilers limit recursive templates. */
-const MAX_INSTANTIATION_DEPTH = 256;
+const MAX_INSTANTIATION_DEPTH = 1024;
 const DERIVED_DECLARATORS = new Set(['pointer_declarator', 'reference_declarator', 'array_declarator']);
 
 const PARAMETER_KIND_NAMES: Record<TemplateParameter['kind'], string> = {
@@ -222,6 +222,9 @@ export class Compiler extends CoroutineCompiler {
             diagnostic.row < 0 ? { ...diagnostic, row: this.userRow } : diagnostic
           )
         );
+      // How deep compilation may nest, such as recursive template instantiations, depends on the host's stack.
+      if (isHostStackOverflow(error))
+        this.unsupported(this.userRow, 'テンプレートの実体化などを、ここまで深く重ねること');
       throw error;
     }
   }

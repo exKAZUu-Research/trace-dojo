@@ -6,7 +6,7 @@ import type { ProgramInput } from '../interpreter/programIo';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import { byteArray } from './bytes';
 import { type CompiledProgram, type CompileOptions, Compiler } from './compiler';
-import { type CppException, CppRuntimeError, ProgramAbort, ProgramExit } from './errors';
+import { type CppException, CppRuntimeError, isHostStackOverflow, ProgramAbort, ProgramExit } from './errors';
 import { Library } from './library/registry';
 import { cStringStore, readCString } from './library/support';
 import { invoke } from './objectCompiler';
@@ -131,8 +131,7 @@ function describeFailure(error: unknown): string | undefined {
   if (error instanceof ProgramExit) return undefined;
   if (error instanceof ProgramAbort || error instanceof CppRuntimeError || error instanceof CRuntimeError)
     return error.message;
-  if (error instanceof RangeError && /call stack/i.test(error.message))
-    return new CppRuntimeError('stackOverflow').message;
+  if (isHostStackOverflow(error)) return new CppRuntimeError('stackOverflow').message;
   throw error;
 }
 
