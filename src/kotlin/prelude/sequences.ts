@@ -204,29 +204,62 @@ fun <T> Sequence<T>.takeWhile(predicate: (T) -> Boolean): Sequence<T> = Sequence
 
 fun <T> Sequence<T>.drop(n: Int): Sequence<T> {
     require(n >= 0) { "Requested element count $n is less than zero." }
+    if (n == 0) return this
     return Sequence {
         val source = iterator()
         var left = n
-        StepIterator<T> { step ->
-            while (left > 0 && source.hasNext()) { source.next(); left-- }
-            if (source.hasNext()) step.emit(source.next()) else step.finish()
+        object : Iterator<T> {
+            private fun skip() {
+                while (left > 0 && source.hasNext()) { source.next(); left-- }
+            }
+
+            override fun hasNext(): Boolean {
+                skip()
+                return source.hasNext()
+            }
+
+            override fun next(): T {
+                skip()
+                return source.next()
+            }
         }
     }
 }
 
 fun <T> Sequence<T>.dropWhile(predicate: (T) -> Boolean): Sequence<T> = Sequence {
     val source = iterator()
-    var dropping = true
-    StepIterator<T> { step ->
-        var emitted = false
-        while (!emitted && source.hasNext()) {
-            val element = source.next()
-            if (dropping && predicate(element)) continue
+    object : Iterator<T> {
+        private var dropping = true
+        private var hasPending = false
+        private var pending: Any? = null
+
+        private fun skip() {
+            if (!dropping) return
+            while (source.hasNext()) {
+                val element = source.next()
+                if (!predicate(element)) {
+                    pending = element
+                    hasPending = true
+                    break
+                }
+            }
             dropping = false
-            step.emit(element)
-            emitted = true
         }
-        if (!emitted) step.finish()
+
+        override fun hasNext(): Boolean {
+            skip()
+            return hasPending || source.hasNext()
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        override fun next(): T {
+            skip()
+            if (!hasPending) return source.next()
+            val result = pending as T
+            pending = null
+            hasPending = false
+            return result
+        }
     }
 }
 
@@ -236,19 +269,27 @@ fun <T> Sequence<T>.onEachIndexed(action: (index: Int, T) -> Unit): Sequence<T> 
 
 @OverloadResolutionByLambdaReturnType fun <T, R> Sequence<T>.flatMap(transform: (T) -> Sequence<R>): Sequence<R> = Sequence {
     val source = iterator()
-    var inner: Iterator<R>? = null
-    StepIterator<R> { step ->
-        var emitted = false
-        while (!emitted) {
+    object : Iterator<R> {
+        private var inner: Iterator<R>? = null
+
+        override fun hasNext(): Boolean {
             val current = inner
-            if (current != null && current.hasNext()) {
-                step.emit(current.next())
-                emitted = true
-            } else if (source.hasNext()) {
-                inner = transform(source.next()).iterator()
-            } else break
+            if (current != null && current.hasNext()) return true
+            inner = null
+            while (source.hasNext()) {
+                val candidate = transform(source.next()).iterator()
+                if (candidate.hasNext()) {
+                    inner = candidate
+                    return true
+                }
+            }
+            return false
         }
-        if (!emitted) step.finish()
+
+        override fun next(): R {
+            if (!hasNext()) throw NoSuchElementException()
+            return inner!!.next()
+        }
     }
 }
 

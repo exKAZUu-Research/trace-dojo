@@ -154,6 +154,27 @@ test('runs Kotlin sequence predicates and extrema selectors while pulling elemen
   });
 });
 
+test('keeps Kotlin sequence availability checks from pulling retained elements', () => {
+  const source = `fun main() {
+    val base = sequenceOf(1, 2, 3).onEach { print("read $it ") }
+    val dropped = base.drop(1).iterator()
+    println(dropped.hasNext())
+    println(dropped.next())
+    val conditional = base.dropWhile { it < 2 }.iterator()
+    println(conditional.hasNext())
+    println(conditional.next())
+    println(conditional.hasNext())
+    println(conditional.next())
+    val joined = sequenceOf(base).flatten().iterator()
+    println(joined.hasNext())
+    println(joined.next())
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'read 1 true\nread 2 2\nread 1 read 2 true\n2\ntrue\nread 3 3\ntrue\nread 1 1\n',
+  });
+});
+
 test('defers both Kotlin sequence zip overloads until next', () => {
   const source = `fun main() {
     val first = sequenceOf(1).onEach { print("a$it ") }
