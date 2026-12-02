@@ -30,6 +30,17 @@ const recurringFuture =
       typeof zone === 'string' || zone.every((entry) => entry[3] === null || Number(entry[3]) < recurrenceCutoff)
   );
 
+/** Whether the bundled transition data has rules for a zone identifier. */
+export function hasZoneData(id: string): boolean {
+  return moment.tz.zone(id) !== null;
+}
+
+/** The UTC offset the bundled data gives a zone at an instant, for zones `Intl` does not know. */
+export function dataOffset(id: string, seconds: number): number | undefined {
+  const zone = moment.tz.zone(id);
+  return zone ? Math.round(-zone.utcOffset(seconds * 1000) * 60) : undefined;
+}
+
 export function zoneData(id: string, seconds: number): ZoneData | undefined {
   const upper = id.toUpperCase();
   if (upper === 'UTC' || upper === 'GMT')

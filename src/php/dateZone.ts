@@ -1,5 +1,5 @@
 import { epochDays, SECONDS_PER_DAY } from './dateCalendar';
-import { zoneData } from './dateZoneData';
+import { dataOffset, hasZoneData, zoneData } from './dateZoneData';
 import { UnsupportedFeatureError } from './unsupported';
 
 /**
@@ -30,14 +30,21 @@ const MAX_INSTANT = 8.64e12 - SECONDS_PER_DAY;
  */
 export function knownZoneId(name: string): boolean {
   if (!/^[A-Za-z][\w+/-]*$/.test(name)) return false;
-  try {
-    formatterFor(name);
-  } catch {
-    return false;
-  }
+  // POSIX-style rule zones such as EST5EDT are in PHP's database, while some `Intl` implementations reject them.
+  if (/^[a-z]{3}\d[a-z]{3}$/i.test(name) && hasZoneData(name)) return true;
+  if (!intlKnows(name)) return false;
   if (!name.includes('/') && !['UTC', 'GMT'].includes(name.toUpperCase()))
     throw new UnsupportedFeatureError(`タイムゾーン ${name}`);
   return true;
+}
+
+function intlKnows(id: string): boolean {
+  try {
+    formatterFor(id);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function formatterFor(id: string): Intl.DateTimeFormat {
@@ -64,6 +71,7 @@ function formatterFor(id: string): Intl.DateTimeFormat {
 function idOffset(id: string, seconds: number): number {
   if (id.toUpperCase() === 'UTC') return 0;
   const instant = Math.max(-MAX_INSTANT, Math.min(MAX_INSTANT, Math.floor(seconds)));
+  if (!intlKnows(id)) return dataOffset(id, instant) ?? 0;
   const parts: Record<string, string> = {};
   for (const part of formatterFor(id).formatToParts(instant * 1000)) parts[part.type] = part.value;
   const year = parts.era === 'BC' || parts.era === 'B' ? 1 - Number(parts.year) : Number(parts.year);
