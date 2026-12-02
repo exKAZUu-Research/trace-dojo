@@ -991,6 +991,13 @@ export abstract class ExpressionCompiler extends SemaBase {
       return runtime(this.placePointerType(expression), (frame) => place.locate(frame), span);
     if (expression.known && !expression.local?.alignment)
       return known(pointerTo(expression.type, true), this.constantPointer(expression.type, expression.value), span);
+    // Code the compiler runs has no runtime slot to point at, so an aligned constant's address is a constant too.
+    if (expression.known && expression.local?.alignment && this.runsAtCompileTime(span))
+      return known(
+        withPointerAttributes(pointerTo(expression.type, true), { alignment: expression.local.alignment }),
+        this.constantPointer(expression.type, expression.value),
+        span
+      );
     if (place) return runtime(this.placePointerType(expression), (frame) => place.locate(frame), span);
     const result = staticResultOf(expression);
     if (result)
