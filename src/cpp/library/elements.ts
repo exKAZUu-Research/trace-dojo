@@ -572,6 +572,16 @@ export function provideProgramOperators(provide: ProgramOperator | undefined): v
   programOperator = provide;
 }
 
+/**
+ * Whether one value of a type is less than another as `std::less` says, calling a program's `operator<` once, or
+ * undefined when `<` does not apply.
+ */
+export function lessOperator(type: Type): ValueComparison<boolean> | undefined {
+  if (type.kind === 'class' && !type.cls.library) return programOperator?.(type.cls, '<');
+  const order = lessThan(type);
+  return order && ((a, b, frame) => order(a, b, frame) < 0);
+}
+
 /** Compares two values of a type with `<` as the library's default comparators do, or undefined when `<` does not apply. */
 export function lessThan(type: Type): ValueComparison<number> | undefined {
   if (type.kind === 'reference') return compareReferences(lessThan(type.to));

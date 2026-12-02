@@ -15,6 +15,13 @@ struct Task {
   std::string name;
 };
 bool operator<(const Task& a, const Task& b) { return a.priority < b.priority; }
+struct Logged {
+  int v;
+  bool operator<(const Logged& o) const {
+    std::cout << v << "<" << o.v << " ";
+    return v < o.v;
+  }
+};
 int main() {
   std::vector<P> v = {{3, 1}, {1, 2}, {3, 0}, {2, 5}};
   std::sort(v.begin(), v.end());
@@ -39,4 +46,16 @@ int main() {
   P best = *std::max_element(v.begin(), v.end());
   std::cout << best.x << best.y << " " << std::min(P{1, 9}, P{1, 3}).y << "\n";
   std::cout << std::binary_search(v.begin(), v.end(), P{2, 5}) << "\n";
+  std::vector<Logged> logged = {{2}, {9}, {5}};
+  std::sort(logged.begin(), logged.end());
+  std::cout << "| ";
+  std::set<Logged> ls;
+  for (int x : {5, 3, 7, 5}) ls.insert({x});
+  std::cout << "| " << ls.count({3}) << " ";
+  ls.lower_bound({4});
+  std::cout << "| ";
+  std::priority_queue<Logged> lq;
+  for (int x : {3, 1, 4}) lq.push({x});
+  lq.pop();
+  std::cout << "\n";
 }

@@ -23,9 +23,13 @@ export interface EntryTypes {
 export interface EntryTable<T, Position = number> {
   make: () => T;
   keyOf: (entry: Value) => Value;
-  /** The position of an entry with the key, or undefined when there is none or the container takes equal keys. */
-  lookup: (frame: Frame, self: T, key: Value) => Position | undefined;
-  insert: (frame: Frame, self: T, entry: Value, hint?: Ptr) => [Position, boolean];
+  /**
+   * Looks a key up before an insertion, which a container taking equal keys does not: the position of an entry with
+   * the key, or where an entry with it goes when the container's search tells.
+   */
+  lookup: (frame: Frame, self: T, key: Value) => { at: Position; found: boolean } | undefined;
+  /** Inserts an entry, at `slot` when the lookup of its key gave where it goes. */
+  insert: (frame: Frame, self: T, entry: Value, hint?: Ptr, slot?: Position) => [Position, boolean];
   checkHint?: (self: T, hint: Ptr) => void;
   ops: () => ElementOperations;
 }
@@ -283,13 +287,13 @@ function emplaceEntry<T, Position>(
   { mappedLocation, hint }: { mappedLocation?: (self: T, at: Position) => Ptr; hint?: Ptr } = {}
 ): [Position, boolean] {
   if (hint) table.checkHint?.(self, hint);
-  const existing = key === undefined ? undefined : table.lookup(frame, self, key);
-  if (existing !== undefined) {
-    if (mappedLocation) assign?.(mappedLocation(self, existing));
-    return [existing, false];
+  const looked = key === undefined ? undefined : table.lookup(frame, self, key);
+  if (looked?.found) {
+    if (mappedLocation) assign?.(mappedLocation(self, looked.at));
+    return [looked.at, false];
   }
   const entry = make();
-  const [at, inserted] = table.insert(frame, self, entry, hint);
+  const [at, inserted] = table.insert(frame, self, entry, hint, looked?.at);
   if (!inserted) table.ops().destroy?.(frame, entry);
   return [at, inserted];
 }

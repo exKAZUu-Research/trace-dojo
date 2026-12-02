@@ -17,7 +17,7 @@ import {
   withConst,
 } from '../types';
 import { type CObject, type Ptr, type Value } from '../values';
-import { comparatorOrder } from './associative';
+import { comparatorLess } from './associative';
 import { SequenceValue } from './containerValues';
 import {
   constructElementFromRvalue,
@@ -64,11 +64,11 @@ export function adapterClass(
   library.instances.set(key, cls);
   cls.isComplete = true;
   const compiler = library.compiler;
-  const order = kind === 'priority_queue' ? comparatorOrder(compiler, element, comparator, 0) : undefined;
+  const less = kind === 'priority_queue' ? comparatorLess(compiler, element, comparator, 0) : undefined;
   const lessIn =
     (self: SequenceValue): ValueComparison<boolean> =>
     (a, b, frame) =>
-      (order as ValueComparison<number>)(a, b, frame, self) < 0;
+      (less as ValueComparison<boolean>)(a, b, frame, self);
   let elementOps: ElementOperations | undefined;
   const ops = (): ElementOperations => {
     elementOps ??= elementOperations(compiler, element, 0);

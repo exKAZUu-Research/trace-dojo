@@ -44,6 +44,7 @@ import {
   type ElementOperations,
   elementOperations,
   equalTo,
+  lessOperator,
   lessThan,
   movedArgument,
   predicateCallback,
@@ -941,7 +942,7 @@ function listTransferMethods(
   editor: SequenceEditor,
   callable: (args: Expr[]) => ((frame: Frame, a: Ptr, b: Ptr) => boolean) | undefined
 ): void {
-  const less = lessThan(element);
+  const less = lessOperator(element);
   const listRef = referenceTo(classType(cls));
   const constIterator = cls.memberTypes.get('const_iterator') as Type;
   for (const otherType of [listRef, { ...listRef, isRvalue: true }]) {
@@ -966,7 +967,7 @@ function listTransferMethods(
       if (!less) throw new CppRuntimeError('custom', `${typeName(element)} の値は < で比べられません。`);
       const middle = self.length;
       spliceAll(self, middle, (other as Ptr).read() as SequenceValue);
-      mergeListRuns(frame, self, 0, middle, self.length, (a, b) => less(a.read(), b.read(), frame) < 0);
+      mergeListRuns(frame, self, 0, middle, self.length, (a, b) => less(a.read(), b.read(), frame));
     });
   }
   addTemplateMethod(cls, 'merge', (args) => {

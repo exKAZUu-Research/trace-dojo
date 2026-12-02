@@ -734,7 +734,10 @@ export function unorderedClass(
   const table: EntryTable<HashValue, HashNode> = {
     make,
     keyOf,
-    lookup: (frame, self, key) => self.lookup(frame, key),
+    lookup: (frame, self, key) => {
+      const node = self.lookup(frame, key);
+      return node && { at: node, found: true };
+    },
     insert: (frame, self, entry) => self.insert(frame, entry),
     ops,
   };

@@ -56,7 +56,7 @@ import {
   elementOperations,
   equalTo,
   functionCallback,
-  lessThan,
+  lessOperator,
   moveAssignElement,
   moveValue,
   predicateCallback,
@@ -330,8 +330,8 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
       const call = predicateOf(arg, ...operands);
       return call && ((frame) => (a, b) => truthy(call(frame, a, b)));
     }
-    const less = sameType(left, right, false) ? lessThan(left) : undefined;
-    if (less) return (frame) => (a, b) => less(a.read(), b.read(), frame) < 0;
+    const less = sameType(left, right, false) ? lessOperator(left) : undefined;
+    if (less) return (frame) => (a, b) => less(a.read(), b.read(), frame);
     const compare = locationComparison(compiler(), '<', left, right, row);
     return compare && ((frame) => (a, b) => compare(frame, a, b));
   };
