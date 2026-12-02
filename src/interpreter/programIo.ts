@@ -388,11 +388,6 @@ export class FileHandle {
     this.files.replace(this.node, text);
   }
 
-  /** Cuts the file to a length, or lengthens it with NUL characters, as POSIX `ftruncate` does. */
-  truncate(length: number): void {
-    this.files.truncate(this.node, length);
-  }
-
   writeUtf8Chunk(bytes: Uint8Array, rejectIncomplete: () => never, position?: number): number {
     if (this.pendingUtf8Length && position !== this.pendingUtf8Position) rejectIncomplete();
     this.decoder ??= new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -674,17 +669,6 @@ export class VirtualFileSystem {
     resetByteBuffer(node);
     this.storedLength = length;
     node.content = text;
-  }
-
-  truncate(node: FileNode, length: number): void {
-    node.rejectPendingByteWrite?.();
-    const gap = Math.max(length - node.content.length, 0);
-    this.budget.spend(Math.ceil((gap + 1) / 64));
-    resetByteBuffer(node);
-    const updated = gap > 0 ? node.content.padEnd(length, '\0') : node.content.slice(0, length);
-    this.storedLength += node.isLinked ? updated.length - node.content.length : gap;
-    if (this.storedLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
-    node.content = updated;
   }
 
   setPendingByteWrite(node: FileNode, rejectPending: (() => never) | undefined): void {
