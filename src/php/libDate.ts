@@ -84,12 +84,14 @@ defineFunction('date(string $format, ?int $timestamp = null): string', ({ args }
 defineFunction('gmdate(string $format, ?int $timestamp = null): string', ({ args }) =>
   formatMoment(momentAt(args[1] ?? null, UTC_ZONE), args[0] as string, false)
 );
-const IDATE_FORMATS = new Set('BdhHiILmNostUwWyYzZ');
+const IDATE_FORMATS = new Set('BdgGhHiIjLmnNostUwWyYzZ');
 defineFunction('idate(string $format, ?int $timestamp = null): int|false', ({ args }) => {
   const format = args[0] as string;
   if (format.length !== 1) throwError('ValueError', 'idate(): Argument #1 ($format) must be one character');
-  if (!IDATE_FORMATS.has(format))
-    throwError('ValueError', 'idate(): Argument #1 ($format) must be a valid date format character');
+  if (!IDATE_FORMATS.has(format)) {
+    warn('idate(): Unrecognized date format token');
+    return false;
+  }
   return BigInt(Number.parseInt(formatMoment(momentAt(args[1] ?? null, defaultZone()), format), 10));
 });
 defineFunction('getdate(?int $timestamp = null): array', ({ args }) => {
