@@ -8124,6 +8124,25 @@ Peekable { iter: Map { iter: Iter([2]) }, peeked: Some(Some(2)) } Skip { iter: C
   }
 });
 
+test('standard I/O glob imports diagnose known unsupported items and keep missing-name errors for typos', () => {
+  for (const [source, message] of [
+    ['fn main() { let _: Cursor<Vec<u8>>; }', 'std::io::Cursor は、この採点環境では使えません。'],
+    ['fn probe<T: Seek>() {} fn main() {}', 'std::io::Seek は、この採点環境では使えません。'],
+    ['fn main() { let _: Curosr<Vec<u8>>; }', 'Curosr が見つかりません。'],
+  ]) {
+    expect(
+      executeProgram(
+        'rust',
+        `use std::io::*;
+${source}`
+      )
+    ).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message })],
+    });
+  }
+});
+
 test('shift counts typed by a later call work, and boundary checks may alternate between strings', () => {
   const program = rustMain(`    let right = |n| 8u32 >> n;
     let left = |n| 1u64 << n;

@@ -1277,8 +1277,8 @@ export function reportUnavailableGlobs(module: Module, name: string, span: Span)
       for (const glob of scope.globs) {
         const target = resolveTypePath(glob.path, scope, glob.span);
         if (target.kind === 'mod' && target.module.isStd) {
-          const path = target.module.path.split('::');
-          if (couldProvide(path, name)) checkUnavailableStd(path, span);
+          const path = unavailableGlobPath(target.module.path.split('::'), name);
+          if (path) checkUnavailableStd(path, span);
         }
       }
     }
@@ -1291,13 +1291,14 @@ let reportingGlobs = false;
 
 /** The unavailable items of the std modules this environment declares in part, which a glob of one could mean. */
 const UNAVAILABLE_GLOB_ITEMS: Record<string, ReadonlySet<string>> = {
+  io: new Set(['Cursor', 'Seek', 'SeekFrom', 'IoSlice', 'IoSliceMut', 'Bytes', 'Chain', 'Take', 'Lines', 'Split']),
   time: new Set(['Instant', 'SystemTime', 'SystemTimeError', 'UNIX_EPOCH', 'TryFromFloatSecsError']),
 };
 
-/** Whether a glob import could provide `name`: any name for a module this lists no items of. */
-function couldProvide(path: string[], name: string): boolean {
+function unavailableGlobPath(path: string[], name: string): string[] | undefined {
   const items = path.length === 2 ? UNAVAILABLE_GLOB_ITEMS[path[1]] : undefined;
-  return !items || items.has(name);
+  if (items && !items.has(name)) return undefined;
+  return path.length === 2 && path[1] === 'io' ? [...path, name] : path;
 }
 
 export function resolveTraitPath(path: PathAst, scope: TypeScope, self?: Type): TraitRef {
