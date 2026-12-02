@@ -27,6 +27,8 @@ struct Noisy {
   Noisy(const Noisy& o) : id(o.id) { std::cout << "copy " << id << "\n"; }
   ~Noisy() { std::cout << "drop " << id << "\n"; }
 };
+struct Shape { virtual ~Shape() { std::cout << "~Shape\n"; } };
+struct Circle : Shape { ~Circle() override { std::cout << "~Circle\n"; } };
 int main() {
   Maybe<std::string> a("hello");
   std::cout << a.get() << " " << sizeof(a) << "\n";
@@ -47,4 +49,9 @@ int main() {
   int* r = new (std::nothrow) int(9);
   std::cout << *r << "\n";
   delete r;
+  Circle circle;
+  Shape* shape = &circle;
+  shape->~Shape();
+  new (&circle) Circle;
+  std::cout << "rebuilt\n";
 }

@@ -678,7 +678,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       (named?.kind === 'class' && named.cls === cls);
     if (cls && !namesType && written !== cls.name && written !== cls.name.replace(/^std::/, '').replace(/<.*$/, ''))
       return this.error(row, `デストラクタの名前 ~${written} が ${typeName(type)} と合いません。`);
-    const destroy = this.destroyerOf(type, row);
+    const destroyStatic = this.destroyerOf(type, row);
+    const hasVirtualDestructor = cls?.destructor?.isVirtual === true;
     const call: FunctionInfo = {
       name: `~${written}`,
       displayName: `~${written}`,
@@ -699,7 +700,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       isAtomic: false,
       isDefined: true,
       native: (_args, { frame, selfLocation }) => {
-        destroy?.(frame, selfLocation?.read() as Value);
+        const self = selfLocation?.read() as Value;
+        const destroy = hasVirtualDestructor && self instanceof CObject ? self.cls.operations?.destroy : destroyStatic;
+        destroy?.(frame, self);
         return;
       },
     };
