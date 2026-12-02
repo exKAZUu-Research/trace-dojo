@@ -890,6 +890,37 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '9\nab\n' });
 });
 
+test('uses the receiver arguments in Kotlin projected property and function return bounds', () => {
+  const source = `class Picker<A, B : A>(val value: B) { fun pick(): B = value }
+typealias Choice<T> = Picker<T, *>
+fun main() {
+    val text: Choice<String> = Picker<String, String>("text")
+    val number: Choice<Int> = Picker<Int, Int>(2)
+    val lower: Picker<String, in String> = Picker<String, String>("lower")
+    println(text.value.length)
+    println(text.pick().length)
+    println(number.pick() + 1)
+    println(lower.value.length)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '4\n4\n3\n5\n' });
+});
+
+test('smart-casts stable Kotlin type-parameter values after checking for null', () => {
+  const source = `fun <T> unwrap(value: T): T & Any {
+    if (value != null) return value
+    error("null")
+}
+class Node<T>(val value: T) {
+    fun valueOr(default: Any): Any = if (value != null) value else default
+}
+fun main() {
+    println(unwrap<Int?>(3))
+    println(Node<Int?>(4).valueOr("fallback"))
+    println(Node<Int?>(null).valueOr("fallback"))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '3\n4\nfallback\n' });
+});
+
 test('keeps a fixed class argument when resolving a Kotlin alias constructor without type arguments', () => {
   const source = `typealias Entry<T> = Pair<String, T>
 fun main() { println(Entry(7, 2)) }`;

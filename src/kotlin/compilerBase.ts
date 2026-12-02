@@ -12,7 +12,16 @@ import {
   type Visibility,
 } from './symbols';
 import { anyType, commonSupertype, isSubtype } from './typeRelations';
-import { type ClassType, type KType, nonNull, NOTHING, resolved, type TypeArgument, typeToString } from './types';
+import {
+  type ClassType,
+  isNullable,
+  type KType,
+  nonNull,
+  NOTHING,
+  resolved,
+  type TypeArgument,
+  typeToString,
+} from './types';
 import { box, Boxed, Cell, NULL, type PrimitiveKind, type Value } from './values';
 
 export type Eval = (frame: Frame) => Value;
@@ -345,7 +354,7 @@ export function isKeyOf(narrowedKey: string, key: string): boolean {
  */
 export function nonNullFacts(compiled: Compiled): Map<string, KType> {
   const facts = new Map(compiled.whenNonNull);
-  if (compiled.stableKey && resolved(compiled.type).nullable) facts.set(compiled.stableKey, nonNull(compiled.type));
+  if (compiled.stableKey && isNullable(resolved(compiled.type))) facts.set(compiled.stableKey, nonNull(compiled.type));
   return facts;
 }
 

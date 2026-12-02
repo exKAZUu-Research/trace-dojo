@@ -121,16 +121,7 @@ export function substitute(type: KType, substitution: Substitution): KType {
       return type.nullable ? nullable(replacement) : replacement;
     }
     case 'class': {
-      if (type.args.length === 0 && !type.outer) return type;
-      return {
-        ...type,
-        outer: type.outer && (substitute(type.outer, substitution) as ClassType),
-        args: type.args.map((argument) =>
-          argument.variance === 'star'
-            ? argument
-            : { variance: argument.variance, type: substitute(argument.type, substitution) }
-        ),
-      };
+      return mapClassArguments(type, (argument) => substitute(argument, substitution));
     }
     case 'function': {
       return {
@@ -157,16 +148,7 @@ export function resolved(type: KType): KType {
       return type.nullable ? nullable(inner) : inner;
     }
     case 'class': {
-      if (type.args.length === 0 && !type.outer) return type;
-      const outer = type.outer && (resolved(type.outer) as ClassType);
-      const args = type.args.map((argument) => {
-        if (argument.variance === 'star') return argument;
-        const inner = resolved(argument.type);
-        return inner === argument.type ? argument : { ...argument, type: inner };
-      });
-      return outer === type.outer && args.every((argument, index) => argument === type.args[index])
-        ? type
-        : { ...type, args, outer };
+      return mapClassArguments(type, resolved);
     }
     case 'function': {
       return {
@@ -180,6 +162,18 @@ export function resolved(type: KType): KType {
       return type;
     }
   }
+}
+
+function mapClassArguments(type: ClassType, map: (argument: KType) => KType): ClassType {
+  if (type.args.length === 0 && !type.outer) return type;
+  const outer = type.outer && (map(type.outer) as ClassType);
+  const args = type.args.map((argument) => {
+    if (argument.variance === 'star') return argument;
+    const updated = map(argument.type);
+    return updated === argument.type ? argument : { ...argument, type: updated };
+  });
+  const sameArgs = args.every((argument, index) => argument === type.args[index]);
+  return sameArgs && outer === type.outer ? type : { ...type, outer, args: sameArgs ? type.args : args };
 }
 
 /** Whether a type mentions an inference variable that is not fixed yet. */

@@ -47,7 +47,10 @@ export function substitutionOf(type: ClassType): Map<TypeParameterSymbol, KType>
   return substitutionWithCaptures(type, false);
 }
 
-const capturesOfArgument = new WeakMap<TypeArgument, Map<TypeParameterSymbol, TypeParameterSymbol>>();
+const capturesOfReceiver = new WeakMap<
+  TypeArgument[],
+  Map<ClassType | undefined, Map<TypeParameterSymbol, TypeParameterSymbol>>
+>();
 
 export function memberSubstitutionOf(type: ClassType): Map<TypeParameterSymbol, KType> {
   return substitutionWithCaptures(type, true);
@@ -57,27 +60,40 @@ function substitutionWithCaptures(type: ClassType, capture: boolean): Map<TypePa
   const substitution = type.outer
     ? substitutionWithCaptures(type.outer, capture)
     : new Map<TypeParameterSymbol, KType>();
+  const pending: { param: TypeParameterSymbol; capture: TypeParameterSymbol }[] = [];
   for (const [index, param] of type.cls.typeParameters.entries()) {
     const argument = type.args[index];
     if (!argument) continue;
     const value =
       capture && argument.variance !== 'inv' && argument.variance !== param.variance
-        ? capturedArgument(argument, param)
+        ? capturedArgument(type, param, argument, pending)
         : argument.variance === 'star'
           ? upperBoundOf(param)
           : argument.type;
     substitution.set(param, value);
   }
+  for (const { param, capture: variable } of pending) {
+    const bounds = param.bounds.length > 0 ? param.bounds : [anyType(true)];
+    variable.bounds = bounds.map((bound) => substitute(bound, substitution));
+  }
   return substitution;
 }
 
-function capturedArgument(argument: TypeArgument, parameter: TypeParameterSymbol): KType {
-  let captures = capturesOfArgument.get(argument);
-  if (!captures) capturesOfArgument.set(argument, (captures = new Map()));
+function capturedArgument(
+  receiver: ClassType,
+  parameter: TypeParameterSymbol,
+  argument: TypeArgument,
+  pending: { param: TypeParameterSymbol; capture: TypeParameterSymbol }[]
+): KType {
+  let contexts = capturesOfReceiver.get(receiver.args);
+  if (!contexts) capturesOfReceiver.set(receiver.args, (contexts = new Map()));
+  let captures = contexts.get(receiver.outer);
+  if (!captures) contexts.set(receiver.outer, (captures = new Map()));
   let capture = captures.get(parameter);
   if (!capture) {
     capture = new TypeParameterSymbol(parameter.name, 'inv', false);
-    capture.bounds = [argument.variance === 'out' ? argument.type : upperBoundOf(parameter)];
+    if (argument.variance === 'out') capture.bounds = [argument.type];
+    else pending.push({ param: parameter, capture });
     capture.projectionLowerBound = argument.variance === 'in' ? argument.type : NOTHING;
     captures.set(parameter, capture);
   }
@@ -151,9 +167,7 @@ export function isSubtype(subType: KType, superType: KType): boolean {
   const supertype = asSuper(withNullability(sub, false), sup.cls);
   if (!supertype) return false;
   if (sup.outer && (!supertype.outer || !isSubtype(supertype.outer, sup.outer))) return false;
-  return sup.args.every((argument, index) =>
-    isArgumentSubtype(supertype.args[index], argument, sup.cls.typeParameters[index])
-  );
+  return sup.args.every((argument, index) => isArgumentSubtype(supertype, argument, index));
 }
 
 /**
@@ -199,16 +213,16 @@ function isFunctionSubtype(sub: FunctionType, sup: FunctionType): boolean {
   );
 }
 
-function isArgumentSubtype(
-  sub: TypeArgument | undefined,
-  sup: TypeArgument,
-  parameter: TypeParameterSymbol | undefined
-): boolean {
+function isArgumentSubtype(receiver: ClassType, sup: TypeArgument, index: number): boolean {
   if (sup.variance === 'star') return true;
+  const sub = receiver.args[index];
+  const parameter = receiver.cls.typeParameters[index];
   if (!sub) return false;
   const variance = sup.variance === 'inv' ? (parameter?.variance ?? 'inv') : sup.variance;
-  if (variance === 'inv' && parameter && sub.variance !== 'inv' && sup.type.kind === 'variable')
-    return isSameType(capturedArgument(sub, parameter), sup.type);
+  if (variance === 'inv' && parameter && sub.variance !== 'inv' && sup.type.kind === 'variable') {
+    const capture = memberSubstitutionOf(receiver).get(parameter);
+    return capture !== undefined && isSameType(capture, sup.type);
+  }
   if (sub.variance === 'star') return variance === 'out' && isSubtype(anyType(true), sup.type);
   switch (variance) {
     case 'out': {
