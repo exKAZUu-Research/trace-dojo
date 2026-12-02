@@ -129,7 +129,9 @@ export abstract class ReflectionCompiler extends BuiltinCompiler {
       return this.error(args[0], `型が必要ですが、${typeName(operand.type)} 型の値です。`);
     const resolved = this.knownOrdinaryOperand(operand);
     if (resolved.type.kind === 'noreturn') return resolved;
-    const type = staticResultOf(resolved)?.value as Type;
+    const value = staticResultOf(resolved)?.value;
+    if (!isType(value)) return this.error(args[0], 'undefined の型は使えません。');
+    const type = value;
     // A library function the grader implements natively has no Zig signature to name.
     if (type === NATIVE_FN_TYPE) return this.error(expression, unavailableMessage('reflection:libraryFn'));
     const name = this.text(typeName(type), expression);

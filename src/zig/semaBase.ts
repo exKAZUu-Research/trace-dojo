@@ -730,6 +730,7 @@ export abstract class SemaBase implements SemaApi {
     if (compiled.type.kind !== 'type') {
       this.error(span, `型が必要ですが、${typeName(compiled.type)} 型の値です。`);
     }
+    if (compiled.known && !isType(compiled.value)) this.error(span, 'undefined の型は使えません。');
     return compiled.value as Type;
   }
 
