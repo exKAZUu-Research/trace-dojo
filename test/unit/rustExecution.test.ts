@@ -11839,12 +11839,17 @@ impl<'a, 'b> Rel<'a, 'b> for &'a &'b i32 {}`;
 });
 
 test('a raw borrow of an unprojected raw dereference preserves its pointer', () => {
-  const program = rustMain(
-    '    let p = std::ptr::null::<i32>(); let q = unsafe { &raw const *p }; println!("{}", q.is_null());'
-  );
+  const program = rustMain(`let fixed = 5;
+    let mut changed = 7;
+    let shared = &raw const *(&raw const fixed);
+    let unique = &raw mut *(&raw mut changed);
+    let p = std::ptr::null::<i32>();
+    let q = &raw const *p;
+    unsafe { *unique += *shared; }
+    println!("{} {}", q.is_null(), changed);`);
   expect(executeProgram('rust', program)).toMatchObject({
     kind: 'executed',
-    stdout: 'true\n',
+    stdout: 'true 12\n',
     uncaughtException: undefined,
   });
 });

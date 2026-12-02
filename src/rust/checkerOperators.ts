@@ -354,14 +354,15 @@ export function refExpr(c: Checker, expr: Extract<Expr, { kind: 'ref' }>, expect
     const target = shallow(inner);
     if (target.kind === 'dyn' && !target.trait.fnSig) inner = undefined;
   }
+  const { rawBorrowing, rawDeref } = c.body;
   c.body.rawBorrowing = expr.raw && fieldPath(expr.operand) ? expr.operand : undefined;
   c.body.rawDeref = expr.raw && expr.operand.kind === 'unary' && expr.operand.op === '*' ? expr.operand : undefined;
   let type: Type;
   try {
     type = c.expr(expr.operand, inner);
   } finally {
-    c.body.rawBorrowing = undefined;
-    c.body.rawDeref = undefined;
+    c.body.rawBorrowing = rawBorrowing;
+    c.body.rawDeref = rawDeref;
   }
   if (expr.mutable) {
     requireMutablePlace(c, expr.operand, '&mut で借りる');
