@@ -124,6 +124,8 @@ const DOCUMENTED_LIST_ITEMS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
 function checkDocComments(root: Node): void {
   for (const node of root.descendantsOfType(['doc_comment', 'container_doc_comment'])) {
     conversionBudget.spend();
+    if (source.slice(node.startIndex - node.startPosition.column, node.startIndex).trim() !== '')
+      fail(node, 'ドキュメントコメントは、コードと同じ行には書けません（行の先頭から書いてください）。');
     const parent = node.parent as Node;
     if (node.type === 'container_doc_comment') {
       let previous = node.previousNamedSibling;
