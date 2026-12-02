@@ -43,6 +43,7 @@ import {
   codeUnits,
   LITERAL_TYPES,
   literalBytes,
+  literalCodeUnits,
   type LiteralPrefix,
   literalPrefix,
   numberLiteral,
@@ -346,7 +347,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   /** `L'a'`, `u'a'`, `U'a'`, and `u8'a'`: a character of a character type, which must fit one code unit of it. */
   private wideCharLiteral(node: Syntax, prefix: LiteralPrefix): Expr {
-    const units = codeUnits(literalBytes(node.children), prefix);
+    const units = literalCodeUnits(node.children, prefix);
     const { character } = LITERAL_TYPES[prefix];
     if (units.length !== 1)
       return this.error(node.row, `文字リテラル ${node.text} は、${character} の1文字に収まりません。`);
@@ -355,18 +356,19 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   /** A string literal with a prefix: an array of the code units of its character type, with a null one at the end. */
   private wideStringLiteral(node: Syntax, parts: readonly Syntax[], prefix: LiteralPrefix): Expr {
-    let bytes = '';
+    const units: number[] = [];
     for (const part of parts) {
       const own = literalPrefix(part);
       if (own && own !== prefix) return this.error(part.row, '接頭辞の違う文字列リテラルはつなげられません。');
-      bytes +=
-        part.type === 'raw_string_literal'
-          ? utf8(part.children.find((child) => child.type === 'raw_string_content')?.text ?? '')
-          : literalBytes(part.children);
+      units.push(
+        ...(part.type === 'raw_string_literal'
+          ? codeUnits(utf8(part.children.find((child) => child.type === 'raw_string_content')?.text ?? ''), prefix)
+          : literalCodeUnits(part.children, prefix))
+      );
     }
+    units.push(0);
     const element = LITERAL_TYPES[prefix];
-    const units = [...codeUnits(bytes, prefix), 0];
-    const key = `${prefix}\0${bytes}`;
+    const key = `${prefix}\0${units.join(',')}`;
     let box = this.literalStores.get(key);
     if (!box) {
       const store = new ArrayStore(units, element);

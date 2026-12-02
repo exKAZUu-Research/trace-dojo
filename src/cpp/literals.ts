@@ -1,7 +1,7 @@
 import { roundBinary, roundDecimalToFloat } from '../c/library/binaryFloat';
 import { compileError } from './errors';
 import type { Syntax } from './syntax';
-import { type CharacterTypeName, type FloatType, intMax, type IntName, type IntType } from './types';
+import { type CharacterTypeName, type FloatType, intMax, type IntName, type IntType, sizeOf, UCHAR } from './types';
 
 /** The value and type of an integer or floating-point literal, as clang++ reads it. */
 export function numberLiteral(node: Syntax): { type: IntType | FloatType; value: number | bigint } {
@@ -115,12 +115,12 @@ const SIMPLE_ESCAPES: Record<string, string> = {
 };
 
 function escapeBytes(part: Syntax): string {
+  const numeric = numericEscape(part, UCHAR);
+  if (numeric !== undefined) return String.fromCodePoint(numeric);
   const body = part.text.slice(1);
   if (body in SIMPLE_ESCAPES) return SIMPLE_ESCAPES[body];
   // A backslash at the end of a line splices the lines (C++20 [lex.phases]), which the grammar reads as an escape.
   if (/^\r?\n$/.test(body)) return '';
-  if (/^[0-7]{1,3}$/.test(body)) return numericEscape(part, body, 8);
-  if (/^x[\da-fA-F]+$/.test(body)) return numericEscape(part, body.slice(1), 16);
   if (/^[uU]/.test(body)) {
     const point = /^u[\da-fA-F]{4}$|^U[\da-fA-F]{8}$/.test(body) ? Number.parseInt(body.slice(1), 16) : Number.NaN;
     if (!Number.isInteger(point) || point > 0x10_ff_ff || (point >= 0xd8_00 && point <= 0xdf_ff))
@@ -131,12 +131,15 @@ function escapeBytes(part: Syntax): string {
   return utf8(body);
 }
 
-function numericEscape(part: Syntax, digits: string, base: 8 | 16): string {
-  const value = Number.parseInt(digits, base);
-  if (value > Number(intMax('uchar'))) {
-    return compileError(part.row, `${part.text} は、文字の値の範囲を超えています。`);
-  }
-  return String.fromCodePoint(value);
+/** The code unit an octal or hexadecimal escape stands for, which fits the unit's width, or undefined for another escape. */
+function numericEscape(part: Syntax, unit: IntType): number | undefined {
+  const body = part.text.slice(1);
+  const isOctal = /^[0-7]{1,3}$/.test(body);
+  if (!isOctal && !/^x[\da-fA-F]+$/.test(body)) return undefined;
+  const value = BigInt(isOctal ? `0o${body}` : `0${body}`);
+  const modulus = 1n << BigInt(8 * sizeOf(unit));
+  if (value >= modulus) return compileError(part.row, `${part.text} は、文字の値の範囲を超えています。`);
+  return Number(value > intMax(unit.name) ? value - modulus : value);
 }
 
 export type LiteralPrefix = 'u8' | 'u' | 'U' | 'L';
@@ -152,6 +155,18 @@ export const LITERAL_TYPES: Readonly<Record<LiteralPrefix, IntType & { character
 /** The prefix of a wide or Unicode character or string literal, if it has one. */
 export function literalPrefix(node: Syntax): LiteralPrefix | undefined {
   return /^(u8|u|U|L)(?=R?['"])/.exec(node.text)?.[1] as LiteralPrefix | undefined;
+}
+
+/**
+ * The code units a prefixed literal's content stands for, in its character type, with its escapes resolved: an octal
+ * or hexadecimal escape is one code unit of its value, as no encoding applies to it.
+ */
+export function literalCodeUnits(parts: readonly Syntax[], prefix: LiteralPrefix): number[] {
+  return parts.flatMap((part) => {
+    if (!part.isNamed) return [];
+    const numeric = part.type.endsWith('escape_sequence') ? numericEscape(part, LITERAL_TYPES[prefix]) : undefined;
+    return numeric === undefined ? codeUnits(literalBytes([part]), prefix) : [numeric];
+  });
 }
 
 /**
