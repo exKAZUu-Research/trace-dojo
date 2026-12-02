@@ -7477,6 +7477,20 @@ fun main() { println(listOf(G, G == Color.GREEN)) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[GREEN, true]\n' });
 });
 
+test('searches UTF-16 offsets according to the compiled Kotlin/JVM regex', () => {
+  const source = `fun main() {
+    val input = "🙂🙂"
+    for (pattern in listOf("(?<!.)", "(?<!.)|$", "(?<![a-z])", "(?<![^a-z])")) {
+        println(Regex(pattern).findAll(input).map { it.range.first }.toList())
+    }
+    println(Regex("(?<!.)").replace(input, "#").map { it.code })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[0, 1, 3]\n[0, 1, 3, 4]\n[0, 1, 2, 3, 4]\n[0, 1]\n[35, 55357, 35, 56898, 55357, 35, 56898]\n',
+  });
+});
+
 test('reads regex groups by name, as Kotlin/JVM does', () => {
   const source = `fun main() {
     val m = Regex("(?<year>\\\\d{4})-(\\\\d{2})").find("on 2024-05")!!

@@ -69,10 +69,11 @@ function compile(frame: Frame, pattern: string, options: Value): CompiledRegex {
 }
 
 function compileTranslated(source: string, isWhole: boolean): CompiledRegExp {
-  const { source: translated, flags } = translateJavaRegex(source, isWhole);
+  const { source: translated, flags, searchCodePoints } = translateJavaRegex(source, isWhole);
   return compileRegExp(translated, {
     unicode: true,
     unicodeSets: true,
+    searchCodePoints,
     ignoreCase: flags.includes('i'),
     multiLine: false,
     dotAll: false,

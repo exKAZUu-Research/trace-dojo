@@ -14,6 +14,8 @@ export interface RegExpFlags {
   ignoreCase: boolean;
   unicode: boolean;
   unicodeSets?: boolean;
+  /** Whether failed search attempts advance by code point independent of how atoms read the input. */
+  searchCodePoints?: boolean;
   dotAll: boolean;
   /**
    * Whether the matcher reads the input by UTF-16 code units, as .NET does, while the pattern reads as in Unicode
@@ -27,6 +29,7 @@ export interface CompiledRegExp {
   /** The group numbers of each name, in the order the names first appear. */
   readonly names: ReadonlyMap<string, readonly number[]>;
   readonly unicode: boolean;
+  readonly searchCodePoints: boolean;
   readonly program: readonly Instruction[];
   readonly registerCount: number;
 }
@@ -58,6 +61,7 @@ export function compileRegExp(source: string, flags: RegExpFlags): CompiledRegEx
     groupCount: groups.length,
     names,
     unicode: flags.unicode && !flags.codeUnits,
+    searchCodePoints: flags.searchCodePoints ?? (flags.unicode && !flags.codeUnits),
     program: compiler.program,
     registerCount: 2 * (groups.length + 1) + 2 * compiler.loops,
   };
@@ -76,7 +80,7 @@ export function execRegExp(
     const end = machine.attempt(position);
     if (end >= 0) return { spans: [[position, end], ...machine.groupSpans()] };
     if (sticky) return undefined;
-    position += compiled.unicode && isSurrogatePairAt(input, position) ? 2 : 1;
+    position += compiled.searchCodePoints && isSurrogatePairAt(input, position) ? 2 : 1;
   }
   return undefined;
 }

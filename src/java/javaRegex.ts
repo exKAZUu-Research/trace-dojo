@@ -2,6 +2,7 @@
 export interface TranslatedRegex {
   source: string;
   flags: string;
+  searchCodePoints: boolean;
 }
 
 /** A pattern that Java rejects, or that uses what JavaScript cannot express, with where `Pattern` reports it. */
@@ -97,8 +98,8 @@ const LINEBREAK = String.raw`(?:\r\n|[\n\x0B\f\r\x85\u2028\u2029])`;
  */
 export function translateJavaRegex(pattern: string, isWhole: boolean): TranslatedRegex {
   const translator = new Translator(pattern);
-  const { source, flags } = translator.translate();
-  return { source: isWhole ? String.raw`^(?:${source})(?![\s\S])` : source, flags: `${flags}v` };
+  const { source, flags, searchCodePoints } = translator.translate();
+  return { source: isWhole ? String.raw`^(?:${source})(?![\s\S])` : source, flags: `${flags}v`, searchCodePoints };
 }
 
 /** The group state each embedded flag sets, as `(?s)` sets DOTALL. */
@@ -149,8 +150,12 @@ class Translator {
   /** The capturing groups opened so far, which back references may refer to. */
   private capturingGroups = 0;
   private readonly groupNames = new Set<string>();
+  private searchCodePoints: boolean;
 
-  constructor(private readonly pattern: string) {}
+  constructor(private readonly pattern: string) {
+    // Pattern chooses its StartS search node for raw surrogates or a supplementary character predicate. Dot is special.
+    this.searchCodePoints = /[\uD800-\uDFFF]/.test(pattern);
+  }
 
   translate(): TranslatedRegex {
     const flags = this.leadingFlags();
@@ -159,6 +164,7 @@ class Translator {
     return {
       source: this.parts.join('') + ')'.repeat(this.current().extraCloses),
       flags,
+      searchCodePoints: this.searchCodePoints,
     };
   }
 
@@ -278,8 +284,16 @@ class Translator {
 
   /** A character outside a class, which ASCII-only case insensitivity matches in either case. */
   private literal(point: number): string {
+    this.searchCodePoints ||=
+      (point >= 0xd8_00 && point <= 0xdf_ff) || point > 0xff_ff || this.unicodeCasePredicate(point);
     const other = this.otherCase(point);
     return other === undefined ? literal(point) : `[${literal(point)}${literal(other)}]`;
+  }
+
+  private unicodeCasePredicate(point: number): boolean {
+    if (!foldsUnicodeCase(this.current())) return false;
+    const character = String.fromCodePoint(point);
+    return character.toUpperCase() !== character.toLowerCase();
   }
 
   /** The other case of an ASCII letter while case is ignored for ASCII only, as Java's `i` without `u` does. */
@@ -441,7 +455,10 @@ class Translator {
     if (char === 'Q') return this.quoted();
     if (char === 'p' || char === 'P') return this.property(char === 'P');
     const predefined = ESCAPED_CLASSES[char];
-    if (predefined !== undefined) return predefined;
+    if (predefined !== undefined) {
+      this.searchCodePoints ||= 'DSWHV'.includes(char);
+      return predefined;
+    }
     const point = this.escapedCharacter(char);
     if (point === undefined) this.fail(`Illegal or unsupported escape sequence \\${char}`);
     return this.literal(point);
@@ -507,7 +524,9 @@ class Translator {
       name = this.pattern[this.index] ?? '';
       this.index++;
     }
-    const set = POSIX_CLASSES[name.replace(/^Is/, '')] ?? JAVA_CLASSES[name] ?? `\\p{${this.unicodeProperty(name)}}`;
+    const posix = POSIX_CLASSES[name.replace(/^Is/, '')];
+    this.searchCodePoints ||= isNegated || posix === undefined;
+    const set = posix ?? JAVA_CLASSES[name] ?? `\\p{${this.unicodeProperty(name)}}`;
     return isNegated ? `[^${set}]` : set;
   }
 
@@ -528,6 +547,7 @@ class Translator {
    */
   private characterClass(): string {
     const isNegated = this.pattern[this.index] === '^';
+    this.searchCodePoints ||= isNegated;
     if (isNegated) this.index++;
     const operands: string[][] = [[]];
     for (;;) {
@@ -571,6 +591,10 @@ class Translator {
 
   /** A range inside a class, with the other case of its ASCII letters while case is ignored for ASCII only. */
   private classRange(start: number, end: number): string {
+    this.searchCodePoints ||=
+      end > 0xff_ff ||
+      (start <= 0xdf_ff && end >= 0xd8_00) ||
+      (start === end ? this.unicodeCasePredicate(start) : foldsUnicodeCase(this.current()));
     const ranges = [rangeText(start, end)];
     for (const [low, high] of [
       [0x61, 0x7a],
