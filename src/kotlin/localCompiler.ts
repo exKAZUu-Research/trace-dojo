@@ -205,10 +205,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     if (cls) {
       // An object's name is its instance, whose members, inherited ones and extensions included, it binds, as
       // `Util::sq`; a member only a class's companion object has is bound to the companion, as `A::parse`.
-      if (cls.isObject) return this.boundTarget(scope, context, this.objectValue(cls), expression.row);
-      const { companion } = cls;
-      if (companion && !this.hasMember(cls, name) && this.hasMember(companion, name))
-        return this.boundTarget(scope, context, this.objectValue(companion), expression.row);
+      const instance = this.referenceObjectQualifier(cls, name);
+      if (instance) return this.boundTarget(scope, context, this.objectValue(instance), expression.row);
       if (receiver.kind === 'type') return { kind: 'unbound', type: written as KType };
       return { kind: 'unbound', type: this.starredClassType(cls) };
     }
@@ -219,6 +217,12 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       this.compileExpression(scope, context, receiver.expression),
       expression.row
     );
+  }
+
+  protected referenceObjectQualifier(cls: ClassSymbol, name: string): ClassSymbol | undefined {
+    if (cls.isObject) return cls;
+    const { companion } = cls;
+    return companion && !this.hasMember(cls, name) && this.hasMember(companion, name) ? companion : undefined;
   }
 
   /** Whether a class has a function or property of a name, declared or inherited. */

@@ -710,11 +710,12 @@ export abstract class SuspendCompiler extends LocalCompiler {
       const inner = this.hoistParts(scope, part, before);
       return this.isSuspendingCall(scope, part) ? hold(inner) : inner;
     };
+    const holdIfRead = (part: Expression): Expression => (readsState(part) ? hold(part) : part);
     const inOrder = (parts: Expression[]): Expression[] => {
       const last = parts.findLastIndex((part) => this.mayYield(scope, part));
       return parts.map((part, index) => {
         if (index > last) return part;
-        if (index < last && !this.mayYield(scope, part) && readsState(part)) return hold(part);
+        if (index < last && !this.mayYield(scope, part)) return this.holdEarlyPart(scope, part, holdIfRead);
         return hoist(part);
       });
     };
@@ -727,6 +728,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
       }
       case 'member': {
         return { ...expression, receiver: hoist(expression.receiver) };
+      }
+      case 'reference': {
+        return this.mapReferenceReceiver(scope, expression, hoist);
       }
       case 'binary':
       case 'infix':
@@ -767,6 +771,30 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.unsupportedSuspension(expression.row);
       }
     }
+  }
+
+  private holdEarlyPart(scope: Scope, part: Expression, hold: (expression: Expression) => Expression): Expression {
+    if (part.kind === 'reference') return this.mapReferenceReceiver(scope, part, hold);
+    if (part.kind === 'parenthesized') return { ...part, expression: this.holdEarlyPart(scope, part.expression, hold) };
+    return hold(part);
+  }
+
+  private mapReferenceReceiver(
+    scope: Scope,
+    reference: Extract<Expression, { kind: 'reference' }>,
+    transform: (receiver: Expression) => Expression
+  ): Expression {
+    if (reference.receiver?.kind !== 'expression') return reference;
+    const { expression } = reference.receiver;
+    const qualifier = this.compileQualifier(scope, expression);
+    if (
+      qualifier &&
+      (qualifier.kind !== 'class' ||
+        reference.name === 'class' ||
+        !this.referenceObjectQualifier(qualifier.cls, reference.name))
+    )
+      return reference;
+    return { ...reference, receiver: { kind: 'expression', expression: transform(expression) } };
   }
 
   private hasCallReceiverValue(scope: Scope, callee: Extract<Expression, { kind: 'member' }>): boolean {

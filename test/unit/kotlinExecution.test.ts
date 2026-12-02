@@ -7452,6 +7452,23 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
 });
 
+test('captures a bound callable reference before a later argument suspends', () => {
+  const source = `class Holder(val n: String) {
+    fun get(): String = n
+    fun get(i: Int): String = n + i
+}
+var current = Holder("old")
+fun holder(): Holder { print("receiver "); return current }
+suspend fun change(): Int { print("change "); current = Holder("new"); return 0 }
+suspend fun latest(): Holder = current
+fun call(f: () -> String, i: Int) { println(f()) }
+suspend fun main() {
+    call((holder()::get), change())
+    call(latest()::get, 0)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'receiver change old\nnew\n' });
+});
+
 test('preserves class and package qualifiers across suspending arguments', () => {
   const source = `enum class Color { RED, GREEN }
 class Outer { class Nested(val n: Int); companion object }
