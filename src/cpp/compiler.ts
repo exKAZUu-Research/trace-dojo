@@ -1454,12 +1454,15 @@ export class Compiler extends CoroutineCompiler {
       return;
     }
     const entity = this.lookupQualified(target);
-    if (entity.kind === 'functions') {
-      cls.methods.set(name, [...(cls.methods.get(name) ?? []), ...entity.functions]);
-      return;
-    }
-    if (entity.kind !== 'field' && entity.kind !== 'staticField' && entity.kind !== 'type')
-      this.error(node.row, `${target.text} はメンバではありません。`);
+    if (
+      entity.kind !== 'functions' &&
+      entity.kind !== 'field' &&
+      entity.kind !== 'staticField' &&
+      entity.kind !== 'type'
+    )
+      return this.error(node.row, `${target.text} はメンバではありません。`);
+    if (entity.kind !== 'type') cls.usingAccess.set(name, access);
+    if (entity.kind === 'functions') cls.methods.set(name, [...(cls.methods.get(name) ?? []), ...entity.functions]);
   }
 
   /** A constructor of a class that a base's constructor gives it, which constructs the base with its arguments. */

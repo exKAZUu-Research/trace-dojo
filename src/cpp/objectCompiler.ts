@@ -625,9 +625,9 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     name: string,
     objectClass?: ClassInfo
   ): void {
-    if (isMemberAccessible(access, owner, naming, this.accessClass, objectClass)) return;
+    if (isMemberAccessible(access, owner, naming, this.accessClass, objectClass, name)) return;
     if (this.isFriendOf(owner) || this.isFriendOf(naming)) return;
-    const word = accessAsMemberOf(access, owner, naming) === 'protected' ? 'protected' : 'private';
+    const word = accessAsMemberOf(access, owner, naming, name) === 'protected' ? 'protected' : 'private';
     this.error(row, `${name} は ${owner.name} の ${word} のメンバなので、ここでは使えません。`);
   }
 

@@ -378,6 +378,8 @@ export class ClassInfo {
    * own, which conversions to the base and the base's members reach.
    */
   secondaryBases: SecondaryBase[] = [];
+  /** The access of each base member a using-declaration of the class names (`public: using Base::f;`), by its name. */
+  usingAccess = new Map<string, Access>();
   /** The virtual bases the class's base clause names, whose members the class adds once its members are declared. */
   directVirtualBases: { cls: ClassInfo; access: Access }[] = [];
 

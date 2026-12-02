@@ -20,6 +20,18 @@ struct Overrider : Base {
   void show(int) const { std::cout << "Overrider::show(int)\n"; }
   using Base::show;
 };
+struct Hidden {
+  int f() { return 3; }
+ protected:
+  int g() { return 4; }
+  int y = 5;
+};
+struct Exposed : private Hidden {
+ public:
+  using Hidden::f;
+  using Hidden::g;
+  using Hidden::y;
+};
 int main() {
   try { throw AppError("custom failure"); } catch (const std::exception& e) { std::cout << e.what() << "\n"; }
   Derived a(3), b(2, 4);
@@ -27,4 +39,6 @@ int main() {
   a.show(1); a.show(std::string("s")); a.show(1.5);
   Overrider o;
   o.show(1); o.show(std::string("o"));
+  Exposed exposed;
+  std::cout << exposed.f() << exposed.g() << exposed.y << "\n";
 }
