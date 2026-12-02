@@ -8,7 +8,21 @@ import {
   writtenAliasArguments,
 } from './boundLifetimes';
 import { compileError, type Module } from './items';
-import { borrowsSelf, childTypes, type FnDef, shallow, type TraitRef, type Type } from './types';
+import { type AdtDef, borrowsSelf, childTypes, type FnDef, shallow, type TraitRef, type Type } from './types';
+
+// The public arity differs for these wrappers whose modeled storage omits borrow lifetimes.
+const STD_WRITTEN_LIFETIMES: Readonly<Record<string, number>> = {
+  'std::fmt::Formatter': 1,
+  'std::fmt::DebugStruct': 2,
+  'std::fmt::DebugTuple': 2,
+  'std::fmt::DebugList': 2,
+  'std::fmt::DebugSet': 2,
+  'std::fmt::DebugMap': 2,
+  'std::io::StdinLock': 1,
+  'std::io::StdoutLock': 1,
+  'std::io::StderrLock': 1,
+  'std::thread::Scope': 2,
+};
 
 /**
  * Requires a lifetime that the return type leaves out to be decided by the parameters, as rustc does (E0106): it is
@@ -100,8 +114,10 @@ function countTypeLifetimes(type: Type, walk: LifetimeWalk, bound: readonly stri
   if (t.kind === 'fn') return 0;
   if (t.kind === 'dyn' || t.kind === 'opaque') return objectLifetimePlaces(t, walk, bound);
   let places = t.kind === 'ref' ? walk.count(t.lifetime, bound) : 0;
-  if (t.kind === 'adt')
-    for (const [index] of (t.def.lifetimeParams ?? []).entries()) places += walk.count(t.lifetimes?.[index], bound);
+  if (t.kind === 'adt') {
+    const count = walk.aliasArguments ? writtenAdtLifetimeCount(t.def) : (t.def.lifetimeParams?.length ?? 0);
+    for (let index = 0; index < count; index++) places += walk.count(t.lifetimes?.[index], bound);
+  }
   const parts = t.kind === 'ref' ? [t.target] : t.kind === 'adt' ? t.args : childTypesOf(t);
   for (const part of parts) places += countTypeLifetimes(part, walk, bound);
   return places;
@@ -222,24 +238,8 @@ function checkStoredTrait(trait: TraitRef, span: Span, declared: string[], what:
   if (trait.fnSig) for (const part of [...trait.fnSig.params, trait.fnSig.ret]) checkNamedLifetimes(part, span, known);
 }
 
-// The public arity differs for these wrappers whose modeled storage omits borrow lifetimes.
-const STD_STORED_LIFETIMES: Readonly<Record<string, number>> = {
-  'std::fmt::Formatter': 1,
-  'std::fmt::DebugStruct': 2,
-  'std::fmt::DebugTuple': 2,
-  'std::fmt::DebugList': 2,
-  'std::fmt::DebugSet': 2,
-  'std::fmt::DebugMap': 2,
-  'std::io::StdinLock': 1,
-  'std::io::StdoutLock': 1,
-  'std::io::StderrLock': 1,
-  'std::thread::Scope': 2,
-};
-
 function checkAdtLifetimes(t: Extract<Type, { kind: 'adt' }>, span: Span, declared: string[], what: string): void {
-  const module = t.def.module as Module | undefined;
-  const publicCount = module?.isStd ? STD_STORED_LIFETIMES[`${module.path}::${t.def.name}`] : undefined;
-  const expected = publicCount ?? t.def.lifetimeParams?.length ?? 0;
+  const expected = writtenAdtLifetimeCount(t.def);
   const lifetimes = t.lifetimes ?? [];
   // IterImpl also models owning iterators, which have no borrow lifetime at all.
   if (t.def.builtin === 'Iter' && lifetimes.length === 0) return;
@@ -247,6 +247,12 @@ function checkAdtLifetimes(t: Extract<Type, { kind: 'adt' }>, span: Span, declar
     compileError(span, `${what} ${t.def.name} には、ライフタイムを ${expected} 個書いてください（E0106）。`);
   }
   for (const lifetime of lifetimes) checkFieldLifetime(lifetime, span, declared, what);
+}
+
+function writtenAdtLifetimeCount(def: AdtDef): number {
+  const module = def.module as Module | undefined;
+  const publicCount = module?.isStd ? STD_WRITTEN_LIFETIMES[`${module.path}::${def.name}`] : undefined;
+  return publicCount ?? def.lifetimeParams?.length ?? 0;
 }
 
 /** Requires each lifetime a type names to be declared, leaving those it leaves out alone. */

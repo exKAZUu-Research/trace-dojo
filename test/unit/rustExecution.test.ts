@@ -11736,6 +11736,32 @@ test('stored standard wrappers use their public Rust lifetime arity', () => {
   }
 });
 
+test('written standard lifetimes participate in callback elision', () => {
+  const imports = 'use std::{fmt::Formatter, io::{StderrLock, StdinLock, StdoutLock}};';
+  for (const type of [
+    'fn() -> StdinLock',
+    'fn() -> StderrLock',
+    "fn() -> Formatter<'_>",
+    'Box<dyn Fn() -> StdoutLock>',
+    'fn(&str, StdinLock) -> &str',
+  ]) {
+    expect(executeProgram('rust', rustMain('', `${imports} struct Holder { callback: ${type} }`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+    });
+  }
+  const program = rustMain(
+    'println!("declared");',
+    `${imports}
+    struct Holder {
+        factory: fn() -> StdinLock<'static>,
+        one_input: fn(&str) -> StderrLock,
+        lock_input: fn(StdoutLock) -> &str,
+    }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'declared\n' });
+});
+
 test('an existing task context keeps its waker lifetime when moved or borrowed', () => {
   const imports = `use std::task::{Context, Waker}; struct Wrapper<'a>(Context<'a>);`;
   const program = rustMain(
