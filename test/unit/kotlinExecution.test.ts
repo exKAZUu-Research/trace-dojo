@@ -8922,6 +8922,23 @@ test.each([
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout });
 });
 
+test('keeps an explicit Kotlin tailrec receiver when another argument suspends', () => {
+  const source = `suspend fun smaller(n: Int) = n - 1
+tailrec suspend fun Int.total(n: Int): Int = if (n == 0) this else this.total(smaller(n))
+suspend fun main() { println(7.total(1500)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '7\n' });
+});
+
+test.each(['', 'suspend '])('reports Kotlin %stailrec calls on a different receiver as unavailable', (modifier) => {
+  const source = `tailrec ${modifier}fun Int.total(n: Int): Int =
+    if (n == 0) this else (this + 1).total(n - 1)
+${modifier}fun main() { println(7.total(1500)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'レシーバーを変える末尾再帰は、この採点環境では使えません。' }],
+  });
+});
+
 test('checks reified type arguments in both the ordinary and the suspend version of an inline function', () => {
   const source = `inline fun <reified T> isOf(x: Any, f: (Int) -> Unit): Boolean { f(1); return x is T }
 fun main() {

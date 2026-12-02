@@ -1156,14 +1156,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
     expected: KType | undefined,
     delegate?: DelegateContext
   ): Compiled {
-    const { callee } = expression;
     const outerTailCall = this.tailCallSite;
     const tailrec = context.tailrec;
-    this.tailCallSite =
-      tailrec?.calls.has(expression) &&
-      (callee.kind === 'name' || (callee.kind === 'member' && callee.receiver.kind === 'this'))
-        ? { symbol: tailrec.symbol, context }
-        : undefined;
+    this.tailCallSite = tailrec?.calls.has(expression) ? { symbol: tailrec.symbol, context } : undefined;
     try {
       return this.compileCallSite(scope, context, expression, expected, delegate);
     } finally {
@@ -1615,7 +1610,9 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return { ...this.samWrap(lambda, sam, call.type), isCreation: true };
     }
     const tailCall = this.tailCallSite;
-    if (tailCall && symbol === tailCall.symbol && (!receiver || receiver.thisOf?.context === tailCall.context)) {
+    if (tailCall && symbol === tailCall.symbol) {
+      if (receiver && receiver.thisOf?.context !== tailCall.context)
+        this.unavailable(row, 'レシーバーを変える末尾再帰');
       this.tailCallSite = undefined;
       const { evaluateArgs } = call;
       return {
