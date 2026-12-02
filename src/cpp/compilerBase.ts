@@ -131,6 +131,8 @@ export abstract class CompilerBase {
       const member = this.inheritedMember(outer, name, typeOnly);
       if (member) return member;
     }
+    if (!typeOnly && this.context.namesEnclosingAutomatic(name))
+      return this.unsupported(this.userRow, `ローカルクラスの中での、外側の関数の変数 ${name} の使用`);
     const inNamespace = this.findInNamespaces(name);
     if (inNamespace && (!typeOnly || isTypeName(inNamespace))) return inNamespace;
     if (typeOnly) {

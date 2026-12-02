@@ -223,6 +223,14 @@ export class FunctionContext {
       if (entity && isVisible && (!accept || accept(entity))) return entity;
     }
   }
+
+  /** Whether a name is an automatic variable of a block enclosing the local class this function is a member of. */
+  namesEnclosingAutomatic(name: string): boolean {
+    return this.outerScopes.some((scope) => {
+      const entity = scope.names.get(name);
+      return entity?.kind === 'local' && !entity.isConstexpr && !entity.staticStorage;
+    });
+  }
 }
 
 /** A namespace the program defines (`namespace geo { ... }`), whose declarations its scope holds. */
