@@ -466,8 +466,9 @@ export function elementOperations(
 
 /**
  * Move-assigns `source` to `target` as `*out = std::move(*in)` does, giving the target's new value. A moved-from
- * `std::string`, vector, deque, or list is left empty, as libc++ leaves it, and a class without a copy constructor or
- * destructor the program declared moves its members; any other value is copied.
+ * `std::string`, vector, deque, or list is left empty, as libc++ leaves it, a program class's own move assignment is
+ * called, and a class without a copy constructor or destructor the program declared moves its members; any other value
+ * is copied.
  */
 export function moveValue(frame: Frame, type: Type, target: Value, source: Value): Value {
   if (target === source || target === UNINIT || source === UNINIT) return source;
@@ -481,6 +482,7 @@ export function moveValue(frame: Frame, type: Type, target: Value, source: Value
   }
   if (type.kind !== 'class') return source;
   const { cls } = type;
+  const assignment = cls.library ? undefined : writtenMove(cls, cls.methods.get('operator=') ?? []);
   if (target instanceof StringValue && source instanceof StringValue) {
     target.moveFrom(source);
   } else if (cls.operations?.move) {
@@ -495,8 +497,7 @@ export function moveValue(frame: Frame, type: Type, target: Value, source: Value
       frame.runtime.spend();
       target.items[index] = moveValue(frame, element, target.items[index], value);
     }
-  } else if (!cls.library && writtenMove(cls, cls.methods.get('operator=') ?? [])) {
-    const assignment = writtenMove(cls, cls.methods.get('operator=') ?? []) as FunctionInfo;
+  } else if (assignment) {
     withTemporaries(frame, () =>
       invoke(frame, assignment, [(source as CObject).receiver()], (target as CObject).receiver(), cls.row)
     );
@@ -525,7 +526,10 @@ function moveField(frame: Frame, type: Type, target: Value, source: Value): Valu
   return target;
 }
 
-/** The function among `candidates` the program writes for moving from an object of a class (`T(T&&)`). */
+/**
+ * The function among `candidates` the program writes for moving from an object of a class: its `T(T&&)` among
+ * constructors, or its `operator=(T&&)` among assignments.
+ */
 function writtenMove(cls: ClassInfo, candidates: readonly FunctionInfo[]): FunctionInfo | undefined {
   return candidates.find((fn) => {
     const [param, ...rest] = fn.params;
