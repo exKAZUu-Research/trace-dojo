@@ -10,12 +10,13 @@ import {
   currentInstant,
   dateParseMessages,
   defaultZone,
+  getLastErrors,
   parseOrReject,
   setDefaultZone,
   sleptTime,
   timestampSeconds,
 } from './dateSupport';
-import { knownZoneId, UTC_ZONE, type Zone, zoneName } from './dateZone';
+import { knownZoneId, UTC_ZONE, type Zone, zoneInfo, zoneName } from './dateZone';
 import { notice, throwError, warn } from './errors';
 import {
   applyInterval,
@@ -23,6 +24,7 @@ import {
   formatInterval,
   initializeDate,
   intervalFromDateString,
+  isoDate,
   modifyDate,
   momentFromFormat,
   momentOf,
@@ -170,6 +172,7 @@ defineFunction('strtotime(string $datetime, ?int $baseTimestamp = null): int|fal
 });
 
 defineFunction('date_parse(string $datetime): array', ({ args }) => parsedDateArray(parseOrReject(args[0] as string)));
+defineFunction('date_get_last_errors(): array|false', () => getLastErrors());
 defineFunction('date_parse_from_format(string $format, string $datetime): array', ({ args }) => {
   validateFormattedDate(args[1] as string, 'date_parse_from_format');
   return parsedDateArray(parseFromFormat(args[0] as string, args[1] as string));
@@ -312,6 +315,10 @@ defineFunction(
 defineFunction('date_timestamp_get(DateTimeInterface $object): int', ({ args }) =>
   BigInt(momentOf(args[0] as PhpObject).sse)
 );
+defineFunction('date_offset_get(DateTimeInterface $object): int', ({ args }) => {
+  const moment = momentOf(args[0] as PhpObject);
+  return BigInt(zoneInfo(moment.zone, moment.sse).offset);
+});
 defineFunction('date_timestamp_set(DateTime $object, int $timestamp): DateTime', ({ args }) => {
   const object = args[0] as PhpObject;
   setMomentOf(object, { ...momentOf(object), sse: timestampSeconds(args[1]), us: 0 });
@@ -330,6 +337,11 @@ defineFunction('date_date_set(DateTime $object, int $year, int $month, int $day)
   const moment = momentOf(object);
   const [y, m, d] = args.slice(1).map((value) => Number(value as bigint));
   setMomentOf(object, updateMoment({ ...localTime(moment), y, m, d }, emptyRelative(), false, moment.zone));
+  return object;
+});
+defineFunction('date_isodate_set(DateTime $object, int $year, int $week, int $dayOfWeek = 1): DateTime', ({ args }) => {
+  const object = args[0] as PhpObject;
+  setMomentOf(object, isoDate(momentOf(object), Number(args[1]), Number(args[2]), Number(args[3] ?? 1n)));
   return object;
 });
 defineFunction(
@@ -353,6 +365,9 @@ defineFunction('timezone_open(string $timezone): DateTimeZone|false', ({ args })
 defineFunction('timezone_name_get(DateTimeZone $object): string', ({ args }) => {
   return zoneName(zoneOf(args[0] as PhpObject));
 });
+defineFunction('timezone_offset_get(DateTimeZone $object, DateTimeInterface $datetime): int', ({ args }) =>
+  BigInt(zoneInfo(zoneOf(args[0] as PhpObject), momentOf(args[1] as PhpObject).sse).offset)
+);
 defineFunction('date_interval_create_from_date_string(string $datetime): DateInterval|false', ({ args }) => {
   const result = intervalFromDateString(args[0] as string);
   if (typeof result !== 'string') return result;

@@ -416,11 +416,7 @@ const MUTATIONS: [string, Mutation][] = [
   ],
   [
     'setISODate(int $year, int $week, int $dayOfWeek = 1)',
-    (moment, args) => {
-      const y = n(args[0]);
-      const relative = { ...emptyRelative(), d: dayFromIsoWeek(y, n(args[1]), n(args[2] ?? 1n)) };
-      return updateMoment({ ...localTime(moment), y, m: 1, d: 1 }, relative, true, moment.zone);
-    },
+    (moment, args) => isoDate(moment, n(args[0]), n(args[1]), n(args[2] ?? 1n)),
   ],
   ['setTimestamp(int $timestamp)', (moment, args) => ({ sse: timestampSeconds(args[0]), us: 0, zone: moment.zone })],
   [
@@ -436,6 +432,11 @@ const MUTATIONS: [string, Mutation][] = [
     },
   ],
 ];
+
+export function isoDate(moment: Moment, y: number, week: number, day: number): Moment {
+  const relative = { ...emptyRelative(), d: dayFromIsoWeek(y, week, day) };
+  return updateMoment({ ...localTime(moment), y, m: 1, d: 1 }, relative, true, moment.zone);
+}
 
 // code-gauge-allow functionCognitiveComplexity -- Shares the mutable and immutable implementations with their distinct copy behavior.
 // code-gauge-allow functionNcss -- Keeps the date class's native method registrations together.
