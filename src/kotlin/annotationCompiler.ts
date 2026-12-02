@@ -50,7 +50,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
       this.checkKotlinAnnotationSupport(cls, annotation, site);
       this.checkAnnotationTarget(cls, annotation, site);
       this.checkAnnotationArguments(scope, cls, annotation.args ?? [], annotation.row);
-      const key = `${cls.qualifiedName}:${annotation.useSiteTarget ?? ''}`;
+      const key = `${cls.qualifiedName}:${annotation.useSiteTarget ?? site.defaultUseSite ?? ''}`;
       seen.set(key, (seen.get(key) ?? 0) + 1);
       if ((seen.get(key) as number) > 1 && !this.isRepeatable(cls))
         this.error(annotation.row, `@${annotation.name} は、同じ場所に2回書けません。`);

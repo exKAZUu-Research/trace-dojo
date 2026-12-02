@@ -4,8 +4,13 @@ export interface AnnotationSite {
   targets: readonly string[];
   /** The use-site targets the element accepts, as `get` and `field` on a property. */
   useSites: ReadonlySet<string>;
+  defaultUseSite?: string;
 }
 
-export function annotationSite(targets: readonly string[], useSites: readonly string[] = []): AnnotationSite {
-  return { targets, useSites: new Set(useSites) };
+export function annotationSite(
+  targets: readonly string[],
+  useSites: readonly string[] = [],
+  defaultUseSite?: string
+): AnnotationSite {
+  return { targets, useSites: new Set(useSites), defaultUseSite };
 }

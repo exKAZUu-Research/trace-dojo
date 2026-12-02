@@ -354,6 +354,19 @@ fun main() {
   });
 });
 
+test('treats explicit and implicit enum field annotations as the same Kotlin use site', () => {
+  const source = `@Target(AnnotationTarget.FIELD) annotation class Rank(val n: Int)
+enum class Color { @field:Rank(1) @Rank(2) RED }
+fun main() { println(Color.RED) }`;
+  for (const input of [source, source.replace('@field:Rank(1) @Rank(2)', '@Rank(2) @field:Rank(1)')]) {
+    expect(executeProgram('kotlin', input)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('2回') })],
+    });
+  }
+  expect(executeProgram('kotlin', '@Repeatable ' + source)).toMatchObject({ kind: 'executed', stdout: 'RED\n' });
+});
+
 test.each([
   '@get:Deprecated("old") val value = 1',
   '@set:Deprecated("old") var value = 1',
