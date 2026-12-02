@@ -466,6 +466,16 @@ test.each([
   });
 });
 
+test.each([
+  'struct Base { Base() {} };\nstruct D : Base {};\nint main() { return noexcept(D()); }',
+  'struct Base { Base() {} Base(const Base&) {} };\nstruct D : Base {};\nint main() { D d; return noexcept(D(d)); }',
+])('rejects noexcept of an implicit construction that runs a base constructor: %s', (program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test.each(['std::format("{}", 1)', 'std::vformat("{}", std::make_format_args(x))', 'std::formatted_size("{}", 1)'])(
   'rejects std::format and its relatives: %s',
   (call) => {

@@ -1457,6 +1457,7 @@ function constructsWithoutCalls(type: Type, kind: 'default' | 'copy'): boolean {
     !fn.native && !fn.isDefaulted && (kind === 'copy' ? isCopyConstructor(fn, cls) : fn.params.length === 0);
   return (
     !cls.constructors.some(runsConstructor) &&
+    (!cls.base || constructsWithoutCalls(classType(cls.base), kind)) &&
     cls.ownFields.every(
       (field) => (kind === 'copy' || field.initializer === undefined) && constructsWithoutCalls(field.type, kind)
     )
