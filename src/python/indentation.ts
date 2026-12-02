@@ -104,7 +104,7 @@ export interface LogicalLine {
   /** Whether the line has a colon outside brackets and strings. */
   hasColon: boolean;
   misplacedClause?: SourceDiagnostic;
-  unclosedDelimiterRow?: number;
+  delimiterError?: SourceDiagnostic;
   /** Whether the line is a decorator, which the next line must follow at the same indentation. */
   isDecorator: boolean;
 }
@@ -217,7 +217,7 @@ class NestingLimitError extends Error {
 }
 
 interface LineTokens {
-  unclosedDelimiterRow?: number;
+  delimiterError?: SourceDiagnostic;
   lastToken: string;
   end: number;
   endRow: number;
@@ -288,12 +288,12 @@ class Scanner {
   readLogicalLine(): LineTokens {
     this.bracketLevel = 0;
     const tokens: LineTokens = { lastToken: '', end: this.index, endRow: this.row, hasColon: false };
-    const delimiterRows: number[] = [];
+    const delimiters: { token: string; row: number }[] = [];
     while (!this.done) {
       const ch = this.peek() as string;
       if (ch === '\n') {
         this.advance();
-        if (delimiterRows.length === 0) break;
+        if (delimiters.length === 0) break;
         continue;
       }
       if (this.skipTrivia(ch)) continue;
@@ -301,21 +301,24 @@ class Scanner {
         tokens.lastToken = 'string';
       } else {
         if ('([{'.includes(ch)) {
-          delimiterRows.push(this.row);
+          delimiters.push({ token: ch, row: this.row });
           this.openBracket();
         }
         if (')]}'.includes(ch)) {
-          delimiterRows.pop();
+          const opener = delimiters.pop();
+          if (opener && '([{'.indexOf(opener.token) !== ')]}'.indexOf(ch))
+            tokens.delimiterError ??= { row: this.row, message: `「${ch}」は「${opener.token}」に対応していません。` };
           this.bracketLevel = Math.max(0, this.bracketLevel - 1);
         }
-        if (ch === ':' && delimiterRows.length === 0 && this.peek(1) !== '=') tokens.hasColon = true;
+        if (ch === ':' && delimiters.length === 0 && this.peek(1) !== '=') tokens.hasColon = true;
         this.index++;
         tokens.lastToken = ch;
       }
       tokens.end = this.index;
       tokens.endRow = this.row;
     }
-    tokens.unclosedDelimiterRow = delimiterRows.at(-1);
+    const unclosed = delimiters.at(-1);
+    if (unclosed) tokens.delimiterError ??= { row: unclosed.row, message: '括弧が閉じていません。' };
     return tokens;
   }
 
