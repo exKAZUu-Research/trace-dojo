@@ -2146,7 +2146,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         isLvalue: false,
       };
     }
-    if (av.type.kind === 'class' || bv.type.kind === 'class') {
+    // A pointer to member takes the other operand when it is a null pointer constant or points to a base's member.
+    if ([av.type.kind, bv.type.kind].some((kind) => kind === 'class' || kind === 'memberPointer')) {
       const toLeft = implicitConversion(this, b, av.type);
       const toRight = implicitConversion(this, a, bv.type);
       if (toLeft && toRight)
