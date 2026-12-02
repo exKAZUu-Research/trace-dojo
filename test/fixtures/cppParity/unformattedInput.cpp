@@ -27,4 +27,7 @@ int main() {
   cin.clear();
   cin.unget();
   std::cout << (char)cin.get() << cin.tellg() << "\n";
+  std::istringstream ended("12 ab");
+  ended >> n >> line;
+  std::cout << ended.tellg() << ended.fail() << "\n";
 }

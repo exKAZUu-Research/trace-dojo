@@ -1034,7 +1034,7 @@ function addInputMembers(cls: ClassInfo): void {
   input('putback', [CHAR], 'self', putBack);
   input('gcount', [], LONG, (stream) => BigInt(stream.extracted), { isConst: true });
   input('tellg', [], LONG, (stream, _args, frame) =>
-    stream.failed || !seeks(stream, frame) ? -1n : BigInt(stream.position)
+    readyForInput(stream) && seeks(stream, frame) ? BigInt(stream.position) : -1n
   );
   input('seekg', [LONG], 'self', seekg);
 }
@@ -1116,6 +1116,11 @@ const seekg: InputOperation = (stream, [position], frame) => {
 /** Whether an unformatted input may read the stream, setting `failbit` when it may not. */
 function unformattedSentry(stream: StreamValue): boolean {
   stream.extracted = 0;
+  return readyForInput(stream);
+}
+
+/** The check every `sentry` of `std::istream` starts with, which `tellg` makes without resetting `gcount`. */
+function readyForInput(stream: StreamValue): boolean {
   if (stream.isGood && stream.mode & OPEN_MODE.in) return true;
   stream.state |= IO_STATE.failbit;
   return false;
@@ -1365,10 +1370,7 @@ export function skipWhitespace(stream: StreamValue, frame: Frame): void {
 
 /** The input `sentry`: fails unless the stream is good, then skips whitespace, failing at the end of the text. */
 function inputSentry(stream: StreamValue, frame: Frame): boolean {
-  if (!stream.isGood || !(stream.mode & OPEN_MODE.in)) {
-    stream.state |= IO_STATE.failbit;
-    return false;
-  }
+  if (!readyForInput(stream)) return false;
   if (stream.flags & FLAGS.skipws) {
     const start = stream.position;
     while (stream.position < stream.buffer.length) {
