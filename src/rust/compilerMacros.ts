@@ -3,7 +3,7 @@ import { stringByteLength, stringCapacity, StringGrowth } from './capacity';
 import type { Compiler, Eval, PlaceEval } from './compiler';
 import { derefAll, dropEvaluated, evaluateValues, stringish, withEvaluatedValues } from './compilerCommon';
 import { compilePatternInput, takesWhole } from './compilerPatterns';
-import { borrowedOperand } from './compilerTemporaries';
+import { borrowedOperand, dropsBorrowedTemporary } from './compilerTemporaries';
 import type { WriteChunk } from './debugText';
 import { type Spec, UnsupportedFormat } from './fmt';
 import { normalize } from './infer';
@@ -117,7 +117,8 @@ function printMacro(c: Compiler, macro: Macro<'print'>): Eval {
 }
 
 function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
-  const target = c.read(macro.target);
+  // `write!` borrows its destination mutably, so a temporary one goes, flushing what it buffers, when the statement ends.
+  const target = dropsBorrowedTemporary(c, macro.target, c.read(macro.target));
   // As rustc does, `writeln!` appends its newline to the format string, so the newline reaches the writer with the
   // trailing literal, which decides where a `BufWriter` flushes.
   const formatArgs =
