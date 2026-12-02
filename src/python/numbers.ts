@@ -1,5 +1,4 @@
 import { roundBinary } from '../interpreter/binaryFloat';
-import { exactParts } from '../interpreter/floatFormat';
 import { bindValue, callValue, lookupSpecial } from './objects';
 import { currentRuntime } from './runtimeContext';
 import { iterStr, stripNumberSpace } from './strings';
@@ -221,12 +220,6 @@ export interface Decimal {
   digits: string;
   /** Where the decimal point goes: the value is 0.digits × 10^point. */
   point: number;
-}
-
-/** A finite double as an exact integer mantissa times a power of two. */
-export function exactBinary(value: number): { mantissa: bigint; exponent: number } {
-  const { mantissa, exponent } = exactParts(value);
-  return { mantissa: value < 0 ? -mantissa : mantissa, exponent };
 }
 
 /** The shortest decimal digits that read back as the same double, as `repr()` uses. */

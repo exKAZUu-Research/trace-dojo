@@ -1,12 +1,12 @@
 import { fma, scaleToFloat } from '../interpreter/binaryFloat';
-import { exactParts } from '../interpreter/floatFormat';
+import { exactBinary } from '../interpreter/floatFormat';
 import { floatDomainError, zeroDivisionError } from './errors';
 import { integerBits, integerGcd } from './integerBudget';
 import { rt } from './runtime';
 
 export function floatFraction(value: number): { numerator: bigint | number; denominator: bigint } {
   if (!Number.isFinite(value)) return { numerator: value, denominator: 1n };
-  const { mantissa, exponent } = dyadic(value);
+  const { mantissa, exponent } = exactBinary(value);
   if (exponent >= 0) return { numerator: mantissa << BigInt(exponent), denominator: 1n };
   if (mantissa === 0n) return { numerator: 0n, denominator: 1n };
   let numerator = mantissa;
@@ -20,7 +20,7 @@ export function floatFraction(value: number): { numerator: bigint | number; deno
 
 export function frexpDouble(value: number): [number, number] {
   if (value === 0 || !Number.isFinite(value)) return [value, 0];
-  const { mantissa, exponent } = dyadic(value);
+  const { mantissa, exponent } = exactBinary(value);
   const width = (mantissa < 0n ? -mantissa : mantissa).toString(2).length;
   return [Number(mantissa) / 2 ** width, exponent + width];
 }
@@ -29,7 +29,7 @@ export function ldexpDouble(value: number, exponent: number): number {
   if (value === 0 || !Number.isFinite(value)) return value;
   if (exponent > 2000) return value < 0 ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
   if (exponent < -2000) return value < 0 ? -0 : 0;
-  const dyad = dyadic(value);
+  const dyad = exactBinary(value);
   return scaleToFloat(dyad.mantissa, dyad.exponent + exponent);
 }
 
@@ -99,9 +99,4 @@ export function floatStepCount(begin: number, end: number, step: number, exclusi
     if ((begin < end && next <= end) || (begin > end && next >= end)) count++;
   }
   return count + 1;
-}
-
-function dyadic(value: number): { mantissa: bigint; exponent: number } {
-  const { mantissa, exponent } = exactParts(value);
-  return { mantissa: value < 0 ? -mantissa : mantissa, exponent };
 }

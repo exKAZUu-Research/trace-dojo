@@ -1,5 +1,5 @@
 import { scaleToFloat } from '../interpreter/binaryFloat';
-import { exactBinary } from './numbers';
+import { exactBinary } from '../interpreter/floatFormat';
 
 /**
  * `x ** y` rounded correctly (to the nearest float, halves to even), which the host's `**` is not: CPython takes the

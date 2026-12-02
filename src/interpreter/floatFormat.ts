@@ -15,6 +15,12 @@ export function exactParts(value: number): { mantissa: bigint; exponent: number 
     : { mantissa: fraction | (1n << 52n), exponent: biased - 1075 };
 }
 
+/** A finite double as an exact signed integer mantissa times a power of two. */
+export function exactBinary(value: number): { mantissa: bigint; exponent: number } {
+  const { mantissa, exponent } = exactParts(value);
+  return { mantissa: value < 0 ? -mantissa : mantissa, exponent };
+}
+
 /** The exact value of a finite double's magnitude as `digits / 10 ** scale`. */
 export function exactDecimalFraction(value: number): { digits: bigint; scale: number } {
   const { mantissa, exponent } = exactParts(value);
