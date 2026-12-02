@@ -24,7 +24,7 @@ import {
   takeResourceId,
 } from './streams';
 import { UnsupportedFeatureError } from './unsupported';
-import { PhpArray, type PhpObject, type Value } from './values';
+import { PhpArray, PhpObject, type Value } from './values';
 
 const s = (value: Value): string => value as string;
 
@@ -162,24 +162,42 @@ interface Contents {
   error?: PhpThrow;
 }
 
-/** The bytes `file_put_contents` writes for its data: a string, the strings of an array, or what a stream has left. */
+/**
+ * The bytes `file_put_contents` writes for its data: a string, the strings of an array, or what a stream has left.
+ * After an array element throws, PHP converts the remaining elements while the exception is pending, which skips
+ * their `__toString` calls, so objects among them contribute nothing.
+ */
 function contentsOf(data: Value): Contents {
   if (isStream(data)) return { text: openStream(data, 'file_put_contents', '$data').readRest() };
-  let text = '';
-  const runtime = rt();
-  try {
-    if (!(data instanceof PhpArray)) return { text: toStr(data) };
-    for (const value of data.iterValues()) {
-      const part = toStr(value);
-      runtime.ensureStringFits(text.length + part.length);
-      runtime.spend(Math.ceil((part.length + 1) / 64));
-      text += part;
+  if (!(data instanceof PhpArray)) {
+    try {
+      return { text: toStr(data) };
+    } catch (error) {
+      return { text: '', error: phpThrowOf(error) };
     }
-    return { text };
-  } catch (error) {
-    if (!(error instanceof PhpThrow)) throw error;
-    return { text, error };
   }
+  let text = '';
+  let error: PhpThrow | undefined;
+  const runtime = rt();
+  for (const value of data.iterValues()) {
+    let part = '';
+    if (!error || !(value instanceof PhpObject)) {
+      try {
+        part = toStr(value);
+      } catch (error_) {
+        error = phpThrowOf(error_);
+      }
+    }
+    runtime.ensureStringFits(text.length + part.length);
+    runtime.spend(Math.ceil((part.length + 1) / 64));
+    text += part;
+  }
+  return { text, error };
+}
+
+function phpThrowOf(error: unknown): PhpThrow {
+  if (error instanceof PhpThrow) return error;
+  throw error;
 }
 
 defineFunction('readfile(string $filename, bool $use_include_path = false, $context = null): int|false', ({ args }) =>
