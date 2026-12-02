@@ -2,6 +2,7 @@
 export interface TranslatedRegex {
   source: string;
   flags: string;
+  patternFlags: string;
   searchCodePoints: boolean;
 }
 
@@ -100,8 +101,12 @@ const LINEBREAK = String.raw`(?:\r\n|[\n\x0B\f\r\x85\u2028\u2029])`;
  */
 export function translateJavaRegex(pattern: string, isWhole: boolean): TranslatedRegex {
   const translator = new Translator(pattern);
-  const { source, flags, searchCodePoints } = translator.translate();
-  return { source: isWhole ? String.raw`^(?:${source})(?![\s\S])` : source, flags: `${flags}v`, searchCodePoints };
+  const translated = translator.translate();
+  return {
+    ...translated,
+    source: isWhole ? String.raw`^(?:${translated.source})(?![\s\S])` : translated.source,
+    flags: `${translated.flags}v`,
+  };
 }
 
 /** The group state each embedded flag sets, as `(?s)` sets DOTALL. */
@@ -170,6 +175,10 @@ class Translator {
     return {
       source: this.parts.join('') + ')'.repeat(this.current().extraCloses),
       flags,
+      patternFlags: Object.entries(GROUP_FLAGS)
+        .filter(([, field]) => this.current()[field])
+        .map(([flag]) => flag)
+        .join(''),
       searchCodePoints: this.searchCodePoints,
     };
   }
@@ -429,6 +438,8 @@ class Translator {
     switch (char) {
       case 'b':
       case 'B': {
+        if (char === 'b' && this.rest().startsWith('b{g}'))
+          throw new UnsupportedRegexError('Grapheme boundaries are not supported', this.index);
         this.index++;
         return `\\${char}`;
       }
@@ -447,6 +458,10 @@ class Translator {
       case 'R': {
         this.index++;
         return LINEBREAK;
+      }
+      case 'G':
+      case 'X': {
+        throw new UnsupportedRegexError(`Escape \\${char} is not supported`, this.index);
       }
       case 'k': {
         const name = /^k<([a-zA-Z][a-zA-Z0-9]*)>/.exec(this.rest());
@@ -484,7 +499,7 @@ class Translator {
       return predefined;
     }
     const point = this.escapedCharacter(char);
-    if (point === undefined) this.fail(`Illegal or unsupported escape sequence \\${char}`);
+    if (point === undefined) this.fail(`Illegal escape sequence \\${char}`);
     return this.literal(point);
   }
 
@@ -493,6 +508,10 @@ class Translator {
     const known = ESCAPED_CHARACTERS[char];
     if (known !== undefined) return known;
     switch (char) {
+      case 'N': {
+        if (!/^\{\s*[^{}\s][^{}]*\}/.test(this.rest())) this.fail('Invalid Unicode character name');
+        throw new UnsupportedRegexError('Unicode character names are not supported', this.index);
+      }
       case 'x': {
         return this.pattern[this.index] === '{'
           ? this.hexEscape(/^\{([0-9a-fA-F]+)\}/)
@@ -654,7 +673,7 @@ class Translator {
       return this.classEscape(true);
     this.index++;
     const escaped = this.escapedCharacter(char);
-    if (escaped === undefined) this.fail(`Illegal or unsupported escape sequence \\${char}`);
+    if (escaped === undefined) this.fail(`Illegal escape sequence \\${char}`);
     return escaped;
   }
 }

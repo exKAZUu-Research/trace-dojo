@@ -1,6 +1,11 @@
 import { type CompiledRegExp, compileRegExp, execRegExp } from '../../interpreter/regexEngine';
 import { patternSyntaxMessage } from '../../java/builtinText';
-import { RegexTranslationError, translateJavaRegex, UnsupportedRegexError } from '../../java/javaRegex';
+import {
+  RegexTranslationError,
+  type TranslatedRegex,
+  translateJavaRegex,
+  UnsupportedRegexError,
+} from '../../java/javaRegex';
 import { javaReplacer, ReplacementError } from '../../java/javaReplacement';
 import { unavailableMessage } from '../convertSupport';
 import type { Frame } from '../runtime';
@@ -9,7 +14,7 @@ import { defineNative, defineNativeProperty, newItems, throwError } from './regi
 
 interface CompiledRegex {
   pattern: string;
-  options: Value;
+  optionNames: string;
   search: CompiledRegExp;
   whole: CompiledRegExp;
 }
@@ -42,16 +47,20 @@ function compile(frame: Frame, pattern: string, options: Value): CompiledRegex {
   if (names.includes('CANON_EQ'))
     throwError(frame, 'java.lang.UnsupportedOperationException', unavailableMessage('RegexOption.CANON_EQ '));
   const flags = names.map((name) => OPTION_FLAGS[name] ?? '').join('');
-  const literal = names.includes('LITERAL')
-    ? `\\Q${pattern.replaceAll(String.raw`\E`, String.raw`\E\\E\Q`)}\\E`
-    : pattern;
-  const source = flags ? `(?${flags})${literal}` : literal;
+  const isLiteral = names.includes('LITERAL');
+  const text = isLiteral ? `\\Q${pattern.replaceAll(String.raw`\E`, String.raw`\E\\E\Q`)}\\E` : pattern;
+  const source = flags ? `(?${flags})${text}` : text;
   try {
+    const search = translateJavaRegex(source, false);
+    const effectiveOptions = Object.entries(OPTION_FLAGS)
+      .filter(([, optionFlags]) => search.patternFlags.includes(optionFlags[0]))
+      .map(([name]) => name);
+    if (isLiteral) effectiveOptions.push('LITERAL');
     return {
       pattern,
-      options,
-      search: compileTranslated(source, false),
-      whole: compileTranslated(source, true),
+      optionNames: effectiveOptions.join(' '),
+      search: compileTranslated(search),
+      whole: compileTranslated(translateJavaRegex(source, true)),
     };
   } catch (error) {
     if (error instanceof UnsupportedRegexError)
@@ -71,9 +80,8 @@ function compile(frame: Frame, pattern: string, options: Value): CompiledRegex {
   }
 }
 
-function compileTranslated(source: string, isWhole: boolean): CompiledRegExp {
-  const { source: translated, flags, searchCodePoints } = translateJavaRegex(source, isWhole);
-  return compileRegExp(translated, {
+function compileTranslated({ source, flags, searchCodePoints }: TranslatedRegex): CompiledRegExp {
+  return compileRegExp(source, {
     unicode: true,
     unicodeSets: true,
     javaCaptures: true,
@@ -102,9 +110,7 @@ defineNative('kotlin.text.Regex.<init>(String, Array<RegexOption>)', (frame, rec
   initialize(frame, receiver, pattern, options);
 });
 defineNativeProperty('kotlin.text.Regex.pattern', (_frame, receiver) => regexOf(receiver).pattern);
-defineNative('kotlin.text.Regex.optionList()', (frame, receiver) =>
-  newItems(frame, 'kotlin.collections.ArrayList', optionValues(regexOf(receiver).options))
-);
+defineNative('kotlin.text.Regex.optionNames()', (_frame, receiver) => regexOf(receiver).optionNames);
 
 defineNative('kotlin.text.Regex.matchData(String, Int, Boolean)', (frame, receiver, [input, startIndex, isWhole]) => {
   const regex = regexOf(receiver);

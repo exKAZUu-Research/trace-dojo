@@ -7993,11 +7993,33 @@ fun main() {
 test.each([
   ['a++', /^java\.lang\.UnsupportedOperationException: .*は、この採点環境では使えません。$/],
   ['(?>a)', /^java\.lang\.UnsupportedOperationException: .*は、この採点環境では使えません。$/],
+  [String.raw`\\X`, /^java\.lang\.UnsupportedOperationException: .*は、この採点環境では使えません。$/],
+  [String.raw`\\G`, /^java\.lang\.UnsupportedOperationException: .*は、この採点環境では使えません。$/],
+  [
+    String.raw`\\N{LATIN CAPITAL LETTER A}`,
+    /^java\.lang\.UnsupportedOperationException: .*は、この採点環境では使えません。$/,
+  ],
+  [String.raw`\\q`, /^java\.util\.regex\.PatternSyntaxException: Illegal escape sequence/],
   ['[', /^java\.util\.regex\.PatternSyntaxException: Unclosed character class/],
 ])('distinguishes unsupported Kotlin regex constructs from malformed syntax for %s', (pattern, exception) => {
   expect(executeProgram('kotlin', `fun main() { Regex("${pattern}") }`)).toMatchObject({
     kind: 'executed',
     uncaughtException: expect.stringMatching(exception),
+  });
+});
+
+test('reports the effective Kotlin regex options without leaking scoped flags', () => {
+  const source = `fun main() {
+    println(Regex("(?i)foo").options)
+    println(Regex("(?-i)foo", RegexOption.IGNORE_CASE).options)
+    println(Regex("foo(?m)").options)
+    println(Regex("(?i:foo)").options)
+    println(Regex("(?ms)foo(?-m)bar").options)
+    println(Regex("(?m)", setOf(RegexOption.LITERAL, RegexOption.IGNORE_CASE)).options)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[IGNORE_CASE]\n[]\n[MULTILINE]\n[]\n[DOT_MATCHES_ALL]\n[IGNORE_CASE, LITERAL]\n',
   });
 });
 
