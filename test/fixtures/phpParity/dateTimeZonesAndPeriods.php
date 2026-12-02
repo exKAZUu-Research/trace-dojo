@@ -39,3 +39,11 @@ foreach ($p as $k => $m) echo $k, $m->format(' M'), ',';
 echo "\n";
 echo $p->getEndDate()->format('Y-m-d'), "\n";
 var_dump($p->getRecurrences());
+// Both constructors inherit the current instant in the named zone, even when the default zone differs.
+date_default_timezone_set('Asia/Tokyo');
+$before = time();
+$now = new DateTime('Europe/Paris');
+$parsed = DateTime::createFromFormat('e', 'Europe/Paris');
+$after = time();
+var_dump($now->getTimestamp() >= $before && $now->getTimestamp() <= $after);
+var_dump($parsed->getTimestamp() >= $before && $parsed->getTimestamp() <= $after);
