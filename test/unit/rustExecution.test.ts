@@ -13632,7 +13632,7 @@ test('an unfinished Rust file write receives a diagnostic when collecting the re
   );
   expect(executeProgram('rust', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [expect.objectContaining({ message: expect.stringContaining('utf8') })],
+    diagnostics: [expect.objectContaining({ message: expect.stringMatching(/^UTF-8 .*この採点環境では使えません/) })],
   });
 });
 
