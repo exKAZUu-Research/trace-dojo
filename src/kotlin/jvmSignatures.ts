@@ -1,5 +1,12 @@
 import type { Core } from './compilerBase';
-import type { FunctionSymbol, MemberSymbol, ParameterSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
+import type {
+  ClassSymbol,
+  FunctionSymbol,
+  MemberSymbol,
+  ParameterSymbol,
+  PropertySymbol,
+  TypeParameterSymbol,
+} from './symbols';
 import {
   type ClassType,
   type FunctionType,
@@ -235,7 +242,11 @@ function classDescriptor(core: Core, type: ClassType, boxed: boolean): string {
   }
   const primitive = type.cls.isLibrary && PRIMITIVES[type.cls.name];
   if (primitive && !type.nullable && !boxed) return primitive;
-  const name = JVM_ALIASES[type.cls.kotlinName] ?? type.cls.qualifiedName;
+  const name = jvmClassName(type.cls);
   if (name.startsWith('[')) return name.replaceAll('.', '/');
   return `L${name.replaceAll('.', '/')};`;
+}
+
+export function jvmClassName(cls: ClassSymbol): string {
+  return JVM_ALIASES[cls.kotlinName] ?? cls.qualifiedName;
 }

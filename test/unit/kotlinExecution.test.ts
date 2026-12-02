@@ -9919,6 +9919,32 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[V(x=2), 8, V(x=10)]\n' });
 });
 
+test('checks Kotlin reified array types against their JVM component types', () => {
+  const source = `inline fun <reified T> matches(value: Any) = value is T
+fun <T> pack(vararg values: T): Any = values
+fun <T> erased(value: T): Any = pack(value)
+inline fun <reified T> forwarded(value: T): Any = pack(value)
+fun main() {
+    val words = arrayOf("a")
+    println(listOf<Any>(arrayOf(1), words).filterIsInstance<Array<String>>().size)
+    println(matches<Array<String>>(arrayOf<Any>("a")))
+    println(matches<Array<String>>(emptyArray<String>()))
+    println(matches<Array<String?>>(arrayOfNulls<String>(0)))
+    println(matches<Array<CharSequence>>(Array(2) { "a" }))
+    println(matches<Array<String>>(listOf("a").toTypedArray().copyOf()))
+    println(matches<Array<Array<String>>>(arrayOf(words)))
+    println(matches<Array<Array<Any>>>(arrayOf(intArrayOf(1))))
+    println(matches<Array<String>>(pack<Any>(*words)))
+    println(matches<Array<String>>(pack<Any>("a", *words)))
+    println(matches<Array<String>>(erased("a")))
+    println(matches<Array<String>>(forwarded("a")))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\nfalse\ntrue\n',
+  });
+});
+
 test("catches only the exceptions of a reified type parameter's type", () => {
   const source = `inline fun <reified E : Throwable> caught(block: () -> Unit): String {
     try { block(); return "none" } catch (e: E) { return "caught" }

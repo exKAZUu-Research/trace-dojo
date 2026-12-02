@@ -160,14 +160,17 @@ export interface ArgumentEvaluation {
 export function argumentEvaluator(
   symbol: FunctionSymbol,
   evaluations: ArgumentEvaluation[],
-  varargArrayFactory: (type: KType) => (frame: Frame, values: Value[]) => KObject
+  varargArrayFactory: (type: KType) => (frame: Frame, values: Value[], singleSpread: KObject | undefined) => KObject
 ): (frame: Frame) => Value[] {
   const paramCount = symbol.params.length;
   const varargIndex = symbol.params.findIndex((param) => param.isVararg);
   const varargArray = varargIndex === -1 ? undefined : varargArrayFactory(symbol.params[varargIndex].type);
+  const varargArguments = evaluations.filter(({ paramIndex }) => paramIndex === varargIndex);
+  const forwardsOneArray = varargArguments.length === 1 && varargArguments[0].isSpread;
   return (frame) => {
     const values: Value[] = Array.from({ length: paramCount }, () => MISSING);
     const varargs: Value[] = [];
+    let singleSpread: KObject | undefined;
     const { temporaries } = frame;
     const mark = temporaries.length;
     try {
@@ -175,11 +178,13 @@ export function argumentEvaluator(
         const value = evaluate(frame);
         temporaries.push(value);
         if (isSpread) {
-          for (const item of (value as KObject).items as Value[]) varargs.push(item);
+          const array = value as KObject;
+          if (forwardsOneArray) singleSpread = array;
+          for (const item of array.items as Value[]) varargs.push(item);
         } else if (paramIndex === varargIndex) varargs.push(value);
         else values[paramIndex] = value;
       }
-      if (varargArray) values[varargIndex] = varargArray(frame, varargs);
+      if (varargArray) values[varargIndex] = varargArray(frame, varargs, singleSpread);
       return values;
     } finally {
       temporaries.length = mark;

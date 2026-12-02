@@ -1,4 +1,5 @@
 import { annotationSite } from './annotationSites';
+import { arrayComponentOf } from './arrayTypes';
 import type { Declaration, KotlinFile } from './ast';
 import type { ArgumentSyntax, Candidate, ResolvedCall } from './callCompiler';
 import {
@@ -416,13 +417,19 @@ export class Compiler extends SuspendCompiler {
     };
   }
 
-  protected varargArrayFactory(elementType: KType): (frame: Frame, values: Value[]) => KObject {
-    const arrayType = resolved(this.varargType(elementType)) as ClassType;
+  protected varargArrayFactory(
+    declaredElement: KType,
+    resolvedElement: KType
+  ): (frame: Frame, values: Value[], singleSpread: KObject | undefined) => KObject {
+    const arrayType = resolved(this.varargType(declaredElement)) as ClassType;
     const { cls } = arrayType;
-    return (frame, values) => {
+    return (frame, values, singleSpread) => {
       frame.runtime.allocate(frame, values.length + 1);
       const array = new KObject(cls, 0);
       array.items = values;
+      if (cls === this.core.array)
+        array.arrayComponent =
+          singleSpread?.arrayComponent ?? arrayComponentOf(this.core, runtimeType(resolvedElement, frame));
       return array;
     };
   }
@@ -641,6 +648,7 @@ function enumValuesArray(frame: Frame, cls: ClassSymbol, arrayClass: ClassSymbol
   frame.runtime.allocate(frame, values.length + 1);
   const array = new KObject(arrayClass, 0);
   array.items = [...values];
+  array.arrayComponent = cls;
   return array;
 }
 

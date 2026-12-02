@@ -10,7 +10,7 @@ import { stringHash, stringOf } from '../format';
 import { type Frame, ProgramExit } from '../runtime';
 import { KObject, NULL, type Value } from '../values';
 import { BufferedFileWriter } from './fileWriters';
-import { defineNative, defineNativeProperty, libraryClass, newItems, throwError } from './registry';
+import { defineNative, defineNativeProperty, libraryClass, newObjectArray, throwError } from './registry';
 
 // The host's clocks, as the Java interpreter's System gives them.
 defineNative('java.lang.System.currentTimeMillis()', () => BigInt(Date.now()));
@@ -149,15 +149,15 @@ defineNative('java.io.File.renameTo(File)', (frame, receiver, [dest]) =>
 defineNative('java.io.File.list()', (frame, receiver) => {
   const path = pathOf(receiver);
   if (javaFileKind(frame.runtime.io.files, path) !== 'directory') return NULL;
-  return newItems(frame, 'kotlin.Array', frame.runtime.io.files.list(path));
+  return newObjectArray(frame, frame.runtime.io.files.list(path), libraryClass('kotlin.String'));
 });
 defineNative('java.io.File.listFiles()', (frame, receiver) => {
   const path = pathOf(receiver);
   if (javaFileKind(frame.runtime.io.files, path) !== 'directory') return NULL;
-  return newItems(
+  return newObjectArray(
     frame,
-    'kotlin.Array',
-    frame.runtime.io.files.list(path).map((name) => newFile(joined(path, name)))
+    frame.runtime.io.files.list(path).map((name) => newFile(joined(path, name))),
+    libraryClass('java.io.File')
   );
 });
 defineNative(

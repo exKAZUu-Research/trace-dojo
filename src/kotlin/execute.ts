@@ -54,6 +54,7 @@ export function runProgram(
     if (program.mainTakesArgs) {
       const array = new KObject(libraryClass('kotlin.Array'), 0);
       array.items = [];
+      array.arrayComponent = libraryClass('kotlin.String');
       args.push(array);
     }
     const isMainFrame = runtime.onExit;

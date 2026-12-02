@@ -1590,6 +1590,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
       this.missingNatives.push(key);
       return;
     }
+    symbol.passesTypeArguments = symbol.typeParameters.some((parameter) => parameter.isReified);
     symbol.invoke = this.nativeInvoker(symbol, native);
   }
 

@@ -364,10 +364,10 @@ ${KINDS.filter(({ element }) => element !== 'T' && !element.startsWith('U'))
   .join('\n')}
 
 external fun <reified T> arrayOf(vararg elements: T): Array<T>
-external fun <T> arrayOfNulls(size: Int): Array<T?>
+external fun <reified T> arrayOfNulls(size: Int): Array<T?>
 
 @Suppress("UNCHECKED_CAST")
-inline fun <T> Array(size: Int, init: (Int) -> T): Array<T> {
+inline fun <reified T> Array(size: Int, init: (Int) -> T): Array<T> {
     val array = arrayOfNulls<T>(size)
     for (index in 0 until size) array[index] = init(index)
     return array as Array<T>
@@ -381,7 +381,7 @@ ${KINDS.filter(({ typeParameters }) => typeParameters.length === 0)
 }`
   )
   .join('\n')}
-external fun <T> emptyArray(): Array<T>
+external fun <reified T> emptyArray(): Array<T>
 external fun intArrayOf(vararg elements: Int): IntArray
 external fun longArrayOf(vararg elements: Long): LongArray
 external fun doubleArrayOf(vararg elements: Double): DoubleArray

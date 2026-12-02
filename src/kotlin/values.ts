@@ -1,5 +1,6 @@
 import { type HashEntry as SharedHashEntry, HashStore } from '../interpreter/hashStore';
 import type { TurtleState } from '../interpreter/turtleWorld';
+import type { ArrayComponent } from './arrayTypes';
 import type { Frame, Suspension } from './runtime';
 import type { StringBuilderStorage } from './stringBuilderStorage';
 import type { ClassSymbol, FunctionSymbol, PropertySymbol } from './symbols';
@@ -142,6 +143,7 @@ export class KObject {
   readonly fields: Value[];
   /** The elements of a list or an array. */
   items?: Value[];
+  arrayComponent?: ArrayComponent;
   arrayList?: { size: number; capacity: number | undefined };
   listBuilderCapacity?: number;
   /** The entries of a map or a set. */

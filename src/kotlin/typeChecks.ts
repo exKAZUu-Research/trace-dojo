@@ -1,3 +1,4 @@
+import { matchesArrayType } from './arrayTypes';
 import { convertRepr, type Core, type Eval, reprOf } from './compilerBase';
 import { callFunction, runtimeClassOf } from './dispatch';
 import { jvmFunctionArity } from './jvmSignatures';
@@ -24,6 +25,8 @@ export function instanceTest(core: Core, type: KType): (value: Value) => boolean
     case 'class': {
       const target = actual.cls;
       if (target === core.any) return (value) => value !== undefined || acceptsNull;
+      if (target === core.array)
+        return (value) => (value === undefined ? acceptsNull : matchesArrayType(core, actual, value));
       if (target === core.function)
         return (value) =>
           value === undefined

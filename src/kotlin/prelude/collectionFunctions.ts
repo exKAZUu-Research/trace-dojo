@@ -1432,7 +1432,7 @@ inline fun <K, V> buildMap(capacity: Int, @CallsExactlyOnce builderAction: Mutab
     return map.build()
 }
 
-fun <T> Iterable<T>.toTypedArray(): Array<T> = NativeLists.toArray(this)
+inline fun <reified T> Iterable<T>.toTypedArray(): Array<T> = NativeLists.toArray(this)
 
 fun Collection<Int>.toIntArray(): IntArray {
     val result = IntArray(size)
@@ -1476,7 +1476,7 @@ fun <T> List<T>.binarySearch(fromIndex: Int = 0, toIndex: Int = size, comparison
 object NativeLists {
     external fun <T> of(elements: Collection<T>): MutableList<T>
     external fun <T> builder(capacity: Int): ListBuilder<T>
-    external fun <T> toArray(elements: Iterable<T>): Array<T>
+    external fun <reified T> toArray(elements: Iterable<T>): Array<T>
     external fun <T> removeIfArrayList(list: MutableCollection<T>, predicate: (T) -> Boolean): Boolean?
 }
 

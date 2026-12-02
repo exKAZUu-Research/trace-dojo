@@ -48,9 +48,10 @@ export function mentionsReified(type: KType): boolean {
 
 /** A type with the reified type parameters it mentions replaced by the type arguments the run passed them. */
 export function runtimeType(type: KType, frame: Frame): KType {
+  const actual = resolved(type);
   const substitution = new Map<TypeParameterSymbol, KType>();
-  collect(resolved(type), frame, substitution);
-  return substitution.size === 0 ? type : substitute(type, substitution);
+  collect(actual, frame, substitution);
+  return substitute(actual, substitution);
 }
 
 function collect(type: KType, frame: Frame, substitution: Map<TypeParameterSymbol, KType>): void {

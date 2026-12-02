@@ -1600,7 +1600,9 @@ export abstract class CallCompiler extends CompilerCore {
     this.checkInlineArgumentForwarding(attempt, args, compiledArgs);
     this.fixVariables(attempt, row, context.allowOpenCallTypes);
     const evaluations = this.argumentEvaluations(attempt, args, compiledArgs as Compiled[]);
-    const evaluateArgs = argumentEvaluator(symbol, evaluations, (type) => this.varargArrayFactory(type));
+    const evaluateArgs = argumentEvaluator(symbol, evaluations, (type) =>
+      this.varargArrayFactory(type, substitute(type, substitution))
+    );
     const callRow = this.recordsSteps && !this.file.isLibrary ? row : undefined;
     const { dispatch } = candidate;
     const dispatchEval =
@@ -1852,7 +1854,10 @@ export abstract class CallCompiler extends CompilerCore {
   protected abstract reprConvert(eval_: Eval, from: ReturnType<typeof reprOf>, to: ReturnType<typeof reprOf>): Eval;
 
   /** Creates the array a `vararg` parameter receives from the arguments it collects. */
-  protected abstract varargArrayFactory(elementType: KType): (frame: Frame, values: Value[]) => KObject;
+  protected abstract varargArrayFactory(
+    declaredElement: KType,
+    resolvedElement: KType
+  ): (frame: Frame, values: Value[], singleSpread: KObject | undefined) => KObject;
 
   protected abstract arrayElementType(type: KType): KType | undefined;
 

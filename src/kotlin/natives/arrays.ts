@@ -13,12 +13,14 @@ import {
   fdlibmTan,
 } from '../../interpreter/fdlibm';
 import { fdlibmPow } from '../../interpreter/fdlibmPow';
+import { type ArrayComponent, arrayComponentOf } from '../arrayTypes';
 import { callFunction } from '../dispatch';
 import { hashOf, stringOf } from '../format';
 import { compareDoubles, compareNumbers, toInt32 } from '../operators';
 import { arrayFactoryName, UNSIGNED_ARRAYS } from '../prelude/arrays';
 import type { Frame } from '../runtime';
 import type { FunctionSymbol } from '../symbols';
+import type { KType } from '../types';
 import { box, type Boxed, indexedSize, KObject, listView, NULL, type PrimitiveKind, UNIT, type Value } from '../values';
 import { checkListView, elementsOf, joinRendered, newList, newPrimitiveArrayList, touch } from './collections';
 import {
@@ -30,7 +32,7 @@ import {
   objectsEqual,
 } from './collectionTraversal';
 import { arrayIterator, checkArrayIndex } from './core';
-import { defineNative, defineNativeProperty, libraryClass } from './registry';
+import { defineNative, defineNativeProperty, libraryClass, newObjectArray } from './registry';
 import { stableSort } from './timSort';
 
 /** The primitive arrays, with the default value of their elements. */
@@ -79,12 +81,9 @@ function defineArrays(): void {
   defineNative('kotlin.collections.NativeLists.of(Collection<T>)', (frame, _receiver, [elements]) =>
     newList(frame, 'ArraysList', elementsOf(frame, elements))
   );
-  defineNative('kotlin.collections.NativeLists.toArray(Iterable<T>)', (frame, _receiver, [elements]) => {
-    const array = new KObject(libraryClass('kotlin.Array'), 0);
-    array.items = elementsOf(frame, elements);
-    frame.runtime.allocate(frame, array.items.length + 1);
-    return array;
-  });
+  defineNative('kotlin.collections.NativeLists.toArray(Iterable<T>)', (frame, _receiver, [elements, reified]) =>
+    newObjectArray(frame, elementsOf(frame, elements), reifiedArrayComponent(reified))
+  );
   defineNative('kotlin.collections.MutableList<T>.sortWith(Comparator<in T>)', sortList);
   defineNative(
     'kotlin.collections.Array<out T>.sortWith(Comparator<in T>, Int, Int)',
@@ -348,14 +347,17 @@ function copyArray(frame: Frame, array: Value, size: number, makeItems: () => Va
   checkSize(frame, size);
   const copy = new KObject((array as KObject).cls, 0);
   copy.items = makeItems();
+  copy.arrayComponent = (array as KObject).arrayComponent;
   return copy;
 }
 
 const fromVararg =
   (name: string) =>
   (frame: Frame, _receiver: Value, [elements]: Value[]): Value => {
+    const packed = elements as KObject;
     const array = new KObject(libraryClass(`kotlin.${name}`), 0);
-    array.items = [...((elements as KObject).items as Value[])];
+    array.items = [...(packed.items as Value[])];
+    array.arrayComponent = packed.arrayComponent;
     frame.runtime.allocate(frame, array.items.length + 1);
     return array;
   };
@@ -376,18 +378,25 @@ function defineArrayFunctions(): void {
     defineArrayChanging(receiver, kind);
   }
   defineNative('kotlin.collections.arrayOf(vararg T)', fromVararg('Array'));
-  defineNative('kotlin.collections.emptyArray()', (frame) =>
-    fromVararg('Array')(frame, undefined, [Object.assign(new KObject(libraryClass('kotlin.Array'), 0), { items: [] })])
+  defineNative('kotlin.collections.emptyArray()', (frame, _receiver, [reified]) =>
+    newObjectArray(frame, [], reifiedArrayComponent(reified))
   );
-  defineNative('kotlin.collections.arrayOfNulls(Int)', (frame, _receiver, [size]) => {
+  defineNative('kotlin.collections.arrayOfNulls(Int)', (frame, _receiver, [size, reified]) => {
     checkSize(frame, size as number);
     const array = new KObject(libraryClass('kotlin.Array'), 0);
     array.items = Array.from({ length: size as number }, (): Value => NULL);
+    array.arrayComponent = reifiedArrayComponent(reified);
     return array;
   });
   for (const [name, kind] of PRIMITIVE_ARRAYS) {
     defineNative(`kotlin.collections.${arrayFactoryName(name)}(vararg ${kind})`, fromVararg(name));
   }
+}
+
+function reifiedArrayComponent(value: Value): ArrayComponent {
+  const [element] = value as unknown as KType[];
+  const core = { any: libraryClass('kotlin.Any'), array: libraryClass('kotlin.Array') };
+  return arrayComponentOf(core, element);
 }
 
 function defineArrayReading(receiver: string, kind: PrimitiveKind | 'Boolean' | undefined, zero: Value): void {

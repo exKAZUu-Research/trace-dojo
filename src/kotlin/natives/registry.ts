@@ -1,3 +1,4 @@
+import type { ArrayComponent } from '../arrayTypes';
 import type { NativeFunction, NativeProperty } from '../nativeTypes';
 import type { Frame, SuspendInvoker } from '../runtime';
 import type { ClassSymbol } from '../symbols';
@@ -44,6 +45,12 @@ export function newItems(frame: Frame, kotlinName: string, items: Value[]): KObj
   object.items = items;
   object.modCount = 0;
   return object;
+}
+
+export function newObjectArray(frame: Frame, items: Value[], component: ArrayComponent): KObject {
+  const array = newItems(frame, 'kotlin.Array', items);
+  array.arrayComponent = component;
+  return array;
 }
 
 export function throwError(frame: Frame, qualifiedName: string, message?: string): never {
