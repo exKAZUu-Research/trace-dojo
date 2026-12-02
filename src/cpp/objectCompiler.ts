@@ -529,7 +529,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       const selected = this.resolve(`コピーコンストラクタ ${cls.name}`, viable, [expr], undefined, expr.row);
       return this.constructWith(cls, selected, [expr], expr.row);
     }
-    this.probeConstruction(cls, undefined, 'copy', expr.row);
+    this.probeConstruction(undefined, expr.row);
     if (movesSource) this.checkMoveOperation(type, 'copy', expr.row, { access: this.accessClass, seen: new Set() });
     else this.checkCopySource(type, expr);
     const source = this.rvalue(expr);
@@ -1003,23 +1003,16 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   noexceptProbe: { mayThrow: boolean } | undefined;
 
   /**
-   * Notes in the `noexcept(e)` probe that the operand constructs an object of a class, by a constructor or, without
-   * one, by the implicit one of a kind; an implicit or library constructor whose exception specification depends on
-   * more than scalar members is rejected.
+   * Notes in the `noexcept(e)` probe that the operand constructs an object of a class by a written constructor; a
+   * construction by an implicit, defaulted or library constructor is left out.
    */
-  protected probeConstruction(
-    cls: ClassInfo,
-    constructor: FunctionInfo | undefined,
-    kind: 'default' | 'copy',
-    row: number
-  ): void {
+  protected probeConstruction(constructor: FunctionInfo | undefined, row: number): void {
     if (!this.noexceptProbe) return;
     if (constructor && !constructor.native && !constructor.isDefaulted) {
       if (!constructor.isNoexcept) this.noexceptProbe.mayThrow = true;
       return;
     }
-    if (!constructsWithoutCalls(classType(cls), kind))
-      this.unsupported(row, 'noexcept 演算子の中での、暗黙のコンストラクタや標準ライブラリのコンストラクタによる生成');
+    this.unsupported(row, 'noexcept 演算子の中での、暗黙のコンストラクタや標準ライブラリのコンストラクタによる生成');
   }
 
   /**
@@ -1136,7 +1129,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   /** A prvalue object of a class made by the resolved constructor. */
   constructWith(cls: ClassInfo, resolved: Resolved, args: Expr[], row: number): Expr {
     if (!cls.isComplete && cls.library) this.error(row, `クラス ${cls.name} はまだ定義されていません。`);
-    this.probeConstruction(cls, resolved.fn, isCopyConstructor(resolved.fn, cls) ? 'copy' : 'default', row);
+    this.probeConstruction(resolved.fn, row);
     this.checkLibraryLayout(classType(cls), row);
     if (cls.isAbstract)
       this.error(row, `${cls.name} は抽象クラス（純粋仮想関数があるクラス）なので、オブジェクトを作れません。`);
@@ -1448,23 +1441,6 @@ function finalOverrider(fn: FunctionInfo, key: string, target: CObject, owner: C
   const final = owner.cls.virtuals.get(key);
   if (final && (!fn.owner || !final.owner || final.owner.isDerivedFrom(fn.owner))) return final;
   return target.cls.virtuals.get(key) ?? fn;
-}
-
-/** Whether constructing an object of a type implicitly runs no function: it holds scalars only, set without code. */
-function constructsWithoutCalls(type: Type, kind: 'default' | 'copy'): boolean {
-  if (type.kind === 'array') return constructsWithoutCalls(type.of, kind);
-  if (type.kind !== 'class') return true;
-  const { cls } = type;
-  if (cls.library) return false;
-  const runsConstructor = (fn: FunctionInfo): boolean =>
-    !fn.native && !fn.isDefaulted && (kind === 'copy' ? isCopyConstructor(fn, cls) : fn.params.length === 0);
-  return (
-    !cls.constructors.some(runsConstructor) &&
-    (!cls.base || constructsWithoutCalls(classType(cls.base), kind)) &&
-    cls.ownFields.every(
-      (field) => (kind === 'copy' || field.initializer === undefined) && constructsWithoutCalls(field.type, kind)
-    )
-  );
 }
 
 /** A function template's name used where no function pointer type picks its instance, which deduction leaves out. */

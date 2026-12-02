@@ -4372,7 +4372,7 @@ export class Compiler extends CoroutineCompiler {
       return this.error(row, `${cls.name} は抽象クラス（純粋仮想関数があるクラス）なので、オブジェクトを作れません。`);
     const libraryDefault = cls.library?.defaultInitializer;
     if (libraryDefault) {
-      this.probeConstruction(cls, undefined, 'default', row);
+      this.probeConstruction(undefined, row);
       return {
         type: classType(cls),
         isLvalue: false,
@@ -4392,7 +4392,7 @@ export class Compiler extends CoroutineCompiler {
     }
     this.requireVirtualDefinitions(cls, row);
     if (cls.isDefaultConstructorDeleted) return this.error(row, deletedDefaultMessage(cls));
-    this.probeConstruction(cls, undefined, 'default', row);
+    this.probeConstruction(undefined, row);
     const implicit = this.implicitDefaults.get(cls)?.();
     return {
       type: classType(cls),

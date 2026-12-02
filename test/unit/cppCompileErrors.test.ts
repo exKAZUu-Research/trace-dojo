@@ -762,6 +762,15 @@ int main() { D d{B{7}, .x = 1}; return d.x; }`;
   });
 });
 
+test('rejects noexcept of a construction by an implicit constructor', () => {
+  const program = `struct P { int x; };
+int main() { return noexcept(P()); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

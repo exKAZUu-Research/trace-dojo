@@ -25,7 +25,6 @@ struct Probe {
   Probe(Probe&&) noexcept {}
   Probe(int) {}
 };
-struct Plain { int a; double b; };
 void consume(Probe) noexcept {}
 int main() {
   S s;
@@ -36,9 +35,8 @@ int main() {
   std::cout << text.value() << Text{"c"}.value() << "\n";
   std::cout << noexcept(safe()) << noexcept(risky()) << noexcept(1 + 2) << noexcept(old()) << noexcept(twice(1)) << "\n";
   Probe probe;
-  Plain plain{};
   std::cout << noexcept(Probe()) << noexcept(Probe(probe)) << noexcept(Probe(std::move(probe))) << noexcept(Probe(1))
-            << noexcept(consume(probe)) << noexcept(consume(Probe{})) << noexcept(Plain(plain)) << noexcept(Plain()) << "\n";
+            << noexcept(consume(probe)) << noexcept(consume(Probe{})) << "\n";
 
   Tracker* t = new Tracker("heap");
   t->~Tracker();
