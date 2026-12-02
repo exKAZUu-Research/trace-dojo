@@ -182,22 +182,23 @@ export const callStack: CallRecord[] = [];
 setCallCapture(() =>
   callStack.toReversed().map((record) => ({
     ...record,
-    args: callArguments(record),
-    named: callNamedArguments(record),
+    args: callArguments(record, traceSensitiveValue),
+    named: callNamedArguments(record, traceSensitiveValue),
+    sensitiveParams: undefined,
     argumentRefs: undefined,
     boundFrame: undefined,
     thisObj: undefined,
   }))
 );
 
-export function callArguments(record: CallRecord): Value[] {
+export function callArguments(record: CallRecord, wrap = sensitiveValue): Value[] {
   const values = record.boundFrame
     ? frameArguments(record.boundFrame)
     : record.args.map((value, index) => {
         const ref = record.argumentRefs?.[index];
         return ref ? ref.v : value;
       });
-  return record.sensitiveParams ? hideSensitiveArguments(values, record.sensitiveParams) : values;
+  return record.sensitiveParams ? hideSensitiveArguments(values, record.sensitiveParams, wrap) : values;
 }
 
 export function frameArguments(frame: Frame): Value[] {
@@ -209,13 +210,17 @@ export function frameArguments(frame: Frame): Value[] {
   return values;
 }
 
-export function callNamedArguments(record: CallRecord): [string, Value][] {
+export function callNamedArguments(record: CallRecord, wrap = sensitiveValue): [string, Value][] {
   const variadic = record.sensitiveParams?.at(-1);
   return (record.named ?? []).map(([name, value]) => {
     const ref = record.boundFrame?.namedArgumentRefs.get(name);
     const argument = ref ? ref.v : value;
-    return [name, variadic?.variadic && variadic.sensitive ? sensitiveValue(argument) : argument];
+    return [name, variadic?.variadic && variadic.sensitive ? wrap(argument) : argument];
   });
+}
+
+export function traceSensitiveValue(): Value {
+  return new PhpObject(rt().classes.get('sensitiveparametervalue') as PhpClass, 0);
 }
 
 /** Whether native code is running a callback, which stack traces show as `[internal function]`. */

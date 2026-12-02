@@ -115,11 +115,15 @@ function attributeArgument(
  * The arguments a stack trace shows for a call, with each one a `#[\SensitiveParameter]` parameter received in a
  * SensitiveParameterValue object instead.
  */
-export function hideSensitiveArguments(values: Value[], params: readonly Param[]): Value[] {
+export function hideSensitiveArguments(
+  values: Value[],
+  params: readonly Param[],
+  wrap: (value: Value) => Value = sensitiveValue
+): Value[] {
   const last = params.at(-1);
   return values.map((value, index) => {
     const param = params[index] ?? (last?.variadic ? last : undefined);
-    return param?.sensitive ? sensitiveValue(value) : value;
+    return param?.sensitive ? wrap(value) : value;
   });
 }
 

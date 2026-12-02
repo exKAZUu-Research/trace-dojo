@@ -6474,6 +6474,15 @@ test('redacts named sensitive variadic arguments in stack traces', () => {
     }
     inspect(...['other' => 'private'], token: 'secret');`;
   expect(executeProgram('php', program)).toMatchObject({ kind: 'executed', stdout: 'bool(true)\nbool(true)\n' });
+  const fatal = executeProgram(
+    'php',
+    "<?php function f(#[SensitiveParameter] ...$args) { trigger_error('fatal', E_USER_ERROR); } f(token: 'secret');"
+  );
+  expect(fatal).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringContaining('token: Object(SensitiveParameterValue)'),
+  });
+  if (fatal.kind === 'executed') expect(fatal.uncaughtException).not.toContain('secret');
 });
 
 test('preserves a file when a byte edit cannot be represented as UTF-8', () => {
