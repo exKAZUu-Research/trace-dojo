@@ -70,4 +70,8 @@ int main() {
   auto plusOne = [](auto x) noexcept(noexcept(x + 1)) { return x + 1; };
   auto wide = [](const auto& x) noexcept(sizeof(x) < 8) { return sizeof(x); };
   std::cout << plusOne(1) << noexcept(plusOne(1)) << wide(1) << noexcept(wide(1)) << noexcept(wide(1.0)) << "\n";
+  auto doubled = []<std::integral T>(T x) { return x * 2; };
+  auto scaled = []<std::integral T, class U>(T x, U by) { return x * by; };
+  std::cout << doubled(5) << scaled(5, 1.5) << CallableWith<decltype(doubled), int>
+            << CallableWith<decltype(doubled), double> << "\n";
 }

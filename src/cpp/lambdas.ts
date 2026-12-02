@@ -1,5 +1,6 @@
 import type { Compiler } from './compiler';
 import { AUTO } from './compilerBase';
+import { constrainedParameters } from './concepts';
 import type { Expr, Initializer } from './expr';
 import { initializeAt, newObject } from './objectCompiler';
 import { packElements, withPackElement } from './packs';
@@ -397,7 +398,7 @@ function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; 
     // A generic lambda's call operator is a template, whose instances compile after the closure object's captures
     // are known: a default capture captures every variable of the enclosing scopes the body names.
     if (defaultCapture) captures.captureNamed(node);
-    const parameterList = templateList ? templateParameters(templateList) : [];
+    const parameterList = templateList ? constrainedParameters(compiler, templateParameters(templateList)) : [];
     compiler.declareGenericLambda(
       closure,
       genericCallOperator(node, isMutable === true, trailing),
