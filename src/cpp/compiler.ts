@@ -51,7 +51,7 @@ import {
   zeroOf,
 } from './objectCompiler';
 import { memberOperators } from './operatorOverloads';
-import { expandPacks, PACK_ELEMENT, packElements, withPackElement } from './packs';
+import { expandPacks, packElements, withPackElement } from './packs';
 import { parseLibrarySource } from './parse';
 import {
   argumentKind,
@@ -940,6 +940,8 @@ export class Compiler extends CoroutineCompiler {
       }
       if (!child.isNamed || child.type === 'access_specifier' || child.type === 'virtual') continue;
       if (clause.all[index + 1]?.type === '...') {
+        if (!isBarePackName(child))
+          return this.unsupported(child.row, `親クラスのパック展開 ${child.text}...（Ts... の形だけ使えます）`);
         for (const element of packElements(this, child, child.row)) {
           const type = withPackElement(this, element, (pattern) => this.resolveTypeSpecifier(pattern, false, true));
           bases.push({ node: child, type, access, isVirtual });
@@ -1447,7 +1449,9 @@ export class Compiler extends CoroutineCompiler {
       return this.error(node.row, `using ${target?.text ?? ''} は書けません。`);
     const { scope: scopeNode, name: nameNode } = splitQualified(target);
     if (hasToken(node, '...')) {
-      // `using Ts::operator()...;` brings the member of each base a pack expansion names.
+      // `using Ts::operator()...;` brings the member of each base a pack names.
+      if (!isBarePackName(scopeNode))
+        return this.unsupported(node.row, `using 宣言のパック展開 ${scopeNode.text}::...（Ts:: の形だけ使えます）`);
       const name = this.plainName(nameNode);
       for (const element of packElements(this, scopeNode, node.row)) {
         const scope = withPackElement(this, element, (pattern) => this.resolveScope(pattern));
@@ -2003,8 +2007,7 @@ export class Compiler extends CoroutineCompiler {
     let baseInitializer: Syntax | undefined;
     let delegate: Syntax | undefined;
     for (const initializer of this.expandedInitializers(list)) {
-      const pattern = initializer.type === PACK_ELEMENT ? initializer.children[0] : initializer;
-      const { text: name } = pattern.children[0];
+      const { text: name } = initializer.children[0];
       const names = (candidate: ClassInfo): boolean => this.initializerNamesClass(initializer, candidate);
       if (name === cls.name) {
         delegate = initializer;
@@ -2086,10 +2089,8 @@ export class Compiler extends CoroutineCompiler {
     return initializeInOrder(parts, base !== undefined, this.undoConstruction(cls));
   }
 
-  /** Whether a member initializer, or an element of a pack expansion of one, names a class. */
+  /** Whether a member initializer names a class. */
   private initializerNamesClass(initializer: Syntax, cls: ClassInfo): boolean {
-    if (initializer.type === PACK_ELEMENT)
-      return withPackElement(this, initializer, (pattern) => this.namesClass(pattern.children[0], cls));
     return this.namesClass(initializer.children[0], cls);
   }
 
@@ -2100,16 +2101,9 @@ export class Compiler extends CoroutineCompiler {
   private expandedInitializers(list: Syntax | undefined): Syntax[] {
     return (list?.children ?? []).flatMap((initializer) => {
       if (initializer.type !== 'field_initializer') return [];
-      if (!hasToken(initializer, '...')) return [initializer];
-      // The grammar reads the pack's name as a member's, which names no pack.
-      const [name, ...rest] = initializer.children;
-      const named = { ...name, type: 'type_identifier' };
-      const pattern = {
-        ...initializer,
-        children: [named, ...rest],
-        all: initializer.all.map((child) => (child === name ? named : child)),
-      };
-      return packElements(this, pattern, initializer.row);
+      if (hasToken(initializer, '...'))
+        return this.unsupported(initializer.row, 'コンストラクタの初期化子でのパック展開（Ts(x)...）');
+      return [initializer];
     });
   }
 
@@ -2246,8 +2240,6 @@ export class Compiler extends CoroutineCompiler {
     row: number,
     receiver: (frame: Frame) => Ptr = (frame) => frame.self as Ptr
   ): Exec {
-    if (initializer?.type === PACK_ELEMENT)
-      return withPackElement(this, initializer, (pattern) => this.baseInitialization(base, pattern, row, receiver));
     this.requireVirtualDefinitions(base, row);
     const braces = initializer?.children[1];
     if (braces?.type === 'initializer_list' && this.isAggregate(base)) {
@@ -5654,4 +5646,9 @@ function hasMemberGetTemplate(cls: ClassInfo): boolean {
       return methods.some((fn) => (fn.templatePattern as ProgramTemplate | undefined)?.parameters[0]?.kind === 'value');
   }
   return false;
+}
+
+/** Whether a pack expansion's pattern is a pack's bare name (`Ts`), the only pattern a base clause or using takes. */
+function isBarePackName(pattern: Syntax): boolean {
+  return ['type_identifier', 'namespace_identifier', 'identifier'].includes(pattern.type);
 }

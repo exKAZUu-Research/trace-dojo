@@ -378,6 +378,25 @@ int main() { geo::f(1.0); }`;
   });
 });
 
+test.each([
+  [
+    'template <class... Ts> struct M : Ts... { M() : Ts()... {} };',
+    'M<A> m;',
+    'コンストラクタの初期化子でのパック展開',
+  ],
+  ['template <class... Ts> struct M : H<Ts>... {};', 'M<int> m;', '親クラスのパック展開 H<Ts>...'],
+  ['template <class... Ts> struct M : Ts... { using H<Ts>::f...; };', 'M<H<int>> m;', 'using 宣言のパック展開'],
+])('rejects a class-context pack expansion other than Ts...: %s', (declaration, use) => {
+  const program = `template <class T> struct H { int f() { return 1; } };
+struct A {};
+${declaration}
+int main() { ${use} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
