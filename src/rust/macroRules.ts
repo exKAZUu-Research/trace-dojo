@@ -9,7 +9,7 @@ import {
   rejectAttributeDocComments,
 } from './convertAttributes';
 import { escapeDebug } from './fmt';
-import { matchFragment } from './macroFragments';
+import { checkLocalAmbiguity, matchFragment } from './macroFragments';
 import { hygienic, leafText } from './macroHygiene';
 import {
   barePath,
@@ -323,7 +323,7 @@ function matchPart(
       return matchVariable(part, following, tokens, position, bindings, context);
     }
     case 'rep': {
-      return matchRepetition(part, tokens, position, bindings, context);
+      return matchRepetition(part, following, tokens, position, bindings, context);
     }
   }
 }
@@ -355,6 +355,7 @@ function matchVariable(
 // code-gauge-allow functionCognitiveComplexity -- Follows the macro_rules repetition matcher of rustc.
 function matchRepetition(
   part: Part & { kind: 'rep' },
+  following: Part | undefined,
   tokens: Token[],
   start: number,
   bindings: Map<string, Binding>,
@@ -364,6 +365,10 @@ function matchRepetition(
   let position = start;
   for (;;) {
     context.budget?.spend();
+    if (part.op !== '+' || rounds.length > 0) {
+      const next = rounds.length > 0 && part.separator !== undefined ? part.separator : part.parts[0];
+      checkLocalAmbiguity(next, following, tokens[position], context.budget);
+    }
     let cursor = position;
     if (rounds.length > 0 && part.separator !== undefined) {
       const separator = tokens[cursor];

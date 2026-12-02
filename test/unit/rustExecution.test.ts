@@ -9723,6 +9723,25 @@ fn main() { let y: P = h(); println!("{} {} {}", f(P::new(1)).len(), y.x, string
   }
 });
 
+test('a locally ambiguous macro repetition reports the competing binding before a fallback', () => {
+  for (const matcher of ['$($head:ident)* $tail:ident', '$($head:tt)? $tail:ident', '$($head:ident)+ $tail:tt']) {
+    const input = matcher.includes('+') ? 'one two' : 'one';
+    const program = rustMain(
+      `let _ = choose!(${input});`,
+      `macro_rules! choose { (${matcher}) => {1}; ($($t:tt)*) => {2}; }`
+    );
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('曖昧') })],
+    });
+  }
+  const separate = rustMain(
+    'println!("{}", choose!(one two; end));',
+    'macro_rules! choose { ($($i:ident)* ; $tail:ident) => {1}; ($($t:tt)*) => {2}; }'
+  );
+  expect(executeProgram('rust', separate)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
 test('matching a forwarded Rust macro fragment preserves its captured syntax', () => {
   const program = `macro_rules! number { (3) => { 0 }; ($n:literal) => { $n }; }
 macro_rules! relay { ($n:literal) => { number!($n) }; }

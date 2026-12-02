@@ -24,6 +24,30 @@ const SINGLE_TOKEN_FRAGMENTS: Record<string, (token: Token) => boolean> = {
   block: (token) => token.kind === 'group' && token.open === '{',
 };
 
+export function checkLocalAmbiguity(
+  repeated: Part | string | undefined,
+  following: Part | undefined,
+  token: Token | undefined,
+  budget?: ExecutionBudget
+): void {
+  if (!token || !following || !repeated) return;
+  if (following.kind !== 'var' && (typeof repeated === 'string' || repeated.kind !== 'var')) return;
+  budget?.spend(1 + (leafText(token)?.length ?? 0));
+  if (matchesSingleToken(repeated, token) && matchesSingleToken(following, token)) {
+    throw new MacroError('マクロの繰り返しとその直後のパターンのどちらにも一致するため、書き方が曖昧です。');
+  }
+}
+
+function matchesSingleToken(part: Part | string, token: Token): boolean {
+  if (typeof part === 'string') return !token.at?.fragment && leafText(token) === part;
+  if (part.kind === 'token') return !token.at?.fragment && leafText(token) === part.token.text;
+  if (part.kind === 'group') return !token.at?.fragment && token.kind === 'group' && token.open === part.open;
+  if (part.kind !== 'var') return false;
+  if (part.fragment === 'tt') return true;
+  const matches = SINGLE_TOKEN_FRAGMENTS[part.fragment ?? ''];
+  return !token.at?.fragment && matches?.(token) === true;
+}
+
 /** Where a fragment that starts at `start` ends, or -1 if none does. */
 export function matchFragment(
   fragment: string,
