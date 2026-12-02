@@ -5,7 +5,7 @@ import { construct, derefAll, evaluateValues, stripRefs } from './compilerCommon
 import { placeThrough, valueThrough } from './compilerPlaces';
 import { borrowedOperand } from './compilerTemporaries';
 import { normalize } from './infer';
-import { isUserIterator } from './iterTypes';
+import { innerUserIterator } from './iterTypes';
 import { derefOnce } from './methods';
 import { borrowedView } from './natives/iterators';
 import { copyRepresentation, needsCopy } from './ops';
@@ -83,9 +83,9 @@ function borrowedIterator(c: Compiler, place: (frame: Frame) => Place, iterFrom:
 }
 
 function lentIterator(c: Compiler, target: Place, type: Type): Value {
-  // The program's iterator behind an `impl Iterator` is lent as that iterator.
+  // The program's iterator behind an `impl Iterator` or in `Box`es is lent as that iterator.
   const revealed = c.support.revealType(type);
-  if (isUserIterator(revealed)) return c.support.toIter(target, revealed);
+  if (innerUserIterator(revealed)) return c.support.toIter(target, ref(revealed, true));
   const held = target.get();
   // A trait object lends the iterator it holds, whose state goes back into it.
   if (held instanceof DynValue) return c.support.toIter(target, ref(type, true));
