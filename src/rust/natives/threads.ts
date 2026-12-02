@@ -179,7 +179,8 @@ function poisonError(ctx: NativeContext, inner: Value): Value {
 
 const condvarWaiters = new WeakMap<StructValue, { notified: boolean }[]>();
 
-function waitOnCondvar(ctx: NativeContext, condvar: Value, held: Value, condition?: Value): Value {
+function waitOnCondvar(args: Value[], ctx: NativeContext): Value {
+  const [condvar, held, condition] = args;
   let guard = deref(held) as BorrowGuard;
   try {
     while (condition === undefined || call(ctx, condition, [guard.place()]) === true) {
@@ -188,13 +189,11 @@ function waitOnCondvar(ctx: NativeContext, condvar: Value, held: Value, conditio
       const result = lock(ctx, guard.cell, true) as EnumValue;
       if (condition === undefined || result.variant !== 0) return result;
       guard = result.fields[0] as BorrowGuard;
+      args[1] = guard;
     }
     return ok(ctx, guard);
   } catch (error) {
-    if (isProgramPanic(error)) {
-      ctx.runtime.noteLeaving(error);
-      guard.release();
-    }
+    if (isProgramPanic(error)) ctx.discardedArgs = condition === undefined ? [1] : [2, 1];
     throw error;
   }
 }
@@ -407,8 +406,8 @@ define({
     return UNIT_VALUE;
   },
   'Condvar::new': (_args, ctx) => new StructValue(ctx.interp.program.adtDef('Condvar'), [UNIT_VALUE]),
-  'Condvar::wait': ([self, guard], ctx) => waitOnCondvar(ctx, self, guard),
-  'Condvar::wait_while': ([self, guard, condition], ctx) => waitOnCondvar(ctx, self, guard, condition),
+  'Condvar::wait': waitOnCondvar,
+  'Condvar::wait_while': waitOnCondvar,
   'Condvar::notify_one': ([self]) => notifyCondvar(self, false),
   'Condvar::notify_all': ([self]) => notifyCondvar(self, true),
   'RwLock<_>::new': ([value], ctx) => {
