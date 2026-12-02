@@ -12,6 +12,8 @@ import { deref, nativeOwnershipChanged, type PhpObject, Ref, type Value } from '
 
 type GeneratorStatus = 'created' | 'suspended' | 'running' | 'finished';
 
+const owners = new WeakMap<Frame, GeneratorState>();
+
 /** The state of a Generator object: the frame of its function's call and where the body stopped. */
 export class GeneratorState {
   status: GeneratorStatus = 'created';
@@ -36,6 +38,7 @@ export class GeneratorState {
     private readonly frame: Frame,
     private readonly record: CallRecord
   ) {
+    owners.set(frame, this);
     const decl = frame.decl;
     if (!decl) throw new Error('A generator needs a user function');
     const body: Stmt[] = decl.arrowBody
@@ -165,12 +168,6 @@ export class GeneratorState {
   resume(resumption?: Resumption): void {
     if (this.status === 'running') throwError('Error', 'Cannot resume an already running generator');
     if (this.status === 'finished') return;
-    const previousSource = this.previousSource;
-    this.previousSource = undefined;
-    if (previousSource) {
-      nativeOwnershipChanged(this.object);
-      rt().release([previousSource]);
-    }
     this.atFirstYield = false;
     this.status = 'running';
     nativeOwnershipChanged(this.object);
@@ -201,7 +198,8 @@ export class GeneratorState {
 
   /** The values the generator holds, which garbage collection reaches through the Generator object. */
   held(): unknown[] {
-    const values: unknown[] = this.sourceGenerator ? [this.sourceGenerator] : [this.keyValue, this.valueSlot];
+    const values: unknown[] = [this.keyValue, this.valueSlot];
+    if (this.sourceGenerator && this.status !== 'running') values.push(this.sourceGenerator);
     if (this.previousSource) values.push(this.previousSource);
     if (this.returned) values.push(this.returned.v);
     // A running generator's frame is among the running frames, which hold its values themselves.
@@ -258,13 +256,23 @@ export class GeneratorState {
     }
     if (!request.sourceGenerator && request.value instanceof Ref) request.value.rc++;
     if (!this.sourceGenerator && this.valueSlot instanceof Ref) this.valueSlot.rc--;
-    this.previousSource =
-      request.sourceGenerator && request.sourceGenerator !== this.sourceGenerator ? this.sourceGenerator : undefined;
+    if (request.sourceGenerator && request.sourceGenerator !== this.sourceGenerator)
+      this.previousSource = this.sourceGenerator;
     this.sourceGenerator = request.sourceGenerator;
     this.valueSlot = request.sourceGenerator ? null : request.value;
     this.hasYielded = true;
     nativeOwnershipChanged(this.object);
     rt().release(previous);
+  }
+
+  completeDelegation(source: PhpObject): void {
+    const previous = this.sourceGenerator === source ? this.previousSource : this.sourceGenerator;
+    this.previousSource = undefined;
+    if (this.sourceGenerator !== source) this.sourceGenerator = undefined;
+    if (previous) {
+      nativeOwnershipChanged(this.object);
+      rt().release([previous]);
+    }
   }
 
   close(): void {
@@ -294,6 +302,10 @@ export class GeneratorState {
     nativeOwnershipChanged(this.object);
     releaseGeneratorFrame(this.frame, failure);
   }
+}
+
+export function completeDelegation(source: PhpObject): void {
+  owners.get(rt().frame)?.completeDelegation(source);
 }
 
 function containsFinally(statement: Stmt): boolean {
