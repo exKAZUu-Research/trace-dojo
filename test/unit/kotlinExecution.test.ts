@@ -9099,8 +9099,12 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '0\n0\n' });
 });
 
-test('uses live Kotlin sequence exclusion collections without copying sets to lists', () => {
-  const source = `fun main() {
+test('keeps Kotlin sequence exclusions live and indexes safe snapshots within the operation budget', () => {
+  const source = `class Match {
+    override fun equals(other: Any?): Boolean = other == 1400
+    override fun hashCode(): Int = error("unexpected hash")
+}
+fun main() {
     val set = mutableSetOf(1)
     val fromSet = (sequenceOf(1, 2, 3) - set).iterator()
     set.add(2)
@@ -9113,11 +9117,19 @@ test('uses live Kotlin sequence exclusion collections without copying sets to li
     val fromEmpty = (sequenceOf(1, 2, 3) - empty).iterator()
     empty.add(2)
     println(fromEmpty.asSequence().toList())
-    println(((1..3000).asSequence() - (1..1500).toSet()).count())
+    val large = (1..1500).toMutableList()
+    val later = (sequenceOf(1499, 1500, 1501) - large).iterator()
+    large[1499] = 1501
+    println(later.asSequence().toList())
+    val values = (1..3000).asSequence()
+    println((values - large).count())
+    println((values - (1..1500).asSequence()).count())
+    println((values - (1..1500)).count())
+    println((sequenceOf<Any>(Match()) - (1..1500).asSequence()).count())
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: '[3]\n[1, 3]\n[1, 2, 3]\n1500\n',
+    stdout: '[3]\n[1, 3]\n[1, 2, 3]\n[1500]\n1500\n1500\n1500\n0\n',
   });
 });
 

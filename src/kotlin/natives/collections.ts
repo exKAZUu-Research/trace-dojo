@@ -325,16 +325,21 @@ function findListValue(frame: Frame, list: KObject, element: Value, fromEnd = fa
   const values = (view?.source ?? list).items;
   const from = view?.from ?? 0;
   const size = indexedSize(list);
+  const chargeEvery = values && !(element instanceof KObject) ? 64 : 1;
   return frame.runtime.withNativeRoots([values], () => {
     for (let offset = 0; offset < size; offset++) {
       const index = fromEnd ? size - 1 - offset : offset;
       const value = values ? values[from + index] : indexedItem(list, index);
-      frame.runtime.spend();
+      if (offset % chargeEvery === 0) frame.runtime.spend();
       if (valueEquals(frame, element, value)) return index;
     }
     return -1;
   });
 }
+
+defineNative('kotlin.sequences.hasIntrinsicExclusionEquality(Any?)', (_frame, _receiver, [value]) => {
+  return !(value instanceof KObject);
+});
 
 /** What changes a list of the library, which only its resizable and mutable kinds allow. */
 const LIST_CHANGING_NATIVES: Record<string, ListNative> = {

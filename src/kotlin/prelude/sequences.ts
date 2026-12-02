@@ -387,8 +387,12 @@ operator fun <T> Sequence<T>.minus(element: T): Sequence<T> = Sequence {
 }
 
 operator fun <T> Sequence<T>.minus(elements: Iterable<T>): Sequence<T> = Sequence {
-    val other = if (elements is Collection<T>) elements else elements.toList()
-    if (other.isEmpty()) this@minus.iterator() else this@minus.filterNot { it in other }.iterator()
+    if (elements is Collection<T>) {
+        if (elements.isEmpty()) this@minus.iterator() else this@minus.filterNot { it in elements }.iterator()
+    } else {
+        val snapshot = elements.toList()
+        if (snapshot.isEmpty()) this@minus.iterator() else this@minus.filterNot(snapshot.exclusionPredicate()).iterator()
+    }
 }
 
 operator fun <T> Sequence<T>.minus(elements: Array<out T>): Sequence<T> = Sequence {
@@ -396,8 +400,16 @@ operator fun <T> Sequence<T>.minus(elements: Array<out T>): Sequence<T> = Sequen
 }
 
 operator fun <T> Sequence<T>.minus(elements: Sequence<T>): Sequence<T> = Sequence {
-    val other = elements.toList()
-    this@minus.filterNot { it in other }.iterator()
+    this@minus.filterNot(elements.toList().exclusionPredicate()).iterator()
+}
+
+private external fun hasIntrinsicExclusionEquality(value: Any?): Boolean
+
+private fun <T> List<T>.exclusionPredicate(): (T) -> Boolean {
+    val index = if (size >= 64 && all { hasIntrinsicExclusionEquality(it) }) toHashSet() else null
+    return { value ->
+        if (index != null && hasIntrinsicExclusionEquality(value)) value in index else value in this
+    }
 }
 
 fun <T : Comparable<T>> Sequence<T>.sorted(): Sequence<T> = Sequence { toMutableList().apply { sort() }.iterator() }
