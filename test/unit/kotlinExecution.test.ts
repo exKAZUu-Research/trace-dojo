@@ -1391,13 +1391,20 @@ expect class Outer {
   expect(run('import sample.Outer.*', 'Hidden().value()')).toMatchObject({ kind: 'compileError' });
 });
 
-test('inherits enum metadata and ordering through an expected Kotlin enum', () => {
+test('inherits the language-defined supertypes of expected Kotlin enums and annotations', () => {
   const common = `expect enum class Box { A }
-fun fromCommon() = Box.A.name + Box.A.ordinal + Box.A.compareTo(Box.A)`;
-  const jvm = 'actual enum class Box { A, B }\nfun main() { println(fromCommon()) }';
+expect annotation class Marker()
+fun fromCommon() = Box.A.name + Box.A.ordinal + Box.A.compareTo(Box.A)
+fun marker(): Annotation = Marker()`;
+  const jvm = `actual enum class Box { A, B }
+actual annotation class Marker actual constructor()
+fun main() {
+    println(fromCommon())
+    println(marker() is Marker)
+}`;
   expect(executeProgram('kotlin', jvm, { kotlinSources: { common: [common] } })).toMatchObject({
     kind: 'executed',
-    stdout: 'A00\n',
+    stdout: 'A00\ntrue\n',
   });
 });
 

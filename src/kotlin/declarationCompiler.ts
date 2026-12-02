@@ -386,8 +386,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         const parent = enclosing(scope);
         const contract = parent ? parent.nested.get(declaration.name) : this.commonContractOf(classifier);
         if (!contract) return;
-        contract.supertypes =
-          declaration.classKind === 'enum' ? [classType(this.core.enum, [{ ...type, commonContract: contract }])] : [];
+        contract.supertypes = this.implicitExpectedSupertypes(declaration, { ...type, commonContract: contract });
         const aliasParameters = new Map<TypeParameterSymbol, KType>();
         if (classifier instanceof TypeAliasSymbol) {
           for (const [index, argument] of type.args.entries()) {
@@ -452,6 +451,13 @@ export abstract class DeclarationCompiler extends StatementCompiler {
         }
       },
     };
+  }
+
+  private implicitExpectedSupertypes(declaration: ClassDecl, self: ClassType): ClassType[] {
+    if (declaration.classKind === 'enum') return [classType(this.core.enum, [self])];
+    if (!declaration.modifiers.keywords.has('annotation')) return [];
+    const annotation = this.annotationSupertype();
+    return annotation ? [annotation] : [];
   }
 
   private declareTypeAlias(decl: TypeAliasDecl, file: FileContext, outer: ClassEntry | undefined): TypeAliasSymbol {
@@ -904,8 +910,12 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     for (const param of decl.primaryConstructor?.params ?? []) {
       if (param.binding !== 'val') this.error(param.row, 'アノテーションクラスの引数には val を付けてください。');
     }
-    const annotation = this.findQualifiedClass(['kotlin', 'Annotation']);
-    if (annotation) symbol.interfaces.push(annotation.type);
+    const annotation = this.annotationSupertype();
+    if (annotation) symbol.interfaces.push(annotation);
+  }
+
+  private annotationSupertype(): ClassType | undefined {
+    return this.findQualifiedClass(['kotlin', 'Annotation'])?.type;
   }
 
   /** The `FunctionN` interface that a function type written as a supertype stands for. */
