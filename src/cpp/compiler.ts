@@ -2617,7 +2617,10 @@ export class Compiler extends CoroutineCompiler {
       .toReversed();
     const baseDestroy = cls.base?.operations?.destroy;
     const destructor = cls.destructor;
-    const mayOwnReferenceTemporaries = cls.ownFields.some((field) => field.type.kind === 'reference');
+    // A `std::initializer_list` owns the array a braced list made for it (C++20 [dcl.init.list]p6).
+    const mayOwnReferenceTemporaries =
+      cls.ownFields.some((field) => field.type.kind === 'reference') ||
+      (this.isInitializerList(cls) && this.destroyerOf(unqualified(cls.templateArgs?.[0] as Type)) !== undefined);
     if (
       !destructor &&
       !members.some((member) => member.destroy) &&
@@ -4582,6 +4585,7 @@ export class Compiler extends CoroutineCompiler {
         : this.copyInitializer(plain, this.compileExpression(node), node.row, true)
     );
     const destroy = this.destroyerOf(plain);
+    const destroyArray = this.destroyerOf({ kind: 'array', of: plain, length: initializers.length });
     return (frame, target) => {
       const store = constructArray(
         frame,
@@ -4594,6 +4598,14 @@ export class Compiler extends CoroutineCompiler {
       object.values[0] = new Ptr(store, 0);
       object.values[1] = BigInt(initializers.length);
       object.needsConstruction = false;
+      if (destroyArray)
+        (object.referenceTemporaries ??= []).push({
+          object: store,
+          destroy: (f) => {
+            destroyArray(f, store);
+            endLifetime(store);
+          },
+        });
       return object;
     };
   }
