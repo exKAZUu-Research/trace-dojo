@@ -782,8 +782,9 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       const lowered = this.lowerExpression(pieces, operand);
       const first = index < last ? this.evaluatedFirst(pieces, lowered, args) : lowered;
       replacements.set(operand, first);
-      if (index < last && this.readsScalar(first)) {
-        // An lvalue argument passed by reference keeps designating its object; any other value is read now.
+      if (index < last && (this.readsScalar(first) || this.isClassLvalue(first))) {
+        // An lvalue argument passed by reference keeps designating its object; any other value, a class object
+        // copied into its parameter included, is read now.
         if (this.compileExpression(first).isLvalue) reads.push({ index, at: pieces.length });
         else replacements.set(operand, this.capturedValue(pieces, first, pieces.length));
       }
@@ -875,11 +876,21 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     return !expr.isLvalue && unqualified(expr.type).kind === 'class';
   }
 
-  /** The value of an lvalue, read into a hidden variable by a statement inserted into `pieces` at `at`. */
+  private isClassLvalue(node: Syntax): boolean {
+    const expr = this.compileExpression(node);
+    return expr.isLvalue && !expr.isXvalue && unqualified(nonReference(expr.type)).kind === 'class';
+  }
+
+  /**
+   * The value of an lvalue, read into a hidden variable by a statement inserted into `pieces` at `at`; a class object
+   * copied so is then moved, as a prvalue operand evaluated first is.
+   */
   private capturedValue(pieces: Resumable[], lvalue: Syntax, at: number): Syntax {
     const name = this.hiddenName('operand');
     pieces.splice(at, 0, this.hiddenPiece(`auto ${name} = ${HIDDEN_PREFIX}value;`, { value: lvalue }));
-    return this.hiddenExpressionSyntax(name, {}, lvalue.row);
+    return this.isClassLvalue(lvalue)
+      ? this.forwarded(name, lvalue.row)
+      : this.hiddenExpressionSyntax(name, {}, lvalue.row);
   }
 
   /**
