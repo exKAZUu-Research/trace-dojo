@@ -3,7 +3,7 @@
 // oxlint-disable unicorn/prefer-code-point -- PHP strings hold bytes as code units 0–255, which charCodeAt reads as they are.
 import { lower, untilNul } from './bytes';
 import { classConstant } from './classConstants';
-import { coerceProperty, createDynamicProp, createObject, declForKey, findClass, findDeclaredClass } from './classes';
+import { coerceProperty, createDynamicProp, createObject, declForKey, findDeclaredClass } from './classes';
 import { formatFloatRepr, getType, normalizeKeyString } from './conversions';
 import { throwError, warn } from './errors';
 import { defineClass, defineFunction } from './native';
@@ -456,7 +456,7 @@ class Unserializer {
     const enumName = text.slice(0, colon);
     const caseName = text.slice(colon + 1);
     if (!VALID_CLASS_NAME.test(enumName)) this.fail(start);
-    const cls = findClass(enumName);
+    const cls = findDeclaredClass(enumName, true);
     if (!cls) {
       warn(`unserialize(): Class '${enumName}' not found`);
       this.fail(start);
