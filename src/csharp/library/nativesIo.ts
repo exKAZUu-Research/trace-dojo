@@ -12,6 +12,7 @@ import { charBufferRange, writeText } from './nativesCore';
 import { deferredSequence } from './nativesLinq';
 import { fullPathOf, pathArgument, valueText } from './nativesPath';
 import { utf8Encoding } from './nativesSpan';
+import { openFileWriter } from './nativesStreams';
 import { appendToBuilder, builderText, newStringBuilder } from './nativesString';
 import { writeThroughOverrides } from './programWriters';
 import { evaluatorOf, fail, failNull, libraryType, newArray, unsupportedCall } from './support';
@@ -85,14 +86,13 @@ class StringWriterState implements WriterState, NativeState {
   }
 }
 
-/** The characters a StreamWriter holds before it encodes them, and the bytes its FileStream holds before it writes. */
+/** The characters a StreamWriter holds before it encodes them. */
 const CHAR_BUFFER_SIZE = 1024;
-const BYTE_BUFFER_SIZE = 4096;
 
 /**
- * A StreamWriter on a file. .NET's StreamWriter holds 1024 characters and hands them to its FileStream, which writes
- * once it would hold more than 4096 bytes, so what the file shows before `Flush` or `Dispose` follows those sizes,
- * and what a program never flushes is lost when it ends.
+ * A StreamWriter. .NET's holds 1024 characters and hands them encoded to its stream, a file's buffering its bytes in
+ * turn, so what the file shows before `Flush` or `Dispose` follows both buffers, and what a program never flushes is
+ * lost when it ends.
  */
 export class FileWriter implements WriterState {
   readonly name = 'StreamWriter';
@@ -100,22 +100,15 @@ export class FileWriter implements WriterState {
   autoFlush = false;
   onClose?: (call: NativeCall) => void;
   private chars = '';
-  private pending = '';
-  private pendingBytes = 0;
+  /** The byte order mark yet to write, which goes out with the first flush, even of no text, as .NET writes it. */
+  private preamble: string;
 
-  /**
-   * @param ownsBuffer Whether the writer holds the bytes its FileStream would, for a file it opened by its path; a
-   * stream given to it holds its bytes itself.
-   * @param preamble Whether the text starts with a byte order mark, as Encoding.UTF8 writes one at the stream's start.
-   */
+  /** @param preamble Whether the text starts with a byte order mark, as Encoding.UTF8 writes one at a stream's start. */
   constructor(
     private readonly sink: TextSink,
-    private readonly ownsBuffer: boolean,
     preamble: boolean
   ) {
-    // The mark goes out with the first flush, even of no text, as .NET writes it.
-    if (preamble) this.pending = BYTE_ORDER_MARK;
-    this.pendingBytes = this.pending === '' ? 0 : 3;
+    this.preamble = preamble ? BYTE_ORDER_MARK : '';
   }
 
   write(text: string, call: NativeCall): void {
@@ -132,7 +125,7 @@ export class FileWriter implements WriterState {
 
   flush(call: NativeCall): void {
     this.encodeChars(call);
-    this.writePending(call);
+    this.writePreamble(call);
     this.sink.flush?.(call);
   }
 
@@ -143,20 +136,14 @@ export class FileWriter implements WriterState {
     const keepsSurrogate = /[\uD800-\uDBFF]$/u.test(chunk);
     if (keepsSurrogate) chunk = chunk.slice(0, -1);
     this.chars = keepsSurrogate ? this.chars.slice(-1) : '';
-    const bytes = utf8Length(chunk);
-    if (!this.ownsBuffer || this.pendingBytes + bytes > BYTE_BUFFER_SIZE) this.writePending(call);
-    if (!this.ownsBuffer || bytes >= BYTE_BUFFER_SIZE) this.sink.write(chunk, call);
-    else {
-      this.pending += chunk;
-      this.pendingBytes += bytes;
-    }
+    this.writePreamble(call);
+    this.sink.write(chunk, call);
   }
 
-  private writePending(call: NativeCall): void {
-    if (this.pending === '') return;
-    this.sink.write(this.pending, call);
-    this.pending = '';
-    this.pendingBytes = 0;
+  private writePreamble(call: NativeCall): void {
+    if (this.preamble === '') return;
+    this.sink.write(this.preamble, call);
+    this.preamble = '';
   }
 }
 
@@ -280,19 +267,6 @@ export function newWriter(call: NativeCall, typeName: string, state: WriterState
   return writer;
 }
 
-/**
- * A StreamWriter on a file it opens by its path, sharing the file with readers and writers that share it too, and
- * starting with a byte order mark when `encoding` is given (the library's one Encoding, UTF-8) and the file is empty.
- */
-export function openFileWriter(call: NativeCall, path: string, append: boolean, encoding?: Value): FileWriter {
-  const files = call.frame.runtime.io.files;
-  checkLock(call, path, 'shared');
-  const handle = withFiles(call, () => files.open(path, { create: 'always', truncate: !append, append }));
-  const writer = new FileWriter(handle, true, encoding !== undefined && handle.text === '');
-  writer.onClose = holdLock(handle.file, 'shared');
-  return writer;
-}
-
 /** A StreamReader on a file it opens by its path, which skips a byte order mark at the file's start. */
 export function openFileReader(call: NativeCall, path: string): ReaderState {
   const io = call.frame.runtime.io;
@@ -300,7 +274,12 @@ export function openFileReader(call: NativeCall, path: string): ReaderState {
   const reader = withFiles(call, () => io.openReader(path));
   if (reader.position === 0 && reader.text.startsWith(BYTE_ORDER_MARK)) reader.position = 1;
   const file = io.files.fileOf(path);
-  return { name: 'StreamReader', reader, isClosed: false, onClose: file && holdLock(file, 'shared') };
+  return {
+    name: 'StreamReader',
+    reader,
+    isClosed: false,
+    onClose: file && holdLock(file, 'shared'),
+  };
 }
 
 export function newReader(call: NativeCall, typeName: string, state: ReaderState): CsObject {
@@ -458,7 +437,11 @@ defineNatives({
   'System.IO.StringReader..ctor': (call, receiver, [text]) => {
     if (text === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 's');
     const reader = call.frame.runtime.io.textReader(valueText(text as Value));
-    (receiver as CsObject).native = { name: 'StringReader', reader, isClosed: false } satisfies ReaderState;
+    (receiver as CsObject).native = {
+      name: 'StringReader',
+      reader,
+      isClosed: false,
+    } satisfies ReaderState;
   },
 });
 
@@ -638,7 +621,10 @@ export function searchOf(
   const option = optionIndex === -1 ? 0 : (args[optionIndex] as number);
   if (option !== 0 && option !== 1)
     fail('System.ArgumentOutOfRangeException', 'Enum value was out of legal range.', 'searchOption');
-  return { pattern: patternIndex === -1 ? ALL : (args[patternIndex] as Value), recursive: option === 1 };
+  return {
+    pattern: patternIndex === -1 ? ALL : (args[patternIndex] as Value),
+    recursive: option === 1,
+  };
 }
 
 const directoryEntries =

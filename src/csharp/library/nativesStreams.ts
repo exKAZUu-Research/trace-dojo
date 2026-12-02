@@ -20,7 +20,14 @@ import { fail, libraryType, newArray, unsupportedCall } from './support';
  * the files a program leaves as text.
  */
 
-const FILE_MODE = { CreateNew: 1, Create: 2, Open: 3, OpenOrCreate: 4, Truncate: 5, Append: 6 } as const;
+const FILE_MODE = {
+  CreateNew: 1,
+  Create: 2,
+  Open: 3,
+  OpenOrCreate: 4,
+  Truncate: 5,
+  Append: 6,
+} as const;
 const FILE_MODE_NAMES = ['', 'CreateNew', 'Create', 'Open', 'OpenOrCreate', 'Truncate', 'Append'];
 const FILE_ACCESS = { Read: 1, Write: 2, ReadWrite: 3 } as const;
 const FILE_ACCESS_NAMES = ['', 'Read', 'Write', 'ReadWrite'];
@@ -81,8 +88,13 @@ class FileStreamState implements StreamState {
   readonly canSeek = true;
   position = 0;
   isClosed = false;
-  /** The bytes written but not yet stored, from a position of the file. */
+  /** The bytes written but not yet stored, from a position of the file, which the stream's buffer holds. */
   private pending: { at: number; bytes: number[] } | undefined;
+  /**
+   * The bytes written out that begin a character without its end, which the file's text cannot store until a later
+   * write completes it; .NET's buffer has written them, so they take none of its room.
+   */
+  private tail: { at: number; bytes: number[] } | undefined;
   /** The file's text and its bytes when last encoded, which reads reuse while the text stays the same. */
   private encoded: { text: string; bytes: Uint8Array } | undefined;
 
@@ -106,8 +118,8 @@ class FileStreamState implements StreamState {
 
   /** The length, counting the bytes written but not yet stored, as .NET's buffered stream does. */
   get length(): number {
-    const stored = this.storedBytes().length;
-    return this.pending ? Math.max(stored, this.pending.at + this.pending.bytes.length) : stored;
+    const ends = [this.tail, this.pending].map((part) => (part ? part.at + part.bytes.length : 0));
+    return Math.max(this.storedBytes().length, ...ends);
   }
 
   read(call: NativeCall, count: number): Uint8Array {
@@ -161,22 +173,24 @@ class FileStreamState implements StreamState {
    * open, since a later write may complete it.
    */
   flush(call: NativeCall, isClosing: boolean): void {
-    const { pending } = this;
-    if (!pending || pending.bytes.length === 0) {
-      this.pending = undefined;
-      return;
-    }
+    const parts = [this.tail, this.pending].filter(
+      (part): part is { at: number; bytes: number[] } => part !== undefined && part.bytes.length > 0
+    );
+    this.pending = undefined;
+    const last = parts.at(-1);
+    if (!last || (last === this.tail && !isClosing)) return;
     const stored = this.storedBytes();
-    const end = Math.max(stored.length, pending.at + pending.bytes.length);
+    const end = Math.max(stored.length, ...parts.map((part) => part.at + part.bytes.length));
     const bytes = new Uint8Array(end);
     bytes.set(stored);
-    bytes.set(pending.bytes, pending.at);
-    const endsWithPending = pending.at + pending.bytes.length === end;
-    const kept = isClosing || !endsWithPending ? 0 : Math.min(incompleteTailLength(bytes), pending.bytes.length);
+    for (const part of parts) bytes.set(part.bytes, part.at);
+    const unstored = end - Math.min(...parts.map((part) => part.at));
+    const endsWithLast = last.at + last.bytes.length === end;
+    const kept = isClosing || !endsWithLast ? 0 : Math.min(incompleteTailLength(bytes), unstored);
     const text = decodeUtf8(bytes.subarray(0, end - kept));
     if (text === undefined) unsupportedCall(call, INVALID_BYTES);
     this.handle.replace(text);
-    this.pending = kept > 0 ? { at: end - kept, bytes: pending.bytes.slice(-kept) } : undefined;
+    this.tail = kept > 0 ? { at: end - kept, bytes: [...bytes.subarray(end - kept)] } : undefined;
   }
 
   seek(call: NativeCall, offset: number, origin: number): number {
@@ -448,6 +462,32 @@ const streamWriter: NativeMethod = (call, receiver, args) => {
   const state = streamArgument(args[0] as Value);
   const encoding = args[1] as Value;
   if (state.isClosed || !state.canWrite) fail('System.ArgumentException', 'Stream was not writable.');
+  (receiver as CsObject).native = writerOn(state, encoding);
+};
+
+/**
+ * A StreamWriter on a file it opens by its path, through a FileStream as .NET's does, sharing the file with readers
+ * and writers that share it too, and starting with a byte order mark when `encoding` is given (the library's one
+ * Encoding, UTF-8) and the file is empty.
+ */
+export function openFileWriter(call: NativeCall, path: string, append: boolean, encoding?: Value): FileWriter {
+  checkLock(call, path, 'shared');
+  const files = call.frame.runtime.io.files;
+  const handle = withFiles(call, () => files.open(path, { create: 'always', truncate: !append, append }));
+  const appendStart = append ? encoder.encode(handle.text).length : undefined;
+  const state = new FileStreamState(
+    fullPathOf(path),
+    handle,
+    false,
+    true,
+    appendStart,
+    holdLock(handle.file, 'shared')
+  );
+  return writerOn(state, encoding);
+}
+
+/** A StreamWriter on a stream, which closes the stream when it is closed. */
+function writerOn(state: StreamState, encoding: Value): FileWriter {
   const sink = {
     write: (text: string, writeCall: NativeCall) => {
       state.write(writeCall, [...encoder.encode(text)]);
@@ -457,12 +497,12 @@ const streamWriter: NativeMethod = (call, receiver, args) => {
     },
   };
   // .NET's StreamWriter writes the byte order mark at a seekable stream's start, and always to another stream.
-  const writer = new FileWriter(sink, false, encoding !== undefined && (!state.canSeek || state.position === 0));
+  const writer = new FileWriter(sink, encoding !== undefined && (!state.canSeek || state.position === 0));
   writer.onClose = (closeCall) => {
     state.close(closeCall);
   };
-  (receiver as CsObject).native = writer;
-};
+  return writer;
+}
 
 /**
  * A StreamReader on a stream, which reads the rest of the stream when it needs more text, skips a byte order mark at

@@ -12,13 +12,13 @@ import {
   newReader,
   newWriter,
   openFileReader,
-  openFileWriter,
   searchOf,
   throwException,
   utf8Length,
   withFiles,
 } from './nativesIo';
 import { fileNameOf, fullPathOf, pathArgument, trimEnd, valueText } from './nativesPath';
+import { openFileWriter } from './nativesStreams';
 import { fail, libraryType, newArray } from './support';
 
 // FileInfo and DirectoryInfo, whose `Exists` and `Length` show what was there when they last looked, as in .NET.
