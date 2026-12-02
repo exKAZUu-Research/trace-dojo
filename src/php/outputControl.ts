@@ -1,6 +1,6 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
 import { callValue, consumeInvokedResult } from './callables';
-import { callStack } from './calls';
+import { activeFunctionName } from './calls';
 import { deprecated, notice } from './errors';
 import { toStr } from './operators';
 import { ExitSignal, FatalError, PhpThrow, type Runtime, setOutputBuffering } from './runtime';
@@ -74,13 +74,6 @@ export function runOperation<T>(operation: () => T): T {
   }
   if (thrown) throw thrown;
   return result;
-}
-
-/** The function PHP names in its messages about output handlers: the innermost one running. */
-function activeFunctionName(): string {
-  const record = callStack.at(-1);
-  if (!record) return 'main';
-  return record.className ? `${record.className}::${record.name}` : record.name;
 }
 
 export function startBuffer(

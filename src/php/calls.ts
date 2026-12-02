@@ -179,6 +179,13 @@ let hostStackExhaustion = new HostStackExhaustion();
 
 /** The calls running, innermost last, for stack traces. */
 export const callStack: CallRecord[] = [];
+
+/** The function PHP's php_error_docref names before its messages: the innermost one running. */
+export function activeFunctionName(): string {
+  const record = callStack.at(-1);
+  if (!record) return 'main';
+  return record.className ? `${record.className}::${record.name}` : record.name;
+}
 setCallCapture(() =>
   callStack.toReversed().map((record) => ({
     ...record,

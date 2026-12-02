@@ -1,3 +1,4 @@
+import { activeFunctionName } from './calls';
 import { throwError, warn } from './errors';
 import type { PhpObject } from './values';
 import { Ref } from './values';
@@ -15,8 +16,8 @@ export function incompleteMessage(
   return `The script tried to ${action} on an incomplete object. Please ensure that the class definition "${typeof name === 'string' ? name : ''}" of the object you are trying to operate on was loaded _before_ unserialize() gets called or provide an autoloader to load the class definition`;
 }
 
-export function warnIncompleteProperty(object: PhpObject, prefix = 'Unknown'): void {
-  warn(`${prefix}: ${incompleteMessage(object, 'access a property')}`);
+export function warnIncompleteProperty(object: PhpObject, functionName = activeFunctionName()): void {
+  warn(`${functionName}(): ${incompleteMessage(object, 'access a property')}`);
 }
 
 export function rejectIncomplete(object: PhpObject, action: 'modify a property' | 'call a method'): void {

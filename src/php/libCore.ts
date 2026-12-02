@@ -471,7 +471,7 @@ defineFunction('method_exists(mixed $object_or_class, string $method): bool', ({
 defineFunction('property_exists(mixed $object_or_class, string $property): bool', ({ args }) => {
   const target = args[0];
   if (target instanceof PhpObject && incompleteObject(target)) {
-    warnIncompleteProperty(target, 'property_exists()');
+    warnIncompleteProperty(target, 'property_exists');
     return false;
   }
   const name = args[1] as string;
