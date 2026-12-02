@@ -57,8 +57,8 @@ export function recordTrace<F extends TracedFrame>(
 }
 
 /**
- * Records like recordTrace, charging `limit` for all that the trace keeps, as {@link traceCost} measures it: a large
- * array shown at each step adds up past what the run allocates.
+ * Records like recordTrace, charging `limit` for each recorded step's item and for the final variables, as
+ * {@link traceCost} measures them: a large array shown at each step adds up past what the run allocates.
  */
 export function recordSizedTrace<F extends TracedFrame>(
   runtime: TracedRuntime<F> & { readonly steps: StepTracker },
