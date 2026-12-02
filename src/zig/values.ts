@@ -830,6 +830,15 @@ export function scanLength(
   guard?: Value
 ): number {
   if (start < 0) throw new MemoryFault();
+  // Every element of zero-sized storage is its one value, so the scan stops at once or never.
+  const zero = zeroArrayValues.get(target.slots);
+  if (zero && limit === undefined) {
+    const stops =
+      (stop !== undefined && scalarValuesEqual(zero.value, stop)) ||
+      (guard !== undefined && scalarValuesEqual(zero.value, guard));
+    if (!stops) throw new MemoryFault();
+    return 0;
+  }
   const end = limit ?? target.slots.length;
   let position = start;
   const backed = zeroArrayValues.has(target.slots) ? Infinity : target.slots.length;
