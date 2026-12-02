@@ -27,6 +27,7 @@ import {
   sparseEntriesInRange,
 } from './sparseBytes';
 import { type Type, typeId } from './types';
+import { UnavailableOperation } from './unavailable';
 import {
   ErrorValue,
   FnValue,
@@ -887,7 +888,11 @@ export class BufferMemory {
   }
 
   private pointerValue(type: Extract<Type, { kind: 'pointer' }>, offset: number, value: object | undefined): Value {
-    if (!(value instanceof Pointer)) return type.size === 'slice' ? undefined : (value as Value);
+    if (!(value instanceof Pointer)) {
+      if (type.size !== 'slice') return value as Value;
+      if (value === NULL) throw new UnavailableOperation('pointer:nullSlice');
+      return undefined;
+    }
     const pointer = viewPointer(value, type.child, this.space);
     if (type.size !== 'slice') return pointer;
     return new Slice(pointer.target, pointer.index, this.readBits(offset + SLICE_LENGTH_BIT_OFFSET, 64));
