@@ -76,6 +76,9 @@ export function declareTemplate(compiler: Compiler, node: Syntax, owner?: ClassI
     case 'class_specifier':
     case 'struct_specifier':
     case 'union_specifier': {
+      // `template <class T> template <class U> struct Outer<T>::Inner` defines a member class template outside.
+      if (outer.length > 0)
+        return compiler.unsupported(inner.row, `テンプレートでの ${fieldOf(inner, 'name')?.text ?? ''} の定義`);
       declareClassTemplate(compiler, parameters, inner, owner, constraint);
       return;
     }
@@ -819,7 +822,11 @@ function defineTemplateMember(
       }
       return;
     }
-    const name = compiler.plainName(fieldOf(innermost, 'name') as Syntax);
+    const rest = fieldOf(innermost, 'name') as Syntax;
+    // `Outer::Inner<U>::f` names a member of a member class template.
+    if (rest.type === 'qualified_identifier')
+      return compiler.unsupported(node.row, `テンプレートでの ${qualified.text} の定義`);
+    const name = compiler.plainName(rest);
     if (cls.kind !== 'class') return compiler.error(node.row, `${scope.text} はクラスではありません。`);
     if (parameters.length === 0)
       return compiler.unsupported(node.row, `メンバ関数テンプレート ${cls.cls.name}::${name} の明示的特殊化`);
@@ -829,6 +836,10 @@ function defineTemplateMember(
     redefine(pattern, node);
     return;
   }
+  // `Outer<T>::Inner<U>::f` names a member of a member class template.
+  const rest = fieldOf(qualified, 'name') as Syntax;
+  if (rest.type === 'qualified_identifier' && fieldOf(rest, 'scope')?.type === 'template_type')
+    return compiler.unsupported(node.row, `テンプレートでの ${qualified.text} の定義`);
   const info = compiler.classTemplateNamed(fieldOf(scope, 'name') as Syntax);
   let instanceKey: string | undefined;
   if (parameters.length === 0) {

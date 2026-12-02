@@ -297,6 +297,8 @@ export class ClassInfo {
   memberTypes = new Map<string, Type>();
   /** The static constants of a library class, such as `std::string::npos`. */
   constants = new Map<string, (row: number) => Expr>();
+  /** The class and alias templates declared in this class. */
+  memberTemplates = new Map<string, Extract<Entity, { kind: 'template' }>>();
   isTurtle = false;
   /** Whether copying is deleted, as for `Turtle`. */
   isNoncopyable = false;

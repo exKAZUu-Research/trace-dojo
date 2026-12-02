@@ -290,7 +290,7 @@ export abstract class CompilerBase {
   private namedTemplate(node: Syntax): LibraryTemplate | undefined {
     if (node.type !== 'type_identifier' && node.type !== 'identifier' && node.type !== 'qualified_identifier')
       return undefined;
-    const inner = node.type === 'qualified_identifier' ? fieldOf(node, 'name')?.type : undefined;
+    const inner = node.type === 'qualified_identifier' ? innermostName(node).type : undefined;
     if (inner !== undefined && inner !== 'type_identifier' && inner !== 'identifier') return undefined;
     let entity: Entity | undefined;
     try {
@@ -361,6 +361,7 @@ export abstract class CompilerBase {
     if (memberType) return { kind: 'type', type: memberType };
     const constant = cls.constants.get(name);
     if (constant) return { kind: 'value', make: constant };
+    return cls.memberTemplates.get(name);
   }
 
   /** A member type `std::iterator_traits` reads of a library container's iterator (C++20 [iterator.traits]). */
@@ -532,7 +533,13 @@ export abstract class CompilerBase {
     if (!cls.isComplete && cls.library) return this.error(row, `クラス ${cls.name} はまだ定義されていません。`);
     this.checkLibraryLayout(classType(cls), row);
     if (nameNode.type === 'qualified_identifier') {
-      const inner = this.lookupInClass(cls, fieldOf(nameNode, 'scope') as Syntax, row);
+      const scope = withoutTemplateKeyword(fieldOf(nameNode, 'scope') as Syntax);
+      const found = this.lookupInClass(cls, scope, row);
+      // `Outer::Inner<int>::f` names a member of an instance of a member class template.
+      const inner =
+        found.kind === 'template' && scope.type === 'template_type'
+          ? { kind: 'type' as const, type: this.templateType(scope, found) }
+          : found;
       const innerName = fieldOf(nameNode, 'name') as Syntax;
       if (inner.kind === 'type' && inner.type.kind === 'int' && inner.type.enumeration) {
         const info = inner.type.enumeration;
@@ -545,7 +552,7 @@ export abstract class CompilerBase {
         return this.error(row, `${nameNode.text} はクラスの中にありません。`);
       }
       const innerClass = inner.kind === 'class' ? inner.cls : (inner.type as Extract<Type, { kind: 'class' }>).cls;
-      return this.lookupInClass(innerClass, fieldOf(nameNode, 'name') as Syntax, row);
+      return this.lookupInClass(innerClass, withoutTemplateKeyword(innerName), row);
     }
     const name =
       nameNode.type === 'destructor_name' ? `~${this.plainName(nameNode.children[0])}` : this.plainName(nameNode);
@@ -672,6 +679,7 @@ export abstract class CompilerBase {
       if (entity.kind === 'type') cls.memberTypes.set(name, entity.type);
       else if (entity.kind === 'class') cls.memberTypes.set(name, classType(entity.cls));
       else if (entity.kind === 'value') cls.constants.set(name, entity.make);
+      else if (entity.kind === 'template') cls.memberTemplates.set(name, entity);
       else this.error(row, `${name} はクラスの中では宣言できません。`);
       return;
     }
@@ -877,7 +885,7 @@ export abstract class CompilerBase {
 
   /** The type a name denotes; `node` is the name's syntax, which may carry template arguments. */
   typeOfEntity(entity: Entity, node: Syntax): Type {
-    const nameNode = node.type === 'qualified_identifier' ? (fieldOf(node, 'name') as Syntax) : node;
+    const nameNode = innermostName(node);
     if (nameNode.type === 'template_type') return this.templateType(nameNode, entity);
     switch (entity.kind) {
       case 'hiddenClass': {
@@ -900,7 +908,7 @@ export abstract class CompilerBase {
     }
   }
 
-  private templateType(node: Syntax, written: Entity): Type {
+  protected templateType(node: Syntax, written: Entity): Type {
     const entity = asTemplate(written);
     if (entity.kind !== 'template') return this.error(node.row, `${node.text} はテンプレートではありません。`);
     return this.instantiateTemplate(entity.template, fieldOf(node, 'arguments') as Syntax, node.row);
@@ -1288,6 +1296,18 @@ export function isAuto(type: Type): boolean {
 /** A template a name denotes, which the name of a class template's instance in its own scope also denotes. */
 export function asTemplate(entity: Entity): Entity {
   return entity.kind === 'class' && entity.cls.templateEntity ? entity.cls.templateEntity : entity;
+}
+
+/** The last component of a name, qualified or not: `Inner<U>` of `ns::Outer<T>::template Inner<U>`. */
+function innermostName(node: Syntax): Syntax {
+  let current = withoutTemplateKeyword(node);
+  while (current.type === 'qualified_identifier') current = withoutTemplateKeyword(fieldOf(current, 'name') as Syntax);
+  return current;
+}
+
+/** The name `template Inner<U>` marks as a dependent name. */
+function withoutTemplateKeyword(node: Syntax): Syntax {
+  return node.type === 'dependent_name' ? (node.children[0] as Syntax) : node;
 }
 
 function isTypeName(entity: Entity): boolean {

@@ -703,6 +703,19 @@ int main() { std::function<int(int)> f = sq<int>; return f(2); }`;
   });
 });
 
+test.each([
+  'template <class T> template <class U> struct Outer<T>::Inner { U u; };',
+  'template <class T> template <class U> void Outer<T>::Inner<U>::f() {}',
+])('rejects a member of a member class template defined outside its class: %s', (definition) => {
+  const program = `template <class T> struct Outer { template <class U> struct Inner; };
+${definition}
+int main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects a copy or move defaulted outside a public section', () => {
   const program = `class C {
   C(const C&) = default;
