@@ -132,7 +132,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         context.returnRepr = returnRepr(symbol);
       }
       const value = this.compileSuspendDestination(scope, context, body.expression, symbol.returnType);
-      symbol.returnType ??= resolved(value.type);
+      context.returnType = this.functionResultType(symbol, resolved(value.type));
       const convert = this.reprConverter(value.repr, returnRepr(symbol));
       gen = function* (frame) {
         return convert(frame, yield* value.gen(frame));

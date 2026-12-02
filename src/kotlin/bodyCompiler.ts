@@ -394,6 +394,13 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     return type;
   }
 
+  protected functionResultType(symbol: FunctionSymbol, inferred: KType): KType {
+    if (symbol.returnType) return symbol.returnType;
+    symbol.returnType = symbol.localEnv ? inferred : this.approximatedDeclarationType(inferred, symbol.visibility);
+    this.checkResultVariance(symbol);
+    return symbol.returnType;
+  }
+
   /**
    * The scope that sees the instances of the classes around an inner class as implicit receivers, nearest first, as
    * `this@Outer` names them, after the inner class's own instance.
@@ -482,18 +489,16 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       context.returnRepr = returnRepr(symbol);
     }
     const compiled = this.compileExpression(scope, context, expression, symbol.returnType);
-    symbol.returnType ??= this.approximatedDeclarationType(this.inferredResultType(compiled), symbol.visibility);
-    if (!declared) this.checkResultVariance(symbol);
+    const returnType = this.functionResultType(symbol, this.inferredResultType(compiled));
     // The returns of an inferred body must fit the type its value gives, as a declared one checks them as they compile.
-    const returnType = symbol.returnType;
     const misfit = context.returnedTypes.find((type) => !isSubtype(type, returnType));
     if (misfit) this.error(expression.row, typeMismatchMessage(returnType, misfit));
     if (!declared) this.rejectDirectReturn(context, expression.row);
     for (const settle of context.inferredReturns) settle(returnRepr(symbol));
-    context.returnType = symbol.returnType;
+    context.returnType = returnType;
     return convertRepr(
-      this.expectType(compiled, symbol.returnType, expression.row),
-      reprOf(this.core, symbol.returnType),
+      this.expectType(compiled, returnType, expression.row),
+      reprOf(this.core, returnType),
       returnRepr(symbol)
     );
   }

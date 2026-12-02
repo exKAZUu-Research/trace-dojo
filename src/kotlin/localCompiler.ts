@@ -879,6 +879,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     );
     let run: Eval | undefined;
     let suspendRun: ((frame: Frame) => Suspension) | undefined;
+    if (!symbol.returnType) this.inferringLocalFunctions.add(symbol);
     try {
       if (symbol.isSuspend) suspendRun = this.compileLocalSuspendBody(functionScope, functionContext, decl, symbol);
       else run = this.compileLocalFunctionBody(functionScope, functionContext, decl, symbol);
@@ -886,6 +887,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       // A local function has no slots besides its arguments that a call passes.
       if (run && functionContext.tailrec) run = restartingOnTailCalls(run, symbol.params.length);
     } finally {
+      this.inferringLocalFunctions.delete(symbol);
       this.flow = outerFlow;
     }
     const build = this.captureBuilder(context, functionContext);
@@ -933,15 +935,8 @@ export abstract class LocalCompiler extends AnnotationCompiler {
         context.returnType = symbol.returnType;
         context.returnRepr = returnRepr(symbol);
       }
-      if (!symbol.returnType) this.inferringLocalFunctions.add(symbol);
-      let compiled: Compiled;
-      try {
-        compiled = this.compileExpression(scope, context, body.expression, symbol.returnType);
-      } finally {
-        this.inferringLocalFunctions.delete(symbol);
-      }
-      symbol.returnType ??= this.inferredValueType(compiled);
-      const returnType = symbol.returnType;
+      const compiled = this.compileExpression(scope, context, body.expression, symbol.returnType);
+      const returnType = this.functionResultType(symbol, this.inferredValueType(compiled));
       const misfit = context.returnedTypes.find((type) => !isSubtype(type, returnType));
       if (misfit) this.error(body.expression.row, typeMismatchMessage(returnType, misfit));
       for (const settle of context.inferredReturns) settle(returnRepr(symbol));

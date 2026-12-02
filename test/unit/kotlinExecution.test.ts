@@ -35,6 +35,32 @@ test('resolves inline suspend callbacks after captured immutable variables are i
   expect(executeProgram('kotlin', argument)).toMatchObject(expected);
 });
 
+test('checks Kotlin suspend expression body result types after inference', () => {
+  const anonymous = `suspend fun f() = object { val x = 1 }
+suspend fun main() { println(f().x) }`;
+  for (const visibility of ['', 'internal ']) {
+    expect(executeProgram('kotlin', `${visibility}${anonymous}`)).toMatchObject({ kind: 'compileError' });
+  }
+  expect(executeProgram('kotlin', `private ${anonymous}`)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+  for (const value of ['x', 'listOf(x)']) {
+    const source = `class C<in T>(private val x: T) { suspend fun get() = ${value} }
+suspend fun main() { println(C("ok").get()) }`;
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('requires an explicit result type for recursive local Kotlin suspend functions', () => {
+  const source = `suspend fun main() {
+    suspend fun count(n: Int) = if (n == 0) 0 else count(n - 1) + 1
+    println(count(3))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('n: Int) =', 'n: Int): Int ='))).toMatchObject({
+    kind: 'executed',
+    stdout: '3\n',
+  });
+});
+
 test('compiles bare local and non-local returns after a suspend call in a Kotlin inline block', () => {
   const source = `suspend fun tick() { println("tick") }
 suspend fun main() {
