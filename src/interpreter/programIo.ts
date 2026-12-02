@@ -727,19 +727,19 @@ export class VirtualFileSystem {
     // Each UTF-16 unit accounts for at most three UTF-8 bytes, even in the decoder's replacement mode; a deleted file
     // is charged only for what is written to it.
     if (node.isLinked && newLength > 3 * LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
-    const overwrite = position < oldLength;
-    this.budget.spend(Math.ceil(((overwrite ? newLength : written) + 1) / 64));
+    this.budget.spend(Math.ceil((written + 1) / 64));
     const overwritten =
-      overwrite && newLength <= initial.length
+      position < oldLength && newLength <= initial.length
         ? initial.slice(position, Math.min(oldLength, position + bytes.length))
         : undefined;
-    // A UTF-8 scalar incomplete at the old end can start within its last three bytes.
-    const tailStart = overwrite ? 0 : Math.max(0, oldLength - 3);
-    const prefixLength = overwrite
-      ? 0
-      : node.storedLength - UTF8_DECODER.decode(initial.subarray(tailStart, oldLength)).length;
+    // The replacement-mode decoder reaches the same state from any start within three bytes, as a UTF-8 scalar spans at
+    // most four, so decoding three bytes on each side of the change yields the change in the file's text length.
+    const windowStart = Math.max(0, Math.min(position, oldLength) - 3);
+    const windowEnd = Math.min(newLength, position + bytes.length + 3);
+    const oldWindowLength = UTF8_DECODER.decode(initial.subarray(windowStart, Math.min(oldLength, windowEnd))).length;
     const buffer = writeFileBytes(initial, oldLength, newLength, position, bytes);
-    const textLength = prefixLength + UTF8_DECODER.decode(buffer.subarray(tailStart, newLength)).length;
+    const textLength =
+      node.storedLength - oldWindowLength + UTF8_DECODER.decode(buffer.subarray(windowStart, windowEnd)).length;
     const storedLength = this.storedLength + (node.isLinked ? textLength - node.storedLength : written);
     if (storedLength > LIMITS.maxStoredLength) {
       if (overwritten) initial.set(overwritten, position);
