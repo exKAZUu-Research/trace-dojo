@@ -1031,7 +1031,7 @@ function addInputMembers(cls: ClassInfo): void {
   input('ignore', [LONG, INT], 'self', ignore, { optional: 2 });
   input('read', [charPointer, LONG], 'self', read);
   input('unget', [], 'self', stepBack);
-  input('putback', [CHAR], 'self', stepBack);
+  input('putback', [CHAR], 'self', putBack);
   input('gcount', [], LONG, (stream) => BigInt(stream.extracted), { isConst: true });
   input('tellg', [], LONG, (stream, _args, frame) =>
     stream.failed || !seeks(stream, frame) ? -1n : BigInt(stream.position)
@@ -1172,6 +1172,21 @@ function stepBack(stream: StreamValue): void {
   if (!unformattedSentry(stream)) return;
   if (stream.position > 0) stream.position--;
   else stream.state |= IO_STATE.badbit;
+}
+
+/** `putback`, which steps back over the byte just read only when it is the given character, as `pbackfail` does. */
+function putBack(stream: StreamValue, [char]: unknown[], frame: Frame): void {
+  stream.state &= ~IO_STATE.eofbit;
+  if (!unformattedSentry(stream)) return;
+  const isPrevious = stream.position > 0 && byteAt(stream.buffer, stream.position - 1) === (asNumber(char) & 0xff);
+  if (isPrevious) {
+    stream.position--;
+    return;
+  }
+  // libc++'s standard input and a buffer open to write store a different character, which these buffers cannot.
+  if (stream === frame.runtime.standardInput() || (stream.mode & OPEN_MODE.out && stream.position > 0))
+    throw new CppRuntimeError('custom', unsupportedMessage('putback で、読み込んだものと違う文字を戻すこと'));
+  stream.state |= IO_STATE.badbit;
 }
 
 /** Whether a stream can seek, which libc++'s standard input cannot, wherever it comes from. */
