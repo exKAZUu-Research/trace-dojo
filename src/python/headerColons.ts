@@ -23,15 +23,26 @@ export function findFirstSyntaxError(
     const error = missingColonError(source, line, lines[index + 1], pendingTries, syntaxErrorsOf);
     if (error) return error;
   }
+  return completedPrefixErrors(source, lines, before, pendingTries, syntaxErrorsOf, indentationError);
+}
+
+function completedPrefixErrors(
+  source: string,
+  lines: LogicalLine[],
+  before: LogicalLine[],
+  pendingTries: LogicalLine[],
+  syntaxErrorsOf: (text: string) => SourceDiagnostic[],
+  indentationError?: IndentationError
+): SourceDiagnostic[] | undefined {
   const last = before.at(-1);
   if (!last) return undefined;
-  const needsHandler = pendingTries.length > 0 && !last.opensBlock;
-  if (!indentationError && !needsHandler) return undefined;
+  if (!indentationError && (pendingTries.length === 0 || last.opensBlock || before.some((line) => line.misplaced)))
+    return undefined;
   const errors = syntaxErrorsOf(codeBefore(source, lines, before));
-  if (!indentationError) return errors.length > 0 ? undefined : [missingHandler(lastRow(source))];
   // An error found only in the completion is one of the last line.
   for (const error of errors) error.row = Math.min(error.row, last.endRow);
-  return errors.length > 0 ? errors : undefined;
+  if (errors.length > 0) return errors;
+  return indentationError ? undefined : [missingHandler(lastRow(source))];
 }
 
 function missingColonError(
