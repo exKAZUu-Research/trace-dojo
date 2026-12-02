@@ -6,7 +6,16 @@ import { type CompiledProgram, compileSource } from './compiler';
 import { ExitSignal, processInit } from './library/std';
 import { withMemoryAccounting } from './memoryAccounting';
 import { MemoryFault } from './memoryFault';
-import { type Frame, OutOfMemory, Runtime, StackOverflow, ZigPanic } from './runtime';
+import {
+  BranchQuotaExceeded,
+  CompileTimeCallDepthExceeded,
+  type Frame,
+  OutOfMemory,
+  Runtime,
+  StackOverflow,
+  ZigPanic,
+} from './runtime';
+import { UnavailableOperation } from './unavailable';
 import { ErrorValue } from './values';
 
 export function executeZigProgram(source: string, input?: ProgramInput): ProgramExecution {
@@ -63,7 +72,12 @@ function executeMain(runtime: Runtime, program: CompiledProgram, onEnd?: (frame:
   } catch (error) {
     uncaughtException = describeUncaught(error);
   }
-  runtime.finishOutput();
+  try {
+    runtime.finishOutput();
+  } catch (error) {
+    const finishError = describeUncaught(error);
+    uncaughtException ??= finishError;
+  }
   return {
     finalBoard: runtime.world.boardText(),
     finalTurtles: runtime.world.turtleTraces(),
@@ -76,6 +90,9 @@ function describeUncaught(error: unknown): string | undefined {
   if (error instanceof MemoryFault) return 'Segmentation fault';
   if (error instanceof ExitSignal) return undefined;
   if (error instanceof ZigPanic) return `panic: ${error.text}`;
+  if (error instanceof UnavailableOperation) return error.message;
+  // Analysis reports these as compile errors; one that reaches the run is described the same way.
+  if (error instanceof BranchQuotaExceeded || error instanceof CompileTimeCallDepthExceeded) return error.message;
   if (error instanceof OutOfMemory) return 'error: OutOfMemory';
   // Zig's guard page makes deep recursion crash, whose address differs on every run.
   if (error instanceof StackOverflow || (error instanceof RangeError && /call stack/i.test(error.message))) {

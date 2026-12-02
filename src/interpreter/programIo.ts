@@ -21,6 +21,7 @@ export const WORKING_DIRECTORY = '/';
 export type StandardStreamName = 'stdin' | 'stdout' | 'stderr';
 export const UTF8_ENCODER = new TextEncoder();
 export const UTF8_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
+const STRICT_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /**
  * The standard streams and the file system of one run, which every language's builtins share. Files hold text, which
@@ -38,7 +39,7 @@ export class ProgramIO {
     outputEncoding?: 'jvm-utf8'
   ) {
     const stdin = input.stdin ?? '';
-    this.stdin = new StandardInput(new TextReader(() => stdin, budget));
+    this.stdin = new StandardInput(new TextReader(() => stdin, budget), budget);
     const written = { length: 0 };
     this.stdout = new OutputChannel(written, outputEncoding);
     this.stderr = new OutputChannel(written, outputEncoding);
@@ -82,8 +83,25 @@ export class ProgramIO {
 
 export class StandardInput {
   isClosed = false;
+  private bytes: Uint8Array | undefined;
+  private bytePosition = 0;
 
-  constructor(readonly reader: TextReader) {}
+  constructor(
+    readonly reader: TextReader,
+    private readonly budget: ExecutionBudget
+  ) {}
+
+  readBytes(count: number): Uint8Array {
+    if (!this.bytes) {
+      const { text } = this.reader;
+      this.budget.spend(Math.ceil((text.length + 1) / 64));
+      this.bytes = UTF8_ENCODER.encode(text);
+    }
+    const bytes = this.bytes.subarray(this.bytePosition, this.bytePosition + count);
+    this.budget.spend(Math.ceil((bytes.length + 1) / 64));
+    this.bytePosition += bytes.length;
+    return bytes;
+  }
 }
 
 export class OutputChannel {
@@ -91,6 +109,8 @@ export class OutputChannel {
   private pendingHighSurrogate = '';
   /** Whether the program closed the stream, after which what it writes there is lost. */
   isClosed = false;
+  /** The bytes of a character that a write of bytes left partly written, for a language that writes bytes. */
+  private decoder: TextDecoder | undefined;
 
   /** @param written The length written to every channel of the run, which shares one limit. */
   constructor(
@@ -104,6 +124,17 @@ export class OutputChannel {
     if (this.written.length > LIMITS.maxOutputLength) throw new ExecutionLimitError('output');
     const transformed = transform ? transform(text) : text;
     this.text += this.encoding === 'jvm-utf8' ? this.encodeJvmChunk(transformed) : transformed;
+  }
+
+  /** Writes UTF-8 bytes as the text they decode to, keeping a partly written character for the next write. */
+  writeBytes(bytes: Uint8Array): void {
+    this.decoder ??= new TextDecoder('utf-8', { ignoreBOM: true });
+    this.write(this.decoder.decode(bytes, { stream: true }));
+  }
+
+  /** Writes what a partly written character left, at close or when the program ends. */
+  finishBytes(): void {
+    if (this.decoder) this.write(this.decoder.decode());
   }
 
   private encodeJvmChunk(text: string): string {
@@ -264,22 +295,40 @@ class FileNode {
 class DirectoryNode {
   readonly kind = 'directory';
   readonly children = new Map<string, FileNode | DirectoryNode>();
+  isLinked = true;
+
+  constructor(public location?: { parent: DirectoryNode; name: string }) {}
 }
 
-/** A file opened for writing, which keeps writing to the same file after it is renamed or deleted, as on POSIX. */
+/**
+ * An open file, which keeps reading and writing the same file after it is renamed or deleted, as on POSIX. A handle
+ * from `open` writes; one from `openHandle` reads, writes, or both, as its program asked.
+ */
 export class FileHandle {
+  /** Whether the program closed the handle, after which it neither reads nor writes. */
+  isClosed = false;
   /** Where the next write goes, or `undefined` for the end of the file. */
   position: number | undefined;
   private bytePosition: number | undefined;
   private rejectPendingByteWrite?: () => never;
+  private decoder: TextDecoder | undefined;
+  private pendingUtf8Length = 0;
+  private pendingUtf8Position: number | undefined;
 
   constructor(
     private readonly files: VirtualFileSystem,
     private readonly node: FileNode,
-    append: boolean
+    append: boolean,
+    readonly canWrite = true,
+    readonly canRead = false
   ) {
     this.position = append ? undefined : 0;
     this.bytePosition = append ? undefined : 0;
+  }
+
+  get byteLength(): number {
+    this.requireCompleteByteWrite();
+    return this.files.ensureByteLength(this.node);
   }
 
   read(): string {
@@ -297,12 +346,12 @@ export class FileHandle {
   }
 
   /** Writes UTF-8 bytes at the handle's byte offset or the end of the file. */
-  writeBytes(bytes: Uint8Array, decoder = UTF8_DECODER, rejectPending?: () => never): void {
+  writeBytes(bytes: Uint8Array, decoder = UTF8_DECODER, rejectPending?: () => never, position?: number): void {
     if (this.node.rejectPendingByteWrite !== this.rejectPendingByteWrite) this.requireCompleteByteWrite();
     if (bytes.length > 0) {
-      const start = this.bytePosition ?? this.files.ensureByteLength(this.node);
+      const start = position ?? this.bytePosition ?? this.files.ensureByteLength(this.node);
       this.files.writeBytesAt(this.node, start, bytes, decoder);
-      if (this.bytePosition !== undefined) this.bytePosition += bytes.length;
+      if (position === undefined && this.bytePosition !== undefined) this.bytePosition += bytes.length;
     }
     this.rejectPendingByteWrite = rejectPending;
     this.files.setPendingByteWrite(this.node, rejectPending);
@@ -312,9 +361,62 @@ export class FileHandle {
     this.node.rejectPendingByteWrite?.();
   }
 
+  readBytes(count: number, position?: number): Uint8Array {
+    const start = position ?? this.bytePosition ?? this.byteLength;
+    const bytes = this.files.readBytesAt(this.node, start, count);
+    if (position === undefined) this.bytePosition = start + bytes.length;
+    return bytes;
+  }
+
   /** Writes at a position that the caller keeps instead of {@link position}, as a handle that also reads does. */
   writeAt(position: number, text: string): void {
     this.files.writeAt(this.node, position, text);
+  }
+
+  writeUtf8Chunk(bytes: Uint8Array, rejectIncomplete: () => never, position?: number): number {
+    if (this.pendingUtf8Length && position !== this.pendingUtf8Position) rejectIncomplete();
+    this.decoder ??= new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    const complete = UTF8_ENCODER.encode(this.decoder.decode(bytes, { stream: true }));
+    const pending = this.pendingUtf8Length + bytes.length - complete.length;
+    this.writeBytes(complete, STRICT_UTF8_DECODER, pending ? rejectIncomplete : undefined, position);
+    this.pendingUtf8Length = pending;
+    this.pendingUtf8Position = position === undefined ? undefined : position + complete.length;
+    return complete.length;
+  }
+
+  close(): void {
+    this.isClosed = true;
+    this.rejectPendingByteWrite?.();
+  }
+}
+
+export class DirectoryHandle {
+  isClosed = false;
+
+  constructor(
+    private readonly node: DirectoryNode,
+    private readonly budget: ExecutionBudget
+  ) {}
+
+  path(): string {
+    const names: string[] = [];
+    let current = this.node;
+    while (current.location) {
+      this.budget.spend();
+      const { parent, name } = current.location;
+      if (!current.isLinked) throw new FileSystemError('ENOENT', name);
+      names.push(name);
+      current = parent;
+    }
+    return `/${names.toReversed().join('/')}`;
+  }
+
+  entries(): { name: string; kind: 'file' | 'directory' }[] {
+    const children = this.node.children;
+    this.budget.spend(children.size);
+    return [...children]
+      .toSorted(([left], [right]) => (left < right ? -1 : 1))
+      .map(([name, child]) => ({ name, kind: child.kind }));
   }
 }
 
@@ -432,8 +534,20 @@ export class VirtualFileSystem {
   }
 
   kindOf(path: string): 'file' | 'directory' | undefined {
+    return this.existingNode(path)?.kind;
+  }
+
+  stat(path: string): { kind: 'file' | 'directory'; byteLength: number } | undefined {
+    const node = this.existingNode(path);
+    if (!node) return undefined;
+    if (node.kind === 'directory') return { kind: 'directory', byteLength: 0 };
+    node.rejectPendingByteWrite?.();
+    return { kind: 'file', byteLength: this.ensureByteLength(node) };
+  }
+
+  private existingNode(path: string): FileSystemNode | undefined {
     try {
-      return this.locate(path).node?.kind;
+      return this.locate(path).node;
     } catch (error) {
       if (error instanceof FileSystemError) return undefined;
       throw error;
@@ -464,17 +578,19 @@ export class VirtualFileSystem {
   openForReadingBytes(path: string): (position: number, count: number) => Uint8Array {
     const node = this.fileNodeOf(path);
     node.rejectPendingByteWrite?.();
-    return (position, count) => {
-      node.rejectPendingByteWrite?.();
-      const bytes = this.ensureByteBuffer(node);
-      const start = Math.min(position, node.rawByteLength);
-      const end = Math.min(start + count, node.rawByteLength);
-      this.budget.spend(Math.ceil((end - start + 1) / 64));
-      return bytes.slice(start, end);
-    };
+    return (position, count) => this.readBytesAt(node, position, count);
   }
 
-  open(path: string, mode: OpenMode): FileHandle {
+  readBytesAt(node: FileNode, position: number, count: number): Uint8Array {
+    node.rejectPendingByteWrite?.();
+    const bytes = this.ensureByteBuffer(node);
+    const start = Math.min(position, node.rawByteLength);
+    const end = Math.min(start + count, node.rawByteLength);
+    this.budget.spend(Math.ceil((end - start + 1) / 64));
+    return bytes.slice(start, end);
+  }
+
+  open(path: string, mode: OpenMode, read = false): FileHandle {
     const { parent, name, node: existing, namesDirectory } = this.locate(path);
     if (existing && mode.create === 'exclusive') throw new FileSystemError('EEXIST', path);
     if (existing?.kind === 'directory' || name === '' || namesDirectory) throw new FileSystemError('EISDIR', path);
@@ -487,7 +603,33 @@ export class VirtualFileSystem {
       node.content = '';
       resetByteBuffer(node);
     }
-    return new FileHandle(this, node, mode.append);
+    return new FileHandle(this, node, mode.append, true, read);
+  }
+
+  /**
+   * Opens a file to read, to write with `write`'s mode, or both, as POSIX `open` does: a directory opens only to read,
+   * and a file opened to read reads its text as it is when read.
+   */
+  openHandle(
+    path: string,
+    access: { read: boolean; write?: OpenMode; allowDirectory?: boolean }
+  ): FileHandle | DirectoryHandle {
+    if (access.write) return this.open(path, access.write, access.read);
+    const { node } = this.locate(path);
+    if (!node) throw new FileSystemError('ENOENT', path);
+    if (node.kind === 'directory') {
+      if (access.allowDirectory === false) throw new FileSystemError('EISDIR', path);
+      return new DirectoryHandle(node, this.budget);
+    }
+    node.rejectPendingByteWrite?.();
+    return new FileHandle(this, node, false, false, true);
+  }
+
+  openDirectory(path: string): DirectoryHandle {
+    const { node } = this.locate(path);
+    if (!node) throw new FileSystemError('ENOENT', path);
+    if (node.kind !== 'directory') throw new FileSystemError('ENOTDIR', path);
+    return new DirectoryHandle(node, this.budget);
   }
 
   writeAt(node: FileNode, position: number, text: string): void {
@@ -574,7 +716,7 @@ export class VirtualFileSystem {
     if (!recursive) {
       const { parent, name, node, names } = this.locate(path);
       if (name === '' || node) throw new FileSystemError('EEXIST', path);
-      parent.children.set(name, new DirectoryNode());
+      parent.children.set(name, new DirectoryNode({ parent, name }));
       return `/${names.join('/')}`;
     }
     const { components } = this.componentsOf(path);
@@ -583,7 +725,7 @@ export class VirtualFileSystem {
     for (const [index, name] of components.entries()) {
       const current = (steps.at(-1) as Step).directory;
       if (name !== '.' && name !== '..' && !current.children.has(name)) {
-        current.children.set(name, new DirectoryNode());
+        current.children.set(name, new DirectoryNode({ parent: current, name }));
         firstCreated ??= `/${[...steps.slice(1).map((step) => step.name), name].join('/')}`;
       }
       if (current.children.get(name)?.kind === 'file' && index === components.length - 1) {
@@ -646,6 +788,7 @@ export class VirtualFileSystem {
     if (conflict) throw new FileSystemError(conflict, to);
     source.parent.children.delete(source.name);
     target.parent.children.set(target.name, node);
+    if (node.kind === 'directory') node.location = { parent: target.parent, name: target.name };
     if (existing) this.release(existing);
   }
 
@@ -664,11 +807,9 @@ export class VirtualFileSystem {
     return Object.fromEntries(files.toSorted(([a], [b]) => (a < b ? -1 : 1)));
   }
 
-  /** Stops counting the contents of a file that no path names, though a handle may still write to it. */
   private release(node: FileSystemNode): void {
-    if (node.kind !== 'file') return;
-    this.storedLength -= node.content.length;
     node.isLinked = false;
+    if (node.kind === 'file') this.storedLength -= node.content.length;
   }
 
   private fileNodeOf(path: string): FileNode {

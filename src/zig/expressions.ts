@@ -1,3 +1,4 @@
+import { alignmentOperand, checkNoalias } from './admissibility';
 import { valueSlots } from './allocation';
 import {
   checked,
@@ -29,11 +30,13 @@ import {
   parseFloatLiteral,
 } from './floats';
 import { integerOperationWork, type IntegerWork, spendIntegerOperation, spendIntegerShift } from './integerWork';
-import { errorUnionOffsets, fieldOffsets, optionalNicheBits, sizeOf, unionOffsets } from './layout';
+import { alignOf, errorUnionOffsets, fieldOffsets, optionalNicheBits, sizeOf, unionOffsets } from './layout';
+import { isPublicStdField, isPublicStdMember } from './library/native';
 import { memorySpace, spendMemory } from './memoryAccounting';
+import { MemoryFault } from './memoryFault';
 import { callableNative } from './nativeAdapter';
 import { asFloat, comparisonTest, isArithmeticType, isIntegerType, isZero, sign } from './operands';
-import { sliceLengthPointer } from './pointerViews';
+import { sliceHeaderPointer } from './pointerViews';
 import { type Frame, Jump, withHeldValues } from './runtime';
 import {
   addDecls,
@@ -41,6 +44,7 @@ import {
   copyForStorage,
   evaluateHeld,
   FnRef,
+  inMemoryCoercible,
   isAnonymous,
   isType,
   known,
@@ -51,6 +55,8 @@ import {
   newArray,
   nullUnwrapPanic,
   type Place,
+  POINTER_OPERATIONS,
+  pointerShapeOf,
   runtime,
   type Scope,
   SemaBase,
@@ -62,6 +68,7 @@ import {
 import { singleValueOf } from './singleValue';
 import {
   ANYERROR,
+  ANYTYPE,
   arrayOf,
   BOOL,
   COMPTIME_FLOAT,
@@ -72,6 +79,7 @@ import {
   errorSetOf,
   errorUnionOf,
   fitsInt,
+  type FnType,
   fnType,
   indexableChild,
   type IntType,
@@ -79,12 +87,15 @@ import {
   maxInt,
   minInt,
   NULL_TYPE,
+  nullablePayloadType,
   optionalOf,
+  pointerOf,
   pointerTo,
+  type PointerType,
   primitiveType,
+  projectedPointerType,
   sameSentinel,
   Sentinel,
-  sliceOf,
   type StructField,
   type StructType,
   TYPE,
@@ -94,16 +105,23 @@ import {
   U8,
   UNDEFINED_TYPE,
   USIZE,
+  VOID,
+  withPointerAttributes,
   wrapInt,
 } from './types';
+import { unavailableMessage, UnavailableOperation } from './unavailable';
 import { concatenatedFacts, fieldFacts, payloadFacts, valueFactsOf } from './valueFacts';
 import {
   arrayPointerView,
   compileTimeReadable,
+  derivedView,
   EnumLiteral,
   ErrorValue,
   FnValue,
   hasAggregateStorage,
+  hasUndefinedHeader,
+  isAllocated,
+  isUndefinedMemory,
   markConstantStorage,
   NULL,
   optionalPayload,
@@ -113,7 +131,9 @@ import {
   Slice,
   type Slots,
   Some,
+  storageByteLocation,
   storageLocation,
+  UNASSIGNED,
   type Value,
   ZArray,
   zeroArrayElement,
@@ -140,20 +160,35 @@ const rawArithmeticOperations: Partial<Record<ExpressionOf<'binary'>['operator']
   '%': (a, b) => a % b,
 };
 
+const RUNTIME_COMPTIME_VAR_POSITION = '実行時に決まる位置で、comptime var を指すことはできません。';
+
 export abstract class ExpressionCompiler extends SemaBase {
   private readonly constants = new Map<string, Constant>();
+
+  protected captureConstantKey(value: Value): string {
+    return constantKey(value, () => this.spendCompilation());
+  }
 
   // Abstract parts that later layers compile.
   protected abstract compileCall(expression: ExpressionOf<'call'>, resultType: Type | undefined): TExpr;
   protected abstract compileBuiltin(expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr;
+  protected abstract checkBuiltinAvailable(expression: ExpressionOf<'builtinCall'>): void;
   protected abstract compileControl(expression: Expression, resultType: Type | undefined): TExpr;
   protected abstract compileTry(expression: ExpressionOf<'try'>, resultType: Type | undefined): TExpr;
   protected abstract compileCatch(expression: ExpressionOf<'catch'>, resultType: Type | undefined): TExpr;
   protected abstract localSlot(): number;
+  protected abstract langMember(name: string, span: Span): Type;
+  protected abstract dynamicFieldAccess(expression: ExpressionOf<'builtinCall'>, load: boolean): TExpr;
+  protected abstract destructuringPayload(expression: Expression): ((value: TExpr) => TExpr) | undefined;
+
+  protected orderedInitializers?: ReadonlySet<Expression>;
 
   compile(expression: Expression, resultType?: Type): TExpr {
     this.compilationBudget.spend();
     switch (expression.kind) {
+      case 'compiled': {
+        return expression.expression;
+      }
       case 'integer':
       case 'character': {
         return known(COMPTIME_INT, expression.value, expression);
@@ -209,6 +244,7 @@ export abstract class ExpressionCompiler extends SemaBase {
         return this.compileCall(expression, resultType);
       }
       case 'builtinCall': {
+        this.checkBuiltinAvailable(expression);
         return this.compileBuiltin(expression, resultType);
       }
       case 'unary': {
@@ -242,13 +278,9 @@ export abstract class ExpressionCompiler extends SemaBase {
       case 'optionalType': {
         return known(TYPE, optionalOf(this.compileType(expression.child)), expression);
       }
-      case 'pointerType': {
-        return known(TYPE, pointerTo(this.compileType(expression.child), expression.isConst), expression);
-      }
+      case 'pointerType':
       case 'sliceType': {
-        const child = this.compileType(expression.child);
-        const sentinel = expression.sentinel ? this.sentinelValue(expression.sentinel, child) : undefined;
-        return known(TYPE, sliceOf(child, expression.isConst, sentinel), expression);
+        return known(TYPE, this.pointerTypeExpression(expression), expression);
       }
       case 'arrayType': {
         return this.arrayTypeExpression(expression);
@@ -260,14 +292,32 @@ export abstract class ExpressionCompiler extends SemaBase {
         return known(TYPE, errorUnionOf(errorSet, this.compileType(expression.payload)), expression);
       }
       case 'errorSetType': {
-        return known(TYPE, errorSetOf(expression.names), expression);
+        return known(TYPE, this.orderedErrorSet(expression.names), expression);
       }
       case 'fnType': {
-        const params = expression.params.map((param) => {
-          if (!param.type) this.error(param, '関数の型の引数に anytype は書けません。');
-          return this.compileType(param.type);
+        const declared = expression.params.map((param) => {
+          if (param.isVarargs)
+            this.error(param, '可変個の引数（...）は、C の呼び出し規約（callconv(.c)）の関数にだけ書けます。');
+          if (!param.type) return;
+          const type = this.compileType(param.type);
+          if (param.isNoalias) checkNoalias(this, type, param);
+          return type;
         });
-        return known(TYPE, fnType(params, this.compileType(expression.returnType)), expression);
+        const comptime = expression.params.map((param) => param.isComptime);
+        const params = declared.map((param, index) =>
+          !param || comptime[index] || this.requiresComptime(param, expression.params[index]) ? ANYTYPE : param
+        );
+        const generic = params.includes(ANYTYPE);
+        const noalias = expression.params.map((param) => param.isNoalias);
+        return known(
+          TYPE,
+          fnType(params, this.compileType(expression.returnType), {
+            genericParams: generic ? declared : undefined,
+            noalias,
+            comptimeParams: comptime,
+          }),
+          expression
+        );
       }
       case 'container': {
         return known(TYPE, this.containerType(expression, undefined), expression);
@@ -278,7 +328,44 @@ export abstract class ExpressionCompiler extends SemaBase {
       case 'assign': {
         return this.error(expression, '代入は式の中には書けません。');
       }
+      case 'comptime': {
+        return this.comptimeValue(() => this.compile(expression.operand, resultType), expression);
+      }
+      case 'nosuspend': {
+        return this.compile(expression.operand, resultType);
+      }
+      case 'async': {
+        return this.error(
+          expression,
+          'async の機能（suspend・resume・anyframe）は、Zig 0.17 の処理系でまだ実装されていません。'
+        );
+      }
     }
+  }
+
+  private pointerTypeExpression(expression: ExpressionOf<'pointerType' | 'sliceType'>): Type {
+    const child = this.compileType(expression.child);
+    const size = expression.kind === 'sliceType' ? 'slice' : expression.size;
+    if (child.kind === 'fn' && size !== 'one')
+      this.error(expression, '関数を指すポインタは、単一要素のポインタ（*const fn ...）にしてください。');
+    if (expression.bitRange) this.error(expression, unavailableMessage('syntax:packedFieldPointer'));
+    if (expression.addressSpace) this.addressSpace(expression.addressSpace);
+    const sentinel = expression.sentinel ? this.sentinelValue(expression.sentinel, child) : undefined;
+    return pointerOf(size, child, {
+      isConst: expression.isConst,
+      isVolatile: expression.isVolatile,
+      allowZero: expression.allowZero,
+      alignment: expression.alignment ? alignmentOperand(this, expression.alignment) : undefined,
+      sentinel,
+    });
+  }
+
+  /** `addrspace(.generic)`; the others name address spaces of particular CPUs. */
+  protected addressSpace(expression: Expression): void {
+    const type = this.langMember('AddressSpace', expression);
+    const value = this.comptimeValue(() => this.coerce(this.compile(expression, type), type, expression), expression);
+    const generic = this.typeMember(type, 'generic', expression);
+    if (value.value !== generic.value) this.error(expression, unavailableMessage('syntax:addrspace'));
   }
 
   // Names -----------------------------------------------------------------------------------------------------------
@@ -295,7 +382,28 @@ export abstract class ExpressionCompiler extends SemaBase {
     return this.resolveDecl(binding, span);
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Distinguishes the kinds of locals that a name may refer to, as Zig's Sema does.
   protected localReference(binding: LocalBinding, span: Span): TExpr {
+    const cell = binding.comptimeCell;
+    if (cell) {
+      const place: Place = {
+        isConst: false,
+        locate: () => new Pointer(cell, 0),
+        compileTimePointer: new Pointer(cell, 0),
+        comptimeVar: binding,
+        alignment: binding.alignment,
+      };
+      // Code that the compiler runs reads the variable when it runs; other code, its value where the code stands.
+      if (this.readsComptimeVarLive())
+        return { ...runtime(binding.type, () => cell.slots[0], span, place), local: binding };
+      // A value read here is a constant of the code that stands here, which later stores must not change: its parts
+      // come from a copy, while stores still reach the variable.
+      return {
+        ...known(binding.type, copyForStorage(cell.slots[0]), span),
+        place: { ...place, snapshot: true },
+        local: binding,
+      };
+    }
     const fact = binding.known
       ? { value: binding.value }
       : binding.isConst
@@ -314,7 +422,11 @@ export abstract class ExpressionCompiler extends SemaBase {
       crossedNamespace ||= scope.namespace !== undefined;
     }
     const { slot } = binding;
-    const place: Place = { isConst: binding.isConst, locate: (frame) => new Pointer(frame, slot) };
+    const place: Place = {
+      isConst: binding.isConst,
+      locate: (frame) => new Pointer(frame, slot),
+      alignment: binding.alignment,
+    };
     if (fact) return { ...known(binding.type, fact.value, span), place, local: binding };
     return {
       ...runtime(binding.type, (frame) => frame.slots[slot], span, place),
@@ -347,7 +459,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     return undefined;
   }
 
-  protected stringLiteral(bytes: readonly number[], span: Span): TExpr {
+  stringLiteral(bytes: readonly number[], span: Span): TExpr {
     const type = arrayOf(bytes.length, U8, 0n);
     const value = new ZArray([...bytes.map(BigInt), 0n], 0, bytes.length, true);
     return known(pointerTo(type, true), this.constantPointer(type, value), span);
@@ -376,6 +488,7 @@ export abstract class ExpressionCompiler extends SemaBase {
     object = this.compileLocation(expression.object)
   ): TExpr {
     const { name } = expression;
+    if (object.type.kind === 'noreturn') return object;
     if (object.type.kind === 'type') {
       return this.typeMember(this.knownValue(object, '型') as Type, name, expression);
     }
@@ -384,6 +497,15 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (type.kind === 'pointer' && type.size === 'one') {
       if (type.child.kind === 'array') {
         if (name === 'len') return this.fixedResult(object, USIZE, type.child.length, expression);
+        if (name === 'ptr' && POINTER_OPERATIONS[pointerShapeOf(type)].ptr) {
+          const array = type.child;
+          const many = projectedPointerType(type, 'many', array.child, 0n, { sentinel: array.sentinel });
+          const pointer = this.derived(object, many, (value) => {
+            const view = arrayPointerView(value as Pointer, array, sizeOf(array.child));
+            return new Pointer(view, view.offset);
+          });
+          return this.comptimeVarReference(pointer, this.comptimeReferencedVarOf(object));
+        }
         return this.error(expression, `配列へのポインタには、フィールド「${name}」がありません。`);
       }
       base = this.dereferenced(object, expression, false);
@@ -414,15 +536,33 @@ export abstract class ExpressionCompiler extends SemaBase {
             this.checkMemoryHeader(base, expression);
             const evaluate = base.eval;
             const length = this.sliceLengthValue(base);
-            if (length !== undefined) return this.fixedResult(base, USIZE, length, expression);
-            const place = base.place;
-            const lengthPlace: Place | undefined = place && {
-              isConst: place.isConst,
-              locate: (frame) => sliceLengthPointer(place.locate(frame)),
-            };
-            return runtime(USIZE, (frame) => (evaluate(frame) as Slice).lengthValue, expression, lengthPlace);
+            const place = this.projectedPlace(base, this.sliceFieldAddressType(base, USIZE, sizeOf(USIZE)), (parent) =>
+              sliceHeaderPointer(parent, 'length', USIZE)
+            );
+            const value =
+              length === undefined
+                ? runtime(USIZE, (frame) => (evaluate(frame) as Slice).lengthValue, expression)
+                : this.fixedResult(base, USIZE, length, expression);
+            return { ...value, place };
           }
-          if (name === 'ptr') this.error(expression, '多要素のポインタ（.ptr）は、この採点環境では使えません。');
+          if (name === 'ptr' && POINTER_OPERATIONS[pointerShapeOf(type)].ptr) {
+            this.checkMemoryHeader(base, expression);
+            const many = projectedPointerType(type, 'many', type.child, 0n);
+            const pointer = this.derived(
+              base,
+              many,
+              (value) => new Pointer((value as Slice).target, (value as Slice).start)
+            );
+            const addressType = this.sliceFieldAddressType(base, many, 0);
+            const place = this.projectedPlace(base, addressType, (parent) =>
+              sliceHeaderPointer(parent, 'pointer', many)
+            );
+            return {
+              ...this.comptimeVarReference(pointer, this.comptimeReferencedVarOf(base)),
+              place,
+              span: expression,
+            };
+          }
         }
         break;
       }
@@ -434,6 +574,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   /** A declaration, an enum's field, or an error of a type, as in `Point.init`, `Color.red`, or `MyError.Bad`. */
+  // code-gauge-allow functionCognitiveComplexity -- Declaration lookup, enum tags, and the unavailable diagnostic share resolution precedence.
   protected typeMember(type: Type, name: string, span: Span): TExpr {
     if (type.kind === 'error_set') {
       if (type.names !== undefined && !type.names.has(name)) {
@@ -452,6 +593,11 @@ export abstract class ExpressionCompiler extends SemaBase {
       const hasField = this.fieldIndexes(this.unionFields(type)).has(name);
       if (hasField && type.tagType) return this.typeMember(type.tagType, name, span);
     }
+    if (
+      (type.kind === 'struct' || type.kind === 'enum' || type.kind === 'union') &&
+      isPublicStdMember(type.namespace.name, name)
+    )
+      return this.error(span, `${type.namespace.name}.${name}は、この採点環境では使えません。`);
     return this.error(span, `${typeName(type)} には、「${name}」という宣言がありません。`);
   }
 
@@ -475,6 +621,8 @@ export abstract class ExpressionCompiler extends SemaBase {
       if (this.findDecl(type, name)) {
         this.error(span, `「${name}」はフィールドではなく宣言です。呼び出すときは ${name}(...) と書きます。`);
       }
+      if (isPublicStdField(type.namespace.name, name) || (type.native && isPublicStdMember(type.namespace.name, name)))
+        return this.error(span, `${typeName(type)}.${name}は、この採点環境では使えません。`);
       return this.error(span, `${typeName(type)} 型には、フィールド「${name}」がありません。`);
     }
     if (field.comptimeValue !== undefined) return this.fixedResult(base, field.type, field.comptimeValue.value, span);
@@ -486,8 +634,10 @@ export abstract class ExpressionCompiler extends SemaBase {
       (parent) => new Pointer(parent.load() as ZStruct, index)
     );
     const parent = this.knownAddress(base);
-    if (parent) return knownAt(field.type, project(parent), span);
-    const fieldPlace = this.projectedPlace(base, field.type, project);
+    const offset = type.layout === 'extern' ? fieldOffsets(type)[index] / 8 : undefined;
+    const addressType = this.fieldAddressType(base, field.type, field.alignment, offset);
+    if (parent) return knownAt(project(parent), addressType, base.place?.comptimeVar, span);
+    const fieldPlace = this.projectedPlace(base, addressType, project);
     const facts = fieldFacts(valueFactsOf(base), index);
     const result = facts?.exact
       ? this.fixedResult(base, field.type, facts.exact.value, span)
@@ -495,13 +645,21 @@ export abstract class ExpressionCompiler extends SemaBase {
     return { ...result, valueFacts: facts, knownLength: facts?.length, place: fieldPlace, span };
   }
 
+  // code-gauge-allow functionNcss -- Keeps the active-tag validation and the corresponding address projection together.
   private unionField(base: TExpr, type: Extract<Type, { kind: 'union' }>, name: string, span: Span): TExpr {
     const fields = this.unionFields(type);
     const index = this.fieldIndexes(fields).get(name) ?? -1;
     if (index === -1) return this.error(span, `${typeName(type)} 型には、フィールド「${name}」がありません。`);
     const field = fields[index];
+    const addressType = this.fieldAddressType(
+      base,
+      field.type,
+      field.alignment,
+      type.layout === 'extern' ? 0 : undefined
+    );
     if (type.layout !== 'auto') {
-      const view = (value: Value): Slots => physicalUnion(type, value as ZUnion).fieldView!(index);
+      const view = (value: Value): Slots =>
+        derivedView(physicalUnion(type, value as ZUnion).fieldView!(index), value as ZUnion);
       const project = this.fieldPointer(
         type,
         field.type,
@@ -510,11 +668,11 @@ export abstract class ExpressionCompiler extends SemaBase {
         (parent) => new Pointer(view(parent.load()), 0)
       );
       const parent = this.knownAddress(base);
-      if (parent) return knownAt(field.type, project(parent), span);
+      if (parent) return knownAt(project(parent), addressType, base.place?.comptimeVar, span);
       return {
         ...this.derived(base, field.type, (value) => view(value).slots[0]),
         span,
-        place: this.projectedPlace(base, field.type, project),
+        place: this.projectedPlace(base, addressType, project),
       };
     }
     const check = (value: Value): ZUnion => {
@@ -536,9 +694,9 @@ export abstract class ExpressionCompiler extends SemaBase {
         );
       }
       const parent = this.knownAddress(base);
-      if (parent) return knownAt(field.type, project(parent), span);
+      if (parent) return knownAt(project(parent), addressType, base.place?.comptimeVar, span);
     }
-    const fieldPlace = this.projectedPlace(base, field.type, project);
+    const fieldPlace = this.projectedPlace(base, addressType, project);
     return {
       ...this.derived(base, field.type, (value) => check(value).slots[0]),
       valueFacts: fieldFacts(valueFactsOf(base), index),
@@ -562,7 +720,9 @@ export abstract class ExpressionCompiler extends SemaBase {
       (parent, value) => {
         const source = value ?? parent.load();
         const union = check ? check(source) : (source as ZUnion);
-        const slots = fixed ? physicalUnion(type, union).fieldView!(activeUnionIndex(union)) : union;
+        const slots = fixed
+          ? derivedView(physicalUnion(type, union).fieldView!(activeUnionIndex(union)), union, parent.target)
+          : union;
         return new Pointer(slots, 0);
       }
     );
@@ -589,13 +749,45 @@ export abstract class ExpressionCompiler extends SemaBase {
     };
   }
 
-  private projectedPlace(base: TExpr, child: Type, project: (parent: Pointer) => Pointer): Place | undefined {
+  protected fieldAddressType(base: TExpr, child: Type, alignment?: number, offset?: number): PointerType {
+    const source = this.placePointerType(base);
+    if (offset === undefined) {
+      // A field is aligned no better than the pointer it is reached through.
+      const capped =
+        source.alignment === undefined ? alignment : Math.min(source.alignment, alignment ?? alignOf(child));
+      const natural = alignment === undefined && capped !== undefined && capped >= alignOf(child);
+      return projectedPointerType(source, 'one', child, 0n, {
+        alignment: natural ? undefined : capped,
+        allowZero: false,
+      });
+    }
+    const aligned =
+      source.alignment === undefined ? withPointerAttributes(source, { alignment: alignOf(base.type) }) : source;
+    const projected = projectedPointerType(aligned, 'one', child, BigInt(offset));
+    return source.alignment === undefined && projected.alignment === alignOf(child)
+      ? withPointerAttributes(projected, { alignment: undefined })
+      : projected;
+  }
+
+  private sliceFieldAddressType(base: TExpr, child: Type, offset: number): PointerType {
+    const field = this.fieldAddressType(base, child, undefined, offset);
+    return field.alignment !== undefined && field.alignment >= alignOf(child)
+      ? withPointerAttributes(field, { alignment: undefined })
+      : field;
+  }
+
+  private projectedPlace(
+    base: TExpr,
+    addressType: PointerType,
+    project: (parent: Pointer) => Pointer
+  ): Place | undefined {
     const place = base.place;
     if (!place) return undefined;
     const stable = base.type.kind !== 'union' || staticResultOf(base) !== undefined;
-    const addressType = pointerTo(child, place.isConst);
     return {
       isConst: place.isConst,
+      pointerType: addressType,
+      comptimeVar: place.comptimeVar,
       locate: (frame) => project(place.locate(frame)),
       compileTimePointer: stable && place.compileTimePointer ? project(place.compileTimePointer) : undefined,
       address: () => {
@@ -609,41 +801,122 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   // Pointers --------------------------------------------------------------------------------------------------------
 
+  /**
+   * A C pointer known to be null, as one the program holds when it runs: Zig checks a C pointer where the program uses
+   * it, so `.*`, `.?`, and an index of a known null fail when they run, not when they compile.
+   */
+  private nullCPointerAtRuntime(pointer: TExpr): TExpr {
+    const isNullC =
+      pointer.type.kind === 'pointer' && pointer.type.size === 'c' && staticResultOf(pointer)?.value === NULL;
+    if (!isNullC) return pointer;
+    const evaluate = pointer.eval;
+    return { ...runtime(pointer.type, (frame) => evaluate(frame), pointer.span), place: pointer.place };
+  }
+
+  /**
+   * A pointer or slice into a `comptime var`, which the compiler knows and remembers the variable of, since code that
+   * runs when the program runs holds none.
+   */
+  protected comptimeVarReference(reference: TExpr, variable: LocalBinding | undefined): TExpr {
+    if (!variable) return reference;
+    const value = staticResultOf(reference)?.value;
+    if (value instanceof Pointer || value instanceof Slice) {
+      this.recordComptimeReference(value, variable);
+      return reference;
+    }
+    if (this.context.comptimeDepth === 0) return this.error(reference.span, RUNTIME_COMPTIME_VAR_POSITION);
+    return {
+      ...reference,
+      eval: (frame) => {
+        const value = reference.eval(frame);
+        if (value instanceof Pointer || value instanceof Slice) this.recordComptimeReference(value, variable);
+        return value;
+      },
+    };
+  }
+
+  /** A read through a place in a `comptime var`, which takes the value where the code stands unless it runs at compile time. */
+  protected comptimeVarRead(result: TExpr, place: Place): TExpr {
+    const variable = place.comptimeVar;
+    if (!variable || this.readsComptimeVarLive()) return result;
+    const address = place.address?.();
+    const exact = address && staticResultOf(address)?.value;
+    const pointer = place.compileTimePointer ?? (exact instanceof Pointer ? exact : undefined);
+    // An address outside the allocation (as a buffer's end) has no value to read until something accesses it.
+    if (!pointer || !isAllocated(pointer.target, pointer.index)) return result;
+    const value = copyForStorage(pointer.load());
+    return {
+      ...(address && exact instanceof Pointer
+        ? this.fixedResult(address, result.type, value, result.span)
+        : known(result.type, value, result.span)),
+      place: { ...place, snapshot: true },
+    };
+  }
+
   /** `p.*`, or a pointer that a field access or an index goes through. */
+  // code-gauge-allow functionCognitiveComplexity -- Checks each kind of pointer that `.*` may go through.
   protected dereferenced(pointer: TExpr, span: Span, load = true): TExpr {
     const type = pointer.type;
+    if (type.kind === 'noreturn') return pointer;
+    if (type.kind === 'pointer' && type.size === 'c') {
+      const single = this.derived(
+        this.nullCPointerAtRuntime(pointer),
+        projectedPointerType(type, 'one', type.child, 0n, { allowZero: false }),
+        (value) => {
+          // Debug builds check a C pointer for null where it is used, as `.?` does.
+          if (value === NULL) return nullUnwrapPanic();
+          if (!(value instanceof Pointer)) throw new MemoryFault();
+          return value;
+        }
+      );
+      return this.dereferenced(single, span, load);
+    }
     if (type.kind !== 'pointer' || type.size !== 'one') {
+      if (type.kind === 'pointer' && type.size === 'many')
+        return this.error(span, '多要素のポインタは .* で参照できません（p[0] のように添字を使います）。');
       return this.error(span, `${typeName(type)} 型はポインタではないので、.* で参照できません。`);
     }
-    if (type.child.kind === 'fn') return { ...pointer, type: type.child, place: undefined, local: undefined };
+    if (type.child.kind === 'fn')
+      return { ...pointer, type: type.child, place: undefined, local: undefined, functionAddress: pointer };
     const comptime = this.requiresComptime(type.child, span);
     if (sizeOf(type.child) !== 0) this.checkMemoryOperand(pointer, span);
-    const evaluate = pointer.eval;
+    const evaluate = (frame: Frame): Pointer => manyPointer(pointer.eval(frame));
     const zero = sizeOf(type.child) === 0 && !comptime;
     const place: Place = {
       isConst: type.isConst,
+      pointerType: type,
       address: () => pointer,
-      locate: (frame) =>
-        zero ? this.zeroPointer(evaluate(frame) as Pointer, type.child) : (evaluate(frame) as Pointer),
+      locate: (frame) => (zero ? this.zeroPointer(evaluate(frame), type.child) : evaluate(frame)),
       compileTimePointer: pointer.known && pointer.value instanceof Pointer ? pointer.value : undefined,
+      comptimeVar: this.comptimeReferencedVarOf(pointer),
     };
     if (zero) return { ...this.fixedResult(pointer, type.child, undefinedValue(type.child), span), place };
     const fact = staticResultOf(pointer);
+    // A place taken only for its address (as &p.*) loads nothing, so a constant pointee is folded only when read.
     const result =
-      type.isConst && isConstantData(fact?.value)
+      load && type.isConst && isConstantData(fact?.value)
         ? { ...this.derived(pointer, type.child, (value) => (value as Pointer).load()), span, place }
-        : runtime(type.child, (frame) => (evaluate(frame) as Pointer).load(), span, place);
-    return this.validateComptimeLoad(result, load);
+        : runtime(type.child, (frame) => evaluate(frame).load(), span, place);
+    return this.validateComptimeLoad(this.comptimeVarRead(result, place), load);
   }
 
   private validateComptimeLoad(expression: TExpr, load = true): TExpr {
-    if (load && this.requiresComptime(expression.type, expression.span) && !staticResultOf(expression))
+    if (
+      load &&
+      !staticResultOf(expression) &&
+      this.requiresComptime(expression.type, expression.span) &&
+      !this.runsAtCompileTime(expression.span)
+    )
       this.error(expression.span, 'コンパイルのときだけの型は、実行時のポインタから読み出せません。');
     return expression;
   }
 
   protected compileLocation(expression: Expression, resultType?: Type): TExpr {
     if (expression.kind === 'paren') return this.compileLocation(expression.operand, resultType);
+    if (expression.kind === 'builtinCall' && expression.name === '@field' && expression.args.length === 2) {
+      this.spendCompilation();
+      return this.dynamicFieldAccess(expression, false);
+    }
     if (expression.kind === 'field' || expression.kind === 'index') {
       this.compilationBudget.spend();
       return expression.kind === 'field' ? this.fieldAccess(expression, false) : this.index(expression, false);
@@ -691,23 +964,44 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   /** `&x`: a pointer to what an expression names, or to a temporary that holds its value. */
   addressOf(expression: TExpr): TExpr {
+    if (expression.type.kind === 'noreturn') return expression;
+    const address = this.placeAddress(expression);
+    const pointer = expression.place?.compileTimePointer;
+    // A place in a `comptime var` is where the compiler keeps it, which its address is known to be.
+    const fixed =
+      !staticResultOf(address) && pointer && expression.place?.comptimeVar
+        ? known(address.type, pointer, address.span)
+        : address;
+    return this.comptimeVarReference(fixed, expression.place?.comptimeVar);
+  }
+
+  private placeAddress(expression: TExpr): TExpr {
+    if (expression.functionAddress) return expression.functionAddress;
     const place = expression.place;
     const span = expression.span;
+    if (expression.type.kind === 'fn' && expression.type.genericParams && expression.value instanceof FnRef)
+      return known(this.functionPointerType(expression, expression.type, span), expression.value, span);
     if (expression.type.kind === 'fn' || expression.value instanceof FnRef) {
       return known(
-        pointerTo(this.functionType(expression, span), true),
+        this.functionPointerType(expression, this.functionType(expression, span), span),
         this.knownFunctionValue(expression, span),
         span
       );
     }
     if (place?.address) return place.address();
-    if (place?.compileTimePointer)
-      return known(pointerTo(expression.type, place.isConst), place.compileTimePointer, span);
+    if (place?.compileTimePointer) return known(this.placePointerType(expression), place.compileTimePointer, span);
     if (place && !expression.local)
-      return runtime(pointerTo(expression.type, place.isConst), (frame) => place.locate(frame), span);
-    if (expression.known)
+      return runtime(this.placePointerType(expression), (frame) => place.locate(frame), span);
+    if (expression.known && !expression.local?.alignment)
       return known(pointerTo(expression.type, true), this.constantPointer(expression.type, expression.value), span);
-    if (place) return runtime(pointerTo(expression.type, place.isConst), (frame) => place.locate(frame), span);
+    // Code the compiler runs has no runtime slot to point at, so an aligned constant's address is a constant too.
+    if (expression.known && expression.local?.alignment && this.runsAtCompileTime(span))
+      return known(
+        withPointerAttributes(pointerTo(expression.type, true), { alignment: expression.local.alignment }),
+        this.constantPointer(expression.type, expression.value),
+        span
+      );
+    if (place) return runtime(this.placePointerType(expression), (frame) => place.locate(frame), span);
     const result = staticResultOf(expression);
     if (result)
       return this.fixedResult(
@@ -719,15 +1013,27 @@ export abstract class ExpressionCompiler extends SemaBase {
     return runtime(pointerTo(expression.type, true), (frame) => new Pointer(new Constant(evaluate(frame)), 0), span);
   }
 
+  protected placePointerType(expression: TExpr): PointerType {
+    const place = expression.place;
+    return (
+      place?.pointerType ??
+      pointerOf('one', expression.type, { isConst: place?.isConst ?? true, alignment: place?.alignment })
+    );
+  }
+
   protected knownAddress(expression: TExpr): Pointer | undefined {
-    if (!expression.known) return undefined;
+    if (!expression.known || expression.place?.snapshot) return undefined;
     const address = this.addressOf(expression);
     return address.known && address.value instanceof Pointer ? address.value : undefined;
   }
 
-  private functionType(expression: TExpr, span: Span): Type {
+  private functionType(expression: TExpr, span: Span): FnType {
     const fn = this.functionOf(expression, span);
-    return fnType(fn.params, fn.returnType);
+    const type = expression.type.kind === 'fn' ? expression.type : undefined;
+    return fnType(fn.params, fn.returnType, {
+      noalias: type?.noalias,
+      callingConvention: type?.callingConvention,
+    });
   }
 
   knownFunctionValue(expression: TExpr, span: Span): FnValue {
@@ -739,21 +1045,39 @@ export abstract class ExpressionCompiler extends SemaBase {
     return new FnValue(this.instantiate(ref, [], span));
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- The compile-time and runtime forms share the same value and address projections.
   private unwrapOptional(expression: ExpressionOf<'unwrap'>, location = false): TExpr {
     const operand = location ? this.compileLocation(expression.operand) : this.compile(expression.operand);
     const type = operand.type;
+    if (type.kind === 'noreturn') return operand;
+    // `.?` checks a C pointer for null and keeps its type, though Zig refuses it where the result is a place.
+    if (type.kind === 'pointer' && POINTER_OPERATIONS[pointerShapeOf(type)].unwrap && !location) {
+      // Zig checks a known C pointer only where the program uses what `.?` gives.
+      if (staticResultOf(operand)?.value === NULL) return this.nullCPointerAtRuntime(operand);
+      return this.derived(operand, type, (value) => (value === NULL ? nullUnwrapPanic() : value));
+    }
     if (type.kind !== 'optional')
       return this.error(expression, `${typeName(type)} 型は optional ではないので、.? は使えません。`);
     const child = type.child;
+    const pointerType = this.payloadAddressType(operand, child);
     this.checkMemoryHeader(operand, expression);
     if (location && operand.known && operand.value === NULL)
       return this.error(expression, 'null の optional は参照できません。');
     const parent = operand.value === NULL ? undefined : this.knownAddress(operand);
-    if (parent) return knownAt(child, this.optionalPayloadPointer(parent, child), expression);
+    if (parent) {
+      return knownAt(this.optionalPayloadPointer(parent, child), pointerType, operand.place?.comptimeVar, expression);
+    }
     const evaluate = operand.eval;
     const place = operand.place;
     const unwrapPlace: Place | undefined = place && {
       isConst: place.isConst,
+      pointerType,
+      comptimeVar: place.comptimeVar,
+      compileTimePointer:
+        place.compileTimePointer && operand.value !== NULL
+          ? this.optionalPayloadPointer(place.compileTimePointer, child)
+          : undefined,
+      snapshot: place.snapshot,
       locate: (frame) => {
         const pointer = place.locate(frame);
         const value = pointer.load();
@@ -770,6 +1094,13 @@ export abstract class ExpressionCompiler extends SemaBase {
           ? this.constantResult([operand], ([value]) => unwrapOptionalValue(value), expression)
           : undefined,
     };
+  }
+
+  protected payloadAddressType(operand: TExpr, child: Type): PointerType {
+    const source = this.placePointerType(operand);
+    return projectedPointerType(source, 'one', child, 0n, {
+      alignment: operand.type.kind === 'error_union' ? undefined : source.alignment,
+    });
   }
 
   protected optionalPayloadPointer(pointer: Pointer, child: Type): Pointer {
@@ -809,9 +1140,15 @@ export abstract class ExpressionCompiler extends SemaBase {
   // Indexing and slicing ----------------------------------------------------------------------------------------------
 
   protected index(expression: ExpressionOf<'index'>, load = true): TExpr {
-    const object = this.compileLocation(expression.object);
-    const index = this.coerce(this.compile(expression.index, USIZE), USIZE, expression.index);
+    const object = this.nullCPointerAtRuntime(this.compileLocation(expression.object));
+    if (object.type.kind === 'noreturn') return object;
+    const indexOperand = this.compile(expression.index, USIZE);
+    if (indexOperand.type.kind === 'noreturn')
+      return this.completeWithTerminalOperand(expression, [object], indexOperand);
+    const index = this.coerce(indexOperand, USIZE, expression.index);
+    // A runtime index reads through a pointer or slice into a comptime var when the program runs, which Zig refuses.
     const type = object.type;
+    if (type.kind === 'pointer' && !staticResultOf(index)) this.refuseComptimeVarReference(object, expression);
     if (type.kind === 'struct' && type.isTuple) {
       const position = Number(this.knownValue(index, 'タプルの添字') as bigint);
       return this.structField(object, type, String(position), expression);
@@ -828,6 +1165,8 @@ export abstract class ExpressionCompiler extends SemaBase {
       this.error(expression.index, `添字 ${index.value as bigint} は、長さ ${length} の範囲の外です。`);
     }
     const isConst = isConstIndexable(type, object.place);
+    const sourcePointer = type.kind === 'pointer' ? type : this.placePointerType(object);
+    const addressType = projectedPointerType(sourcePointer, 'one', child, byteOffset(index, stride), { isConst });
     const access = this.elementAccess(type, stride);
     const projectElement = (source: Value, position: bigint): Pointer => {
       const value =
@@ -836,10 +1175,21 @@ export abstract class ExpressionCompiler extends SemaBase {
       const pointer = new Pointer(element.slots, element.position);
       return zero ? this.zeroPointer(pointer, child, source) : pointer;
     };
+    // Zig rejects a known index past the memory a known pointer points into, which reading it would fault on.
+    const projectKnown = (source: Value, position: bigint): Pointer => {
+      try {
+        return projectElement(source, position);
+      } catch (error) {
+        if (error instanceof MemoryFault)
+          this.error(expression, `添字 ${position} は、${typeName(type)} が指している先の範囲の外です。`);
+        throw error;
+      }
+    };
+    const comptimeVar = type.kind === 'array' ? this.comptimeVarOf(object) : this.comptimeReferencedVarOf(object);
     const arrayAddress = index.known && type.kind === 'array' ? this.knownAddress(object) : undefined;
     if (index.known && (arrayAddress || (object.known && type.kind !== 'array' && isConstantData(object.value)))) {
-      const pointer = projectElement(arrayAddress ?? object.value, index.value as bigint);
-      return knownAt(child, pointer, expression);
+      const pointer = projectKnown(arrayAddress ?? object.value, index.value as bigint);
+      return knownAt(pointer, addressType, comptimeVar, expression);
     }
     const base = this.deferredLoad(object);
     const evaluateObject = base.operand.eval;
@@ -857,20 +1207,21 @@ export abstract class ExpressionCompiler extends SemaBase {
     };
     const staticSource =
       type.kind === 'array' ? object.place?.compileTimePointer : object.known ? object.value : undefined;
-    const addressType = pointerTo(child, isConst);
     const place: Place = {
       isConst,
+      pointerType: addressType,
+      comptimeVar,
       address: () => ({
         ...runtime(addressType, locatePointer, expression),
         staticResult: this.constantResult(
           [type.kind === 'array' ? base.operand : object, index],
-          ([value, position]) => projectElement(value, position as bigint),
+          ([value, position]) => projectKnown(value, position as bigint),
           expression
         ),
       }),
       locate: locatePointer,
       compileTimePointer:
-        index.known && staticSource !== undefined ? projectElement(staticSource, index.value as bigint) : undefined,
+        index.known && staticSource !== undefined ? projectKnown(staticSource, index.value as bigint) : undefined,
     };
     const facts =
       !zero && index.known && type.kind === 'array' ? fieldFacts(valueFactsOf(object), Number(index.value)) : undefined;
@@ -893,7 +1244,10 @@ export abstract class ExpressionCompiler extends SemaBase {
             )
           : undefined),
     };
-    return this.validateComptimeLoad(result, load || (type.kind === 'pointer' && type.size === 'one'));
+    return this.validateComptimeLoad(
+      this.comptimeVarRead(result, place),
+      load || (type.kind === 'pointer' && type.size === 'one')
+    );
   }
 
   /** Locates the element at an index of an array, a pointer to one, or a slice, checking the bounds. */
@@ -919,20 +1273,38 @@ export abstract class ExpressionCompiler extends SemaBase {
         return { slots: target, position: target.offset + Number(index) };
       };
     }
+    if (type.kind === 'pointer' && (type.size === 'many' || type.size === 'c')) {
+      // A many-item pointer has no length: reading past the memory it points into crashes, as Zig's would.
+      return (value, index) => {
+        const pointer = manyPointer(value);
+        const position = pointer.index + Number(index);
+        const physical = !zeroArrayElement(pointer.target as ZArray);
+        if (position < 0 || (physical && position >= pointer.target.slots.length)) throw new MemoryFault();
+        return { slots: pointer.target, position };
+      };
+    }
     const sentinel = type.kind === 'pointer' ? type.sentinel : undefined;
     return (value, index) => {
       const slice = value as Slice;
       const limit = slice.lengthValue + (sentinel === undefined ? 0n : 1n);
       if (index >= limit) indexOutOfBounds(index, slice.lengthValue);
-      return { slots: slice.target, position: slice.start + Number(index) };
+      const position = stride === 0 ? slice.start + Number(index) : slice.backingIndex(Number(index));
+      return { slots: slice.target, position };
     };
   }
 
   private slice(expression: ExpressionOf<'slice'>): TExpr {
     const operand = this.compileLocation(expression.object);
+    if (operand.type.kind === 'noreturn') return operand;
     let type = operand.type;
-    const start = this.coerce(this.compile(expression.start, USIZE), USIZE, expression.start);
-    const end = expression.end ? this.coerce(this.compile(expression.end, USIZE), USIZE, expression.end) : undefined;
+    const lowerStart = this.compile(expression.start, USIZE);
+    if (lowerStart.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [operand], lowerStart);
+    const start = this.coerce(lowerStart, USIZE, expression.start);
+    const lowerEnd = expression.end ? this.compile(expression.end, USIZE) : undefined;
+    if (lowerEnd?.type.kind === 'noreturn')
+      return this.completeWithTerminalOperand(expression, [operand, start], lowerEnd);
+    const end = lowerEnd && this.coerce(lowerEnd, USIZE, expression.end);
+    const first = staticResultOf(start)?.value as bigint | undefined;
     // Slicing an array slices it where it lives, as through a pointer to it.
     let base = operand;
     if (type.kind === 'array') {
@@ -942,23 +1314,41 @@ export abstract class ExpressionCompiler extends SemaBase {
       type = base.type;
     }
     let child: Type;
-    let isConst: boolean;
     let staticLen: bigint | undefined;
     let sourceSentinel: Sentinel | undefined;
-    if (type.kind === 'pointer' && type.size === 'one' && type.child.kind === 'array') {
+    const fromCPointer = type.kind === 'pointer' && type.size === 'c';
+    if (fromCPointer && staticResultOf(base)?.value === NULL)
+      this.error(expression, 'ヌルポインタからスライスは作れません。');
+    const many = type.kind === 'pointer' && POINTER_OPERATIONS[pointerShapeOf(type)].unbounded;
+    if (type.kind === 'pointer' && many) {
+      child = type.child;
+      sourceSentinel = type.sentinel;
+      if (!end) {
+        // The open-ended slice keeps the pointer, so a sentinel must be the one it already has.
+        if (expression.sentinel && !sameSentinel(this.sentinelValue(expression.sentinel, type.child), sourceSentinel))
+          this.error(
+            expression,
+            '終わりのない多要素のポインタのスライスに書く番兵は、元のポインタの番兵と同じにしてください。'
+          );
+        const pointer = this.combine(
+          [operand, start],
+          projectedPointerType(type, type.size, child, byteOffset(start, sizeOf(child))),
+          ([pointer, offset]) => offsetManyPointer(pointer, offset as bigint, fromCPointer),
+          expression
+        );
+        return this.comptimeVarReference(pointer, this.comptimeReferencedVarOf(base));
+      }
+    } else if (type.kind === 'pointer' && type.size === 'one' && type.child.kind === 'array') {
       child = type.child.child;
-      isConst = type.isConst;
       staticLen = type.child.length;
       sourceSentinel = type.child.sentinel;
     } else if (type.kind === 'pointer' && type.size === 'slice') {
       child = type.child;
-      isConst = type.isConst;
       sourceSentinel = type.sentinel;
     } else {
       return this.error(expression, `${typeName(type)} 型はスライスできません。`);
     }
     staticLen ??= knownLengthOf(base);
-    const first = staticResultOf(start)?.value as bigint | undefined;
     const last = end ? (staticResultOf(end)?.value as bigint | undefined) : staticLen;
     const reachesSentinel = !end || (last !== undefined && staticLen !== undefined && last === staticLen);
     const sentinelExpression = expression.sentinel ? this.compileSentinel(expression.sentinel, child) : undefined;
@@ -981,17 +1371,19 @@ export abstract class ExpressionCompiler extends SemaBase {
       this.error(expression, `スライスの始まり ${first} は、長さ ${staticLen} の範囲の外です。`);
     }
     const resultLength = first !== undefined && last !== undefined ? last - first : undefined;
+    const offset = byteOffset(start, sizeOf(child));
+    const sliceQualifiers = fromCPointer ? { allowZero: false } : undefined;
     const resultType =
       resultLength === undefined
-        ? sliceOf(child, isConst, sentinel)
-        : pointerTo(arrayOf(resultLength, child, sentinel), isConst);
+        ? projectedPointerType(type, 'slice', child, offset, { ...sliceQualifiers, sentinel })
+        : projectedPointerType(type, 'one', arrayOf(resultLength, child, sentinel), offset, sliceQualifiers);
     if (type.size === 'slice') this.checkMemoryHeader(operand, expression);
     if (resultLength !== undefined && (resultLength !== 0n || sentinel !== undefined))
       this.checkMemoryOperand(operand, expression);
     const arrayType =
       type.kind === 'pointer' && type.size === 'one' && type.child.kind === 'array' ? type.child : undefined;
     const zero = !this.requiresComptime(child, expression) && sizeOf(child) === 0;
-    const loaded = this.deferredLoad(base);
+    const loaded = this.deferredLoad(base.place?.snapshot ? { ...base, place: undefined } : base);
     const operands = [
       loaded.operand,
       start,
@@ -1011,6 +1403,14 @@ export abstract class ExpressionCompiler extends SemaBase {
         target = array;
         offset = array.offset;
         length = staticLen as bigint;
+      } else if (many) {
+        if (fromCPointer && value === NULL) nullUnwrapPanic();
+        const pointer = manyPointer(value);
+        target = pointer.target;
+        offset = pointer.index;
+        length = BigInt(target.slots.length) - BigInt(offset);
+        const backingStart = BigInt(offset) + (first as bigint);
+        if (backingStart < 0n || (last as bigint) + extra > length) throw new MemoryFault();
       } else {
         const slice = value as Slice;
         target = slice.target;
@@ -1021,8 +1421,12 @@ export abstract class ExpressionCompiler extends SemaBase {
       const toValue = end ? (last as bigint) : length;
       if (toValue + extra > limitOf(length)) indexOutOfBounds(toValue + extra, limitOf(length));
       if (fromValue > toValue) panic(`start index ${fromValue} is larger than end index ${toValue}`);
-      const from = offset + Number(fromValue),
-        to = offset + Number(toValue);
+      if (value instanceof Slice && !zero && !isUndefinedMemory(value)) {
+        const count = toValue - fromValue + (sentinel === undefined ? 0n : 1n);
+        if (!value.hasBackingRange(Number(fromValue), Number(count))) throw new MemoryFault();
+      }
+      const from = Number(BigInt(offset) + fromValue),
+        to = Number(BigInt(offset) + toValue);
       if (sentinelExpression && sentinel !== undefined) {
         const actual = sizeOf(child) === 0 ? undefinedValue(child) : target.slots[to];
         if (!scalarValuesEqual(actual, sentinel.value))
@@ -1036,15 +1440,25 @@ export abstract class ExpressionCompiler extends SemaBase {
       }
       return new Pointer(view, 0);
     };
+    const variable = this.comptimeReferencedVarOf(base);
+    if (variable && this.context.comptimeDepth === 0) {
+      const fact = this.constantResult(operands, render, expression);
+      if (!fact) return this.error(expression, RUNTIME_COMPTIME_VAR_POSITION);
+      const slice = this.combine(operands, resultType, render, expression, fact);
+      return this.comptimeVarReference(slice, variable);
+    }
     const evaluators = valueEvaluators(operands, false);
-    return {
-      ...runtime(resultType, (frame) => render(evaluateHeld(frame, evaluators)), expression),
-      staticResult:
-        sentinel === undefined || isConstantData(staticResultOf(base)?.value)
-          ? this.constantResult(operands, render, expression)
-          : undefined,
-      knownLength: base.known || base.knownLength !== undefined ? resultLength : undefined,
-    };
+    return this.comptimeVarReference(
+      {
+        ...runtime(resultType, (frame) => render(evaluateHeld(frame, evaluators)), expression),
+        staticResult:
+          sentinel === undefined || isConstantData(staticResultOf(base)?.value)
+            ? this.constantResult(operands, render, expression)
+            : undefined,
+        knownLength: base.known || base.knownLength !== undefined ? resultLength : undefined,
+      },
+      variable
+    );
   }
 
   private deferredLoad(value: TExpr): { operand: TExpr; read: (value: Value) => Value } {
@@ -1091,10 +1505,12 @@ export abstract class ExpressionCompiler extends SemaBase {
   // Operators -------------------------------------------------------------------------------------------------------
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps each numeric unary operation with its type checks and evaluation.
+  // code-gauge-allow functionNcss -- Unary dispatch shares operand analysis and numeric coercion.
   private unary(expression: ExpressionOf<'unary'>, resultType: Type | undefined): TExpr {
     if (expression.operator === '&') return this.addressOperand(expression, resultType);
     const operand = this.compile(expression.operand, expression.operator === '!' ? BOOL : resultType);
     const type = operand.type;
+    if (type.kind === 'noreturn') return operand;
     switch (expression.operator) {
       case '!': {
         const value = this.coerce(operand, BOOL, expression.operand);
@@ -1135,25 +1551,26 @@ export abstract class ExpressionCompiler extends SemaBase {
   private addressOperand(expression: ExpressionOf<'unary'>, resultType: Type | undefined): TExpr {
     const pointerType = resultType && unwrapResult(resultType);
     let operandType = pointerType?.kind === 'pointer' ? pointerType.child : undefined;
-    if (
-      pointerType?.kind === 'pointer' &&
-      pointerType.size === 'slice' &&
-      expression.operand.kind === 'arrayInit' &&
-      !expression.operand.type
-    ) {
-      operandType = arrayOf(expression.operand.elements.length, pointerType.child, pointerType.sentinel);
+    // A slice or many-item pointer points to an array of its elements; a C pointer takes no array literal, as in Zig.
+    const many =
+      pointerType?.kind === 'pointer' && pointerType.size !== 'one' && pointerType.size !== 'c'
+        ? pointerType
+        : undefined;
+    if (many && expression.operand.kind === 'arrayInit' && !expression.operand.type) {
+      operandType = arrayOf(expression.operand.elements.length, many.child, many.sentinel);
     }
     if (
-      pointerType?.kind === 'pointer' &&
-      pointerType.size === 'slice' &&
+      many &&
       expression.operand.kind === 'structInit' &&
       !expression.operand.type &&
       expression.operand.fields.length === 0
     ) {
-      operandType = arrayOf(0, pointerType.child, pointerType.sentinel);
+      operandType = arrayOf(0, many.child, many.sentinel);
     }
     let operand = this.compileLocation(expression.operand, operandType);
-    const valueType = pointerType?.kind === 'pointer' && pointerType.size === 'slice' ? undefined : operandType;
+    if (operand.type.kind === 'noreturn') return operand;
+    // A pointer to many elements takes the operand's own type, which it then coerces from.
+    const valueType = pointerType?.kind === 'pointer' && pointerType.size !== 'one' ? undefined : operandType;
     if (!operand.place && valueType && operand.type !== valueType)
       operand = this.coerce(operand, valueType, expression.operand);
     return this.addressOf(operand);
@@ -1195,7 +1612,7 @@ export abstract class ExpressionCompiler extends SemaBase {
         if (left.kind !== 'error_set' || right.kind !== 'error_set')
           this.error(expression, '|| は、エラー集合の型どうしにだけ使えます。');
         if (left.names === undefined || right.names === undefined) return known(TYPE, ANYERROR, expression);
-        return known(TYPE, errorSetOf([...left.names, ...right.names]), expression);
+        return known(TYPE, this.mergedErrors(left, right, expression), expression);
       }
       case '<<':
       case '>>':
@@ -1208,13 +1625,81 @@ export abstract class ExpressionCompiler extends SemaBase {
     }
   }
 
+  /** `p + n` and `p - n` on a many-item pointer, which moves it by `n` elements. */
+  protected pointerArithmetic(pointer: TExpr, expression: ExpressionOf<'binary'>, offsetOnly = false): TExpr {
+    const { operator } = expression;
+    if (operator !== '+' && operator !== '-')
+      return this.error(expression, `多要素のポインタには、${operator} は使えません（+ と - だけです）。`);
+    const right = this.compile(expression.right, operator === '-' && !offsetOnly ? undefined : USIZE);
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [pointer], right);
+    const leftType = pointer.type as Extract<Type, { kind: 'pointer' }>;
+    if (
+      !offsetOnly &&
+      operator === '-' &&
+      right.type.kind === 'pointer' &&
+      isManyOrC(right.type.size) &&
+      isManyOrC(leftType.size)
+    )
+      return this.pointerDifference(pointer, right, expression);
+    const offset = this.coerce(right, USIZE, expression.right);
+    this.resolveStorage(leftType.child, expression);
+    const sign = operator === '+' ? 1n : -1n;
+    const shifted = this.combine(
+      [pointer, offset],
+      projectedPointerType(leftType, leftType.size, leftType.child, byteOffset(offset, sizeOf(leftType.child))),
+      ([value, count]) => offsetManyPointer(value, sign * (count as bigint), leftType.size === 'c'),
+      expression
+    );
+    return this.comptimeVarReference(shifted, this.comptimeReferencedVarOf(pointer));
+  }
+
+  /** `q - p` on many-item pointers into the same memory: how many elements `p` lies before `q`. */
+  private pointerDifference(left: TExpr, right: TExpr, expression: ExpressionOf<'binary'>): TExpr {
+    const child = (left.type as Extract<Type, { kind: 'pointer' }>).child;
+    if (!inMemoryCoercible(child, (right.type as Extract<Type, { kind: 'pointer' }>).child))
+      this.error(expression, mismatch(left.type, right.type));
+    this.resolveStorage(child, expression);
+    const size = BigInt(sizeOf(child));
+    const knownDistance = staticResultOf(left) !== undefined && staticResultOf(right) !== undefined;
+    if (size === 0n)
+      this.error(
+        expression,
+        `ポインタどうしの引き算には、大きさのある要素の型が必要です（${typeName(child)} 型は大きさが 0 です）。`
+      );
+    return this.combine(
+      [left, right],
+      USIZE,
+      ([a, b]) => {
+        const first = manyPointer(a);
+        const second = manyPointer(b);
+        const later = storageByteLocation(first.target, first.index, Number(size));
+        const earlier = storageByteLocation(second.target, second.index, Number(size));
+        // Pointers into different memory differ by their addresses, which the grader does not model.
+        if (later.storage !== earlier.storage) throw new UnavailableOperation('pointer:differentMemory');
+        // Zig subtracts the addresses with wrapping, then divides by the element's size.
+        const bytes = BigInt(later.index - earlier.index);
+        if (knownDistance && bytes < 0n) this.error(expression, `${typeName(USIZE)} 型の範囲を超えました。`);
+        return BigInt.asUintN(64, bytes) / size;
+      },
+      expression
+    );
+  }
+
   private logical(expression: ExpressionOf<'binary'>): TExpr {
-    const left = this.coerce(this.compile(expression.left, BOOL), BOOL, expression.left);
+    const leftOperand = this.compile(expression.left, BOOL);
+    if (leftOperand.type.kind === 'noreturn') return leftOperand;
+    const left = this.stageControlOperand(this.coerce(leftOperand, BOOL, expression.left));
     const isAnd = expression.operator === 'and';
     const leftResult = staticResultOf(left);
     if (leftResult && leftResult.value !== isAnd) return this.fixedResult(left, BOOL, !isAnd, expression);
-    const right = this.coerce(this.compile(expression.right, BOOL), BOOL, expression.right);
+    const compileRight = (): TExpr => {
+      const operand = this.compile(expression.right, BOOL);
+      return operand.type.kind === 'noreturn' ? operand : this.coerce(operand, BOOL, expression.right);
+    };
+    const right = leftResult ? compileRight() : this.underRuntimeCondition(compileRight);
     if (left.known) return right;
+    if (leftResult && right.type.kind === 'noreturn')
+      return this.completeWithTerminalOperand(expression, [left], right);
     const evaluateLeft = left.eval;
     const evaluateRight = right.eval;
     return {
@@ -1229,23 +1714,32 @@ export abstract class ExpressionCompiler extends SemaBase {
     };
   }
 
+  // code-gauge-allow functionNcss -- Keeps the known, constant, and runtime forms of one `orelse` together.
   private orelse(expression: ExpressionOf<'binary'>, resultType: Type | undefined): TExpr {
-    const left = this.compile(expression.left, resultType ? optionalOf(resultType) : undefined);
-    if (left.type.kind !== 'optional') {
+    const left = this.stageControlOperand(
+      this.compile(expression.left, resultType ? optionalOf(resultType) : undefined)
+    );
+    if (left.type.kind === 'noreturn') return left;
+    const child = nullablePayloadType(left.type);
+    if (!child) {
       return this.error(expression, `orelse の左は optional にしてください（${typeName(left.type)} 型です）。`);
     }
     this.checkMemoryHeader(left, expression);
-    const child = left.type.child;
-    const right = this.compile(expression.right, child);
+    const fact = staticResultOf(left);
+    if (fact?.value === NULL) {
+      const fallback = this.compile(expression.right, resultType);
+      return left.known ? fallback : this.evaluateAfterOperands(expression, [left], fallback);
+    }
+    const forward = this.destructuringPayload(expression);
+    if (fact) {
+      const payload = this.derived(left, child, optionalPayload);
+      return forward ? forward(payload) : payload;
+    }
+    if (forward) return this.forwardedOrelse(expression, left, child, forward);
+    const right = this.underRuntimeCondition(() => this.compile(expression.right, child));
     const type =
       right.type.kind === 'noreturn' ? child : this.peerType([known(child, undefined, expression), right], expression);
     const otherwise = this.coerce(right, type, expression.right);
-    if (left.known && left.value !== NULL)
-      return this.coerce(known(child, optionalPayload(left.value), expression), type, expression);
-    if (left.known) return otherwise;
-    const leftResult = staticResultOf(left);
-    if (leftResult && leftResult.value !== NULL)
-      return this.coerce(this.derived(left, child, optionalPayload), type, expression);
     if (left.valueFacts?.payload) {
       const payload = {
         ...this.derived(left, child, optionalPayload),
@@ -1254,6 +1748,7 @@ export abstract class ExpressionCompiler extends SemaBase {
       };
       return this.coerce(payload, type, expression);
     }
+    this.refuseComptimeVarReference(otherwise, expression.right);
     const evaluateLeft = left.eval;
     const evaluateRight = otherwise.eval;
     // The payload converts to the result type as a value of the child type would.
@@ -1263,45 +1758,60 @@ export abstract class ExpressionCompiler extends SemaBase {
       type,
       expression
     ).eval;
-    return {
-      ...runtime(
-        type,
-        (frame) => {
-          const value = evaluateLeft(frame);
-          if (value === NULL) return evaluateRight(frame);
-          current = optionalPayload(value);
-          return convert(frame);
-        },
-        expression
-      ),
-      staticResult: leftResult ? staticResultOf(otherwise) : undefined,
-    };
+    return runtime(
+      type,
+      (frame) => {
+        const value = evaluateLeft(frame);
+        if (value === NULL) return evaluateRight(frame);
+        current = optionalPayload(value);
+        return convert(frame);
+      },
+      expression
+    );
+  }
+
+  private forwardedOrelse(
+    expression: ExpressionOf<'binary'>,
+    left: TExpr,
+    child: Type,
+    forward: (value: TExpr) => TExpr
+  ): TExpr {
+    const right = this.underRuntimeCondition(() => this.compile(expression.right, child));
+    const slot = this.localSlot();
+    const ready = forward(runtime(child, (frame) => frame.slots[slot], expression.left));
+    return runtime(
+      VOID,
+      (frame) => {
+        const value = left.eval(frame);
+        if (value === NULL) return right.eval(frame);
+        frame.slots[slot] = optionalPayload(value);
+        try {
+          return ready.eval(frame);
+        } finally {
+          frame.slots[slot] = UNASSIGNED;
+        }
+      },
+      expression
+    );
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps one operation of the interpreter in one place.
-  // code-gauge-allow functionNcss -- Keeps operand coercion and comparison validation together.
+  // code-gauge-allow functionNcss -- Comparisons share operand ordering and deferred loads.
   private comparison(expression: ExpressionOf<'binary'>): TExpr {
     const { operator } = expression;
     let left = this.compile(expression.left);
+    if (left.type.kind === 'noreturn') return left;
     let right = this.compile(expression.right, left.type.kind === 'null' ? undefined : unionTag(left.type));
-    if (left.type.kind === 'enum_literal' && right.type.kind !== 'enum_literal')
-      left = this.compile(expression.left, unionTag(right.type));
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
+    const enumType = unionTag(right.type);
+    if (left.type.kind === 'enum_literal' && enumType.kind === 'enum')
+      left = this.coerce(left, enumType, expression.left);
     // A tagged union compares with an enum value by its active tag.
     const leftTag = left.type.kind === 'union' ? left.type.tagType : undefined;
     const rightTag = right.type.kind === 'union' ? right.type.tagType : undefined;
     if (leftTag && right.type === leftTag) left = this.coerce(left, leftTag, expression.left);
     if (rightTag && left.type === rightTag) right = this.coerce(right, rightTag, expression.right);
-    // `x == null` compares an optional with null.
-    if (right.type.kind === 'null' || left.type.kind === 'null') {
-      if (operator !== '==' && operator !== '!=') this.error(expression, 'null とは == と != でだけ比べられます。');
-      const optional = right.type.kind === 'null' ? left : right;
-      if (optional.type.kind !== 'optional' && optional.type.kind !== 'null') {
-        this.error(expression, `${typeName(optional.type)} 型は optional ではないので、null と比べられません。`);
-      }
-      const isEqual = operator === '==';
-      const index = right.type.kind === 'null' ? 0 : 1;
-      return this.combine([left, right], BOOL, (values) => (values[index] === NULL) === isEqual, expression);
-    }
+    if (right.type.kind === 'null' || left.type.kind === 'null') return this.nullComparison(expression, left, right);
     const ordered = operator !== '==' && operator !== '!=';
     const errorUnion = [left, right].find((operand) => operand.type.kind === 'error_union');
     const error = [left, right].find((operand) => operand.type.kind === 'error_set');
@@ -1313,6 +1823,8 @@ export abstract class ExpressionCompiler extends SemaBase {
     // Integers of any types compare by their values, without a common type.
     const type =
       isIntegerType(left.type) && isIntegerType(right.type) ? COMPTIME_INT : this.peerType([left, right], expression);
+    if (ordered && type.kind === 'pointer')
+      return this.error(expression, `${typeName(type)} 型の値には、演算子 ${operator} は使えません。`);
     if (type !== COMPTIME_INT) {
       left = this.coerce(left, type, expression.left);
       right = this.coerce(right, type, expression.right);
@@ -1320,6 +1832,20 @@ export abstract class ExpressionCompiler extends SemaBase {
     const compare = this.valueComparator(type, ordered, expression);
     const test = comparisonTest(operator);
     return this.combine([this.comparisonSnapshot(left), right], BOOL, ([a, b]) => test(compare(a, b)), expression);
+  }
+
+  /** `x == null`, which compares an optional or a C pointer with null. */
+  private nullComparison(expression: ExpressionOf<'binary'>, left: TExpr, right: TExpr): TExpr {
+    const { operator } = expression;
+    if (operator !== '==' && operator !== '!=') this.error(expression, 'null とは == と != でだけ比べられます。');
+    const isEqual = operator === '==';
+    const optional = right.type.kind === 'null' ? left : right;
+    const isCPointer = optional.type.kind === 'pointer' && optional.type.size === 'c';
+    if (!isCPointer && optional.type.kind !== 'optional' && optional.type.kind !== 'null') {
+      this.error(expression, `${typeName(optional.type)} 型は optional ではないので、null と比べられません。`);
+    }
+    const index = right.type.kind === 'null' ? 0 : 1;
+    return this.combine([left, right], BOOL, (values) => (values[index] === NULL) === isEqual, expression);
   }
 
   private comparisonSnapshot(operand: TExpr): TExpr {
@@ -1367,10 +1893,9 @@ export abstract class ExpressionCompiler extends SemaBase {
         return (a, b) => (a === b ? 0 : 1);
       }
       case 'pointer': {
-        if (ordered || type.size === 'slice') this.error(span, `${typeName(type)} 型の値は、== で比べられません。`);
-        return type.child.kind === 'fn'
-          ? (a, b) => ((a as FnValue).fn === (b as FnValue).fn ? 0 : 1)
-          : (a, b) => ((a as Pointer).equals(b as Pointer) ? 0 : 1);
+        if (ordered || type.size === 'slice')
+          this.error(span, `${typeName(type)} 型の値は、${ordered ? '大小を' : '== で'}比べられません。`);
+        return (a, b) => (scalarValuesEqual(a, b) ? 0 : 1);
       }
       case 'struct':
       case 'union': {
@@ -1398,7 +1923,11 @@ export abstract class ExpressionCompiler extends SemaBase {
     // Zig gives the operands of arithmetic no result type, so `@floatFromInt(x) / 2` is an error.
     void resultType;
     let left = this.compile(expression.left);
+    if (left.type.kind === 'noreturn') return left;
+    if (left.type.kind === 'pointer' && POINTER_OPERATIONS[pointerShapeOf(left.type)].unbounded)
+      return this.pointerArithmetic(left, expression);
     let right = this.compile(expression.right);
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
     const bitwise = operator === '&' || operator === '|' || operator === '^';
     if (bitwise && (left.type.kind === 'bool' || right.type.kind === 'bool')) {
       this.error(expression, `bool の値には ${operator} ではなく and・or を使います。`);
@@ -1576,14 +2105,21 @@ export abstract class ExpressionCompiler extends SemaBase {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps unbounded and fixed-width shift contracts together.
+  // code-gauge-allow functionNcss -- Fixed-width and unbounded shifts share the ordered operands and count checks.
   private shift(expression: ExpressionOf<'binary'>, resultType: Type | undefined): TExpr {
     const left = this.compile(expression.left, resultType);
     const type = left.type;
+    if (type.kind === 'noreturn') return left;
+    const saturatingCount = expression.operator === '<<|' ? this.compile(expression.right) : undefined;
+    if (saturatingCount?.type.kind === 'noreturn')
+      return this.completeWithTerminalOperand(expression, [left], saturatingCount);
     if (type.kind !== 'int' && type.kind !== 'comptime_int') {
       return this.error(expression, `シフトは整数の型にだけ使えます（${typeName(type)} 型です）。`);
     }
     if (type.kind !== 'int') {
-      const right = this.comptimeOperand(this.coerce(this.compile(expression.right), COMPTIME_INT, expression.right));
+      const operand = saturatingCount ?? this.compile(expression.right);
+      if (operand.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], operand);
+      const right = this.comptimeOperand(this.coerce(operand, COMPTIME_INT, expression.right));
       const source = this.comptimeOperand(left);
       return this.combine(
         [source, right],
@@ -1601,11 +2137,13 @@ export abstract class ExpressionCompiler extends SemaBase {
 
     const int = type;
     const amountType = log2IntType(int);
-    const right =
-      expression.operator === '<<|'
-        ? this.unsignedShiftCount(expression.right)
-        : this.coerce(this.compile(expression.right, amountType), amountType, expression.right);
-    if (expression.operator !== '<<|') this.checkKnownShift(right, int, expression.right);
+    const rightOperand = saturatingCount ?? this.compile(expression.right, amountType);
+    if (rightOperand.type.kind === 'noreturn')
+      return this.completeWithTerminalOperand(expression, [left], rightOperand);
+    const right = saturatingCount
+      ? this.unsignedShiftCount(rightOperand)
+      : this.coerce(rightOperand, amountType, expression.right);
+    if (!saturatingCount) this.checkKnownShift(right, int, expression.right);
     const operation =
       expression.operator === '<<'
         ? (a: Value, b: Value): Value => shiftLeft(a as bigint, b as bigint, int)
@@ -1632,14 +2170,13 @@ export abstract class ExpressionCompiler extends SemaBase {
     );
   }
 
-  private unsignedShiftCount(expression: Expression): TExpr {
-    const amount = this.compile(expression);
+  private unsignedShiftCount(amount: TExpr): TExpr {
     const fact = staticResultOf(amount);
     if (amount.type.kind === 'comptime_int' || (amount.type.kind === 'int' && fact)) {
       if (((fact?.value ?? this.knownValue(amount, 'シフト量')) as bigint) < 0n)
-        this.error(expression, 'シフトの量が負の数です。');
+        this.error(amount.span, 'シフトの量が負の数です。');
     } else if (amount.type.kind !== 'int' || amount.type.signed) {
-      this.error(expression, '飽和シフトの量は符号なし整数にしてください。');
+      this.error(amount.span, '飽和シフトの量は符号なし整数にしてください。');
     }
     return amount;
   }
@@ -1656,8 +2193,10 @@ export abstract class ExpressionCompiler extends SemaBase {
   // code-gauge-allow functionNcss -- Keeps tuple/array coercion with the corresponding concatenation representation.
   // code-gauge-allow functionCognitiveComplexity -- Keeps tuple/array coercion with the corresponding concatenation representation.
   private concatenate(expression: ExpressionOf<'binary'>): TExpr {
-    let left = this.compile(expression.left);
-    let right = this.compile(expression.right);
+    let left = this.compileArrayOperand(expression.left);
+    if (left.type.kind === 'noreturn') return left;
+    let right = this.compileArrayOperand(expression.right);
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
     const leftTuple = left.type.kind === 'struct' && left.type.isTuple ? left.type : undefined;
     const rightTuple = right.type.kind === 'struct' && right.type.isTuple ? right.type : undefined;
     if (leftTuple && rightTuple) {
@@ -1705,18 +2244,22 @@ export abstract class ExpressionCompiler extends SemaBase {
       });
     }
     const resultType = viaPointer ? pointerTo(arrayType, true) : arrayType;
-    const build = (x: Value[], y: Value[]): Value => {
+    const build = (x: Value[], y: Value[], compileTime = false): Value => {
       const array = newArray(
         [...x, ...y].map((value) => copyForStorage(value)),
         sentinel
       );
-      return viaPointer ? new Pointer(new Constant(array), 0) : array;
+      if (!viaPointer) return array;
+      if (compileTime && child === U8 && sentinel?.value === 0n) return this.constantPointer(arrayType, array);
+      const storage = new Constant(array);
+      markConstantStorage(storage, arrayType);
+      return new Pointer(storage, 0);
     };
     const readable =
       (!a.viaPointer || isConstantData(staticResultOf(left)?.value)) &&
       (!b.viaPointer || isConstantData(staticResultOf(right)?.value));
     if (left.known && right.known && readable)
-      return known(resultType, build(a.read(left.value), b.read(right.value)), expression);
+      return known(resultType, build(a.read(left.value), b.read(right.value), true), expression);
     const evaluators = valueEvaluators([left, right]);
     return {
       ...runtime(
@@ -1729,20 +2272,18 @@ export abstract class ExpressionCompiler extends SemaBase {
         expression
       ),
       staticResult: readable
-        ? this.constantResult([left, right], ([x, y]) => build(a.read(x), b.read(y)), expression)
+        ? this.constantResult([left, right], ([x, y]) => build(a.read(x), b.read(y), true), expression)
         : undefined,
     };
   }
 
   /** `a ** n`: repeats an array a number of times known at compile time. */
   private repeat(expression: ExpressionOf<'binary'>): TExpr {
-    const left = this.compile(expression.left);
-    const count = Number(
-      this.knownValue(
-        this.coerce(this.compile(expression.right, USIZE), USIZE, expression.right),
-        '** の回数'
-      ) as bigint
-    );
+    const left = this.compileArrayOperand(expression.left);
+    if (left.type.kind === 'noreturn') return left;
+    const right = this.compile(expression.right, USIZE);
+    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
+    const count = Number(this.knownValue(this.coerce(right, USIZE, expression.right), '** の回数') as bigint);
     const a = this.arrayOperand(left, expression.left);
     const arrayType = arrayOf(a.length * BigInt(count), a.child, a.sentinel);
     const resultType = a.viaPointer ? pointerTo(arrayType, true) : arrayType;
@@ -1757,6 +2298,14 @@ export abstract class ExpressionCompiler extends SemaBase {
     return runtime(resultType, (frame) => build(a.read(evaluate(frame))), expression);
   }
 
+  private compileArrayOperand(expression: Expression): TExpr {
+    const operand = this.compile(expression);
+    return operand.type.kind === 'pointer' && operand.type.size === 'slice'
+      ? this.stageControlOperand(operand)
+      : operand;
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- Each accepted operand provides its element type, static length, and corresponding reader.
   private arrayOperand(
     operand: TExpr,
     span: Span
@@ -1787,6 +2336,29 @@ export abstract class ExpressionCompiler extends SemaBase {
         read: (value) => ((value as Pointer).load() as ZArray).values(),
       };
     }
+    // A slice known at compile time has a known length, as Zig reads it for `++`; so does a comptime var's slice,
+    // whose value the compiler holds as it analyzes the code.
+    const variablePlace = operand.place?.comptimeVar ? operand.place.compileTimePointer : undefined;
+    const known =
+      type.kind === 'pointer' && type.size === 'slice'
+        ? (staticResultOf(operand) ?? (variablePlace && { value: variablePlace.load() }))
+        : undefined;
+    if (type.kind === 'pointer' && known) {
+      if (hasUndefinedHeader(known.value)) return this.error(span, 'undefined のヘッダーは参照できません。');
+      const length = (known.value as Slice).lengthValue;
+      return {
+        child: type.child,
+        length,
+        sentinel: type.sentinel,
+        viaPointer: true,
+        read: (value) => {
+          const slice = value as Slice;
+          // Code that a `comptime` block runs after it changes the variable sees another length than its analysis.
+          if (slice.lengthValue !== length) panic('unable to resolve comptime value');
+          return Array.from({ length: slice.length }, (_, index) => slice.get(index));
+        },
+      };
+    }
     if (type.kind === 'struct' && type.isTuple) {
       const fields = type.fields ?? [];
       return {
@@ -1805,6 +2377,7 @@ export abstract class ExpressionCompiler extends SemaBase {
   // Initializers ----------------------------------------------------------------------------------------------------
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
+  // code-gauge-allow functionNcss -- The field plan and the creation of initialized storage share one evaluation order.
   protected structInit(expression: ExpressionOf<'structInit'>, resultType: Type | undefined): TExpr {
     const type = expression.type ? this.compileType(expression.type) : resultType && unwrapResult(resultType);
     if (!type) return this.anonymousStruct(expression);
@@ -1823,16 +2396,28 @@ export abstract class ExpressionCompiler extends SemaBase {
     if (expression.fields.length === 0 && type.native && this.structFields(type, expression).length === 0)
       return this.nativeDefault(type, expression);
     const plan = this.structInitializerPlan(expression, type);
-    const elements = plan.map(({ field, value }) =>
-      value
-        ? this.coerce(this.compile(value, field.type), field.type, value)
-        : known(field.type, field.defaultValue, expression)
-    );
-    return this.aggregate(type, elements, expression, (values) => {
-      const slots: Value[] = [];
-      for (const [index, { position }] of plan.entries()) slots[position] = values[index];
-      return new ZStruct(slots);
+    const operands = this.compileOperands(plan, expression, ({ field, value }) => {
+      if (!value) return known(field.type, field.defaultValue, expression);
+      return this.compile(value, field.type);
     });
+    if (!Array.isArray(operands)) return operands;
+    const elements = plan.map(({ field, value }, index) => {
+      if (!value) return operands[index];
+      const compiled = this.coerce(operands[index], field.type, value);
+      if (field.comptimeValue) this.checkComptimeField(compiled, field, value);
+      return compiled;
+    });
+    return this.aggregate(
+      type,
+      elements,
+      expression,
+      (values) => {
+        const slots: Value[] = [];
+        for (const [index, { position }] of plan.entries()) slots[position] = values[index];
+        return new ZStruct(slots);
+      },
+      plan.map(({ position }) => position)
+    );
   }
 
   private unionInit(expression: ExpressionOf<'structInit'>, type: Extract<Type, { kind: 'union' }>): TExpr {
@@ -1842,13 +2427,16 @@ export abstract class ExpressionCompiler extends SemaBase {
     const index = this.fieldIndexes(fields).get(init.name);
     if (index === undefined)
       return this.error(init, `${typeName(type)} 型には、フィールド「${init.name}」がありません。`);
-    const value = this.coerce(this.compile(init.value, fields[index].type), fields[index].type, init.value);
+    const operand = this.compile(init.value, fields[index].type);
+    if (operand.type.kind === 'noreturn') return operand;
+    const value = this.coerce(operand, fields[index].type, init.value);
     return this.materializeUnion(type, index, value, expression);
   }
 
   /** `.{ .x = 1 }` without a result type, whose type is an anonymous struct of the fields' types. */
   private anonymousStruct(expression: ExpressionOf<'structInit'>): TExpr {
-    const values = expression.fields.map((init) => this.compile(init.value));
+    const values = this.compileOperands(expression.fields, expression, (init) => this.compile(init.value));
+    if (!Array.isArray(values)) return values;
     const fields: StructField[] = expression.fields.map((init, index) => ({
       name: init.name,
       type: values[index].type,
@@ -1904,18 +2492,8 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
   protected arrayInit(expression: ExpressionOf<'arrayInit'>, resultType: Type | undefined): TExpr {
-    let type: Type | undefined;
-    if (expression.type) {
-      if (expression.type.kind === 'arrayType' && expression.type.count === undefined) {
-        const child = this.compileType(expression.type.child);
-        const sentinel = expression.type.sentinel ? this.sentinelValue(expression.type.sentinel, child) : undefined;
-        type = arrayOf(expression.elements.length, child, sentinel);
-      } else {
-        type = this.compileType(expression.type);
-      }
-    } else if (resultType) {
-      type = unwrapResult(resultType);
-    }
+    const type = this.positionalInitializerType(expression, resultType);
+    const deferCoercion = !this.orderedInitializers?.has(expression);
     if (type?.kind === 'array') {
       const array = type;
       if (array.length !== BigInt(expression.elements.length)) {
@@ -1924,24 +2502,65 @@ export abstract class ExpressionCompiler extends SemaBase {
           `配列の長さが合いません（${array.length} 個が必要ですが、${expression.elements.length} 個です）。`
         );
       }
-      const elements = expression.elements.map((element) =>
-        this.coerce(this.compile(element, array.child), array.child, element)
+      if (deferCoercion)
+        return this.coerce(
+          this.positionalTuple(expression, () => array.child),
+          array,
+          expression
+        );
+      const elements = this.compileOperands(expression.elements, expression, (element) =>
+        this.compileValueOperand(element, array.child)
       );
-      return this.aggregate(array, elements, expression, (values) => newArray(values, array.sentinel));
+      if (!Array.isArray(elements)) return elements;
+      return this.aggregate(array, elements, expression, (values) => newArray(values, array.sentinel), 'comptime');
     }
     if (type?.kind === 'struct' && type.isTuple) {
       const fields = this.structFields(type, expression);
+      if (deferCoercion)
+        return this.coerce(
+          this.positionalTuple(expression, (index) => fields[index]?.type),
+          type,
+          expression
+        );
       if (fields.length !== expression.elements.length) this.error(expression, 'タプルの要素の数が合いません。');
-      const elements = expression.elements.map((element, index) =>
-        this.coerce(this.compile(element, fields[index].type), fields[index].type, element)
+      const elements = this.compileOperands(expression.elements, expression, (element, index) =>
+        this.compileValueOperand(element, fields[index].type)
       );
+      if (!Array.isArray(elements)) return elements;
+      for (const [index, compiled] of elements.entries()) {
+        const field = fields[index];
+        if (field.comptimeValue) this.checkComptimeField(compiled, field, expression.elements[index]);
+      }
       return this.aggregate(type, elements, expression, (values) => new ZStruct(values));
     }
     if (type && type.kind !== 'struct') {
       return this.error(expression, `${typeName(type)} 型は、{ 1, 2 } の形では初期化できません。`);
     }
-    // A tuple, whose fields are the elements' types.
-    const values = expression.elements.map((element) => this.compile(element));
+    return this.positionalTuple(expression);
+  }
+
+  private positionalInitializerType(
+    expression: ExpressionOf<'arrayInit'>,
+    resultType: Type | undefined
+  ): Type | undefined {
+    const syntax = expression.type;
+    if (!syntax) return resultType && unwrapResult(resultType);
+    if (syntax.kind !== 'arrayType' || syntax.count !== undefined) return this.compileType(syntax);
+    const child = this.compileType(syntax.child);
+    const sentinel = syntax.sentinel ? this.sentinelValue(syntax.sentinel, child) : undefined;
+    return arrayOf(expression.elements.length, child, sentinel);
+  }
+
+  protected positionalTuple(
+    expression: ExpressionOf<'arrayInit'>,
+    typeAt?: (index: number) => Type | undefined,
+    coerceElements = false
+  ): TExpr {
+    const values = this.compileOperands(expression.elements, expression, (element, index) => {
+      const type = typeAt?.(index);
+      return coerceElements && type ? this.compileValueOperand(element, type) : this.compile(element, type);
+    });
+    if (!Array.isArray(values)) return values;
     const fields: StructField[] = values.map((value, index) => ({
       name: String(index),
       type: value.type,
@@ -2025,10 +2644,16 @@ function valueKey(value: Value): string {
   return `object ${objectId(value)}`;
 }
 
-function knownAt(type: Type, pointer: Pointer, span: Span): TExpr {
+function knownAt(pointer: Pointer, pointerType: PointerType, comptimeVar: LocalBinding | undefined, span: Span): TExpr {
   return {
-    ...known(type, pointer.load(), span),
-    place: { isConst: true, locate: () => pointer, compileTimePointer: pointer },
+    ...known(pointerType.child, pointer.load(), span),
+    place: {
+      isConst: pointerType.isConst,
+      pointerType,
+      comptimeVar,
+      locate: () => pointer,
+      compileTimePointer: pointer,
+    },
   };
 }
 
@@ -2083,6 +2708,30 @@ function hasSentinel(type: Type): boolean {
       ? type.child.sentinel !== undefined
       : type.sentinel !== undefined;
   return false;
+}
+
+function isManyOrC(size: string): boolean {
+  return size === 'many' || size === 'c';
+}
+
+function byteOffset(index: TExpr, stride: number): bigint | { stride: number } {
+  const value = staticResultOf(index)?.value;
+  return typeof value === 'bigint' ? value * BigInt(stride) : { stride };
+}
+
+/** A many-item or C pointer's value, which must not be null. */
+function manyPointer(value: Value): Pointer {
+  if (!(value instanceof Pointer)) throw new MemoryFault();
+  return value;
+}
+
+function offsetManyPointer(value: Value, offset: bigint, fromCPointer: boolean): Value {
+  if (fromCPointer && value === NULL) {
+    if (offset === 0n) return NULL;
+    throw new UnavailableOperation('pointer:nullOffset');
+  }
+  const { target, index } = manyPointer(value);
+  return new Pointer(target, index + Number(offset));
 }
 
 function isConstIndexable(type: Type, place: Place | undefined): boolean {
