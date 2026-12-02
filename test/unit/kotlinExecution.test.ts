@@ -8329,6 +8329,44 @@ test('checks natural Kotlin sorted sets when elements are inserted and renders s
   });
 });
 
+test('checks runtime Comparable argument types in natural Kotlin sorted collections', () => {
+  const source = `class Rank(val n: Int) : Comparable<Rank> {
+    override fun compareTo(other: Rank): Int = n.compareTo(other.n)
+}
+fun main() {
+    println(sortedSetOf<Any>(Rank(2), Rank(1)).map { (it as Rank).n })
+    for (mixed in listOf(arrayOf<Any>("a", 1), arrayOf<Any>(1, "a"), arrayOf<Any>(true, "a"), arrayOf<Any>(1, 2L), arrayOf<Any>(Rank(1), "a"))) {
+        try { println(sortedSetOf<Any>(*mixed)) }
+        catch (error: ClassCastException) { println("incompatible") }
+    }
+    try { println(sortedSetOf<Any?>(null)) }
+    catch (error: NullPointerException) { println("null") }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, 2]\nincompatible\nincompatible\nincompatible\nincompatible\nincompatible\nnull\n',
+  });
+});
+
+test('preserves the identity and self references of Kotlin sorted map views', () => {
+  const source = `fun main() {
+    val map = sortedMapOf<String, Any>()
+    val values = map.values
+    map["self"] = values
+    println(listOf(values === map.values, map.entries === map.entries))
+    println(map.values)
+    println(map)
+    val other = sortedMapOf<Any, Int>(compareBy { 0 })
+    val keys = other.keys
+    other[keys] = 1
+    println(listOf(keys === other.keys, other.keys.toString()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[true, true]\n[(this Collection)]\n{self=[(this Collection)]}\n[true, [(this Collection)]]\n',
+  });
+});
+
 test('uses the cached availability of Kotlin sorted iterators before checking for modification', () => {
   const source = `fun main() {
     val map = sortedMapOf(1 to "a")

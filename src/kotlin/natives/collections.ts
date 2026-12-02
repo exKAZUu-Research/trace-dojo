@@ -3,6 +3,9 @@ import { runtimeClassOf } from '../dispatch';
 import { hashOf, identityHash, stringOf, valueEquals } from '../format';
 import { toInt32 } from '../operators';
 import type { Frame } from '../runtime';
+import type { TypeParameterSymbol } from '../symbols';
+import { asSuper } from '../typeRelations';
+import { isNullable, type KType } from '../types';
 import {
   Boxed,
   type HashEntry,
@@ -451,6 +454,30 @@ function replaceListItems(
 }
 
 // Sorted collections account for comparisons in Kotlin; their indexed moves run as bounded native copies.
+defineNative('java.util.checkNaturalComparison(Any?, Any?)', (frame, _receiver, [left, right]) => {
+  if (left === undefined) throwError(frame, 'java.lang.NullPointerException');
+  const comparable = asSuper(runtimeClassOf(left).selfType, libraryClass('kotlin.Comparable'));
+  const argument = comparable?.args[0];
+  if (!argument || argument.variance === 'star') return UNIT;
+  const erasedType = comparisonArgumentErasure(argument.type);
+  if (right === undefined) {
+    if (!isNullable(erasedType)) throwError(frame, 'java.lang.NullPointerException');
+  } else if (erasedType.kind === 'class' && !runtimeClassOf(right).isSubclassOf(erasedType.cls)) {
+    throwError(frame, 'java.lang.ClassCastException');
+  }
+  return UNIT;
+});
+
+function comparisonArgumentErasure(type: KType): KType {
+  const seen = new Set<TypeParameterSymbol>();
+  let bound = type;
+  while (bound.kind === 'param' && !seen.has(bound.param) && bound.param.bounds.length > 0) {
+    seen.add(bound.param);
+    bound = bound.param.bounds[0];
+  }
+  return bound;
+}
+
 defineNative('java.util.ArrayList<T>.insertOrdered(Int, T)', (frame, receiver, [index, value]) => {
   const list = receiver as KObject;
   replaceListItems(frame, list, insertionIndex(frame, list, index as number), 0, [value], true);

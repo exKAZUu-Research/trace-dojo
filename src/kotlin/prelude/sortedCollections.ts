@@ -33,9 +33,13 @@ internal interface NavigableSet<E> : SortedSet<E> {
 }
 
 @Suppress("UNCHECKED_CAST")
-internal fun <T> compareInOrder(comparator: Comparator<in T>?, a: T, b: T): Int =
-    if (comparator != null) comparator.compare(a, b) else (a as Comparable<Any?>).compareTo(b)
+internal fun <T> compareInOrder(comparator: Comparator<in T>?, a: T, b: T): Int {
+    if (comparator != null) return comparator.compare(a, b)
+    checkNaturalComparison(a, b)
+    return (a as Comparable<Any?>).compareTo(b)
+}
 
+internal external fun checkNaturalComparison(a: Any?, b: Any?)
 internal external fun <T> ArrayList<T>.insertOrdered(index: Int, value: T)
 internal external fun <T> ArrayList<T>.removeOrdered(index: Int): T
 
@@ -46,6 +50,9 @@ internal class TreeMap<K, V>(private val order: Comparator<in K>?) : AbstractMap
     }
 
     private val nodes = ArrayList<TreeMapEntry<K, V>>()
+    private var keyView: MutableSet<K>? = null
+    private var valueView: MutableCollection<V>? = null
+    private var entryView: MutableSet<MutableMap.MutableEntry<K, V>>? = null
     internal var modCount = 0
         private set
 
@@ -97,9 +104,10 @@ internal class TreeMap<K, V>(private val order: Comparator<in K>?) : AbstractMap
         modCount++
     }
 
-    override val keys: MutableSet<K> get() = TreeMapKeys(this)
-    override val values: MutableCollection<V> get() = TreeMapValues(this)
-    override val entries: MutableSet<MutableMap.MutableEntry<K, V>> get() = TreeMapEntries(this)
+    override val keys: MutableSet<K> get() = keyView ?: TreeMapKeys(this).also { keyView = it }
+    override val values: MutableCollection<V> get() = valueView ?: TreeMapValues(this).also { valueView = it }
+    override val entries: MutableSet<MutableMap.MutableEntry<K, V>>
+        get() = entryView ?: TreeMapEntries(this).also { entryView = it }
 
     override fun firstKey(): K = if (nodes.isEmpty()) throw NoSuchElementException() else nodes[0].key
     override fun lastKey(): K = if (nodes.isEmpty()) throw NoSuchElementException() else nodes[nodes.size - 1].key
