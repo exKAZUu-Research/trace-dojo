@@ -661,10 +661,10 @@ export abstract class LocalCompiler extends AnnotationCompiler {
     symbol.isSuspend = decl.modifiers.keywords.has('suspend');
     symbol.row = decl.row;
     symbol.isLibrary = context.info.isLibrary;
-    symbol.isInline = false;
     symbol.isInfix = decl.modifiers.keywords.has('infix');
     symbol.isOperator = decl.modifiers.keywords.has('operator');
     symbol.isTailrec = decl.modifiers.keywords.has('tailrec');
+    if (!symbol.isLibrary) this.checkFunctionModifiers(decl, symbol, undefined);
     const functionContext = new FunctionContext(context, false, decl.name, context.info.isLibrary, undefined);
     Object.defineProperty(functionContext, 'returnTarget', { value: functionContext });
     functionContext.label = decl.name;
