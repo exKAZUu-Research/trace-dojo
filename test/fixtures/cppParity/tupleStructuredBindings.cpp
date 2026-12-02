@@ -23,6 +23,10 @@ struct Pixel { int r = 1; int g = 2; };
 template <std::size_t I> int get(const Pixel& p) { return I == 0 ? p.r : p.g * 10; }
 template <> struct std::tuple_size<Pixel> : std::integral_constant<std::size_t, 2> {};
 template <std::size_t I> struct std::tuple_element<I, Pixel> { using type = int; };
+struct Moved { int a = 3; int b = 4; };
+template <std::size_t I> int get(Moved&& m) { return I == 0 ? m.a : m.b; }
+template <> struct std::tuple_size<Moved> : std::integral_constant<std::size_t, 2> {};
+template <std::size_t I> struct std::tuple_element<I, Moved> { using type = int; };
 int main() {
   auto [id, name, score] = record();
   std::cout << id << " " << name << " " << score << "\n";
@@ -48,4 +52,7 @@ int main() {
   Pixel pixel;
   auto& [red, green] = pixel;
   std::cout << red << green << "\n";
+  Moved moved;
+  auto [ma, mb] = moved;
+  std::cout << ma << mb << "\n";
 }

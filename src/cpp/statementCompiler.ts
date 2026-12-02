@@ -1624,8 +1624,17 @@ export abstract class StatementCompiler extends ExpressionCompiler {
    * value a prvalue gives lives as long as the name (C++20 [dcl.struct.bind]p4).
    */
   private bindElements(names: Syntax[], hidden: string, row: number): Exec {
-    const source = this.entityExpr(this.lookupName(hidden, row), { ...names[0], text: hidden }, false);
-    const elements = this.decompose(source, names.length, row);
+    const entity = this.lookupName(hidden, row);
+    const source = this.entityExpr(entity, { ...names[0], text: hidden }, false);
+    // `get<i>` takes the hidden variable as an lvalue only when it is an lvalue reference, else as an xvalue.
+    const declared = entity.kind === 'local' ? entity.local.type : undefined;
+    const isLvalueReference = declared?.kind === 'reference' && !declared.isRvalue;
+    const elements = this.decompose(
+      source,
+      names.length,
+      row,
+      isLvalueReference ? source : { ...source, isXvalue: true }
+    );
     const binds = names.map((name, index): Exec => {
       this.checkRedeclaration(name.text, name.row);
       const element = elements[index];
@@ -1655,7 +1664,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   }
 
   /** The elements a structured binding decomposes an object into. */
-  private decompose(source: Expr, count: number, row: number): Expr[] {
+  private decompose(source: Expr, count: number, row: number, getArgument: Expr): Expr[] {
     const { type } = source;
     const mismatch = (size: number): never =>
       this.error(row, `${typeName(type)} 型の値は ${size} 個に分かれますが、名前が ${count} 個あります。`);
@@ -1684,7 +1693,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     const size = this.tupleLikeSize(type);
     if (size !== undefined) {
       if (size !== count) return mismatch(size);
-      return Array.from({ length: count }, (_, index) => this.tupleLikeElement(source, index, row));
+      return Array.from({ length: count }, (_, index) => this.tupleLikeElement(getArgument, index, row));
     }
     const fields = type.cls.fields;
     if (fields.some((field) => field.access !== 'public'))
