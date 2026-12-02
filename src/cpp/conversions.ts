@@ -308,6 +308,7 @@ function lambdaPointer(
   pointee: Type
 ): ConversionSequence | undefined {
   const { cls } = expr.type as Extract<Type, { kind: 'class' }>;
+  if (cls.hasLambdaCapture) return undefined;
   const [pattern] = cls.methods.get('operator()') ?? [];
   // A generic lambda's call operator converts through the instance the pointee's parameters deduce.
   const call = pattern?.instantiate ? genericCallInstance(host, pattern, pointee, expr.row) : pattern;
@@ -335,10 +336,10 @@ function genericCallInstance(
   row: number
 ): FunctionInfo | undefined {
   if (pointee.kind !== 'function') return undefined;
-  const args = pointee.params.map((param): Expr => {
-    const isLvalue = param.kind === 'reference' && !param.isRvalue;
-    return { type: nonReference(param), isLvalue, row, run: () => {} };
-  });
+  // Deducing from a function type ([temp.deduct.funcaddr]) differs from a call's deduction for these parameters.
+  if (pointee.params.some((param) => param.kind === 'reference' || isConstType(param)))
+    return unsupported(row, '参照や const の引数を持つ関数ポインタへの、ジェネリックラムダの変換');
+  const args = pointee.params.map((param): Expr => ({ type: param, isLvalue: false, row, run: () => {} }));
   const instance = pattern.instantiate?.(args, undefined);
   if (instance) host.useFunction(instance, row);
   return instance;

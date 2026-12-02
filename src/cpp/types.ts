@@ -347,6 +347,8 @@ export class ClassInfo {
   /** The alignment `alignas` gives the class, in bytes. */
   alignment?: number;
   isLambda = false;
+  /** Whether a closure's lambda has a capture list that is not empty, which leaves it no function pointer. */
+  hasLambdaCapture = false;
   /** Whether the library's C++ source defines the class, whose members are the library's implementation. */
   isLibrarySource = false;
   outer?: ClassInfo;

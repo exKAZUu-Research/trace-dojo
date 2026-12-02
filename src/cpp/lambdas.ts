@@ -402,6 +402,7 @@ function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; 
   const enclosingClass = enclosing.captures ? enclosing.captures.enclosingClass : enclosing.cls;
   closure.outer = enclosingClass;
   const captureList = fieldOf(node, 'captures') as Syntax;
+  closure.hasLambdaCapture = captureList.children.some((child) => child.isNamed);
   const defaultNode = captureList.children.find((child) => child.type === 'lambda_default_capture');
   const defaultCapture = defaultNode ? (defaultNode.text as '=' | '&') : undefined;
   const declarator = fieldOf(node, 'declarator');
