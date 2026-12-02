@@ -7992,6 +7992,29 @@ fun main() {
   });
 });
 
+test('prints nullable Kotlin character arrays through the PrintWriter array overloads', () => {
+  const source = `import java.io.File
+fun sample(): CharArray? = charArrayOf('x', 'y')
+fun main() {
+    val printed = File("chars.txt")
+    val chars = sample()
+    val noChars: CharArray? = null
+    val noString: String? = null
+    printed.printWriter().use { writer ->
+        writer.print(chars)
+        writer.println(chars)
+        writer.println(noString)
+        try { writer.print(noChars) } catch (error: NullPointerException) { println("print") }
+        try { writer.println(noChars) } catch (error: NullPointerException) { println("println") }
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'print\nprintln\n',
+    finalFiles: { 'chars.txt': 'xyxy\nnull\n' },
+  });
+});
+
 test.each([
   ['a local function', 'fun main() {\n  fun local(x: Int) = x + 100; println(local(1))\n}', false],
   ['an anonymous function', 'fun main() {\n  val f = fun(x: Int) = x + 1; println(f(1))\n}', false],

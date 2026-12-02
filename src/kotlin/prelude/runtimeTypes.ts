@@ -168,12 +168,19 @@ external class BufferedWriter : Closeable {
 
 external class PrintWriter : Closeable {
     external fun print(value: Any?)
-    fun print(value: CharArray) = print(value.concatToString())
+    fun print(value: String?) = print(value as Any?)
+    fun print(value: CharArray?) = print(renderChars(value))
     external fun println(value: Any?)
-    fun println(value: CharArray) = println(value.concatToString())
+    fun println(value: String?) = println(value as Any?)
+    fun println(value: CharArray?) = println(renderChars(value))
     external fun println()
     external fun flush()
     external override fun close()
+
+    private fun renderChars(value: CharArray?): String {
+        if (value == null) throw NullPointerException("Cannot read the array length because \\"buf\\" is null")
+        return value.concatToString()
+    }
 }
 `;
 
