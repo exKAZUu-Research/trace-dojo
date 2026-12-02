@@ -16,9 +16,10 @@ export function findFirstSyntaxError(
   const pendingTries: LogicalLine[] = [];
   for (const [index, line] of before.entries()) {
     const missing = advanceTryStatements(source, pendingTries, line);
-    if (missing) {
+    if (missing || (line.misplaced && pendingTries.length > 0)) {
       const errors = syntaxErrorsOf(codeBefore(source, lines, before.slice(0, index)));
-      return errors.length > 0 ? errors : [missing];
+      if (errors.length > 0) return errors;
+      return missing ? [missing] : undefined;
     }
     const error = missingColonError(source, line, lines[index + 1], pendingTries, syntaxErrorsOf);
     if (error) return error;
@@ -36,8 +37,7 @@ function completedPrefixErrors(
 ): SourceDiagnostic[] | undefined {
   const last = before.at(-1);
   if (!last) return undefined;
-  if (!indentationError && (pendingTries.length === 0 || last.opensBlock || before.some((line) => line.misplaced)))
-    return undefined;
+  if (!indentationError && (pendingTries.length === 0 || last.opensBlock)) return undefined;
   const errors = syntaxErrorsOf(codeBefore(source, lines, before));
   // An error found only in the completion is one of the last line.
   for (const error of errors) error.row = Math.min(error.row, last.endRow);
