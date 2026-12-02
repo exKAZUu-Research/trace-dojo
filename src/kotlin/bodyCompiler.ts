@@ -252,12 +252,12 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       if (symbol.isTailrec && decl.body)
         context.tailrec = { symbol, calls: tailCallsOf(decl.body, isNonNullClass(symbol.returnType, this.core.unit)) };
       context.info.isAtomic = symbol.isAtomic;
-      let base = this.withOuterReceivers(entry.scope, entry.cls?.symbol, context);
       // An extension declared in a class sees the class's instance, which calls pass, around its extension receiver.
       const dispatch =
         entry.cls && symbol.extensionReceiver && !(entry.cls.symbol.isObject && entry.cls.file.isLibrary)
           ? new ReceiverSymbol(this.thisTypeOf(entry.cls.symbol), context, entry.cls.symbol, entry.cls.symbol.name)
           : undefined;
+      let base = this.withOuterReceivers(entry.scope, entry.cls?.symbol, context, dispatch);
       if (dispatch) {
         base = new Scope(base, context);
         base.receiver = dispatch;
@@ -401,7 +401,12 @@ export abstract class BodyCompiler extends DeclarationCompiler {
    * The scope that sees the instances of the classes around an inner class as implicit receivers, nearest first, as
    * `this@Outer` names them, after the inner class's own instance.
    */
-  protected withOuterReceivers(base: Scope, cls: ClassSymbol | undefined, context: FunctionContext): Scope {
+  protected withOuterReceivers(
+    base: Scope,
+    cls: ClassSymbol | undefined,
+    context: FunctionContext,
+    owner?: ReceiverSymbol
+  ): Scope {
     const outers: { cls: ClassSymbol; path: ClassSymbol[] }[] = [];
     let path: ClassSymbol[] = [];
     for (let current = cls; current?.isInner && current.outer; current = current.outer) {
@@ -411,7 +416,10 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     let scope = base;
     for (const outer of outers.toReversed()) {
       scope = new Scope(scope, context);
-      scope.receiver = new ReceiverSymbol(this.thisTypeOf(outer.cls), context, outer.cls, outer.cls.name, outer.path);
+      scope.receiver = new ReceiverSymbol(this.thisTypeOf(outer.cls), context, outer.cls, outer.cls.name, {
+        classes: outer.path,
+        owner,
+      });
     }
     return scope;
   }

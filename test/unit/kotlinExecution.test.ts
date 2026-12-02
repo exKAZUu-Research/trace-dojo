@@ -7590,6 +7590,20 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
 });
 
+test('follows the owning inner instance to outer receivers in member extensions', () => {
+  const source = `class Outer(val factor: Int) {
+    inner class Middle(val add: Int) {
+        inner class Inner {
+            fun Int.scale(): Int = this * factor + add
+            fun Int.reader(): () -> Int = { this@reader * this@Outer.factor + this@Middle.add }
+            fun compute(): List<Int> = listOf(5.scale(), 5.reader()())
+        }
+    }
+}
+fun main() { println(Outer(3).Middle(2).Inner().compute()) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[17, 17]\n' });
+});
+
 test('forwards regular and suspend member extensions through an interface delegate', () => {
   const source = `class Node(val label: String)
 interface View {

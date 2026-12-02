@@ -121,9 +121,9 @@ export class ReceiverSymbol {
     readonly label?: string,
     /**
      * For the instance of a class around an inner class, the inner classes whose outer instances lead to it from the
-     * context's `this`, innermost first.
+     * owning instance, innermost first. A member extension's owning instance has its own receiver slot.
      */
-    readonly outerPath?: readonly ClassSymbol[]
+    readonly outerPath?: { classes: readonly ClassSymbol[]; owner: ReceiverSymbol | undefined }
   ) {}
 
   /** For the dispatch receiver of an extension declared in a class, the slot of the frame that holds it. */

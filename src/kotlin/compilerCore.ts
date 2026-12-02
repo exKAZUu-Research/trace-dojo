@@ -663,12 +663,14 @@ export abstract class CompilerCore {
   /** Reads an implicit receiver, which a lambda inside the function that has it captures. */
   protected receiverAccess(context: FunctionContext, receiver: ReceiverSymbol): Eval {
     const path = receiver.outerPath;
-    if (receiver.context === context && path)
+    if (receiver.context === context && path) {
+      const owner = path.owner && this.receiverAccess(context, path.owner);
       return (frame) => {
-        let value = frame.thisValue;
-        for (const inner of path) value = (value as KObject).fields[inner.outerSlot as number];
+        let value = owner ? owner(frame) : frame.thisValue;
+        for (const inner of path.classes) value = (value as KObject).fields[inner.outerSlot as number];
         return value;
       };
+    }
     const { slot } = receiver;
     if (receiver.context === context && slot !== undefined) return (frame) => frame.locals[slot] as Value;
     if (receiver.context === context) return (frame) => frame.thisValue;
