@@ -33,9 +33,10 @@ import { LiteralDecoder, parseFloatText, parseIntegerText, validateCommentText }
 import { unavailableMessage } from './unavailable';
 
 /** Converts tree-sitter's tree of a file into the AST, rejecting the syntax this grader does not run. */
-export function convertFile(root: Node, budget = new ExecutionBudget()): SourceFile {
+export function convertFile(root: Node, text: string, budget = new ExecutionBudget()): SourceFile {
   conversionBudget = budget;
-  source = root.text;
+  // The root node starts at the first token, while every node's offsets count from the start of the text.
+  source = text;
   validateCommentText(root, source, budget);
   literals = new LiteralDecoder(budget);
   functions = [];
