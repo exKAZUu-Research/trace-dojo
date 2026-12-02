@@ -705,6 +705,22 @@ int main() { std::vector<int> v; const auto it = std::back_inserter(v); it = 1; 
   });
 });
 
+test('rejects an overloaded function name compared with a function pointer', () => {
+  const program = `int f(int x) { return x; }
+double f(double x) { return x; }
+int main() { int (*fp)(int) = f; return fp == f; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      {
+        row: 2,
+        message:
+          '比較や条件演算子での、オーバーロードされた関数や関数テンプレートの名前（f）は、この採点環境では使えません。',
+      },
+    ],
+  });
+});
+
 test('rejects a function template name converted to std::function', () => {
   const program = `#include <functional>
 template <class T> T sq(T x) { return x * x; }

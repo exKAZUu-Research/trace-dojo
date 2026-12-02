@@ -2162,22 +2162,21 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   /**
-   * The operands with the name of a single function converted to the other operand's pointer-to-function type, or
-   * else to a pointer to it, as a comparison and `?:` convert it (C++20 [expr.eq], [expr.cond]); neither is a context
-   * that chooses among overloaded functions (C++20 [over.over]p1).
+   * The operands with the name of a single function converted to a pointer to it, as a comparison and `?:` convert it
+   * (C++20 [expr.eq], [expr.cond]).
    */
   private withFunctionPointers(a: Expr, b: Expr, row: number): [Expr, Expr] {
-    const toPointer = (operand: Expr, other: Expr): Expr => {
+    const toPointer = (operand: Expr): Expr => {
       if (!operand.functions) return operand;
-      const type = unqualified(other.type);
-      const { candidates, templateArgs } = operand.functions;
-      // A template's arguments are deduced only in the contexts [over.over]p1 lists, so it needs them written.
-      const isSingle = candidates.length === 1 && (!candidates[0].isTemplate || templateArgs !== undefined);
-      if (isSingle && !other.functions && type.kind === 'pointer' && type.to.kind === 'function')
-        return this.convert(operand, type, row);
+      const { candidates, name } = operand.functions;
+      if (candidates.length !== 1 || candidates[0].isTemplate)
+        return this.unsupported(
+          row,
+          `比較や条件演算子での、オーバーロードされた関数や関数テンプレートの名前（${name}）`
+        );
       return decayedFunction(this, operand);
     };
-    return [toPointer(a, b), toPointer(b, a)];
+    return [toPointer(a), toPointer(b)];
   }
 
   private conditionalGlvalueType(a: Expr, b: Expr, row: number): Type | undefined {
