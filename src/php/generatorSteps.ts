@@ -207,11 +207,11 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
     if (!('k' in e.fn)) {
       const functions = rt().functions;
       const fn = functions.get(lower(e.fn.name)) ?? (e.fn.fallback && functions.get(lower(e.fn.fallback)));
-      const builtin = compiledBuiltinName(e.fn);
-      const specialized =
-        builtin &&
-        (specializedBuiltinCall(builtin, e.args, rt().frame.decl !== undefined) ||
-          (builtin === 'sprintf' && simpleSprintfFormat(e.args) !== undefined));
+      const specialized = callSpecialization(e);
+      if (fn && fn.kind === 'native' && specialized && specialized !== 'forwarding') {
+        const args = yield* hoistAll(e.args.map((arg) => [arg.e, false]));
+        return { ...e, args: withArgs(e.args, args) };
+      }
       if (fn && !specialized) {
         return { ...e, args: yield* hoistCallArgs(e.args, fn), noSpecialization: fn.kind === 'native' };
       }
@@ -219,12 +219,11 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
       const fn = yield* hoist(e.fn, false);
       const callee = ev(fn);
       const target = callTargetOf(callee, 'direct');
-      const builtin = compiledBuiltinName(e.fn);
-      const specialized =
-        target.fn.kind === 'native' &&
-        builtin &&
-        (specializedBuiltinCall(builtin, e.args, rt().frame.decl !== undefined) ||
-          (builtin === 'sprintf' && simpleSprintfFormat(e.args) !== undefined));
+      const specialized = target.fn.kind === 'native' && callSpecialization(e);
+      if (specialized && specialized !== 'forwarding') {
+        const args = yield* hoistAll(e.args.map((arg) => [arg.e, false]));
+        return { ...e, fn: e.fn.k === 'lit' ? e.fn : held(callee, e.fn.row), args: withArgs(e.args, args) };
+      }
       if (!specialized)
         return {
           ...e,
@@ -335,6 +334,15 @@ const HOISTERS: { [K in Expr['k']]?: Hoister<Extract<Expr, { k: K }>> } = {
     return { ...e, l, r };
   },
 };
+
+function callSpecialization(e: Extract<Expr, { k: 'call' }>): 'opcode' | 'frameless' | 'forwarding' | boolean {
+  const builtin = compiledBuiltinName(e.fn);
+  if (!builtin) return false;
+  return (
+    specializedBuiltinCall(builtin, e.args, rt().frame.decl !== undefined) ||
+    (builtin === 'sprintf' && simpleSprintfFormat(e.args) !== undefined)
+  );
+}
 
 function* constructSteps(cls: PhpClass, args: Arg[]): Steps<Value> {
   const runtime = rt();
