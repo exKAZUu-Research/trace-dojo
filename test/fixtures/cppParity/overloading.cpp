@@ -27,6 +27,12 @@ void take(const Big&) { cout << "take const&" << endl; }
 void take(Big&&) { cout << "take &&" << endl; }
 void keep(const string&) { cout << "keep const&" << endl; }
 void keep(string&&) { cout << "keep &&" << endl; }
+struct Token {};
+void describe(Token) { cout << "global Token" << endl; }
+namespace parser {
+void describe(int) { cout << "parser int" << endl; }
+void run() { describe(Token{}); }
+}  // namespace parser
 int main() {
   f(1); f(2.5); f("text"); f('c'); f(3.0f); f(true);
   g(5L); g(2.0f);
@@ -40,4 +46,5 @@ int main() {
   keep("literal");
   string name = "n";
   keep(name);
+  parser::run();
 }

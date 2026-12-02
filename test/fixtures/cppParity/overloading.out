@@ -24,3 +24,4 @@ int 3
 take &&
 keep &&
 keep const&
+global Token

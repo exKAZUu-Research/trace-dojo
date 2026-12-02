@@ -4952,7 +4952,7 @@ export class Compiler extends CoroutineCompiler {
       if (!cls) continue;
       // A class without a namespace is declared in the global namespace.
       const ns = namespaceOf(cls);
-      const member = ns ? ns.member(name) : this.globalScope.names.get(name);
+      const member = ns ? ns.member(name) : this.rootScope.names.get(name);
       if (member?.kind === 'functions') for (const fn of member.functions) found.add(fn);
     }
     return [...found];
