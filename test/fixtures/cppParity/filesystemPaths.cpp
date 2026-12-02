@@ -50,4 +50,7 @@ int main() {
   std::getline(std::ifstream("japanese.txt"), kept);
   fs::resize_file("japanese.txt", 5);
   std::cout << kept << " " << fs::file_size("japanese.txt") << "\n";
+  fs::path walked = "/usr/lib/x.txt";
+  for (auto it = walked.begin(); it != walked.end(); ++it) std::cout << it->string() << it->has_extension() << " ";
+  std::cout << "\n";
 }

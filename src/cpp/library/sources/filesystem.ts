@@ -15,13 +15,16 @@ namespace filesystem {
 // The elements a path iterates over, which it gives as paths.
 template <class P>
 class __path_iterator {
-  std::vector<std::string> __elements;
+  std::vector<P> __elements;
   unsigned long __index = 0;
 
 public:
   __path_iterator() {}
-  __path_iterator(std::vector<std::string> elements, unsigned long index) : __elements(std::move(elements)), __index(index) {}
-  P operator*() const { return P(__elements[__index]); }
+  __path_iterator(const std::vector<std::string>& elements, unsigned long index) : __index(index) {
+    for (const std::string& element : elements) __elements.push_back(P(element));
+  }
+  const P& operator*() const { return __elements[__index]; }
+  const P* operator->() const { return &__elements[__index]; }
   __path_iterator& operator++() {
     ++__index;
     return *this;
@@ -232,8 +235,7 @@ public:
   iterator begin() const { return iterator(__elements(), 0); }
   iterator end() const {
     std::vector<std::string> elements = __elements();
-    unsigned long size = elements.size();
-    return iterator(std::move(elements), size);
+    return iterator(elements, elements.size());
   }
 
   friend bool operator==(const path& a, const path& b) { return a.compare(b) == 0; }
