@@ -22,6 +22,12 @@ int halve(T);
 template <class U, std::enable_if_t<std::is_integral_v<U>, bool>>
 int halve(U x) { return x / 2; }
 template <class T>
+const char* tag(T, std::enable_if_t<std::is_integral_v<T>, int>) { return "integral"; }
+template <class T>
+const char* tag(T, std::enable_if_t<std::is_floating_point_v<T>, long>) { return "floating"; }
+template <class T>
+auto difference(T a, std::make_signed_t<T> b) { return a - b; }
+template <class T>
 struct Bytes {
   static constexpr auto value = sizeof(T);
   static constexpr auto twice = value * 2;
@@ -68,4 +74,5 @@ int main() {
             << std::is_same_v<decltype(Bytes<int>::value), const std::size_t> << "\n";
   std::cout << StaticLambda::next(2) << "\n";
   std::cout << std::is_convertible_v<int, void> << std::is_convertible_v<void, void> << std::is_convertible_v<int&, void> << "\n";
+  std::cout << tag(1, 0) << " " << tag(1.5, 0L) << " " << difference(5u, 2) << "\n";
 }

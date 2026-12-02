@@ -558,7 +558,8 @@ export class Deduction {
         if (value === undefined || !this.bindValue(argPattern.name, value)) return false;
       } else if (argPattern.kind !== 'nondeduced' && parameter.kind !== 'value') {
         const argument = inner.types.get(name);
-        if (!argument || !this.match(argPattern, argument)) return false;
+        // A parameter the aliased type uses only in non-deduced contexts (`enable_if_t`'s `T`) deduces nothing.
+        if (argument && !this.match(argPattern, argument)) return false;
       }
     }
     return true;
