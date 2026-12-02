@@ -119,11 +119,10 @@ defineFunction(
   'file_put_contents(string $filename, mixed $data, int $flags = 0, $context = null): int|false',
   ({ args }) => {
     const flags = args[2] === undefined ? 0n : (args[2] as bigint);
-    // PHP reads the data only once the destination has opened and been truncated, so a failed open leaves a source
-    // stream unread, a stream on the destination itself reads nothing, and an exception from the data leaves the
-    // destination truncated; only a write the virtual file system cannot represent leaves the file as it was.
-    let data: string | undefined;
-    let dataError: PhpThrow | undefined;
+    // PHP converts the data only once the destination has opened and been truncated, writing what it converted before
+    // an exception, so a failed open leaves a source stream unread and a stream on the destination itself reads
+    // nothing; only a write the virtual file system cannot represent leaves the file as it was.
+    let contents: Contents | undefined;
     const locked = (flags & 2n) !== 0n;
     const append = (flags & 8n) !== 0n;
     if (locked && /^php:\/\//i.test(s(args[0]))) {
@@ -140,44 +139,47 @@ defineFunction(
             warn('file_put_contents(): Exclusive locks may only be set for regular files');
             return false;
           }
-          if (dataError) throw dataError;
           if (locked && !append) stream.truncate(0);
-          data ??= contentsOf(args[1]);
-          if (data !== '') stream.write(data);
-          return BigInt(data.length);
+          contents ??= contentsOf(args[1]);
+          if (contents.text !== '') stream.write(contents.text);
+          if (contents.error) throw contents.error;
+          return BigInt(contents.text.length);
         } finally {
           stream.close();
         }
       },
       () => {
-        try {
-          data = contentsOf(args[1]);
-        } catch (error) {
-          if (!(error instanceof PhpThrow)) throw error;
-          dataError = error;
-          return;
-        }
-        fileText(data);
+        contents = contentsOf(args[1]);
+        fileText(contents.text);
       }
     );
   }
 );
 
+/** The bytes `file_put_contents` writes, and the exception that stopped converting the data after them, if any. */
+interface Contents {
+  text: string;
+  error?: PhpThrow;
+}
+
 /** The bytes `file_put_contents` writes for its data: a string, the strings of an array, or what a stream has left. */
-function contentsOf(data: Value): string {
-  if (data instanceof PhpArray) {
-    let result = '';
-    const runtime = rt();
+function contentsOf(data: Value): Contents {
+  if (isStream(data)) return { text: openStream(data, 'file_put_contents', '$data').readRest() };
+  let text = '';
+  const runtime = rt();
+  try {
+    if (!(data instanceof PhpArray)) return { text: toStr(data) };
     for (const value of data.iterValues()) {
       const part = toStr(value);
-      runtime.ensureStringFits(result.length + part.length);
+      runtime.ensureStringFits(text.length + part.length);
       runtime.spend(Math.ceil((part.length + 1) / 64));
-      result += part;
+      text += part;
     }
-    return result;
+    return { text };
+  } catch (error) {
+    if (!(error instanceof PhpThrow)) throw error;
+    return { text, error };
   }
-  if (isStream(data)) return openStream(data, 'file_put_contents', '$data').readRest();
-  return toStr(data);
 }
 
 defineFunction('readfile(string $filename, bool $use_include_path = false, $context = null): int|false', ({ args }) =>
