@@ -2757,8 +2757,22 @@ export class Compiler extends CoroutineCompiler {
       try {
         const declared = this.applyDeclarator(this.specifiedType(node, true), fieldOf(node, 'declarator') as Syntax);
         const existing = scope.ns.scope.names.get(declared.name ?? '');
-        if (existing?.kind !== 'functions')
-          return this.error(node.row, `${qualified.text} は名前空間 ${scope.ns.qualifiedName} で宣言されていません。`);
+        const probe = this.functionInfo(
+          declared.name ?? '',
+          declared.type,
+          declared.function as Syntax,
+          node,
+          undefined
+        );
+        // A qualified definition only defines a function its namespace declares with the same parameters.
+        if (
+          existing?.kind !== 'functions' ||
+          !existing.functions.some((fn) => !fn.templatePattern && sameDeclaredSignature(fn, probe))
+        )
+          return this.error(
+            node.row,
+            `${qualified.text} は、この引数で名前空間 ${scope.ns.qualifiedName} に宣言されていません。`
+          );
         this.compileFunction(this.declareFunction(node, declared, true), node);
       } finally {
         this.namespace = saved;

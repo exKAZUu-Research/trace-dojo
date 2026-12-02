@@ -368,6 +368,16 @@ int main() { auto r = Money(1) + 5; return r; }`;
   });
 });
 
+test('rejects a qualified definition that matches no declaration of its namespace', () => {
+  const program = `namespace geo { void f(int) {} }
+void geo::f(double) {}
+int main() { geo::f(1.0); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: 'geo::f は、この引数で名前空間 geo に宣言されていません。' }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
