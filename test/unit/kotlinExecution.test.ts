@@ -9560,6 +9560,27 @@ test.each([
   });
 });
 
+test('folds dotted and dotless I with Kotlin regex Unicode case matching', () => {
+  const source = String.raw`fun main() {
+    val variants = listOf("i", "I", "ı", "İ")
+    for (pattern in listOf("İ", "[^i]", "[a-z]", "[A-Z]", "[İ-İ]", "\\Qi\\E")) {
+        val regex = Regex(pattern, RegexOption.IGNORE_CASE)
+        println(variants.map { regex.matches(it) })
+    }
+    for (pattern in listOf("(i)\\1", "(?i-u)(i)\\1")) {
+        val regex = Regex(pattern, RegexOption.IGNORE_CASE)
+        println(variants.map { regex.matches("i" + it) })
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '[true, true, true, true]\n[false, false, false, false]\n[true, true, true, true]\n' +
+      '[true, true, true, false]\n[false, false, false, true]\n[true, true, true, true]\n' +
+      '[true, true, true, true]\n[true, true, false, false]\n',
+  });
+});
+
 test('reports Kotlin regex syntax positions in the learner pattern even with options', () => {
   const source = `fun main() {
     for (pattern in listOf("[", "*", "(x", "a{3,2}")) {

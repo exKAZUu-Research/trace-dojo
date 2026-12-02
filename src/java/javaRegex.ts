@@ -1,3 +1,5 @@
+import { JVM_I_CASE_VARIANTS } from '../interpreter/jvmRegexCase';
+
 /** A Java regular expression rewritten for JavaScript's `RegExp`. */
 export interface TranslatedRegex {
   source: string;
@@ -322,6 +324,8 @@ class Translator {
     this.lastLiteralFolds = this.unicodeCasePredicate(point);
     if (this.literalCount === 0) this.firstLiteralFolds = this.lastLiteralFolds;
     this.literalCount++;
+    if (foldsUnicodeCase(this.current()) && JVM_I_CASE_VARIANTS.includes(point))
+      return `[${JVM_I_CASE_VARIANTS.map(literal).join('')}]`;
     const other = this.otherCase(point);
     return other === undefined ? literal(point) : `[${literal(point)}${literal(other)}]`;
   }
@@ -685,7 +689,9 @@ class Translator {
       end > 0xff_ff ||
       (start <= 0xdf_ff && end >= 0xd8_00) ||
       (isRange ? foldsUnicodeCase(this.current()) : this.singleClassCharacterFolds(start));
-    const ranges = [rangeText(start, end)];
+    const range = rangeText(start, end);
+    if (foldsUnicodeCase(this.current())) return range + classICaseVariants(start, end, isRange);
+    const ranges = [range];
     for (const [low, high] of [
       [0x61, 0x7a],
       [0x41, 0x5a],
@@ -718,6 +724,16 @@ class Translator {
     if (escaped === undefined) this.fail(`Illegal escape sequence \\${char}`);
     return escaped;
   }
+}
+
+function classICaseVariants(start: number, end: number, isRange: boolean): string {
+  if (!isRange) return JVM_I_CASE_VARIANTS.includes(start) ? JVM_I_CASE_VARIANTS.map(literal).join('') : '';
+  const inRange = (point: number): boolean => point >= start && point <= end;
+  return JVM_I_CASE_VARIANTS.filter(
+    (point) => !inRange(point) && (inRange(point === 0x1_30 ? 0x1_30 : 0x49) || inRange(0x69))
+  )
+    .map(literal)
+    .join('');
 }
 
 function rangeText(from: number, to: number): string {

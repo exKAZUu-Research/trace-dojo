@@ -1,5 +1,7 @@
 import { type AST, RegExpParser } from '@eslint-community/regexpp';
 
+import { JVM_I_CASE_VARIANTS } from './jvmRegexCase';
+
 /**
  * Matches translated ECMAScript patterns with a budget shared by all backtracking steps. A host RegExp runs
  * synchronously and cannot be interrupted when the budget expires.
@@ -216,7 +218,7 @@ class Compiler {
     const equal = context.asciiBackreferences?.has(element.start)
       ? asciiCaseInsensitiveEqual
       : context.ignoreCase
-        ? caseInsensitiveEqual(context.unicode)
+        ? caseInsensitiveEqual(context.unicode, context.javaPattern === true)
         : (a: number, b: number): boolean => a === b;
     this.emit({
       op: 'backref',
@@ -487,10 +489,11 @@ function literalTest(codePoint: number, unicode: boolean, backward: boolean): Ch
 }
 
 /** Whether two code units (code points, in Unicode mode) canonicalize alike, as `/a/i` matching `b` tells. */
-function caseInsensitiveEqual(unicode: boolean): (a: number, b: number) => boolean {
+function caseInsensitiveEqual(unicode: boolean, javaPattern: boolean): (a: number, b: number) => boolean {
   const cache = new Map<number, RegExp>();
   return (a, b) => {
     if (a === b) return true;
+    if (javaPattern && unicode && JVM_I_CASE_VARIANTS.includes(a) && JVM_I_CASE_VARIANTS.includes(b)) return true;
     let regex = cache.get(a);
     if (!regex) {
       regex = unicode
