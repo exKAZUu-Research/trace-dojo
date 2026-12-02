@@ -155,7 +155,7 @@ export function markConstantStorage(storage: Slots, type?: Type): void {
  * Faults on an access outside a storage's slots, which pointer arithmetic can reach; an address there is valid until it
  * is accessed. Zero-sized storage has no slots to be outside of.
  */
-function requireAllocated(target: Slots, index: number): void {
+export function requireAllocated(target: Slots, index: number): void {
   if (index < 0 || (index >= target.slots.length && !zeroArrayValues.has(target.slots))) throw new MemoryFault();
 }
 

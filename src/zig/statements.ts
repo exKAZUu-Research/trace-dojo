@@ -72,6 +72,7 @@ import {
   optionalPayload,
   optionalSome,
   Pointer,
+  requireAllocated,
   Slice,
   type Slots,
   storeInto,
@@ -1822,6 +1823,8 @@ export abstract class StatementCompiler extends CallCompiler {
       noreturn: store.noreturn,
       store: (frame) => {
         const pointer = locate(frame);
+        // The literal writes into the destination in place, which must be an access to allocated storage.
+        requireAllocated(pointer.target, pointer.index);
         withHeldValues(frame, [pointer], () => store.exec(frame, pointer.target, pointer.index), [
           pointerTo(type, place.isConst),
         ]);
