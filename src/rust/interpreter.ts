@@ -806,9 +806,8 @@ function callWithCleanup(ctx: NativeContext, def: FnDef, args: Value[], call: ()
     throw error;
   }
   if (!receiver && !ctx.discardedArgs && !args.some((arg) => releaseOf(arg))) return result;
-  const ret = shallow(def.ret);
   try {
-    const transferred = ret.kind === 'adt' && ret.def.builtin === 'Iter';
+    const transferred = returnsIterator(def);
     ctx.runtime.withRoots([result], () =>
       dropNativeArguments(ctx, def, args, transferred ? undefined : receiver, result)
     );
@@ -874,11 +873,17 @@ function releaseConsumed(ctx: NativeContext, def: FnDef, args: Value[], result: 
         (result instanceof IterValue && def.nativeKey === 'IterImpl<_, _>::scan' && index > 0)
       )
         return;
-      if (result instanceof IterValue) (result.releases ??= []).push(release);
+      if (result instanceof IterValue && returnsIterator(def)) (result.releases ??= []).push(release);
       else if (!keepsParam(def, index)) release();
     },
     ctx.frame
   );
+}
+
+/** Whether a native is declared to return an iterator, which holds what its arguments hold, rather than a `T`. */
+function returnsIterator(def: FnDef): boolean {
+  const ret = shallow(def.ret);
+  return ret.kind === 'adt' && ret.def.builtin === 'Iter';
 }
 
 /** These natives take ownership of their argument and handle its destructor even when the argument is a closure. */
