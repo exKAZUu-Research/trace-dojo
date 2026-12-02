@@ -128,10 +128,12 @@ function checkDocComments(root: Node): void {
       fail(node, 'ドキュメントコメントは、コードと同じ行には書けません（行の先頭から書いてください）。');
     const parent = node.parent as Node;
     if (node.type === 'container_doc_comment') {
-      let previous = node.previousNamedSibling;
+      // A container's header (such as enum(u8)) precedes its body's opening brace.
+      let previous = node.previousSibling;
       while (previous?.type === 'comment' || previous?.type === 'container_doc_comment')
-        previous = previous.previousNamedSibling;
-      if (!CONTAINER_TYPES.has(parent.type) || previous)
+        previous = previous.previousSibling;
+      const atBodyStart = !previous || previous.type === '{';
+      if (!CONTAINER_TYPES.has(parent.type) || !atBodyStart)
         fail(node, '//! のドキュメントコメントは、ファイルや型の宣言の先頭にだけ書けます。');
       continue;
     }
