@@ -924,11 +924,14 @@ export class Compiler extends CoroutineCompiler {
     const counts: [string, number][] = [
       [
         'コピーコンストラクタ',
-        constructors.filter((fn) => !isMove(fn)).length + Number(cls.hasDefaultedCopyConstructor),
+        constructors.filter((fn) => !takesRvalue(fn)).length + Number(cls.hasDefaultedCopyConstructor),
       ],
-      ['ムーブコンストラクタ', constructors.filter(isMove).length + Number(cls.hasDefaultedMoveConstructor)],
-      ['コピー代入演算子', assignments.filter((fn) => !isMove(fn)).length + Number(cls.hasDefaultedCopyAssignment)],
-      ['ムーブ代入演算子', assignments.filter(isMove).length + Number(cls.hasDefaultedMoveAssignment)],
+      ['ムーブコンストラクタ', constructors.filter(takesRvalue).length + Number(cls.hasDefaultedMoveConstructor)],
+      [
+        'コピー代入演算子',
+        assignments.filter((fn) => !takesRvalue(fn)).length + Number(cls.hasDefaultedCopyAssignment),
+      ],
+      ['ムーブ代入演算子', assignments.filter(takesRvalue).length + Number(cls.hasDefaultedMoveAssignment)],
     ];
     for (const [member, count] of counts)
       if (count > 1) this.unsupported(row, `複数の${member}（= default のものを含む）を宣言するクラス`);
@@ -5673,10 +5676,4 @@ function definesMemberOf(
 /** Whether a pack expansion's pattern is a pack's bare name (`Ts`), the only pattern a base clause or using takes. */
 function isBarePackName(pattern: Syntax): boolean {
   return ['type_identifier', 'namespace_identifier', 'identifier'].includes(pattern.type);
-}
-
-/** Whether a copy or move operation takes its source by rvalue reference, which makes it the move one. */
-function isMove(fn: FunctionInfo): boolean {
-  const type = fn.params[0]?.type;
-  return type?.kind === 'reference' && type.isRvalue === true;
 }
