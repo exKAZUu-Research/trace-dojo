@@ -856,6 +856,42 @@ export function holdsVirtualBases(type: Type): boolean {
   return cls.ownFields.some((field) => field.type.kind !== 'reference' && holdsVirtualBases(field.type));
 }
 
+/**
+ * Whether an object of a type holds a class with an empty base after the first, which the Itanium ABI places at the
+ * start of the object while `classLayout` gives it a byte of its own.
+ */
+export function holdsEmptySecondaryBase(type: Type): boolean {
+  while (type.kind === 'array') type = type.of;
+  if (type.kind !== 'class' || type.cls.library) return false;
+  const { cls } = type;
+  if (cls.secondaryBases.some(({ cls: base }) => !base.library && !base.isPolymorphic && base.fields.length === 0))
+    return true;
+  if (cls.base && holdsEmptySecondaryBase(classType(cls.base))) return true;
+  if (cls.secondaryBases.some((secondary) => holdsEmptySecondaryBase(classType(secondary.cls)))) return true;
+  return cls.ownFields.some((field) => field.type.kind !== 'reference' && holdsEmptySecondaryBase(field.type));
+}
+
+/**
+ * A base class an object of the class holds more than one subobject of, counting a virtual base once, if any
+ * (`struct C : A, B {}` with `struct B : A {}`).
+ */
+export function repeatedBase(cls: ClassInfo): ClassInfo | undefined {
+  const subobjects: ClassInfo[] = [];
+  const addNonVirtual = (current: ClassInfo): void => {
+    for (const base of [current.base, ...current.secondaryBases.filter((s) => !s.isVirtual).map((s) => s.cls)]) {
+      if (!base || base.library) continue;
+      subobjects.push(base);
+      addNonVirtual(base);
+    }
+  };
+  addNonVirtual(cls);
+  for (const base of cls.virtualBases) {
+    subobjects.push(base);
+    addNonVirtual(base);
+  }
+  return subobjects.find((base, index) => subobjects.indexOf(base) !== index);
+}
+
 interface ClassLayout {
   size: number;
   align: number;

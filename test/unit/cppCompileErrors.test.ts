@@ -513,6 +513,17 @@ test.each([
   });
 });
 
+test.each([
+  ['struct A { int a; };\nstruct B : A {};\nstruct C : A, B {};', 'C c{}; return 0;'],
+  ['struct A { int a; };\nstruct B1 : A {};\nstruct B2 : A {};\nstruct D : B1, B2 {};', 'D d{}; return 0;'],
+  ['struct E {};\nstruct X { int x; };\nstruct S : X, E { int z; };', 'return sizeof(S);'],
+])('rejects a narrowed multiple-inheritance use: %s', (declarations, body) => {
+  expect(executeProgram('cpp', `${declarations}\nint main() { ${body} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

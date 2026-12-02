@@ -115,6 +115,7 @@ import {
   nonReference,
   type ParamInfo,
   referenceTo,
+  repeatedBase,
   sameParameters,
   sameType,
   type SecondaryBase,
@@ -749,6 +750,8 @@ export class Compiler extends CoroutineCompiler {
       }
       hideUsingDeclaredOverloads(cls);
       this.completeVirtualBases(cls);
+      const repeated = repeatedBase(cls);
+      if (repeated) this.unsupported(node.row, `基底クラス ${repeated.name} を複数の経路で継承するクラス`);
       this.completeClass(cls, isFinalClass);
       this.defineDefaultedComparisons(cls);
       for (const fn of cls.constructors) this.bindDefaultArguments(fn);
