@@ -39,6 +39,12 @@ function optionNames(options: Value): string[] {
 
 function compile(frame: Frame, pattern: string, options: Value): CompiledRegex {
   const names = optionNames(options);
+  if (names.includes('CANON_EQ'))
+    throwError(
+      frame,
+      'java.lang.UnsupportedOperationException',
+      'RegexOption.CANON_EQ は、この採点環境では使えません。'
+    );
   const flags = names.map((name) => OPTION_FLAGS[name] ?? '').join('');
   const literal = names.includes('LITERAL')
     ? `\\Q${pattern.replaceAll(String.raw`\E`, String.raw`\E\\E\Q`)}\\E`
