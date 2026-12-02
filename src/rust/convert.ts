@@ -1000,14 +1000,16 @@ export class Converter extends ExpressionConverter {
         args.push({ kind: 'constArg', value: this.expr(child), span: this.span(child) });
         continue;
       }
-      const arg = this.type(child);
-      args.push(
-        child.type === 'tuple_type' && arg.kind === 'path'
-          ? { ...arg, span: this.span(child), parenthesized: true }
-          : arg
-      );
+      args.push(this.typeArgument(child));
     }
     return args;
+  }
+
+  private typeArgument(node: Node): TypeAst {
+    const arg = this.type(node);
+    if (arg.kind !== 'path' && arg.kind !== 'infer') return arg;
+    const typeSyntax = node.type === 'macro_invocation' || (node.type === 'tuple_type' && arg.kind === 'path');
+    return typeSyntax ? { ...arg, span: this.span(node), typeSyntax: true } : arg;
   }
 
   /** A path in an expression, whose segments may carry turbofish arguments (`Vec::<i32>::new`). */

@@ -10643,16 +10643,20 @@ fn main() {
 test('trait paths interpret const arguments using the declared parameter types', () => {
   const program = rustMain(
     `let _: Slot<(_)> = Slot::<2>;
+    let _: Option<number_type!()> = Some(2);
     println!("{}", <A as Level<{ -1 }, ENABLED>>::level());`,
     `const ENABLED: bool = true;
 const N: i32 = -1;
+macro_rules! number_type { () => { i32 }; }
+macro_rules! grouped { () => { ((N)) }; }
+macro_rules! inferred { () => { _ }; }
 struct Slot<const N: usize>;
 trait Level<const N: i32, const ON: bool> { fn level() -> i32; }
 struct A;
 impl Level<{ -1 }, ENABLED> for A { fn level() -> i32 { -1 } }`
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '-1\n' });
-  for (const arg of ['(u8,)', "&'static u8", '[u8; 1]', '(N)', '((N))']) {
+  for (const arg of ['(u8,)', "&'static u8", '[u8; 1]', '(N)', '((N))', 'grouped!()', 'inferred!()']) {
     const invalid = program.replace('{ -1 }', arg);
     expect(executeProgram('rust', invalid)).toMatchObject({
       kind: 'compileError',

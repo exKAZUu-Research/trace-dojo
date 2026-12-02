@@ -218,12 +218,12 @@ export interface UseItem {
 }
 
 export type TypeAst =
-  | { kind: 'path'; path: PathAst; span: Span; parenthesized?: true }
+  | { kind: 'path'; path: PathAst; span: Span; typeSyntax?: true }
   | { kind: 'ref'; mutable: boolean; target: TypeAst; lifetime?: string; span: Span }
   | { kind: 'tuple'; elems: TypeAst[]; span: Span }
   | { kind: 'array'; elem: TypeAst; len: Expr; span: Span }
   | { kind: 'slice'; elem: TypeAst; span: Span }
-  | { kind: 'infer'; span: Span }
+  | { kind: 'infer'; span: Span; typeSyntax?: true }
   | { kind: 'never'; span: Span }
   | { kind: 'dyn'; bounds: BoundAst[]; lifetime?: string; span: Span }
   | { kind: 'impl'; bounds: BoundAst[]; span: Span }
