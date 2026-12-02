@@ -1095,9 +1095,12 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const callRow = this.recordsSteps && !entry.file.isLibrary && delegation ? row : undefined;
     if (delegation?.kind === 'this') {
       const substitution = substitutionOf(symbol.selfType);
-      const candidates: Candidate[] = symbol.constructors
-        .filter((other) => other !== ctor)
-        .map((other) => ({ symbol: other, kind: 'constructor', substitution, receiverType: undefined }));
+      const candidates: Candidate[] = symbol.constructors.map((target) => ({
+        symbol: target,
+        kind: 'constructor',
+        substitution,
+        receiverType: undefined,
+      }));
       const call = this.resolveCall(
         scope,
         context,

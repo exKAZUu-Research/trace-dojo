@@ -10172,6 +10172,19 @@ test.each([
   expect(executeProgram('kotlin', `${decl}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
 });
 
+test('checks for a Kotlin constructor delegation cycle after overload resolution', () => {
+  const source = `class C {
+    constructor(x: Int) : this(x) { println("int") }
+    constructor(x: Number) { println("number") }
+}
+fun main() { C(1) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('this(x)', 'this(x as Number)'))).toMatchObject({
+    kind: 'executed',
+    stdout: 'number\nint\n',
+  });
+});
+
 test.each(['noinline', 'crossinline'])('rejects %s on a secondary constructor parameter', (modifier) => {
   const source = `class C { constructor(${modifier} action: () -> Unit) { action() } }
 fun main() { C { println("ran") } }`;
