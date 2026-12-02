@@ -170,10 +170,7 @@ export class Library {
   private readonly files = new Map<'stdin' | 'stdout' | 'stderr', Box>();
   private readonly removeFile = native('remove', [CONST_CHAR_PTR], INT, ([path], { frame }) => {
     try {
-      frame.runtime.io.files.remove(
-        new TextDecoder().decode(byteArray(readCString(path as Ptr, frame.runtime))),
-        'file'
-      );
+      frame.runtime.io.files.remove(new TextDecoder().decode(byteArray(readCString(path as Ptr, frame.runtime))));
       return 0;
     } catch (error) {
       if (error instanceof FileSystemError) return -1;
