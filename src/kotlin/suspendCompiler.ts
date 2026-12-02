@@ -289,7 +289,6 @@ export abstract class SuspendCompiler extends LocalCompiler {
   }
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
-  // code-gauge-allow functionCognitiveComplexity -- one case per kind of statement that suspends in its own way.
   private compileSuspendStatement(scope: Scope, context: FunctionContext, statement: Statement): Gen {
     if (!this.mayYield(scope, statement)) {
       const exec = this.compileStatement(scope, context, statement);

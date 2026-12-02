@@ -25,13 +25,11 @@ export function convertAnnotationEntry(
   const typeNode = target.type === 'constructor_invocation' ? named(target)[0] : target;
   const path = namedOfType(typeNode, 'identifier').map(identifierName);
   const name = path.at(-1) as string;
-  const qualifiedName = path.length > 1 ? path.join('.') : undefined;
   const argumentsNode = firstOfType(target, 'value_arguments');
   const argumentNodes = argumentsNode ? namedOfType(argumentsNode, 'value_argument') : undefined;
   return {
     row: rowOf(target),
     name,
-    qualifiedName,
     path,
     useSiteTarget,
     args: argumentNodes?.map(convertArgument),

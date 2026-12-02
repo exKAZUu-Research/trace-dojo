@@ -45,10 +45,9 @@ export abstract class ExpressionConverter {
   /** The annotations on what is not a declaration, which the compiler checks in the file's scope. */
   protected readonly looseAnnotations: { annotation: Annotation; target: string }[] = [];
 
-  private looseAnnotation(node: Node, target: string): Annotation {
+  private looseAnnotation(node: Node, target: string): void {
     const annotation = this.convertAnnotation(node);
     this.looseAnnotations.push({ annotation, target });
-    return annotation;
   }
 
   protected abstract convertStatement(node: Node): Statement;
@@ -96,7 +95,6 @@ export abstract class ExpressionConverter {
   }
 
   // code-gauge-allow functionNcss -- one case per kind of tree-sitter's expression nodes.
-  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   convertExpression(node: Node): Expression {
     const row = rowOf(node);
     switch (node.type) {
@@ -634,11 +632,11 @@ export abstract class ExpressionConverter {
       }
       case 'nullable_type': {
         const parts = named(node);
-        const annotations = this.typeAnnotations(parts.find((child) => child.type === 'type_modifiers'));
+        this.collectTypeAnnotations(parts.find((child) => child.type === 'type_modifiers'));
         const inner = this.convertType(required(parts.find((child) => child.type !== 'type_modifiers')));
         if (inner.kind === 'named' && inner.definitelyNonNull)
           throw syntaxError(node, '確実に null でない型（T & Any）には ? を付けられません。');
-        return { ...inner, nullable: true, annotations: [...(inner.annotations ?? []), ...annotations] };
+        return { ...inner, nullable: true };
       }
       case 'parenthesized_type': {
         return this.convertType(named(node)[0]);
@@ -668,6 +666,7 @@ export abstract class ExpressionConverter {
           }
           return this.convertType(parameter);
         });
+        this.collectTypeAnnotations(modifiersNode);
         return {
           kind: 'function',
           row,
@@ -680,7 +679,6 @@ export abstract class ExpressionConverter {
             (modifiers) => modifiers !== undefined && children(modifiers).some((child) => child.type === 'suspend')
           ),
           contextTypes: contextNode ? named(contextNode).map((part) => this.convertType(part)) : [],
-          annotations: this.typeAnnotations(modifiersNode),
         };
       }
       default: {
@@ -691,7 +689,6 @@ export abstract class ExpressionConverter {
 
   convertUserType(node: Node, nullable: boolean): NamedTypeRef {
     const parts: NamedTypeRef['parts'] = [];
-    const annotations: Annotation[] = [];
     for (const child of named(node)) {
       if (child.type === 'identifier') parts.push({ name: identifierName(child), args: [] });
       else if (child.type === 'type_arguments') {
@@ -699,15 +696,15 @@ export abstract class ExpressionConverter {
           this.convertProjection(projection)
         );
       } else if (child.type === 'type_modifiers') {
-        annotations.push(...this.typeAnnotations(child));
+        this.collectTypeAnnotations(child);
       } else throw syntaxError(child, '型の書き方に誤りがあります。');
     }
-    return { kind: 'named', row: rowOf(node), parts, nullable, annotations };
+    return { kind: 'named', row: rowOf(node), parts, nullable };
   }
 
   /** The annotations of a type's `type_modifiers`, as `@A` of `@A Int`, where `suspend` belongs to function types. */
-  private typeAnnotations(node: Node | undefined): Annotation[] {
-    if (!node) return [];
+  private collectTypeAnnotations(node: Node | undefined): void {
+    if (!node) return;
     const owner = node.parent;
     const isFunctionReceiver =
       owner?.type === 'user_type' &&
@@ -716,7 +713,7 @@ export abstract class ExpressionConverter {
     for (const child of children(node))
       if (child.type === 'suspend' && owner?.type !== 'function_type' && !isFunctionReceiver)
         throw syntaxError(child, 'suspend は関数型にだけ付けられます。');
-    return namedOfType(node, 'annotation').map((annotation) => this.looseAnnotation(annotation, 'TYPE'));
+    for (const annotation of namedOfType(node, 'annotation')) this.looseAnnotation(annotation, 'TYPE');
   }
 
   private convertProjection(node: Node): TypeProjectionRef {

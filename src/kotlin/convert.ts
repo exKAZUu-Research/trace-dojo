@@ -112,10 +112,10 @@ export class Converter extends ExpressionConverter {
     switch (node.type) {
       case 'class_declaration':
       case 'object_declaration': {
-        return this.convertClass(node, isTopLevel);
+        return this.convertClass(node);
       }
       case 'function_declaration': {
-        return this.convertFunction(node, isTopLevel);
+        return this.convertFunction(node);
       }
       case 'property_declaration': {
         const multi = firstOfType(node, 'multi_variable_declaration');
@@ -215,8 +215,7 @@ export class Converter extends ExpressionConverter {
     return parameters;
   }
 
-  // code-gauge-allow duplicateLines -- the copies compile the same Kotlin construct in different contexts, whose differences sit between the shared lines.
-  private convertFunction(node: Node, isTopLevel: boolean): FunctionDecl {
+  private convertFunction(node: Node): FunctionDecl {
     const parts = named(node);
     const modifiers = this.convertModifiers(firstOfType(node, 'modifiers'), 'function');
     const nameNode = required(node.childForFieldName('name'));
@@ -230,7 +229,6 @@ export class Converter extends ExpressionConverter {
     return {
       kind: 'function',
       row: rowOf(node),
-      isLocal: !isTopLevel && this.isLocal,
       headerEndRow: rowOf(bodyNode ?? node),
       name,
       modifiers,
@@ -326,7 +324,7 @@ export class Converter extends ExpressionConverter {
     };
   }
 
-  private convertClass(node: Node, isTopLevel: boolean): ClassDecl {
+  private convertClass(node: Node): ClassDecl {
     const modifiersNode = firstOfType(node, 'modifiers');
     const modifiers = this.convertModifiers(
       modifiersNode,
@@ -352,7 +350,6 @@ export class Converter extends ExpressionConverter {
     return {
       kind: 'class',
       row: rowOf(node),
-      isLocal: !isTopLevel && this.isLocal,
       headerEndRow: bodyNode?.startPosition.row ?? node.endPosition.row,
       endRow: node.endPosition.row,
       classKind,
@@ -375,7 +372,6 @@ export class Converter extends ExpressionConverter {
     return {
       kind: 'class',
       row: rowOf(node),
-      isLocal: true,
       headerEndRow: bodyNode?.startPosition.row ?? node.endPosition.row,
       endRow: node.endPosition.row,
       classKind: 'class',
@@ -389,7 +385,6 @@ export class Converter extends ExpressionConverter {
     };
   }
 
-  // code-gauge-allow duplicateLines -- the copies compile the same Kotlin construct in different contexts, whose differences sit between the shared lines.
   protected convertAnonymousFunction(node: Node): FunctionDecl {
     const parts = named(node);
     const parametersNode = required(firstOfType(node, 'function_value_parameters'));
@@ -400,7 +395,6 @@ export class Converter extends ExpressionConverter {
     return {
       kind: 'function',
       row: rowOf(node),
-      isLocal: true,
       headerEndRow: rowOf(bodyNode ?? node),
       name: '',
       modifiers: { keywords: NO_MODIFIERS, annotations: [] },
@@ -544,7 +538,6 @@ export class Converter extends ExpressionConverter {
     return {
       kind: 'class',
       row: rowOf(node),
-      isLocal: false,
       headerEndRow: rowOf(bodyNode ?? node),
       endRow: node.endPosition.row,
       classKind: 'companion',

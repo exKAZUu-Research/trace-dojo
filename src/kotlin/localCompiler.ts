@@ -727,7 +727,6 @@ export abstract class LocalCompiler extends AnnotationCompiler {
 
   // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
   // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
-  // code-gauge-allow duplicateLines -- the copies compile the same Kotlin construct in different contexts, whose differences sit between the shared lines.
   private compileLocalFunctionBody(
     scope: Scope,
     context: FunctionContext,

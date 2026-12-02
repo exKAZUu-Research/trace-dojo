@@ -126,7 +126,6 @@ function enumEntryClassDecl(decl: ClassDecl, enumEntry: EnumEntryDecl): ClassDec
   return {
     kind: 'class',
     row,
-    isLocal: false,
     headerEndRow: row,
     endRow: row,
     classKind: 'class',

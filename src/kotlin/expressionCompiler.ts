@@ -2129,7 +2129,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
    * members first and then the extensions in scope (local, of implicit receivers, and top-level), that carry the
    * modifier. A receiver that may be null takes only extensions, whose receiver may be.
    */
-  // code-gauge-allow functionParameterCount -- the scope, the receiver, and the parts of the call are each needed, and bundling them would only rename them.
   protected syntaxCandidateLevels(
     scope: Scope,
     receiver: Compiled,

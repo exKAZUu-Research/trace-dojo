@@ -24,8 +24,6 @@ export interface Annotation {
   row: number;
   /** The last part of the written name, as `Deprecated` of `kotlin.Deprecated`. */
   name: string;
-  /** The written name when it is qualified, as `kotlin.Deprecated`. */
-  qualifiedName?: string;
   /** The parts of the written name. */
   path: string[];
   /** What the annotation applies to when it says so, as `get` of `@get:JvmName("x")`. */
@@ -63,7 +61,6 @@ export interface NamedTypeRef {
   nullable: boolean;
   /** Whether the type is written `T & Any`, which excludes `null` from a type parameter. */
   definitelyNonNull?: boolean;
-  annotations?: Annotation[];
 }
 
 export interface FunctionTypeRef {
@@ -76,7 +73,6 @@ export interface FunctionTypeRef {
   isSuspend: boolean;
   /** The types of `context(A) () -> Unit`, which a call passes from its context. */
   contextTypes: TypeRef[];
-  annotations?: Annotation[];
 }
 
 /** A type argument: `*`, or a type with an optional use-site variance. */
@@ -116,8 +112,6 @@ export type FunctionBody = { kind: 'block'; block: Block } | { kind: 'expression
 export interface FunctionDecl {
   kind: 'function';
   row: number;
-  /** Whether the function is declared in a function body. */
-  isLocal: boolean;
   /** The row where the body starts, up to which an `// atomic` annotation marks the function. */
   headerEndRow: number;
   name: string;
@@ -154,8 +148,6 @@ export interface EnumEntryDecl {
 export interface ClassDecl {
   kind: 'class';
   row: number;
-  /** Whether the class is declared in a function body. */
-  isLocal: boolean;
   headerEndRow: number;
   /** The row of the closing brace, after which an object's members no longer run. */
   endRow: number;
