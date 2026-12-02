@@ -1,4 +1,6 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
+import picomatch from 'picomatch/posix';
+
 import { FileSystemError, resolvePath } from '../interpreter/programIo';
 import { enc } from './bytes';
 import { throwError, warn } from './errors';
@@ -376,12 +378,14 @@ defineFunction('glob(string $pattern, int $flags = 0): array|false', ({ args }) 
     paths.push(...matches);
   }
   if ((flags & 8192n) !== 0n) paths = paths.filter((path) => kindOf(path) === 'directory');
-  if ((flags & 2n) !== 0n) paths = paths.map((path) => (kindOf(path) === 'directory' ? `${path}/` : path));
+  if ((flags & 2n) !== 0n)
+    paths = paths.map((path) => (kindOf(path) === 'directory' && !path.endsWith('/') ? `${path}/` : path));
   if ((flags & 4n) === 0n && (flags & 1024n) === 0n) paths.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return PhpArray.list(paths);
 });
 
 /** The patterns that GLOB_BRACE makes of a pattern, in the order glibc tries them. */
+// code-gauge-allow functionNcss -- Expands nested braces lazily in the order PHP uses.
 function* expandBraces(pattern: string): Generator<string> {
   const pending = [pattern];
   const runtime = rt();
@@ -416,6 +420,7 @@ function* expandBraces(pattern: string): Generator<string> {
 }
 
 /** The paths that a pattern matches, walking the directories that its names match one at a time. */
+// code-gauge-allow functionCognitiveComplexity -- Walks components while preserving slash and escaping semantics.
 function globMatches(pattern: string, escapes: boolean): string[] {
   if (escapes)
     pattern = pattern.replaceAll(
@@ -434,22 +439,46 @@ function globMatches(pattern: string, escapes: boolean): string[] {
     );
     prefixes = next.map((path) => (path.endsWith('/') ? path : `${path}/`));
   }
-  return prefixes
+  const matches = prefixes
     .map((path) => (path === '/' ? path : path.slice(0, -1)))
     .filter((path) => path !== '' && kindOf(path) !== undefined);
+  return pattern.endsWith('/')
+    ? matches.filter((path) => kindOf(path) === 'directory').map((path) => (path.endsWith('/') ? path : `${path}/`))
+    : matches;
 }
 
 /** The names in a directory that a pattern's name matches, where only a name starting with `.` matches hidden ones. */
 function matchingEntries(directory: string, regex: RegExp, matchesHidden: boolean): string[] {
   const path = directory === '' ? '.' : directory;
   if (kindOf(path) !== 'directory') return [];
-  return rt()
-    .io.files.list(hostPath(path))
+  return ['.', '..', ...rt().io.files.list(hostPath(path))]
     .map((entry) => enc(entry))
     .filter((entry) => (matchesHidden || !entry.startsWith('.')) && regex.test(entry));
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Parses ordinary glob tokens and delegates POSIX classes to the matcher.
+// code-gauge-allow functionNcss -- Keeps the token conversion and its error handling together.
 function globRegex(name: string, escapes: boolean): RegExp {
+  if (name.includes('[:')) {
+    const classes = [...name.matchAll(/\[:([^:]*):\]/g)];
+    if (
+      classes.some(
+        (match) =>
+          !/^(?:alnum|alpha|ascii|blank|cntrl|digit|graph|lower|print|punct|space|upper|word|xdigit)$/.test(
+            match[1] ?? ''
+          )
+      )
+    )
+      throw new UnsupportedFeatureError('glob の POSIX 文字クラス');
+    return picomatch.makeRe(escapes ? name : name.replaceAll('\\', String.raw`\\`), {
+      posix: true,
+      dot: true,
+      noext: true,
+      nobrace: true,
+      noglobstar: true,
+      nonegate: true,
+    });
+  }
   let source = '';
   for (let index = 0; index < name.length; index++) {
     const char = name[index] as string;

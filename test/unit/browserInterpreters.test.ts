@@ -66,6 +66,21 @@ echo $date->format('H:i T U'), "\\n";`;
     expect(execution).toMatchObject({ kind: 'executed', stdout: '01:30 BST 1729989000\n' });
   }, 60_000);
 
+  test('PHP matches POSIX glob classes in a browser', async () => {
+    const source = `<?php
+file_put_contents('a.txt', 'x');
+echo json_encode(glob('[[:alpha:]].txt'));`;
+    const execution = await page.evaluate(async (source) => {
+      const runner = globalThis.createRunner();
+      try {
+        return await runner.executeProgram('php', source);
+      } finally {
+        runner.terminate();
+      }
+    }, source);
+    expect(execution).toMatchObject({ kind: 'executed', stdout: '["a.txt"]' });
+  }, 60_000);
+
   test('Dart standard output decodes a large UTF-8 chunk after a split character', async () => {
     const program = `import 'dart:convert';
 import 'dart:io';
