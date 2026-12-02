@@ -40,6 +40,18 @@ int First::s = 3;
 int Second::s = 4;
 struct Picked : First, Second { using Second::k; using Second::s; int get() const { return k + s; } };
 template <class T> int heldSize(const Holder<T>&) { return sizeof(T); }
+struct Labelled {
+ protected:
+  int label = 7;
+  int labelTwice() { return label * 2; }
+};
+struct Badge {
+  virtual ~Badge() {}
+};
+struct NamedBadge : Badge, Labelled {
+  int read() { return this->label + this->labelTwice(); }
+};
+
 int main() {
   C x; printf("%d %d %d\n", x.sum(), x.b, x.getB()); B* p = &x; printf("%d\n", p->b);
   x.b = 7;
@@ -67,4 +79,6 @@ int main() {
   Picked picked;
   picked.k = 5;
   std::printf("%d %d %d %d %d\n", picked.k, static_cast<Second&>(picked).k, picked.First::k, Picked::s, picked.get());
+  NamedBadge badge;
+  printf("%d\n", badge.read());
 }

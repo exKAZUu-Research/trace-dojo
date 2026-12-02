@@ -843,7 +843,17 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
    * The member `name` of an object, looked up in its class or in `naming`, a base of it that a qualified name names: a
    * data member as an lvalue, or member functions to call.
    */
-  member(object: Expr, name: string, row: number, naming?: ClassInfo): Expr {
+  /**
+   * A member of a class object, looked up in `naming` (the object's class by default); `access` is the naming class and
+   * the object's class the access check uses when the lookup continues in a base's subobject.
+   */
+  member(
+    object: Expr,
+    name: string,
+    row: number,
+    naming?: ClassInfo,
+    access?: { naming: ClassInfo; objectClass: ClassInfo }
+  ): Expr {
     const type = object.type;
     if (type.kind !== 'class') {
       return this.error(
@@ -855,6 +865,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       return this.error(row, `クラス ${type.cls.name} はまだ定義されていません。`);
     this.checkLibraryLayout(type, row);
     const cls = naming ?? type.cls;
+    const accessNaming = access?.naming ?? cls;
+    const objectClass = access?.objectClass ?? type.cls;
     const found = this.lookupMember(cls, name);
     if (found?.kind === 'ambiguous') return this.ambiguityError(found, row);
     for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
@@ -862,12 +874,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         owner.ownFields.find((candidate) => candidate.name === name) ??
         owner.anonymousFields.find((candidate) => candidate.name === name);
       if (field) {
-        this.checkAccess(field.access, owner, cls, row, name, type.cls);
+        this.checkAccess(field.access, owner, accessNaming, row, name, objectClass);
         return this.fieldAccess(this.subobject(object, owner, row), field, row);
       }
       const used = owner.usingMembers.get(name);
       if (used?.kind === 'field') {
-        this.checkAccess(used.field.access, used.field.owner, cls, row, name, type.cls);
+        this.checkAccess(used.field.access, used.field.owner, accessNaming, row, name, objectClass);
         return this.fieldAccess(this.subobject(object, used.field.owner, row), used.field, row);
       }
       const methods = owner.methods.get(name);
@@ -877,7 +889,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
           isLvalue: false,
           row,
           run: () => new FunctionRef(methods),
-          functions: { name, candidates: methods, object, namingClass: cls },
+          functions: { name, candidates: methods, object, namingClass: accessNaming },
         };
       }
       const constant = owner.constants.get(name);
@@ -895,7 +907,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       }
       const staticField = owner.staticFields.get(name) ?? (used?.kind === 'staticField' ? used.field : undefined);
       if (staticField) {
-        this.checkAccess(staticField.access, staticField.owner, cls, row, name);
+        this.checkAccess(staticField.access, staticField.owner, accessNaming, row, name);
         return this.staticMemberExpr(staticField, row, object);
       }
     }
@@ -910,7 +922,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
     // The bases of a named base class are reached from that base's subobject, not from the whole object's.
     const named = naming && naming !== type.cls ? this.subobject(object, naming, row) : object;
-    const inSecondary = this.secondaryMember(named, cls, name, row) ?? this.libraryBaseMember(named, cls, name, row);
+    const inSecondary =
+      this.secondaryMember(named, cls, name, row, { naming: accessNaming, objectClass }) ??
+      this.libraryBaseMember(named, cls, name, row);
     if (inSecondary) return inSecondary;
     return this.missingMember(cls, name, row, true);
   }
@@ -923,7 +937,13 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   /** A member that a secondary base of the class (or of its bases) declares, through the base's subobject. */
-  private secondaryMember(object: Expr, cls: ClassInfo, name: string, row: number): Expr | undefined {
+  private secondaryMember(
+    object: Expr,
+    cls: ClassInfo,
+    name: string,
+    row: number,
+    access: { naming: ClassInfo; objectClass: ClassInfo }
+  ): Expr | undefined {
     const found: Expr[] = [];
     for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
       for (const secondary of owner.secondaryBases) {
@@ -932,7 +952,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         // A using-declaration on the way makes the member one of its class's, which names it with its own access.
         if (declaresUsing(cls, owner, name)) this.checkAccess('public', secondary.cls, cls, row, name);
         else this.checkBaseConversion(cls, secondary.cls, row);
-        found.push(this.member(this.baseSubobject(object, secondary, row), name, row));
+        found.push(this.member(this.baseSubobject(object, secondary, row), name, row, undefined, access));
       }
     }
     if (found.length > 1) return this.error(row, `${name} は複数の親クラスにあるので、どれを指すのか決まりません。`);
