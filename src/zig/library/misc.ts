@@ -8,6 +8,7 @@ import { isIntegerType } from '../operands';
 import type { Frame } from '../runtime';
 import { copyForStorage, FnRef, known, type SemaApi, type TExpr, undefinedValue } from '../semaBase';
 import {
+  arrayOf,
   BOOL,
   CONST_U8_SLICE,
   errorSetOf,
@@ -33,6 +34,7 @@ import { decodeIdentifierBytes } from '../utf8';
 import {
   ErrorValue,
   FnValue,
+  markConstantStorage,
   NULL,
   optionalSome,
   type Pointer,
@@ -354,7 +356,10 @@ const ENUMS: Record<string, () => Member> = {
     const [typeArg] = expectArgs(sema, call, 1, 'std.enums.values');
     const type = sema.compileType(typeArg);
     if (type.kind !== 'enum') return sema.error(typeArg, 'values には enum の型を渡してください。');
-    return known(sliceOf(type, true), newSlice(sema.enumFields(type).map((field) => field.value)), call.span);
+    const values = newSlice(sema.enumFields(type).map((field) => field.value));
+    // A constant the compiler holds, whose elements code the compiler runs (inline for, comptime arguments) can read.
+    markConstantStorage(values.target, arrayOf(BigInt(values.length), type));
+    return known(sliceOf(type, true), values, call.span);
   }),
 };
 
