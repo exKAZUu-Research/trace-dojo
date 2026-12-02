@@ -35,6 +35,12 @@ class Square final : public Rect {
 namespace deep::er::est {
 int level = 3;
 }
+namespace shapes {
+struct Square { int side; int area() const; };
+}
+int shapes::Square::area() const { return side * side; }
+struct Outer { struct Inner { int twice(int x); }; };
+int Outer::Inner::twice(int x) { return 2 * x; }
 int main() {
   cout << counter() << counter() << counter() << endl;
   int a = 0x1F, b = 0b101, c = 017, d = 1'000'000; unsigned long e = 10ul; long long f = 5LL;
@@ -65,4 +71,5 @@ int main() {
   std::sort(names, names + 2);
   cout << names[0] << names[1] << endl;
   cout << deep::er::est::level << endl;
+  cout << shapes::Square{4}.area() << Outer::Inner{}.twice(5) << endl;
 }

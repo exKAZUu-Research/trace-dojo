@@ -2728,6 +2728,10 @@ export class Compiler extends CoroutineCompiler {
       const saved = this.namespace;
       this.namespace = scope.ns;
       try {
+        // The grammar nests a longer name by one scope at a time (`x::(S::f)`), which the namespace resolves next.
+        const inner = fieldOf(qualified, 'name');
+        if (inner?.type === 'qualified_identifier')
+          return this.outOfClassDefinition(node, inner, isExplicitSpecialization);
         const declared = this.applyDeclarator(this.specifiedType(node, true), fieldOf(node, 'declarator') as Syntax);
         const existing = scope.ns.scope.names.get(declared.name ?? '');
         if (existing?.kind !== 'functions')
@@ -2741,6 +2745,17 @@ export class Compiler extends CoroutineCompiler {
     if (scope.kind !== 'class') return this.unsupported(node.row, '名前空間のメンバの定義');
     const cls = scope.cls;
     if (cls.library) return this.error(node.row, `標準ライブラリのクラス ${cls.name} のメンバは定義できません。`);
+    const inner = fieldOf(qualified, 'name');
+    if (inner?.type === 'qualified_identifier') {
+      // `int Outer::Inner::f()` names a member of a nested class, which the outer class's scope resolves.
+      const savedOuter = this.memberClass;
+      this.memberClass = cls;
+      try {
+        return this.outOfClassDefinition(node, inner, isExplicitSpecialization);
+      } finally {
+        this.memberClass = savedOuter;
+      }
+    }
     const typeNode = fieldOf(node, 'type');
     const ret = typeNode ? this.specifiedType(node, true) : VOID;
     const savedClass = this.memberClass;
