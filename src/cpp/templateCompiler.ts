@@ -594,7 +594,8 @@ function deduceFromArguments(deduction: Deduction, node: Syntax, args: Expr[]): 
       return false;
     }
     index++;
-    if (!deduction.matchArgument(pattern, arg)) return false;
+    // A parameter whose type deduces nothing takes any argument that converts to it (C++20 [temp.deduct.call]p4).
+    if (deduction.deduces(pattern) && !deduction.matchArgument(pattern, arg)) return false;
   }
   return index >= args.length;
 }

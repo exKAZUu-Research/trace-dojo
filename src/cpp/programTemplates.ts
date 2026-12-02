@@ -348,6 +348,34 @@ export class Deduction {
     }
   }
 
+  /** Whether matching a pattern deduces a template parameter that no explicit template argument fixes. */
+  deduces(pattern: Pattern | { kind: 'valueName'; name: string }): boolean {
+    switch (pattern.kind) {
+      case 'parameter':
+      case 'valueName': {
+        return !this.fixed.has(pattern.name);
+      }
+      case 'pointer':
+      case 'reference': {
+        return this.deduces(pattern.to);
+      }
+      case 'array': {
+        return (typeof pattern.size === 'string' && !this.fixed.has(pattern.size)) || this.deduces(pattern.of);
+      }
+      case 'instance': {
+        return (
+          (pattern.isParameter && !this.fixed.has(pattern.name.text)) || pattern.args.some((arg) => this.deduces(arg))
+        );
+      }
+      case 'function': {
+        return this.deduces(pattern.ret) || pattern.params.some((param) => this.deduces(param));
+      }
+      default: {
+        return false;
+      }
+    }
+  }
+
   /** Matches a call argument against a parameter's pattern, after the adjustments a call makes (C++20 [temp.deduct.call]). */
   matchArgument(pattern: Pattern, arg: Expr): boolean {
     if (arg.braced) {
