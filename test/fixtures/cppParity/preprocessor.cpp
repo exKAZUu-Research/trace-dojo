@@ -41,6 +41,10 @@ int traced(int a) {
   std::cout << __func__ << ' ' << __FUNCTION__ << ' ';
   return a;
 }
+#define SPLIT /* a comment
+  that ends here */ 3
+#define SPLIT_ADD(a, b) /* another
+  one */ ((a) + (b))
 int main() {
   int myVar = N;
   int arr[N] = {};
@@ -59,4 +63,8 @@ int main() {
   std::cout << "apple " << __APPLE__ << "\n";
 #endif
   std::cout << traced(4) << ' ' << __func__ << "\n";
+#if /* open
+  close */ 1
+  std::cout << SPLIT << SPLIT_ADD(1, 2) << ' ' << __LINE__ << "\n";
+#endif
 }

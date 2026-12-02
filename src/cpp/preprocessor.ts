@@ -531,11 +531,22 @@ function logicalLines(source: string): LogicalLine[] {
     const startsInComment = state.inComment;
     let text = physical[row];
     let rows = 1;
-    while (text.endsWith('\\') && row + rows < physical.length) {
-      text = `${text.slice(0, -1)}${physical[row + rows]}`;
+    const join = (separator: string): void => {
+      text = `${text}${separator}${physical[row + rows]}`;
       rows++;
+    };
+    let stripped: ReturnType<typeof stripComments>;
+    for (;;) {
+      while (text.endsWith('\\') && row + rows < physical.length) {
+        text = text.slice(0, -1);
+        join('');
+      }
+      stripped = stripComments(text, state);
+      // A block comment is white space inside a directive, which goes on to the line its comment closes on.
+      const isDirective = !startsInComment && /^[ \t]*#/.test(stripped.code);
+      if (!isDirective || !stripped.state.inComment || row + rows >= physical.length) break;
+      join(' ');
     }
-    const stripped = stripComments(text, state);
     state = stripped.state;
     // A line continued with backslashes keeps its rows: its text goes on the first, and the others stay empty.
     lines.push({
