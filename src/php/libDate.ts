@@ -2,11 +2,13 @@
 import { createObject } from './classes';
 import { dayOfWeek, dayOfYear, daysInMonth, isValidDate } from './dateCalendar';
 import { DAY_NAMES, formatMoment, MONTH_NAMES } from './dateFormat';
+import { parseFromFormat } from './dateFromFormat';
 import { localTime, type Moment, resolveParsed, updateMoment } from './dateMoment';
-import { emptyRelative } from './dateParse';
+import { emptyRelative, type ParsedTime, SPECIAL_WEEKDAY } from './dateParse';
 import {
   clockMicroseconds,
   currentInstant,
+  dateParseMessages,
   defaultZone,
   parseOrReject,
   setDefaultZone,
@@ -165,6 +167,64 @@ defineFunction('strtotime(string $datetime, ?int $baseTimestamp = null): int|fal
   if (parsed.errors.length > 0) return false;
   return intResult(resolveParsed(parsed, momentAt(args[1] ?? null, defaultZone())));
 });
+
+defineFunction('date_parse(string $datetime): array', ({ args }) => parsedDateArray(parseOrReject(args[0] as string)));
+defineFunction('date_parse_from_format(string $format, string $datetime): array', ({ args }) =>
+  parsedDateArray(parseFromFormat(args[0] as string, args[1] as string))
+);
+
+function parsedDateArray(parsed: ParsedTime): PhpArray {
+  const result = new PhpArray();
+  for (const [name, value] of [
+    ['year', parsed.y],
+    ['month', parsed.m],
+    ['day', parsed.d],
+    ['hour', parsed.h],
+    ['minute', parsed.i],
+    ['second', parsed.s],
+  ] as const)
+    result.set(name, value === undefined ? false : BigInt(value));
+  result.set('fraction', parsed.us === undefined ? false : parsed.us / 1_000_000);
+  result.set('warning_count', BigInt(parsed.warnings.length));
+  result.set('warnings', dateParseMessages(parsed.warnings));
+  result.set('error_count', BigInt(parsed.errors.length));
+  result.set('errors', dateParseMessages(parsed.errors));
+  result.set('is_localtime', parsed.haveZone > 0);
+  if (parsed.haveZone) addParsedZone(result, parsed.zone);
+  if (parsed.haveRelative) result.set('relative', parsedRelativeArray(parsed.relative));
+  return result;
+}
+
+function addParsedZone(result: PhpArray, zone: Zone | undefined): void {
+  result.set('zone_type', BigInt(zone?.type ?? 0));
+  if (!zone) return;
+  if (zone.type === 3) {
+    if (zone.id.toUpperCase() === 'UTC') result.set('tz_abbr', 'UTC');
+    result.set('tz_id', zone.id);
+  } else {
+    result.set('zone', BigInt(zone.offset));
+    result.set('is_dst', zone.type === 2 && zone.dst);
+    if (zone.type === 2) result.set('tz_abbr', zone.abbr);
+  }
+}
+
+function parsedRelativeArray(relative: ParsedTime['relative']): PhpArray {
+  const result = new PhpArray();
+  for (const [name, value] of [
+    ['year', relative.y],
+    ['month', relative.m],
+    ['day', relative.d],
+    ['hour', relative.h],
+    ['minute', relative.i],
+    ['second', relative.s],
+  ] as const)
+    result.set(name, BigInt(value));
+  if (relative.haveWeekday) result.set('weekday', BigInt(relative.weekday));
+  if (relative.special?.type === SPECIAL_WEEKDAY) result.set('weekdays', BigInt(relative.special.amount));
+  if (relative.firstLast === 1) result.set('first_day_of_month', true);
+  if (relative.firstLast === 2) result.set('last_day_of_month', true);
+  return result;
+}
 
 // Calendar extension ---------------------------------------------------------------------------------------------------
 

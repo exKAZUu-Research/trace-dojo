@@ -96,13 +96,13 @@ export function setLastErrors(parsed: Pick<ParsedTime, 'errors' | 'warnings'> | 
   }
   const result = new PhpArray();
   result.set('warning_count', BigInt(parsed.warnings.length));
-  result.set('warnings', messages(parsed.warnings));
+  result.set('warnings', dateParseMessages(parsed.warnings));
   result.set('error_count', BigInt(parsed.errors.length));
-  result.set('errors', messages(parsed.errors));
+  result.set('errors', dateParseMessages(parsed.errors));
   lastErrors.set(rt(), result);
 }
 
-function messages(list: ParsedTime['errors']): PhpArray {
+export function dateParseMessages(list: ParsedTime['errors']): PhpArray {
   const array = new PhpArray();
   for (const message of list) array.set(BigInt(message.position), message.message);
   return array;
