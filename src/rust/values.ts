@@ -1,7 +1,10 @@
+import type { FileHandle, FileSystemErrorCode, TextReader } from '../interpreter/programIo';
 import type { TurtleState } from '../interpreter/turtleWorld';
+import type { Span } from './ast';
 import { CollectionEntries, type CollectionKey } from './collectionEntries';
 import type { DebugPart } from './debugText';
 import type { DebugValue } from './iterDebug';
+import type { Runtime } from './runtime';
 import type { AdtDef, Type } from './types';
 
 /**
@@ -31,6 +34,17 @@ export type Value =
   | TurtleValue
   | FormatterValue
   | EntryValue
+  | SharedBox
+  | WeakRef
+  | CellBox
+  | BorrowGuard
+  | RawPtr
+  | IoStream
+  | BufferedWriter
+  | ChannelEnd
+  | ThreadHandle
+  | DurationValue
+  | FutureValue
   | undefined;
 
 export const UNIT_VALUE: Value[] = Object.freeze([]) as unknown as Value[];
@@ -59,8 +73,27 @@ export function textOf(value: Value): string {
 export class StructValue {
   constructor(
     readonly def: AdtDef,
-    readonly fields: Value[]
+    readonly fields: Value[],
+    /** Initialized bytes beyond a union's active field. Shared snapshots are never mutated. */
+    public unionStorage?: Uint8Array
   ) {}
+}
+
+export interface IoErrorPayload {
+  code?: FileSystemErrorCode | 'EBADF';
+  kind: string;
+  message?: string;
+  staticMessage?: true;
+  wrapped?: { value: Value; type: Type };
+}
+
+export class IoErrorValue extends StructValue {
+  constructor(
+    def: AdtDef,
+    readonly payload: IoErrorPayload
+  ) {
+    super(def, payload.wrapped ? [payload.wrapped.value] : []);
+  }
 }
 
 export class EnumValue {
@@ -71,8 +104,8 @@ export class EnumValue {
   ) {}
 }
 
-/** Where a mutable reference points: a variable, a field, an element, or a value a `Box` holds. */
 export interface Place {
+  readonly checkWrite?: () => void;
   readonly isPlace: true;
   get(): Value;
   set(value: Value): void;
@@ -91,6 +124,29 @@ export class CellPlace implements Place {
   }
 }
 
+/** The address one past a single value, which a pointer may hold but not read or write through. */
+export class PastEndPlace implements Place {
+  readonly isPlace = true;
+  constructor(readonly of: Place) {}
+
+  get(): Value {
+    throw new Error('A pointer one past a value is not read through.');
+  }
+
+  set(): void {
+    throw new Error('A pointer one past a value is not written through.');
+  }
+}
+
+const staticWriteChecks = new WeakMap<Value[], () => void>();
+
+export function guardStaticStorage(value: Value, check: () => void): Value {
+  if (Array.isArray(value)) staticWriteChecks.set(value, check);
+  else if (value instanceof StructValue || value instanceof EnumValue) staticWriteChecks.set(value.fields, check);
+  else if (value instanceof SliceView) staticWriteChecks.set(value.base, check);
+  return value;
+}
+
 export class ElementPlace implements Place {
   readonly isPlace = true;
   constructor(
@@ -99,30 +155,45 @@ export class ElementPlace implements Place {
     readonly owner?: CellPlace | ElementPlace
   ) {}
 
+  get checkWrite(): (() => void) | undefined {
+    return staticWriteChecks.get(this.array);
+  }
+
   get(): Value {
-    return this.array[this.index];
+    const value = this.array[this.index];
+    const check = this.checkWrite;
+    return check ? guardStaticStorage(value, check) : value;
   }
 
   set(value: Value): void {
+    this.checkWrite?.();
     this.array[this.index] = value;
   }
 }
 
 export class AccessorPlace implements Place {
   readonly isPlace = true;
+  readonly set: (value: Value) => void;
   constructor(
     readonly get: () => Value,
-    readonly set: (value: Value) => void,
+    write: (value: Value) => void,
     /** The place that `get` and `set` reach, which a collection follows as it follows a reference to that place. */
-    readonly target?: Place
-  ) {}
+    readonly target?: Place,
+    readonly checkWrite = target?.checkWrite
+  ) {
+    this.set = checkWrite
+      ? (value) => {
+          checkWrite();
+          write(value);
+        }
+      : write;
+  }
 }
 
 export function isPlace(value: unknown): value is Place {
   return typeof value === 'object' && value !== null && (value as Place).isPlace === true;
 }
 
-/** A shared or mutable slice of an array or `Vec`: a window on its elements. */
 export class SliceView {
   constructor(
     readonly base: Value[],
@@ -134,6 +205,38 @@ export class SliceView {
   get length(): number {
     return this.end - this.start;
   }
+}
+
+export class ArrayRestPlace extends CellPlace {
+  constructor(
+    private readonly view: SliceView,
+    private readonly runtime: Runtime
+  ) {
+    super(view);
+  }
+
+  get checkWrite(): (() => void) | undefined {
+    return staticWriteChecks.get(this.view.base);
+  }
+
+  override set(value: Value): void {
+    this.checkWrite?.();
+    const { base, start, length } = this.view;
+    this.runtime.spend(Math.ceil(length / 16));
+    const source = sliceBase(value);
+    if (source.base === base) base.copyWithin(start, source.start, source.start + length);
+    else for (let i = 0; i < length; i++) base[start + i] = source.base[source.start + i];
+  }
+
+  snapshot(): Value[] {
+    this.runtime.allocate(this.view.length);
+    return sliceItems(this.view);
+  }
+}
+
+/** The previous value when a write replaces it. A rest binding's view changes in place with that write. */
+export function valueBeforeWrite(place: Place): Value {
+  return place instanceof ArrayRestPlace ? place.snapshot() : place.get();
 }
 
 /** A slice as an array of its elements, which copies a window and returns a whole array as it is. */
@@ -161,18 +264,15 @@ export function swapOwnedElements(items: Value[], first: number, second: number)
   [items[first], items[second]] = [items[second], items[first]];
 }
 
-/** The array and offset a slice's elements live in, for places that refer to them. */
 export function sliceBase(value: Value): { base: Value[]; start: number } {
   if (value instanceof SliceView) return { base: value.base, start: value.start };
   return { base: value as Value[], start: 0 };
 }
 
-/** A function, closure, or constructor as a value. */
 export class FnValue {
   constructor(
     readonly call: (args: Value[], callRow: number | undefined) => Value,
     readonly name: string,
-    /** What the function keeps alive, such as a closure's captured values, for garbage collection. */
     readonly roots: unknown[] = []
   ) {}
 
@@ -181,19 +281,17 @@ export class FnValue {
    * concrete type), and what it captures by reference stays shared.
    */
   duplicate: ((copy: (value: Value, type: Type) => Value) => FnValue) | undefined;
+  dropCaptures: (() => void) | undefined;
 }
 
 export const DONE: unique symbol = Symbol('done');
 export type Next = Value | typeof DONE;
 
-/** An iterator: `next` yields elements until it returns `DONE`. */
 export class IterValue {
   constructor(
     public next: () => Next,
     public nextBack?: () => Next,
-    /** The number of elements left, for iterators that know it (ExactSizeIterator). */
     public remaining?: () => number | bigint,
-    /** Owned values the iterator keeps alive across calls. */
     readonly roots: unknown[] = []
   ) {}
 
@@ -203,8 +301,10 @@ export class IterValue {
   trustedSizeHint?: boolean;
   stateRoots?: () => Iterable<unknown>;
 
-  /** Elements pushed back by `peekable`. */
   peeked: Next[] | undefined;
+
+  /** What goes when the iterator does: the captured values of the closures its adaptors took (`map(move |x| ..)`). */
+  releases: (() => void)[] | undefined;
 
   /**
    * The next element when a consumer folds the iterator (`collect`, `sum`, `for_each`), where it differs from `next`:
@@ -225,11 +325,12 @@ export class IterValue {
 
   frontIndex?: () => number;
 
-  /**
-   * An independent copy of the iterator at its position, as `Clone` makes it.
-   */
   fork: (() => IterValue) | undefined;
   ownedItemType?: Type;
+  takeOwnedRest?: (needsDrop: boolean) => Value[];
+  /** An adapter's source and own state, whose iterators (`chain`'s second, `zip`'s other) go when the adapter does. */
+  adapterSource?: IterValue;
+  adapterState?: object;
   peekedType?: Type;
 }
 
@@ -247,7 +348,6 @@ export class SetValue {
   }
 }
 
-/** A `Range` or `RangeInclusive`, which is its own iterator. */
 export class RangeValue {
   constructor(
     public start: Value,
@@ -271,7 +371,6 @@ export interface RangeEndpoint {
   included: boolean;
 }
 
-/** A trait object: a value with the type that decides which implementation its methods run. */
 export class DynValue {
   constructor(
     readonly type: Type,
@@ -279,11 +378,17 @@ export class DynValue {
   ) {}
 }
 
+/** What a trait object holds under every box around it: a `Box<dyn Fn()>` boxed again calls the same closure. */
+export function unboxed(value: Value): Value {
+  let inner = value;
+  while (inner instanceof DynValue) inner = inner.value;
+  return inner;
+}
+
 export class TurtleValue {
   constructor(readonly state: TurtleState) {}
 }
 
-/** The `fmt::Formatter` that a `Display` or `Debug` implementation writes to. */
 export class FormatterValue {
   text = '';
   constructor(
@@ -305,11 +410,270 @@ export class FormatterValue {
   }
 }
 
-/** An entry of a map (`map.entry(key)`), which knows its key and whether the map has it. */
 export class EntryValue {
   constructor(
     readonly map: MapValue,
     readonly lookup: CollectionKey<[Value, Value]>,
-    readonly key: Value
+    readonly key: Value,
+    public ownsKey = false
   ) {}
+
+  releaseKey(drop: (key: Value) => void): void {
+    if (!this.ownsKey) return;
+    this.ownsKey = false;
+    drop(this.key);
+  }
+}
+
+export class SharedBox {
+  readonly allocation = Symbol();
+  strong = 1;
+  weak = 0;
+  constructor(public value: Value) {}
+}
+
+/** A `Weak` pointer, to an allocation that may have gone (or none, from `Weak::new`). */
+export class WeakRef {
+  constructor(readonly box: SharedBox | undefined) {}
+}
+
+/**
+ * A value with interior mutability (`Cell`, `RefCell`, and the locks of threads), which the program changes through
+ * shared references; `RefCell` counts its borrows to panic as std does on a conflicting one.
+ */
+export class CellBox {
+  /** The shared borrows in use, or -1 while a mutable one is. */
+  borrows = 0;
+  /** Whether a thread panicked while it held the lock for writing, as a `Mutex` or an `RwLock` records. */
+  poisoned = false;
+  /** For a lock, the threads holding it, one entry per guard. */
+  readonly holders: number[] = [];
+  constructor(public value: Value) {}
+}
+
+export class BorrowGuard {
+  private readonly acquiredWhilePanicking: boolean;
+  released = false;
+  constructor(
+    readonly cell: CellBox,
+    readonly mutable: boolean,
+    /** For a lock's guard, whether a panic is unwinding the thread, which poisons a lock held for writing. */
+    readonly unwinding?: () => boolean,
+    readonly holder?: number
+  ) {
+    this.acquiredWhilePanicking = Boolean(unwinding?.());
+  }
+
+  release(): void {
+    if (this.released) return;
+    this.released = true;
+    if (this.holder !== undefined) this.cell.holders.splice(this.cell.holders.indexOf(this.holder), 1);
+    if (this.mutable && !this.acquiredWhilePanicking && this.unwinding?.()) this.cell.poisoned = true;
+    if (this.mutable) this.cell.borrows = 0;
+    else this.cell.borrows--;
+  }
+
+  place(): Place {
+    const { cell } = this;
+    return new AccessorPlace(
+      () => cell.value,
+      (value) => {
+        cell.value = value;
+      }
+    );
+  }
+}
+
+/** A raw pointer (`*const T`, `*mut T`): the place it points to, or none for a null pointer. */
+export class RawPtr {
+  constructor(readonly place: Place | undefined) {}
+
+  /**
+   * Whether two pointers hold one address: the same element of one array, the same variable, or the same place. Places with unknown allocation identity
+   * can only be compared when they share a known base.
+   */
+  pointsWhere(other: RawPtr): boolean {
+    if (this.place === other.place) return true;
+    const [a, b] = [address(this.place), address(other.place)];
+    if (!a || !b) return false;
+    if (sameBase(a, b)) return a.offset === b.offset;
+    if (a.known && b.known) return false;
+    throw new UnmodeledAddress();
+  }
+
+  /**
+   * The order of two addresses within one array or value (one past it included). Distinct allocations have an order
+   * the program cannot rely on and this environment does not model, which `UnmodeledAddress` reports.
+   */
+  compareTo(other: RawPtr): number {
+    const [a, b] = [address(this.place), address(other.place)];
+    if (!a || !b) return a ? 1 : b ? -1 : 0;
+    if (sameBase(a, b)) return Math.sign(a.offset - b.offset);
+    throw new UnmodeledAddress();
+  }
+}
+
+/** A comparison of raw pointers whose addresses this environment does not model. */
+export class UnmodeledAddress extends Error {
+  constructor() {
+    super('別々の場所を指す生ポインタどうしの比較は、この採点環境では使えません。');
+  }
+}
+
+/** An address as the allocation it is in (an array, a frame's slot or a place), and the offset within it. */
+interface Address {
+  base: object;
+  slot: number;
+  offset: number;
+  /** Whether the base is an array or a variable's slot, which is one allocation however the pointer reached it. */
+  known: boolean;
+}
+
+function address(place: Place | undefined): Address | undefined {
+  if (!place) return undefined;
+  if (place instanceof PastEndPlace) {
+    const of = address(place.of);
+    return of && { ...of, offset: of.offset + 1 };
+  }
+  const parts = place as Partial<SlotPlace>;
+  if (parts.array !== undefined) return { base: parts.array, slot: 0, offset: parts.index!, known: true };
+  if (parts.frame !== undefined) return { base: parts.frame, slot: parts.slot!, offset: 0, known: true };
+  return { base: place, slot: 0, offset: 0, known: false };
+}
+
+function sameBase(a: Address, b: Address): boolean {
+  return a.base === b.base && a.slot === b.slot;
+}
+
+/** The parts that tell an element's place (`ElementPlace`) or a variable's (`LocalPlace`) apart from others. */
+interface SlotPlace {
+  array: Value[];
+  index: number;
+  frame: object;
+  slot: number;
+}
+
+export type InputReader = TextReader | ((count: number, delimiter?: number) => Uint8Array);
+
+export class IoStream {
+  constructor(
+    readonly reader: InputReader | undefined,
+    readonly writer: FileHandle | undefined,
+    /** For a `File`, what its `Debug` shows. */
+    readonly file?: { fd: number; path: string }
+  ) {}
+}
+
+/** std's default capacity of a `BufWriter`, in bytes. */
+const BUF_WRITER_CAPACITY = 8 * 1024;
+
+export class BufferedWriter {
+  private readonly pending: number[] = [];
+  constructor(private readonly writeInner: (bytes: Uint8Array) => Value | undefined) {}
+
+  write(bytes: Uint8Array): Value | undefined {
+    if (this.pending.length + bytes.length > BUF_WRITER_CAPACITY) {
+      const error = this.flush();
+      if (error) return error;
+    }
+    if (bytes.length >= BUF_WRITER_CAPACITY) return this.writeInner(bytes);
+    for (const byte of bytes) this.pending.push(byte);
+    return undefined;
+  }
+
+  flush(): Value | undefined {
+    if (this.pending.length === 0) return undefined;
+    const error = this.writeInner(Uint8Array.from(this.pending));
+    if (!error) this.pending.length = 0;
+    return error;
+  }
+}
+
+export class ChannelEnd {
+  /** Whether the `Receiver` has gone, after which a send gives back its message as an error. */
+  receiverDropped = false;
+  /** The `Sender`s that have not gone, while one of which a receive with nothing to receive waits. */
+  senders = 1;
+  /** The messages received so far, by which a rendezvous send (`sync_channel(0)`) knows its message was taken. */
+  received = 0;
+  /** Queue positions whose rendezvous send still owns the message until a receiver takes it. */
+  readonly waitingSends = new Set<number>();
+  constructor(
+    readonly queue: Value[],
+    /** For a `sync_channel`, how many messages the channel holds before a send waits. */
+    readonly bound?: number
+  ) {}
+
+  waitingReceipt?: number;
+
+  whileReceiving<T>(wait: () => T): T {
+    this.waitingReceipt = this.received + 1;
+    try {
+      return wait();
+    } finally {
+      this.waitingReceipt = undefined;
+    }
+  }
+
+  /** The next message, taken. */
+  take(): Value {
+    this.received++;
+    return this.queue.shift();
+  }
+}
+
+export class ThreadHandle {
+  state: 'pending' | 'running' | 'done' | 'panicked' = 'pending';
+  private result: Value;
+  private detached = false;
+  /** Whether a thread joined it, which `thread::scope` leaves to report its panic. */
+  joined = false;
+  constructor(
+    readonly id: number,
+    /** The `spawn` call that made it, where a refusal to drop its result unjoined points. */
+    readonly span: Span
+  ) {}
+  complete(state: 'done' | 'panicked', result: Value): void {
+    this.state = state;
+    if (!this.detached) this.result = result;
+  }
+
+  get ownedResult(): Value {
+    return this.result;
+  }
+
+  takeResult(): Value {
+    const result = this.result;
+    this.result = undefined;
+    return result;
+  }
+
+  /** Lets the thread go without a join: a result it has or will have is discarded, which needs no drop. */
+  detach(): void {
+    this.detached = true;
+    this.result = undefined;
+  }
+}
+
+export const PENDING: unique symbol = Symbol('pending');
+
+export class FutureValue {
+  constructor(
+    readonly poll: (context: Value) => Value | typeof PENDING,
+    readonly roots: Value[] = [],
+    private dropOwned?: () => void
+  ) {}
+
+  release(): void {
+    const drop = this.dropOwned;
+    this.dropOwned = undefined;
+    this.roots.length = 0;
+    drop?.();
+  }
+}
+
+export const MAX_DURATION = (2n ** 64n - 1n) * 1_000_000_000n + 999_999_999n;
+
+export class DurationValue {
+  constructor(readonly nanos: bigint) {}
 }

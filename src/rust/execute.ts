@@ -1,18 +1,21 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import { buildProgram, type BuiltProgram } from './build';
-import { DEFAULT_SPEC } from './fmt';
+import { DEFAULT_SPEC, withFormatSpan } from './fmt';
 import { Interpreter } from './interpreter';
-import { type Module } from './items';
+import { compileError, type Module } from './items';
 import {
   ControlSignal,
+  DoublePanic,
   FmtFailure,
   type Frame,
+  isProgramPanic,
   OutOfMemory,
   ProcessExit,
   Runtime,
   RustPanic,
   StackOverflow,
+  UnsupportedAtRun,
 } from './runtime';
 import { resolve, shallow, type Type } from './types';
 import { EnumValue, type Value } from './values';
@@ -24,19 +27,10 @@ export function executeRustProgram(source: string, input?: ProgramInput): Progra
   );
 }
 
-/** The commit of Rust 1.99.1, which the paths of its standard library's sources in panic messages name. */
-const RUSTC_COMMIT = '58cf8f9c35b355199727627d07ae34a4e2846d67';
-
-/** The text Rust prints when a panic ends the program. */
-export function describePanic(panic: RustPanic): string {
-  const { row, col, displayCol } = panic.span;
-  // A location in a dependency of the standard library is a full path (`/rust/deps/...`).
-  const location = panic.libraryLocation?.startsWith('/')
-    ? panic.libraryLocation
-    : panic.libraryLocation
-      ? `/rustc/${RUSTC_COMMIT}/library/${panic.libraryLocation}`
-      : `src/main.rs:${row + 1}:${displayCol ?? col}`;
-  return `thread 'main' (1) panicked at ${location}:\n${panic.message}\nnote: run with \`RUST_BACKTRACE=1\` environment variable to display a backtrace`;
+export function describePanic(panic: RustPanic, notesBacktrace = true, thread = 1): string {
+  const note = notesBacktrace ? '\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace' : '';
+  const name = thread === 1 ? 'main' : '<unnamed>';
+  return `thread '${name}' (${thread}) panicked at ${panic.location()}:\n${panic.message}${note}`;
 }
 
 /**
@@ -59,17 +53,25 @@ export function runProgram(
   let uncaughtException: string | undefined;
   try {
     const compiled = interp.compiler.compileFn(mainFn);
-    const result = interp.invoke(compiled, new Map(), [], undefined, [], (frame, returned) => {
-      onEnd?.(frame);
-      runtime.withRoots([returned], () => runtime.collectGarbage());
+    const result = interp.invoke(compiled, new Map(), [], undefined, [], {
+      onEnd(frame, returned) {
+        onEnd?.(frame);
+        runtime.withRoots([returned], () => runtime.collectGarbage());
+      },
     });
-    uncaughtException = describeMainResult(interp, result, mainFn.ret);
+    uncaughtException = withFormatSpan(mainFn.ast!.span, () => describeMainResult(interp, result, mainFn.ret));
   } catch (error) {
-    uncaughtException = describeUncaught(error);
+    uncaughtException = describeUncaught(error, !runtime.scheduler?.panicked);
   } finally {
     interp.restoreOperations();
   }
   runtime.finishOutput();
+  try {
+    runtime.io.files.requireCompleteByteWrites();
+  } catch (error) {
+    if (error instanceof UnsupportedAtRun) compileError(error.span, error.message);
+    throw error;
+  }
   return programRunOf(runtime, uncaughtException);
 }
 
@@ -78,19 +80,39 @@ function describeMainResult(interp: Interpreter, result: Value, type: Type): str
   if (ret.kind !== 'adt' || ret.def.builtin !== 'Result' || !(result instanceof EnumValue)) return;
   if (result.variant === 0) return describeMainResult(interp, result.fields[0], ret.args[0]);
   const error = result.fields[0];
+  const errorType = resolve(ret.args[1], true);
+  // `Termination` for `Result` owns the error, which goes once it is printed, or as a panic printing it unwinds.
   try {
     return interp.runtime.withRoots([error], () => {
       interp.runtime.collectGarbage();
-      return `Error: ${interp.formatter.debug(error, resolve(ret.args[1], true), DEFAULT_SPEC, undefined)}`;
+      let text: string;
+      try {
+        text = interp.formatter.debug(error, errorType, DEFAULT_SPEC, undefined);
+      } catch (error_) {
+        if (isProgramPanic(error_)) {
+          interp.runtime.noteLeaving(error_);
+          interp.dropper.drop(error, errorType);
+        }
+        throw error_;
+      }
+      try {
+        interp.dropper.drop(error, errorType);
+      } catch (error_) {
+        // The report is printed before the error is dropped, so a panic in its destructor follows it.
+        if (isProgramPanic(error_)) return `Error: ${text}\n${describePanic(error_)}`;
+        throw error_;
+      }
+      return `Error: ${text}`;
     });
   } finally {
     interp.runtime.collectGarbage();
   }
 }
 
-function describeUncaught(error: unknown): string | undefined {
-  if (error instanceof ProcessExit) return undefined;
-  if (error instanceof RustPanic) return describePanic(error);
+function describeUncaught(error: unknown, notesBacktrace: boolean): string | undefined {
+  if (error instanceof ProcessExit) return describeExit(error, notesBacktrace);
+  if (error instanceof UnsupportedAtRun) compileError(error.span, error.message);
+  if (error instanceof RustPanic) return describePanic(error, notesBacktrace);
   if (error instanceof StackOverflow || (error instanceof RangeError && /call stack/i.test(error.message))) {
     return "\nthread 'main' (1) has overflowed its stack\nfatal runtime error: stack overflow, aborting";
   }
@@ -109,4 +131,18 @@ function describeUncaught(error: unknown): string | undefined {
   }
   if (error instanceof ControlSignal) throw new TypeError(`Unexpected ${error.kind} outside its loop or function`);
   throw error;
+}
+
+function describeExit(error: ProcessExit, notesBacktrace: boolean): string | undefined {
+  const messages = error.precedingPanics
+    .toReversed()
+    .map(({ panic, thread }, index) => describePanic(panic, notesBacktrace && index === 0, thread));
+  const note = notesBacktrace && messages.length === 0;
+  if (error instanceof DoublePanic) {
+    messages.push(
+      describePanic(error.first, note, error.thread),
+      `${describePanic(error.second, false, error.thread)}\npanic in a destructor during cleanup\nthread caused non-unwinding panic. aborting.`
+    );
+  }
+  return messages.join('\n\n') || undefined;
 }

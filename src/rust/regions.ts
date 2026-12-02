@@ -1,5 +1,6 @@
+import { namesBoundLifetime } from './boundLifetimes';
 import { normalize } from './infer';
-import { type AdtDef, childTypes, type ClosureType, shallow, type Type, type TypeParam } from './types';
+import { type AdtDef, childTypes, type ClosureType, type DerefKind, shallow, type Type, type TypeParam } from './types';
 
 /** A region: the points where the borrows of a reference (or of a lifetime parameter) must stay valid. */
 export type RVar = number;
@@ -9,59 +10,81 @@ export type RVar = number;
  * gives each a region variable.
  */
 export type Layout =
-  | { kind: 'ref'; region: RVar; mutable: boolean; target: Layout }
-  | { kind: 'adt'; def: AdtDef; own: RVar[]; args: Layout[] }
+  /** `elided`: the reference's lifetime is left out where its type is written (`&str`, `&'_ str`). */
+  | { kind: 'ref'; region: RVar; mutable: boolean; target: Layout; elided?: true }
+  /** `elided`: the regions of `own` whose lifetimes are left out where the type is written (`Foo`, `Foo<'_>`). */
+  | { kind: 'adt'; def: AdtDef; own: RVar[]; args: Layout[]; elided?: RVar[] }
   | { kind: 'tuple'; elems: Layout[] }
   | { kind: 'seq'; elem: Layout }
   /** A closure, a trait object, or a type parameter: borrows whose structure the type does not show. */
-  | { kind: 'opaque'; region: RVar; closure?: ClosureType; object?: true; referenceObject?: boolean }
+  | {
+      kind: 'opaque';
+      region: RVar;
+      closure?: ClosureType;
+      object?: true;
+      referenceObject?: boolean;
+      /** A trait object whose lifetime is neither written nor a reference's (`Arc<dyn Job>` in a closure's type). */
+      unwrittenObject?: boolean;
+      /**
+       * A trait object's borrows of what its trait names (`dyn Fn(&'b i32)`), apart from its object lifetime, which may
+       * be `'static`: they last while the value is used, which keeps `'b` alive no longer than that.
+       */
+      borrows?: RVar;
+    }
   | { kind: 'none' };
 
 type AdtLayout = Extract<Layout, { kind: 'adt' }>;
 
 export const NONE: Layout = { kind: 'none' };
 
+/**
+ * Where a type's lifetimes come from, which decides which of its regions are elided: `written` marks the lifetimes
+ * its text leaves out; `implied` (behind a named reference, `&'a &str`, whose elided lifetimes are implied to outlive
+ * it) and `inferred` (through `_`) mark none.
+ */
+type Elision = 'written' | 'implied' | 'inferred';
+
 // code-gauge-allow functionNcss -- Each Rust type contributes its own region layout.
-export function layoutOf(type: Type | undefined, fresh: () => RVar, staticRegion = fresh): Layout {
+export function layoutOf(
+  type: Type | undefined,
+  fresh: () => RVar,
+  staticRegion = fresh,
+  elision: Elision = 'written'
+): Layout {
   if (!type) return NONE;
   const t = normalize(shallow(type));
+  const scope = type.kind === 'var' ? 'inferred' : elision;
+  const inner = (part: Type, within = scope): Layout => layoutOf(part, fresh, staticRegion, within);
   switch (t.kind) {
     case 'ref': {
-      const region = t.lifetime === "'static" ? staticRegion() : fresh();
-      const target = referencedObject(t.target, region) ?? layoutOf(t.target, fresh, staticRegion);
-      return { kind: 'ref', region, mutable: t.mutable, target };
+      return refLayout(t, scope, inner, fresh, staticRegion);
     }
     case 'adt': {
+      if (t.def.builtin === 'AsyncFuture') return { kind: 'opaque', region: fresh() };
       const own = Array.from({ length: lifetimeCount(t) }, () => fresh());
-      const args = t.args.map((arg) => layoutOf(arg, fresh, staticRegion));
-      return adtLayout(t.def, own, args);
+      const args = t.args.map((arg) => inner(arg));
+      return adtLayout(t.def, own, args, elidedOwn(own, t.lifetimes, scope));
     }
     case 'tuple': {
-      const elems = t.elems.map((elem) => layoutOf(elem, fresh, staticRegion));
+      const elems = t.elems.map((elem) => inner(elem));
       return elems.every(isNone) ? NONE : { kind: 'tuple', elems };
     }
     case 'array':
     case 'slice': {
-      const elem = layoutOf(t.elem, fresh, staticRegion);
+      const elem = inner(t.elem);
       return isNone(elem) ? NONE : { kind: 'seq', elem };
     }
     case 'closure': {
       return { kind: 'opaque', region: fresh(), closure: t.closure };
     }
     case 'dyn': {
-      return {
-        kind: 'opaque',
-        region: t.objectLifetime === 'static' ? staticRegion() : fresh(),
-        object: true,
-        referenceObject: t.objectLifetime === 'reference',
-      };
+      return dynLayout(t, fresh, staticRegion);
     }
-    case 'param': {
-      const fixed = t.param.bounds.some(({ trait }) => trait.builtin === 'Static');
-      return { kind: 'opaque', region: fixed ? staticRegion() : fresh() };
-    }
+    case 'param':
     case 'opaque': {
-      return { kind: 'opaque', region: fresh() };
+      const bounds = t.kind === 'param' ? t.param.bounds : t.opaque.bounds;
+      const fixed = bounds.some(({ trait }) => trait.builtin === 'Static');
+      return { kind: 'opaque', region: fixed ? staticRegion() : fresh() };
     }
     default: {
       return NONE;
@@ -69,11 +92,44 @@ export function layoutOf(type: Type | undefined, fresh: () => RVar, staticRegion
   }
 }
 
+function dynLayout(t: Extract<Type, { kind: 'dyn' }>, fresh: () => RVar, staticRegion: () => RVar): Layout {
+  return {
+    kind: 'opaque',
+    region: t.objectLifetime === 'static' ? staticRegion() : fresh(),
+    object: true,
+    referenceObject: t.objectLifetime === 'reference',
+    unwrittenObject: t.objectLifetime === undefined && t.lifetime === undefined,
+    ...(namesBoundLifetime(t.trait) && { borrows: fresh() }),
+  };
+}
+
+function refLayout(
+  t: Type & { kind: 'ref' },
+  scope: Elision,
+  inner: (part: Type, within: Elision) => Layout,
+  fresh: () => RVar,
+  staticRegion: () => RVar
+): Layout {
+  const region = t.lifetime === "'static" ? staticRegion() : fresh();
+  const named = !isElided(t.lifetime) && t.lifetime !== "'static";
+  const target = referencedObject(t.target, region) ?? inner(t.target, named ? 'implied' : scope);
+  const elided = scope === 'written' && isElided(t.lifetime);
+  return { kind: 'ref', region, mutable: t.mutable, target, ...(elided ? { elided } : {}) };
+}
+
+function elidedOwn(own: RVar[], lifetimes: string[] | undefined, scope: Elision): RVar[] {
+  return scope === 'written' ? own.filter((_, index) => isElided(lifetimes?.[index])) : [];
+}
+
+function isElided(lifetime: string | undefined): boolean {
+  return lifetime === undefined || lifetime === "'_";
+}
+
 function referencedObject(type: Type, region: RVar): Layout | undefined {
   return isReferenceObject(type) ? { kind: 'opaque', region, object: true, referenceObject: true } : undefined;
 }
 
-/** Whether a reference's target is a trait object whose lifetime is the reference's (`&'a dyn T` is `&'a (dyn T + 'a)`). */
+/** Whether a reference's target is a trait object of the reference's lifetime (`&'a dyn T` is `&'a (dyn T + 'a)`). */
 export function isReferenceObject(type: Type): boolean {
   const target = shallow(type);
   return target.kind === 'dyn' && target.objectLifetime === 'reference';
@@ -83,13 +139,16 @@ function lifetimeCount(type: Extract<Type, { kind: 'adt' }>): number {
   return Math.max(type.def.lifetimeParams?.length ?? 0, type.lifetimes?.length ?? 0);
 }
 
-function adtLayout(def: AdtDef, own: RVar[], args: Layout[]): Layout {
+function adtLayout(def: AdtDef, own: RVar[], args: Layout[], elided: RVar[] = []): Layout {
   const declared = def.variants.some((variant) => variant.fields.some((field) => staticObject(field.type)));
-  return own.length === 0 && args.every(isNone) && !declared ? NONE : { kind: 'adt', def, own, args };
+  if (own.length === 0 && args.every(isNone) && !declared) return NONE;
+  return { kind: 'adt', def, own, args, ...(elided.length > 0 ? { elided } : {}) };
 }
 
+/** Whether a field's type holds what must live for `'static`: a `&'static` reference or a `dyn Trait + 'static`. */
 function staticObject(type: Type): boolean {
   const t = shallow(type);
+  if (t.kind === 'ref' && t.lifetime === "'static") return true;
   return (t.kind === 'dyn' && t.objectLifetime === 'static') || childTypes(t).some(staticObject);
 }
 
@@ -97,36 +156,33 @@ export function isNone(layout: Layout): boolean {
   return layout.kind === 'none';
 }
 
-export function dropSlots(type: Type, proj: string[] = []): string[][] {
-  const t = normalize(shallow(type));
-  if (t.kind === 'tuple') {
-    return t.elems.flatMap((elem, index) => dropSlots(elem, [...proj, String(index)]));
-  }
-  if (t.kind === 'array' && t.len > 0 && dropSlots(t.elem).length > 0) return [proj];
-  if (t.kind !== 'adt') return [];
-  if (t.def.builtin === 'Box') {
-    const target = normalize(shallow(t.args[0]));
-    return target.kind === 'dyn' ? [proj] : dropSlots(target, [...proj, '#']);
-  }
-  return t.args.some((arg) => dropSlots(arg).length > 0) ? [proj] : [];
-}
-
-export function regionsOf(layout: Layout): RVar[] {
+/**
+ * The regions of a layout. `borrowed` leaves out a trait object's lifetime that is neither written nor a reference's
+ * (`Arc<dyn Job>` inside a closure's `&Arc<dyn Job>`), which may be `'static` itself, so a parameter does not borrow
+ * it; a written one (`dyn Fn() + 'a`) is borrowed. `structured` leaves out those of closures, type parameters and
+ * trait objects, each of which stands for every lifetime of what it captures or holds, so that it has no one lifetime
+ * to choose. `elided` keeps only the references' and the ADTs' own regions that `layoutOf` marked elided.
+ */
+export function regionsOf(layout: Layout, selection: 'all' | 'borrowed' | 'structured' | 'elided' = 'all'): RVar[] {
+  const inner = (part: Layout): RVar[] => regionsOf(part, selection);
+  const elided = selection === 'elided';
   switch (layout.kind) {
     case 'ref': {
-      return [layout.region, ...regionsOf(layout.target)];
+      return [...(elided && !layout.elided ? [] : [layout.region]), ...inner(layout.target)];
     }
     case 'adt': {
-      return [...layout.own, ...layout.args.flatMap(regionsOf)];
+      return [...(elided ? (layout.elided ?? []) : layout.own), ...layout.args.flatMap(inner)];
     }
     case 'tuple': {
-      return layout.elems.flatMap(regionsOf);
+      return layout.elems.flatMap(inner);
     }
     case 'seq': {
-      return regionsOf(layout.elem);
+      return inner(layout.elem);
     }
     case 'opaque': {
-      return [layout.region];
+      if (selection === 'structured' || elided) return [];
+      const borrows = layout.borrows ? [layout.borrows] : [];
+      return selection === 'borrowed' && layout.unwrittenObject ? borrows : [layout.region, ...borrows];
     }
     case 'none': {
       return [];
@@ -181,12 +237,22 @@ export function relate(outlives: Outlives, sup: Layout, sub: Layout, invariant =
     relate(outlives, sup.elem, sub.elem, invariant);
     return;
   }
-  if (sup.kind === 'opaque' && sub.kind === 'opaque') {
-    both(sup.region, sub.region);
-    return;
-  }
-  // The shapes differ (a coercion, or a type the layouts do not follow): any borrow may flow anywhere.
-  for (const a of regionsOf(sup)) for (const b of regionsOf(sub)) both(a, b);
+  const pairs =
+    sup.kind === 'opaque' && sub.kind === 'opaque'
+      ? opaqueRegionPairs(sup, sub)
+      : // The shapes differ (a coercion, or a type the layouts do not follow): any borrow may flow anywhere.
+        regionsOf(sup).flatMap((a) => regionsOf(sub).map((b): [RVar, RVar] => [a, b]));
+  for (const [a, b] of pairs) both(a, b);
+}
+
+/** The regions of two opaque layouts that stand for each other: their own, and a trait object's borrows. */
+function opaqueRegionPairs(
+  sup: Extract<Layout, { kind: 'opaque' }>,
+  sub: Extract<Layout, { kind: 'opaque' }>
+): [RVar, RVar][] {
+  const pairs: [RVar, RVar][] = [[sup.region, sub.region]];
+  if (sup.borrows !== undefined && sub.borrows !== undefined) pairs.push([sup.borrows, sub.borrows]);
+  return pairs;
 }
 
 function relateAdt(outlives: Outlives, sup: AdtLayout, sub: AdtLayout, invariant: boolean): void {
@@ -200,13 +266,24 @@ function relateAdt(outlives: Outlives, sup: AdtLayout, sub: AdtLayout, invariant
   }
 }
 
-/** The lifetime and type parameters of a type, by index, that it is invariant in. */
 export interface InvariantParams {
   lifetimes: Set<number>;
   params: Set<number>;
 }
 
 const invariantParamsOf = new WeakMap<AdtDef, InvariantParams>();
+
+const INTERIOR_MUTABLE = new Set([
+  'Cell',
+  'RefCell',
+  'RefMut',
+  'Mutex',
+  'MutexGuard',
+  'RwLock',
+  'RwLockWriteGuard',
+  'Sender',
+  'Receiver',
+]);
 
 /**
  * The parameters a type is invariant in: those its fields name behind a `&mut`, or as an argument that another type
@@ -217,7 +294,8 @@ export function invariantParams(def: AdtDef): InvariantParams {
   const known = invariantParamsOf.get(def);
   if (known) return known;
   // Types that refer to each other are invariant in what any of them is, so they are settled together.
-  const group: InvarianceGroup = new Map([[def, { lifetimes: new Set(), params: new Set() }]]);
+  const group: InvarianceGroup = new Map();
+  const fixed = invarianceIn(group, def);
   for (let before = -1, after = groupSize(group); before !== after; before = after, after = groupSize(group)) {
     for (const [member, result] of group) {
       for (const variant of member.variants) {
@@ -226,7 +304,7 @@ export function invariantParams(def: AdtDef): InvariantParams {
     }
   }
   for (const [member, result] of group) invariantParamsOf.set(member, result);
-  return group.get(def)!;
+  return fixed;
 }
 
 /** The types whose invariance is being settled, with what is known so far. */
@@ -242,6 +320,17 @@ function groupSize(group: InvarianceGroup): number {
 function invarianceIn(group: InvarianceGroup, def: AdtDef): InvariantParams {
   const settled = invariantParamsOf.get(def);
   if (settled) return settled;
+  const context = def.builtin === 'Context';
+  const interiorMutable = INTERIOR_MUTABLE.has(def.builtin ?? '');
+  // The modeled std types omit the fields or PhantomData that make these arguments invariant in Rust.
+  if (context || interiorMutable) {
+    const fixed = {
+      lifetimes: new Set(context ? [0] : []),
+      params: new Set(interiorMutable ? [0] : []),
+    };
+    invariantParamsOf.set(def, fixed);
+    return fixed;
+  }
   let pending = group.get(def);
   if (!pending) {
     pending = { lifetimes: new Set(), params: new Set() };
@@ -277,18 +366,86 @@ function markInvariant(
   }
 }
 
+/**
+ * Relates the regions of an item a `for` loop takes from an iterator of layout `iterator`. A part of the item shaped
+ * like an element of the iterator (the item itself, or what a reference in it points to) takes the regions of the
+ * elements of that shape position by position, as `&'a str` from `&[&'a str]` does; every other region of the item
+ * is outlived by all of the iterator's, as the reference `&'1` to an element of `&'1 [T]` is.
+ */
+export function relateLoopItem(outlives: Outlives, iterator: Layout, item: Layout): void {
+  if (regionsOf(item).length === 0) return;
+  const elements = sameShapeParts(iterator, item);
+  if (elements.length > 0) {
+    for (const element of elements) relate(outlives, element, item);
+  } else if (item.kind === 'ref') {
+    outlivesAll(outlives, iterator, item.region);
+    relateLoopItem(outlives, iterator, item.target);
+  } else if (item.kind === 'tuple') {
+    for (const elem of item.elems) relateLoopItem(outlives, iterator, elem);
+  } else {
+    for (const region of regionsOf(item)) outlivesAll(outlives, iterator, region);
+  }
+}
+
+function sameShapeParts(layout: Layout, shape: Layout): Layout[] {
+  const children =
+    layout.kind === 'ref'
+      ? [layout.target]
+      : layout.kind === 'adt'
+        ? layout.args
+        : layout.kind === 'tuple'
+          ? layout.elems
+          : layout.kind === 'seq'
+            ? [layout.elem]
+            : [];
+  return [...(sameShape(layout, shape) ? [layout] : []), ...children.flatMap((child) => sameShapeParts(child, shape))];
+}
+
+function sameShape(a: Layout, b: Layout): boolean {
+  if (a.kind === 'ref' && b.kind === 'ref') return a.mutable === b.mutable && sameShape(a.target, b.target);
+  if (a.kind === 'adt' && b.kind === 'adt') {
+    return (
+      a.def === b.def &&
+      a.own.length === b.own.length &&
+      a.args.length === b.args.length &&
+      a.args.every((arg, index) => sameShape(arg, b.args[index]))
+    );
+  }
+  if (a.kind === 'tuple' && b.kind === 'tuple') {
+    return a.elems.length === b.elems.length && a.elems.every((elem, index) => sameShape(elem, b.elems[index]));
+  }
+  if (a.kind === 'seq' && b.kind === 'seq') return sameShape(a.elem, b.elem);
+  return a.kind === b.kind;
+}
+
 /** Every region of a layout outlives `region`, as a reference to a value of the layout requires. */
 export function outlivesAll(outlives: Outlives, layout: Layout, region: RVar): void {
   for (const r of regionsOf(layout)) outlives(r, region);
 }
 
-/** What the lifetime and type parameters of a declared type stand for in a value's layout. */
+/**
+ * Keeps what a borrow of a place goes through valid for the borrow's `region`: the references it reborrows, up to the
+ * first shared one, as rustc's reborrows do, and every wrapper whose `Deref::deref(&self) -> &Target` it calls, which
+ * borrows the whole wrapper.
+ */
+export function relateBorrowedPath(outlives: Outlives, proj: readonly string[], layouts: Layout[], region: RVar): void {
+  for (const [index, elem] of proj.entries()) if (elem === '&') outlivesAll(outlives, layouts[index], region);
+  for (let index = proj.length - 1; index >= 0; index--) {
+    if (proj[index] !== '*') continue;
+    const base = layouts[index];
+    // A `Box` owns what it points to, so a borrow through it reborrows the references above it.
+    if (base.kind === 'adt' && base.def.builtin === 'Box') continue;
+    if (base.kind !== 'ref' && base.kind !== 'opaque') break;
+    outlives(base.region, region);
+    if (base.kind === 'opaque' || !base.mutable) break;
+  }
+}
+
 export interface Subst {
   lifetime(name: string | undefined): RVar;
   param(param: TypeParam): Layout | undefined;
 }
 
-/** The layout of a declared type (a field's, a signature's) with its parameters substituted. */
 export function instantiate(declared: Type, subst: Subst, fresh: () => RVar): Layout {
   const t = shallow(declared);
   switch (t.kind) {
@@ -305,6 +462,8 @@ export function instantiate(declared: Type, subst: Subst, fresh: () => RVar): La
       return subst.param(t.param) ?? NONE;
     }
     case 'adt': {
+      // An associated type is a type of its own, which borrows nothing from the value of the type it belongs to.
+      if (t.def.projection || t.def.builtin === 'AsyncFuture') return { kind: 'opaque', region: fresh() };
       const written = t.lifetimes ?? [];
       const own = Array.from({ length: lifetimeCount(t) }, (_, index) => subst.lifetime(written[index]));
       const args = t.args.map((arg) => instantiate(arg, subst, fresh));
@@ -325,7 +484,6 @@ export function instantiate(declared: Type, subst: Subst, fresh: () => RVar): La
   }
 }
 
-/** The layout of a field of a value of a struct or an enum variant. */
 export function fieldLayout(layout: Layout, variant: number, field: number, fresh: () => RVar): Layout {
   if (layout.kind === 'opaque') return layout;
   if (layout.kind !== 'adt') return NONE;
@@ -358,10 +516,26 @@ export function elementLayout(layout: Layout): Layout {
   return layout.args[0] ?? NONE;
 }
 
+/** What `*` reaches: a reference's target, or what a smart pointer or a guard points to (`*rc`, `*guard`). */
+export function derefLayout(layout: Layout): Layout {
+  if (layout.kind === 'ref') return layout.target;
+  if (layout.kind === 'opaque') return layout;
+  return layout.kind === 'adt' && POINTERS.has(layout.def.builtin ?? '') ? (layout.args[0] ?? NONE) : NONE;
+}
+
+const POINTERS = new Set(['Rc', 'Arc', 'Ref', 'RefMut', 'MutexGuard', 'RwLockReadGuard', 'RwLockWriteGuard']);
+
+/** What the `Deref::Target` of a reference, a smart pointer, or a `Vec` holds, or undefined for any other type. */
+export function derefTargetLayout(owner: Layout): Layout | undefined {
+  if (owner.kind === 'ref') return owner.target;
+  const builtin = owner.kind === 'adt' ? (owner.def.builtin ?? '') : '';
+  return builtin === 'Box' || builtin === 'Vec' || POINTERS.has(builtin) ? ownedDerefLayout(owner) : undefined;
+}
+
 /** The layout after a deref that an owner does: a `Box`'s content, or a collection's slice. */
 export function ownedDerefLayout(layout: Layout): Layout {
   if (layout.kind !== 'adt') return layout;
-  if (layout.def.builtin === 'Box') return layout.args[0] ?? NONE;
+  if (layout.def.builtin === 'Box' || POINTERS.has(layout.def.builtin ?? '')) return layout.args[0] ?? NONE;
   if (layout.def.builtin === 'Vec' || layout.def.builtin === 'VecDeque') {
     const elem = layout.args[0] ?? NONE;
     return isNone(elem) ? NONE : { kind: 'seq', elem };
@@ -369,18 +543,21 @@ export function ownedDerefLayout(layout: Layout): Layout {
   return NONE;
 }
 
-/** The projections of derefs: `*` through a reference, `#` through an owner (a `Box`, a collection's slice). */
-export function derefSteps(derefs: readonly ('ref' | 'mutRef' | 'own')[] | undefined): string[] {
-  return (derefs ?? []).map((step) => (step === 'own' ? '#' : '*'));
+/**
+ * The projections of derefs: `*` through a reference, `#` through an owner (a `Box`, a collection's slice), and `&`
+ * through a `Deref` impl, which borrows the whole owner.
+ */
+export function derefSteps(derefs: readonly DerefKind[] | undefined): string[] {
+  return (derefs ?? []).map((step) => (step === 'ref' || step === 'mutRef' ? '*' : step === 'user' ? '&' : '#'));
 }
 
-/** The type of a receiver after the derefs of its method call's adjustment. */
-export function typeAfter(type: Type | undefined, derefs: readonly ('ref' | 'mutRef' | 'own')[]): Type | undefined {
+export function typeAfter(type: Type | undefined, derefs: readonly DerefKind[]): Type | undefined {
   let t = type && normalize(shallow(type));
   for (let index = 0; index < derefs.length && t; index++) {
     if (t.kind === 'ref') t = normalize(shallow(t.target));
-    else if (t.kind === 'adt' && t.def.builtin === 'Box') t = normalize(shallow(t.args[0]));
-    else if (t.kind === 'adt' && (t.def.builtin === 'Vec' || t.def.builtin === 'VecDeque')) {
+    else if (t.kind === 'adt' && (t.def.builtin === 'Box' || POINTERS.has(t.def.builtin ?? ''))) {
+      t = normalize(shallow(t.args[0]));
+    } else if (t.kind === 'adt' && (t.def.builtin === 'Vec' || t.def.builtin === 'VecDeque')) {
       t = { kind: 'slice', elem: t.args[0] };
     } else if (t.kind === 'adt' && t.def.builtin === 'String') t = { kind: 'str' };
     else if (t.kind === 'array') t = { kind: 'slice', elem: t.elem };
