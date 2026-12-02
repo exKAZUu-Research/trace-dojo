@@ -282,11 +282,29 @@ function waitForReceiver(ctx: NativeContext, ready: () => boolean): void {
 
 export function receiverIter(ctx: NativeContext, receiver: Value, waits: boolean): IterValue {
   return new IterValue(() => {
-    const channel = deref(receiver) as ChannelEnd;
-    if (!waits) return channel.queue.length > 0 ? channel.take() : DONE;
+    if (!waits) return tryReceive(ctx, deref(receiver) as ChannelEnd);
     const message = receive(ctx, receiver);
     return message ?? DONE;
   });
+}
+
+/**
+ * The next message without waiting (`try_recv`, `try_iter`), or `DONE`. A message may come from a thread waiting to
+ * run, while a `Sender` is left; the polling thread could go on meanwhile, so a thread that then waits for what it does
+ * later is beyond this environment.
+ */
+function tryReceive(ctx: NativeContext, channel: ChannelEnd): Value | typeof DONE {
+  if (channel.queue.length > 0) return channel.take();
+  const threads = scheduler(ctx);
+  const ran =
+    channel.senders > 0 &&
+    channel.whileReceiving(() =>
+      threads.waiting(
+        () => true,
+        () => threads.runNext(ctx)
+      )
+    );
+  return ran && channel.queue.length > 0 ? channel.take() : DONE;
 }
 
 function duration(value: Value): bigint {
@@ -455,23 +473,8 @@ define({
   },
   'Receiver<_>::try_recv': ([receiver], ctx) => {
     const channel = deref(receiver) as ChannelEnd;
-    const { queue } = channel;
-    if (queue.length > 0) return ok(ctx, channel.take());
-    // A message may come from a thread waiting to run, while a `Sender` is left. The polling thread could go on
-    // meanwhile, so a thread that then waits for what it does later is beyond this environment.
-    const threads = scheduler(ctx);
-    if (
-      channel.senders > 0 &&
-      channel.whileReceiving(() =>
-        threads.waiting(
-          () => true,
-          () => threads.runNext(ctx)
-        )
-      ) &&
-      queue.length > 0
-    ) {
-      return ok(ctx, channel.take());
-    }
+    const message = tryReceive(ctx, channel);
+    if (message !== DONE) return ok(ctx, message);
     // `Empty` while a `Sender` is left, `Disconnected` once every one has gone.
     return err(ctx, new EnumValue(tryRecvErrorDef(ctx), channel.senders > 0 ? 0 : 1, []));
   },
