@@ -3,6 +3,7 @@ import { type Compiler, isNarrowing } from './compiler';
 import { implicitConversion } from './conversions';
 import { unsupported } from './errors';
 import type { Expr } from './expr';
+import { isNothrowMoveConstructible } from './library/elements';
 import { isSubstitutionFailure } from './programTemplates';
 import {
   type ClassInfo,
@@ -83,6 +84,8 @@ export const TYPE_TRAITS: Readonly<Record<string, Trait>> = {
   // std::function's choice of its own storage, which classes of the library's C++ source may also answer.
   __is_trivially_copyable_storage: (_, [type], row) => isTriviallyCopyable(type, row, true),
   __is_trivial: (_, [type], row) => isTriviallyCopyable(type, row) && hasVacuousInitialization(unqualified(type)),
+  // std::optional's exception specification of its move, which a container's reallocation reads.
+  __is_nothrow_move_constructible: (_, [type]) => isNothrowMoveConstructible(unqualified(nonReference(type))),
 };
 
 /** The builtins the library's code asks the compiler for a number with, by name. */

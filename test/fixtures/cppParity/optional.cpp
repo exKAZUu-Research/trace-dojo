@@ -2,6 +2,11 @@
 #include <optional>
 #include <string>
 #include <vector>
+struct Relocated {
+  Relocated() {}
+  Relocated(const Relocated&) { std::cout << "copy "; }
+  Relocated(Relocated&&) noexcept { std::cout << "move "; }
+};
 std::optional<int> find(const std::vector<int>& v, int x) {
   for (int i = 0; i < (int)v.size(); i++)
     if (v[i] == x) return i;
@@ -47,4 +52,9 @@ int main() {
   std::optional<int> reset = 5;
   reset = {};
   std::cout << *whole << *text << reset.has_value() << "\n";
+  std::vector<std::optional<Relocated>> relocated;
+  relocated.reserve(1);
+  relocated.emplace_back(Relocated());
+  relocated.emplace_back(Relocated());
+  std::cout << "\n";
 }

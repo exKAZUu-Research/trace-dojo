@@ -215,17 +215,25 @@ export function canTransferElementStorage(type: Type): boolean {
   if (type.kind !== 'class') return true;
   const { cls } = type;
   if (!cls.isComplete) return false;
-  const move = moveConstruction(type);
   // A container moves an element whose move may throw only when it cannot copy it (`std::move_if_noexcept`).
-  const cannotCopy = cls.isNoncopyable || cls.isCopyDeletedByMove;
-  if (move.kind === 'program') return move.constructor.isNoexcept || cannotCopy;
-  if (cannotCopy) return move.kind !== 'copy';
+  if (cls.isNoncopyable || cls.isCopyDeletedByMove) return moveConstruction(type).kind !== 'copy';
+  return isNothrowMoveConstructible(type);
+}
+
+/** Whether moving an object of a type into a new one cannot throw. */
+export function isNothrowMoveConstructible(type: Type): boolean {
+  if (type.kind === 'array') return type.length === 0 || isNothrowMoveConstructible(type.of);
+  if (type.kind !== 'class') return true;
+  const { cls } = type;
+  if (!cls.isComplete) return false;
+  const move = moveConstruction(type);
+  if (move.kind === 'program') return move.constructor.isNoexcept === true;
   if (move.kind === 'copy') return canCopyWithoutThrow(type);
   if (move.kind === 'string' || move.kind === 'sequence' || move.kind === 'library') return true;
-  if (move.kind === 'array') return canTransferElementStorage(move.array.type);
+  if (move.kind === 'array') return isNothrowMoveConstructible(move.array.type);
   return (
-    (!cls.base || canTransferElementStorage(classType(cls.base))) &&
-    cls.ownFields.every((field) => canTransferElementStorage(field.type))
+    (!cls.base || isNothrowMoveConstructible(classType(cls.base))) &&
+    cls.ownFields.every((field) => isNothrowMoveConstructible(field.type))
   );
 }
 

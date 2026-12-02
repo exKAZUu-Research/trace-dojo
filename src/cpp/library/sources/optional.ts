@@ -49,7 +49,7 @@ public:
   optional(const optional& other) {
     if (other.__engaged) __construct(other.__storage.__value);
   }
-  optional(optional&& other) {
+  optional(optional&& other) noexcept(__is_nothrow_move_constructible(T)) {
     if (other.__engaged) __construct(std::move(other.__storage.__value));
   }
   template <class U = T>
