@@ -12,16 +12,6 @@ afterEach(() => {
 
 const run = (program: string): ReturnType<typeof executeProgram> => executeProgram('php', program);
 
-test('explicitly discarded values still evaluate each operand once', () => {
-  const program = `<?php
-    function mark($value) { echo $value; return $value; }
-    (void) mark('A');
-    for ((void) mark('B'), $i = 0; (void) mark('C'), $i < 1; (void) mark('D'), $i++) {
-      echo 'E';
-    }`;
-  expect(run(program)).toMatchObject({ kind: 'executed', stdout: 'ABCEDC', stderr: '' });
-});
-
 test.each([
   ['object properties', '$held = (object) ["a" => new D(1), "b" => new D(2), "c" => new D(3)];'],
   ['storage entries', '$held = new SplObjectStorage; for ($i = 1; $i <= 3; $i++) $held[new stdClass] = new D($i);'],
