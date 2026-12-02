@@ -16,6 +16,8 @@ const { default: tzdata } = await import('tzdata/timezone-data.json', { with: { 
 let database: TzDatabase | undefined;
 const years = new Map<string, ZoneData[]>();
 const recurrenceStart = 2100;
+// moment-timezone's packed data ends with the transitions of 2499.
+const firstYearWithoutData = 2500;
 const recurrenceCutoff = epochDays(recurrenceStart, 1, 1) * SECONDS_PER_DAY * 1000;
 const recurringFuture =
   Object.values(tzdata.rules).every((rules) =>
@@ -34,7 +36,7 @@ export function zoneData(id: string, seconds: number): ZoneData | undefined {
     return { offset: 0, dst: false, abbreviation: upper, transition: Number.NEGATIVE_INFINITY };
   const year = new Date(seconds * 1000).getUTCFullYear();
   if (!Number.isFinite(year) || year < 1801) return undefined;
-  if (year > 2500) {
+  if (year >= firstYearWithoutData) {
     if (!recurringFuture) return undefined;
     // With no remaining finite rules, Gregorian weekdays and recurring rules repeat every 400 years.
     const mappedYear = recurrenceStart + ((year - recurrenceStart) % 400);
