@@ -1581,6 +1581,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       narrowing: nullOrEmptyNarrowing(call, receiver),
       floatRangeBounds: floatRangeBounds(call, receiverEval),
       isCall: true,
+      calledFunction: symbol,
       isCreation:
         call.candidate.kind === 'constructor' ||
         symbol.isConstructor ||

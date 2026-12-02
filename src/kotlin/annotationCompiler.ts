@@ -114,8 +114,6 @@ export abstract class AnnotationCompiler extends BodyCompiler {
         this.error(row, `@${cls.name} に引数 ${param.name} を書いてください。`);
       for (const { name, isSpread, value, row: argumentRow } of values) {
         const arrayArgument = param.isVararg && (isSpread || name !== undefined);
-        if (param.isVararg && name !== undefined && value.kind !== 'collectionLiteral' && !isArrayCall(value))
-          this.error(argumentRow, `名前を付けた可変長の引数 ${param.name} には、[...] で配列を書いてください。`);
         this.checkAnnotationValue(scope, value, arrayArgument ? this.varargType(param.type) : param.type, argumentRow);
       }
     }
@@ -205,8 +203,25 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const compiled = this.compileAnnotationExpression(scope, value, expected);
     // An integer literal fits only the integer types it can be, as an argument of a call does.
     if (!this.acceptsArgument(compiled, expected)) this.error(row, typeMismatchMessage(expected, compiled.type));
+    if (value.kind === 'call' && this.checkAnnotationArrayCall(scope, value, compiled)) return;
     if (!this.isConstantExpression(scope, value) && !isAnnotationConstant(compiled, value))
       this.error(row, 'アノテーションの引数には、定数を書いてください。');
+  }
+
+  private checkAnnotationArrayCall(
+    scope: Scope,
+    call: Extract<Expression, { kind: 'call' }>,
+    compiled: Compiled
+  ): boolean {
+    const factory = compiled.calledFunction;
+    if (!factory?.isLibrary || factory.packageName !== 'kotlin.collections' || !isArrayFactoryName(factory.name))
+      return false;
+    const array = resolved(compiled.type);
+    const element = this.arrayElementType(array);
+    if (!element) return false;
+    for (const { isSpread, value, row } of call.args)
+      this.checkAnnotationValue(scope, value, isSpread ? array : element, row);
+    return true;
   }
 
   protected isConstantExpression(scope: Scope, expression: Expression): boolean {
@@ -357,11 +372,11 @@ function enumEntryNames(value: Expression): string[] {
 }
 
 function isArrayCall(value: Expression): value is Extract<Expression, { kind: 'call' }> {
-  return (
-    value.kind === 'call' &&
-    value.callee.kind === 'name' &&
-    /^(?:arrayOf|[a-z]+ArrayOf|emptyArray)$/.test(value.callee.name)
-  );
+  return value.kind === 'call' && value.callee.kind === 'name' && isArrayFactoryName(value.callee.name);
+}
+
+function isArrayFactoryName(name: string): boolean {
+  return /^(?:arrayOf|[a-z]+ArrayOf|emptyArray)$/.test(name);
 }
 
 /** The names of `a.b.C`, which may name a class. */
@@ -399,7 +414,6 @@ const CONSTANT_PROPERTIES = new Set(['code', 'length']);
 
 const CONSTANT_INFIX_OPERATORS = new Set(['shl', 'shr', 'ushr', 'and', 'or', 'xor']);
 
-/** Whether a compiled argument is a constant only an annotation may take: an enum entry, a class literal, or an array. */
 function isAnnotationConstant(compiled: Compiled, value: Expression): boolean {
   switch (value.kind) {
     case 'reference': {
@@ -408,9 +422,6 @@ function isAnnotationConstant(compiled: Compiled, value: Expression): boolean {
     case 'member':
     case 'name': {
       return compiled.isEnumEntry === true;
-    }
-    case 'call': {
-      return isArrayCall(value);
     }
     default: {
       return false;

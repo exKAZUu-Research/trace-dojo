@@ -6282,6 +6282,10 @@ val choice = Choice.A
 annotation class Mark(val value: Choice)
 @Mark(choice)
 fun main() {}`,
+  `annotation class Mark(val values: IntArray)
+fun calculate() = 42
+@Mark(intArrayOf(1, *intArrayOf(calculate())))
+fun main() {}`,
   '@JvmInline class Index(val value: Int)\nfun main() {}',
   '@JvmInline fun main() {}',
   '@JvmInline(1) value class Index(val value: Int)\nfun main() {}',

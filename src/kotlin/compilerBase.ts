@@ -31,6 +31,7 @@ export interface Compiled {
   inferredUnit?: true;
   /** Whether the expression only calls a function or creates an object, which the step rules read. */
   isCall?: boolean;
+  calledFunction?: FunctionSymbol;
   isCreation?: boolean;
   floatRangeBounds?: (frame: Frame) => readonly [number, number];
   /** The value of an integer literal, which may also stand for a `Long`, `Short`, `Byte`, or unsigned value. */
