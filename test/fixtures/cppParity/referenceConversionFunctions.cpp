@@ -1,5 +1,6 @@
 #include <iostream>
 #include <string>
+#include <utility>
 template <class T>
 struct W {
   T* p;
@@ -44,4 +45,6 @@ int main() {
   Plain direct(tp);
   Plain listed{tp};
   std::cout << direct.k << listed.k << "\n";
+  Ref moved{11};
+  bind(std::move(moved));
 }

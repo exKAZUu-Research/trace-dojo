@@ -268,10 +268,11 @@ function referenceBinding(
   allowUser: boolean
 ): ConversionSequence | undefined {
   const toConst = isConstType(target);
-  if (!toConst && (expr.isXvalue || expr.isBitField)) return undefined;
+  if (!toConst && expr.isBitField) return undefined;
   const from = expr.type;
-  // A const reference to a bit-field binds to a temporary holding its value.
-  if (expr.isLvalue && !expr.isBitField && (toConst || !isConstType(from))) {
+  // A const reference to a bit-field binds to a temporary holding its value; a non-const one binds no xvalue, though
+  // a conversion function of an xvalue may give the lvalue it binds.
+  if (expr.isLvalue && !expr.isBitField && (toConst || (!isConstType(from) && !expr.isXvalue))) {
     const fromRvalue = expr.isXvalue === true;
     if (
       sameType(unqualified(from), unqualified(target), false) &&
