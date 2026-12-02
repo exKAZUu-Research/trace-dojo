@@ -120,6 +120,11 @@ export class Dropper {
   // code-gauge-allow functionCognitiveComplexity -- One case per kind of owning type.
   drop(value: Value, type: Type): void {
     if (this.runtime().exiting || value === MOVED || (value as unknown) === UNASSIGNED || !this.needsDrop(type)) return;
+    // A receiver an adapter takes becomes an iterator (`counter.take(n?)`), which owns the program's own value.
+    if (value instanceof IterValue) {
+      this.dropRest(value);
+      return;
+    }
     const t = this.concrete(type);
     if (t.kind === 'adt') {
       const impl = this.implFor(t);
