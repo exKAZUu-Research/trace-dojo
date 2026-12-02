@@ -61,12 +61,15 @@ function mayUseCollectionStorage(type: Type): boolean {
   }
 }
 
-export function turtleCaptureRoots(
+export function liveCaptureRoots(
   places: readonly Place[],
   captures: readonly { type: Type }[],
   bindings: ReadonlyMap<TypeParam, Type>
 ): Place[] {
-  return places.filter((_place, index) => !captures[index] || canReachTurtle(captures[index].type, bindings));
+  return places.filter((_place, index) => {
+    const type = captures[index]?.type;
+    return !type || canReachTurtle(type, bindings) || canHoldGuard(type, bindings);
+  });
 }
 
 export function nativeArgumentTypes(def: FnDef, args: Type[]): Type[] {

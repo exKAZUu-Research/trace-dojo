@@ -29,7 +29,7 @@ import {
   UnsupportedAtRun,
 } from './runtime';
 import { concreteType, DispatchTypeIds, matchConcrete, typeIdentity, typeKey } from './runtimeTypes';
-import { nativeArgumentTypes, turtleCaptureRoots } from './turtleTypes';
+import { canHoldGuard, liveCaptureRoots, nativeArgumentTypes } from './turtleTypes';
 import {
   type AdtDef,
   childTypes,
@@ -334,7 +334,7 @@ export class Interpreter implements CallSupport {
   makeClosure(compiled: CompiledFn, frame: Frame, captures: ClosureCapture[]): FnValue {
     const { typeArgs } = frame;
     const places = captures.map(({ place }) => place);
-    const roots = turtleCaptureRoots(places, compiled.info.captures, typeArgs);
+    const roots = liveCaptureRoots(places, compiled.info.captures, typeArgs);
     const fn = new FnValue(
       (args, callRow) => this.invoke(compiled, typeArgs, args, callRow, places),
       '{closure}',
@@ -376,6 +376,7 @@ export class Interpreter implements CallSupport {
         checkWrite
       );
       this.runtime.statics.set(def, place);
+      if (canHoldGuard(def.type)) this.runtime.staticGuardHolders.push(storage);
     }
     return place;
   }

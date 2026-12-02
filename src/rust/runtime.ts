@@ -6,7 +6,7 @@ import { TurtleWorld } from '../interpreter/turtleWorld';
 import type { Span } from './ast';
 import type { Dropper } from './drops';
 import type { Scheduler } from './natives/threadScheduler';
-import { canHoldGuard, canReachTurtle, turtleCaptureRoots } from './turtleTypes';
+import { canHoldGuard, canReachTurtle, liveCaptureRoots } from './turtleTypes';
 import { type ConstDef, shallow, type Type, type TypeParam } from './types';
 import { utf8Reader } from './utf8';
 import {
@@ -110,7 +110,10 @@ export class Frame implements TracedFrame {
       const infos = this.info.locals.filter((local) => local.slot === slot);
       return infos.length === 0 || infos.some(({ type }) => canHoldGuard(type, this.typeArgs));
     });
-    return this.guardSlots.map((slot) => this.locals[slot]);
+    const holders: unknown[] = this.guardSlots.map((slot) => this.locals[slot]);
+    pushAll(holders, this.captureRoots);
+    pushAll(holders, this.temporaries);
+    return holders;
   }
 
   constructor(
@@ -124,7 +127,7 @@ export class Frame implements TracedFrame {
     this.scalarSlots = new Set(
       info.locals.filter(({ type }) => !canReachTurtle(type, typeArgs)).map(({ slot }) => slot)
     );
-    this.captureRoots = turtleCaptureRoots(captures, info.captures, typeArgs);
+    this.captureRoots = liveCaptureRoots(captures, info.captures, typeArgs);
   }
 }
 
@@ -217,6 +220,7 @@ export class Runtime implements TracedRuntime<Frame> {
   readonly world = new TurtleWorld();
   readonly frames: Frame[] = [];
   readonly statics = new Map<ConstDef, Place>();
+  readonly staticGuardHolders: Place[] = [];
   readonly steps = new StepTracker();
   readonly io: ProgramIO;
   /** The descriptor the next `File` opened gets, after standard input, output and error. */
@@ -370,7 +374,9 @@ export class Runtime implements TracedRuntime<Frame> {
     if (this.liveGuards.length <= mark) return;
     const made = this.liveGuards.splice(mark);
     if (this.exiting) return;
-    const held = reachedAmong(frame.guardHolders(), made);
+    const holders = frame.guardHolders();
+    pushAll(holders, this.staticGuardHolders);
+    const held = reachedAmong(holders, made);
     // A guard in the value given back (`fn guard(&self) -> RefMut<..>`) is a temporary of the caller's statement.
     const returned = reachedAmong([kept], made);
     this.liveGuards.push(...made.filter((guard) => !held.has(guard) && returned.has(guard)));

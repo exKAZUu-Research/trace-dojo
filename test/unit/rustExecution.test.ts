@@ -11081,6 +11081,17 @@ test('an iterator that owns its elements drops those it has not yielded when it 
   });
 });
 
+test('a closure keeps a guard in its captured storage until the owner drops it', () => {
+  const program = rustMain(`let mutex = std::sync::Mutex::new(1);
+    let mut held = Vec::new();
+    let mut save = || { held.push(mutex.lock().unwrap()); };
+    save();
+    println!("{}", mutex.try_lock().is_ok());
+    drop(held);
+    println!("{}", mutex.try_lock().is_ok());`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
+});
+
 test('an owning iterator keeps its RefCell borrow active until it drops the guard', () => {
   const program = rustMain(`    let cell = std::cell::RefCell::new(1);
     let it = std::iter::once(cell.borrow_mut());
