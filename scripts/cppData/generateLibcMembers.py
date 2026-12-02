@@ -25,6 +25,7 @@ CLASSES = {
     "set": "set multiset __tree_const_iterator",
     "sstream": "basic_istringstream:istringstream basic_ostringstream:ostringstream basic_stringstream:stringstream",
     "stack": "stack",
+    "streambuf": "basic_streambuf:streambuf",
     "stdexcept": "runtime_error logic_error invalid_argument out_of_range length_error domain_error range_error overflow_error underflow_error",
     "string": "basic_string:string",
     "unordered_map": "unordered_map unordered_multimap __hash_map_iterator __hash_map_const_iterator",

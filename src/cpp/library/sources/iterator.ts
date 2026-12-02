@@ -9,6 +9,7 @@ export const ITERATOR_ADAPTORS: LibrarySource = {
   names: [
     'ostream_iterator',
     'istream_iterator',
+    'istreambuf_iterator',
     'insert_iterator',
     'inserter',
     'front_insert_iterator',
@@ -75,6 +76,45 @@ public:
   }
   friend bool operator==(const istream_iterator& a, const istream_iterator& b) { return a.__stream == b.__stream; }
   friend bool operator!=(const istream_iterator& a, const istream_iterator& b) { return a.__stream != b.__stream; }
+};
+
+template <class CharT>
+  requires is_same_v<CharT, char>
+class istreambuf_iterator {
+  std::streambuf* __buffer = nullptr;
+
+  class __proxy {
+    char __value;
+
+  public:
+    explicit __proxy(char value) : __value(value) {}
+    char operator*() const { return __value; }
+  };
+
+  bool __at_end() const { return !__buffer || std::__builtin_streambuf_sgetc(__buffer) == -1; }
+
+public:
+  using value_type = char;
+  using difference_type = long long;
+  using pointer = char*;
+  using reference = char;
+  using char_type = char;
+  using int_type = int;
+  using streambuf_type = std::streambuf;
+  using istream_type = std::istream;
+
+  constexpr istreambuf_iterator() {}
+  istreambuf_iterator(std::istream& stream) : __buffer(stream.rdbuf()) {}
+  istreambuf_iterator(std::streambuf* buffer) : __buffer(buffer) {}
+  char operator*() const { return static_cast<char>(std::__builtin_streambuf_sgetc(__buffer)); }
+  istreambuf_iterator& operator++() {
+    std::__builtin_streambuf_sbumpc(__buffer);
+    return *this;
+  }
+  __proxy operator++(int) { return __proxy(static_cast<char>(std::__builtin_streambuf_sbumpc(__buffer))); }
+  bool equal(const istreambuf_iterator& other) const { return __at_end() == other.__at_end(); }
+  friend bool operator==(const istreambuf_iterator& a, const istreambuf_iterator& b) { return a.equal(b); }
+  friend bool operator!=(const istreambuf_iterator& a, const istreambuf_iterator& b) { return !a.equal(b); }
 };
 
 template <class Container>

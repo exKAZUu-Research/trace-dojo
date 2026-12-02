@@ -13,6 +13,7 @@ import {
   CHAR,
   ClassInfo,
   classType,
+  type FunctionInfo,
   INT,
   isCharType,
   isConstType,
@@ -26,7 +27,7 @@ import {
   UINT,
   VOID,
 } from '../types';
-import { NULL_PTR, type Ptr, Store, type Value } from '../values';
+import { NULL_PTR, Ptr, Store, type Value } from '../values';
 import { formatFloat, pointerText } from './formatting';
 import type { LibraryClass } from './libraryClass';
 import type { Library } from './registry';
@@ -429,6 +430,8 @@ export class Streams {
   readonly fstream: ClassInfo;
   readonly iosBase: ClassInfo;
   readonly ios: ClassInfo;
+  /** `std::streambuf`, whose pointer an input stream's `rdbuf()` gives only to be inserted into an output stream. */
+  readonly streambuf = streambufInfo();
   /** A manipulator that both `<<` and `>>` apply. */
   readonly manipulator: ClassInfo;
   /** A manipulator that only `<<` applies, such as `std::endl` or `std::setfill('*')`. */
@@ -501,7 +504,7 @@ export class Streams {
       // `std::istream` and `std::ostream` move only as the base of another stream, which moves them with it.
       move: kind === 'istream' || kind === 'ostream' ? undefined : moveStream,
     };
-    if (kind === 'istream') addInputMembers(cls);
+    if (kind === 'istream') addInputMembers(cls, this.streambuf);
     if (kind === 'ostream' || kind === 'istream') cls.isDefaultConstructorDeleted = true;
     else {
       const defaultMode = (isInput ? OPEN_MODE.in : 0) | (isOutput ? OPEN_MODE.out : 0);
@@ -869,6 +872,8 @@ export class Streams {
       const test = compiler.condition(value, row);
       return (frame, stream) => writeBool(frame, stream, test(frame));
     }
+    if (valueType.kind === 'pointer' && valueType.to.kind === 'class' && valueType.to.cls === this.streambuf)
+      return (frame, stream) => insertRemainingInput(frame, stream, run(frame) as Ptr);
     if (valueType.kind === 'pointer') {
       if (isCharType(valueType.to)) {
         return (frame, stream) => {
@@ -958,6 +963,29 @@ export class Streams {
     };
   }
 
+  /** The natives through which `std::istreambuf_iterator` reads a stream without changing its state. */
+  streambufFunctions(): Map<string, FunctionInfo[]> {
+    const pointer = pointerTo(classType(this.streambuf));
+    return new Map(
+      (
+        [
+          ['__builtin_streambuf_sgetc', 0],
+          ['__builtin_streambuf_sbumpc', 1],
+        ] as const
+      ).map(([name, advance]) => [
+        name,
+        [
+          native(name, [pointer], INT, ([buffer]) => {
+            const stream = streamOfBuffer(buffer);
+            if (!(stream.mode & OPEN_MODE.in) || stream.position >= stream.buffer.length) return END_OF_INPUT;
+            stream.position += advance;
+            return byteAt(stream.buffer, stream.position - advance);
+          }),
+        ],
+      ])
+    );
+  }
+
   getline(): ReturnType<typeof native>[] {
     const stringRef: Type = { kind: 'reference', to: this.library.stringType };
     const input = new Set([this.istream, this.istringstream, this.stringstream, this.ifstream, this.fstream]);
@@ -1009,8 +1037,57 @@ function streamInfo(
   cls.isNoncopyable = true;
   cls.isAssignmentDeleted = true;
   cls.base = base;
-  cls.library = { kind, args: [], size: STREAM_SIZES[kind], align: 8, ...members };
+  cls.library = {
+    kind,
+    args: [],
+    size: STREAM_SIZES[kind],
+    align: 8,
+    memberCall: (compiler, _object, name, args, row) =>
+      name === 'rdbuf' && args.length > 0
+        ? compiler.unsupported(row, `${cls.name}::rdbuf（ストリームバッファの付け替え）`)
+        : undefined,
+    ...members,
+  };
   return cls;
+}
+
+function streambufInfo(): ClassInfo {
+  const cls = new ClassInfo('std::streambuf', 'class');
+  cls.isComplete = true;
+  cls.isNoncopyable = true;
+  cls.isAssignmentDeleted = true;
+  cls.isDefaultConstructorDeleted = true;
+  cls.library = { kind: 'streambuf', args: [], size: 64, align: 8 };
+  return cls;
+}
+
+/**
+ * `out << in.rdbuf()`, which copies the rest of the input without changing the input stream's state and fails the
+ * output when it copies nothing (C++20 [ostream.inserters]).
+ */
+function insertRemainingInput(frame: Frame, stream: StreamValue, buffer: Ptr): void {
+  if (!stream.isGood) return;
+  if (buffer.isNull) {
+    stream.state |= IO_STATE.badbit;
+    return;
+  }
+  const input = streamOfBuffer(buffer);
+  const bytes = remainingInput(input);
+  frame.runtime.spend(Math.ceil(bytes.length / 64));
+  input.position += bytes.length;
+  if (bytes === '') stream.state |= IO_STATE.failbit;
+  else stream.write(frame, bytes);
+}
+
+function streamOfBuffer(buffer: unknown): StreamValue {
+  const pointer = buffer as Ptr;
+  if (pointer.isNull) throw new CppRuntimeError('nullAccess');
+  return pointer.store as StreamValue;
+}
+
+/** What a stream's buffer still has to read, which is nothing for a stream not open for input. */
+function remainingInput(stream: StreamValue): string {
+  return stream.mode & OPEN_MODE.in ? stream.buffer.slice(stream.position) : '';
 }
 
 function bindStreamMethods(cls: ClassInfo) {
@@ -1037,7 +1114,7 @@ const UNLIMITED = (1n << 63n) - 1n;
  * The unformatted input functions of `std::istream` (C++20 [istream.unformatted]), whose `sentry` does not skip
  * whitespace.
  */
-function addInputMembers(cls: ClassInfo): void {
+function addInputMembers(cls: ClassInfo, streambuf: ClassInfo): void {
   const input = inputMethod(cls);
   const charPointer = pointerTo(CHAR);
   input('get', [], INT, (stream) => (unformattedSentry(stream) ? (takeByte(stream) ?? fail(stream)) : END_OF_INPUT));
@@ -1052,6 +1129,7 @@ function addInputMembers(cls: ClassInfo): void {
   input('ignore', [LONG, INT], 'self', ignore, { optional: 2 });
   input('read', [charPointer, LONG], 'self', read);
   input('gcount', [], LONG, (stream) => BigInt(stream.extracted), { isConst: true });
+  input('rdbuf', [], pointerTo(classType(streambuf)), (stream) => new Ptr(stream, 0), { isConst: true });
 }
 
 type InputOperation = (stream: StreamValue, args: unknown[], frame: Frame) => unknown;

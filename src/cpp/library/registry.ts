@@ -577,6 +577,7 @@ export class Library {
       ['fstream', streams.fstream],
       ['ios_base', streams.iosBase],
       ['ios', streams.ios],
+      ['streambuf', streams.streambuf],
     ] as const) {
       this.addStd(name, { kind: 'class', cls });
     }
@@ -623,6 +624,7 @@ export class Library {
     }
     this.addFunctions(manipulatorFunctions, this.stdNames);
     this.addFunctions(new Map([['getline', streams.getline()]]), this.stdNames);
+    this.addFunctions(streams.streambufFunctions(), this.stdNames);
   }
 }
 

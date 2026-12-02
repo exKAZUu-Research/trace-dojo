@@ -1960,6 +1960,38 @@ test('reads standard input through std::cin and the C functions in turn', () => 
   });
 });
 
+test('reads the rest of standard input through std::cin.rdbuf() and std::istreambuf_iterator', () => {
+  const program = `#include <iostream>
+#include <iterator>
+#include <sstream>
+#include <string>
+int main() {
+  int n;
+  std::cin >> n;
+  std::string line;
+  std::getline(std::cin, line);
+  std::string middle((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());
+  std::ostringstream rest;
+  rest << std::cin.rdbuf();
+  std::cout << n << "|" << line << "|" << middle << "|" << rest.str() << "|" << std::cin.rdstate() << rest.rdstate();
+}`;
+  expect(executeProgram('cpp', program, { stdin: '42 head\nsecond line\nlast' })).toMatchObject({
+    kind: 'executed',
+    stdout: '42| head|second line\nlast||04',
+  });
+  const copied = `#include <iostream>
+#include <sstream>
+int main() {
+  std::stringstream all;
+  all << std::cin.rdbuf();
+  std::cout << all.str().size() << "[" << all.str() << "]" << std::cin.rdstate();
+}`;
+  expect(executeProgram('cpp', copied, { stdin: 'a b\nc\n' })).toMatchObject({
+    kind: 'executed',
+    stdout: '6[a b\nc\n]0',
+  });
+});
+
 test('reads a counted list in a loop whose condition compares and then reads', () => {
   const program = `#include <iostream>
 int main() {
