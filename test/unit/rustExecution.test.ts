@@ -11081,6 +11081,22 @@ test('an iterator that owns its elements drops those it has not yielded when it 
   });
 });
 
+test('a retried match guard checks earlier moves and rebinds each alternative', () => {
+  const program = rustMain(`let owned = String::from("ok");
+    match Some((1, 2)) {
+        Some((x, _) | (_, x)) if let s = owned && x == 2 => println!("{s}"),
+        _ => {}
+    }`);
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringMatching(/owned.*ムーブ/) })],
+  });
+  expect(executeProgram('rust', program.replace('let s = owned', 'let ref s = owned'))).toMatchObject({
+    kind: 'executed',
+    stdout: 'ok\n',
+  });
+});
+
 test('a closure keeps a guard in its captured storage until the owner drops it', () => {
   const program = rustMain(`let mutex = std::sync::Mutex::new(1);
     let mut held = Vec::new();

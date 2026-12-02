@@ -382,13 +382,30 @@ export class BorrowChecker {
     // A false guard passes the value on to the later arms, which see what the guard did but no move by the pattern.
     let next = afterScrutinee;
     for (const arm of expr.arms) {
-      const { bound, moves } = this.preparePattern(arm.pattern, expr.scrutinee, next);
-      const { armState, failed } = this.guard(arm, bound);
+      const { armState, failed, moves } = this.checkArmGuard(arm, expr.scrutinee, next);
       const taken = this.applyPatternMoves(armState, moves, expr.scrutinee.span);
       result = join(result, this.expr(arm.body, taken, 'move'));
       if (arm.guard) next = join(next, failed);
     }
     return expr.arms.length === 0 ? afterScrutinee : result;
+  }
+
+  private checkArmGuard(
+    arm: MatchArm,
+    source: Expr,
+    entry: State
+  ): { armState: State; failed: State; moves: PlacePath[] } {
+    const { bound, moves } = this.preparePattern(arm.pattern, source, entry);
+    const first = this.guard(arm, bound);
+    if (!arm.guard || first.failed === BOTTOM || !hasAlternative(arm.pattern, this.budget)) return { ...first, moves };
+    this.budget.spend(first.failed.size + entry.size);
+    const retry = join(entry, first.failed);
+    for (const pattern of [arm.pattern, ...arm.guard.flatMap((cond) => (cond.kind === 'let' ? [cond.pattern] : []))]) {
+      for (const local of this.bindingsOf(pattern)) retry.set(local, entry.get(local) ?? initState());
+    }
+    if (sameState(entry, retry)) return { ...first, moves };
+    const again = this.guard(arm, this.preparePattern(arm.pattern, source, retry).bound);
+    return { armState: join(first.armState, again.armState), failed: join(first.failed, again.failed), moves };
   }
 
   private guard(arm: MatchArm, bound: State): { armState: State; failed: State } {
@@ -1009,6 +1026,13 @@ function cannotMoveOutOfDrop(node: { span: Span }, def: AdtDef): never {
     node.span,
     `Drop を実装する型 ${def.name} の値からは、一部をムーブできません（E0509）。.clone() で複製するか、& を付けて参照にしてください。`
   );
+}
+
+function hasAlternative(pattern: Pattern, budget: ExecutionBudget): boolean {
+  budget.spend();
+  if (pattern.kind === 'or') return true;
+  if (pattern.kind === 'ref') return hasAlternative(pattern.pattern, budget);
+  return subpatterns(pattern).some((child) => hasAlternative(child, budget));
 }
 
 function subpatterns(pattern: Pattern): readonly Pattern[] {
