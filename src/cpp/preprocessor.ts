@@ -33,7 +33,6 @@ interface Conditional {
 /** The directives a program may use besides `#include`, whose presence makes the preprocessor run. */
 const DIRECTIVE =
   /^[ \t]*#[ \t]*(?:define|undef|if|ifdef|ifndef|elif|elifdef|elifndef|else|endif|error|warning|line|pragma)\b/m;
-const PREDEFINED = /\b(?:__LINE__|__FILE__|__cplusplus|__DATE__|__TIME__|_Pragma)\b/;
 
 const PUNCTUATORS = [
   '%:%:',
@@ -88,11 +87,16 @@ const PREDEFINED_MACROS: Record<string, string> = {
   __SIZEOF_INT__: '4',
   __SIZEOF_LONG__: '8',
   __SIZEOF_POINTER__: '8',
-  __cpp_concepts: '202002L',
-  __cpp_constexpr: '201907L',
+  __cpp_concepts: '202002',
+  __cpp_constexpr: '202002L',
   __cpp_lambdas: '200907L',
-  __cpp_structured_bindings: '201606L',
+  __cpp_structured_bindings: '202411L',
 };
+
+const DYNAMIC_MACROS = ['__LINE__', '__FILE__', '__DATE__', '__TIME__'];
+const PREDEFINED = new RegExp(
+  `\\b(?:${[...Object.keys(PREDEFINED_MACROS), ...DYNAMIC_MACROS, '_Pragma'].join('|')})\\b`
+);
 
 /** The name a program's file has, which `__FILE__` gives. */
 const FILE_NAME = 'main.cpp';
@@ -537,7 +541,7 @@ function matchingParenthesis(tokens: Token[], open: number): number {
 }
 
 function isDynamic(name: string): boolean {
-  return name === '__LINE__' || name === '__FILE__' || name === '__DATE__' || name === '__TIME__';
+  return DYNAMIC_MACROS.includes(name);
 }
 
 /** A string literal of an argument's spelling, as `#` makes it (C++20 [cpp.stringize]). */
