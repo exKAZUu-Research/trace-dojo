@@ -6641,6 +6641,15 @@ ${program}`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test.each([
+  ['an invalid catch type', 'try { work() } catch (error: Int) { println(error) }'],
+  ['an uninitialized val', 'val value: Int; try { work() } catch (error: Exception) { value = 5 }; println(value)'],
+])('rejects %s in a suspending try statement', (_invalid, body) => {
+  const source = `suspend fun work() {}
+suspend fun main() { ${body} }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});
+
 test('rejects reassigning an outer val on a suspending loop back edge', () => {
   const source = `suspend fun readValue() = 42
 suspend fun main() {

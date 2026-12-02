@@ -13,8 +13,16 @@ import {
 import { type FunctionEntry } from './declarationCompiler';
 import { instanceOf, returnRepr } from './dispatch';
 import { LocalCompiler } from './localCompiler';
-import { framedInstanceTest } from './reified';
-import { type Frame, KotlinThrow, LoopSignal, MISSING, ReturnSignal, SuspendCall, type Suspension } from './runtime';
+import {
+  type Frame,
+  KotlinThrow,
+  LoopSignal,
+  MISSING,
+  ReturnSignal,
+  SuspendCall,
+  type Suspension,
+  UNASSIGNED,
+} from './runtime';
 import {
   assignedForm,
   forAsWhile,
@@ -760,20 +768,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
     context: FunctionContext,
     expression: Extract<Expression, { kind: 'try' }>
   ): { gen: Gen; type: KType; repr: 'ref' } {
-    const body = this.compileSuspendBlock(scope, context, expression.body);
-    const catches = expression.catches.map((clause) => {
-      const catchScope = new Scope(scope, context);
-      const type = this.resolveType(catchScope, clause.type);
-      const variable = this.newVariable(catchScope, context, clause.name, type, false, clause.row);
-      this.flow.assigned.add(variable);
-      const { write } = this.variableAccess(context, variable);
-      return {
-        test: framedInstanceTest(this.core, type),
-        write,
-        body: this.compileSuspendBlock(catchScope, context, clause.body),
-      };
-    });
-    const final = expression.finally && this.compileSuspendBlock(scope, context, expression.finally);
+    const { body, catches, final } = this.compileTryPaths(scope, context, expression, (branch, block) =>
+      this.compileSuspendBlock(branch, context, block)
+    );
     return {
       *gen(frame) {
         try {
@@ -783,7 +780,11 @@ export abstract class SuspendCompiler extends LocalCompiler {
           const clause = catches.find(({ test }) => test(frame, error.value));
           if (!clause) throw error;
           clause.write(frame, error.value);
-          return yield* clause.body(frame);
+          try {
+            return yield* clause.value(frame);
+          } finally {
+            frame.locals[clause.slot] = UNASSIGNED;
+          }
         } finally {
           if (final) yield* final(frame);
         }

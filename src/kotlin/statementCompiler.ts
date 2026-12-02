@@ -81,6 +81,13 @@ const ANSWERED_CLASSES = new Set([
   'UByte',
 ]);
 
+interface CatchBinding {
+  scope: Scope;
+  test: (frame: Frame, value: Value) => boolean;
+  write: (frame: Frame, value: Value) => void;
+  slot: number;
+}
+
 export abstract class StatementCompiler extends OperatorCompiler {
   /** Records the step of a statement after it runs, as `StepTracker.runStatement` says. */
   protected withStep(row: number, exec: Exec, onlyCalls: boolean): Exec {
@@ -1697,26 +1704,6 @@ export abstract class StatementCompiler extends OperatorCompiler {
     }
   }
 
-  private compileTryBlock(
-    scope: Scope,
-    context: FunctionContext,
-    block: Block,
-    expected: KType | undefined,
-    use: ExpressionUse,
-    thrown: Flow[]
-  ): Compiled {
-    const previous = this.exceptionEntries.get(context);
-    this.exceptionEntries.set(context, thrown);
-    try {
-      return this.compileBlockValue(scope, context, block, expected, use);
-    } finally {
-      if (previous) this.exceptionEntries.set(context, previous);
-      else this.exceptionEntries.delete(context);
-    }
-  }
-
-  // code-gauge-allow functionNcss -- try, catch clauses, and finally, as an expression.
-  // code-gauge-allow functionCognitiveComplexity -- the body, each catch clause, and finally take their own entry flows.
   protected compileTry(
     scope: Scope,
     context: FunctionContext,
@@ -1724,11 +1711,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     expected: KType | undefined,
     use: ExpressionUse
   ): Compiled {
-    const loopExits = expression.finally ? context.loops.flatMap(({ breaks, continues }) => [breaks, continues]) : [];
-    const exitStarts = loopExits.map((exits) => exits.length);
     const before = this.flow.copy();
-    const bodyThrows: Flow[] = [];
-    const catchThrows: Flow[] = [];
     const blocks = [expression.body, ...expression.catches.map((clause) => clause.body)];
     const hint = this.inferBranchType(context, blocks, expected, use, (index, probe) => {
       this.flow = before.copy();
@@ -1737,47 +1720,11 @@ export abstract class StatementCompiler extends OperatorCompiler {
       const branchScope = clause ? this.catchParameter(scope, probe, clause).scope : scope;
       return this.compileBlockValue(branchScope, probe, blocks[index], undefined, use);
     });
-    const body = this.compileTryBlock(
-      scope,
-      context,
-      expression.body,
-      typeForBranch(expression.body, expected, hint),
-      use,
-      bodyThrows
+    const { body, catches, final } = this.compileTryPaths(scope, context, expression, (branch, block, inFinally) =>
+      inFinally
+        ? this.compileBlockValue(branch, context, block, undefined, true)
+        : this.compileBlockValue(branch, context, block, typeForBranch(block, expected, hint), use)
     );
-    const flows = [this.flow];
-    const assignmentsBeforeThrow = Flow.merge([before, ...bodyThrows]).maybeAssigned;
-    for (const target of this.flow.maybeAssigned) assignmentsBeforeThrow.add(target);
-    const catches = expression.catches.map((clause) => {
-      this.flow = before.copy();
-      this.forgetAssignedIn(scope, expression.body.statements);
-      for (const variable of assignmentsBeforeThrow) this.flow.maybeAssigned.add(variable);
-      const binding = this.catchParameter(scope, context, clause);
-      const value = this.compileTryBlock(
-        binding.scope,
-        context,
-        clause.body,
-        typeForBranch(clause.body, expected, hint),
-        use,
-        catchThrows
-      );
-      flows.push(this.flow);
-      return { ...binding, value };
-    });
-    this.flow = Flow.merge(flows);
-    const finallyEval = expression.finally
-      ? this.compileFinally(
-          scope,
-          context,
-          expression.finally,
-          before,
-          [...bodyThrows, ...catchThrows],
-          loopExits.map((exits, index) => ({
-            exits,
-            pending: exits.splice(exitStarts[index]),
-          }))
-        )
-      : undefined;
     const branches = [body, ...catches.map((clause) => clause.value)];
     const inferredUnit = use === 'inferUnit' && branches.some((branch) => branch.inferredUnit);
     const asStatement = use === true || inferredUnit;
@@ -1788,19 +1735,64 @@ export abstract class StatementCompiler extends OperatorCompiler {
         ? discardResult(compiled.eval)
         : convertRepr(this.convertTo(compiled, type, expression.row), reprOf(this.core, type), repr);
     const clauses = catches.map(({ test, write, slot, value }) => ({ test, write, slot, value: convert(value) }));
-    return { type, repr, inferredUnit: inferredUnit || undefined, eval: tryEval(convert(body), clauses, finallyEval) };
+    return { type, repr, inferredUnit: inferredUnit || undefined, eval: tryEval(convert(body), clauses, final?.eval) };
+  }
+
+  protected compileTryPaths<T>(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'try' }>,
+    compile: (scope: Scope, block: Block, inFinally: boolean) => T
+  ): { body: T; catches: (CatchBinding & { value: T })[]; final: T | undefined } {
+    const loopExits = expression.finally ? context.loops.flatMap(({ breaks, continues }) => [breaks, continues]) : [];
+    const exitStarts = loopExits.map((exits) => exits.length);
+    const before = this.flow.copy();
+    const bodyThrows: Flow[] = [];
+    const catchThrows: Flow[] = [];
+    const body = this.compileTryBlock(context, bodyThrows, () => compile(scope, expression.body, false));
+    const flows = [this.flow];
+    const assignmentsBeforeThrow = Flow.merge([before, ...bodyThrows]).maybeAssigned;
+    for (const target of this.flow.maybeAssigned) assignmentsBeforeThrow.add(target);
+    const catches = expression.catches.map((clause) => {
+      this.flow = before.copy();
+      this.forgetAssignedIn(scope, expression.body.statements);
+      for (const variable of assignmentsBeforeThrow) this.flow.maybeAssigned.add(variable);
+      const binding = this.catchParameter(scope, context, clause);
+      const value = this.compileTryBlock(context, catchThrows, () => compile(binding.scope, clause.body, false));
+      flows.push(this.flow);
+      return { ...binding, value };
+    });
+    this.flow = Flow.merge(flows);
+    const block = expression.finally;
+    const final = block
+      ? this.compileFinally(
+          scope,
+          block,
+          before,
+          [...bodyThrows, ...catchThrows],
+          loopExits.map((exits, index) => ({ exits, pending: exits.splice(exitStarts[index]) })),
+          () => compile(scope, block, true)
+        )
+      : undefined;
+    return { body, catches, final };
+  }
+
+  private compileTryBlock<T>(context: FunctionContext, thrown: Flow[], compile: () => T): T {
+    const previous = this.exceptionEntries.get(context);
+    this.exceptionEntries.set(context, thrown);
+    try {
+      return compile();
+    } finally {
+      if (previous) this.exceptionEntries.set(context, previous);
+      else this.exceptionEntries.delete(context);
+    }
   }
 
   private catchParameter(
     scope: Scope,
     context: FunctionContext,
     clause: Extract<Expression, { kind: 'try' }>['catches'][number]
-  ): {
-    scope: Scope;
-    test: (frame: Frame, value: Value) => boolean;
-    write: (frame: Frame, value: Value) => void;
-    slot: number;
-  } {
+  ): CatchBinding {
     const catchScope = new Scope(scope, context);
     const type = this.resolveType(scope, clause.type);
     if (!isSubtype(type, this.core.throwable.type))
@@ -1811,20 +1803,20 @@ export abstract class StatementCompiler extends OperatorCompiler {
     return { scope: catchScope, test: framedInstanceTest(this.core, type), write, slot: variable.slot };
   }
 
-  private compileFinally(
+  private compileFinally<T>(
     scope: Scope,
-    context: FunctionContext,
     block: Block,
     beforeTry: Flow,
     throws: Flow[],
-    loopExits: { exits: Flow[]; pending: Flow[] }[]
-  ): Eval {
+    loopExits: { exits: Flow[]; pending: Flow[] }[],
+    compile: () => T
+  ): T {
     const afterTry = this.flow;
     this.flow = Flow.merge([afterTry, ...throws, ...loopExits.flatMap(({ pending }) => pending)]);
     keepAssignedBefore(this.flow, beforeTry);
     const atEntry = new Map(this.flow.narrowed);
     const exitStarts = loopExits.map(({ exits }) => exits.length);
-    const evaluate = this.compileBlockValue(scope, context, block, undefined, true).eval;
+    const result = compile();
     const afterFinally = this.flow;
     const finallyJumps = loopExits.flatMap(({ exits }, index) => exits.slice(exitStarts[index]));
     applyFinallyJumpFields(finallyJumps, beforeTry, afterTry);
@@ -1835,11 +1827,11 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const effect = finallyEffect(afterFinally, atEntry, assignedKeys);
     const transfer = (flow: Flow): Flow => throughFinally(flow, effect);
     this.flow = transfer(afterTry);
-    if (afterFinally.isDead) return evaluate;
+    if (afterFinally.isDead) return result;
     for (const { exits, pending } of loopExits) {
       for (const flow of pending) exits.push(transfer(flow));
     }
-    return evaluate;
+    return result;
   }
 }
 
