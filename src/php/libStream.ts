@@ -332,7 +332,11 @@ defineFunction('ftruncate(resource $stream, int $size): bool', ({ args }) => {
   const stream = openStream(args[0], 'ftruncate');
   const size = n(args[1]);
   if (size < 0) throwError('ValueError', 'ftruncate(): Argument #2 ($size) must be greater than or equal to 0');
-  if (!stream.mode.write || !stream.isSeekable) return false;
+  if (!stream.isSeekable) {
+    warn("ftruncate(): Can't truncate this stream!");
+    return false;
+  }
+  if (!stream.mode.write) return false;
   stream.truncate(size);
   return true;
 });
