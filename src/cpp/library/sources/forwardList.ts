@@ -115,6 +115,7 @@ public:
   }
   iterator erase_after(const_iterator position) { return __items.erase(__after(position)); }
   iterator erase_after(const_iterator position, const_iterator last) {
+    if (position == last) return __mutable(last);
     iterator first = __after(position);
     while (first != __items.end() && first != last) first = __items.erase(first);
     return first;
