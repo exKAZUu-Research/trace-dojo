@@ -1,5 +1,5 @@
 // code-gauge-allow-file fileNcss -- One native per method of the standard library.
-import { inPlaceCapacity, reserveVec, setVecCapacity, sizeTable, type TableMap, vecCapacity } from '../capacity';
+import { reserveVec, setVecCapacity, sizeTable, type TableMap, vecCapacity } from '../capacity';
 import type { DebugPart } from '../debugText';
 import type { Dropper } from '../drops';
 import { normalize } from '../infer';
@@ -40,13 +40,13 @@ import {
   type Value,
 } from '../values';
 import { heapify } from './binaryHeap';
-import { checkTableCapacity, checkVecCapacity } from './capacityNatives';
+import { checkTableCapacity, checkVecCapacity, inPlaceCapacity, recordVecIteratorBuffer } from './capacityNatives';
 import { insertEntry, insertSetMember } from './collectionInsertion';
 import { defaultValue } from './core';
 import { dequeIterator } from './dequeHead';
 import { extreme, extremeByKey } from './extremes';
 import { compareIterators, itemsSorted } from './iteratorComparisons';
-import { type LayoutContext, layoutOf, sizeOf } from './layout';
+import { type LayoutContext, sizeOf } from './layout';
 import { outcomeIter, ownedOutcomeIter } from './options';
 import { rangeIterator } from './rangeIterator';
 import { collectString } from './stringBuilder';
@@ -134,6 +134,12 @@ export function ownedIter(
       }
     );
   };
+  return iter;
+}
+
+export function ownedVecIter(items: Value[], element: Type): IterValue {
+  const iter = ownedIter(items, element);
+  recordVecIteratorBuffer(iter, items, element);
   return iter;
 }
 
@@ -1654,7 +1660,7 @@ function consumeOutcomes(
  */
 export function collectVec(ctx: NativeContext, iter: IterValue, shape: Type | undefined, elem: Type): Value[] {
   const source = shape && inPlaceSource(iter, shape);
-  const inPlace = source && inPlaceCapacity(source, layoutOf(elem, undefined, ctx));
+  const inPlace = source && inPlaceCapacity(ctx, source, elem);
   const trusted = iter.trustedSizeHint || (shape && isTrustedLen(shape));
   if (trusted || inPlace !== undefined) {
     const items = collectAll(ctx, iter, elem, !!trusted);
@@ -1662,12 +1668,14 @@ export function collectVec(ctx: NativeContext, iter: IterValue, shape: Type | un
     if (inPlace !== undefined) setVecCapacity(items, inPlace);
     return items;
   }
-  const size = sizeOf(elem, ctx);
   return withCollected(ctx, elem, (items) => {
-    let capacity = vecCapacity(items, 0, size);
+    let capacity = 0;
+    let elementSize: number | undefined;
     each(ctx, iter, (item) => {
       const length = items.length;
       items.push(item);
+      const size = (elementSize ??= sizeOf(elem, ctx));
+      if (length === 0) capacity = vecCapacity(items, 0, size);
       if (length === capacity) {
         const additional = iteratorLowerBound(iter, shape) + 1n;
         checkVecCapacity(ctx, length, additional, size);

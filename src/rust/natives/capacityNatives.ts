@@ -1,4 +1,5 @@
 import {
+  bufferCapacity,
   changeString,
   keepVecCapacity,
   reservedCapacity,
@@ -11,15 +12,37 @@ import {
   stringCapacity,
   vecCapacity,
 } from '../capacity';
+import { UnsupportedAtRun } from '../runtime';
 import type { Type } from '../types';
 import { utf8Bytes } from '../utf8';
 import { type IterValue, sliceLength, textOf, UNIT_VALUE, type Value } from '../values';
 import { isTrustedLen, iteratorLowerBound } from './iterators';
-import { sizeOf } from './layout';
+import { layoutOf, sizeOf } from './layout';
 import { deref, libraryPanic, type NativeContext, placeOf } from './support';
 
 const USIZE_MAX = 2n ** 64n - 1n;
 const ISIZE_MAX = 2n ** 63n - 1n;
+
+const vecIteratorBuffers = new WeakMap<IterValue, { capacity: number; element: Type }>();
+
+export function recordVecIteratorBuffer(iter: IterValue, items: Value[], element: Type): void {
+  vecIteratorBuffers.set(iter, { capacity: bufferCapacity(items, items.length), element });
+}
+
+/** The capacity of a Vec collected into the source's buffer, when its alignment and element sizes permit reuse. */
+export function inPlaceCapacity(ctx: NativeContext, source: IterValue, element: Type): number | undefined {
+  const buffer = vecIteratorBuffers.get(source);
+  if (!buffer) return;
+  try {
+    const from = layoutOf(buffer.element, undefined, ctx);
+    const to = layoutOf(element, undefined, ctx);
+    if (from.size > 0 && to.size > 0 && from.align === to.align && to.size <= from.size) {
+      return Math.floor((buffer.capacity * from.size) / to.size);
+    }
+  } catch (error) {
+    if (!(error instanceof UnsupportedAtRun)) throw error;
+  }
+}
 
 export function intoStringBytes(value: Value, ctx: NativeContext): bigint[] {
   const bytes = utf8Bytes(textOf(value), ctx.runtime);

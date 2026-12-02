@@ -11599,6 +11599,17 @@ test('collection layout follows consecutive calls to an opaque trait method', ()
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 1\n' });
 });
 
+test('owning vector iterators can consume values whose inline layouts are unmodeled', () => {
+  const program = rustMain(
+    `let count = vec![status(), status()].into_iter().count();
+    let empty = Vec::<std::fs::Metadata>::new().into_iter().count();
+    let kept: Vec<_> = vec![status()].into_iter().collect();
+    println!("{} {} {}", count, empty, kept.len());`,
+    'async fn status() -> i32 { 7 }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2 0 1\n' });
+});
+
 test('ordered collection constructors accept native wrappers with unmodeled inline layouts', () => {
   const program = rustMain(
     `let map = BTreeMap::<i32, Metadata>::new();

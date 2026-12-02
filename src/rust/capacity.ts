@@ -8,7 +8,11 @@ import { isPlace, type Place, StringValue, textOf, type Value } from './values';
 const vecCapacities = new WeakMap<object, number>();
 
 export function vecCapacity(items: object, len: number, elemSize: number): number {
-  return elemSize === 0 ? Number.MAX_SAFE_INTEGER : (vecCapacities.get(items) ?? len);
+  return elemSize === 0 ? Number.MAX_SAFE_INTEGER : bufferCapacity(items, len);
+}
+
+export function bufferCapacity(items: object, len: number): number {
+  return vecCapacities.get(items) ?? len;
 }
 
 /** The buffer of a boxed slice, or of the `Vec` made from one: it has no spare capacity. */
@@ -28,7 +32,7 @@ export function keepVecCapacity(items: object, len: number): void {
 
 /** `RawVec::reserve`: when the spare capacity is too small, grows to `max(2 * capacity, len + additional)`. */
 export function reserveVec(items: object, len: number, additional: number, elemSize: number): void {
-  const capacity = vecCapacities.get(items) ?? len;
+  const capacity = bufferCapacity(items, len);
   vecCapacities.set(items, elemSize === 0 ? capacity : reservedCapacity(capacity, len, additional, elemSize));
 }
 
@@ -40,37 +44,14 @@ export function reservedCapacity(capacity: number, len: number, additional: numb
 
 /** `RawVec::reserve_exact`: when the spare capacity is too small, grows to exactly `len + additional`. */
 export function reserveVecExact(items: object, len: number, additional: number): void {
-  const capacity = vecCapacities.get(items) ?? len;
+  const capacity = bufferCapacity(items, len);
   vecCapacities.set(items, additional <= capacity - len ? capacity : len + additional);
 }
 
 /** `shrink_to`: lowers the capacity to `max(len, min)` when it is above that. */
 export function shrinkVec(items: object, len: number, min: number): void {
-  const capacity = vecCapacities.get(items) ?? len;
+  const capacity = bufferCapacity(items, len);
   vecCapacities.set(items, Math.min(capacity, Math.max(len, min)));
-}
-
-/** The buffer of each `Vec`'s `into_iter`, which `collect` may reuse in place. */
-const intoIterBuffers = new WeakMap<object, { capacity: number; elem: Layout }>();
-
-interface Layout {
-  size: number;
-  align: number;
-}
-
-export function setIntoIterBuffer(iter: object, capacity: number, elem: Layout): void {
-  intoIterBuffers.set(iter, { capacity, elem });
-}
-
-/**
- * The capacity of a `Vec` that `collect` makes in the buffer of the `Vec` whose `into_iter` it reads, as std does when
- * the elements have the same alignment and are no larger: all the bytes of that buffer.
- */
-export function inPlaceCapacity(iter: object, elem: Layout): number | undefined {
-  const buffer = intoIterBuffers.get(iter);
-  if (!buffer || elem.size === 0 || buffer.elem.size === 0) return undefined;
-  if (buffer.elem.align !== elem.align || buffer.elem.size < elem.size) return undefined;
-  return Math.floor((buffer.capacity * buffer.elem.size) / elem.size);
 }
 
 function minNonZeroCapacity(elemSize: number): number {

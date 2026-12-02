@@ -1,12 +1,5 @@
 // code-gauge-allow-file fileNcss -- One native per method of the standard library.
-import {
-  exactCapacity,
-  keepVecCapacity,
-  reserveVec,
-  setIntoIterBuffer,
-  setVecCapacity,
-  vecCapacity,
-} from '../capacity';
+import { exactCapacity, keepVecCapacity, reserveVec, setVecCapacity, vecCapacity } from '../capacity';
 import { sliceRange } from '../compiler';
 import { normalize } from '../infer';
 import {
@@ -40,8 +33,17 @@ import { allocVecElements, checkVecCapacity, extendRoom, repeatedLength, withCap
 import { cloneInto } from './cloning';
 import { dequeDrain, dequeIterator, dequeRange, dequeSlices, withDequeHead } from './dequeHead';
 import { extendItems } from './extendItems';
-import { collectVec, extendedValue, isTrustedLen, nextForFold, nextOf, ownedIter, sliceIter } from './iterators';
-import { layoutOf, sizeOf } from './layout';
+import {
+  collectVec,
+  extendedValue,
+  isTrustedLen,
+  nextForFold,
+  nextOf,
+  ownedIter,
+  ownedVecIter,
+  sliceIter,
+} from './iterators';
+import { sizeOf } from './layout';
 import { checkedRangeBounds } from './ranges';
 import { chunksNative, groupedSlice, mutableSlice, splitSlice, windows } from './sliceIterators';
 import { compareByKey, dedupBy, lessByKey, lessByPartialOrd, sortByCachedKey, sortSlice } from './sorting';
@@ -634,13 +636,7 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
   into_boxed_slice: ([self]) => exactCapacity(vec(self)),
   is_empty: ([self]) => vec(self).length === 0,
   len: ([self]) => BigInt(vec(self).length),
-  into_iter: ([self], ctx) => {
-    const items = vec(self);
-    const iter = ownedIter(items, elemType(ctx));
-    const elem = layoutOf(elemType(ctx), undefined, ctx);
-    setIntoIterBuffer(iter, vecCapacity(items, items.length, elem.size), elem);
-    return iter;
-  },
+  into_iter: ([self], ctx) => ownedVecIter(vec(self), elemType(ctx)),
 };
 
 function resizeVec(ctx: NativeContext, items: Value[], newLen: bigint, create: (last: boolean) => Value): Value {
