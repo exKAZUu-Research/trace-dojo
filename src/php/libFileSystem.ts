@@ -388,10 +388,11 @@ defineFunction('realpath(string $path): string|false', ({ args }) => {
 defineFunction('glob(string $pattern, int $flags = 0): array|false', ({ args }) => {
   const flags = args[1] === undefined ? 0n : (args[1] as bigint);
   const pattern = s(args[0]);
-  const patterns = (flags & 1024n) === 0n ? [pattern] : expandBraces(pattern);
+  const escapes = (flags & 64n) === 0n;
+  const patterns = (flags & 1024n) === 0n ? [pattern] : expandBraces(pattern, escapes);
   let paths: string[] = [];
   for (const each of patterns) {
-    const matches = globMatches(each, (flags & 64n) === 0n);
+    const matches = globMatches(each, escapes);
     if (matches.length === 0 && (flags & 16n) !== 0n) matches.push(each);
     paths.push(...matches);
   }
@@ -404,18 +405,21 @@ defineFunction('glob(string $pattern, int $flags = 0): array|false', ({ args }) 
 
 /** The patterns that GLOB_BRACE makes of a pattern, in the order glibc tries them. */
 // code-gauge-allow functionNcss -- Expands nested braces lazily in the order PHP uses.
-function* expandBraces(pattern: string): Generator<string> {
+function* expandBraces(pattern: string, escapes: boolean): Generator<string> {
   const pending = [pattern];
   const runtime = rt();
   while (pending.length > 0) {
     const current = pending.pop() as string;
     runtime.spend(1 + current.length);
-    const open = current.indexOf('{');
+    let open = 0;
+    while (open < current.length && current[open] !== '{') open += escapes && current[open] === '\\' ? 2 : 1;
+    if (open >= current.length) open = -1;
     let depth = 0;
     const boundaries: number[] = [open];
     let close = -1;
     for (let index = open; open !== -1 && index < current.length; index++) {
-      if (current[index] === '{') depth++;
+      if (escapes && current[index] === '\\') index++;
+      else if (current[index] === '{') depth++;
       else if (current[index] === '}' && --depth === 0) {
         close = index;
         break;
