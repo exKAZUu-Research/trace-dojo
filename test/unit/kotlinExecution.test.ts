@@ -6675,6 +6675,15 @@ fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'first\nclosed\n' });
 });
 
+test('advances zero-width regex matches by UTF-16 offsets', () => {
+  const source = `fun main() {
+    println(Regex("").findAll("🙂").take(5).map { it.range.first }.toList())
+    println(Regex("^|$").split("🙂"))
+    println(Regex(".").find("🙂", 1)?.range)
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[0, 1, 2]\n[, 🙂, ]\n1..1\n' });
+});
+
 test("gives regexes Kotlin/JVM's options, escapes, and errors", () => {
   const source = `fun main() {
     println(Regex("É", RegexOption.IGNORE_CASE).matches("é"))

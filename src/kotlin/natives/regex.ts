@@ -10,6 +10,7 @@ interface CompiledRegex {
   options: Value;
   /** Finds matches from any index, with the boundaries of the groups. */
   search: RegExp;
+  interiorSearch?: RegExp;
   /** Matches the whole input only, as `matchEntire` does. */
   whole: RegExp;
 }
@@ -99,8 +100,7 @@ defineNative('kotlin.text.Regex.matchData(String, Int, Boolean)', (frame, receiv
   const text = input as string;
   const regExp = isWhole ? regex.whole : regex.search;
   const start = isWhole ? 0 : (startIndex as number);
-  regExp.lastIndex = start;
-  const match = regExp.exec(text);
+  const match = matchFrom(frame, regex, regExp, text, start);
   // A search costs the text it read, from where it started to where its match ended, so that the finds of findAll
   // and split cost the text once in all.
   const end = match ? match.index + match[0].length : text.length;
@@ -109,6 +109,28 @@ defineNative('kotlin.text.Regex.matchData(String, Int, Boolean)', (frame, receiv
   const data = match.indices.flatMap((range) => (range ? [range[0], range[1]] : [-1, -1]));
   return newItems(frame, 'kotlin.IntArray', data);
 });
+
+function matchFrom(
+  frame: Frame,
+  regex: CompiledRegex,
+  search: RegExp,
+  text: string,
+  start: number
+): RegExpExecArray | null {
+  if ((text.codePointAt(start - 1) ?? 0) > 0xff_ff) {
+    // A Unicode RegExp rewinds to the start of a pair. Isolate the low surrogate for one sticky attempt
+    // at the requested UTF-16 offset, retaining the indices and the input boundaries for anchors.
+    const interior = (regex.interiorSearch ??= new RegExp(search.source, search.flags.replace('g', 'y')));
+    frame.runtime.spend(1 + Math.floor(text.length / 64));
+    interior.lastIndex = start;
+    const match = interior.exec(`${text.slice(0, start - 1)}\uFFFF${text.slice(start)}`);
+    if (match) return match;
+    search.lastIndex = start + 1;
+  } else {
+    search.lastIndex = start;
+  }
+  return search.exec(text);
+}
 
 defineNative('kotlin.text.Regex.groupNameArray()', (frame, receiver) =>
   newItems(frame, 'kotlin.Array', groupNamesByIndex(regexOf(receiver).search.source))
