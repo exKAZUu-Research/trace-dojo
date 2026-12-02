@@ -662,9 +662,10 @@ export abstract class CallCompiler extends ReflectionCompiler {
     const settle = grows
       ? (set: ErrorSetType): void => {
           if (!into.names) return;
+          const before = into.names.size;
           if (set.names) for (const name of set.names) into.names.add(name);
           else into.names = undefined;
-          if (into.resolved !== false) this.settleAbsorbedErrors(into);
+          if (into.resolved !== false && into.names?.size !== before) this.settleAbsorbedErrors(into);
         }
       : (set: ErrorSetType): void => {
           if (!errorSetIncludes(into, set)) mismatch?.();
@@ -675,11 +676,12 @@ export abstract class CallCompiler extends ReflectionCompiler {
     return true;
   }
 
+  /**
+   * Gives a resolved specialized set's errors to the sets that consumed it. They stay registered: a staged body evaluates
+   * its final return after its analysis resolves the set, so errors that return passes on arrive later and settle again.
+   */
   protected settleAbsorbedErrors(set: ErrorSetType): void {
-    const consumers = this.pendingErrorConsumers.get(set);
-    if (!consumers) return;
-    this.pendingErrorConsumers.delete(set);
-    for (const settle of consumers) settle(set);
+    for (const settle of this.pendingErrorConsumers.get(set) ?? []) settle(set);
   }
 
   /** The declaration of each specialized analysis's own inferred error set. */
