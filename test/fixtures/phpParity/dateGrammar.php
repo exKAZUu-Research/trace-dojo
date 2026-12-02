@@ -11,3 +11,6 @@ foreach (['2024-01-01', 'noon', 'UTC', '1 day', 'tomorrow'] as $text) {
     }
 }
 var_dump(@date_interval_create_from_date_string('noon'));
+foreach (['+1500000 µs', '-2000000 µsecs'] as $text) {
+    echo (new DateTimeImmutable('2024-01-01'))->modify($text)->format('Y-m-d H:i:s.u'), "\n";
+}

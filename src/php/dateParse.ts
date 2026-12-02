@@ -1,3 +1,4 @@
+import { lower as lowerAscii } from './bytes';
 // code-gauge-allow-file fileNcss -- Transcribes timelib's date string scanner, whose rules belong together.
 import { dayFromIsoWeek, isValidDate, isValidTime } from './dateCalendar';
 import { knownZoneId, type Zone } from './dateZone';
@@ -348,7 +349,7 @@ function eatSpaces(token: Cursor): void {
 type RelativeUnit = ['us' | 's' | 'i' | 'h' | 'd' | 'm' | 'y' | 'weekday' | 'special', number];
 
 function relativeUnit(word: string): RelativeUnit | undefined {
-  const lower = word.toLowerCase();
+  const lower = lowerAscii(word);
   const dayIndex = DAY_NAMES.findIndex((name) => lower === name || lower === `${name}s` || lower === name.slice(0, 3));
   if (dayIndex !== -1) return ['weekday', dayIndex];
   if (lower === 'weekday' || lower === 'weekdays') return ['special', SPECIAL_WEEKDAY];
