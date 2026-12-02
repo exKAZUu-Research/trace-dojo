@@ -13,7 +13,7 @@ import { type LayoutContext, sizeOf } from './layout';
  */
 const heads = new WeakMap<object, number>();
 
-export function dequeHead(items: object): number {
+function dequeHead(items: object): number {
   return heads.get(items) ?? 0;
 }
 
@@ -22,7 +22,7 @@ export function resetDequeHead(items: object): void {
 }
 
 /** How long the first of a deque's two slices is: the elements from its head to the end of its buffer. */
-export function firstSliceLength(items: Value[], capacity: number): number {
+function firstSliceLength(items: Value[], capacity: number): number {
   return capacity === 0 ? items.length : Math.min(items.length, capacity - dequeHead(items));
 }
 
@@ -42,7 +42,6 @@ const HEAD_MOVES: Record<string, Move> = {
     const index = indexArg(args);
     return index >= len || len - index - 1 < index ? head : wrapAdd(head, 1, capacity);
   },
-  clear: () => 0,
   rotate_left: (head, capacity, len, args) => {
     const n = indexArg(args);
     return n <= len - n ? wrapAdd(head, n, capacity) : wrapSub(head, len - n, capacity);
@@ -53,6 +52,17 @@ const HEAD_MOVES: Record<string, Move> = {
   },
   make_contiguous: contiguousHead,
 };
+
+const CAPACITY_MOVES = new Set([
+  'push_back',
+  'push_front',
+  'insert',
+  'extend',
+  'reserve',
+  'reserve_exact',
+  'shrink_to',
+  'shrink_to_fit',
+]);
 
 /** `make_contiguous`: where it moves the elements to, by the room left beside each part. */
 function contiguousHead(head: number, capacity: number, len: number): number {
@@ -95,16 +105,24 @@ export function withDequeHead<C>(
 ): Record<string, (args: Value[], ctx: C) => Value> {
   const tracked = { ...natives };
   for (const [name, native] of Object.entries(natives)) {
+    const move = HEAD_MOVES[name];
+    const resizes = CAPACITY_MOVES.has(name);
+    if (!move && !resizes && name !== 'clear') continue;
     tracked[name] = (args, ctx) => {
       const items = (args[0] as { get?: () => Value } | undefined)?.get?.() ?? args[0];
-      if (!Array.isArray(items) || name === 'new' || name === 'with_capacity') return native(args, ctx);
+      if (!Array.isArray(items)) return native(args, ctx);
+      if (name === 'clear') {
+        const result = native(args, ctx);
+        resetDequeHead(items);
+        return result;
+      }
       const len = items.length;
+      if (len === 0 && !resizes) return native(args, ctx);
       const head = dequeHead(items);
       const oldCapacity = capacity(items, ctx);
       const result = native(args, ctx);
       const newCapacity = capacity(items, ctx);
       let moved = resizedHead(head, oldCapacity, newCapacity, len);
-      const move = HEAD_MOVES[name];
       if (move && newCapacity > 0) moved = move(moved, newCapacity, len, args);
       if (moved !== head) heads.set(items, moved);
       return result;
@@ -124,7 +142,11 @@ export function dequeIterator(
       tuplePart('IntoIter', [listPart(target.rest?.() ?? [], item, show)])
     );
   }
-  return dequeIter(items, vecCapacity(items, items.length, sizeOf(type, ctx)), mode === 'mut');
+  return dequeIter(items, dequeSliceCapacity(ctx, items, type), mode === 'mut');
+}
+
+export function dequeSliceCapacity(ctx: LayoutContext, items: Value[], type: Type): number {
+  return items.length > 0 && dequeHead(items) !== 0 ? vecCapacity(items, items.length, sizeOf(type, ctx)) : 0;
 }
 
 /**

@@ -84,15 +84,15 @@ pub mod ops {
     impl<Idx> Range<Idx> {
         pub fn contains(&self, item: &Idx) -> bool where Idx: PartialOrd;
         pub fn is_empty(&self) -> bool where Idx: PartialOrd;
-        pub fn by_ref(&mut self) -> &mut Self;
+        pub fn by_ref(&mut self) -> &mut Self where Self: Iterator;
     }
     impl<Idx> RangeInclusive<Idx> {
         pub fn contains(&self, item: &Idx) -> bool where Idx: PartialOrd;
         pub fn is_empty(&self) -> bool where Idx: PartialOrd;
-        pub fn by_ref(&mut self) -> &mut Self;
+        pub fn by_ref(&mut self) -> &mut Self where Self: Iterator;
     }
     impl<Idx> RangeFrom<Idx> {
-        pub fn by_ref(&mut self) -> &mut Self;
+        pub fn by_ref(&mut self) -> &mut Self where Self: Iterator;
     }
 }
 pub mod cmp {
@@ -905,8 +905,8 @@ pub mod result {
 pub mod ptr {
     pub struct ConstPtr<T> { inner: () }
     pub struct MutPtr<T> { inner: () }
-    pub const fn null<T>() -> ConstPtr<T>;
-    pub const fn null_mut<T>() -> MutPtr<T>;
+    pub const fn null<T: Sized>() -> ConstPtr<T>;
+    pub const fn null_mut<T: Sized>() -> MutPtr<T>;
     impl<T> ConstPtr<T> {
         pub unsafe fn add(self, count: usize) -> ConstPtr<T>;
         pub unsafe fn sub(self, count: usize) -> ConstPtr<T>;

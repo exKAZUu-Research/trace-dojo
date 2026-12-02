@@ -252,17 +252,17 @@ export abstract class MacroConverter extends MacroScopeConverter {
     return { kind: 'int', value: BigInt(location), suffix: 'u32', span };
   }
 
-  /** The message `compile_error!` reports: a string, a raw string, or what `concat!(..)` makes of its arguments. */
   private compileErrorText(message: Node | undefined): string | undefined {
-    if (message?.type === 'string_literal') return parseStringLiteral(message.text);
-    if (message?.type === 'raw_string_literal') return parseRawStringLiteral(message.text)?.body;
-    if (
-      message?.type !== 'macro_invocation' ||
-      this.isUserMacro(message) ||
-      this.builtinMacroName(message) !== 'concat'
-    )
-      return undefined;
-    return this.concatMacro(message.namedChildren.find((child) => child.type === 'token_tree'));
+    if (message?.type === 'string_literal' && message.text.startsWith('"')) return parseStringLiteral(message.text);
+    if (message?.type === 'raw_string_literal') {
+      const raw = parseRawStringLiteral(message.text);
+      return raw && !raw.prefix ? raw.body : undefined;
+    }
+    if (message?.type === 'macro_invocation') {
+      const expanded = this.expr(message);
+      if (expanded.kind === 'str') return expanded.value;
+    }
+    return undefined;
   }
 
   private concatMacro(tree: Node | undefined): string {

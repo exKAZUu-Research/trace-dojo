@@ -31,7 +31,7 @@ import {
 import { heapIntoSortedVec, heapPop, heapPush, rebuildHeapTail } from './binaryHeap';
 import { allocVecElements, checkVecCapacity, extendRoom, repeatedLength, withCapacity } from './capacityNatives';
 import { cloneInto } from './cloning';
-import { dequeDrain, dequeIterator, dequeRange, dequeSlices, withDequeHead } from './dequeHead';
+import { dequeDrain, dequeIterator, dequeRange, dequeSliceCapacity, dequeSlices, withDequeHead } from './dequeHead';
 import { extendItems } from './extendItems';
 import {
   collectVec,
@@ -701,10 +701,13 @@ const dequeNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
   range: ([self, range], ctx) => {
     const items = vec(self);
     const [start, end] = checkedRangeBounds(ctx, range, items.length);
-    return dequeRange(items, dequeCapacity(items, ctx), start, end);
+    return dequeRange(items, dequeSliceCapacity(ctx, items, elemType(ctx)), start, end);
   },
   iter_mut: ([self], ctx) => dequeIterator(ctx, vec(self), elemType(ctx), 'mut'),
-  as_slices: ([self], ctx) => dequeSlices(vec(self), dequeCapacity(vec(self), ctx)),
+  as_slices: ([self], ctx) => {
+    const items = vec(self);
+    return dequeSlices(items, dequeSliceCapacity(ctx, items, elemType(ctx)));
+  },
   insert: ([self, index, value], ctx) => {
     const items = vec(self);
     const position = Number(index as bigint);
@@ -741,7 +744,8 @@ const dequeNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
   drain: ([self, range], ctx) => {
     const items = vec(self);
     const [start, end] = checkedRangeBounds(ctx, range, items.length);
-    return dequeDrain(items, start, end, dequeCapacity(items, ctx), elemType(ctx));
+    const capacity = start !== end && start < items.length - end ? dequeCapacity(items, ctx) : 0;
+    return dequeDrain(items, start, end, capacity, elemType(ctx));
   },
   into_iter: ([self], ctx) => dequeIterator(ctx, vec(self), elemType(ctx), 'value'),
 };

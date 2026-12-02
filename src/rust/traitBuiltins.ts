@@ -474,6 +474,8 @@ function builtinAutoTrait(solver: TraitSolver, t: AdtType, name: string, all: Go
   if (builtin === 'Arc' || syncWeak) return implementsAll(solver, t.args[0], ['Send', 'Sync']);
   // `Rc` shares its count between threads unsynchronized, and `Cell`, `RefCell`, and their guards may not be shared.
   if (['Rc', 'Weak', 'ConstPtr', 'MutPtr', 'Context'].includes(builtin)) return 'no';
+  if (builtin === 'StdinLock') return name === 'Sync' ? 'yes' : 'no';
+  if (builtin === 'StdoutLock' || builtin === 'StderrLock') return 'no';
   // `RwLock<T>` lends `&T` to several threads at once, so sharing it also needs `T: Sync`.
   if (builtin === 'RwLock' && name === 'Sync') return implementsAll(solver, t.args[0], ['Send', 'Sync']);
   if (['Mutex', 'RwLock'].includes(builtin)) return implementsAll(solver, t.args[0], ['Send']);

@@ -9891,6 +9891,16 @@ fn main() {
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('only iterable ranges can use by_ref', () => {
+  const valid = rustMain('let mut range = 1..4; println!("{:?} {:?}", range.by_ref().next(), range.next());');
+  expect(executeProgram('rust', valid)).toMatchObject({ kind: 'executed', stdout: 'Some(1) Some(2)\n' });
+
+  for (const interval of ['0.0..1.0', '0.0..=1.0', '0.0..']) {
+    const program = rustMain(`let mut range = ${interval}; let _ = range.by_ref();`);
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test('macro_rules! macros expand to expressions, statements, and items, with repetitions and recursion', () => {
   const program = `macro_rules! square { ($x:expr) => { $x * $x }; }
 macro_rules! my_vec { () => { Vec::new() }; ($($x:expr),+ $(,)?) => {{ let mut v = Vec::new(); $( v.push($x); )+ v }}; }
@@ -10780,6 +10790,22 @@ fn main() { println!("{}", cat!("a", 2)); }`;
     kind: 'compileError',
     diagnostics: [expect.objectContaining({ row: 1, message: 'selected2' })],
   });
+
+  const message = 'macro_rules! reason { () => { "expected a field name" } }';
+  for (const [argument, expected] of [
+    ['reason!()', 'expected a field name'],
+    ['stringify!(unsupported mode)', 'unsupported mode'],
+    ['r#"selected"#', 'selected'],
+    ...['b"stop"', 'c"stop"', 'br"stop"', 'cr"stop"'].map((literal) => [
+      literal,
+      'compile_error! には、文字列を書いてください。',
+    ]),
+  ]) {
+    expect(executeProgram('rust', rustMain(`compile_error!(${argument});`, message))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expected })],
+    });
+  }
 });
 
 test('diagnoses public macro re-exports at their declarations', () => {
@@ -11151,6 +11177,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     stdout: 'Hello, Ferris! [3, 4]\none\ntwo\nNo such file or directory (os error 2) NotFound\n',
     finalFiles: { 'poem.txt': 'one\ntwo\n' },
   });
+});
+
+test('standard stream locks enforce their Send and Sync bounds', () => {
+  const items = 'fn send<T: Send>(_: T) {} fn sync<T: Sync>(_: &T) {}';
+  for (const stream of ['stdin', 'stdout', 'stderr']) {
+    const handle = `std::io::${stream}()`;
+    expect(executeProgram('rust', rustMain(`send(${handle}.lock());`, items))).toMatchObject({ kind: 'compileError' });
+    const sync = rustMain(`sync(&${handle}.lock());`, items);
+    expect(executeProgram('rust', sync)).toMatchObject({ kind: stream === 'stdin' ? 'executed' : 'compileError' });
+    expect(executeProgram('rust', rustMain(`send(${handle}); sync(&${handle});`, items))).toMatchObject({
+      kind: 'executed',
+    });
+  }
 });
 
 // The cooperative scheduler can complete the rendezvous when the caller waits on that channel.
@@ -11849,6 +11888,18 @@ test('ordered collection constructors accept native wrappers with unmodeled inli
     'use std::{collections::{BTreeMap, BTreeSet}, fs::Metadata};'
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 0 0 0\n' });
+});
+
+test('an empty deque can be observed without knowing its element layout', () => {
+  const program = rustMain(
+    `let mut deque = VecDeque::<std::fs::Metadata>::new();
+     let (front, back) = deque.as_slices();
+     println!("{} {} {} {} {}", deque.len(), deque.is_empty(), front.len(), back.len(), deque.iter().count());
+     deque.clear();
+     assert!(deque.pop_front().is_none());`,
+    'use std::collections::VecDeque;'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 true 0 0 0\n' });
 });
 
 test('empty and singleton sorts need no inline layout for their elements', () => {
@@ -12568,6 +12619,18 @@ test('a raw borrow of an unprojected raw dereference preserves its pointer', () 
     stdout: 'true 12\n',
     uncaughtException: undefined,
   });
+});
+
+test('null pointer constructors reject pointees that require metadata', () => {
+  for (const constructor of ['null', 'null_mut']) {
+    for (const pointee of ['[u8]', 'str', 'std::path::Path']) {
+      const program = rustMain(`let _ = std::ptr::${constructor}::<${pointee}>();`);
+      expect(executeProgram('rust', program)).toMatchObject({
+        kind: 'compileError',
+        diagnostics: [expect.objectContaining({ message: expect.stringContaining('Sized') })],
+      });
+    }
+  }
 });
 
 test('extending a vector stores yielded borrows and releases iterator callback borrows', () => {
