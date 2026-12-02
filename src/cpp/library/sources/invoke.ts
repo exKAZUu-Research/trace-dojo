@@ -1,6 +1,6 @@
 import type { LibrarySource } from '../librarySources';
 import { MEMORY } from './memory';
-import { TUPLE } from './tuple';
+import { PACK_TYPES, TUPLE } from './tuple';
 import { TYPE_TRAITS } from './typeTraits';
 
 /** The function objects of `<functional>` other than `std::function`: invoking, wrapping, and binding callables. */
@@ -17,10 +17,6 @@ export const INVOKE: LibrarySource = {
     'reference_wrapper',
     'ref',
     'cref',
-    'unwrap_reference',
-    'unwrap_reference_t',
-    'unwrap_ref_decay',
-    'unwrap_ref_decay_t',
     'not_fn',
     'mem_fn',
     'bind',
@@ -32,7 +28,7 @@ export const INVOKE: LibrarySource = {
     'is_placeholder_v',
     'identity',
   ],
-  uses: [TYPE_TRAITS, TUPLE, MEMORY],
+  uses: [TYPE_TRAITS, PACK_TYPES, TUPLE, MEMORY],
   source: String.raw`
 template <class T>
 class reference_wrapper {
@@ -72,21 +68,6 @@ reference_wrapper<const T> cref(reference_wrapper<T> wrapper) noexcept {
 }
 template <class T>
 void cref(const T&&) = delete;
-
-template <class T>
-struct unwrap_reference {
-  using type = T;
-};
-template <class T>
-struct unwrap_reference<reference_wrapper<T>> {
-  using type = T&;
-};
-template <class T>
-using unwrap_reference_t = typename unwrap_reference<T>::type;
-template <class T>
-struct unwrap_ref_decay : unwrap_reference<decay_t<T>> {};
-template <class T>
-using unwrap_ref_decay_t = typename unwrap_ref_decay<T>::type;
 
 template <class T>
 struct __is_reference_wrapper : false_type {};
@@ -214,17 +195,8 @@ struct is_bind_expression<const T> : is_bind_expression<T> {};
 template <class T>
 inline constexpr bool is_bind_expression_v = is_bind_expression<T>::value;
 
-template <unsigned long N, class... A>
-struct __nth_type;
-template <class H, class... R>
-struct __nth_type<0, H, R...> {
-  using type = H;
-};
-template <unsigned long N, class H, class... R>
-struct __nth_type<N, H, R...> : __nth_type<N - 1, R...> {};
-
 template <unsigned long N, class A, class... R>
-constexpr typename __nth_type<N, A, R...>::type&& __nth_argument(A&& first, R&&... rest) {
+constexpr typename __type_at<N, A, R...>::type&& __nth_argument(A&& first, R&&... rest) {
   if constexpr (N == 0) return std::forward<A>(first);
   else return __nth_argument<N - 1>(std::forward<R>(rest)...);
 }

@@ -27,6 +27,36 @@ using index_sequence_for = make_index_sequence<sizeof...(T)>;
 `,
 };
 
+/** The type of a pack at an index, and the index of a type in a pack. */
+export const PACK_TYPES: LibrarySource = {
+  names: [],
+  uses: [TYPE_TRAITS],
+  source: String.raw`
+template <unsigned long I, class... T>
+struct __type_at;
+template <class H, class... R>
+struct __type_at<0, H, R...> {
+  using type = H;
+};
+template <unsigned long I, class H, class... R>
+struct __type_at<I, H, R...> : __type_at<I - 1, R...> {};
+
+// sizeof...(U) when T is not in U or is in it more than once.
+template <class T, class... U>
+constexpr unsigned long __index_of() {
+  constexpr bool same[] = {is_same_v<T, U>..., false};
+  unsigned long found = sizeof...(U);
+  for (unsigned long i = 0; i < sizeof...(U); ++i) {
+    if (same[i]) {
+      if (found != sizeof...(U)) return sizeof...(U);
+      found = i;
+    }
+  }
+  return found;
+}
+`,
+};
+
 export const TUPLE: LibrarySource = {
   names: [
     'tuple',
@@ -42,8 +72,12 @@ export const TUPLE: LibrarySource = {
     'apply',
     'tuple_cat',
     'make_from_tuple',
+    'unwrap_reference',
+    'unwrap_reference_t',
+    'unwrap_ref_decay',
+    'unwrap_ref_decay_t',
   ],
-  uses: [TYPE_TRAITS, INTEGER_SEQUENCE],
+  uses: [TYPE_TRAITS, INTEGER_SEQUENCE, PACK_TYPES],
   source: String.raw`
 template <class... T>
 class tuple;
@@ -236,18 +270,6 @@ constexpr T&& get(std::pair<A, B>&& p) noexcept {
 }
 
 template <class T, class... U>
-constexpr unsigned long __index_of() {
-  constexpr bool same[] = {is_same_v<T, U>..., false};
-  unsigned long found = sizeof...(U);
-  for (unsigned long i = 0; i < sizeof...(U); ++i) {
-    if (same[i]) {
-      if (found != sizeof...(U)) return sizeof...(U);
-      found = i;
-    }
-  }
-  return found;
-}
-template <class T, class... U>
   requires(__index_of<T, U...>() < sizeof...(U))
 constexpr T& get(tuple<U...>& t) noexcept {
   return __tuple_at<__index_of<T, U...>()>::get(t);
@@ -266,23 +288,29 @@ constexpr T&& get(tuple<U...>&& t) noexcept {
 template <class T>
 class reference_wrapper;
 template <class T>
-struct __unwrap_ref {
+struct unwrap_reference {
   using type = T;
 };
 template <class T>
-struct __unwrap_ref<reference_wrapper<T>> {
+struct unwrap_reference<reference_wrapper<T>> {
   using type = T&;
 };
 template <class T>
+using unwrap_reference_t = typename unwrap_reference<T>::type;
+template <class T>
+struct unwrap_ref_decay : unwrap_reference<decay_t<T>> {};
+template <class T>
+using unwrap_ref_decay_t = typename unwrap_ref_decay<T>::type;
+template <class T>
 constexpr decltype(auto) __unwrap_ref_argument(T&& t) noexcept {
-  if constexpr (is_same_v<typename __unwrap_ref<decay_t<T>>::type, decay_t<T>>) return std::forward<T>(t);
+  if constexpr (is_same_v<unwrap_ref_decay_t<T>, decay_t<T>>) return std::forward<T>(t);
   else return t.get();
 }
 // A std::ref or std::cref argument makes a reference element. The element is given the referent itself, as binding a
 // reference member through the wrapper's conversion is read here as binding a temporary.
 template <class... T>
-constexpr tuple<typename __unwrap_ref<decay_t<T>>::type...> make_tuple(T&&... t) {
-  return tuple<typename __unwrap_ref<decay_t<T>>::type...>(__unwrap_ref_argument(std::forward<T>(t))...);
+constexpr tuple<unwrap_ref_decay_t<T>...> make_tuple(T&&... t) {
+  return tuple<unwrap_ref_decay_t<T>...>(__unwrap_ref_argument(std::forward<T>(t))...);
 }
 template <class... T>
 constexpr tuple<T&...> tie(T&... t) noexcept {

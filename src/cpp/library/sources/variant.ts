@@ -1,4 +1,5 @@
 import type { LibrarySource } from '../librarySources';
+import { PACK_TYPES } from './tuple';
 import { TYPE_TRAITS } from './typeTraits';
 
 export const VARIANT: LibrarySource = {
@@ -18,7 +19,7 @@ export const VARIANT: LibrarySource = {
     'in_place_type',
     'in_place_type_t',
   ],
-  uses: [TYPE_TRAITS],
+  uses: [TYPE_TRAITS, PACK_TYPES],
   source: String.raw`
 struct monostate {};
 constexpr bool operator==(monostate, monostate) noexcept { return true; }
@@ -71,28 +72,6 @@ struct __variant_at<0> {
     return s.__head;
   }
 };
-
-template <unsigned long I, class... T>
-struct __type_at;
-template <class H, class... R>
-struct __type_at<0, H, R...> {
-  using type = H;
-};
-template <unsigned long I, class H, class... R>
-struct __type_at<I, H, R...> : __type_at<I - 1, R...> {};
-
-template <class T, class... U>
-constexpr unsigned long __find_alternative() {
-  constexpr bool same[] = {is_same_v<T, U>..., false};
-  unsigned long found = sizeof...(U);
-  for (unsigned long i = 0; i < sizeof...(U); ++i) {
-    if (same[i]) {
-      if (found != sizeof...(U)) return sizeof...(U);
-      found = i;
-    }
-  }
-  return found;
-}
 
 template <class... T>
 class variant {
@@ -152,7 +131,7 @@ public:
   constexpr variant(U&& value) {
     __construct<I>(std::forward<U>(value));
   }
-  template <class A, class... Args, unsigned long I = __find_alternative<A, T...>()>
+  template <class A, class... Args, unsigned long I = __index_of<A, T...>()>
     requires(I < sizeof...(T))
   constexpr explicit variant(in_place_type_t<A>, Args&&... args) {
     __construct<I>(std::forward<Args>(args)...);
@@ -188,7 +167,7 @@ public:
     __construct<I>(std::forward<Args>(args)...);
     return __get<I>();
   }
-  template <class A, class... Args, unsigned long I = __find_alternative<A, T...>()>
+  template <class A, class... Args, unsigned long I = __index_of<A, T...>()>
     requires(I < sizeof...(T))
   A& emplace(Args&&... args) {
     return emplace<I>(std::forward<Args>(args)...);
@@ -235,7 +214,7 @@ using variant_alternative_t = typename variant_alternative<I, V>::type;
 
 template <class A, class... T>
 constexpr bool holds_alternative(const variant<T...>& v) noexcept {
-  return v.index() == __find_alternative<A, T...>();
+  return v.index() == __index_of<A, T...>();
 }
 
 template <unsigned long I, class... T>
@@ -257,14 +236,14 @@ constexpr typename __type_at<I, T...>::type&& get(variant<T...>&& v) {
   return std::move(v.template __get<I>());
 }
 template <class A, class... T>
-  requires(__find_alternative<A, T...>() < sizeof...(T))
+  requires(__index_of<A, T...>() < sizeof...(T))
 constexpr A& get(variant<T...>& v) {
-  return get<__find_alternative<A, T...>()>(v);
+  return get<__index_of<A, T...>()>(v);
 }
 template <class A, class... T>
-  requires(__find_alternative<A, T...>() < sizeof...(T))
+  requires(__index_of<A, T...>() < sizeof...(T))
 constexpr const A& get(const variant<T...>& v) {
-  return get<__find_alternative<A, T...>()>(v);
+  return get<__index_of<A, T...>()>(v);
 }
 template <unsigned long I, class... T>
 constexpr add_pointer_t<typename __type_at<I, T...>::type> get_if(variant<T...>* v) noexcept {
@@ -276,11 +255,11 @@ constexpr add_pointer_t<const typename __type_at<I, T...>::type> get_if(const va
 }
 template <class A, class... T>
 constexpr add_pointer_t<A> get_if(variant<T...>* v) noexcept {
-  return get_if<__find_alternative<A, T...>()>(v);
+  return get_if<__index_of<A, T...>()>(v);
 }
 template <class A, class... T>
 constexpr add_pointer_t<const A> get_if(const variant<T...>* v) noexcept {
-  return get_if<__find_alternative<A, T...>()>(v);
+  return get_if<__index_of<A, T...>()>(v);
 }
 
 template <unsigned long I, class F, class V>
