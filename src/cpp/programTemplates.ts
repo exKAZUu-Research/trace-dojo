@@ -408,7 +408,7 @@ export class Deduction {
     let type = arg.type;
     if (arg.functions) {
       const [fn, ...others] = arg.functions.candidates;
-      if (others.length > 0 || (fn.owner && !fn.isStatic)) return pattern.kind === 'nondeduced';
+      if (others.length > 0 || (fn.owner && !fn.isStatic) || fn.templatePattern) return pattern.kind === 'nondeduced';
       type = functionTypeOf(fn);
     }
     if (pattern.kind === 'reference') {

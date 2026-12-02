@@ -1,4 +1,5 @@
 import { convertScalar } from '../c/arith';
+import { CompileError } from '../interpreter/diagnostics';
 import { convertNumeric, type NumericValue } from './arithmetic';
 import { unsupported } from './errors';
 import { type Expr, mapMemberConstants } from './expr';
@@ -13,6 +14,7 @@ import {
   isConstType,
   isInteger,
   isReferenceRelated,
+  nonReference,
   pointerTo,
   sameType,
   selfAndBases,
@@ -259,15 +261,47 @@ function functionPointer(
   pointee: Type
 ): ConversionSequence | undefined {
   const candidates = expr.functions?.candidates ?? [];
-  const fn = candidates.find(
-    (candidate) => (!candidate.owner || candidate.isStatic) && sameType(functionTypeOf(candidate), pointee, false)
-  );
+  const fn =
+    candidates.find(
+      (candidate) =>
+        !candidate.templatePattern &&
+        (!candidate.owner || candidate.isStatic) &&
+        sameType(functionTypeOf(candidate), pointee, false)
+    ) ?? templateInstanceFor(candidates, expr.functions?.templateArgs, pointee);
   if (!fn) return undefined;
   return sequence(Rank.Exact, (e) => {
     host.useFunction(fn, e.row);
     const value = new FunctionRef([fn]);
     return { type: to, isLvalue: false, row: e.row, run: () => value, staticAddress: true };
   });
+}
+
+/**
+ * The instance of a function template whose type is the pointee's, deduced from the pointee's parameter types and the
+ * name's explicit template arguments (C++20 [temp.deduct.funcaddr]).
+ */
+function templateInstanceFor(
+  candidates: readonly FunctionInfo[],
+  templateArgs: Type[] | undefined,
+  pointee: Type
+): FunctionInfo | undefined {
+  if (pointee.kind !== 'function') return undefined;
+  const args = pointee.params.map((param): Expr => {
+    const isLvalue = param.kind === 'reference' && !param.isRvalue;
+    return { type: nonReference(param), isLvalue, row: -1, run: () => {} };
+  });
+  for (const candidate of candidates) {
+    if (!candidate.instantiate || (candidate.owner && !candidate.isStatic)) continue;
+    let instance: FunctionInfo | undefined;
+    try {
+      instance = candidate.instantiate(args, templateArgs);
+    } catch (error) {
+      if (error instanceof CompileError) continue;
+      throw error;
+    }
+    if (instance && sameType(functionTypeOf(instance), pointee, false)) return instance;
+  }
+  return undefined;
 }
 
 /** A lambda without captures converted to a pointer to its function call operator (C++20 [expr.prim.lambda.closure]). */

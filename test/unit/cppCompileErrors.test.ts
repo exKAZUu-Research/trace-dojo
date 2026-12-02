@@ -666,6 +666,16 @@ int main() { std::vector<int> v; const auto it = std::back_inserter(v); it = 1; 
   });
 });
 
+test('rejects a function template name converted to std::function', () => {
+  const program = `#include <functional>
+template <class T> T sq(T x) { return x * x; }
+int main() { std::function<int(int)> f = sq<int>; return f(2); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};

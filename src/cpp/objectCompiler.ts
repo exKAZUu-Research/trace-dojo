@@ -701,6 +701,8 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     if (expr.type.kind === 'void' && !expr.braced && !expr.functions)
       this.error(row, '値を返さない関数（void）の結果は使えません。');
     const conversion = implicitConversion(this, expr, to);
+    if (!conversion && expr.functions?.candidates.some((fn) => fn.templatePattern) && !isFunctionPointer(to))
+      return this.unsupported(row, `${FUNCTION_TEMPLATE_DECAY}（${expr.functions.name}）`);
     if (!conversion) return this.error(row, this.conversionMessage(expr, to, what));
     return conversion.apply(expr);
   }
@@ -710,7 +712,8 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     const named = expr.functions;
     if (named) {
       const [only] = named.candidates;
-      const signature = named.candidates.length === 1 ? `（${typeName(functionTypeOf(only))}）` : ' ';
+      const signature =
+        named.candidates.length === 1 && !only.templatePattern ? `（${typeName(functionTypeOf(only))}）` : ' ';
       return `関数 ${named.name}${signature}を ${typeName(to)} 型に変換できません。`;
     }
     const from = typeName(expr.type);
@@ -1458,4 +1461,12 @@ function constructsWithoutCalls(type: Type, kind: 'default' | 'copy'): boolean {
       (field) => (kind === 'copy' || field.initializer === undefined) && constructsWithoutCalls(field.type, kind)
     )
   );
+}
+
+/** A function template's name used where no function pointer type picks its instance, which deduction leaves out. */
+export const FUNCTION_TEMPLATE_DECAY = '型の決まった関数ポインタ以外への、関数テンプレートの名前の変換';
+
+function isFunctionPointer(type: Type): boolean {
+  const target = unqualified(nonReference(type));
+  return target.kind === 'pointer' && target.to.kind === 'function';
 }

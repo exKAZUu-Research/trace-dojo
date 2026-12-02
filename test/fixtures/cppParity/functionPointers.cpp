@@ -11,6 +11,11 @@ int applyDeclared(int f(int), int v) { return f(v); }
 using BinOp = int (*)(int, int);
 typedef int (*UnOp)(int);
 int fold(const std::vector<int>& v, BinOp op, int init) { for (int x : v) init = op(init, x); return init; }
+template <class T>
+T squared(T x) {
+  return x * x;
+}
+
 int main() {
   int (*fp)(int) = twice;
   std::cout << fp(5) << " " << (*fp)(6) << "\n";
@@ -46,4 +51,7 @@ int main() {
   std::set<UnOp> ops{square, twice, square};
   std::cout << ops.size() << (fp < op) << (op <= op) << (op > fp) << "\n";
   std::cout << fp << q << std::boolalpha << op << "\n";
+  int (*explicitSquare)(int) = squared<int>;
+  double (*deducedSquare)(double) = squared;
+  std::cout << explicitSquare(3) << " " << deducedSquare(1.5) << "\n";
 }

@@ -51,7 +51,15 @@ import {
   numberLiteral,
   utf8,
 } from './literals';
-import { constructArray, initializeAt, invoke, isMovable, ObjectCompiler, zeroOf } from './objectCompiler';
+import {
+  constructArray,
+  FUNCTION_TEMPLATE_DECAY,
+  initializeAt,
+  invoke,
+  isMovable,
+  ObjectCompiler,
+  zeroOf,
+} from './objectCompiler';
 import { hasUserType, overloadedOperator, withOverloads } from './operatorOverloads';
 import { expandPacks, PACK_ELEMENT, packElements, packsIn, withPackElement } from './packs';
 import { parseExpressionAt } from './parse';
@@ -2753,6 +2761,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       if (expr.functions) {
         const [fn, ...others] = expr.functions.candidates;
         if (others.length > 0) return this.error(operand.row, `${expr.functions.name} はオーバーロードされています。`);
+        if (fn.templatePattern)
+          return this.unsupported(operand.row, `${FUNCTION_TEMPLATE_DECAY}（${expr.functions.name}）`);
         // `&f` keeps the overload set of `f` until a target type chooses one, so its type is formed here.
         const isAddress = operand.type === 'pointer_expression' && tokenOf(operand, ['&']) === '&';
         return isAddress ? pointerTo(functionTypeOf(fn)) : functionTypeOf(fn);
@@ -3728,6 +3738,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return this.error(row, `${init.functions.name} はオーバーロードされているので、auto の型が決まりません。`);
       if (fn.owner && !fn.isStatic)
         return this.error(row, 'メンバ関数へのポインタは、&クラス名::関数名 と書いて作ってください。');
+      if (fn.templatePattern) return this.unsupported(row, `${FUNCTION_TEMPLATE_DECAY}（${init.functions.name}）`);
       return this.deduceAutoPattern(declared, pointerTo(functionTypeOf(fn)), row);
     }
     if (init.type.kind === 'void')
