@@ -93,8 +93,10 @@ export interface Candidate {
   typeAlias?: { parameters: TypeParameterSymbol[]; expansion: ClassType };
   /** The receiver's static type, for a member or an extension. */
   receiverType: KType | undefined;
+  innerReceiver?: Compiled;
   /** For an extension declared in a class, the implicit receiver that is the class's instance the call passes. */
   dispatch?: ReceiverSymbol | ClassSymbol;
+  importedDispatch?: true;
 }
 
 interface DeclaredCallLevel {
@@ -117,7 +119,7 @@ export interface ResolvedCall {
   type: KType;
   repr: ReturnType<typeof reprOf>;
   /** Evaluates the arguments in the order they are written and calls the function on the receiver. */
-  call: (frame: Frame, receiver: Value) => Value;
+  call: (frame: Frame, receiver: Value, dispatch?: Value) => Value;
   /** As `call`, calling the resolved function itself without dispatching on the receiver's class, as `super.f()` does. */
   nonVirtualCall: (frame: Frame, receiver: Value) => Value;
   /** Evaluates the arguments in the order they are written, as the function's parameters receive them. */
@@ -433,7 +435,7 @@ export abstract class CallCompiler extends CompilerCore {
                 repr: 'ref' as const,
                 eval: this.objectInstance(owner),
               }
-            : level.receiver;
+            : (candidate.innerReceiver ?? level.receiver);
         receivers.set(candidate, receiver);
       }
     return (candidate) => receivers.get(candidate);
@@ -1474,14 +1476,14 @@ export abstract class CallCompiler extends CompilerCore {
     // A virtual call dispatches on the instance's class; `super.f()` calls the function it resolved to itself.
     const callOf =
       (virtual: boolean) =>
-      (frame: Frame, receiver: Value): Value => {
+      (frame: Frame, receiver: Value, preparedDispatch?: Value): Value => {
         const { temporaries } = frame;
         const mark = temporaries.length;
         temporaries.push(receiver);
         try {
           if (candidate.kind === 'constructor' && symbol.owner) this.ensureClassInitialized(frame, symbol.owner);
           const values = evaluateArgs(frame);
-          const dispatchReceiver = dispatchEval ? dispatchEval(frame) : receiver;
+          const dispatchReceiver = dispatchEval ? (preparedDispatch ?? dispatchEval(frame)) : receiver;
           if (dispatchEval) values.push(dispatchReceiver);
           if (symbol.passesTypeArguments)
             values.push(reifiedTypes.map((type) => runtimeType(resolved(type), frame)) as unknown as Value);

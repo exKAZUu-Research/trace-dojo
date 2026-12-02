@@ -1271,35 +1271,19 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const packageLevels = this.topLevelCallLevels(scope, name, row);
     const cls = this.findClass(scope, name);
     const alias = this.findTypeAlias(scope, name);
-    if (cls?.isInner) {
-      const outer = this.outerInstance(scope, context, cls, row);
-      const levels: CallLevel[] = [
-        ...receiverLevels,
-        { candidates: this.aliasConstructors(alias, this.innerConstructors(cls, outer, row), row), receiver: outer },
-      ];
-      return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name);
-    }
-    const localFunctions = this.localFunctions(scope, name).filter((symbol) => !symbol.extensionReceiver);
-    const localLevels: CallLevel[] =
-      localFunctions.length > 0
-        ? [
-            {
-              candidates: localFunctions.map((symbol) => ({
-                symbol,
-                kind: 'function' as const,
-                substitution: new Map(),
-                receiverType: undefined,
-              })),
-              receiver: undefined,
-            },
-          ]
-        : [];
+    const outer = cls?.isInner ? this.outerInstance(scope, context, cls) : undefined;
+    const localLevels = this.localFunctionLevels(scope, name).flatMap((functions) => {
+      const candidates = this.plainFunctionCandidates(functions);
+      return candidates.length > 0 ? [{ candidates, receiver: undefined }] : [];
+    });
     const topLevels =
-      this.withConstructors(scope, name, cls, alias, receiverLevels.length + packageLevels.length === 0, row) ??
+      this.withConstructors(scope, name, cls, alias, outer, receiverLevels.length + packageLevels.length === 0, row) ??
       packageLevels;
     const levels = [...localLevels, ...receiverLevels, ...topLevels, ...this.singletonInvokeLevels(scope, cls, row)];
     if (levels.length === 0) {
       if (local) throw local;
+      if (cls?.isInner && !outer)
+        this.error(row, `内部クラス ${cls.name} は、${cls.outer?.name} のインスタンスから作ってください。`);
       return this.compileUnresolvedCall(scope, context, name, { args, typeArgs }, variable !== undefined, row);
     }
     return this.resolveInLevels(scope, context, levels, args, hasTrailingLambda, typeArgs, expected, row, name, local);
@@ -1322,14 +1306,14 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   /** The instance of the class around an inner class that an implicit receiver gives its constructor. */
-  private outerInstance(scope: Scope, context: FunctionContext, cls: ClassSymbol, row: number): Compiled {
+  private outerInstance(scope: Scope, context: FunctionContext, cls: ClassSymbol): Compiled | undefined {
     const outerClass = cls.outer as ClassSymbol;
     for (const receiver of this.receiversOf(scope)) {
       const type = resolved(this.receiverTypeOf(receiver));
       if (type.kind !== 'class' || !type.cls.isSubclassOf(outerClass)) continue;
       return { type, repr: 'ref', eval: this.receiverAccess(context, receiver), thisOf: receiver };
     }
-    return this.error(row, `内部クラス ${cls.name} は、${outerClass.name} のインスタンスから作ってください。`);
+    return undefined;
   }
 
   /** An inner class that a receiver's class declares, which `receiver.Inner()` constructs. */
@@ -1390,16 +1374,23 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   /** The package levels with a class's constructors at the class's own level, if it can be constructed here. */
+  // code-gauge-allow functionParameterCount -- the call's scope, classifier, and enclosing receiver determine its level.
   private withConstructors(
     scope: Scope,
     name: string,
     cls: ClassSymbol | undefined,
     alias: TypeAliasSymbol | undefined,
+    outer: Compiled | undefined,
     hasNoOtherLevel: boolean,
     row: number
   ): CallLevel[] | undefined {
     if (!cls) return undefined;
-    const candidates = this.aliasConstructors(alias, this.callableConstructors(scope, cls, hasNoOtherLevel, row), row);
+    const constructors = outer
+      ? this.innerConstructors(cls, outer, row).map((candidate) => ({ ...candidate, innerReceiver: outer }))
+      : cls.isInner
+        ? []
+        : this.callableConstructors(scope, cls, hasNoOtherLevel, row);
+    const candidates = this.aliasConstructors(alias, constructors, row);
     if (candidates.length === 0) return undefined;
     return this.topLevelCallLevels(scope, name, row, {
       candidates,
@@ -1531,14 +1522,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     properties: PropertySymbol[],
     row: number
   ): CallLevel[] {
-    const candidates = functions
-      .filter((symbol) => !symbol.extensionReceiver && !this.isHidden(symbol))
-      .map((symbol): Candidate => ({
-        symbol,
-        kind: 'function',
-        substitution: new Map(),
-        receiverType: undefined,
-      }));
+    const candidates = this.plainFunctionCandidates(functions);
     const levels: CallLevel[] = candidates.length > 0 ? [{ candidates, receiver: undefined }] : [];
     const property = properties.find((symbol) => !symbol.extensionReceiver && !this.isHidden(symbol));
     // A property holding a function, or a value that an invoke operator calls, such as the KFunction1 of `val h = ::f`.
@@ -1553,6 +1537,12 @@ export abstract class ExpressionCompiler extends CallCompiler {
       });
     }
     return levels;
+  }
+
+  private plainFunctionCandidates(functions: FunctionSymbol[]): Candidate[] {
+    return functions
+      .filter((symbol) => !symbol.extensionReceiver && !this.isHidden(symbol))
+      .map((symbol) => ({ symbol, kind: 'function', substitution: new Map(), receiverType: undefined }));
   }
 
   /** Enum helpers and diagnostics for a name with no callable declaration. */
@@ -1594,7 +1584,17 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return functions.flatMap((symbol): Candidate[] => {
       const declared = symbol.extensionReceiver;
       if (!declared || !matchExtensionReceiver(symbol.typeParameters, declared, receiverType)) return [];
-      return [{ symbol, kind: 'extension', substitution: new Map(), receiverType }];
+      const dispatch = symbol.owner?.isObject ? symbol.owner : undefined;
+      return [
+        {
+          symbol,
+          kind: 'extension',
+          substitution: new Map(),
+          receiverType,
+          dispatch,
+          importedDispatch: dispatch && true,
+        },
+      ];
     });
   }
 
@@ -1632,11 +1632,23 @@ export abstract class ExpressionCompiler extends CallCompiler {
       ? convertRepr(receiver.eval, receiver.repr, call.receiverRepr)
       : (holder ?? (() => NULL));
     const invoke = call.call;
+    const importedDispatch = call.candidate.importedDispatch && owner ? this.objectInstance(owner) : undefined;
+    const importedInvocation = importedDispatch && {
+      capture: importedDispatch,
+      invoke: (frame: Frame, target: Value) => invoke(frame, receiverEval(frame), target),
+      precedesReceiver: true as const,
+    };
     this.applyContracts(call);
     return {
       type: call.type,
       repr: call.repr,
-      eval: (frame) => invoke(frame, receiverEval(frame)),
+      eval: importedInvocation
+        ? (frame) => {
+            const target = importedInvocation.capture(frame);
+            return frame.runtime.withNativeRoots([target], () => importedInvocation.invoke(frame, target));
+          }
+        : (frame) => invoke(frame, receiverEval(frame)),
+      functionInvocation: importedInvocation,
       narrowing: nullOrEmptyNarrowing(call, receiver),
       floatRangeBounds: floatRangeBounds(call, receiverEval),
       isCall: true,
@@ -1728,8 +1740,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
         ],
       });
     }
-    const local = this.extensionFunctionCandidates(this.localFunctions(scope, name), receiver.type);
-    if (local.length > 0) levels.push({ candidates: local, receiver });
+    for (const local of this.localFunctionLevels(scope, name)) {
+      const candidates = this.extensionFunctionCandidates(local, receiver.type);
+      if (candidates.length > 0) levels.push({ candidates, receiver });
+    }
     for (const dispatch of [...this.receiversOf(scope), ...this.implicitSingletons(scope)]) {
       const candidates = this.memberExtensionCandidates(dispatch, name, receiver.type);
       if (candidates.length > 0) levels.push({ candidates, receiver });
@@ -1935,8 +1949,10 @@ export abstract class ExpressionCompiler extends CallCompiler {
         ? this.callableConstructors(scope, cls, packageLevels.length === 0, row)
         : constructors;
     const candidates = this.aliasConstructors(alias, callable, row);
-    const levels = cls?.isFunInterface ? this.withClassCall(packageLevels, candidates) : packageLevels;
-    if (!cls?.isFunInterface && candidates.length > 0) levels.push({ candidates, receiver: undefined });
+    const combinesWithFunctions = cls?.isFunInterface || expanded?.kind === 'class';
+    const levels =
+      combinesWithFunctions && candidates.length > 0 ? this.withClassCall(packageLevels, candidates) : packageLevels;
+    if (!combinesWithFunctions && candidates.length > 0) levels.push({ candidates, receiver: undefined });
     levels.push(...invokes);
     if (levels.length === 0) {
       this.rejectUnavailableLibraryReference(`${qualified.path}.${name}`, row);

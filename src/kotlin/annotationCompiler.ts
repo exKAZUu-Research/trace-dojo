@@ -326,7 +326,7 @@ export abstract class AnnotationCompiler extends BodyCompiler {
     const functions =
       path.length > 1
         ? this.packages.get(path.slice(0, -1).join('.'))?.functions.get(name)
-        : !this.findVariable(scope, name) && this.localFunctions(scope, name).length === 0
+        : !this.findVariable(scope, name) && this.localFunctionLevels(scope, name).length === 0
           ? this.topLevelFunctions(name)[0]
           : undefined;
     if (

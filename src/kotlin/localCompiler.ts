@@ -360,7 +360,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   }
 
   private freeFunctions(scope: Scope, name: string, row: number): Candidate[] {
-    const local = this.localFunctions(scope, name);
+    const local = this.localFunctionLevels(scope, name)[0] ?? [];
     if (local.length > 0)
       return local.map((symbol) => ({ symbol, kind: 'function', substitution: new Map(), receiverType: undefined }));
     for (const receiver of this.receiversOf(scope)) {

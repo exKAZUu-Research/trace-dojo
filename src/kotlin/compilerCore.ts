@@ -774,13 +774,13 @@ export abstract class CompilerCore {
     return this.file.starPackages.some((packageName) => this.packages.get(packageName)?.classes.has(name)) ? 2 : 3;
   }
 
-  /** The local functions of a name that a scope sees, innermost first, which hide the other functions of the name. */
-  protected localFunctions(scope: Scope, name: string): FunctionSymbol[] {
+  protected localFunctionLevels(scope: Scope, name: string): FunctionSymbol[][] {
+    const levels: FunctionSymbol[][] = [];
     for (let current: Scope | undefined = scope; current; current = current.parent) {
       const found = current.functions.get(name)?.filter((symbol) => !this.isHidden(symbol));
-      if (found && found.length > 0) return found;
+      if (found && found.length > 0) levels.push(found);
     }
-    return [];
+    return levels;
   }
 
   protected findVariable(scope: Scope, name: string): VariableSymbol | undefined {

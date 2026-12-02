@@ -1029,6 +1029,15 @@ typealias EnumType<T> = Enum<T>`;
   }
 });
 
+test('compares a package-qualified Kotlin alias constructor with functions in the same package', () => {
+  const source = `package demo
+class Box(val value: Int)
+typealias B = Box
+fun B(value: Number) = "function"
+fun main() { println(listOf(B(1).value, demo.B(2).value, demo.B(3.5))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[1, 2, function]\n' });
+});
+
 test('uses the receiver arguments in Kotlin projected property and function return bounds', () => {
   const source = `class Picker<A, B : A>(val value: B) { fun pick(): B = value }
 typealias Choice<T> = Picker<T, *>
@@ -9004,6 +9013,44 @@ fun main() { println(names<E>() + " " + parse<E>("Y")) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'X, Y Y\n' });
 });
 
+test('searches outer Kotlin local function levels when nearer overloads do not apply', () => {
+  const source = `fun main() {
+    fun describe(x: Number) = "outer $x"
+    fun Int.tag(x: Int) = "outer-tag \${this + x}"
+    run {
+        fun describe(x: String) = "inner $x"
+        fun Int.tag(x: String) = "inner-tag $x"
+        println(listOf(describe(1), describe("a"), 2.tag(3), 4.tag("b")))
+    }
+    run {
+        fun describe(x: Any) = "nearer $x"
+        println(describe(2))
+    }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[outer 1, inner a, outer-tag 5, inner-tag b]\nnearer 2\n',
+  });
+});
+
+test('selects Kotlin functions sharing an imported inner class name when its owner is unavailable', () => {
+  const source = `import Outer.Inner
+class Outer(val tag: String) {
+    inner class Inner { fun read() = tag }
+}
+fun Inner(x: Int) = "package $x"
+fun main() {
+    println(Inner(1))
+    fun Inner(x: Int) = "local $x"
+    println(Inner(2))
+    println(with(Outer("instance")) { Inner().read() })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'package 1\nlocal 2\ninstance\n',
+  });
+});
+
 test('reads enum entries imported under an alias', () => {
   const source = `package demo
 import demo.Color.GREEN as G
@@ -9214,6 +9261,42 @@ fun main() { println(Impl("!").show(Node("ok"))) }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'compileError',
     diagnostics: [{ row: 2, message: 'クラスの中での拡張プロパティの宣言は、この採点環境では使えません。' }],
+  });
+});
+
+test('initializes imported Kotlin extension owners in evaluation order across safe and suspend calls', () => {
+  const source = `import Config.describe
+import SafeConfig.safe
+import AsyncConfig.describeAsync
+
+object Config {
+    init { print("init ") }
+    val suffix = "!"
+    fun String.describe(tail: String) = this + suffix + tail
+}
+object SafeConfig {
+    init { print("safe-init ") }
+    fun String.safe(tail: String) = this + tail
+}
+object AsyncConfig {
+    init { print("async-init ") }
+    val suffix = "?"
+    fun String.describeAsync(tail: String) = this + suffix + tail
+}
+fun receiver(): String { print("receiver "); return "hello" }
+fun nullableReceiver(present: Boolean): String? { print("nullable "); return if (present) "safe" else null }
+fun argument(): String { print("argument "); return "world" }
+suspend fun asyncArgument(): String = argument()
+suspend fun main() {
+    println(receiver().describe(argument()))
+    println(nullableReceiver(false)?.safe(argument()))
+    println(nullableReceiver(true)?.safe(argument()))
+    println(receiver().describeAsync(asyncArgument()))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'init receiver argument hello!world\nnullable null\nnullable safe-init argument safeworld\nasync-init receiver argument hello?world\n',
   });
 });
 
