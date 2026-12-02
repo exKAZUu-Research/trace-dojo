@@ -1,24 +1,10 @@
-import { exactBinary, scaleToFloat } from './numbers';
+import { fma } from '../interpreter/binaryFloat';
 import { binaryOp } from './operators';
 import { valueError } from './types';
 import { DONE, type PyValue } from './values';
 
 // Floating-point algorithms of CPython's C code that JavaScript has no equivalent of, transcribed so that results match
 // in the last bit.
-
-/** `fma(a, b, c)`: `a * b + c` rounded once, which C code and contracted C expressions compute. */
-export function fma(a: number, b: number, c: number): number {
-  const product = a * b;
-  if (!Number.isFinite(product) || !Number.isFinite(c) || product === 0 || c === 0) return product + c;
-  const x = exactBinary(a);
-  const y = exactBinary(b);
-  const z = exactBinary(c);
-  const productExponent = x.exponent + y.exponent;
-  const exponent = Math.min(productExponent, z.exponent);
-  const sum =
-    ((x.mantissa * y.mantissa) << BigInt(productExponent - exponent)) + (z.mantissa << BigInt(z.exponent - exponent));
-  return sum === 0n ? 0 : scaleToFloat(sum, exponent);
-}
 
 type DoubleLength = [hi: number, lo: number];
 
