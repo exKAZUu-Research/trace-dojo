@@ -255,14 +255,13 @@ function intervalState(object: PhpObject): IntervalState {
 }
 
 /** Adds or subtracts an interval as php_date_add and php_date_sub do. */
-function applyInterval(moment: Moment, interval: PhpObject, sign: 1 | -1, method: string): Moment {
+function applyInterval(moment: Moment, interval: PhpObject, sign: 1): Moment;
+function applyInterval(moment: Moment, interval: PhpObject, sign: 1 | -1): Moment | undefined;
+function applyInterval(moment: Moment, interval: PhpObject, sign: 1 | -1): Moment | undefined {
   const state = intervalState(interval);
   if (state.relative) {
     const relative = { ...state.relative };
-    if (sign < 0 && (relative.haveWeekday || relative.special)) {
-      warn(`${method}(): Only non-special relative time specifications are supported for subtraction`);
-      return moment;
-    }
+    if (sign < 0 && (relative.haveWeekday || relative.special)) return undefined;
     if (sign < 0 !== state.invert)
       for (const key of ['y', 'm', 'd', 'h', 'i', 's', 'us'] as const) relative[key] = -relative[key];
     return updateMoment(localTime(moment), relative, true, moment.zone);
@@ -369,8 +368,19 @@ type Mutation = (moment: Moment, args: Value[], method: string) => Moment;
 const n = (value: Value): number => Number(value as bigint);
 
 const MUTATIONS: [string, Mutation][] = [
-  ['add(DateInterval $interval)', (moment, args, method) => applyInterval(moment, args[0] as PhpObject, 1, method)],
-  ['sub(DateInterval $interval)', (moment, args, method) => applyInterval(moment, args[0] as PhpObject, -1, method)],
+  ['add(DateInterval $interval)', (moment, args) => applyInterval(moment, args[0] as PhpObject, 1)],
+  [
+    'sub(DateInterval $interval)',
+    (moment, args, method) => {
+      const result = applyInterval(moment, args[0] as PhpObject, -1);
+      if (!result)
+        throwError(
+          'DateInvalidOperationException',
+          `${method}(): Only non-special relative time specifications are supported for subtraction`
+        );
+      return result;
+    },
+  ],
   ['setTimezone(DateTimeZone $timezone)', (moment, args) => ({ ...moment, zone: zoneOf(args[0] as PhpObject) })],
   [
     'setTime(int $hour, int $minute, int $second = 0, int $microsecond = 0)',
@@ -492,6 +502,12 @@ function dateMethods(className: 'DateTime' | 'DateTimeImmutable'): NativeMethod[
       noDiscard: immutableResult(className, signature.slice(0, signature.indexOf('('))),
       impl: ({ thisObj, args }) => {
         const method = `${className}::${signature.slice(0, signature.indexOf('('))}`;
+        if (immutable && signature.startsWith('sub(')) {
+          const moment = momentOf(thisObj);
+          const target = copyDate(thisObj);
+          setMoment(target, change(moment, args, method));
+          return target;
+        }
         return mutate(thisObj, change(momentOf(thisObj), args, method));
       },
     })),

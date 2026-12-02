@@ -233,7 +233,9 @@ for (const [name, sign] of [
 ] as const) {
   defineFunction(`${name}(DateTime $object, DateInterval $interval): DateTime`, ({ args }) => {
     const object = args[0] as PhpObject;
-    setMomentOf(object, applyInterval(momentOf(object), args[1] as PhpObject, sign, name));
+    const result = applyInterval(momentOf(object), args[1] as PhpObject, sign);
+    if (result) setMomentOf(object, result);
+    else warn(`${name}(): Only non-special relative time specifications are supported for subtraction`);
     return object;
   });
 }
