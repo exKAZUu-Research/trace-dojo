@@ -5,7 +5,7 @@ import { concatStrings, reserveVec } from '../capacity';
 import { normalize } from '../infer';
 import type { Program } from '../items';
 import { UnsupportedAtRun } from '../runtime';
-import { outputStream, shallow, typeToString } from '../types';
+import { type DerefKind, outputStream, shallow, typeToString } from '../types';
 import { decodeUtf8, utf8Length } from '../utf8';
 import {
   BufferedWriter,
@@ -670,9 +670,10 @@ function writtenText(bytes: readonly Value[], span: Span): string {
 const WRITER_OWNERS = new Set(['Box', 'MutexGuard', 'RwLockWriteGuard', 'RefMut']);
 
 /** What `write!` writes into: it reaches a writer through what derefs mutably to it (a lock's guard, a `Box`). */
-export function writtenType(type: Parameters<typeof normalize>[0]): ReturnType<typeof normalize> {
+export function writtenType(type: Parameters<typeof normalize>[0], derefs?: DerefKind[]): ReturnType<typeof normalize> {
   let t = normalize(shallow(type));
   while (t.kind === 'ref' || (t.kind === 'adt' && WRITER_OWNERS.has(t.def.builtin ?? ''))) {
+    derefs?.push(t.kind === 'ref' ? (t.mutable ? 'mutRef' : 'ref') : t.def.builtin === 'Box' ? 'own' : 'user');
     t = normalize(shallow(t.kind === 'ref' ? t.target : t.args[0]));
   }
   return t;

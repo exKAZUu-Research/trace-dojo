@@ -11714,6 +11714,27 @@ test('write macros diagnose destinations hidden behind impl Write', () => {
   }
 });
 
+test('write macros check mutability through nested writer references', () => {
+  for (const [writer, trait, output] of [
+    ['Vec::<u8>::new()', 'std::io::Write', '[120]\n'],
+    ['String::new()', 'std::fmt::Write', '"x"\n'],
+  ]) {
+    const program = rustMain(
+      `let mut data = ${writer};
+       let mut inner = &mut data;
+       let dest = &mut inner;
+       write!(dest, "x").unwrap();
+       println!("{:?}", data);`,
+      `use ${trait};`
+    );
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: output });
+    expect(executeProgram('rust', program.replace('&mut data', '&data'))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('&mut') })],
+    });
+  }
+});
+
 test('write to a byte vector keeps the written prefix when formatting panics', () => {
   const program = rustMain(
     'let mut report = Report(Vec::new()); let _ = write!(report.0, "prefix {}", Fail);',

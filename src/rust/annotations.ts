@@ -152,6 +152,7 @@ export class Annotations {
   readonly fields = new Map<Expr, FieldRes>();
   readonly coercions = new Map<Expr, Coercion>();
   readonly indexes = new Map<Expr, IndexRes>();
+  readonly writers = new Map<Expr, { type: Type; derefs: DerefKind[] }>();
   readonly tries = new Map<Expr, TryRes>();
   readonly closures = new Map<Expr, ClosureInfo>();
   readonly bindings = new Map<Pattern, LocalVar>();

@@ -1532,16 +1532,16 @@ export class LoanBuilder {
 
   /** `write!(f, ..)` calls `f.write_fmt(..)`, which borrows `f` (or what it refers to) in two phases. */
   private writeMacro(targetExpr: Expr, format: FormatArgs | undefined, span: Span): void {
-    const place = this.place(targetExpr);
+    const place = this.place(targetExpr, true);
     if (!place) {
       const value = this.value(targetExpr);
       const args = this.formatArgs(format);
       this.point({ uses: value === undefined ? args : [value, ...args] });
       return;
     }
-    const throughRef = isMutableReference(targetExpr.ty);
-    const target = throughRef ? refTarget(targetExpr.ty) : targetExpr.ty;
-    const { value, loan } = this.borrow(throughRef ? project(place, '*') : place, true, targetExpr.span, target, true);
+    const { derefs, type } = this.annotations.writers.get(targetExpr)!;
+    const target: Place = { root: place.root, proj: [...place.proj, ...derefSteps(derefs)] };
+    const { value, loan } = this.borrow(target, true, targetExpr.span, type, true);
     const args = this.formatArgs(format);
     this.point({ uses: [value, ...args], accesses: [{ place: loan.place, kind: 'deep', span, activates: loan }] });
     if (this.current !== undefined) loan.activation = this.current;

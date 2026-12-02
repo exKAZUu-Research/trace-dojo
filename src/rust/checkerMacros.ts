@@ -10,6 +10,7 @@ import { compileError, resolveTypePath } from './items';
 import { writeTarget, writtenType } from './natives/io';
 import {
   BOOL,
+  type DerefKind,
   freshVar,
   intType,
   NEVER,
@@ -72,26 +73,27 @@ function writeMacro(c: Checker, macro: Extract<MacroCall, { kind: 'write' }>): T
   const target = normalize(shallow(c.expr(macro.target, undefined)));
   const inner = target.kind === 'ref' ? normalize(shallow(target.target)) : target;
   const isFormatter = inner.kind === 'adt' && inner.def.builtin === 'Formatter';
-  const written = writtenType(target);
-  const writer = writerTrait(c, inner, written, macro.target.span);
+  const derefs: DerefKind[] = [];
+  const written = writtenType(target, derefs);
+  const writer = writerTrait(c, written, macro.target.span);
   if (!isFormatter && !writer) rejectWriteTarget(macro.target.span, target, written);
   // A type parameter or a trait object reaches the trait's method without a `use`.
   if (writer && written.kind !== 'param' && written.kind !== 'dyn') checkWriterTrait(c, macro.target, writer);
-  const derefs = target.kind === 'ref' ? ([target.mutable ? 'mutRef' : 'ref'] as const) : [];
   requireMutablePlace(c, macro.target, 'write! で書き込む', derefs);
+  c.annotations.writers.set(macro.target, { type: written, derefs });
   if (macro.format) formatArgs(c, macro.format);
   return c.program.builtinType('Result', [UNIT, c.program.builtinType(writer === 'io' ? 'IoError' : 'FmtError')]);
 }
 
 /** The `Write` trait a `write!` writes by into a target other than a `Formatter`: `fmt` for a `String`, `io` for I/O. */
-function writerTrait(c: Checker, inner: Type, written: Type, span: Span): 'io' | 'fmt' | undefined {
+function writerTrait(c: Checker, written: Type, span: Span): 'io' | 'fmt' | undefined {
   if (written.kind === 'adt' && written.def.builtin === 'String') return 'fmt';
   // `Vec<T>: io::Write` holds only for `u8`, which an element type not known yet becomes, as rustc infers it.
   if (written.kind === 'adt' && written.def.builtin === 'Vec') {
     const elem = normalize(shallow(written.args[0]));
     if (elem.kind === 'var' && elem.v.literal !== 'float') c.unifier.tryUnify(elem, intType('u8'));
   }
-  if (outputStream(written) ?? writeTarget(inner)) return 'io';
+  if (outputStream(written) ?? writeTarget(written)) return 'io';
   return abstractWriter(c, written, span);
 }
 

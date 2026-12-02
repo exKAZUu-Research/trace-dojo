@@ -121,15 +121,14 @@ function writeMacro(c: Compiler, macro: Macro<'write'>): Eval {
   const format = macro.format ? compileFormat(c, macro.format) : () => '';
   const newline = macro.newline ? '\n' : '';
   const targetType = normalize(shallow(macro.target.ty!));
-  const inner = targetType.kind === 'ref' ? normalize(shallow(targetType.target)) : targetType;
-  const written = writtenType(targetType);
+  const { type: written } = c.annotations.writers.get(macro.target)!;
   if (written.kind === 'adt' && written.def.builtin === 'String') {
     const throughRef = targetType.kind === 'ref' && macro.target.kind !== 'ref';
     return writeString(c, macro.target, target, throughRef, format, newline);
   }
   const stream = outputStream(written);
   if (stream) return writeStream(c, macro, target, format, stream, newline);
-  const file = writeTarget(inner);
+  const file = writeTarget(written);
   if (file) return writeFile(c.program, target, format, newline, file, macro.target.span);
   if (written.kind === 'dyn' || written.kind === 'param') {
     const place = c.place(macro.target.kind === 'ref' ? macro.target.operand : macro.target);
