@@ -532,13 +532,14 @@ export abstract class ExpressionCompiler extends SemaBase {
             this.checkMemoryHeader(base, expression);
             const evaluate = base.eval;
             const length = this.sliceLengthValue(base);
-            if (length !== undefined) return this.fixedResult(base, USIZE, length, expression);
-            const place = base.place;
-            const lengthPlace: Place | undefined = place && {
-              isConst: place.isConst,
-              locate: (frame) => sliceHeaderPointer(place.locate(frame), 'length', USIZE),
-            };
-            return runtime(USIZE, (frame) => (evaluate(frame) as Slice).lengthValue, expression, lengthPlace);
+            const place = this.projectedPlace(base, this.sliceFieldAddressType(base, USIZE, sizeOf(USIZE)), (parent) =>
+              sliceHeaderPointer(parent, 'length', USIZE)
+            );
+            const value =
+              length === undefined
+                ? runtime(USIZE, (frame) => (evaluate(frame) as Slice).lengthValue, expression)
+                : this.fixedResult(base, USIZE, length, expression);
+            return { ...value, place };
           }
           if (name === 'ptr' && POINTER_OPERATIONS[pointerShapeOf(type)].ptr) {
             this.checkMemoryHeader(base, expression);
@@ -548,7 +549,7 @@ export abstract class ExpressionCompiler extends SemaBase {
               many,
               (value) => new Pointer((value as Slice).target, (value as Slice).start)
             );
-            const addressType = this.fieldAddressType(base, many, undefined, 0);
+            const addressType = this.sliceFieldAddressType(base, many, 0);
             const place = this.projectedPlace(base, addressType, (parent) =>
               sliceHeaderPointer(parent, 'pointer', many)
             );
@@ -750,6 +751,13 @@ export abstract class ExpressionCompiler extends SemaBase {
     return source.alignment === undefined && projected.alignment === alignOf(child)
       ? withPointerAttributes(projected, { alignment: undefined })
       : projected;
+  }
+
+  private sliceFieldAddressType(base: TExpr, child: Type, offset: number): PointerType {
+    const field = this.fieldAddressType(base, child, undefined, offset);
+    return field.alignment !== undefined && field.alignment >= alignOf(child)
+      ? withPointerAttributes(field, { alignment: undefined })
+      : field;
   }
 
   private projectedPlace(
@@ -2517,10 +2525,15 @@ export abstract class ExpressionCompiler extends SemaBase {
     return arrayOf(expression.elements.length, child, sentinel);
   }
 
-  private positionalTuple(expression: ExpressionOf<'arrayInit'>, typeAt?: (index: number) => Type | undefined): TExpr {
-    const values = this.compileOperands(expression.elements, expression, (element, index) =>
-      this.compile(element, typeAt?.(index))
-    );
+  protected positionalTuple(
+    expression: ExpressionOf<'arrayInit'>,
+    typeAt?: (index: number) => Type | undefined,
+    coerceElements = false
+  ): TExpr {
+    const values = this.compileOperands(expression.elements, expression, (element, index) => {
+      const type = typeAt?.(index);
+      return coerceElements && type ? this.compileValueOperand(element, type) : this.compile(element, type);
+    });
     if (!Array.isArray(values)) return values;
     const fields: StructField[] = values.map((value, index) => ({
       name: String(index),

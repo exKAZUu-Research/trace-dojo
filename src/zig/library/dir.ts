@@ -272,7 +272,8 @@ export function addDirMembers(io: Type, file: StructType, fileWriteError: ErrorS
     ),
     close: receiverMethod('Dir.close', DIR, dirReceiver, [io], VOID, (_frame, receiver) => {
       const { directory } = dirState(receiver);
-      if (directory) directory.isClosed = true;
+      if (!directory) panic(PANIC.unreachable);
+      directory.isClosed = true;
       return;
     }),
     openFile: dirMethod(

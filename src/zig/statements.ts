@@ -955,7 +955,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (sequential) return sequential;
     const forwarded = this.forwardDestructureResult(statement, places);
     if (forwarded) return this.valueStmt(forwarded);
-    const value = this.compile(statement.value);
+    const value = this.compileDestructureValue(statement, places);
     const type = value.type;
     if (type.kind === 'noreturn') return this.valueStmt(value);
     const count = statement.targets.length;
@@ -1002,6 +1002,24 @@ export abstract class StatementCompiler extends CallCompiler {
       }),
       noreturn: false,
     };
+  }
+
+  private compileDestructureValue(statement: Destructure, places: DestructurePlaces): TExpr {
+    if (!statement.targets.some((target) => target.declaration?.type)) return this.compile(statement.value);
+    const previous = this.destructureResults;
+    this.destructureResults = new Map(previous);
+    try {
+      const types = statement.targets.map(({ declaration, target }) =>
+        declaration?.type ? this.compileType(declaration.type) : target && places.get(target)?.type
+      );
+      for (const leaf of resultLocationLeaves(statement.value, () => this.spendCompilation(), {})) {
+        if (leaf.kind === 'arrayInit' && !leaf.type)
+          this.destructureResults.set(leaf, () => this.positionalTuple(leaf, (index) => types[index], true));
+      }
+      return this.compile(statement.value);
+    } finally {
+      this.destructureResults = previous;
+    }
   }
 
   private prepareDestructurePlaces(statement: Destructure): DestructurePreparation {
@@ -3296,8 +3314,8 @@ export abstract class StatementCompiler extends CallCompiler {
     asStatement: boolean
   ): { stmt: Stmt; value: TExpr } {
     const fn = this.currentFn(expression);
-    const active = expression.isInline ? undefined : this.activeComptimeFrame();
-    if (active) {
+    const active = this.activeComptimeFrame();
+    if (active && !expression.isInline) {
       const reusable = this.tryReusableComptimeLoop(expression, () =>
         this.forLoop(expression, resultType, asStatement)
       );
@@ -3307,7 +3325,7 @@ export abstract class StatementCompiler extends CallCompiler {
     if (!Array.isArray(sources)) return { stmt: this.valueStmt(sources), value: sources };
     const atCompileTime = !expression.isInline && this.runsAtCompileTime(expression);
     const tuple = sources.some(isTupleForSource);
-    if (active && !tuple) return this.comptimeFor(expression, asStatement ? undefined : resultType, active, sources);
+    if (active) return this.comptimeFor(expression, asStatement ? undefined : resultType, active, sources);
     if (
       expression.isInline ||
       (atCompileTime && (!this.context.comptimeFrame?.unstaged || tuple) && sources.every(canUnrollForSource))
@@ -3484,6 +3502,26 @@ export abstract class StatementCompiler extends CallCompiler {
             : undefined,
           element: (value, position) => checked((value as unknown as [bigint, bigint])[0] + BigInt(position), USIZE),
           staticLength: startFact && endFact ? (endFact.value as bigint) - (startFact.value as bigint) : undefined,
+        };
+      }
+      const type = source.value.type;
+      const pointee = type.kind === 'pointer' && type.size === 'one' ? type.child : type;
+      if (comptime && pointee.kind === 'struct' && pointee.isTuple) {
+        const slot = this.localSlot();
+        const tuple = this.inlineTuple(source.value, pointee, capture, slot, operand);
+        return {
+          type: VOID,
+          evaluate: tuple.evaluateOperand ?? source.value.eval,
+          lengthOf: () => BigInt(tuple.elements.length),
+          elementTypeAt: (index) => tuple.elements[index].type,
+          element: (value, index, frame) => {
+            frame.slots[slot] = value;
+            try {
+              return tuple.elements[index].eval(frame);
+            } finally {
+              frame.slots[slot] = UNASSIGNED;
+            }
+          },
         };
       }
       return this.forOperand(source.value, capture, operand.value, comptime);
