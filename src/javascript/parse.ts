@@ -41,12 +41,14 @@ function scriptSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagn
 }
 
 function isStatementPosition(node: Node): boolean {
-  const parent = node.parent?.type;
+  const parent = node.parent;
+  if (!parent) return false;
+  if (['program', 'statement_block', 'switch_case', 'switch_default', 'else_clause'].includes(parent.type)) return true;
+  if (!parent.type.endsWith('_statement')) return false;
+  let next = node.nextNamedSibling;
+  while (next?.type === 'comment') next = next.nextNamedSibling;
   return (
-    parent === 'program' ||
-    parent === 'statement_block' ||
-    parent === 'switch_case' ||
-    parent === 'switch_default' ||
-    node.nextNamedSibling?.type.endsWith('_statement') === true
+    next !== null &&
+    (parent.childForFieldName('body')?.id === next.id || parent.childForFieldName('consequence')?.id === next.id)
   );
 }
