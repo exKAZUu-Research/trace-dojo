@@ -2789,10 +2789,22 @@ export class Compiler extends CoroutineCompiler {
           destroy: this.destructionOf(cls),
         };
       }
-      this.compileFunction(fn, node);
+      if (specialDefinition(node) === 'default') this.defineDefaultedOutside(cls, fn, node.row);
+      else this.compileFunction(fn, node);
     } finally {
       this.memberClass = savedClass;
     }
+  }
+
+  /**
+   * Gives a special member function that `= default` defines outside its class the body the implicit one would have;
+   * unlike one defaulted in the class, it is user-provided, so the class keeps the flags its declaration set.
+   */
+  private defineDefaultedOutside(cls: ClassInfo, fn: FunctionInfo, row: number): void {
+    this.checkDefaultable(cls, fn, row);
+    if (isDefaultableComparison(fn)) this.defineDefaultedComparison(cls, fn);
+    else if (fn.isDestructor || (fn.isConstructor && fn.params.length === 0)) this.defineDefaulted(cls, fn);
+    else this.unsupported(row, 'クラスの外の = default で、コピーやムーブの演算を定義すること');
   }
 
   private checkExceptionSpecifier(previous: FunctionInfo, declared: FunctionInfo, row: number): void {

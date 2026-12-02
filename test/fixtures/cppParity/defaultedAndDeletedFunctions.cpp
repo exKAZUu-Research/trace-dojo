@@ -27,6 +27,16 @@ struct Tracked {
   Tracked& operator=(const Tracked& o) { id = o.id + 1000; std::cout << "assign\n"; return *this; }
 };
 struct Holder { Tracked t{1}; int k = 2; };
+struct Point {
+  int x = 4;
+  std::string label = "p";
+  Point();
+  ~Point();
+  bool operator==(const Point&) const;
+};
+Point::Point() = default;
+Point::~Point() = default;
+bool Point::operator==(const Point&) const = default;
 void takesInt(int) { std::cout << "int\n"; }
 void takesInt(double) = delete;
 int main() {
@@ -50,4 +60,8 @@ int main() {
   Holder h3 = h1;
   std::cout << h3.t.id << "\n";
   takesInt(3);
+  Point q1, q2;
+  std::cout << q1.x << q1.label << (q1 == q2) << "\n";
+  q2.x = 5;
+  std::cout << (q1 == q2) << "\n";
 }
