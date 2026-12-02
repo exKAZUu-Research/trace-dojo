@@ -419,6 +419,11 @@ public:
     ++__index;
     return *this;
   }
+  directory_iterator operator++(int) {
+    directory_iterator old = *this;
+    ++__index;
+    return old;
+  }
   directory_iterator& increment() { return ++*this; }
   bool __at_end() const { return !__entries_ || __index >= __entries_->size(); }
   friend bool operator==(const directory_iterator& a, const directory_iterator& b) {
@@ -455,6 +460,11 @@ public:
   recursive_directory_iterator& operator++() {
     ++__index;
     return *this;
+  }
+  recursive_directory_iterator operator++(int) {
+    recursive_directory_iterator old = *this;
+    ++__index;
+    return old;
   }
   recursive_directory_iterator& increment() { return ++*this; }
   bool __at_end() const { return !__entries_ || __index >= __entries_->size(); }
