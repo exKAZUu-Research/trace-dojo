@@ -46,6 +46,7 @@ import { exceptionPointerFunctions } from './exceptionPointers';
 import { exceptionClasses } from './exceptions';
 import {
   FLAGS,
+  IO_STATE,
   ManipulatorValue,
   OPEN_MODE,
   skipWhitespace,
@@ -215,18 +216,25 @@ export class Library {
 
   /**
    * The stream a `FILE*` reads from: standard input, or a file `fopen` opened to read; undefined for standard output or
-   * error and a file opened only to write, from which a read gives `EOF`.
+   * error and a file opened only to write, from which a read gives `EOF` and sets the file's error indicator.
    */
   inputStream(pointer: Ptr, frame: Frame): StreamValue | undefined {
+    const stream = this.fileStream(pointer, frame);
+    if (!stream || stream.mode & OPEN_MODE.in) return stream;
+    stream.state |= IO_STATE.badbit;
+  }
+
+  /** The stream whose state holds a `FILE*`'s indicators: standard input or a file `fopen` opened. */
+  fileStream(pointer: Ptr, frame: Frame): StreamValue | undefined {
     if (pointer.isNull) throw new CppRuntimeError('nullAccess');
     if (pointer.store === this.files.get('stdin')) return frame.runtime.standardInput();
     const file = pointer.store instanceof Box ? pointer.store.value : undefined;
-    if (file instanceof StreamValueClass && file.mode & OPEN_MODE.in) return file;
+    if (file instanceof StreamValueClass) return file;
   }
 
   /**
    * Writes bytes to what a `FILE*` points to: standard output or error, or a file `fopen` opened to write, telling
-   * whether it could, which a file opened only to read cannot.
+   * whether it could, which a file opened only to read cannot and sets its error indicator.
    */
   writeFile(pointer: Ptr, frame: Frame, bytes: string): boolean {
     if (pointer.isNull) throw new CppRuntimeError('nullAccess');
@@ -237,7 +245,10 @@ export class Library {
     const file = pointer.store instanceof Box ? pointer.store.value : undefined;
     if (!(file instanceof StreamValueClass) || !file.isOpen)
       throw new CppRuntimeError('custom', '閉じたファイルには書き込めません。');
-    if (!(file.mode & (OPEN_MODE.out | OPEN_MODE.app))) return false;
+    if (!(file.mode & (OPEN_MODE.out | OPEN_MODE.app))) {
+      file.state |= IO_STATE.badbit;
+      return false;
+    }
     file.write(frame, bytes);
     return true;
   }

@@ -34,6 +34,7 @@ int main() {
     char* line = fgets(buffer, sizeof buffer, in);
     printf("[%s]%d ", line ? line : "NULL", feof(in));
   }
+  printf("%d\n", ferror(in));
   fclose(in);
   in = fopen("lines.txt", "r");
   char ch;
@@ -43,10 +44,12 @@ int main() {
   }
   printf("\n");
   printf("%d %d %d\n", fputs("x", in), fputc('x', in), fprintf(in, "%d", 1));
+  printf("%d\n", ferror(in));
   fclose(in);
   out = fopen("flushed.txt", "w");
   fputs("abc", out);
   printf("%d %d %d\n", fgetc(out), fgets(buffer, sizeof buffer, out) == NULL, feof(out));
+  printf("%d\n", ferror(out));
   fflush(out);
   in = fopen("flushed.txt", "r");
   printf("[%s]\n", fgets(buffer, sizeof buffer, in));

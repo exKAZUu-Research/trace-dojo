@@ -514,10 +514,14 @@ function addFileFunctions(library: Library, add: (fn: FunctionInfo) => void, str
   add(native('fclose', [streamType], INT, ([file]) => (fileOf(library, file).closeFile() ? 0 : -1)));
   add(
     native('feof', [streamType], INT, ([file], { frame }) =>
-      (library.inputStream(file as Ptr, frame)?.state ?? 0) & IO_STATE.eofbit ? 1 : 0
+      (library.fileStream(file as Ptr, frame)?.state ?? 0) & IO_STATE.eofbit ? 1 : 0
     )
   );
-  add(native('ferror', [streamType], INT, () => 0));
+  add(
+    native('ferror', [streamType], INT, ([file], { frame }) =>
+      (library.fileStream(file as Ptr, frame)?.state ?? 0) & IO_STATE.badbit ? 1 : 0
+    )
+  );
   add(
     native('rename', [CONST_CHAR_PTR, CONST_CHAR_PTR], INT, ([from, to], { frame }) => {
       try {
