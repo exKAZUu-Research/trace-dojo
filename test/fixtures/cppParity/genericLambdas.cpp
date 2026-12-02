@@ -1,3 +1,4 @@
+#include <concepts>
 #include <iostream>
 #include <vector>
 #include <algorithm>
@@ -6,6 +7,7 @@ auto twice(auto x) { return x + x; }
 void show(const auto& v) { for (const auto& x : v) std::cout << x << ' '; std::cout << '\n'; }
 struct Noisy { int v = 7; Noisy() {} Noisy(const Noisy& o) : v(o.v) { std::cout << "copy "; } };
 struct Limits { static constexpr int v = 7; };
+template <class F, class T> concept CallableWith = requires(F f, T t) { f(t); };
 struct Printer { void print(auto x) const { std::cout << "<" << x << ">"; } };
 int main() {
   auto add = [](auto a, auto b) { return a + b; };
@@ -58,4 +60,11 @@ int main() {
   } catch (int e) {
     std::cout << "caught " << e << "\n";
   }
+  auto integral = []<class T>(T x) requires std::integral<T> { return x; };
+  auto leading = []<class T> requires std::integral<T> (T x) { return x; };
+  auto floating = [](auto x) noexcept(false) -> int requires std::floating_point<decltype(x)> { return x; };
+  auto quiet = [](auto x) noexcept { return x; };
+  std::cout << CallableWith<decltype(integral), double> << CallableWith<decltype(leading), double>
+            << CallableWith<decltype(integral), int> << CallableWith<decltype(floating), int> << floating(2.5)
+            << noexcept(quiet(1)) << noexcept(floating(1.5)) << "\n";
 }

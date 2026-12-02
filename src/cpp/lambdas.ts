@@ -402,7 +402,8 @@ function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; 
       closure,
       genericCallOperator(node, isMutable === true, trailing),
       parameterList,
-      captures
+      captures,
+      fieldOf(node, 'constraint')
     );
   } else {
     const ret = trailing ? compiler.typeDescriptor(trailing.children[0], true) : AUTO;
@@ -437,8 +438,8 @@ function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; 
 }
 
 /**
- * A function definition for a generic lambda's call operator: `auto operator()(params) const -> ret { body }`, as a
- * member function template's pattern.
+ * A function definition for a generic lambda's call operator: `auto operator()(params) const noexcept -> ret
+ * requires C { body }`, as a member function template's pattern.
  */
 function genericCallOperator(node: Syntax, isMutable: boolean, trailing: Syntax | undefined): Syntax {
   const token = (type: string, field?: string, isNamed = false): Syntax => ({
@@ -454,7 +455,14 @@ function genericCallOperator(node: Syntax, isMutable: boolean, trailing: Syntax 
   const parameters = (declarator && fieldOf(declarator, 'parameters')) ?? token('parameter_list', 'parameters', true);
   const name: Syntax = { ...token('field_identifier', 'declarator', true), text: 'operator()' };
   const qualifiers = isMutable ? [] : [{ ...token('type_qualifier', undefined, true), text: 'const' }];
-  const parts = [name, { ...parameters, field: 'parameters' }, ...qualifiers, ...(trailing ? [trailing] : [])];
+  const specification = declarator?.children.find((child) => child.type === 'noexcept');
+  const constraint = declarator?.children.find((child) => child.type === 'requires_clause');
+  const parts = [
+    name,
+    { ...parameters, field: 'parameters' },
+    ...qualifiers,
+    ...[specification, trailing, constraint].filter((part): part is Syntax => part !== undefined),
+  ];
   const functionDeclarator: Syntax = {
     ...token('function_declarator', 'declarator', true),
     all: parts,

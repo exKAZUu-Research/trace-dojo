@@ -3676,13 +3676,14 @@ export class Compiler extends CoroutineCompiler {
     closure: ClassInfo,
     node: Syntax,
     parameters: TemplateParameter[],
-    captures: CaptureLookup
+    captures: CaptureLookup,
+    constraint: Syntax | undefined
   ): void {
     this.lambdaCaptures.set(closure, captures);
     const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
     const list = declarator && fieldOf(declarator, 'parameters');
     const { node: rewritten, parameters: all } = list ? inventParameters(node, list, parameters) : { node, parameters };
-    declareFunctionTemplate(this, all, [], rewritten, closure, 'public', undefined);
+    declareFunctionTemplate(this, all, [], rewritten, closure, 'public', constraint);
   }
 
   /** The enclosing object a lambda's body uses: what the captured `this` points to, or the captured copy. */
