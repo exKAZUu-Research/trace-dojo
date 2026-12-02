@@ -1,5 +1,5 @@
 import type { Core } from './compilerBase';
-import type { FunctionSymbol, MemberSymbol, ParameterSymbol, PropertySymbol } from './symbols';
+import type { FunctionSymbol, MemberSymbol, ParameterSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
 import { type ClassType, isNonNullClass, type KType, resolved, substitute, type Substitution } from './types';
 
 interface PropertyAccessors {
@@ -85,6 +85,15 @@ function instantiateMember(member: MemberSymbol, substitution: Substitution): Me
 export function jvmParameterDescriptor(core: Core, parameter: ParameterSymbol, boxed = false): string {
   const descriptor = typeDescriptor(core, parameter.type, boxed);
   return parameter.isVararg ? `[${descriptor}` : descriptor;
+}
+
+export function jvmErasureBound(param: TypeParameterSymbol): KType | undefined {
+  return (
+    param.bounds.find((candidate) => {
+      const actual = resolved(candidate);
+      return actual.kind === 'class' && !actual.cls.isInterface;
+    }) ?? param.bounds[0]
+  );
 }
 
 export function overriddenMembers(member: MemberSymbol): Set<MemberSymbol> {
@@ -195,12 +204,7 @@ function typeDescriptor(core: Core, input: KType | undefined, boxed = false): st
       return 'Ljava/lang/Void;';
     }
     case 'param': {
-      const bound =
-        type.param.bounds.find((candidate) => {
-          const actual = resolved(candidate);
-          return actual.kind === 'class' && !actual.cls.isInterface;
-        }) ?? type.param.bounds[0];
-      return typeDescriptor(core, bound, true);
+      return typeDescriptor(core, jvmErasureBound(type.param), true);
     }
     case 'variable': {
       return OBJECT;

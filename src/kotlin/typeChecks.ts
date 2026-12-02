@@ -2,7 +2,7 @@ import { convertRepr, type Core, type Eval, reprOf } from './compilerBase';
 import { callFunction, runtimeClassOf } from './dispatch';
 import type { Frame } from './runtime';
 import type { ClassSymbol } from './symbols';
-import { type KType, nullable, resolved } from './types';
+import { type FunctionType, type KType, nullable, resolved } from './types';
 import { KObject, type Value } from './values';
 
 /** A test of whether a value is an instance of a type, as `is` checks it with type arguments erased. */
@@ -17,12 +17,7 @@ export function instanceTest(core: Core, type: KType): (value: Value) => boolean
     case 'function': {
       const arity = actual.params.length + (actual.receiver ? 1 : 0);
       const iface = actual.isSuspend ? undefined : core.functionInterfaces[arity];
-      return (value) =>
-        value === undefined
-          ? acceptsNull
-          : value instanceof KObject &&
-            ((actual.isSuspend ? value.suspendFunction : value.function)?.arity === arity ||
-              (iface !== undefined && value.cls.isSubclassOf(iface)));
+      return (value) => (value === undefined ? acceptsNull : hasFunctionArity(value, actual, iface));
     }
     case 'class': {
       const target = actual.cls;
@@ -45,6 +40,15 @@ export function instanceTest(core: Core, type: KType): (value: Value) => boolean
       return (value) => value !== undefined || acceptsNull;
     }
   }
+}
+
+export function hasFunctionArity(value: Value, type: FunctionType, iface: ClassSymbol | undefined): boolean {
+  const arity = type.params.length + Number(type.receiver !== undefined);
+  return (
+    value instanceof KObject &&
+    ((type.isSuspend ? value.suspendFunction : value.function)?.arity === arity ||
+      (iface !== undefined && value.cls.isSubclassOf(iface)))
+  );
 }
 
 function isMutableCollectionType(cls: ClassSymbol): boolean {

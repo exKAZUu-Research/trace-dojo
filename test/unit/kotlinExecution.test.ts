@@ -8476,6 +8476,42 @@ fun main() {
   });
 });
 
+test('checks natural Kotlin comparisons against their implementation parameter erasure', () => {
+  const source = `open class Rank<T> : Comparable<T> {
+    override fun compareTo(other: T) = 1
+    override fun toString() = "rank"
+}
+class Inherited : Rank<String>()
+class Concrete : Rank<String>() { override fun compareTo(other: String) = 1 }
+open class Bounded<T : CharSequence> : Comparable<T> {
+    override fun compareTo(other: T) = 1
+    override fun toString() = "bounded"
+}
+class InheritedBound : Bounded<StringBuilder>()
+class NeedsFunction : Rank<() -> Int>() {
+    override fun compareTo(other: () -> Int) = 0
+}
+class CallableRank : Rank<() -> Int>(), () -> Int {
+    override fun invoke() = 1
+    override fun compareTo(other: () -> Int) = 0
+}
+fun show(check: () -> Any) {
+    try { println(check()) } catch (error: ClassCastException) { println("incompatible") }
+}
+fun main() {
+    show { sortedSetOf<Any>(1, Inherited()) }
+    show { sortedSetOf<Any>(1, Concrete()) }
+    show { sortedSetOf<Any>("a", InheritedBound()) }
+    show { sortedSetOf<Any>(1, InheritedBound()) }
+    show { sortedSetOf(NeedsFunction()) }
+    show { sortedSetOf(CallableRank()) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: '[1, rank]\nincompatible\n[a, bounded]\nincompatible\nincompatible\n[rank]\n',
+  });
+});
+
 test('preserves the identity and self references of Kotlin sorted map views', () => {
   const source = `fun main() {
     val map = sortedMapOf<String, Any>()
