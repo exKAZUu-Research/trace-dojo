@@ -13,6 +13,7 @@ import { unwrapResult } from './expressions';
 import { FunctionInstance } from './functions';
 import { alignOf, hasValueDependentWrites, sizeOf } from './layout';
 import { memorySpace } from './memoryAccounting';
+import { MemoryFault } from './memoryFault';
 import { type ComptimeTraceSink, type Frame, Jump, TRACE_REFERENCE_DEPTH, withHeldValues } from './runtime';
 import {
   type AnalysisContext,
@@ -1527,6 +1528,7 @@ export abstract class StatementCompiler extends CallCompiler {
       storeInto(pointer.target, pointer.index, this.requireComptimeOperand(stored, owner).value);
     } catch (error) {
       if (error instanceof UnavailableOperation) this.error(expression, error.message);
+      if (error instanceof MemoryFault) this.error(expression, 'undefined のポインタは参照できません。');
       throw error;
     }
     const trace = this.traceComptimeWrite(owner, expression, row);
