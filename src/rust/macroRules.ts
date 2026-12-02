@@ -210,7 +210,7 @@ function readParts(tokens: Token[], bindings: Set<string> | undefined): Part[] {
 
 /** `$x:expr` in a matcher, or `$x` in a transcriber, and the index of its last token. */
 function parseVar(tokens: Token[], index: number, bindings: Set<string> | undefined): [Part, number] {
-  const spelling = (tokens[index] as Token & { kind: 'leaf' }).text.slice(1);
+  const spelling = (tokens[index] as Token & { kind: 'leaf' }).text.slice(1).trimStart();
   const name = spelling.startsWith('r#') ? spelling.slice(2) : spelling;
   if (!bindings || name === 'crate') return [{ kind: 'var', name, fragment: undefined }, index];
   const colon = tokens[index + 1];

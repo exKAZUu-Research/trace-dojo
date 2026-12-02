@@ -3391,7 +3391,12 @@ test('unused inherent associated type declarations report the unstable feature',
 });
 
 test('macro matchers reject duplicate bindings anywhere in one rule', () => {
-  for (const matcher of ['($x:ident, $x:ident)', '($x:ident, ($x:ident))', '($($x:ident),*; $x:ident)']) {
+  for (const matcher of [
+    '($x:ident, $x:ident)',
+    '($x:ident, ($ x:ident))',
+    '($($ x:ident),*; $x:ident)',
+    '($x:ident, $ r#x:ident)',
+  ]) {
     expect(
       executeProgram('rust', rustMain('', `macro_rules! pick { ${matcher} => { stringify!($x) } }`))
     ).toMatchObject({
@@ -3402,7 +3407,7 @@ test('macro matchers reject duplicate bindings anywhere in one rule', () => {
 
   const program = rustMain(
     'println!("{} {}", pick!(left), pick!(3));',
-    'macro_rules! pick { ($x:ident) => { stringify!($x) }; ($x:literal) => { stringify!($x) } }'
+    'macro_rules! pick { ($ x:ident) => { stringify!($x) }; ($x:literal) => { stringify!($ x) } }'
   );
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'left 3\n' });
 });
