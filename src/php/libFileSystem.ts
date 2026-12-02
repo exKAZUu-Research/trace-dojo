@@ -4,6 +4,7 @@ import picomatch from 'picomatch/posix';
 
 import { FileSystemError, resolvePath } from '../interpreter/programIo';
 import { enc } from './bytes';
+import { valueName } from './conversions';
 import { throwError, warn } from './errors';
 import { openPath } from './libStream';
 import { defineConstant, defineFunction } from './native';
@@ -323,7 +324,13 @@ defineFunction('opendir(string $directory, $context = null)', ({ args }) => {
 const lastDirectories = new WeakMap<object, PhpObject>();
 
 function directoryOf(value: Value, functionName: string): { names: string[]; index: number } {
-  const handle = value === undefined || value === null ? lastDirectories.get(rt()) : (value as PhpObject);
+  if (value !== undefined && value !== null && !isStream(value)) {
+    throwError(
+      'TypeError',
+      `${functionName}(): Argument #1 ($dir_handle) must be of type resource or null, ${valueName(value)} given`
+    );
+  }
+  const handle = value ?? lastDirectories.get(rt());
   if (!handle)
     throwError('TypeError', `${functionName}(): Argument #1 ($dir_handle) must be a valid Directory resource`);
   const { directory } = openStream(handle, functionName, '$dir_handle');
