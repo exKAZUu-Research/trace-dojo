@@ -9,6 +9,7 @@ import {
   DoublePanic,
   FmtFailure,
   type Frame,
+  isProgramPanic,
   OutOfMemory,
   ProcessExit,
   Runtime,
@@ -79,10 +80,23 @@ function describeMainResult(interp: Interpreter, result: Value, type: Type): str
   if (ret.kind !== 'adt' || ret.def.builtin !== 'Result' || !(result instanceof EnumValue)) return;
   if (result.variant === 0) return describeMainResult(interp, result.fields[0], ret.args[0]);
   const error = result.fields[0];
+  const errorType = resolve(ret.args[1], true);
+  // `Termination` for `Result` owns the error, which goes once it is printed, or as a panic printing it unwinds.
   try {
     return interp.runtime.withRoots([error], () => {
       interp.runtime.collectGarbage();
-      return `Error: ${interp.formatter.debug(error, resolve(ret.args[1], true), DEFAULT_SPEC, undefined)}`;
+      let text: string;
+      try {
+        text = interp.formatter.debug(error, errorType, DEFAULT_SPEC, undefined);
+      } catch (error_) {
+        if (isProgramPanic(error_)) {
+          interp.runtime.noteLeaving(error_);
+          interp.dropper.drop(error, errorType);
+        }
+        throw error_;
+      }
+      interp.dropper.drop(error, errorType);
+      return `Error: ${text}`;
     });
   } finally {
     interp.runtime.collectGarbage();
