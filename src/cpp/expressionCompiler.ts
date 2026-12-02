@@ -2390,8 +2390,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const { to } = type;
     const related =
       sameType(from, to, false) ||
-      to.kind === 'void' ||
-      from.kind === 'void' ||
+      (to.kind === 'void' && from.kind !== 'function') ||
+      (from.kind === 'void' && to.kind !== 'function') ||
       (from.kind === 'class' &&
         to.kind === 'class' &&
         (from.cls.isDerivedFrom(to.cls) || to.cls.isDerivedFrom(from.cls)));

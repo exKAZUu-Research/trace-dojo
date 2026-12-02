@@ -534,7 +534,7 @@ function pointerConversion(
   if (permitsQualificationConversion(fromTarget, to.to)) {
     return sequence(Rank.Exact, apply, { qualificationTarget: sameType(fromTarget, to.to) ? undefined : to.to });
   }
-  if (to.to.kind === 'void') {
+  if (to.to.kind === 'void' && fromTarget.kind !== 'function') {
     return sequence(
       Rank.Conversion,
       (e) => {
