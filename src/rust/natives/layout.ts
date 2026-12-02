@@ -169,7 +169,7 @@ export function builtinLayout(
   const fixed = COLLECTION_LAYOUTS[builtin as string] ?? OPAQUE_LAYOUTS[builtin as string];
   if (fixed) return fixed;
   if (builtin === 'Pin') return fieldLayout(args[0]);
-  if (builtin === 'AsyncFuture') return structLayout([fieldLayout(args[1]), scalar(1)]);
+  if (builtin === 'AsyncFuture') return coroutineLayout(args[1], fieldLayout);
   if (builtin === 'BufReader' || builtin === 'BufWriter') return bufferedLayout(builtin, fieldLayout(args[0]));
   if (POINTER_BUILTINS.has(builtin as string))
     return pointerTo(args[0], builtin === 'ConstPtr' || builtin === 'MutPtr');
@@ -192,6 +192,15 @@ export function builtinLayout(
     return structLayout([bound, bound, fieldLayout({ kind: 'bool' })]);
   }
   return undefined;
+}
+
+function coroutineLayout(state: Type, fieldLayout: (type: Type) => Layout): Layout {
+  const t = normalize(shallow(state));
+  const tag = scalar(1);
+  const [captures, ...suspensions] = t.kind === 'tuple' ? t.elems : [state];
+  const prefix = captures ? [fieldLayout(captures), tag] : [tag];
+  const initial = structLayout(prefix);
+  return unionLayout([initial, ...suspensions.map((locals) => structLayout([...prefix, fieldLayout(locals)]))]);
 }
 
 function bufferedLayout(builtin: 'BufReader' | 'BufWriter', inner: Layout): Layout {

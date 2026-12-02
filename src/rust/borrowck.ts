@@ -77,18 +77,24 @@ export class BorrowChecker {
     this.dropImpls = dropImplTypes(solver.program.impls);
   }
 
-  suspendedTypes(
+  suspendedStates(
     expr: Extract<Expr, { kind: 'closure' }>,
     context: FnContext,
     sites: Map<Block, LocalVar[]>
-  ): Set<Type> {
-    const types = new Set<Type>();
-    const reached = new Set<Block>();
+  ): Type[][] {
+    const reached = new Map<Block, Set<LocalVar>>();
+    const liveAt = (block: Block): Set<LocalVar> => {
+      const locals = reached.get(block) ?? new Set<LocalVar>();
+      reached.set(block, locals);
+      return locals;
+    };
     this.atAwait = (block, state) => {
-      reached.add(block);
-      for (const local of sites.get(block) ?? []) {
+      const live = liveAt(block);
+      const locals = sites.get(block) ?? [];
+      this.budget.spend(1 + locals.length);
+      for (const local of locals) {
         const value = state.get(local);
-        if (value && value.init !== 'no') types.add(local.type);
+        if (value && value.init !== 'no') live.add(local);
       }
     };
     try {
@@ -97,12 +103,14 @@ export class BorrowChecker {
       if (!(error instanceof CompileError)) throw error;
       // Type inference may still be settling. The regular move pass reports its diagnostics after inference.
       for (const [block, locals] of sites) {
-        reached.add(block);
-        for (const local of locals) types.add(local.type);
+        const live = liveAt(block);
+        this.budget.spend(1 + locals.length);
+        for (const local of locals) live.add(local);
       }
     }
-    suspendedOperands(expr.body, reached, this.annotations, this.budget, types);
-    return types;
+    const states = new Map([...reached].map(([block, locals]) => [block, [...locals].map(({ type }) => type)]));
+    suspendedOperands(expr.body, states, this.annotations, this.budget);
+    return [...states.values()];
   }
 
   checkConst(expr: Expr, context: FnContext): void {

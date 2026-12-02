@@ -11470,6 +11470,33 @@ test('a vector stores async state even for futures without captures', () => {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0\n8 3 4\n' });
 });
 
+test('async storage overlays disjoint suspension locals and keeps simultaneous locals', () => {
+  const program = rustMain(`let mut separate = Vec::new();
+    separate.push(async {
+        { let a = [0u8; 600]; std::future::ready(()).await; println!("{}", a[0]); }
+        { let b = [0u8; 601]; std::future::ready(()).await; println!("{}", b[0]); }
+    });
+    let mut together = Vec::new();
+    together.push(async {
+        let a = [0u8; 600];
+        let b = [0u8; 601];
+        std::future::ready(()).await;
+        println!("{} {}", a[0], b[0]);
+    });
+    println!("{} {}", separate.capacity(), together.capacity());`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 1\n' });
+});
+
+test('an enum storing an async block needs a tag even when the block captures a reference', () => {
+  const program = rustMain(`let n = 7;
+    let reference = &n;
+    let data = [0u8; 1008];
+    let mut pending = Vec::new();
+    pending.push(Some(async move { (reference, data) }));
+    println!("{}", pending.capacity());`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
 test('an existing task context keeps its waker lifetime when moved or borrowed', () => {
   const imports = `use std::task::{Context, Waker}; struct Wrapper<'a>(Context<'a>);`;
   const program = rustMain(
@@ -12139,6 +12166,25 @@ fn choose<'a>(p: (&'a i32, &'a i32), second: bool) -> &i32 { if second { p.1 } e
       diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
     });
   }
+});
+
+test('an elided result follows the lifetimes written on a type alias', () => {
+  const program = rustMain(
+    `let actual = String::from("payload");
+    let text = actual.as_str();
+    println!("{} {} {} {}", named(("tag", text)), generic(("tag", text)), anonymous(("tag", text)), twin((text, text)));`,
+    `type Tagged<'a> = (&'static str, &'a str);
+type TaggedValue<T> = (&'static str, T);
+type Twin<'a> = (&'a str, &'a str);
+fn named<'a>(p: Tagged<'a>) -> &str { p.1 }
+fn generic(p: TaggedValue<&str>) -> &str { p.1 }
+fn anonymous(p: Tagged<'_>) -> &str { p.1 }
+fn twin(p: Twin<'_>) -> &str { p.0 }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'payload payload payload payload\n',
+  });
 });
 
 test('alias lifetime arity is checked on struct expressions and associated calls', () => {

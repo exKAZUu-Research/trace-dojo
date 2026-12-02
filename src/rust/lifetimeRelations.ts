@@ -1,6 +1,7 @@
 import type { ExecutionBudget } from '../interpreter/limits';
 import type { Expr, Span } from './ast';
 import { normalize } from './infer';
+import { inputElision } from './lifetimeElision';
 import type { LoanError } from './loanGraph';
 import { type Layout, regionsOf, type RVar } from './regions';
 import { type AdtDef, childTypes, shallow, type TraitRef, type Type, type TypeParam } from './types';
@@ -46,6 +47,7 @@ export function signatureLifetimeError(
     })),
     ret: body.ret,
     hidden: hiddenParts(names.declaredRet, body.ret.layout),
+    receivers: body.receivers,
     refSelf: body.inputTypes.slice(0, body.receivers).some((type) => {
       const t = shallow(type);
       return t.kind === 'ref' || (t.kind === 'adt' && t.def.builtin === 'Pin' && shallow(t.args[0]).kind === 'ref');
@@ -64,6 +66,7 @@ export interface SignatureRegions {
   inputs: { layout: Layout; type: Type; name: string; span: Span }[];
   ret: { layout: Layout; type: Type };
   hidden: HiddenPart[];
+  receivers: number;
   /** Whether the first input is `&self` or `&mut self`, whose lifetime a left-out return lifetime is. */
   refSelf: boolean;
   /** The bounds the generics declare (`'b: 'a`), of the function and of its impl. */
@@ -91,8 +94,7 @@ export interface HiddenPart {
 function checkLifetimeRelations(signature: SignatureRegions): LoanError | undefined {
   let anonymousCount = 0;
   const anonymous = (): string => `'#${anonymousCount++}`;
-  const inputs = inputRegions(signature.inputs, anonymous);
-  const elided = returnElision(signature, inputs);
+  const { inputs, elided } = nameInputRegions(signature, anonymous);
   const elidedName = (): string => elided ?? anonymous();
   const hidden = new Set(signature.hidden.flatMap(({ layout }) => regionsOf(layout)));
   const items = signature.hidden.flatMap((part) => hiddenItemRegions(part, elidedName));
@@ -134,19 +136,41 @@ function checkLifetimeRelations(signature: SignatureRegions): LoanError | undefi
   return writtenBoundError(signature.hidden, bounded, relation, signature.span, elided);
 }
 
+function nameInputRegions(
+  signature: SignatureRegions,
+  anonymous: () => string
+): { inputs: NamedRegion[]; elided: string | undefined } {
+  if (signature.refSelf) {
+    const inputs = inputRegions(signature.inputs, anonymous);
+    return { inputs, elided: inputs[0]?.name };
+  }
+  const types = signature.inputs.slice(signature.receivers).map(({ type }) => type);
+  const candidate = inputElision(types, signature.budget);
+  if (candidate.kind !== 'one') return { inputs: inputRegions(signature.inputs, anonymous), elided: undefined };
+  const elided = candidate.lifetime ?? anonymous();
+  const unnamed =
+    candidate.lifetime === undefined ? { index: candidate.index + signature.receivers, elided } : undefined;
+  return { inputs: inputRegions(signature.inputs, anonymous, unnamed), elided };
+}
+
 /**
  * The named regions of the parameters, one name per left-out lifetime written: normalizing a type can copy one to
  * several places (`Peekable<Iter<i32>>` holds the item of the `Iter` twice), which are then the same type object.
  */
-function inputRegions(inputs: SignatureRegions['inputs'], anonymous: () => string): NamedRegion[] {
-  const names = new Map<Type, string[]>();
-  const written = (type: Type, index: number): string => {
-    const ofType = names.get(type) ?? [];
-    ofType[index] ??= anonymous();
-    names.set(type, ofType);
-    return ofType[index];
-  };
-  return inputs.flatMap(({ layout, type, name, span }) => {
+function inputRegions(
+  inputs: SignatureRegions['inputs'],
+  anonymous: () => string,
+  unnamed?: { index: number; elided: string }
+): NamedRegion[] {
+  return inputs.flatMap(({ layout, type, name, span }, index) => {
+    const names = new Map<Type, string[]>();
+    const written = (type: Type, position: number): string => {
+      if (index === unnamed?.index) return unnamed.elided;
+      const ofType = names.get(type) ?? [];
+      ofType[position] ??= anonymous();
+      names.set(type, ofType);
+      return ofType[position];
+    };
     const param = { name, span };
     return namedRegions(layout, type, written).map((named) => ({ ...named, param }));
   });
@@ -234,13 +258,6 @@ function hiddenItemRegions({ layout, bounds }: HiddenPart, elided: () => string)
   const item = bounds.find((bound) => bound.trait.builtin === 'Iterator' && bound.item)?.item;
   if (!item || layout.kind !== 'adt' || layout.def.builtin !== 'Iter' || !layout.args[0]) return [];
   return namedRegions(layout.args[0], item, elided);
-}
-
-/** The lifetime a return type leaves out: that of `&self`, or else of the only lifetime in the parameters. */
-function returnElision(signature: SignatureRegions, inputs: NamedRegion[]): string | undefined {
-  const first = inputs[0];
-  if (!first || signature.refSelf) return first?.name;
-  return inputs.every(({ name, param }) => name === first.name && param === first.param) ? first.name : undefined;
 }
 
 /** `anonymous` names the left-out lifetime of a reference type, or the one at an index of an ADT type's lifetimes. */

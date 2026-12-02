@@ -1,3 +1,4 @@
+import type { ExecutionBudget } from '../interpreter/limits';
 import type { FnItem, Span } from './ast';
 import {
   callableBinders,
@@ -21,15 +22,31 @@ export function checkElidedReturnLifetime(fn: FnDef, ast: FnItem): void {
   if (ast.captureWithoutElided) checkInputCapture(fn, ast.selfParam, ast.captureWithoutElided);
   if (borrowsSelf(fn)) return;
   if (lifetimePlaces(fn.ret, true) === 0) return;
-  let inputs = 0;
-  for (const type of fn.paramTypes) inputs += lifetimePlaces(type, false);
-  if (inputs === 1) return;
+  const elision = inputElision(fn.paramTypes);
+  if (elision.kind === 'one') return;
   compileError(
     ast.ret?.span ?? ast.span,
-    inputs === 0
+    elision.kind === 'none'
       ? '戻り値の型の参照には、ライフタイムを書いてください（引数に参照がないので、借りる元がありません）（E0106）。'
       : '戻り値の型の参照には、ライフタイムを書いてください（引数の参照が1つではないので、どの引数から借りた値を返すのか決まりません）（E0106）。'
   );
+}
+
+type InputElision = { kind: 'none' | 'ambiguous' } | { kind: 'one'; index: number; lifetime: string | undefined };
+
+export function inputElision(types: readonly Type[], budget?: ExecutionBudget): InputElision {
+  let candidate: InputElision = { kind: 'none' };
+  for (const [index, type] of types.entries()) {
+    let lifetime: string | undefined;
+    const count = lifetimePlaces(type, false, true, {
+      budget,
+      found: (name) => (lifetime = name),
+    });
+    if (count === 0) continue;
+    if (count > 1 || candidate.kind === 'one') return { kind: 'ambiguous' };
+    candidate = { kind: 'one', index, lifetime };
+  }
+  return candidate;
 }
 
 function checkInputCapture(fn: FnDef, receiver: FnItem['selfParam'], span: Span): void {
@@ -48,20 +65,32 @@ type CountLifetime = (name: string | undefined, boundNames: readonly string[]) =
 interface LifetimeWalk {
   count: CountLifetime;
   aliasArguments?: typeof writtenAliasArguments;
+  budget?: ExecutionBudget;
 }
 
-function lifetimePlaces(type: Type, onlyElided: boolean, written = true): number {
+function lifetimePlaces(
+  type: Type,
+  onlyElided: boolean,
+  written = true,
+  report?: { budget?: ExecutionBudget; found: (name: string | undefined) => void }
+): number {
   const named = new Set<string>();
   const count: CountLifetime = (name, bound) => {
-    if (name === undefined || name === "'_") return 1;
+    if (name === undefined || name === "'_") {
+      report?.found(undefined);
+      return 1;
+    }
     if (onlyElided || bound.includes(name) || named.has(name)) return 0;
     named.add(name);
+    report?.found(name);
     return 1;
   };
-  return countTypeLifetimes(type, { count, aliasArguments: written ? writtenAliasArguments : undefined }, []);
+  const walk = { count, aliasArguments: written ? writtenAliasArguments : undefined, budget: report?.budget };
+  return countTypeLifetimes(type, walk, []);
 }
 
 function countTypeLifetimes(type: Type, walk: LifetimeWalk, bound: readonly string[]): number {
+  walk.budget?.spend();
   const alias = walk.aliasArguments?.(type);
   if (alias) {
     const own = alias.lifetimes.reduce((total, name) => total + walk.count(name, bound), 0);
