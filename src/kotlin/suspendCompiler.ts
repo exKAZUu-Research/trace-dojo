@@ -1,5 +1,5 @@
 // code-gauge-allow-file fileNcss -- the file holds one layer of the compiler, whose parts share its state.
-import type { Block, Expression, FunctionDecl, LambdaExpression, Statement, TypeRef } from './ast';
+import type { Block, Expression, FunctionDecl, LambdaExpression, Statement } from './ast';
 import {
   type Compiled,
   convertRepr,
@@ -42,9 +42,6 @@ type Gen = (frame: Frame) => Suspension;
 
 /** The code a suspension cannot reach through, as kotlinc allows suspend calls only outside it. */
 const OPAQUE_KINDS = new Set(['lambda', 'anonymousFunction', 'object', 'class', 'function']);
-
-/** The library functions whose lambda an inline call runs in place, which a coroutine may suspend inside. */
-const LOOPING_CALLS = new Set(['repeat', 'forEach']);
 
 /** Runs a value that may be a suspend call, which the coroutine performs, giving the call's result. */
 function* settle(frame: Frame, value: Value): Suspension {
@@ -450,9 +447,6 @@ export abstract class SuspendCompiler extends LocalCompiler {
         return this.compileSuspendValue(scope, context, expression.expression, expected, asValue);
       }
       case 'call': {
-        const looping = asValue ? undefined : this.loopingCall(scope, expression);
-        if (looping)
-          return { gen: this.compileSuspendStatements(scope, context, looping), type: this.unitType, repr: 'ref' };
         if (this.isYieldingSafeCall(scope, expression))
           return this.compileSuspendValue(scope, context, safeCallAsIf(expression), expected, asValue);
         return this.compileHoisted(scope, context, expression, expected);
@@ -916,80 +910,9 @@ export abstract class SuspendCompiler extends LocalCompiler {
       (expression.callee.kind === 'member' && this.mayYield(scope, expression.callee.receiver))
     );
   }
-
-  /** `repeat(n) { ... }` or `xs.forEach { ... }` whose lambda suspends, as the loop it inlines to. */
-  private loopingCall(scope: Scope, call: Extract<Expression, { kind: 'call' }>): Statement[] | undefined {
-    const lambda = call.trailingLambda;
-    if (!lambda || !isLoopingCall(call) || !this.mayYield(scope, lambda.statements)) return undefined;
-    // A break or continue that leaves the lambda belongs to a loop around the call, as in an inline lambda, which the
-    // loop the call would become would take for its own.
-    if (escapesLoops(lambda.statements, new Set())) return undefined;
-    const variable = {
-      row: lambda.row,
-      name: lambda.params?.[0]?.name ?? 'it',
-      type: lambda.params?.[0]?.type as TypeRef | undefined,
-    };
-    // The lambda's label, written or the function's name, is the loop's, whose `return@repeat` goes on to its next turn.
-    const { callee } = call;
-    const label = lambda.label ?? (callee.kind === 'name' || callee.kind === 'member' ? callee.name : undefined);
-    const statements = (label ? returnsAsContinues(lambda.statements, label) : lambda.statements) as Statement[];
-    const body: Block = { row: lambda.row, endRow: lambda.endRow, statements, isBraced: true };
-    const { row } = call;
-    if (call.callee.kind === 'name') {
-      const [count] = call.args;
-      if (!count) return undefined;
-      const range: Expression = {
-        kind: 'infix',
-        row,
-        name: 'until',
-        left: { kind: 'integer', row, text: '0', value: 0n, suffix: '' },
-        right: count.value,
-      };
-      return [{ kind: 'for', row, label, variable, iterable: range, body }];
-    }
-    if (call.callee.kind !== 'member') return undefined;
-    // `xs?.forEach { ... }` loops only over a receiver that is not null, as the call it is runs only then.
-    if (call.callee.isSafe) return [{ kind: 'expressionStatement', row, expression: safeCallAsIf(call) }];
-    return [{ kind: 'for', row, label, variable, iterable: call.callee.receiver, body }];
-  }
 }
 
 type Eval = (frame: Frame) => Value;
-
-/**
- * Whether code holds a break or continue of no loop inside it, which loops of `labels` and nested ones are, looking into
- * nested lambdas.
- */
-function escapesLoops(node: unknown, labels: ReadonlySet<string | undefined>): boolean {
-  if (!node || typeof node !== 'object') return false;
-  if (Array.isArray(node)) return node.some((each) => escapesLoops(each, labels));
-  const syntax = node as { kind?: string; label?: string };
-  if (syntax.kind === 'break' || syntax.kind === 'continue') return !labels.has(syntax.label);
-  // A nested lambda's jumps leave it too when it is inlined, as run's and forEach's are; other declarations' cannot.
-  if (syntax.kind !== undefined && syntax.kind !== 'lambda' && OPAQUE_KINDS.has(syntax.kind)) return false;
-  if (Object.getPrototypeOf(node) !== Object.prototype) return false;
-  const isLoop = syntax.kind === 'for' || syntax.kind === 'while' || syntax.kind === 'doWhile';
-  const inner = isLoop ? new Set([...labels, undefined, syntax.label]) : labels;
-  return Object.values(node).some((child) => escapesLoops(child, inner));
-}
-
-/**
- * A lambda's code with each `return@label` that leaves the lambda replaced by the `continue@label` of the loop the
- * lambda becomes; code that has a label of the same name of its own, a lambda or a call of the same function, keeps
- * its returns.
- */
-function returnsAsContinues(node: unknown, label: string): unknown {
-  if (!node || typeof node !== 'object') return node;
-  if (Array.isArray(node)) return node.map((each) => returnsAsContinues(each, label));
-  const expression = node as { kind?: string; label?: string; value?: unknown; callee?: { name?: string } };
-  if (expression.kind === 'return' && expression.label === label && expression.value === undefined)
-    return { kind: 'continue', row: (node as { row: number }).row, label };
-  if (expression.kind === 'lambda' && expression.label === label) return node;
-  if (expression.kind === 'call' && expression.callee?.name === label) return node;
-  // Only the syntax tree's own objects are copied: a Set of modifiers or another value stays as it is.
-  if (Object.getPrototypeOf(node) !== Object.prototype) return node;
-  return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, returnsAsContinues(value, label)]));
-}
 
 /** A call with its receiver and arguments, which run in that order, replaced by what `inOrder` gives for them. */
 function withCallParts(
@@ -1080,11 +1003,6 @@ function withDefaults(defaults: (Eval | undefined)[], gen: Gen): Gen {
 function suspendOnly(name: string): NonNullable<FunctionSymbol['invoke']> {
   return (caller) =>
     caller.runtime.throwError(caller, 'java.lang.IllegalStateException', `${name} is a suspend function`);
-}
-
-function isLoopingCall(call: Extract<Expression, { kind: 'call' }>): boolean {
-  const name = call.callee.kind === 'name' || call.callee.kind === 'member' ? call.callee.name : undefined;
-  return name !== undefined && LOOPING_CALLS.has(name) && call.args.length <= 1;
 }
 
 /** A suspend lambda's value, which a coroutine calls through `suspendFunction`. */

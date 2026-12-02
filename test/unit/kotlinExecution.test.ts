@@ -7038,6 +7038,15 @@ fun main() { println(listOf(Level.MID.n, Level.LOW.n, Size.S.n, Size.L.n)); prin
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[3, 1, 1, 12]\nL1\n' });
 });
 
+test('resolves a custom inline repeat with a suspending callback', () => {
+  const source = `inline fun repeat(count: Int, action: (Int) -> Unit) {
+    if (count > 0) action(10)
+}
+suspend fun show(value: Int) { println(value) }
+suspend fun main() { repeat(2) { show(it) } }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '10\n' });
+});
+
 test('runs declarations inside forEach and repeat lambdas that suspend', () => {
   const source = `fun main() {
     println(sequence { listOf(1, 2, 3).forEach { if (it == 2) return@forEach; val sq = it * it; yield(sq) } }.toList())
