@@ -83,7 +83,9 @@ function borrowedIterator(c: Compiler, place: (frame: Frame) => Place, iterFrom:
 }
 
 function lentIterator(c: Compiler, target: Place, type: Type): Value {
-  if (isUserIterator(type)) return c.support.toIter(target, type);
+  // The program's iterator behind an `impl Iterator` is lent as that iterator.
+  const revealed = c.support.revealType(type);
+  if (isUserIterator(revealed)) return c.support.toIter(target, revealed);
   const held = target.get();
   // A trait object lends the iterator it holds, whose state goes back into it.
   if (held instanceof DynValue) return c.support.toIter(target, ref(type, true));

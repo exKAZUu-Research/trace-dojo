@@ -102,6 +102,8 @@ export interface CallSupport {
   callValue(callee: Value, args: Value[], callRow: number | undefined): Value;
   makeClosure(compiled: CompiledFn, frame: Frame, captures: ClosureCapture[]): FnValue;
   toIter(value: Value, from: Type, span?: Span): Value;
+  /** A type with its `impl Trait`s replaced by the types they stand for. */
+  revealType(type: Type): Type;
   constValue(def: ConstDef, frame: Frame, typeArgs: Type[]): Value;
   builtinConst(name: string): Value;
   formatter: Formatter;
