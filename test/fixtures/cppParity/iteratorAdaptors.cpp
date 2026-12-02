@@ -109,4 +109,8 @@ int main() {
   std::map<int, char> byKey;
   std::copy(pairs.begin(), pairs.end(), std::inserter(byKey, byKey.end()));
   std::cout << byKey.size() << byKey.begin()->second << "\n";
+  std::vector<int> appended;
+  std::back_inserter(appended) = 1;
+  std::back_inserter(appended) = std::back_inserter(appended);
+  std::cout << appended.size() << appended[0] << "\n";
 }

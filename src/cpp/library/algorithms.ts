@@ -1458,9 +1458,21 @@ function backInserter(library: Library, container: Type, appendMethod: FunctionI
       if ((operator === '*' || operator === '++') && operands.length === 1)
         return { ...compiler.materialize(iterator), isXvalue: false };
       if (operator === 'x++' && operands.length === 1) return compiler.rvalue(iterator);
-      if (operator !== '=' || !value || !iterator.isLvalue) return;
-      if (value.type.kind === 'class' && value.type.cls === cls) return;
-      const location = iterator.run;
+      if (operator !== '=' || !value) return;
+      // The assignments are member functions, which a temporary iterator (`std::back_inserter(v) = x`) calls too.
+      const self = iterator.isLvalue ? iterator : { ...compiler.materialize(iterator), isXvalue: false };
+      if (value.type.kind === 'class' && value.type.cls === cls) {
+        if (iterator.isLvalue) return;
+        const copied = compiler.rvalue(value).run;
+        return {
+          ...self,
+          run: (frame) => {
+            copied(frame);
+            return self.run(frame);
+          },
+        };
+      }
+      const location = self.run;
       const target: Expr = {
         type: container,
         isLvalue: true,
