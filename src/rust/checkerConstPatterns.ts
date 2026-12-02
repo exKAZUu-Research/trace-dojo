@@ -17,24 +17,27 @@ export function patternBindingRes(c: Checker, pattern: Extract<Pattern, { kind: 
     compileError(pattern.span, `定数パラメーター ${name} はパターンに書けません（E0158）。`);
   }
   const binding = lookupValue(c.body.module, name, pattern.span);
-  if (binding?.kind === 'const' && binding.def.ast.isStatic) {
-    compileError(pattern.span, `${pattern.name} は static なので、パターンの名前に使えません。`);
-  }
-  if (!binding || pattern.sub || pattern.mutable || pattern.byRef) return undefined;
-  if (binding.kind === 'ctor') {
-    const variant = binding.def.variants[binding.variant];
-    if (variant.shape !== 'unit') {
-      compileError(pattern.span, `${variant.name} はフィールドを持つので、${variant.name}(..) の形で書いてください。`);
+  const writesBinding = pattern.sub !== undefined || pattern.mutable || pattern.byRef !== undefined;
+  if (binding?.kind === 'const') {
+    if (binding.def.ast.isStatic) {
+      compileError(pattern.span, `${name} は static なので、パターンの名前に使えません。`);
     }
-    return {
-      kind: 'ctor',
-      def: binding.def,
-      variant: binding.variant,
-      typeArgs: binding.def.params.map(() => freshVar()),
-    };
+    if (writesBinding) {
+      compileError(pattern.span, `束縛名 ${name} は、定数と同じ名前にできません（E0530）。`);
+    }
+    return { kind: 'const', def: binding.def, type: binding.def.type, typeArgs: [] };
   }
-  if (binding.kind === 'const') return { kind: 'const', def: binding.def, type: binding.def.type, typeArgs: [] };
-  return undefined;
+  if (binding?.kind !== 'ctor' || writesBinding) return undefined;
+  const variant = binding.def.variants[binding.variant];
+  if (variant.shape !== 'unit') {
+    compileError(pattern.span, `${variant.name} はフィールドを持つので、${variant.name}(..) の形で書いてください。`);
+  }
+  return {
+    kind: 'ctor',
+    def: binding.def,
+    variant: binding.variant,
+    typeArgs: binding.def.params.map(() => freshVar()),
+  };
 }
 
 /** A path pattern: a constant, a numeric constant of the standard library (`i32::MAX`), or a unit variant or struct. */

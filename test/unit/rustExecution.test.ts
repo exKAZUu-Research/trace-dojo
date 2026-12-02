@@ -3378,6 +3378,23 @@ note: run with \`RUST_BACKTRACE=1\` environment variable to display a backtrace`
   });
 });
 
+test('explicit bindings cannot reuse the name of an in-scope constant', () => {
+  const items = 'mod limits { pub const LIMIT: i32 = 3; } use limits::LIMIT;';
+  for (const body of [
+    'match 8 { ref LIMIT => println!("{}", LIMIT) }',
+    'let ref mut LIMIT = 8;',
+    'let mut LIMIT = 8;',
+    'let LIMIT @ _ = 8;',
+  ]) {
+    expect(executeProgram('rust', rustMain(body, items))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0530') })],
+    });
+  }
+  const program = rustMain('match 8 { LIMIT => println!("limit"), _ => println!("other") }', items);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'other\n' });
+});
+
 test('requires structural equality for constants used in Rust patterns', () => {
   const program = `mod cases {
     pub struct Manual(pub i32);
