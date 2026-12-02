@@ -6624,6 +6624,19 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
 
+test('applies sequence selectors in iteration order', () => {
+  const source = `fun main() {
+    val values = sequenceOf(1, 2, 3).onEach { print("s$it ") }
+    println(values.associateBy({ it % 2 }, { print("t$it "); it * 2 }))
+    println(values.groupBy({ it % 2 }, { print("t$it "); it * 2 }))
+    println(values.lastOrNull { print("t$it "); it < 3 })
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 's1 t1 s2 t2 s3 t3 {1=6, 0=4}\ns1 t1 s2 t2 s3 t3 {1=[2, 6], 0=[4]}\ns1 t1 s2 t2 s3 t3 2\n',
+  });
+});
+
 test('consumes only requested lines when opening a virtual file with useLines', () => {
   const source = String.raw`import java.io.File
 

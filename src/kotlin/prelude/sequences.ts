@@ -378,15 +378,21 @@ fun <T, C : MutableCollection<in T>> Sequence<T>.toCollection(destination: C): C
     return destination
 }
 
-fun <K, V> Sequence<Pair<K, V>>.toMap(): Map<K, V> = toList().toMap()
+fun <K, V> Sequence<Pair<K, V>>.toMap(): Map<K, V> = asIterable().toMap()
 
-inline fun <T, K, V> Sequence<T>.associate(transform: (T) -> Pair<K, V>): Map<K, V> = toList().associate(transform)
+inline fun <T, K, V> Sequence<T>.associate(transform: (T) -> Pair<K, V>): Map<K, V> = asIterable().associate(transform)
 
-inline fun <T, K> Sequence<T>.associateBy(keySelector: (T) -> K): Map<K, T> = toList().associateBy(keySelector)
+inline fun <T, K> Sequence<T>.associateBy(keySelector: (T) -> K): Map<K, T> = asIterable().associateBy(keySelector)
 
-inline fun <K, V> Sequence<K>.associateWith(valueSelector: (K) -> V): Map<K, V> = toList().associateWith(valueSelector)
+inline fun <T, K, V> Sequence<T>.associateBy(keySelector: (T) -> K, valueTransform: (T) -> V): Map<K, V> =
+    asIterable().associateBy(keySelector, valueTransform)
 
-inline fun <T, K> Sequence<T>.groupBy(keySelector: (T) -> K): Map<K, List<T>> = toList().groupBy(keySelector)
+inline fun <K, V> Sequence<K>.associateWith(valueSelector: (K) -> V): Map<K, V> = asIterable().associateWith(valueSelector)
+
+inline fun <T, K> Sequence<T>.groupBy(keySelector: (T) -> K): Map<K, List<T>> = asIterable().groupBy(keySelector)
+
+inline fun <T, K, V> Sequence<T>.groupBy(keySelector: (T) -> K, valueTransform: (T) -> V): Map<K, List<V>> =
+    asIterable().groupBy(keySelector, valueTransform)
 
 inline fun <T> Sequence<T>.forEach(action: (T) -> Unit) {
     for (element in this) action(element)
@@ -433,6 +439,8 @@ fun <T> Sequence<T>.lastOrNull(): T? {
     for (element in this) last = element
     return last
 }
+
+inline fun <T> Sequence<T>.lastOrNull(predicate: (T) -> Boolean): T? = asIterable().lastOrNull(predicate)
 
 inline fun <T> Sequence<T>.last(predicate: (T) -> Boolean): T {
     var last: T? = null
