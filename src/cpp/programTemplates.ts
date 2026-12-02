@@ -1,6 +1,7 @@
 import { CompileError } from '../interpreter/diagnostics';
 import type { DeductionGuide } from './classTemplateDeduction';
 import type { Compiler } from './compiler';
+import { functionTypeOf } from './conversions';
 import { UnsupportedFeatureError } from './errors';
 import { constantExpr, type Expr } from './expr';
 import type { LibraryTemplate } from './library/registry';
@@ -366,7 +367,7 @@ export class Deduction {
     if (arg.functions) {
       const [fn, ...others] = arg.functions.candidates;
       if (others.length > 0 || (fn.owner && !fn.isStatic)) return pattern.kind === 'nondeduced';
-      type = { kind: 'function', ret: fn.ret, params: fn.params.map((param) => unqualified(param.type)) };
+      type = functionTypeOf(fn);
     }
     if (pattern.kind === 'reference') {
       // A function's name passed to a forwarding reference deduces a pointer to the function, which the interpreter

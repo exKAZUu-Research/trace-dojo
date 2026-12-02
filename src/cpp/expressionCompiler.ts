@@ -3107,6 +3107,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       row,
       isAtomic: false,
       isDefined: true,
+      isVariadic: type.isVariadic,
     };
     const resolved = this.resolve(`関数ポインタ（${typeName(callee.type)}）`, [signature], args, undefined, row);
     const argRuns = this.callArguments(signature, this.convertArguments(resolved, args), row);

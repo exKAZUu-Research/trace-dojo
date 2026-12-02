@@ -41,7 +41,7 @@ export type Type =
    * The type of a function's name, which only a call or a library algorithm's argument may use; a member function's
    * type, which a pointer to a member has, says whether the function is const.
    */
-  | { kind: 'function'; ret: Type; params: Type[]; isConstMember?: boolean };
+  | { kind: 'function'; ret: Type; params: Type[]; isConstMember?: boolean; isVariadic?: boolean };
 
 /** The character types besides `char`, each a distinct type with the representation of an integer type. */
 export type CharacterTypeName = 'wchar_t' | 'char8_t' | 'char16_t' | 'char32_t';
@@ -647,6 +647,7 @@ export function sameType(a: Type, b: Type, withQualifiers = true): boolean {
     case 'function': {
       const other = b as typeof a;
       if ((a.isConstMember === true) !== (other.isConstMember === true)) return false;
+      if ((a.isVariadic === true) !== (other.isVariadic === true)) return false;
       return (
         sameType(a.ret, other.ret) &&
         a.params.length === other.params.length &&
@@ -701,7 +702,9 @@ export function typeName(type: Type, inner = ''): string {
     }
     case 'function': {
       const qualifier = type.isConstMember ? ' const' : '';
-      return typeName(type.ret, `${inner}(${type.params.map((param) => typeName(param)).join(', ')})${qualifier}`);
+      const params = type.params.map((param) => typeName(param));
+      if (type.isVariadic) params.push('...');
+      return typeName(type.ret, `${inner}(${params.join(', ')})${qualifier}`);
     }
     case 'memberPointer': {
       const pointer = `${classDisplayName(type.cls)}::*${constText ? ' const' : ''}${inner}`;

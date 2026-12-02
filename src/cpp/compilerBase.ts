@@ -1098,6 +1098,7 @@ export abstract class CompilerBase {
       ret,
       params: parameters ? this.parameterTypes(parameters) : [],
       ...(isConstMember ? { isConstMember } : {}),
+      ...(parameters?.children.some((param) => param.type === 'variadic_parameter') ? { isVariadic: true } : {}),
     };
   }
 

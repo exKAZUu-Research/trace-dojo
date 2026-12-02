@@ -22,10 +22,14 @@ void logf(const char* fmt, ...) {
   vprintf(fmt, args);
   va_end(args);
 }
+int applyCounted(int (*fn)(int, ...)) { return fn(2, 10, 20); }
+template <class F> int applyDeduced(F* fn) { return fn(1, 5); }
 int main() {
   printf("%d %d %g\n", sum(3, 1, 2, 3), sum(0), average(2, 1.5, 2.5));
   char c = 'x';
   float f = 1.5f;
   logf("%s %d %c %.1f\n", "hi", 7, c, f);
   printf("%zu\n", sizeof(va_list));
+  int (*total)(int, ...) = &sum;
+  printf("%d %d %d\n", total(3, 4, 5, 6), applyCounted(sum), applyDeduced(sum));
 }

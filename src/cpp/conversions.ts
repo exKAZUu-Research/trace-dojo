@@ -206,7 +206,12 @@ function convertWithoutFunctions(
 
 /** The type of a function, which a pointer to it points to. */
 export function functionTypeOf(fn: FunctionInfo): Type {
-  return { kind: 'function', ret: fn.ret, params: fn.params.map((param) => unqualified(param.type)) };
+  return {
+    kind: 'function',
+    ret: fn.ret,
+    params: fn.params.map((param) => unqualified(param.type)),
+    ...(fn.isVariadic ? { isVariadic: true } : {}),
+  };
 }
 
 /** A function's name converted to a pointer to the overload whose type is the pointee's (C++20 [over.over]). */
