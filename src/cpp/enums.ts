@@ -22,11 +22,13 @@ export function enumSpecifierType(compiler: CompilerBase, node: Syntax): Type {
   // `enum E` alone only names a declared enumeration, which ordinary lookup finds in any enclosing scope.
   const isElaboratedReference = !body && !baseNode && !isScoped;
   const existing =
-    name === undefined
+    nameNode === undefined
       ? undefined
-      : isElaboratedReference
-        ? compiler.findName(name, true)
-        : compiler.findDeclaredHere(name);
+      : !isElaboratedReference
+        ? compiler.findDeclaredHere(nameNode.text)
+        : nameNode.type === 'qualified_identifier'
+          ? compiler.lookupQualified(nameNode, true)
+          : compiler.findName(nameNode.text, true);
   if (existing) return redeclaredEnumeration(compiler, node, existing, isScoped, fixedType);
   const hasFixedType = fixedType !== undefined;
   const underlying = fixedType ?? 'int';

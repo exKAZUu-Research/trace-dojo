@@ -15,6 +15,7 @@ struct Shape {
 void show(int x) { std::cout << "int " << x << "\n"; }
 void show(Color c) { std::cout << "Color " << static_cast<int>(c) << "\n"; }
 void show(Dir d) { std::cout << "Dir " << static_cast<char>(d) << "\n"; }
+namespace palette { enum Tone { LIGHT, DARK }; }
 struct Holder { enum Suit suit; };
 int suitNumber(enum Suit s) { return static_cast<int>(s); }
 int main() {
@@ -49,4 +50,7 @@ int main() {
   enum Suit chosen = Suit::HEART;
   Holder holder{chosen};
   std::cout << suitNumber(holder.suit) << "\n";
+  enum palette::Tone tone = palette::DARK;
+  enum ::Suit spade = ::Suit::CLUB;
+  std::cout << tone << static_cast<int>(spade) << "\n";
 }
