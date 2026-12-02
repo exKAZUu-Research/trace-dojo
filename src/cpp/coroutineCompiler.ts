@@ -355,9 +355,15 @@ export abstract class CoroutineCompiler extends StatementCompiler {
   }
 
   private resumableFor(node: Syntax): Resumable {
-    for (const field of ['initializer', 'condition', 'update'])
-      this.rejectAwaitIn(fieldOf(node, field), 'for 文の初期化・条件・更新');
     const mode = this.resumableMode;
+    const initializer = fieldOf(node, 'initializer');
+    // `for (init; cond; update) ...` runs as `{ init; for (; cond; update) ... }`, as an `if` with an initializer does.
+    if (initializer && isCoroutineCode(initializer)) {
+      return this.inScopeWith(mode, () =>
+        sequence([mode.statement(asStatement(initializer)), this.resumableFor(withoutChild(node, initializer))])
+      );
+    }
+    for (const field of ['condition', 'update']) this.rejectAwaitIn(fieldOf(node, field), 'for 文の条件・更新');
     const scope = new Scope();
     return this.inScopeWith(
       mode,
@@ -515,6 +521,16 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       });
     }
     const clause = fieldOf(node, 'condition') as Syntax;
+    const initializer = fieldOf(clause, 'initializer');
+    // `if (init; cond) ...` runs as `{ init; if (cond) ... }`, so an initializer that awaits is a statement of its own.
+    if (initializer && isCoroutineCode(clause)) {
+      return this.inScopeWith(mode, () =>
+        sequence([
+          mode.statement(asStatement(initializer)),
+          this.resumableIf(replaceChild(node, clause, withoutChild(clause, initializer))),
+        ])
+      );
+    }
     if (isCoroutineCode(clause)) return this.awaitingIf(node, clause);
     return this.inScopeWith(mode, () => {
       const { init, condition, consequence, alternative } = this.ifParts(node, mode);
@@ -551,7 +567,6 @@ export abstract class CoroutineCompiler extends StatementCompiler {
   }
 
   private lowerCondition(pieces: Resumable[], clause: Syntax): Syntax {
-    if (fieldOf(clause, 'initializer')) return this.unsupported(clause.row, '初期化文がある if 文の条件の co_await');
     const value = fieldOf(clause, 'value') as Syntax;
     const lower = (node: Syntax): Syntax => this.resultInPlace(pieces, this.lowerExpression(pieces, node));
     if (value.type !== 'declaration') return replaceChild(clause, value, lower(value));
@@ -1113,6 +1128,24 @@ function replaceHidden(node: Syntax, text: string, replacement: Syntax): Syntax 
     return replaced;
   });
   return changed ? { ...node, all, children: all.filter((child) => child.isNamed) } : node;
+}
+
+function withoutChild(node: Syntax, child: Syntax): Syntax {
+  const all = node.all.filter((candidate) => candidate !== child);
+  return { ...node, all, children: all.filter((candidate) => candidate.isNamed) };
+}
+
+/** An initializer of an `if` or a `for` as a statement: a declaration as it is, an expression as its statement. */
+function asStatement(initializer: Syntax): Syntax {
+  if (initializer.type === 'init_statement') return initializer.children[0] as Syntax;
+  if (initializer.type === 'declaration' || initializer.type.endsWith('_statement')) return initializer;
+  return {
+    ...initializer,
+    type: 'expression_statement',
+    field: undefined,
+    all: [initializer],
+    children: [initializer],
+  };
 }
 
 function replaceChild(node: Syntax, child: Syntax, replacement: Syntax): Syntax {
