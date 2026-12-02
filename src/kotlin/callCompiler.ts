@@ -24,14 +24,11 @@ import {
 import { CompilerCore } from './compilerCore';
 import {
   callFunction,
+  callSuspendFunction,
   getPropertyValue,
-  isVirtual,
-  needsDefaults,
   parameterReprs,
   receiverRepr,
   returnRepr,
-  runtimeClassOf,
-  withDefaults,
 } from './dispatch';
 import { mostSpecificReceivers, type ReceiverSpecificity } from './extensionResolution';
 import { literalFits } from './literals';
@@ -222,32 +219,13 @@ function callOrSuspend(
   callRow: number | undefined,
   dispatcher: Value | undefined
 ): Value {
-  if (symbol.isSuspend) return suspendCall(symbol, receiver, values, callRow, dispatcher);
+  if (symbol.isSuspend)
+    return new SuspendCall((caller) =>
+      callSuspendFunction(symbol, caller, receiver, values, callRow, dispatcher)
+    ) as unknown as Value;
   if (dispatcher === undefined)
     return (symbol.invoke as NonNullable<FunctionSymbol['invoke']>)(frame, receiver, values, callRow);
   return callFunction(symbol, frame, receiver, values, callRow);
-}
-
-/** A call of a suspend function, which the coroutine running the caller performs, dispatching on `dispatcher`. */
-function suspendCall(
-  symbol: FunctionSymbol,
-  receiver: Value,
-  args: Value[],
-  callRow: number | undefined,
-  dispatcher: Value | undefined
-): Value {
-  return new SuspendCall((caller) => {
-    const target = dispatcher !== undefined && isVirtual(symbol) ? runtimeClassOf(dispatcher).dispatch(symbol) : symbol;
-    const invoke = target.invokeSuspend;
-    if (!invoke) throw new Error(`The suspend function ${symbol.name} has no implementation`);
-    // An override does not fill the defaults it inherits, as callFunction fills them for other calls.
-    if (!needsDefaults(symbol, target, args)) return invoke(caller, receiver, args, callRow);
-    const mark = caller.temporaries.length;
-    const values = withDefaults(symbol, caller, receiver, args);
-    // The coroutine's frame holds the filled arguments from here on.
-    caller.temporaries.length = mark;
-    return invoke(caller, receiver, values, callRow);
-  }) as unknown as Value;
 }
 
 /** Whether an argument's spread fits its parameter: a spread argument goes only to a vararg parameter, as kotlinc requires. */

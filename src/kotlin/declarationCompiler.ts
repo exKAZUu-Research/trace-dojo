@@ -25,7 +25,15 @@ import { type Compiled, convertRepr, FunctionContext, type PackageScope, type Re
 import type { FileContext, MemberRef } from './compilerCore';
 import { describeUnavailableImport, unavailableMessage } from './convertSupport';
 import { type DataArrayField, dataArrayField, dataFieldString } from './dataFields';
-import { callFunction, getPropertyValue, isVirtual, propertyRepr, setPropertyValue } from './dispatch';
+import {
+  callFunction,
+  callSuspendFunction,
+  getPropertyValue,
+  instanceOf,
+  isVirtual,
+  propertyRepr,
+  setPropertyValue,
+} from './dispatch';
 import { hashOf, stringHash, valueEquals } from './format';
 import {
   aliasedOverrides,
@@ -1910,8 +1918,23 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     if (member.kind === 'function') {
       const forward = new FunctionSymbol(member.name);
       Object.assign(forward, member, { owner, isAbstract: false, root: member.root });
-      forward.invoke = (frame, receiver, args, callRow) =>
-        callFunction(member, frame, delegate(receiver), args, callRow);
+      const forwarded = (receiver: Value, args: Value[]): { receiver: Value; args: Value[]; dispatcher: Value } => {
+        const dispatcher = delegate(instanceOf(member, receiver, args));
+        const index = member.dispatchReceiverIndex;
+        if (index === undefined) return { receiver: dispatcher, args, dispatcher };
+        const forwardedArgs = [...args];
+        forwardedArgs[index] = dispatcher;
+        return { receiver, args: forwardedArgs, dispatcher };
+      };
+      forward.invoke = (frame, receiver, args, callRow) => {
+        const target = forwarded(receiver, args);
+        return callFunction(member, frame, target.receiver, target.args, callRow);
+      };
+      if (member.isSuspend)
+        forward.invokeSuspend = (frame, receiver, args, callRow) => {
+          const target = forwarded(receiver, args);
+          return callSuspendFunction(member, frame, target.receiver, target.args, callRow, target.dispatcher);
+        };
       return forward;
     }
     const forward = new PropertySymbol(member.name);

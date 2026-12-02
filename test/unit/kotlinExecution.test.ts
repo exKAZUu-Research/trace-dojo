@@ -7494,6 +7494,24 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
 });
 
+test('forwards regular and suspend member extensions through an interface delegate', () => {
+  const source = `class Node(val label: String)
+interface View {
+    fun Node.read(): String
+    suspend fun Node.readSuspend(): String
+}
+class Impl(val prefix: String) : View {
+    override fun Node.read(): String = prefix + label
+    override suspend fun Node.readSuspend(): String = label + prefix
+}
+class Delegator(view: View) : View by view
+suspend fun main() {
+    val view: View = Delegator(Delegator(Impl("!")))
+    with(view) { println(listOf(Node("ok").read(), Node("ok").readSuspend())) }
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[!ok, ok!]\n' });
+});
+
 test.each(['iterator', 'hasNext', 'next'])('requires operator %s in ordinary and suspending for loops', (missing) => {
   const types = `class Items { operator fun iterator(): Cursor = Cursor() }
 class Cursor {

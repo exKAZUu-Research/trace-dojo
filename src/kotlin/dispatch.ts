@@ -1,5 +1,5 @@
 import { convertRepr, type Core, type Eval, type Repr, reprOf } from './compilerBase';
-import { type Frame, MISSING } from './runtime';
+import { type Frame, MISSING, type Suspension } from './runtime';
 import type { ClassSymbol, FunctionSymbol, PropertySymbol } from './symbols';
 import { Boxed, KObject, NULL, UNIT, type Value } from './values';
 
@@ -149,6 +149,26 @@ export function callFunction(
     return invokeTarget(symbol, target, frame, receiver, withDefaults(symbol, frame, receiver, args), callRow);
   } finally {
     temporaries.length = mark;
+  }
+}
+
+export function callSuspendFunction(
+  symbol: FunctionSymbol,
+  caller: Frame,
+  receiver: Value,
+  args: Value[],
+  callRow: number | undefined,
+  dispatcher: Value
+): Suspension {
+  const target = dispatcher !== undefined && isVirtual(symbol) ? runtimeClassOf(dispatcher).dispatch(symbol) : symbol;
+  const invoke = target.invokeSuspend;
+  if (!invoke) throw new Error(`The suspend function ${symbol.name} has no implementation`);
+  if (!needsDefaults(symbol, target, args)) return invoke(caller, receiver, args, callRow);
+  const mark = caller.temporaries.length;
+  try {
+    return invoke(caller, receiver, withDefaults(symbol, caller, receiver, args), callRow);
+  } finally {
+    caller.temporaries.length = mark;
   }
 }
 
