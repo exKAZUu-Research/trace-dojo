@@ -1,7 +1,12 @@
 import { promote } from '../c/types';
 import { isBaseAccessible } from './access';
 import { AUTO, type Declared, hasAuto, isAuto, isDecltypeAuto } from './compilerBase';
-import { conversionFunctions, convertArithmetic, permitsQualificationConversion } from './conversions';
+import {
+  conversionFunctions,
+  convertArithmetic,
+  implicitConversion,
+  permitsQualificationConversion,
+} from './conversions';
 import { CppException, CppRuntimeError } from './errors';
 import {
   constantExpr,
@@ -961,7 +966,17 @@ export abstract class StatementCompiler extends ExpressionCompiler {
         row,
         `右辺値参照（${typeName(type)}）は、左辺値（変数など）には束縛できません（std::move で xvalue にしてください）。`
       );
-    if (!isDirect && (isConstType(to) || type.isRvalue === true) && !target.functions && source.kind !== 'void') {
+    // A conversion function's lvalue of a related type binds directly, as an argument would (C++20 [dcl.init.ref]p5.1.2).
+    const conversion = source.kind === 'class' && !isDirect ? implicitConversion(this, target, type) : undefined;
+    const result = conversion?.user?.ret;
+    const bindsResult = result?.kind === 'reference' && !result.isRvalue && isReferenceRelated(result.to, to);
+    if (
+      !isDirect &&
+      !bindsResult &&
+      (isConstType(to) || type.isRvalue === true) &&
+      !target.functions &&
+      source.kind !== 'void'
+    ) {
       if (isTemporaryClass) this.checkBaseConversion(source.cls, to.cls, row);
       const bound = isTemporaryClass ? target : this.convert(target, unqualified(to), row);
       return {

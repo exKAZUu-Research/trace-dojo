@@ -47,4 +47,8 @@ int main() {
   std::cout << direct.k << listed.k << "\n";
   Ref moved{11};
   bind(std::move(moved));
+  Ref aliased{1};
+  const int& alias = aliased;
+  aliased.v = 2;
+  std::cout << alias << (&alias == &aliased.v) << "\n";
 }
