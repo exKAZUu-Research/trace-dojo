@@ -4,6 +4,7 @@ import type { Type } from '../types';
 import { DONE, ElementPlace, IterValue, type Next, SliceView, type Value } from '../values';
 import { ownedIter } from './iterators';
 import { type LayoutContext, sizeOf } from './layout';
+import { deref } from './support';
 
 /**
  * Where each `VecDeque`'s first element sits in its ring buffer (its `head`), which its iterators show as two slices
@@ -107,15 +108,9 @@ export function withDequeHead<C>(
   for (const [name, native] of Object.entries(natives)) {
     const move = HEAD_MOVES[name];
     const resizes = CAPACITY_MOVES.has(name);
-    if (!move && !resizes && name !== 'clear') continue;
+    if (!move && !resizes) continue;
     tracked[name] = (args, ctx) => {
-      const items = (args[0] as { get?: () => Value } | undefined)?.get?.() ?? args[0];
-      if (!Array.isArray(items)) return native(args, ctx);
-      if (name === 'clear') {
-        const result = native(args, ctx);
-        resetDequeHead(items);
-        return result;
-      }
+      const items = deref(args[0]) as Value[];
       const len = items.length;
       if (len === 0 && !resizes) return native(args, ctx);
       const head = dequeHead(items);

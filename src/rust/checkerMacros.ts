@@ -3,7 +3,7 @@ import type { Checker } from './checker';
 import { checkElements } from './checkerExpr';
 import { checkComparisonOperands, rejectStaticMutBorrow } from './checkerOperators';
 import { traitInScope } from './checkerPaths';
-import { checkPattern } from './checkerPatterns';
+import { checkPattern, requireRefMutSource } from './checkerPatterns';
 import { requireMutablePlace } from './checkerPlaces';
 import { normalize } from './infer';
 import { compileError, resolveTypePath } from './items';
@@ -59,6 +59,7 @@ export function checkMacro(c: Checker, macro: MacroCall, expected: Type | undefi
     case 'matches': {
       const type = c.expr(macro.value, undefined);
       c.withScope(() => checkPattern(c, macro.pattern, type, 'move'));
+      requireRefMutSource(c, macro.pattern, macro.value);
       return BOOL;
     }
     case 'dbg': {

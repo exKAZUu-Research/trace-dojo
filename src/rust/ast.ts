@@ -424,6 +424,7 @@ export type MacroCall =
 interface PatternBase {
   span: Span;
   ty?: Type;
+  isAssignee?: true;
 }
 
 export type Pattern = PatternBase &

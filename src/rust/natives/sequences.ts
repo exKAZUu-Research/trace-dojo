@@ -31,7 +31,15 @@ import {
 import { heapIntoSortedVec, heapPop, heapPush, rebuildHeapTail } from './binaryHeap';
 import { allocVecElements, checkVecCapacity, extendRoom, repeatedLength, withCapacity } from './capacityNatives';
 import { cloneInto } from './cloning';
-import { dequeDrain, dequeIterator, dequeRange, dequeSliceCapacity, dequeSlices, withDequeHead } from './dequeHead';
+import {
+  dequeDrain,
+  dequeIterator,
+  dequeRange,
+  dequeSliceCapacity,
+  dequeSlices,
+  resetDequeHead,
+  withDequeHead,
+} from './dequeHead';
 import { extendItems } from './extendItems';
 import {
   collectVec,
@@ -695,7 +703,11 @@ const dequeNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
   get_mut: ([self, index], ctx) => sliceNatives.get_mut([self, index], ctx),
   len: ([self]) => BigInt(vec(self).length),
   is_empty: ([self]) => vec(self).length === 0,
-  clear: ([self], ctx) => vecNatives.clear([self], ctx),
+  clear: ([self], ctx) => {
+    vecNatives.clear([self], ctx);
+    resetDequeHead(vec(self));
+    return UNIT_VALUE;
+  },
   contains: ([self, x], ctx) => sliceNatives.contains([self, x], ctx),
   iter: ([self], ctx) => dequeIterator(ctx, vec(self), elemType(ctx), 'ref'),
   range: ([self, range], ctx) => {

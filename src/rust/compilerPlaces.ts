@@ -358,6 +358,10 @@ function compileUnionFields(def: AdtDef, args: Type[]): (frame: Frame) => Type[]
 export function compileIndex(c: Compiler, expr: ExprOf<'index'>): Eval {
   const res = c.annotations.indexes.get(expr);
   if (!res) throw new Error('Unresolved index');
+  if (res.container === 'user' && res.call?.fn.name === 'index_mut') {
+    const place = indexPlace(c, expr, true);
+    return (frame) => place(frame).get();
+  }
   const base = valueThrough(c, expr.operand, res.derefs, true);
   if (res.container === 'user') return userIndexCall(c, expr, res, base);
   const index = c.value(expr.index);

@@ -1391,6 +1391,7 @@ function lowerImplType(ast: Extract<TypeAst, { kind: 'impl' }>, scope: TypeScope
   if (scope.implParams) {
     const param = newTypeParam(`impl ${describeBound(ast.bounds[0])}`);
     const type: Type = { kind: 'param', param };
+    param.maybeUnsized = ast.bounds.some((bound) => bound.kind === 'maybeSized') || undefined;
     param.bounds = ast.bounds.flatMap((bound) => lowerBoundIfTrait(bound, scope, type));
     scope.implParams.push(param);
     return type;

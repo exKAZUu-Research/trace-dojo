@@ -146,14 +146,16 @@ function mapEntryNatives(): Record<string, Native> {
     },
     len: ([self]) => BigInt(map(self).entries.size),
     is_empty: ([self]) => map(self).entries.size === 0,
-    clear: ([self], ctx) => {
-      const { entries } = map(self);
-      const removed = entries.snapshot();
-      entries.clear();
-      ctx.interp.dropper.dropElements(removed, { kind: 'tuple', elems: ctx.typeArgs });
-      return UNIT_VALUE;
-    },
+    clear: ([self], ctx) => clearEntries(ctx, map(self).entries, { kind: 'tuple', elems: ctx.typeArgs }),
   };
+}
+
+function clearEntries<V extends Value>(ctx: NativeContext, entries: CollectionEntries<V>, type: Type): Value {
+  const { dropper } = ctx.interp;
+  const removed = dropper.needsDrop(type) ? entries.snapshot() : undefined;
+  entries.clear();
+  if (removed) dropper.dropElements(removed, type);
+  return UNIT_VALUE;
 }
 
 function removeMapEntry(ctx: NativeContext, m: MapValue, k: Value): [Value, Value] | undefined {
@@ -284,13 +286,7 @@ function setNatives(sorted: boolean): Record<string, (args: Value[], ctx: Native
     ...setEntryNatives(),
     len: ([self]) => BigInt(set(self).entries.size),
     is_empty: ([self]) => set(self).entries.size === 0,
-    clear: ([self], ctx) => {
-      const { entries } = set(self);
-      const removed = entries.snapshot();
-      entries.clear();
-      ctx.interp.dropper.dropElements(removed, ctx.typeArgs[0]);
-      return UNIT_VALUE;
-    },
+    clear: ([self], ctx) => clearEntries(ctx, set(self).entries, ctx.typeArgs[0]),
     iter: ([self], ctx) => setIter(set(self), keyType(ctx)),
     union: ([self, other], ctx) => setOp(ctx, sorted, 'union', self, other),
     intersection: ([self, other], ctx) => setOp(ctx, sorted, 'intersection', self, other),

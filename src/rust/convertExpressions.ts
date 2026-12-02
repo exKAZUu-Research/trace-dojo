@@ -644,7 +644,7 @@ export abstract class ExpressionConverter extends MacroConverter {
         return this.assigneePattern(this.onlyChild(node), stores);
       }
       case 'unit_expression': {
-        return { kind: 'tuple', elems: [], span };
+        return { kind: 'tuple', elems: [], span, isAssignee: true };
       }
       case 'tuple_expression':
       case 'array_expression': {
@@ -654,7 +654,7 @@ export abstract class ExpressionConverter extends MacroConverter {
         if (node.type === 'tuple_expression' && elems.length === 1 && !node.children.some((c) => c.type === ',')) {
           return elems[0];
         }
-        return node.type === 'tuple_expression' ? { kind: 'tuple', elems, span } : { kind: 'slice', elems, span };
+        return { kind: node.type === 'tuple_expression' ? 'tuple' : 'slice', elems, span, isAssignee: true };
       }
       case 'range_expression': {
         if (node.namedChildren.some((child) => !isComment(child))) break;
@@ -666,7 +666,7 @@ export abstract class ExpressionConverter extends MacroConverter {
         const elems = this.field(node, 'arguments')
           .namedChildren.filter((child) => !isComment(child))
           .map((child) => this.assigneePattern(child, stores));
-        return { kind: 'tupleStruct', path: this.exprPath(callee), elems, span };
+        return { kind: 'tupleStruct', path: this.exprPath(callee), elems, span, isAssignee: true };
       }
       case 'struct_expression': {
         return this.structAssigneePattern(node, stores, span);
@@ -718,7 +718,7 @@ export abstract class ExpressionConverter extends MacroConverter {
         rest = true;
       }
     }
-    return { kind: 'struct', path, fields, rest, span };
+    return { kind: 'struct', path, fields, rest, span, isAssignee: true };
   }
 
   private call(node: Node): Expr {

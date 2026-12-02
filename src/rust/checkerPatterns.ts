@@ -139,7 +139,7 @@ function checkPatternPart(c: Checker, pattern: Pattern, type: Type, mode: LocalV
     case 'tupleStruct':
     case 'struct':
     case 'path': {
-      const matched = derefForMatch(t, mode);
+      const matched = derefForMatch(t, mode, pattern.isAssignee);
       adtPattern(c, pattern, matched.t, type, matched.bindingMode, mode);
       return;
     }
@@ -211,7 +211,7 @@ function slicePattern(
   outer: Type,
   mode: LocalVar['mode']
 ): void {
-  let { t, bindingMode } = derefForMatch(outer, mode);
+  let { t, bindingMode } = derefForMatch(outer, mode, pattern.isAssignee);
   const restIndex = pattern.elems.findIndex(isRestElement);
   if (pattern.elems.findLastIndex(isRestElement) !== restIndex) {
     compileError(pattern.span, '.. は、スライスのパターンの中に1回だけ書けます。');
@@ -265,10 +265,14 @@ function isRestElement(pattern: Pattern): boolean {
 }
 
 /** The type under the references a pattern that is not a reference pattern looks through, and the binding mode. */
-function derefForMatch(type: Type, mode: LocalVar['mode']): { t: Type; bindingMode: LocalVar['mode'] } {
+function derefForMatch(
+  type: Type,
+  mode: LocalVar['mode'],
+  isAssignee = false
+): { t: Type; bindingMode: LocalVar['mode'] } {
   let t = type;
   let bindingMode = mode;
-  while (t.kind === 'ref') {
+  while (!isAssignee && t.kind === 'ref') {
     bindingMode = t.mutable && bindingMode !== 'ref' ? 'refMut' : 'ref';
     t = normalize(shallow(t.target));
   }
@@ -394,7 +398,7 @@ function tuplePattern(
   outer: Type,
   mode: LocalVar['mode']
 ): void {
-  let { t, bindingMode } = derefForMatch(outer, mode);
+  let { t, bindingMode } = derefForMatch(outer, mode, pattern.isAssignee);
   if (pattern.elems.some(isRestElement)) {
     if (t.kind !== 'tuple') compileError(pattern.span, '.. を含むタプルのパターンが合う値の型が決まりません。');
     pattern.elems = expandRest(pattern.elems, t.elems.length, pattern.span, 'タプル');

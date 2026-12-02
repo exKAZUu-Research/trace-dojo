@@ -811,10 +811,9 @@ function callWithCleanup(ctx: NativeContext, def: FnDef, args: Value[], call: ()
       dropNativeArguments(ctx, def, args, transferred ? undefined : receiver, result)
     );
   } catch (error) {
-    // An outcome method has already moved its choice to the return place when it drops the other argument.
-    if (!ctx.discardedArgs && isProgramPanic(error)) {
+    if (isProgramPanic(error)) {
       const bindings = new Map(def.params.map((param, index) => [param, ctx.typeArgs[index]]));
-      ctx.interp.dropper.drop(result, substitute(def.ret, bindings));
+      ctx.runtime.withRoots([result], () => ctx.interp.dropper.drop(result, substitute(def.ret, bindings)));
     }
     throw error;
   }

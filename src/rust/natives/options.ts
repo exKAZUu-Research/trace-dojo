@@ -47,6 +47,14 @@ function successful(self: Value): boolean {
   return opt(self).def.builtin === 'Option' ? isSome(self) : isOk(self);
 }
 
+function testOutcome(args: Value[], ctx: NativeContext, variant: number, skipped: boolean): Value {
+  const [self] = args;
+  const value = opt(self);
+  if (value.variant !== variant) return discarding(ctx, [1, 0], skipped);
+  const payloadType = value.def.builtin === 'Result' ? variant : 0;
+  return callOwnedCallback(ctx, takeNativeArg(args, 1), ctx.typeArgs.at(-1)!, [taken(ctx, self, payloadType)], BOOL);
+}
+
 function mapOr(args: Value[], ctx: NativeContext): Value {
   const [self, fallback] = args;
   if (!successful(self)) return discarding(ctx, [2, 0], fallback);
@@ -78,8 +86,8 @@ function debugText(ctx: NativeContext, value: Value, type: Type): string {
 const optionNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
   is_some: ([self]) => isSome(self),
   is_none: ([self]) => !isSome(self),
-  is_some_and: ([self, f], ctx) => isSome(self) && (deref(call(ctx, f, [taken(ctx, self)])) as boolean),
-  is_none_or: ([self, f], ctx) => !isSome(self) || (deref(call(ctx, f, [taken(ctx, self)])) as boolean),
+  is_some_and: (args, ctx) => testOutcome(args, ctx, 1, false),
+  is_none_or: (args, ctx) => testOutcome(args, ctx, 1, true),
   unwrap: ([self], ctx) => {
     if (!isSome(self)) panic(ctx, 'called `Option::unwrap()` on a `None` value');
     return opt(self).fields[0];
@@ -184,9 +192,8 @@ function taken(ctx: NativeContext, self: Value, payloadType = 0): Value {
 const resultNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
   is_ok: ([self]) => isOk(self),
   is_err: ([self]) => !isOk(self),
-  is_ok_and: ([self, f], ctx) => (isOk(self) ? deref(call(ctx, f, [taken(ctx, self)])) : discarding(ctx, [0], false)),
-  is_err_and: ([self, f], ctx) =>
-    !isOk(self) ? deref(call(ctx, f, [taken(ctx, self, 1)])) : discarding(ctx, [0], false),
+  is_ok_and: (args, ctx) => testOutcome(args, ctx, 0, false),
+  is_err_and: (args, ctx) => testOutcome(args, ctx, 1, false),
   unwrap: ([self], ctx) => {
     if (!isOk(self)) {
       ctx.discardedArgs = [0];

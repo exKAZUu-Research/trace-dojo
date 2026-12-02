@@ -6108,6 +6108,49 @@ test('Option and Result map_or release owned boxed callbacks', () => {
   });
 });
 
+test('map_or drops its pending result when discarding the alternative panics', () => {
+  const items = `struct Probe(bool);
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            if self.0 { panic!("discarded argument"); }
+            println!("return value");
+        }
+    }`;
+  for (const body of [
+    `let fails = Probe(true);
+     let callback: Box<dyn FnOnce(i32) -> Probe> = Box::new(move |_| { drop(fails); Probe(false) });
+     let _value = None::<i32>.map_or(Probe(false), callback);`,
+    'let _value = Some(1).map_or(Probe(true), |_| Probe(false));',
+  ]) {
+    expect(executeProgram('rust', rustMain(body, items))).toMatchObject({
+      kind: 'executed',
+      stdout: 'return value\n',
+      uncaughtException: expect.stringContaining('discarded argument'),
+    });
+  }
+});
+
+test('outcome predicates drop skipped boxed callbacks and rejected payloads', () => {
+  const program = rustMain(
+    `println!("{}", None::<i32>.is_some_and(predicate("none")));
+     println!("{}", None::<i32>.is_none_or(predicate("none or")));
+     println!("{}", Err::<i32, _>(Probe("err payload")).is_ok_and(predicate("err predicate")));
+     println!("{}", Ok::<_, i32>(Probe("ok payload")).is_err_and(predicate("ok predicate")));
+     println!("{}", Some(2).is_some_and(predicate("used")));`,
+    `struct Probe(&'static str);
+     impl Drop for Probe { fn drop(&mut self) { println!("{}", self.0); } }
+     fn predicate(name: &'static str) -> Box<dyn FnOnce(i32) -> bool> {
+         let probe = Probe(name);
+         Box::new(move |_| { drop(probe); true })
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'none\nfalse\nnone or\ntrue\nerr predicate\nerr payload\nfalse\nok predicate\nok payload\nfalse\nused\ntrue\n',
+  });
+});
+
 test('native outcome methods call boxed trait objects that borrow a mutable closure', () => {
   const program = rustMain(`let mut total = 0;
     let mut add = |value| { total += value; total };
@@ -10601,6 +10644,20 @@ fn main() { println!("{} {} {} {}", a::v(), b::v(), c::v(), d::v()); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 1 2 3\n' });
 });
 
+test('destructuring assignments require the written shape without implicitly borrowing its fields', () => {
+  for (const assignment of ['(a, b) = &(1, 2);', '[a, b] = &[1, 2];', '((a, b), _) = (&(1, 2), 3);']) {
+    const program = rustMain(`let mut a: &i32 = &0; let mut b: &i32 = &0; ${assignment}`);
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('パターンの型が合いません') })],
+    });
+  }
+  const valid = rustMain(
+    'let (mut a, mut b) = (&0, &0); (a, b) = (&1, &2); let (x, y) = &(3, 4); println!("{} {} {} {}", a, b, x, y);'
+  );
+  expect(executeProgram('rust', valid)).toMatchObject({ kind: 'executed', stdout: '1 2 3 4\n' });
+});
+
 test('macro-generated fields keep their names in declarations and destructuring assignments', () => {
   const program = `struct Record { value: i32 }
 macro_rules! labels { ($caller:expr) => {{
@@ -10989,6 +11046,43 @@ fn main() {
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('an indexed mutable reference uses IndexMut to write through it', () => {
+  const program = rustMain(
+    `let mut n = 0;
+     let mut holder = Holder(&mut n);
+     *holder[0] += 1;
+     let slot = &mut *holder[0];
+     *slot = 42;
+     println!("{}", n);`,
+    `use std::ops::{Index, IndexMut};
+     struct Holder<'a>(&'a mut i32);
+     impl<'a> Index<usize> for Holder<'a> {
+         type Output = &'a mut i32;
+         fn index(&self, _: usize) -> &&'a mut i32 { println!("shared"); &self.0 }
+     }
+     impl<'a> IndexMut<usize> for Holder<'a> {
+         fn index_mut(&mut self, _: usize) -> &mut &'a mut i32 { println!("mutable"); &mut self.0 }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'mutable\nmutable\n42\n' });
+});
+
+test('matches with a ref mut pattern selects IndexMut', () => {
+  const program = rustMain(
+    'let mut grid = Grid(Some(3)); println!("{}", matches!(grid[0], Some(ref mut _item)));',
+    `use std::ops::{Index, IndexMut};
+     struct Grid(Option<i32>);
+     impl Index<usize> for Grid {
+         type Output = Option<i32>;
+         fn index(&self, _: usize) -> &Option<i32> { println!("shared"); &self.0 }
+     }
+     impl IndexMut<usize> for Grid {
+         fn index_mut(&mut self, _: usize) -> &mut Option<i32> { println!("mutable"); &mut self.0 }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'mutable\ntrue\n' });
+});
+
 test('ordinary comments between function qualifiers preserve their parsed meaning', () => {
   const program = rustMain(
     '    println!("{}", unsafe { answer() });',
@@ -11191,6 +11285,18 @@ fn main() {
     println!("{} {} {} {} {} {}", show("str"), longest("ab", "abc"), sum([5; 4]), Buf::<8>::new().data.len(), p.x, s.next().name());
 }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '<str> abc 20 8 3 B\n' });
+});
+
+test('argument-position impl Trait can opt out of Sized', () => {
+  const program = rustMain(
+    'show("hello"); show(&42);',
+    'fn show(value: &(impl std::fmt::Display + ?Sized)) { println!("{}", value); }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'hello\n42\n' });
+  expect(executeProgram('rust', program.replace(' + ?Sized', ''))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Sized') })],
+  });
 });
 
 // The expected text is what rustc 1.99.1 (edition 2024) prints for the same program and input.
