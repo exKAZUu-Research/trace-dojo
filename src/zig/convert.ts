@@ -114,12 +114,6 @@ const DOCUMENTED_TYPES: ReadonlySet<string> = new Set([
   'variable_declaration',
   'container_field',
 ]);
-/** The items that a `///` may document in the lists outside containers that hold them. */
-const DOCUMENTED_LIST_ITEMS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ['error_set_declaration', new Set(['identifier'])],
-  ['parameters', new Set(['parameter'])],
-]);
-
 /** Rejects the documentation comments that Zig's parser does not attach to a declaration. */
 function checkDocComments(root: Node): void {
   for (const node of root.descendantsOfType(['doc_comment', 'container_doc_comment'])) {
@@ -137,14 +131,17 @@ function checkDocComments(root: Node): void {
         fail(node, '//! のドキュメントコメントは、ファイルや型の宣言の先頭にだけ書けます。');
       continue;
     }
+    if (parent.type === 'parameter') continue;
     let next = node.nextNamedSibling;
     while (next && isComment(next)) next = next.nextNamedSibling;
     if (CONTAINER_TYPES.has(parent.type) && next?.type === 'test_declaration')
       fail(node, '/// のドキュメントコメントは、test には付けられません。');
     if (CONTAINER_TYPES.has(parent.type) && next?.type === 'comptime_declaration')
       fail(node, '/// のドキュメントコメントは、comptime ブロックには付けられません。');
-    const documented = CONTAINER_TYPES.has(parent.type) ? DOCUMENTED_TYPES : DOCUMENTED_LIST_ITEMS.get(parent.type);
-    if (!next || !documented?.has(next.type))
+    const documented = CONTAINER_TYPES.has(parent.type)
+      ? next && DOCUMENTED_TYPES.has(next.type)
+      : parent.type === 'error_set_declaration' && next?.type === 'identifier';
+    if (!documented)
       fail(node, '/// のドキュメントコメントは、宣言・フィールド・引数・エラーの名前の直前にだけ書けます。');
   }
 }
@@ -270,8 +267,10 @@ function parameters(node: Node): Parameter[] {
   const result: Parameter[] = [];
   for (const child of node.namedChildren) {
     if (child.type !== 'parameter') continue;
+    const first = child.children.find((part) => !isComment(part)) as Node;
+    const span = { ...spanOf(first), endRow: child.endPosition.row };
     if (hasToken(child, '...')) {
-      result.push({ ...spanOf(child), name: '_', isComptime: false, isNoalias: false, isVarargs: true });
+      result.push({ ...span, name: '_', isComptime: false, isNoalias: false, isVarargs: true });
       continue;
     }
     const nameNode = child.childForFieldName('name');
@@ -282,7 +281,7 @@ function parameters(node: Node): Parameter[] {
     if (unnamedComptime) typeNode = typeNode.namedChildren[0];
     const isAnytype = typeNode.type === 'builtin_type' && typeNode.text === 'anytype';
     result.push({
-      ...spanOf(child),
+      ...span,
       ...(nameNode ? identifierName(nameNode) : { name: '_' }),
       type: isAnytype ? undefined : typeExpression(typeNode),
       isComptime: unnamedComptime || hasToken(child, 'comptime'),
