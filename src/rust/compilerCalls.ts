@@ -79,23 +79,26 @@ export function fnCall(c: Compiler, fn: FnDef, typeArgs: Type[], args: Eval[], c
 
 /** An iterator a `&mut` receiver makes of its place; the program's own stays there, so adapters advance it. */
 function borrowedIterator(c: Compiler, place: (frame: Frame) => Place, iterFrom: (frame: Frame) => Type): Eval {
-  return (frame) => {
-    const target = place(frame);
-    const type = iterFrom(frame);
-    if (isUserIterator(type)) return new CellPlace(c.support.toIter(target, type));
-    // A trait object lends the iterator it holds, whose state goes back into it.
-    if (target.get() instanceof DynValue) return new CellPlace(c.support.toIter(target, ref(type, true)));
-    return new CellPlace(c.support.toIter(target.get(), type));
-  };
+  return (frame) => new CellPlace(lentIterator(c, place(frame), iterFrom(frame)));
+}
+
+function lentIterator(c: Compiler, target: Place, type: Type): Value {
+  if (isUserIterator(type)) return c.support.toIter(target, type);
+  // A trait object lends the iterator it holds, whose state goes back into it.
+  if (target.get() instanceof DynValue) return c.support.toIter(target, ref(type, true));
+  return c.support.toIter(target.get(), type);
 }
 
 function compileReceiver(c: Compiler, expr: ExprOf<'methodCall'>, method: MethodRes): Eval {
   const adjust: ReceiverAdjust = method.receiver;
   const iterFrom = adjust.asIter ? runtimeType(stripRefs(expr.receiver.ty!)) : undefined;
-  if (adjust.autoref === 'mut') {
-    // The iterator a `&mut` receiver lends is the one its derefs reach (the `Count` a `Box<Count>` owns).
-    const lent = adjust.asIter ? runtimeType(stripRefs(derefedType(c, expr.receiver, adjust.derefs))) : undefined;
-    return mutReceiver(c, expr.receiver, adjust.derefs, lent);
+  // The iterator a `&mut` lends is the one its derefs reach (the `Count` a `Box<Count>` owns).
+  const lent = adjust.asIter ? runtimeType(stripRefs(derefedType(c, expr.receiver, adjust.derefs))) : undefined;
+  if (adjust.autoref === 'mut') return mutReceiver(c, expr.receiver, adjust.derefs, lent);
+  if (lent && adjust.autoref === 'none' && adjust.derefs.includes('mutRef')) {
+    // An adapter that takes `self` through a `&mut` (`(&mut boxed).take(1)`) only borrows the iterator.
+    const place = placeThrough(c, expr.receiver, adjust.derefs);
+    return (frame) => lentIterator(c, place(frame), lent(frame));
   }
   const byValue = adjust.autoref === 'none' && method.fn.selfMode === 'value' && adjust.derefs.length === 0;
   // rustc reborrows a `&mut` receiver rather than moving it out of its variable.
