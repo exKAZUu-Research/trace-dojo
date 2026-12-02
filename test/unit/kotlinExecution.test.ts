@@ -7217,6 +7217,19 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[6, 8, 10]\n' });
 });
 
+test('rejects an ordinary callable instance used as a suspend function', () => {
+  const source = `class Doubler : (Int) -> Int { override fun invoke(x: Int): Int = x * 2 }
+suspend fun main() {
+    val f: suspend (Int) -> Int = Doubler()
+    println(f(2))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+  expect(executeProgram('kotlin', source.replace('val f: suspend', 'val f:'))).toMatchObject({
+    kind: 'executed',
+    stdout: '4\n',
+  });
+});
+
 test('rejects a suspend function value without a sequence-scope receiver in a builder', () => {
   const source = `fun main() {
     val f: suspend (Int) -> Int = { it * 2 }

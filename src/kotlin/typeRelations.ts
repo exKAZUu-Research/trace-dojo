@@ -150,6 +150,7 @@ export function isSubtype(subType: KType, superType: KType): boolean {
  * receiver is the first parameter.
  */
 export function functionInterfaceOf(type: FunctionType): ClassType | undefined {
+  if (type.isSuspend) return undefined;
   const params = type.receiver ? [type.receiver, ...type.params] : type.params;
   const cls = coreClasses().functionInterfaces[params.length];
   if (!cls) return undefined;

@@ -663,6 +663,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   /** The `FunctionN` interface that a function type written as a supertype stands for. */
   private functionInterfaceType(type: FunctionType, row: number): ClassType {
+    if (type.isSuspend) this.unavailable(row, 'suspend 関数型の継承');
     const found = functionInterfaceOf(type);
     if (!found) this.error(row, '引数が多すぎる関数型は、親に書けません。');
     if (type.nullable) this.error(row, '親には null かもしれない型を書けません。');
