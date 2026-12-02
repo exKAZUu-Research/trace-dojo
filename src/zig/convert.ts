@@ -114,6 +114,11 @@ const DOCUMENTED_TYPES: ReadonlySet<string> = new Set([
   'variable_declaration',
   'container_field',
 ]);
+/** The items that a `///` may document in the lists outside containers that hold them. */
+const DOCUMENTED_LIST_ITEMS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['error_set_declaration', new Set(['identifier'])],
+  ['parameters', new Set(['parameter'])],
+]);
 
 /** Rejects the documentation comments that Zig's parser does not attach to a declaration. */
 function checkDocComments(root: Node): void {
@@ -134,8 +139,9 @@ function checkDocComments(root: Node): void {
       fail(node, '/// のドキュメントコメントは、test には付けられません。');
     if (CONTAINER_TYPES.has(parent.type) && next?.type === 'comptime_declaration')
       fail(node, '/// のドキュメントコメントは、comptime ブロックには付けられません。');
-    if (!CONTAINER_TYPES.has(parent.type) || !next || !DOCUMENTED_TYPES.has(next.type))
-      fail(node, '/// のドキュメントコメントは、関数・変数・フィールドの宣言の直前にだけ書けます。');
+    const documented = CONTAINER_TYPES.has(parent.type) ? DOCUMENTED_TYPES : DOCUMENTED_LIST_ITEMS.get(parent.type);
+    if (!next || !documented?.has(next.type))
+      fail(node, '/// のドキュメントコメントは、宣言・フィールド・引数・エラーの名前の直前にだけ書けます。');
   }
 }
 
