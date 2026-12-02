@@ -125,9 +125,20 @@ export function isZeroSized(type: Type, ctx: NativeContext): boolean {
 }
 
 export function layoutOf(type: Type, check?: (def?: AdtDef) => Layout | void, span?: Span): Layout {
-  const fieldLayout = (field: Type): Layout => layoutOf(field, check, span);
+  return readLayout(type, { check, span });
+}
+
+interface LayoutInquiry {
+  check?: (def?: AdtDef) => Layout | void;
+  span?: Span;
+  revealing?: Set<number>;
+}
+
+// code-gauge-allow functionNcss -- Each inline type representation has one case.
+function readLayout(type: Type, inquiry: LayoutInquiry): Layout {
+  const fieldLayout = (field: Type): Layout => readLayout(field, inquiry);
   const t = normalize(shallow(type));
-  const known = check?.(t.kind === 'adt' ? t.def : undefined);
+  const known = inquiry.check?.(t.kind === 'adt' ? t.def : undefined);
   if (known) return known;
   switch (t.kind) {
     case 'int': {
@@ -161,11 +172,32 @@ export function layoutOf(type: Type, check?: (def?: AdtDef) => Layout | void, sp
       return tupleLayout(t.elems.map(fieldLayout)).layout;
     }
     case 'adt': {
-      return inlineAdtLayout(t.def, t.args, fieldLayout, span);
+      return inlineAdtLayout(t.def, t.args, fieldLayout, inquiry.span);
+    }
+    case 'opaque': {
+      return opaqueLayout(t.opaque, inquiry);
     }
     default: {
       return { size: 0, align: 1 };
     }
+  }
+}
+
+function opaqueLayout(opaque: Extract<Type, { kind: 'opaque' }>['opaque'], inquiry: LayoutInquiry): Layout {
+  const revealing = (inquiry.revealing ??= new Set());
+  if (revealing.size >= LIMITS.maxCallDepth) throw new ExecutionLimitError('operations');
+  const hidden = revealing.has(opaque.id) ? undefined : opaque.hidden;
+  if (!hidden) {
+    throw new UnsupportedTypeLayout(
+      'impl Trait で隠された型の大きさが必要な操作は、この採点環境では使えません。',
+      inquiry.span ?? { row: 0, col: 1 }
+    );
+  }
+  revealing.add(opaque.id);
+  try {
+    return readLayout(hidden, inquiry);
+  } finally {
+    revealing.delete(opaque.id);
   }
 }
 

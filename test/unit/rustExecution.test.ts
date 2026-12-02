@@ -11458,14 +11458,18 @@ test('vectors of ready futures and wakers grow from empty storage', () => {
 });
 
 test('size-dependent operations reject an inline compiler-generated future', () => {
+  const items = `async fn task() -> i32 { 7 }
+fn make_task() -> impl std::future::Future<Output = i32> { async { 8 } }`;
   for (const body of [
     'let tasks = vec![(Some(async { 7 }), 0)]; println!("{}", tasks.capacity());',
     'let mut tasks = Vec::with_capacity(3); tasks.push(async { 7 });',
     'let mut tasks = Vec::new(); tasks.push(async { 7 });',
     'let mut tasks = std::collections::VecDeque::new(); tasks.push_back(async { 7 });',
     'let task = || async { 7 }; let mut tasks = [task(), task()]; tasks.sort_by(|_, _| std::cmp::Ordering::Equal);',
+    'let tasks = vec![task()]; println!("{}", tasks.capacity());',
+    'let mut tasks = Vec::new(); tasks.push(Some(make_task()));',
   ]) {
-    expect(executeProgram('rust', rustMain(body))).toMatchObject({
+    expect(executeProgram('rust', rustMain(body, items))).toMatchObject({
       kind: 'compileError',
       diagnostics: [
         expect.objectContaining({
@@ -11477,14 +11481,20 @@ test('size-dependent operations reject an inline compiler-generated future', () 
 });
 
 test('future values can be stored without an inline layout query', () => {
-  const program = rustMain(`let tasks = vec![async { 7 }];
-    let task = async { 9 };
+  const program = rustMain(
+    `let tasks = vec![status()];
+    let task = status();
     let mut references = Vec::new();
     references.push(&task);
     let mut boxed = Vec::new();
-    boxed.push(Box::pin(async { 8 }));
-    println!("{} {} {}", tasks.len(), references.capacity(), boxed.capacity());`);
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 4 4\n' });
+    boxed.push(Box::pin(status()));
+    let mut ready = Vec::new();
+    ready.push(ready_status());
+    println!("{} {} {} {}", tasks.len(), references.capacity(), boxed.capacity(), ready.capacity());`,
+    `async fn status() -> i32 { 7 }
+fn ready_status() -> impl std::future::Future<Output = i32> { std::future::ready(9) }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 4 4 4\n' });
 });
 
 test('opaque I/O wrappers reject collection capacity that needs their inline layout', () => {
