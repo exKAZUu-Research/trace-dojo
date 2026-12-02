@@ -161,7 +161,13 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
       })
     );
   }
-  add(native('fflush', [streamType], INT, () => 0));
+  add(
+    native('fflush', [streamType], INT, ([file]) => {
+      const stream = file instanceof Ptr && file.store instanceof Box ? file.store.value : undefined;
+      if (stream instanceof StreamValue) stream.flush();
+      return 0;
+    })
+  );
   addInputFunctions(library, add, streamType);
   add(
     native('rand', [], INT, (_args, { frame }) => {

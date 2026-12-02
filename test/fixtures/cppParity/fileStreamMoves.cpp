@@ -54,4 +54,12 @@ int main() {
   reread.close();
   word = "unread";
   std::cout << static_cast<bool>(std::getline(reread, word)) << word << reread.eof() << "\n";
+  std::ofstream unclosed("f.txt");
+  unclosed << "one" << std::endl;
+  std::cout << slurp("f.txt");
+  unclosed << "two" << std::flush;
+  std::cout << slurp("f.txt");
+  unclosed << "three";
+  unclosed.flush();
+  std::cout << slurp("f.txt") << "\n";
 }

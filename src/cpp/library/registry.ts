@@ -633,9 +633,12 @@ export class Library {
 const OUTPUT_MANIPULATORS = new Set(['endl', 'ends', 'flush', 'setfill']);
 
 const MANIPULATORS: Record<string, (stream: StreamValue, frame: Frame) => void> = {
-  endl: (stream, frame) => stream.write(frame, '\n'),
+  endl: (stream, frame) => {
+    stream.write(frame, '\n');
+    stream.flush();
+  },
   ends: (stream, frame) => stream.write(frame, '\0'),
-  flush: () => {},
+  flush: (stream) => stream.flush(),
   fixed: (stream) => (stream.flags = (stream.flags & ~FLAGS.floatfield) | FLAGS.fixed),
   scientific: (stream) => (stream.flags = (stream.flags & ~FLAGS.floatfield) | FLAGS.scientific),
   hexfloat: (stream) => (stream.flags |= FLAGS.floatfield),

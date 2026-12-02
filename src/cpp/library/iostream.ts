@@ -68,6 +68,12 @@ export const FLAGS = {
 export const OPEN_MODE = { app: 0x01, binary: 0x04, in: 0x08, out: 0x10, trunc: 0x20 } as const;
 export const IO_STATE = { goodbit: 0, badbit: 1, eofbit: 2, failbit: 4 } as const;
 
+const NO_BYTES = new Uint8Array();
+
+const rejectUnflushedFileAccess = (): never => {
+  throw new CppRuntimeError('custom', unsupportedMessage('flush や close の前に、書き込んだファイルを別に開くこと'));
+};
+
 const STREAM_SIZES = {
   ios_base: 136,
   ios: 152,
@@ -183,6 +189,7 @@ export class StreamValue extends Store {
       this.state |= IO_STATE.failbit;
       return false;
     }
+    this.flush();
     this.file?.write(decodeFileBytes(() => this.decoder.decode()));
     this.file = undefined;
     this.isOpen = false;
@@ -324,15 +331,30 @@ export class StreamValue extends Store {
       this.content.replaceBytes(frame, this.buffer.slice(0, at) + bytes + this.buffer.slice(end), bytes.length);
       this.writePosition = end;
     } else if (this.target === 'file') {
-      if (!this.file) {
-        this.state |= IO_STATE.badbit;
-        return;
-      }
-      this.useFileFor('write');
-      this.file.write(decodeFileBytes(() => this.decoder.decode(byteArray(bytes), { stream: true })));
+      this.writeFile(bytes);
     } else {
       frame.runtime.write(this.target, bytes);
     }
+  }
+
+  private writeFile(bytes: string): void {
+    if (!this.file) {
+      this.state |= IO_STATE.badbit;
+      return;
+    }
+    this.useFileFor('write');
+    // The file system rejects every write while the mark below is set, this stream's own too.
+    this.flush();
+    this.file.write(decodeFileBytes(() => this.decoder.decode(byteArray(bytes), { stream: true })));
+    if (!(this.flags & FLAGS.unitbuf)) this.file.writeBytes(NO_BYTES, undefined, rejectUnflushedFileAccess);
+  }
+
+  /**
+   * Clears the mark {@link write} leaves on a file: libc++ keeps a file's output in a buffer whose size depends on the
+   * platform until a flush, so opening the file again before then is rejected instead of showing the output.
+   */
+  flush(): void {
+    this.file?.writeBytes(NO_BYTES);
   }
 
   /** Writes a formatted field, padded to the width, which the insertion then resets (C++20 [ostream.formatted]). */
@@ -697,7 +719,7 @@ export class Streams {
       }
       stream.write(frame, bytes);
     });
-    output('flush', [], () => {});
+    output('flush', [], (stream) => stream.flush());
   }
 
   manipulatorType(isOutputOnly: boolean): Type {

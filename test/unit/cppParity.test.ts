@@ -1934,6 +1934,19 @@ int main() { FILE* file = fopen("a.txt", "r+"); }`;
   });
 });
 
+test.each([
+  ['an ofstream', 'std::ofstream out("a.txt"); out << "abc"; std::ifstream in("a.txt");'],
+  ['fputs', 'FILE* out = fopen("a.txt", "w"); fputs("abc", out); FILE* in = fopen("a.txt", "r");'],
+])('rejects opening a file that %s wrote to before a flush', (_name, body) => {
+  const program = `#include <cstdio>
+#include <fstream>
+int main() { ${body} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: 'flush や close の前に、書き込んだファイルを別に開くことは、この採点環境では使えません。',
+  });
+});
+
 test('reads standard input through std::cin and the C functions in turn', () => {
   const program = fs.readFileSync(
     path.join(import.meta.dirname, '..', 'fixtures', 'cppInput', 'standardInput.cpp'),

@@ -44,4 +44,12 @@ int main() {
   printf("\n");
   printf("%d %d %d\n", fputs("x", in), fputc('x', in), fprintf(in, "%d", 1));
   fclose(in);
+  out = fopen("flushed.txt", "w");
+  fputs("abc", out);
+  printf("%d %d %d\n", fgetc(out), fgets(buffer, sizeof buffer, out) == NULL, feof(out));
+  fflush(out);
+  in = fopen("flushed.txt", "r");
+  printf("[%s]\n", fgets(buffer, sizeof buffer, in));
+  fclose(in);
+  fclose(out);
 }
