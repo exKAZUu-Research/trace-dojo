@@ -518,10 +518,11 @@ const fileMethods: NativeMethod[] = [
     },
   },
   {
-    signature: 'fwrite(string $data, int $length = 0): int|false',
+    signature: 'fwrite(string $data, ?int $length = null): int|false',
     impl: ({ thisObj, args }) => {
       const data = s(args[0]);
-      const length = args[1] === undefined ? data.length : Math.min(Math.max(n(args[1]), 0), data.length);
+      const length =
+        args[1] === undefined || args[1] === null ? data.length : Math.min(Math.max(n(args[1]), 0), data.length);
       return writeFile(fileOf(thisObj), data.slice(0, length), 'fwrite');
     },
   },

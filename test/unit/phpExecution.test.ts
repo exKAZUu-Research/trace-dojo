@@ -6437,6 +6437,15 @@ bool(true)
   });
 });
 
+test('SPL file writes accept a null length in strict mode', () => {
+  const program = `<?php declare(strict_types=1);
+    $file = new SplTempFileObject(-1);
+    var_dump($file->fwrite('abc', null));
+    $file->rewind();
+    var_dump($file->fread(3));`;
+  expect(run(program)).toMatchObject({ kind: 'executed', stdout: 'int(3)\nstring(3) "abc"\n' });
+});
+
 test('explicit SPL line reads advance past a cached current line', () => {
   const program = `<?php
     foreach (['fgets', 'getCurrentLine'] as $method) {
