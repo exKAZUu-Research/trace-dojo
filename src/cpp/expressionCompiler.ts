@@ -849,11 +849,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   /**
    * The member `name` of an object, looked up in its class or in `naming`, a base of it that a qualified name names: a
-   * data member as an lvalue, or member functions to call.
-   */
-  /**
-   * A member of a class object, looked up in `naming` (the object's class by default); `access` is the naming class and
-   * the object's class the access check uses when the lookup continues in a base's subobject.
+   * data member as an lvalue, or member functions to call. `access` is the naming class and the object's class the
+   * access checks use when the lookup continues in a base's subobject.
    */
   member(
     object: Expr,
