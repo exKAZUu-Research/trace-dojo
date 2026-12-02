@@ -354,6 +354,11 @@ export function momentFromFormat(format: string, text: string, zoneObject: Value
   return resolveParsed(parsed, nowIn(zone), { overrideTime: true });
 }
 
+export function validateFormattedDate(text: string, name: string): void {
+  if (text.includes('\0'))
+    throwError('ValueError', `${name}(): Argument #2 ($datetime) must not contain any null bytes`);
+}
+
 /** Applies a modify() string, returning the failure message when it does not parse. */
 export function modifyDate(moment: Moment, text: string): Moment | string {
   const parsed = parseOrReject(text);
@@ -456,11 +461,13 @@ function dateMethods(className: 'DateTime' | 'DateTimeImmutable'): NativeMethod[
       isStatic: true,
       impl: ({ args, calledClass }) => {
         const timestamp = Number(args[0]);
-        const sse = timestampSeconds(Math.floor(timestamp));
-        const us = Math.round((timestamp - sse) * 1_000_000);
+        const whole = Math.trunc(timestamp);
+        const rounded = Math.sign(timestamp) * Math.round(Math.abs(timestamp - whole) * 1_000_000);
+        const sse = timestampSeconds(whole + Math.floor(rounded / 1_000_000));
+        const us = ((rounded % 1_000_000) + 1_000_000) % 1_000_000;
         return newDateObject(calledClass as PhpClass, {
-          sse: sse + Math.floor(us / 1_000_000),
-          us: us % 1_000_000,
+          sse,
+          us,
           zone: { type: 1, offset: 0 },
         });
       },
@@ -469,6 +476,7 @@ function dateMethods(className: 'DateTime' | 'DateTimeImmutable'): NativeMethod[
       signature: `createFromFormat(string $format, string $datetime, ?DateTimeZone $timezone = null): ${className}|false`,
       isStatic: true,
       impl: ({ args, calledClass }) => {
+        validateFormattedDate(args[1] as string, `${className}::createFromFormat`);
         const moment = momentFromFormat(args[0] as string, args[1] as string, args[2] ?? null);
         return moment ? newDateObject(calledClass as PhpClass, moment) : false;
       },

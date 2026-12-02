@@ -280,8 +280,14 @@ function meridian(s: FormatScanner): void {
   if (s.t.h !== undefined) s.t.h += adjust;
 }
 
-function expandedYear(_s: FormatScanner, specifier: string): never {
-  throw new UnsupportedFeatureError(`createFromFormat の書式文字 ${specifier}`);
+function expandedYear(s: FormatScanner): void {
+  s.checkNumber(true);
+  const negative = s.at() === '-';
+  if (s.at() === '-' || s.at() === '+') s.ptr++;
+  const { value } = s.number(19);
+  if (value === undefined) return s.error('A four digit year could not be found');
+  s.t.y = negative ? -value : value;
+  s.t.haveDate = true;
 }
 
 function literal(s: FormatScanner, specifier: string): void {

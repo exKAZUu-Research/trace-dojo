@@ -28,6 +28,7 @@ import {
   momentOf,
   newDateObject,
   newZoneObject,
+  validateFormattedDate,
   zoneFromName,
   zoneOf,
 } from './libDateTime';
@@ -169,9 +170,10 @@ defineFunction('strtotime(string $datetime, ?int $baseTimestamp = null): int|fal
 });
 
 defineFunction('date_parse(string $datetime): array', ({ args }) => parsedDateArray(parseOrReject(args[0] as string)));
-defineFunction('date_parse_from_format(string $format, string $datetime): array', ({ args }) =>
-  parsedDateArray(parseFromFormat(args[0] as string, args[1] as string))
-);
+defineFunction('date_parse_from_format(string $format, string $datetime): array', ({ args }) => {
+  validateFormattedDate(args[1] as string, 'date_parse_from_format');
+  return parsedDateArray(parseFromFormat(args[0] as string, args[1] as string));
+});
 
 function parsedDateArray(parsed: ParsedTime): PhpArray {
   const result = new PhpArray();
@@ -272,6 +274,7 @@ for (const [name, className] of [
   defineFunction(
     `${name}(string $format, string $datetime, ?DateTimeZone $timezone = null): ${className}|false`,
     ({ args }) => {
+      validateFormattedDate(args[1] as string, name);
       const moment = momentFromFormat(args[0] as string, args[1] as string, args[2] ?? null);
       return moment ? newDateObject(dateClass(className), moment) : false;
     }

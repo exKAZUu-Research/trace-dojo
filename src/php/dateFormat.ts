@@ -42,7 +42,7 @@ const FORMATTERS: Record<string, Formatter> = {
   n: (t) => String(t.m),
   t: (t) => String(daysInMonth(t.y, t.m)),
   L: (t) => (isLeapYear(t.y) ? '1' : '0'),
-  y: (t) => pad(Math.abs(t.y % 100), 2),
+  y: (t) => (t.y % 100 < 0 ? `-${pad(-(t.y % 100), 1)}` : pad(t.y % 100, 2)),
   Y: (t) => pad(t.y, 4),
   x: (t) => (t.y >= 10_000 ? `+${t.y}` : pad(t.y, 4)),
   X: (t) => (t.y >= 0 ? `+${pad(t.y, 4)}` : pad(t.y, 4)),
