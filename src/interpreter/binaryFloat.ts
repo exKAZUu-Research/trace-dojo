@@ -8,6 +8,10 @@ export function fma(x: number, y: number, z: number, isFloat = false): number {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return x * y + z;
   // The exact product of finite factors is finite, so an infinite addend decides the result even where `x * y` overflows.
   if (!Number.isFinite(z)) return z;
+  // An exactly zero product needs no rounding, and nor does a double product with a zero addend: JavaScript's own
+  // arithmetic gives these results, signed zeros included, without the costly exact sum.
+  if (x === 0 || y === 0) return x * y + z;
+  if (z === 0 && !isFloat) return x * y;
   const a = exactParts(x);
   const b = exactParts(y);
   const c = exactParts(z);
@@ -16,7 +20,7 @@ export function fma(x: number, y: number, z: number, isFloat = false): number {
   const product = a.mantissa * b.mantissa * BigInt(Math.sign(x) * Math.sign(y));
   const addend = c.mantissa * BigInt(Math.sign(z));
   const sum = (product << BigInt(productExponent - exponent)) + (addend << BigInt(c.exponent - exponent));
-  if (sum === 0n) return x * y === 0 && z === 0 ? x * y + z : 0;
+  if (sum === 0n) return 0;
   return scaleToFloat(sum, exponent, isFloat);
 }
 
