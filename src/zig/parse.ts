@@ -5,7 +5,7 @@ import { ExecutionBudget } from '../interpreter/limits';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { SourceFile } from './ast';
-import { convertFile } from './convert';
+import { convertFile, INITIALIZER_SUFFIX_ERROR } from './convert';
 import { docTargetError, isComment } from './literals';
 
 const parser = await loadParser('@willbooster/tree-sitter-zig/tree-sitter-zig.wasm');
@@ -63,12 +63,8 @@ function zigSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[])
   const first = errors.toSorted((a, b) => a.row - b.row)[0];
   const node = firstErrorNode(root);
   if (!node) return [first];
-  let preceding = node.previousNamedSibling;
-  while (preceding?.type === 'comment') preceding = preceding.previousNamedSibling;
-  if (preceding?.type === 'doc_comment') {
-    const message = docTargetError(node.firstChild?.type);
-    if (message) return [{ row: preceding.startPosition.row, message }];
-  }
+  const targeted = previousDeclarationError(node, source);
+  if (targeted) return [targeted];
   const opens = (node.text.match(/\{/g) ?? []).length;
   const closes = (node.text.match(/\}/g) ?? []).length;
   if (node.isError && node.endIndex >= source.trimEnd().length && opens > closes) {
@@ -81,6 +77,21 @@ function zigSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[])
     return [{ row: token.endPosition.row, message: '「;」が足りません。' }];
   }
   return [first];
+}
+
+function previousDeclarationError(node: Node, source: string): SourceDiagnostic | undefined {
+  let preceding = node.previousNamedSibling;
+  while (preceding?.type === 'comment') preceding = preceding.previousNamedSibling;
+  if (preceding?.type === 'doc_comment') {
+    const message = docTargetError(node.firstChild?.type);
+    if (message) return { row: preceding.startPosition.row, message };
+  }
+  if (
+    preceding?.type === 'struct_initializer' &&
+    /^(?:\s|\/\/[^\n]*\n)*(?:\.(?!\.)|\[|\()/.test(source.slice(preceding.endIndex))
+  )
+    return { row: preceding.startPosition.row, message: INITIALIZER_SUFFIX_ERROR };
+  return undefined;
 }
 
 function previousCodeToken(node: Node): Node | undefined {

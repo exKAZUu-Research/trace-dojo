@@ -580,6 +580,9 @@ function typeExpression(node: Node): Expression {
   return expression(node);
 }
 
+export const INITIALIZER_SUFFIX_ERROR =
+  '型を書いた初期化 T{...} の後には、括弧で囲まずに . や [ ] や ( ) を続けられません。';
+
 const SUFFIX_EXPRESSIONS: ReadonlySet<string> = new Set([
   'field_expression',
   'call_expression',
@@ -592,7 +595,7 @@ export function expression(node: Node): Expression {
   const span = spanOf(node);
   // Zig's grammar puts a typed initializer `T{...}` after the suffixes of its type, so it takes no suffix itself.
   if (SUFFIX_EXPRESSIONS.has(node.type) && node.namedChildren[0]?.type === 'struct_initializer')
-    fail(node.namedChildren[0], '型を書いた初期化 T{...} の後には、括弧で囲まずに . や [ ] や ( ) を続けられません。');
+    fail(node.namedChildren[0], INITIALIZER_SUFFIX_ERROR);
   if (!node.isNamed) {
     switch (node.type) {
       case 'null': {
