@@ -1035,7 +1035,6 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
   }
 
-  /** The primary constructor, written or implicit, which an enum's and a sealed class's own code alone may call. */
   private declarePrimaryConstructor(entry: ClassEntry): FunctionSymbol {
     const { symbol, decl, scope } = entry;
     const primary = decl.primaryConstructor;
@@ -1047,12 +1046,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     constructorSymbol.isLibrary = entry.file.isLibrary;
     constructorSymbol.isAtomic = !entry.file.isLibrary && this.claimAtomicRange(decl.row, decl.headerEndRow);
     constructorSymbol.returnType = this.unitTypeOrUndefined();
-    constructorSymbol.visibility =
-      symbol.kind === 'enum'
-        ? 'private'
-        : symbol.isSealed
-          ? 'protected'
-          : visibilityOf(primary?.modifiers ?? { keywords: new Set(), annotations: [] });
+    constructorSymbol.visibility = this.constructorVisibility(symbol, primary?.modifiers, constructorSymbol.row);
     const ctorScope = new Scope(scope, undefined);
     if (primary) this.recordDeclarationAnnotations(constructorSymbol, ctorScope, primary.modifiers);
     constructorSymbol.params = (primary?.params ?? []).map((param) => {
@@ -1068,6 +1062,20 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     entry.constructorSymbol = constructorSymbol;
     return constructorSymbol;
+  }
+
+  private constructorVisibility(cls: ClassSymbol, modifiers: Modifiers | undefined, row: number): Visibility {
+    const written = modifiers && writtenVisibility(modifiers.keywords);
+    if (cls.kind === 'enum') {
+      if (written && written !== 'private') this.error(row, 'enum のコンストラクタは private にしてください。');
+      return 'private';
+    }
+    if (cls.isSealed) {
+      if (written && written !== 'private' && written !== 'protected')
+        this.error(row, 'sealed class のコンストラクタは private か protected にしてください。');
+      return written ?? 'protected';
+    }
+    return written ?? 'public';
   }
 
   private checkAnnotationParameter(type: KType, row: number): void {
@@ -1190,12 +1198,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     ctor.isLibrary = entry.file.isLibrary;
     ctor.returnType = this.core.unit.type;
     ctor.isAtomic = !entry.file.isLibrary && this.claimAtomicRange(member.row, member.headerEndRow);
-    ctor.visibility =
-      cls.kind === 'enum'
-        ? 'private'
-        : cls.isSealed && !member.modifiers.keywords.has('private')
-          ? 'protected'
-          : visibilityOf(member.modifiers);
+    ctor.visibility = this.constructorVisibility(cls, member.modifiers, member.row);
     const scope = new Scope(entry.scope, undefined);
     this.recordDeclarationAnnotations(ctor, scope, member.modifiers);
     this.rejectDuplicateNames(member.params);

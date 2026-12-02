@@ -10228,6 +10228,27 @@ fun main() { C(1) }`;
   });
 });
 
+test('preserves valid Kotlin enum and sealed constructor visibility and rejects illegal access', () => {
+  const valid = `sealed class S private constructor() { class Leaf : S() }
+sealed class WithSecondary { private constructor(x: Int); class Leaf : WithSecondary(1) }
+enum class E private constructor() { A }
+enum class WithEnumSecondary { A; private constructor() }
+fun main() {
+    println(S.Leaf() is S && WithSecondary.Leaf() is WithSecondary)
+    println(E.A.name + WithEnumSecondary.A.name)
+}`;
+  expect(executeProgram('kotlin', valid)).toMatchObject({ kind: 'executed', stdout: 'true\nAA\n' });
+  for (const declaration of [
+    'sealed class A private constructor()\nclass B : A()',
+    'sealed class A { private constructor(x: Int) }\nclass B : A(1)',
+    'sealed class A internal constructor()',
+    'enum class A internal constructor() { First }',
+    'enum class A { First; public constructor() }',
+  ]) {
+    expect(executeProgram('kotlin', `${declaration}\nfun main() {}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
 test.each(['noinline', 'crossinline'])('rejects %s on a secondary constructor parameter', (modifier) => {
   const source = `class C { constructor(${modifier} action: () -> Unit) { action() } }
 fun main() { C { println("ran") } }`;
