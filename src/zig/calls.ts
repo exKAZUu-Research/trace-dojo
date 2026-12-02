@@ -320,9 +320,12 @@ export abstract class CallCompiler extends ReflectionCompiler {
     resultType: Type | undefined
   ): TExpr {
     if (callee.type.kind === 'noreturn') return callee;
-    const value = staticResultOf(callee)?.value;
+    const staticValue = staticResultOf(callee)?.value;
+    // `.always_inline` inlines a known function pointer's declaration as it does a call by name.
+    const identity = staticValue instanceof FnValue && expression.forceInline ? staticValue.fn.identity : undefined;
+    const value = identity && isFnDecl(identity) ? new FnRef(identity) : staticValue;
     if (value instanceof NativeFn || value instanceof FnRef) {
-      const target = callee.known ? callee : known(callee.type, value, callee.span);
+      const target = callee.known && value === staticValue ? callee : known(callee.type, value, callee.span);
       const result = this.callStatic(target, value, receiver, expression, resultType);
       return callee.known ? result : this.evaluateAfterOperands(expression, [callee], result);
     }
@@ -1081,4 +1084,8 @@ function compileTimeActivation(fn: FunctionInstance): FunctionInstance {
 
 function isTExpr(value: Expression | TExpr): value is TExpr {
   return 'eval' in value;
+}
+
+function isFnDecl(identity: object): identity is Extract<Decl, { kind: 'fn' }> {
+  return 'kind' in identity && identity.kind === 'fn' && 'syntax' in identity;
 }
