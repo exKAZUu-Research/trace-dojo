@@ -1046,18 +1046,14 @@ export abstract class BodyCompiler extends DeclarationCompiler {
   ): ((frame: Frame, instance: Value) => void) | undefined {
     const { symbol } = entry;
     const delegation = decl.delegation;
-    const args: ArgumentSyntax[] = (delegation?.args ?? []).map((argument) => ({
-      row: argument.row,
-      name: argument.name,
-      value: argument.value,
-      isSpread: argument.isSpread,
-    }));
+    const args = delegation?.args ?? [];
     const row = delegation?.row ?? decl.row;
     const callRow = this.recordsSteps && !entry.file.isLibrary && delegation ? row : undefined;
     if (delegation?.kind === 'this') {
+      const substitution = substitutionOf(symbol.selfType);
       const candidates: Candidate[] = symbol.constructors
         .filter((other) => other !== ctor)
-        .map((other) => ({ symbol: other, kind: 'constructor', substitution: new Map(), receiverType: undefined }));
+        .map((other) => ({ symbol: other, kind: 'constructor', substitution, receiverType: undefined }));
       const call = this.resolveCall(
         scope,
         context,
@@ -1378,10 +1374,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         this.resolveType(entry.scope, candidate.type).kind === 'class' &&
         (this.resolveType(entry.scope, candidate.type) as ClassType).cls === superclass.cls
     );
-    const args: ArgumentSyntax[] =
-      spec?.kind === 'constructorCall'
-        ? spec.args.map((argument) => ({ row: argument.row, name: argument.name, value: argument.value }))
-        : [];
+    const args = spec?.kind === 'constructorCall' ? spec.args : [];
     const candidates: Candidate[] = superclass.cls.constructors.map((ctor) => ({
       symbol: ctor,
       kind: 'constructor',
@@ -1506,16 +1499,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     this.recordsProgramSteps = false;
     try {
       const evaluators = entry.decl.enumEntries.map((enumEntry) => {
-        const args: ArgumentSyntax[] = enumEntry.args.map((argument) => ({
-          row: argument.row,
-          name: argument.name,
-          value: argument.value,
-        }));
         const { symbol, evaluateArgs } = this.resolveCall(
           scope,
           context,
           [candidates],
-          args,
+          enumEntry.args,
           false,
           [],
           undefined,

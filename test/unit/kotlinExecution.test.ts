@@ -2,6 +2,19 @@ import { expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
 
+test('preserves constructor spreads in Kotlin enum entries and superclass calls', () => {
+  const source = `enum class Entry {
+    SUM(*intArrayOf(1, 2));
+    val sum: Int
+    constructor(vararg values: Int) { sum = values.sum() }
+}
+open class Base(vararg values: Int) { val sum = values.sum() }
+class Child : Base(*intArrayOf(3, 4))
+class Generic<T>(val value: T?) { constructor() : this(null) }
+fun main() { println(listOf(Entry.SUM.sum, Child().sum, Generic<String>().value)) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[3, 7, null]\n' });
+});
+
 test('uses the delegate returned by provideDelegate for Kotlin property reads and writes', () => {
   const source = `import kotlin.reflect.KProperty
 class Provider(val initial: Int) {
@@ -6869,6 +6882,10 @@ fun main() { println(Color.RED) }`;
   }
   const classOnly = source.replace('annotation class Label', '@Target(AnnotationTarget.CLASS) annotation class Label');
   expect(executeProgram('kotlin', classOnly)).toMatchObject({ kind: 'compileError' });
+  const explicit = source
+    .replaceAll('@Label(', '@field:Label(')
+    .replace('annotation class Label', '@Target(AnnotationTarget.FIELD) annotation class Label');
+  expect(executeProgram('kotlin', explicit)).toMatchObject({ kind: 'executed', stdout: 'RED\n' });
 });
 
 test('only object arrays support mapNotNull', () => {
