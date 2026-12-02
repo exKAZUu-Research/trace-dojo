@@ -1,3 +1,5 @@
+import { exactParts } from '../interpreter/floatFormat';
+
 /** The shortest decimal digits that read back as `value` (an f64, or an f32 when `f32`), with the decimal exponent. */
 export function shortestDigits(value: number, f32: boolean): { digits: string; exponent: number } {
   // `exponent` places the decimal point: value = 0.d1d2... × 10^exponent.
@@ -29,14 +31,9 @@ export function shortestDigits(value: number, f32: boolean): { digits: string; e
 
 /** Whether `value` equals `twiceDigits / 2 × 10^power` exactly. */
 function isMidpoint(value: number, twiceDigits: bigint, power: number): boolean {
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, value);
-  const bits = view.getBigUint64(0);
-  const biased = Number((bits >> 52n) & 0x7_ffn);
-  const fraction = bits & 0xf_ff_ff_ff_ff_ff_ffn;
-  const mantissa = biased === 0 ? fraction : fraction | (1n << 52n);
+  const { mantissa, exponent } = exactParts(value);
   // Compares twice each: 2 × value = mantissa × 2^binary, and 2 × midpoint = twiceDigits × 10^power.
-  const binary = (biased === 0 ? 1 : biased) - 1075 + 1;
+  const binary = exponent + 1;
   let left = mantissa;
   let right = twiceDigits;
   if (binary >= 0) left <<= BigInt(binary);
@@ -119,20 +116,9 @@ export function fixedFloat(value: number, precision: number): string {
   return `${sign}${text.slice(0, -precision)}.${text.slice(-precision)}`;
 }
 
-// code-gauge-allow duplicateLines -- Each language decodes a float's bits for its own exact formatting.
+/** A float's exact value as a fraction of bigints. */
 function exactFraction(value: number): { numerator: bigint; denominator: bigint } {
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, value);
-  const bits = view.getBigUint64(0);
-  const exponentBits = Number((bits >> 52n) & 0x7_ffn);
-  let mantissa = bits & ((1n << 52n) - 1n);
-  let exponent: number;
-  if (exponentBits === 0) {
-    exponent = -1074;
-  } else {
-    mantissa |= 1n << 52n;
-    exponent = exponentBits - 1075;
-  }
+  const { mantissa, exponent } = exactParts(value);
   if (exponent >= 0) return { numerator: mantissa << BigInt(exponent), denominator: 1n };
   return { numerator: mantissa, denominator: 1n << BigInt(-exponent) };
 }

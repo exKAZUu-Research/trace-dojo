@@ -1,3 +1,4 @@
+import { exactDecimal, exactParts } from '../interpreter/floatFormat';
 import { currentRuntime } from './native';
 
 /** A finite non-negative number as significant decimal digits and the position of the decimal point. */
@@ -64,7 +65,7 @@ export function formatFloat(value: number, format: string, precision: number, bi
       }
     }
   } else {
-    const exact = exactDecimal(magnitude);
+    const exact = magnitude === 0 ? { digits: '', point: 0 } : exactDecimal(magnitude);
     switch (format) {
       case 'e':
       case 'E': {
@@ -150,32 +151,6 @@ function parseDecimal(exponential: string): Decimal {
   return { digits, point: Number(exponent) + 1 };
 }
 
-/** The exact decimal expansion of a finite non-negative double. */
-// code-gauge-allow duplicateLines -- Numeric conversions preserve their reference language's zero representation and coefficient normalization.
-function exactDecimal(value: number): Decimal {
-  if (value === 0) return { digits: '', point: 0 };
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, value);
-  const bits = view.getBigUint64(0);
-  const biased = Number(bits >> 52n);
-  let mantissa = bits & ((1n << 52n) - 1n);
-  let exponent = biased - 1075;
-  if (biased === 0) exponent = -1074;
-  else mantissa |= 1n << 52n;
-  let text: string;
-  let point: number;
-  if (exponent >= 0) {
-    text = (mantissa << BigInt(exponent)).toString();
-    point = text.length;
-  } else {
-    text = (mantissa * 5n ** BigInt(-exponent)).toString();
-    point = text.length + exponent;
-  }
-  const trimmed = text.replace(/0+$/, '');
-  const leading = trimmed.length - trimmed.replace(/^0+/, '').length;
-  return { digits: trimmed.slice(leading), point: point - leading };
-}
-
 /** Rounds to `count` significant digits, halves to even, dropping trailing zeros. */
 function roundDecimal({ digits, point }: Decimal, count: number): Decimal {
   if (digits === '' || count >= digits.length) return { digits, point };
@@ -196,23 +171,18 @@ function roundDecimal({ digits, point }: Decimal, count: number): Decimal {
 }
 
 function binaryExponent(value: number, bitSize: 32 | 64): string {
-  const view = new DataView(new ArrayBuffer(8));
-  if (bitSize === 32) {
-    view.setFloat32(0, value);
-    const bits = view.getUint32(0);
-    const biased = (bits >>> 23) & 0xff;
-    let mantissa = bits & 0x7f_ff_ff;
-    if (biased !== 0) mantissa |= 0x80_00_00;
-    const exponent = (biased === 0 ? 1 : biased) - 127 - 23;
-    return `${mantissa}p${exponent >= 0 ? '+' : ''}${exponent}`;
-  }
-  view.setFloat64(0, value);
-  const bits = view.getBigUint64(0);
-  const biased = Number(bits >> 52n) & 0x7_ff;
-  let mantissa = bits & ((1n << 52n) - 1n);
-  if (biased !== 0) mantissa |= 1n << 52n;
-  const exponent = (biased === 0 ? 1 : biased) - 1023 - 52;
+  const { mantissa, exponent } = bitSize === 32 ? exactFloat32Parts(value) : exactParts(value);
   return `${mantissa}p${exponent >= 0 ? '+' : ''}${exponent}`;
+}
+
+/** The exact magnitude of a finite float32 as `mantissa * 2^exponent`. */
+function exactFloat32Parts(value: number): { mantissa: number; exponent: number } {
+  const view = new DataView(new ArrayBuffer(4));
+  view.setFloat32(0, value);
+  const bits = view.getUint32(0);
+  const biased = (bits >>> 23) & 0xff;
+  const fraction = bits & 0x7f_ff_ff;
+  return { mantissa: biased === 0 ? fraction : fraction | 0x80_00_00, exponent: (biased === 0 ? 1 : biased) - 150 };
 }
 
 /** `strconv.fmtX`: the %x form of a non-negative float, with the leading 1 at bit 60 while it rounds. */
@@ -220,23 +190,9 @@ function binaryExponent(value: number, bitSize: 32 | 64): string {
 // code-gauge-allow functionNcss -- Go's hexadecimal format keeps IEEE normalization, rounding and digit extraction together.
 function hexFloat(value: number, precision: number, bitSize: 32 | 64, upper: boolean): string {
   const mantissaBits = bitSize === 32 ? 23 : 52;
-  const view = new DataView(new ArrayBuffer(8));
-  let bits: bigint;
-  let biased: number;
-  if (bitSize === 32) {
-    view.setFloat32(0, value);
-    bits = BigInt(view.getUint32(0));
-    biased = Number(bits >> 23n) & 0xff;
-  } else {
-    view.setFloat64(0, value);
-    bits = view.getBigUint64(0);
-    biased = Number(bits >> 52n) & 0x7_ff;
-  }
-  let mant = bits & ((1n << BigInt(mantissaBits)) - 1n);
-  let exp = biased;
-  if (exp === 0) exp++;
-  else mant |= 1n << BigInt(mantissaBits);
-  exp -= bitSize === 32 ? 127 : 1023;
+  const parts = bitSize === 32 ? exactFloat32Parts(value) : exactParts(value);
+  let mant = BigInt(parts.mantissa);
+  let exp = parts.exponent + mantissaBits;
   if (mant === 0n) exp = 0;
   mant <<= BigInt(60 - mantissaBits);
   while (mant !== 0n && (mant & (1n << 60n)) === 0n) {

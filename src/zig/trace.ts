@@ -1,9 +1,8 @@
-// code-gauge-allow-file duplicateLines -- Library types repeat the same shape of method on purpose, each over its own state.
 import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import type { DisplayNode, TraceItemVariable } from '../problems/trace';
 import { type CompiledProgram, compileSource } from './compiler';
 import { cachedEnumLookup, enumLookup } from './enumLookup';
@@ -43,17 +42,12 @@ export function traceZigProgram(program: string, trace: TraceOptions, input?: Pr
   });
   const runtime = new Runtime(input);
   const snapshotter = new Snapshotter(compiled);
-  const recorder = new TraceRecorder(runtime, {
+  return recordTrace(runtime, {
     isAtomic: (frame) => frame.fn.isAtomic,
     variablesOf: (frame) => snapshotter.variablesOf(frame, true),
+    run: (keepFinalVars) =>
+      runProgram(runtime, compiled, (frame) => keepFinalVars(snapshotter.variablesOf(frame, false).vars)),
   });
-  runtime.steps.recorder = recorder;
-  let finalVars = Object.create(null) as TraceItemVariable;
-  // A model program may end with a panic to show how one stops the program.
-  const run = runProgram(runtime, compiled, (frame) => {
-    finalVars = snapshotter.variablesOf(frame, false).vars;
-  });
-  return { traceItems: recorder.traceItems, finalVars, ...run };
 }
 
 interface PreviewPool {
@@ -178,8 +172,6 @@ function isString(type: Type): boolean {
   return false;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- Dispatches scalar conversion while sharing one expansion budget.
-// code-gauge-allow functionNcss -- Keeps supported scalar type cases together.
 /**
  * A value's scalar preview; a pointer outside its allocation, which the program may hold without accessing, has none,
  * and its display node shows it as undefined instead of the trace faulting.
@@ -193,6 +185,8 @@ function previewScalar(value: Value, type: Type, budget: PreviewBudget): Scalar 
   }
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Dispatches scalar conversion while sharing one expansion budget.
+// code-gauge-allow functionNcss -- Keeps supported scalar type cases together.
 function scalarOf(
   value: Value,
   type: Type,

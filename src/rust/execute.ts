@@ -1,6 +1,4 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import { buildProgram, type BuiltProgram } from './build';
 import { ThreadResultAbort } from './drops';
@@ -23,14 +21,10 @@ import { resolve, shallow, type Type } from './types';
 import { EnumValue, type Value } from './values';
 
 export function executeRustProgram(source: string, input?: ProgramInput): ProgramExecution {
-  try {
-    const built = buildProgram(source);
-    return { kind: 'executed', ...runProgram(new Runtime(input), built, false) };
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => buildProgram(source),
+    (built) => runProgram(new Runtime(input), built, false)
+  );
 }
 
 export function describePanic(panic: RustPanic, notesBacktrace = true, thread = 1): string {
@@ -78,12 +72,7 @@ export function runProgram(
     if (error instanceof UnsupportedAtRun) compileError(error.span, error.message);
     throw error;
   }
-  return {
-    finalBoard: runtime.world.boardText(),
-    finalTurtles: runtime.world.turtleTraces(),
-    uncaughtException,
-    ...runtime.io.output(),
-  };
+  return programRunOf(runtime, uncaughtException);
 }
 
 function describeMainResult(interp: Interpreter, result: Value, type: Type): string | undefined {

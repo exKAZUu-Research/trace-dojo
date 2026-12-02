@@ -2,9 +2,9 @@ import { ExecutionLimitError } from '../interpreter/limits';
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import { NOT_SCALAR, type Scalar, scalarItems } from '../interpreter/traceScalars';
-import type { DisplayNode, TraceItemVariable } from '../problems/trace';
+import type { DisplayNode } from '../problems/trace';
 import { formatFloat, quotedSymbolName, strInspect, symInspect } from './conversions';
 import { regexpValueDisplayOf } from './libRegexp';
 import { structEntriesOf } from './libStruct';
@@ -31,17 +31,12 @@ import { type Frame, rt, Runtime, type Scope } from './runtime';
 export function traceRubyProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const parsed = parseRuby(program, trace);
   const runtime = new Runtime(input);
-  const recorder = new TraceRecorder(runtime, {
+  return recordTrace(runtime, {
     isAtomic: (frame) => frame.isAtomic,
     variablesOf: (frame) => variablesOf(runtime, frame, true),
+    run: (keepFinalVars) =>
+      runProgram(runtime, parsed, (frame) => keepFinalVars(variablesOf(runtime, frame, false).vars)),
   });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  // A model program may end with an uncaught exception to show how one stops the program.
-  const run = runProgram(runtime, parsed, (frame) => {
-    finalVars = variablesOf(runtime, frame, false).vars;
-  });
-  return { traceItems: recorder.traceItems, finalVars, ...run };
 }
 
 /**

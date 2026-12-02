@@ -1,6 +1,6 @@
+import { fma } from '../../interpreter/binaryFloat';
 import { newComplex } from '../complexNumbers';
 import { builtin } from '../define';
-import { fma } from '../floatArithmetic';
 import { registerModule } from '../modules';
 import { checkArgs } from '../nativeArgs';
 import { bindValue, callValue, lookupSpecial } from '../objects';

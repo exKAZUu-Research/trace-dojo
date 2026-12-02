@@ -10,7 +10,7 @@
  * addition are products, the compiler fuses only one of them; the comments say which. `2*x` is rewritten to `x + x`
  * and so never fuses. Exp and Exp2 are written in assembly on arm64 (exp_arm64.s) and are transcribed from it.
  */
-import { fma } from '../fma';
+import { fma } from '../../interpreter/binaryFloat';
 import { currentRuntime } from '../native';
 
 const PI = 3.141592653589793;

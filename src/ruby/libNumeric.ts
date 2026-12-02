@@ -1,4 +1,5 @@
 // code-gauge-allow-file fileNcss -- Ruby numeric coercion and parsing share representation and state; splitting registration by size would scatter that concern.
+import { fma, scaleToFloat } from '../interpreter/binaryFloat';
 import {
   comparisonFailed,
   floatToInt,
@@ -23,10 +24,8 @@ import {
   floatFraction,
   floatStepCount,
   frexpDouble,
-  fusedMultiplyAdd,
   integerFloatDivision,
   ldexpDouble,
-  roundedDouble,
 } from './floatMath';
 import { floatPower } from './floatPower';
 import { chargeIntegerResult, integerBits, integerGcd } from './integerBudget';
@@ -436,10 +435,10 @@ function* numericStep(self: Num, args: Value[], block: RProc | undefined, keywor
   const count = floatStepCount(begin, end, by);
   if (Number.isNaN(count)) return self;
   if (!Number.isFinite(count)) {
-    for (let index = 0; ; index++) yield* callBlock(block, [fusedMultiplyAdd(index, by, begin)], false);
+    for (let index = 0; ; index++) yield* callBlock(block, [fma(index, by, begin)], false);
   }
   for (let index = 0; index < count; index++) {
-    const value = fusedMultiplyAdd(index, by, begin);
+    const value = fma(index, by, begin);
     yield* callBlock(block, [by > 0 ? Math.min(value, end) : Math.max(value, end)], false);
   }
   return self;
@@ -953,7 +952,7 @@ function parseHexFloat(match: RegExpExecArray): number {
   const leading = exponent + coefficient.toString(2).length - 1;
   if (leading < -1075) return sign < 0n ? -0 : 0;
   if (leading > 1023) return sign < 0n ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
-  return roundedDouble(sign * coefficient, exponent);
+  return scaleToFloat(sign * coefficient, exponent);
 }
 
 /** The leading number of a string, as `String#to_i` reads it: invalid text ends it, giving 0 when nothing came. */
@@ -1110,7 +1109,7 @@ function largeIntegerLog(value: bigint, base: 'log2' | 'log10'): number {
   const bits = value.toString(2).length;
   const shift = bits - 53;
   const mantissa = Number(value >> BigInt(shift));
-  return base === 'log2' ? Math.log2(mantissa) + shift : fusedMultiplyAdd(shift, Math.log10(2), Math.log10(mantissa));
+  return base === 'log2' ? Math.log2(mantissa) + shift : fma(shift, Math.log10(2), Math.log10(mantissa));
 }
 
 function erf(x: number): number {
