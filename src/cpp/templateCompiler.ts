@@ -727,18 +727,12 @@ function defineTemplateMember(
   const scope = fieldOf(qualified, 'scope') as Syntax;
   if (scope.type !== 'template_type') {
     // A member template of an ordinary class, defined outside it.
-    const cls = compiler.resolveScope(scope);
+    const { scope: cls, innermost } = compiler.qualifiedDeclaratorScope(qualified);
     // `template <> int N::f<int>(int)` specializes a namespace's function template as the unqualified form does, in
     // the innermost namespace of `N::M::f`.
     if (cls.kind === 'namespace' && cls.ns) {
-      let ns = cls.ns;
-      let rest = fieldOf(qualified, 'name') as Syntax;
-      for (let inner = rest; inner.type === 'qualified_identifier'; inner = rest) {
-        const member = ns.member(fieldOf(inner, 'scope')?.text ?? '');
-        if (member?.kind !== 'namespace' || !member.ns) break;
-        ns = member.ns;
-        rest = fieldOf(inner, 'name') as Syntax;
-      }
+      const ns = cls.ns;
+      const rest = fieldOf(innermost, 'name') as Syntax;
       if (parameters.length === 0)
         return specializeNamespaceTemplate(compiler, ns, compiler.plainName(rest), node, rest);
       // `template <class T> void N::show(T)` defines a function template its namespace declares.
@@ -762,7 +756,7 @@ function defineTemplateMember(
       }
       return;
     }
-    const name = compiler.plainName(fieldOf(qualified, 'name') as Syntax);
+    const name = compiler.plainName(fieldOf(innermost, 'name') as Syntax);
     if (cls.kind !== 'class') return compiler.error(node.row, `${scope.text} はクラスではありません。`);
     if (parameters.length === 0)
       return compiler.unsupported(node.row, `メンバ関数テンプレート ${cls.cls.name}::${name} の明示的特殊化`);

@@ -2720,18 +2720,41 @@ export class Compiler extends CoroutineCompiler {
     }
   }
 
+  /**
+   * The namespace or class a qualified declarator's name is declared in, walked through every component (the grammar
+   * nests `x::S::f` as `x::(S::f)`), with the innermost qualified name, whose own name is the declared one.
+   */
+  qualifiedDeclaratorScope(qualified: Syntax): { scope: ReturnType<Compiler['resolveScope']>; innermost: Syntax } {
+    let scope = this.resolveScope(fieldOf(qualified, 'scope') as Syntax);
+    let innermost = qualified;
+    for (let rest = fieldOf(qualified, 'name'); rest?.type === 'qualified_identifier'; rest = fieldOf(rest, 'name')) {
+      const component = fieldOf(rest, 'scope') as Syntax;
+      let next: Entity | undefined;
+      if (scope.kind === 'namespace' && scope.ns) next = scope.ns.member(component.text);
+      else if (scope.kind === 'class' && component.type !== 'template_type')
+        next = this.lookupInClass(scope.cls, component, component.row);
+      const cls =
+        next?.kind === 'class'
+          ? next.cls
+          : next?.kind === 'type' && next.type.kind === 'class'
+            ? next.type.cls
+            : undefined;
+      if (next?.kind === 'namespace' && next.ns) scope = { kind: 'namespace', ns: next.ns };
+      else if (cls) scope = { kind: 'class', cls };
+      else if (component.type === 'template_type') break;
+      else return this.error(component.row, `${component.text} はクラスでも名前空間でもありません。`);
+      innermost = rest;
+    }
+    return { scope, innermost };
+  }
+
   private outOfClassDefinition(node: Syntax, qualified: Syntax, isExplicitSpecialization = false): void {
-    const scopeNode = fieldOf(qualified, 'scope') as Syntax;
-    const scope = this.resolveScope(scopeNode);
+    const { scope, innermost } = this.qualifiedDeclaratorScope(qualified);
     if (scope.kind === 'namespace' && scope.ns) {
       // `void geo::f() { ... }` defines a function its namespace declares.
       const saved = this.namespace;
       this.namespace = scope.ns;
       try {
-        // The grammar nests a longer name by one scope at a time (`x::(S::f)`), which the namespace resolves next.
-        const inner = fieldOf(qualified, 'name');
-        if (inner?.type === 'qualified_identifier')
-          return this.outOfClassDefinition(node, inner, isExplicitSpecialization);
         const declared = this.applyDeclarator(this.specifiedType(node, true), fieldOf(node, 'declarator') as Syntax);
         const existing = scope.ns.scope.names.get(declared.name ?? '');
         if (existing?.kind !== 'functions')
@@ -2745,24 +2768,13 @@ export class Compiler extends CoroutineCompiler {
     if (scope.kind !== 'class') return this.unsupported(node.row, '名前空間のメンバの定義');
     const cls = scope.cls;
     if (cls.library) return this.error(node.row, `標準ライブラリのクラス ${cls.name} のメンバは定義できません。`);
-    const inner = fieldOf(qualified, 'name');
-    if (inner?.type === 'qualified_identifier') {
-      // `int Outer::Inner::f()` names a member of a nested class, which the outer class's scope resolves.
-      const savedOuter = this.memberClass;
-      this.memberClass = cls;
-      try {
-        return this.outOfClassDefinition(node, inner, isExplicitSpecialization);
-      } finally {
-        this.memberClass = savedOuter;
-      }
-    }
     const typeNode = fieldOf(node, 'type');
     const ret = typeNode ? this.specifiedType(node, true) : VOID;
     const savedClass = this.memberClass;
     this.memberClass = cls;
     try {
       const declarator = fieldOf(node, 'declarator') as Syntax;
-      const nameNode = fieldOf(qualified, 'name') as Syntax;
+      const nameNode = fieldOf(innermost, 'name') as Syntax;
       this.checkSpecialMemberReturnType(cls, nameNode.text, node);
       const declared = this.applyDeclarator(ret, nameNode.type === 'operator_cast' ? nameNode : declarator);
       const probe = this.functionInfo(declared.name ?? '', declared.type, declared.function as Syntax, node, cls);
