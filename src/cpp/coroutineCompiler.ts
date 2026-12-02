@@ -1,3 +1,4 @@
+import { implicitConversion } from './conversions';
 import { Coroutine, type Resumable, type Resumption, type Suspension } from './coroutines';
 import { CppException } from './errors';
 import type { Expr } from './expr';
@@ -769,8 +770,9 @@ export abstract class CoroutineCompiler extends StatementCompiler {
   }
 
   /**
-   * The arguments of a call that awaits in an argument other than the first. An argument evaluated before one that
-   * awaits and passed by value copies its value then, unless it is an object of class type.
+   * The arguments of a call that awaits in an argument other than the first. A scalar argument evaluated before one
+   * that awaits and passed by value is read then; an object of class type passed by value is left out, since its
+   * parameter would have to be constructed before the suspension.
    */
   private lowerArguments(pieces: Resumable[], args: Syntax, callee: Syntax): Syntax {
     const operands = args.children;
@@ -783,8 +785,7 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       const first = index < last ? this.evaluatedFirst(pieces, lowered, args) : lowered;
       replacements.set(operand, first);
       if (index < last && (this.readsScalar(first) || this.isClassLvalue(first))) {
-        // An lvalue argument passed by reference keeps designating its object; any other value, a class object
-        // copied into its parameter included, is read now.
+        // An lvalue argument passed by reference keeps designating its object; any other value is read now.
         if (this.compileExpression(first).isLvalue) reads.push({ index, at: pieces.length });
         else replacements.set(operand, this.capturedValue(pieces, first, pieces.length));
       }
@@ -796,6 +797,8 @@ export abstract class CoroutineCompiler extends StatementCompiler {
         const passing = byValue(index);
         if (passing === undefined)
           return this.unsupported(args.row, 'co_await を引数に書いた、引数の渡し方が決まらない関数呼び出し');
+        if (passing && this.isClassLvalue(lowered[index] as Syntax))
+          return this.unsupported(args.row, 'co_await の前の引数で、クラスのオブジェクトを値渡しすること');
         if (passing) replacements.set(operands[index] as Syntax, this.capturedValue(pieces, lowered[index], at));
       }
     }
@@ -812,7 +815,15 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     const viable = (fn: FunctionInfo): FunctionInfo | undefined => {
       const instance = fn.instantiate ? fn.instantiate(argExprs, calleeExpr.functions?.templateArgs) : fn;
       if (!instance || (args.length > instance.params.length && !instance.isVariadic)) return undefined;
-      return instance;
+      // A function whose parameter an argument cannot convert to is no candidate (std::string's `const char*` ones).
+      const converts = argExprs.every(
+        (arg, index) =>
+          index >= instance.params.length ||
+          arg.functions !== undefined ||
+          arg.braced !== undefined ||
+          implicitConversion(this, arg, (instance.params[index] as { type: Type }).type) !== undefined
+      );
+      return converts ? instance : undefined;
     };
     const type = unqualified(nonReference(calleeExpr.type));
     const target = type.kind === 'pointer' ? unqualified(type.to) : type;
@@ -881,16 +892,11 @@ export abstract class CoroutineCompiler extends StatementCompiler {
     return expr.isLvalue && !expr.isXvalue && unqualified(nonReference(expr.type)).kind === 'class';
   }
 
-  /**
-   * The value of an lvalue, read into a hidden variable by a statement inserted into `pieces` at `at`; a class object
-   * copied so is then moved, as a prvalue operand evaluated first is.
-   */
+  /** The value of a scalar lvalue, read into a hidden variable by a statement inserted into `pieces` at `at`. */
   private capturedValue(pieces: Resumable[], lvalue: Syntax, at: number): Syntax {
     const name = this.hiddenName('operand');
     pieces.splice(at, 0, this.hiddenPiece(`auto ${name} = ${HIDDEN_PREFIX}value;`, { value: lvalue }));
-    return this.isClassLvalue(lvalue)
-      ? this.forwarded(name, lvalue.row)
-      : this.hiddenExpressionSyntax(name, {}, lvalue.row);
+    return this.hiddenExpressionSyntax(name, {}, lvalue.row);
   }
 
   /**

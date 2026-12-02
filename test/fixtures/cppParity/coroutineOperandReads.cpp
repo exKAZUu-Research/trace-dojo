@@ -38,7 +38,6 @@ struct Point {
   int x;
 };
 Point pt{1};
-int byPoint(Point p, int b) { return p.x * 10 + b; }
 int byPointRef(const Point& p, int b) { return p.x * 10 + b; }
 
 // An operand evaluated before a co_await is read before the coroutine suspends, unless a reference binds to it.
@@ -58,13 +57,12 @@ Task co() {
   std::cout << std::to_string(co_await Aw{10}) + "!" << "\n";
   std::cout << static_cast<double>(co_await Aw{5}) / 2 << " " << (double)(co_await Aw{3}) / 4 << "\n";
   std::cout << -g + co_await Aw{1} << " " << !g + co_await Aw{2} << " " << byValue(-g, co_await Aw{3}) << "\n";
-  std::cout << byPoint(pt, co_await Aw{4}) << "\n";
   std::cout << byPointRef(pt, co_await Aw{5}) << "\n";
 }
 
 int main() {
   Task t = co();
-  for (int i = 0; i < 16; i++) {
+  for (int i = 0; i < 15; i++) {
     g += 100;
     pt.x += 100;
     idx = (idx + 1) % 3;

@@ -715,6 +715,20 @@ int main() { C c; }`;
   });
 });
 
+test('rejects a class object passed by value before a co_await', () => {
+  const program = `#include <coroutine>
+struct Task { struct promise_type { Task get_return_object() { return {}; } std::suspend_never initial_suspend() noexcept { return {}; } std::suspend_never final_suspend() noexcept { return {}; } void return_void() {} void unhandled_exception() {} }; };
+struct Ready { bool await_ready() { return true; } void await_suspend(std::coroutine_handle<>) {} int await_resume() { return 1; } };
+struct S { int v = 0; };
+void g(S, int) {}
+Task run() { S s; g(s, co_await Ready{}); }
+int main() { run(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 5, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
 test('rejects sizeof of a class with virtual bases', () => {
   const program = `struct Base { int id; };
 struct L : virtual Base {};
