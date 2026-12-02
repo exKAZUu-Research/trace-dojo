@@ -286,6 +286,8 @@ export function checkFieldVisible(c: Checker, def: AdtDef, field: FieldDef, span
 
 export function checkIndex(c: Checker, expr: Extract<Expr, { kind: 'index' }>): Type {
   const operandType = c.settled(c.expr(expr.operand, undefined));
+  let indexType: Type | undefined;
+  const checkIndexType = (expected?: Type): Type => (indexType ??= c.expr(expr.index, expected));
   let previous: Type | undefined;
   for (const step of autoderefSteps(c.program, operandType)) {
     const t = normalize(shallow(step.type));
@@ -295,13 +297,13 @@ export function checkIndex(c: Checker, expr: Extract<Expr, { kind: 'index' }>): 
     if (t.kind === 'var')
       compileError(expr.span, '型が決まらないので、[ ] で要素を取り出せません（変数の型を書いてください）。');
     if (t.kind === 'adt' && (t.def.builtin === 'HashMap' || t.def.builtin === 'BTreeMap')) {
-      return indexMap(c, expr, t, step);
+      return indexMap(c, expr, t, step, checkIndexType(ref(t.args[0])));
     }
     const isDeque = t.kind === 'adt' && t.def.builtin === 'VecDeque';
     if (t.kind === 'slice' || t.kind === 'array' || t.kind === 'str' || isDeque) {
-      return indexSequence(c, expr, t, step, overloaded);
+      return indexSequence(c, expr, step, overloaded, checkIndexType(USIZE));
     }
-    const user = userIndex(c, expr, t, step);
+    const user = userIndex(c, expr, t, step, checkIndexType);
     if (user) return user;
   }
   return compileError(expr.span, `${typeToString(resolve(operandType))} は [ ] で要素を取り出せません。`);
@@ -310,9 +312,15 @@ export function checkIndex(c: Checker, expr: Extract<Expr, { kind: 'index' }>): 
 type DerefStep = ReturnType<typeof autoderefSteps>[number];
 
 /** `x[i]` on a type with an `Index` impl of the program, or a type parameter bounded by `Index`. */
-function userIndex(c: Checker, expr: Extract<Expr, { kind: 'index' }>, t: Type, step: DerefStep): Type | undefined {
+function userIndex(
+  c: Checker,
+  expr: Extract<Expr, { kind: 'index' }>,
+  t: Type,
+  step: DerefStep,
+  checkIndexType: () => Type
+): Type | undefined {
   if (t.kind !== 'param' && !(t.kind === 'adt' && !t.def.builtin)) return undefined;
-  return resolveIndexImpl(c, expr, t, step, c.expr(expr.index, undefined));
+  return resolveIndexImpl(c, expr, t, step, checkIndexType());
 }
 
 function resolveIndexImpl(
@@ -323,6 +331,7 @@ function resolveIndexImpl(
   indexType: Type
 ): Type | undefined {
   const trait = c.program.traitDef('Index');
+  const snapshot = c.unifier.snapshot();
   // A parameter's bounds, with their supertraits (`IndexMut<usize>` brings `Index<usize>`), may name one index type.
   if (t.kind === 'param') {
     const indexes = allSupertraits(t.param.bounds, t).filter((bound) => bound.trait === trait);
@@ -331,7 +340,10 @@ function resolveIndexImpl(
       c.unifier.tryUnify(indexType, first.args[0]);
   }
   const ref = { trait, args: [indexType] };
-  if (c.solver.implements(t, ref) === 'no') return undefined;
+  if (c.solver.implements(t, ref) === 'no') {
+    c.unifier.rollback(snapshot);
+    return undefined;
+  }
   c.require(t, ref, expr.span);
   recordIndexImpl(c, expr, step, [t, indexType]);
   return projectionOf(trait, 'Output', t, [indexType]);
@@ -356,9 +368,9 @@ function indexMap(
   c: Checker,
   expr: Extract<Expr, { kind: 'index' }>,
   map: Type & { kind: 'adt' },
-  step: DerefStep
+  step: DerefStep,
+  indexType: Type
 ): Type {
-  const indexType = c.expr(expr.index, ref(map.args[0]));
   if (!unknownOperand(indexType)) return selectMapIndex(c, expr, map, step, indexType);
   const result = freshVar();
   recordIndexImpl(c, expr, step, [map, indexType]);
@@ -402,13 +414,13 @@ function selectMapIndex(
 function indexSequence(
   c: Checker,
   expr: Extract<Expr, { kind: 'index' }>,
-  t: Type,
   step: DerefStep,
-  overloaded: boolean
+  overloaded: boolean,
+  indexType: Type
 ): Type {
+  const t = step.type;
   const isStr = t.kind === 'str';
   const isDeque = t.kind === 'adt' && t.def.builtin === 'VecDeque';
-  const indexType = c.expr(expr.index, USIZE);
   const it = normalize(shallow(indexType));
   if (it.kind === 'adt' && RANGE_TYPES.has(it.def.builtin as string)) {
     if (it.args[0]) c.unifyOrError(expr.index.span, USIZE, it.args[0]);

@@ -4709,6 +4709,27 @@ test('overloaded indexing evaluates inline constants in the selected implementat
   });
 });
 
+test('index operands keep their inferred locals when lookup follows Deref', () => {
+  const program = rustMain(
+    `let wrapped = Wrapped(Grid(42));
+     println!("{}", wrapped[{ let i = Default::default(); i }]);
+     let array = Wrapped([17]);
+     println!("{} {}", array[{ let i = Default::default(); i }], array[0]);`,
+    `use std::ops::{Deref, Index};
+     struct Wrapped<T>(T);
+     impl<T> Deref for Wrapped<T> {
+         type Target = T;
+         fn deref(&self) -> &T { &self.0 }
+     }
+     struct Grid(i32);
+     impl Index<usize> for Grid {
+         type Output = i32;
+         fn index(&self, _: usize) -> &i32 { &self.0 }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '42\n17 17\n' });
+});
+
 test('generic Deref cannot move non-Copy contents out of its borrowed target', () => {
   const negative = rustMain('', 'fn take<T: std::ops::Deref<Target = String>>(owner: T) -> String { *owner }');
   expect(executeProgram('rust', negative)).toMatchObject({
