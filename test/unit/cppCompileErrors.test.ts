@@ -1133,6 +1133,11 @@ test.each([
   ],
   ['incrementing void pointers', 'int main() { void* p = nullptr; ++p; }', 0],
   [
+    'partial specializations neither of which is more specialized',
+    'template <class A, class B> struct P {};\ntemplate <class T> struct P<T, T> {};\ntemplate <class T> struct P<T, int> {};\nint main() { P<int, int> p; }',
+    3,
+  ],
+  [
     'two implicit class conversion directions in a conditional expression',
     'struct B; struct A { A() {} A(const B&) {} };\nstruct B { B() {} B(const A&) {} };\nint main() { auto value = true ? A() : B(); }',
     2,

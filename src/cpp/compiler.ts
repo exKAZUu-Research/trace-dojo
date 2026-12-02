@@ -3195,99 +3195,146 @@ export class Compiler extends CoroutineCompiler {
     row: number
   ): { spec: ClassSpecialization; bindings: TemplateBindings } | undefined {
     const key = argumentsKey(args);
+    const explicit = info.specializations.find((spec) => {
+      if (spec.parameters.length > 0) return false;
+      const declared = { ...info, enclosing: spec.enclosing, namespace: spec.namespace };
+      const list = fieldOf(fieldOf(spec.node, 'name') as Syntax, 'arguments') as Syntax;
+      return argumentsKey(this.inTemplate(declared, undefined, () => this.templateArguments(list))) === key;
+    });
+    if (explicit) return { spec: explicit, bindings: new TemplateBindings() };
     let best:
       | { spec: ClassSpecialization; bindings: TemplateBindings; score: number; pattern: string; constrained: boolean }
       | undefined;
     for (const spec of info.specializations) {
-      const declared = { ...info, enclosing: spec.enclosing, namespace: spec.namespace };
-      const list = fieldOf(fieldOf(spec.node, 'name') as Syntax, 'arguments') as Syntax;
-      if (spec.parameters.length === 0) {
-        const specArgs = this.inTemplate(declared, undefined, () => this.templateArguments(list));
-        if (argumentsKey(specArgs) === key) return { spec, bindings: new TemplateBindings() };
-        continue;
-      }
-      const deduction = new Deduction(this, spec.parameters);
-      // A pack expansion last (`template <class H, class... R> struct S<H, R...>`) takes the arguments left over.
-      const last = list.children.at(-1);
-      const packPattern = last?.type === 'parameter_pack_expansion' ? fieldOf(last, 'pattern') : undefined;
-      const packName = packPattern?.type === 'type_descriptor' ? fieldOf(packPattern, 'type')?.text : packPattern?.text;
-      const pack = spec.parameters.find((parameter) => parameter.isPack && parameter.name === packName);
-      const fixed = pack ? list.children.slice(0, -1) : list.children;
-      if (pack ? args.length < fixed.length : args.length !== fixed.length) continue;
-      if (pack) deduction.bindPack(pack.name as string, args.slice(fixed.length));
-      // The names in the specialization's arguments are those its declaration sees.
-      const matches = this.inTemplate(declared, undefined, () =>
-        fixed.every((argument, index) => {
-          const actual = args[index];
-          if (!actual) return false;
-          const value = templateValue(actual);
-          if (argument.type === 'type_descriptor') {
-            const named = fieldOf(argument, 'type') as Syntax;
-            const parameter = spec.parameters.find((candidate) => candidate.name === named.text);
-            if (parameter?.kind === 'value' && !fieldOf(argument, 'declarator'))
-              return value !== undefined && deduction.bindValue(named.text, value);
-            return (
-              value === undefined &&
-              deduction.matchSpecializationArgument(
-                deduction.pattern(argument, fieldOf(argument, 'declarator')),
-                actual
-              )
-            );
-          }
-          if (value === undefined) return false;
-          if (argument.type === 'identifier' && spec.parameters.some((parameter) => parameter.name === argument.text))
-            return deduction.bindValue(argument.text, value);
-          // A specialization for a value (`template <class T> struct S<true, T>`) matches that value.
-          const fixed = this.inTemplate(declared, undefined, () =>
-            templateValue(this.templateArguments({ ...list, children: [argument], all: [argument] })[0])
-          );
-          return fixed !== undefined && BigInt(fixed) === BigInt(value);
-        })
-      );
-      if (!matches) continue;
-      const bindings = new TemplateBindings();
-      let complete = true;
-      for (const parameter of spec.parameters) {
-        const name = parameter.name ?? '';
-        if (parameter.isPack) bindings.bind(parameter, deduction.packs.get(name) ?? []);
-        else if (parameter.kind === 'value' && deduction.values.has(name))
-          bindings.bind(
-            parameter,
-            this.valueTemplateArgument(declared, bindings, parameter, deduction.values.get(name) as number | bigint)
-          );
-        else if (deduction.types.has(name)) bindings.bind(parameter, deduction.types.get(name) as Type);
-        else complete = false;
-      }
-      if (!complete) continue;
-      const template = {
-        ...info,
-        parameters: spec.parameters,
-        enclosing: spec.enclosing,
-        constraints: spec.constraints,
-      };
-      // Deduction skips the arguments it cannot deduce from (`std::string`, `std::void_t<typename T::type>`), so the
-      // specialization matches only when its arguments, substituted, are the instance's (C++20 [temp.spec.partial.match]).
-      if (!this.substitutesTo(template, bindings, list, key)) continue;
+      if (spec.parameters.length === 0) continue;
+      const matched = this.matchSpecialization(info, spec, args);
+      if (!matched) continue;
+      const { template, bindings, list } = matched;
       const constrained = spec.constraints.length > 0 || spec.parameters.some((parameter) => parameter.constraint);
       if (constrained && !this.satisfies(template, bindings)) continue;
       const score = specificity(list);
       const pattern = positionalText(list.text, spec.parameters);
-      if (best?.score === score) {
+      const order = best && this.compareSpecializations(info, spec, best.spec);
+      if (order === 0 || (order === undefined && best?.score === score)) {
+        const tied = best as NonNullable<typeof best>;
         // A constrained specialization of the same arguments is the more specialized one (C++20 [temp.func.order]).
-        if (best.pattern === pattern && best.constrained !== constrained) {
+        if (tied.pattern === pattern && tied.constrained !== constrained) {
           if (constrained) best = { spec, bindings, score, pattern, constrained };
           continue;
         }
-        if (best.constrained || constrained)
+        if (tied.constrained || constrained)
           return this.unsupported(row, `制約の包含関係による ${info.name} の部分特殊化の選択`);
         return this.error(
           row,
           `${info.name}${argumentsText(args)} に合う部分特殊化が複数あり、どれを使うのか決まりません。`
         );
       }
-      if (!best || score > best.score) best = { spec, bindings, score, pattern, constrained };
+      if (!best || (order ?? score - best.score) > 0) best = { spec, bindings, score, pattern, constrained };
     }
     return best;
+  }
+
+  /**
+   * Which of two partial specializations is more specialized (C++20 [temp.class.order]): positive for the first, negative
+   * for the second, and 0 when neither is, or undefined when a value or a pack parameter leaves it to `specificity`.
+   */
+  private compareSpecializations(
+    info: ClassTemplateInfo,
+    first: ClassSpecialization,
+    second: ClassSpecialization
+  ): number | undefined {
+    const firstArgs = this.uniqueSpecializationArguments(info, first);
+    const secondArgs = this.uniqueSpecializationArguments(info, second);
+    if (!firstArgs || !secondArgs) return undefined;
+    const isFirstAsSpecialized = this.matchSpecialization(info, second, firstArgs) !== undefined;
+    const isSecondAsSpecialized = this.matchSpecialization(info, first, secondArgs) !== undefined;
+    return Number(isFirstAsSpecialized) - Number(isSecondAsSpecialized);
+  }
+
+  /** A partial specialization's arguments with a unique type for each of its type parameters. */
+  private uniqueSpecializationArguments(info: ClassTemplateInfo, spec: ClassSpecialization): Type[] | undefined {
+    if (spec.parameters.some((parameter) => parameter.kind !== 'type' || parameter.isPack)) return undefined;
+    const bindings = new TemplateBindings();
+    for (const parameter of spec.parameters)
+      bindings.bind(parameter, classType(new ClassInfo(parameter.name ?? '', 'class')));
+    const template = { ...info, parameters: spec.parameters, enclosing: spec.enclosing, namespace: spec.namespace };
+    const list = fieldOf(fieldOf(spec.node, 'name') as Syntax, 'arguments') as Syntax;
+    try {
+      return this.inTemplate(template, bindings, () => this.templateArguments(list));
+    } catch (error) {
+      // An argument the unique types cannot form (`Box<typename T::type>`) leaves the choice to `specificity`.
+      if (!(error instanceof CompileError)) throw error;
+      return undefined;
+    }
+  }
+
+  /** The bindings with which a partial specialization's arguments are an instance's, if they are. */
+  private matchSpecialization(
+    info: ClassTemplateInfo,
+    spec: ClassSpecialization,
+    args: readonly Type[]
+  ): { template: ProgramTemplate; bindings: TemplateBindings; list: Syntax } | undefined {
+    const key = argumentsKey(args);
+    const declared = { ...info, enclosing: spec.enclosing, namespace: spec.namespace };
+    const list = fieldOf(fieldOf(spec.node, 'name') as Syntax, 'arguments') as Syntax;
+    const deduction = new Deduction(this, spec.parameters);
+    // A pack expansion last (`template <class H, class... R> struct S<H, R...>`) takes the arguments left over.
+    const last = list.children.at(-1);
+    const packPattern = last?.type === 'parameter_pack_expansion' ? fieldOf(last, 'pattern') : undefined;
+    const packName = packPattern?.type === 'type_descriptor' ? fieldOf(packPattern, 'type')?.text : packPattern?.text;
+    const pack = spec.parameters.find((parameter) => parameter.isPack && parameter.name === packName);
+    const fixed = pack ? list.children.slice(0, -1) : list.children;
+    if (pack ? args.length < fixed.length : args.length !== fixed.length) return undefined;
+    if (pack) deduction.bindPack(pack.name as string, args.slice(fixed.length));
+    // The names in the specialization's arguments are those its declaration sees.
+    const matches = this.inTemplate(declared, undefined, () =>
+      fixed.every((argument, index) => {
+        const actual = args[index];
+        if (!actual) return false;
+        const value = templateValue(actual);
+        if (argument.type === 'type_descriptor') {
+          const named = fieldOf(argument, 'type') as Syntax;
+          const parameter = spec.parameters.find((candidate) => candidate.name === named.text);
+          if (parameter?.kind === 'value' && !fieldOf(argument, 'declarator'))
+            return value !== undefined && deduction.bindValue(named.text, value);
+          return (
+            value === undefined &&
+            deduction.matchSpecializationArgument(deduction.pattern(argument, fieldOf(argument, 'declarator')), actual)
+          );
+        }
+        if (value === undefined) return false;
+        if (argument.type === 'identifier' && spec.parameters.some((parameter) => parameter.name === argument.text))
+          return deduction.bindValue(argument.text, value);
+        // A specialization for a value (`template <class T> struct S<true, T>`) matches that value.
+        const fixed = this.inTemplate(declared, undefined, () =>
+          templateValue(this.templateArguments({ ...list, children: [argument], all: [argument] })[0])
+        );
+        return fixed !== undefined && BigInt(fixed) === BigInt(value);
+      })
+    );
+    if (!matches) return undefined;
+    const bindings = new TemplateBindings();
+    for (const parameter of spec.parameters) {
+      const name = parameter.name ?? '';
+      if (parameter.isPack) bindings.bind(parameter, deduction.packs.get(name) ?? []);
+      else if (parameter.kind === 'value' && deduction.values.has(name))
+        bindings.bind(
+          parameter,
+          this.valueTemplateArgument(declared, bindings, parameter, deduction.values.get(name) as number | bigint)
+        );
+      else if (deduction.types.has(name)) bindings.bind(parameter, deduction.types.get(name) as Type);
+      else return undefined;
+    }
+    const template = {
+      ...info,
+      parameters: spec.parameters,
+      enclosing: spec.enclosing,
+      constraints: spec.constraints,
+    };
+    // Deduction skips the arguments it cannot deduce from (`std::string`, `std::void_t<typename T::type>`), so the
+    // specialization matches only when its arguments, substituted, are the instance's (C++20 [temp.spec.partial.match]).
+    if (!this.substitutesTo(template, bindings, list, key)) return undefined;
+    return { template, bindings, list };
   }
 
   private substitutesTo(template: ProgramTemplate, bindings: TemplateBindings, list: Syntax, key: string): boolean {
