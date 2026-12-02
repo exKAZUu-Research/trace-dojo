@@ -7590,6 +7590,19 @@ suspend fun main() {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: 'derived2\nderived\n' });
 });
 
+test('reports member extension properties as unavailable at their declaration', () => {
+  const source = `class Node(val label: String)
+class Impl(val prefix: String) {
+    val Node.tag: String get() = prefix + label
+    fun show(n: Node) = n.tag
+}
+fun main() { println(Impl("!").show(Node("ok"))) }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: 'クラスの中での拡張プロパティの宣言は、この採点環境では使えません。' }],
+  });
+});
+
 test('calls companion member extensions from the class and its nested scopes', () => {
   const source = `class Example {
     companion object {

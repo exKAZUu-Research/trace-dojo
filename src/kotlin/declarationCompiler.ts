@@ -1197,6 +1197,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     cls: ClassEntry | undefined,
     file: FileContext
   ): PropertyEntry {
+    if (cls && decl.receiver && !file.isLibrary) this.unavailable(decl.row, 'クラスの中での拡張プロパティの宣言');
     const markers = this.optInMarkersOf(ownerScope, decl.modifiers.annotations);
     const optIns = this.optInsOf(ownerScope, decl.modifiers.annotations);
     const entry = this.withOptIns([...this.classOptIns(cls?.symbol), ...optIns], () =>
