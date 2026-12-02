@@ -196,7 +196,6 @@ define({
   },
   // `*` and autoderef of `Rc` and of `RefCell`'s guards, which reach what they point to.
   'Deref::deref': ([self], ctx) => {
-    // A `Box` is its value, and a `Vec` or `String` is its slice or `str`, so a reference to it is one to that.
     const type = normalize(shallow(ctx.typeArgs[0]));
     if (type.kind === 'ref') return type.mutable ? placeOf(self).get() : self;
     if (type.kind === 'adt' && type.def.builtin === 'Pin') return pinnedDeref(ctx, self, type.args[0], false);
@@ -269,5 +268,5 @@ function describe(type: Type): string {
 
 function isTransparent(type: Type | undefined): boolean {
   const t = type && normalize(shallow(type));
-  return t?.kind === 'adt' && ['Box', 'Vec', 'String'].includes(t.def.builtin ?? '');
+  return t?.kind === 'adt' && ['Box', 'Vec', 'String', 'PathBuf'].includes(t.def.builtin ?? '');
 }

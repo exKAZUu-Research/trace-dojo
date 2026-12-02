@@ -4692,6 +4692,22 @@ test('generic Deref cannot move non-Copy contents out of its borrowed target', (
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 owned\n' });
 });
 
+test('PathBuf supports derived defaults and generic path dereferencing', () => {
+  const program = rustMain(
+    `let mut settings = Settings::default();
+     println!("[{}]", shared(&settings.output).display());
+     settings.output.push("report.txt");
+     println!("[{}]", mutable(&mut settings.output).display());`,
+    `use std::ops::{Deref, DerefMut};
+     use std::path::{Path, PathBuf};
+     #[derive(Default)]
+     struct Settings { output: PathBuf }
+     fn shared<P: Deref<Target = Path>>(path: &P) -> &Path { Deref::deref(path) }
+     fn mutable<P: DerefMut<Target = Path>>(path: &mut P) -> &mut Path { DerefMut::deref_mut(path) }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '[]\n[report.txt]\n' });
+});
+
 test('inline constants allow closures to capture bindings declared inside the constant', () => {
   const program = rustMain(
     'let f: fn() -> i32 = const { || { let n = 3; let inner = || n; inner() } }; println!("{}", f());'

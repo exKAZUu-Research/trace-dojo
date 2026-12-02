@@ -195,7 +195,8 @@ function builtinDefaultValue(ctx: NativeContext, type: Type): Value {
 // code-gauge-allow functionNcss -- One branch per type with a built-in default value.
 function adtDefaultValue(ctx: NativeContext, t: Type & { kind: 'adt' }): Value {
   switch (t.def.builtin) {
-    case 'String': {
+    case 'String':
+    case 'PathBuf': {
       return '';
     }
     case 'Vec':

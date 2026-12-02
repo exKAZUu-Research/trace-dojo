@@ -202,7 +202,7 @@ function builtinAssocType(
   const builtin = trait.builtin;
   if (!builtin) return undefined;
   if (name === 'Output' && OPERATOR_OUTPUTS.has(builtin)) return operatorOutput(builtin, self, args);
-  if (name === 'Target' && (builtin === 'Deref' || builtin === 'DerefMut')) return derefTarget(self);
+  if (name === 'Target' && (builtin === 'Deref' || builtin === 'DerefMut')) return derefTarget(solver.program, self);
   if (name === 'Output' && (builtin === 'Index' || builtin === 'IndexMut')) return indexOutput(solver, self, args);
   return undefined;
 }
@@ -260,12 +260,13 @@ const DEREF_POINTERS = new Set([
   'RwLockWriteGuard',
 ]);
 
-function derefTarget(self: Type): Type | undefined {
+function derefTarget(program: Program, self: Type): Type | undefined {
   if (self.kind === 'ref') return self.target;
   if (self.kind !== 'adt') return undefined;
-  if (self.def.builtin === 'Pin') return derefTarget(normalize(shallow(self.args[0])));
+  if (self.def.builtin === 'Pin') return derefTarget(program, normalize(shallow(self.args[0])));
   if (DEREF_POINTERS.has(self.def.builtin ?? '')) return self.args[0];
   if (self.def.builtin === 'String') return { kind: 'str' };
+  if (self.def.builtin === 'PathBuf') return program.builtinType('Path');
   return self.def.builtin === 'Vec' ? { kind: 'slice', elem: self.args[0] } : undefined;
 }
 

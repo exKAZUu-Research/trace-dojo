@@ -146,6 +146,7 @@ const DEFAULT_TYPES = new Set([
   'Duration',
   'Weak',
   'String',
+  'PathBuf',
   'Vec',
   'HashMap',
   'HashSet',
@@ -189,12 +190,13 @@ const DEREF_TYPES = new Set([
   'Box',
   'String',
   'Vec',
+  'PathBuf',
   'Arc',
   'MutexGuard',
   'RwLockReadGuard',
   'RwLockWriteGuard',
 ]);
-const DEREF_MUT_TYPES = new Set(['RefMut', 'Box', 'String', 'Vec', 'MutexGuard', 'RwLockWriteGuard']);
+const DEREF_MUT_TYPES = new Set(['RefMut', 'Box', 'String', 'Vec', 'PathBuf', 'MutexGuard', 'RwLockWriteGuard']);
 
 const RULES: Record<string, Rule> = {
   Sized: sized,
